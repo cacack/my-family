@@ -187,7 +187,8 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 	carryOverHomePerson(cfg, authService, logger)
 
 	// Build server options
-	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts)}
+	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),
+		api.WithEmptyTree(stores.EmptyTree)}
 	if cfg.DemoMode {
 		mem := stores.Memory
 		serverOpts = append(serverOpts, api.WithDemoReset(mem.Events, mem.ReadModel, mem.Snapshots, mem.Branches, mem.Settings))

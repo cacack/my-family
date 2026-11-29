@@ -3867,8 +3867,8 @@ export interface paths {
          * Read the auth audit log
          * @description Sign-ins, failed sign-ins, invites and their revocation, role changes,
          *     disables, enables, password resets (issued, revoked and used) and
-         *     changes, changes to anonymous access, and API tokens created and
-         *     revoked, newest
+         *     changes, changes to anonymous access, API tokens created and
+         *     revoked, and the tree emptied, newest
          *     first. The log is append-only. It pages by cursor: pass a page's
          *     `next_cursor` as `cursor` to read the page after it.
          */
@@ -3924,6 +3924,38 @@ export interface paths {
         get: operations["checkBackup"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tree/empty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Empty the tree before a fresh import
+         * @description Removes every genealogy record: people, families, sources, citations,
+         *     notes, media, places, research branches, snapshots, and the history
+         *     of every change to them
+         *     ([#1869](https://github.com/cacack/my-family/issues/1869)). Accounts,
+         *     sessions, API tokens, settings and the auth audit log are kept, so the
+         *     tree is what a new instance is once its owner is set up, and a GEDCOM
+         *     import right after gives the same records an import into a new
+         *     instance does. It cannot be undone: download a backup first
+         *     (`GET /backup`). The auth audit log records who emptied the tree and
+         *     when.
+         *
+         *     `confirm` must be `empty tree`, so a request sent by mistake is
+         *     refused. Changes sent while the tree is emptied wait for it to finish.
+         */
+        post: operations["emptyTree"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4150,7 +4182,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             /** @enum {string} */
-            action: "sign_in" | "sign_in_failed" | "user_created" | "invite_created" | "invite_accepted" | "invite_revoked" | "role_changed" | "user_disabled" | "user_enabled" | "password_reset_issued" | "password_reset_revoked" | "password_reset" | "password_changed" | "anonymous_access_changed" | "api_token_created" | "api_token_revoked";
+            action: "sign_in" | "sign_in_failed" | "user_created" | "invite_created" | "invite_accepted" | "invite_revoked" | "role_changed" | "user_disabled" | "user_enabled" | "password_reset_issued" | "password_reset_revoked" | "password_reset" | "password_changed" | "anonymous_access_changed" | "api_token_created" | "api_token_revoked" | "tree_emptied";
             /**
              * Format: uuid
              * @description Who did it; absent for a failed sign-in or the CLI
@@ -4179,6 +4211,22 @@ export interface components {
             username: string;
             /** Format: password */
             password: string;
+        };
+        EmptyTreeRequest: {
+            /**
+             * @description The words `empty tree`, typed to confirm.
+             * @example empty tree
+             */
+            confirm: string;
+        };
+        /** @description How many mainline records the emptied tree held. */
+        EmptyTreeResult: {
+            /** @example 1204 */
+            persons: number;
+            /** @example 437 */
+            families: number;
+            /** @example 88 */
+            sources: number;
         };
         Error: {
             /**
@@ -15853,6 +15901,46 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             409: components["responses"]["BackupRefused"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    emptyTree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyTreeRequest"];
+            };
+        };
+        responses: {
+            /** @description The tree is empty */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmptyTreeResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            /**
+             * @description The tree was not emptied (`CONFLICT`). `tree_busy`: another
+             *     change, such as a GEDCOM import, is still running; try again once
+             *     it finishes.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["SetupRequired"];
         };
     };

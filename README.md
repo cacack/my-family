@@ -424,6 +424,15 @@ one restores into the other. To move a SQLite instance to PostgreSQL, run
 start the server with that `DATABASE_URL`. The reverse works the same way. Times keep
 microseconds on PostgreSQL, so a time SQLite stored to the nanosecond is rounded on the way.
 
+#### Emptying the tree
+
+To start over from a fresh GEDCOM import, the owner can empty the tree from the Settings page
+(`POST /api/v1/tree/empty`, with `{"confirm": "empty tree"}`). It removes every person, family,
+source, citation, note, media file, place, research branch and snapshot, and the history of every
+change, and keeps the accounts, sessions, API tokens and settings. The auth audit log records who
+emptied it and how much the tree held. It cannot be undone, so download a backup first. If a change
+such as an import is still running, it waits for it briefly, then refuses with `tree_busy`.
+
 #### Repairing the read model
 
 The read model is derived from the event log. If projecting an event fails after it was saved,
