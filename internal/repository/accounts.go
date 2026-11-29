@@ -115,6 +115,9 @@ const (
 	// creating or revoking one of their API tokens; the detail is its name.
 	AuthActionAPITokenCreated AuthAction = "api_token_created"
 	AuthActionAPITokenRevoked AuthAction = "api_token_revoked"
+	// AuthActionTreeEmptied is an owner emptying the tree (#1869); the detail
+	// counts the people, families and sources it held.
+	AuthActionTreeEmptied AuthAction = "tree_emptied"
 )
 
 // AuthAuditEntry is one row of the append-only auth audit log. The log is

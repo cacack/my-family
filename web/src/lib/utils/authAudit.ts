@@ -17,7 +17,8 @@ export const AUTH_ACTION_LABELS: Record<AuthAuditEntry['action'], string> = {
 	password_changed: 'Password changed',
 	anonymous_access_changed: 'Visitor access changed',
 	api_token_created: 'API token created',
-	api_token_revoked: 'API token revoked'
+	api_token_revoked: 'API token revoked',
+	tree_emptied: 'Tree emptied'
 };
 
 /** Who did it: the actor's name, the CLI, or no one signed in (a failed sign-in). */

@@ -515,6 +515,7 @@ export type PasswordResetRequest = Schemas['PasswordResetRequest'];
 export type User = Schemas['User'];
 export type UserUpdate = Schemas['UserUpdate'];
 export type PrivacySettings = Schemas['PrivacySettings'];
+export type EmptyTreeResult = Schemas['EmptyTreeResult'];
 export type LivingOverride = Schemas['LivingOverride'];
 export type AccountLink = Schemas['AccountLink'];
 export type APIToken = Schemas['APIToken'];
@@ -781,6 +782,16 @@ class ApiClient {
 	/** The owner's backup archive, for a download link (#1833). */
 	backupUrl(): string {
 		return `${API_BASE}/backup`;
+	}
+
+	/**
+	 * Empty the tree before a fresh import (#1869): remove every genealogy
+	 * record and keep the accounts, API tokens and settings. Owner only;
+	 * `confirm` is the phrase the owner typed. Resolves with what the tree
+	 * held. Mainline only: the operation takes no branch scope.
+	 */
+	async emptyTree(confirm: string): Promise<EmptyTreeResult> {
+		return this.request<EmptyTreeResult>('POST', '/tree/empty', { confirm });
 	}
 
 	async createInvite(role: User['role']): Promise<AccountLink> {

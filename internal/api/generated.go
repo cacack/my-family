@@ -74,6 +74,7 @@ const (
 	AuthAuditEntryActionRoleChanged            AuthAuditEntryAction = "role_changed"
 	AuthAuditEntryActionSignIn                 AuthAuditEntryAction = "sign_in"
 	AuthAuditEntryActionSignInFailed           AuthAuditEntryAction = "sign_in_failed"
+	AuthAuditEntryActionTreeEmptied            AuthAuditEntryAction = "tree_emptied"
 	AuthAuditEntryActionUserCreated            AuthAuditEntryAction = "user_created"
 	AuthAuditEntryActionUserDisabled           AuthAuditEntryAction = "user_disabled"
 	AuthAuditEntryActionUserEnabled            AuthAuditEntryAction = "user_enabled"
@@ -107,6 +108,8 @@ func (e AuthAuditEntryAction) Valid() bool {
 	case AuthAuditEntryActionSignIn:
 		return true
 	case AuthAuditEntryActionSignInFailed:
+		return true
+	case AuthAuditEntryActionTreeEmptied:
 		return true
 	case AuthAuditEntryActionUserCreated:
 		return true
@@ -4027,6 +4030,26 @@ type DuplicatesResponse struct {
 
 	// Total Total number of potential duplicate pairs found
 	Total int `json:"total"`
+}
+
+// EmptyTreeRequest defines model for EmptyTreeRequest.
+type EmptyTreeRequest struct {
+	// Confirm The words `empty tree`, typed to confirm.
+	//
+	// Example: empty tree
+	Confirm string `json:"confirm"`
+}
+
+// EmptyTreeResult How many mainline records the emptied tree held.
+type EmptyTreeResult struct {
+	// Families Example: 437
+	Families int `json:"families"`
+
+	// Persons Example: 1204
+	Persons int `json:"persons"`
+
+	// Sources Example: 88
+	Sources int `json:"sources"`
 }
 
 // Error defines model for Error.
@@ -9576,6 +9599,9 @@ type CreateSubmitterJSONRequestBody = SubmitterCreate
 // UpdateSubmitterJSONRequestBody defines body for UpdateSubmitter for application/json ContentType.
 type UpdateSubmitterJSONRequestBody = SubmitterUpdate
 
+// EmptyTreeJSONRequestBody defines body for EmptyTree for application/json ContentType.
+type EmptyTreeJSONRequestBody = EmptyTreeRequest
+
 // UpdateUserJSONRequestBody defines body for UpdateUser for application/json ContentType.
 type UpdateUserJSONRequestBody = UserUpdate
 
@@ -10178,6 +10204,9 @@ type ServerInterface interface {
 	// UpdateSubmitter Update a submitter
 	// (PUT /submitters/{id})
 	UpdateSubmitter(ctx echo.Context, id SubmitterId) error
+	// EmptyTree Empty the tree before a fresh import
+	// (POST /tree/empty)
+	EmptyTree(ctx echo.Context) error
 	// ListUsers List the tree's users
 	// (GET /users)
 	ListUsers(ctx echo.Context) error
@@ -14942,6 +14971,15 @@ func (w *ServerInterfaceWrapper) UpdateSubmitter(ctx echo.Context) error {
 	return err
 }
 
+// EmptyTree converts echo context to params.
+func (w *ServerInterfaceWrapper) EmptyTree(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.EmptyTree(ctx)
+	return err
+}
+
 // ListUsers converts echo context to params.
 func (w *ServerInterfaceWrapper) ListUsers(ctx echo.Context) error {
 	var err error
@@ -15232,6 +15270,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/auth-audit", wrapper.ListAuthAudit, options.OperationMiddlewares["listAuthAudit"]...)
 	router.GET(options.BaseURL+"/backup", wrapper.DownloadBackup, options.OperationMiddlewares["downloadBackup"]...)
 	router.GET(options.BaseURL+"/backup/check", wrapper.CheckBackup, options.OperationMiddlewares["checkBackup"]...)
+	router.POST(options.BaseURL+"/tree/empty", wrapper.EmptyTree, options.OperationMiddlewares["emptyTree"]...)
 
 }
 
@@ -29748,6 +29787,84 @@ func (response UpdateSubmitter503JSONResponse) VisitUpdateSubmitterResponse(w ht
 	return err
 }
 
+type EmptyTreeRequestObject struct {
+	Body *EmptyTreeJSONRequestBody
+}
+
+type EmptyTreeResponseObject interface {
+	VisitEmptyTreeResponse(w http.ResponseWriter) error
+}
+
+type EmptyTree200JSONResponse EmptyTreeResult
+
+func (response EmptyTree200JSONResponse) VisitEmptyTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyTree400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response EmptyTree400JSONResponse) VisitEmptyTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyTree401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response EmptyTree401JSONResponse) VisitEmptyTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyTree409JSONResponse Error
+
+func (response EmptyTree409JSONResponse) VisitEmptyTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyTree503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response EmptyTree503JSONResponse) VisitEmptyTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUsersRequestObject struct {
 }
 
@@ -30595,6 +30712,9 @@ type StrictServerInterface interface {
 	// UpdateSubmitter Update a submitter
 	// (PUT /submitters/{id})
 	UpdateSubmitter(ctx context.Context, request UpdateSubmitterRequestObject) (UpdateSubmitterResponseObject, error)
+	// EmptyTree Empty the tree before a fresh import
+	// (POST /tree/empty)
+	EmptyTree(ctx context.Context, request EmptyTreeRequestObject) (EmptyTreeResponseObject, error)
 	// ListUsers List the tree's users
 	// (GET /users)
 	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
@@ -36996,6 +37116,52 @@ func (sh *strictHandler) UpdateSubmitter(ctx echo.Context, id SubmitterId) error
 		return err
 	} else if validResponse, ok := response.(UpdateSubmitterResponseObject); ok {
 		return validResponse.VisitUpdateSubmitterResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// EmptyTree operation middleware
+func (sh *strictHandler) EmptyTree(ctx echo.Context) error {
+	var request EmptyTreeRequestObject
+
+	var body EmptyTreeJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.EmptyTree(ctx.Request().Context(), request.(EmptyTreeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EmptyTree")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(EmptyTreeResponseObject); ok {
+		return validResponse.VisitEmptyTreeResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

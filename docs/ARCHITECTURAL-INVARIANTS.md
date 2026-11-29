@@ -20,7 +20,7 @@ Rules that must hold true in the my-family codebase. Violations break architectu
 | ID | Rule | Verification |
 |----|------|--------------|
 | **ES-001** | All state changes emit domain events | Code review: no direct ReadModelStore writes in command handlers |
-| **ES-002** | Events are append-only, never modified or deleted | EventStore interface has no Update/Delete methods |
+| **ES-002** | Events are append-only, never modified or deleted. The two whole-log steps are the only exceptions, and neither goes through `EventStore`: a restore writes a backup's log into an empty database ([ADR-010](./adr/010-backup-archive-format.md) §4), and the owner's Empty tree removes the whole log with the read model, branches and snapshots in one transaction, keeping the carried tables (accounts, settings, auth audit, API tokens) (#1869). No step changes or removes some events and keeps others | EventStore interface has no Update/Delete methods; `TestEmptyTree_ThenImportMatchesANewInstance` (`internal/integration`) for the Empty tree |
 | **ES-003** | Every domain entity has a `Version` field | Schema inspection; compile-time check |
 | **ES-004** | Projections can be rebuilt from events | Projection rebuild test exists |
 | **ES-005** | Events implement `Event` interface (`EventType()`, `AggregateID()`, `OccurredAt()`) | Compile-time interface satisfaction |

@@ -70,8 +70,8 @@ tags:
   - name: settings
     description: |
       Site and tree settings: the home person, and the tree's privacy
-      settings (ADR-008 §6), which only an owner may read or change, and the
-      owner's backup download.
+      settings (ADR-008 §6), which only an owner may read or change, the
+      owner's backup download, and emptying the tree.
   - name: notes
     description: GEDCOM NOTE record management
   - name: submitters
@@ -7366,8 +7366,8 @@ paths:
       description: |
         Sign-ins, failed sign-ins, invites and their revocation, role changes,
         disables, enables, password resets (issued, revoked and used) and
-        changes, changes to anonymous access, and API tokens created and
-        revoked, newest
+        changes, changes to anonymous access, API tokens created and
+        revoked, and the tree emptied, newest
         first. The log is append-only. It pages by cursor: pass a page's
         `next_cursor` as `cursor` to read the page after it.
       tags: [users]
@@ -7448,6 +7448,55 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '409':
           $ref: '#/components/responses/BackupRefused'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /tree/empty:
+    post:
+      operationId: emptyTree
+      x-min-role: owner
+      summary: Empty the tree before a fresh import
+      description: |
+        Removes every genealogy record: people, families, sources, citations,
+        notes, media, places, research branches, snapshots, and the history
+        of every change to them
+        ([#1869](https://github.com/cacack/my-family/issues/1869)). Accounts,
+        sessions, API tokens, settings and the auth audit log are kept, so the
+        tree is what a new instance is once its owner is set up, and a GEDCOM
+        import right after gives the same records an import into a new
+        instance does. It cannot be undone: download a backup first
+        (`GET /backup`). The auth audit log records who emptied the tree and
+        when.
+
+        `confirm` must be `empty tree`, so a request sent by mistake is
+        refused. Changes sent while the tree is emptied wait for it to finish.
+      tags: [settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EmptyTreeRequest'
+      responses:
+        '200':
+          description: The tree is empty
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EmptyTreeResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '409':
+          description: |
+            The tree was not emptied (`CONFLICT`). `tree_busy`: another
+            change, such as a GEDCOM import, is still running; try again once
+            it finishes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/SetupRequired'
 
@@ -8167,6 +8216,7 @@ components:
             - anonymous_access_changed
             - api_token_created
             - api_token_revoked
+            - tree_emptied
         actor_id:
           type: string
           format: uuid
@@ -8209,6 +8259,30 @@ components:
         password:
           type: string
           format: password
+
+    EmptyTreeRequest:
+      type: object
+      required: [confirm]
+      properties:
+        confirm:
+          type: string
+          description: The words `empty tree`, typed to confirm.
+          example: empty tree
+
+    EmptyTreeResult:
+      type: object
+      required: [persons, families, sources]
+      description: How many mainline records the emptied tree held.
+      properties:
+        persons:
+          type: integer
+          example: 1204
+        families:
+          type: integer
+          example: 437
+        sources:
+          type: integer
+          example: 88
 
     Error:
       type: object

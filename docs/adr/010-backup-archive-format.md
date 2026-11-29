@@ -178,6 +178,11 @@ part of this decision.
 Empty means no row in `events`, `streams` or any carried table. Restore refuses anything else and
 leaves it unchanged; merging a backup into an instance with data is not supported.
 
+The owner's Empty tree (#1869) works by the same groups the other way: it removes the log, every
+read-model table, `branches`, `snapshots` and `rebuild_state`, and keeps every carried table. The
+result is not empty in this sense, since its accounts stay, so a backup is restored into a new
+database, not into an emptied one; an emptied tree takes a fresh GEDCOM import instead.
+
 ### 5. Layout, versioning and integrity
 
 ```

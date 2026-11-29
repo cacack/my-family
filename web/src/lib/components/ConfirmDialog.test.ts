@@ -8,7 +8,7 @@ const svelteSources = import.meta.glob('/src/**/*.svelte', {
 	eager: true
 }) as Record<string, string>;
 
-function open(props: Partial<{ refusal: string | null; onconfirm: () => unknown }> = {}) {
+function open(props: Partial<{ refusal: string | null; confirmPhrase: string | null; onconfirm: () => unknown }> = {}) {
 	const onconfirm = props.onconfirm ?? vi.fn();
 	render(ConfirmDialog, {
 		open: true,
@@ -70,6 +70,28 @@ describe('ConfirmDialog', () => {
 
 		await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 		expect(onconfirm).not.toHaveBeenCalled();
+	});
+
+	it('keeps the confirm button off until the confirmation phrase is typed (#1869)', async () => {
+		const { onconfirm, dialog } = open({ confirmPhrase: 'empty tree' });
+		const confirm = within(dialog).getByRole('button', { name: 'Delete' }) as HTMLButtonElement;
+		const phrase = within(dialog).getByLabelText('Type empty tree to confirm') as HTMLInputElement;
+		expect(confirm.disabled).toBe(true);
+
+		await fireEvent.input(phrase, { target: { value: 'empty' } });
+		expect(confirm.disabled).toBe(true);
+		await fireEvent.click(confirm);
+		expect(onconfirm).not.toHaveBeenCalled();
+
+		await fireEvent.input(phrase, { target: { value: ' Empty Tree ' } });
+		expect(confirm.disabled).toBe(false);
+		await fireEvent.click(confirm);
+		expect(onconfirm).toHaveBeenCalledOnce();
+	});
+
+	it('asks for no phrase without one', () => {
+		const { dialog } = open();
+		expect(within(dialog).queryByRole('textbox')).toBeNull();
 	});
 
 	// Every delete uses this dialog; the native one cannot show a refusal or a failure (#1113).

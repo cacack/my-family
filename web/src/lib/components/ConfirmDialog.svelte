@@ -9,8 +9,12 @@
 	 * hands it to `focusAfterConfirm` once the dialog has closed. A known
 	 * `refusal` replaces the question: the dialog says why the step cannot be
 	 * taken and offers only Close, so a refusal never follows the warning.
+	 * A `confirmPhrase`, for a step that loses a whole tree, keeps the confirm
+	 * button off until it is typed (case and surrounding spaces aside).
 	 */
 	import * as AlertDialog from '#lib/components/ui/alert-dialog/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
+	import { Label } from '#lib/components/ui/label/index.js';
 
 	interface Props {
 		open: boolean;
@@ -25,6 +29,8 @@
 		/** Why the step cannot be taken; shown instead of the question. */
 		refusal?: string | null;
 		refusalTitle?: string;
+		/** Words to type before the confirm button works, e.g. "empty tree". */
+		confirmPhrase?: string | null;
 		onconfirm: () => unknown;
 		/** Moves focus after a confirm; the dialog's focus trap undoes it earlier. */
 		focusAfterConfirm?: () => void;
@@ -39,6 +45,7 @@
 		cancelLabel = 'Cancel',
 		refusal = null,
 		refusalTitle = 'This cannot be deleted yet',
+		confirmPhrase = null,
 		onconfirm,
 		focusAfterConfirm
 	}: Props = $props();
@@ -46,14 +53,20 @@
 	let busy = $state(false);
 	let error: string | null = $state(null);
 	let confirmed = false;
+	let typed = $state('');
+	const phraseTyped = $derived(!confirmPhrase || typed.trim().toLowerCase() === confirmPhrase.toLowerCase());
 
 	$effect(() => {
-		if (open) error = null;
+		if (open) {
+			error = null;
+			typed = '';
+		}
 	});
 
 	async function runConfirm(e: Event) {
 		// Keep the dialog open until the step settles, so a failure shows in it.
 		e.preventDefault();
+		if (!phraseTyped) return;
 		busy = true;
 		error = null;
 		try {
@@ -88,6 +101,13 @@
 			<AlertDialog.Description>{refusal ?? description}</AlertDialog.Description>
 		</AlertDialog.Header>
 
+		{#if confirmPhrase && !refusal}
+			<div class="dialog-phrase">
+				<Label for="confirm-phrase">Type <strong>{confirmPhrase}</strong> to confirm</Label>
+				<Input id="confirm-phrase" bind:value={typed} autocomplete="off" spellcheck={false} disabled={busy} />
+			</div>
+		{/if}
+
 		{#if error}
 			<div class="dialog-error" role="alert">{error}</div>
 		{/if}
@@ -97,7 +117,7 @@
 				<AlertDialog.Cancel>Close</AlertDialog.Cancel>
 			{:else}
 				<AlertDialog.Cancel disabled={busy}>{cancelLabel}</AlertDialog.Cancel>
-				<AlertDialog.Action variant="destructive" disabled={busy} onclick={runConfirm}>
+				<AlertDialog.Action variant="destructive" disabled={busy || !phraseTyped} onclick={runConfirm}>
 					{busy ? busyLabel : confirmLabel}
 				</AlertDialog.Action>
 			{/if}
@@ -106,6 +126,11 @@
 </AlertDialog.Root>
 
 <style>
+	.dialog-phrase {
+		display: grid;
+		gap: 0.375rem;
+	}
+
 	.dialog-error {
 		padding: 0.625rem 0.75rem;
 		color: #dc2626;
