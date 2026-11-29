@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -78,6 +79,30 @@ func UnmarshalStrings(data []byte, table, column string, id uuid.UUID) []string 
 	return values
 }
 
+// MarshalCoordinateOrigin serializes a coordinate pair's origin (#1563) for
+// a text/JSON column. It returns an empty string for none, so callers store
+// SQL NULL, which reads as imported.
+func MarshalCoordinateOrigin(origin *domain.CoordinateOrigin) string {
+	if origin == nil {
+		return ""
+	}
+	data, err := json.Marshal(origin)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+// UnmarshalCoordinateOrigin parses a coordinate pair's origin from a JSON
+// column, with the same empty/malformed handling as UnmarshalAddress.
+func UnmarshalCoordinateOrigin(data []byte, table, column string, id uuid.UUID) *domain.CoordinateOrigin {
+	var origin domain.CoordinateOrigin
+	if !unmarshalJSONColumn(data, &origin, table, column, id) {
+		return nil
+	}
+	return &origin
+}
+
 // unmarshalJSONColumn decodes data into dst, reporting whether it holds a value.
 func unmarshalJSONColumn(data []byte, dst any, table, column string, id uuid.UUID) bool {
 	if len(data) == 0 {
@@ -93,32 +118,34 @@ func unmarshalJSONColumn(data []byte, dst any, table, column string, id uuid.UUI
 
 // PersonReadModel represents a person in the read model.
 type PersonReadModel struct {
-	ID                  uuid.UUID             `json:"id"`
-	GivenName           string                `json:"given_name"`
-	Surname             string                `json:"surname"`
-	FullName            string                `json:"full_name"`
-	Gender              domain.Gender         `json:"gender,omitempty"`
-	BirthDateRaw        string                `json:"birth_date_raw,omitempty"`
-	BirthDateSort       *time.Time            `json:"-"` // internal sort key; BC years cannot encode as JSON (#1065)
-	BirthPlace          string                `json:"birth_place,omitempty"`
-	BirthPlaceLat       *string               `json:"birth_place_lat,omitempty"`
-	BirthPlaceLong      *string               `json:"birth_place_long,omitempty"`
-	DeathDateRaw        string                `json:"death_date_raw,omitempty"`
-	DeathDateSort       *time.Time            `json:"-"` // internal sort key; BC years cannot encode as JSON (#1065)
-	DeathPlace          string                `json:"death_place,omitempty"`
-	DeathPlaceLat       *string               `json:"death_place_lat,omitempty"`
-	DeathPlaceLong      *string               `json:"death_place_long,omitempty"`
-	Notes               string                `json:"notes,omitempty"`
-	BirthNotes          string                `json:"birth_notes,omitempty"`       // NOTEs under BIRT (#1250)
-	DeathNotes          string                `json:"death_notes,omitempty"`       // NOTEs under DEAT (#1250)
-	BirthTypeDetail     string                `json:"birth_type_detail,omitempty"` // TYPE under BIRT (#1284)
-	DeathTypeDetail     string                `json:"death_type_detail,omitempty"` // TYPE under DEAT (#1284)
-	ResearchStatus      domain.ResearchStatus `json:"research_status,omitempty"`
-	BrickWallNote       string                `json:"brick_wall_note,omitempty"`
-	BrickWallSince      *time.Time            `json:"brick_wall_since,omitempty"`
-	BrickWallResolvedAt *time.Time            `json:"brick_wall_resolved_at,omitempty"`
-	Restriction         domain.Restriction    `json:"restriction,omitempty"`     // GEDCOM RESN (ADR-008 §2)
-	LivingOverride      domain.LivingOverride `json:"living_override,omitempty"` // editor's override of the living rule (ADR-008 §1)
+	ID                  uuid.UUID                `json:"id"`
+	GivenName           string                   `json:"given_name"`
+	Surname             string                   `json:"surname"`
+	FullName            string                   `json:"full_name"`
+	Gender              domain.Gender            `json:"gender,omitempty"`
+	BirthDateRaw        string                   `json:"birth_date_raw,omitempty"`
+	BirthDateSort       *time.Time               `json:"-"` // internal sort key; BC years cannot encode as JSON (#1065)
+	BirthPlace          string                   `json:"birth_place,omitempty"`
+	BirthPlaceLat       *string                  `json:"birth_place_lat,omitempty"`
+	BirthPlaceLong      *string                  `json:"birth_place_long,omitempty"`
+	BirthPlaceOrigin    *domain.CoordinateOrigin `json:"birth_place_origin,omitempty"` // nil reads as imported (#1563)
+	DeathDateRaw        string                   `json:"death_date_raw,omitempty"`
+	DeathDateSort       *time.Time               `json:"-"` // internal sort key; BC years cannot encode as JSON (#1065)
+	DeathPlace          string                   `json:"death_place,omitempty"`
+	DeathPlaceLat       *string                  `json:"death_place_lat,omitempty"`
+	DeathPlaceLong      *string                  `json:"death_place_long,omitempty"`
+	DeathPlaceOrigin    *domain.CoordinateOrigin `json:"death_place_origin,omitempty"` // nil reads as imported (#1563)
+	Notes               string                   `json:"notes,omitempty"`
+	BirthNotes          string                   `json:"birth_notes,omitempty"`       // NOTEs under BIRT (#1250)
+	DeathNotes          string                   `json:"death_notes,omitempty"`       // NOTEs under DEAT (#1250)
+	BirthTypeDetail     string                   `json:"birth_type_detail,omitempty"` // TYPE under BIRT (#1284)
+	DeathTypeDetail     string                   `json:"death_type_detail,omitempty"` // TYPE under DEAT (#1284)
+	ResearchStatus      domain.ResearchStatus    `json:"research_status,omitempty"`
+	BrickWallNote       string                   `json:"brick_wall_note,omitempty"`
+	BrickWallSince      *time.Time               `json:"brick_wall_since,omitempty"`
+	BrickWallResolvedAt *time.Time               `json:"brick_wall_resolved_at,omitempty"`
+	Restriction         domain.Restriction       `json:"restriction,omitempty"`     // GEDCOM RESN (ADR-008 §2)
+	LivingOverride      domain.LivingOverride    `json:"living_override,omitempty"` // editor's override of the living rule (ADR-008 §1)
 	// DeathEvidence and LivingRefDate are the projected inputs of the living
 	// rule (see SetLivingFacts); LivingFacts assembles them.
 	DeathEvidence bool       `json:"-"`
@@ -142,26 +169,27 @@ func (p *PersonReadModel) LivingFacts() domain.LivingFacts {
 // not stored: every read resolves them from the person overlay of the branch
 // it reads, and SaveFamily ignores them (#1207, see family_names.go).
 type FamilyReadModel struct {
-	ID                 uuid.UUID           `json:"id"`
-	Partner1ID         *uuid.UUID          `json:"partner1_id,omitempty"`
-	Partner1GivenName  string              `json:"partner1_given_name,omitempty"`
-	Partner1Surname    string              `json:"partner1_surname,omitempty"`
-	Partner2ID         *uuid.UUID          `json:"partner2_id,omitempty"`
-	Partner2GivenName  string              `json:"partner2_given_name,omitempty"`
-	Partner2Surname    string              `json:"partner2_surname,omitempty"`
-	RelationshipType   domain.RelationType `json:"relationship_type,omitempty"`
-	MarriageDateRaw    string              `json:"marriage_date_raw,omitempty"`
-	MarriageDateSort   *time.Time          `json:"-"` // internal sort key; BC years cannot encode as JSON (#1065)
-	MarriagePlace      string              `json:"marriage_place,omitempty"`
-	MarriagePlaceLat   *string             `json:"marriage_place_lat,omitempty"`
-	MarriagePlaceLong  *string             `json:"marriage_place_long,omitempty"`
-	MarriageNotes      string              `json:"marriage_notes,omitempty"`       // NOTEs under MARR (#1250)
-	MarriageTypeDetail string              `json:"marriage_type_detail,omitempty"` // TYPE under MARR (#1284)
-	Notes              string              `json:"notes,omitempty"`                // the FAM record's own NOTEs (#1267)
-	Restriction        domain.Restriction  `json:"restriction,omitempty"`          // GEDCOM RESN (ADR-008 §2)
-	ChildCount         int                 `json:"child_count"`
-	Version            int64               `json:"version"`
-	UpdatedAt          time.Time           `json:"updated_at"`
+	ID                  uuid.UUID                `json:"id"`
+	Partner1ID          *uuid.UUID               `json:"partner1_id,omitempty"`
+	Partner1GivenName   string                   `json:"partner1_given_name,omitempty"`
+	Partner1Surname     string                   `json:"partner1_surname,omitempty"`
+	Partner2ID          *uuid.UUID               `json:"partner2_id,omitempty"`
+	Partner2GivenName   string                   `json:"partner2_given_name,omitempty"`
+	Partner2Surname     string                   `json:"partner2_surname,omitempty"`
+	RelationshipType    domain.RelationType      `json:"relationship_type,omitempty"`
+	MarriageDateRaw     string                   `json:"marriage_date_raw,omitempty"`
+	MarriageDateSort    *time.Time               `json:"-"` // internal sort key; BC years cannot encode as JSON (#1065)
+	MarriagePlace       string                   `json:"marriage_place,omitempty"`
+	MarriagePlaceLat    *string                  `json:"marriage_place_lat,omitempty"`
+	MarriagePlaceLong   *string                  `json:"marriage_place_long,omitempty"`
+	MarriagePlaceOrigin *domain.CoordinateOrigin `json:"marriage_place_origin,omitempty"` // nil reads as imported (#1563)
+	MarriageNotes       string                   `json:"marriage_notes,omitempty"`        // NOTEs under MARR (#1250)
+	MarriageTypeDetail  string                   `json:"marriage_type_detail,omitempty"`  // TYPE under MARR (#1284)
+	Notes               string                   `json:"notes,omitempty"`                 // the FAM record's own NOTEs (#1267)
+	Restriction         domain.Restriction       `json:"restriction,omitempty"`           // GEDCOM RESN (ADR-008 §2)
+	ChildCount          int                      `json:"child_count"`
+	Version             int64                    `json:"version"`
+	UpdatedAt           time.Time                `json:"updated_at"`
 }
 
 // FamilyChildReadModel represents a child in a family. The person names are
@@ -881,14 +909,79 @@ type ReadModelStore interface {
 	// branch overlay (ADR-005).
 	GetSurnamesByLetter(ctx context.Context, branchID domain.BranchID, letter string, privacy Privacy) ([]SurnameEntry, error)
 	GetPersonsBySurname(ctx context.Context, surname string, opts ListOptions) ([]PersonReadModel, int, error)
-	// GetPlaceHierarchy returns the places directly under parent within the branch
-	// overlay (ADR-005).
-	GetPlaceHierarchy(ctx context.Context, branchID domain.BranchID, parent string, privacy Privacy) ([]PlaceEntry, error)
-	GetPersonsByPlace(ctx context.Context, place string, opts ListOptions) ([]PersonReadModel, int, error)
-	// GetCemeteryIndex returns burial/cremation places with the number of distinct
-	// owners whose branch-visible life events place them there (ADR-005, #757).
+	// GetPlaceHierarchy returns the places directly under the place with ID
+	// parent (uuid.Nil for the top level) and the path down to it, from the
+	// PlaceTree of the birth and death places within the branch overlay
+	// (ADR-005, ADR-009 §4). An ID no place in the tree has gives an empty
+	// level.
+	GetPlaceHierarchy(ctx context.Context, branchID domain.BranchID, parent uuid.UUID, privacy Privacy) (*PlaceLevel, error)
+	// GetPersonsByPlace returns the people whose birth or death place resolves
+	// to the place with ID place or to a place beneath it in the same
+	// PlaceTree, so a person is listed for each place whose count their
+	// records add to.
+	GetPersonsByPlace(ctx context.Context, place uuid.UUID, opts ListOptions) ([]PersonReadModel, int, error)
+	// GetCemeteryIndex returns burial/cremation places, resolved through
+	// place aliases, with the number of distinct owners whose branch-visible
+	// life events place them there (ADR-005, #757).
 	GetCemeteryIndex(ctx context.Context, branchID domain.BranchID, privacy Privacy) ([]CemeteryEntry, error)
+	// GetPersonsByCemetery returns the people with a burial or cremation
+	// whose place resolves, through place aliases, to the place place does.
 	GetPersonsByCemetery(ctx context.Context, place string, opts ListOptions) ([]PersonReadModel, int, error)
+	// ListPlaces returns the places in use within the branch overlay (ADR-009
+	// §2, §6), built by Places from the place of every person's birth and
+	// death, family marriage, life event and attribute that privacy shows. A
+	// family's marriage place, life events and attributes count only where
+	// their owner's own facts are shown: a person shown in full, a family that
+	// is not private and has no protected partner (ADR-008 §3, ADR-009 §10).
+	// It walks the hierarchy GetPlaceHierarchy walks, explicit parents
+	// included, so it holds every place the browser shows; it counts uses,
+	// where GetPlaceHierarchy counts people by birth and death place.
+	ListPlaces(ctx context.Context, branchID domain.BranchID, privacy Privacy) ([]PlaceReadModel, error)
+	// ListUnmappedPlaces returns the no-coordinates worklist (ADR-009 §9),
+	// built by UnmappedPlaces from the same records, with their own pairs, as
+	// ListPlaces reads.
+	ListUnmappedPlaces(ctx context.Context, branchID domain.BranchID, privacy Privacy) ([]UnmappedPlace, error)
+
+	// Place facts (ADR-009 §2): the places table, projected from PlaceUpdated.
+	// MAIN-ONLY (PL-005): the table has no branch_id and every branch reads
+	// main's facts. These reads apply no privacy; the query.PrivacyStore
+	// returns only the facts of places visible to the principal (PL-006).
+
+	// SavePlaceFacts inserts or replaces a place's facts, keyed by ID.
+	SavePlaceFacts(ctx context.Context, facts *PlaceFactsReadModel) error
+	// GetPlaceFacts returns the facts of the place with id, or nil when none
+	// have been stated.
+	GetPlaceFacts(ctx context.Context, id uuid.UUID) (*PlaceFactsReadModel, error)
+	// ListPlaceFacts returns the facts of every place that has any, by key.
+	// The facts are main's on every branch; branchID is the scope the
+	// privacy decorator judges a place's visibility in.
+	ListPlaceFacts(ctx context.Context, branchID domain.BranchID) ([]PlaceFactsReadModel, error)
+
+	// Place aliases (ADR-009 §3): the place_aliases table, projected from
+	// PlaceAliased and PlaceUnaliased. MAIN-ONLY (PL-005) like the facts, and
+	// small, so the projector rewrites it whole.
+
+	// ListPlaceAliases returns every row of place_aliases, by key.
+	ListPlaceAliases(ctx context.Context) ([]PlaceAliasReadModel, error)
+	// ReplacePlaceAliases replaces every row of place_aliases with aliases.
+	ReplacePlaceAliases(ctx context.Context, aliases []PlaceAliasReadModel) error
+
+	// Place forms and external IDs (ADR-009 §2, §8): the place_forms and
+	// place_external_ids tables, projected from PlaceUpdated. MAIN-ONLY
+	// (PL-005) like the facts; these reads apply no privacy, and the
+	// query.PrivacyStore returns only the rows of visible places (PL-006).
+
+	// ReplacePlaceForms replaces the forms of the place with placeID.
+	ReplacePlaceForms(ctx context.Context, placeID uuid.UUID, forms []PlaceFormReadModel) error
+	// ListPlaceForms returns every place's forms, keyed by place ID, each
+	// place's by positional key.
+	ListPlaceForms(ctx context.Context) (map[uuid.UUID][]PlaceFormReadModel, error)
+	// ReplacePlaceExternalIDs replaces the external IDs of the place with
+	// placeID, keeping their order.
+	ReplacePlaceExternalIDs(ctx context.Context, placeID uuid.UUID, ids []PlaceExternalIDReadModel) error
+	// ListPlaceExternalIDs returns every place's external IDs, keyed by place
+	// ID, each place's in sequence order.
+	ListPlaceExternalIDs(ctx context.Context) (map[uuid.UUID][]PlaceExternalIDReadModel, error)
 
 	// Map operations
 
@@ -955,12 +1048,37 @@ type CemeteryEntry struct {
 
 // MapLocation represents an aggregated geographic location for map display.
 type MapLocation struct {
+	// PlaceID is the ID of the place the location groups (ADR-009 §9);
+	// Place is that place's name.
+	PlaceID   uuid.UUID   `json:"place_id"`
 	Place     string      `json:"place"`
 	Latitude  float64     `json:"latitude"`
 	Longitude float64     `json:"longitude"`
 	EventType string      `json:"event_type"` // "birth" or "death"
 	Count     int         `json:"count"`
 	Persons   []MapPerson `json:"persons"`
+	// Origins are the distinct sources of the pairs the location groups, in
+	// AllCoordinateSources order (#1563).
+	Origins []domain.CoordinateSource `json:"origins"`
+}
+
+// AddMapOrigin adds the source of a pair with stored origin to a map
+// location's origins, keeping them distinct and in AllCoordinateSources
+// order; a nil origin is imported (domain.EffectiveCoordinateOrigin).
+func AddMapOrigin(origins []domain.CoordinateSource, stored *domain.CoordinateOrigin) []domain.CoordinateSource {
+	source := domain.CoordinateImported
+	if stored != nil {
+		source = stored.Source
+	}
+	if slices.Contains(origins, source) {
+		return origins
+	}
+	origins = append(origins, source)
+	order := domain.AllCoordinateSources()
+	slices.SortFunc(origins, func(a, b domain.CoordinateSource) int {
+		return slices.Index(order, a) - slices.Index(order, b)
+	})
+	return origins
 }
 
 // MapPerson is a person pinned at a MapLocation, named so the map can list them,
@@ -983,12 +1101,14 @@ type BrickWallEntry struct {
 	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
 }
 
-// PlaceEntry represents a place with count and hierarchy info.
+// PlaceEntry is a place in the place browser (PlaceTree): its ID, the name it
+// shows at its level, its full name, its count and whether places sit under it.
 type PlaceEntry struct {
-	Name        string `json:"name"`
-	FullName    string `json:"full_name"`
-	Count       int    `json:"count"`
-	HasChildren bool   `json:"has_children"`
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	FullName    string    `json:"full_name"`
+	Count       int       `json:"count"`
+	HasChildren bool      `json:"has_children"`
 }
 
 // PersonNameReadModel represents a name variant for a person in the read model.

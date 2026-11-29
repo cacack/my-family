@@ -397,10 +397,10 @@ func (m *mockReadModelStore) GetSurnamesByLetter(ctx context.Context, branchID d
 func (m *mockReadModelStore) GetPersonsBySurname(ctx context.Context, surname string, opts repository.ListOptions) ([]repository.PersonReadModel, int, error) {
 	return nil, 0, nil
 }
-func (m *mockReadModelStore) GetPlaceHierarchy(ctx context.Context, branchID domain.BranchID, parent string, _ repository.Privacy) ([]repository.PlaceEntry, error) {
-	return nil, nil
+func (m *mockReadModelStore) GetPlaceHierarchy(ctx context.Context, branchID domain.BranchID, parent uuid.UUID, _ repository.Privacy) (*repository.PlaceLevel, error) {
+	return &repository.PlaceLevel{}, nil
 }
-func (m *mockReadModelStore) GetPersonsByPlace(ctx context.Context, place string, opts repository.ListOptions) ([]repository.PersonReadModel, int, error) {
+func (m *mockReadModelStore) GetPersonsByPlace(ctx context.Context, place uuid.UUID, opts repository.ListOptions) ([]repository.PersonReadModel, int, error) {
 	return nil, 0, nil
 }
 func (m *mockReadModelStore) GetCemeteryIndex(ctx context.Context, _ domain.BranchID, _ repository.Privacy) ([]repository.CemeteryEntry, error) {
@@ -408,6 +408,39 @@ func (m *mockReadModelStore) GetCemeteryIndex(ctx context.Context, _ domain.Bran
 }
 func (m *mockReadModelStore) GetPersonsByCemetery(ctx context.Context, place string, opts repository.ListOptions) ([]repository.PersonReadModel, int, error) {
 	return nil, 0, nil
+}
+func (m *mockReadModelStore) ListPlaces(ctx context.Context, _ domain.BranchID, _ repository.Privacy) ([]repository.PlaceReadModel, error) {
+	return nil, nil
+}
+func (m *mockReadModelStore) ListUnmappedPlaces(ctx context.Context, _ domain.BranchID, _ repository.Privacy) ([]repository.UnmappedPlace, error) {
+	return nil, nil
+}
+func (m *mockReadModelStore) SavePlaceFacts(ctx context.Context, _ *repository.PlaceFactsReadModel) error {
+	return nil
+}
+func (m *mockReadModelStore) GetPlaceFacts(ctx context.Context, _ uuid.UUID) (*repository.PlaceFactsReadModel, error) {
+	return nil, nil
+}
+func (m *mockReadModelStore) ListPlaceFacts(ctx context.Context, _ domain.BranchID) ([]repository.PlaceFactsReadModel, error) {
+	return nil, nil
+}
+func (m *mockReadModelStore) ListPlaceAliases(ctx context.Context) ([]repository.PlaceAliasReadModel, error) {
+	return nil, nil
+}
+func (m *mockReadModelStore) ReplacePlaceAliases(ctx context.Context, _ []repository.PlaceAliasReadModel) error {
+	return nil
+}
+func (m *mockReadModelStore) ReplacePlaceForms(ctx context.Context, _ uuid.UUID, _ []repository.PlaceFormReadModel) error {
+	return nil
+}
+func (m *mockReadModelStore) ListPlaceForms(ctx context.Context) (map[uuid.UUID][]repository.PlaceFormReadModel, error) {
+	return nil, nil
+}
+func (m *mockReadModelStore) ReplacePlaceExternalIDs(ctx context.Context, _ uuid.UUID, _ []repository.PlaceExternalIDReadModel) error {
+	return nil
+}
+func (m *mockReadModelStore) ListPlaceExternalIDs(ctx context.Context) (map[uuid.UUID][]repository.PlaceExternalIDReadModel, error) {
+	return nil, nil
 }
 func (m *mockReadModelStore) GetMapLocations(ctx context.Context, branchID domain.BranchID, _ repository.Privacy) ([]repository.MapLocation, error) {
 	return nil, nil

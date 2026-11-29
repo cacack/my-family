@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import SettingsPage from './+page.svelte';
 import * as apiModule from '#lib/api/client.js';
 import { signInAs } from '#lib/test/roles.js';
@@ -14,7 +14,11 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		...actual,
 		api: {
 			getPrivacySettings: vi.fn(),
-			updatePrivacySettings: vi.fn()
+			updatePrivacySettings: vi.fn(),
+			checkBackup: vi.fn(),
+			backupUrl: vi.fn(() => '/api/v1/backup'),
+			emptyTree: vi.fn(),
+			getHomePerson: vi.fn(async () => ({}))
 		}
 	};
 });
@@ -168,6 +172,104 @@ describe('Settings page', () => {
 		render(SettingsPage);
 		expect(screen.getByTestId('role-notice').textContent).toContain('needs the owner role');
 		expect(api.getPrivacySettings).not.toHaveBeenCalled();
+		expect(screen.queryByRole('button', { name: 'Download backup' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Empty tree...' })).toBeNull();
+	});
+
+	it('empties the tree only once the owner types the confirmation, then says so (#1869)', async () => {
+		api.emptyTree.mockResolvedValue({ persons: 3, families: 1, sources: 2 });
+		render(SettingsPage);
+		const trigger = await screen.findByRole('button', { name: 'Empty tree...' });
+		const hint = document.getElementById(trigger.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+		expect(hint).toMatch(/accounts, API tokens and these settings stay/);
+		expect(hint).toMatch(/download a backup first/);
+		expect(screen.getByRole('button', { name: 'Download a backup first' })).toBeTruthy();
+
+		await fireEvent.click(trigger);
+		const dialog = await screen.findByRole('alertdialog');
+		const confirm = within(dialog).getByRole('button', { name: 'Empty tree' }) as HTMLButtonElement;
+		expect(confirm.disabled).toBe(true);
+		await fireEvent.input(within(dialog).getByLabelText('Type empty tree to confirm'), { target: { value: 'empty tree' } });
+		await fireEvent.click(confirm);
+
+		expect(api.emptyTree).toHaveBeenCalledWith('empty tree');
+		await waitFor(() =>
+			expect(screen.getByTestId('announcer').textContent).toContain(
+				'Tree emptied: 3 people, 1 family and 2 sources removed'
+			)
+		);
+		expect(screen.getByRole('link', { name: 'Import a GEDCOM file' }).getAttribute('href')).toBe('/import');
+	});
+
+	it('keeps the dialog open with the reason when the tree cannot be emptied (#1869)', async () => {
+		api.emptyTree.mockRejectedValue({ status: 409, message: 'Another change, such as an import, is still running.' });
+		render(SettingsPage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Empty tree...' }));
+		const dialog = await screen.findByRole('alertdialog');
+		await fireEvent.input(within(dialog).getByLabelText('Type empty tree to confirm'), { target: { value: 'empty tree' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Empty tree' }));
+
+		await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toContain('still running'));
+		expect(screen.queryByRole('link', { name: 'Import a GEDCOM file' })).toBeNull();
+	});
+
+	it('offers the owner a backup download, saying what it holds (#15)', async () => {
+		render(SettingsPage);
+		const button = await screen.findByRole('button', { name: 'Download backup' });
+		const hint = document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+		expect(hint).toMatch(/not encrypted/);
+		expect(hint).toMatch(/password hash/);
+		expect(hint).toMatch(/myfamily verify-backup/);
+	});
+
+	it('checks the backup, then streams the archive through a link without fetching it (#1833)', async () => {
+		api.checkBackup.mockResolvedValue(undefined);
+		const fetchSpy = vi.spyOn(globalThis, 'fetch');
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+			expect(api.checkBackup).toHaveBeenCalledOnce();
+			expect(this.getAttribute('href')).toBe('/api/v1/backup');
+			expect(this.hasAttribute('download')).toBe(true);
+		});
+		try {
+			render(SettingsPage);
+			await fireEvent.click(await screen.findByRole('button', { name: 'Download backup' }));
+			await waitFor(() => expect(click).toHaveBeenCalledOnce());
+			expect(fetchSpy).not.toHaveBeenCalled();
+			expect(screen.queryByRole('alert')).toBeNull();
+		} finally {
+			click.mockRestore();
+			fetchSpy.mockRestore();
+		}
+	});
+
+	it('shows why a backup was refused instead of a failed download (#1830)', async () => {
+		const reason = 'This database holds coordinates ... Stop every server and run "myfamily rebuild", which records them, then back up again.';
+		api.checkBackup.mockRejectedValue({ status: 409, code: 'backup_needs_rebuild', message: reason });
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click');
+		try {
+			render(SettingsPage);
+			const button = (await screen.findByRole('button', { name: 'Download backup' })) as HTMLButtonElement;
+			await fireEvent.click(button);
+			expect((await screen.findByRole('alert')).textContent).toContain('myfamily rebuild');
+			expect(button.disabled).toBe(false);
+			expect(click).not.toHaveBeenCalled();
+		} finally {
+			click.mockRestore();
+		}
+	});
+
+	it('says a failed backup can be tried again, without the server error (#1830)', async () => {
+		api.checkBackup.mockRejectedValue({ status: 500, code: 'INTERNAL_ERROR', message: 'An internal error occurred' });
+		render(SettingsPage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Download backup' }));
+		expect((await screen.findByRole('alert')).textContent).toContain('Could not make the backup. Try again.');
+	});
+
+	it('still says something when a refusal carries no message (#1830)', async () => {
+		api.checkBackup.mockRejectedValue({ status: 413, code: 'UNKNOWN_ERROR', message: '' });
+		render(SettingsPage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Download backup' }));
+		expect((await screen.findByRole('alert')).textContent).toContain('Could not make the backup. Try again.');
 	});
 
 	it.each([

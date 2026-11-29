@@ -19,7 +19,7 @@ A genealogy platform designed for research rigor and data ownership.
 - **Family relationships** - Biological, adopted, step, and foster qualifiers
 - **Research branches** - Explore an unproven hypothesis in isolation, record the question it tests and the outcome it reached, then review the diff against the mainline and merge it with a per-conflict decision. A branch covers people, families, sources, citations, notes, media, associations, facts, evidence analyses, research logs and proof summaries, and search, browse, the map, the charts and reports all follow it
 - **Snapshots, history and rollback** - Tag research milestones and compare them with each other or with the current state, browse the change history of the whole tree or of one record, and roll a person, family, source or citation back to an earlier version
-- **Geographic heat map** - Interactive world map showing family locations with zoom/pan
+- **Geographic heat map** - Interactive world map showing family locations with zoom/pan. Birth and death places are placed by coordinates from a GEDCOM import or typed beside the place in the person form; the family form records marriage place coordinates the same way. The map links to the places without coordinates: each place with records the map leaves out, how many, and the pairs other records at that place already carry. An editor on the mainline can map a place from there by applying one of those pairs or typing one. When the server has the geocoder enabled (`GEOCODER_ENABLED`), an editor can also look up a place name beside the person and family form inputs and on that list, see the candidate locations on a small map with the provider's attribution, and pick one: in a form a pick fills the inputs and is saved with the form; on the list it is saved on the place. "Look up all places" on that list looks up every place in turn, one request at a time, showing how many are done and stopping when cancelled or when the page is left; each place's candidates wait for review and nothing is saved until one is picked. A pick is recorded as geocoded, with the provider and whether it matched the whole place name
 - **Interactive pedigree chart** - D3.js visualization with pan/zoom and keyboard navigation
 - **Home person** - Mark who you are in the tree; every person page then names their relationship to you, linking to the full path, and the charts open on you by default. Each account has its own; in open mode there is one for the site, and a sole owner who has never chosen one starts with the site's
 - **Full-text search** - Fast fuzzy matching with keyboard-navigable results
@@ -106,6 +106,9 @@ Environment variables:
 | `AUTH_MODE` | `accounts` | `accounts`: everyone signs in. `open`: every request is treated as the owner, with no sign-in; only for a trusted network. See [Accounts and sign-in](#accounts-and-sign-in) |
 | `TRUSTED_PROXIES` | (none) | Comma-separated addresses or CIDR ranges of your reverse proxies, e.g. `10.0.0.2,fd00::/64`. A request from one of them is attributed to the client its `X-Forwarded-For` names, for the per-client rate limits and the audit log. Unset, forwarded headers are ignored. See [Accounts and sign-in](#accounts-and-sign-in) |
 | `AUTH_AUDIT_RETENTION_DAYS` | `365` | Days the account audit log (**Users > Audit log**) keeps an entry. Older entries are removed at each successful sign-in, so with `AUTH_MODE=open` nothing is removed. A whole number from 1 to 36500 |
+| `GEOCODER_ENABLED` | `false` | Turn on the place-name lookup (`GET /api/v1/geocode`). **Enabling it sends the tree's place names to the provider at `GEOCODER_URL`**, one name per lookup an editor makes, and nothing else from the tree. Off, the server makes no geocoding request. Needs `GEOCODER_CONTACT` |
+| `GEOCODER_URL` | `https://nominatim.openstreetmap.org` | Base URL of a Nominatim server. The public one allows one request a second and asks for results to be cached, which the server does in memory; run your own for heavy use ([usage policy](https://operations.osmfoundation.org/policies/nominatim/)) |
+| `GEOCODER_CONTACT` | (none) | An email address or URL that identifies your install to the provider, sent in the `User-Agent` as the Nominatim usage policy requires |
 
 ### Accounts and sign-in
 
@@ -352,12 +355,83 @@ status) answer 409 `CONFLICT`.
 
 Everything — the event log, the read model, snapshots and research branches — lives in that one
 database, and the schema is created or migrated automatically at startup. If the chosen database
-cannot be opened, the server exits with an error instead of falling back to memory. Back up a
-SQLite deployment by copying the database file while the server is stopped (it also keeps
-`-wal`/`-shm` sidecar files while running). See
+cannot be opened, the server exits with an error instead of falling back to memory. See
 [ADR-002](./docs/adr/002-dual-database-strategy.md) for the design. The SQLite driver is pure Go,
 so the Docker image, the prebuilt release archives and a plain `go build` all run on SQLite with
 no C toolchain.
+
+#### Backups
+
+`myfamily backup PATH` writes the whole instance to one zip file at `PATH`, with the same
+`DATABASE_URL` / `SQLITE_PATH` as the server, on SQLite or PostgreSQL. The server keeps running
+while it is written: the backup reads one consistent snapshot of the database and changes
+nothing. It never overwrites an existing file. It refuses while `myfamily rebuild` runs, and
+refuses a database it could not copy whole, naming the fix: one whose read model holds values
+the event log lacks (coordinates, EXIDs, brick walls or snapshots an older release kept only
+there) or predates the read model's version stamp, which needs `myfamily rebuild` first; one whose
+tables an older release last shaped, which needs this release's `myfamily serve` started once; or
+one a newer release migrated, which needs that release. The owner can download the same
+file from the Settings page (`GET /api/v1/backup`), which first asks the server whether it can
+(`GET /api/v1/backup/check`), shows each of these refusals with its fix (a 409 response; the
+codes are in the API spec), and otherwise streams the archive straight to disk. A failure
+while the archive is written, such as a full temp disk, comes after that check, so it shows as a
+failed download in the browser rather than on the page.
+
+The archive holds the event log, which includes every media file, and the accounts and settings
+that live outside it: users with their password hashes, tree memberships, site, tree and account
+settings, the auth audit log and the API tokens' hashes. It leaves out the read model, which is
+rebuilt from the log, and sessions, pending invites and password-reset links. A `manifest.json`
+records the event count, the last log position and a SHA-256 for every other entry; the layout
+is in [ADR-010](./docs/adr/010-backup-archive-format.md).
+
+`myfamily verify-backup PATH` checks a backup without a database: it exits 0 if the archive is
+complete and intact, and otherwise non-zero with a message naming the damaged entry.
+
+The archive is not encrypted. It holds the whole tree, living people and private records
+included, and every account's password hash, so store it as carefully as the database itself.
+
+#### Restoring
+
+`myfamily restore PATH` turns a backup archive back into a working instance:
+
+1. Stop every server on the target database. Restore refuses while one runs, as `rebuild` does.
+2. Point `DATABASE_URL` or `SQLITE_PATH` at an empty database: a new SQLite path (the file is
+   created) or a new PostgreSQL database (`CREATE DATABASE myfamily_restored`).
+3. Run `myfamily restore backup.zip`. It verifies the archive first, as `verify-backup` does,
+   loads the event log (every position kept) and the accounts and settings in one transaction,
+   then replays the log into the read model, as `myfamily rebuild` does, and reports the
+   database it restored into and the event count and last log position, which match the
+   archive's. Check the database is the one you meant: with neither variable set, restore uses
+   `./myfamily.db`.
+4. Start `myfamily serve` on the same database.
+
+Restore refuses, and leaves the database as it was, when the archive is damaged or from a newer
+release, when a server holds the database, and when the database already holds events,
+accounts or settings: it never merges a backup into an instance that has data. So a database
+that has completed setup (it holds the owner's account) or holds any tree data is refused, but one
+a server has only started on, with nothing set up or entered, is still empty. An archive from an
+older release restores into a newer one. If the replay in step 3 fails, the log is already
+restored, so a second `restore` refuses; fix the cause and run `myfamily rebuild`, which finishes
+it.
+
+After a restore every account keeps its password and API tokens keep working, but nobody is signed
+in, and pending invites and password-reset links are gone and must be issued again.
+
+**Moving between SQLite and PostgreSQL.** The archive is the same on both, so a backup taken from
+one restores into the other. To move a SQLite instance to PostgreSQL, run
+`SQLITE_PATH=myfamily.db myfamily backup move.zip`, then
+`DATABASE_URL=postgres://... myfamily restore move.zip` against an empty PostgreSQL database, and
+start the server with that `DATABASE_URL`. The reverse works the same way. Times keep
+microseconds on PostgreSQL, so a time SQLite stored to the nanosecond is rounded on the way.
+
+#### Emptying the tree
+
+To start over from a fresh GEDCOM import, the owner can empty the tree from the Settings page
+(`POST /api/v1/tree/empty`, with `{"confirm": "empty tree"}`). It removes every person, family,
+source, citation, note, media file, place, research branch and snapshot, and the history of every
+change, and keeps the accounts, sessions, API tokens and settings. The auth audit log records who
+emptied it and how much the tree held. It cannot be undone, so download a backup first. If a change
+such as an import is still running, it waits for it briefly, then refuses with `tree_busy`.
 
 #### Repairing the read model
 
@@ -382,6 +456,18 @@ read-model schema version, and when it does not match the version the binary nee
 refuses to start and asks for `myfamily rebuild`; it never rebuilds on its own. A database
 created by a version from before this check has no recorded version, so the first `serve` of a
 newer version asks for one rebuild.
+
+#### Upgrading
+
+The tables a rebuild does not re-create (the event log, accounts and settings) change shape
+through numbered migrations. The database records the last one applied, and `serve`, `rebuild`
+and `user` apply any newer ones at startup, logging each by name. A migration that fails changes
+nothing and stops startup with an error naming it. A database written by a newer release is
+refused with a message naming both versions; there is no downgrade, so restore the backup taken
+before the upgrade or run the newer release.
+
+To upgrade: stop every server using the database, back it up with the old release still
+installed, then start the new one.
 
 ## API Endpoints
 
@@ -423,13 +509,19 @@ newer version asks for one rebuild.
 - `POST /api/v1/branches/{id}/merge` - Merge a branch into the mainline
 - `POST /api/v1/branches/{id}/merge/resume` - Finish a merge whose replay onto the mainline was interrupted
 - Most genealogy reads and writes (people, families, sources, citations, notes, media, associations, evidence, search, browse, map, charts, reports, snapshots and person merges) accept an optional `?branch={id}` scope; omit it for the mainline. `openapi.yaml` marks exactly which operations take it
-- `GET /api/v1/map/locations` - Get geographic locations for map
+- `GET /api/v1/map/locations` - Get geographic locations for map. A place's coordinates come from a GEDCOM import (`MAP`/`LATI`/`LONG`) or from the `birth_place_`, `death_place_` and `marriage_place_latitude`/`_longitude` fields of a person or family create or update, in GEDCOM form (`N42.3601`, `W71.0589`): a pair is given together and needs a place name; on update, left out keeps it and `null` clears it, and an update that clears the place name (`null` or `""`) clears its pair too. A person merge that takes a birth or death place from the merged person takes that person's pair with it, even an empty one. Each pair has an origin, returned as `birth_place_coordinates_origin` and the like: `imported`, `manual`, `copied` or `geocoded` (with a `provider` and a `precision` of `full` or `partial`). A write may state it beside a pair; a pair written without one is `manual`, and every pair stored before origins were recorded reads as `imported`. Each map location lists the distinct `origins` of the pairs it groups
+- `PUT /api/v1/places/{id}` - Set or clear a place's display name and coordinate pair (with its origin), once for every record there (`version` from `GET /api/v1/places/{id}`, 0 before any fact is set). A record is mapped at its own pair when both halves are set, otherwise at its place's pair; person, family, life event and attribute reads keep their own pair and add the resolved place (`birth_place_resolved`, `place_resolved` and the like) beside it. Map locations group by place, event type and pair and carry the `place_id`. Place facts are mainline-only and every branch reads them
+- `GET /api/v1/places/unmapped` - The places with records (births, deaths, marriages, life events, attributes) that have no coordinates of their own or on their place, most such records first, each with the distinct pairs other records at the same place carry as `suggestions`, and the place's `version` for setting its pair with `PUT /places/{id}`. Records are at one place when their texts share a place matching key or an alias joins them. Branch-scoped; it writes nothing
+- `PUT /api/v1/places/{id}/alias` - Join a place to another as its alias (`{"target_id": ..., "version": ...}`), so every record under either spelling belongs to the target; `DELETE /api/v1/places/{id}/alias?version=N` separates them. No record's text changes. The place list shows the target with the absorbed places under `aliases`; a `GET` of an absorbed place returns its own facts and `resolves_to`. The Join places screen (`/places/join`) does this for editors
+- `GET /api/v1/geocode?q=...` - Look up candidate coordinates for a place name at the geocoder, when `GEOCODER_ENABLED` is set (editor role): at most 5, each with a `display_name`, decimal-degree `latitude` and `longitude`, the `query` that matched, and the `provider` and the `attribution` its data license requires. No match is 200 with no `items`; 409 `geocoder_disabled` when it is off, 502 `geocoder_error` when the provider fails and 504 `geocoder_timeout` when the lookup queue is busy or the provider does not answer in time. A name is sent once per server run and requests are spaced a second apart; nothing is written. `GET /api/v1/config` reports `geocoder_enabled`
 - `GET /api/v1/search?q=...` - Search persons
-- `POST /api/v1/gedcom/import` - Import GEDCOM file
-- `GET /api/v1/gedcom/export` - Export as GEDCOM (optional `?version=5.5|5.5.1|7.0`; defaults to 5.5, auto-upgraded to 7.0 when the data uses 7.0-only features). When exporting 7.0 external identifiers (EXID) down to 5.5/5.5.1, a FamilySearch ARK identifier on a person is preserved as the `_FSFTID` vendor tag; other external IDs have no 5.5.x equivalent and are reported as data loss.
+- `POST /api/v1/gedcom/import` - Import GEDCOM file. Of several `BIRT`, `DEAT` or `MARR` blocks, the person or family record takes the first dated one that is not negated or bare (with none dated, the first that is not bare); every other one that is not bare is kept as a life event with its date, place, notes and citations. A family with only bare `MARR` blocks (`1 MARR Y`) is still recorded as a marriage
+- `GET /api/v1/gedcom/export` - Export as GEDCOM (optional `?version=5.5|5.5.1|7.0`; defaults to 5.5, auto-upgraded to 7.0 when the data uses 7.0-only features). When exporting 7.0 external identifiers (EXID) down to 5.5/5.5.1, a FamilySearch ARK identifier on a person is preserved as the `_FSFTID` vendor tag; other external IDs have no 5.5.x equivalent and are reported as data loss. Place coordinates are written as standard `MAP`/`LATI`/`LONG`; their origin is left out (no extension tag), so a re-imported pair reads as `imported`. The JSON export keeps it. A record with no pair of its own is exported with its place's pair, and each `PLAC` carries the `FORM` and EXIDs its place took from an import; place EXIDs make the default export 7.0, and a 5.5 export leaves them out.
 - `GET /api/v1/gedcom/export/preview` - Preview an export conversion (optional `?version=`); reports data loss without producing a file
-- `GET /api/v1/export/tree` - Export complete tree as JSON
+- `GET /api/v1/export/tree` - Export complete tree as JSON, with each coordinate pair's origin (`birth_place_origin`, `marriage_place_origin`, and `place_origin` on life events and attributes)
 - `GET /api/v1/export/{persons,families,sources,citations,events,attributes}` - Export one entity type as JSON (default) or CSV (`?format=csv`); for CSV, `?fields=id,given_name,...` picks the columns. Unknown formats or fields return 400. CSV cells beginning with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so spreadsheets show them as text rather than evaluating a formula
+- `GET /api/v1/backup` - Download a backup archive of the whole instance (owner only; see [Backups](#backups))
+- `GET /api/v1/backup/check` - Check that a backup can be made, without writing one: 204, or the 409 refusal the download would give (owner only)
 
 API documentation: http://localhost:8080/api/v1/docs
 

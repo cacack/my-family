@@ -272,6 +272,9 @@ func (s *RollbackService) ComputeRollbackChanges(ctx context.Context, entityType
 
 	// Compute diff: what values from target state differ from current state
 	changes := s.computeStateDiff(currentState.State, targetState.State)
+	if err := keepBackfilledCoordinates(events, targetVersion, changes); err != nil {
+		return nil, err
+	}
 	if mergedSince(events, targetVersion) {
 		keepPrivacyMarks(changes, currentState.State, targetState.State)
 	}
@@ -284,6 +287,43 @@ func (s *RollbackService) ComputeRollbackChanges(ctx context.Context, entityType
 		Changes:        changes,
 		IsRecreation:   isCurrentlyDeleted && !targetState.IsDeleted,
 	}, nil
+}
+
+// keepBackfilledCoordinates stops a rollback to before an entity's backfill
+// from clearing the coordinates it logged. They came from an import before
+// #1225 and were already in the record at the target, only not in its log.
+func keepBackfilledCoordinates(events []repository.StoredEvent, targetVersion int64, changes map[string]any) error {
+	for _, evt := range events {
+		if evt.EventType != "ImportedValuesBackfilled" {
+			continue
+		}
+		if evt.Version <= targetVersion {
+			return nil
+		}
+		decoded, err := evt.DecodeEvent()
+		if err != nil {
+			return fmt.Errorf("decoding backfill: %w", err)
+		}
+		backfilled := map[string]any{}
+		if e, ok := decoded.(domain.ImportedValuesBackfilled); ok && e.EntityType == domain.BackfillPerson {
+			setCoordinateState(backfilled, "birth_place", e.BirthPlaceLat, e.BirthPlaceLong)
+			setCoordinateState(backfilled, "death_place", e.DeathPlaceLat, e.DeathPlaceLong)
+		}
+		for key := range backfilled {
+			if v, ok := changes[key]; !ok || v != nil {
+				continue
+			}
+			delete(changes, key)
+			// A kept pair keeps its origin too, or it would read as imported.
+			if prefix, isLat := strings.CutSuffix(key, "_lat"); isLat {
+				if v, ok := changes[prefix+"_origin"]; ok && v == nil {
+					delete(changes, prefix+"_origin")
+				}
+			}
+		}
+		return nil
+	}
+	return nil
 }
 
 // mergedSince reports whether a person merge comes after the target version.
@@ -361,6 +401,10 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		if e.DeathPlace != "" {
 			state["death_place"] = e.DeathPlace
 		}
+		setCoordinateState(state, "birth_place", e.BirthPlaceLat, e.BirthPlaceLong)
+		setCoordinateState(state, "death_place", e.DeathPlaceLat, e.DeathPlaceLong)
+		setOriginState(state, "birth_place", e.BirthPlaceOrigin)
+		setOriginState(state, "death_place", e.DeathPlaceOrigin)
 		if e.Notes != "" {
 			state["notes"] = e.Notes
 		}
@@ -385,10 +429,15 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		return true, nil
 
 	// A merge is on the survivor's stream and sets the fields it resolved,
-	// the privacy marks among them, as an update would.
+	// the privacy marks among them, as an update would; nil clears a field,
+	// as a coordinate pair the merge took empty from the merged person (#1799).
 	case domain.PersonMerged:
 		for field, value := range e.ResolvedFields {
-			state[field] = normalizeValue(value)
+			if value == nil {
+				delete(state, field)
+			} else {
+				state[field] = normalizeValue(value)
+			}
 		}
 		return false, nil
 
@@ -427,6 +476,8 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		if e.MarriagePlace != "" {
 			state["marriage_place"] = e.MarriagePlace
 		}
+		setCoordinateState(state, "marriage_place", e.MarriagePlaceLat, e.MarriagePlaceLong)
+		setOriginState(state, "marriage_place", e.MarriagePlaceOrigin)
 		return false, nil
 
 	case domain.FamilyUpdated:
@@ -602,6 +653,15 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		}
 		return false, nil
 
+	// A backfill logs a person's imported coordinates, which an update may
+	// since have changed (#1604).
+	case domain.ImportedValuesBackfilled:
+		if e.EntityType == domain.BackfillPerson {
+			setCoordinateState(state, "birth_place", e.BirthPlaceLat, e.BirthPlaceLong)
+			setCoordinateState(state, "death_place", e.DeathPlaceLat, e.DeathPlaceLong)
+		}
+		return false, nil
+
 	case domain.MediaContentAttached:
 		// The attached file is not rolled back: no command removes content.
 		return false, nil
@@ -613,6 +673,31 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		// Unknown event type, skip
 		return false, nil
 	}
+}
+
+// setCoordinateState records a place's coordinate pair under the change keys
+// an update writes (prefix+"_lat", prefix+"_long"), so a rollback restores or
+// clears coordinates as it does any other field (#1604).
+func setCoordinateState(state map[string]any, prefix string, lat, long *string) {
+	for key, v := range map[string]*string{prefix + "_lat": lat, prefix + "_long": long} {
+		if v != nil {
+			state[key] = *v
+		} else {
+			delete(state, key)
+		}
+	}
+}
+
+// setOriginState records the origin a record was created with under the
+// change key an update writes (prefix+"_origin", #1563). None is imported,
+// which an update records as a clear, so it removes the key. A backfill does
+// not set it: its pair is imported unless an update has since said otherwise.
+func setOriginState(state map[string]any, prefix string, origin *domain.CoordinateOrigin) {
+	if origin == nil {
+		delete(state, prefix+"_origin")
+		return
+	}
+	state[prefix+"_origin"] = origin.ChangeValue()
 }
 
 // setCropState records a crop field an imported item was created with (#1584).

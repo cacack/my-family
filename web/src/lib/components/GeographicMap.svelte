@@ -6,6 +6,7 @@
 	import type { Topology, GeometryCollection as TopoGeometryCollection } from 'topojson-specification';
 	import { motionDuration, observeChartResize } from '#lib/utils/chart.js';
 	import PrivacyBadges from './PrivacyBadges.svelte';
+	import { coordinateSourcesText } from '#lib/utils/coordinateOrigin.js';
 	import { getReducedMotion } from '#lib/stores/accessibilitySettings.svelte.js';
 	import { loadWorldAtlas } from '#lib/utils/worldAtlas.js';
 	import {
@@ -83,7 +84,10 @@
 		return worldAtlas;
 	}
 
-	const locationKey = (l: MapLocation) => `${l.place}|${l.event_type}`;
+	// A place can have several pins for one event type: records with a pair of
+	// their own keep it, apart from the place's pair (ADR-009 §9).
+	const locationKey = (l: MapLocation) =>
+		`${l.place_id}|${l.event_type}|${l.latitude}|${l.longitude}`;
 
 	async function select(items: MapLocation[], from: HTMLElement | SVGElement | null) {
 		const same =
@@ -410,6 +414,11 @@
 							{location.count}
 							{location.count === 1 ? 'person' : 'persons'}
 						</p>
+						{#if location.origins?.length}
+							<p class="panel-origins">
+								Coordinates: {coordinateSourcesText(location.origins)}
+							</p>
+						{/if}
 						<ul class="person-list">
 							{#each location.persons as person (person.id)}
 								<li>
@@ -621,6 +630,12 @@
 	.panel-count {
 		margin: 0.5rem 0;
 		font-size: 0.875rem;
+		color: var(--color-text-muted);
+	}
+
+	.panel-origins {
+		margin: 0 0 0.5rem;
+		font-size: 0.8125rem;
 		color: var(--color-text-muted);
 	}
 

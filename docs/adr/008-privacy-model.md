@@ -387,10 +387,17 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | browseSurnames | GET /browse/surnames | Surname index with counts | RM agg | a | Counts exclude protected; a surname with only protected people is absent |
 | getPersonsBySurname | GET /browse/surnames/{surname}/persons | People | RM | a | Protected excluded in the query |
 | browsePlaces | GET /browse/places | Place hierarchy with counts | RM agg | a | Counts exclude protected |
-| getPersonsByPlace | GET /browse/places/{place}/persons | People | RM | a | Protected excluded in the query |
+| getPersonsByPlace | GET /browse/places/{id}/persons | People | RM | a | Protected excluded in the query |
 | browseCemeteries | GET /browse/cemeteries | Cemetery index with counts | RM agg | a | Counts exclude protected |
 | getPersonsByCemetery | GET /browse/cemeteries/{place}/persons | People | RM | a | Protected excluded in the query |
-| getMapLocations | GET /map/locations | Pins with counts and people | RM agg | a | Protected removed from pins, counts recomputed, empty pins dropped |
+| listPlaces | GET /places | Places in use with IDs, names and counts | RM agg | a | A place, its name and its count come only from records shown: protected people and what they own, private families and families with a protected partner are left out in the query (ADR-009 §10) |
+| getPlace | GET /places/{id} | One place in use | RM agg | a | As listPlaces; a place only hidden records name → 404, the same as an ID never in use |
+| listUnmappedPlaces | GET /places/unmapped | Places with records lacking coordinates, with counts and suggested pairs | RM agg | a | As listPlaces: an entry, its count, its spelling and each suggested pair come only from records shown (ADR-009 §10) |
+| updatePlace | PUT /places/{id} | The place after the update | RM agg | a | Editor write; the place it returns is read as getPlace. A person's, family's, life event's or attribute's resolved place carries a place's name and pair only when the place is visible: the decorator returns the facts of visible places only (ADR-009 §10, PL-006) |
+| aliasPlace | PUT /places/{id}/alias | The absorbed place after the alias | RM agg | a | Editor write; the place it returns is read as getPlace. The target lists an absorbed place among its aliases only when a visible record uses it, and a history entry of an alias is dropped unless both places are visible (ADR-009 §10, PL-006) |
+| unaliasPlace | DELETE /places/{id}/alias | The place after the alias is undone | RM agg | a | As aliasPlace |
+| geocodePlace | GET /geocode | Candidate locations for the caller's own place name | geocoder | — | No tree data: it reads nothing in the tree and sends only the name the caller typed to the provider. Editor role, so a viewer or visitor cannot use the server to reach the provider (#1562) |
+| getMapLocations | GET /map/locations | Pins with counts and people | RM agg | a | Protected removed from pins, counts recomputed, empty pins dropped; a place's pair places only the shown records that resolve to it |
 | getBrickWalls | GET /browse/brick-walls | Brick-wall people | RM agg | a | Protected excluded |
 
 ### Sources, citations and templates
@@ -550,6 +557,8 @@ Added after this ADR's date, when #1412 made the table a test (§7).
 |-----------|------|---------|--------|-------|------------------|
 | Every create, update, delete, add, remove, merge, dismiss, restore, brick-wall, close, promote, resolve and batch operation | POST, PUT, PATCH, DELETE | The written record or an empty body | RM | a | Editor or owner only, so nothing is redacted; still wired through the decorator |
 | importGedcom | POST /gedcom/import | Import counts and warnings | — | — | Owner-only |
+| downloadBackup | GET /backup | Backup archive: the raw event log and the tables outside it | EL + accounts | — | Owner-only; unredacted by design, as the whole instance (ADR-010 §7) |
+| checkBackup | GET /backup/check | Whether a backup can be made, and the refusal's fix | — | — | Owner-only; returns no tree data |
 | (not in spec) | POST /gedcom/import/stream | Import progress | — | — | Owner-only; must get a role declaration under ADR-007 |
 | (not in spec) | GET /config, GET /openapi.yaml, GET /docs | Config flags, API description | none | — | No tree data |
 | (not in spec) | POST /demo/reset | Re-seeds demo data | — | — | Demo mode is open mode |

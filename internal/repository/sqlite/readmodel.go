@@ -451,6 +451,47 @@ func (s *ReadModelStore) createTables() error {
 
 		CREATE INDEX IF NOT EXISTS idx_repositories_gedcom_xref ON repositories(gedcom_xref);
 
+		-- Place facts (ADR-009 §2), projected from PlaceUpdated. Main-only
+		-- (PL-005): no branch_id, every branch reads main's facts.
+		CREATE TABLE IF NOT EXISTS places (
+			id TEXT PRIMARY KEY,
+			key TEXT NOT NULL UNIQUE,
+			name TEXT,
+			parent_key TEXT,
+			latitude TEXT,
+			longitude TEXT,
+			coordinates_origin TEXT,
+			version INTEGER NOT NULL,
+			updated_at TEXT NOT NULL
+		);
+
+		-- Place aliases (ADR-009 §3), projected from PlaceAliased and
+		-- PlaceUnaliased: an absorbed key, the target its alias states and the
+		-- key it resolves to. Main-only (PL-005), like places.
+		CREATE TABLE IF NOT EXISTS place_aliases (
+			key TEXT PRIMARY KEY,
+			target_key TEXT NOT NULL,
+			resolved_key TEXT NOT NULL
+		);
+
+		-- Place forms and external IDs (ADR-009 §2, §8), projected from
+		-- PlaceUpdated: a form per part layout (positional key) of a place's
+		-- texts, and its GEDCOM 7.0 EXIDs in order. Main-only (PL-005).
+		CREATE TABLE IF NOT EXISTS place_forms (
+			place_id TEXT NOT NULL,
+			positional_key TEXT NOT NULL,
+			form TEXT NOT NULL,
+			PRIMARY KEY (place_id, positional_key)
+		);
+
+		CREATE TABLE IF NOT EXISTS place_external_ids (
+			place_id TEXT NOT NULL,
+			sequence INTEGER NOT NULL,
+			value TEXT NOT NULL,
+			type TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (place_id, sequence)
+		);
+
 		-- Family external identifiers (GEDCOM 7.0 EXID)
 		CREATE TABLE IF NOT EXISTS family_external_ids (
 			family_id TEXT NOT NULL,
@@ -759,6 +800,22 @@ func (s *ReadModelStore) createTables() error {
 	return nil
 }
 
+// placeKeyColumns are the key columns of the five place-bearing rows: each holds
+// repository.PlaceKey of the place text beside it, NULL when the text has none.
+var placeKeyColumns = []struct{ table, column string }{
+	{"persons", "birth_place_key"},
+	{"persons", "death_place_key"},
+	{"families", "marriage_place_key"},
+	{"life_events", "place_key"},
+	{"attributes", "place_key"},
+}
+
+// placeKey is the value of a place key column for text: its
+// repository.PlaceKey, or NULL when it has none.
+func placeKey(text string) sql.NullString {
+	return nullableString(repository.PlaceKey(text))
+}
+
 // runMigrations applies schema changes for existing databases.
 func (s *ReadModelStore) runMigrations() {
 	// Add research_status column if it doesn't exist (for databases created before this column was added)
@@ -772,6 +829,11 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN death_place_long TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN marriage_place_lat TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN marriage_place_long TEXT`)
+
+	// Add the origin of each coordinate pair (issue #1563); NULL reads as imported
+	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN birth_place_origin TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN death_place_origin TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN marriage_place_origin TEXT`)
 
 	// Add brick wall columns for research tracking (issue #61)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN brick_wall_note TEXT DEFAULT ''`)
@@ -829,6 +891,15 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE attributes ADD COLUMN notes TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE attributes ADD COLUMN type_detail TEXT`)
 
+	// Add the place matching key beside each place text, filled from the text
+	// by repository.PlaceKey on every save (ADR-009 §1, #1733).
+	for _, col := range placeKeyColumns {
+		// #nosec G202 -- table and column come from the fixed placeKeyColumns list, not user input.
+		_, _ = s.db.Exec(`ALTER TABLE ` + col.table + ` ADD COLUMN ` + col.column + ` TEXT`)
+		// #nosec G202 -- table and column come from the fixed placeKeyColumns list, not user input.
+		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_` + col.table + `_` + col.column + ` ON ` + col.table + `(` + col.column + `)`)
+	}
+
 	// Add the NOTEs under a person's GEDCOM NAME (issue #1165).
 	_, _ = s.db.Exec(`ALTER TABLE person_names ADD COLUMN notes TEXT`)
 
@@ -854,6 +925,9 @@ func (s *ReadModelStore) runMigrations() {
 
 	// Add repository_id to sources for ID-based source→repository linkage (issue #525).
 	_, _ = s.db.Exec(`ALTER TABLE sources ADD COLUMN repository_id TEXT`)
+
+	// A place's explicit parent (ADR-009 §4, #1737).
+	_, _ = s.db.Exec(`ALTER TABLE places ADD COLUMN parent_key TEXT`)
 
 	// Branch scoping for the slice entities (ADR-005 / #669), the person/family
 	// facts (#757) and the evidence (#758). Add branch_id + deleted to each table in branchScopedTables. SQLite ALTER TABLE ADD COLUMN has no
@@ -1009,7 +1083,7 @@ func (s *ReadModelStore) migrateBranchColumns() {
 // column. Without the check this would rename the event log's source of truth out
 // from under it. Do not remove it, and do not treat a failed probe as "not legacy".
 func (s *ReadModelStore) renameLegacyEventsTable() error {
-	legacy, err := eventsTableBelongsToReadModel(s.db)
+	legacy, err := eventsTableBelongsToReadModel(context.Background(), s.db)
 	if err != nil {
 		return fmt.Errorf("check whether the events table belongs to the read model: %w", err)
 	}
@@ -1210,28 +1284,6 @@ func personOverlaySubquery(branchID domain.BranchID, privacy repository.Privacy)
 	return sub, []any{branchID.String(), branchID.String(), mainBranchID}
 }
 
-// personOverlayCTE is personOverlaySubquery for a statement that reads the overlay
-// more than once (the birth-place and death-place legs of GetPlaceHierarchy's UNION).
-// Off main it hoists the overlay into a `resolved` CTE, which SQLite materializes
-// because it is referenced more than once, so the ROW_NUMBER pass over the branch's
-// rows plus all of main's runs once per call instead of once per leg.
-//
-// Main keeps the inline subquery (the #669 fast path): its plain indexed branch_id
-// filter flattens into each leg and touches only that leg's column, so a mainline call
-// must not start materializing a CTE it did not before.
-//
-// Returns the WITH head to prefix to the statement's own CTE list, the source to read
-// FROM, the args bound once for the CTE, and the args bound at each FROM reference.
-// Exactly one of cteArgs/legArgs is non-empty, so callers interleave both in
-// statement order.
-func personOverlayCTE(branchID domain.BranchID, privacy repository.Privacy) (withClause, src string, cteArgs, legArgs []any) {
-	sub, args := personOverlaySubquery(branchID, privacy)
-	if branchID.IsMain() {
-		return "WITH ", sub, nil, args
-	}
-	return "WITH resolved AS " + sub + ",\n\t\t\t", "resolved", args, nil
-}
-
 // GetPerson retrieves a person by ID within the branch overlay.
 func (s *ReadModelStore) GetPerson(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.PersonReadModel, error) {
 	// #nosec G202 -- the query is built by factGetQuery from package constants; every value is a bound placeholder
@@ -1290,8 +1342,8 @@ func (s *ReadModelStore) ListPersons(ctx context.Context, opts repository.ListOp
 	// #nosec G201 -- orderColumn and orderDir are validated via switch/if above, not user input
 	query := fmt.Sprintf(`
 		SELECT id, given_name, surname, full_name, gender,
-			   birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long,
-			   death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long,
+			   birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long, birth_place_origin,
+			   death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long, death_place_origin,
 			   notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status, brick_wall_note, brick_wall_since, brick_wall_resolved_at,
 			   restriction, living_override, death_evidence, living_ref_date,
 			   version, updated_at
@@ -1427,8 +1479,8 @@ func searchPersonsLikeSQL(opts repository.SearchOptions) (string, []any) {
 
 	sb.WriteString(`
 		SELECT p.id, p.given_name, p.surname, p.full_name, p.gender,
-			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long,
-			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long,
+			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long, p.birth_place_origin,
+			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long, p.death_place_origin,
 			   p.notes, p.birth_notes, p.death_notes, p.birth_type_detail, p.death_type_detail, p.research_status, p.brick_wall_note, p.brick_wall_since, p.brick_wall_resolved_at,
 			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date,
 			   p.version, p.updated_at
@@ -1865,8 +1917,8 @@ func (s *ReadModelStore) searchPersonsFiltersOnly(ctx context.Context, opts repo
 
 	sb.WriteString(`
 		SELECT p.id, p.given_name, p.surname, p.full_name, p.gender,
-			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long,
-			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long,
+			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long, p.birth_place_origin,
+			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long, p.death_place_origin,
 			   p.notes, p.birth_notes, p.death_notes, p.birth_type_detail, p.death_type_detail, p.research_status, p.brick_wall_note, p.brick_wall_since, p.brick_wall_resolved_at,
 			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date,
 			   p.version, p.updated_at
@@ -2044,12 +2096,13 @@ func (s *ReadModelStore) SavePerson(ctx context.Context, branchID domain.BranchI
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO persons (id, given_name, surname, gender, birth_date_raw, birth_date_sort, birth_place,
-							 birth_place_lat, birth_place_long, death_date_raw, death_date_sort, death_place,
-							 death_place_lat, death_place_long, notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status,
+							 birth_place_lat, birth_place_long, birth_place_origin, death_date_raw, death_date_sort, death_place,
+							 death_place_lat, death_place_long, death_place_origin, notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status,
 							 brick_wall_note, brick_wall_since, brick_wall_resolved_at,
 							 restriction, living_override, death_evidence, living_ref_date,
+							 birth_place_key, death_place_key,
 							 version, updated_at, branch_id, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT(id, branch_id) DO UPDATE SET
 			given_name = excluded.given_name,
 			surname = excluded.surname,
@@ -2059,11 +2112,13 @@ func (s *ReadModelStore) SavePerson(ctx context.Context, branchID domain.BranchI
 			birth_place = excluded.birth_place,
 			birth_place_lat = excluded.birth_place_lat,
 			birth_place_long = excluded.birth_place_long,
+			birth_place_origin = excluded.birth_place_origin,
 			death_date_raw = excluded.death_date_raw,
 			death_date_sort = excluded.death_date_sort,
 			death_place = excluded.death_place,
 			death_place_lat = excluded.death_place_lat,
 			death_place_long = excluded.death_place_long,
+			death_place_origin = excluded.death_place_origin,
 			notes = excluded.notes,
 			birth_notes = excluded.birth_notes,
 			death_notes = excluded.death_notes,
@@ -2077,16 +2132,21 @@ func (s *ReadModelStore) SavePerson(ctx context.Context, branchID domain.BranchI
 			living_override = excluded.living_override,
 			death_evidence = excluded.death_evidence,
 			living_ref_date = excluded.living_ref_date,
+			birth_place_key = excluded.birth_place_key,
+			death_place_key = excluded.death_place_key,
 			version = excluded.version,
 			updated_at = excluded.updated_at,
 			deleted = 0
 	`, person.ID.String(), person.GivenName, person.Surname, string(person.Gender),
 		person.BirthDateRaw, birthDateSort, person.BirthPlace, birthPlaceLat, birthPlaceLong,
+		nullableString(repository.MarshalCoordinateOrigin(person.BirthPlaceOrigin)),
 		person.DeathDateRaw, deathDateSort, person.DeathPlace, deathPlaceLat, deathPlaceLong,
+		nullableString(repository.MarshalCoordinateOrigin(person.DeathPlaceOrigin)),
 		person.Notes, person.BirthNotes, person.DeathNotes, person.BirthTypeDetail, person.DeathTypeDetail,
 		string(person.ResearchStatus),
 		person.BrickWallNote, brickWallSince, brickWallResolvedAt,
 		string(person.Restriction), string(person.LivingOverride), person.DeathEvidence, livingRefDate,
+		placeKey(person.BirthPlace), placeKey(person.DeathPlace),
 		person.Version, formatTimestamp(person.UpdatedAt), branchID.String())
 
 	return err
@@ -2858,9 +2918,9 @@ func (s *ReadModelStore) SaveFamily(ctx context.Context, branchID domain.BranchI
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO families (id, partner1_id, partner2_id,
 							  relationship_type, marriage_date_raw, marriage_date_sort, marriage_place,
-							  marriage_place_lat, marriage_place_long, marriage_notes, marriage_type_detail, notes, restriction,
-							  child_count, version, updated_at, branch_id, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+							  marriage_place_lat, marriage_place_long, marriage_place_origin, marriage_notes, marriage_type_detail, notes, restriction,
+							  marriage_place_key, child_count, version, updated_at, branch_id, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT(id, branch_id) DO UPDATE SET
 			partner1_id = excluded.partner1_id,
 			partner2_id = excluded.partner2_id,
@@ -2870,10 +2930,12 @@ func (s *ReadModelStore) SaveFamily(ctx context.Context, branchID domain.BranchI
 			marriage_place = excluded.marriage_place,
 			marriage_place_lat = excluded.marriage_place_lat,
 			marriage_place_long = excluded.marriage_place_long,
+			marriage_place_origin = excluded.marriage_place_origin,
 			marriage_notes = excluded.marriage_notes,
 			marriage_type_detail = excluded.marriage_type_detail,
 			notes = excluded.notes,
 			restriction = excluded.restriction,
+			marriage_place_key = excluded.marriage_place_key,
 			child_count = excluded.child_count,
 			version = excluded.version,
 			updated_at = excluded.updated_at,
@@ -2881,8 +2943,8 @@ func (s *ReadModelStore) SaveFamily(ctx context.Context, branchID domain.BranchI
 	`, family.ID.String(),
 		partner1ID, partner2ID,
 		string(family.RelationshipType), family.MarriageDateRaw, marriageDateSort, family.MarriagePlace,
-		marriagePlaceLat, marriagePlaceLong, family.MarriageNotes, family.MarriageTypeDetail, family.Notes, string(family.Restriction),
-		family.ChildCount, family.Version, formatTimestamp(family.UpdatedAt), branchID.String())
+		marriagePlaceLat, marriagePlaceLong, nullableString(repository.MarshalCoordinateOrigin(family.MarriagePlaceOrigin)), family.MarriageNotes, family.MarriageTypeDetail, family.Notes, string(family.Restriction),
+		placeKey(family.MarriagePlace), family.ChildCount, family.Version, formatTimestamp(family.UpdatedAt), branchID.String())
 
 	return err
 }
@@ -3023,8 +3085,8 @@ func (s *ReadModelStore) GetChildrenOfFamily(ctx context.Context, branchID domai
 	// #nosec G201 G202 -- personOverlay is a fixed internal subquery, not user input.
 	query := `
 		SELECT p.id, p.given_name, p.surname, p.full_name, p.gender,
-			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long,
-			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long,
+			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long, p.birth_place_origin,
+			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long, p.death_place_origin,
 			   p.notes, p.birth_notes, p.death_notes, p.birth_type_detail, p.death_type_detail, p.research_status, p.brick_wall_note, p.brick_wall_since, p.brick_wall_resolved_at,
 			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date,
 			   p.version, p.updated_at
@@ -3065,7 +3127,7 @@ func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.Bra
 	query := `
 		SELECT f.id, f.partner1_id, f.partner2_id,
 			   f.relationship_type, f.marriage_date_raw, f.marriage_date_sort, f.marriage_place,
-			   f.marriage_place_lat, f.marriage_place_long, f.marriage_notes, f.marriage_type_detail, f.notes, f.restriction,
+			   f.marriage_place_lat, f.marriage_place_long, f.marriage_place_origin, f.marriage_notes, f.marriage_type_detail, f.notes, f.restriction,
 			   f.child_count, f.version, f.updated_at
 		FROM ` + familyOverlay + ` f
 		JOIN (
@@ -3263,6 +3325,7 @@ func scanPerson(row rowScanner, extra ...any) (*repository.PersonReadModel, erro
 		birthPlaceLat, birthPlaceLong                   sql.NullString
 		deathDateRaw, deathDateSort, deathPlace, notes  sql.NullString
 		deathPlaceLat, deathPlaceLong                   sql.NullString
+		birthPlaceOrigin, deathPlaceOrigin              []byte
 		birthNotes, deathNotes                          sql.NullString
 		birthTypeDetail, deathTypeDetail                sql.NullString
 		researchStatus                                  sql.NullString
@@ -3275,8 +3338,8 @@ func scanPerson(row rowScanner, extra ...any) (*repository.PersonReadModel, erro
 	)
 
 	dest := []any{&idStr, &givenName, &surname, &fullName, &gender,
-		&birthDateRaw, &birthDateSort, &birthPlace, &birthPlaceLat, &birthPlaceLong,
-		&deathDateRaw, &deathDateSort, &deathPlace, &deathPlaceLat, &deathPlaceLong,
+		&birthDateRaw, &birthDateSort, &birthPlace, &birthPlaceLat, &birthPlaceLong, &birthPlaceOrigin,
+		&deathDateRaw, &deathDateSort, &deathPlace, &deathPlaceLat, &deathPlaceLong, &deathPlaceOrigin,
 		&notes, &birthNotes, &deathNotes, &birthTypeDetail, &deathTypeDetail, &researchStatus, &brickWallNote, &brickWallSince, &brickWallResolvedAt,
 		&restriction, &livingOverride, &deathEvidence, &livingRefDate,
 		&version, &updatedAt}
@@ -3318,6 +3381,8 @@ func scanPerson(row rowScanner, extra ...any) (*repository.PersonReadModel, erro
 	p.BirthPlaceLong = nonEmptyStringPtr(birthPlaceLong)
 	p.DeathPlaceLat = nonEmptyStringPtr(deathPlaceLat)
 	p.DeathPlaceLong = nonEmptyStringPtr(deathPlaceLong)
+	p.BirthPlaceOrigin = repository.UnmarshalCoordinateOrigin(birthPlaceOrigin, "persons", "birth_place_origin", id)
+	p.DeathPlaceOrigin = repository.UnmarshalCoordinateOrigin(deathPlaceOrigin, "persons", "death_place_origin", id)
 
 	// An unparseable date column leaves its field unset, as for NULL.
 	p.BirthDateSort, _ = parseNullableSortDate(birthDateSort)
@@ -3343,6 +3408,7 @@ func scanFamily(row rowScanner) (*repository.FamilyReadModel, error) {
 		relType, marriageDateRaw, marriageDateSort, marriagePlace sql.NullString
 		marriagePlaceLat, marriagePlaceLong, marriageNotes        sql.NullString
 		marriageTypeDetail, notes, restriction                    sql.NullString
+		marriagePlaceOrigin                                       []byte
 		childCount                                                int
 		version                                                   int64
 		updatedAt                                                 string
@@ -3350,7 +3416,7 @@ func scanFamily(row rowScanner) (*repository.FamilyReadModel, error) {
 
 	err := row.Scan(&idStr, &partner1ID, &partner2ID,
 		&relType, &marriageDateRaw, &marriageDateSort, &marriagePlace,
-		&marriagePlaceLat, &marriagePlaceLong, &marriageNotes, &marriageTypeDetail, &notes, &restriction,
+		&marriagePlaceLat, &marriagePlaceLong, &marriagePlaceOrigin, &marriageNotes, &marriageTypeDetail, &notes, &restriction,
 		&childCount, &version, &updatedAt)
 
 	if err == sql.ErrNoRows {
@@ -3394,6 +3460,7 @@ func scanFamily(row rowScanner) (*repository.FamilyReadModel, error) {
 	if marriagePlaceLong.Valid && marriagePlaceLong.String != "" {
 		f.MarriagePlaceLong = &marriagePlaceLong.String
 	}
+	f.MarriagePlaceOrigin = repository.UnmarshalCoordinateOrigin(marriagePlaceOrigin, "families", "marriage_place_origin", id)
 	if t, err := parseTimestamp(updatedAt); err == nil {
 		f.UpdatedAt = t
 	}
@@ -4130,8 +4197,8 @@ func (s *ReadModelStore) SaveEvent(ctx context.Context, branchID domain.BranchID
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO life_events (id, branch_id, owner_type, owner_id, fact_type, date_raw, date_sort,
 		                    place, place_lat, place_long, address, description, cause,
-		                    age, research_status, is_negated, notes, type_detail, version, created_at, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		                    age, research_status, is_negated, notes, type_detail, place_key, version, created_at, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			owner_type = excluded.owner_type,
 			owner_id = excluded.owner_id,
@@ -4149,11 +4216,12 @@ func (s *ReadModelStore) SaveEvent(ctx context.Context, branchID domain.BranchID
 			is_negated = excluded.is_negated,
 			notes = excluded.notes,
 			type_detail = excluded.type_detail,
+			place_key = excluded.place_key,
 			version = excluded.version,
 			deleted = 0
 	`, event.ID.String(), branchID.String(), event.OwnerType, event.OwnerID.String(), string(event.FactType),
 		event.DateRaw, dateSort, event.Place, placeLat, placeLong, addressJSON,
-		description, cause, age, researchStatus, event.IsNegated, event.Notes, event.TypeDetail, event.Version,
+		description, cause, age, researchStatus, event.IsNegated, event.Notes, event.TypeDetail, placeKey(event.Place), event.Version,
 		formatTimestamp(event.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("save event: %w", err)
@@ -4257,8 +4325,8 @@ func (s *ReadModelStore) SaveAttribute(ctx context.Context, branchID domain.Bran
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO attributes (id, branch_id, person_id, fact_type, value, date_raw, date_sort, place,
-		                        place_lat, place_long, notes, type_detail, version, created_at, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		                        place_lat, place_long, notes, type_detail, place_key, version, created_at, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			person_id = excluded.person_id,
 			fact_type = excluded.fact_type,
@@ -4270,11 +4338,12 @@ func (s *ReadModelStore) SaveAttribute(ctx context.Context, branchID domain.Bran
 			place_long = excluded.place_long,
 			notes = excluded.notes,
 			type_detail = excluded.type_detail,
+			place_key = excluded.place_key,
 			version = excluded.version,
 			deleted = 0
 	`, attribute.ID.String(), branchID.String(), attribute.PersonID.String(), string(attribute.FactType),
 		attribute.Value, attribute.DateRaw, dateSort, attribute.Place,
-		placeLat, placeLong, attribute.Notes, attribute.TypeDetail,
+		placeLat, placeLong, attribute.Notes, attribute.TypeDetail, placeKey(attribute.Place),
 		attribute.Version, formatTimestamp(attribute.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("save attribute: %w", err)
@@ -5150,8 +5219,8 @@ func (s *ReadModelStore) GetPersonsBySurname(ctx context.Context, surname string
 	// #nosec G202 -- overlay is one of two constant subquery literals returned by personOverlaySubquery; every value is a bound ? placeholder
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, given_name, surname, full_name, gender,
-			   birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long,
-			   death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long,
+			   birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long, birth_place_origin,
+			   death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long, death_place_origin,
 			   notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status, brick_wall_note, brick_wall_since, brick_wall_resolved_at,
 			   restriction, living_override, death_evidence, living_ref_date,
 			   version, updated_at
@@ -5177,161 +5246,409 @@ func (s *ReadModelStore) GetPersonsBySurname(ctx context.Context, surname string
 	return persons, total, rows.Err()
 }
 
-// GetPlaceHierarchy returns places at a given level in the hierarchy.
-// Places are parsed from comma-separated strings like "City, County, State, Country"
-// working from right to left (Country is top level).
-// Scoped to the branch overlay (ADR-005 / #756): the birth-place and death-place
-// legs of each UNION both read the overlay, so a branch sees its own places and
-// tombstoned persons contribute none.
-func (s *ReadModelStore) GetPlaceHierarchy(ctx context.Context, branchID domain.BranchID, parent string, privacy repository.Privacy) ([]repository.PlaceEntry, error) {
-	var rows *sql.Rows
-	var err error
-
-	withClause, src, cteArgs, legArgs := personOverlayCTE(branchID, privacy)
-
-	if parent == "" {
-		// Top-level: get unique countries/top-level places (rightmost part after last comma).
-		// Places are normalized first, so blank parts never form a level (#925).
-		// SQLite has no reverse split: RTRIM(norm, <every non-comma char>) strips back to
-		// the last comma, so the SUBSTR after that prefix is the last part (or the whole
-		// place when it has no comma). The child level uses the same idiom.
-		// Args in statement order: the CTE's binds (off main), then each leg's own
-		// overlay binds (main only, where the subquery is still inlined per leg).
-		args := append(append([]any{}, cteArgs...), legArgs...)
-		args = append(args, legArgs...)
-		// #nosec G202 -- withClause/src are built from the constant literals returned by personOverlayCTE; every value is a bound ? placeholder
-		rows, err = s.db.QueryContext(ctx, `
-			`+withClause+`all_places AS (
-				SELECT DISTINCT birth_place as place FROM `+src+` WHERE birth_place != '' AND birth_place IS NOT NULL
-				UNION
-				SELECT DISTINCT death_place as place FROM `+src+` WHERE death_place != '' AND death_place IS NOT NULL
-			),
-			normalized AS (
-				SELECT place, `+placeNormFunc+`(place) as norm FROM all_places
-			),
-			parsed AS (
-				SELECT
-					place,
-					norm,
-					SUBSTR(norm, LENGTH(RTRIM(norm, REPLACE(norm, ',', ''))) + 1) as top_level
-				FROM normalized
-			)
-			SELECT
-				top_level as place_name,
-				top_level as full_name,
-				COUNT(DISTINCT place) as count,
-				CASE
-					WHEN COUNT(DISTINCT place) > COUNT(DISTINCT CASE WHEN norm = top_level THEN place END)
-					THEN 1
-					ELSE 0
-				END as has_children
-			FROM parsed
-			WHERE top_level != ''
-			GROUP BY top_level
-			ORDER BY top_level ASC
-		`, args...)
-	} else {
-		// Child level: places whose last parts are parent's parts. parent is a
-		// full_name built with ", " while GEDCOM places may omit the space or carry
-		// blank parts, so both sides compare normalized (repository.NormalizePlace). Args in statement order: the
-		// CTE's binds (off main), each leg's own overlay binds (main only), then
-		// the two parent binds.
-		args := append(append([]any{}, cteArgs...), legArgs...)
-		args = append(args, legArgs...)
-		args = append(args, parent, parent)
-		// #nosec G202 -- withClause/src are built from the constant literals returned by personOverlayCTE; every value is a bound ? placeholder
-		rows, err = s.db.QueryContext(ctx, `
-			`+withClause+`all_places AS (
-				SELECT DISTINCT birth_place as place FROM `+src+` WHERE birth_place != '' AND birth_place IS NOT NULL
-				UNION
-				SELECT DISTINCT death_place as place FROM `+src+` WHERE death_place != '' AND death_place IS NOT NULL
-			),
-			normalized AS (
-				SELECT
-					place,
-					`+placeNormFunc+`(place) as norm,
-					`+placeNormFunc+`(?) as norm_parent
-				FROM all_places
-			),
-			parsed AS (
-				SELECT
-					place,
-					TRIM(SUBSTR(norm, 1, LENGTH(norm) - LENGTH(norm_parent) - 1)) as remainder
-				FROM normalized
-				WHERE SUBSTR(norm, -LENGTH(norm_parent) - 1) = ',' || norm_parent
-			),
-			next_level AS (
-				SELECT
-					place,
-					remainder,
-					TRIM(SUBSTR(remainder, LENGTH(RTRIM(remainder, REPLACE(remainder, ',', ''))) + 1)) as level_name
-				FROM parsed
-			)
-			SELECT
-				level_name as place_name,
-				level_name || ', ' || ? as full_name,
-				COUNT(DISTINCT place) as count,
-				CASE
-					WHEN COUNT(DISTINCT place) > COUNT(DISTINCT CASE WHEN remainder = level_name THEN place END)
-					THEN 1
-					ELSE 0
-				END as has_children
-			FROM next_level
-			WHERE level_name != ''
-			GROUP BY level_name
-			ORDER BY level_name ASC
-		`, args...)
+// GetPlaceHierarchy returns the places directly under parent in the
+// repository.PlaceTree of the birth and death places within the branch
+// overlay (ADR-005, ADR-009 §4), as on every store.
+func (s *ReadModelStore) GetPlaceHierarchy(ctx context.Context, branchID domain.BranchID, parent uuid.UUID, privacy repository.Privacy) (*repository.PlaceLevel, error) {
+	tree, err := s.placeTree(ctx, branchID, privacy)
+	if err != nil {
+		return nil, err
 	}
+	level, _ := tree.Level(parent)
+	return &level, nil
+}
+
+// placeTree builds the repository.PlaceTree of the birth and death places
+// within the branch overlay that privacy shows, in three queries: people are
+// counted per distinct pair of birth and death key and spelling, and explicit
+// parents and aliases are each loaded whole. The people read the overlay
+// (ADR-005 / #756), so a branch sees its own places and tombstoned persons
+// contribute none.
+func (s *ReadModelStore) placeTree(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) (*repository.PlaceTree, error) {
+	overlay, args := personOverlaySubquery(branchID, privacy)
+	// #nosec G202 -- overlay is built from package constants; every value is a bound ? placeholder
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT COALESCE(birth_place_key, ''), COALESCE(birth_place, ''),
+			   COALESCE(death_place_key, ''), COALESCE(death_place, ''), COUNT(*)
+		FROM `+overlay+`
+		WHERE birth_place_key IS NOT NULL OR death_place_key IS NOT NULL
+		GROUP BY 1, 2, 3, 4
+	`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query place hierarchy: %w", err)
 	}
 	defer rows.Close()
 
-	var places []repository.PlaceEntry
+	var people []repository.PersonPlaces
 	for rows.Next() {
-		var entry repository.PlaceEntry
-		var hasChildrenInt int
-		if err := rows.Scan(&entry.Name, &entry.FullName, &entry.Count, &hasChildrenInt); err != nil {
-			return nil, fmt.Errorf("scan place entry: %w", err)
+		var p repository.PersonPlaces
+		if err := rows.Scan(&p.BirthKey, &p.BirthText, &p.DeathKey, &p.DeathText, &p.Count); err != nil {
+			return nil, fmt.Errorf("scan person places: %w", err)
 		}
-		entry.HasChildren = hasChildrenInt == 1
-		places = append(places, entry)
+		people = append(people, p)
 	}
-
-	return places, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	facts, err := s.ListPlaceFacts(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	aliases, err := s.ListPlaceAliases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return repository.BuildPlaceTree(people, facts, repository.PlaceAliasesByKey(aliases)), nil
 }
 
-// GetPersonsByPlace returns persons associated with a place within the branch
-// overlay carried on opts.BranchID (ADR-005 / #756).
-func (s *ReadModelStore) GetPersonsByPlace(ctx context.Context, place string, opts repository.ListOptions) ([]repository.PersonReadModel, int, error) {
-	overlay, overlayArgs := personOverlaySubquery(opts.BranchID, opts.Privacy)
+// ListPlaces returns the places in use within the branch overlay, built by
+// repository.Places from placeUses, as on every store.
+func (s *ReadModelStore) ListPlaces(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) ([]repository.PlaceReadModel, error) {
+	uses, facts, aliases, err := s.placeUsesAndFacts(ctx, branchID, privacy)
+	if err != nil {
+		return nil, err
+	}
+	return repository.Places(uses, facts, aliases, privacy), nil
+}
 
-	// Count total - match place at any position in birth_place or death_place.
-	// place is usually a GetPlaceHierarchy full_name (parts joined with ", "), so
-	// both sides compare normalized (repository.NormalizePlace) as the hierarchy does.
+// ListUnmappedPlaces returns the no-coordinates worklist, built by
+// repository.UnmappedPlaces from placeUses, as on every store.
+func (s *ReadModelStore) ListUnmappedPlaces(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) ([]repository.UnmappedPlace, error) {
+	uses, facts, aliases, err := s.placeUsesAndFacts(ctx, branchID, privacy)
+	if err != nil {
+		return nil, err
+	}
+	return repository.UnmappedPlaces(uses, facts, aliases), nil
+}
+
+// placeUsesAndFacts reads placeUses with the place facts and aliases.
+func (s *ReadModelStore) placeUsesAndFacts(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) ([]repository.PlaceUse, []repository.PlaceFactsReadModel, repository.PlaceAliases, error) {
+	uses, err := s.placeUses(ctx, branchID, privacy)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	facts, err := s.ListPlaceFacts(ctx, branchID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	aliases, err := s.ListPlaceAliases(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return uses, facts, repository.PlaceAliasesByKey(aliases), nil
+}
+
+// placeUses counts each place text of the five place-bearing rows the overlay
+// and privacy show, per distinct key, spelling and own pair. When privacy
+// hides anything, a family's marriage place counts only when the family is
+// not private and each partner is a shown person, and a life event or
+// attribute only when its owner is shown (ADR-008 §3); otherwise every row
+// counts, as the decorator passes everything through.
+func (s *ReadModelStore) placeUses(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) ([]repository.PlaceUse, error) {
+	persons, args := personOverlaySubquery(branchID, privacy)
+	families, familyArgs := familyOverlaySubquery(branchID)
+	events, eventArgs := factOverlaySubquery("life_events", "", nil, branchID)
+	attributes, attributeArgs := factOverlaySubquery("attributes", "", nil, branchID)
+	args = append(append(append(args, familyArgs...), eventArgs...), attributeArgs...)
+
+	shownFamily, shownEventOwner, shownAttributeOwner := "", "", ""
+	if !privacy.SeesAll() {
+		shownFamily = recordPrivacySQL(privacy) +
+			" AND (partner1_id IS NULL OR partner1_id IN (SELECT id FROM shown_persons))" +
+			" AND (partner2_id IS NULL OR partner2_id IN (SELECT id FROM shown_persons))"
+		shownEventOwner = " AND ((owner_type = 'person' AND owner_id IN (SELECT id FROM shown_persons))" +
+			" OR (owner_type = 'family' AND owner_id IN (SELECT id FROM shown_families)))"
+		shownAttributeOwner = " AND person_id IN (SELECT id FROM shown_persons)"
+	}
+
+	// #nosec G202 -- the overlays and conditions are built from package constants; every value is a bound ? placeholder
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	rows, err := s.db.QueryContext(ctx, `
+		WITH shown_persons AS (
+			SELECT id, birth_place_key, birth_place, birth_place_lat, birth_place_long,
+				death_place_key, death_place, death_place_lat, death_place_long FROM `+persons+`),
+		shown_families AS (
+			SELECT id, marriage_place_key, marriage_place, marriage_place_lat, marriage_place_long
+			FROM `+families+` WHERE 1 = 1`+shownFamily+`),
+		uses AS (
+			SELECT birth_place_key AS place_key, birth_place AS place, birth_place_lat AS lat, birth_place_long AS long
+			FROM shown_persons WHERE birth_place_key IS NOT NULL
+			UNION ALL
+			SELECT death_place_key, death_place, death_place_lat, death_place_long FROM shown_persons WHERE death_place_key IS NOT NULL
+			UNION ALL
+			SELECT marriage_place_key, marriage_place, marriage_place_lat, marriage_place_long FROM shown_families WHERE marriage_place_key IS NOT NULL
+			UNION ALL
+			SELECT place_key, place, place_lat, place_long FROM `+events+` WHERE place_key IS NOT NULL`+shownEventOwner+`
+			UNION ALL
+			SELECT place_key, place, place_lat, place_long FROM `+attributes+` WHERE place_key IS NOT NULL`+shownAttributeOwner+`
+		)
+		SELECT place_key, place, lat, long, COUNT(*) FROM uses GROUP BY place_key, place, lat, long
+	`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query places: %w", err)
+	}
+	defer rows.Close()
+
+	var uses []repository.PlaceUse
+	for rows.Next() {
+		var u repository.PlaceUse
+		var lat, long sql.NullString
+		if err := rows.Scan(&u.Key, &u.Text, &lat, &long, &u.Count); err != nil {
+			return nil, fmt.Errorf("scan place use: %w", err)
+		}
+		u.Latitude, u.Longitude = nonEmptyStringPtr(lat), nonEmptyStringPtr(long)
+		uses = append(uses, u)
+	}
+	return uses, rows.Err()
+}
+
+// SavePlaceFacts inserts or replaces a place's facts (main-only, PL-005).
+func (s *ReadModelStore) SavePlaceFacts(ctx context.Context, facts *repository.PlaceFactsReadModel) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO places (id, key, name, parent_key, latitude, longitude, coordinates_origin, version, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET
+			key = excluded.key,
+			name = excluded.name,
+			parent_key = excluded.parent_key,
+			latitude = excluded.latitude,
+			longitude = excluded.longitude,
+			coordinates_origin = excluded.coordinates_origin,
+			version = excluded.version,
+			updated_at = excluded.updated_at
+	`, facts.ID.String(), facts.Key, nullableString(facts.Name), nullableString(facts.ParentKey),
+		nullableStringPtr(facts.Latitude), nullableStringPtr(facts.Longitude),
+		nullableString(repository.MarshalCoordinateOrigin(facts.Origin)),
+		facts.Version, formatTimestamp(facts.UpdatedAt))
+	if err != nil {
+		return fmt.Errorf("save place facts: %w", err)
+	}
+	return nil
+}
+
+// placeFactsColumns are the columns scanPlaceFacts reads, in order.
+const placeFactsColumns = `id, key, name, parent_key, latitude, longitude, coordinates_origin, version, updated_at`
+
+// scanPlaceFacts scans one places row.
+func scanPlaceFacts(row interface{ Scan(...any) error }) (*repository.PlaceFactsReadModel, error) {
+	var id, updatedAt string
+	var name, parentKey, lat, long sql.NullString
+	var originJSON []byte
+	f := &repository.PlaceFactsReadModel{}
+	if err := row.Scan(&id, &f.Key, &name, &parentKey, &lat, &long, &originJSON, &f.Version, &updatedAt); err != nil {
+		return nil, err
+	}
+	var err error
+	if f.ID, err = uuid.Parse(id); err != nil {
+		return nil, fmt.Errorf("parse place id: %w", err)
+	}
+	f.Name, f.ParentKey = name.String, parentKey.String
+	f.Latitude, f.Longitude = nonEmptyStringPtr(lat), nonEmptyStringPtr(long)
+	f.Origin = repository.UnmarshalCoordinateOrigin(originJSON, "places", "coordinates_origin", f.ID)
+	f.UpdatedAt, _ = parseTimestamp(updatedAt)
+	return f, nil
+}
+
+// GetPlaceFacts returns the facts of the place with id, or nil.
+func (s *ReadModelStore) GetPlaceFacts(ctx context.Context, id uuid.UUID) (*repository.PlaceFactsReadModel, error) {
+	f, err := scanPlaceFacts(s.db.QueryRowContext(ctx, `SELECT `+placeFactsColumns+` FROM places WHERE id = ?`, id.String()))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get place facts: %w", err)
+	}
+	return f, nil
+}
+
+// ListPlaceFacts returns the facts of every place that has any, by key; they
+// are main's on every branch (PL-005).
+func (s *ReadModelStore) ListPlaceFacts(ctx context.Context, _ domain.BranchID) ([]repository.PlaceFactsReadModel, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+placeFactsColumns+` FROM places ORDER BY key`)
+	if err != nil {
+		return nil, fmt.Errorf("list place facts: %w", err)
+	}
+	defer rows.Close()
+	var facts []repository.PlaceFactsReadModel
+	for rows.Next() {
+		f, err := scanPlaceFacts(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan place facts: %w", err)
+		}
+		facts = append(facts, *f)
+	}
+	return facts, rows.Err()
+}
+
+// ListPlaceAliases returns every row of place_aliases, by key.
+func (s *ReadModelStore) ListPlaceAliases(ctx context.Context) ([]repository.PlaceAliasReadModel, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, target_key, resolved_key FROM place_aliases ORDER BY key`)
+	if err != nil {
+		return nil, fmt.Errorf("list place aliases: %w", err)
+	}
+	defer rows.Close()
+	var aliases []repository.PlaceAliasReadModel
+	for rows.Next() {
+		var a repository.PlaceAliasReadModel
+		if err := rows.Scan(&a.Key, &a.TargetKey, &a.ResolvedKey); err != nil {
+			return nil, fmt.Errorf("scan place alias: %w", err)
+		}
+		aliases = append(aliases, a)
+	}
+	return aliases, rows.Err()
+}
+
+// ReplacePlaceAliases replaces every row of place_aliases in one transaction
+// (main-only, PL-005).
+func (s *ReadModelStore) ReplacePlaceAliases(ctx context.Context, aliases []repository.PlaceAliasReadModel) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin replace place aliases: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM place_aliases`); err != nil {
+		return fmt.Errorf("clear place aliases: %w", err)
+	}
+	for _, a := range aliases {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO place_aliases (key, target_key, resolved_key) VALUES (?, ?, ?)`,
+			a.Key, a.TargetKey, a.ResolvedKey); err != nil {
+			return fmt.Errorf("save place alias: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// ReplacePlaceForms replaces a place's forms in one transaction (main-only,
+// PL-005).
+func (s *ReadModelStore) ReplacePlaceForms(ctx context.Context, placeID uuid.UUID, forms []repository.PlaceFormReadModel) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin replace place forms: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM place_forms WHERE place_id = ?`, placeID.String()); err != nil {
+		return fmt.Errorf("clear place forms: %w", err)
+	}
+	for _, f := range forms {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO place_forms (place_id, positional_key, form) VALUES (?, ?, ?)`,
+			placeID.String(), f.PositionalKey, f.Form); err != nil {
+			return fmt.Errorf("save place form: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// ListPlaceForms returns every place's forms, keyed by place ID, each place's
+// by positional key.
+func (s *ReadModelStore) ListPlaceForms(ctx context.Context) (map[uuid.UUID][]repository.PlaceFormReadModel, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT place_id, positional_key, form FROM place_forms ORDER BY place_id, positional_key`)
+	if err != nil {
+		return nil, fmt.Errorf("list place forms: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := make(map[uuid.UUID][]repository.PlaceFormReadModel)
+	for rows.Next() {
+		var (
+			idStr string
+			f     repository.PlaceFormReadModel
+		)
+		if err := rows.Scan(&idStr, &f.PositionalKey, &f.Form); err != nil {
+			return nil, fmt.Errorf("scan place form: %w", err)
+		}
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			return nil, fmt.Errorf("parse place form place id: %w", err)
+		}
+		f.PlaceID = id
+		out[id] = append(out[id], f)
+	}
+	return out, rows.Err()
+}
+
+// ReplacePlaceExternalIDs replaces a place's external IDs (GEDCOM 7.0 EXID)
+// in one transaction (main-only, PL-005).
+func (s *ReadModelStore) ReplacePlaceExternalIDs(ctx context.Context, placeID uuid.UUID, ids []repository.PlaceExternalIDReadModel) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin replace place external ids: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM place_external_ids WHERE place_id = ?`, placeID.String()); err != nil {
+		return fmt.Errorf("clear place external ids: %w", err)
+	}
+	for i, id := range ids {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO place_external_ids (place_id, sequence, value, type) VALUES (?, ?, ?, ?)`,
+			placeID.String(), i, id.Value, id.Type); err != nil {
+			return fmt.Errorf("save place external id: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
+// ListPlaceExternalIDs returns every place's external IDs, keyed by place
+// ID, in one query.
+func (s *ReadModelStore) ListPlaceExternalIDs(ctx context.Context) (map[uuid.UUID][]repository.PlaceExternalIDReadModel, error) {
+	return queryExternalIDs(ctx, s.db, "place_external_ids", `
+		SELECT place_id, sequence, value, type FROM place_external_ids
+		ORDER BY place_id, sequence
+	`, nil, func(placeID uuid.UUID, seq int, value, typ string) repository.PlaceExternalIDReadModel {
+		return repository.PlaceExternalIDReadModel{PlaceID: placeID, Sequence: seq, Value: value, Type: typ}
+	})
+}
+
+// placeKeysJSON is a set of place keys as the one JSON-array parameter that
+// placeKeyIn unpacks.
+func placeKeysJSON(keys []string) (string, error) {
+	b, err := json.Marshal(keys)
+	return string(b), err
+}
+
+// placeKeyIn is the condition that a key column holds one of the keys bound
+// as placeKeysJSON. It compares stored keys and computes none (PL-002).
+func placeKeyIn(column string) string {
+	return column + " IN (SELECT value FROM json_each(?))"
+}
+
+// GetPersonsByPlace returns the persons within the branch overlay carried on
+// opts.BranchID (ADR-005 / #756) whose birth or death place has one of the
+// keys at or beneath the place in the same repository.PlaceTree
+// GetPlaceHierarchy reads.
+func (s *ReadModelStore) GetPersonsByPlace(ctx context.Context, place uuid.UUID, opts repository.ListOptions) ([]repository.PersonReadModel, int, error) {
+	tree, err := s.placeTree(ctx, opts.BranchID, opts.Privacy)
+	if err != nil {
+		return nil, 0, err
+	}
+	keys := tree.KeysUnder(place)
+	if len(keys) == 0 {
+		return nil, 0, nil
+	}
+	keysJSON, err := placeKeysJSON(keys)
+	if err != nil {
+		return nil, 0, fmt.Errorf("encode place keys: %w", err)
+	}
+	overlay, overlayArgs := personOverlaySubquery(opts.BranchID, opts.Privacy)
+	where := placeKeyIn("birth_place_key") + " OR " + placeKeyIn("death_place_key")
+	whereArgs := []any{keysJSON, keysJSON}
+
 	var total int
-	countArgs := append(append([]any{}, overlayArgs...), place, place)
-	err := s.db.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM `+overlay+`
-		WHERE `+placeNormFunc+`(birth_place) LIKE '%' || `+placeNormFunc+`(?) || '%'
-		   OR `+placeNormFunc+`(death_place) LIKE '%' || `+placeNormFunc+`(?) || '%'
-	`, countArgs...).Scan(&total)
+	countArgs := append(append([]any{}, overlayArgs...), whereArgs...)
+	// #nosec G202 -- overlay and where are built from package constants; every value is a bound ? placeholder
+	err = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM `+overlay+` WHERE `+where, countArgs...).Scan(&total)
 	if err != nil {
 		return nil, 0, fmt.Errorf("count persons by place: %w", err)
 	}
 
-	queryArgs := append(append([]any{}, overlayArgs...), place, place, opts.Limit, opts.Offset)
-	// #nosec G202 -- overlay is one of two constant subquery literals returned by personOverlaySubquery; every value is a bound ? placeholder
+	queryArgs := append(countArgs, opts.Limit, opts.Offset)
+	// #nosec G202 -- overlay and where are built from package constants; every value is a bound ? placeholder
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, given_name, surname, full_name, gender,
-			   birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long,
-			   death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long,
+			   birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long, birth_place_origin,
+			   death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long, death_place_origin,
 			   notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status, brick_wall_note, brick_wall_since, brick_wall_resolved_at,
 			   restriction, living_override, death_evidence, living_ref_date,
 			   version, updated_at
 		FROM `+overlay+`
-		WHERE `+placeNormFunc+`(birth_place) LIKE '%' || `+placeNormFunc+`(?) || '%'
-		   OR `+placeNormFunc+`(death_place) LIKE '%' || `+placeNormFunc+`(?) || '%'
+		WHERE `+where+`
 		ORDER BY surname ASC, given_name ASC, id ASC
 		LIMIT ? OFFSET ?
 	`, queryArgs...)
@@ -5352,8 +5669,8 @@ func (s *ReadModelStore) GetPersonsByPlace(ctx context.Context, place string, op
 	return persons, total, rows.Err()
 }
 
-// GetCemeteryIndex returns unique burial/cremation places with person counts,
-// counted over branchID's overlay of life events (ADR-005, #757). A branch that
+// GetCemeteryIndex returns burial/cremation places, one per resolved place
+// key (repository.CemeteryIndex), with person counts, counted over branchID's overlay of life events (ADR-005, #757). A branch that
 // tombstoned a person also tombstoned that person's life events (DeletePerson's
 // cascade), so the counts agree with GetPersonsByCemetery on the same scope.
 // When privacy protects anyone, the events join the people it shows, so a
@@ -5370,44 +5687,65 @@ func (s *ReadModelStore) GetCemeteryIndex(ctx context.Context, branchID domain.B
 	// #nosec G202 -- sub and shownOwners are built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT e.place, COUNT(DISTINCT e.owner_id) as count
+		SELECT DISTINCT e.place_key, e.place, e.owner_id
 		FROM `+sub+` e`+shownOwners+`
-		WHERE e.place != '' AND e.place IS NOT NULL
-		GROUP BY e.place
-		ORDER BY e.place ASC
+		WHERE e.place_key IS NOT NULL
 	`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query cemetery index: %w", err)
 	}
 	defer rows.Close()
 
-	var entries []repository.CemeteryEntry
+	var uses []repository.CemeteryUse
 	for rows.Next() {
-		var entry repository.CemeteryEntry
-		if err := rows.Scan(&entry.Place, &entry.Count); err != nil {
-			return nil, fmt.Errorf("scan cemetery entry: %w", err)
+		var u repository.CemeteryUse
+		var owner string
+		if err := rows.Scan(&u.Key, &u.Text, &owner); err != nil {
+			return nil, fmt.Errorf("scan cemetery use: %w", err)
 		}
-		entries = append(entries, entry)
+		if u.OwnerID, err = uuid.Parse(owner); err != nil {
+			return nil, fmt.Errorf("parse cemetery owner id: %w", err)
+		}
+		uses = append(uses, u)
 	}
-
-	return entries, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	aliases, err := s.ListPlaceAliases(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return repository.CemeteryIndex(uses, repository.PlaceAliasesByKey(aliases)), nil
 }
 
-// GetPersonsByCemetery returns persons with burial/cremation events at the given
-// place. Both sides of the join resolve through opts.BranchID's overlay
+// GetPersonsByCemetery returns persons with burial/cremation events whose place
+// resolves, through place aliases, to the place the given place's key does
+// (ADR-009 §3). Both sides of the join resolve through opts.BranchID's overlay
 // (ADR-005): the branch-visible life events select the owners, and the persons
 // returned are the branch's view of them.
 func (s *ReadModelStore) GetPersonsByCemetery(ctx context.Context, place string, opts repository.ListOptions) ([]repository.PersonReadModel, int, error) {
 	overlay, overlayArgs := personOverlaySubquery(opts.BranchID, opts.Privacy)
-	events, eventArgs := factOverlaySubquery("life_events", "fact_type IN (?, ?) AND LOWER(place) = LOWER(?)",
-		[]any{string(domain.FactPersonBurial), string(domain.FactPersonCremation), place}, opts.BranchID)
+	key := repository.PlaceKey(place)
+	if key == "" {
+		return nil, 0, nil
+	}
+	aliases, err := s.ListPlaceAliases(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	keysJSON, err := placeKeysJSON(repository.PlaceAliasesByKey(aliases).KeysOf(key))
+	if err != nil {
+		return nil, 0, fmt.Errorf("encode place keys: %w", err)
+	}
+	events, eventArgs := factOverlaySubquery("life_events", "fact_type IN (?, ?) AND "+placeKeyIn("place_key"),
+		[]any{string(domain.FactPersonBurial), string(domain.FactPersonCremation), keysJSON}, opts.BranchID)
 	joinArgs := append(append([]any{}, overlayArgs...), eventArgs...)
 
 	// Count total distinct persons
 	var total int
 	// #nosec G202 -- overlay/events are built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	err := s.db.QueryRowContext(ctx, `
+	err = s.db.QueryRowContext(ctx, `
 		SELECT COUNT(DISTINCT p.id)
 		FROM `+overlay+` p
 		INNER JOIN `+events+` e ON e.owner_id = p.id
@@ -5420,8 +5758,8 @@ func (s *ReadModelStore) GetPersonsByCemetery(ctx context.Context, place string,
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT DISTINCT p.id, p.given_name, p.surname, p.full_name, p.gender,
-			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long,
-			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long,
+			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long, p.birth_place_origin,
+			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long, p.death_place_origin,
 			   p.notes, p.birth_notes, p.death_notes, p.birth_type_detail, p.death_type_detail, p.research_status, p.brick_wall_note, p.brick_wall_since, p.brick_wall_resolved_at,
 			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date,
 			   p.version, p.updated_at
@@ -5447,138 +5785,91 @@ func (s *ReadModelStore) GetPersonsByCemetery(ctx context.Context, place string,
 	return persons, total, rows.Err()
 }
 
-// GetMapLocations returns aggregated geographic locations from person birth/death
-// coordinates within the branch overlay (ADR-005 / #756).
+// GetMapLocations returns aggregated geographic locations from the effective
+// birth/death coordinates of persons within the branch overlay (ADR-005,
+// ADR-009 §9): each place-bearing leg resolves its stored key through
+// place_aliases (ADR-009 §3), joins the places row of the key it resolves to,
+// keeps the rows with an own pair or a place pair, and
+// repository.MapLocations groups them as on every store.
 func (s *ReadModelStore) GetMapLocations(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) ([]repository.MapLocation, error) {
 	overlay, overlayArgs := personOverlaySubquery(branchID, privacy)
-
-	// Query birth locations
-	// #nosec G202 -- overlay is one of two constant subquery literals returned by personOverlaySubquery; every value is a bound ? placeholder
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, given_name, surname, birth_place, birth_place_lat, birth_place_long,
-		       restriction, living_override, death_evidence, living_ref_date
-		FROM `+overlay+`
-		WHERE birth_place_lat IS NOT NULL AND birth_place_long IS NOT NULL
-		  AND birth_place_lat != '' AND birth_place_long != ''
-		ORDER BY birth_place ASC
-	`, overlayArgs...)
-	if err != nil {
-		return nil, fmt.Errorf("query birth map locations: %w", err)
-	}
-	defer rows.Close()
-
-	type locKey struct {
-		place     string
-		eventType string
-	}
-	type locData struct {
-		lat     float64
-		lon     float64
-		persons []repository.MapPerson
-	}
-	agg := make(map[locKey]*locData)
-
-	for rows.Next() {
-		person, place, latStr, lonStr, ok, err := scanMapPerson(rows)
+	var uses []repository.MapUse
+	for _, eventType := range []string{"birth", "death"} {
+		col := eventType + "_place"
+		// #nosec G202 -- overlay is one of two constant subquery literals returned by personOverlaySubquery and col is one of two constants; every value is a bound ? placeholder
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		rows, err := s.db.QueryContext(ctx, `
+			SELECT p.id, p.given_name, p.surname, p.`+col+`, COALESCE(pa.resolved_key, p.`+col+`_key, ''),
+			       p.`+col+`_lat, p.`+col+`_long, p.`+col+`_origin,
+			       p.restriction, p.living_override, p.death_evidence, p.living_ref_date,
+			       pl.`+strings.ReplaceAll(placeFactsColumns, ", ", ", pl.")+`
+			FROM `+overlay+` p
+			LEFT JOIN place_aliases pa ON pa.key = p.`+col+`_key
+			LEFT JOIN places pl ON pl.key = COALESCE(pa.resolved_key, p.`+col+`_key)
+			WHERE (p.`+col+`_lat IS NOT NULL AND p.`+col+`_long IS NOT NULL AND p.`+col+`_lat != '' AND p.`+col+`_long != '')
+			   OR (pl.latitude IS NOT NULL AND pl.longitude IS NOT NULL)
+			ORDER BY p.`+col+` ASC, p.id ASC
+		`, overlayArgs...)
 		if err != nil {
-			return nil, fmt.Errorf("scan birth map location: %w", err)
+			return nil, fmt.Errorf("query %s map locations: %w", eventType, err)
 		}
-		if !ok {
-			continue
+		for rows.Next() {
+			use, ok, err := scanMapUse(rows)
+			if err != nil {
+				rows.Close()
+				return nil, fmt.Errorf("scan %s map location: %w", eventType, err)
+			}
+			if ok {
+				use.EventType = eventType
+				uses = append(uses, use)
+			}
 		}
-		lat, lon, ok := repository.ParseMapCoordinates(person.ID, "birth", latStr, lonStr)
-		if !ok {
-			continue
-		}
-		key := locKey{place: place, eventType: "birth"}
-		if d, ok := agg[key]; ok {
-			d.persons = append(d.persons, person)
-		} else {
-			agg[key] = &locData{lat: lat, lon: lon, persons: []repository.MapPerson{person}}
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-
-	// Query death locations
-	// #nosec G202 -- overlay is one of two constant subquery literals returned by personOverlaySubquery; every value is a bound ? placeholder
-	rows2, err := s.db.QueryContext(ctx, `
-		SELECT id, given_name, surname, death_place, death_place_lat, death_place_long,
-		       restriction, living_override, death_evidence, living_ref_date
-		FROM `+overlay+`
-		WHERE death_place_lat IS NOT NULL AND death_place_long IS NOT NULL
-		  AND death_place_lat != '' AND death_place_long != ''
-		ORDER BY death_place ASC
-	`, overlayArgs...)
-	if err != nil {
-		return nil, fmt.Errorf("query death map locations: %w", err)
-	}
-	defer rows2.Close()
-
-	for rows2.Next() {
-		person, place, latStr, lonStr, ok, err := scanMapPerson(rows2)
+		err = rows.Err()
+		rows.Close()
 		if err != nil {
-			return nil, fmt.Errorf("scan death map location: %w", err)
-		}
-		if !ok {
-			continue
-		}
-		lat, lon, ok := repository.ParseMapCoordinates(person.ID, "death", latStr, lonStr)
-		if !ok {
-			continue
-		}
-		key := locKey{place: place, eventType: "death"}
-		if d, ok := agg[key]; ok {
-			d.persons = append(d.persons, person)
-		} else {
-			agg[key] = &locData{lat: lat, lon: lon, persons: []repository.MapPerson{person}}
+			return nil, err
 		}
 	}
-	if err := rows2.Err(); err != nil {
-		return nil, err
-	}
-
-	results := make([]repository.MapLocation, 0, len(agg))
-	for key, data := range agg {
-		results = append(results, repository.MapLocation{
-			Place:     key.place,
-			Latitude:  data.lat,
-			Longitude: data.lon,
-			EventType: key.eventType,
-			Count:     len(data.persons),
-			Persons:   data.persons,
-		})
-	}
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].Place != results[j].Place {
-			return results[i].Place < results[j].Place
-		}
-		return results[i].EventType < results[j].EventType
-	})
-
-	return results, nil
+	return repository.MapLocations(uses), nil
 }
 
-// scanMapPerson scans one GetMapLocations row: the person, then the place and
-// its coordinates. ok is false, with a nil error, when the row's id is not a
-// UUID and the row should be skipped.
-func scanMapPerson(rows *sql.Rows) (person repository.MapPerson, place, lat, lon string, ok bool, err error) {
+// scanMapUse scans one GetMapLocations row: the person, the place text and
+// key, the record's own pair and origin, then the joined places row (all NULL
+// when the place has no facts). ok is false, with a nil error, when the row's
+// id is not a UUID and the row should be skipped.
+func scanMapUse(rows *sql.Rows) (use repository.MapUse, ok bool, err error) {
 	var idStr, givenName, surname string
+	var lat, long sql.NullString
+	var originJSON []byte
 	var restriction, livingOverride, livingRefDate sql.NullString
 	var deathEvidence bool
-	if err := rows.Scan(&idStr, &givenName, &surname, &place, &lat, &lon,
-		&restriction, &livingOverride, &deathEvidence, &livingRefDate); err != nil {
-		return repository.MapPerson{}, "", "", "", false, err
+	var placeID, placeKey, placeName, placeParent, placeLat, placeLong, placeUpdated sql.NullString
+	var placeOrigin []byte
+	var placeVersion sql.NullInt64
+	if err := rows.Scan(&idStr, &givenName, &surname, &use.Text, &use.Key, &lat, &long, &originJSON,
+		&restriction, &livingOverride, &deathEvidence, &livingRefDate,
+		&placeID, &placeKey, &placeName, &placeParent, &placeLat, &placeLong, &placeOrigin, &placeVersion, &placeUpdated); err != nil {
+		return repository.MapUse{}, false, err
 	}
 	personID, err := uuid.Parse(idStr)
 	if err != nil {
-		return repository.MapPerson{}, "", "", "", false, nil
+		return repository.MapUse{}, false, nil
+	}
+	use.Latitude, use.Longitude = nonEmptyStringPtr(lat), nonEmptyStringPtr(long)
+	use.Origin = repository.UnmarshalCoordinateOrigin(originJSON, "persons", "place_origin", personID)
+	if placeID.Valid {
+		id, _ := uuid.Parse(placeID.String)
+		use.Place = &repository.PlaceFactsReadModel{
+			ID: id, Key: placeKey.String, Name: placeName.String, ParentKey: placeParent.String,
+			Latitude: nonEmptyStringPtr(placeLat), Longitude: nonEmptyStringPtr(placeLong),
+			Origin:  repository.UnmarshalCoordinateOrigin(placeOrigin, "places", "coordinates_origin", id),
+			Version: placeVersion.Int64,
+		}
 	}
 	// A malformed date reads as none, as in scanPerson; the writer always
 	// stores formatSortDate's form.
 	refDate, _ := parseNullableSortDate(livingRefDate)
-	return repository.MapPerson{
+	use.Person = repository.MapPerson{
 		ID: personID, GivenName: givenName, Surname: surname,
 		Restriction: domain.Restriction(restriction.String),
 		LivingFacts: domain.LivingFacts{
@@ -5586,7 +5877,8 @@ func scanMapPerson(rows *sql.Rows) (person repository.MapPerson, place, lat, lon
 			DeathEvidence: deathEvidence,
 			ReferenceDate: refDate,
 		},
-	}, place, lat, lon, true, nil
+	}
+	return use, true, nil
 }
 
 // Brick walls are event-sourced (#802): BrickWallSet and BrickWallResolved are

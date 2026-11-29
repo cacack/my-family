@@ -345,9 +345,13 @@ export interface paths {
         };
         /**
          * Get place hierarchy with counts
-         * @description Returns hierarchical place data (Country > State > County > City). With
-         *     `?branch=` the places and counts are derived from that branch's isolated
-         *     view; omit it for the mainline.
+         * @description Returns the places directly under a place, with the path down to it
+         *     (ADR-009 §4). A place sits under its explicit parent when one is set
+         *     (`PUT /places/{id}`), otherwise under the place whose key is its key
+         *     with the leftmost part removed, each resolved through aliases; a
+         *     one-part key is at the top level. A parent no record names directly
+         *     is a place like any other. With `?branch=` the places and counts are
+         *     derived from that branch's isolated view; omit it for the mainline.
          */
         get: operations["browsePlaces"];
         put?: never;
@@ -358,20 +362,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/browse/places/{place}/persons": {
+    "/browse/places/{id}/persons": {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                /** @description The place to get people for */
-                place: string;
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
             };
             cookie?: never;
         };
         /**
          * Get persons associated with a place
-         * @description Returns the people associated with the place. With `?branch=` the results
-         *     come from that branch's isolated view; omit it for the mainline.
+         * @description Returns the people whose birth or death place resolves to the place
+         *     or to a place beneath it in the hierarchy of `GET /browse/places`:
+         *     the people of the records the place's `count` counts. With
+         *     `?branch=` the results come from that branch's isolated view; omit it
+         *     for the mainline.
          */
         get: operations["getPersonsByPlace"];
         put?: never;
@@ -432,6 +439,189 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the places in use
+         * @description Returns the places named by the records the caller may see (ADR-009
+         *     §2): every place a person's birth or death, a family's marriage, a life
+         *     event or an attribute names, and every place above one of those,
+         *     explicit parents included, so it holds every place `GET /browse/places`
+         *     shows (ADR-009 §4). Each place has an ID derived from its place matching key, so it is the same
+         *     on every install and every branch. Places sort by name. An absorbed
+         *     place is not an entry of its own: it is listed in its target's
+         *     `aliases` (ADR-009 §3). With
+         *     `?branch=` the places are that branch's isolated view; omit it for the
+         *     mainline.
+         */
+        get: operations["listPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/places/unmapped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the places that have records without coordinates
+         * @description Returns the no-coordinates worklist (ADR-009 §9): every place with at
+         *     least one record the caller may see (a person's birth or death, a
+         *     family's marriage, a life event or an attribute) that has no
+         *     effective coordinates, that is no pair of its own and none on its
+         *     place. Records are at one place when their texts have the same place
+         *     matching key, or when the user joined the two keys with an alias
+         *     (`PUT /places/{id}/alias`); nothing looser joins them. Each entry
+         *     counts those records and suggests every distinct pair that other
+         *     records at the place carry as their own. A parent place's records and
+         *     pair are not involved. Entries sort by count, highest first, then by
+         *     name. Nothing is written: set the place's pair with
+         *     `PUT /places/{id}` to map all of its records at once. With `?branch=`
+         *     the records are that branch's isolated view (place facts are always
+         *     the mainline's); omit it for the mainline.
+         */
+        get: operations["listUnmappedPlaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/geocode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Look up candidate coordinates for a place name
+         * @description Asks the configured geocoding provider for locations matching a place
+         *     name ([#1562](https://github.com/cacack/my-family/issues/1562)) and
+         *     returns at most 5 candidates, best match first. It is off unless the
+         *     server sets `GEOCODER_ENABLED`, because it sends the place name to an
+         *     outside service; `GET /config` reports `geocoder_enabled`. The request
+         *     to the provider carries the place name and nothing else from the tree.
+         *     Nothing is written: set a place's pair with `PUT /places/{id}`.
+         *
+         *     A name is sent once per server process: a repeat, compared ignoring
+         *     case and runs of spaces, is answered from an in-memory cache, an empty
+         *     answer included. Outbound requests are spaced at no more than one per
+         *     second, so a lookup may wait behind others; one that cannot be answered
+         *     within 10 seconds, waiting included, answers 504.
+         *
+         *     - `200` with no `items`: the provider matched nothing.
+         *     - `409` `geocoder_disabled`: the server has no geocoder enabled.
+         *     - `502` `geocoder_error`: the provider failed or refused the request.
+         *     - `504` `geocoder_timeout`: the lookup queue was busy or the provider did
+         *       not answer in time.
+         */
+        get: operations["geocodePlace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/places/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get a place in use by ID
+         * @description Returns the place with this ID when a record the caller may see
+         *     resolves to it or to a place beneath it, explicit parents included, so
+         *     every ID `GET /browse/places` returns opens. Any other place answers
+         *     404, exactly as an ID that was never in use (ADR-009 §10). An absorbed place
+         *     (`PUT /places/{id}/alias`) is returned as itself, with its own facts
+         *     and `resolves_to`, not redirected to its target. With `?branch=`
+         *     the place is read from that branch's isolated view; omit it for the
+         *     mainline.
+         */
+        get: operations["getPlace"];
+        /**
+         * Set or clear a place's name, coordinates and parent
+         * @description Sets or clears facts about a place (ADR-009 §2): its display name, its
+         *     coordinate pair, with the pair's origin, and its explicit parent. A change appends one
+         *     `PlaceUpdated` event to the place's own stream and none to any person
+         *     or family. Every record at the place is then mapped at the place's
+         *     pair unless the record has a pair of its own (ADR-009 §5). Place facts
+         *     are main-only and every branch reads them (ADR-009 §6), so this
+         *     operation takes no `?branch=`. A place exists once a record on the
+         *     mainline names it; any other ID answers 404.
+         */
+        put: operations["updatePlace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/places/{id}/alias": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Join a place to another as its alias
+         * @description Says that this place's key means another place (ADR-009 §3). One
+         *     `PlaceAliased` event is appended to this place's own stream. From
+         *     then on every record whose place text has this key resolves to the
+         *     target: the list of places shows the target, with this place among its
+         *     aliases, and every record, map location and resolved place carries the
+         *     target's ID and reads the target's facts. No record's text changes
+         *     (PL-001), and this place's own facts are kept and ignored while the
+         *     alias stands. Only the whole key is joined: a place under this one
+         *     keeps its own key. Places already aliased to this one follow it to the
+         *     target, and return to it when it is separated. A target that is itself
+         *     an alias, a place that is already an alias, and an alias that would
+         *     close a cycle (this place itself included) answer 400. Place aliases
+         *     are main-only (ADR-009 §6), so this operation takes no `?branch=`.
+         */
+        put: operations["aliasPlace"];
+        post?: never;
+        /**
+         * Separate a place from the place it is an alias of
+         * @description Undoes this place's alias (ADR-009 §3): one `PlaceUnaliased` event is
+         *     appended to its own stream, and its key names this place again, with
+         *     its own facts. A place that is not an alias answers 400. Main-only,
+         *     like `PUT /places/{id}/alias`.
+         */
+        delete: operations["unaliasPlace"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/map/locations": {
         parameters: {
             query?: never;
@@ -441,8 +631,10 @@ export interface paths {
         };
         /**
          * Get geographic locations for map visualization
-         * @description Returns aggregated birth and death locations with coordinates for map
-         *     display. With `?branch=` the locations are aggregated from that branch's
+         * @description Returns aggregated birth and death locations for map display: every
+         *     record with effective coordinates (its own pair when both halves are
+         *     set, otherwise its place's pair), grouped by place, event type and
+         *     pair (ADR-009 §9). With `?branch=` the locations are aggregated from that branch's
          *     isolated view; omit it for the mainline.
          */
         get: operations["getMapLocations"];
@@ -3675,14 +3867,95 @@ export interface paths {
          * Read the auth audit log
          * @description Sign-ins, failed sign-ins, invites and their revocation, role changes,
          *     disables, enables, password resets (issued, revoked and used) and
-         *     changes, changes to anonymous access, and API tokens created and
-         *     revoked, newest
+         *     changes, changes to anonymous access, API tokens created and
+         *     revoked, and the tree emptied, newest
          *     first. The log is append-only. It pages by cursor: pass a page's
          *     `next_cursor` as `cursor` to read the page after it.
          */
         get: operations["listAuthAudit"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a backup archive of the whole instance
+         * @description Writes a backup archive, as `myfamily backup` does, and returns it
+         *     ([#15](https://github.com/cacack/my-family/issues/15), ADR-010): a zip
+         *     holding the event log, the accounts and the settings, with a manifest
+         *     that records a SHA-256 for every entry. The server keeps serving while
+         *     it is written. The archive is not encrypted: it holds the whole tree,
+         *     living people and private records included, and every account's
+         *     password hash. `myfamily verify-backup` checks a downloaded file.
+         */
+        get: operations["downloadBackup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/backup/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check that a backup archive can be made
+         * @description Runs the checks `GET /backup` runs before it writes the archive, and
+         *     writes none ([#1833](https://github.com/cacack/my-family/issues/1833)),
+         *     so a page can show why a backup is refused and otherwise download
+         *     `GET /backup` as a plain link, streamed to disk.
+         */
+        get: operations["checkBackup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/tree/empty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Empty the tree before a fresh import
+         * @description Removes every genealogy record: people, families, sources, citations,
+         *     notes, media, places, research branches, snapshots, and the history
+         *     of every change to them
+         *     ([#1869](https://github.com/cacack/my-family/issues/1869)). Accounts,
+         *     sessions, API tokens, settings and the auth audit log are kept, so the
+         *     tree is what a new instance is once its owner is set up, and a GEDCOM
+         *     import right after gives the same records an import into a new
+         *     instance does. It cannot be undone: download a backup first
+         *     (`GET /backup`). The auth audit log records who emptied the tree and
+         *     when.
+         *
+         *     `confirm` must be `empty tree`, so a request sent by mistake is
+         *     refused. Changes sent while the tree is emptied wait for it to finish.
+         */
+        post: operations["emptyTree"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3909,7 +4182,7 @@ export interface components {
             /** Format: date-time */
             at: string;
             /** @enum {string} */
-            action: "sign_in" | "sign_in_failed" | "user_created" | "invite_created" | "invite_accepted" | "invite_revoked" | "role_changed" | "user_disabled" | "user_enabled" | "password_reset_issued" | "password_reset_revoked" | "password_reset" | "password_changed" | "anonymous_access_changed" | "api_token_created" | "api_token_revoked";
+            action: "sign_in" | "sign_in_failed" | "user_created" | "invite_created" | "invite_accepted" | "invite_revoked" | "role_changed" | "user_disabled" | "user_enabled" | "password_reset_issued" | "password_reset_revoked" | "password_reset" | "password_changed" | "anonymous_access_changed" | "api_token_created" | "api_token_revoked" | "tree_emptied";
             /**
              * Format: uuid
              * @description Who did it; absent for a failed sign-in or the CLI
@@ -3938,6 +4211,22 @@ export interface components {
             username: string;
             /** Format: password */
             password: string;
+        };
+        EmptyTreeRequest: {
+            /**
+             * @description The words `empty tree`, typed to confirm.
+             * @example empty tree
+             */
+            confirm: string;
+        };
+        /** @description How many mainline records the emptied tree held. */
+        EmptyTreeResult: {
+            /** @example 1204 */
+            persons: number;
+            /** @example 437 */
+            families: number;
+            /** @example 88 */
+            sources: number;
         };
         Error: {
             /**
@@ -4189,6 +4478,23 @@ export interface components {
          * @enum {string}
          */
         LivingOverride: "auto" | "living" | "deceased";
+        /**
+         * @description How a coordinate pair was obtained: read from a GEDCOM file (imported), typed in (manual), copied from another event's place (copied), or guessed by a geocoder from the place name (geocoded). A pair stored before origins were recorded reads as imported.
+         * @enum {string}
+         */
+        CoordinateSource: "imported" | "manual" | "copied" | "geocoded";
+        /**
+         * @description How much of the place name a geocoder matched: the whole name (full), or only a broader part of it (partial).
+         * @enum {string}
+         */
+        MatchPrecision: "full" | "partial";
+        /** @description Where a coordinate pair came from. A geocoded origin carries its provider and match precision; no other origin has either. */
+        CoordinateOrigin: {
+            source: components["schemas"]["CoordinateSource"];
+            /** @description The geocoder that matched the place name. Required with geocoded. */
+            provider?: string;
+            precision?: components["schemas"]["MatchPrecision"];
+        };
         Person: {
             /** Format: uuid */
             id: string;
@@ -4201,12 +4507,20 @@ export interface components {
             birth_place_latitude?: string | null;
             /** @description Longitude in GEDCOM format (e.g., "W71.0589") */
             birth_place_longitude?: string | null;
+            /** @description Where the birth place coordinates came from; present whenever they are. */
+            birth_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
             death_date?: components["schemas"]["GenDate"];
             death_place?: string;
             /** @description Latitude in GEDCOM format (e.g., "N42.3601") */
             death_place_latitude?: string | null;
             /** @description Longitude in GEDCOM format (e.g., "W71.0589") */
             death_place_longitude?: string | null;
+            /** @description Where the death place coordinates came from; present whenever they are. */
+            death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+            /** @description The place birth_place resolves to, with its own pair; set on GET /persons and GET /persons/{id} when birth_place names a place. */
+            birth_place_resolved?: components["schemas"]["ResolvedPlace"];
+            /** @description The place death_place resolves to, with its own pair; set on GET /persons and GET /persons/{id} when death_place names a place. */
+            death_place_resolved?: components["schemas"]["ResolvedPlace"];
             notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             brick_wall_note?: string | null;
@@ -4234,8 +4548,20 @@ export interface components {
             gender?: components["schemas"]["Gender"];
             birth_date?: components["schemas"]["DateInput"];
             birth_place?: string;
+            /** @description Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with birth_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a birth_place is rejected with 400. Stored trimmed, with an upper-case letter. */
+            birth_place_latitude?: string;
+            /** @description Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with birth_place_latitude. */
+            birth_place_longitude?: string;
+            /** @description How the birth place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
+            birth_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
             death_date?: components["schemas"]["DateInput"];
             death_place?: string;
+            /** @description Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with death_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a death_place is rejected with 400. Stored trimmed, with an upper-case letter. */
+            death_place_latitude?: string;
+            /** @description Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with death_place_latitude. */
+            death_place_longitude?: string;
+            /** @description How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
+            death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
             notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
         };
@@ -4245,9 +4571,23 @@ export interface components {
             surname?: string | null;
             gender?: components["schemas"]["Gender"] | null;
             birth_date?: components["schemas"]["DateInput"] | null;
+            /** @description Null or "" clears the place name and with it the birth_place_latitude and birth_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty. */
             birth_place?: string | null;
+            /** @description Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with birth_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a birth_place is rejected with 400. Stored trimmed, with an upper-case letter. Send both as null to clear the pair; omit both to leave it unchanged, as renaming the place does (clearing the place name clears it). */
+            birth_place_latitude?: string | null;
+            /** @description Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with birth_place_latitude. */
+            birth_place_longitude?: string | null;
+            /** @description How the birth place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
+            birth_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
             death_date?: components["schemas"]["DateInput"] | null;
+            /** @description Null or "" clears the place name and with it the death_place_latitude and death_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty. */
             death_place?: string | null;
+            /** @description Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with death_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a death_place is rejected with 400. Stored trimmed, with an upper-case letter. Send both as null to clear the pair; omit both to leave it unchanged, as renaming the place does (clearing the place name clears it). */
+            death_place_latitude?: string | null;
+            /** @description Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with death_place_latitude. */
+            death_place_longitude?: string | null;
+            /** @description How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
+            death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
             notes?: string | null;
             research_status?: components["schemas"]["ResearchStatus"] | null;
             /** @description Override the living rule for this person; auto or null resets it to the rule. Omit it to leave the override unchanged. */
@@ -4335,6 +4675,10 @@ export interface components {
             marriage_place_latitude?: string | null;
             /** @description Longitude in GEDCOM format (e.g., "W89.6501") */
             marriage_place_longitude?: string | null;
+            /** @description Where the marriage place coordinates came from; present whenever they are. */
+            marriage_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+            /** @description The place marriage_place resolves to, with its own pair; set on GET /families and GET /families/{id} when marriage_place names a place. */
+            marriage_place_resolved?: components["schemas"]["ResolvedPlace"];
             /** @description The marriage event's GEDCOM TYPE (e.g. "Civil"); omitted when it has none */
             marriage_type_detail?: string;
             /** @description NOTEs recorded on the marriage event; omitted when it has none */
@@ -4354,6 +4698,12 @@ export interface components {
             relationship_type?: components["schemas"]["RelationType"];
             marriage_date?: components["schemas"]["DateInput"];
             marriage_place?: string;
+            /** @description Latitude in GEDCOM form (e.g., "N39.7817"): N or S, then decimal degrees within 90. Give it with marriage_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a marriage_place is rejected with 400. Stored trimmed, with an upper-case letter. */
+            marriage_place_latitude?: string;
+            /** @description Longitude in GEDCOM form (e.g., "W89.6501"): E or W, then decimal degrees within 180. Given with marriage_place_latitude. */
+            marriage_place_longitude?: string;
+            /** @description How the marriage place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
+            marriage_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         FamilyUpdate: {
@@ -4381,7 +4731,14 @@ export interface components {
             clear_partner2?: boolean;
             relationship_type?: components["schemas"]["RelationType"] | null;
             marriage_date?: components["schemas"]["DateInput"] | null;
+            /** @description Null or "" clears the place name and with it the marriage_place_latitude and marriage_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty. */
             marriage_place?: string | null;
+            /** @description Latitude in GEDCOM form (e.g., "N39.7817"): N or S, then decimal degrees within 90. Give it with marriage_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a marriage_place is rejected with 400. Stored trimmed, with an upper-case letter. Send both as null to clear the pair; omit both to leave it unchanged, as renaming the place does (clearing the place name clears it). */
+            marriage_place_latitude?: string | null;
+            /** @description Longitude in GEDCOM form (e.g., "W89.6501"): E or W, then decimal degrees within 180. Given with marriage_place_latitude. */
+            marriage_place_longitude?: string | null;
+            /** @description How the marriage place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
+            marriage_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
             /** @description Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged. */
             private?: boolean;
             /** Format: int64 */
@@ -4732,10 +5089,12 @@ export interface components {
              *     `changes.merge_note` carries the note) and `deleted` (archived).
              *     `duplicate_pair` is a suggested duplicate pair marked "not a
              *     duplicate": `created` when dismissed, `deleted` when restored; its
-             *     id is the pair's id and its name the two persons'.
+             *     id is the pair's id and its name the two persons'. `place` is a
+             *     fact stated about a place (ADR-009): always `updated`, since a
+             *     place exists once a record names it; its id is the place's id.
              * @enum {string}
              */
-            entity_type: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair";
+            entity_type: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place";
             /**
              * Format: uuid
              * @description The changed entity's id (its event stream). Merge exclusions and
@@ -5010,18 +5369,195 @@ export interface components {
             items: components["schemas"]["PlaceEntry"][];
             /** @description Total number of unique places at this level */
             total: number;
-            /** @description Path from root to current level */
-            breadcrumb?: string[];
+            /** @description The places from the top level down to the parent, ending with the parent itself; omitted at the top level */
+            breadcrumb?: components["schemas"]["PlaceEntry"][];
         };
         PlaceEntry: {
-            /** @description Place name at this level */
+            /**
+             * Format: uuid
+             * @description The place's ID (GET /places/{id}), never an absorbed one
+             */
+            id: string;
+            /** @description The place's display name when one is set, otherwise the first part of its most-used spelling */
             name: string;
-            /** @description Full place path */
+            /** @description The place's display name when one is set, otherwise its most-used spelling, or its key when no record spells it */
             full_name: string;
-            /** @description Number of persons associated with this place */
+            /** @description Number of people whose birth or death place resolves to this place or to a place beneath it, each counted once: the `total` of `GET /browse/places/{id}/persons` for this place. Spellings whose place matching key is the same (differing only in letter case, spacing around commas or empty parts) are one place, and so are spellings joined by an alias. Beneath follows explicit parents, as `Place.count` from `GET /places` does. This is a count of people, not of uses like `Place.count`, which counts every birth, death, marriage, life event and attribute place use. */
             count: number;
             /** @description Whether this place has sub-locations */
             has_children: boolean;
+        };
+        Place: {
+            /**
+             * Format: uuid
+             * @description UUIDv5 of the place matching key, the same on every install and every branch.
+             */
+            id: string;
+            /** @description The place matching key: the recorded text split on commas, each part trimmed and case-folded, empty parts dropped (ADR-009 §1). */
+            key: string;
+            /** @description The place's display name when one is set (PUT /places/{id}); otherwise its most-used recorded spelling among the records the caller may see, its parts joined with ", " (ties broken bytewise). */
+            name: string;
+            /** @description Number of place uses (birth, death, marriage, life event and attribute places) the caller may see that resolve to this place or to a place beneath it, each counted once. Beneath follows the hierarchy of `GET /browse/places`: a place's explicit parent (`parent_id`) when one is set, otherwise the place its key names with the leftmost part removed (ADR-009 §4). An absorbed place sits outside that hierarchy and counts the uses whose key is its key or ends with it. This is a count of uses, not of people like `PlaceEntry.count`, which counts people by their birth and death places, each once, over the same hierarchy. */
+            count: number;
+            /**
+             * Format: uuid
+             * @description The ID of the explicit parent set with PUT /places/{id}, as stated; omitted when none is set, in which case the place sits under the place its key names with the leftmost part removed (ADR-009 §4).
+             */
+            parent_id?: string;
+            /** @description The place's own latitude in GEDCOM form (e.g. "N42.3601"), given with longitude; omitted when the place has no pair. A parent place's pair is never inherited. */
+            latitude?: string;
+            /** @description The place's own longitude in GEDCOM form (e.g. "W71.0589"), given with latitude. */
+            longitude?: string;
+            /** @description Where the place's pair came from; present whenever the pair is. */
+            coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+            /**
+             * Format: int64
+             * @description Version of the place's own stream for optimistic locking, 0 before any fact about it is stated or it is aliased. Send it with PUT /places/{id} and the alias operations.
+             */
+            version: number;
+            /**
+             * Format: uuid
+             * @description Present only on an absorbed place (PUT /places/{id}/alias): the ID of the place its key resolves to, which every record, map location and resolved place carries instead of this one. The place's own name, pair and version above are its own, kept and ignored while the alias stands.
+             */
+            resolves_to?: string;
+            /** @description The absorbed places that resolve to this one, each listed only when a record the caller may see uses it (ADR-009 §10); omitted when there are none. Sorted by name. An alias no record uses still stands but is not listed; its place is read by its ID. */
+            aliases?: components["schemas"]["PlaceAliasEntry"][];
+        };
+        PlaceAliasEntry: {
+            /**
+             * Format: uuid
+             * @description The absorbed place's ID (GET /places/{id})
+             */
+            id: string;
+            /** @description The absorbed place's matching key */
+            key: string;
+            /** @description The absorbed place's own name, as GET /places/{id} shows it */
+            name: string;
+        };
+        PlaceAliasRequest: {
+            /**
+             * Format: uuid
+             * @description The place this one means. It must be in use and not itself an alias.
+             */
+            target_id: string;
+            /**
+             * Format: int64
+             * @description This place's version as last read (0 before any place event)
+             */
+            version: number;
+        };
+        /** @description Partial update. A field left out stays unchanged; a field sent as null is cleared. */
+        PlaceUpdate: {
+            /**
+             * Format: int64
+             * @description The place's version as last read (0 before any fact is stated)
+             */
+            version: number;
+            /** @description Display name. Null or a blank value clears it, so the place shows its most-used recorded spelling again. No record's place text changes (PL-001). */
+            name?: string | null;
+            /**
+             * Format: uuid
+             * @description The place to put this one under in the place hierarchy (ADR-009 §4), in place of the place its key names. Null clears it, so the place sits under that default parent again. A place that is not in use, and one that would put this place beneath itself, answer 400.
+             */
+            parent_id?: string | null;
+            /** @description Latitude in GEDCOM form (e.g. "N42.3601"): N or S, then decimal degrees within 90. Given with longitude; both null clears the pair. */
+            latitude?: string | null;
+            /** @description Longitude in GEDCOM form (e.g. "W71.0589"): E or W, then decimal degrees within 180. Given with latitude. */
+            longitude?: string | null;
+            /** @description How the pair was obtained, given only with a pair (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. */
+            coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+        };
+        /** @description The place a record's place text resolves to (ADR-009 §5), beside the record's own pair. The record's effective coordinates are its own pair when both halves are set, otherwise this place's pair, otherwise none. */
+        ResolvedPlace: {
+            /**
+             * Format: uuid
+             * @description The place's ID (GET /places/{id})
+             */
+            id: string;
+            /** @description The place's display name; omitted when none is set, in which case the place shows its most-used spelling (GET /places/{id}). */
+            name?: string;
+            /** @description The place's own latitude in GEDCOM form; omitted when it has no pair. */
+            latitude?: string;
+            /** @description The place's own longitude in GEDCOM form; omitted when it has no pair. */
+            longitude?: string;
+            /** @description Where the place's pair came from; present whenever the pair is. */
+            coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+        };
+        PlaceList: {
+            items: components["schemas"]["Place"][];
+            /** @description Number of places in use in all */
+            total: number;
+            limit?: number;
+            offset?: number;
+        };
+        GeocodeCandidateList: {
+            items: components["schemas"]["GeocodeCandidate"][];
+            /** @description Number of candidates */
+            total: number;
+        };
+        GeocodeCandidate: {
+            /**
+             * @description The provider's full name for the location
+             * @example Boston, Suffolk County, Massachusetts, United States
+             */
+            display_name: string;
+            /**
+             * Format: double
+             * @description Latitude in decimal degrees
+             */
+            latitude: number;
+            /**
+             * Format: double
+             * @description Longitude in decimal degrees
+             */
+            longitude: number;
+            /** @description The text that matched. Today it is always the place name looked up, with spaces normalized; a later fallback to a shorter form of the name would return that form here (#1563). */
+            query: string;
+            /**
+             * @description The provider's name
+             * @example Nominatim
+             */
+            provider: string;
+            /**
+             * @description The credit the provider's data license requires wherever the candidate is shown
+             * @example Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright
+             */
+            attribution: string;
+        };
+        UnmappedPlaceList: {
+            items: components["schemas"]["UnmappedPlace"][];
+            /** @description Number of entries */
+            total: number;
+        };
+        UnmappedPlace: {
+            /**
+             * Format: uuid
+             * @description The ID of the place the records resolve to, as `GET /places` gives it; the target's ID when their key is an alias.
+             */
+            id: string;
+            /** @description The place matching key the records resolve to (ADR-009 §1). */
+            key: string;
+            /** @description The place's display name when one is set; otherwise `spelling`. */
+            name: string;
+            /** @description The most-used recorded spelling among the records without coordinates, its parts trimmed and joined with ", " (ties broken bytewise); it has the same place matching key as that recorded text. Passed to `GET /browse/places/{place}/persons`, it lists the people born or died at or under that key, which is not the set `count` counts: that list leaves out marriages, life events and attributes and resolves no alias. */
+            spelling: string;
+            /** @description Number of records the caller may see at the place that have no effective coordinates. */
+            count: number;
+            /**
+             * Format: int64
+             * @description Version of the place's own stream, as `Place.version` gives it: send it with `PUT /places/{id}` to set the place's pair.
+             */
+            version: number;
+            /** @description Every distinct pair, as recorded, that other records at the place carry as their own, most-used first, then by latitude and longitude; empty when no record there has one. */
+            suggestions: components["schemas"]["CoordinateSuggestion"][];
+        };
+        CoordinateSuggestion: {
+            /** @description The latitude as recorded, in GEDCOM form (e.g. "N42.3601"). */
+            latitude: string;
+            /** @description The longitude as recorded, in GEDCOM form (e.g. "W71.0589"). */
+            longitude: string;
+            /** @description Number of records the caller may see that carry this pair. */
+            count: number;
         };
         CemeteryIndexResponse: {
             items: components["schemas"]["CemeteryEntry"][];
@@ -5029,7 +5565,7 @@ export interface components {
             total: number;
         };
         CemeteryEntry: {
-            /** @description Cemetery or burial place name */
+            /** @description Cemetery or burial place name: the most-used spelling of the spellings whose place matching key is the same */
             place: string;
             /** @description Number of persons buried/cremated here */
             count: number;
@@ -5040,7 +5576,12 @@ export interface components {
             total: number;
         };
         MapLocation: {
-            /** @description Place name */
+            /**
+             * Format: uuid
+             * @description The ID of the place the location groups (GET /places/{id}).
+             */
+            place_id: string;
+            /** @description The place's display name when one is set, otherwise the spelling most of the location's records give (ties broken bytewise). */
             place: string;
             /**
              * Format: double
@@ -5066,6 +5607,8 @@ export interface components {
             person_ids: string[];
             /** @description Persons at this location, named so a client can list them without a lookup each */
             persons: components["schemas"]["PersonSummary"][];
+            /** @description The distinct sources of the effective coordinate pairs this location groups (every person whose place resolves to this place, with this event type and this pair), in the order imported, manual, copied, geocoded. */
+            origins: components["schemas"]["CoordinateSource"][];
         };
         BrickWallsResponse: {
             items: components["schemas"]["BrickWallEntry"][];
@@ -5523,6 +6066,9 @@ export interface components {
              *     (given_name, surname, gender, birth_date, birth_place,
              *     death_date, death_place, notes, research_status).
              *     Default is "survivor" for all fields unless survivor's value is empty.
+             *     A birth or death place taken from the merged person brings that
+             *     person's coordinate pair and its origin, even an empty pair;
+             *     a place kept from the survivor keeps the survivor's pair.
              * @example {
              *       "birth_date": "merged",
              *       "death_date": "survivor"
@@ -7214,6 +7760,8 @@ export interface components {
             place_latitude?: string | null;
             /** @description Longitude in GEDCOM format (e.g., "W71.0589") */
             place_longitude?: string | null;
+            /** @description The place `place` resolves to, with its own pair; set when `place` names a place. */
+            place_resolved?: components["schemas"]["ResolvedPlace"];
             description?: string;
             /** @description Cause (for death events) */
             cause?: string;
@@ -7245,6 +7793,12 @@ export interface components {
             /** @description Date in GEDCOM format */
             date?: string;
             place?: string;
+            /** @description Latitude in GEDCOM format (e.g., "N42.3601") */
+            place_latitude?: string | null;
+            /** @description Longitude in GEDCOM format (e.g., "W71.0589") */
+            place_longitude?: string | null;
+            /** @description The place `place` resolves to, with its own pair; set when `place` names a place. */
+            place_resolved?: components["schemas"]["ResolvedPlace"];
             /** Format: int64 */
             version?: number;
             /** Format: date-time */
@@ -7561,6 +8115,31 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
+        /**
+         * @description The backup is refused, and the message names the fix
+         *     ([#1830](https://github.com/cacack/my-family/issues/1830),
+         *     [#1834](https://github.com/cacack/my-family/issues/1834)):
+         *
+         *     - `backup_unavailable`: the server runs in memory (`DEMO_MODE`),
+         *       which keeps nothing to back up.
+         *     - `backup_needs_rebuild`: the read model holds, or may hold
+         *       (it predates its version stamp), values that no event records,
+         *       which the archive would lose; run `myfamily rebuild`, which
+         *       logs them.
+         *     - `backup_needs_restart`: the database is in an older release's
+         *       shape (store schema stamp or table columns); restarting the
+         *       server upgrades it.
+         *     - `backup_schema_newer`: a newer release has upgraded the
+         *       database; back it up with that release.
+         */
+        BackupRefused: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
         /** @description The server is in open mode, which has no accounts (`CONFLICT`) */
         AccountsOnly: {
             headers: {
@@ -7656,6 +8235,8 @@ export interface components {
         submitterId: string;
         /** @description Repository UUID */
         repositoryId: string;
+        /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+        placeId: string;
         /** @description Association UUID */
         associationId: string;
         /** @description LDS Ordinance UUID */
@@ -8508,7 +9089,7 @@ export interface operations {
                  *     only (ADR-008 §4).
                  */
                 branch?: components["parameters"]["branchScope"];
-                /** @description Parent place to get children for (empty for top-level) */
+                /** @description ID of the place to get the places under; omit it for the top level. An absorbed place's ID names the place it resolves to. An ID no place in the hierarchy has gives no places. */
                 parent?: string;
             };
             header?: never;
@@ -8549,8 +9130,8 @@ export interface operations {
             };
             header?: never;
             path: {
-                /** @description The place to get people for */
-                place: string;
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
             };
             cookie?: never;
         };
@@ -8639,6 +9220,265 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    listPlaces: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+                limit?: components["parameters"]["limitParam"];
+                offset?: components["parameters"]["offsetParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the places in use */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    listUnmappedPlaces: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The places that have records without coordinates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnmappedPlaceList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    geocodePlace: {
+        parameters: {
+            query: {
+                /**
+                 * @description The place name, 1 to 255 characters once leading, trailing and repeated spaces are removed.
+                 * @example Boston, Suffolk, Massachusetts, USA
+                 */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The candidates, best match first; none when nothing matched */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeocodeCandidateList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            /** @description `geocoder_disabled`: the server has no geocoder enabled (`GEOCODER_ENABLED`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description `geocoder_error`: the provider failed or refused the request */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["SetupRequired"];
+            /** @description `geocoder_timeout`: the lookup queue was busy or the provider did not answer in time */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getPlace: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The place */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Place"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    updatePlace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceUpdate"];
+            };
+        };
+        responses: {
+            /** @description The place, as the mainline reads it after the update */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Place"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    aliasPlace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceAliasRequest"];
+            };
+        };
+        responses: {
+            /** @description This place, as the mainline reads it after the alias */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Place"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    unaliasPlace: {
+        parameters: {
+            query: {
+                /** @description Entity version for optimistic locking */
+                version: components["parameters"]["versionParam"];
+            };
+            header?: never;
+            path: {
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This place, as the mainline reads it after the alias is undone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Place"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["SetupRequired"];
         };
     };
@@ -8875,7 +9715,7 @@ export interface operations {
                  *     Applied in the store before pagination, so `total` counts only the
                  *     matching entries.
                  */
-                entity_type?: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair";
+                entity_type?: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place";
                 /** @description Start date/time for history (ISO 8601) */
                 from?: string;
                 /** @description End date/time for history (ISO 8601) */
@@ -15016,6 +15856,91 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             409: components["responses"]["AccountsOnly"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    downloadBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup archive */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            409: components["responses"]["BackupRefused"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    checkBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A backup can be made */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            409: components["responses"]["BackupRefused"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    emptyTree: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmptyTreeRequest"];
+            };
+        };
+        responses: {
+            /** @description The tree is empty */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmptyTreeResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            /**
+             * @description The tree was not emptied (`CONFLICT`). `tree_busy`: another
+             *     change, such as a GEDCOM import, is still running; try again once
+             *     it finishes.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["SetupRequired"];
         };
     };

@@ -218,7 +218,7 @@ var anonymousCostlyRoutes = map[string]bool{
 	routeKey(http.MethodGet, apiBase+"/branches"):                           true,
 	routeKey(http.MethodGet, apiBase+"/persons/duplicates/dismissed"):       true,
 	routeKey(http.MethodGet, apiBase+"/browse/surnames/:surname/persons"):   true,
-	routeKey(http.MethodGet, apiBase+"/browse/places/:place/persons"):       true,
+	routeKey(http.MethodGet, apiBase+"/browse/places/:id/persons"):          true,
 	routeKey(http.MethodGet, apiBase+"/browse/cemeteries/:place/persons"):   true,
 	routeKey(http.MethodGet, apiBase+"/search"):                             true,
 	routeKey(http.MethodGet, apiBase+"/sources/search"):                     true,
@@ -230,6 +230,9 @@ var anonymousCostlyRoutes = map[string]bool{
 	routeKey(http.MethodGet, apiBase+"/browse/surnames"):                    true,
 	routeKey(http.MethodGet, apiBase+"/browse/places"):                      true,
 	routeKey(http.MethodGet, apiBase+"/browse/cemeteries"):                  true,
+	routeKey(http.MethodGet, apiBase+"/places"):                             true,
+	routeKey(http.MethodGet, apiBase+"/places/:id"):                         true, // derived from the whole tree
+	routeKey(http.MethodGet, apiBase+"/places/unmapped"):                    true,
 	routeKey(http.MethodGet, apiBase+"/browse/brick-walls"):                 true,
 	routeKey(http.MethodGet, apiBase+"/map/locations"):                      true,
 	routeKey(http.MethodGet, apiBase+"/statistics"):                         true,

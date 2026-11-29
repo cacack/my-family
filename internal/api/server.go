@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -97,7 +98,16 @@ type Server struct {
 	settingsStore       repository.SettingsStore     // nil unless WithSettingsStore supplied
 	auth                *auth.Service                // nil only in open mode
 	settings            repository.TreeSettingsStore // nil unless WithTreeSettings supplied
-	routes              map[string]bool              // every registered route, by routeKey
+	backupCheck         BackupChecker                // nil unless WithBackup supplied
+	backup              BackupWriter                 // nil unless WithBackup supplied
+	emptyTree           TreeEmptier                  // nil unless WithEmptyTree supplied
+	// emptyTreeWait is how long the Empty tree action waits for running
+	// writes; zero means defaultEmptyTreeWait. Tests shorten it.
+	emptyTreeWait time.Duration
+	// writes keeps the tree's writes out while it is emptied (#1869).
+	writes   writeGate
+	geocoder Geocoder        // nil unless WithGeocoder supplied
+	routes   map[string]bool // every registered route, by routeKey
 	// visitorsProtected is repository.AnonymousViewingProtected; a test of
 	// that kill switch clears it (export_test.go).
 	visitorsProtected bool
@@ -251,6 +261,9 @@ func (s *Server) registerRoutes() {
 	s.echo.Use(refuseNullOnRequiredFields)
 	// Media bytes depend on who asks, so the browser keeps none (#1578).
 	s.echo.Use(noStoreMedia)
+	// A change waits while the tree is emptied, and the empty waits for the
+	// changes already running (#1869).
+	s.echo.Use(s.gateTreeWrites)
 
 	// App config (outside generated routes)
 	api.GET("/config", s.getAppConfig)

@@ -74,6 +74,7 @@ const (
 	AuthAuditEntryActionRoleChanged            AuthAuditEntryAction = "role_changed"
 	AuthAuditEntryActionSignIn                 AuthAuditEntryAction = "sign_in"
 	AuthAuditEntryActionSignInFailed           AuthAuditEntryAction = "sign_in_failed"
+	AuthAuditEntryActionTreeEmptied            AuthAuditEntryAction = "tree_emptied"
 	AuthAuditEntryActionUserCreated            AuthAuditEntryAction = "user_created"
 	AuthAuditEntryActionUserDisabled           AuthAuditEntryAction = "user_disabled"
 	AuthAuditEntryActionUserEnabled            AuthAuditEntryAction = "user_enabled"
@@ -107,6 +108,8 @@ func (e AuthAuditEntryAction) Valid() bool {
 	case AuthAuditEntryActionSignIn:
 		return true
 	case AuthAuditEntryActionSignInFailed:
+		return true
+	case AuthAuditEntryActionTreeEmptied:
 		return true
 	case AuthAuditEntryActionUserCreated:
 		return true
@@ -437,6 +440,7 @@ const (
 	ChangeEntryEntityTypeMedia            ChangeEntryEntityType = "media"
 	ChangeEntryEntityTypeNote             ChangeEntryEntityType = "note"
 	ChangeEntryEntityTypePerson           ChangeEntryEntityType = "person"
+	ChangeEntryEntityTypePlace            ChangeEntryEntityType = "place"
 	ChangeEntryEntityTypeProofSummary     ChangeEntryEntityType = "proof_summary"
 	ChangeEntryEntityTypeRepository       ChangeEntryEntityType = "repository"
 	ChangeEntryEntityTypeResearchLog      ChangeEntryEntityType = "research_log"
@@ -472,6 +476,8 @@ func (e ChangeEntryEntityType) Valid() bool {
 	case ChangeEntryEntityTypeNote:
 		return true
 	case ChangeEntryEntityTypePerson:
+		return true
+	case ChangeEntryEntityTypePlace:
 		return true
 	case ChangeEntryEntityTypeProofSummary:
 		return true
@@ -581,6 +587,30 @@ func (e ConflictStatus) Valid() bool {
 	case ConflictStatusOpen:
 		return true
 	case ConflictStatusResolved:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CoordinateSource.
+const (
+	CoordinateSourceCopied   CoordinateSource = "copied"
+	CoordinateSourceGeocoded CoordinateSource = "geocoded"
+	CoordinateSourceImported CoordinateSource = "imported"
+	CoordinateSourceManual   CoordinateSource = "manual"
+)
+
+// Valid indicates whether the value is a known member of the CoordinateSource enum.
+func (e CoordinateSource) Valid() bool {
+	switch e {
+	case CoordinateSourceCopied:
+		return true
+	case CoordinateSourceGeocoded:
+		return true
+	case CoordinateSourceImported:
+		return true
+	case CoordinateSourceManual:
 		return true
 	default:
 		return false
@@ -1031,6 +1061,24 @@ func (e MapLocationEventType) Valid() bool {
 	case MapLocationEventTypeBirth:
 		return true
 	case MapLocationEventTypeDeath:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MatchPrecision.
+const (
+	MatchPrecisionFull    MatchPrecision = "full"
+	MatchPrecisionPartial MatchPrecision = "partial"
+)
+
+// Valid indicates whether the value is a known member of the MatchPrecision enum.
+func (e MatchPrecision) Valid() bool {
+	switch e {
+	case MatchPrecisionFull:
+		return true
+	case MatchPrecisionPartial:
 		return true
 	default:
 		return false
@@ -1889,6 +1937,7 @@ const (
 	ListHistoryParamsEntityTypeMedia            ListHistoryParamsEntityType = "media"
 	ListHistoryParamsEntityTypeNote             ListHistoryParamsEntityType = "note"
 	ListHistoryParamsEntityTypePerson           ListHistoryParamsEntityType = "person"
+	ListHistoryParamsEntityTypePlace            ListHistoryParamsEntityType = "place"
 	ListHistoryParamsEntityTypeProofSummary     ListHistoryParamsEntityType = "proof_summary"
 	ListHistoryParamsEntityTypeRepository       ListHistoryParamsEntityType = "repository"
 	ListHistoryParamsEntityTypeResearchLog      ListHistoryParamsEntityType = "research_log"
@@ -1924,6 +1973,8 @@ func (e ListHistoryParamsEntityType) Valid() bool {
 	case ListHistoryParamsEntityTypeNote:
 		return true
 	case ListHistoryParamsEntityTypePerson:
+		return true
+	case ListHistoryParamsEntityTypePlace:
 		return true
 	case ListHistoryParamsEntityTypeProofSummary:
 		return true
@@ -2668,8 +2719,17 @@ type AttributeExport struct {
 	Id       openapi_types.UUID `json:"id"`
 	PersonId openapi_types.UUID `json:"person_id"`
 	Place    *string            `json:"place,omitempty"`
-	Value    string             `json:"value"`
-	Version  *int64             `json:"version,omitempty"`
+
+	// PlaceLatitude Latitude in GEDCOM format (e.g., "N42.3601")
+	PlaceLatitude nullable.Nullable[string] `json:"place_latitude,omitempty"`
+
+	// PlaceLongitude Longitude in GEDCOM format (e.g., "W71.0589")
+	PlaceLongitude nullable.Nullable[string] `json:"place_longitude,omitempty"`
+
+	// PlaceResolved The place `place` resolves to, with its own pair; set when `place` names a place.
+	PlaceResolved *ResolvedPlace `json:"place_resolved,omitempty"`
+	Value         string         `json:"value"`
+	Version       *int64         `json:"version,omitempty"`
 }
 
 // AttributesExportResponse defines model for AttributesExportResponse.
@@ -3433,7 +3493,7 @@ type CemeteryEntry struct {
 	// Count Number of persons buried/cremated here
 	Count int `json:"count"`
 
-	// Place Cemetery or burial place name
+	// Place Cemetery or burial place name: the most-used spelling of the spellings whose place matching key is the same
 	Place string `json:"place"`
 }
 
@@ -3473,7 +3533,9 @@ type ChangeEntry struct {
 	// `changes.merge_note` carries the note) and `deleted` (archived).
 	// `duplicate_pair` is a suggested duplicate pair marked "not a
 	// duplicate": `created` when dismissed, `deleted` when restored; its
-	// id is the pair's id and its name the two persons'.
+	// id is the pair's id and its name the two persons'. `place` is a
+	// fact stated about a place (ADR-009): always `updated`, since a
+	// place exists once a record names it; its id is the place's id.
 	EntityType ChangeEntryEntityType `json:"entity_type"`
 	Id         openapi_types.UUID    `json:"id"`
 
@@ -3523,7 +3585,9 @@ type ChangeEntryAction string
 // `changes.merge_note` carries the note) and `deleted` (archived).
 // `duplicate_pair` is a suggested duplicate pair marked "not a
 // duplicate": `created` when dismissed, `deleted` when restored; its
-// id is the pair's id and its name the two persons'.
+// id is the pair's id and its name the two persons'. `place` is a
+// fact stated about a place (ADR-009): always `updated`, since a
+// place exists once a record names it; its id is the place's id.
 type ChangeEntryEntityType string
 
 // ChangeEntryOrigin Set only on branch-scoped entity history and branch-scoped snapshot
@@ -3725,6 +3789,33 @@ type CitationValidationIssueLevel string
 
 // ConflictStatus defines model for ConflictStatus.
 type ConflictStatus string
+
+// CoordinateOrigin Where a coordinate pair came from. A geocoded origin carries its provider and match precision; no other origin has either.
+type CoordinateOrigin struct {
+	// Precision How much of the place name a geocoder matched: the whole name (full), or only a broader part of it (partial).
+	Precision *MatchPrecision `json:"precision,omitempty"`
+
+	// Provider The geocoder that matched the place name. Required with geocoded.
+	Provider *string `json:"provider,omitempty"`
+
+	// Source How a coordinate pair was obtained: read from a GEDCOM file (imported), typed in (manual), copied from another event's place (copied), or guessed by a geocoder from the place name (geocoded). A pair stored before origins were recorded reads as imported.
+	Source CoordinateSource `json:"source"`
+}
+
+// CoordinateSource How a coordinate pair was obtained: read from a GEDCOM file (imported), typed in (manual), copied from another event's place (copied), or guessed by a geocoder from the place name (geocoded). A pair stored before origins were recorded reads as imported.
+type CoordinateSource string
+
+// CoordinateSuggestion defines model for CoordinateSuggestion.
+type CoordinateSuggestion struct {
+	// Count Number of records the caller may see that carry this pair.
+	Count int `json:"count"`
+
+	// Latitude The latitude as recorded, in GEDCOM form (e.g. "N42.3601").
+	Latitude string `json:"latitude"`
+
+	// Longitude The longitude as recorded, in GEDCOM form (e.g. "W71.0589").
+	Longitude string `json:"longitude"`
+}
 
 // CreatedAPIToken defines model for CreatedAPIToken.
 type CreatedAPIToken struct {
@@ -3941,6 +4032,26 @@ type DuplicatesResponse struct {
 	Total int `json:"total"`
 }
 
+// EmptyTreeRequest defines model for EmptyTreeRequest.
+type EmptyTreeRequest struct {
+	// Confirm The words `empty tree`, typed to confirm.
+	//
+	// Example: empty tree
+	Confirm string `json:"confirm"`
+}
+
+// EmptyTreeResult How many mainline records the emptied tree held.
+type EmptyTreeResult struct {
+	// Families Example: 437
+	Families int `json:"families"`
+
+	// Persons Example: 1204
+	Persons int `json:"persons"`
+
+	// Sources Example: 88
+	Sources int `json:"sources"`
+}
+
 // Error defines model for Error.
 type Error struct {
 	// Code Error code. A 409 carries `VERSION_CONFLICT` for a stale version;
@@ -3994,6 +4105,9 @@ type EventExport struct {
 
 	// PlaceLongitude Longitude in GEDCOM format (e.g., "W71.0589")
 	PlaceLongitude nullable.Nullable[string] `json:"place_longitude,omitempty"`
+
+	// PlaceResolved The place `place` resolves to, with its own pair; set when `place` names a place.
+	PlaceResolved *ResolvedPlace `json:"place_resolved,omitempty"`
 
 	// ResearchStatus Confidence level of genealogical data per GPS standards
 	//
@@ -4245,11 +4359,17 @@ type Family struct {
 	MarriageNotes *string `json:"marriage_notes,omitempty"`
 	MarriagePlace *string `json:"marriage_place,omitempty"`
 
+	// MarriagePlaceCoordinatesOrigin Where the marriage place coordinates came from; present whenever they are.
+	MarriagePlaceCoordinatesOrigin *CoordinateOrigin `json:"marriage_place_coordinates_origin,omitempty"`
+
 	// MarriagePlaceLatitude Latitude in GEDCOM format (e.g., "N39.7817")
 	MarriagePlaceLatitude nullable.Nullable[string] `json:"marriage_place_latitude,omitempty"`
 
 	// MarriagePlaceLongitude Longitude in GEDCOM format (e.g., "W89.6501")
 	MarriagePlaceLongitude nullable.Nullable[string] `json:"marriage_place_longitude,omitempty"`
+
+	// MarriagePlaceResolved The place marriage_place resolves to, with its own pair; set on GET /families and GET /families/{id} when marriage_place names a place.
+	MarriagePlaceResolved *ResolvedPlace `json:"marriage_place_resolved,omitempty"`
 
 	// MarriageTypeDetail The marriage event's GEDCOM TYPE (e.g. "Civil"); omitted when it has none
 	MarriageTypeDetail *string `json:"marriage_type_detail,omitempty"`
@@ -4309,10 +4429,19 @@ type FamilyCreate struct {
 	//
 	//
 	// Example: 1 JAN 1850
-	MarriageDate  *DateInput          `json:"marriage_date,omitempty"`
-	MarriagePlace *string             `json:"marriage_place,omitempty"`
-	Partner1Id    *openapi_types.UUID `json:"partner1_id,omitempty"`
-	Partner2Id    *openapi_types.UUID `json:"partner2_id,omitempty"`
+	MarriageDate  *DateInput `json:"marriage_date,omitempty"`
+	MarriagePlace *string    `json:"marriage_place,omitempty"`
+
+	// MarriagePlaceCoordinatesOrigin How the marriage place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400.
+	MarriagePlaceCoordinatesOrigin *CoordinateOrigin `json:"marriage_place_coordinates_origin,omitempty"`
+
+	// MarriagePlaceLatitude Latitude in GEDCOM form (e.g., "N39.7817"): N or S, then decimal degrees within 90. Give it with marriage_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a marriage_place is rejected with 400. Stored trimmed, with an upper-case letter.
+	MarriagePlaceLatitude *string `json:"marriage_place_latitude,omitempty"`
+
+	// MarriagePlaceLongitude Longitude in GEDCOM form (e.g., "W89.6501"): E or W, then decimal degrees within 180. Given with marriage_place_latitude.
+	MarriagePlaceLongitude *string             `json:"marriage_place_longitude,omitempty"`
+	Partner1Id             *openapi_types.UUID `json:"partner1_id,omitempty"`
+	Partner2Id             *openapi_types.UUID `json:"partner2_id,omitempty"`
 
 	// RelationshipType Relationship between a family's partners
 	RelationshipType *RelationType `json:"relationship_type,omitempty"`
@@ -4333,11 +4462,17 @@ type FamilyDetail struct {
 	MarriageNotes *string `json:"marriage_notes,omitempty"`
 	MarriagePlace *string `json:"marriage_place,omitempty"`
 
+	// MarriagePlaceCoordinatesOrigin Where the marriage place coordinates came from; present whenever they are.
+	MarriagePlaceCoordinatesOrigin *CoordinateOrigin `json:"marriage_place_coordinates_origin,omitempty"`
+
 	// MarriagePlaceLatitude Latitude in GEDCOM format (e.g., "N39.7817")
 	MarriagePlaceLatitude nullable.Nullable[string] `json:"marriage_place_latitude,omitempty"`
 
 	// MarriagePlaceLongitude Longitude in GEDCOM format (e.g., "W89.6501")
 	MarriagePlaceLongitude nullable.Nullable[string] `json:"marriage_place_longitude,omitempty"`
+
+	// MarriagePlaceResolved The place marriage_place resolves to, with its own pair; set on GET /families and GET /families/{id} when marriage_place names a place.
+	MarriagePlaceResolved *ResolvedPlace `json:"marriage_place_resolved,omitempty"`
 
 	// MarriageTypeDetail The marriage event's GEDCOM TYPE (e.g. "Civil"); omitted when it has none
 	MarriageTypeDetail *string `json:"marriage_type_detail,omitempty"`
@@ -4406,7 +4541,18 @@ type FamilyUpdate struct {
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	ClearPartner2 *bool                        `json:"clear_partner2,omitempty"`
 	MarriageDate  nullable.Nullable[DateInput] `json:"marriage_date,omitempty"`
-	MarriagePlace nullable.Nullable[string]    `json:"marriage_place,omitempty"`
+
+	// MarriagePlace Null or "" clears the place name and with it the marriage_place_latitude and marriage_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty.
+	MarriagePlace nullable.Nullable[string] `json:"marriage_place,omitempty"`
+
+	// MarriagePlaceCoordinatesOrigin How the marriage place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400.
+	MarriagePlaceCoordinatesOrigin *CoordinateOrigin `json:"marriage_place_coordinates_origin,omitempty"`
+
+	// MarriagePlaceLatitude Latitude in GEDCOM form (e.g., "N39.7817"): N or S, then decimal degrees within 90. Give it with marriage_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a marriage_place is rejected with 400. Stored trimmed, with an upper-case letter. Send both as null to clear the pair; omit both to leave it unchanged, as renaming the place does (clearing the place name clears it).
+	MarriagePlaceLatitude nullable.Nullable[string] `json:"marriage_place_latitude,omitempty"`
+
+	// MarriagePlaceLongitude Longitude in GEDCOM form (e.g., "W89.6501"): E or W, then decimal degrees within 180. Given with marriage_place_latitude.
+	MarriagePlaceLongitude nullable.Nullable[string] `json:"marriage_place_longitude,omitempty"`
 
 	// Partner1Id Set partner 1 to this person, or null to remove partner 1 from the family. Omit to leave partner 1 unchanged.
 	Partner1Id nullable.Nullable[openapi_types.UUID] `json:"partner1_id,omitempty"`
@@ -4482,6 +4628,41 @@ type GenderDistribution struct {
 	Female  int `json:"female"`
 	Male    int `json:"male"`
 	Unknown int `json:"unknown"`
+}
+
+// GeocodeCandidate defines model for GeocodeCandidate.
+type GeocodeCandidate struct {
+	// Attribution The credit the provider's data license requires wherever the candidate is shown
+	//
+	// Example: Data © OpenStreetMap contributors, ODbL 1.0. https://osm.org/copyright
+	Attribution string `json:"attribution"`
+
+	// DisplayName The provider's full name for the location
+	//
+	// Example: Boston, Suffolk County, Massachusetts, United States
+	DisplayName string `json:"display_name"`
+
+	// Latitude Latitude in decimal degrees
+	Latitude float64 `json:"latitude"`
+
+	// Longitude Longitude in decimal degrees
+	Longitude float64 `json:"longitude"`
+
+	// Provider The provider's name
+	//
+	// Example: Nominatim
+	Provider string `json:"provider"`
+
+	// Query The text that matched. Today it is always the place name looked up, with spaces normalized; a later fallback to a shorter form of the name would return that form here (#1563).
+	Query string `json:"query"`
+}
+
+// GeocodeCandidateList defines model for GeocodeCandidateList.
+type GeocodeCandidateList struct {
+	Items []GeocodeCandidate `json:"items"`
+
+	// Total Number of candidates
+	Total int `json:"total"`
 }
 
 // GroupSheetChild Child entry in family group sheet
@@ -4797,6 +4978,9 @@ type MapLocation struct {
 	// Longitude Longitude in decimal degrees
 	Longitude float64 `json:"longitude"`
 
+	// Origins The distinct sources of the effective coordinate pairs this location groups (every person whose place resolves to this place, with this event type and this pair), in the order imported, manual, copied, geocoded.
+	Origins []CoordinateSource `json:"origins"`
+
 	// PersonIds IDs of the persons at this location, in the same order as `persons`. Kept for existing clients; `persons[].id` carries the same IDs.
 	// Deprecated: Use `persons[].id`, which carries the same IDs in the same order.
 	PersonIds []openapi_types.UUID `json:"person_ids"`
@@ -4804,8 +4988,11 @@ type MapLocation struct {
 	// Persons Persons at this location, named so a client can list them without a lookup each
 	Persons []PersonSummary `json:"persons"`
 
-	// Place Place name
+	// Place The place's display name when one is set, otherwise the spelling most of the location's records give (ties broken bytewise).
 	Place string `json:"place"`
+
+	// PlaceId The ID of the place the location groups (GET /places/{id}).
+	PlaceId openapi_types.UUID `json:"place_id"`
 }
 
 // MapLocationEventType Type of life event at this location
@@ -4818,6 +5005,9 @@ type MapLocationsResponse struct {
 	// Total Total number of locations with coordinates
 	Total int `json:"total"`
 }
+
+// MatchPrecision How much of the place name a geocoder matched: the whole name (full), or only a broader part of it (partial).
+type MatchPrecision string
 
 // Media defines model for Media.
 type Media struct {
@@ -5266,6 +5456,9 @@ type MergePersonsRequest struct {
 	// (given_name, surname, gender, birth_date, birth_place,
 	// death_date, death_place, notes, research_status).
 	// Default is "survivor" for all fields unless survivor's value is empty.
+	// A birth or death place taken from the merged person brings that
+	// person's coordinate pair and its origin, even an empty pair;
+	// a place kept from the survivor keeps the survivor's pair.
 	//
 	//
 	// Example: {"birth_date":"merged","death_date":"survivor"}
@@ -5609,11 +5802,17 @@ type Person struct {
 	BirthDate  *GenDate `json:"birth_date,omitempty"`
 	BirthPlace *string  `json:"birth_place,omitempty"`
 
+	// BirthPlaceCoordinatesOrigin Where the birth place coordinates came from; present whenever they are.
+	BirthPlaceCoordinatesOrigin *CoordinateOrigin `json:"birth_place_coordinates_origin,omitempty"`
+
 	// BirthPlaceLatitude Latitude in GEDCOM format (e.g., "N42.3601")
 	BirthPlaceLatitude nullable.Nullable[string] `json:"birth_place_latitude,omitempty"`
 
 	// BirthPlaceLongitude Longitude in GEDCOM format (e.g., "W71.0589")
-	BirthPlaceLongitude nullable.Nullable[string]    `json:"birth_place_longitude,omitempty"`
+	BirthPlaceLongitude nullable.Nullable[string] `json:"birth_place_longitude,omitempty"`
+
+	// BirthPlaceResolved The place birth_place resolves to, with its own pair; set on GET /persons and GET /persons/{id} when birth_place names a place.
+	BirthPlaceResolved  *ResolvedPlace               `json:"birth_place_resolved,omitempty"`
 	BrickWallNote       nullable.Nullable[string]    `json:"brick_wall_note,omitempty"`
 	BrickWallResolvedAt nullable.Nullable[time.Time] `json:"brick_wall_resolved_at,omitempty"`
 	BrickWallSince      nullable.Nullable[time.Time] `json:"brick_wall_since,omitempty"`
@@ -5622,14 +5821,20 @@ type Person struct {
 	DeathDate  *GenDate `json:"death_date,omitempty"`
 	DeathPlace *string  `json:"death_place,omitempty"`
 
+	// DeathPlaceCoordinatesOrigin Where the death place coordinates came from; present whenever they are.
+	DeathPlaceCoordinatesOrigin *CoordinateOrigin `json:"death_place_coordinates_origin,omitempty"`
+
 	// DeathPlaceLatitude Latitude in GEDCOM format (e.g., "N42.3601")
 	DeathPlaceLatitude nullable.Nullable[string] `json:"death_place_latitude,omitempty"`
 
 	// DeathPlaceLongitude Longitude in GEDCOM format (e.g., "W71.0589")
 	DeathPlaceLongitude nullable.Nullable[string] `json:"death_place_longitude,omitempty"`
-	Gender              *Gender                   `json:"gender,omitempty"`
-	GivenName           string                    `json:"given_name"`
-	Id                  openapi_types.UUID        `json:"id"`
+
+	// DeathPlaceResolved The place death_place resolves to, with its own pair; set on GET /persons and GET /persons/{id} when death_place names a place.
+	DeathPlaceResolved *ResolvedPlace     `json:"death_place_resolved,omitempty"`
+	Gender             *Gender            `json:"gender,omitempty"`
+	GivenName          string             `json:"given_name"`
+	Id                 openapi_types.UUID `json:"id"`
 
 	// Living Whether the person counts as living under the living rule (ADR-008), evaluated when the request is served: a death, burial or cremation, or a birth (else christening or baptism) longer ago than the tree's living threshold (110 years by default), makes them deceased, unless living_override says otherwise. It changes as time passes, so do not store it.
 	Living *bool `json:"living,omitempty"`
@@ -5689,6 +5894,15 @@ type PersonCreate struct {
 	BirthDate  *DateInput `json:"birth_date,omitempty"`
 	BirthPlace *string    `json:"birth_place,omitempty"`
 
+	// BirthPlaceCoordinatesOrigin How the birth place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400.
+	BirthPlaceCoordinatesOrigin *CoordinateOrigin `json:"birth_place_coordinates_origin,omitempty"`
+
+	// BirthPlaceLatitude Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with birth_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a birth_place is rejected with 400. Stored trimmed, with an upper-case letter.
+	BirthPlaceLatitude *string `json:"birth_place_latitude,omitempty"`
+
+	// BirthPlaceLongitude Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with birth_place_latitude.
+	BirthPlaceLongitude *string `json:"birth_place_longitude,omitempty"`
+
 	// DeathDate A date as entered, stored in GEDCOM form. Accepted forms:
 	//
 	// - GEDCOM dates: `1850`, `MAR 1850`, `15 MAR 1850`, including dual
@@ -5721,9 +5935,18 @@ type PersonCreate struct {
 	// Example: 1 JAN 1850
 	DeathDate  *DateInput `json:"death_date,omitempty"`
 	DeathPlace *string    `json:"death_place,omitempty"`
-	Gender     *Gender    `json:"gender,omitempty"`
-	GivenName  *string    `json:"given_name,omitempty"`
-	Notes      *string    `json:"notes,omitempty"`
+
+	// DeathPlaceCoordinatesOrigin How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400.
+	DeathPlaceCoordinatesOrigin *CoordinateOrigin `json:"death_place_coordinates_origin,omitempty"`
+
+	// DeathPlaceLatitude Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with death_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a death_place is rejected with 400. Stored trimmed, with an upper-case letter.
+	DeathPlaceLatitude *string `json:"death_place_latitude,omitempty"`
+
+	// DeathPlaceLongitude Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with death_place_latitude.
+	DeathPlaceLongitude *string `json:"death_place_longitude,omitempty"`
+	Gender              *Gender `json:"gender,omitempty"`
+	GivenName           *string `json:"given_name,omitempty"`
+	Notes               *string `json:"notes,omitempty"`
 
 	// ResearchStatus Confidence level of genealogical data per GPS standards
 	//
@@ -5738,11 +5961,17 @@ type PersonDetail struct {
 	BirthDate  *GenDate `json:"birth_date,omitempty"`
 	BirthPlace *string  `json:"birth_place,omitempty"`
 
+	// BirthPlaceCoordinatesOrigin Where the birth place coordinates came from; present whenever they are.
+	BirthPlaceCoordinatesOrigin *CoordinateOrigin `json:"birth_place_coordinates_origin,omitempty"`
+
 	// BirthPlaceLatitude Latitude in GEDCOM format (e.g., "N42.3601")
 	BirthPlaceLatitude nullable.Nullable[string] `json:"birth_place_latitude,omitempty"`
 
 	// BirthPlaceLongitude Longitude in GEDCOM format (e.g., "W71.0589")
-	BirthPlaceLongitude nullable.Nullable[string]    `json:"birth_place_longitude,omitempty"`
+	BirthPlaceLongitude nullable.Nullable[string] `json:"birth_place_longitude,omitempty"`
+
+	// BirthPlaceResolved The place birth_place resolves to, with its own pair; set on GET /persons and GET /persons/{id} when birth_place names a place.
+	BirthPlaceResolved  *ResolvedPlace               `json:"birth_place_resolved,omitempty"`
 	BrickWallNote       nullable.Nullable[string]    `json:"brick_wall_note,omitempty"`
 	BrickWallResolvedAt nullable.Nullable[time.Time] `json:"brick_wall_resolved_at,omitempty"`
 	BrickWallSince      nullable.Nullable[time.Time] `json:"brick_wall_since,omitempty"`
@@ -5751,11 +5980,17 @@ type PersonDetail struct {
 	DeathDate  *GenDate `json:"death_date,omitempty"`
 	DeathPlace *string  `json:"death_place,omitempty"`
 
+	// DeathPlaceCoordinatesOrigin Where the death place coordinates came from; present whenever they are.
+	DeathPlaceCoordinatesOrigin *CoordinateOrigin `json:"death_place_coordinates_origin,omitempty"`
+
 	// DeathPlaceLatitude Latitude in GEDCOM format (e.g., "N42.3601")
 	DeathPlaceLatitude nullable.Nullable[string] `json:"death_place_latitude,omitempty"`
 
 	// DeathPlaceLongitude Longitude in GEDCOM format (e.g., "W71.0589")
 	DeathPlaceLongitude nullable.Nullable[string] `json:"death_place_longitude,omitempty"`
+
+	// DeathPlaceResolved The place death_place resolves to, with its own pair; set on GET /persons and GET /persons/{id} when death_place names a place.
+	DeathPlaceResolved *ResolvedPlace `json:"death_place_resolved,omitempty"`
 
 	// ExternalIds GEDCOM 7.0 external identifiers (EXID) with resolved display label and link. Read-only: populated from GEDCOM import; there is no direct-write endpoint.
 	ExternalIds       *[]ExternalLink    `json:"external_ids,omitempty"`
@@ -5913,12 +6148,34 @@ type PersonSummary struct {
 
 // PersonUpdate Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. An update may leave given_name and surname both empty only when the person already had neither (an imported person with no NAME stays editable); one that would make a named person nameless is rejected with 400.
 type PersonUpdate struct {
-	BirthDate  nullable.Nullable[DateInput] `json:"birth_date,omitempty"`
-	BirthPlace nullable.Nullable[string]    `json:"birth_place,omitempty"`
-	DeathDate  nullable.Nullable[DateInput] `json:"death_date,omitempty"`
-	DeathPlace nullable.Nullable[string]    `json:"death_place,omitempty"`
-	Gender     nullable.Nullable[Gender]    `json:"gender,omitempty"`
-	GivenName  *string                      `json:"given_name,omitempty"`
+	BirthDate nullable.Nullable[DateInput] `json:"birth_date,omitempty"`
+
+	// BirthPlace Null or "" clears the place name and with it the birth_place_latitude and birth_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty.
+	BirthPlace nullable.Nullable[string] `json:"birth_place,omitempty"`
+
+	// BirthPlaceCoordinatesOrigin How the birth place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400.
+	BirthPlaceCoordinatesOrigin *CoordinateOrigin `json:"birth_place_coordinates_origin,omitempty"`
+
+	// BirthPlaceLatitude Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with birth_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a birth_place is rejected with 400. Stored trimmed, with an upper-case letter. Send both as null to clear the pair; omit both to leave it unchanged, as renaming the place does (clearing the place name clears it).
+	BirthPlaceLatitude nullable.Nullable[string] `json:"birth_place_latitude,omitempty"`
+
+	// BirthPlaceLongitude Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with birth_place_latitude.
+	BirthPlaceLongitude nullable.Nullable[string]    `json:"birth_place_longitude,omitempty"`
+	DeathDate           nullable.Nullable[DateInput] `json:"death_date,omitempty"`
+
+	// DeathPlace Null or "" clears the place name and with it the death_place_latitude and death_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty.
+	DeathPlace nullable.Nullable[string] `json:"death_place,omitempty"`
+
+	// DeathPlaceCoordinatesOrigin How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400.
+	DeathPlaceCoordinatesOrigin *CoordinateOrigin `json:"death_place_coordinates_origin,omitempty"`
+
+	// DeathPlaceLatitude Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with death_place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a death_place is rejected with 400. Stored trimmed, with an upper-case letter. Send both as null to clear the pair; omit both to leave it unchanged, as renaming the place does (clearing the place name clears it).
+	DeathPlaceLatitude nullable.Nullable[string] `json:"death_place_latitude,omitempty"`
+
+	// DeathPlaceLongitude Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with death_place_latitude.
+	DeathPlaceLongitude nullable.Nullable[string] `json:"death_place_longitude,omitempty"`
+	Gender              nullable.Nullable[Gender] `json:"gender,omitempty"`
+	GivenName           *string                   `json:"given_name,omitempty"`
 
 	// LivingOverride Override the living rule for this person; auto or null resets it to the rule. Omit it to leave the override unchanged.
 	LivingOverride nullable.Nullable[LivingOverride] `json:"living_override,omitempty"`
@@ -5933,29 +6190,120 @@ type PersonUpdate struct {
 	Version int64 `json:"version"`
 }
 
-// PlaceEntry defines model for PlaceEntry.
-type PlaceEntry struct {
-	// Count Number of persons associated with this place
+// Place defines model for Place.
+type Place struct {
+	// Aliases The absorbed places that resolve to this one, each listed only when a record the caller may see uses it (ADR-009 §10); omitted when there are none. Sorted by name. An alias no record uses still stands but is not listed; its place is read by its ID.
+	Aliases *[]PlaceAliasEntry `json:"aliases,omitempty"`
+
+	// CoordinatesOrigin Where the place's pair came from; present whenever the pair is.
+	CoordinatesOrigin *CoordinateOrigin `json:"coordinates_origin,omitempty"`
+
+	// Count Number of place uses (birth, death, marriage, life event and attribute places) the caller may see that resolve to this place or to a place beneath it, each counted once. Beneath follows the hierarchy of `GET /browse/places`: a place's explicit parent (`parent_id`) when one is set, otherwise the place its key names with the leftmost part removed (ADR-009 §4). An absorbed place sits outside that hierarchy and counts the uses whose key is its key or ends with it. This is a count of uses, not of people like `PlaceEntry.count`, which counts people by their birth and death places, each once, over the same hierarchy.
 	Count int `json:"count"`
 
-	// FullName Full place path
+	// Id UUIDv5 of the place matching key, the same on every install and every branch.
+	Id openapi_types.UUID `json:"id"`
+
+	// Key The place matching key: the recorded text split on commas, each part trimmed and case-folded, empty parts dropped (ADR-009 §1).
+	Key string `json:"key"`
+
+	// Latitude The place's own latitude in GEDCOM form (e.g. "N42.3601"), given with longitude; omitted when the place has no pair. A parent place's pair is never inherited.
+	Latitude *string `json:"latitude,omitempty"`
+
+	// Longitude The place's own longitude in GEDCOM form (e.g. "W71.0589"), given with latitude.
+	Longitude *string `json:"longitude,omitempty"`
+
+	// Name The place's display name when one is set (PUT /places/{id}); otherwise its most-used recorded spelling among the records the caller may see, its parts joined with ", " (ties broken bytewise).
+	Name string `json:"name"`
+
+	// ParentId The ID of the explicit parent set with PUT /places/{id}, as stated; omitted when none is set, in which case the place sits under the place its key names with the leftmost part removed (ADR-009 §4).
+	ParentId *openapi_types.UUID `json:"parent_id,omitempty"`
+
+	// ResolvesTo Present only on an absorbed place (PUT /places/{id}/alias): the ID of the place its key resolves to, which every record, map location and resolved place carries instead of this one. The place's own name, pair and version above are its own, kept and ignored while the alias stands.
+	ResolvesTo *openapi_types.UUID `json:"resolves_to,omitempty"`
+
+	// Version Version of the place's own stream for optimistic locking, 0 before any fact about it is stated or it is aliased. Send it with PUT /places/{id} and the alias operations.
+	Version int64 `json:"version"`
+}
+
+// PlaceAliasEntry defines model for PlaceAliasEntry.
+type PlaceAliasEntry struct {
+	// Id The absorbed place's ID (GET /places/{id})
+	Id openapi_types.UUID `json:"id"`
+
+	// Key The absorbed place's matching key
+	Key string `json:"key"`
+
+	// Name The absorbed place's own name, as GET /places/{id} shows it
+	Name string `json:"name"`
+}
+
+// PlaceAliasRequest defines model for PlaceAliasRequest.
+type PlaceAliasRequest struct {
+	// TargetId The place this one means. It must be in use and not itself an alias.
+	TargetId openapi_types.UUID `json:"target_id"`
+
+	// Version This place's version as last read (0 before any place event)
+	Version int64 `json:"version"`
+}
+
+// PlaceEntry defines model for PlaceEntry.
+type PlaceEntry struct {
+	// Count Number of people whose birth or death place resolves to this place or to a place beneath it, each counted once: the `total` of `GET /browse/places/{id}/persons` for this place. Spellings whose place matching key is the same (differing only in letter case, spacing around commas or empty parts) are one place, and so are spellings joined by an alias. Beneath follows explicit parents, as `Place.count` from `GET /places` does. This is a count of people, not of uses like `Place.count`, which counts every birth, death, marriage, life event and attribute place use.
+	Count int `json:"count"`
+
+	// FullName The place's display name when one is set, otherwise its most-used spelling, or its key when no record spells it
 	FullName string `json:"full_name"`
 
 	// HasChildren Whether this place has sub-locations
 	HasChildren bool `json:"has_children"`
 
-	// Name Place name at this level
+	// Id The place's ID (GET /places/{id}), never an absorbed one
+	Id openapi_types.UUID `json:"id"`
+
+	// Name The place's display name when one is set, otherwise the first part of its most-used spelling
 	Name string `json:"name"`
 }
 
 // PlaceIndexResponse defines model for PlaceIndexResponse.
 type PlaceIndexResponse struct {
-	// Breadcrumb Path from root to current level
-	Breadcrumb *[]string    `json:"breadcrumb,omitempty"`
-	Items      []PlaceEntry `json:"items"`
+	// Breadcrumb The places from the top level down to the parent, ending with the parent itself; omitted at the top level
+	Breadcrumb *[]PlaceEntry `json:"breadcrumb,omitempty"`
+	Items      []PlaceEntry  `json:"items"`
 
 	// Total Total number of unique places at this level
 	Total int `json:"total"`
+}
+
+// PlaceList defines model for PlaceList.
+type PlaceList struct {
+	Items  []Place `json:"items"`
+	Limit  *int    `json:"limit,omitempty"`
+	Offset *int    `json:"offset,omitempty"`
+
+	// Total Number of places in use in all
+	Total int `json:"total"`
+}
+
+// PlaceUpdate Partial update. A field left out stays unchanged; a field sent as null is cleared.
+type PlaceUpdate struct {
+	// CoordinatesOrigin How the pair was obtained, given only with a pair (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin.
+	CoordinatesOrigin *CoordinateOrigin `json:"coordinates_origin,omitempty"`
+
+	// Latitude Latitude in GEDCOM form (e.g. "N42.3601"): N or S, then decimal degrees within 90. Given with longitude; both null clears the pair.
+	Latitude nullable.Nullable[string] `json:"latitude,omitempty"`
+
+	// Longitude Longitude in GEDCOM form (e.g. "W71.0589"): E or W, then decimal degrees within 180. Given with latitude.
+	Longitude nullable.Nullable[string] `json:"longitude,omitempty"`
+
+	// Name Display name. Null or a blank value clears it, so the place shows its most-used recorded spelling again. No record's place text changes (PL-001).
+	Name nullable.Nullable[string] `json:"name,omitempty"`
+
+	// ParentId The place to put this one under in the place hierarchy (ADR-009 §4), in place of the place its key names. Null clears it, so the place sits under that default parent again. A place that is not in use, and one that would put this place beneath itself, answer 400.
+	ParentId nullable.Nullable[openapi_types.UUID] `json:"parent_id,omitempty"`
+
+	// Version The place's version as last read (0 before any fact is stated)
+	Version int64 `json:"version"`
 }
 
 // PrivacySettings defines model for PrivacySettings.
@@ -6372,6 +6720,24 @@ type ResearchStatusCounts struct {
 
 	// Unset Persons with no research status recorded
 	Unset int `json:"unset"`
+}
+
+// ResolvedPlace The place a record's place text resolves to (ADR-009 §5), beside the record's own pair. The record's effective coordinates are its own pair when both halves are set, otherwise this place's pair, otherwise none.
+type ResolvedPlace struct {
+	// CoordinatesOrigin Where the place's pair came from; present whenever the pair is.
+	CoordinatesOrigin *CoordinateOrigin `json:"coordinates_origin,omitempty"`
+
+	// Id The place's ID (GET /places/{id})
+	Id openapi_types.UUID `json:"id"`
+
+	// Latitude The place's own latitude in GEDCOM form; omitted when it has no pair.
+	Latitude *string `json:"latitude,omitempty"`
+
+	// Longitude The place's own longitude in GEDCOM form; omitted when it has no pair.
+	Longitude *string `json:"longitude,omitempty"`
+
+	// Name The place's display name; omitted when none is set, in which case the place shows its most-used spelling (GET /places/{id}).
+	Name *string `json:"name,omitempty"`
 }
 
 // RestorePoint defines model for RestorePoint.
@@ -6867,6 +7233,38 @@ type SurnameIndexResponse struct {
 	Total int `json:"total"`
 }
 
+// UnmappedPlace defines model for UnmappedPlace.
+type UnmappedPlace struct {
+	// Count Number of records the caller may see at the place that have no effective coordinates.
+	Count int `json:"count"`
+
+	// Id The ID of the place the records resolve to, as `GET /places` gives it; the target's ID when their key is an alias.
+	Id openapi_types.UUID `json:"id"`
+
+	// Key The place matching key the records resolve to (ADR-009 §1).
+	Key string `json:"key"`
+
+	// Name The place's display name when one is set; otherwise `spelling`.
+	Name string `json:"name"`
+
+	// Spelling The most-used recorded spelling among the records without coordinates, its parts trimmed and joined with ", " (ties broken bytewise); it has the same place matching key as that recorded text. Passed to `GET /browse/places/{place}/persons`, it lists the people born or died at or under that key, which is not the set `count` counts: that list leaves out marriages, life events and attributes and resolves no alias.
+	Spelling string `json:"spelling"`
+
+	// Suggestions Every distinct pair, as recorded, that other records at the place carry as their own, most-used first, then by latitude and longitude; empty when no record there has one.
+	Suggestions []CoordinateSuggestion `json:"suggestions"`
+
+	// Version Version of the place's own stream, as `Place.version` gives it: send it with `PUT /places/{id}` to set the place's pair.
+	Version int64 `json:"version"`
+}
+
+// UnmappedPlaceList defines model for UnmappedPlaceList.
+type UnmappedPlaceList struct {
+	Items []UnmappedPlace `json:"items"`
+
+	// Total Number of entries
+	Total int `json:"total"`
+}
+
 // User defines model for User.
 type User struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -6995,6 +7393,9 @@ type OffsetParam = int
 // PersonId defines model for personId.
 type PersonId = openapi_types.UUID
 
+// PlaceId defines model for placeId.
+type PlaceId = openapi_types.UUID
+
 // ProofSummaryId defines model for proofSummaryId.
 type ProofSummaryId = openapi_types.UUID
 
@@ -7018,6 +7419,9 @@ type VersionParam = int64
 
 // AccountsOnly defines model for AccountsOnly.
 type AccountsOnly = Error
+
+// BackupRefused defines model for BackupRefused.
+type BackupRefused = Error
 
 // BadRequest defines model for BadRequest.
 type BadRequest = Error
@@ -7211,8 +7615,8 @@ type BrowsePlacesParams struct {
 	// only (ADR-008 §4).
 	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
 
-	// Parent Parent place to get children for (empty for top-level)
-	Parent *string `form:"parent,omitempty" json:"parent,omitempty"`
+	// Parent ID of the place to get the places under; omit it for the top level. An absorbed place's ID names the place it resolves to. An ID no place in the hierarchy has gives no places.
+	Parent *openapi_types.UUID `form:"parent,omitempty" json:"parent,omitempty"`
 }
 
 // GetPersonsByPlaceParams defines parameters for GetPersonsByPlace.
@@ -7804,6 +8208,12 @@ type ImportGedcomMultipartBody struct {
 	File openapi_types.File `json:"file"`
 }
 
+// GeocodePlaceParams defines parameters for GeocodePlace.
+type GeocodePlaceParams struct {
+	// Q The place name, 1 to 255 characters once leading, trailing and repeated spaces are removed.
+	Q string `form:"q" json:"q"`
+}
+
 // ListHistoryParams defines parameters for ListHistory.
 type ListHistoryParams struct {
 	// EntityType Filter by entity type - the `ChangeEntry.entity_type` vocabulary.
@@ -8372,6 +8782,53 @@ type RollbackPersonParams struct {
 	// is refused with 401 whatever the branch: a visitor reads the mainline
 	// only (ADR-008 §4).
 	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
+// ListPlacesParams defines parameters for ListPlaces.
+type ListPlacesParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+	Limit  *LimitParam  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListUnmappedPlacesParams defines parameters for ListUnmappedPlaces.
+type ListUnmappedPlacesParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
+// GetPlaceParams defines parameters for GetPlace.
+type GetPlaceParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
+// UnaliasPlaceParams defines parameters for UnaliasPlace.
+type UnaliasPlaceParams struct {
+	// Version Entity version for optimistic locking
+	Version VersionParam `form:"version" json:"version"`
 }
 
 // ListProofSummariesParams defines parameters for ListProofSummaries.
@@ -9091,6 +9548,12 @@ type UpdatePersonNameJSONRequestBody = PersonNameUpdate
 // RollbackPersonJSONRequestBody defines body for RollbackPerson for application/json ContentType.
 type RollbackPersonJSONRequestBody = RollbackRequest
 
+// UpdatePlaceJSONRequestBody defines body for UpdatePlace for application/json ContentType.
+type UpdatePlaceJSONRequestBody = PlaceUpdate
+
+// AliasPlaceJSONRequestBody defines body for AliasPlace for application/json ContentType.
+type AliasPlaceJSONRequestBody = PlaceAliasRequest
+
 // CreateProofSummaryJSONRequestBody defines body for CreateProofSummary for application/json ContentType.
 type CreateProofSummaryJSONRequestBody = ProofSummaryCreate
 
@@ -9135,6 +9598,9 @@ type CreateSubmitterJSONRequestBody = SubmitterCreate
 
 // UpdateSubmitterJSONRequestBody defines body for UpdateSubmitter for application/json ContentType.
 type UpdateSubmitterJSONRequestBody = SubmitterUpdate
+
+// EmptyTreeJSONRequestBody defines body for EmptyTree for application/json ContentType.
+type EmptyTreeJSONRequestBody = EmptyTreeRequest
 
 // UpdateUserJSONRequestBody defines body for UpdateUser for application/json ContentType.
 type UpdateUserJSONRequestBody = UserUpdate
@@ -9198,6 +9664,12 @@ type ServerInterface interface {
 	// GetAuthStatus How this server signs people in, and who is signed in
 	// (GET /auth/status)
 	GetAuthStatus(ctx echo.Context) error
+	// DownloadBackup Download a backup archive of the whole instance
+	// (GET /backup)
+	DownloadBackup(ctx echo.Context) error
+	// CheckBackup Check that a backup archive can be made
+	// (GET /backup/check)
+	CheckBackup(ctx echo.Context) error
 	// ListBranches List all branches
 	// (GET /branches)
 	ListBranches(ctx echo.Context, params ListBranchesParams) error
@@ -9256,8 +9728,8 @@ type ServerInterface interface {
 	// (GET /browse/places)
 	BrowsePlaces(ctx echo.Context, params BrowsePlacesParams) error
 	// GetPersonsByPlace Get persons associated with a place
-	// (GET /browse/places/{place}/persons)
-	GetPersonsByPlace(ctx echo.Context, place string, params GetPersonsByPlaceParams) error
+	// (GET /browse/places/{id}/persons)
+	GetPersonsByPlace(ctx echo.Context, id PlaceId, params GetPersonsByPlaceParams) error
 	// BrowseSurnames Get surname index with counts
 	// (GET /browse/surnames)
 	BrowseSurnames(ctx echo.Context, params BrowseSurnamesParams) error
@@ -9402,6 +9874,9 @@ type ServerInterface interface {
 	// ImportGedcom Import a GEDCOM file
 	// (POST /gedcom/import)
 	ImportGedcom(ctx echo.Context) error
+	// GeocodePlace Look up candidate coordinates for a place name
+	// (GET /geocode)
+	GeocodePlace(ctx echo.Context, params GeocodePlaceParams) error
 	// GetHealth Report that the server is up
 	// (GET /health)
 	GetHealth(ctx echo.Context) error
@@ -9555,6 +10030,24 @@ type ServerInterface interface {
 	// RollbackPerson Rollback a person to a previous version
 	// (POST /persons/{id}/rollback)
 	RollbackPerson(ctx echo.Context, id PersonId, params RollbackPersonParams) error
+	// ListPlaces List the places in use
+	// (GET /places)
+	ListPlaces(ctx echo.Context, params ListPlacesParams) error
+	// ListUnmappedPlaces List the places that have records without coordinates
+	// (GET /places/unmapped)
+	ListUnmappedPlaces(ctx echo.Context, params ListUnmappedPlacesParams) error
+	// GetPlace Get a place in use by ID
+	// (GET /places/{id})
+	GetPlace(ctx echo.Context, id PlaceId, params GetPlaceParams) error
+	// UpdatePlace Set or clear a place's name, coordinates and parent
+	// (PUT /places/{id})
+	UpdatePlace(ctx echo.Context, id PlaceId) error
+	// UnaliasPlace Separate a place from the place it is an alias of
+	// (DELETE /places/{id}/alias)
+	UnaliasPlace(ctx echo.Context, id PlaceId, params UnaliasPlaceParams) error
+	// AliasPlace Join a place to another as its alias
+	// (PUT /places/{id}/alias)
+	AliasPlace(ctx echo.Context, id PlaceId) error
 	// ListProofSummaries List all proof summaries
 	// (GET /proof-summaries)
 	ListProofSummaries(ctx echo.Context, params ListProofSummariesParams) error
@@ -9711,6 +10204,9 @@ type ServerInterface interface {
 	// UpdateSubmitter Update a submitter
 	// (PUT /submitters/{id})
 	UpdateSubmitter(ctx echo.Context, id SubmitterId) error
+	// EmptyTree Empty the tree before a fresh import
+	// (POST /tree/empty)
+	EmptyTree(ctx echo.Context) error
 	// ListUsers List the tree's users
 	// (GET /users)
 	ListUsers(ctx echo.Context) error
@@ -10061,6 +10557,24 @@ func (w *ServerInterfaceWrapper) GetAuthStatus(ctx echo.Context) error {
 	return err
 }
 
+// DownloadBackup converts echo context to params.
+func (w *ServerInterfaceWrapper) DownloadBackup(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.DownloadBackup(ctx)
+	return err
+}
+
+// CheckBackup converts echo context to params.
+func (w *ServerInterfaceWrapper) CheckBackup(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.CheckBackup(ctx)
+	return err
+}
+
 // ListBranches converts echo context to params.
 func (w *ServerInterfaceWrapper) ListBranches(ctx echo.Context) error {
 	var err error
@@ -10386,7 +10900,7 @@ func (w *ServerInterfaceWrapper) BrowsePlaces(ctx echo.Context) error {
 
 	// ------------- Optional query parameter "parent" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, false, "parent", ctx.QueryParams(), &params.Parent, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "parent", ctx.QueryParams(), &params.Parent, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter parent: %s", err))
 	}
@@ -10399,12 +10913,12 @@ func (w *ServerInterfaceWrapper) BrowsePlaces(ctx echo.Context) error {
 // GetPersonsByPlace converts echo context to params.
 func (w *ServerInterfaceWrapper) GetPersonsByPlace(ctx echo.Context) error {
 	var err error
-	// ------------- Path parameter "place" -------------
-	var place string
+	// ------------- Path parameter "id" -------------
+	var id PlaceId
 
-	err = runtime.BindStyledParameterWithOptions("simple", "place", ctx.Param("place"), &place, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
 	if err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter place: %s", err))
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
 	}
 
 	// Parameter object where we will unmarshal all parameters from the context
@@ -10431,7 +10945,7 @@ func (w *ServerInterfaceWrapper) GetPersonsByPlace(ctx echo.Context) error {
 	}
 
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.GetPersonsByPlace(ctx, place, params)
+	err = w.Handler.GetPersonsByPlace(ctx, id, params)
 	return err
 }
 
@@ -11670,6 +12184,24 @@ func (w *ServerInterfaceWrapper) ImportGedcom(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.ImportGedcom(ctx)
+	return err
+}
+
+// GeocodePlace converts echo context to params.
+func (w *ServerInterfaceWrapper) GeocodePlace(ctx echo.Context) error {
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GeocodePlaceParams
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "q", ctx.QueryParams(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter q: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GeocodePlace(ctx, params)
 	return err
 }
 
@@ -12946,6 +13478,138 @@ func (w *ServerInterfaceWrapper) RollbackPerson(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.RollbackPerson(ctx, id, params)
+	return err
+}
+
+// ListPlaces converts echo context to params.
+func (w *ServerInterfaceWrapper) ListPlaces(ctx echo.Context) error {
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListPlacesParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", ctx.QueryParams(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter limit: %s", err))
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", ctx.QueryParams(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter offset: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListPlaces(ctx, params)
+	return err
+}
+
+// ListUnmappedPlaces converts echo context to params.
+func (w *ServerInterfaceWrapper) ListUnmappedPlaces(ctx echo.Context) error {
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListUnmappedPlacesParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListUnmappedPlaces(ctx, params)
+	return err
+}
+
+// GetPlace converts echo context to params.
+func (w *ServerInterfaceWrapper) GetPlace(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id PlaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPlaceParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetPlace(ctx, id, params)
+	return err
+}
+
+// UpdatePlace converts echo context to params.
+func (w *ServerInterfaceWrapper) UpdatePlace(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id PlaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.UpdatePlace(ctx, id)
+	return err
+}
+
+// UnaliasPlace converts echo context to params.
+func (w *ServerInterfaceWrapper) UnaliasPlace(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id PlaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UnaliasPlaceParams
+	// ------------- Required query parameter "version" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "version", ctx.QueryParams(), &params.Version, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter version: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.UnaliasPlace(ctx, id, params)
+	return err
+}
+
+// AliasPlace converts echo context to params.
+func (w *ServerInterfaceWrapper) AliasPlace(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id PlaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.AliasPlace(ctx, id)
 	return err
 }
 
@@ -14307,6 +14971,15 @@ func (w *ServerInterfaceWrapper) UpdateSubmitter(ctx echo.Context) error {
 	return err
 }
 
+// EmptyTree converts echo context to params.
+func (w *ServerInterfaceWrapper) EmptyTree(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.EmptyTree(ctx)
+	return err
+}
+
 // ListUsers converts echo context to params.
 func (w *ServerInterfaceWrapper) ListUsers(ctx echo.Context) error {
 	var err error
@@ -14416,9 +15089,16 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/browse/surnames", wrapper.BrowseSurnames, options.OperationMiddlewares["browseSurnames"]...)
 	router.GET(options.BaseURL+"/browse/surnames/:surname/persons", wrapper.GetPersonsBySurname, options.OperationMiddlewares["getPersonsBySurname"]...)
 	router.GET(options.BaseURL+"/browse/places", wrapper.BrowsePlaces, options.OperationMiddlewares["browsePlaces"]...)
-	router.GET(options.BaseURL+"/browse/places/:place/persons", wrapper.GetPersonsByPlace, options.OperationMiddlewares["getPersonsByPlace"]...)
+	router.GET(options.BaseURL+"/browse/places/:id/persons", wrapper.GetPersonsByPlace, options.OperationMiddlewares["getPersonsByPlace"]...)
 	router.GET(options.BaseURL+"/browse/cemeteries", wrapper.BrowseCemeteries, options.OperationMiddlewares["browseCemeteries"]...)
 	router.GET(options.BaseURL+"/browse/cemeteries/:place/persons", wrapper.GetPersonsByCemetery, options.OperationMiddlewares["getPersonsByCemetery"]...)
+	router.GET(options.BaseURL+"/places", wrapper.ListPlaces, options.OperationMiddlewares["listPlaces"]...)
+	router.GET(options.BaseURL+"/places/unmapped", wrapper.ListUnmappedPlaces, options.OperationMiddlewares["listUnmappedPlaces"]...)
+	router.GET(options.BaseURL+"/geocode", wrapper.GeocodePlace, options.OperationMiddlewares["geocodePlace"]...)
+	router.GET(options.BaseURL+"/places/:id", wrapper.GetPlace, options.OperationMiddlewares["getPlace"]...)
+	router.PUT(options.BaseURL+"/places/:id", wrapper.UpdatePlace, options.OperationMiddlewares["updatePlace"]...)
+	router.DELETE(options.BaseURL+"/places/:id/alias", wrapper.UnaliasPlace, options.OperationMiddlewares["unaliasPlace"]...)
+	router.PUT(options.BaseURL+"/places/:id/alias", wrapper.AliasPlace, options.OperationMiddlewares["aliasPlace"]...)
 	router.GET(options.BaseURL+"/map/locations", wrapper.GetMapLocations, options.OperationMiddlewares["getMapLocations"]...)
 	router.GET(options.BaseURL+"/browse/brick-walls", wrapper.GetBrickWalls, options.OperationMiddlewares["getBrickWalls"]...)
 	router.DELETE(options.BaseURL+"/persons/:id/brick-wall", wrapper.ResolvePersonBrickWall, options.OperationMiddlewares["resolvePersonBrickWall"]...)
@@ -14588,10 +15268,15 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/settings/privacy", wrapper.GetPrivacySettings, options.OperationMiddlewares["getPrivacySettings"]...)
 	router.PUT(options.BaseURL+"/settings/privacy", wrapper.UpdatePrivacySettings, options.OperationMiddlewares["updatePrivacySettings"]...)
 	router.GET(options.BaseURL+"/auth-audit", wrapper.ListAuthAudit, options.OperationMiddlewares["listAuthAudit"]...)
+	router.GET(options.BaseURL+"/backup", wrapper.DownloadBackup, options.OperationMiddlewares["downloadBackup"]...)
+	router.GET(options.BaseURL+"/backup/check", wrapper.CheckBackup, options.OperationMiddlewares["checkBackup"]...)
+	router.POST(options.BaseURL+"/tree/empty", wrapper.EmptyTree, options.OperationMiddlewares["emptyTree"]...)
 
 }
 
 type AccountsOnlyJSONResponse Error
+
+type BackupRefusedJSONResponse Error
 
 type BadRequestJSONResponse Error
 
@@ -15962,6 +16647,140 @@ func (response GetAuthStatus200JSONResponse) VisitGetAuthStatusResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadBackupRequestObject struct {
+}
+
+type DownloadBackupResponseObject interface {
+	VisitDownloadBackupResponse(w http.ResponseWriter) error
+}
+
+type DownloadBackup200ResponseHeaders struct {
+	ContentDisposition *string
+}
+
+type DownloadBackup200ApplicationzipResponse struct {
+	Body          io.Reader
+	Headers       DownloadBackup200ResponseHeaders
+	ContentLength int64
+}
+
+func (response DownloadBackup200ApplicationzipResponse) VisitDownloadBackupResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/zip")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.ContentDisposition != nil {
+		w.Header().Set("Content-Disposition", fmt.Sprint(*response.Headers.ContentDisposition))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type DownloadBackup401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response DownloadBackup401JSONResponse) VisitDownloadBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadBackup409JSONResponse struct{ BackupRefusedJSONResponse }
+
+func (response DownloadBackup409JSONResponse) VisitDownloadBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DownloadBackup503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response DownloadBackup503JSONResponse) VisitDownloadBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckBackupRequestObject struct {
+}
+
+type CheckBackupResponseObject interface {
+	VisitCheckBackupResponse(w http.ResponseWriter) error
+}
+
+type CheckBackup204Response struct {
+}
+
+func (response CheckBackup204Response) VisitCheckBackupResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CheckBackup401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CheckBackup401JSONResponse) VisitCheckBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckBackup409JSONResponse struct{ BackupRefusedJSONResponse }
+
+func (response CheckBackup409JSONResponse) VisitCheckBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckBackup503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response CheckBackup503JSONResponse) VisitCheckBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -17354,7 +18173,7 @@ func (response BrowsePlaces503JSONResponse) VisitBrowsePlacesResponse(w http.Res
 }
 
 type GetPersonsByPlaceRequestObject struct {
-	Place  string `json:"place"`
+	Id     PlaceId `json:"id"`
 	Params GetPersonsByPlaceParams
 }
 
@@ -20959,6 +21778,112 @@ func (response ImportGedcom503JSONResponse) VisitImportGedcomResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GeocodePlaceRequestObject struct {
+	Params GeocodePlaceParams
+}
+
+type GeocodePlaceResponseObject interface {
+	VisitGeocodePlaceResponse(w http.ResponseWriter) error
+}
+
+type GeocodePlace200JSONResponse GeocodeCandidateList
+
+func (response GeocodePlace200JSONResponse) VisitGeocodePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GeocodePlace400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GeocodePlace400JSONResponse) VisitGeocodePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GeocodePlace401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GeocodePlace401JSONResponse) VisitGeocodePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GeocodePlace409JSONResponse Error
+
+func (response GeocodePlace409JSONResponse) VisitGeocodePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GeocodePlace502JSONResponse Error
+
+func (response GeocodePlace502JSONResponse) VisitGeocodePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GeocodePlace503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response GeocodePlace503JSONResponse) VisitGeocodePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GeocodePlace504JSONResponse Error
+
+func (response GeocodePlace504JSONResponse) VisitGeocodePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(504)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -24759,6 +25684,450 @@ func (response RollbackPerson503JSONResponse) VisitRollbackPersonResponse(w http
 	return err
 }
 
+type ListPlacesRequestObject struct {
+	Params ListPlacesParams
+}
+
+type ListPlacesResponseObject interface {
+	VisitListPlacesResponse(w http.ResponseWriter) error
+}
+
+type ListPlaces200JSONResponse PlaceList
+
+func (response ListPlaces200JSONResponse) VisitListPlacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlaces401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListPlaces401JSONResponse) VisitListPlacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlaces503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response ListPlaces503JSONResponse) VisitListPlacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUnmappedPlacesRequestObject struct {
+	Params ListUnmappedPlacesParams
+}
+
+type ListUnmappedPlacesResponseObject interface {
+	VisitListUnmappedPlacesResponse(w http.ResponseWriter) error
+}
+
+type ListUnmappedPlaces200JSONResponse UnmappedPlaceList
+
+func (response ListUnmappedPlaces200JSONResponse) VisitListUnmappedPlacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUnmappedPlaces401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListUnmappedPlaces401JSONResponse) VisitListUnmappedPlacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUnmappedPlaces503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response ListUnmappedPlaces503JSONResponse) VisitListUnmappedPlacesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlaceRequestObject struct {
+	Id     PlaceId `json:"id"`
+	Params GetPlaceParams
+}
+
+type GetPlaceResponseObject interface {
+	VisitGetPlaceResponse(w http.ResponseWriter) error
+}
+
+type GetPlace200JSONResponse Place
+
+func (response GetPlace200JSONResponse) VisitGetPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlace401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetPlace401JSONResponse) VisitGetPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlace404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetPlace404JSONResponse) VisitGetPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPlace503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response GetPlace503JSONResponse) VisitGetPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePlaceRequestObject struct {
+	Id   PlaceId `json:"id"`
+	Body *UpdatePlaceJSONRequestBody
+}
+
+type UpdatePlaceResponseObject interface {
+	VisitUpdatePlaceResponse(w http.ResponseWriter) error
+}
+
+type UpdatePlace200JSONResponse Place
+
+func (response UpdatePlace200JSONResponse) VisitUpdatePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePlace400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response UpdatePlace400JSONResponse) VisitUpdatePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePlace401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response UpdatePlace401JSONResponse) VisitUpdatePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePlace404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UpdatePlace404JSONResponse) VisitUpdatePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePlace409JSONResponse struct{ ConflictJSONResponse }
+
+func (response UpdatePlace409JSONResponse) VisitUpdatePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdatePlace503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response UpdatePlace503JSONResponse) VisitUpdatePlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnaliasPlaceRequestObject struct {
+	Id     PlaceId `json:"id"`
+	Params UnaliasPlaceParams
+}
+
+type UnaliasPlaceResponseObject interface {
+	VisitUnaliasPlaceResponse(w http.ResponseWriter) error
+}
+
+type UnaliasPlace200JSONResponse Place
+
+func (response UnaliasPlace200JSONResponse) VisitUnaliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnaliasPlace400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response UnaliasPlace400JSONResponse) VisitUnaliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnaliasPlace401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response UnaliasPlace401JSONResponse) VisitUnaliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnaliasPlace404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UnaliasPlace404JSONResponse) VisitUnaliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnaliasPlace409JSONResponse struct{ ConflictJSONResponse }
+
+func (response UnaliasPlace409JSONResponse) VisitUnaliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnaliasPlace503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response UnaliasPlace503JSONResponse) VisitUnaliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AliasPlaceRequestObject struct {
+	Id   PlaceId `json:"id"`
+	Body *AliasPlaceJSONRequestBody
+}
+
+type AliasPlaceResponseObject interface {
+	VisitAliasPlaceResponse(w http.ResponseWriter) error
+}
+
+type AliasPlace200JSONResponse Place
+
+func (response AliasPlace200JSONResponse) VisitAliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AliasPlace400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response AliasPlace400JSONResponse) VisitAliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AliasPlace401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response AliasPlace401JSONResponse) VisitAliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AliasPlace404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AliasPlace404JSONResponse) VisitAliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AliasPlace409JSONResponse struct{ ConflictJSONResponse }
+
+func (response AliasPlace409JSONResponse) VisitAliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AliasPlace503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response AliasPlace503JSONResponse) VisitAliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListProofSummariesRequestObject struct {
 	Params ListProofSummariesParams
 }
@@ -28418,6 +29787,84 @@ func (response UpdateSubmitter503JSONResponse) VisitUpdateSubmitterResponse(w ht
 	return err
 }
 
+type EmptyTreeRequestObject struct {
+	Body *EmptyTreeJSONRequestBody
+}
+
+type EmptyTreeResponseObject interface {
+	VisitEmptyTreeResponse(w http.ResponseWriter) error
+}
+
+type EmptyTree200JSONResponse EmptyTreeResult
+
+func (response EmptyTree200JSONResponse) VisitEmptyTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyTree400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response EmptyTree400JSONResponse) VisitEmptyTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyTree401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response EmptyTree401JSONResponse) VisitEmptyTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyTree409JSONResponse Error
+
+func (response EmptyTree409JSONResponse) VisitEmptyTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type EmptyTree503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response EmptyTree503JSONResponse) VisitEmptyTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUsersRequestObject struct {
 }
 
@@ -28725,6 +30172,12 @@ type StrictServerInterface interface {
 	// GetAuthStatus How this server signs people in, and who is signed in
 	// (GET /auth/status)
 	GetAuthStatus(ctx context.Context, request GetAuthStatusRequestObject) (GetAuthStatusResponseObject, error)
+	// DownloadBackup Download a backup archive of the whole instance
+	// (GET /backup)
+	DownloadBackup(ctx context.Context, request DownloadBackupRequestObject) (DownloadBackupResponseObject, error)
+	// CheckBackup Check that a backup archive can be made
+	// (GET /backup/check)
+	CheckBackup(ctx context.Context, request CheckBackupRequestObject) (CheckBackupResponseObject, error)
 	// ListBranches List all branches
 	// (GET /branches)
 	ListBranches(ctx context.Context, request ListBranchesRequestObject) (ListBranchesResponseObject, error)
@@ -28783,7 +30236,7 @@ type StrictServerInterface interface {
 	// (GET /browse/places)
 	BrowsePlaces(ctx context.Context, request BrowsePlacesRequestObject) (BrowsePlacesResponseObject, error)
 	// GetPersonsByPlace Get persons associated with a place
-	// (GET /browse/places/{place}/persons)
+	// (GET /browse/places/{id}/persons)
 	GetPersonsByPlace(ctx context.Context, request GetPersonsByPlaceRequestObject) (GetPersonsByPlaceResponseObject, error)
 	// BrowseSurnames Get surname index with counts
 	// (GET /browse/surnames)
@@ -28929,6 +30382,9 @@ type StrictServerInterface interface {
 	// ImportGedcom Import a GEDCOM file
 	// (POST /gedcom/import)
 	ImportGedcom(ctx context.Context, request ImportGedcomRequestObject) (ImportGedcomResponseObject, error)
+	// GeocodePlace Look up candidate coordinates for a place name
+	// (GET /geocode)
+	GeocodePlace(ctx context.Context, request GeocodePlaceRequestObject) (GeocodePlaceResponseObject, error)
 	// GetHealth Report that the server is up
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -29082,6 +30538,24 @@ type StrictServerInterface interface {
 	// RollbackPerson Rollback a person to a previous version
 	// (POST /persons/{id}/rollback)
 	RollbackPerson(ctx context.Context, request RollbackPersonRequestObject) (RollbackPersonResponseObject, error)
+	// ListPlaces List the places in use
+	// (GET /places)
+	ListPlaces(ctx context.Context, request ListPlacesRequestObject) (ListPlacesResponseObject, error)
+	// ListUnmappedPlaces List the places that have records without coordinates
+	// (GET /places/unmapped)
+	ListUnmappedPlaces(ctx context.Context, request ListUnmappedPlacesRequestObject) (ListUnmappedPlacesResponseObject, error)
+	// GetPlace Get a place in use by ID
+	// (GET /places/{id})
+	GetPlace(ctx context.Context, request GetPlaceRequestObject) (GetPlaceResponseObject, error)
+	// UpdatePlace Set or clear a place's name, coordinates and parent
+	// (PUT /places/{id})
+	UpdatePlace(ctx context.Context, request UpdatePlaceRequestObject) (UpdatePlaceResponseObject, error)
+	// UnaliasPlace Separate a place from the place it is an alias of
+	// (DELETE /places/{id}/alias)
+	UnaliasPlace(ctx context.Context, request UnaliasPlaceRequestObject) (UnaliasPlaceResponseObject, error)
+	// AliasPlace Join a place to another as its alias
+	// (PUT /places/{id}/alias)
+	AliasPlace(ctx context.Context, request AliasPlaceRequestObject) (AliasPlaceResponseObject, error)
 	// ListProofSummaries List all proof summaries
 	// (GET /proof-summaries)
 	ListProofSummaries(ctx context.Context, request ListProofSummariesRequestObject) (ListProofSummariesResponseObject, error)
@@ -29238,6 +30712,9 @@ type StrictServerInterface interface {
 	// UpdateSubmitter Update a submitter
 	// (PUT /submitters/{id})
 	UpdateSubmitter(ctx context.Context, request UpdateSubmitterRequestObject) (UpdateSubmitterResponseObject, error)
+	// EmptyTree Empty the tree before a fresh import
+	// (POST /tree/empty)
+	EmptyTree(ctx context.Context, request EmptyTreeRequestObject) (EmptyTreeResponseObject, error)
 	// ListUsers List the tree's users
 	// (GET /users)
 	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
@@ -29904,6 +31381,52 @@ func (sh *strictHandler) GetAuthStatus(ctx echo.Context) error {
 	return nil
 }
 
+// DownloadBackup operation middleware
+func (sh *strictHandler) DownloadBackup(ctx echo.Context) error {
+	var request DownloadBackupRequestObject
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.DownloadBackup(ctx.Request().Context(), request.(DownloadBackupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DownloadBackup")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(DownloadBackupResponseObject); ok {
+		return validResponse.VisitDownloadBackupResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// CheckBackup operation middleware
+func (sh *strictHandler) CheckBackup(ctx echo.Context) error {
+	var request CheckBackupRequestObject
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.CheckBackup(ctx.Request().Context(), request.(CheckBackupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckBackup")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(CheckBackupResponseObject); ok {
+		return validResponse.VisitCheckBackupResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // ListBranches operation middleware
 func (sh *strictHandler) ListBranches(ctx echo.Context, params ListBranchesParams) error {
 	var request ListBranchesRequestObject
@@ -30552,10 +32075,10 @@ func (sh *strictHandler) BrowsePlaces(ctx echo.Context, params BrowsePlacesParam
 }
 
 // GetPersonsByPlace operation middleware
-func (sh *strictHandler) GetPersonsByPlace(ctx echo.Context, place string, params GetPersonsByPlaceParams) error {
+func (sh *strictHandler) GetPersonsByPlace(ctx echo.Context, id PlaceId, params GetPersonsByPlaceParams) error {
 	var request GetPersonsByPlaceRequestObject
 
-	request.Place = place
+	request.Id = id
 	request.Params = params
 
 	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
@@ -32056,6 +33579,31 @@ func (sh *strictHandler) ImportGedcom(ctx echo.Context) error {
 		return err
 	} else if validResponse, ok := response.(ImportGedcomResponseObject); ok {
 		return validResponse.VisitImportGedcomResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GeocodePlace operation middleware
+func (sh *strictHandler) GeocodePlace(ctx echo.Context, params GeocodePlaceParams) error {
+	var request GeocodePlaceRequestObject
+
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GeocodePlace(ctx.Request().Context(), request.(GeocodePlaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GeocodePlace")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GeocodePlaceResponseObject); ok {
+		return validResponse.VisitGeocodePlaceResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}
@@ -33741,6 +35289,204 @@ func (sh *strictHandler) RollbackPerson(ctx echo.Context, id PersonId, params Ro
 	return nil
 }
 
+// ListPlaces operation middleware
+func (sh *strictHandler) ListPlaces(ctx echo.Context, params ListPlacesParams) error {
+	var request ListPlacesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListPlaces(ctx.Request().Context(), request.(ListPlacesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPlaces")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListPlacesResponseObject); ok {
+		return validResponse.VisitListPlacesResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListUnmappedPlaces operation middleware
+func (sh *strictHandler) ListUnmappedPlaces(ctx echo.Context, params ListUnmappedPlacesParams) error {
+	var request ListUnmappedPlacesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListUnmappedPlaces(ctx.Request().Context(), request.(ListUnmappedPlacesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListUnmappedPlaces")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListUnmappedPlacesResponseObject); ok {
+		return validResponse.VisitListUnmappedPlacesResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetPlace operation middleware
+func (sh *strictHandler) GetPlace(ctx echo.Context, id PlaceId, params GetPlaceParams) error {
+	var request GetPlaceRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPlace(ctx.Request().Context(), request.(GetPlaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPlace")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetPlaceResponseObject); ok {
+		return validResponse.VisitGetPlaceResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// UpdatePlace operation middleware
+func (sh *strictHandler) UpdatePlace(ctx echo.Context, id PlaceId) error {
+	var request UpdatePlaceRequestObject
+
+	request.Id = id
+
+	var body UpdatePlaceJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdatePlace(ctx.Request().Context(), request.(UpdatePlaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdatePlace")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(UpdatePlaceResponseObject); ok {
+		return validResponse.VisitUpdatePlaceResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// UnaliasPlace operation middleware
+func (sh *strictHandler) UnaliasPlace(ctx echo.Context, id PlaceId, params UnaliasPlaceParams) error {
+	var request UnaliasPlaceRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.UnaliasPlace(ctx.Request().Context(), request.(UnaliasPlaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnaliasPlace")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(UnaliasPlaceResponseObject); ok {
+		return validResponse.VisitUnaliasPlaceResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// AliasPlace operation middleware
+func (sh *strictHandler) AliasPlace(ctx echo.Context, id PlaceId) error {
+	var request AliasPlaceRequestObject
+
+	request.Id = id
+
+	var body AliasPlaceJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.AliasPlace(ctx.Request().Context(), request.(AliasPlaceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AliasPlace")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(AliasPlaceResponseObject); ok {
+		return validResponse.VisitAliasPlaceResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // ListProofSummaries operation middleware
 func (sh *strictHandler) ListProofSummaries(ctx echo.Context, params ListProofSummariesParams) error {
 	var request ListProofSummariesRequestObject
@@ -35370,6 +37116,52 @@ func (sh *strictHandler) UpdateSubmitter(ctx echo.Context, id SubmitterId) error
 		return err
 	} else if validResponse, ok := response.(UpdateSubmitterResponseObject); ok {
 		return validResponse.VisitUpdateSubmitterResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// EmptyTree operation middleware
+func (sh *strictHandler) EmptyTree(ctx echo.Context) error {
+	var request EmptyTreeRequestObject
+
+	var body EmptyTreeJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.EmptyTree(ctx.Request().Context(), request.(EmptyTreeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "EmptyTree")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(EmptyTreeResponseObject); ok {
+		return validResponse.VisitEmptyTreeResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

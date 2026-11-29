@@ -190,7 +190,7 @@ func (ss *StrictServer) BrowsePlaces(ctx context.Context, request BrowsePlacesRe
 		return nil, err
 	}
 
-	parent := ""
+	parent := uuid.Nil
 	if request.Params.Parent != nil {
 		parent = *request.Params.Parent
 	}
@@ -204,36 +204,29 @@ func (ss *StrictServer) BrowsePlaces(ctx context.Context, request BrowsePlacesRe
 	}
 
 	response := PlaceIndexResponse{
-		Items: make([]PlaceEntry, len(result.Items)),
+		Items: convertPlaceEntriesToGenerated(result.Items),
 		Total: result.Total,
 	}
-
 	if len(result.Breadcrumb) > 0 {
-		response.Breadcrumb = &result.Breadcrumb
+		breadcrumb := convertPlaceEntriesToGenerated(result.Breadcrumb)
+		response.Breadcrumb = &breadcrumb
 	}
-
-	for i, item := range result.Items {
-		response.Items[i] = PlaceEntry{
-			Name:        item.Name,
-			FullName:    item.FullName,
-			Count:       item.Count,
-			HasChildren: item.HasChildren,
-		}
-	}
-
 	return BrowsePlaces200JSONResponse(response), nil
+}
+
+// convertPlaceEntriesToGenerated converts place browser entries.
+func convertPlaceEntriesToGenerated(entries []query.PlaceEntry) []PlaceEntry {
+	items := make([]PlaceEntry, len(entries))
+	for i, e := range entries {
+		items[i] = PlaceEntry{Id: e.ID, Name: e.Name, FullName: e.FullName, Count: e.Count, HasChildren: e.HasChildren}
+	}
+	return items
 }
 
 // GetPersonsByPlace implements StrictServerInterface.
 func (ss *StrictServer) GetPersonsByPlace(ctx context.Context, request GetPersonsByPlaceRequestObject) (GetPersonsByPlaceResponseObject, error) {
 	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
 	if err != nil {
-		return nil, err
-	}
-
-	place, err := url.PathUnescape(request.Place)
-	if err != nil {
-		// Since there's no 400 response defined, return a generic error
 		return nil, err
 	}
 
@@ -247,7 +240,7 @@ func (ss *StrictServer) GetPersonsByPlace(ctx context.Context, request GetPerson
 	}
 
 	result, err := ss.server.browseService.GetPersonsByPlace(ctx, query.GetPersonsByPlaceInput{
-		Place:    place,
+		Place:    request.Id,
 		Limit:    limit,
 		Offset:   offset,
 		BranchID: branchScopeID(branch),
@@ -437,6 +430,194 @@ func (ss *StrictServer) GetPersonsByCemetery(ctx context.Context, request GetPer
 	}, nil
 }
 
+// ListPlaces implements StrictServerInterface.
+func (ss *StrictServer) ListPlaces(ctx context.Context, request ListPlacesRequestObject) (ListPlacesResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+	limit, offset := 20, 0
+	if request.Params.Limit != nil {
+		limit = *request.Params.Limit
+	}
+	if request.Params.Offset != nil {
+		offset = *request.Params.Offset
+	}
+
+	places, total, err := ss.server.browseService.ListPlaces(ctx, branchScopeID(branch), limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]Place, len(places))
+	for i, p := range places {
+		items[i] = convertReadModelPlaceToGenerated(p)
+	}
+	return ListPlaces200JSONResponse{Items: items, Total: total, Limit: &limit, Offset: &offset}, nil
+}
+
+// ListUnmappedPlaces implements StrictServerInterface.
+func (ss *StrictServer) ListUnmappedPlaces(ctx context.Context, request ListUnmappedPlacesRequestObject) (ListUnmappedPlacesResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+	places, err := ss.server.browseService.ListUnmappedPlaces(ctx, branchScopeID(branch))
+	if err != nil {
+		return nil, err
+	}
+	items := make([]UnmappedPlace, len(places))
+	for i, p := range places {
+		suggestions := make([]CoordinateSuggestion, len(p.Suggestions))
+		for j, c := range p.Suggestions {
+			suggestions[j] = CoordinateSuggestion{Latitude: c.Latitude, Longitude: c.Longitude, Count: c.Count}
+		}
+		items[i] = UnmappedPlace{Id: p.ID, Key: p.Key, Name: p.Name, Spelling: p.Spelling, Count: p.Count, Version: p.Version, Suggestions: suggestions}
+	}
+	return ListUnmappedPlaces200JSONResponse{Items: items, Total: len(items)}, nil
+}
+
+// GetPlace implements StrictServerInterface.
+func (ss *StrictServer) GetPlace(ctx context.Context, request GetPlaceRequestObject) (GetPlaceResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	place, err := ss.server.browseService.GetPlace(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if place == nil {
+		return GetPlace404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Place not found",
+		}}, nil
+	}
+	return GetPlace200JSONResponse(convertReadModelPlaceToGenerated(*place)), nil
+}
+
+// UpdatePlace implements StrictServerInterface. Place facts are main-only
+// (PL-005), so it writes and re-reads the mainline.
+func (ss *StrictServer) UpdatePlace(ctx context.Context, request UpdatePlaceRequestObject) (UpdatePlaceResponseObject, error) {
+	_, err := ss.server.commandHandler.UpdatePlace(ctx, command.UpdatePlaceInput{
+		ID:      request.Id,
+		Version: request.Body.Version,
+		Name:    patchOf(request.Body.Name),
+		Coordinates: command.CoordinatesPatch{
+			Latitude:  patchOf(request.Body.Latitude),
+			Longitude: patchOf(request.Body.Longitude),
+			Origin:    coordinateOriginFromGenerated(request.Body.CoordinatesOrigin),
+		},
+		Parent: patchOf(request.Body.ParentId),
+	})
+	if err != nil {
+		if errors.Is(err, command.ErrPlaceNotFound) {
+			return UpdatePlace404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Place not found",
+			}}, nil
+		}
+		if errors.Is(err, repository.ErrConcurrencyConflict) {
+			return UpdatePlace409JSONResponse{ConflictJSONResponse{
+				Code:    CodeVersionConflict,
+				Message: "Version conflict",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	place, err := ss.server.browseService.GetPlace(ctx, domain.MainBranchID, request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if place == nil {
+		return UpdatePlace404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Place not found",
+		}}, nil
+	}
+	return UpdatePlace200JSONResponse(convertReadModelPlaceToGenerated(*place)), nil
+}
+
+// AliasPlace implements StrictServerInterface. Place aliases are main-only
+// (PL-005), so it writes and re-reads the mainline.
+func (ss *StrictServer) AliasPlace(ctx context.Context, request AliasPlaceRequestObject) (AliasPlaceResponseObject, error) {
+	_, err := ss.server.commandHandler.AliasPlace(ctx, command.AliasPlaceInput{
+		ID: request.Id, TargetID: request.Body.TargetId, Version: request.Body.Version,
+	})
+	if errors.Is(err, command.ErrPlaceNotFound) {
+		return AliasPlace404JSONResponse{NotFoundJSONResponse{Code: "not_found", Message: "Place not found"}}, nil
+	}
+	if errors.Is(err, repository.ErrConcurrencyConflict) {
+		return AliasPlace409JSONResponse{ConflictJSONResponse{Code: CodeVersionConflict, Message: "Version conflict"}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	place, err := ss.server.browseService.GetPlace(ctx, domain.MainBranchID, request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if place == nil {
+		return AliasPlace404JSONResponse{NotFoundJSONResponse{Code: "not_found", Message: "Place not found"}}, nil
+	}
+	return AliasPlace200JSONResponse(convertReadModelPlaceToGenerated(*place)), nil
+}
+
+// UnaliasPlace implements StrictServerInterface. Like AliasPlace, it writes
+// and re-reads the mainline.
+func (ss *StrictServer) UnaliasPlace(ctx context.Context, request UnaliasPlaceRequestObject) (UnaliasPlaceResponseObject, error) {
+	_, err := ss.server.commandHandler.UnaliasPlace(ctx, command.UnaliasPlaceInput{ID: request.Id, Version: request.Params.Version})
+	if errors.Is(err, command.ErrPlaceNotFound) {
+		return UnaliasPlace404JSONResponse{NotFoundJSONResponse{Code: "not_found", Message: "Place not found"}}, nil
+	}
+	if errors.Is(err, repository.ErrConcurrencyConflict) {
+		return UnaliasPlace409JSONResponse{ConflictJSONResponse{Code: CodeVersionConflict, Message: "Version conflict"}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	place, err := ss.server.browseService.GetPlace(ctx, domain.MainBranchID, request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if place == nil {
+		return UnaliasPlace404JSONResponse{NotFoundJSONResponse{Code: "not_found", Message: "Place not found"}}, nil
+	}
+	return UnaliasPlace200JSONResponse(convertReadModelPlaceToGenerated(*place)), nil
+}
+
+// convertReadModelPlaceToGenerated converts a place to its API form.
+func convertReadModelPlaceToGenerated(p repository.PlaceReadModel) Place {
+	place := Place{
+		Id: p.ID, Key: p.Key, Name: p.Name, Count: p.Count, Version: p.Version,
+		Latitude: p.Latitude, Longitude: p.Longitude,
+		CoordinatesOrigin: coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(p.Latitude, p.Longitude, p.Origin)),
+		ResolvesTo:        p.ResolvesTo,
+		ParentId:          p.ParentID,
+	}
+	if len(p.Aliases) > 0 {
+		aliases := make([]PlaceAliasEntry, len(p.Aliases))
+		for i, a := range p.Aliases {
+			aliases[i] = PlaceAliasEntry{Id: a.ID, Key: a.Key, Name: a.Name}
+		}
+		place.Aliases = &aliases
+	}
+	return place
+}
+
+// resolvedPlaceToGenerated converts a resolved place to its API form.
+func resolvedPlaceToGenerated(p *query.ResolvedPlace) *ResolvedPlace {
+	if p == nil {
+		return nil
+	}
+	return &ResolvedPlace{
+		Id: p.ID, Name: nonEmptyString(&p.Name),
+		Latitude: p.Latitude, Longitude: p.Longitude,
+		CoordinatesOrigin: coordinateOriginToGenerated(p.Origin),
+	}
+}
+
 // GetMapLocations implements StrictServerInterface.
 func (ss *StrictServer) GetMapLocations(ctx context.Context, request GetMapLocationsRequestObject) (GetMapLocationsResponseObject, error) {
 	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
@@ -465,6 +646,7 @@ func (ss *StrictServer) GetMapLocations(ctx context.Context, request GetMapLocat
 			}
 		}
 		response.Items[i] = MapLocation{
+			PlaceId:   item.PlaceID,
 			Place:     item.Place,
 			Latitude:  item.Latitude,
 			Longitude: item.Longitude,
@@ -472,6 +654,7 @@ func (ss *StrictServer) GetMapLocations(ctx context.Context, request GetMapLocat
 			Count:     item.Count,
 			PersonIds: personIDs,
 			Persons:   persons,
+			Origins:   coordinateSourcesToGenerated(item.Origins),
 		}
 	}
 
@@ -1170,9 +1353,14 @@ func (ss *StrictServer) ExportEvents(ctx context.Context, request ExportEventsRe
 		return nil, err
 	}
 
+	places, err := query.NewPlaceResolver(ctx, ss.server.readStore, domain.MainBranchID)
+	if err != nil {
+		return nil, err
+	}
 	exportEvents := make([]EventExport, len(events))
 	for i, e := range events {
 		exportEvents[i] = convertEventToExport(e)
+		exportEvents[i].PlaceResolved = resolvedPlaceToGenerated(places.Resolve(&e.Place))
 	}
 
 	total := len(exportEvents)
@@ -1199,9 +1387,14 @@ func (ss *StrictServer) ExportAttributes(ctx context.Context, request ExportAttr
 		return nil, err
 	}
 
+	places, err := query.NewPlaceResolver(ctx, ss.server.readStore, domain.MainBranchID)
+	if err != nil {
+		return nil, err
+	}
 	exportAttrs := make([]AttributeExport, len(attributes))
 	for i, a := range attributes {
 		exportAttrs[i] = convertAttributeToExport(a)
+		exportAttrs[i].PlaceResolved = resolvedPlaceToGenerated(places.Resolve(&a.Place))
 	}
 
 	total := len(exportAttrs)
@@ -1268,6 +1461,8 @@ func convertAttributeToExport(a repository.AttributeReadModel) AttributeExport {
 	if a.Place != "" {
 		attr.Place = &a.Place
 	}
+	attr.PlaceLatitude = omitIfNil(nonEmptyString(a.PlaceLat))
+	attr.PlaceLongitude = omitIfNil(nonEmptyString(a.PlaceLong))
 	attr.Version = &a.Version
 	attr.CreatedAt = &a.CreatedAt
 
@@ -1344,6 +1539,11 @@ func (ss *StrictServer) CreateFamily(ctx context.Context, request CreateFamilyRe
 	if request.Body.MarriagePlace != nil {
 		input.MarriagePlace = *request.Body.MarriagePlace
 	}
+	input.MarriagePlaceCoordinates = command.CoordinatesPatch{
+		Latitude:  command.SetPtr(request.Body.MarriagePlaceLatitude),
+		Longitude: command.SetPtr(request.Body.MarriagePlaceLongitude),
+		Origin:    coordinateOriginFromGenerated(request.Body.MarriagePlaceCoordinatesOrigin),
+	}
 
 	result, err := ss.branchWriter(branch).CreateFamily(ctx, input)
 	if err != nil {
@@ -1403,6 +1603,11 @@ func (ss *StrictServer) UpdateFamily(ctx context.Context, request UpdateFamilyRe
 		MarriagePlace:    patchOf(request.Body.MarriagePlace),
 		Private:          request.Body.Private,
 		Version:          request.Body.Version,
+		MarriagePlaceCoordinates: command.CoordinatesPatch{
+			Latitude:  patchOf(request.Body.MarriagePlaceLatitude),
+			Longitude: patchOf(request.Body.MarriagePlaceLongitude),
+			Origin:    coordinateOriginFromGenerated(request.Body.MarriagePlaceCoordinatesOrigin),
+		},
 	}
 
 	_, err = ss.branchWriter(branch).UpdateFamily(ctx, input)
@@ -2369,6 +2574,16 @@ func (ss *StrictServer) CreatePerson(ctx context.Context, request CreatePersonRe
 	if request.Body.ResearchStatus != nil {
 		input.ResearchStatus = string(*request.Body.ResearchStatus)
 	}
+	input.BirthPlaceCoordinates = command.CoordinatesPatch{
+		Latitude:  command.SetPtr(request.Body.BirthPlaceLatitude),
+		Longitude: command.SetPtr(request.Body.BirthPlaceLongitude),
+		Origin:    coordinateOriginFromGenerated(request.Body.BirthPlaceCoordinatesOrigin),
+	}
+	input.DeathPlaceCoordinates = command.CoordinatesPatch{
+		Latitude:  command.SetPtr(request.Body.DeathPlaceLatitude),
+		Longitude: command.SetPtr(request.Body.DeathPlaceLongitude),
+		Origin:    coordinateOriginFromGenerated(request.Body.DeathPlaceCoordinatesOrigin),
+	}
 
 	result, err := writer.CreatePerson(ctx, input)
 	if err != nil {
@@ -2425,6 +2640,16 @@ func (ss *StrictServer) UpdatePerson(ctx context.Context, request UpdatePersonRe
 	input.BirthPlace = patchOf(request.Body.BirthPlace)
 	input.DeathDate = patchOf(request.Body.DeathDate)
 	input.DeathPlace = patchOf(request.Body.DeathPlace)
+	input.BirthPlaceCoordinates = command.CoordinatesPatch{
+		Latitude:  patchOf(request.Body.BirthPlaceLatitude),
+		Longitude: patchOf(request.Body.BirthPlaceLongitude),
+		Origin:    coordinateOriginFromGenerated(request.Body.BirthPlaceCoordinatesOrigin),
+	}
+	input.DeathPlaceCoordinates = command.CoordinatesPatch{
+		Latitude:  patchOf(request.Body.DeathPlaceLatitude),
+		Longitude: patchOf(request.Body.DeathPlaceLongitude),
+		Origin:    coordinateOriginFromGenerated(request.Body.DeathPlaceCoordinatesOrigin),
+	}
 	input.Notes = patchOf(request.Body.Notes)
 	input.ResearchStatus = patchString(request.Body.ResearchStatus)
 	input.LivingOverride = patchString(request.Body.LivingOverride)
@@ -4322,6 +4547,10 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	resp.BirthPlaceLongitude = omitIfNil(p.BirthPlaceLong)
 	resp.DeathPlaceLatitude = omitIfNil(p.DeathPlaceLat)
 	resp.DeathPlaceLongitude = omitIfNil(p.DeathPlaceLong)
+	resp.BirthPlaceCoordinatesOrigin = coordinateOriginToGenerated(p.BirthPlaceOrigin)
+	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(p.DeathPlaceOrigin)
+	resp.BirthPlaceResolved = resolvedPlaceToGenerated(p.BirthPlaceResolved)
+	resp.DeathPlaceResolved = resolvedPlaceToGenerated(p.DeathPlaceResolved)
 	if p.Notes != nil {
 		resp.Notes = p.Notes
 	}
@@ -4374,6 +4603,10 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	resp.BirthPlaceLongitude = omitIfNil(pd.BirthPlaceLong)
 	resp.DeathPlaceLatitude = omitIfNil(pd.DeathPlaceLat)
 	resp.DeathPlaceLongitude = omitIfNil(pd.DeathPlaceLong)
+	resp.BirthPlaceCoordinatesOrigin = coordinateOriginToGenerated(pd.BirthPlaceOrigin)
+	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(pd.DeathPlaceOrigin)
+	resp.BirthPlaceResolved = resolvedPlaceToGenerated(pd.BirthPlaceResolved)
+	resp.DeathPlaceResolved = resolvedPlaceToGenerated(pd.DeathPlaceResolved)
 	if pd.Notes != nil {
 		resp.Notes = pd.Notes
 	}
@@ -4526,6 +4759,8 @@ func convertQueryFamilyToGenerated(f query.Family) Family {
 	}
 	resp.MarriagePlaceLatitude = omitIfNil(f.MarriagePlaceLat)
 	resp.MarriagePlaceLongitude = omitIfNil(f.MarriagePlaceLong)
+	resp.MarriagePlaceCoordinatesOrigin = coordinateOriginToGenerated(f.MarriagePlaceOrigin)
+	resp.MarriagePlaceResolved = resolvedPlaceToGenerated(f.MarriagePlaceResolved)
 	resp.MarriageTypeDetail = f.MarriageTypeDetail
 	resp.MarriageNotes = f.MarriageNotes
 	resp.Notes = f.Notes
@@ -4579,6 +4814,8 @@ func convertQueryFamilyDetailToGenerated(fd query.FamilyDetail) FamilyDetail {
 	}
 	resp.MarriagePlaceLatitude = omitIfNil(fd.MarriagePlaceLat)
 	resp.MarriagePlaceLongitude = omitIfNil(fd.MarriagePlaceLong)
+	resp.MarriagePlaceCoordinatesOrigin = coordinateOriginToGenerated(fd.MarriagePlaceOrigin)
+	resp.MarriagePlaceResolved = resolvedPlaceToGenerated(fd.MarriagePlaceResolved)
 	resp.MarriageTypeDetail = fd.MarriageTypeDetail
 	resp.MarriageNotes = fd.MarriageNotes
 	resp.Notes = fd.Notes
@@ -4640,6 +4877,8 @@ func convertQueryFamilyToFamilyDetail(f query.Family) FamilyDetail {
 	}
 	resp.MarriagePlaceLatitude = omitIfNil(f.MarriagePlaceLat)
 	resp.MarriagePlaceLongitude = omitIfNil(f.MarriagePlaceLong)
+	resp.MarriagePlaceCoordinatesOrigin = coordinateOriginToGenerated(f.MarriagePlaceOrigin)
+	resp.MarriagePlaceResolved = resolvedPlaceToGenerated(f.MarriagePlaceResolved)
 	resp.MarriageTypeDetail = f.MarriageTypeDetail
 	resp.MarriageNotes = f.MarriageNotes
 	resp.Notes = f.Notes
@@ -6467,6 +6706,8 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 	resp.BirthPlaceLongitude = omitIfNil(nonEmptyString(rm.BirthPlaceLong))
 	resp.DeathPlaceLatitude = omitIfNil(nonEmptyString(rm.DeathPlaceLat))
 	resp.DeathPlaceLongitude = omitIfNil(nonEmptyString(rm.DeathPlaceLong))
+	resp.BirthPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.BirthPlaceLat, rm.BirthPlaceLong, rm.BirthPlaceOrigin))
+	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.DeathPlaceLat, rm.DeathPlaceLong, rm.DeathPlaceOrigin))
 	if rm.Notes != "" {
 		resp.Notes = &rm.Notes
 	}
@@ -6506,6 +6747,7 @@ func convertReadModelFamilyToGenerated(rm repository.FamilyReadModel) Family {
 	}
 	resp.MarriagePlaceLatitude = omitIfNil(nonEmptyString(rm.MarriagePlaceLat))
 	resp.MarriagePlaceLongitude = omitIfNil(nonEmptyString(rm.MarriagePlaceLong))
+	resp.MarriagePlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.MarriagePlaceLat, rm.MarriagePlaceLong, rm.MarriagePlaceOrigin))
 	if rm.MarriageTypeDetail != "" {
 		resp.MarriageTypeDetail = &rm.MarriageTypeDetail
 	}
@@ -6592,6 +6834,49 @@ func convertReadModelCitationToGenerated(rm repository.CitationReadModel) Citati
 	}
 	if rm.GedcomXref != "" {
 		resp.GedcomXref = &rm.GedcomXref
+	}
+	return resp
+}
+
+// coordinateOriginToGenerated converts a coordinate pair's origin (#1563) to
+// the API type, or nil for none.
+func coordinateOriginToGenerated(origin *domain.CoordinateOrigin) *CoordinateOrigin {
+	if origin == nil {
+		return nil
+	}
+	resp := CoordinateOrigin{Source: CoordinateSource(origin.Source)}
+	if origin.Provider != "" {
+		resp.Provider = &origin.Provider
+	}
+	if origin.Precision != "" {
+		precision := MatchPrecision(origin.Precision)
+		resp.Precision = &precision
+	}
+	return &resp
+}
+
+// coordinateOriginFromGenerated converts a stated origin to the domain type,
+// or nil when none was stated; the command validates it.
+func coordinateOriginFromGenerated(origin *CoordinateOrigin) *domain.CoordinateOrigin {
+	if origin == nil {
+		return nil
+	}
+	o := domain.CoordinateOrigin{Source: domain.CoordinateSource(origin.Source)}
+	if origin.Provider != nil {
+		o.Provider = *origin.Provider
+	}
+	if origin.Precision != nil {
+		o.Precision = domain.MatchPrecision(*origin.Precision)
+	}
+	return &o
+}
+
+// coordinateSourcesToGenerated converts a map location's origins, always
+// as a list.
+func coordinateSourcesToGenerated(sources []domain.CoordinateSource) []CoordinateSource {
+	resp := make([]CoordinateSource, len(sources))
+	for i, source := range sources {
+		resp[i] = CoordinateSource(source)
 	}
 	return resp
 }

@@ -7,6 +7,7 @@ import AccessibilityPanel from '#lib/components/AccessibilityPanel.svelte';
 import * as apiModule from '#lib/api/client.js';
 import { auth } from '#lib/stores/access.svelte.js';
 import { signInAs } from '#lib/test/roles.js';
+import { bostonCandidate, pickFirstCandidate, setGeocoderEnabled } from '#lib/test/geocode.js';
 
 const { branchState, pageState } = vi.hoisted(() => ({
 	// The real store exposes a read-only view, so the active branch is injected.
@@ -34,7 +35,8 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			removeChildFromFamily: vi.fn(),
 			searchPersons: vi.fn(),
 			listFamilyMedia: vi.fn(async () => ({ items: [], total: 0 })),
-			uploadFamilyMedia: vi.fn()
+			uploadFamilyMedia: vi.fn(),
+			geocodePlace: vi.fn()
 		}
 	};
 });
@@ -591,6 +593,80 @@ describe('Family Detail Page: partners and children (#826)', () => {
 		expect(body).not.toHaveProperty('partner2_id');
 	});
 
+	/** The latitude and longitude inputs under the marriage place (#1033). */
+	function coordinates() {
+		const group = within(screen.getByRole('group', { name: 'Marriage Place coordinates' }));
+		return {
+			latitude: group.getByLabelText('Latitude') as HTMLInputElement,
+			longitude: group.getByLabelText('Longitude') as HTMLInputElement
+		};
+	}
+
+	async function saveBody() {
+		await fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+		await waitFor(() => expect(api.updateFamily).toHaveBeenCalled());
+		return vi.mocked(api.updateFamily).mock.calls[0][1];
+	}
+
+	const springfield = {
+		...mockFamilyWithChildren,
+		marriage_place: 'Springfield',
+		marriage_place_latitude: 'N39.7817',
+		marriage_place_longitude: 'W89.6501',
+		marriage_place_coordinates_origin: { source: 'copied' as const }
+	};
+
+	it('shows the stored pair in signed decimal degrees, with its origin (#1033, #1563)', async () => {
+		vi.mocked(api.getFamily).mockResolvedValue(springfield);
+		await openEdit();
+		const { latitude, longitude } = coordinates();
+		expect(latitude.value).toBe('39.7817');
+		expect(longitude.value).toBe('-89.6501');
+		// A geocoder's guess must not read as a location taken from a source.
+		const id = latitude.getAttribute('aria-describedby');
+		expect(document.getElementById(id ?? '')?.textContent?.trim()).toBe('Copied from another place');
+	});
+
+	it('sends typed coordinates in GEDCOM form', async () => {
+		vi.mocked(api.getFamily).mockResolvedValue({ ...mockFamilyWithChildren, marriage_place: 'Boston' });
+		await openEdit();
+		await fireEvent.input(coordinates().latitude, { target: { value: '42.3601' } });
+		await fireEvent.input(coordinates().longitude, { target: { value: '-71.0589' } });
+		const body = await saveBody();
+		expect(body).toMatchObject({ marriage_place_latitude: 'N42.3601', marriage_place_longitude: 'W71.0589' });
+	});
+
+	it('leaves out a pair that is as stored, so it keeps its origin', async () => {
+		vi.mocked(api.getFamily).mockResolvedValue(springfield);
+		await openEdit();
+		expect(await saveBody()).not.toHaveProperty('marriage_place_latitude');
+	});
+
+	it('sends null for both halves of a cleared pair', async () => {
+		vi.mocked(api.getFamily).mockResolvedValue(springfield);
+		await openEdit();
+		await fireEvent.input(coordinates().latitude, { target: { value: '' } });
+		await fireEvent.input(coordinates().longitude, { target: { value: '' } });
+		const body = await saveBody();
+		expect(body.marriage_place_latitude).toBeNull();
+		expect(body.marriage_place_longitude).toBeNull();
+	});
+
+	it('refuses a longitude out of range on its input without saving', async () => {
+		vi.mocked(api.getFamily).mockResolvedValue({ ...mockFamilyWithChildren, marriage_place: 'Boston' });
+		await openEdit();
+		await fireEvent.input(coordinates().latitude, { target: { value: '42' } });
+		await fireEvent.input(coordinates().longitude, { target: { value: '200' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		const { longitude } = coordinates();
+		await waitFor(() => expect(longitude.getAttribute('aria-invalid')).toBe('true'));
+		expect(document.getElementById(longitude.getAttribute('aria-describedby') ?? '')?.textContent?.trim()).toBe(
+			'Longitude must be between -180 and 180.'
+		);
+		expect(api.updateFamily).not.toHaveBeenCalled();
+	});
+
 	it('sends a cleared marriage place as an empty string, and no unchanged type', async () => {
 		await openEdit();
 		await fireEvent.input(screen.getByLabelText('Marriage Place'), { target: { value: '' } });
@@ -793,6 +869,60 @@ describe('Family Detail Page: partners and children (#826)', () => {
 		render(FamilyPage);
 		expect(await screen.findByRole('button', { name: 'Add child' })).toBeDefined();
 		expect(screen.getByRole('button', { name: 'Remove Alice Smith from this family' })).toBeDefined();
+	});
+});
+
+// A geocoder candidate fills the marriage place's inputs, saved only with the form (#1607).
+describe('Family Detail Page: geocoder lookup (#1607)', () => {
+	const api = apiModule.api;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+		setGeocoderEnabled(true);
+		vi.mocked(api.getFamilyHistory).mockResolvedValue(mockEmptyHistory);
+		vi.mocked(api.getFamily).mockResolvedValue({ ...mockFamilyWithChildren, marriage_place: 'Boston' });
+		vi.mocked(api.updateFamily).mockResolvedValue({ id: 'test-family-id', version: 2 });
+		vi.mocked(api.geocodePlace).mockResolvedValue({ items: [bostonCandidate], total: 1 });
+	});
+
+	async function openEdit() {
+		render(FamilyPage);
+		await screen.findByText('John Smith & Jane Smith');
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+	}
+
+	it('offers no lookup when the geocoder is disabled', async () => {
+		setGeocoderEnabled(false);
+		await openEdit();
+		expect(screen.getByLabelText('Marriage Place')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: /^Look up/ })).toBeNull();
+	});
+
+	it('saves a pick only with the form, as geocoded', async () => {
+		await openEdit();
+		await pickFirstCandidate('Marriage Place');
+		expect(api.updateFamily).not.toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+		await waitFor(() => expect(api.updateFamily).toHaveBeenCalled());
+		expect(vi.mocked(api.updateFamily).mock.calls[0][1]).toMatchObject({
+			marriage_place_latitude: 'N42.3554334',
+			marriage_place_longitude: 'W71.060511',
+			marriage_place_coordinates_origin: { source: 'geocoded', provider: 'Nominatim', precision: 'full' }
+		});
+	});
+
+	it('sends no origin for a pick typed over, so it is saved as entered by hand', async () => {
+		await openEdit();
+		await pickFirstCandidate('Marriage Place');
+		await fireEvent.input(screen.getByLabelText('Latitude'), { target: { value: '42.36' } });
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+		await waitFor(() => expect(api.updateFamily).toHaveBeenCalled());
+		const sent = vi.mocked(api.updateFamily).mock.calls[0][1];
+		expect(sent.marriage_place_latitude).toBe('N42.36');
+		expect(sent.marriage_place_coordinates_origin).toBeUndefined();
 	});
 });
 

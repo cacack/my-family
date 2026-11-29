@@ -1,5 +1,7 @@
 <script lang="ts">
-	import type { FieldChange } from '#lib/api/client.js';
+	import { changeFieldLabel } from '#lib/utils/changeEntries.js';
+	import type { CoordinateOrigin, FieldChange } from '#lib/api/client.js';
+	import { coordinateOriginText } from '#lib/utils/coordinateOrigin.js';
 
 	interface Props {
 		changes: Record<string, FieldChange>;
@@ -7,9 +9,13 @@
 
 	let { changes }: Props = $props();
 
-	function formatValue(value: unknown): string {
+	function formatValue(field: string, value: unknown): string {
 		if (value === null || value === undefined) {
 			return '(empty)';
+		}
+		// A coordinate pair's origin (#1563) reads as words, not JSON
+		if (field.endsWith('_place_origin') && typeof value === 'object') {
+			return coordinateOriginText(value as CoordinateOrigin);
 		}
 		if (typeof value === 'object') {
 			// Handle GenDate objects
@@ -21,14 +27,6 @@
 		return String(value);
 	}
 
-	function formatFieldName(field: string): string {
-		// Convert snake_case to Title Case
-		return field
-			.split('_')
-			.map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-			.join(' ');
-	}
-
 	function isDateField(field: string): boolean {
 		return field.includes('date') || field.includes('Date');
 	}
@@ -37,16 +35,16 @@
 <div class="diff-view">
 	{#each Object.entries(changes) as [field, change]}
 		<div class="diff-row">
-			<span class="field-name">{formatFieldName(field)}</span>
+			<span class="field-name">{changeFieldLabel(field)}</span>
 			<div class="diff-values">
 				{#if change.old_value !== undefined && change.old_value !== null}
-					<span class="old-value">{formatValue(change.old_value)}</span>
+					<span class="old-value">{formatValue(field, change.old_value)}</span>
 				{:else}
 					<span class="empty-value">(empty)</span>
 				{/if}
 				<span class="arrow">→</span>
 				{#if change.new_value !== undefined && change.new_value !== null}
-					<span class="new-value">{formatValue(change.new_value)}</span>
+					<span class="new-value">{formatValue(field, change.new_value)}</span>
 				{:else}
 					<span class="empty-value">(empty)</span>
 				{/if}

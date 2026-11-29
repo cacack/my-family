@@ -252,14 +252,34 @@ func TestBrowsePlaces_WithParent(t *testing.T) {
 
 	createBrowseTestPerson(t, server, "John", "Doe", "New York, USA", "")
 
-	// URL encode the parent
-	encoded := url.QueryEscape("USA")
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/browse/places?parent="+encoded, http.NoBody)
+	usa := repository.PlaceID("usa")
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/browse/places?parent="+usa.String(), http.NoBody)
 	rec := httptest.NewRecorder()
 	server.Echo().ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("Status = %d, want %d", rec.Code, http.StatusOK)
+	}
+	var resp api.PlaceIndexResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	newYork := repository.PlaceID("new york,usa")
+	if len(resp.Items) != 1 || resp.Items[0].Id != newYork || resp.Items[0].Name != "New York" {
+		t.Errorf("Items = %+v, want New York", resp.Items)
+	}
+	if resp.Breadcrumb == nil || len(*resp.Breadcrumb) != 1 || (*resp.Breadcrumb)[0].Id != usa {
+		t.Errorf("Breadcrumb = %+v, want USA", resp.Breadcrumb)
+	}
+}
+
+func TestBrowsePlaces_InvalidParent(t *testing.T) {
+	server := setupBrowseTestServer()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/browse/places?parent=USA", http.NoBody)
+	rec := httptest.NewRecorder()
+	server.Echo().ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("Status = %d, want %d: a parent is a place ID", rec.Code, http.StatusBadRequest)
 	}
 }
 
@@ -270,8 +290,7 @@ func TestGetPersonsByPlace(t *testing.T) {
 	createBrowseTestPerson(t, server, "Jane", "Doe", "Boston, USA", "")
 	createBrowseTestPerson(t, server, "Bob", "Smith", "London, UK", "")
 
-	// URL encode the place
-	encoded := url.PathEscape("USA")
+	encoded := repository.PlaceID("usa").String()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/browse/places/"+encoded+"/persons", http.NoBody)
 	rec := httptest.NewRecorder()
 	server.Echo().ServeHTTP(rec, req)
@@ -296,7 +315,7 @@ func TestGetPersonsByPlace_DeathPlace(t *testing.T) {
 
 	createBrowseTestPerson(t, server, "John", "Doe", "", "Paris, France")
 
-	encoded := url.PathEscape("France")
+	encoded := repository.PlaceID("france").String()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/browse/places/"+encoded+"/persons", http.NoBody)
 	rec := httptest.NewRecorder()
 	server.Echo().ServeHTTP(rec, req)
@@ -316,7 +335,7 @@ func TestGetPersonsByPlace_Pagination(t *testing.T) {
 		createBrowseTestPerson(t, server, "Person", "Test", "New York, USA", "")
 	}
 
-	encoded := url.PathEscape("USA")
+	encoded := repository.PlaceID("usa").String()
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/browse/places/"+encoded+"/persons?limit=2&offset=0", http.NoBody)
 	rec := httptest.NewRecorder()
 	server.Echo().ServeHTTP(rec, req)
@@ -637,7 +656,7 @@ func browseBranchScopePaths(branchID string) []struct {
 		{"browseSurnames", "/api/v1/browse/surnames?branch=" + branchID},
 		{"getPersonsBySurname", "/api/v1/browse/surnames/Hopper/persons?branch=" + branchID},
 		{"browsePlaces", "/api/v1/browse/places?branch=" + branchID},
-		{"getPersonsByPlace", "/api/v1/browse/places/Ohio/persons?branch=" + branchID},
+		{"getPersonsByPlace", "/api/v1/browse/places/" + repository.PlaceID("ohio").String() + "/persons?branch=" + branchID},
 		{"browseCemeteries", "/api/v1/browse/cemeteries?branch=" + branchID},
 		{"getPersonsByCemetery", "/api/v1/browse/cemeteries/Oak%20Grove/persons?branch=" + branchID},
 		{"getMapLocations", "/api/v1/map/locations?branch=" + branchID},
@@ -786,6 +805,56 @@ func TestGetMapLocations_NamesPersons(t *testing.T) {
 	if len(item.Persons) != 1 || item.Persons[0].Id != id ||
 		item.Persons[0].GivenName != "John" || item.Persons[0].Surname != "Smith" {
 		t.Errorf("persons = %+v, want John Smith (%v)", item.Persons, id)
+	}
+}
+
+// TestGetMapLocations_EveryLocationHasPlaceID checks place_id is always set
+// (#1863): each location carries the ID of the place it groups, and a pair whose
+// place text is empty yields no location rather than one with a zero ID.
+func TestGetMapLocations_EveryLocationHasPlaceID(t *testing.T) {
+	cfg := &config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen}
+	eventStore := memory.NewEventStore()
+	readStore := memory.NewReadModelStore()
+	server := api.NewServer(cfg, eventStore, readStore, memory.NewSnapshotStore(eventStore), nil)
+
+	lat, lon := "N42.3601", "W71.0589"
+	for _, p := range []struct{ birth, death string }{
+		{"Boston, MA", "Salem, MA"},
+		{"", "Boston, MA"},
+		{"Salem, MA", ""},
+	} {
+		if err := readStore.SavePerson(context.Background(), domain.MainBranchID, &repository.PersonReadModel{
+			ID: uuid.New(), GivenName: "Ann", Surname: "Hale", FullName: "Ann Hale",
+			BirthPlace: p.birth, BirthPlaceLat: &lat, BirthPlaceLong: &lon,
+			DeathPlace: p.death, DeathPlaceLat: &lat, DeathPlaceLong: &lon,
+			Version: 1, UpdatedAt: time.Now(),
+		}); err != nil {
+			t.Fatalf("SavePerson: %v", err)
+		}
+	}
+
+	rec := do(t, server, http.MethodGet, "/api/v1/map/locations", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var resp api.MapLocationsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := map[string]uuid.UUID{
+		"Boston, MA": repository.PlaceID(repository.PlaceKey("Boston, MA")),
+		"Salem, MA":  repository.PlaceID(repository.PlaceKey("Salem, MA")),
+	}
+	if len(resp.Items) != 4 {
+		t.Fatalf("len(items) = %d, want 4 (two places x birth/death): %+v", len(resp.Items), resp.Items)
+	}
+	for _, item := range resp.Items {
+		if item.PlaceId == uuid.Nil {
+			t.Errorf("%s %s: place_id is the zero UUID", item.Place, item.EventType)
+		}
+		if item.PlaceId != want[item.Place] {
+			t.Errorf("%s %s: place_id = %v, want %v", item.Place, item.EventType, item.PlaceId, want[item.Place])
+		}
 	}
 }
 

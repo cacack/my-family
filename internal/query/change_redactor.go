@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"maps"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -205,6 +206,37 @@ var recordGetters = map[string]func(context.Context, repository.ReadModelStore, 
 	entityTypeDuplicatePair: func(ctx context.Context, s repository.ReadModelStore, b domain.BranchID, id uuid.UUID) (bool, error) {
 		return returned(s.GetDuplicateDismissal(ctx, b, id))
 	},
+	// A place resolves while a record names it or a fact about it is stated,
+	// and is shown when a record the principal may see names it (ADR-009
+	// §10, PL-006): ListPlaces holds exactly those for each store.
+	entityTypePlace: func(ctx context.Context, s repository.ReadModelStore, b domain.BranchID, id uuid.UUID) (bool, error) {
+		places, err := s.ListPlaces(ctx, b, repository.Privacy{})
+		if err != nil {
+			return false, err
+		}
+		return slices.ContainsFunc(places, func(p repository.PlaceReadModel) bool { return p.ID == id }), nil
+	},
+}
+
+// aliasTargetShown reports whether the place a place alias entry names
+// beside its own place is shown too (ADR-009 §10, PL-006): the alias's
+// change holds that place's recorded spelling, whose key is the place's key.
+// An entry with no alias change is shown.
+func aliasTargetShown(ctx context.Context, check *shownCheck, entry ChangeEntry) (bool, error) {
+	change, ok := entry.Changes[placeAliasField]
+	if !ok || entry.EntityType != entityTypePlace {
+		return true, nil
+	}
+	for _, value := range []any{change.OldValue, change.NewValue} {
+		text, ok := value.(string)
+		if !ok || repository.PlaceKey(text) == "" {
+			continue
+		}
+		if shown, err := check.shown(ctx, entityTypePlace, repository.PlaceID(repository.PlaceKey(text))); err != nil || !shown {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 func returned[T any](row *T, err error) (bool, error) {
@@ -231,6 +263,9 @@ func (r changeRedactor) entries(ctx context.Context, scopes []domain.BranchID, e
 			shown, err := check.shown(ctx, entry.EntityType, entry.EntityID)
 			if err == nil && shown && entry.ParentEntityID != nil {
 				shown, err = check.shown(ctx, entry.ParentEntityType, *entry.ParentEntityID)
+			}
+			if err == nil && shown {
+				shown, err = aliasTargetShown(ctx, check, entry)
 			}
 			if err != nil {
 				return nil, err

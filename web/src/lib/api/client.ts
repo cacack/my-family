@@ -272,10 +272,15 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	{ methods: ['GET'], pattern: new RegExp('^/browse/surnames$') },
 	{ methods: ['GET'], pattern: new RegExp(`^/browse/surnames/${TEXT_SEGMENT}/persons$`) },
 	{ methods: ['GET'], pattern: new RegExp('^/browse/places$') },
-	{ methods: ['GET'], pattern: new RegExp(`^/browse/places/${TEXT_SEGMENT}/persons$`) },
+	{ methods: ['GET'], pattern: new RegExp(`^/browse/places/${UUID_SEGMENT}/persons$`) },
 	{ methods: ['GET'], pattern: new RegExp('^/browse/cemeteries$') },
 	{ methods: ['GET'], pattern: new RegExp(`^/browse/cemeteries/${TEXT_SEGMENT}/persons$`) },
 	{ methods: ['GET'], pattern: new RegExp('^/map/locations$') },
+	// The places in use (#1734): a place named only on a branch is in use there.
+	{ methods: ['GET'], pattern: new RegExp('^/places$') },
+	{ methods: ['GET'], pattern: new RegExp(`^/places/${UUID_SEGMENT}$`) },
+	// The no-coordinates worklist (#1561) reads the same records.
+	{ methods: ['GET'], pattern: new RegExp('^/places/unmapped$') },
 	// Person/family facts (#757).
 	{ methods: ['GET', 'POST'], pattern: new RegExp('^/associations$') },
 	{ methods: ['GET', 'PUT', 'DELETE'], pattern: new RegExp(`^/associations/${UUID_SEGMENT}$`) },
@@ -510,6 +515,7 @@ export type PasswordResetRequest = Schemas['PasswordResetRequest'];
 export type User = Schemas['User'];
 export type UserUpdate = Schemas['UserUpdate'];
 export type PrivacySettings = Schemas['PrivacySettings'];
+export type EmptyTreeResult = Schemas['EmptyTreeResult'];
 export type LivingOverride = Schemas['LivingOverride'];
 export type AccountLink = Schemas['AccountLink'];
 export type APIToken = Schemas['APIToken'];
@@ -582,10 +588,21 @@ export type SurnameEntry = Schemas['SurnameEntry'];
 export type LetterCount = Schemas['LetterCount'];
 export type PlaceIndexResponse = Schemas['PlaceIndexResponse'];
 export type PlaceEntry = Schemas['PlaceEntry'];
+export type Place = Schemas['Place'];
+export type PlaceList = Schemas['PlaceList'];
+export type PlaceAliasEntry = Schemas['PlaceAliasEntry'];
+export type PlaceUpdate = Schemas['PlaceUpdate'];
+export type UnmappedPlace = Schemas['UnmappedPlace'];
+export type UnmappedPlaceList = Schemas['UnmappedPlaceList'];
 export type CemeteryIndexResponse = Schemas['CemeteryIndexResponse'];
 export type CemeteryEntry = Schemas['CemeteryEntry'];
 export type MapLocationsResponse = Schemas['MapLocationsResponse'];
 export type MapLocation = Schemas['MapLocation'];
+export type CoordinateOrigin = Schemas['CoordinateOrigin'];
+export type CoordinateSource = Schemas['CoordinateSource'];
+export type MatchPrecision = Schemas['MatchPrecision'];
+export type GeocodeCandidate = Schemas['GeocodeCandidate'];
+export type GeocodeCandidateList = Schemas['GeocodeCandidateList'];
 export type BrickWallEntry = Schemas['BrickWallEntry'];
 export type BrickWallsResponse = Schemas['BrickWallsResponse'];
 
@@ -749,6 +766,32 @@ class ApiClient {
 
 	async updatePrivacySettings(settings: PrivacySettings): Promise<PrivacySettings> {
 		return this.request<PrivacySettings>('PUT', '/settings/privacy', settings);
+	}
+
+	/**
+	 * Whether the owner's backup archive (#15) can be made: resolves when it
+	 * can, and rejects with the refusal's reason, such as a database that needs
+	 * `myfamily rebuild`, when it cannot (#1833). The archive itself is a plain
+	 * link (backupUrl), so the browser streams it to disk. Mainline only: the
+	 * operation takes no branch scope.
+	 */
+	async checkBackup(): Promise<void> {
+		return this.request<void>('GET', '/backup/check');
+	}
+
+	/** The owner's backup archive, for a download link (#1833). */
+	backupUrl(): string {
+		return `${API_BASE}/backup`;
+	}
+
+	/**
+	 * Empty the tree before a fresh import (#1869): remove every genealogy
+	 * record and keep the accounts, API tokens and settings. Owner only;
+	 * `confirm` is the phrase the owner typed. Resolves with what the tree
+	 * held. Mainline only: the operation takes no branch scope.
+	 */
+	async emptyTree(confirm: string): Promise<EmptyTreeResult> {
+		return this.request<EmptyTreeResult>('POST', '/tree/empty', { confirm });
 	}
 
 	async createInvite(role: User['role']): Promise<AccountLink> {
@@ -1522,13 +1565,15 @@ class ApiClient {
 		);
 	}
 
-	async getPlaceHierarchy(parent?: string): Promise<PlaceIndexResponse> {
-		const params = parent ? `?parent=${encodeURIComponent(parent)}` : '';
+	/** The places directly under the place with ID `parentId`, or the top level. */
+	async getPlaceHierarchy(parentId?: string): Promise<PlaceIndexResponse> {
+		const params = parentId ? `?parent=${encodeURIComponent(parentId)}` : '';
 		return this.request<PlaceIndexResponse>('GET', `/browse/places${params}`);
 	}
 
+	/** The people whose birth or death place is the place with ID `placeId` or beneath it. */
 	async getPersonsByPlace(
-		place: string,
+		placeId: string,
 		params?: { limit?: number; offset?: number }
 	): Promise<PersonList> {
 		const searchParams = new URLSearchParams();
@@ -1538,8 +1583,62 @@ class ApiClient {
 		const query = searchParams.toString();
 		return this.request<PersonList>(
 			'GET',
-			`/browse/places/${encodeURIComponent(place)}/persons${query ? `?${query}` : ''}`
+			`/browse/places/${encodeURIComponent(placeId)}/persons${query ? `?${query}` : ''}`
 		);
+	}
+
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async listPlaces(params?: { limit?: number; offset?: number }): Promise<PlaceList> {
+		const searchParams = new URLSearchParams();
+		if (params?.limit) searchParams.set('limit', params.limit.toString());
+		if (params?.offset) searchParams.set('offset', params.offset.toString());
+		const query = searchParams.toString();
+		return this.request<PlaceList>('GET', `/places${query ? `?${query}` : ''}`);
+	}
+
+	/**
+	 * The places with records that have no coordinates (ADR-009 §9), with the
+	 * pairs other records there carry. Branch-scoped: honors the active branch.
+	 */
+	async listUnmappedPlaces(): Promise<UnmappedPlaceList> {
+		return this.request<UnmappedPlaceList>('GET', '/places/unmapped');
+	}
+
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async getPlace(id: string): Promise<Place> {
+		return this.request<Place>('GET', `/places/${encodeURIComponent(id)}`);
+	}
+
+	/**
+	 * Candidate coordinates for a place name from the server's geocoder
+	 * (#1562), best match first. Writes nothing. Off unless the server enables
+	 * it (`geocoder_enabled` in `GET /config`): then it fails with
+	 * `geocoder_disabled`; a provider failure is `geocoder_error` (502) and a
+	 * busy or slow one `geocoder_timeout` (504).
+	 */
+	async geocodePlace(name: string): Promise<GeocodeCandidateList> {
+		return this.request<GeocodeCandidateList>('GET', `/geocode?q=${encodeURIComponent(name)}`);
+	}
+
+	/**
+	 * Set or clear a place's name, pair or parent (ADR-009 §2). Mainline only.
+	 * Not retried on a stale version: the caller shows what changed (#1815).
+	 */
+	async updatePlace(id: string, update: PlaceUpdate): Promise<Place> {
+		return this.request<Place>('PUT', `/places/${encodeURIComponent(id)}`, update);
+	}
+
+	/** Join a place to `targetId` as its alias (ADR-009 §3). Mainline only. */
+	async aliasPlace(id: string, targetId: string, version: number): Promise<Place> {
+		return this.request<Place>('PUT', `/places/${encodeURIComponent(id)}/alias`, {
+			target_id: targetId,
+			version
+		});
+	}
+
+	/** Separate a place from the place it is an alias of. Mainline only. */
+	async unaliasPlace(id: string, version: number): Promise<Place> {
+		return this.request<Place>('DELETE', `/places/${encodeURIComponent(id)}/alias?version=${version}`);
 	}
 
 	async getCemeteryIndex(): Promise<CemeteryIndexResponse> {

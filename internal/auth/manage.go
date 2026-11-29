@@ -79,6 +79,13 @@ func (s *Service) AuditAnonymousAccess(ctx context.Context, by Actor, access rep
 	s.audit(ctx, by, repository.AuthActionAnonymousAccessChanged, nil, string(access))
 }
 
+// AuditTreeEmptied records that by emptied the tree (#1869). The emptied
+// tree's own history went with it, so this entry is the record of who did it
+// and when; detail says what it held.
+func (s *Service) AuditTreeEmptied(ctx context.Context, by Actor, detail string) {
+	s.audit(ctx, by, repository.AuthActionTreeEmptied, nil, detail)
+}
+
 // Auth audit page sizes: the default when none is asked for, and the most
 // one page may hold.
 const (

@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -16,6 +18,7 @@ import (
 	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/config"
 	"github.com/cacack/my-family/internal/demo"
+	"github.com/cacack/my-family/internal/geocode"
 	"github.com/cacack/my-family/internal/storage"
 	"github.com/cacack/my-family/internal/web"
 )
@@ -42,6 +45,18 @@ func main() {
 		if err := runRebuild(); err != nil {
 			log.Fatal(err)
 		}
+	case "backup":
+		if err := runBackup(os.Args[2:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+	case "verify-backup":
+		if err := runVerifyBackup(os.Args[2:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+	case "restore":
+		if err := runRestore(os.Args[2:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
 	case "user":
 		if err := runUser(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -66,6 +81,12 @@ Usage:
 Commands:
   serve     Start the HTTP server
   rebuild   Rebuild the read model from the event log (refused while the server runs)
+  backup PATH
+            Write a backup archive of the database to PATH; the server may keep running
+  verify-backup PATH
+            Check that the backup archive at PATH is intact
+  restore PATH
+            Restore the backup archive at PATH into an empty database (refused while the server runs)
   user create [--username NAME] [--display-name NAME]
             Create an owner account; asks for the password, or reads it from stdin
   user reset-password --username NAME [--url URL]
@@ -139,29 +160,9 @@ func runServer() error {
 		log.Printf("Frontend: Not available (API only)")
 	}
 
-	authService := auth.NewService(stores.Accounts, auth.WithSettings(stores.Settings),
-		auth.WithAuditRetention(cfg.AuthAuditRetention()))
-	if err := logAuthMode(cfg, authService, log.Default()); err != nil {
+	server, err := newAPIServer(cfg, stores, frontendFS, log.Default())
+	if err != nil {
 		return err
-	}
-	carryOverHomePerson(cfg, authService, log.Default())
-
-	// Build server options
-	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts)}
-	if cfg.DemoMode {
-		mem := stores.Memory
-		serverOpts = append(serverOpts, api.WithDemoReset(mem.Events, mem.ReadModel, mem.Snapshots, mem.Branches, mem.Settings))
-	}
-
-	// Create server
-	server := api.NewServer(cfg, stores.Events, stores.ReadModel, stores.Snapshots, frontendFS, serverOpts...)
-
-	// Seed demo data if demo mode is enabled
-	if cfg.DemoMode {
-		if err := demo.SeedDemoData(context.Background(), server.CommandHandler(), stores.ReadModel); err != nil {
-			return fmt.Errorf("failed to seed demo data: %w", err)
-		}
-		log.Printf("Demo data loaded: sample family tree ready")
 	}
 
 	sigChan := make(chan os.Signal, 1)
@@ -171,6 +172,50 @@ func runServer() error {
 	// Serve until a signal, then drain in-flight requests before returning,
 	// so the deferred Close never runs under a handler that is still writing.
 	return serveUntilSignal(server, sigChan, shutdownTimeout)
+}
+
+// newAPIServer builds the server `serve` runs on stores: the account service
+// and its start-up checks, then the API with every store wired in, seeded
+// with sample data in demo mode. It is everything `serve` does to the
+// database before the first request.
+func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, logger *log.Logger) (*api.Server, error) {
+	authService := auth.NewService(stores.Accounts, auth.WithSettings(stores.Settings),
+		auth.WithAuditRetention(cfg.AuthAuditRetention()))
+	if err := logAuthMode(cfg, authService, logger); err != nil {
+		return nil, err
+	}
+	carryOverHomePerson(cfg, authService, logger)
+
+	// Build server options
+	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),
+		api.WithEmptyTree(stores.EmptyTree)}
+	if cfg.DemoMode {
+		mem := stores.Memory
+		serverOpts = append(serverOpts, api.WithDemoReset(mem.Events, mem.ReadModel, mem.Snapshots, mem.Branches, mem.Settings))
+	} else {
+		serverOpts = append(serverOpts, api.WithBackup(stores.CheckBackup, func(ctx context.Context, w io.Writer) error {
+			_, err := stores.Backup(ctx, w, version)
+			return err
+		}))
+	}
+
+	if cfg.GeocoderEnabled {
+		provider := geocode.NewNominatim(cfg.GeocoderURL, cfg.GeocoderContact, version, nil)
+		serverOpts = append(serverOpts, api.WithGeocoder(geocode.NewLookup(provider)))
+		logger.Printf("Geocoder enabled: place names looked up are sent to %s", cfg.GeocoderURL)
+	}
+
+	// Create server
+	server := api.NewServer(cfg, stores.Events, stores.ReadModel, stores.Snapshots, frontendFS, serverOpts...)
+
+	// Seed demo data if demo mode is enabled
+	if cfg.DemoMode {
+		if err := demo.SeedDemoData(context.Background(), server.CommandHandler(), stores.ReadModel); err != nil {
+			return nil, fmt.Errorf("failed to seed demo data: %w", err)
+		}
+		logger.Printf("Demo data loaded: sample family tree ready")
+	}
+	return server, nil
 }
 
 // runRebuild opens the configured store, empties its read model and replays the

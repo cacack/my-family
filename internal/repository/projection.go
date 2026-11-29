@@ -1,12 +1,14 @@
 package repository
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -167,6 +169,27 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		return p.readStore.DeleteDuplicateDismissal(ctx, branchID, e.PairID)
 	case domain.ImportedValuesBackfilled:
 		return p.projectImportedValuesBackfilled(ctx, e, version, branchID)
+	case domain.PlaceUpdated:
+		return p.projectPlaceUpdated(ctx, e, version)
+	case domain.PlaceAliased:
+		facts, err := p.readStore.ListPlaceFacts(ctx, domain.MainBranchID)
+		if err != nil {
+			return err
+		}
+		return p.projectPlaceAlias(ctx, e.PlaceID, e.Key, e.OccurredAt(), version, func(rows []PlaceAliasReadModel) []PlaceAliasReadModel {
+			stated, ok := StatePlaceAlias(rows, e.Key, e.TargetKey)
+			if ok && PlaceAliasClosesParentCycle(PlaceParentsByKey(facts), PlaceAliasesByKey(stated), e.TargetKey) {
+				stated, ok = rows, false
+			}
+			if !ok {
+				slog.Warn("projection: ignoring a place alias that would close a cycle", "key", e.Key, "target", e.TargetKey)
+			}
+			return stated
+		})
+	case domain.PlaceUnaliased:
+		return p.projectPlaceAlias(ctx, e.PlaceID, e.Key, e.OccurredAt(), version, func(rows []PlaceAliasReadModel) []PlaceAliasReadModel {
+			return DropPlaceAlias(rows, e.Key)
+		})
 	case domain.BrickWallSet:
 		return p.projectBrickWall(ctx, e.PersonID, e.Note, e.Since, nil, version, branchID)
 	case domain.BrickWallResolved:
@@ -335,31 +358,33 @@ func (p *Projector) projectPersonCreated(ctx context.Context, e domain.PersonCre
 	}
 
 	person := &PersonReadModel{
-		ID:              e.PersonID,
-		GivenName:       e.GivenName,
-		Surname:         e.Surname,
-		FullName:        domain.JoinFullName(e.GivenName, e.Surname),
-		Gender:          e.Gender,
-		BirthDateRaw:    birthDateRaw,
-		BirthDateSort:   birthDateSort,
-		BirthPlace:      e.BirthPlace,
-		DeathDateRaw:    deathDateRaw,
-		DeathDateSort:   deathDateSort,
-		DeathPlace:      e.DeathPlace,
-		BirthPlaceLat:   e.BirthPlaceLat,
-		BirthPlaceLong:  e.BirthPlaceLong,
-		DeathPlaceLat:   e.DeathPlaceLat,
-		DeathPlaceLong:  e.DeathPlaceLong,
-		Notes:           e.Notes,
-		BirthNotes:      e.BirthNotes,
-		DeathNotes:      e.DeathNotes,
-		BirthTypeDetail: e.BirthTypeDetail,
-		DeathTypeDetail: e.DeathTypeDetail,
-		ResearchStatus:  e.ResearchStatus,
-		Restriction:     e.Restriction,
-		LivingOverride:  e.LivingOverride,
-		Version:         version,
-		UpdatedAt:       e.OccurredAt(),
+		ID:               e.PersonID,
+		GivenName:        e.GivenName,
+		Surname:          e.Surname,
+		FullName:         domain.JoinFullName(e.GivenName, e.Surname),
+		Gender:           e.Gender,
+		BirthDateRaw:     birthDateRaw,
+		BirthDateSort:    birthDateSort,
+		BirthPlace:       e.BirthPlace,
+		DeathDateRaw:     deathDateRaw,
+		DeathDateSort:    deathDateSort,
+		DeathPlace:       e.DeathPlace,
+		BirthPlaceLat:    e.BirthPlaceLat,
+		BirthPlaceLong:   e.BirthPlaceLong,
+		DeathPlaceLat:    e.DeathPlaceLat,
+		DeathPlaceLong:   e.DeathPlaceLong,
+		BirthPlaceOrigin: e.BirthPlaceOrigin,
+		DeathPlaceOrigin: e.DeathPlaceOrigin,
+		Notes:            e.Notes,
+		BirthNotes:       e.BirthNotes,
+		DeathNotes:       e.DeathNotes,
+		BirthTypeDetail:  e.BirthTypeDetail,
+		DeathTypeDetail:  e.DeathTypeDetail,
+		ResearchStatus:   e.ResearchStatus,
+		Restriction:      e.Restriction,
+		LivingOverride:   e.LivingOverride,
+		Version:          version,
+		UpdatedAt:        e.OccurredAt(),
 	}
 	// A re-projected PersonCreated (a resumed merge, #685) can find the
 	// person's life events already there.
@@ -432,6 +457,18 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 			if v, ok := value.(string); ok {
 				person.BirthPlace = v
 			}
+		case "birth_place_lat":
+			if v, ok := changeCoordinate(value); ok {
+				person.BirthPlaceLat = v
+			}
+		case "birth_place_long":
+			if v, ok := changeCoordinate(value); ok {
+				person.BirthPlaceLong = v
+			}
+		case "birth_place_origin":
+			if v, ok := domain.CoordinateOriginFromChange(value); ok {
+				person.BirthPlaceOrigin = v
+			}
 		case "death_date":
 			if v, ok := value.(string); ok {
 				person.DeathDateRaw = v
@@ -441,6 +478,18 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 		case "death_place":
 			if v, ok := value.(string); ok {
 				person.DeathPlace = v
+			}
+		case "death_place_lat":
+			if v, ok := changeCoordinate(value); ok {
+				person.DeathPlaceLat = v
+			}
+		case "death_place_long":
+			if v, ok := changeCoordinate(value); ok {
+				person.DeathPlaceLong = v
+			}
+		case "death_place_origin":
+			if v, ok := domain.CoordinateOriginFromChange(value); ok {
+				person.DeathPlaceOrigin = v
 			}
 		case "notes":
 			if v, ok := value.(string); ok {
@@ -502,22 +551,23 @@ func (p *Projector) projectFamilyCreated(ctx context.Context, e domain.FamilyCre
 
 	// Partner names are not stored; reads resolve them from the persons (#1207).
 	family := &FamilyReadModel{
-		ID:                 e.FamilyID,
-		Partner1ID:         e.Partner1ID,
-		Partner2ID:         e.Partner2ID,
-		RelationshipType:   e.RelationshipType,
-		MarriageDateRaw:    marriageDateRaw,
-		MarriageDateSort:   marriageDateSort,
-		MarriagePlace:      e.MarriagePlace,
-		MarriagePlaceLat:   e.MarriagePlaceLat,
-		MarriagePlaceLong:  e.MarriagePlaceLong,
-		MarriageNotes:      e.MarriageNotes,
-		MarriageTypeDetail: e.MarriageTypeDetail,
-		Notes:              e.Notes,
-		Restriction:        e.Restriction,
-		ChildCount:         0,
-		Version:            version,
-		UpdatedAt:          e.OccurredAt(),
+		ID:                  e.FamilyID,
+		Partner1ID:          e.Partner1ID,
+		Partner2ID:          e.Partner2ID,
+		RelationshipType:    e.RelationshipType,
+		MarriageDateRaw:     marriageDateRaw,
+		MarriageDateSort:    marriageDateSort,
+		MarriagePlace:       e.MarriagePlace,
+		MarriagePlaceLat:    e.MarriagePlaceLat,
+		MarriagePlaceLong:   e.MarriagePlaceLong,
+		MarriagePlaceOrigin: e.MarriagePlaceOrigin,
+		MarriageNotes:       e.MarriageNotes,
+		MarriageTypeDetail:  e.MarriageTypeDetail,
+		Notes:               e.Notes,
+		Restriction:         e.Restriction,
+		ChildCount:          0,
+		Version:             version,
+		UpdatedAt:           e.OccurredAt(),
 	}
 
 	if err := p.readStore.SaveFamily(ctx, branchID, family); err != nil {
@@ -576,6 +626,18 @@ func (p *Projector) projectFamilyUpdated(ctx context.Context, e domain.FamilyUpd
 		case "marriage_place":
 			if v, ok := value.(string); ok {
 				family.MarriagePlace = v
+			}
+		case "marriage_place_lat":
+			if v, ok := changeCoordinate(value); ok {
+				family.MarriagePlaceLat = v
+			}
+		case "marriage_place_long":
+			if v, ok := changeCoordinate(value); ok {
+				family.MarriagePlaceLong = v
+			}
+		case "marriage_place_origin":
+			if v, ok := domain.CoordinateOriginFromChange(value); ok {
+				family.MarriagePlaceOrigin = v
 			}
 		case "restriction":
 			if v, ok := changeText(value); ok {
@@ -1448,6 +1510,19 @@ func (p *Projector) projectLifeEventDeleted(ctx context.Context, e domain.LifeEv
 	return nil
 }
 
+// changeCoordinate reads a place coordinate change (#1604): a GEDCOM value,
+// or nil (or empty text) for a clear.
+func changeCoordinate(value any) (*string, bool) {
+	v, ok := changeText(value)
+	if !ok {
+		return nil, false
+	}
+	if v == "" {
+		return nil, true
+	}
+	return &v, true
+}
+
 // changeText reads a text change whose clear is nil (a rollback removes a
 // field that way): nil is the empty text.
 func changeText(value any) (string, bool) {
@@ -1743,6 +1818,162 @@ func (p *Projector) projectRepositoryUpdated(ctx context.Context, e domain.Repos
 	return p.readStore.SaveRepository(ctx, repo)
 }
 
+// projectPlaceUpdated applies a place's stated facts to its places row,
+// creating the row on the place's first event (there is no PlaceCreated,
+// ADR-009 §2). The projector decides (PL-004): a parent that would close a
+// cycle in log order is ignored, and the event's other changes still apply. MAIN-ONLY (PL-005): it ignores the branch, and the command
+// layer refuses the event on one.
+func (p *Projector) projectPlaceUpdated(ctx context.Context, e domain.PlaceUpdated, version int64) error {
+	facts, err := p.readStore.GetPlaceFacts(ctx, e.PlaceID)
+	if err != nil {
+		return err
+	}
+	if facts == nil {
+		facts = &PlaceFactsReadModel{ID: e.PlaceID, Key: e.Key}
+	}
+	for key, value := range e.Changes {
+		switch key {
+		case "name":
+			if v, ok := changeText(value); ok {
+				facts.Name = v
+			}
+		case "latitude":
+			if v, ok := changeCoordinate(value); ok {
+				facts.Latitude = v
+			}
+		case "longitude":
+			if v, ok := changeCoordinate(value); ok {
+				facts.Longitude = v
+			}
+		case "coordinates_origin":
+			if v, ok := domain.CoordinateOriginFromChange(value); ok {
+				facts.Origin = v
+			}
+		case "parent":
+			if v, ok := changeText(value); ok {
+				closes, err := p.placeParentClosesCycle(ctx, e.Key, v)
+				if err != nil {
+					return err
+				}
+				if closes {
+					slog.Warn("projection: ignoring a place parent that would close a cycle", "key", e.Key, "parent", v)
+				} else {
+					facts.ParentKey = v
+				}
+			}
+		case "forms":
+			if forms, ok := changePlaceForms(value); ok {
+				if err := p.readStore.ReplacePlaceForms(ctx, e.PlaceID, forms); err != nil {
+					return err
+				}
+			}
+		case "external_ids":
+			if ids, ok := changePlaceExternalIDs(value); ok {
+				if err := p.readStore.ReplacePlaceExternalIDs(ctx, e.PlaceID, ids); err != nil {
+					return err
+				}
+			}
+		default:
+			slog.Warn("projection: ignoring unknown change key", "event", "PlaceUpdated", "key", key)
+		}
+	}
+	facts.Version = version
+	facts.UpdatedAt = e.OccurredAt()
+	return p.readStore.SavePlaceFacts(ctx, facts)
+}
+
+// changePlaceForms reads a place's "forms" change (ADR-009 §8): the whole
+// set, an object of form by positional key, or nil to clear them all. An
+// empty form is no form.
+func changePlaceForms(value any) ([]PlaceFormReadModel, bool) {
+	if value == nil {
+		return nil, true
+	}
+	byKey, ok := value.(map[string]any)
+	if !ok {
+		return nil, false
+	}
+	forms := make([]PlaceFormReadModel, 0, len(byKey))
+	for positional, v := range byKey {
+		form, ok := v.(string)
+		if !ok {
+			return nil, false
+		}
+		if form != "" {
+			forms = append(forms, PlaceFormReadModel{PositionalKey: positional, Form: form})
+		}
+	}
+	slices.SortFunc(forms, func(a, b PlaceFormReadModel) int { return cmp.Compare(a.PositionalKey, b.PositionalKey) })
+	return forms, true
+}
+
+// changePlaceExternalIDs reads a place's "external_ids" change: the whole
+// list in order, each a {value, type} object, or nil to clear them.
+func changePlaceExternalIDs(value any) ([]PlaceExternalIDReadModel, bool) {
+	if value == nil {
+		return nil, true
+	}
+	list, ok := value.([]any)
+	if !ok {
+		return nil, false
+	}
+	ids := make([]PlaceExternalIDReadModel, 0, len(list))
+	for _, item := range list {
+		m, ok := item.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		v, _ := m["value"].(string)
+		t, _ := m["type"].(string)
+		ids = append(ids, PlaceExternalIDReadModel{Value: v, Type: t})
+	}
+	return ids, true
+}
+
+// placeParentClosesCycle reports whether stating parent as the explicit parent
+// of the place with key would close a cycle among main's explicit parents and
+// aliases (PL-004). Clearing a parent ("") never does.
+func (p *Projector) placeParentClosesCycle(ctx context.Context, key, parent string) (bool, error) {
+	if parent == "" {
+		return false, nil
+	}
+	facts, err := p.readStore.ListPlaceFacts(ctx, domain.MainBranchID)
+	if err != nil {
+		return false, err
+	}
+	aliases, err := p.readStore.ListPlaceAliases(ctx)
+	if err != nil {
+		return false, err
+	}
+	return PlaceParentClosesCycle(PlaceParentsByKey(facts), PlaceAliasesByKey(aliases), key, parent), nil
+}
+
+// projectPlaceAlias applies an alias event of the place with id and key
+// (ADR-009 §3): it moves the place's stream version on its places row,
+// creating the row if need be, as PlaceUpdated does, then rewrites
+// place_aliases as change returns it. The projector decides (PL-004): change
+// ignores an alias that would close a cycle, in log order, and every resolved
+// key is recomputed, so a rebuild gives the same rows. MAIN-ONLY (PL-005).
+func (p *Projector) projectPlaceAlias(ctx context.Context, id uuid.UUID, key string, at time.Time, version int64,
+	change func([]PlaceAliasReadModel) []PlaceAliasReadModel) error {
+	facts, err := p.readStore.GetPlaceFacts(ctx, id)
+	if err != nil {
+		return err
+	}
+	if facts == nil {
+		facts = &PlaceFactsReadModel{ID: id, Key: key}
+	}
+	facts.Version, facts.UpdatedAt = version, at
+	if err := p.readStore.SavePlaceFacts(ctx, facts); err != nil {
+		return err
+	}
+	rows, err := p.readStore.ListPlaceAliases(ctx)
+	if err != nil {
+		return err
+	}
+	return p.readStore.ReplacePlaceAliases(ctx, change(rows))
+}
+
 func (p *Projector) projectRepositoryDeleted(ctx context.Context, e domain.RepositoryDeleted) error {
 	return p.readStore.DeleteRepository(ctx, e.RepositoryID)
 }
@@ -1916,6 +2147,31 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		case "death_place":
 			if v, ok := value.(string); ok {
 				survivor.DeathPlace = v
+			}
+		// A place's coordinate pair follows the place (#1799); nil clears it.
+		case "birth_place_lat":
+			if v, ok := changeCoordinate(value); ok {
+				survivor.BirthPlaceLat = v
+			}
+		case "birth_place_long":
+			if v, ok := changeCoordinate(value); ok {
+				survivor.BirthPlaceLong = v
+			}
+		case "birth_place_origin":
+			if v, ok := domain.CoordinateOriginFromChange(value); ok {
+				survivor.BirthPlaceOrigin = v
+			}
+		case "death_place_lat":
+			if v, ok := changeCoordinate(value); ok {
+				survivor.DeathPlaceLat = v
+			}
+		case "death_place_long":
+			if v, ok := changeCoordinate(value); ok {
+				survivor.DeathPlaceLong = v
+			}
+		case "death_place_origin":
+			if v, ok := domain.CoordinateOriginFromChange(value); ok {
+				survivor.DeathPlaceOrigin = v
 			}
 		case "birth_type_detail":
 			if v, ok := value.(string); ok {
@@ -2992,11 +3248,28 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 		hasCoordinates := countSet(e.BirthPlaceLat, e.BirthPlaceLong, e.DeathPlaceLat, e.DeathPlaceLong) > 0
 		if err := p.backfillBranchCopies(ctx, branchID, hasCoordinates, func(ctx context.Context, b domain.BranchID) error {
 			row, err := p.readStore.GetPerson(ctx, b, e.EntityID)
-			if err != nil || row == nil || countSet(row.BirthPlaceLat, row.BirthPlaceLong, row.DeathPlaceLat, row.DeathPlaceLong) > 0 {
+			if err != nil || row == nil {
 				return err
 			}
-			row.BirthPlaceLat, row.BirthPlaceLong = e.BirthPlaceLat, e.BirthPlaceLong
-			row.DeathPlaceLat, row.DeathPlaceLong = e.DeathPlaceLat, e.DeathPlaceLong
+			branchSet := e.BranchSetCoordinates[b.String()]
+			patched := false
+			for _, c := range []struct {
+				key  string
+				row  **string
+				main *string
+			}{
+				{"birth_place_lat", &row.BirthPlaceLat, e.BirthPlaceLat},
+				{"birth_place_long", &row.BirthPlaceLong, e.BirthPlaceLong},
+				{"death_place_lat", &row.DeathPlaceLat, e.DeathPlaceLat},
+				{"death_place_long", &row.DeathPlaceLong, e.DeathPlaceLong},
+			} {
+				if c.main != nil && *c.row == nil && !slices.Contains(branchSet, c.key) {
+					*c.row, patched = c.main, true
+				}
+			}
+			if !patched {
+				return nil
+			}
 			return p.readStore.SavePerson(ctx, b, row)
 		}); err != nil || person == nil || len(e.ExternalIDs) == 0 {
 			return err
@@ -3074,9 +3347,11 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 // copies main's row into a branch row of its own. If that copy was made by a
 // replay before the backfill set main's coordinates, it lacks them, though
 // the branch never changed them (no event but the backfill does). With main's
-// row already set, a branch whose row has no coordinates must have such a
-// copy, since a branch without one reads main's row; patch fills those in and
-// leaves every other branch alone. The rule only holds when the backfill set
+// row already set, a branch whose row lacks a coordinate main's has must have
+// such a copy, since a branch without one reads main's row; patch fills those
+// in and leaves every other branch alone. A person's copy is patched one
+// coordinate at a time, past those its branch set or cleared itself by an
+// update (#1604), which the backfill names (#1797). The rule only holds when the backfill set
 // coordinates (hasCoordinates): for an EXID-only backfill main's row still has
 // none, so a branch reading main's row would look like a copy, and saving it
 // would give that branch a row of its own that hides main's later edits.

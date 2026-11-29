@@ -5,6 +5,9 @@
 **Decision Makers:** Project maintainer
 **Related Features:** [#680](https://github.com/cacack/my-family/issues/680)
 
+> The tables `myfamily rebuild` leaves alone (the event log, accounts and settings) change shape by
+> numbered migration instead: [ADR-011](./011-store-schema-migrations.md).
+
 ## Context
 
 Each backend creates its read-model schema at startup with `CREATE TABLE IF NOT EXISTS` and a
@@ -117,6 +120,10 @@ history, so nothing would read the difference.
   - Mitigation: the refusal says exactly what to run; the README documents it.
 - An upcaster that misreads a shape corrupts every replay of that type.
   - Mitigation: upcasters are unit-tested on both shapes; an envelope version is the fallback.
+  - Check: `TestRecordedEventLogs_Replay` (#1802) replays the log each minor release recorded, as
+    that release wrote it, and fails if any value the release's rebuild produced is lost or
+    changed. A shape change without an upcaster, or an upcaster that misreads the old shape, fails
+    it. See [Recorded event logs](../TESTING-STRATEGY.md#recorded-event-logs).
 
 ### Neutral
 
@@ -128,5 +135,6 @@ history, so nothing would read the difference.
 - [ADR-001](./001-event-sourcing-cqrs.md) — event sourcing; ES-002, ES-004, ES-007
 - [ADR-002](./002-dual-database-strategy.md) — both backends, one database (DB-006)
 - [ADR-005](./005-research-branch-data-model.md) — composite keys (#669) and snapshots (#624)
+- [ADR-011](./011-store-schema-migrations.md) — schema migrations for the tables outside the rebuild
 - `internal/repository/schema.go`, `internal/repository/rebuild.go`, `DecodeEvent` in
   `internal/repository/eventstore.go`

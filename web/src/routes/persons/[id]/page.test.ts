@@ -11,6 +11,7 @@ import { goto } from '$app/navigation';
 import { signInAs } from '#lib/test/roles.js';
 import { homePerson, loadHomePerson } from '#lib/stores/homePerson.svelte.js';
 import { auth } from '#lib/stores/access.svelte.js';
+import { bostonCandidate, pickFirstCandidate, setGeocoderEnabled } from '#lib/test/geocode.js';
 
 const PERSON_ID = '11111111-1111-1111-1111-111111111111';
 const BRANCH_ID = '44444444-4444-4444-4444-444444444444';
@@ -28,6 +29,7 @@ const {
 	getPersonNames,
 	updatePersonName,
 	getHomePerson,
+	geocodePlace,
 	pageState
 } = vi.hoisted(() => ({
 	// The real store exposes a read-only view, so the active branch is injected.
@@ -43,6 +45,7 @@ const {
 	getPersonNames: vi.fn(async () => ({ items: [] as apiModule.PersonName[], total: 0 })),
 	updatePersonName: vi.fn(),
 	getHomePerson: vi.fn(),
+	geocodePlace: vi.fn(),
 	// The history state a navigation left, e.g. a create's converted dates.
 	pageState: {} as App.PageState
 }));
@@ -79,6 +82,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		getPersonNames,
 		updatePersonName,
 		getHomePerson,
+		geocodePlace,
 		// These two answer with a bare array rather than a wrapper object.
 		getConflictsBySubject: vi.fn(async () => []),
 		getResearchLogsBySubject: vi.fn(async () => [])
@@ -429,6 +433,144 @@ describe('Person detail edit form', () => {
 		const body = await save();
 
 		expect(body).toMatchObject({ birth_place: '', notes: '', given_name: 'Ada', surname: 'Lovelace' });
+	});
+
+	/** The latitude and longitude inputs under a place (#1033). */
+	function coordinates(place: string) {
+		const group = within(screen.getByRole('group', { name: `${place} coordinates` }));
+		return { latitude: group.getByLabelText('Latitude'), longitude: group.getByLabelText('Longitude') };
+	}
+
+	function describedBy(input: HTMLElement) {
+		const id = input.getAttribute('aria-describedby');
+		return id ? document.getElementById(id)?.textContent?.replace(/\s+/g, ' ').trim() : undefined;
+	}
+
+	const BOSTON_AND_SYDNEY = {
+		birth_place: 'Boston',
+		birth_place_latitude: 'N42.3601',
+		birth_place_longitude: 'W71.0589',
+		birth_place_coordinates_origin: { source: 'imported' as const },
+		death_place: 'Sydney',
+		death_place_latitude: 'S33.8688',
+		death_place_longitude: 'E151.2093',
+		death_place_coordinates_origin: { source: 'geocoded' as const, provider: 'Nominatim', precision: 'partial' as const }
+	};
+
+	it('shows each stored pair in signed decimal degrees, with its origin (#1033, #1563)', async () => {
+		getPerson.mockResolvedValue(person(BOSTON_AND_SYDNEY));
+		await openEdit();
+
+		const birth = coordinates('Birth Place');
+		const death = coordinates('Death Place');
+		expect((birth.latitude as HTMLInputElement).value).toBe('42.3601');
+		expect((birth.longitude as HTMLInputElement).value).toBe('-71.0589');
+		expect((death.latitude as HTMLInputElement).value).toBe('-33.8688');
+		expect((death.longitude as HTMLInputElement).value).toBe('151.2093');
+		// A geocoder's guess must not read as a location taken from a source.
+		expect(describedBy(birth.latitude)).toBe('Imported');
+		expect(describedBy(death.longitude)).toBe('Geocoded by Nominatim, partial match');
+	});
+
+	it('sends typed coordinates in GEDCOM form', async () => {
+		getPerson.mockResolvedValue(person({ birth_place: 'Boston', death_place: 'Sydney' }));
+		await openEdit();
+
+		const birth = coordinates('Birth Place');
+		await fireEvent.input(birth.latitude, { target: { value: '42.3601' } });
+		await fireEvent.input(birth.longitude, { target: { value: '-71.0589' } });
+		const death = coordinates('Death Place');
+		await fireEvent.input(death.latitude, { target: { value: '-33.8688' } });
+		await fireEvent.input(death.longitude, { target: { value: '151.2093' } });
+		const body = await save();
+
+		expect(body).toMatchObject({
+			birth_place_latitude: 'N42.3601',
+			birth_place_longitude: 'W71.0589',
+			death_place_latitude: 'S33.8688',
+			death_place_longitude: 'E151.2093'
+		});
+	});
+
+	it('leaves out a pair that is as stored, so it keeps its origin', async () => {
+		getPerson.mockResolvedValue(person(BOSTON_AND_SYDNEY));
+		await openEdit();
+		const body = await save();
+		expect(body).not.toHaveProperty('birth_place_latitude');
+		expect(body).not.toHaveProperty('birth_place_longitude');
+		expect(body).not.toHaveProperty('death_place_latitude');
+	});
+
+	it('sends null for both halves of a cleared pair', async () => {
+		getPerson.mockResolvedValue(person(BOSTON_AND_SYDNEY));
+		await openEdit();
+
+		const birth = coordinates('Birth Place');
+		await fireEvent.input(birth.latitude, { target: { value: '' } });
+		await fireEvent.input(birth.longitude, { target: { value: '' } });
+		// The origin was of the stored pair, so it goes with it.
+		expect(screen.getAllByTestId('coordinates-origin')).toHaveLength(1);
+		const body = await save();
+
+		expect(body.birth_place_latitude).toBeNull();
+		expect(body.birth_place_longitude).toBeNull();
+		expect(body).not.toHaveProperty('death_place_latitude');
+	});
+
+	it.each([
+		['north', '-71.0589', 'latitude', 'Latitude must be a number of degrees, such as 42.3601.'],
+		['91', '-71.0589', 'latitude', 'Latitude must be between -90 and 90.'],
+		['42.3601', '-181', 'longitude', 'Longitude must be between -180 and 180.'],
+		['42.3601', '', 'longitude', 'Enter a longitude too, or clear the latitude.']
+	] as const)('refuses %s, %s on the %s input without saving', async (latitude, longitude, field, message) => {
+		getPerson.mockResolvedValue(person({ birth_place: 'Boston' }));
+		await openEdit();
+
+		const birth = coordinates('Birth Place');
+		await fireEvent.input(birth.latitude, { target: { value: latitude } });
+		await fireEvent.input(birth.longitude, { target: { value: longitude } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		const input = birth[field];
+		await waitFor(() => expect(input.getAttribute('aria-invalid')).toBe('true'));
+		expect(describedBy(input)).toBe(message);
+		await waitFor(() => expect(document.activeElement).toBe(input));
+		expect(updatePerson).not.toHaveBeenCalled();
+	});
+
+	// The record's own pair overrides the place's, so empty inputs must not read
+	// as "no coordinates" when the place has a pair (#1033, #1736).
+	it("shows the place's pair as a hint while the record has none", async () => {
+		getPerson.mockResolvedValue(
+			person({
+				birth_place: 'Boston',
+				birth_place_resolved: { id: 'p1', latitude: 'N42.3601', longitude: 'W71.0589' }
+			})
+		);
+		await openEdit();
+
+		const birth = coordinates('Birth Place');
+		const hint = "The place has coordinates, 42.3601, -71.0589. A pair typed here is for this record only.";
+		expect(describedBy(birth.latitude)).toBe(hint);
+		await fireEvent.input(birth.latitude, { target: { value: '1' } });
+		expect(screen.queryByTestId('coordinates-place-hint')).toBeNull();
+		await fireEvent.input(birth.latitude, { target: { value: '' } });
+		// Renamed, the place's pair is no longer this place's.
+		await fireEvent.input(screen.getByLabelText('Birth Place'), { target: { value: 'Salem' } });
+		expect(screen.queryByTestId('coordinates-place-hint')).toBeNull();
+	});
+
+	it('asks for a place name before saving a pair without one', async () => {
+		getPerson.mockResolvedValue(person());
+		await openEdit();
+
+		const death = coordinates('Death Place');
+		await fireEvent.input(death.latitude, { target: { value: '1' } });
+		await fireEvent.input(death.longitude, { target: { value: '2' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+		expect(await screen.findByText('Enter a place name for these coordinates.')).toBeTruthy();
+		expect(updatePerson).not.toHaveBeenCalled();
 	});
 
 	// Many real records have no surname (#911); the form must not block saving them.
@@ -840,6 +982,52 @@ describe('Person detail edit form', () => {
 			expect(await screen.findByRole('img', { name: 'Living person' })).toBeDefined();
 			expect(screen.getByRole('img', { name: 'Private person' })).toBeDefined();
 		});
+	});
+});
+
+// Geocoder candidates fill a place's inputs, saved only with the form (#1607).
+describe('Person detail edit form geocoder lookup (#1607)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+		setGeocoderEnabled(true);
+		getPerson.mockResolvedValue(person({ birth_place: 'Boston', version: 3 }));
+		updatePerson.mockImplementation(async () => person({ version: 4 }));
+		geocodePlace.mockResolvedValue({ items: [bostonCandidate], total: 1 });
+	});
+
+	async function openEdit() {
+		render(Page);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+	}
+
+	it('offers no lookup when the geocoder is disabled', async () => {
+		setGeocoderEnabled(false);
+		await openEdit();
+		expect(screen.getByLabelText('Birth Place')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: /^Look up/ })).toBeNull();
+	});
+
+	it('saves a pick only with the form, as geocoded', async () => {
+		await openEdit();
+		await pickFirstCandidate('Birth Place');
+		expect(updatePerson).not.toHaveBeenCalled();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+		await waitFor(() => expect(updatePerson).toHaveBeenCalled());
+		expect(updatePerson.mock.calls[0][1]).toMatchObject({
+			birth_place_latitude: 'N42.3554334',
+			birth_place_longitude: 'W71.060511',
+			birth_place_coordinates_origin: { source: 'geocoded', provider: 'Nominatim', precision: 'full' }
+		});
+		expect(updatePerson.mock.calls[0][1]).not.toHaveProperty('death_place_coordinates_origin');
+	});
+
+	it('sends no write for a pick abandoned by cancelling the edit', async () => {
+		await openEdit();
+		await pickFirstCandidate('Birth Place');
+		await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+		expect(updatePerson).not.toHaveBeenCalled();
 	});
 });
 

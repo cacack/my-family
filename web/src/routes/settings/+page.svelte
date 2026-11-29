@@ -4,7 +4,9 @@
 	 * threshold, whether viewers see living people in full, and whether
 	 * visitors may browse without signing in (ADR-007). The server keeps them
 	 * beside the accounts, so they survive restarts. From here the owner also
-	 * previews the tree as a viewer or a visitor sees it (#1413).
+	 * previews the tree as a viewer or a visitor sees it (#1413), downloads
+	 * a backup of the whole instance (#15), and empties the tree before a fresh
+	 * import (#1869).
 	 */
 	import { goto } from '$app/navigation';
 	import PageHeader from '#lib/components/PageHeader.svelte';
@@ -12,15 +14,18 @@
 	import ErrorState from '#lib/components/ErrorState.svelte';
 	import LoadingState from '#lib/components/LoadingState.svelte';
 	import LiveRegion from '#lib/components/LiveRegion.svelte';
+	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import RoleNotice from '#lib/components/auth/RoleNotice.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
-	import { api, type ApiError, type PrivacySettings } from '#lib/api/client.js';
+	import { api, type ApiError, type EmptyTreeResult, type PrivacySettings } from '#lib/api/client.js';
 
 	type AnonymousAccess = PrivacySettings['anonymous_access'];
 	import { can } from '#lib/stores/access.svelte.js';
 	import { startPreview, type PreviewAs } from '#lib/stores/auth.svelte.js';
+	import { revalidateActiveBranch } from '#lib/stores/activeBranch.svelte.js';
+	import { loadHomePerson, resetHomePerson } from '#lib/stores/homePerson.svelte.js';
 
 	// The range the server accepts (openapi.yaml, PrivacySettings).
 	const MIN_YEARS = 50;
@@ -36,6 +41,14 @@
 	let loadError: string | null = $state(null);
 	let saving = $state(false);
 	let saveError: string | null = $state(null);
+	let downloading = $state(false);
+	let backupError: string | null = $state(null);
+	// What the owner types to empty the tree; the server checks the same words.
+	const EMPTY_TREE_PHRASE = 'empty tree';
+	let confirmingEmpty = $state(false);
+	let emptied = $state<EmptyTreeResult | null>(null);
+	let emptyButton: HTMLButtonElement | null = $state(null);
+	let emptiedNotice: HTMLElement | null = $state(null);
 
 	const owner = $derived(can('owner'));
 	const changed = $derived(
@@ -105,6 +118,59 @@
 			saving = false;
 		}
 	}
+
+	/**
+	 * Ask the server whether it can make a backup, then download the archive
+	 * through a plain link, so the browser streams it to disk rather than
+	 * holding it in memory (#1833). A refusal, such as a database that needs
+	 * `myfamily rebuild` first, is shown here instead of a silently failed
+	 * download (#1830). The check cannot foresee a failure while the archive
+	 * is written (a full temp disk, an I/O error) or a database that changes
+	 * between the two requests; those reach the link, so the browser's
+	 * download list shows them, not this page.
+	 */
+	async function downloadBackup() {
+		downloading = true;
+		backupError = null;
+		try {
+			await api.checkBackup();
+		} catch (e) {
+			const apiError = e as ApiError;
+			// A proxy's 4xx can carry no message (an HTML body over HTTP/2), so
+			// fall back to the generic text rather than showing nothing.
+			backupError =
+				(apiError.status && apiError.status < 500 && apiError.message) ||
+				'Could not make the backup. Try again.';
+			return;
+		} finally {
+			downloading = false;
+		}
+		const a = document.createElement('a');
+		a.href = api.backupUrl();
+		// The server names the file; `download` keeps the page in place.
+		a.download = '';
+		a.click();
+	}
+
+	function plural(n: number, one: string, many: string): string {
+		return `${n} ${n === 1 ? one : many}`;
+	}
+
+	/**
+	 * Empty the tree (#1869). A failure throws, so the dialog stays open and
+	 * shows it. Once emptied, the research branch and the home person the
+	 * page's stores hold are gone too, so they are checked again.
+	 */
+	async function emptyTree() {
+		const held = await api.emptyTree(EMPTY_TREE_PHRASE);
+		emptied = held;
+		liveRegion?.announce(
+			`Tree emptied: ${plural(held.persons, 'person', 'people')}, ${plural(held.families, 'family', 'families')} and ${plural(held.sources, 'source', 'sources')} removed`
+		);
+		resetHomePerson();
+		void loadHomePerson();
+		void revalidateActiveBranch();
+	}
 </script>
 
 <svelte:head>
@@ -114,7 +180,10 @@
 <LiveRegion bind:this={liveRegion} />
 
 <div class="settings-page">
-	<PageHeader title="Settings" description="Who counts as living, what viewers may see of them, and whether visitors may look." />
+	<PageHeader
+		title="Settings"
+		description="Who counts as living, what viewers may see of them, whether visitors may look, backups, and emptying the tree."
+	/>
 
 	{#if !owner}
 		<RoleNotice action="Changing the tree's settings" required="owner" />
@@ -227,6 +296,65 @@
 				</Button>
 			</div>
 		</section>
+		<section class="panel" aria-labelledby="backup-heading">
+			<h2 id="backup-heading">Backup</h2>
+			<p id="backup-hint" class="hint backup-intro">
+				One file with the whole instance: every person, source and media file, the history of every change, the
+				accounts and the settings. It is not encrypted and holds living people, private records and every account's
+				password hash, so keep it as safe as the database.
+				<code>myfamily verify-backup</code> checks that a saved file is intact.
+			</p>
+			{#if backupError}
+				<div class="backup-error">
+					<ActionError message={backupError} />
+				</div>
+			{/if}
+			<Button
+				variant="outline"
+				disabled={downloading}
+				aria-describedby="backup-hint"
+				class="backup-action"
+				onclick={downloadBackup}
+			>
+				{downloading ? 'Preparing backup...' : 'Download backup'}
+			</Button>
+		</section>
+		<section class="panel" aria-labelledby="empty-tree-heading">
+			<h2 id="empty-tree-heading">Empty tree</h2>
+			<p id="empty-tree-hint" class="hint empty-tree-intro">
+				Removes every person, family, source, citation, note, media file, place, research branch and snapshot, and the
+				history of every change, so a fresh import starts from nothing. The accounts, API tokens and these settings stay.
+				It cannot be undone: download a backup first if you may want the tree back.
+			</p>
+			{#if emptied}
+				<p class="empty-tree-done" tabindex="-1" bind:this={emptiedNotice}>
+					The tree is empty. <a href="/import">Import a GEDCOM file</a> to start again.
+				</p>
+			{/if}
+			<div class="empty-tree-actions">
+				<Button variant="outline" disabled={downloading} onclick={downloadBackup}>
+					{downloading ? 'Preparing backup...' : 'Download a backup first'}
+				</Button>
+				<Button
+					variant="destructive"
+					aria-describedby="empty-tree-hint"
+					bind:ref={emptyButton}
+					onclick={() => (confirmingEmpty = true)}
+				>
+					Empty tree...
+				</Button>
+			</div>
+		</section>
+		<ConfirmDialog
+			bind:open={confirmingEmpty}
+			title="Empty the whole tree?"
+			description="Every person, family, source, media file, research branch and snapshot is removed, with the history of every change. The accounts, API tokens and settings stay. This cannot be undone."
+			confirmLabel="Empty tree"
+			busyLabel="Emptying..."
+			confirmPhrase={EMPTY_TREE_PHRASE}
+			onconfirm={emptyTree}
+			focusAfterConfirm={() => (emptiedNotice ?? emptyButton)?.focus()}
+		/>
 	{/if}
 </div>
 
@@ -316,6 +444,41 @@
 		max-width: 32rem;
 		margin-top: 0.75rem;
 		color: var(--color-text);
+	}
+
+	.backup-intro {
+		max-width: 32rem;
+	}
+
+	.backup-error {
+		max-width: 32rem;
+		margin-top: 0.75rem;
+	}
+
+	.settings-page :global(.backup-action) {
+		margin-top: 0.75rem;
+	}
+
+	.empty-tree-intro {
+		max-width: 32rem;
+	}
+
+	.empty-tree-done {
+		max-width: 32rem;
+		margin: 0.75rem 0 0;
+		font-size: 0.875rem;
+	}
+
+	.empty-tree-done a {
+		color: var(--color-link);
+		text-decoration: underline;
+	}
+
+	.empty-tree-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-top: 0.75rem;
 	}
 
 	.preview-actions {

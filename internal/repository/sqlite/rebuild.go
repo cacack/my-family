@@ -17,7 +17,7 @@ import (
 // repositories, which it references.
 var mainOnlyTables = []string{
 	"submitters", "repository_external_ids", "repositories", "lds_ordinances",
-	"projection_failures",
+	"places", "place_aliases", "place_forms", "place_external_ids", "projection_failures",
 }
 
 // readModelTables is every table ResetReadModel drops, in drop order.
@@ -159,4 +159,14 @@ func (s *ReadModelStore) ClearRebuildState(ctx context.Context) error {
 		return fmt.Errorf("clear rebuild state: %w", err)
 	}
 	return nil
+}
+
+// ReadOnlyStores returns the event, read-model, branch and snapshot stores
+// over db without the DDL and migrations their constructors run, for a reader
+// that must write nothing: the backup, which checks with
+// repository.PendingBackfills for values only the read model holds (ADR-010
+// §6). Only their reads may be used: writes are unsupported, since no DDL
+// has checked the tables they would write to.
+func ReadOnlyStores(db *sql.DB) (*EventStore, *ReadModelStore, *BranchStore, *SnapshotStore) {
+	return &EventStore{db: db}, &ReadModelStore{db: db}, &BranchStore{db: db}, &SnapshotStore{db: db}
 }

@@ -52,12 +52,19 @@ type PersonCreated struct {
 	Notes          string         `json:"notes,omitempty"`
 	ResearchStatus ResearchStatus `json:"research_status,omitempty"`
 	GedcomXref     string         `json:"gedcom_xref,omitempty"`
-	// Place coordinates and EXIDs come from GEDCOM import (#1225).
-	BirthPlaceLat  *string              `json:"birth_place_lat,omitempty"`
-	BirthPlaceLong *string              `json:"birth_place_long,omitempty"`
-	DeathPlaceLat  *string              `json:"death_place_lat,omitempty"`
-	DeathPlaceLong *string              `json:"death_place_long,omitempty"`
-	ExternalIDs    []ExternalIdentifier `json:"external_ids,omitempty"`
+	// Place coordinates come from GEDCOM import (#1225) or a create (#1604);
+	// EXIDs from import. A PersonUpdated changes coordinates under the same
+	// keys (birth_place_lat...).
+	BirthPlaceLat  *string `json:"birth_place_lat,omitempty"`
+	BirthPlaceLong *string `json:"birth_place_long,omitempty"`
+	DeathPlaceLat  *string `json:"death_place_lat,omitempty"`
+	DeathPlaceLong *string `json:"death_place_long,omitempty"`
+	// The origin of each pair (#1563); absent reads as imported, as every
+	// pair logged before it came from an import. A PersonUpdated changes it
+	// under the same keys (birth_place_origin...).
+	BirthPlaceOrigin *CoordinateOrigin    `json:"birth_place_origin,omitempty"`
+	DeathPlaceOrigin *CoordinateOrigin    `json:"death_place_origin,omitempty"`
+	ExternalIDs      []ExternalIdentifier `json:"external_ids,omitempty"`
 	// Notes under the BIRT and DEAT events come from GEDCOM import (#1250).
 	BirthNotes string `json:"birth_notes,omitempty"`
 	DeathNotes string `json:"death_notes,omitempty"`
@@ -148,9 +155,13 @@ type FamilyCreated struct {
 	GedcomXref       string       `json:"gedcom_xref,omitempty"`
 	// ExternalIDs are GEDCOM 7.0 EXIDs set at import (#1225).
 	ExternalIDs []ExternalIdentifier `json:"external_ids,omitempty"`
-	// Marriage place coordinates come from GEDCOM import (#1265).
+	// Marriage place coordinates come from GEDCOM import (#1265) or a create
+	// (#1604); a FamilyUpdated changes them under the same keys.
 	MarriagePlaceLat  *string `json:"marriage_place_lat,omitempty"`
 	MarriagePlaceLong *string `json:"marriage_place_long,omitempty"`
+	// MarriagePlaceOrigin is the pair's origin (#1563); absent reads as
+	// imported.
+	MarriagePlaceOrigin *CoordinateOrigin `json:"marriage_place_origin,omitempty"`
 	// MarriageNotes are the notes under the MARR event, set at import (#1250).
 	MarriageNotes string `json:"marriage_notes,omitempty"`
 	// MarriageTypeDetail is the TYPE under the MARR event, set at import (#1284).
@@ -2043,6 +2054,86 @@ func NewDuplicateRestored(pair DuplicatePair) DuplicateRestored {
 	}
 }
 
+// PlaceUpdated sets or clears facts about a place on the place's own stream
+// (ADR-009 §2): its display name under "name", and its coordinate pair under
+// "latitude" and "longitude" with the pair's origin under
+// "coordinates_origin", the three always recorded together; its GEDCOM
+// PLAC.FORM labels under "forms", the whole set as a form by positional key;
+// and its GEDCOM 7.0 EXIDs under "external_ids", the whole list as {value,
+// type} objects (ADR-009 §8). There is no PlaceCreated: a place exists once
+// its key is in use. Key and Text are the place's matching key and the text
+// it was computed from, so the log reads without the ID's hash.
+type PlaceUpdated struct {
+	BaseEvent
+	PlaceID uuid.UUID      `json:"place_id"`
+	Key     string         `json:"key"`
+	Text    string         `json:"text"`
+	Changes map[string]any `json:"changes"`
+}
+
+func (e PlaceUpdated) EventType() string      { return "PlaceUpdated" }
+func (e PlaceUpdated) AggregateID() uuid.UUID { return e.PlaceID }
+
+// NewPlaceUpdated creates a PlaceUpdated event.
+func NewPlaceUpdated(placeID uuid.UUID, key, text string, changes map[string]any) PlaceUpdated {
+	return PlaceUpdated{
+		BaseEvent: NewBaseEvent(),
+		PlaceID:   placeID,
+		Key:       key,
+		Text:      text,
+		Changes:   changes,
+	}
+}
+
+// PlaceAliased says that a place's key means another place (ADR-009 §3): it is
+// appended to the stream of the place being absorbed, and from then on every
+// record whose text has Key resolves to the target. No record's text changes.
+// Key and Text name the absorbed place, TargetKey and TargetText the target,
+// as PlaceUpdated names its place.
+type PlaceAliased struct {
+	BaseEvent
+	PlaceID    uuid.UUID `json:"place_id"`
+	Key        string    `json:"key"`
+	Text       string    `json:"text"`
+	TargetID   uuid.UUID `json:"target_id"`
+	TargetKey  string    `json:"target_key"`
+	TargetText string    `json:"target_text"`
+}
+
+func (e PlaceAliased) EventType() string      { return "PlaceAliased" }
+func (e PlaceAliased) AggregateID() uuid.UUID { return e.PlaceID }
+
+// NewPlaceAliased creates a PlaceAliased event absorbing the place with key
+// into the place with targetKey.
+func NewPlaceAliased(key, text, targetKey, targetText string, placeID, targetID uuid.UUID) PlaceAliased {
+	return PlaceAliased{
+		BaseEvent:  NewBaseEvent(),
+		PlaceID:    placeID,
+		Key:        key,
+		Text:       text,
+		TargetID:   targetID,
+		TargetKey:  targetKey,
+		TargetText: targetText,
+	}
+}
+
+// PlaceUnaliased undoes the PlaceAliased on the same stream (ADR-009 §3): the
+// place's key names the place itself again.
+type PlaceUnaliased struct {
+	BaseEvent
+	PlaceID uuid.UUID `json:"place_id"`
+	Key     string    `json:"key"`
+	Text    string    `json:"text"`
+}
+
+func (e PlaceUnaliased) EventType() string      { return "PlaceUnaliased" }
+func (e PlaceUnaliased) AggregateID() uuid.UUID { return e.PlaceID }
+
+// NewPlaceUnaliased creates a PlaceUnaliased event.
+func NewPlaceUnaliased(placeID uuid.UUID, key, text string) PlaceUnaliased {
+	return PlaceUnaliased{BaseEvent: NewBaseEvent(), PlaceID: placeID, Key: key, Text: text}
+}
+
 // Kinds of entity an ImportedValuesBackfilled event can name.
 const (
 	BackfillPerson     = "person"
@@ -2059,17 +2150,26 @@ const (
 // these values, and only the fields of its kind: birth and death coordinates
 // and EXIDs for a person, place coordinates for a life event, EXIDs for a
 // family, source or repository.
+//
+// For a person, BranchSetCoordinates names, by branch id, the coordinate
+// change keys (birth_place_lat and so on) that each research branch's own
+// updates had set or cleared when the backfill was logged (#1797). Such a
+// branch's copy keeps its own values for those keys, as its log carries them;
+// the backfill fills in only the rest. A backfill logged before #1797 has no
+// map and replays as if no branch had: before #1604 no branch update could
+// set or clear coordinates, so its copies hold only main's.
 type ImportedValuesBackfilled struct {
 	BaseEvent
-	EntityType     string               `json:"entity_type"`
-	EntityID       uuid.UUID            `json:"entity_id"`
-	BirthPlaceLat  *string              `json:"birth_place_lat,omitempty"`
-	BirthPlaceLong *string              `json:"birth_place_long,omitempty"`
-	DeathPlaceLat  *string              `json:"death_place_lat,omitempty"`
-	DeathPlaceLong *string              `json:"death_place_long,omitempty"`
-	PlaceLat       *string              `json:"place_lat,omitempty"`
-	PlaceLong      *string              `json:"place_long,omitempty"`
-	ExternalIDs    []ExternalIdentifier `json:"external_ids,omitempty"`
+	EntityType           string               `json:"entity_type"`
+	EntityID             uuid.UUID            `json:"entity_id"`
+	BirthPlaceLat        *string              `json:"birth_place_lat,omitempty"`
+	BirthPlaceLong       *string              `json:"birth_place_long,omitempty"`
+	DeathPlaceLat        *string              `json:"death_place_lat,omitempty"`
+	DeathPlaceLong       *string              `json:"death_place_long,omitempty"`
+	PlaceLat             *string              `json:"place_lat,omitempty"`
+	PlaceLong            *string              `json:"place_long,omitempty"`
+	ExternalIDs          []ExternalIdentifier `json:"external_ids,omitempty"`
+	BranchSetCoordinates map[string][]string  `json:"branch_set_coordinates,omitempty"`
 }
 
 func (e ImportedValuesBackfilled) EventType() string      { return "ImportedValuesBackfilled" }

@@ -53,6 +53,9 @@ var (
 		"GET /api/v1/auth-audit",
 		"GET /api/v1/settings/privacy",
 		"PUT /api/v1/settings/privacy",
+		"GET /api/v1/backup",
+		"GET /api/v1/backup/check",
+		"POST /api/v1/tree/empty",
 	)
 	// Exports are reads an editor needs: a viewer may not take the tree away.
 	editorReads = routeSet(
@@ -66,6 +69,8 @@ var (
 		"GET /api/v1/export/events",
 		"GET /api/v1/export/attributes",
 		"GET /api/v1/export/estimate",
+		// A lookup sends the place name to an outside service (#1562).
+		"GET /api/v1/geocode",
 	)
 	// Posts that change nothing in the tree, and a user's own account.
 	viewerWrites = routeSet(

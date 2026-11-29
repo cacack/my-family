@@ -20,7 +20,7 @@ Rules that must hold true in the my-family codebase. Violations break architectu
 | ID | Rule | Verification |
 |----|------|--------------|
 | **ES-001** | All state changes emit domain events | Code review: no direct ReadModelStore writes in command handlers |
-| **ES-002** | Events are append-only, never modified or deleted | EventStore interface has no Update/Delete methods |
+| **ES-002** | Events are append-only, never modified or deleted. The two whole-log steps are the only exceptions, and neither goes through `EventStore`: a restore writes a backup's log into an empty database ([ADR-010](./adr/010-backup-archive-format.md) §4), and the owner's Empty tree removes the whole log with the read model, branches and snapshots in one transaction, keeping the carried tables (accounts, settings, auth audit, API tokens) (#1869). No step changes or removes some events and keeps others | EventStore interface has no Update/Delete methods; `TestEmptyTree_ThenImportMatchesANewInstance` (`internal/integration`) for the Empty tree |
 | **ES-003** | Every domain entity has a `Version` field | Schema inspection; compile-time check |
 | **ES-004** | Projections can be rebuilt from events | Projection rebuild test exists |
 | **ES-005** | Events implement `Event` interface (`EventType()`, `AggregateID()`, `OccurredAt()`) | Compile-time interface satisfaction |
@@ -39,9 +39,10 @@ Rules that must hold true in the my-family codebase. Violations break architectu
 | **DB-004** | No PostgreSQL-specific features without SQLite fallback or graceful degradation | Feature parity checklist |
 | **DB-005** | For the same plain or fuzzy query, name search finds the same set of people on both databases, except the known differences in ADR-002 "Name Search" (PostgreSQL's tsvector arm also matches reordered, stemmed or punctuation-wrapped words; case folding and fuzzy word splitting under a non-UTF-8 PostgreSQL ctype; Soundex; which matches fill `limit` on plain search). PostgreSQL: tsvector + `ILIKE` substring, pg_trgm. SQLite: the `ILIKE` substring rules in Go (`ilike_contains`), pg_trgm similarity ported to Go — no FTS5 | `internal/integration/search_parity_test.go` (every backend), `internal/repository/like_test.go` (Go `ILIKE` vs PostgreSQL), `internal/repository/trigram_test.go` (Go similarity vs pg_trgm) |
 | **DB-006** | Event store and read model table names are disjoint — both stores may share one database | Integration harness builds both stores on a single database per backend |
-| **DB-007** | On a database predating the `life_events` rename, the read model store must be constructed before the event store; the event store refuses (`ErrReadModelEventsTable`) rather than mutating a read-model table | Per-backend legacy-migration tests in `internal/repository/{sqlite,postgres}/` |
+| **DB-007** | On a database predating the `life_events` rename, the read model store must be constructed before the event, account and settings stores (each runs the store migrations); the store schema's baseline migration ([ADR-011](./adr/011-store-schema-migrations.md)) refuses (`ErrReadModelEventsTable`) rather than mutating a read-model table | Per-backend legacy-migration tests in `internal/repository/{sqlite,postgres}/` |
 | **DB-008** | `serve` runs on the backend its config selects — `DEMO_MODE` → memory, `DATABASE_URL` → PostgreSQL, otherwise SQLite at `SQLITE_PATH` — and refuses to start if that backend cannot be opened; it never silently falls back to memory | `internal/storage/storage_test.go` (selection per config, restart-persistence on SQLite and PostgreSQL, unreachable-database refusals); `make check-release-sqlite` (a cgo-less, release-style binary serves from SQLite) |
 | **DB-009** | `serve` refuses a read model whose stamped schema version is not `repository.ReadModelSchemaVersion` and names `myfamily rebuild`; it never rebuilds on its own. The rebuild re-creates the read-model tables and stamps the version ([ADR-006](./adr/006-schema-evolution.md)) | `TestReadModelSchema_*` in `internal/integration/` (all backends), `TestSQLite_ServeRefusesReadModelOfAnotherSchema` (`internal/storage`) |
+| **DB-010** | A change to the shape of a migrated table (the event log, account and settings tables listed in ADR-011 §1) is a new numbered migration at the end of both backends' lists, under the same name, with a test that runs it against the previous shape; a released migration is never edited. Every command that opens the store applies pending migrations, each in its own transaction, logged before it runs; a failure rolls back and stops start-up, and a database stamped newer than the binary is refused ([ADR-011](./adr/011-store-schema-migrations.md)) | Code review of every diff that touches these tables' DDL; `TestStoreMigrations_*` in `internal/repository/{sqlite,postgres}/`, `TestStoreMigrations_SameOnBothBackends` (the two lists match) and `Test*_RefusesNewerStoreSchema` in `internal/storage/`, `TestCommands_RefuseNewerStoreSchema` (`cmd/myfamily`) |
 
 ### Projection Invariants (PR) - Source: [ADR-003](./adr/003-synchronous-projections.md)
 
@@ -228,6 +229,17 @@ Rules that must hold true in the my-family codebase. Violations break architectu
 | **PV-003** | Every `operationId` in `openapi.yaml` has a row in ADR-008's read-surface table, except editor- and owner-only writes | `TestPrivacy_EveryOperationHasAReadSurfaceRow` (`internal/api`) |
 | **PV-004** | Every query service method that returns event-log output (change entries, merge conflicts and records, restore points, changed facts, archived research) runs it through the event-output redactor (`changeRedactor`, ADR-008 §5b), which applies `repository.Privacy` through `query.PrivacyStore`: it is active for a service that reads through the decorator, so PV-001 wires it. Only the merge and rollback commands' own inputs are exempt | `TestChangeRedactor_EveryEventLogOutputIsProbed`, `TestChangeRedactor_EveryEventLogSurface` (`internal/query`), `TestPrivacy_EventLogSurfacesOnEveryBackend` (`internal/integration`, all backends) |
 
+### Place Invariants (PL) - Source: [ADR-009](./adr/009-place-data-model.md)
+
+| ID | Rule | Verification |
+|----|------|--------------|
+| **PL-001** | Place text on an event is never rewritten by a place operation: the matching key is stored beside the text, and every read returns the text as recorded | `placetest.RunMatching` (`internal/testutil/placetest`, run by `TestPlaceMatching` in all three backends) checks each person's places and each burial's place come back verbatim |
+| **PL-002** | `repository.PlaceKey` is the only place-matching rule and no SQL implements it: each place-bearing row stores its key in a key column (`birth_place_key`, `death_place_key`, `marriage_place_key`, `place_key`) computed in Go on save, and the place browser, the per-place person list, the cemetery index and the per-cemetery list compare those columns | `TestPlaceMatching` (all three backends), `TestNoSQLPlaceMatchingRule` (`internal/repository`: no SQL store transforms a place text or registers a place function), `TestRebuild_FillsPlaceKeys` (`internal/repository/{sqlite,postgres}`) |
+| **PL-003** | The matching rule and the place ID do not change without an ADR: the rule's case fold is the pinned `placeFoldTable` (Unicode 15.0, `placefold_gen.go`), not the Go release's tables, and a place's ID is `repository.PlaceID`, `UUIDv5(PlaceNamespace, key)`, with `PlaceNamespace` defined beside `PlaceKey` | `TestPlaceKey` (the ADR-009 §1 vectors), `TestPlaceKeyFoldTable` (a checksum of the fold of every code point), `TestPlaceKeyFoldTable_MatchesRule`, `TestPlaceID` (pins the ID of `boston,ma`) (`internal/repository`) |
+| **PL-004** | Every row of `place_aliases` resolves to a place that is not itself absorbed, and no place is beneath itself: the projector applies `PlaceAliased`, `PlaceUnaliased` and a `PlaceUpdated` parent in log order, ignores an alias or a parent that would close a cycle, counted through aliases and default parents (`repository.StatePlaceAlias`, `PlaceAliasClosesParentCycle`, `PlaceParentClosesCycle`), and recomputes every resolved key after each alias event, so a rebuild gives the same rows. Record reads, the map, the list of places, the cemetery pair and the place browser resolve through it; the browser and the people at a place share one `repository.PlaceTree` walked in Go (ADR-009 §4), which breaks a cycle only an unalias can leave at its smallest key | `TestStatePlaceAlias`, `TestPlaceParentClosesCycle`, `TestPlaceAliasClosesParentCycle`, `TestBuildPlaceTree_BreaksCycles` (`internal/repository`), `TestRebuildReadModel_PlaceAliasCycle` (`internal/repository`: two cycle-forming events appended straight to the log, all three backends), `placetest.RunPlaceAliases` and `placetest.RunPlaceTree` (all three backends) |
+| **PL-005** | Place events are main-only: `PlaceUpdated`, `PlaceAliased` and `PlaceUnaliased` are not on the BR-006 allowlist, a place command on a branch fails with `command.ErrEventTypeNotBranchAware`, and no place fact table (`places`, `place_aliases`) has a `branch_id` column, so every branch reads main's facts and aliases | `TestPlaceEvents_MainOnly` (`internal/command`: names every place event type, asserts none is in `BranchAwareEventTypes()` and that each place command on a branch fails and appends nothing), `TestPlaceFactTables_NoBranchID` (`internal/repository/{sqlite,postgres}`), `placetest.RunPlaceFacts` and `placetest.RunPlaceAliases` (a branch's map reads main's facts and aliases, all three backends) |
+| **PL-006** | No place read returns a name, a pair, a count, an alias or a history entry derived only from records hidden from the principal: `repository.Places` lists a place with facts and no visible use only for a principal who sees everything, and an explicit parent of a visible place for every principal, by its key when no visible record spells it (ADR-009 §10), the privacy decorator returns the facts of visible places only, and the event-output redactor drops the history of a place that is not visible, and of an alias unless both of its places are; a target lists an absorbed place only when a visible record uses it | `TestPrivacyRedaction_Places`, `TestPrivacyRedaction_PlaceFacts`, `TestPrivacyRedaction_PlaceAliases` (`internal/api`: every principal), `TestPlaces_Facts` (`internal/repository`), `placetest.RunPlaceFacts` (a hidden place's pin and facts are absent, all three backends), `placetest.RunPlaceReadsAgree` and `TestPrivacyRedaction_PlaceBrowserOpens` (an explicit parent only hidden records name: shown by the browser and the list alike, every browsed place opens) |
+
 ### Domain Model Invariants (DM) - Source: [ETHOS.md](./ETHOS.md) + Code Patterns
 
 | ID | Rule | Verification |
@@ -282,16 +294,17 @@ Rules that must hold true in the my-family codebase. Violations break architectu
 | Source Document | Invariant IDs | Count |
 |-----------------|---------------|-------|
 | ADR-001 (Event Sourcing) | ES-001 through ES-007 | 7 |
-| ADR-002 (Dual Database) | DB-001 through DB-009 | 9 |
+| ADR-002 (Dual Database) | DB-001 through DB-010 | 10 |
 | ADR-003 (Sync Projections) | PR-001 through PR-005 | 5 |
 | ADR-004 (Single Binary) | DP-001 through DP-003 | 3 |
 | ADR-005 (Research Branches) | BR-001 through BR-006 | 6 |
 | ADR-007 (Access Model) | AC-001 through AC-005 | 5 |
 | ADR-008 (Privacy Model) | PV-001 through PV-003 | 3 |
+| ADR-009 (Place Data Model) | PL-001 through PL-006 | 6 |
 | ETHOS.md | DM-001 through DM-006, DI-001 through DI-005, QA-001 through QA-003 | 14 |
 | CONVENTIONS.md | API-001 through API-005 | 5 |
 | CONTRIBUTING.md | TS-001 through TS-003 | 3 |
-| **Total** | | **60** |
+| **Total** | | **67** |
 
 ---
 

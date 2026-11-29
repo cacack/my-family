@@ -188,6 +188,10 @@ type ReadModelStore struct {
 	researchLogs          map[branchKey]*repository.ResearchLogReadModel        // branch-scoped (#760)
 	proofSummaries        map[branchKey]*repository.ProofSummaryReadModel       // branch-scoped (#760)
 	duplicateDismissals   map[branchKey]*repository.DuplicateDismissalReadModel // branch-scoped (#1036)
+	places                map[uuid.UUID]*repository.PlaceFactsReadModel         // main-only (ADR-009, PL-005)
+	placeAliases          []repository.PlaceAliasReadModel                      // main-only (ADR-009 §3, PL-005)
+	placeForms            map[uuid.UUID][]repository.PlaceFormReadModel         // main-only (ADR-009 §8, PL-005)
+	placeExternalIDs      map[uuid.UUID][]repository.PlaceExternalIDReadModel   // main-only (ADR-009 §8, PL-005)
 	projectionFailures    []repository.ProjectionFailure                        // #845
 	rebuildState          []byte                                                // #845; outlives ResetReadModel
 	schemaVersion         int                                                   // #680; outlives ResetReadModel
@@ -228,6 +232,10 @@ func (s *ReadModelStore) clear() {
 	s.researchLogs = make(map[branchKey]*repository.ResearchLogReadModel)
 	s.proofSummaries = make(map[branchKey]*repository.ProofSummaryReadModel)
 	s.duplicateDismissals = make(map[branchKey]*repository.DuplicateDismissalReadModel)
+	s.places = make(map[uuid.UUID]*repository.PlaceFactsReadModel)
+	s.placeAliases = nil
+	s.placeForms = make(map[uuid.UUID][]repository.PlaceFormReadModel)
+	s.placeExternalIDs = make(map[uuid.UUID][]repository.PlaceExternalIDReadModel)
 	s.projectionFailures = nil
 }
 
@@ -2273,54 +2281,49 @@ func (s *ReadModelStore) GetPersonsBySurname(ctx context.Context, surname string
 	return results, total, nil
 }
 
-// GetPlaceHierarchy returns places at a given level of hierarchy, aggregated over
-// branchID's overlay of persons (ADR-005).
-func (s *ReadModelStore) GetPlaceHierarchy(ctx context.Context, branchID domain.BranchID, parent string, privacy repository.Privacy) ([]repository.PlaceEntry, error) {
+// GetPlaceHierarchy returns the places directly under parent in the
+// repository.PlaceTree of branchID's overlay of persons' birth and death
+// places (ADR-005, ADR-009 §4), as on the SQL stores; the memory store has no
+// key column and computes each key on read.
+func (s *ReadModelStore) GetPlaceHierarchy(ctx context.Context, branchID domain.BranchID, parent uuid.UUID, privacy repository.Privacy) (*repository.PlaceLevel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-
-	// Simple implementation: extract unique places
-	placeCount := make(map[string]int)
-
-	for _, p := range resolveAllRows(s.persons, branchID) {
-		if privacy.Protects(p) {
-			continue
-		}
-		for _, place := range []string{p.BirthPlace, p.DeathPlace} {
-			if place != "" {
-				placeCount[place]++
-			}
-		}
-	}
-
-	entries := make([]repository.PlaceEntry, 0, len(placeCount))
-	for place, count := range placeCount {
-		entries = append(entries, repository.PlaceEntry{
-			Name:     place,
-			FullName: place,
-			Count:    count,
-		})
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		return entries[i].Name < entries[j].Name
-	})
-
-	return entries, nil
+	level, _ := s.placeTree(branchID, privacy).Level(parent)
+	return &level, nil
 }
 
-// GetPersonsByPlace returns persons associated with a specific place from
-// opts.BranchID's overlay of persons (ADR-005).
-func (s *ReadModelStore) GetPersonsByPlace(ctx context.Context, place string, opts repository.ListOptions) ([]repository.PersonReadModel, int, error) {
+// placeTree builds the repository.PlaceTree of the birth and death places of
+// branchID's overlay of persons that privacy shows. The caller holds s.mu.
+func (s *ReadModelStore) placeTree(branchID domain.BranchID, privacy repository.Privacy) *repository.PlaceTree {
+	counts := make(map[[2]string]int)
+	for _, p := range resolveAllRows(s.persons, branchID) {
+		if !privacy.Protects(p) && (p.BirthPlace != "" || p.DeathPlace != "") {
+			counts[[2]string{p.BirthPlace, p.DeathPlace}]++
+		}
+	}
+	people := make([]repository.PersonPlaces, 0, len(counts))
+	for places, n := range counts {
+		people = append(people, repository.PersonPlaces{
+			BirthKey: repository.PlaceKey(places[0]), BirthText: places[0],
+			DeathKey: repository.PlaceKey(places[1]), DeathText: places[1],
+			Count: n,
+		})
+	}
+	return repository.BuildPlaceTree(people, s.placeFacts(), repository.PlaceAliasesByKey(s.placeAliases))
+}
+
+// GetPersonsByPlace returns the persons of opts.BranchID's overlay (ADR-005)
+// whose birth or death place is one of the keys at or beneath the place in
+// the same repository.PlaceTree GetPlaceHierarchy reads.
+func (s *ReadModelStore) GetPersonsByPlace(ctx context.Context, place uuid.UUID, opts repository.ListOptions) ([]repository.PersonReadModel, int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	// Match the SQL stores: compare normalized so a hierarchy full_name finds
-	// places stored without the space or with blank parts.
-	norm := repository.NormalizePlace
-	want := norm(place)
+	keys := s.placeTree(opts.BranchID, opts.Privacy).KeysUnder(place)
 	var results []repository.PersonReadModel
 	for _, p := range resolveAllRows(s.persons, opts.BranchID) {
-		if (strings.Contains(norm(p.BirthPlace), want) || strings.Contains(norm(p.DeathPlace), want)) && !opts.Privacy.Protects(p) {
+		under := slices.Contains(keys, repository.PlaceKey(p.BirthPlace)) || slices.Contains(keys, repository.PlaceKey(p.DeathPlace))
+		if under && !opts.Privacy.Protects(p) {
 			results = append(results, *p)
 		}
 	}
@@ -2351,8 +2354,9 @@ func (s *ReadModelStore) GetPersonsByPlace(ctx context.Context, place string, op
 	return results, total, nil
 }
 
-// GetCemeteryIndex returns burial/cremation places with the number of distinct
-// owners placed there, counted over branchID's overlay of life events (ADR-005).
+// GetCemeteryIndex returns burial/cremation places, one per place key
+// (repository.CemeteryIndex), with the number of distinct owners placed there,
+// counted over branchID's overlay of life events (ADR-005).
 // A branch that tombstoned a person also tombstoned that person's life events
 // (DeletePerson's cascade), so the index agrees with GetPersonsByCemetery.
 func (s *ReadModelStore) GetCemeteryIndex(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) ([]repository.CemeteryEntry, error) {
@@ -2369,36 +2373,214 @@ func (s *ReadModelStore) GetCemeteryIndex(ctx context.Context, branchID domain.B
 		}
 	}
 
-	// Count distinct persons per place for burial/cremation events
-	placePersons := make(map[string]map[uuid.UUID]struct{})
+	var uses []repository.CemeteryUse
 	for _, e := range resolveAllRows(s.events, branchID) {
-		if e.Place == "" {
-			continue
-		}
 		if e.FactType != domain.FactPersonBurial && e.FactType != domain.FactPersonCremation {
 			continue
 		}
 		if shown != nil && !shown[e.OwnerID] {
 			continue
 		}
-		if _, ok := placePersons[e.Place]; !ok {
-			placePersons[e.Place] = make(map[uuid.UUID]struct{})
+		uses = append(uses, repository.CemeteryUse{Key: repository.PlaceKey(e.Place), Text: e.Place, OwnerID: e.OwnerID})
+	}
+	return repository.CemeteryIndex(uses, repository.PlaceAliasesByKey(s.placeAliases)), nil
+}
+
+// ListPlaces returns the places in use within branchID's overlay, from the
+// places of the records privacy shows (repository.Places), as on the SQL
+// stores. The memory store has no key column and computes each key on read.
+func (s *ReadModelStore) ListPlaces(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) ([]repository.PlaceReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return repository.Places(s.placeUses(branchID, privacy), s.placeFacts(), repository.PlaceAliasesByKey(s.placeAliases), privacy), nil
+}
+
+// ListUnmappedPlaces returns the no-coordinates worklist from the records
+// ListPlaces reads (repository.UnmappedPlaces), as on the SQL stores.
+func (s *ReadModelStore) ListUnmappedPlaces(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) ([]repository.UnmappedPlace, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return repository.UnmappedPlaces(s.placeUses(branchID, privacy), s.placeFacts(), repository.PlaceAliasesByKey(s.placeAliases)), nil
+}
+
+// placeUses counts the place texts, with their own pairs, of the records
+// visitShownPlaces visits. The caller holds s.mu.
+func (s *ReadModelStore) placeUses(branchID domain.BranchID, privacy repository.Privacy) []repository.PlaceUse {
+	// A use is keyed by value; "" stands for an unset half, which is how
+	// repository.ResolveCoordinates reads an empty one too.
+	type use struct{ text, lat, long string }
+	counts := make(map[use]int)
+	s.visitShownPlaces(branchID, privacy, func(place string, lat, long *string) {
+		if place != "" {
+			counts[use{place, valueOrEmpty(lat), valueOrEmpty(long)}]++
 		}
-		placePersons[e.Place][e.OwnerID] = struct{}{}
-	}
-
-	entries := make([]repository.CemeteryEntry, 0, len(placePersons))
-	for place, persons := range placePersons {
-		entries = append(entries, repository.CemeteryEntry{
-			Place: place,
-			Count: len(persons),
-		})
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		return entries[i].Place < entries[j].Place
 	})
+	uses := make([]repository.PlaceUse, 0, len(counts))
+	for u, n := range counts {
+		uses = append(uses, repository.PlaceUse{Key: repository.PlaceKey(u.text), Text: u.text,
+			Latitude: nilIfEmpty(u.lat), Longitude: nilIfEmpty(u.long), Count: n})
+	}
+	return uses
+}
 
-	return entries, nil
+// visitShownPlaces calls visit with the place text and own pair of each of
+// the five place-bearing rows of branchID's overlay that privacy shows. A
+// family's marriage place is shown only when the family is not hidden and
+// each partner is shown, and a life event or attribute only when its owner
+// is shown (ADR-008 §3). The caller holds s.mu.
+func (s *ReadModelStore) visitShownPlaces(branchID domain.BranchID, privacy repository.Privacy, visit func(place string, lat, long *string)) {
+	shownPeople := make(map[uuid.UUID]bool)
+	for _, p := range resolveAllRows(s.persons, branchID) {
+		if privacy.Protects(p) {
+			continue
+		}
+		shownPeople[p.ID] = true
+		visit(p.BirthPlace, p.BirthPlaceLat, p.BirthPlaceLong)
+		visit(p.DeathPlace, p.DeathPlaceLat, p.DeathPlaceLong)
+	}
+	partnerShown := func(id *uuid.UUID) bool { return id == nil || shownPeople[*id] }
+	shownFamilies := make(map[uuid.UUID]bool)
+	for _, f := range resolveAllRows(s.families, branchID) {
+		if privacy.SeesAll() || !privacy.Hides(f.Restriction) && partnerShown(f.Partner1ID) && partnerShown(f.Partner2ID) {
+			shownFamilies[f.ID] = true
+			visit(f.MarriagePlace, f.MarriagePlaceLat, f.MarriagePlaceLong)
+		}
+	}
+	for _, e := range resolveAllRows(s.events, branchID) {
+		if privacy.SeesAll() || e.OwnerType == "person" && shownPeople[e.OwnerID] || e.OwnerType == "family" && shownFamilies[e.OwnerID] {
+			visit(e.Place, e.PlaceLat, e.PlaceLong)
+		}
+	}
+	for _, a := range resolveAllRows(s.attributes, branchID) {
+		if privacy.SeesAll() || shownPeople[a.PersonID] {
+			visit(a.Place, a.PlaceLat, a.PlaceLong)
+		}
+	}
+}
+
+// valueOrEmpty is *v, or "" when v is nil.
+func valueOrEmpty(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
+// nilIfEmpty is a pointer to v, or nil when v is "".
+func nilIfEmpty(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
+// placeFacts returns a copy of every places row. The caller holds s.mu.
+func (s *ReadModelStore) placeFacts() []repository.PlaceFactsReadModel {
+	facts := make([]repository.PlaceFactsReadModel, 0, len(s.places))
+	for _, f := range s.places {
+		facts = append(facts, *f)
+	}
+	sort.Slice(facts, func(i, j int) bool { return facts[i].Key < facts[j].Key })
+	return facts
+}
+
+// SavePlaceFacts inserts or replaces a place's facts (main-only, PL-005).
+func (s *ReadModelStore) SavePlaceFacts(ctx context.Context, facts *repository.PlaceFactsReadModel) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := *facts
+	s.places[f.ID] = &f
+	return nil
+}
+
+// GetPlaceFacts returns the facts of the place with id, or nil.
+func (s *ReadModelStore) GetPlaceFacts(ctx context.Context, id uuid.UUID) (*repository.PlaceFactsReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	f, ok := s.places[id]
+	if !ok {
+		return nil, nil
+	}
+	result := *f
+	return &result, nil
+}
+
+// ListPlaceFacts returns the facts of every place that has any, by key; they
+// are main's on every branch (PL-005).
+func (s *ReadModelStore) ListPlaceFacts(ctx context.Context, _ domain.BranchID) ([]repository.PlaceFactsReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.placeFacts(), nil
+}
+
+// ListPlaceAliases returns every row of place_aliases, by key.
+func (s *ReadModelStore) ListPlaceAliases(ctx context.Context) ([]repository.PlaceAliasReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return slices.Clone(s.placeAliases), nil
+}
+
+// ReplacePlaceAliases replaces every row of place_aliases (main-only, PL-005).
+func (s *ReadModelStore) ReplacePlaceAliases(ctx context.Context, aliases []repository.PlaceAliasReadModel) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.placeAliases = slices.Clone(aliases)
+	sort.Slice(s.placeAliases, func(i, j int) bool { return s.placeAliases[i].Key < s.placeAliases[j].Key })
+	return nil
+}
+
+// ReplacePlaceForms replaces a place's forms (main-only, PL-005).
+func (s *ReadModelStore) ReplacePlaceForms(ctx context.Context, placeID uuid.UUID, forms []repository.PlaceFormReadModel) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(forms) == 0 {
+		delete(s.placeForms, placeID)
+		return nil
+	}
+	stored := slices.Clone(forms)
+	for i := range stored {
+		stored[i].PlaceID = placeID
+	}
+	slices.SortFunc(stored, func(a, b repository.PlaceFormReadModel) int { return strings.Compare(a.PositionalKey, b.PositionalKey) })
+	s.placeForms[placeID] = stored
+	return nil
+}
+
+// ListPlaceForms returns every place's forms, keyed by place ID.
+func (s *ReadModelStore) ListPlaceForms(ctx context.Context) (map[uuid.UUID][]repository.PlaceFormReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[uuid.UUID][]repository.PlaceFormReadModel, len(s.placeForms))
+	for id, forms := range s.placeForms {
+		out[id] = slices.Clone(forms)
+	}
+	return out, nil
+}
+
+// ReplacePlaceExternalIDs replaces a place's external IDs (main-only, PL-005).
+func (s *ReadModelStore) ReplacePlaceExternalIDs(ctx context.Context, placeID uuid.UUID, ids []repository.PlaceExternalIDReadModel) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stored := stampExternalIDs(ids, func(id *repository.PlaceExternalIDReadModel, seq int) {
+		id.PlaceID, id.Sequence = placeID, seq
+	})
+	if stored == nil {
+		delete(s.placeExternalIDs, placeID)
+		return nil
+	}
+	s.placeExternalIDs[placeID] = stored
+	return nil
+}
+
+// ListPlaceExternalIDs returns every place's external IDs, keyed by place ID.
+func (s *ReadModelStore) ListPlaceExternalIDs(ctx context.Context) (map[uuid.UUID][]repository.PlaceExternalIDReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make(map[uuid.UUID][]repository.PlaceExternalIDReadModel, len(s.placeExternalIDs))
+	for id, ids := range s.placeExternalIDs {
+		out[id] = slices.Clone(ids)
+	}
+	return out, nil
 }
 
 // GetPersonsByCemetery returns persons with burial/cremation events at the given
@@ -2409,14 +2591,16 @@ func (s *ReadModelStore) GetPersonsByCemetery(ctx context.Context, place string,
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	// Find distinct person IDs with matching burial/cremation events (exact
-	// case-insensitive match).
+	// Find distinct person IDs with burial/cremation events whose place has
+	// the cemetery's key.
+	aliases := repository.PlaceAliasesByKey(s.placeAliases)
+	want := aliases.Resolve(repository.PlaceKey(place))
 	matchedIDs := make(map[uuid.UUID]struct{})
 	for _, e := range resolveAllRows(s.events, opts.BranchID) {
 		if e.FactType != domain.FactPersonBurial && e.FactType != domain.FactPersonCremation {
 			continue
 		}
-		if strings.EqualFold(e.Place, place) {
+		if key := repository.PlaceKey(e.Place); key != "" && aliases.Resolve(key) == want {
 			matchedIDs[e.OwnerID] = struct{}{}
 		}
 	}
@@ -2454,26 +2638,21 @@ func (s *ReadModelStore) GetPersonsByCemetery(ctx context.Context, place string,
 	return results, total, nil
 }
 
-// GetMapLocations returns aggregated geographic locations from the birth/death
-// coordinates of branchID's overlay of persons (ADR-005).
+// GetMapLocations returns aggregated geographic locations from the effective
+// birth/death coordinates of branchID's overlay of persons (ADR-005, ADR-009
+// §9), grouped by repository.MapLocations as on the SQL stores.
 func (s *ReadModelStore) GetMapLocations(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) ([]repository.MapLocation, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	// Key by "place|eventType" to aggregate
-	type locKey struct {
-		place     string
-		eventType string
-	}
-	type locData struct {
-		lat     float64
-		lon     float64
-		persons []repository.MapPerson
-	}
-
-	agg := make(map[locKey]*locData)
-
-	for _, p := range resolveAllRows(s.persons, branchID) {
+	facts := repository.PlaceFactsByKey(s.placeFacts())
+	aliases := repository.PlaceAliasesByKey(s.placeAliases)
+	persons := resolveAllRows(s.persons, branchID)
+	// The SQL stores read the birth uses, then the death uses, each ordered
+	// by place text; so does this one.
+	sort.SliceStable(persons, func(i, j int) bool { return bytes.Compare(persons[i].ID[:], persons[j].ID[:]) < 0 })
+	var births, deaths []repository.MapUse
+	for _, p := range persons {
 		if privacy.Protects(p) {
 			continue
 		}
@@ -2481,50 +2660,21 @@ func (s *ReadModelStore) GetMapLocations(ctx context.Context, branchID domain.Br
 			ID: p.ID, GivenName: p.GivenName, Surname: p.Surname,
 			Restriction: p.Restriction, LivingFacts: p.LivingFacts(),
 		}
-		// Birth location
-		if p.BirthPlaceLat != nil && p.BirthPlaceLong != nil && *p.BirthPlaceLat != "" && *p.BirthPlaceLong != "" {
-			if lat, lon, ok := repository.ParseMapCoordinates(p.ID, "birth", *p.BirthPlaceLat, *p.BirthPlaceLong); ok {
-				key := locKey{place: p.BirthPlace, eventType: "birth"}
-				if d, ok := agg[key]; ok {
-					d.persons = append(d.persons, person)
-				} else {
-					agg[key] = &locData{lat: lat, lon: lon, persons: []repository.MapPerson{person}}
-				}
-			}
+		if key := aliases.Resolve(repository.PlaceKey(p.BirthPlace)); key != "" {
+			births = append(births, repository.MapUse{Person: person, EventType: "birth", Text: p.BirthPlace, Key: key,
+				Latitude: p.BirthPlaceLat, Longitude: p.BirthPlaceLong, Origin: p.BirthPlaceOrigin, Place: facts[key]})
 		}
-		// Death location
-		if p.DeathPlaceLat != nil && p.DeathPlaceLong != nil && *p.DeathPlaceLat != "" && *p.DeathPlaceLong != "" {
-			if lat, lon, ok := repository.ParseMapCoordinates(p.ID, "death", *p.DeathPlaceLat, *p.DeathPlaceLong); ok {
-				key := locKey{place: p.DeathPlace, eventType: "death"}
-				if d, ok := agg[key]; ok {
-					d.persons = append(d.persons, person)
-				} else {
-					agg[key] = &locData{lat: lat, lon: lon, persons: []repository.MapPerson{person}}
-				}
-			}
+		if key := aliases.Resolve(repository.PlaceKey(p.DeathPlace)); key != "" {
+			deaths = append(deaths, repository.MapUse{Person: person, EventType: "death", Text: p.DeathPlace, Key: key,
+				Latitude: p.DeathPlaceLat, Longitude: p.DeathPlaceLong, Origin: p.DeathPlaceOrigin, Place: facts[key]})
 		}
 	}
-
-	results := make([]repository.MapLocation, 0, len(agg))
-	for key, data := range agg {
-		results = append(results, repository.MapLocation{
-			Place:     key.place,
-			Latitude:  data.lat,
-			Longitude: data.lon,
-			EventType: key.eventType,
-			Count:     len(data.persons),
-			Persons:   data.persons,
-		})
+	byText := func(uses []repository.MapUse) {
+		sort.SliceStable(uses, func(i, j int) bool { return uses[i].Text < uses[j].Text })
 	}
-
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].Place != results[j].Place {
-			return results[i].Place < results[j].Place
-		}
-		return results[i].EventType < results[j].EventType
-	})
-
-	return results, nil
+	byText(births)
+	byText(deaths)
+	return repository.MapLocations(append(births, deaths...)), nil
 }
 
 // GetBrickWalls returns persons with brick wall status.

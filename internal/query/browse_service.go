@@ -2,7 +2,7 @@ package query
 
 import (
 	"context"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,15 +48,18 @@ type LetterCount struct {
 type PlaceIndexResult struct {
 	Items      []PlaceEntry `json:"items"`
 	Total      int          `json:"total"`
-	Breadcrumb []string     `json:"breadcrumb,omitempty"`
+	Breadcrumb []PlaceEntry `json:"breadcrumb,omitempty"`
 }
 
-// PlaceEntry represents a place with count and hierarchy info.
+// PlaceEntry is a place in the place browser (ADR-009 §4): its ID, the name
+// it shows at its level, its full name, its count and whether places sit
+// under it.
 type PlaceEntry struct {
-	Name        string `json:"name"`
-	FullName    string `json:"full_name"`
-	Count       int    `json:"count"`
-	HasChildren bool   `json:"has_children"`
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	FullName    string    `json:"full_name"`
+	Count       int       `json:"count"`
+	HasChildren bool      `json:"has_children"`
 }
 
 // GetSurnameIndexInput contains the input for GetSurnameIndex.
@@ -166,53 +169,45 @@ func (s *BrowseService) GetPersonsBySurname(ctx context.Context, input GetPerson
 
 // GetPlaceHierarchyInput contains the input for GetPlaceHierarchy.
 type GetPlaceHierarchyInput struct {
-	Parent   string          // Empty for top-level places
+	Parent   uuid.UUID       // uuid.Nil for the top-level places
 	BranchID domain.BranchID // Branch to read; domain.MainBranchID for the mainline
 }
 
-// GetPlaceHierarchy returns places at a given level in the hierarchy.
+// GetPlaceHierarchy returns the places directly under a place in the place
+// hierarchy, and the breadcrumb: the path from the top level down to that
+// place.
 func (s *BrowseService) GetPlaceHierarchy(ctx context.Context, input GetPlaceHierarchyInput) (*PlaceIndexResult, error) {
-	entries, err := s.readStore.GetPlaceHierarchy(ctx, input.BranchID, input.Parent, repository.Privacy{})
+	level, err := s.readStore.GetPlaceHierarchy(ctx, input.BranchID, input.Parent, repository.Privacy{})
 	if err != nil {
 		return nil, err
 	}
+	return &PlaceIndexResult{
+		Items:      convertPlaceEntries(level.Places),
+		Total:      len(level.Places),
+		Breadcrumb: convertPlaceEntries(level.Path),
+	}, nil
+}
 
+// convertPlaceEntries converts the store's place browser entries.
+func convertPlaceEntries(entries []repository.PlaceEntry) []PlaceEntry {
 	items := make([]PlaceEntry, len(entries))
 	for i, e := range entries {
-		items[i] = PlaceEntry{
-			Name:        e.Name,
-			FullName:    e.FullName,
-			Count:       e.Count,
-			HasChildren: e.HasChildren,
-		}
+		items[i] = PlaceEntry{ID: e.ID, Name: e.Name, FullName: e.FullName, Count: e.Count, HasChildren: e.HasChildren}
 	}
-
-	// Build breadcrumb from parent
-	var breadcrumb []string
-	if input.Parent != "" {
-		// Parse parent path (comma-separated, rightmost is most general)
-		parts := strings.Split(input.Parent, ",")
-		for i := len(parts) - 1; i >= 0; i-- {
-			breadcrumb = append(breadcrumb, strings.TrimSpace(parts[i]))
-		}
-	}
-
-	return &PlaceIndexResult{
-		Items:      items,
-		Total:      len(items),
-		Breadcrumb: breadcrumb,
-	}, nil
+	return items
 }
 
 // GetPersonsByPlaceInput contains the input for GetPersonsByPlace.
 type GetPersonsByPlaceInput struct {
-	Place    string
+	Place    uuid.UUID // the place's ID; an absorbed place's ID names the place it resolves to
 	Limit    int
 	Offset   int
 	BranchID domain.BranchID // Branch to read; domain.MainBranchID for the mainline
 }
 
-// GetPersonsByPlace returns persons associated with a place.
+// GetPersonsByPlace returns the people whose birth or death place is the place
+// or a place beneath it in the place hierarchy: the people of the records
+// that the place's count in GetPlaceHierarchy counts.
 func (s *BrowseService) GetPersonsByPlace(ctx context.Context, input GetPersonsByPlaceInput) (*PersonListResult, error) {
 	// Apply defaults
 	limit := input.Limit
@@ -225,12 +220,6 @@ func (s *BrowseService) GetPersonsByPlace(ctx context.Context, input GetPersonsB
 	offset := input.Offset
 	if offset < 0 {
 		offset = 0
-	}
-
-	// A place with no non-blank parts (e.g. "," or " ") normalizes to "",
-	// which every stored place contains; it names no place, so match nobody.
-	if repository.NormalizePlace(input.Place) == "" {
-		return &PersonListResult{Items: []Person{}, Limit: limit, Offset: offset}, nil
 	}
 
 	opts := repository.ListOptions{
@@ -350,12 +339,16 @@ type MapLocationsResult struct {
 
 // MapLocation represents a geographic location for map display.
 type MapLocation struct {
+	// PlaceID is the ID of the place it groups (ADR-009 §9).
+	PlaceID   uuid.UUID   `json:"place_id"`
 	Place     string      `json:"place"`
 	Latitude  float64     `json:"latitude"`
 	Longitude float64     `json:"longitude"`
 	EventType string      `json:"event_type"`
 	Count     int         `json:"count"`
 	Persons   []MapPerson `json:"persons"`
+	// Origins are the distinct sources of the pairs it groups (#1563).
+	Origins []domain.CoordinateSource `json:"origins"`
 }
 
 // MapPerson is a person pinned at a MapLocation.
@@ -386,12 +379,14 @@ func (s *BrowseService) GetMapLocations(ctx context.Context, branchID domain.Bra
 			}
 		}
 		items[i] = MapLocation{
+			PlaceID:   loc.PlaceID,
 			Place:     loc.Place,
 			Latitude:  loc.Latitude,
 			Longitude: loc.Longitude,
 			EventType: loc.EventType,
 			Count:     loc.Count,
 			Persons:   persons,
+			Origins:   loc.Origins,
 		}
 	}
 
@@ -458,4 +453,44 @@ func (s *BrowseService) GetBrickWalls(ctx context.Context, includeResolved bool)
 		ActiveCount:   activeCount,
 		ResolvedCount: resolvedCount,
 	}, nil
+}
+
+// ListPlaces returns one page of the places in use within the branch overlay
+// (ADR-009 §2, §6), sorted by name, and the number of places in all. An
+// absorbed place is not an entry of its own: it is listed among its target's
+// aliases (ADR-009 §3).
+func (s *BrowseService) ListPlaces(ctx context.Context, branchID domain.BranchID, limit, offset int) ([]repository.PlaceReadModel, int, error) {
+	places, err := s.readStore.ListPlaces(ctx, branchID, repository.Privacy{})
+	if err != nil {
+		return nil, 0, err
+	}
+	places = slices.DeleteFunc(places, func(p repository.PlaceReadModel) bool { return p.ResolvesTo != nil })
+	return repository.Page(places, offset, limit), len(places), nil
+}
+
+// ListUnmappedPlaces returns the no-coordinates worklist within the branch
+// overlay (ADR-009 §9): every place with a record that has no effective
+// coordinates, with the pairs other records there carry as suggestions.
+func (s *BrowseService) ListUnmappedPlaces(ctx context.Context, branchID domain.BranchID) ([]repository.UnmappedPlace, error) {
+	return s.readStore.ListUnmappedPlaces(ctx, branchID, repository.Privacy{})
+}
+
+// GetPlace returns the place in use with ID id within the branch overlay, or
+// nil when there is none. It reads ListPlaces, which holds every place the
+// place browser shows. A place no visible record resolves to or sits beneath
+// is not in use for the principal, so it is nil exactly as an ID never in use
+// is (ADR-009 §10).
+// An absorbed place is returned as itself, with its own facts and the ID it
+// resolves to, not as its target (ADR-009 §3).
+func (s *BrowseService) GetPlace(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.PlaceReadModel, error) {
+	places, err := s.readStore.ListPlaces(ctx, branchID, repository.Privacy{})
+	if err != nil {
+		return nil, err
+	}
+	for i := range places {
+		if places[i].ID == id {
+			return &places[i], nil
+		}
+	}
+	return nil, nil
 }

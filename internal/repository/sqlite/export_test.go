@@ -60,3 +60,6 @@ var CleanupDeletes = map[string]string{
 	"sessions":   deleteExpiredSessionsSQL,
 	"auth_audit": deleteOldAuthAuditSQL,
 }
+
+// TreeTables exposes the tables EmptyTree clears to the external tests.
+var TreeTables = treeTables

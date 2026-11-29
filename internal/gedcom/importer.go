@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	gedcomgo "github.com/cacack/gedcom-go/v3"
 	"github.com/cacack/gedcom-go/v3/decoder"
 	"github.com/cacack/gedcom-go/v3/gedcom"
 	"github.com/cacack/gedcom-go/v3/validator"
@@ -49,6 +50,11 @@ type ImportResult struct {
 	// SchemaMappings holds GEDCOM 7.0 SCHMA tag→URI definitions from the header,
 	// used to interpret vendor extension tags. Empty when the file has no SCHMA.
 	SchemaMappings map[string]string
+
+	// Places are the forms and EXIDs the file states on its records' PLAC
+	// lines, in file order (placeFacts), for the caller to store on each
+	// place (ADR-009 §8).
+	Places []PlaceData
 
 	// Mappings from GEDCOM XREFs to internal UUIDs
 	PersonXrefToID     map[string]uuid.UUID
@@ -432,12 +438,12 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		}
 	}
 
-	// Run gedcom-go validation to catch structural issues
-	v := validator.New()
-	validationErrors := v.Validate(doc)
-	for _, verr := range validationErrors {
-		// Add validation errors as warnings (don't fail import)
-		result.Warnings = append(result.Warnings, verr.Error())
+	// Run gedcom-go validation to catch structural issues, leaving out the
+	// findings the decoder already reported (a redefined xref) so each
+	// appears once. Validation issues are warnings; they don't fail import.
+	issues := gedcomgo.WithoutDiagnosed(validator.New().ValidateAll(doc), decodeResult.Diagnostics)
+	for _, issue := range issues {
+		result.Warnings = append(result.Warnings, issue.Error())
 	}
 
 	// Extract vendor information from the document
@@ -479,7 +485,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		result.PersonXrefToID[indi.XRef] = person.ID
 
 		// Extract life events from individual
-		personEvents, eventIDs := extractEventsFromIndividual(indi, person.ID)
+		personEvents, eventIDs := extractEventsFromIndividual(indi, person.ID, result)
 		events = append(events, personEvents...)
 
 		// Extract attributes from individual
@@ -501,7 +507,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		result.FamilyXrefToID[fam.XRef] = family.ID
 
 		// Extract life events from family
-		familyEvents, eventIDs := extractEventsFromFamily(fam, family.ID)
+		familyEvents, eventIDs := extractEventsFromFamily(fam, family.ID, result)
 		events = append(events, familyEvents...)
 
 		// Extract citations from family events, each linked to the life event
@@ -582,6 +588,8 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		result.MediaXrefToID[media.XRef] = mediaData.ID
 	}
 	mediaObjects = append(mediaObjects, inline...)
+
+	result.Places = placeFacts(doc)
 
 	result.PersonsImported = len(persons)
 	result.FamiliesImported = len(families)
@@ -671,17 +679,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 			// writes as the DEAT's last NOTE, so both end up as a note.
 			person.BirthNotes = joinNotes(eventNotes(event), event.Description)
 			person.BirthTypeDetail = event.EventTypeDetail
-			// Extract coordinates from PlaceDetail if available
-			if event.PlaceDetail != nil && event.PlaceDetail.Coordinates != nil {
-				if event.PlaceDetail.Coordinates.Latitude != "" {
-					lat := event.PlaceDetail.Coordinates.Latitude
-					person.BirthPlaceLat = &lat
-				}
-				if event.PlaceDetail.Coordinates.Longitude != "" {
-					long := event.PlaceDetail.Coordinates.Longitude
-					person.BirthPlaceLong = &long
-				}
-			}
+			person.BirthPlaceLat, person.BirthPlaceLong = placeCoordinates(event.PlaceDetail, "Individual "+indi.XRef, "BIRT", result)
 			// Validate the date if parsed
 			if event.ParsedDate != nil {
 				if err := event.ParsedDate.Validate(); err != nil {
@@ -694,17 +692,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 			person.DeathPlace = event.PlaceName()
 			person.DeathNotes = eventNotes(event)
 			person.DeathTypeDetail = event.EventTypeDetail
-			// Extract coordinates from PlaceDetail if available
-			if event.PlaceDetail != nil && event.PlaceDetail.Coordinates != nil {
-				if event.PlaceDetail.Coordinates.Latitude != "" {
-					lat := event.PlaceDetail.Coordinates.Latitude
-					person.DeathPlaceLat = &lat
-				}
-				if event.PlaceDetail.Coordinates.Longitude != "" {
-					long := event.PlaceDetail.Coordinates.Longitude
-					person.DeathPlaceLong = &long
-				}
-			}
+			person.DeathPlaceLat, person.DeathPlaceLong = placeCoordinates(event.PlaceDetail, "Individual "+indi.XRef, "DEAT", result)
 			// Validate the date if parsed
 			if event.ParsedDate != nil {
 				if err := event.ParsedDate.Validate(); err != nil {
@@ -800,71 +788,46 @@ func parseFamily(fam *gedcom.Family, doc *gedcom.Document, result *ImportResult)
 		Restriction:      fam.Restriction,
 	}
 
-	// Link husband/wife (partner1/partner2) using gedcom-go's nil-safe
-	// relationship traversal, which resolves the XRef against the document
-	// and returns nil for missing/broken references.
-	family.Partner1ID = resolvePartner(fam.Husband, fam.HusbandIndividual(doc), fam.XRef, "husband", result)
-	family.Partner2ID = resolvePartner(fam.Wife, fam.WifeIndividual(doc), fam.XRef, "wife", result)
+	// Link husband/wife (partner1/partner2). The family record is the
+	// authority, so HUSB/WIFE resolve by xref alone: gedcom-go's
+	// HusbandIndividual/WifeIndividual also demand the individual's FAMS and
+	// would drop one-way links, which the validator reports instead.
+	family.Partner1ID = resolvePartner(fam.Husband, doc.GetIndividual(fam.Husband), fam.XRef, "husband", result)
+	family.Partner2ID = resolvePartner(fam.Wife, doc.GetIndividual(fam.Wife), fam.XRef, "wife", result)
 
-	// Parse events for marriage with date validation
-	for _, event := range fam.Events {
-		switch event.Type {
-		case gedcom.EventMarriage:
-			// Negated marriage (NO MARR) is handled as a LifeEvent, not on Family fields
-			if event.IsNegative {
-				continue
+	// Parse events for marriage with date validation. The record holds one
+	// MARR (recordMarriage); negated and other marriages are handled as
+	// LifeEvents (extractEventsFromFamily).
+	if event := recordMarriage(fam); event != nil {
+		family.RelationshipType = domain.RelationMarriage
+		family.MarriageDate = event.Date
+		family.MarriagePlace = event.PlaceName()
+		family.MarriageNotes = eventNotes(event)
+		family.MarriageTypeDetail = event.EventTypeDetail
+		family.MarriagePlaceLat, family.MarriagePlaceLong = placeCoordinates(event.PlaceDetail, "Family "+fam.XRef, "MARR", result)
+		// Validate the date if parsed
+		if event.ParsedDate != nil {
+			if err := event.ParsedDate.Validate(); err != nil {
+				result.Warnings = append(result.Warnings,
+					fmt.Sprintf("Family %s: invalid marriage date '%s': %v", fam.XRef, event.Date, err))
 			}
-			family.RelationshipType = domain.RelationMarriage
-			family.MarriageDate = event.Date
-			family.MarriagePlace = event.PlaceName()
-			family.MarriageNotes = eventNotes(event)
-			family.MarriageTypeDetail = event.EventTypeDetail
-			// Extract coordinates from PlaceDetail if available
-			if event.PlaceDetail != nil && event.PlaceDetail.Coordinates != nil {
-				if event.PlaceDetail.Coordinates.Latitude != "" {
-					lat := event.PlaceDetail.Coordinates.Latitude
-					family.MarriagePlaceLat = &lat
-				}
-				if event.PlaceDetail.Coordinates.Longitude != "" {
-					long := event.PlaceDetail.Coordinates.Longitude
-					family.MarriagePlaceLong = &long
-				}
-			}
-			// Validate the date if parsed
-			if event.ParsedDate != nil {
-				if err := event.ParsedDate.Validate(); err != nil {
-					result.Warnings = append(result.Warnings,
-						fmt.Sprintf("Family %s: invalid marriage date '%s': %v", fam.XRef, event.Date, err))
-				}
-			}
-		case gedcom.EventDivorce:
-			// Divorce event - we note it but keep as marriage type
 		}
 	}
 
-	// Link children using gedcom-go's nil-safe relationship traversal.
-	// ChildrenIndividuals resolves each child XRef against the document and
-	// silently drops broken references; we detect and warn about those below.
-	resolvedChildren := fam.ChildrenIndividuals(doc)
-	for _, child := range resolvedChildren {
-		id := result.PersonXrefToID[child.XRef]
-		family.ChildIDs = append(family.ChildIDs, id)
+	// Link children by xref, for the same reason as the partners (CHIL is
+	// the authority; a missing FAMC is the validator's to report). A CHIL
+	// pointing to no individual record is warned about and left off.
+	for _, childXRef := range fam.Children {
+		child := doc.GetIndividual(childXRef)
+		if child == nil {
+			result.Warnings = append(result.Warnings,
+				fmt.Sprintf("Family %s: child %s not found", fam.XRef, childXRef))
+			continue
+		}
+		family.ChildIDs = append(family.ChildIDs, result.PersonXrefToID[child.XRef])
 
 		// Look up the child's PEDI for this family
 		family.ChildRelTypes = append(family.ChildRelTypes, childPedigreeType(child, fam.XRef))
-	}
-	// Warn about child references that could not be resolved.
-	if len(resolvedChildren) < len(fam.Children) {
-		resolved := make(map[string]bool, len(resolvedChildren))
-		for _, child := range resolvedChildren {
-			resolved[child.XRef] = true
-		}
-		for _, childXRef := range fam.Children {
-			if !resolved[childXRef] {
-				result.Warnings = append(result.Warnings,
-					fmt.Sprintf("Family %s: child %s not found", fam.XRef, childXRef))
-			}
-		}
 	}
 
 	// Extract GEDCOM 7.0 external identifiers (EXID)
@@ -1065,12 +1028,14 @@ var recordLabels = map[gedcom.RecordType]string{
 }
 
 // recordKeepsNotes lists the record types whose own level-1 NOTE and SNOTE lines the
-// import keeps (recordNotes). An OBJE or SUBM record has no notes field.
+// import keeps: recordNotes, or for an OBJE record its media description
+// (mediaNotes, #1756). A SUBM record has no notes field.
 var recordKeepsNotes = map[gedcom.RecordType]bool{
 	gedcom.RecordTypeIndividual: true,
 	gedcom.RecordTypeFamily:     true,
 	gedcom.RecordTypeSource:     true,
 	gedcom.RecordTypeRepository: true,
+	gedcom.RecordTypeMedia:      true,
 }
 
 // droppedNoteMaxLen caps how much of a dropped note a warning quotes.
@@ -1085,8 +1050,9 @@ const droppedNotesPerPath = 5
 // import does not keep, naming the record, the substructure and the note, so
 // the loss is visible (#1250). Kept are the level-1 NOTE lines of the record
 // types in recordKeepsNotes, and the NOTEs directly under an individual's ASSO, NAME,
-// events and imported attributes and a family's imported events. Of several MARR
-// blocks only the last is kept, as for their date and place.
+// events and imported attributes and a family's imported events, MARR among
+// them, and the NOTEs directly under the OBJE links the import keeps
+// (keptLinkNotes).
 func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 	counts := map[string]int{}
 	var paths []string // keys of counts, in first-seen order
@@ -1095,7 +1061,7 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 		if label == "" {
 			label = string(rec.Type)
 		}
-		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keptEventNotes(rec)) {
+		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keptEventNotes(rec), keptLinkNotes(doc, rec)) {
 			key := strings.Join(append([]string{string(rec.Type)}, d.path...), ".")
 			if counts[key] == 0 {
 				paths = append(paths, key)
@@ -1120,10 +1086,10 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 }
 
 // keptEventNotes reports, for a record, whether the NOTEs directly under a
-// level-1 block are kept; last is true for the last block of its kind.
-func keptEventNotes(rec *gedcom.Record) func(block string, last bool) bool {
+// level-1 block are kept.
+func keptEventNotes(rec *gedcom.Record) func(block string) bool {
 	if indi, ok := rec.GetIndividual(); ok {
-		return func(block string, _ bool) bool {
+		return func(block string) bool {
 			if block == "ASSO" || block == "NAME" {
 				return true // every ASSO and NAME is imported with its notes (#1165)
 			}
@@ -1143,15 +1109,54 @@ func keptEventNotes(rec *gedcom.Record) func(block string, last bool) bool {
 		}
 	}
 	if rec.IsFamily() {
-		return func(block string, last bool) bool {
-			if block == "MARR" {
-				return last // parseFamily keeps the last one's notes
-			}
+		return func(block string) bool {
+			// Every MARR keeps its notes, on the family record or a life
+			// event (#1776).
 			_, ok := familyEventFactType(gedcom.EventType(strings.TrimPrefix(block, "NO ")))
 			return ok
 		}
 	}
-	return func(string, bool) bool { return false }
+	return func(string) bool { return false }
+}
+
+// keptLinkNotes reports, for a record, whether a NOTE directly under one of
+// its OBJE links, given by its text (noteText), is kept: each call takes one
+// note of the links the import keeps (importedMediaLinks) whose OBJE record,
+// if they point to one, is in doc, so a second link to the same OBJE record
+// with the same note, or a link to no record, still reports it dropped. Call
+// it once per note line. The typed links don't say where in the record they
+// sit, so a note is matched by its text alone (linkNoteKey), and when two
+// links share a note the warning may name either one's path.
+func keptLinkNotes(doc *gedcom.Document, rec *gedcom.Record) func(text string) bool {
+	left := map[string]int{}
+	for _, link := range importedMediaLinks(recordMediaLinks(rec)) {
+		if link.MediaXRef != "" && doc.GetMediaObject(link.MediaXRef) == nil {
+			continue
+		}
+		for _, note := range append(slices.Clone(link.NoteXRefs), link.InlineNotes...) {
+			left[linkNoteKey(note)]++
+		}
+	}
+	return func(text string) bool {
+		key := linkNoteKey(text)
+		if left[key] == 0 {
+			return false
+		}
+		left[key]--
+		return true
+	}
+}
+
+// linkNoteKey is the form a link note is matched in by keptLinkNotes: the
+// decoded note (trimmed pointer, "@@" unescaped) and its raw line value
+// (noteText) both come out the same, with surrounding space trimmed and each
+// run of "@" cut to one.
+func linkNoteKey(note string) string {
+	note = strings.TrimSpace(note)
+	for strings.Contains(note, "@@") {
+		note = strings.ReplaceAll(note, "@@", "@")
+	}
+	return note
 }
 
 // droppedNote is a NOTE or SNOTE line the import does not keep: its tag, the
@@ -1164,26 +1169,21 @@ type droppedNote struct {
 }
 
 // droppedNotes returns the non-empty NOTE and SNOTE lines in a record's tags
-// that the import does not keep: a level-1 line unless keepsOwn, a level-2 line unless kept reports true for its level-1 block, and any
-// deeper one. A level-1 block is named by its tag, a 7.0 negative assertion
-// as "NO <event>".
-func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept func(block string, last bool) bool) []droppedNote {
+// that the import does not keep: a level-1 line unless keepsOwn, a line
+// directly under an OBJE link unless keptLink reports true for its text, a
+// level-2 line unless kept reports true for its level-1 block, and any deeper
+// one. A level-1 block is named by its tag, a 7.0 negative assertion as
+// "NO <event>".
+func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept func(block string) bool, keptLink func(text string) bool) []droppedNote {
 	blockName := func(tag *gedcom.Tag) string {
 		if tag.Tag == "NO" {
 			return "NO " + strings.TrimSpace(tag.Value)
 		}
 		return tag.Tag
 	}
-	lastBlock := map[string]int{}
-	for i, tag := range tags {
-		if tag.Level == 1 {
-			lastBlock[blockName(tag)] = i
-		}
-	}
 
 	var dropped []droppedNote
 	var path []string // path[l-1] names the open level-l substructure
-	block := -1       // index of the open level-1 block
 	for i, tag := range tags {
 		if tag.Level < 1 {
 			path = path[:0]
@@ -1191,14 +1191,17 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept func(block string, las
 		}
 		path = path[:min(len(path), tag.Level-1)]
 		if tag.Tag == "NOTE" || tag.Tag == "SNOTE" {
+			text := noteText(tags, i)
 			var keep bool
 			switch {
 			case tag.Level == 1:
 				keep = keepsOwn
+			case len(path) > 0 && path[len(path)-1] == "OBJE":
+				keep = keptLink(text)
 			case tag.Level == 2 && len(path) == 1:
-				keep = kept(path[0], lastBlock[path[0]] == block)
+				keep = kept(path[0])
 			}
-			if text := noteText(tags, i); !keep && text != "" {
+			if !keep && text != "" {
 				if r := []rune(text); len(r) > droppedNoteMaxLen {
 					text = string(r[:droppedNoteMaxLen]) + "..."
 				}
@@ -1207,7 +1210,7 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept func(block string, las
 		}
 		name := tag.Tag
 		if tag.Level == 1 {
-			name, block = blockName(tag), i
+			name = blockName(tag)
 		}
 		path = append(path, name)
 	}
@@ -1703,6 +1706,46 @@ func recordEvent(indi *gedcom.Individual, eventType gedcom.EventType) *gedcom.Ev
 	return first
 }
 
+// recordMarriage returns the MARR the family record holds, or nil: the first
+// non-negated one that has a date, or with none dated the first that is not
+// bare, or with every one bare the first. Every other non-negated MARR that
+// is not bare is imported as a life event, so a later MARR does not replace
+// the record's date, place, notes and TYPE (#1776). The exporter writes the
+// record's first, then the life events, so a dated record keeps its place
+// through a round trip; an undated one beside a dated marriage life event,
+// or one whose only content is an address or descriptor the record does not
+// keep, does not.
+func recordMarriage(fam *gedcom.Family) *gedcom.Event {
+	var first, firstBare *gedcom.Event
+	for _, event := range fam.Events {
+		if event.Type != gedcom.EventMarriage || event.IsNegative {
+			continue
+		}
+		switch {
+		case event.Date != "":
+			return event
+		case !bareMarriage(event) && first == nil:
+			first = event
+		case firstBare == nil:
+			firstBare = event
+		}
+	}
+	if first != nil {
+		return first
+	}
+	return firstBare
+}
+
+// bareMarriage reports whether event is a non-negated MARR with nothing the
+// family record or a life event would keep, as in "1 MARR Y": no date,
+// place, notes, TYPE, descriptor or address. It only says the couple
+// married, which the record says for any MARR (recordMarriage).
+func bareMarriage(event *gedcom.Event) bool {
+	return event.Type == gedcom.EventMarriage && !event.IsNegative && event.Date == "" &&
+		event.PlaceName() == "" && eventNotes(event) == "" && event.EventTypeDetail == "" &&
+		event.Description == "" && convertGedcomAddress(event.Address) == nil
+}
+
 // deathLifeEvents returns the individual's dateless, placeless death life
 // events, so a person has one death through import and export (#1456): one
 // event merges every bare death with the cause, age, address and descriptor
@@ -1782,8 +1825,9 @@ func mergeDeathDetail(into *EventData, event *gedcom.Event) bool {
 // and must be stored as LifeEvents, or are a bare death (see bareDeath), or
 // a bare birth of a person with no record birth (see bareBirth), or are not
 // the one the record holds (see recordEvent).
-func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID) ([]EventData, map[*gedcom.Event]uuid.UUID) {
+func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, result *ImportResult) ([]EventData, map[*gedcom.Event]uuid.UUID) {
 	var events []EventData
+	owner := "Individual " + indi.XRef
 	deaths, ids := deathLifeEvents(indi, personID)
 	recordBirth, recordDeath := recordEvent(indi, gedcom.EventBirth), recordEvent(indi, gedcom.EventDeath)
 
@@ -1813,16 +1857,7 @@ func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID) ([
 				IsNegated:   true,
 				Notes:       eventNotes(event),
 			}
-			if event.PlaceDetail != nil && event.PlaceDetail.Coordinates != nil {
-				if event.PlaceDetail.Coordinates.Latitude != "" {
-					lat := event.PlaceDetail.Coordinates.Latitude
-					eventData.PlaceLat = &lat
-				}
-				if event.PlaceDetail.Coordinates.Longitude != "" {
-					long := event.PlaceDetail.Coordinates.Longitude
-					eventData.PlaceLong = &long
-				}
-			}
+			eventData.PlaceLat, eventData.PlaceLong = placeCoordinates(event.PlaceDetail, owner, string(event.Type), result)
 			if event.Address != nil {
 				eventData.Address = convertGedcomAddress(event.Address)
 			}
@@ -1874,17 +1909,7 @@ func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID) ([
 			IsNegated:   event.IsNegative,
 			Notes:       eventNotes(event),
 		}
-		// Extract coordinates from PlaceDetail if available
-		if event.PlaceDetail != nil && event.PlaceDetail.Coordinates != nil {
-			if event.PlaceDetail.Coordinates.Latitude != "" {
-				lat := event.PlaceDetail.Coordinates.Latitude
-				eventData.PlaceLat = &lat
-			}
-			if event.PlaceDetail.Coordinates.Longitude != "" {
-				long := event.PlaceDetail.Coordinates.Longitude
-				eventData.PlaceLong = &long
-			}
-		}
+		eventData.PlaceLat, eventData.PlaceLong = placeCoordinates(event.PlaceDetail, owner, string(event.Type), result)
 		// Extract structured address if available
 		if event.Address != nil {
 			eventData.Address = convertGedcomAddress(event.Address)
@@ -1987,16 +2012,7 @@ func extractAttributesFromIndividual(indi *gedcom.Individual, personID uuid.UUID
 			TypeDetail: ga.TypeDetail,
 			Notes:      joinNotes(append(slices.Clone(ga.NoteXRefs), ga.InlineNotes...)...),
 		}
-		if ga.PlaceDetail != nil && ga.PlaceDetail.Coordinates != nil {
-			if ga.PlaceDetail.Coordinates.Latitude != "" {
-				lat := ga.PlaceDetail.Coordinates.Latitude
-				attr.PlaceLat = &lat
-			}
-			if ga.PlaceDetail.Coordinates.Longitude != "" {
-				long := ga.PlaceDetail.Coordinates.Longitude
-				attr.PlaceLong = &long
-			}
-		}
+		attr.PlaceLat, attr.PlaceLong = placeCoordinates(ga.PlaceDetail, "Individual "+indi.XRef, string(ga.Type), result)
 
 		attributes = append(attributes, attr)
 		ids[ga] = attr.ID
@@ -2100,12 +2116,16 @@ func mapAssociationRole(gedcomRole string) string {
 // extractEventsFromFamily extracts all life events from a family, and returns
 // with them the ID each GEDCOM event is imported with, for its citations
 // (#1294).
-// Marriage is excluded as it is stored on Family directly,
-// unless it is negated (NO MARR), which represents a negative assertion
-// and must be stored as a LifeEvent.
-func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID) ([]EventData, map[*gedcom.Event]uuid.UUID) {
+// The marriage the record holds (recordMarriage) is excluded as it is stored
+// on Family directly, as is a bare marriage beside it (see bareMarriage),
+// whose citations go to the record. A negated marriage (NO MARR), which
+// represents a negative assertion, and every other marriage are stored as
+// LifeEvents.
+func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *ImportResult) ([]EventData, map[*gedcom.Event]uuid.UUID) {
 	var events []EventData
 	ids := make(map[*gedcom.Event]uuid.UUID)
+	owner := "Family " + fam.XRef
+	marriage := recordMarriage(fam)
 
 	for _, event := range fam.Events {
 		// Negated marriage events (NO MARR) are stored as LifeEvents,
@@ -2123,16 +2143,7 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID) ([]EventDat
 				IsNegated:   true,
 				Notes:       eventNotes(event),
 			}
-			if event.PlaceDetail != nil && event.PlaceDetail.Coordinates != nil {
-				if event.PlaceDetail.Coordinates.Latitude != "" {
-					lat := event.PlaceDetail.Coordinates.Latitude
-					eventData.PlaceLat = &lat
-				}
-				if event.PlaceDetail.Coordinates.Longitude != "" {
-					long := event.PlaceDetail.Coordinates.Longitude
-					eventData.PlaceLong = &long
-				}
-			}
+			eventData.PlaceLat, eventData.PlaceLong = placeCoordinates(event.PlaceDetail, owner, string(event.Type), result)
 			if event.Address != nil {
 				eventData.Address = convertGedcomAddress(event.Address)
 			}
@@ -2141,8 +2152,7 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID) ([]EventDat
 			continue
 		}
 
-		if event.Type == gedcom.EventMarriage {
-			// Non-negated marriage is stored on Family entity, skip
+		if event == marriage || bareMarriage(event) {
 			continue
 		}
 		factType, ok := familyEventFactType(event.Type)
@@ -2163,17 +2173,7 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID) ([]EventDat
 			IsNegated:   event.IsNegative,
 			Notes:       eventNotes(event),
 		}
-		// Extract coordinates from PlaceDetail if available
-		if event.PlaceDetail != nil && event.PlaceDetail.Coordinates != nil {
-			if event.PlaceDetail.Coordinates.Latitude != "" {
-				lat := event.PlaceDetail.Coordinates.Latitude
-				eventData.PlaceLat = &lat
-			}
-			if event.PlaceDetail.Coordinates.Longitude != "" {
-				long := event.PlaceDetail.Coordinates.Longitude
-				eventData.PlaceLong = &long
-			}
-		}
+		eventData.PlaceLat, eventData.PlaceLong = placeCoordinates(event.PlaceDetail, owner, string(event.Type), result)
 		// Extract structured address if available
 		if event.Address != nil {
 			eventData.Address = convertGedcomAddress(event.Address)
@@ -2405,16 +2405,10 @@ func mediaLinks(doc *gedcom.Document, noteTexts map[string]NoteData, result *Imp
 	owners := make(map[string][]MediaOwner)
 	var inline []MediaData
 	add := func(links []*gedcom.MediaLink, owner MediaOwner, where string) {
-		for _, link := range links {
-			switch {
-			case link == nil:
-			case link.MediaXRef != "":
-				if !slices.ContainsFunc(owners[link.MediaXRef], func(o MediaOwner) bool {
-					return o.EntityType == owner.EntityType && o.EntityID == owner.EntityID
-				}) {
-					owners[link.MediaXRef] = append(owners[link.MediaXRef], linkOwner(owner, link, noteTexts, where, result))
-				}
-			case slices.ContainsFunc(link.Files, hasFileRef):
+		for _, link := range importedMediaLinks(links) {
+			if link.MediaXRef != "" {
+				owners[link.MediaXRef] = append(owners[link.MediaXRef], linkOwner(owner, link, noteTexts, where, result))
+			} else {
 				inline = append(inline, parseInlineMedia(link, linkOwner(owner, link, noteTexts, where, result)))
 			}
 		}
@@ -2429,6 +2423,40 @@ func mediaLinks(doc *gedcom.Document, noteTexts map[string]NoteData, result *Imp
 		add(src.Media, MediaOwner{EntityType: "source", EntityID: result.SourceXrefToID[src.XRef]}, "Source "+src.XRef)
 	}
 	return owners, inline
+}
+
+// importedMediaLinks returns the links of one record that the import keeps,
+// with their notes: the first pointer link to each OBJE record, and each
+// inline link that names a file (#1479).
+func importedMediaLinks(links []*gedcom.MediaLink) []*gedcom.MediaLink {
+	var kept []*gedcom.MediaLink
+	for _, link := range links {
+		switch {
+		case link == nil:
+		case link.MediaXRef != "":
+			if !slices.ContainsFunc(kept, func(k *gedcom.MediaLink) bool { return k.MediaXRef == link.MediaXRef }) {
+				kept = append(kept, link)
+			}
+		case slices.ContainsFunc(link.Files, hasFileRef):
+			kept = append(kept, link)
+		}
+	}
+	return kept
+}
+
+// recordMediaLinks returns the OBJE links mediaLinks follows in rec: those of
+// a person, family or source record, none for another record type.
+func recordMediaLinks(rec *gedcom.Record) []*gedcom.MediaLink {
+	if indi, ok := rec.GetIndividual(); ok {
+		return individualMediaLinks(indi)
+	}
+	if fam, ok := rec.GetFamily(); ok {
+		return familyMediaLinks(fam)
+	}
+	if src, ok := rec.GetSource(); ok {
+		return src.Media
+	}
+	return nil
 }
 
 // mediaNotes joins the notes of an OBJE record or link with noteJoin: the
