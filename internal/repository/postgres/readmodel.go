@@ -1082,8 +1082,10 @@ func (s *ReadModelStore) runMigrations() {
 	// by repository.PlaceKey on every save (ADR-009 §1, #1733).
 	for _, col := range placeKeyColumns {
 		// #nosec G202 -- table and column come from the fixed placeKeyColumns list, not user input.
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 		_, _ = s.db.Exec(`ALTER TABLE ` + col.table + ` ADD COLUMN IF NOT EXISTS ` + col.column + ` TEXT`)
 		// #nosec G202 -- table and column come from the fixed placeKeyColumns list, not user input.
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 		_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_` + col.table + `_` + col.column + ` ON ` + col.table + `(` + col.column + `)`)
 	}
 
