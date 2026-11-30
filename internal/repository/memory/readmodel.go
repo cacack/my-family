@@ -2312,7 +2312,7 @@ func (s *ReadModelStore) placeTree(branchID domain.BranchID, privacy repository.
 			Count: n,
 		})
 	}
-	return repository.BuildPlaceTree(people, s.placeFacts(), repository.PlaceAliasesByKey(s.placeAliases))
+	return repository.BuildPlaceTree(people, s.placeFacts(), repository.PlaceAliasesByKey(s.placeAliases), s.placeForms)
 }
 
 // GetPersonsByPlace returns the persons of opts.BranchID's overlay (ADR-005)

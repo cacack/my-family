@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,7 +16,8 @@ import (
 // "forms" and "external_ids" changes replace a place's rows of place_forms
 // (one form per positional key) and place_external_ids (in order) on every
 // store, leave another place's rows alone, move the place's version, and a
-// nil change clears them (ADR-009 §2, §8). store must start empty.
+// nil change clears them (ADR-009 §2, §8). The place browser labels each
+// level from those forms (#1740, ADR-009 §4). store must start empty.
 func RunPlaceFormsAndExternalIDs(t *testing.T, store repository.ReadModelStore) {
 	t.Helper()
 	ctx := context.Background()
@@ -30,6 +32,14 @@ func RunPlaceFormsAndExternalIDs(t *testing.T, store repository.ReadModelStore) 
 		}
 		if err := projector.Project(ctx, event, version, domain.MainBranchID); err != nil {
 			t.Fatalf("project PlaceUpdated(%s): %v", key, err)
+		}
+	}
+	for _, birth := range []string{"Darmstadt,,,Germany", "Kiel, Germany"} {
+		if err := store.SavePerson(ctx, domain.MainBranchID, &repository.PersonReadModel{
+			ID: uuid.New(), GivenName: "Form", Surname: "Test", FullName: "Form Test",
+			BirthPlace: birth, Version: 1, UpdatedAt: time.Now().UTC(),
+		}); err != nil {
+			t.Fatalf("SavePerson(%s): %v", birth, err)
 		}
 	}
 	gov := domain.ExternalIdentifier{Value: "DARTADJO49EV", Type: "https://gov.genealogy.net"}
@@ -81,6 +91,8 @@ func RunPlaceFormsAndExternalIDs(t *testing.T, store repository.ReadModelStore) 
 		},
 		kiel: kielIDs,
 	})
+	// Both of Darmstadt's layouts label its level City; Germany has no form.
+	checkLabels(t, store, "after setting", map[string]string{"Germany": "", "Darmstadt": "City", "Kiel": "City"})
 	if f, err := store.GetPlaceFacts(ctx, darmstadt); err != nil || f == nil || f.Version != 1 || f.Key != "darmstadt,germany" {
 		t.Errorf("GetPlaceFacts(darmstadt) = %+v, %v; want a row at version 1", f, err)
 	}
@@ -99,10 +111,31 @@ func RunPlaceFormsAndExternalIDs(t *testing.T, store repository.ReadModelStore) 
 		},
 		kiel: kielIDs,
 	})
+	checkLabels(t, store, "after replacing", map[string]string{"Germany": "", "Darmstadt": "Town", "Kiel": "City"})
 	project(darmstadt, "darmstadt,germany", "Darmstadt,,,Germany", 3, map[string]any{"forms": nil, "external_ids": nil})
 	check("after clearing", map[uuid.UUID][]repository.PlaceFormReadModel{kiel: kielForms},
 		map[uuid.UUID][]repository.PlaceExternalIDReadModel{kiel: kielIDs})
+	checkLabels(t, store, "after clearing", map[string]string{"Germany": "", "Darmstadt": "", "Kiel": "City"})
 	if f, err := store.GetPlaceFacts(ctx, darmstadt); err != nil || f == nil || f.Version != 3 {
 		t.Errorf("GetPlaceFacts(darmstadt) = %+v, %v; want version 3", f, err)
+	}
+}
+
+// checkLabels compares the jurisdiction labels the place browser shows, by
+// name, at the top level and under Germany with want.
+func checkLabels(t *testing.T, store repository.ReadModelStore, when string, want map[string]string) {
+	t.Helper()
+	got := make(map[string]string)
+	for _, parent := range []uuid.UUID{uuid.Nil, repository.PlaceID("germany")} {
+		level, err := store.GetPlaceHierarchy(context.Background(), domain.MainBranchID, parent, repository.Privacy{})
+		if err != nil {
+			t.Fatalf("%s: GetPlaceHierarchy: %v", when, err)
+		}
+		for _, e := range level.Places {
+			got[e.Name] = e.Label
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s: place browser labels = %v, want %v", when, got, want)
 	}
 }

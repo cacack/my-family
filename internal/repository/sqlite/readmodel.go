@@ -5270,9 +5270,9 @@ func (s *ReadModelStore) GetPlaceHierarchy(ctx context.Context, branchID domain.
 }
 
 // placeTree builds the repository.PlaceTree of the birth and death places
-// within the branch overlay that privacy shows, in three queries: people are
+// within the branch overlay that privacy shows, in four queries: people are
 // counted per distinct pair of birth and death key and spelling, and explicit
-// parents and aliases are each loaded whole. The people read the overlay
+// parents, aliases and forms are each loaded whole. The people read the overlay
 // (ADR-005 / #756), so a branch sees its own places and tombstoned persons
 // contribute none.
 func (s *ReadModelStore) placeTree(ctx context.Context, branchID domain.BranchID, privacy repository.Privacy) (*repository.PlaceTree, error) {
@@ -5309,7 +5309,11 @@ func (s *ReadModelStore) placeTree(ctx context.Context, branchID domain.BranchID
 	if err != nil {
 		return nil, err
 	}
-	return repository.BuildPlaceTree(people, facts, repository.PlaceAliasesByKey(aliases)), nil
+	forms, err := s.ListPlaceForms(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return repository.BuildPlaceTree(people, facts, repository.PlaceAliasesByKey(aliases), forms), nil
 }
 
 // ListPlaces returns the places in use within the branch overlay, built by
