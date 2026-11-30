@@ -136,6 +136,7 @@ Every table a backend creates falls in one of these groups. The read-model table
 | `sessions` | No | Left out: everyone signs in again after a restore |
 | `password_resets` | No | Left out: a pending reset link must be issued again |
 | `invites` | No | Left out: a pending invite must be sent again |
+| `geocode_cache` ([#1874](https://github.com/cacack/my-family/issues/1874)) | No | Left out: a cache of the geocoder's answers, which lookups fill again |
 | `rebuild_state` | Bookkeeping | Left out; the restore's replay writes and clears it |
 | `read_model_schema` | Bookkeeping | Left out; the restore's replay stamps it (ADR-006) |
 | `store_schema`, the migration version stamp of ADR-011 ([#1803](https://github.com/cacack/my-family/issues/1803), [#1816](https://github.com/cacack/my-family/issues/1816)) | Bookkeeping | Left out; restore stamps the binary's version |

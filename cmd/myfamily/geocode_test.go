@@ -10,13 +10,15 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/cacack/my-family/internal/config"
 	"github.com/cacack/my-family/internal/storage"
 )
 
 // TestNewAPIServer_Geocoder checks that `serve` wires the geocoder only when
-// GEOCODER_ENABLED is set, at GEOCODER_URL and identified by GEOCODER_CONTACT.
+// GEOCODER_ENABLED is set, at GEOCODER_URL and identified by GEOCODER_CONTACT,
+// keeping its answers in the database.
 func TestNewAPIServer_Geocoder(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		var requests atomic.Int32
@@ -65,6 +67,10 @@ func TestNewAPIServer_Geocoder(t *testing.T) {
 		}
 		if ua, _ := userAgent.Load().(string); enabled && !strings.Contains(ua, "ada@example.com") {
 			t.Errorf("User-Agent = %q, want the contact", ua)
+		}
+		// The answer is kept in the database, for the next run and restart (#1874).
+		if _, kept, err := stores.GeocodeCache.GeocodeAnswer(context.Background(), "boston", time.Time{}); err != nil || kept != enabled {
+			t.Errorf("enabled=%v: answer kept in the database = %v, %v; want %v", enabled, kept, err, enabled)
 		}
 		provider.Close()
 		if err := stores.Close(); err != nil {

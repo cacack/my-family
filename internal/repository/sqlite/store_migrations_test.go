@@ -32,11 +32,21 @@ func openStoreSchemaDB(t *testing.T) (*sql.DB, string) {
 	return db, path
 }
 
-// migratorWith returns a migrator of db whose list is the real one plus extra,
+// baselineMigrator returns a migrator of db whose list is the real one's
+// first migration, the baseline. The runner's tests run on it, so a migration
+// added later does not change what they pin; each later migration has its own
+// test.
+func baselineMigrator(db *sql.DB) *repository.StoreMigrator {
+	m := sqlite.NewStoreMigrator(db)
+	m.Migrations = m.Migrations[:1]
+	return m
+}
+
+// migratorWith returns a migrator of db whose list is the baseline plus extra,
 // logging into the returned buffer.
 func migratorWith(db *sql.DB, extra ...repository.StoreMigration) (*repository.StoreMigrator, *bytes.Buffer) {
 	var logs bytes.Buffer
-	m := sqlite.NewStoreMigrator(db)
+	m := baselineMigrator(db)
 	m.Migrations = append(m.Migrations, extra...)
 	m.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	return m, &logs
@@ -125,8 +135,12 @@ func seedUnstampedDatabase(t *testing.T, db *sql.DB) {
 	if err := settings.SetHomePerson(ctx, repository.SiteWide, personID); err != nil {
 		t.Fatalf("set home person: %v", err)
 	}
+	// That release had neither the stamp nor the later migrations' tables.
 	if _, err := db.Exec(`DROP TABLE store_schema`); err != nil {
 		t.Fatalf("drop stamp: %v", err)
+	}
+	if _, err := db.Exec(`DROP TABLE geocode_cache`); err != nil {
+		t.Fatalf("drop geocode_cache: %v", err)
 	}
 }
 
@@ -165,7 +179,7 @@ func TestStoreMigrations_StampsUnstampedDatabaseWithoutChangingIt(t *testing.T) 
 func TestStoreMigrations_AppliesLaterMigrationsOnceInOrder(t *testing.T) {
 	ctx := context.Background()
 	db, _ := openStoreSchemaDB(t)
-	if err := sqlite.NewStoreMigrator(db).Run(ctx); err != nil {
+	if err := baselineMigrator(db).Run(ctx); err != nil {
 		t.Fatalf("baseline: %v", err)
 	}
 	if _, err := db.Exec(`INSERT INTO site_settings (key, value) VALUES ('k', 'v')`); err != nil {
@@ -259,13 +273,13 @@ func TestStoreMigrations_FailedMigrationChangesNothing(t *testing.T) {
 func TestStoreMigrations_RefusesNewerDatabase(t *testing.T) {
 	ctx := context.Background()
 	db, _ := openStoreSchemaDB(t)
-	if err := sqlite.NewStoreMigrator(db).Run(ctx); err != nil {
+	if err := baselineMigrator(db).Run(ctx); err != nil {
 		t.Fatalf("baseline: %v", err)
 	}
 	if _, err := db.Exec(`UPDATE store_schema SET version = 7, name = 'from_the_future'`); err != nil {
 		t.Fatalf("stamp: %v", err)
 	}
-	m := sqlite.NewStoreMigrator(db)
+	m := baselineMigrator(db)
 	for name, run := range map[string]func(context.Context) error{"Check": m.Check, "Run": m.Run} {
 		err := run(ctx)
 		if !errors.Is(err, repository.ErrStoreSchemaNewer) {
@@ -306,7 +320,7 @@ func TestStoreMigrations_CheckCurrent(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			db, _ := openStoreSchemaDB(t)
-			if err := sqlite.NewStoreMigrator(db).Run(ctx); err != nil {
+			if err := baselineMigrator(db).Run(ctx); err != nil {
 				t.Fatalf("baseline: %v", err)
 			}
 			if tt.stamp != "" {
@@ -315,7 +329,7 @@ func TestStoreMigrations_CheckCurrent(t *testing.T) {
 				}
 			}
 			before := dumpDatabase(t, db)
-			m := sqlite.NewStoreMigrator(db)
+			m := baselineMigrator(db)
 			if tt.extra {
 				m, _ = migratorWith(db, extra)
 			}
@@ -349,7 +363,7 @@ func TestStoreMigrations_CheckCurrent(t *testing.T) {
 
 func TestStoreMigrations_NoStampTableIsVersionZero(t *testing.T) {
 	db, _ := openStoreSchemaDB(t)
-	if err := sqlite.NewStoreMigrator(db).Check(context.Background()); err != nil {
+	if err := baselineMigrator(db).Check(context.Background()); err != nil {
 		t.Fatalf("Check on an empty database: %v", err)
 	}
 	var tables int
@@ -409,5 +423,39 @@ func TestBranchStore_AddColumnFailureIsReturned(t *testing.T) {
 	_, err := sqlite.NewBranchStore(db)
 	if err == nil || !strings.Contains(err.Error(), "add branches.merged_at") {
 		t.Fatalf("NewBranchStore: err = %v, want the failed ALTER of merged_at", err)
+	}
+}
+
+// TestStoreMigrations_GeocodeCache runs migration 2 against a database at the
+// baseline (DB-010): it adds the empty geocode_cache table and changes nothing
+// else.
+func TestStoreMigrations_GeocodeCache(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openStoreSchemaDB(t)
+	seedUnstampedDatabase(t, db)
+	if err := baselineMigrator(db).Run(ctx); err != nil {
+		t.Fatalf("baseline: %v", err)
+	}
+	before := dumpDatabase(t, db)
+
+	m := sqlite.NewStoreMigrator(db)
+	if err := m.Run(ctx); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if v, name := readStamp(t, db); v != 2 || name != "geocode_cache" {
+		t.Errorf("stamp = %d %q, want 2 geocode_cache", v, name)
+	}
+	var rows int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM geocode_cache`).Scan(&rows); err != nil || rows != 0 {
+		t.Errorf("geocode_cache rows = %d, %v; want an empty table", rows, err)
+	}
+	if _, err := db.Exec(`INSERT INTO geocode_cache (query_key, answer, stored_at) VALUES (?, ?, ?)`, "boston", "[]", time.Now()); err != nil {
+		t.Errorf("insert into geocode_cache: %v", err)
+	}
+	if _, err := db.Exec(`DROP TABLE geocode_cache`); err != nil {
+		t.Fatalf("drop geocode_cache: %v", err)
+	}
+	if after := dumpDatabase(t, db); after != before {
+		t.Errorf("the migration changed more than geocode_cache:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }

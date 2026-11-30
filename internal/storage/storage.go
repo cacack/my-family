@@ -8,11 +8,11 @@
 //  2. DATABASE_URL set -> PostgreSQL at that URL
 //  3. otherwise        -> SQLite at SQLITE_PATH (default ./myfamily.db)
 //
-// Every SQL backend keeps all six stores (event log, read model, snapshots,
-// branch registry, settings, accounts) in ONE database, which is the only topology the config
+// Every SQL backend keeps all seven stores (event log, read model, snapshots,
+// branch registry, settings, accounts, geocoder cache) in ONE database, which is the only topology the config
 // surface can express (DB-006). Opening the stores also brings the schema up to
 // date: the tables a rebuild does not re-create (event log, accounts,
-// settings) by numbered migrations, applied automatically, and a database a
+// settings, geocoder cache) by numbered migrations, applied automatically, and a database a
 // newer release migrated is refused before anything is touched (ADR-011); the
 // read model and registries by the DDL each store runs when it is constructed.
 // A server's Open then refuses a read model stamped with another schema version
@@ -36,6 +36,7 @@ import (
 	"strings"
 
 	"github.com/cacack/my-family/internal/config"
+	"github.com/cacack/my-family/internal/geocode"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
 	"github.com/cacack/my-family/internal/repository/postgres"
@@ -80,6 +81,9 @@ type Stores struct {
 	// Accounts holds users, memberships and sessions: neither event log nor
 	// read model, so RebuildReadModel leaves it alone (ADR-007).
 	Accounts repository.AccountStore
+	// GeocodeCache keeps the geocoder's answers across restarts (#1874). It
+	// is nil for BackendMemory, whose Lookup caches in memory.
+	GeocodeCache geocode.Store
 
 	// Memory is non-nil only for BackendMemory.
 	Memory *MemoryStores
@@ -174,7 +178,7 @@ func Select(cfg *config.Config) Backend {
 	}
 }
 
-// Open selects a backend from cfg (see Select) and constructs all six stores
+// Open selects a backend from cfg (see Select) and constructs all seven stores
 // over it, running each store's schema setup. A SQL backend is first locked
 // for access (see Access), so Open fails with ErrServerRunning or
 // ErrRebuildRunning, before touching the database, when the two would
@@ -215,7 +219,7 @@ func OpenMemory() *Stores {
 }
 
 // OpenSQLite opens (creating if needed) the SQLite database at path and
-// constructs all six stores over it, holding the lock for access on the file
+// constructs all seven stores over it, holding the lock for access on the file
 // lockPath(path) until Close.
 func OpenSQLite(path string, access Access) (*Stores, error) {
 	db, lock, err := lockSQLite(path, access)
@@ -233,6 +237,7 @@ func OpenSQLite(path string, access Access) (*Stores, error) {
 		func(db *sql.DB) (repository.BranchStore, error) { return sqlite.NewBranchStore(db) },
 		func(db *sql.DB) (repository.SettingsStore, error) { return sqlite.NewSettingsStore(db) },
 		func(db *sql.DB) (repository.AccountStore, error) { return sqlite.NewAccountStore(db) },
+		func(db *sql.DB) (geocode.Store, error) { return sqlite.NewGeocodeCacheStore(db) },
 	)
 }
 
@@ -268,7 +273,7 @@ func lockPath(path string) string {
 }
 
 // OpenPostgres connects to the PostgreSQL database at connStr and constructs
-// all six stores over it, holding a session advisory lock for access on a
+// all seven stores over it, holding a session advisory lock for access on a
 // connection of its own until Close.
 //
 // No error it returns carries the connection string's password: lib/pq repeats
@@ -289,6 +294,7 @@ func OpenPostgres(connStr string, access Access) (*Stores, error) {
 		func(db *sql.DB) (repository.BranchStore, error) { return postgres.NewBranchStore(db) },
 		func(db *sql.DB) (repository.SettingsStore, error) { return postgres.NewSettingsStore(db) },
 		func(db *sql.DB) (repository.AccountStore, error) { return postgres.NewAccountStore(db) },
+		func(db *sql.DB) (geocode.Store, error) { return postgres.NewGeocodeCacheStore(db) },
 	)
 }
 
@@ -341,6 +347,7 @@ func build(
 	newBranches func(*sql.DB) (repository.BranchStore, error),
 	newSettings func(*sql.DB) (repository.SettingsStore, error),
 	newAccounts func(*sql.DB) (repository.AccountStore, error),
+	newGeocodeCache func(*sql.DB) (geocode.Store, error),
 ) (*Stores, error) {
 	s := &Stores{Backend: backend, Location: location, db: db, lock: lock, access: access}
 	fail := func(what string, err error) (*Stores, error) {
@@ -375,6 +382,9 @@ func build(
 	}
 	if s.Accounts, err = newAccounts(db); err != nil {
 		return fail("account", err)
+	}
+	if s.GeocodeCache, err = newGeocodeCache(db); err != nil {
+		return fail("geocode cache", err)
 	}
 	// A server never runs on a read model of another schema version, which it
 	// might not be able to read or write; the rebuild is what fixes that, so

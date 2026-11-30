@@ -1,15 +1,16 @@
 // Package geocode looks up candidate coordinates for a place name at an
 // outside geocoding provider (#1562). It is opt-in: the server builds a Lookup
 // only when GEOCODER_ENABLED is set, because a lookup sends the place name to
-// the provider. A lookup stores nothing.
+// the provider. A lookup keeps the provider's answer, in memory or, with a
+// Store, in the database for CacheRetention, and nothing else.
 package geocode
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -29,24 +30,23 @@ const (
 	DefaultInterval = time.Second
 	// DefaultTimeout bounds one lookup, waiting for its turn included.
 	DefaultTimeout = 10 * time.Second
-	// maxCacheEntries bounds the cache; a full cache forgets one entry.
-	maxCacheEntries = 1024
 )
 
 // Candidate is one location a provider matched to a place name.
+// Its JSON form is how a Store keeps it.
 type Candidate struct {
-	DisplayName string
+	DisplayName string `json:"display_name"`
 	// Latitude and Longitude are in decimal degrees.
-	Latitude  float64
-	Longitude float64
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
 	// Query is the text that matched. Today it is always the place name
 	// looked up; once fallback matching exists it may be a shorter form of it
 	// (#1563).
-	Query string
+	Query string `json:"query"`
 	// Provider names the provider, and Attribution is the credit its data
 	// license requires wherever the candidate is shown.
-	Provider    string
-	Attribution string
+	Provider    string `json:"provider"`
+	Attribution string `json:"attribution"`
 }
 
 // Provider is a geocoding service. Search returns at most limit candidates for
@@ -64,19 +64,19 @@ var (
 	ErrQuery = fmt.Errorf("place name must be 1 to %d characters", MaxQueryLength)
 )
 
-// Lookup fronts a Provider with an in-memory cache and a rate limit, so that a
-// place name is sent once per process and requests are spaced at no more than
-// one per interval.
+// Lookup fronts a Provider with a cache and a rate limit, so that a place name
+// is not sent again while its answer is cached and requests are spaced at no
+// more than one per interval. The cache is in memory unless WithStore gives it
+// a Store.
 type Lookup struct {
 	provider Provider
 	timeout  time.Duration
 	limiter  *rate.Limiter
 	// turn admits one provider lookup at a time, so a repeat of a name in
-	// flight is answered from the cache rather than sent again.
-	turn chan struct{}
-	// mu guards cache, so a cached name is answered without waiting for turn.
-	mu    sync.RWMutex
-	cache map[string][]Candidate
+	// flight is answered from the cache rather than sent again. The cache is
+	// read without waiting for turn.
+	turn  chan struct{}
+	cache cache
 }
 
 // Option configures a Lookup.
@@ -92,6 +92,12 @@ func WithTimeout(d time.Duration) Option {
 	return func(l *Lookup) { l.timeout = d }
 }
 
+// WithStore keeps answers in store for CacheRetention instead of in memory, so
+// they survive a restart.
+func WithStore(store Store) Option {
+	return func(l *Lookup) { l.cache = &storeCache{store: store, now: time.Now} }
+}
+
 // NewLookup returns a Lookup over provider.
 func NewLookup(provider Provider, opts ...Option) *Lookup {
 	l := &Lookup{
@@ -99,7 +105,7 @@ func NewLookup(provider Provider, opts ...Option) *Lookup {
 		timeout:  DefaultTimeout,
 		limiter:  rate.NewLimiter(rate.Every(DefaultInterval), 1),
 		turn:     make(chan struct{}, 1),
-		cache:    make(map[string][]Candidate),
+		cache:    newMemoryCache(maxCacheEntries),
 	}
 	for _, opt := range opts {
 		opt(l)
@@ -114,7 +120,7 @@ func (l *Lookup) Search(ctx context.Context, name string) ([]Candidate, error) {
 		return nil, ErrQuery
 	}
 	key := strings.ToLower(query)
-	if candidates, ok := l.cached(key); ok {
+	if candidates, ok := l.cached(ctx, key); ok {
 		return candidates, nil
 	}
 
@@ -136,7 +142,7 @@ func (l *Lookup) Search(ctx context.Context, name string) ([]Candidate, error) {
 
 	// A lookup of the same name may have filled the cache while this one
 	// waited for its turn.
-	if candidates, ok := l.cached(key); ok {
+	if candidates, ok := l.cached(ctx, key); ok {
 		return candidates, nil
 	}
 	if err := l.limiter.Wait(lookupCtx); err != nil {
@@ -154,22 +160,23 @@ func (l *Lookup) Search(ctx context.Context, name string) ([]Candidate, error) {
 	if len(candidates) > MaxCandidates {
 		candidates = candidates[:MaxCandidates]
 	}
-	l.mu.Lock()
-	if len(l.cache) >= maxCacheEntries {
-		for k := range l.cache {
-			delete(l.cache, k)
-			break
-		}
+	if err := l.cache.put(ctx, key, candidates); err != nil {
+		// The answer is already paid for under the rate limit; a cache
+		// that cannot keep it costs a later re-send, not this answer.
+		slog.Warn("geocoder cache write failed", "error", err)
 	}
-	l.cache[key] = candidates
-	l.mu.Unlock()
 	return candidates, nil
 }
 
-// cached returns the cached candidates for key, if any.
-func (l *Lookup) cached(key string) ([]Candidate, bool) {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
-	candidates, ok := l.cache[key]
+// cached returns the cached answer for key. The cache is best-effort: an
+// error reading it, or an answer it cannot decode, is logged and treated as a
+// miss, so the lookup goes to the provider (still paced by the rate limit)
+// and its answer replaces the unreadable one.
+func (l *Lookup) cached(ctx context.Context, key string) ([]Candidate, bool) {
+	candidates, ok, err := l.cache.get(ctx, key)
+	if err != nil {
+		slog.Warn("geocoder cache read failed", "error", err)
+		return nil, false
+	}
 	return candidates, ok
 }

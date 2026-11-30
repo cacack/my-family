@@ -21,8 +21,9 @@ func TestAccountStore_CleanupUsesIndexes(t *testing.T) {
 		t.Fatalf("NewAccountStore: %v", err)
 	}
 	wantIndexes := map[string][]string{
-		"sessions":   {"idx_sessions_last_seen_at", "idx_sessions_created_at"},
-		"auth_audit": {"idx_auth_audit_at"},
+		"sessions":      {"idx_sessions_last_seen_at", "idx_sessions_created_at"},
+		"auth_audit":    {"idx_auth_audit_at"},
+		"geocode_cache": {"idx_geocode_cache_stored_at"},
 	}
 	for table, query := range sqlite.CleanupDeletes {
 		args := make([]any, strings.Count(query, "?"))

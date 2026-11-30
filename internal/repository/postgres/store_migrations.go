@@ -11,7 +11,8 @@ import (
 )
 
 // StoreMigrations returns the numbered migrations of the tables a rebuild does
-// not re-create (ADR-011): the event log, accounts and settings. Its names and
+// not re-create (ADR-011): the event log, accounts, settings and the geocoder
+// cache. Its names and
 // order match sqlite.StoreMigrations. Released migrations are never edited; a
 // change to one of those tables is a new migration at the end of both lists
 // (DB-010).
@@ -20,6 +21,8 @@ func StoreMigrations() []repository.StoreMigration {
 		// Every database before the runner carries some older shape of these
 		// tables, so the baseline alone is idempotent.
 		{Name: "baseline", Apply: migrateBaseline},
+		// The geocoder's answers, kept across restarts (#1874).
+		{Name: "geocode_cache", Apply: migrateGeocodeCache},
 	}
 }
 
@@ -280,3 +283,19 @@ const baselineSettingsTablesDDL = `
 		PRIMARY KEY (user_id, key)
 	);
 `
+
+// migrateGeocodeCache is migration 2: the table of the geocoder's answers, by
+// folded place name, with the time each was saved for the retention delete.
+func migrateGeocodeCache(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TABLE geocode_cache (
+			query_key TEXT PRIMARY KEY,
+			answer TEXT NOT NULL,
+			stored_at TIMESTAMPTZ NOT NULL
+		);
+		CREATE INDEX idx_geocode_cache_stored_at ON geocode_cache(stored_at);
+	`); err != nil {
+		return fmt.Errorf("create geocode_cache: %w", err)
+	}
+	return nil
+}

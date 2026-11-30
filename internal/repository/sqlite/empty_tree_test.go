@@ -16,12 +16,13 @@ import (
 	"github.com/cacack/my-family/internal/repository/sqlite"
 )
 
-// keptTables are the tables EmptyTree leaves as they are (#1869): the account
-// and settings tables the store migrations own, and the schema stamps.
+// keptTables are the tables EmptyTree leaves as they are (#1869): the account,
+// settings and geocoder cache tables the store migrations own, and the schema
+// stamps.
 var keptTables = map[string]bool{
 	"users": true, "tree_memberships": true, "sessions": true, "api_tokens": true, "invites": true,
 	"password_resets": true, "auth_audit": true, "site_settings": true, "tree_settings": true,
-	"account_settings": true, "store_schema": true, "read_model_schema": true,
+	"account_settings": true, "geocode_cache": true, "store_schema": true, "read_model_schema": true,
 }
 
 // openTreeStores creates every genealogy store on a new database.

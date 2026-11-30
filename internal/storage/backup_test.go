@@ -305,18 +305,21 @@ func TestBackup_SQLiteCheckWritesNothing(t *testing.T) {
 	}
 }
 
-// TestBackup_SQLiteStoreSchemaStamp: the backup refuses a store schema newer
-// than this binary's, naming both versions, and accepts an unstamped database
-// while the binary knows only the baseline (ADR-011 §4). An older stamp is
-// covered by StoreMigrator.CheckCurrent's own test, as this binary has no
-// migration after the baseline yet.
+// TestBackup_SQLiteStoreSchemaStamp: the backup refuses a store schema other
+// than this binary's, naming both versions (ADR-011 §4). An unstamped database
+// counts as version 0, which is older now that a migration follows the
+// baseline.
 func TestBackup_SQLiteStoreSchemaStamp(t *testing.T) {
 	for _, tt := range []struct {
 		name, stamp string
-		newer       bool
+		want        error
+		says        []string
 	}{
-		{"newer", `UPDATE store_schema SET version = 99, name = 'from_the_future'`, true},
-		{"unstamped", `DROP TABLE store_schema`, false},
+		{"newer", `UPDATE store_schema SET version = 99, name = 'from_the_future'`, repository.ErrStoreSchemaNewer,
+			[]string{"version 99 (from_the_future)", knownUpTo()}},
+		{"older", `UPDATE store_schema SET version = 1, name = 'baseline'`, repository.ErrStoreSchemaOlder,
+			[]string{"version 1 (baseline)"}},
+		{"unstamped", `DROP TABLE store_schema`, repository.ErrStoreSchemaOlder, []string{"version 0 (none)"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := &config.Config{SQLitePath: filepath.Join(t.TempDir(), "myfamily.db")}
@@ -334,16 +337,10 @@ func TestBackup_SQLiteStoreSchemaStamp(t *testing.T) {
 			_ = db.Close()
 
 			_, err = Backup(context.Background(), cfg, &bytes.Buffer{}, "test")
-			if !tt.newer {
-				if err != nil {
-					t.Errorf("Backup of an unstamped database = %v, want it accepted", err)
-				}
-				return
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("Backup = %v, want %v", err, tt.want)
 			}
-			if !errors.Is(err, repository.ErrStoreSchemaNewer) {
-				t.Fatalf("Backup = %v, want ErrStoreSchemaNewer", err)
-			}
-			for _, want := range []string{"version 99 (from_the_future)", "up to 1 (baseline)"} {
+			for _, want := range tt.says {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error %q does not say %q", err, want)
 				}

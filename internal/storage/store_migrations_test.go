@@ -3,6 +3,7 @@ package storage
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -54,7 +55,7 @@ func assertRefusesNewer(t *testing.T, cfg *config.Config, readModelCreated func(
 		if !errors.Is(err, repository.ErrStoreSchemaNewer) {
 			t.Fatalf("Open(%v): err = %v, want ErrStoreSchemaNewer", access, err)
 		}
-		for _, want := range []string{"version 99 (from_the_future)", "up to 1 (baseline)"} {
+		for _, want := range []string{"version 99 (from_the_future)", knownUpTo()} {
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("Open(%v): error %q does not say %q", access, err, want)
 			}
@@ -107,9 +108,15 @@ func TestPostgres_RefusesNewerStoreSchema(t *testing.T) {
 	})
 }
 
-// TestSQLite_OpenStampsTheBaseline is the first start of the runner's release
-// over a store: it applies the baseline and stamps it.
-func TestSQLite_OpenStampsTheBaseline(t *testing.T) {
+// knownUpTo is how a refusal names this binary's last store migration.
+func knownUpTo() string {
+	m := sqlite.StoreMigrations()
+	return fmt.Sprintf("up to %d (%s)", len(m), m[len(m)-1].Name)
+}
+
+// TestSQLite_OpenStampsTheLastMigration is the first start over a store: it
+// applies every migration and stamps the last.
+func TestSQLite_OpenStampsTheLastMigration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "myfamily.db")
 	stores, err := OpenSQLite(path, AccessServe)
 	if err != nil {
@@ -121,7 +128,7 @@ func TestSQLite_OpenStampsTheBaseline(t *testing.T) {
 	if err := stores.db.QueryRow(`SELECT version, name FROM store_schema WHERE id = 1`).Scan(&version, &name); err != nil {
 		t.Fatalf("read stamp: %v", err)
 	}
-	if version != 1 || name != "baseline" {
-		t.Errorf("stamp = %d %q, want 1 baseline", version, name)
+	if m := sqlite.StoreMigrations(); version != len(m) || name != m[len(m)-1].Name {
+		t.Errorf("stamp = %d %q, want %d %s", version, name, len(m), m[len(m)-1].Name)
 	}
 }
