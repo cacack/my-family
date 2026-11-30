@@ -35,6 +35,7 @@ See [TEMPLATE.md](./TEMPLATE.md) for the ADR structure.
 - [009-place-data-model.md](./009-place-data-model.md) - Place records resolved from each event's own text by one matching key, with aliases, a parent hierarchy, and coordinates on the place that an event may override
 - [010-backup-archive-format.md](./010-backup-archive-format.md) - Backups as a zip of the event log plus the tables held nowhere else, verified by a SHA-256 manifest, restored into an empty database on either backend by replay
 - [011-store-schema-migrations.md](./011-store-schema-migrations.md) - Numbered migrations with a version stamp for the tables outside the rebuild (event log, accounts, settings), applied at start-up, refusing a newer database, never ignoring a failure
+- [012-historical-events.md](./012-historical-events.md) - Historical events on timelines from a bundled CC0 Wikidata set, matched by lifetime and the country at the top of each place, read-only until user-entered events follow
 
 ## Related
 
