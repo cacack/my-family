@@ -2,7 +2,9 @@ package memory
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -190,6 +192,7 @@ type ReadModelStore struct {
 	duplicateDismissals   map[branchKey]*repository.DuplicateDismissalReadModel // branch-scoped (#1036)
 	places                map[uuid.UUID]*repository.PlaceFactsReadModel         // main-only (ADR-009, PL-005)
 	placeAliases          []repository.PlaceAliasReadModel                      // main-only (ADR-009 §3, PL-005)
+	placeDismissals       map[repository.PlaceDismissalReadModel]struct{}       // main-only (#1741, PL-005)
 	placeForms            map[uuid.UUID][]repository.PlaceFormReadModel         // main-only (ADR-009 §8, PL-005)
 	placeExternalIDs      map[uuid.UUID][]repository.PlaceExternalIDReadModel   // main-only (ADR-009 §8, PL-005)
 	projectionFailures    []repository.ProjectionFailure                        // #845
@@ -234,6 +237,7 @@ func (s *ReadModelStore) clear() {
 	s.duplicateDismissals = make(map[branchKey]*repository.DuplicateDismissalReadModel)
 	s.places = make(map[uuid.UUID]*repository.PlaceFactsReadModel)
 	s.placeAliases = nil
+	s.placeDismissals = make(map[repository.PlaceDismissalReadModel]struct{})
 	s.placeForms = make(map[uuid.UUID][]repository.PlaceFormReadModel)
 	s.placeExternalIDs = make(map[uuid.UUID][]repository.PlaceExternalIDReadModel)
 	s.projectionFailures = nil
@@ -2526,6 +2530,26 @@ func (s *ReadModelStore) ReplacePlaceAliases(ctx context.Context, aliases []repo
 	defer s.mu.Unlock()
 	s.placeAliases = slices.Clone(aliases)
 	sort.Slice(s.placeAliases, func(i, j int) bool { return s.placeAliases[i].Key < s.placeAliases[j].Key })
+	return nil
+}
+
+// ListPlaceDismissals returns every row of place_dismissals, by key and other
+// key.
+func (s *ReadModelStore) ListPlaceDismissals(ctx context.Context) ([]repository.PlaceDismissalReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	dismissals := slices.Collect(maps.Keys(s.placeDismissals))
+	slices.SortFunc(dismissals, func(a, b repository.PlaceDismissalReadModel) int {
+		return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.OtherKey, b.OtherKey))
+	})
+	return dismissals, nil
+}
+
+// SavePlaceDismissal adds a row to place_dismissals (main-only, PL-005).
+func (s *ReadModelStore) SavePlaceDismissal(ctx context.Context, d repository.PlaceDismissalReadModel) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.placeDismissals[d] = struct{}{}
 	return nil
 }
 

@@ -82,3 +82,11 @@ func TestPlaceFormsAndExternalIDs(t *testing.T) {
 	defer cleanup()
 	placetest.RunPlaceFormsAndExternalIDs(t, store)
 }
+
+// TestPlaceSuggestions runs the shared #1741 suite against the sqlite
+// backend; the memory and postgres packages run the same body (DB-001).
+func TestPlaceSuggestions(t *testing.T) {
+	store, cleanup := setupTestReadModelDB(t)
+	defer cleanup()
+	placetest.RunPlaceSuggestions(t, store)
+}

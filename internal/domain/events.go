@@ -2134,6 +2134,37 @@ func NewPlaceUnaliased(placeID uuid.UUID, key, text string) PlaceUnaliased {
 	return PlaceUnaliased{BaseEvent: NewBaseEvent(), PlaceID: placeID, Key: key, Text: text}
 }
 
+// PlaceSuggestionDismissed says that two places suggested as one place are
+// not (#1741), so the pair is not suggested again. It is appended to the
+// stream of the place with PlaceID; Key and Text name it, OtherKey and
+// OtherText the other place, as PlaceAliased names its target.
+type PlaceSuggestionDismissed struct {
+	BaseEvent
+	PlaceID   uuid.UUID `json:"place_id"`
+	Key       string    `json:"key"`
+	Text      string    `json:"text"`
+	OtherID   uuid.UUID `json:"other_id"`
+	OtherKey  string    `json:"other_key"`
+	OtherText string    `json:"other_text"`
+}
+
+func (e PlaceSuggestionDismissed) EventType() string      { return "PlaceSuggestionDismissed" }
+func (e PlaceSuggestionDismissed) AggregateID() uuid.UUID { return e.PlaceID }
+
+// NewPlaceSuggestionDismissed creates a PlaceSuggestionDismissed event on the
+// stream of the place with key, naming the place with otherKey.
+func NewPlaceSuggestionDismissed(key, text, otherKey, otherText string, placeID, otherID uuid.UUID) PlaceSuggestionDismissed {
+	return PlaceSuggestionDismissed{
+		BaseEvent: NewBaseEvent(),
+		PlaceID:   placeID,
+		Key:       key,
+		Text:      text,
+		OtherID:   otherID,
+		OtherKey:  otherKey,
+		OtherText: otherText,
+	}
+}
+
 // Kinds of entity an ImportedValuesBackfilled event can name.
 const (
 	BackfillPerson     = "person"

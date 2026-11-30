@@ -395,6 +395,9 @@ func (st *streamState) applyUnclassified(evt *repository.StoredEvent) bool {
 		fields := eventFields(evt)
 		st.fields["text"] = fields["text"]
 		st.fields[placeAliasField] = fields["target_text"]
+	case "PlaceSuggestionDismissed":
+		st.entityType = entityTypePlace
+		st.fields["text"] = eventFields(evt)["text"]
 	case "MediaContentAttached":
 		st.entityType = entityTypeMedia
 		fields := eventFields(evt)
@@ -468,11 +471,21 @@ var specialFieldChanges = map[string]func(fields map[string]any, prior *streamSt
 	"BrickWallResolved":        brickWallResolvedChanges,
 	"PlaceAliased":             placeAliasedChanges,
 	"PlaceUnaliased":           placeUnaliasedChanges,
+	"PlaceSuggestionDismissed": placeSuggestionDismissedChanges,
 }
 
 // placeAliasField is the change of a place alias event (ADR-009 §3): the
 // recorded spelling of the place the absorbed place resolves to.
 const placeAliasField = "alias_of"
+
+// placeDistinctField is the change of a PlaceSuggestionDismissed (#1741):
+// the recorded spelling of the place an editor said this one is not.
+const placeDistinctField = "not_same_as"
+
+// placeSuggestionDismissedChanges reports the place a dismissal names.
+func placeSuggestionDismissedChanges(fields map[string]any, _ *streamState, _ bool) map[string]FieldChange {
+	return map[string]FieldChange{placeDistinctField: {NewValue: fields["other_text"]}}
+}
 
 // placeAliasedChanges reports the place an alias joins a place to.
 func placeAliasedChanges(fields map[string]any, prior *streamState, withOld bool) map[string]FieldChange {
