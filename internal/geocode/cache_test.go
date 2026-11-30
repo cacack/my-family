@@ -35,16 +35,6 @@ func (p *countingProvider) count(name string) int {
 	return p.requests[name]
 }
 
-func (p *countingProvider) total() int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	n := 0
-	for _, c := range p.requests {
-		n += c
-	}
-	return n
-}
-
 // memoryStore is a geocode.Store in a map.
 type memoryStore struct {
 	mu      sync.Mutex
@@ -217,6 +207,9 @@ func (p *emptyProvider) Search(context.Context, string, int) ([]geocode.Candidat
 	return []geocode.Candidate{}, nil
 }
 
+// TestLookup_StoreErrors checks the cache is best-effort: a store that fails
+// or holds an unreadable answer degrades to a provider lookup, never to a
+// failed Search.
 func TestLookup_StoreErrors(t *testing.T) {
 	boom := errors.New("boom")
 	ctx := context.Background()
@@ -225,28 +218,36 @@ func TestLookup_StoreErrors(t *testing.T) {
 		p := newCountingProvider()
 		store := newMemoryStore()
 		store.failGet = boom
-		if _, err := fastLookup(p, geocode.WithStore(store)).Search(ctx, "A"); !errors.Is(err, boom) {
-			t.Errorf("Search error = %v, want boom", err)
+		got, err := fastLookup(p, geocode.WithStore(store)).Search(ctx, "A")
+		if err != nil || len(got) != 1 {
+			t.Fatalf("Search = %v, %v; want one candidate", got, err)
 		}
-		// A name the cache cannot rule out is not sent.
-		if p.total() != 0 {
-			t.Errorf("provider requests = %d, want 0", p.total())
+		if p.count("A") != 1 {
+			t.Errorf("provider requests = %d, want 1", p.count("A"))
 		}
 	})
 	t.Run("write", func(t *testing.T) {
 		p := newCountingProvider()
 		store := newMemoryStore()
 		store.failPut = boom
-		if _, err := fastLookup(p, geocode.WithStore(store)).Search(ctx, "A"); !errors.Is(err, boom) {
-			t.Errorf("Search error = %v, want boom", err)
+		got, err := fastLookup(p, geocode.WithStore(store)).Search(ctx, "A")
+		if err != nil || len(got) != 1 {
+			t.Fatalf("Search = %v, %v; want one candidate", got, err)
 		}
 	})
 	t.Run("corrupt answer", func(t *testing.T) {
 		p := newCountingProvider()
 		store := newMemoryStore()
 		store.answers["a"] = storedAnswer{answer: []byte("not json"), at: time.Now()}
-		if _, err := fastLookup(p, geocode.WithStore(store)).Search(ctx, "A"); err == nil {
-			t.Error("Search of a corrupt cached answer succeeded")
+		lookup := fastLookup(p, geocode.WithStore(store))
+		for i := 0; i < 2; i++ {
+			if got, err := lookup.Search(ctx, "A"); err != nil || len(got) != 1 {
+				t.Fatalf("Search %d = %v, %v; want one candidate", i, got, err)
+			}
+		}
+		// The provider's answer replaced the unreadable one.
+		if p.count("A") != 1 {
+			t.Errorf("provider requests = %d, want 1", p.count("A"))
 		}
 	})
 }

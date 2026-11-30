@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -119,8 +120,8 @@ func (l *Lookup) Search(ctx context.Context, name string) ([]Candidate, error) {
 		return nil, ErrQuery
 	}
 	key := strings.ToLower(query)
-	if candidates, ok, err := l.cache.get(ctx, key); err != nil || ok {
-		return candidates, err
+	if candidates, ok := l.cached(ctx, key); ok {
+		return candidates, nil
 	}
 
 	lookupCtx, cancel := context.WithTimeout(ctx, l.timeout)
@@ -141,8 +142,8 @@ func (l *Lookup) Search(ctx context.Context, name string) ([]Candidate, error) {
 
 	// A lookup of the same name may have filled the cache while this one
 	// waited for its turn.
-	if candidates, ok, err := l.cache.get(ctx, key); err != nil || ok {
-		return candidates, err
+	if candidates, ok := l.cached(ctx, key); ok {
+		return candidates, nil
 	}
 	if err := l.limiter.Wait(lookupCtx); err != nil {
 		// Wait refuses at once when the deadline falls before the next
@@ -160,7 +161,22 @@ func (l *Lookup) Search(ctx context.Context, name string) ([]Candidate, error) {
 		candidates = candidates[:MaxCandidates]
 	}
 	if err := l.cache.put(ctx, key, candidates); err != nil {
-		return nil, err
+		// The answer is already paid for under the rate limit; a cache
+		// that cannot keep it costs a later re-send, not this answer.
+		slog.Warn("geocoder cache write failed", "error", err)
 	}
 	return candidates, nil
+}
+
+// cached returns the cached answer for key. The cache is best-effort: an
+// error reading it, or an answer it cannot decode, is logged and treated as a
+// miss, so the lookup goes to the provider (still paced by the rate limit)
+// and its answer replaces the unreadable one.
+func (l *Lookup) cached(ctx context.Context, key string) ([]Candidate, bool) {
+	candidates, ok, err := l.cache.get(ctx, key)
+	if err != nil {
+		slog.Warn("geocoder cache read failed", "error", err)
+		return nil, false
+	}
+	return candidates, ok
 }
