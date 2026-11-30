@@ -2395,6 +2395,7 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 	}
 	for _, media := range mediaList {
 		media.EntityID = e.SurvivorID
+		media.FactID = mergedOwnFact(media.FactID, e)
 		media.UpdatedAt = e.OccurredAt()
 		if err := p.readStore.SaveMedia(ctx, branchID, &media); err != nil {
 			return fmt.Errorf("migrate media %s for merged person %s: %w", media.ID, e.MergedID, err)
@@ -3397,10 +3398,10 @@ func (p *Projector) backfillBranchCopies(ctx context.Context, branchID domain.Br
 	return nil
 }
 
-// mergedOwnFact returns the fact_id a citation or GPS artifact of the merged
-// person keeps when it moves to the survivor. One that named the merged
-// person's own birth or death (fact_id = the merged ID, #1319) names the
-// survivor's; any other is unchanged.
+// mergedOwnFact returns the fact_id a citation, media item or GPS artifact
+// of the merged person keeps when it moves to the survivor. One that named
+// the merged person's own birth or death (fact_id = the merged ID, #1319)
+// names the survivor's; any other is unchanged.
 func mergedOwnFact(factID *uuid.UUID, e domain.PersonMerged) *uuid.UUID {
 	if factID != nil && *factID == e.MergedID {
 		survivor := e.SurvivorID

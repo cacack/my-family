@@ -2456,7 +2456,8 @@ func parseMediaFiles(files []*gedcom.MediaFile) MediaData {
 // citations. It returns, per OBJE xref, the records that link to it, in file
 // order and each once, and an item for each inline link that names a file,
 // owned by the record that contains it. Each owner carries the position of its
-// link in positions (#1753).
+// link in positions (#1753), so the extractCitationsFrom* and
+// extractNameCitations calls that fill positions must run first.
 func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[string]NoteData, result *ImportResult) (map[string][]MediaOwner, []MediaData) {
 	owners := make(map[string][]MediaOwner)
 	var inline []MediaData

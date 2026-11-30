@@ -412,6 +412,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		indi.ExternalIDs = externalIDs.persons[p.ID]
 		indi.ChildInFamilies = childLinks[p.ID]
 		indi.SpouseInFamilies = spouseFamilies[p.ID]
+		// After toGedcomIndividual, which takes the links it writes in place.
 		indi.Media = append(mediaLinks[p.ID], placed.leftover(p.ID)...)
 		result.CitationsExported += individualCitations(indi)
 		doc.Records = append(doc.Records, &gedcom.Record{
@@ -450,6 +451,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 
 		fam := toGedcomFamily(f, personXrefs, sourceXrefs, children, marriageCitations, familyEvents, familyLDSOrdinances, externalIDs.citationAPIDs, placed, exp.readStore, ctx)
 		fam.ExternalIDs = externalIDs.families[f.ID]
+		// After toGedcomFamily, which takes the links it writes in place.
 		fam.Media = append(mediaLinks[f.ID], placed.leftover(f.ID)...)
 		result.CitationsExported += familyCitations(fam)
 		doc.Records = append(doc.Records, &gedcom.Record{
@@ -1094,8 +1096,10 @@ func factSlot(owner uuid.UUID, factType domain.FactType, factID uuid.UUID) media
 // placedMedia holds the links of the media items imported from under an
 // event, attribute or citation until the export writes that part of the
 // owner's record and takes them. Its owner's record takes the links left,
-// whose event or citation was deleted or is not written (leftover). A nil
-// *placedMedia holds none.
+// whose event or citation was deleted or is not written (leftover), so
+// leftover must run only after the converters have written that record:
+// called before, it takes every placed link to record level. The converters
+// accept a nil *placedMedia, which holds none.
 type placedMedia struct {
 	links map[mediaSlot][]*gedcom.MediaLink
 	slots map[uuid.UUID][]mediaSlot // each owner's slots, in the order added
@@ -1316,7 +1320,8 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 		}
 	}
 
-	// Birth event
+	// Birth event. Media placed under it write the BIRT even when it holds
+	// nothing else: an empty BIRT re-imports as the record's birth again.
 	birthSlot := factSlot(p.ID, domain.FactPersonBirth, p.ID)
 	hasBirth := hasBirthField(p) || namesRecord(birthCitations, p.ID) || placed.has(birthSlot)
 	if hasBirth {
@@ -1345,9 +1350,11 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 		indi.Events = append(indi.Events, birthEvent)
 	}
 
-	// Death event
+	// Death event. Media placed under it alone do not write the DEAT: an
+	// empty DEAT re-imports as death evidence (bareDeath), so they fall back
+	// to the record (placed.leftover).
 	deathSlot := factSlot(p.ID, domain.FactPersonDeath, p.ID)
-	hasDeath := hasDeathField(p) || namesRecord(deathCitations, p.ID) || placed.has(deathSlot)
+	hasDeath := hasDeathField(p) || namesRecord(deathCitations, p.ID)
 	if hasDeath {
 		deathEvent := &gedcom.Event{Type: gedcom.EventDeath, EventTypeDetail: p.DeathTypeDetail, Media: placed.take(deathSlot)}
 		deathEvent.NoteXRefs, deathEvent.InlineNotes = splitNotes(p.DeathNotes, noteJoin)
@@ -1860,9 +1867,11 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 		}
 	}
 
-	// Marriage event
+	// Marriage event. Media placed under it alone do not write the MARR,
+	// which would re-import the family as a marriage; they fall back to the
+	// record (placed.leftover).
 	marriageSlot := factSlot(f.ID, domain.FactFamilyMarriage, f.ID)
-	hasMarriage := hasMarriageField(f) || namesRecord(marriageCitations, f.ID) || placed.has(marriageSlot)
+	hasMarriage := hasMarriageField(f) || namesRecord(marriageCitations, f.ID)
 	if hasMarriage {
 		marriageEvent := &gedcom.Event{Type: gedcom.EventMarriage, EventTypeDetail: f.MarriageTypeDetail, Media: placed.take(marriageSlot)}
 		marriageEvent.NoteXRefs, marriageEvent.InlineNotes = splitNotes(f.MarriageNotes, noteJoin)

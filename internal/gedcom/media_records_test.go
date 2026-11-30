@@ -648,6 +648,9 @@ func TestExport_NestedAndInlineMediaRoundTrip(t *testing.T) {
 // An item placed under a life event or citation the export does not write,
 // as one since deleted, is linked from its owner's record; one placed under
 // the record's birth writes that BIRT even when it holds nothing else (#1753).
+// One under a record death or marriage that holds nothing else is linked from
+// the record too: an empty DEAT would re-import as death evidence, and an
+// empty MARR would make the family a marriage.
 func TestExport_PlacedMediaFallsBackToRecord(t *testing.T) {
 	ctx := context.Background()
 	rs := memory.NewReadModelStore()
@@ -656,13 +659,24 @@ func TestExport_PlacedMediaFallsBackToRecord(t *testing.T) {
 	if err := rs.SavePerson(ctx, domain.MainBranchID, person); err != nil {
 		t.Fatalf("SavePerson: %v", err)
 	}
+	family := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &person.ID, RelationshipType: domain.RelationPartnership, Version: 1, UpdatedAt: now}
+	if err := rs.SaveFamily(ctx, domain.MainBranchID, family); err != nil {
+		t.Fatalf("SaveFamily: %v", err)
+	}
 	gone := uuid.New()
 	for _, m := range []*repository.MediaReadModel{
 		{Title: "Lost event", FactType: domain.FactPersonBurial, FactID: &gone},
 		{Title: "Lost citation", CitationID: &gone},
 		{Title: "Birth", FactType: domain.FactPersonBirth, FactID: &person.ID},
+		{Title: "Death", FactType: domain.FactPersonDeath, FactID: &person.ID},
+		{Title: "Marriage", EntityType: "family", FactType: domain.FactFamilyMarriage, FactID: &family.ID},
 	} {
-		m.ID, m.EntityType, m.EntityID, m.MediaType = uuid.New(), "person", person.ID, domain.MediaPhoto
+		m.ID, m.EntityID, m.MediaType = uuid.New(), person.ID, domain.MediaPhoto
+		if m.EntityType == "family" {
+			m.EntityID = family.ID
+		} else {
+			m.EntityType = "person"
+		}
 		m.Files = []domain.MediaFile{{Path: m.Title + ".jpg", Format: "jpg"}}
 		m.Version, m.CreatedAt, m.UpdatedAt = 1, now, now
 		if err := rs.SaveMedia(ctx, domain.MainBranchID, m); err != nil {
@@ -684,8 +698,13 @@ func TestExport_PlacedMediaFallsBackToRecord(t *testing.T) {
 			birth++
 		}
 	}
-	if record != 2 || birth != 1 {
-		t.Errorf("record links %d, BIRT links %d; want 2 and 1:\n%s", record, birth, buf.String())
+	if record != 3 || birth != 1 || slices.Contains(lines, "1 DEAT") {
+		t.Errorf("record links %d, BIRT links %d; want 3 and 1, and no DEAT:\n%s", record, birth, buf.String())
+	}
+	fam := recordOf(buf.String(), "0 @F1@ FAM")
+	if !slices.ContainsFunc(fam, func(line string) bool { return strings.HasPrefix(line, "1 OBJE @") }) ||
+		slices.Contains(fam, "1 MARR") {
+		t.Errorf("family record wants its link and no MARR:\n%s", strings.Join(fam, "\n"))
 	}
 }
 
