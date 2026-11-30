@@ -1034,6 +1034,42 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /places/suggestions:
+    get:
+      operationId: listPlaceSuggestions
+      x-min-role: editor
+      summary: List pairs of places that may be one place
+      description: |
+        Returns pairs of mainline places whose place matching keys are equal
+        once accents are removed, Unicode compatibility characters are
+        normalized (NFKC) and runs of inner spaces are collapsed
+        ([#1741](https://github.com/cacack/my-family/issues/1741)), such as
+        `Köln, Germany` and `Koln, Germany`, or `New  York, NY` and
+        `New York, NY`. Nothing looser pairs them: abbreviations and spelling
+        differences are not suggested. Each pair says which rules match it.
+        Nothing is joined: accept a pair by joining `place` to `target` with
+        `PUT /places/{id}/alias`, or dismiss it with
+        `POST /places/{id}/dismissals`, after which it is not offered again.
+
+        A place already absorbed by an alias is not paired, and every pair is
+        of two places the caller may see (ADR-009 §10). In each pair the place
+        with fewer records is `place` (ties: the bytewise larger key). Pairs
+        sort by `count`, highest first, then by the target's key and the
+        place's key. Aliases and dismissals are main-only, so this reads the
+        mainline and takes no `?branch=`.
+      tags: [places]
+      responses:
+        '200':
+          description: The suggested pairs, most records first; none when there are none
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaceSuggestionList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   /geocode:
     get:
       operationId: geocodePlace
@@ -1243,6 +1279,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Place'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /places/{id}/dismissals:
+    parameters:
+      - $ref: '#/components/parameters/placeId'
+    post:
+      operationId: dismissPlaceSuggestion
+      x-min-role: editor
+      summary: Say that two places suggested as one are not
+      description: |
+        Records that this place and `other_id` are not one place, so
+        `GET /places/suggestions` does not offer the pair again
+        ([#1741](https://github.com/cacack/my-family/issues/1741)). One
+        `PlaceSuggestionDismissed` event is appended to this place's own
+        stream, which moves its version; no record changes. Dismissing a pair
+        that is already dismissed, in either order, succeeds without change.
+        An unknown place answers 404; an unknown `other_id`, or this place
+        itself, 400; a change to this place made meanwhile, 409. Main-only,
+        like `PUT /places/{id}/alias`, so it takes no `?branch=`.
+      tags: [places]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceDismissalRequest'
+      responses:
+        '204':
+          description: The pair is dismissed
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -10426,6 +10500,74 @@ components:
           type: integer
           format: int64
           description: This place's version as last read (0 before any place event)
+
+    PlaceDismissalRequest:
+      type: object
+      required: [other_id]
+      properties:
+        other_id:
+          type: string
+          format: uuid
+          description: The place this one is not. It must be in use on the mainline.
+
+    PlaceSuggestionList:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaceSuggestion'
+        total:
+          type: integer
+          description: Number of pairs
+
+    PlaceSuggestion:
+      type: object
+      required: [place, target, reasons, count]
+      properties:
+        place:
+          $ref: '#/components/schemas/SuggestedPlace'
+        target:
+          $ref: '#/components/schemas/SuggestedPlace'
+        reasons:
+          type: array
+          minItems: 1
+          description: >-
+            Which rules make the two keys equal: each rule without which they
+            would differ, or, when another rule would do a rule's work too,
+            every rule that changes either key.
+          items:
+            type: string
+            enum: [compatibility, accents, spaces]
+        count:
+          type: integer
+          description: >-
+            The records the two places count together, as `Place.count`
+            counts them: the records that joining the pair affects.
+
+    SuggestedPlace:
+      type: object
+      description: One place of a suggested pair, as `GET /places` lists it.
+      required: [id, key, name, count, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        key:
+          type: string
+          description: The place matching key (ADR-009 §1)
+        name:
+          type: string
+        count:
+          type: integer
+          description: Number of records at or under the place the caller may see
+        version:
+          type: integer
+          format: int64
+          description: >-
+            The place's version, to send with `PUT /places/{id}/alias` when
+            joining `place` to `target`.
 
     PlaceUpdate:
       description: >-

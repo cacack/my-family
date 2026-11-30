@@ -501,6 +501,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/places/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List pairs of places that may be one place
+         * @description Returns pairs of mainline places whose place matching keys are equal
+         *     once accents are removed, Unicode compatibility characters are
+         *     normalized (NFKC) and runs of inner spaces are collapsed
+         *     ([#1741](https://github.com/cacack/my-family/issues/1741)), such as
+         *     `Köln, Germany` and `Koln, Germany`, or `New  York, NY` and
+         *     `New York, NY`. Nothing looser pairs them: abbreviations and spelling
+         *     differences are not suggested. Each pair says which rules match it.
+         *     Nothing is joined: accept a pair by joining `place` to `target` with
+         *     `PUT /places/{id}/alias`, or dismiss it with
+         *     `POST /places/{id}/dismissals`, after which it is not offered again.
+         *
+         *     A place already absorbed by an alias is not paired, and every pair is
+         *     of two places the caller may see (ADR-009 §10). In each pair the place
+         *     with fewer records is `place` (ties: the bytewise larger key). Pairs
+         *     sort by `count`, highest first, then by the target's key and the
+         *     place's key. Aliases and dismissals are main-only, so this reads the
+         *     mainline and takes no `?branch=`.
+         */
+        get: operations["listPlaceSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/geocode": {
         parameters: {
             query?: never;
@@ -621,6 +657,37 @@ export interface paths {
          *     like `PUT /places/{id}/alias`.
          */
         delete: operations["unaliasPlace"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/places/{id}/dismissals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that two places suggested as one are not
+         * @description Records that this place and `other_id` are not one place, so
+         *     `GET /places/suggestions` does not offer the pair again
+         *     ([#1741](https://github.com/cacack/my-family/issues/1741)). One
+         *     `PlaceSuggestionDismissed` event is appended to this place's own
+         *     stream, which moves its version; no record changes. Dismissing a pair
+         *     that is already dismissed, in either order, succeeds without change.
+         *     An unknown place answers 404; an unknown `other_id`, or this place
+         *     itself, 400; a change to this place made meanwhile, 409. Main-only,
+         *     like `PUT /places/{id}/alias`, so it takes no `?branch=`.
+         */
+        post: operations["dismissPlaceSuggestion"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5450,6 +5517,41 @@ export interface components {
              */
             version: number;
         };
+        PlaceDismissalRequest: {
+            /**
+             * Format: uuid
+             * @description The place this one is not. It must be in use on the mainline.
+             */
+            other_id: string;
+        };
+        PlaceSuggestionList: {
+            items: components["schemas"]["PlaceSuggestion"][];
+            /** @description Number of pairs */
+            total: number;
+        };
+        PlaceSuggestion: {
+            place: components["schemas"]["SuggestedPlace"];
+            target: components["schemas"]["SuggestedPlace"];
+            /** @description Which rules make the two keys equal: each rule without which they would differ, or, when another rule would do a rule's work too, every rule that changes either key. */
+            reasons: ("compatibility" | "accents" | "spaces")[];
+            /** @description The records the two places count together, as `Place.count` counts them: the records that joining the pair affects. */
+            count: number;
+        };
+        /** @description One place of a suggested pair, as `GET /places` lists it. */
+        SuggestedPlace: {
+            /** Format: uuid */
+            id: string;
+            /** @description The place matching key (ADR-009 §1) */
+            key: string;
+            name: string;
+            /** @description Number of records at or under the place the caller may see */
+            count: number;
+            /**
+             * Format: int64
+             * @description The place's version, to send with `PUT /places/{id}/alias` when joining `place` to `target`.
+             */
+            version: number;
+        };
         /** @description Partial update. A field left out stays unchanged; a field sent as null is cleared. */
         PlaceUpdate: {
             /**
@@ -9297,6 +9399,28 @@ export interface operations {
             503: components["responses"]["SetupRequired"];
         };
     };
+    listPlaceSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggested pairs, most records first; none when there are none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceSuggestionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
     geocodePlace: {
         parameters: {
             query: {
@@ -9478,6 +9602,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Place"];
                 };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    dismissPlaceSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceDismissalRequest"];
+            };
+        };
+        responses: {
+            /** @description The pair is dismissed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];

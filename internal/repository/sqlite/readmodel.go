@@ -474,6 +474,15 @@ func (s *ReadModelStore) createTables() error {
 			resolved_key TEXT NOT NULL
 		);
 
+		-- Place dismissals (#1741), projected from PlaceSuggestionDismissed:
+		-- two places, by key in order, an editor said are not one place, so
+		-- they are not suggested as one again. Main-only (PL-005).
+		CREATE TABLE IF NOT EXISTS place_dismissals (
+			key TEXT NOT NULL,
+			other_key TEXT NOT NULL,
+			PRIMARY KEY (key, other_key)
+		);
+
 		-- Place forms and external IDs (ADR-009 §2, §8), projected from
 		-- PlaceUpdated: a form per part layout (positional key) of a place's
 		-- texts, and its GEDCOM 7.0 EXIDs in order. Main-only (PL-005).
@@ -5518,6 +5527,35 @@ func (s *ReadModelStore) ReplacePlaceAliases(ctx context.Context, aliases []repo
 		}
 	}
 	return tx.Commit()
+}
+
+// ListPlaceDismissals returns every row of place_dismissals, by key and other
+// key.
+func (s *ReadModelStore) ListPlaceDismissals(ctx context.Context) ([]repository.PlaceDismissalReadModel, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, other_key FROM place_dismissals ORDER BY key, other_key`)
+	if err != nil {
+		return nil, fmt.Errorf("list place dismissals: %w", err)
+	}
+	defer rows.Close()
+	var dismissals []repository.PlaceDismissalReadModel
+	for rows.Next() {
+		var d repository.PlaceDismissalReadModel
+		if err := rows.Scan(&d.Key, &d.OtherKey); err != nil {
+			return nil, fmt.Errorf("scan place dismissal: %w", err)
+		}
+		dismissals = append(dismissals, d)
+	}
+	return dismissals, rows.Err()
+}
+
+// SavePlaceDismissal adds a row to place_dismissals, leaving one already there
+// (main-only, PL-005).
+func (s *ReadModelStore) SavePlaceDismissal(ctx context.Context, d repository.PlaceDismissalReadModel) error {
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO place_dismissals (key, other_key) VALUES (?, ?)
+		ON CONFLICT (key, other_key) DO NOTHING`, d.Key, d.OtherKey); err != nil {
+		return fmt.Errorf("save place dismissal: %w", err)
+	}
+	return nil
 }
 
 // ReplacePlaceForms replaces a place's forms in one transaction (main-only,

@@ -1695,6 +1695,18 @@ func (s *PrivacyStore) ReplacePlaceAliases(ctx context.Context, aliases []reposi
 	return s.inner.ReplacePlaceAliases(ctx, aliases)
 }
 
+// ListPlaceDismissals passes through: it is read only to leave dismissed
+// pairs out of the place suggestions, which pair only places ListPlaces shows
+// the principal (ADR-009 §10). No read returns its rows.
+func (s *PrivacyStore) ListPlaceDismissals(ctx context.Context) ([]repository.PlaceDismissalReadModel, error) {
+	return s.inner.ListPlaceDismissals(ctx)
+}
+
+// SavePlaceDismissal is a projection write and passes through.
+func (s *PrivacyStore) SavePlaceDismissal(ctx context.Context, d repository.PlaceDismissalReadModel) error {
+	return s.inner.SavePlaceDismissal(ctx, d)
+}
+
 // SavePlaceFacts is a projection write and passes through.
 func (s *PrivacyStore) SavePlaceFacts(ctx context.Context, facts *repository.PlaceFactsReadModel) error {
 	return s.inner.SavePlaceFacts(ctx, facts)

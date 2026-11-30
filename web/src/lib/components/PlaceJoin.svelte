@@ -7,7 +7,8 @@
 	 * their spelling and read the other place's facts.
 	 *
 	 * A viewer is not offered it. On a research branch it is withdrawn, since
-	 * aliases are main-only and every branch reads them.
+	 * aliases are main-only and every branch reads them. `onchange` is called
+	 * after a join or a separation.
 	 */
 	import { onMount } from 'svelte';
 	import { api, type Place, type PlaceAliasEntry } from '#lib/api/client.js';
@@ -17,6 +18,12 @@
 	import PlaceCoordinates from '#lib/components/PlaceCoordinates.svelte';
 	import LoadingState from '#lib/components/LoadingState.svelte';
 	import ErrorState from '#lib/components/ErrorState.svelte';
+
+	interface Props {
+		onchange?: () => void;
+	}
+
+	let { onchange }: Props = $props();
 
 	/** The most places one picker lists; typing narrows it. */
 	const SHOWN = 50;
@@ -93,6 +100,7 @@
 		try {
 			notice = await action();
 			await load();
+			onchange?.();
 		} catch (e) {
 			error = (e as { message?: string }).message || 'The change failed.';
 		} finally {

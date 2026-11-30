@@ -71,6 +71,8 @@ var (
 		"GET /api/v1/export/estimate",
 		// A lookup sends the place name to an outside service (#1562).
 		"GET /api/v1/geocode",
+		// Suggestions are offered to whoever may act on them (#1741).
+		"GET /api/v1/places/suggestions",
 	)
 	// Posts that change nothing in the tree, and a user's own account.
 	viewerWrites = routeSet(

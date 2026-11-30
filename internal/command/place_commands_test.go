@@ -15,7 +15,7 @@ import (
 
 // placeEventTypes are every place event type (ADR-009 §2). PL-005 holds them
 // all main-only.
-var placeEventTypes = []string{"PlaceUpdated", "PlaceAliased", "PlaceUnaliased"}
+var placeEventTypes = []string{"PlaceUpdated", "PlaceAliased", "PlaceUnaliased", "PlaceSuggestionDismissed"}
 
 // TestUpdatePlace_OneEventOnThePlaceStream shows that setting a place's pair
 // appends exactly one event, on the place's own stream, and none on any
@@ -169,6 +169,10 @@ func TestPlaceEvents_MainOnly(t *testing.T) {
 	if !errors.Is(err, command.ErrEventTypeNotBranchAware) {
 		t.Errorf("AliasPlace on a branch error = %v, want ErrEventTypeNotBranchAware", err)
 	}
+	err = onBranch.DismissPlaceSuggestion(ctx, command.DismissPlaceSuggestionInput{ID: repository.PlaceID("boston,ma"), OtherID: repository.PlaceID("ma")})
+	if !errors.Is(err, command.ErrEventTypeNotBranchAware) {
+		t.Errorf("DismissPlaceSuggestion on a branch error = %v, want ErrEventTypeNotBranchAware", err)
+	}
 	if after, _ := f.eventStore.ReadAll(ctx, 0, 1000); len(after) != len(before) {
 		t.Errorf("log grew from %d to %d events, want nothing appended", len(before), len(after))
 	}
@@ -236,6 +240,60 @@ func TestAliasPlace_OneEventOnTheAbsorbedStream(t *testing.T) {
 	}
 	if aliases, _ := f.readStore.ListPlaceAliases(ctx); len(aliases) != 0 {
 		t.Errorf("place_aliases after UnaliasPlace = %+v, want none", aliases)
+	}
+}
+
+// TestDismissPlaceSuggestion appends one PlaceSuggestionDismissed to the
+// place's stream, naming the other place; dismissing the pair again, in
+// either order, appends nothing; and the command's checks append nothing
+// (#1741).
+func TestDismissPlaceSuggestion(t *testing.T) {
+	f := newBranchFixture()
+	ctx := context.Background()
+	for _, place := range []string{"Köln, Germany", "Koln, Germany"} {
+		if _, err := f.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Ann", BirthPlace: place}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	koln, kolnAccent := repository.PlaceID("koln,germany"), repository.PlaceID("köln,germany")
+	before, _ := f.eventStore.ReadAll(ctx, 0, 1000)
+
+	if err := f.handler.DismissPlaceSuggestion(ctx, command.DismissPlaceSuggestionInput{ID: kolnAccent, OtherID: koln}); err != nil {
+		t.Fatalf("DismissPlaceSuggestion: %v", err)
+	}
+	after, _ := f.eventStore.ReadAll(ctx, 0, 1000)
+	added := after[len(before):]
+	if len(added) != 1 || added[0].EventType != "PlaceSuggestionDismissed" || added[0].StreamID != kolnAccent || added[0].StreamType != "Place" {
+		t.Fatalf("appended %+v, want one PlaceSuggestionDismissed on Köln's stream", added)
+	}
+	event, err := added[0].DecodeEvent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := event.(domain.PlaceSuggestionDismissed); e.Key != "köln,germany" || e.Text != "Köln, Germany" ||
+		e.OtherID != koln || e.OtherKey != "koln,germany" || e.OtherText != "Koln, Germany" {
+		t.Errorf("event = %+v", e)
+	}
+	if facts, _ := f.readStore.GetPlaceFacts(ctx, kolnAccent); facts == nil || facts.Version != 1 {
+		t.Errorf("Köln's facts = %+v, want version 1", facts)
+	}
+
+	for name, tc := range map[string]struct {
+		input command.DismissPlaceSuggestionInput
+		want  error
+	}{
+		"again":              {command.DismissPlaceSuggestionInput{ID: kolnAccent, OtherID: koln}, nil},
+		"again, other order": {command.DismissPlaceSuggestionInput{ID: koln, OtherID: kolnAccent}, nil},
+		"the place itself":   {command.DismissPlaceSuggestionInput{ID: koln, OtherID: koln}, command.ErrInvalidInput},
+		"unknown other":      {command.DismissPlaceSuggestionInput{ID: koln, OtherID: uuid.New()}, command.ErrInvalidInput},
+		"unknown place":      {command.DismissPlaceSuggestionInput{ID: uuid.New(), OtherID: koln}, command.ErrPlaceNotFound},
+	} {
+		if err := f.handler.DismissPlaceSuggestion(ctx, tc.input); !errors.Is(err, tc.want) {
+			t.Errorf("%s: error = %v, want %v", name, err, tc.want)
+		}
+	}
+	if final, _ := f.eventStore.ReadAll(ctx, 0, 1000); len(final) != len(after) {
+		t.Errorf("log grew from %d to %d events, want nothing more appended", len(after), len(final))
 	}
 }
 

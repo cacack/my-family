@@ -173,6 +173,9 @@ var historyEventCatalog = map[string]historyEventClass{
 	// An alias is a fact about the absorbed place, on its own stream (ADR-009 §3).
 	"PlaceAliased":   mapped(entityTypePlace, actionUpdated),
 	"PlaceUnaliased": mapped(entityTypePlace, actionUpdated),
+	// A dismissed suggestion (#1741) is a fact about the place on whose
+	// stream it is appended: it is not the other place.
+	"PlaceSuggestionDismissed": mapped(entityTypePlace, actionUpdated),
 	// A brick wall (#802) is a claim about the person, on the person's stream.
 	"BrickWallSet":      mapped(entityTypePerson, actionUpdated),
 	"BrickWallResolved": mapped(entityTypePerson, actionUpdated),

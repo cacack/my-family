@@ -475,6 +475,22 @@ func (s *BrowseService) ListUnmappedPlaces(ctx context.Context, branchID domain.
 	return s.readStore.ListUnmappedPlaces(ctx, branchID, repository.Privacy{})
 }
 
+// ListPlaceSuggestions returns the pairs of mainline places that may be one
+// place (#1741): repository.PlaceSuggestions over the places the principal
+// may see, leaving out the dismissed pairs. Aliases and dismissals are
+// main-only, so it reads the mainline.
+func (s *BrowseService) ListPlaceSuggestions(ctx context.Context) ([]repository.PlaceSuggestion, error) {
+	places, err := s.readStore.ListPlaces(ctx, domain.MainBranchID, repository.Privacy{})
+	if err != nil {
+		return nil, err
+	}
+	dismissals, err := s.readStore.ListPlaceDismissals(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return repository.PlaceSuggestions(places, dismissals), nil
+}
+
 // GetPlace returns the place in use with ID id within the branch overlay, or
 // nil when there is none. It reads ListPlaces, which holds every place the
 // place browser shows. A place no visible record resolves to or sits beneath

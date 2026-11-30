@@ -430,6 +430,12 @@ func (m *mockReadModelStore) ListPlaceAliases(ctx context.Context) ([]repository
 func (m *mockReadModelStore) ReplacePlaceAliases(ctx context.Context, _ []repository.PlaceAliasReadModel) error {
 	return nil
 }
+func (m *mockReadModelStore) ListPlaceDismissals(ctx context.Context) ([]repository.PlaceDismissalReadModel, error) {
+	return nil, nil
+}
+func (m *mockReadModelStore) SavePlaceDismissal(ctx context.Context, _ repository.PlaceDismissalReadModel) error {
+	return nil
+}
 func (m *mockReadModelStore) ReplacePlaceForms(ctx context.Context, _ uuid.UUID, _ []repository.PlaceFormReadModel) error {
 	return nil
 }
