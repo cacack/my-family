@@ -53,6 +53,28 @@ func TestMedia_Validate(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name:    "valid media under an event",
+			media:   &Media{ID: uuid.New(), Title: "T", EntityType: "person", EntityID: entityID, FactType: FactPersonBirth, FactID: &entityID},
+			wantErr: false,
+		},
+		{
+			name:    "valid media under a citation",
+			media:   &Media{ID: uuid.New(), Title: "T", EntityType: "person", EntityID: entityID, CitationID: &entityID},
+			wantErr: false,
+		},
+		{
+			name:    "fact id without fact type",
+			media:   &Media{ID: uuid.New(), Title: "T", EntityType: "person", EntityID: entityID, FactID: &entityID},
+			wantErr: true,
+			errMsg:  "fact_id",
+		},
+		{
+			name:    "under an event and a citation",
+			media:   &Media{ID: uuid.New(), Title: "T", EntityType: "person", EntityID: entityID, FactType: FactPersonBirth, FactID: &entityID, CitationID: &entityID},
+			wantErr: true,
+			errMsg:  "citation_id",
+		},
+		{
 			name:    "empty title",
 			media:   &Media{ID: uuid.New(), EntityType: "person", EntityID: entityID},
 			wantErr: true,
