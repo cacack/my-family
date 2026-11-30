@@ -9,8 +9,9 @@ var ReadModelTables = readModelTables
 // CleanupDeletes exposes the session and audit cleanup deletes, by table, so
 // a test can pin that an index serves each (#1433).
 var CleanupDeletes = map[string]string{
-	"sessions":   deleteExpiredSessionsSQL,
-	"auth_audit": deleteOldAuthAuditSQL,
+	"sessions":      deleteExpiredSessionsSQL,
+	"auth_audit":    deleteOldAuthAuditSQL,
+	"geocode_cache": deleteOldGeocodeAnswersSQL,
 }
 
 // TreeTables exposes the tables EmptyTree clears to the external tests.

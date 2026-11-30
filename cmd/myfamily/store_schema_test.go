@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,7 +43,7 @@ func TestCommands_RefuseNewerStoreSchema(t *testing.T) {
 			if !errors.Is(err, repository.ErrStoreSchemaNewer) {
 				t.Fatalf("err = %v, want ErrStoreSchemaNewer", err)
 			}
-			for _, want := range []string{"version 99", "up to 1"} {
+			for _, want := range []string{"version 99", fmt.Sprintf("up to %d", len(sqlite.StoreMigrations()))} {
 				if !strings.Contains(err.Error(), want) {
 					t.Errorf("error %q does not say %q", err, want)
 				}

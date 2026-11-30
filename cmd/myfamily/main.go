@@ -201,7 +201,11 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 
 	if cfg.GeocoderEnabled {
 		provider := geocode.NewNominatim(cfg.GeocoderURL, cfg.GeocoderContact, version, nil)
-		serverOpts = append(serverOpts, api.WithGeocoder(geocode.NewLookup(provider)))
+		var lookupOpts []geocode.Option
+		if stores.GeocodeCache != nil {
+			lookupOpts = append(lookupOpts, geocode.WithStore(stores.GeocodeCache))
+		}
+		serverOpts = append(serverOpts, api.WithGeocoder(geocode.NewLookup(provider, lookupOpts...)))
 		logger.Printf("Geocoder enabled: place names looked up are sent to %s", cfg.GeocoderURL)
 	}
 

@@ -516,11 +516,15 @@ export interface paths {
          *     server sets `GEOCODER_ENABLED`, because it sends the place name to an
          *     outside service; `GET /config` reports `geocoder_enabled`. The request
          *     to the provider carries the place name and nothing else from the tree.
-         *     Nothing is written: set a place's pair with `PUT /places/{id}`.
+         *     Nothing in the tree is written: set a place's pair with
+         *     `PUT /places/{id}`.
          *
-         *     A name is sent once per server process: a repeat, compared ignoring
-         *     case and runs of spaces, is answered from an in-memory cache, an empty
-         *     answer included. Outbound requests are spaced at no more than one per
+         *     A name is sent once while its answer is kept: a repeat, compared
+         *     ignoring case and runs of spaces, is answered from the cache, an empty
+         *     answer included. The cache is in the database, where an answer is kept
+         *     for 90 days across restarts
+         *     ([#1874](https://github.com/cacack/my-family/issues/1874)); in demo
+         *     mode it is in memory for the run. Outbound requests are spaced at no more than one per
          *     second, so a lookup may wait behind others; one that cannot be answered
          *     within 10 seconds, waiting included, answers 504.
          *

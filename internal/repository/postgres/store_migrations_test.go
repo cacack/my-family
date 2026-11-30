@@ -20,11 +20,21 @@ import (
 	"github.com/cacack/my-family/internal/testutil/pgtest"
 )
 
-// migratorWith returns a migrator of db whose list is the real one plus extra,
+// baselineMigrator returns a migrator of db whose list is the real one's
+// first migration, the baseline. The runner's tests run on it, so a migration
+// added later does not change what they pin; each later migration has its own
+// test.
+func baselineMigrator(db *sql.DB) *repository.StoreMigrator {
+	m := pgstore.NewStoreMigrator(db)
+	m.Migrations = m.Migrations[:1]
+	return m
+}
+
+// migratorWith returns a migrator of db whose list is the baseline plus extra,
 // logging into the returned buffer.
 func migratorWith(db *sql.DB, extra ...repository.StoreMigration) (*repository.StoreMigrator, *bytes.Buffer) {
 	var logs bytes.Buffer
-	m := pgstore.NewStoreMigrator(db)
+	m := baselineMigrator(db)
 	m.Migrations = append(m.Migrations, extra...)
 	m.Logger = slog.New(slog.NewTextHandler(&logs, nil))
 	return m, &logs
@@ -126,8 +136,12 @@ func seedUnstampedDatabase(t *testing.T, db *sql.DB) {
 	if err := settings.SetHomePerson(ctx, repository.SiteWide, personID); err != nil {
 		t.Fatalf("set home person: %v", err)
 	}
+	// That release had neither the stamp nor the later migrations' tables.
 	if _, err := db.Exec(`DROP TABLE store_schema`); err != nil {
 		t.Fatalf("drop stamp: %v", err)
+	}
+	if _, err := db.Exec(`DROP TABLE geocode_cache`); err != nil {
+		t.Fatalf("drop geocode_cache: %v", err)
 	}
 }
 
@@ -174,7 +188,7 @@ func TestStoreMigrations_AppliesLaterMigrationsOnceInOrder(t *testing.T) {
 	ctx := context.Background()
 	db, cleanup := setupPostgres(t)
 	defer cleanup()
-	if err := pgstore.NewStoreMigrator(db).Run(ctx); err != nil {
+	if err := baselineMigrator(db).Run(ctx); err != nil {
 		t.Fatalf("baseline: %v", err)
 	}
 	if _, err := db.Exec(`INSERT INTO site_settings (key, value) VALUES ('k', 'v')`); err != nil {
@@ -268,13 +282,13 @@ func TestStoreMigrations_RefusesNewerDatabase(t *testing.T) {
 	ctx := context.Background()
 	db, cleanup := setupPostgres(t)
 	defer cleanup()
-	if err := pgstore.NewStoreMigrator(db).Run(ctx); err != nil {
+	if err := baselineMigrator(db).Run(ctx); err != nil {
 		t.Fatalf("baseline: %v", err)
 	}
 	if _, err := db.Exec(`UPDATE store_schema SET version = 7, name = 'from_the_future'`); err != nil {
 		t.Fatalf("stamp: %v", err)
 	}
-	m := pgstore.NewStoreMigrator(db)
+	m := baselineMigrator(db)
 	for name, run := range map[string]func(context.Context) error{"Check": m.Check, "Run": m.Run} {
 		err := run(ctx)
 		if !errors.Is(err, repository.ErrStoreSchemaNewer) {
@@ -297,7 +311,7 @@ func TestStoreMigrations_NoStampTableIsVersionZero(t *testing.T) {
 	}
 	db, cleanup := setupPostgres(t)
 	defer cleanup()
-	if err := pgstore.NewStoreMigrator(db).Check(context.Background()); err != nil {
+	if err := baselineMigrator(db).Check(context.Background()); err != nil {
 		t.Fatalf("Check on an empty database: %v", err)
 	}
 	if tableExists(t, db, "store_schema") {
@@ -359,7 +373,7 @@ func TestStoreMigrations_ReadsStampOfCurrentSchemaOnly(t *testing.T) {
 	if _, err := db.Exec(`CREATE SCHEMA other; SET search_path = other`); err != nil {
 		t.Fatalf("set up other: %v", err)
 	}
-	if err := pgstore.NewStoreMigrator(db).Run(ctx); err != nil {
+	if err := baselineMigrator(db).Run(ctx); err != nil {
 		t.Fatalf("migrate other: %v", err)
 	}
 
@@ -378,7 +392,45 @@ func TestStoreMigrations_ReadsStampOfCurrentSchemaOnly(t *testing.T) {
 	if _, err := db.Exec(`UPDATE other.store_schema SET version = 99; CREATE SCHEMA fresh; SET search_path = fresh, other`); err != nil {
 		t.Fatalf("stamp other newer: %v", err)
 	}
-	if err := pgstore.NewStoreMigrator(db).Check(ctx); err != nil {
+	if err := baselineMigrator(db).Check(ctx); err != nil {
 		t.Errorf("Check of unstamped fresh beside a newer other: %v", err)
+	}
+}
+
+// TestStoreMigrations_GeocodeCache runs migration 2 against a database at the
+// baseline (DB-010): it adds the empty geocode_cache table and changes nothing
+// else.
+func TestStoreMigrations_GeocodeCache(t *testing.T) {
+	ctx := context.Background()
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	db, cleanup := setupPostgres(t)
+	defer cleanup()
+	seedUnstampedDatabase(t, db)
+	if err := baselineMigrator(db).Run(ctx); err != nil {
+		t.Fatalf("baseline: %v", err)
+	}
+	before := dumpDatabase(t, db)
+
+	m := pgstore.NewStoreMigrator(db)
+	if err := m.Run(ctx); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if v, name := readStamp(t, db); v != 2 || name != "geocode_cache" {
+		t.Errorf("stamp = %d %q, want 2 geocode_cache", v, name)
+	}
+	var rows int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM geocode_cache`).Scan(&rows); err != nil || rows != 0 {
+		t.Errorf("geocode_cache rows = %d, %v; want an empty table", rows, err)
+	}
+	if _, err := db.Exec(`INSERT INTO geocode_cache (query_key, answer, stored_at) VALUES ($1, $2, $3)`, "boston", "[]", time.Now()); err != nil {
+		t.Errorf("insert into geocode_cache: %v", err)
+	}
+	if _, err := db.Exec(`DROP TABLE geocode_cache`); err != nil {
+		t.Fatalf("drop geocode_cache: %v", err)
+	}
+	if after := dumpDatabase(t, db); after != before {
+		t.Errorf("the migration changed more than geocode_cache:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }
