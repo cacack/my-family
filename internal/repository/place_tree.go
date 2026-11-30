@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/cacack/gedcom-go/v3/gedcom"
 	"github.com/google/uuid"
 )
 
@@ -168,6 +169,7 @@ type placeNode struct {
 	count    int      // people with a place that resolves to it or to a place beneath it
 	name     string
 	fullName string
+	label    string // the jurisdiction label of its level, "" for none
 }
 
 // BuildPlaceTree walks parents over the places the people's birth and death
@@ -178,8 +180,10 @@ type placeNode struct {
 // place is shown by its display name when facts set one, otherwise by its
 // most-used spelling (ties broken bytewise, each birth and death a use), or
 // its key when no use spells it; at its level it shows that name's first part.
-// The parents are those of PlaceParents.Above, as on the list of places.
-func BuildPlaceTree(people []PersonPlaces, facts []PlaceFactsReadModel, aliases PlaceAliases) *PlaceTree {
+// The parents are those of PlaceParents.Above, as on the list of places. Each
+// place's jurisdiction label is placeLabel's over its forms and those of the
+// places aliased to it, forms being keyed by place ID.
+func BuildPlaceTree(people []PersonPlaces, facts []PlaceFactsReadModel, aliases PlaceAliases, forms map[uuid.UUID][]PlaceFormReadModel) *PlaceTree {
 	parents := PlaceParentsByKey(facts)
 	t := &PlaceTree{nodes: make(map[string]*placeNode), ids: make(map[uuid.UUID]string)}
 	spellings := make(map[string]map[string]int)
@@ -214,7 +218,16 @@ func BuildPlaceTree(people []PersonPlaces, facts []PlaceFactsReadModel, aliases 
 	}
 
 	factsByKey := PlaceFactsByKey(facts)
+	absorbed := make(map[string][]string)
+	for key, target := range aliases {
+		absorbed[target] = append(absorbed[target], key)
+	}
 	for key, n := range t.nodes {
+		var placeForms []PlaceFormReadModel
+		for _, k := range append([]string{key}, absorbed[key]...) {
+			placeForms = append(placeForms, forms[PlaceID(k)]...)
+		}
+		n.label = placeLabel(placeForms)
 		t.ids[PlaceID(key)] = key
 		n.fullName = mostUsed(spellings[key])
 		if len(spellings[key]) == 0 {
@@ -238,6 +251,27 @@ func BuildPlaceTree(people []PersonPlaces, facts []PlaceFactsReadModel, aliases 
 		}
 	}
 	return t
+}
+
+// placeLabel is the jurisdiction label of a place's level (ADR-009 §4) given
+// its forms: the label gedcom-go pairs with the first non-empty part of each
+// form's part layout, that part being the place's own level. A form whose
+// label count differs from its part count labels nothing. The label is ""
+// when no form labels the level or when two forms label it differently.
+func placeLabel(forms []PlaceFormReadModel) string {
+	label := ""
+	for _, f := range forms {
+		parts := (&gedcom.PlaceDetail{Name: f.PositionalKey, Form: f.Form}).Parts("")
+		i := slices.IndexFunc(parts.Parts, func(p gedcom.PlacePart) bool { return p.Name != "" })
+		if i < 0 || parts.Parts[i].Label == "" {
+			continue
+		}
+		if label != "" && label != parts.Parts[i].Label {
+			return ""
+		}
+		label = parts.Parts[i].Label
+	}
+	return label
 }
 
 // addSpellings counts count uses of text, whose key is key, as the spelling of
@@ -335,5 +369,5 @@ func (t *PlaceTree) KeysUnder(id uuid.UUID) []string {
 // entry is the browser entry of the place with key.
 func (t *PlaceTree) entry(key string) PlaceEntry {
 	n := t.nodes[key]
-	return PlaceEntry{ID: PlaceID(key), Name: n.name, FullName: n.fullName, Count: n.count, HasChildren: len(n.children) > 0}
+	return PlaceEntry{ID: PlaceID(key), Name: n.name, FullName: n.fullName, Label: n.label, Count: n.count, HasChildren: len(n.children) > 0}
 }

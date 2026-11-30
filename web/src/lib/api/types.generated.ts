@@ -501,6 +501,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/places/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List pairs of places that may be one place
+         * @description Returns pairs of mainline places whose place matching keys are equal
+         *     once accents are removed, Unicode compatibility characters are
+         *     normalized (NFKC) and runs of inner spaces are collapsed
+         *     ([#1741](https://github.com/cacack/my-family/issues/1741)), such as
+         *     `Köln, Germany` and `Koln, Germany`, or `New  York, NY` and
+         *     `New York, NY`. Nothing looser pairs them: abbreviations and spelling
+         *     differences are not suggested. Each pair says which rules match it.
+         *     Nothing is joined: accept a pair by joining `place` to `target` with
+         *     `PUT /places/{id}/alias`, or dismiss it with
+         *     `POST /places/{id}/dismissals`, after which it is not offered again.
+         *
+         *     A place already absorbed by an alias is not paired, and every pair is
+         *     of two places the caller may see (ADR-009 §10). In each pair the place
+         *     with fewer records is `place` (ties: the bytewise larger key). Pairs
+         *     sort by `count`, highest first, then by the target's key and the
+         *     place's key. Aliases and dismissals are main-only, so this reads the
+         *     mainline and takes no `?branch=`.
+         */
+        get: operations["listPlaceSuggestions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/geocode": {
         parameters: {
             query?: never;
@@ -516,11 +552,15 @@ export interface paths {
          *     server sets `GEOCODER_ENABLED`, because it sends the place name to an
          *     outside service; `GET /config` reports `geocoder_enabled`. The request
          *     to the provider carries the place name and nothing else from the tree.
-         *     Nothing is written: set a place's pair with `PUT /places/{id}`.
+         *     Nothing in the tree is written: set a place's pair with
+         *     `PUT /places/{id}`.
          *
-         *     A name is sent once per server process: a repeat, compared ignoring
-         *     case and runs of spaces, is answered from an in-memory cache, an empty
-         *     answer included. Outbound requests are spaced at no more than one per
+         *     A name is sent once while its answer is kept: a repeat, compared
+         *     ignoring case and runs of spaces, is answered from the cache, an empty
+         *     answer included. The cache is in the database, where an answer is kept
+         *     for 90 days across restarts
+         *     ([#1874](https://github.com/cacack/my-family/issues/1874)); in demo
+         *     mode it is in memory for the run. Outbound requests are spaced at no more than one per
          *     second, so a lookup may wait behind others; one that cannot be answered
          *     within 10 seconds, waiting included, answers 504.
          *
@@ -617,6 +657,37 @@ export interface paths {
          *     like `PUT /places/{id}/alias`.
          */
         delete: operations["unaliasPlace"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/places/{id}/dismissals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that two places suggested as one are not
+         * @description Records that this place and `other_id` are not one place, so
+         *     `GET /places/suggestions` does not offer the pair again
+         *     ([#1741](https://github.com/cacack/my-family/issues/1741)). One
+         *     `PlaceSuggestionDismissed` event is appended to this place's own
+         *     stream, which moves its version; no record changes. Dismissing a pair
+         *     that is already dismissed, in either order, succeeds without change.
+         *     An unknown place answers 404; an unknown `other_id`, or this place
+         *     itself, 400; a change to this place made meanwhile, 409. Main-only,
+         *     like `PUT /places/{id}/alias`, so it takes no `?branch=`.
+         */
+        post: operations["dismissPlaceSuggestion"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5382,6 +5453,8 @@ export interface components {
             name: string;
             /** @description The place's display name when one is set, otherwise its most-used spelling, or its key when no record spells it */
             full_name: string;
+            /** @description The jurisdiction label of the place's level, such as "County", from a PLAC.FORM recorded for the place or a place aliased to it, paired with the part layout it was recorded for. Absent when no form labels the level, or when two forms label it differently; a form whose label count does not match the place's parts is ignored, so absence does not mean the file had no FORM. Never inferred from position alone. */
+            label?: string;
             /** @description Number of people whose birth or death place resolves to this place or to a place beneath it, each counted once: the `total` of `GET /browse/places/{id}/persons` for this place. Spellings whose place matching key is the same (differing only in letter case, spacing around commas or empty parts) are one place, and so are spellings joined by an alias. Beneath follows explicit parents, as `Place.count` from `GET /places` does. This is a count of people, not of uses like `Place.count`, which counts every birth, death, marriage, life event and attribute place use. */
             count: number;
             /** @description Whether this place has sub-locations */
@@ -5443,6 +5516,41 @@ export interface components {
             /**
              * Format: int64
              * @description This place's version as last read (0 before any place event)
+             */
+            version: number;
+        };
+        PlaceDismissalRequest: {
+            /**
+             * Format: uuid
+             * @description The place this one is not. It must be in use on the mainline.
+             */
+            other_id: string;
+        };
+        PlaceSuggestionList: {
+            items: components["schemas"]["PlaceSuggestion"][];
+            /** @description Number of pairs */
+            total: number;
+        };
+        PlaceSuggestion: {
+            place: components["schemas"]["SuggestedPlace"];
+            target: components["schemas"]["SuggestedPlace"];
+            /** @description Which rules make the two keys equal: each rule without which they would differ, or, when another rule would do a rule's work too, every rule that changes either key. */
+            reasons: ("compatibility" | "accents" | "spaces")[];
+            /** @description The records the two places count together, as `Place.count` counts them: the records that joining the pair affects. */
+            count: number;
+        };
+        /** @description One place of a suggested pair, as `GET /places` lists it. */
+        SuggestedPlace: {
+            /** Format: uuid */
+            id: string;
+            /** @description The place matching key (ADR-009 §1) */
+            key: string;
+            name: string;
+            /** @description Number of records at or under the place the caller may see */
+            count: number;
+            /**
+             * Format: int64
+             * @description The place's version, to send with `PUT /places/{id}/alias` when joining `place` to `target`.
              */
             version: number;
         };
@@ -9293,6 +9401,28 @@ export interface operations {
             503: components["responses"]["SetupRequired"];
         };
     };
+    listPlaceSuggestions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The suggested pairs, most records first; none when there are none */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlaceSuggestionList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
     geocodePlace: {
         parameters: {
             query: {
@@ -9474,6 +9604,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Place"];
                 };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    dismissPlaceSuggestion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Place UUID, derived from the place matching key (ADR-009 §2) */
+                id: components["parameters"]["placeId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlaceDismissalRequest"];
+            };
+        };
+        responses: {
+            /** @description The pair is dismissed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];

@@ -123,7 +123,7 @@ Every table a backend creates falls in one of these groups. The read-model table
 | Table | Rebuilt from the log | In the archive |
 |---|---|---|
 | `events`, `streams` | They are the log | **Carried**, as the log |
-| Every read-model table: `persons`, `families`, `family_children`, `pedigree_edges`, `person_names`, `person_external_ids`, `family_external_ids`, `life_events`, `attributes`, `associations`, `sources`, `source_external_ids`, `citations`, `citation_external_ids`, `notes`, `media`, `evidence_analyses`, `evidence_conflicts`, `research_logs`, `proof_summaries`, `duplicate_dismissals`, `submitters`, `repositories`, `repository_external_ids`, `lds_ordinances`, `places`, `place_aliases`, `place_forms`, `place_external_ids`, `projection_failures` | Yes, by the replay | Left out |
+| Every read-model table: `persons`, `families`, `family_children`, `pedigree_edges`, `person_names`, `person_external_ids`, `family_external_ids`, `life_events`, `attributes`, `associations`, `sources`, `source_external_ids`, `citations`, `citation_external_ids`, `notes`, `media`, `evidence_analyses`, `evidence_conflicts`, `research_logs`, `proof_summaries`, `duplicate_dismissals`, `submitters`, `repositories`, `repository_external_ids`, `lds_ordinances`, `places`, `place_aliases`, `place_dismissals`, `place_forms`, `place_external_ids`, `projection_failures` | Yes, by the replay | Left out |
 | `branches` (branch registry) | Yes, from the branch lifecycle events | Left out |
 | `snapshots` (snapshot registry) | Yes, from `SnapshotCreated`/`SnapshotDeleted` | Left out |
 | `users` | No | **Carried**, with the argon2id password hashes |
@@ -136,6 +136,7 @@ Every table a backend creates falls in one of these groups. The read-model table
 | `sessions` | No | Left out: everyone signs in again after a restore |
 | `password_resets` | No | Left out: a pending reset link must be issued again |
 | `invites` | No | Left out: a pending invite must be sent again |
+| `geocode_cache` ([#1874](https://github.com/cacack/my-family/issues/1874)) | No | Left out: a cache of the geocoder's answers, which lookups fill again |
 | `rebuild_state` | Bookkeeping | Left out; the restore's replay writes and clears it |
 | `read_model_schema` | Bookkeeping | Left out; the restore's replay stamps it (ADR-006) |
 | `store_schema`, the migration version stamp of ADR-011 ([#1803](https://github.com/cacack/my-family/issues/1803), [#1816](https://github.com/cacack/my-family/issues/1816)) | Bookkeeping | Left out; restore stamps the binary's version |

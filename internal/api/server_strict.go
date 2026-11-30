@@ -218,7 +218,7 @@ func (ss *StrictServer) BrowsePlaces(ctx context.Context, request BrowsePlacesRe
 func convertPlaceEntriesToGenerated(entries []query.PlaceEntry) []PlaceEntry {
 	items := make([]PlaceEntry, len(entries))
 	for i, e := range entries {
-		items[i] = PlaceEntry{Id: e.ID, Name: e.Name, FullName: e.FullName, Count: e.Count, HasChildren: e.HasChildren}
+		items[i] = PlaceEntry{Id: e.ID, Name: e.Name, FullName: e.FullName, Label: strPtr(e.Label), Count: e.Count, HasChildren: e.HasChildren}
 	}
 	return items
 }
@@ -474,6 +474,43 @@ func (ss *StrictServer) ListUnmappedPlaces(ctx context.Context, request ListUnma
 		items[i] = UnmappedPlace{Id: p.ID, Key: p.Key, Name: p.Name, Spelling: p.Spelling, Count: p.Count, Version: p.Version, Suggestions: suggestions}
 	}
 	return ListUnmappedPlaces200JSONResponse{Items: items, Total: len(items)}, nil
+}
+
+// ListPlaceSuggestions implements StrictServerInterface. Aliases and
+// dismissals are main-only, so it reads the mainline.
+func (ss *StrictServer) ListPlaceSuggestions(ctx context.Context, _ ListPlaceSuggestionsRequestObject) (ListPlaceSuggestionsResponseObject, error) {
+	suggestions, err := ss.server.browseService.ListPlaceSuggestions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	side := func(p repository.PlaceReadModel) SuggestedPlace {
+		return SuggestedPlace{Id: p.ID, Key: p.Key, Name: p.Name, Count: p.Count, Version: p.Version}
+	}
+	items := make([]PlaceSuggestion, len(suggestions))
+	for i, s := range suggestions {
+		reasons := make([]PlaceSuggestionReasons, len(s.Reasons))
+		for j, r := range s.Reasons {
+			reasons[j] = PlaceSuggestionReasons(r)
+		}
+		items[i] = PlaceSuggestion{Place: side(s.Place), Target: side(s.Target), Reasons: reasons, Count: s.Count}
+	}
+	return ListPlaceSuggestions200JSONResponse{Items: items, Total: len(items)}, nil
+}
+
+// DismissPlaceSuggestion implements StrictServerInterface. Like AliasPlace,
+// it writes the mainline.
+func (ss *StrictServer) DismissPlaceSuggestion(ctx context.Context, request DismissPlaceSuggestionRequestObject) (DismissPlaceSuggestionResponseObject, error) {
+	err := ss.server.commandHandler.DismissPlaceSuggestion(ctx, command.DismissPlaceSuggestionInput{ID: request.Id, OtherID: request.Body.OtherId})
+	if errors.Is(err, command.ErrPlaceNotFound) {
+		return DismissPlaceSuggestion404JSONResponse{NotFoundJSONResponse{Code: "not_found", Message: "Place not found"}}, nil
+	}
+	if errors.Is(err, repository.ErrConcurrencyConflict) {
+		return DismissPlaceSuggestion409JSONResponse{ConflictJSONResponse{Code: CodeVersionConflict, Message: "Version conflict"}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return DismissPlaceSuggestion204Response{}, nil
 }
 
 // GetPlace implements StrictServerInterface.

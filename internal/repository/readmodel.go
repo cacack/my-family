@@ -966,6 +966,16 @@ type ReadModelStore interface {
 	// ReplacePlaceAliases replaces every row of place_aliases with aliases.
 	ReplacePlaceAliases(ctx context.Context, aliases []PlaceAliasReadModel) error
 
+	// Place dismissals (#1741): the place_dismissals table, projected from
+	// PlaceSuggestionDismissed. MAIN-ONLY (PL-005) like the aliases.
+
+	// ListPlaceDismissals returns every row of place_dismissals, by key and
+	// other key.
+	ListPlaceDismissals(ctx context.Context) ([]PlaceDismissalReadModel, error)
+	// SavePlaceDismissal adds a row to place_dismissals; a row already there
+	// is left as it is.
+	SavePlaceDismissal(ctx context.Context, dismissal PlaceDismissalReadModel) error
+
 	// Place forms and external IDs (ADR-009 §2, §8): the place_forms and
 	// place_external_ids tables, projected from PlaceUpdated. MAIN-ONLY
 	// (PL-005) like the facts; these reads apply no privacy, and the
@@ -1102,11 +1112,13 @@ type BrickWallEntry struct {
 }
 
 // PlaceEntry is a place in the place browser (PlaceTree): its ID, the name it
-// shows at its level, its full name, its count and whether places sit under it.
+// shows at its level, its full name, the jurisdiction label of its level (""
+// for none), its count and whether places sit under it.
 type PlaceEntry struct {
 	ID          uuid.UUID `json:"id"`
 	Name        string    `json:"name"`
 	FullName    string    `json:"full_name"`
+	Label       string    `json:"label,omitempty"`
 	Count       int       `json:"count"`
 	HasChildren bool      `json:"has_children"`
 }

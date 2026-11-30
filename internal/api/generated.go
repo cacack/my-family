@@ -1457,6 +1457,27 @@ func (e PendingInviteRole) Valid() bool {
 	}
 }
 
+// Defines values for PlaceSuggestionReasons.
+const (
+	PlaceSuggestionReasonsAccents       PlaceSuggestionReasons = "accents"
+	PlaceSuggestionReasonsCompatibility PlaceSuggestionReasons = "compatibility"
+	PlaceSuggestionReasonsSpaces        PlaceSuggestionReasons = "spaces"
+)
+
+// Valid indicates whether the value is a known member of the PlaceSuggestionReasons enum.
+func (e PlaceSuggestionReasons) Valid() bool {
+	switch e {
+	case PlaceSuggestionReasonsAccents:
+		return true
+	case PlaceSuggestionReasonsCompatibility:
+		return true
+	case PlaceSuggestionReasonsSpaces:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PromoteSkippedLogReason.
 const (
 	PromoteSkippedLogReasonAlreadyPromoted    PromoteSkippedLogReason = "already_promoted"
@@ -6247,6 +6268,12 @@ type PlaceAliasRequest struct {
 	Version int64 `json:"version"`
 }
 
+// PlaceDismissalRequest defines model for PlaceDismissalRequest.
+type PlaceDismissalRequest struct {
+	// OtherId The place this one is not. It must be in use on the mainline.
+	OtherId openapi_types.UUID `json:"other_id"`
+}
+
 // PlaceEntry defines model for PlaceEntry.
 type PlaceEntry struct {
 	// Count Number of people whose birth or death place resolves to this place or to a place beneath it, each counted once: the `total` of `GET /browse/places/{id}/persons` for this place. Spellings whose place matching key is the same (differing only in letter case, spacing around commas or empty parts) are one place, and so are spellings joined by an alias. Beneath follows explicit parents, as `Place.count` from `GET /places` does. This is a count of people, not of uses like `Place.count`, which counts every birth, death, marriage, life event and attribute place use.
@@ -6260,6 +6287,9 @@ type PlaceEntry struct {
 
 	// Id The place's ID (GET /places/{id}), never an absorbed one
 	Id openapi_types.UUID `json:"id"`
+
+	// Label The jurisdiction label of the place's level, such as "County", from a PLAC.FORM recorded for the place or a place aliased to it, paired with the part layout it was recorded for. Absent when no form labels the level, or when two forms label it differently; a form whose label count does not match the place's parts is ignored, so absence does not mean the file had no FORM. Never inferred from position alone.
+	Label *string `json:"label,omitempty"`
 
 	// Name The place's display name when one is set, otherwise the first part of its most-used spelling
 	Name string `json:"name"`
@@ -6282,6 +6312,32 @@ type PlaceList struct {
 	Offset *int    `json:"offset,omitempty"`
 
 	// Total Number of places in use in all
+	Total int `json:"total"`
+}
+
+// PlaceSuggestion defines model for PlaceSuggestion.
+type PlaceSuggestion struct {
+	// Count The records the two places count together, as `Place.count` counts them: the records that joining the pair affects.
+	Count int `json:"count"`
+
+	// Place One place of a suggested pair, as `GET /places` lists it.
+	Place SuggestedPlace `json:"place"`
+
+	// Reasons Which rules make the two keys equal: each rule without which they would differ, or, when another rule would do a rule's work too, every rule that changes either key.
+	Reasons []PlaceSuggestionReasons `json:"reasons"`
+
+	// Target One place of a suggested pair, as `GET /places` lists it.
+	Target SuggestedPlace `json:"target"`
+}
+
+// PlaceSuggestionReasons defines model for PlaceSuggestion.Reasons.
+type PlaceSuggestionReasons string
+
+// PlaceSuggestionList defines model for PlaceSuggestionList.
+type PlaceSuggestionList struct {
+	Items []PlaceSuggestion `json:"items"`
+
+	// Total Number of pairs
 	Total int `json:"total"`
 }
 
@@ -7206,6 +7262,20 @@ type SubmitterUpdate struct {
 	Phone nullable.Nullable[[]string] `json:"phone,omitempty"`
 
 	// Version Current version for optimistic locking
+	Version int64 `json:"version"`
+}
+
+// SuggestedPlace One place of a suggested pair, as `GET /places` lists it.
+type SuggestedPlace struct {
+	// Count Number of records at or under the place the caller may see
+	Count int                `json:"count"`
+	Id    openapi_types.UUID `json:"id"`
+
+	// Key The place matching key (ADR-009 §1)
+	Key  string `json:"key"`
+	Name string `json:"name"`
+
+	// Version The place's version, to send with `PUT /places/{id}/alias` when joining `place` to `target`.
 	Version int64 `json:"version"`
 }
 
@@ -9554,6 +9624,9 @@ type UpdatePlaceJSONRequestBody = PlaceUpdate
 // AliasPlaceJSONRequestBody defines body for AliasPlace for application/json ContentType.
 type AliasPlaceJSONRequestBody = PlaceAliasRequest
 
+// DismissPlaceSuggestionJSONRequestBody defines body for DismissPlaceSuggestion for application/json ContentType.
+type DismissPlaceSuggestionJSONRequestBody = PlaceDismissalRequest
+
 // CreateProofSummaryJSONRequestBody defines body for CreateProofSummary for application/json ContentType.
 type CreateProofSummaryJSONRequestBody = ProofSummaryCreate
 
@@ -10033,6 +10106,9 @@ type ServerInterface interface {
 	// ListPlaces List the places in use
 	// (GET /places)
 	ListPlaces(ctx echo.Context, params ListPlacesParams) error
+	// ListPlaceSuggestions List pairs of places that may be one place
+	// (GET /places/suggestions)
+	ListPlaceSuggestions(ctx echo.Context) error
 	// ListUnmappedPlaces List the places that have records without coordinates
 	// (GET /places/unmapped)
 	ListUnmappedPlaces(ctx echo.Context, params ListUnmappedPlacesParams) error
@@ -10048,6 +10124,9 @@ type ServerInterface interface {
 	// AliasPlace Join a place to another as its alias
 	// (PUT /places/{id}/alias)
 	AliasPlace(ctx echo.Context, id PlaceId) error
+	// DismissPlaceSuggestion Say that two places suggested as one are not
+	// (POST /places/{id}/dismissals)
+	DismissPlaceSuggestion(ctx echo.Context, id PlaceId) error
 	// ListProofSummaries List all proof summaries
 	// (GET /proof-summaries)
 	ListProofSummaries(ctx echo.Context, params ListProofSummariesParams) error
@@ -13513,6 +13592,15 @@ func (w *ServerInterfaceWrapper) ListPlaces(ctx echo.Context) error {
 	return err
 }
 
+// ListPlaceSuggestions converts echo context to params.
+func (w *ServerInterfaceWrapper) ListPlaceSuggestions(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListPlaceSuggestions(ctx)
+	return err
+}
+
 // ListUnmappedPlaces converts echo context to params.
 func (w *ServerInterfaceWrapper) ListUnmappedPlaces(ctx echo.Context) error {
 	var err error
@@ -13610,6 +13698,22 @@ func (w *ServerInterfaceWrapper) AliasPlace(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.AliasPlace(ctx, id)
+	return err
+}
+
+// DismissPlaceSuggestion converts echo context to params.
+func (w *ServerInterfaceWrapper) DismissPlaceSuggestion(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id PlaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.DismissPlaceSuggestion(ctx, id)
 	return err
 }
 
@@ -15094,11 +15198,13 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/browse/cemeteries/:place/persons", wrapper.GetPersonsByCemetery, options.OperationMiddlewares["getPersonsByCemetery"]...)
 	router.GET(options.BaseURL+"/places", wrapper.ListPlaces, options.OperationMiddlewares["listPlaces"]...)
 	router.GET(options.BaseURL+"/places/unmapped", wrapper.ListUnmappedPlaces, options.OperationMiddlewares["listUnmappedPlaces"]...)
+	router.GET(options.BaseURL+"/places/suggestions", wrapper.ListPlaceSuggestions, options.OperationMiddlewares["listPlaceSuggestions"]...)
 	router.GET(options.BaseURL+"/geocode", wrapper.GeocodePlace, options.OperationMiddlewares["geocodePlace"]...)
 	router.GET(options.BaseURL+"/places/:id", wrapper.GetPlace, options.OperationMiddlewares["getPlace"]...)
 	router.PUT(options.BaseURL+"/places/:id", wrapper.UpdatePlace, options.OperationMiddlewares["updatePlace"]...)
 	router.DELETE(options.BaseURL+"/places/:id/alias", wrapper.UnaliasPlace, options.OperationMiddlewares["unaliasPlace"]...)
 	router.PUT(options.BaseURL+"/places/:id/alias", wrapper.AliasPlace, options.OperationMiddlewares["aliasPlace"]...)
+	router.POST(options.BaseURL+"/places/:id/dismissals", wrapper.DismissPlaceSuggestion, options.OperationMiddlewares["dismissPlaceSuggestion"]...)
 	router.GET(options.BaseURL+"/map/locations", wrapper.GetMapLocations, options.OperationMiddlewares["getMapLocations"]...)
 	router.GET(options.BaseURL+"/browse/brick-walls", wrapper.GetBrickWalls, options.OperationMiddlewares["getBrickWalls"]...)
 	router.DELETE(options.BaseURL+"/persons/:id/brick-wall", wrapper.ResolvePersonBrickWall, options.OperationMiddlewares["resolvePersonBrickWall"]...)
@@ -25734,6 +25840,55 @@ func (response ListPlaces503JSONResponse) VisitListPlacesResponse(w http.Respons
 	return err
 }
 
+type ListPlaceSuggestionsRequestObject struct {
+}
+
+type ListPlaceSuggestionsResponseObject interface {
+	VisitListPlaceSuggestionsResponse(w http.ResponseWriter) error
+}
+
+type ListPlaceSuggestions200JSONResponse PlaceSuggestionList
+
+func (response ListPlaceSuggestions200JSONResponse) VisitListPlaceSuggestionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlaceSuggestions401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListPlaceSuggestions401JSONResponse) VisitListPlaceSuggestionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPlaceSuggestions503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response ListPlaceSuggestions503JSONResponse) VisitListPlaceSuggestionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUnmappedPlacesRequestObject struct {
 	Params ListUnmappedPlacesParams
 }
@@ -26117,6 +26272,93 @@ func (response AliasPlace409JSONResponse) VisitAliasPlaceResponse(w http.Respons
 type AliasPlace503JSONResponse struct{ SetupRequiredJSONResponse }
 
 func (response AliasPlace503JSONResponse) VisitAliasPlaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DismissPlaceSuggestionRequestObject struct {
+	Id   PlaceId `json:"id"`
+	Body *DismissPlaceSuggestionJSONRequestBody
+}
+
+type DismissPlaceSuggestionResponseObject interface {
+	VisitDismissPlaceSuggestionResponse(w http.ResponseWriter) error
+}
+
+type DismissPlaceSuggestion204Response struct {
+}
+
+func (response DismissPlaceSuggestion204Response) VisitDismissPlaceSuggestionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DismissPlaceSuggestion400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DismissPlaceSuggestion400JSONResponse) VisitDismissPlaceSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DismissPlaceSuggestion401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response DismissPlaceSuggestion401JSONResponse) VisitDismissPlaceSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DismissPlaceSuggestion404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DismissPlaceSuggestion404JSONResponse) VisitDismissPlaceSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DismissPlaceSuggestion409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DismissPlaceSuggestion409JSONResponse) VisitDismissPlaceSuggestionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DismissPlaceSuggestion503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response DismissPlaceSuggestion503JSONResponse) VisitDismissPlaceSuggestionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -30541,6 +30783,9 @@ type StrictServerInterface interface {
 	// ListPlaces List the places in use
 	// (GET /places)
 	ListPlaces(ctx context.Context, request ListPlacesRequestObject) (ListPlacesResponseObject, error)
+	// ListPlaceSuggestions List pairs of places that may be one place
+	// (GET /places/suggestions)
+	ListPlaceSuggestions(ctx context.Context, request ListPlaceSuggestionsRequestObject) (ListPlaceSuggestionsResponseObject, error)
 	// ListUnmappedPlaces List the places that have records without coordinates
 	// (GET /places/unmapped)
 	ListUnmappedPlaces(ctx context.Context, request ListUnmappedPlacesRequestObject) (ListUnmappedPlacesResponseObject, error)
@@ -30556,6 +30801,9 @@ type StrictServerInterface interface {
 	// AliasPlace Join a place to another as its alias
 	// (PUT /places/{id}/alias)
 	AliasPlace(ctx context.Context, request AliasPlaceRequestObject) (AliasPlaceResponseObject, error)
+	// DismissPlaceSuggestion Say that two places suggested as one are not
+	// (POST /places/{id}/dismissals)
+	DismissPlaceSuggestion(ctx context.Context, request DismissPlaceSuggestionRequestObject) (DismissPlaceSuggestionResponseObject, error)
 	// ListProofSummaries List all proof summaries
 	// (GET /proof-summaries)
 	ListProofSummaries(ctx context.Context, request ListProofSummariesRequestObject) (ListProofSummariesResponseObject, error)
@@ -35314,6 +35562,29 @@ func (sh *strictHandler) ListPlaces(ctx echo.Context, params ListPlacesParams) e
 	return nil
 }
 
+// ListPlaceSuggestions operation middleware
+func (sh *strictHandler) ListPlaceSuggestions(ctx echo.Context) error {
+	var request ListPlaceSuggestionsRequestObject
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListPlaceSuggestions(ctx.Request().Context(), request.(ListPlaceSuggestionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPlaceSuggestions")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListPlaceSuggestionsResponseObject); ok {
+		return validResponse.VisitListPlaceSuggestionsResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // ListUnmappedPlaces operation middleware
 func (sh *strictHandler) ListUnmappedPlaces(ctx echo.Context, params ListUnmappedPlacesParams) error {
 	var request ListUnmappedPlacesRequestObject
@@ -35481,6 +35752,54 @@ func (sh *strictHandler) AliasPlace(ctx echo.Context, id PlaceId) error {
 		return err
 	} else if validResponse, ok := response.(AliasPlaceResponseObject); ok {
 		return validResponse.VisitAliasPlaceResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// DismissPlaceSuggestion operation middleware
+func (sh *strictHandler) DismissPlaceSuggestion(ctx echo.Context, id PlaceId) error {
+	var request DismissPlaceSuggestionRequestObject
+
+	request.Id = id
+
+	var body DismissPlaceSuggestionJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.DismissPlaceSuggestion(ctx.Request().Context(), request.(DismissPlaceSuggestionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DismissPlaceSuggestion")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(DismissPlaceSuggestionResponseObject); ok {
+		return validResponse.VisitDismissPlaceSuggestionResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

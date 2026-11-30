@@ -18,6 +18,7 @@ import (
 
 	"github.com/cacack/my-family/internal/api"
 	"github.com/cacack/my-family/internal/config"
+	"github.com/cacack/my-family/internal/geocode"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/sqlite"
 	"github.com/cacack/my-family/internal/testutil/pgtest"
@@ -335,7 +336,7 @@ func TestRedactPostgres(t *testing.T) {
 
 func TestBuild_ClosesDatabaseOnEachFailure(t *testing.T) {
 	boom := errors.New("boom")
-	stages := []string{"read model", "event", "snapshot", "branch", "settings", "account"}
+	stages := []string{"read model", "event", "snapshot", "branch", "settings", "account", "geocode cache"}
 	for i, stage := range stages {
 		t.Run(stage, func(t *testing.T) {
 			db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "x.db"))
@@ -356,6 +357,7 @@ func TestBuild_ClosesDatabaseOnEachFailure(t *testing.T) {
 				func(*sql.DB) (repository.BranchStore, error) { return nil, failAt(3) },
 				func(*sql.DB) (repository.SettingsStore, error) { return nil, failAt(4) },
 				func(*sql.DB) (repository.AccountStore, error) { return nil, failAt(5) },
+				func(*sql.DB) (geocode.Store, error) { return nil, failAt(6) },
 			)
 			if !errors.Is(err, boom) {
 				t.Fatalf("build: err = %v, want boom", err)

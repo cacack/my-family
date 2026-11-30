@@ -111,18 +111,19 @@ reads the same, and the server then runs against a shape it cannot use.
 
 Every table a backend creates is either a read-model table, dropped and re-created by
 `ResetReadModel` (`branchScopedTables` and `mainOnlyTables`, the same set on both backends), or
-one of these sixteen, which it does not drop. Checked against both backends:
+one of these seventeen, which it does not drop. Checked against both backends:
 
 | Table | Rebuilt from the log | Schema changes by |
 |---|---|---|
 | `events`, `streams` | They are the log | This ADR's migrations |
 | `users`, `tree_memberships`, `sessions`, `api_tokens`, `invites`, `password_resets`, `auth_audit` | No: accounts ([ADR-007](./007-access-model.md), AC-001) | This ADR's migrations |
 | `site_settings`, `tree_settings`, `account_settings` | No: settings are never in the log | This ADR's migrations |
+| `geocode_cache` ([#1874](https://github.com/cacack/my-family/issues/1874)) | No: the geocoder's answers, kept for `geocode.CacheRetention` | This ADR's migrations |
 | `branches` (branch registry) | Yes, from the branch lifecycle events | ADR-006, see below |
 | `snapshots` (snapshot registry) | Yes, from `SnapshotCreated`/`SnapshotDeleted`; the rebuild logs pre-#624 snapshots first (ADR-006) | ADR-006, see below |
 | `rebuild_state`, `read_model_schema` | Bookkeeping that must outlive the reset | Never; ADR-006 owns them |
 
-The twelve tables marked "this ADR's migrations" are the **migrated tables**, plus the stamp table
+The thirteen tables marked "this ADR's migrations" are the **migrated tables**, plus the stamp table
 below. [ADR-010](./010-backup-archive-format.md) §2 groups the same tables for backup; a new table
 is added to both lists in the change that creates it.
 

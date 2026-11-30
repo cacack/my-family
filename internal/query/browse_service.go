@@ -52,12 +52,13 @@ type PlaceIndexResult struct {
 }
 
 // PlaceEntry is a place in the place browser (ADR-009 §4): its ID, the name
-// it shows at its level, its full name, its count and whether places sit
-// under it.
+// it shows at its level, its full name, the jurisdiction label of its level
+// ("" for none), its count and whether places sit under it.
 type PlaceEntry struct {
 	ID          uuid.UUID `json:"id"`
 	Name        string    `json:"name"`
 	FullName    string    `json:"full_name"`
+	Label       string    `json:"label,omitempty"`
 	Count       int       `json:"count"`
 	HasChildren bool      `json:"has_children"`
 }
@@ -192,7 +193,7 @@ func (s *BrowseService) GetPlaceHierarchy(ctx context.Context, input GetPlaceHie
 func convertPlaceEntries(entries []repository.PlaceEntry) []PlaceEntry {
 	items := make([]PlaceEntry, len(entries))
 	for i, e := range entries {
-		items[i] = PlaceEntry{ID: e.ID, Name: e.Name, FullName: e.FullName, Count: e.Count, HasChildren: e.HasChildren}
+		items[i] = PlaceEntry{ID: e.ID, Name: e.Name, FullName: e.FullName, Label: e.Label, Count: e.Count, HasChildren: e.HasChildren}
 	}
 	return items
 }
@@ -473,6 +474,22 @@ func (s *BrowseService) ListPlaces(ctx context.Context, branchID domain.BranchID
 // coordinates, with the pairs other records there carry as suggestions.
 func (s *BrowseService) ListUnmappedPlaces(ctx context.Context, branchID domain.BranchID) ([]repository.UnmappedPlace, error) {
 	return s.readStore.ListUnmappedPlaces(ctx, branchID, repository.Privacy{})
+}
+
+// ListPlaceSuggestions returns the pairs of mainline places that may be one
+// place (#1741): repository.PlaceSuggestions over the places the principal
+// may see, leaving out the dismissed pairs. Aliases and dismissals are
+// main-only, so it reads the mainline.
+func (s *BrowseService) ListPlaceSuggestions(ctx context.Context) ([]repository.PlaceSuggestion, error) {
+	places, err := s.readStore.ListPlaces(ctx, domain.MainBranchID, repository.Privacy{})
+	if err != nil {
+		return nil, err
+	}
+	dismissals, err := s.readStore.ListPlaceDismissals(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return repository.PlaceSuggestions(places, dismissals), nil
 }
 
 // GetPlace returns the place in use with ID id within the branch overlay, or

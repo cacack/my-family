@@ -48,7 +48,7 @@ func TestResetReadModel_CoversEveryReadModelTable(t *testing.T) {
 		// The migrated tables and their stamp (ADR-011).
 		"users": true, "tree_memberships": true, "sessions": true, "api_tokens": true, "invites": true,
 		"password_resets": true, "auth_audit": true, "site_settings": true, "tree_settings": true,
-		"account_settings": true, "store_schema": true,
+		"account_settings": true, "geocode_cache": true, "store_schema": true,
 	}
 	var schema []string
 	for rows.Next() {

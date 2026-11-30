@@ -190,6 +190,8 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		return p.projectPlaceAlias(ctx, e.PlaceID, e.Key, e.OccurredAt(), version, func(rows []PlaceAliasReadModel) []PlaceAliasReadModel {
 			return DropPlaceAlias(rows, e.Key)
 		})
+	case domain.PlaceSuggestionDismissed:
+		return p.projectPlaceSuggestionDismissed(ctx, e, version)
 	case domain.BrickWallSet:
 		return p.projectBrickWall(ctx, e.PersonID, e.Note, e.Since, nil, version, branchID)
 	case domain.BrickWallResolved:
@@ -1949,13 +1951,38 @@ func (p *Projector) placeParentClosesCycle(ctx context.Context, key, parent stri
 }
 
 // projectPlaceAlias applies an alias event of the place with id and key
-// (ADR-009 §3): it moves the place's stream version on its places row,
-// creating the row if need be, as PlaceUpdated does, then rewrites
-// place_aliases as change returns it. The projector decides (PL-004): change
-// ignores an alias that would close a cycle, in log order, and every resolved
-// key is recomputed, so a rebuild gives the same rows. MAIN-ONLY (PL-005).
+// (ADR-009 §3): it moves the place's stream version (movePlaceVersion), then
+// rewrites place_aliases as change returns it. The projector decides
+// (PL-004): change ignores an alias that would close a cycle, in log order,
+// and every resolved key is recomputed, so a rebuild gives the same rows.
+// MAIN-ONLY (PL-005).
 func (p *Projector) projectPlaceAlias(ctx context.Context, id uuid.UUID, key string, at time.Time, version int64,
 	change func([]PlaceAliasReadModel) []PlaceAliasReadModel) error {
+	if err := p.movePlaceVersion(ctx, id, key, at, version); err != nil {
+		return err
+	}
+	rows, err := p.readStore.ListPlaceAliases(ctx)
+	if err != nil {
+		return err
+	}
+	return p.readStore.ReplacePlaceAliases(ctx, change(rows))
+}
+
+// projectPlaceSuggestionDismissed records that two places are not one place
+// (#1741): it moves the dismissing place's stream version
+// (movePlaceVersion) and saves the pair to place_dismissals. MAIN-ONLY
+// (PL-005).
+func (p *Projector) projectPlaceSuggestionDismissed(ctx context.Context, e domain.PlaceSuggestionDismissed, version int64) error {
+	if err := p.movePlaceVersion(ctx, e.PlaceID, e.Key, e.OccurredAt(), version); err != nil {
+		return err
+	}
+	return p.readStore.SavePlaceDismissal(ctx, NewPlaceDismissal(e.Key, e.OtherKey))
+}
+
+// movePlaceVersion sets the version of the place with id and key on its
+// places row, creating the row if need be, as PlaceUpdated does, for a place
+// event that states no fact.
+func (p *Projector) movePlaceVersion(ctx context.Context, id uuid.UUID, key string, at time.Time, version int64) error {
 	facts, err := p.readStore.GetPlaceFacts(ctx, id)
 	if err != nil {
 		return err
@@ -1964,14 +1991,7 @@ func (p *Projector) projectPlaceAlias(ctx context.Context, id uuid.UUID, key str
 		facts = &PlaceFactsReadModel{ID: id, Key: key}
 	}
 	facts.Version, facts.UpdatedAt = version, at
-	if err := p.readStore.SavePlaceFacts(ctx, facts); err != nil {
-		return err
-	}
-	rows, err := p.readStore.ListPlaceAliases(ctx)
-	if err != nil {
-		return err
-	}
-	return p.readStore.ReplacePlaceAliases(ctx, change(rows))
+	return p.readStore.SavePlaceFacts(ctx, facts)
 }
 
 func (p *Projector) projectRepositoryDeleted(ctx context.Context, e domain.RepositoryDeleted) error {

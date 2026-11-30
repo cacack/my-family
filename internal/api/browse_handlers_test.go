@@ -1,8 +1,11 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -270,6 +273,100 @@ func TestBrowsePlaces_WithParent(t *testing.T) {
 	}
 	if resp.Breadcrumb == nil || len(*resp.Breadcrumb) != 1 || (*resp.Breadcrumb)[0].Id != usa {
 		t.Errorf("Breadcrumb = %+v, want USA", resp.Breadcrumb)
+	}
+}
+
+// TestBrowsePlaces_Labels checks the jurisdiction label of each level
+// (#1740, ADR-009 §4): set from the one form that labels it, the header's or
+// the PLAC's own; absent where no form labels it, where the form's count does
+// not match the parts', and where two layouts' forms label it differently.
+func TestBrowsePlaces_Labels(t *testing.T) {
+	server := setupBrowseTestServer()
+	const ged = `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+1 PLAC
+2 FORM City, County, State, Country
+0 @I1@ INDI
+1 NAME Ann /Label/
+1 BIRT
+2 PLAC Darmstadt, , Hessen, Germany
+0 @I2@ INDI
+1 NAME Ben /Label/
+1 BIRT
+2 PLAC Kassel, Hessen, Germany
+3 FORM Town, State, Country
+0 @I3@ INDI
+1 NAME Cid /Label/
+1 BIRT
+2 PLAC Germany
+0 @I4@ INDI
+1 NAME Dee /Label/
+1 BIRT
+2 PLAC Salem, MA, USA
+3 FORM City, State, Country
+0 @I5@ INDI
+1 NAME Eli /Label/
+1 BIRT
+2 PLAC Salem, , MA, USA
+3 FORM Town, County, State, Country
+0 TRLR
+`
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, _ := writer.CreateFormFile("file", "labels.ged")
+	_, _ = io.WriteString(part, ged)
+	_ = writer.Close()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/gedcom/import", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec := httptest.NewRecorder()
+	server.Echo().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("import: status %d: %s", rec.Code, rec.Body.String())
+	}
+
+	got := make(map[string]string)
+	var walk func(parent string)
+	walk = func(query string) {
+		rec := httptest.NewRecorder()
+		server.Echo().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/browse/places"+query, http.NoBody))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("browse %q: status %d: %s", query, rec.Code, rec.Body.String())
+		}
+		var resp api.PlaceIndexResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		for _, e := range resp.Items {
+			got[e.FullName] = "-"
+			if e.Label != nil {
+				got[e.FullName] = *e.Label
+			}
+			if e.HasChildren {
+				walk("?parent=" + e.Id.String())
+			}
+		}
+	}
+	walk("")
+
+	want := map[string]string{
+		"Germany":                    "-", // the header form has four labels for one part
+		"Hessen, Germany":            "-", // no form recorded for Hessen itself
+		"Darmstadt, Hessen, Germany": "City",
+		"Kassel, Hessen, Germany":    "Town",
+		"USA":                        "-",
+		"MA, USA":                    "-",
+		"Salem, MA, USA":             "-", // City in one layout, Town in the other
+	}
+	if len(got) != len(want) {
+		t.Errorf("places = %v, want %v", got, want)
+	}
+	for name, label := range want {
+		if got[name] != label {
+			t.Errorf("label of %q = %q, want %q (- for none)", name, got[name], label)
+		}
 	}
 }
 

@@ -218,22 +218,27 @@ var recordGetters = map[string]func(context.Context, repository.ReadModelStore, 
 	},
 }
 
-// aliasTargetShown reports whether the place a place alias entry names
-// beside its own place is shown too (ADR-009 §10, PL-006): the alias's
-// change holds that place's recorded spelling, whose key is the place's key.
-// An entry with no alias change is shown.
+// aliasTargetShown reports whether the place a place alias entry, or a
+// dismissed place suggestion (#1741), names beside its own place is shown too
+// (ADR-009 §10, PL-006): the change holds that place's recorded spelling,
+// whose key is the place's key. An entry with neither change is shown.
 func aliasTargetShown(ctx context.Context, check *shownCheck, entry ChangeEntry) (bool, error) {
-	change, ok := entry.Changes[placeAliasField]
-	if !ok || entry.EntityType != entityTypePlace {
+	if entry.EntityType != entityTypePlace {
 		return true, nil
 	}
-	for _, value := range []any{change.OldValue, change.NewValue} {
-		text, ok := value.(string)
-		if !ok || repository.PlaceKey(text) == "" {
+	for _, field := range []string{placeAliasField, placeDistinctField} {
+		change, ok := entry.Changes[field]
+		if !ok {
 			continue
 		}
-		if shown, err := check.shown(ctx, entityTypePlace, repository.PlaceID(repository.PlaceKey(text))); err != nil || !shown {
-			return false, err
+		for _, value := range []any{change.OldValue, change.NewValue} {
+			text, ok := value.(string)
+			if !ok || repository.PlaceKey(text) == "" {
+				continue
+			}
+			if shown, err := check.shown(ctx, entityTypePlace, repository.PlaceID(repository.PlaceKey(text))); err != nil || !shown {
+				return false, err
+			}
 		}
 	}
 	return true, nil
