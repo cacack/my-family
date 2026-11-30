@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -134,7 +135,8 @@ func TestImportInlineMedia_FormWithoutFile55(t *testing.T) {
 }
 
 // OBJE links under citations of a name, an association and an attribute make
-// the person an owner (#1479).
+// the person an owner (#1479), at the citation of the name and the attribute,
+// which are imported; an association's citation is not (#1753).
 func TestImportMediaObject_LinksUnderNameAssociationAttributeCitations(t *testing.T) {
 	const input = `0 HEAD
 1 GEDC
@@ -166,13 +168,17 @@ func TestImportMediaObject_LinksUnderNameAssociationAttributeCitations(t *testin
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	want := []gedcom.MediaOwner{{EntityType: "person", EntityID: result.PersonXrefToID["@I1@"]}}
 	if len(media) != 3 {
 		t.Fatalf("media = %+v, want three records", media)
 	}
+	underCitation := map[string]bool{"@M1@": true, "@M2@": false, "@M3@": true}
 	for _, m := range media {
-		if !slices.Equal(m.Owners, want) {
-			t.Errorf("%s owners = %+v, want %+v", m.GedcomXref, m.Owners, want)
+		if len(m.Owners) != 1 || m.Owners[0].EntityType != "person" || m.Owners[0].EntityID != result.PersonXrefToID["@I1@"] {
+			t.Errorf("%s owners = %+v, want @I1@ alone", m.GedcomXref, m.Owners)
+			continue
+		}
+		if pos := m.Owners[0].Position; (pos.CitationID != nil) != underCitation[m.GedcomXref] || pos.FactID != nil {
+			t.Errorf("%s position = %+v, want under a citation: %v", m.GedcomXref, pos, underCitation[m.GedcomXref])
 		}
 	}
 }
@@ -516,9 +522,11 @@ func TestExport_MediaGroupLinkedOncePerOwner(t *testing.T) {
 }
 
 // Media linked below record level or inline imports as items of the record
-// that contains the link; an export writes each as an OBJE record linked from
-// that owner at record level, and re-importing it gives each owner the same
-// number of items (#1479).
+// that contains the link, which keep where the link sat (#1753). An export
+// writes each link there again, under a record or life event, an attribute or
+// a citation, and re-importing it gives every item the same owner and
+// position (#1479, #1753). @M1@, linked from John's record and his BIRT, is
+// one item, at record level.
 func TestExport_NestedAndInlineMediaRoundTrip(t *testing.T) {
 	const input = `0 HEAD
 1 GEDC
@@ -537,6 +545,14 @@ func TestExport_NestedAndInlineMediaRoundTrip(t *testing.T) {
 1 FILE census.jpg
 2 FORM jpg
 2 TITL Census page
+0 @M4@ OBJE
+1 FILE grave.jpg
+2 FORM jpg
+2 TITL Grave
+0 @M5@ OBJE
+1 FILE decree.jpg
+2 FORM jpg
+2 TITL Divorce decree
 0 @S1@ SOUR
 1 TITL Census
 0 @I1@ INDI
@@ -550,6 +566,9 @@ func TestExport_NestedAndInlineMediaRoundTrip(t *testing.T) {
 2 OBJE @M1@
 2 SOUR @S1@
 3 OBJE @M3@
+1 BURI
+2 PLAC Springfield
+2 OBJE @M4@
 1 OCCU Farmer
 2 OBJE
 3 FILE scans/work.pdf
@@ -560,6 +579,9 @@ func TestExport_NestedAndInlineMediaRoundTrip(t *testing.T) {
 1 HUSB @I1@
 1 MARR
 2 OBJE @M2@
+1 DIV
+2 DATE 1950
+2 OBJE @M5@
 0 TRLR
 `
 	ctx := context.Background()
@@ -569,7 +591,18 @@ func TestExport_NestedAndInlineMediaRoundTrip(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	const personItems, familyItems = 4, 1 // @M1@, @M3@ and two inline; @M2@
+	want := map[string]string{
+		"Birth certificate": "person",
+		"John at ten":       "person",
+		"Census page":       "person > citation of person_birth",
+		"Grave":             "person > event person_burial",
+		"Work record":       "person > attribute person_occupation",
+		"Marriage record":   "family > record family_marriage",
+		"Divorce decree":    "family > event family_divorce",
+	}
+	if got := mediaPlaces(t, rs); !maps.Equal(got, want) {
+		t.Fatalf("imported media places = %v, want %v", got, want)
+	}
 
 	for _, version := range []gedcomgo.Version{gedcomgo.Version55, gedcomgo.Version551, gedcomgo.Version70} {
 		t.Run(string(version), func(t *testing.T) {
@@ -579,37 +612,117 @@ func TestExport_NestedAndInlineMediaRoundTrip(t *testing.T) {
 				t.Fatalf("export: %v", err)
 			}
 			out := buf.String()
-			if result.MediaExported != personItems+familyItems {
-				t.Errorf("media exported %d, want %d:\n%s", result.MediaExported, personItems+familyItems, out)
+			if result.MediaExported != len(want) {
+				t.Errorf("media exported %d, want %d:\n%s", result.MediaExported, len(want), out)
 			}
-			links := func(head string) int {
-				n := 0
+			// OBJE pointers by level: 1 on the record, 2 under an event or
+			// attribute, 3 under an event's citation
+			links := func(head string) [3]int {
+				var n [3]int
 				for _, line := range recordOf(out, head) {
-					if strings.HasPrefix(line, "1 OBJE @") {
-						n++
+					for level := range n {
+						if strings.HasPrefix(line, fmt.Sprintf("%d OBJE @", level+1)) {
+							n[level]++
+						}
 					}
 				}
 				return n
 			}
-			if p, f := links("0 @I1@ INDI"), links("0 @F1@ FAM"); p != personItems || f != familyItems {
-				t.Errorf("record-level OBJE links: person %d, family %d; want %d and %d:\n%s", p, f, personItems, familyItems, out)
+			if p, f := links("0 @I1@ INDI"), links("0 @F1@ FAM"); p != [3]int{2, 2, 1} || f != [3]int{0, 2, 0} {
+				t.Errorf("OBJE links by level: person %v, family %v; want [2 2 1] and [0 2 0]:\n%s", p, f, out)
 			}
 
-			imported, _, _, _, _, _, _, _, _, _, _, _, media, err := gedcom.NewImporter().Import(ctx, strings.NewReader(out))
-			if err != nil {
+			again := memory.NewReadModelStore()
+			if _, err := command.NewHandler(memory.NewEventStore(), again).ImportGedcom(ctx, command.ImportGedcomInput{
+				Filename: "again.ged", Reader: strings.NewReader(out),
+			}); err != nil {
 				t.Fatalf("re-import: %v", err)
 			}
-			perOwner := map[uuid.UUID]int{}
-			for _, m := range media {
-				for _, o := range m.Owners {
-					perOwner[o.EntityID]++
-				}
-			}
-			if p, f := perOwner[imported.PersonXrefToID["@I1@"]], perOwner[imported.FamilyXrefToID["@F1@"]]; p != personItems || f != familyItems {
-				t.Errorf("re-imported items: person %d, family %d; want %d and %d", p, f, personItems, familyItems)
+			if got := mediaPlaces(t, again); !maps.Equal(got, want) {
+				t.Errorf("re-imported media places = %v, want %v:\n%s", got, want, out)
 			}
 		})
 	}
+}
+
+// An item placed under a life event or citation the export does not write,
+// as one since deleted, is linked from its owner's record; one placed under
+// the record's birth writes that BIRT even when it holds nothing else (#1753).
+func TestExport_PlacedMediaFallsBackToRecord(t *testing.T) {
+	ctx := context.Background()
+	rs := memory.NewReadModelStore()
+	now := time.Now()
+	person := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Ann", Surname: "Lee", Version: 1, UpdatedAt: now}
+	if err := rs.SavePerson(ctx, domain.MainBranchID, person); err != nil {
+		t.Fatalf("SavePerson: %v", err)
+	}
+	gone := uuid.New()
+	for _, m := range []*repository.MediaReadModel{
+		{Title: "Lost event", FactType: domain.FactPersonBurial, FactID: &gone},
+		{Title: "Lost citation", CitationID: &gone},
+		{Title: "Birth", FactType: domain.FactPersonBirth, FactID: &person.ID},
+	} {
+		m.ID, m.EntityType, m.EntityID, m.MediaType = uuid.New(), "person", person.ID, domain.MediaPhoto
+		m.Files = []domain.MediaFile{{Path: m.Title + ".jpg", Format: "jpg"}}
+		m.Version, m.CreatedAt, m.UpdatedAt = 1, now, now
+		if err := rs.SaveMedia(ctx, domain.MainBranchID, m); err != nil {
+			t.Fatalf("SaveMedia: %v", err)
+		}
+	}
+
+	var buf bytes.Buffer
+	if _, err := gedcom.NewExporter(rs).Export(ctx, &buf); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	var record, birth int
+	lines := recordOf(buf.String(), "0 @I1@ INDI")
+	for i, line := range lines {
+		switch {
+		case strings.HasPrefix(line, "1 OBJE @"):
+			record++
+		case line == "1 BIRT" && i+1 < len(lines) && strings.HasPrefix(lines[i+1], "2 OBJE @"):
+			birth++
+		}
+	}
+	if record != 2 || birth != 1 {
+		t.Errorf("record links %d, BIRT links %d; want 2 and 1:\n%s", record, birth, buf.String())
+	}
+}
+
+// mediaPlaces describes where each media item of rs sits, by title: its
+// owner's type, then the record fact, life event, attribute or citation of
+// that owner its link sat under, if any.
+func mediaPlaces(t *testing.T, rs repository.ReadModelStore) map[string]string {
+	t.Helper()
+	ctx := context.Background()
+	all, err := rs.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil {
+		t.Fatalf("ListAllMedia: %v", err)
+	}
+	places := make(map[string]string, len(all))
+	for _, m := range all {
+		place := m.EntityType
+		switch {
+		case m.CitationID != nil:
+			c, err := rs.GetCitation(ctx, domain.MainBranchID, *m.CitationID)
+			if err != nil || c == nil || c.FactOwnerID != m.EntityID {
+				t.Fatalf("%s citation = %+v, %v; want one of its owner", m.Title, c, err)
+			}
+			place += " > citation of " + string(c.FactType)
+		case m.FactID != nil && *m.FactID == m.EntityID:
+			place += " > record " + string(m.FactType)
+		case m.FactID != nil:
+			if e, err := rs.GetEvent(ctx, domain.MainBranchID, *m.FactID); err == nil && e != nil && e.OwnerID == m.EntityID && e.FactType == m.FactType {
+				place += " > event " + string(e.FactType)
+			} else if a, err := rs.GetAttribute(ctx, domain.MainBranchID, *m.FactID); err == nil && a != nil && a.PersonID == m.EntityID && a.FactType == m.FactType {
+				place += " > attribute " + string(a.FactType)
+			} else {
+				t.Fatalf("%s fact %s %s is no event or attribute of its owner", m.Title, m.FactType, *m.FactID)
+			}
+		}
+		places[m.Title] = place
+	}
+	return places
 }
 
 // mediaListCounter counts the media list calls an export makes.

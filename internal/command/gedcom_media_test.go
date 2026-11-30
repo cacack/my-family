@@ -208,6 +208,46 @@ func TestImportGedcom_MediaBelowRecordLevelAndInline(t *testing.T) {
 	if family["Marriage record"].GedcomXref != "@M3@" || family["Banns"].GedcomXref != "@M6@" || len(family) != 2 {
 		t.Errorf("family items = %+v, want @M3@ (under an event) and @M6@ (under a citation)", family)
 	}
+
+	// Each item keeps where its link sat (#1753): the birth and marriage held
+	// on the records, the attribute, and the citation under the residence.
+	personID, familyID := persons[0].ID, families[0].ID
+	residence, err := readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactPersonResidence, personID)
+	if err != nil || len(residence) != 1 {
+		t.Fatalf("residence citations = %+v, %v; want 1", residence, err)
+	}
+	attributes, err := readStore.ListAttributesForPerson(ctx, domain.MainBranchID, personID)
+	if err != nil || len(attributes) != 1 {
+		t.Fatalf("attributes = %+v, %v; want 1", attributes, err)
+	}
+	type position struct {
+		factType           domain.FactType
+		factID, citationID *uuid.UUID
+	}
+	at := func(m repository.MediaReadModel) position { return position{m.FactType, m.FactID, m.CitationID} }
+	for _, tc := range []struct {
+		title string
+		item  repository.MediaReadModel
+		want  position
+	}{
+		{"Birth certificate", person["Birth certificate"], position{domain.FactPersonBirth, &personID, nil}},
+		{"Baptism entry", person["Baptism entry"], position{domain.FactPersonBirth, &personID, nil}},
+		{"Work photo", person["Work photo"], position{domain.FactPersonOccupation, &attributes[0].ID, nil}},
+		{"Census page", person["Census page"], position{"", nil, &residence[0].ID}},
+		{"Portrait", person["Portrait"], position{}},
+		{"John at ten", person["John at ten"], position{}},
+		{"Marriage record", family["Marriage record"], position{domain.FactFamilyMarriage, &familyID, nil}},
+		{"Banns", family["Banns"], position{}}, // a family record's SOUR is not imported as a citation
+	} {
+		if got := at(tc.item); got.factType != tc.want.factType || !equalID(got.factID, tc.want.factID) || !equalID(got.citationID, tc.want.citationID) {
+			t.Errorf("%s position = %+v, want %+v", tc.title, got, tc.want)
+		}
+	}
+}
+
+// equalID reports whether a and b are both nil or the same ID.
+func equalID(a, b *uuid.UUID) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 // failingStreamStore fails every append to streams of one type.
