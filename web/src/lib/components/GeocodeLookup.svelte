@@ -6,6 +6,11 @@
 	 * requires wherever candidates are shown. Looking up writes nothing; the
 	 * caller decides what a pick does. Closing the list picks nothing.
 	 *
+	 * An answer the user did not ask for here (`look({ focus: false })`, the
+	 * worklist's "look up all", #1609) lists its candidates without the map,
+	 * behind "Show on map" (#1873), so a run over hundreds of places does not
+	 * leave hundreds of maps on the page.
+	 *
 	 * Renders nothing unless the server has the geocoder enabled (`GET
 	 * /config`) and the user may edit, so with it off no trace of it appears.
 	 */
@@ -44,6 +49,8 @@
 		| { state: 'found'; name: string; candidates: GeocodeCandidate[] }
 		| { state: 'failed'; name: string; message: string };
 	let lookup = $state<Lookup | null>(null);
+	/** Whether the candidates' map is drawn; a quiet lookup leaves it for the user to ask for. */
+	let mapShown = $state(true);
 	// Answers to an earlier lookup that arrive after a later one are dropped.
 	let sent = 0;
 	let button: HTMLElement | null = $state(null);
@@ -53,7 +60,8 @@
 	 * Ask for candidates and show them when they come. Resolves once the
 	 * answer is settled, so the worklist's "look up all" can wait for each in
 	 * turn (#1609); it passes `focus: false` so a queued answer does not take
-	 * the focus. Resolves to 'found' when candidates (or none) are shown,
+	 * the focus, and its candidates come without the map until asked for.
+	 * Resolves to 'found' when candidates (or none) are shown,
 	 * 'failed' when the failure is shown, and 'skipped' when nothing is shown:
 	 * no name to look up, or a later lookup or Close superseded this one.
 	 */
@@ -62,6 +70,7 @@
 		const asked = name;
 		const n = ++sent;
 		lookup = { state: 'loading', name: asked };
+		mapShown = focus;
 		try {
 			const { items } = await api.geocodePlace(asked);
 			if (n !== sent) return 'skipped';
@@ -72,6 +81,12 @@
 		}
 		if (focus) title?.focus();
 		return lookup.state;
+	}
+
+	/** Draw the map asked for; the button goes with it, so the focus moves to the list's title. */
+	function showMap() {
+		mapShown = true;
+		title?.focus();
 	}
 
 	function close() {
@@ -135,7 +150,19 @@
 							enter the coordinates by hand.
 						</p>
 					{:else}
-						<GeocodeCandidateMap candidates={lookup.candidates} />
+						{#if mapShown}
+							<GeocodeCandidateMap candidates={lookup.candidates} />
+						{:else}
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								aria-label="Show the locations for {label} on a map"
+								onclick={showMap}
+							>
+								Show on map
+							</Button>
+						{/if}
 						<ol class="candidate-list">
 							{#each lookup.candidates as c, i (i)}
 								{@const pair = candidateInput(c)}
