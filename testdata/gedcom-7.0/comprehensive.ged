@@ -47,7 +47,8 @@
 2 SOUR @S1@
 3 PAGE Folio 12
 1 DEAT
-2 DATE INT 1750 (about seventeen fifty)
+2 DATE 1750
+3 PHRASE about seventeen fifty
 2 PLAC Boston, Massachusetts, USA
 1 OCCU Farmer
 1 SNOTE @N1@
