@@ -259,6 +259,45 @@ type MediaOwner struct {
 	// crop always has both; WIDTH and HEIGHT are nil when absent (the rest of
 	// the image).
 	CropLeft, CropTop, CropWidth, CropHeight *int
+	// Position is where in the record the link sat (#1753).
+	Position MediaPosition
+}
+
+// MediaPosition is where in its owner's record an OBJE link sits (#1753):
+// under one of the owner's events or attributes, named by FactType and FactID
+// as a citation names its fact (the owner's ID for the birth, death or
+// marriage held on its record, #1319), or under a citation (CitationID). The
+// zero value is a link on the record itself, or under a part of it the import
+// keeps no ID for, such as an association.
+type MediaPosition struct {
+	FactType   domain.FactType
+	FactID     *uuid.UUID
+	CitationID *uuid.UUID
+}
+
+// mediaPositions maps each OBJE link under an imported event, attribute or
+// citation to its position; extractCitationsFromIndividual,
+// extractNameCitations and extractCitationsFromFamily fill it.
+type mediaPositions map[*gedcom.MediaLink]MediaPosition
+
+// place records links as sitting at pos.
+func (p mediaPositions) place(links []*gedcom.MediaLink, pos MediaPosition) {
+	for _, link := range links {
+		p[link] = pos
+	}
+}
+
+// placeFact records the links of an event or attribute as sitting under it,
+// when it is imported as factID (nil when it is not).
+func (p mediaPositions) placeFact(links []*gedcom.MediaLink, factType domain.FactType, factID *uuid.UUID) {
+	if factID != nil {
+		p.place(links, MediaPosition{FactType: factType, FactID: factID})
+	}
+}
+
+// placeCitation records the links of srcCit as sitting under citation.
+func (p mediaPositions) placeCitation(srcCit *gedcom.SourceCitation, citation CitationData) {
+	p.place(srcCit.Media, MediaPosition{CitationID: &citation.ID})
 }
 
 // EventData contains parsed life event data ready for creation.
@@ -479,6 +518,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	var citations []CitationData
 	var events []EventData
 	var attributes []AttributeData
+	positions := make(mediaPositions)
 	for _, indi := range doc.Individuals() {
 		person := parseIndividual(indi, doc, result)
 		persons = append(persons, person)
@@ -494,9 +534,9 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 
 		// Extract citations from person events and attributes, each linked to
 		// the life event or attribute it sits under (#1294)
-		personCitations := extractCitationsFromIndividual(indi, person.ID, eventIDs, attributeIDs, result)
+		personCitations := extractCitationsFromIndividual(indi, person.ID, eventIDs, attributeIDs, positions, result)
 		citations = append(citations, personCitations...)
-		citations = append(citations, extractNameCitations(indi, person)...)
+		citations = append(citations, extractNameCitations(indi, person, positions)...)
 	}
 
 	// Fourth pass: create family mappings and resolve person references
@@ -512,7 +552,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 
 		// Extract citations from family events, each linked to the life event
 		// it sits under (#1294)
-		familyCitations := extractCitationsFromFamily(fam, family.ID, eventIDs, result)
+		familyCitations := extractCitationsFromFamily(fam, family.ID, eventIDs, positions, result)
 		citations = append(citations, familyCitations...)
 	}
 
@@ -580,7 +620,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	// links that describe their media in place (#1479)
 	// These contain full media metadata including multiple files and translations
 	var mediaObjects []MediaData
-	owners, inline := mediaLinks(doc, noteTexts, result)
+	owners, inline := mediaLinks(doc, positions, noteTexts, result)
 	for _, media := range doc.MediaObjects() {
 		mediaData := parseMediaObject(media, noteTexts, result)
 		mediaData.Owners = owners[media.XRef]
@@ -1402,9 +1442,10 @@ func parseSubmitter(subm *gedcom.Submitter) SubmitterData {
 // extractCitationsFromIndividual extracts all citations from individual events
 // and attributes. A citation under an event imported as a life event (in
 // eventIDs) or under an imported attribute (in attributeIDs) is linked to it,
-// so two events of one fact type keep their own citations (#1294).
+// so two events of one fact type keep their own citations (#1294). It records
+// in positions the OBJE links under those events, attributes and citations.
 // TODO: result parameter reserved for future error/warning tracking
-func extractCitationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, eventIDs map[*gedcom.Event]uuid.UUID, attributeIDs map[*gedcom.Attribute]uuid.UUID, _ *ImportResult) []CitationData {
+func extractCitationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, eventIDs map[*gedcom.Event]uuid.UUID, attributeIDs map[*gedcom.Attribute]uuid.UUID, positions mediaPositions, _ *ImportResult) []CitationData {
 	var citations []CitationData
 
 	for _, event := range indi.Events {
@@ -1417,6 +1458,7 @@ func extractCitationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID,
 			// A birth or death held on the person record (#1319).
 			factID = &personID
 		}
+		positions.placeFact(event.Media, factType, factID)
 
 		for _, srcCit := range event.SourceCitations {
 			if srcCit.SourceXRef == "" {
@@ -1438,6 +1480,7 @@ func extractCitationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID,
 
 			citation.Restriction = extensionRestriction(srcCit.Tags)
 			setAncestryAPID(&citation, srcCit.AncestryAPID)
+			positions.placeCitation(srcCit, citation)
 
 			citations = append(citations, citation)
 		}
@@ -1451,6 +1494,7 @@ func extractCitationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID,
 			continue
 		}
 		factID := factIDOf(attributeIDs, ga)
+		positions.placeFact(ga.Media, factType, factID)
 		for _, srcCit := range ga.SourceCitations {
 			if srcCit.SourceXRef == "" {
 				continue
@@ -1467,6 +1511,7 @@ func extractCitationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID,
 			}
 			citation.Restriction = extensionRestriction(srcCit.Tags)
 			setAncestryAPID(&citation, srcCit.AncestryAPID)
+			positions.placeCitation(srcCit, citation)
 			citations = append(citations, citation)
 		}
 	}
@@ -1476,8 +1521,9 @@ func extractCitationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID,
 
 // extractNameCitations extracts the citations under an individual's NAMEs as
 // person_name citations, each linked to the person name it sits under (#1165).
-// person.Names holds one entry per indi.Names entry, in the same order.
-func extractNameCitations(indi *gedcom.Individual, person PersonData) []CitationData {
+// person.Names holds one entry per indi.Names entry, in the same order. It
+// records in positions the OBJE links under those citations.
+func extractNameCitations(indi *gedcom.Individual, person PersonData, positions mediaPositions) []CitationData {
 	var citations []CitationData
 	for i, name := range indi.Names {
 		nameID := person.Names[i].ID
@@ -1497,6 +1543,7 @@ func extractNameCitations(indi *gedcom.Individual, person PersonData) []Citation
 			}
 			citation.Restriction = extensionRestriction(srcCit.Tags)
 			setAncestryAPID(&citation, srcCit.AncestryAPID)
+			positions.placeCitation(srcCit, citation)
 			citations = append(citations, citation)
 		}
 	}
@@ -1505,8 +1552,9 @@ func extractNameCitations(indi *gedcom.Individual, person PersonData) []Citation
 
 // extractCitationsFromFamily extracts all citations from family events, each
 // linked to the life event it sits under if the event is one (eventIDs; #1294).
+// It records in positions the OBJE links under those events and citations.
 // TODO: result parameter reserved for future error/warning tracking
-func extractCitationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs map[*gedcom.Event]uuid.UUID, _ *ImportResult) []CitationData {
+func extractCitationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs map[*gedcom.Event]uuid.UUID, positions mediaPositions, _ *ImportResult) []CitationData {
 	var citations []CitationData
 
 	for _, event := range fam.Events {
@@ -1519,6 +1567,7 @@ func extractCitationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs
 			// A marriage held on the family record (#1319).
 			factID = &familyID
 		}
+		positions.placeFact(event.Media, factType, factID)
 
 		for _, srcCit := range event.SourceCitations {
 			if srcCit.SourceXRef == "" {
@@ -1540,6 +1589,7 @@ func extractCitationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs
 
 			citation.Restriction = extensionRestriction(srcCit.Tags)
 			setAncestryAPID(&citation, srcCit.AncestryAPID)
+			positions.placeCitation(srcCit, citation)
 
 			citations = append(citations, citation)
 		}
@@ -2405,8 +2455,10 @@ func parseMediaFiles(files []*gedcom.MediaFile) MediaData {
 // at record level and under their names, events, attributes, associations and
 // citations. It returns, per OBJE xref, the records that link to it, in file
 // order and each once, and an item for each inline link that names a file,
-// owned by the record that contains it. Where a link sat within its record is not kept.
-func mediaLinks(doc *gedcom.Document, noteTexts map[string]NoteData, result *ImportResult) (map[string][]MediaOwner, []MediaData) {
+// owned by the record that contains it. Each owner carries the position of its
+// link in positions (#1753), so the extractCitationsFrom* and
+// extractNameCitations calls that fill positions must run first.
+func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[string]NoteData, result *ImportResult) (map[string][]MediaOwner, []MediaData) {
 	owners := make(map[string][]MediaOwner)
 	var inline []MediaData
 	// recordNotes holds each OBJE record's note pointers, whose text its
@@ -2417,6 +2469,7 @@ func mediaLinks(doc *gedcom.Document, noteTexts map[string]NoteData, result *Imp
 	}
 	add := func(links []*gedcom.MediaLink, owner MediaOwner, where string) {
 		for _, link := range importedMediaLinks(links) {
+			owner.Position = positions[link]
 			if link.MediaXRef != "" {
 				owners[link.MediaXRef] = append(owners[link.MediaXRef], linkOwner(owner, link, recordNotes[link.MediaXRef], noteTexts, where, result))
 			} else {

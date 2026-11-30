@@ -884,6 +884,10 @@ func (s *ReadModelStore) runMigrations() {
 	// Link the copies of one imported OBJE record (issue #1478).
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN group_id TEXT`)
 	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_media_group ON media(group_id)`)
+	// Where on its owner a GEDCOM media link sat (issue #1753).
+	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN fact_type TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN fact_id TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN citation_id TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN living_override TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN death_evidence INTEGER NOT NULL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN living_ref_date TEXT`)
@@ -4643,13 +4647,15 @@ const (
 	// omits file_data and thumbnail_data.
 	mediaSelectCols = `id, entity_type, entity_id, title, description, mime_type, media_type,
 		filename, file_size, crop_left, crop_top, crop_width, crop_height,
-		gedcom_xref, version, created_at, updated_at, files, format, translations, restriction, group_id`
+		gedcom_xref, version, created_at, updated_at, files, format, translations, restriction, group_id,
+		fact_type, fact_id, citation_id`
 
 	// mediaWinnerCols is mediaSelectCols qualified by the w alias the byte reads
 	// join the winning row under.
 	mediaWinnerCols = `w.id, w.entity_type, w.entity_id, w.title, w.description, w.mime_type, w.media_type,
 		w.filename, w.file_size, w.crop_left, w.crop_top, w.crop_width, w.crop_height,
-		w.gedcom_xref, w.version, w.created_at, w.updated_at, w.files, w.format, w.translations, w.restriction, w.group_id`
+		w.gedcom_xref, w.version, w.created_at, w.updated_at, w.files, w.format, w.translations, w.restriction, w.group_id,
+		w.fact_type, w.fact_id, w.citation_id`
 
 	// mediaWinnerJoin resolves the winning row of one media id WITHOUT reading
 	// its bytes (o ranks the rows by (id, branch_id) alone), joins it back as w,
@@ -4887,13 +4893,14 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 						  filename, file_size,
 						  crop_left, crop_top, crop_width, crop_height,
 						  gedcom_xref, version, created_at, updated_at,
-						  files, format, translations, restriction, group_id, deleted)
+						  files, format, translations, restriction, group_id,
+						  fact_type, fact_id, citation_id, deleted)
 		SELECT ?1, ?2,
 			CASE WHEN ?2 <> ?3 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id = ?3) THEN NULL
 				ELSE COALESCE(?4, (SELECT file_data FROM media WHERE id = ?1 AND branch_id = ?2)) END,
 			CASE WHEN ?2 <> ?3 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id = ?3) THEN NULL
 				ELSE ?5 END,
-			?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, 0
+			?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, 0
 		WHERE NOT (?2 <> ?3 AND ?4 IS NULL
 			AND NOT EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id IN (?2, ?3)))
 		ON CONFLICT(id, branch_id) DO UPDATE SET
@@ -4919,6 +4926,9 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 			translations = excluded.translations,
 			restriction = excluded.restriction,
 			group_id = excluded.group_id,
+			fact_type = excluded.fact_type,
+			fact_id = excluded.fact_id,
+			citation_id = excluded.citation_id,
 			deleted = 0
 	`, media.ID.String(), branchID.String(), mainBranchID,
 		nullableBlob(media.FileData), nullableBlob(media.ThumbnailData),
@@ -4930,7 +4940,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 		nullableString(media.GedcomXref), media.Version,
 		formatTimestamp(media.CreatedAt), formatTimestamp(media.UpdatedAt),
 		nullableBytes(filesJSON), nullableString(media.Format), nullableBytes(translationsJSON),
-		string(media.Restriction), nullableUUID(media.GroupID))
+		string(media.Restriction), nullableUUID(media.GroupID),
+		nullableString(string(media.FactType)), nullableUUID(media.FactID), nullableUUID(media.CitationID))
 	if err != nil {
 		return fmt.Errorf("save media: %w", err)
 	}
@@ -5055,13 +5066,15 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		createdAt, updatedAt          string
 		filesJSON, translationsJSON   sql.NullString
 		format, restriction, groupID  sql.NullString
+		factType, factID, citationID  sql.NullString
 	)
 
 	dest := []any{&idStr, &m.EntityType, &entityIDStr, &m.Title, &description,
 		&m.MimeType, &mediaType, &m.Filename, &m.FileSize,
 		&cropLeft, &cropTop, &cropWidth, &cropHeight,
 		&gedcomXref, &m.Version, &createdAt, &updatedAt,
-		&filesJSON, &format, &translationsJSON, &restriction, &groupID}
+		&filesJSON, &format, &translationsJSON, &restriction, &groupID,
+		&factType, &factID, &citationID}
 	if withData {
 		dest = append(dest, &m.FileData, &m.ThumbnailData)
 	} else {
@@ -5087,6 +5100,13 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 	}
 	if m.GroupID, err = parseNullUUID(groupID); err != nil {
 		return nil, fmt.Errorf("parse media group id: %w", err)
+	}
+	m.FactType = domain.FactType(factType.String)
+	if m.FactID, err = parseNullUUID(factID); err != nil {
+		return nil, fmt.Errorf("parse media fact id: %w", err)
+	}
+	if m.CitationID, err = parseNullUUID(citationID); err != nil {
+		return nil, fmt.Errorf("parse media citation id: %w", err)
 	}
 
 	// Deserialize JSON fields

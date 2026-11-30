@@ -2838,6 +2838,9 @@ func TestProjector_PersonMerged_RecordFactFollowsSurvivor(t *testing.T) {
 	summary := domain.NewProofSummary(domain.FactPersonBirth, merged.ID, "Born 1830", "The register is primary")
 	summary.FactID = &merged.ID
 	mustProject(t, projector, domain.NewProofSummaryCreated(summary), 1)
+	media := domain.NewMedia("Birth photo", "person", merged.ID)
+	media.FactType, media.FactID = domain.FactPersonBirth, &merged.ID
+	mustProject(t, projector, domain.NewMediaCreated(media), 1)
 
 	mustProject(t, projector, domain.NewPersonMerged(survivor.ID, merged.ID, map[string]any{}, map[string]any{},
 		[]uuid.UUID{}, []uuid.UUID{citation.ID}, []uuid.UUID{}, []uuid.UUID{}, []uuid.UUID{}), 2)
@@ -2857,6 +2860,10 @@ func TestProjector_PersonMerged_RecordFactFollowsSurvivor(t *testing.T) {
 	gotSummary, _ := readStore.GetProofSummary(ctx, main, summary.ID)
 	if gotSummary == nil || gotSummary.FactID == nil || *gotSummary.FactID != survivor.ID {
 		t.Errorf("proof summary fact_id = %+v, want the survivor %s", gotSummary, survivor.ID)
+	}
+	gotMedia, _ := readStore.GetMedia(ctx, main, media.ID)
+	if gotMedia == nil || gotMedia.FactID == nil || *gotMedia.FactID != survivor.ID {
+		t.Errorf("media fact_id = %+v, want the survivor %s", gotMedia, survivor.ID)
 	}
 }
 

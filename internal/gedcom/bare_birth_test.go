@@ -104,6 +104,7 @@ func TestRoundTrip_DatelessBirthEventBesideRecordBirth(t *testing.T) {
 // A dateless birth life event the record cannot hold, such as one with a
 // TYPE, or a person with no record birth, keeps its own BIRT (#1714).
 func TestExport_BirthEventNotMerged(t *testing.T) {
+	lat, long := "51.5", "-0.1"
 	tests := []struct {
 		name   string
 		person repository.PersonReadModel
@@ -114,6 +115,7 @@ func TestExport_BirthEventNotMerged(t *testing.T) {
 		{name: "dated event", person: repository.PersonReadModel{BirthDateRaw: "1850"}, event: repository.EventReadModel{DateRaw: "1851"}, want: 2},
 		{name: "event with a TYPE", person: repository.PersonReadModel{BirthDateRaw: "1850"}, event: repository.EventReadModel{TypeDetail: "Stillborn"}, want: 2},
 		{name: "negated event", person: repository.PersonReadModel{BirthDateRaw: "1850"}, event: repository.EventReadModel{IsNegated: true}, want: 2},
+		{name: "event with coordinates", person: repository.PersonReadModel{BirthDateRaw: "1850"}, event: repository.EventReadModel{PlaceLat: &lat, PlaceLong: &long}, want: 2},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

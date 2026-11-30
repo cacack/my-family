@@ -280,6 +280,9 @@ type MediaReadModel struct {
 	GedcomXref    string             `json:"gedcom_xref,omitempty"`
 	Restriction   domain.Restriction `json:"restriction,omitempty"` // GEDCOM RESN (ADR-008 §2)
 	GroupID       *uuid.UUID         `json:"group_id,omitempty"`    // shared by the copies of one imported OBJE record (MediaCreated.GroupID)
+	FactType      domain.FactType    `json:"fact_type,omitempty"`   // with FactID, the event or attribute the GEDCOM link sat under (domain.Media.FactType, #1753)
+	FactID        *uuid.UUID         `json:"fact_id,omitempty"`
+	CitationID    *uuid.UUID         `json:"citation_id,omitempty"` // the citation the GEDCOM link sat under (#1753)
 	Version       int64              `json:"version"`
 	CreatedAt     time.Time          `json:"created_at"`
 	UpdatedAt     time.Time          `json:"updated_at"`

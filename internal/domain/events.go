@@ -615,6 +615,11 @@ type MediaCreated struct {
 	// from several owners, one item per owner: marking one private marks them
 	// all (#1478). Nil for an item with no such copies.
 	GroupID *uuid.UUID `json:"group_id,omitempty"`
+	// Where on its owner the import found the item's link (Media.FactType,
+	// FactID and CitationID, #1753).
+	FactType   FactType   `json:"fact_type,omitempty"`
+	FactID     *uuid.UUID `json:"fact_id,omitempty"`
+	CitationID *uuid.UUID `json:"citation_id,omitempty"`
 }
 
 func (e MediaCreated) EventType() string      { return "MediaCreated" }
@@ -640,6 +645,9 @@ func NewMediaCreated(m *Media) MediaCreated {
 		CropTop:       m.CropTop,
 		CropWidth:     m.CropWidth,
 		CropHeight:    m.CropHeight,
+		FactType:      m.FactType,
+		FactID:        m.FactID,
+		CitationID:    m.CitationID,
 		Files:         m.Files,
 		Format:        m.Format,
 		Translations:  m.Translations,

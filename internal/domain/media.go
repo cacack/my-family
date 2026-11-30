@@ -53,7 +53,15 @@ type Media struct {
 	CropWidth     *int      `json:"crop_width,omitempty"`
 	CropHeight    *int      `json:"crop_height,omitempty"`
 	GedcomXref    string    `json:"gedcom_xref,omitempty"` // Original GEDCOM @XREF@ for round-trip
-	Version       int64     `json:"version"`               // Optimistic locking version
+	// Where on its owner a GEDCOM import found the item's link (#1753): under
+	// one of the owner's events or attributes, named by FactType and FactID as
+	// a citation names its fact (the owner's ID for the birth, death or
+	// marriage held on its record, #1319), or under a citation (CitationID).
+	// All empty for a link on the owner's record itself.
+	FactType   FactType   `json:"fact_type,omitempty"`
+	FactID     *uuid.UUID `json:"fact_id,omitempty"`
+	CitationID *uuid.UUID `json:"citation_id,omitempty"`
+	Version    int64      `json:"version"` // Optimistic locking version
 	// GEDCOM 7.0 enhanced fields
 	Files        []MediaFile `json:"files,omitempty"`        // Multiple file references (GEDCOM 7.0)
 	Format       string      `json:"format,omitempty"`       // Primary format/MIME type (FORM)
@@ -100,6 +108,14 @@ func (m *Media) Validate() error {
 	// EntityID required
 	if m.EntityID == uuid.Nil {
 		errs = append(errs, MediaValidationError{Field: "entity_id", Message: "cannot be empty"})
+	}
+
+	// A link sits under one event or one citation, never both
+	if (m.FactID == nil) != (m.FactType == "") {
+		errs = append(errs, MediaValidationError{Field: "fact_id", Message: "fact_type and fact_id must be set together"})
+	}
+	if m.FactID != nil && m.CitationID != nil {
+		errs = append(errs, MediaValidationError{Field: "citation_id", Message: "cannot be set with fact_id"})
 	}
 
 	// MediaType validation
