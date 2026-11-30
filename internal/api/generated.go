@@ -6288,7 +6288,7 @@ type PlaceEntry struct {
 	// Id The place's ID (GET /places/{id}), never an absorbed one
 	Id openapi_types.UUID `json:"id"`
 
-	// Label The jurisdiction label of the place's level, such as "County", from a PLAC.FORM recorded for the place or a place aliased to it, paired with the part layout it was recorded for. Absent when no form labels the level, or when two forms label it differently. Never inferred from position alone.
+	// Label The jurisdiction label of the place's level, such as "County", from a PLAC.FORM recorded for the place or a place aliased to it, paired with the part layout it was recorded for. Absent when no form labels the level, or when two forms label it differently; a form whose label count does not match the place's parts is ignored, so absence does not mean the file had no FORM. Never inferred from position alone.
 	Label *string `json:"label,omitempty"`
 
 	// Name The place's display name when one is set, otherwise the first part of its most-used spelling
