@@ -1047,6 +1047,45 @@ func TestImportGedcom_MediaNotePointerToNoRecordWarns(t *testing.T) {
 	}
 }
 
+// A shared note both the OBJE record and the owner's link point to, or the
+// record twice, appears once in the item's description (#1774).
+func TestImportGedcom_MediaSharedNoteGivenOnce(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	ged := "0 HEAD\n1 GEDC\n2 VERS 7.0\n" +
+		"0 @N1@ SNOTE Taken at the 1910 reunion.\n0 @N2@ SNOTE Second from the left.\n" +
+		"0 @M1@ OBJE\n1 FILE a.jpg\n2 FORM image/jpeg\n1 SNOTE @N1@\n1 SNOTE @N1@\n" +
+		"0 @I1@ INDI\n1 NAME John /Doe/\n1 OBJE @M1@\n2 SNOTE @N1@\n2 SNOTE @N2@\n2 SNOTE @N2@\n0 TRLR\n"
+	if _, err := command.NewHandler(memory.NewEventStore(), readStore).ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(ged)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	if got, want := personMedia(t, ctx, readStore, "John").Description, "Taken at the 1910 reunion.\n\nSecond from the left."; got != want {
+		t.Errorf("John's description = %q, want %q", got, want)
+	}
+}
+
+// An HTML shared note (MIME text/html) an OBJE record or link points to gives
+// the plain-text description its text without markup (#1774).
+func TestImportGedcom_MediaHTMLSharedNoteText(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	ged := "0 HEAD\n1 GEDC\n2 VERS 7.0\n" +
+		"0 @N1@ SNOTE <p>Taken at the <b>1910</b> reunion &amp; picnic.</p><p>Scanned in 2001.</p>\n1 MIME text/html\n" +
+		"0 @N2@ SNOTE Second <i>from</i> the left.<br>Wearing a hat.\n1 MIME text/html\n" +
+		"0 @N3@ SNOTE Plain <b>text</b> stays as written.\n1 MIME text/plain\n" +
+		"0 @M1@ OBJE\n1 FILE a.jpg\n2 FORM image/jpeg\n1 SNOTE @N1@\n1 SNOTE @N3@\n" +
+		"0 @I1@ INDI\n1 NAME John /Doe/\n1 OBJE @M1@\n2 SNOTE @N2@\n0 TRLR\n"
+	if _, err := command.NewHandler(memory.NewEventStore(), readStore).ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(ged)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	want := "Taken at the 1910 reunion & picnic.\nScanned in 2001.\n\n" +
+		"Plain <b>text</b> stays as written.\n\n" +
+		"Second from the left.\nWearing a hat."
+	if got := personMedia(t, ctx, readStore, "John").Description; got != want {
+		t.Errorf("John's description = %q, want %q", got, want)
+	}
+}
+
 // A private shared note an OBJE record or link points to keeps its text out
 // of the media description, which carries no note restriction, with a
 // warning; the note itself is still imported, private (#1756).

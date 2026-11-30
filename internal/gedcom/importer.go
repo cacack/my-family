@@ -2304,8 +2304,7 @@ func parseMediaObject(media *gedcom.MediaObject, noteTexts map[string]NoteData, 
 			fmt.Sprintf("Media %s has no FILE; imported as a document with no file", media.XRef))
 	}
 	mediaData.GedcomXref = media.XRef
-	mediaData.Description = mediaNotes("Media "+media.XRef,
-		append(slices.Clone(media.NoteXRefs), media.SharedNoteXRefs...), media.InlineNotes, noteTexts, result)
+	mediaData.Description = mediaNotes("Media "+media.XRef, mediaNotePointers(media), media.InlineNotes, noteTexts, result)
 	mediaData.Restriction = media.Restriction
 	if mediaData.Restriction == "" {
 		mediaData.Restriction = extensionRestriction(media.Tags)
@@ -2315,6 +2314,12 @@ func parseMediaObject(media *gedcom.MediaObject, noteTexts map[string]NoteData, 
 		mediaData.Title = media.XRef // Use XRef as fallback
 	}
 	return mediaData
+}
+
+// mediaNotePointers returns the shared notes an OBJE record points to, NOTE
+// pointers then SNOTE ones.
+func mediaNotePointers(media *gedcom.MediaObject) []string {
+	return append(slices.Clone(media.NoteXRefs), media.SharedNoteXRefs...)
 }
 
 // applyRecordLevelTitleAndForm fills the title and format an OBJE record gives
@@ -2404,12 +2409,18 @@ func parseMediaFiles(files []*gedcom.MediaFile) MediaData {
 func mediaLinks(doc *gedcom.Document, noteTexts map[string]NoteData, result *ImportResult) (map[string][]MediaOwner, []MediaData) {
 	owners := make(map[string][]MediaOwner)
 	var inline []MediaData
+	// recordNotes holds each OBJE record's note pointers, whose text its
+	// description already carries (#1774).
+	recordNotes := make(map[string][]string)
+	for _, media := range doc.MediaObjects() {
+		recordNotes[media.XRef] = mediaNotePointers(media)
+	}
 	add := func(links []*gedcom.MediaLink, owner MediaOwner, where string) {
 		for _, link := range importedMediaLinks(links) {
 			if link.MediaXRef != "" {
-				owners[link.MediaXRef] = append(owners[link.MediaXRef], linkOwner(owner, link, noteTexts, where, result))
+				owners[link.MediaXRef] = append(owners[link.MediaXRef], linkOwner(owner, link, recordNotes[link.MediaXRef], noteTexts, where, result))
 			} else {
-				inline = append(inline, parseInlineMedia(link, linkOwner(owner, link, noteTexts, where, result)))
+				inline = append(inline, parseInlineMedia(link, linkOwner(owner, link, nil, noteTexts, where, result)))
 			}
 		}
 	}
@@ -2464,18 +2475,22 @@ func recordMediaLinks(rec *gedcom.Record) []*gedcom.MediaLink {
 // media description is plain text, so a pointer is replaced by its note's
 // text. A pointer to no note record in the file, or to a private note (whose
 // text would lose its restriction in the description), is left out with a
-// warning naming where it is.
+// warning naming where it is. A note pointed to twice is given once, and an
+// HTML note's text without its markup (htmlToText) (#1774).
 func mediaNotes(where string, pointers, inline []string, noteTexts map[string]NoteData, result *ImportResult) string {
 	var notes []string
-	for _, ptr := range pointers {
+	for i, ptr := range pointers {
 		note, ok := noteTexts[ptr]
 		switch {
+		case slices.Contains(pointers[:i], ptr):
 		case !ok:
 			result.Warnings = append(result.Warnings,
 				fmt.Sprintf("%s: OBJE note %s points to no note record; not imported", where, ptr))
 		case domain.Restriction(note.Restriction).IsPrivate():
 			result.Warnings = append(result.Warnings,
 				fmt.Sprintf("%s: OBJE note %s is private; its text is left out of the media description", where, ptr))
+		case isHTMLNote(note):
+			notes = append(notes, htmlToText(note.Text))
 		default:
 			notes = append(notes, note.Text)
 		}
@@ -2503,10 +2518,13 @@ func (m MediaData) OwnerText(owner MediaOwner) (title, description string, short
 }
 
 // linkOwner returns owner with the title, notes (mediaNotes) and crop of its
-// link; where names the linking record in a warning.
-func linkOwner(owner MediaOwner, link *gedcom.MediaLink, noteTexts map[string]NoteData, where string, result *ImportResult) MediaOwner {
+// link; where names the linking record in a warning. A shared note the linked
+// OBJE record also points to (recordNotes) is left to the record's
+// description, so the item gives its text once (#1774).
+func linkOwner(owner MediaOwner, link *gedcom.MediaLink, recordNotes []string, noteTexts map[string]NoteData, where string, result *ImportResult) MediaOwner {
 	owner.Title = link.Title
-	owner.NoteText = mediaNotes(where, link.NoteXRefs, link.InlineNotes, noteTexts, result)
+	pointers := slices.DeleteFunc(slices.Clone(link.NoteXRefs), func(ptr string) bool { return slices.Contains(recordNotes, ptr) })
+	owner.NoteText = mediaNotes(where, pointers, link.InlineNotes, noteTexts, result)
 	if c := link.Crop; c != nil {
 		owner.CropLeft, owner.CropTop = new(c.Left), new(c.Top)
 		if c.Width != 0 {
