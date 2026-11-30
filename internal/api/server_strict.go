@@ -218,7 +218,7 @@ func (ss *StrictServer) BrowsePlaces(ctx context.Context, request BrowsePlacesRe
 func convertPlaceEntriesToGenerated(entries []query.PlaceEntry) []PlaceEntry {
 	items := make([]PlaceEntry, len(entries))
 	for i, e := range entries {
-		items[i] = PlaceEntry{Id: e.ID, Name: e.Name, FullName: e.FullName, Count: e.Count, HasChildren: e.HasChildren}
+		items[i] = PlaceEntry{Id: e.ID, Name: e.Name, FullName: e.FullName, Label: strPtr(e.Label), Count: e.Count, HasChildren: e.HasChildren}
 	}
 	return items
 }

@@ -52,12 +52,13 @@ type PlaceIndexResult struct {
 }
 
 // PlaceEntry is a place in the place browser (ADR-009 §4): its ID, the name
-// it shows at its level, its full name, its count and whether places sit
-// under it.
+// it shows at its level, its full name, the jurisdiction label of its level
+// ("" for none), its count and whether places sit under it.
 type PlaceEntry struct {
 	ID          uuid.UUID `json:"id"`
 	Name        string    `json:"name"`
 	FullName    string    `json:"full_name"`
+	Label       string    `json:"label,omitempty"`
 	Count       int       `json:"count"`
 	HasChildren bool      `json:"has_children"`
 }
@@ -192,7 +193,7 @@ func (s *BrowseService) GetPlaceHierarchy(ctx context.Context, input GetPlaceHie
 func convertPlaceEntries(entries []repository.PlaceEntry) []PlaceEntry {
 	items := make([]PlaceEntry, len(entries))
 	for i, e := range entries {
-		items[i] = PlaceEntry{ID: e.ID, Name: e.Name, FullName: e.FullName, Count: e.Count, HasChildren: e.HasChildren}
+		items[i] = PlaceEntry{ID: e.ID, Name: e.Name, FullName: e.FullName, Label: e.Label, Count: e.Count, HasChildren: e.HasChildren}
 	}
 	return items
 }
