@@ -594,6 +594,8 @@ export type PlaceAliasEntry = Schemas['PlaceAliasEntry'];
 export type PlaceUpdate = Schemas['PlaceUpdate'];
 export type UnmappedPlace = Schemas['UnmappedPlace'];
 export type UnmappedPlaceList = Schemas['UnmappedPlaceList'];
+export type PlaceSuggestion = Schemas['PlaceSuggestion'];
+export type PlaceSuggestionList = Schemas['PlaceSuggestionList'];
 export type CemeteryIndexResponse = Schemas['CemeteryIndexResponse'];
 export type CemeteryEntry = Schemas['CemeteryEntry'];
 export type MapLocationsResponse = Schemas['MapLocationsResponse'];
@@ -1639,6 +1641,18 @@ class ApiClient {
 	/** Separate a place from the place it is an alias of. Mainline only. */
 	async unaliasPlace(id: string, version: number): Promise<Place> {
 		return this.request<Place>('DELETE', `/places/${encodeURIComponent(id)}/alias?version=${version}`);
+	}
+
+	/** Pairs of mainline places that may be one place (#1741). Editor only. */
+	async listPlaceSuggestions(): Promise<PlaceSuggestionList> {
+		return this.request<PlaceSuggestionList>('GET', '/places/suggestions');
+	}
+
+	/** Say that place `id` is not place `otherId`, so the pair is not suggested again. */
+	async dismissPlaceSuggestion(id: string, otherId: string): Promise<void> {
+		return this.request<void>('POST', `/places/${encodeURIComponent(id)}/dismissals`, {
+			other_id: otherId
+		});
 	}
 
 	async getCemeteryIndex(): Promise<CemeteryIndexResponse> {
