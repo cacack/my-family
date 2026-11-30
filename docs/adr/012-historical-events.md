@@ -268,7 +268,7 @@ Consequences of the rule, all deliberate:
 ### 4. User-entered historical events
 
 Deferred. The first version is the bundled set, read-only. The follow-up
-*User-entered historical events* (to be filed) makes them a main-only entity with its own events,
+*User-entered historical events* (#1893) makes them a main-only entity with its own events,
 citations and export, returned beside the bundled set in the response shape of section 2. A
 bundled event is never edited in place; hiding one or adding a local note to one is part of that
 follow-up.
@@ -318,11 +318,11 @@ on 2026-11-30; the source itself is the authority.
 
 ## Deferred Parts
 
-To be filed in the *Places & Geography* milestone once this ADR is merged:
+Filed in the *Places & Geography* milestone:
 
-1. **User-entered historical events.** A main-only entity with citations, history, privacy and
+1. **User-entered historical events** (#1893). A main-only entity with citations, history, privacy and
    export, returned beside the bundled set (section 4).
-2. **Match historical events below the country.** Regions and dated places, after dated names and
+2. **Match historical events below the country** (#1894). Regions and dated places, after dated names and
    parents on the place record (ADR-009 §11, #52).
 
 ## References
