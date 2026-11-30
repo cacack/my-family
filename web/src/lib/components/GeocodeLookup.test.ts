@@ -105,6 +105,26 @@ describe('GeocodeLookup', () => {
 		expect(onPick).not.toHaveBeenCalled();
 	});
 
+	it('leaves the map of a quiet lookup for the user to ask for, and draws it when asked (#1873)', async () => {
+		const { component } = render(GeocodeLookup, { id: 'birth-place', place: 'Boston', label: 'Birth Place', onPick: vi.fn() });
+		await component.look({ focus: false });
+		const list = await screen.findByRole('region', { name: 'Locations matching “Boston”' });
+		expect(within(list).queryByRole('img')).toBeNull();
+		// The candidates can still be picked without the map.
+		expect(within(list).getAllByRole('button', { name: /^Use this, / })).toHaveLength(2);
+
+		await fireEvent.click(within(list).getByRole('button', { name: 'Show the locations for Birth Place on a map' }));
+		expect(within(list).getByRole('img', { name: 'Map of the 2 candidates' })).toBeTruthy();
+		expect(within(list).queryByRole('button', { name: /on a map$/ })).toBeNull();
+		expect(document.activeElement?.id).toBe('birth-place-geocode-heading');
+
+		// A later quiet lookup leaves it out again; one asked for here brings it with the answer.
+		await component.look({ focus: false });
+		expect(within(screen.getByRole('region')).queryByRole('img')).toBeNull();
+		await fireEvent.click(lookUp());
+		await waitFor(() => expect(within(screen.getByRole('region')).getByRole('img')).toBeTruthy());
+	});
+
 	it('says when nothing matched', async () => {
 		vi.mocked(apiModule.api.geocodePlace).mockResolvedValue({ items: [], total: 0 });
 		renderLookup();

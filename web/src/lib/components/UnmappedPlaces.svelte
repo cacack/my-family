@@ -13,7 +13,8 @@
 	 * enabled (#1607; origin geocoded, saved on the place per ADR-009), at the
 	 * version the entry was read at. "Look up all" (#1609) runs each entry's
 	 * lookup in turn, one request at a time, and leaves each entry's candidates
-	 * to be reviewed; nothing is saved until one is picked. The entry then
+	 * to be reviewed, each without its map until asked for (#1873), so a long
+	 * run keeps the page light; nothing is saved until one is picked. The entry then
 	 * leaves the list, as every record there is mapped at the place's pair. A
 	 * stale version opens the save-conflict flow. Place facts are main-only, so
 	 * on a research branch the controls are withdrawn.

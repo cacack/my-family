@@ -508,6 +508,42 @@ describe('UnmappedPlaces look up all (#1609)', () => {
 		expect(status()).toBe('Stopped after 1 of 3 places.');
 	});
 
+	it('holds no candidate map after a run over 500 places, and draws one only when asked (#1873)', async () => {
+		const many = Array.from({ length: 500 }, (_, i) => ({
+			...salem,
+			id: `${String(i).padStart(8, '0')}-0000-5000-8000-000000000000`,
+			key: `place-${i}`,
+			name: `Place ${i}`,
+			spelling: `Place ${i}`
+		}));
+		vi.mocked(apiModule.api.listUnmappedPlaces).mockResolvedValue({ items: many, total: many.length });
+		vi.mocked(apiModule.api.geocodePlace).mockImplementation(async (name) => ({
+			items: [{ ...bostonCandidate, display_name: `${name}, found`, query: name }],
+			total: 1
+		}));
+		vi.mocked(apiModule.api.updatePlace).mockResolvedValue(placeOf(many[250], { version: 1 }));
+		const maps = () => screen.queryAllByTestId('geocode-candidate-map');
+		render(UnmappedPlaces);
+		await fireEvent.click(await lookUpAll());
+		await waitFor(() => expect(status()).toMatch(/^Looked up 500 of 500 places/), { timeout: 20000 });
+		expect(screen.getAllByRole('region', { name: /^Locations matching/ })).toHaveLength(500);
+		expect(maps()).toHaveLength(0);
+
+		// Any entry's candidates are still reached and picked, and save as before.
+		await fireEvent.click(screen.getByRole('button', { name: 'Show the locations for Place 250 on a map' }));
+		expect(maps()).toHaveLength(1);
+		await fireEvent.click(screen.getByRole('button', { name: /^Use this, Place 250, found, .* for Place 250$/ }));
+		await waitFor(() => expect(screen.queryByText('Place 250')).toBeNull());
+		expect(vi.mocked(apiModule.api.updatePlace).mock.calls[0]).toEqual([
+			many[250].id,
+			expect.objectContaining({
+				version: many[250].version,
+				coordinates_origin: expect.objectContaining({ source: 'geocoded', provider: 'Nominatim' })
+			})
+		]);
+		expect(maps()).toHaveLength(0);
+	}, 30000);
+
 	it('stops when the page is left', async () => {
 		const { unmount } = render(UnmappedPlaces);
 		await fireEvent.click(await lookUpAll());
