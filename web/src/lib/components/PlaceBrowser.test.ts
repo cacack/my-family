@@ -75,6 +75,19 @@ describe('PlaceBrowser', () => {
 		expect(screen.getByRole('link', { name: 'Browse all places' }).getAttribute('href')).toBe('/browse/places');
 	});
 
+	it('shows the jurisdiction label beside a level that has one, and nothing otherwise (#1740)', async () => {
+		vi.mocked(apiModule.api.getPlaceHierarchy).mockResolvedValue({
+			items: [{ ...usa, label: 'Country' }, { ...columbus, label: 'City' }, ohio],
+			total: 3
+		});
+		const { container } = render(PlaceBrowser);
+		await screen.findByText('Ohio');
+		expect(screen.getByRole('button', { name: /^USA, Country/ })).toBeTruthy();
+		expect(screen.getByRole('link', { name: /^Columbus, City 2$/ })).toBeTruthy();
+		expect(screen.getByRole('button', { name: /^Ohio Click/ })).toBeTruthy();
+		expect([...container.querySelectorAll('.place-label')].map((e) => e.textContent)).toEqual(['Country', 'City']);
+	});
+
 	it('offers Retry when the places fail to load', async () => {
 		vi.mocked(apiModule.api.getPlaceHierarchy).mockRejectedValue({ status: 500, code: 'INTERNAL', message: 'boom' });
 		render(PlaceBrowser);
