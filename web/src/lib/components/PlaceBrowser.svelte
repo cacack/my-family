@@ -63,6 +63,14 @@
 	});
 </script>
 
+<!-- A place's name with the jurisdiction label of its level, when the file states one (#1740). -->
+{#snippet placeName(place: PlaceEntry)}
+	<span class="place-name">
+		{place.name}{#if place.label}<span class="sr-only">,</span>
+			<span class="place-label">{place.label}</span>{/if}
+	</span>
+{/snippet}
+
 <div class="place-browser">
 	{#if loading}
 		<LoadingState label="Loading places..." />
@@ -110,7 +118,7 @@
 						{#if place.has_children}
 							<button class="place-item expandable" onclick={() => navigateToPlace(place)}>
 								<div class="place-info">
-									<span class="place-name">{place.name}</span>
+									{@render placeName(place)}
 									{#if place.has_children}
 										<span class="place-hint">Click to view sub-locations</span>
 									{/if}
@@ -129,7 +137,7 @@
 								data-slot="card-link"
 							>
 								<div class="place-info">
-									<span class="place-name">{place.name}</span>
+									{@render placeName(place)}
 								</div>
 								<span class="place-count">{place.count}</span>
 							</a>
@@ -245,6 +253,13 @@
 		font-weight: 500;
 		color: #1e293b;
 		overflow-wrap: anywhere;
+	}
+
+	.place-label {
+		margin-left: 0.375rem;
+		font-size: 0.75rem;
+		font-weight: 400;
+		color: var(--color-text-muted);
 	}
 
 	.place-hint {

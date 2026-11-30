@@ -53,7 +53,7 @@ func TestBuildPlaceTree(t *testing.T) {
 		{Key: "hesse,germany", ParentKey: "boston,ma"},
 	}
 	aliases := PlaceAliases{"hesse,germany": "hessen,germany"}
-	tree := BuildPlaceTree(people, facts, aliases)
+	tree := BuildPlaceTree(people, facts, aliases, nil)
 
 	want := []string{
 		"Germany | Germany | 1",
@@ -118,7 +118,7 @@ func TestBuildPlaceTree_BreaksCycles(t *testing.T) {
 		"  Y | Y | 1",
 	}
 	for range 5 {
-		if got := treeLines(t, BuildPlaceTree(people, facts, aliases)); !reflect.DeepEqual(got, want) {
+		if got := treeLines(t, BuildPlaceTree(people, facts, aliases, nil)); !reflect.DeepEqual(got, want) {
 			t.Fatalf("tree =\n  %q\nwant\n  %q", got, want)
 		}
 	}
@@ -224,7 +224,7 @@ func TestPlaces_FollowsExplicitParents(t *testing.T) {
 		t.Errorf("Places counts = %v, want %v", got, want)
 	}
 
-	tree := BuildPlaceTree(people, facts, nil)
+	tree := BuildPlaceTree(people, facts, nil, nil)
 	for key, count := range want {
 		level, ok := tree.Level(PlaceID(key))
 		if !ok {
@@ -248,5 +248,75 @@ func TestPlaces_FollowsExplicitParents(t *testing.T) {
 		if !found {
 			t.Errorf("%s is not among its parent's places in the tree", key)
 		}
+	}
+}
+
+func TestBuildPlaceTreeLabels(t *testing.T) {
+	people := []PersonPlaces{
+		{BirthKey: "darmstadt,hessen,germany", BirthText: "Darmstadt, Hessen, Germany", Count: 1},
+		{BirthKey: "kassel,hessen,germany", BirthText: "Kassel, Hessen, Germany", Count: 1},
+		{BirthKey: "fulda,hesse,germany", BirthText: "Fulda, Hesse, Germany", Count: 1},
+		{BirthKey: "boston,ma", BirthText: "Boston, MA", Count: 1},
+		{BirthKey: "salem,ma", BirthText: "Salem, MA", Count: 1},
+	}
+	aliases := PlaceAliases{"hesse,germany": "hessen,germany"}
+	form := func(key, positional, form string) PlaceFormReadModel {
+		return PlaceFormReadModel{PlaceID: PlaceID(key), PositionalKey: positional, Form: form}
+	}
+	forms := make(map[uuid.UUID][]PlaceFormReadModel)
+	for _, f := range []PlaceFormReadModel{
+		form("darmstadt,hessen,germany", "darmstadt,hessen,germany", "City, State, Country"),
+		// Two layouts label Kassel the same; empty parts stay aligned.
+		form("kassel,hessen,germany", "kassel,hessen,germany", "Town, State, Country"),
+		form("kassel,hessen,germany", "kassel,,hessen,germany", "Town, County, State, Country"),
+		// Hessen has no form of its own; Hesse, aliased to it, has one.
+		form("hesse,germany", "hesse,germany", "State, Country"),
+		// The level is the first non-empty part, not the first part.
+		form("germany", ",germany", "Region, Country"),
+		// A count mismatch labels nothing.
+		form("boston,ma", "boston,ma", "City, County, State"),
+		// Two layouts name Salem's level differently.
+		form("salem,ma", "salem,ma", "City, State"),
+		form("salem,ma", "salem,,ma", "Town, County, State"),
+		// MA's only form gives its level no label.
+		form("ma", "ma", ""),
+	} {
+		forms[f.PlaceID] = append(forms[f.PlaceID], f)
+	}
+	tree := BuildPlaceTree(people, nil, aliases, forms)
+
+	labels := make(map[string]string)
+	var walk func(parent uuid.UUID)
+	walk = func(parent uuid.UUID) {
+		level, _ := tree.Level(parent)
+		for _, e := range level.Places {
+			labels[e.FullName] = e.Label
+			walk(e.ID)
+		}
+	}
+	walk(uuid.Nil)
+
+	want := map[string]string{
+		"Germany":                    "Country",
+		"Hessen, Germany":            "State",
+		"Darmstadt, Hessen, Germany": "City",
+		"Kassel, Hessen, Germany":    "Town",
+		"Fulda, Hesse, Germany":      "",
+		"MA":                         "",
+		"Boston, MA":                 "",
+		"Salem, MA":                  "",
+	}
+	if !reflect.DeepEqual(labels, want) {
+		t.Errorf("labels = %v, want %v", labels, want)
+	}
+
+	// The path carries the same labels.
+	level, _ := tree.Level(PlaceID("kassel,hessen,germany"))
+	var path []string
+	for _, e := range level.Path {
+		path = append(path, e.Name+"="+e.Label)
+	}
+	if want := []string{"Germany=Country", "Hessen=State", "Kassel=Town"}; !reflect.DeepEqual(path, want) {
+		t.Errorf("path = %v, want %v", path, want)
 	}
 }

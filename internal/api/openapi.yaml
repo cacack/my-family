@@ -10377,6 +10377,16 @@ components:
           description: >-
             The place's display name when one is set, otherwise its most-used
             spelling, or its key when no record spells it
+        label:
+          type: string
+          description: >-
+            The jurisdiction label of the place's level, such as "County", from
+            a PLAC.FORM recorded for the place or a place aliased to it, paired
+            with the part layout it was recorded for. Absent when no form labels
+            the level, or when two forms label it differently; a form whose
+            label count does not match the place's parts is ignored, so absence
+            does not mean the file had no FORM. Never inferred from position
+            alone.
         count:
           type: integer
           description: >-

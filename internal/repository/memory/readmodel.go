@@ -2,7 +2,6 @@ package memory
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -2313,7 +2312,7 @@ func (s *ReadModelStore) placeTree(branchID domain.BranchID, privacy repository.
 			Count: n,
 		})
 	}
-	return repository.BuildPlaceTree(people, s.placeFacts(), repository.PlaceAliasesByKey(s.placeAliases))
+	return repository.BuildPlaceTree(people, s.placeFacts(), repository.PlaceAliasesByKey(s.placeAliases), s.placeForms)
 }
 
 // GetPersonsByPlace returns the persons of opts.BranchID's overlay (ADR-005)
@@ -2540,7 +2539,10 @@ func (s *ReadModelStore) ListPlaceDismissals(ctx context.Context) ([]repository.
 	defer s.mu.RUnlock()
 	dismissals := slices.Collect(maps.Keys(s.placeDismissals))
 	slices.SortFunc(dismissals, func(a, b repository.PlaceDismissalReadModel) int {
-		return cmp.Or(cmp.Compare(a.Key, b.Key), cmp.Compare(a.OtherKey, b.OtherKey))
+		if c := strings.Compare(a.Key, b.Key); c != 0 {
+			return c
+		}
+		return strings.Compare(a.OtherKey, b.OtherKey)
 	})
 	return dismissals, nil
 }

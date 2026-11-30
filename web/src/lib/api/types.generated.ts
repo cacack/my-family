@@ -5453,6 +5453,8 @@ export interface components {
             name: string;
             /** @description The place's display name when one is set, otherwise its most-used spelling, or its key when no record spells it */
             full_name: string;
+            /** @description The jurisdiction label of the place's level, such as "County", from a PLAC.FORM recorded for the place or a place aliased to it, paired with the part layout it was recorded for. Absent when no form labels the level, or when two forms label it differently; a form whose label count does not match the place's parts is ignored, so absence does not mean the file had no FORM. Never inferred from position alone. */
+            label?: string;
             /** @description Number of people whose birth or death place resolves to this place or to a place beneath it, each counted once: the `total` of `GET /browse/places/{id}/persons` for this place. Spellings whose place matching key is the same (differing only in letter case, spacing around commas or empty parts) are one place, and so are spellings joined by an alias. Beneath follows explicit parents, as `Place.count` from `GET /places` does. This is a count of people, not of uses like `Place.count`, which counts every birth, death, marriage, life event and attribute place use. */
             count: number;
             /** @description Whether this place has sub-locations */

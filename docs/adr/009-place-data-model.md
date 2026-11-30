@@ -467,8 +467,10 @@ coordinates and the round trip above need nothing new upstream. Showing a jurisd
 (section 4) needs each part paired with its label, with the header default, empty parts and a
 count mismatch handled. That is GEDCOM interpretation and belongs in the library, which said in
 cacack/gedcom-go#135 that it would take a form-aware accessor. Requested as
-[cacack/gedcom-go#874](https://github.com/cacack/gedcom-go/issues/874). my-family does not
-implement the pairing itself; labels wait for it.
+[cacack/gedcom-go#874](https://github.com/cacack/gedcom-go/issues/874), it shipped in gedcom-go
+v3.11.0 as `PlaceDetail.Parts`. my-family does not implement the pairing itself: the place browser
+labels a level with what `Parts` pairs with its part
+([#1740](https://github.com/cacack/my-family/issues/1740)).
 
 ### 9. What the map and migration maps read
 
@@ -571,7 +573,6 @@ The read-surface table of ADR-008 gains a row for each place operation in the PR
 - Alias and parent cycles cannot be refused atomically, so a command can succeed and its event
   then be ignored by the projector (sections 3 and 4).
 - Place facts cannot be tried on a branch.
-- Jurisdiction labels wait for cacack/gedcom-go#874.
 
 ### Neutral
 
