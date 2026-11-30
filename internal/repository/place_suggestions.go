@@ -35,12 +35,19 @@ var suggestionRules = []suggestionRule{
 	{SuggestionSpaces, collapseSpaces},
 }
 
-// stripAccents removes every nonspacing mark from s's canonical decomposition
-// and recomposes the rest, so "köln" is "koln". A letter with no
-// decomposition, such as "ø" or "ß", is kept.
+// stripAccents removes the nonspacing marks on Latin, Greek and Cyrillic
+// letters from s's canonical decomposition and recomposes the rest, so
+// "köln" is "koln". A letter with no decomposition, such as "ø" or "ß", is
+// kept, and so is a mark on any other script's letter: in Devanagari or
+// Hebrew a nonspacing mark can be a vowel that tells two names apart.
 func stripAccents(s string) string {
+	accented := false // the last letter is one whose marks are accents
 	return norm.NFC.String(strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Mn, r) {
+		if !unicode.Is(unicode.Mn, r) {
+			accented = unicode.In(r, unicode.Latin, unicode.Greek, unicode.Cyrillic)
+			return r
+		}
+		if accented {
 			return -1
 		}
 		return r

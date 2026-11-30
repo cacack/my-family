@@ -33,6 +33,10 @@ func TestPlaceSuggestions(t *testing.T) {
 		{"different state", "Boston, MA", "Boston, ME", nil, false},
 		{"abbreviation", "Boston, Mass.", "Boston, MA", nil, false},
 		{"letter with no decomposition", "Tønder", "Tonder", nil, false},
+		{"greek tonos", "Αθήνα", "Αθηνα", []string{SuggestionAccents}, false},
+		{"cyrillic short i", "Йошкар-Ола", "Иошкар-Ола", []string{SuggestionAccents}, false},
+		{"devanagari vowel sign", "कुल", "कल", nil, false},
+		{"hebrew vowel point", "בָּר", "בר", nil, false},
 		{"target has more records", "Koln, Germany", "Köln, Germany", []string{SuggestionAccents}, true},
 	}
 	for _, tt := range tests {
