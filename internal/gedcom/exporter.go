@@ -1656,7 +1656,7 @@ func fieldCitations(citations []repository.CitationReadModel, events []repositor
 }
 
 // mergeableBirthEvents splits the person's events into the dateless,
-// placeless birth life events that hold nothing but notes, a description and
+// placeless (no name, no coordinates) birth life events that hold nothing but notes, a description and
 // citations, and the rest. With a record birth the importer drops a bare
 // "1 BIRT Y" and reads a later BIRT with notes as a birth life event
 // (recordEvent), so the exporter writes the first into the record's BIRT, and
@@ -1665,6 +1665,7 @@ func fieldCitations(citations []repository.CitationReadModel, events []repositor
 func mergeableBirthEvents(events []repository.EventReadModel) (merged, rest []repository.EventReadModel) {
 	for _, e := range events {
 		if e.FactType == domain.FactPersonBirth && !e.IsNegated && e.DateRaw == "" && e.Place == "" &&
+			e.PlaceLat == nil && e.PlaceLong == nil &&
 			e.TypeDetail == "" && e.Cause == "" && e.Age == "" && (e.Address == nil || e.Address.IsEmpty()) {
 			merged = append(merged, e)
 			continue
