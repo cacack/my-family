@@ -27,11 +27,12 @@ import (
 //
 // The 7.0 fixture combines the 7.0 features import and export support: EXID
 // on individuals, families, sources and repositories; SNOTE records (one
-// multi-line, one with MIME, LANG and a translation) and SNOTE pointers; an
-// INT date; and Julian, Hebrew and French Republican dates. The 5.5 fixture
-// guards 5.5 compatibility. Each leg compares the two imports' trees with the
-// ids, versions, timestamps and xrefs left out. The files themselves are not
-// compared: export orders and numbers individuals afresh each time.
+// multi-line, one with MIME, LANG and a translation) and SNOTE pointers; a
+// DATE with a PHRASE, read as an INT date; and Julian, Hebrew and French
+// Republican dates. The 5.5 fixture guards 5.5 compatibility. Each leg
+// compares the two imports' trees with the ids, versions, timestamps and
+// xrefs left out. The files themselves are not compared: export orders and
+// numbers individuals afresh each time.
 
 var roundTripFixtures = []struct {
 	name    string

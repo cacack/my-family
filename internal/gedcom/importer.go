@@ -710,7 +710,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 	for _, event := range indi.Events {
 		switch event {
 		case birth:
-			person.BirthDate = event.Date
+			person.BirthDate = importedDate(event.Date, event.ParsedDate)
 			person.BirthPlace = event.PlaceName()
 			// The record has no field for a descriptor, as in "1 BIRT
 			// Something" with a DATE, so it is kept as the last birth note
@@ -728,7 +728,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 				}
 			}
 		case death:
-			person.DeathDate = event.Date
+			person.DeathDate = importedDate(event.Date, event.ParsedDate)
 			person.DeathPlace = event.PlaceName()
 			person.DeathNotes = eventNotes(event)
 			person.DeathTypeDetail = event.EventTypeDetail
@@ -840,7 +840,7 @@ func parseFamily(fam *gedcom.Family, doc *gedcom.Document, result *ImportResult)
 	// LifeEvents (extractEventsFromFamily).
 	if event := recordMarriage(fam); event != nil {
 		family.RelationshipType = domain.RelationMarriage
-		family.MarriageDate = event.Date
+		family.MarriageDate = importedDate(event.Date, event.ParsedDate)
 		family.MarriagePlace = event.PlaceName()
 		family.MarriageNotes = eventNotes(event)
 		family.MarriageTypeDetail = event.EventTypeDetail
@@ -1697,6 +1697,22 @@ func individualEventFactType(t gedcom.EventType) domain.FactType {
 	return domain.FactPersonGenericEvent
 }
 
+// importedDate returns the DATE value to store for a fact dated value, whose
+// parsed form is parsed. A GEDCOM 7.0 PHRASE beside an exact date becomes the
+// 5.5.1 interpreted date "INT <date> (<phrase>)", which the domain models as
+// domain.DateInt; the exporter writes it back as a value and PHRASE at 7.0
+// (phraseInterpretedDates). Any other value is stored as written.
+func importedDate(value string, parsed *gedcom.Date) string {
+	phrase := parsed.PhraseSubstructure(value)
+	if phrase == "" {
+		return value
+	}
+	if gd := domain.ParseGenDate(value); gd.Qualifier != domain.DateExact || gd.Year == nil {
+		return value
+	}
+	return "INT " + value + " (" + phrase + ")"
+}
+
 // bareDeath reports whether event is a DEAT asserting only that the death
 // happened, such as "1 DEAT Y": not negated, and with none of what the person
 // record holds of a death (date, place, notes, TYPE). The record cannot hold
@@ -1898,7 +1914,7 @@ func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, re
 				OwnerType:   "person",
 				OwnerID:     personID,
 				FactType:    factType,
-				Date:        event.Date,
+				Date:        importedDate(event.Date, event.ParsedDate),
 				Place:       event.PlaceName(),
 				Description: event.Description,
 				TypeDetail:  event.EventTypeDetail,
@@ -1950,7 +1966,7 @@ func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, re
 			OwnerType:   "person",
 			OwnerID:     personID,
 			FactType:    factType,
-			Date:        event.Date,
+			Date:        importedDate(event.Date, event.ParsedDate),
 			Place:       event.PlaceName(),
 			Description: event.Description,
 			TypeDetail:  event.EventTypeDetail,
@@ -2057,7 +2073,7 @@ func extractAttributesFromIndividual(indi *gedcom.Individual, personID uuid.UUID
 			PersonID:   personID,
 			FactType:   factType,
 			Value:      ga.Value,
-			Date:       ga.Date,
+			Date:       importedDate(ga.Date, ga.ParsedDate),
 			Place:      ga.PlaceName(),
 			TypeDetail: ga.TypeDetail,
 			Notes:      joinNotes(append(slices.Clone(ga.NoteXRefs), ga.InlineNotes...)...),
@@ -2186,7 +2202,7 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *Imp
 				OwnerType:   "family",
 				OwnerID:     familyID,
 				FactType:    domain.FactFamilyMarriage,
-				Date:        event.Date,
+				Date:        importedDate(event.Date, event.ParsedDate),
 				Place:       event.PlaceName(),
 				Description: event.Description,
 				TypeDetail:  event.EventTypeDetail,
@@ -2216,7 +2232,7 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *Imp
 			OwnerType:   "family",
 			OwnerID:     familyID,
 			FactType:    factType,
-			Date:        event.Date,
+			Date:        importedDate(event.Date, event.ParsedDate),
 			Place:       event.PlaceName(),
 			Description: event.Description,
 			TypeDetail:  event.EventTypeDetail,
@@ -2309,7 +2325,7 @@ func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.U
 			ID:       uuid.New(),
 			Type:     ordType,
 			PersonID: &personID,
-			Date:     ord.Date,
+			Date:     importedDate(ord.Date, ord.ParsedDate),
 			Place:    ord.Place,
 			Temple:   ord.Temple,
 			Status:   ord.Status,
@@ -2331,7 +2347,7 @@ func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID) []LD
 				ID:       uuid.New(),
 				Type:     domain.LDSSealingSpouse,
 				FamilyID: &familyID,
-				Date:     ord.Date,
+				Date:     importedDate(ord.Date, ord.ParsedDate),
 				Place:    ord.Place,
 				Temple:   ord.Temple,
 				Status:   ord.Status,

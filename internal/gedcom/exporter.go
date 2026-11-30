@@ -590,6 +590,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		if targetVersion == gedcom.Version70 {
 			upcasePedigrees(doc)
 			shareNoteRecords(doc)
+			phraseInterpretedDates(doc)
 		}
 		if err := encoder.EncodeWithOptions(cw, doc, encodeOptions(targetVersion)); err != nil {
 			return result, fmt.Errorf("failed to write GEDCOM: %w", err)
@@ -706,6 +707,51 @@ func upcasePedigrees(doc *gedcom.Document) {
 			}
 		}
 	}
+}
+
+// phraseInterpretedDates writes each interpreted date as GEDCOM 7.0 does:
+// 7.0 has no INT, so "INT 1750 (about seventeen fifty)" becomes the DATE
+// value "1750" with the PHRASE "about seventeen fifty" beneath it. The
+// encoder writes a DATE's PHRASE from its ParsedDate. Import reads the pair
+// back as the same interpreted date (importedDate).
+func phraseInterpretedDates(doc *gedcom.Document) {
+	for _, rec := range doc.Records {
+		var events []*gedcom.Event
+		var attrs []*gedcom.Attribute
+		var ords []*gedcom.LDSOrdinance
+		if indi, ok := rec.GetIndividual(); ok {
+			events, attrs, ords = indi.Events, indi.Attributes, indi.LDSOrdinances
+		} else if fam, ok := rec.GetFamily(); ok {
+			events, attrs, ords = fam.Events, fam.Attributes, fam.LDSOrdinances
+		}
+		for _, ev := range events {
+			phraseInterpretedDate(&ev.Date, &ev.ParsedDate)
+		}
+		for _, at := range attrs {
+			phraseInterpretedDate(&at.Date, &at.ParsedDate)
+		}
+		for _, o := range ords {
+			phraseInterpretedDate(&o.Date, &o.ParsedDate)
+		}
+	}
+}
+
+// phraseInterpretedDate rewrites one "INT <date> (<phrase>)" value in place
+// as <date> with parsed carrying <phrase>; any other value is left alone.
+func phraseInterpretedDate(date *string, parsed **gedcom.Date) {
+	raw := strings.TrimSpace(*date)
+	gd := domain.ParseGenDate(raw)
+	if gd.Qualifier != domain.DateInt || !strings.HasPrefix(strings.ToUpper(raw), "INT ") {
+		return
+	}
+	value, _, _ := strings.Cut(raw[len("INT "):], "(")
+	*date = strings.TrimSpace(value)
+	p, err := gedcom.ParseDate(*date)
+	if err != nil {
+		p = &gedcom.Date{Original: *date}
+	}
+	p.Phrase = gd.InterpretedFrom
+	*parsed = p
 }
 
 // shareNoteRecords turns each plain NOTE record into an SNOTE record with the
