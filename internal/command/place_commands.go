@@ -261,6 +261,49 @@ func (h *Handler) UnaliasPlace(ctx context.Context, input UnaliasPlaceInput) (*U
 	return &UpdatePlaceResult{Version: version}, nil
 }
 
+// DismissPlaceSuggestionInput says that the place with ID is not the place
+// with OtherID (#1741).
+type DismissPlaceSuggestionInput struct {
+	ID      uuid.UUID
+	OtherID uuid.UUID
+}
+
+// DismissPlaceSuggestion appends one PlaceSuggestionDismissed to the stream
+// of the place with ID, so the two places are not suggested as one again. A
+// pair already dismissed, in either order, appends nothing. The place itself
+// and an unknown other place are ErrInvalidInput; an unknown place is
+// ErrPlaceNotFound. It carries the place's version as read, so a concurrent
+// change to the place is ErrConcurrencyConflict. Main-only (PL-005).
+func (h *Handler) DismissPlaceSuggestion(ctx context.Context, input DismissPlaceSuggestionInput) error {
+	place, err := h.mainPlace(ctx, input.ID)
+	if err != nil {
+		return err
+	}
+	other, err := h.mainPlace(ctx, input.OtherID)
+	if errors.Is(err, ErrPlaceNotFound) {
+		return fmt.Errorf("%w: other place %s not found", ErrInvalidInput, input.OtherID)
+	}
+	if err != nil {
+		return err
+	}
+	if place.ID == other.ID {
+		return fmt.Errorf("%w: a place cannot be dismissed as distinct from itself", ErrInvalidInput)
+	}
+	dismissals, err := h.readStore.ListPlaceDismissals(ctx)
+	if err != nil {
+		return fmt.Errorf("listing place dismissals: %w", err)
+	}
+	if slices.Contains(dismissals, repository.NewPlaceDismissal(place.Key, other.Key)) {
+		return nil
+	}
+
+	event := domain.NewPlaceSuggestionDismissed(place.Key, place.Spelling, other.Key, other.Spelling, place.ID, other.ID)
+	if _, err := h.execute(ctx, input.ID.String(), placeStreamType, []domain.Event{event}, place.Version); err != nil {
+		return fmt.Errorf("executing dismiss place suggestion command: %w", err)
+	}
+	return nil
+}
+
 // importedPlace is what an import has gathered for one place: its forms by
 // positional key and its EXIDs, the stored ones first, and whether the file
 // changed either.
