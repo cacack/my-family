@@ -1732,20 +1732,25 @@ func mergeableBirthEvents(events []repository.EventReadModel) (merged, rest []re
 // that detail stays in the record's DEAT whatever the order of the events'
 // IDs, which a re-import renews (#1721).
 func mergeableDeathDetails(events []repository.EventReadModel) (merged, rest []repository.EventReadModel) {
-	ordered := slices.Clone(events)
-	slices.SortStableFunc(ordered, func(a, b repository.EventReadModel) int {
+	order := make([]int, len(events))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
 		switch {
-		case a.HoldsRecordDetail == b.HoldsRecordDetail:
+		case events[a].HoldsRecordDetail == events[b].HoldsRecordDetail:
 			return 0
-		case a.HoldsRecordDetail:
+		case events[a].HoldsRecordDetail:
 			return -1
 		}
 		return 1
 	})
+	taken := make([]bool, len(events))
 	conflicts := func(a, b string) bool { return a != "" && b != "" && a != b }
 	var cause, age, description string
 	var address *domain.Address
-	for _, e := range ordered {
+	for _, i := range order {
+		e := events[i]
 		if e.FactType != domain.FactPersonDeath || e.IsNegated || e.DateRaw != "" || e.Place != "" ||
 			e.PlaceLat != nil || e.PlaceLong != nil ||
 			e.Notes != "" || e.TypeDetail != "" ||
@@ -1758,10 +1763,11 @@ func mergeableDeathDetails(events []repository.EventReadModel) (merged, rest []r
 			address = e.Address
 		}
 		merged = append(merged, e)
+		taken[i] = true
 	}
 	// The rest keep the read model's order.
-	for _, e := range events {
-		if !slices.ContainsFunc(merged, func(m repository.EventReadModel) bool { return m.ID == e.ID }) {
+	for i, e := range events {
+		if !taken[i] {
 			rest = append(rest, e)
 		}
 	}
