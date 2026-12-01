@@ -144,3 +144,45 @@ func TestImport_RecordMarriageIsFirstDated(t *testing.T) {
 		})
 	}
 }
+
+// An undated record marriage with a place keeps its role beside a later dated
+// MARR, which stays a marriage life event with its date and place, through a
+// round trip with stable MARR blocks (#1777). A place with only coordinates,
+// under a valueless PLAC, counts (#1807).
+func TestRoundTrip_UndatedRecordMarriageBesideDatedMarriage(t *testing.T) {
+	tests := []struct {
+		name, place        string // the record MARR's PLAC lines
+		wantPlace, wantLat string
+	}{
+		{name: "place name", place: "2 PLAC Boston\n", wantPlace: "Boston"},
+		{name: "only coordinates", place: "2 PLAC\n3 MAP\n4 LATI N42.36\n4 LONG W71.06\n", wantLat: "N42.36"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			data := marriageFamilyHead + "1 MARR\n" + tt.place + "1 MARR\n2 DATE 1850\n2 PLAC Salem\n0 TRLR\n"
+
+			check := func(stage, data string) {
+				t.Helper()
+				family, marriages, _, _ := importFamily(t, data)
+				var lat string
+				if family.MarriagePlaceLat != nil {
+					lat = *family.MarriagePlaceLat
+				}
+				if family.MarriageDate != "" || family.MarriagePlace != tt.wantPlace || lat != tt.wantLat {
+					t.Errorf("%s: family marriage = %q, %q, %q; want no date, %q and %q", stage,
+						family.MarriageDate, family.MarriagePlace, lat, tt.wantPlace, tt.wantLat)
+				}
+				if len(marriages) != 1 || marriages[0].Date != "1850" || marriages[0].Place != "Salem" {
+					t.Errorf("%s: marriage events = %+v, want one dated 1850 in Salem", stage, marriages)
+				}
+			}
+
+			check("import", data)
+			first := importAndExport(t, data)
+			check("re-import", first)
+			if got, want := marriageBlocks(importAndExport(t, first)), marriageBlocks(first); got != want {
+				t.Errorf("second export's MARR blocks differ from first:\n--- first\n%s\n--- second\n%s", want, got)
+			}
+		})
+	}
+}
