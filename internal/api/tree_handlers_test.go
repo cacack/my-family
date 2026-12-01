@@ -132,7 +132,7 @@ func TestGetTree_Success(t *testing.T) {
 	if result.Root.Mother == nil || result.Root.Mother.GivenName == nil || *result.Root.Mother.GivenName != "Elizabeth" {
 		t.Errorf("Expected mother Elizabeth, got %+v", result.Root.Mother)
 	}
-	if result.Siblings == nil || len(*result.Siblings) != 1 || *(*result.Siblings)[0].GivenName != "Clark" {
+	if result.Siblings == nil || len(*result.Siblings) != 1 || (*result.Siblings)[0].GivenName == nil || *(*result.Siblings)[0].GivenName != "Clark" {
 		t.Errorf("Expected 1 sibling Clark, got %+v", result.Siblings)
 	}
 	if result.Root.Spouses == nil || len(*result.Root.Spouses) != 1 || (*result.Root.Spouses)[0].Name != "Stacie Brownlee" {
