@@ -568,6 +568,7 @@
 
 {#snippet personActions()}
 	{#if person}
+		<Button variant="outline" href="/tree/{person.id}">Tree</Button>
 		<Button variant="outline" href="/pedigree/{person.id}">Pedigree</Button>
 		<Button variant="outline" href="/descendancy/{person.id}">Descendants</Button>
 		<Button variant="outline" href="/ahnentafel/{person.id}">Ahnentafel</Button>

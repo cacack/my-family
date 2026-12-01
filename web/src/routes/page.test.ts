@@ -155,6 +155,7 @@ describe('Dashboard', () => {
 
 			const card = await screen.findByTestId('home-person-card');
 			expect(card.textContent).toContain('Ada');
+			expect(screen.getByRole('link', { name: 'Your tree' }).getAttribute('href')).toBe('/tree');
 			expect(screen.getByRole('link', { name: 'Your pedigree' }).getAttribute('href')).toBe('/pedigree');
 			expect(screen.getByRole('link', { name: 'Your descendants' }).getAttribute('href')).toBe('/descendancy');
 

@@ -1,0 +1,158 @@
+import { afterAll, beforeAll, describe, it, expect, vi, afterEach } from 'vitest';
+import { render, cleanup, fireEvent } from '@testing-library/svelte';
+import TreeChart from './TreeChart.svelte';
+import type { FamilyTree } from '#lib/api/client.js';
+import { MIN_CARD_FONT_PX } from '#lib/utils/chart.js';
+import { mockTextLength } from '#lib/test/textLength.js';
+
+let restoreTextLength: () => void;
+beforeAll(() => {
+	restoreTextLength = mockTextLength();
+});
+afterAll(() => restoreTextLength());
+afterEach(() => cleanup());
+
+const sampleFamilyTree: FamilyTree = {
+	root: {
+		id: 'focus-1',
+		given_name: 'David',
+		surname: 'Hooey',
+		gender: 'male',
+		birth_date: { year: 1974 },
+		father: {
+			id: 'father-1',
+			given_name: 'Francis',
+			surname: 'Hooey',
+			gender: 'male',
+			birth_date: { year: 1941 },
+			death_date: { year: 2020 }
+		},
+		mother: {
+			id: 'mother-1',
+			given_name: 'Elizabeth',
+			surname: 'Cobb',
+			gender: 'female',
+			birth_date: { year: 1947 }
+		},
+		spouses: [
+			{
+				id: 'spouse-1',
+				family_id: 'fam-focus',
+				name: 'Stacie Brownlee',
+				marriage_date: { year: 2000 }
+			}
+		],
+		children: [
+			{
+				id: 'child-1',
+				given_name: 'Carter',
+				surname: 'Hooey',
+				gender: 'male',
+				birth_date: { year: 2003 },
+				family_id: 'fam-focus'
+			}
+		]
+	},
+	siblings: [
+		{
+			id: 'sibling-1',
+			given_name: 'Clark',
+			surname: 'Hooey',
+			gender: 'male',
+			birth_date: { year: 1976 }
+		}
+	]
+};
+
+describe('TreeChart', () => {
+	it('renders ancestors, focus person, siblings, spouses, and descendants with readable font sizes', () => {
+		const { container } = render(TreeChart, {
+			data: sampleFamilyTree,
+			canEdit: true
+		});
+
+		const nodes = container.querySelectorAll('.node');
+		expect(nodes.length).toBe(5); // David, Francis, Elizabeth, Clark, Carter
+		const spouses = container.querySelectorAll('.spouse-group');
+		expect(spouses.length).toBe(1); // Stacie
+
+		// Check minimum font size requirement (MIN_CARD_FONT_PX = 11)
+		const texts = container.querySelectorAll('svg text');
+		for (const t of texts) {
+			const size = parseFloat(t.getAttribute('font-size') ?? '11');
+			expect(size).toBeGreaterThanOrEqual(MIN_CARD_FONT_PX);
+		}
+	});
+
+	it('renders bottom + add-relative tabs only when canEdit is true and card is not redacted', () => {
+		const { container: viewerContainer } = render(TreeChart, {
+			data: sampleFamilyTree,
+			canEdit: false
+		});
+		expect(viewerContainer.querySelectorAll('.add-relative-tab').length).toBe(0);
+
+		cleanup();
+
+		const { container: editorContainer } = render(TreeChart, {
+			data: {
+				...sampleFamilyTree,
+				siblings: [{ id: 'sib-redacted', given_name: 'Living', redacted: true }]
+			},
+			canEdit: true
+		});
+		// 4 non-redacted nodes + 1 non-redacted spouse = 5 tabs
+		expect(editorContainer.querySelectorAll('.add-relative-tab').length).toBe(5);
+	});
+
+	it('fires onOpenAddMenu when a card + tab is clicked without triggering onPersonClick', async () => {
+		const onPersonClick = vi.fn();
+		const onOpenAddMenu = vi.fn();
+		const { container } = render(TreeChart, {
+			data: sampleFamilyTree,
+			canEdit: true,
+			onPersonClick,
+			onOpenAddMenu
+		});
+
+		const addTab = container.querySelector('[aria-label="Add relative to David Hooey"]')!;
+		expect(addTab).toBeTruthy();
+		await fireEvent.click(addTab);
+
+		expect(onOpenAddMenu).toHaveBeenCalledTimes(1);
+		expect(onOpenAddMenu).toHaveBeenCalledWith(
+			expect.objectContaining({
+				id: 'focus-1',
+				name: 'David Hooey'
+			})
+		);
+		expect(onPersonClick).not.toHaveBeenCalled();
+	});
+
+	it('preserves zoom transform across in-place data updates for the same root person', () => {
+		const { container, rerender } = render(TreeChart, {
+			data: sampleFamilyTree,
+			canEdit: true
+		});
+
+		const initialTransform = container.querySelector('svg > g')?.getAttribute('transform');
+		expect(initialTransform).toBeTruthy();
+
+		// Rerender with an added child on the same root person
+		rerender({
+			data: {
+				...sampleFamilyTree,
+				root: {
+					...sampleFamilyTree.root,
+					children: [
+						...(sampleFamilyTree.root.children ?? []),
+						{ id: 'child-2', given_name: 'Teagan', surname: 'Hooey', gender: 'female' }
+					]
+				}
+			},
+			canEdit: true
+		});
+
+		const afterTransform = container.querySelector('svg > g')?.getAttribute('transform');
+		expect(afterTransform).toBe(initialTransform);
+	});
+});

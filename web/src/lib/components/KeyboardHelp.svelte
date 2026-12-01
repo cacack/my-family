@@ -20,6 +20,7 @@
 	 */
 	const contextLabels: Record<ShortcutContext, string> = {
 		global: 'Global',
+		tree: 'Family Tree View',
 		pedigree: 'Pedigree View',
 		descendancy: 'Descendancy View',
 		'person-detail': 'Person Detail',
@@ -32,6 +33,7 @@
 	 */
 	const contextOrder: ShortcutContext[] = [
 		'global',
+		'tree',
 		'pedigree',
 		'descendancy',
 		'person-detail',

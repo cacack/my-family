@@ -1,0 +1,172 @@
+package query
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
+)
+
+func TestTreeService_GetTree(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewReadModelStore()
+	main := domain.MainBranchID
+
+	savePerson := func(given, surname string, gender domain.Gender, birth, death string) uuid.UUID {
+		id := uuid.New()
+		require.NoError(t, store.SavePerson(ctx, main, &repository.PersonReadModel{
+			ID:           id,
+			GivenName:    given,
+			Surname:      surname,
+			FullName:     domain.JoinFullName(given, surname),
+			Gender:       gender,
+			BirthDateRaw: birth,
+			BirthPlace:   "Toronto",
+			DeathDateRaw: death,
+			DeathPlace:   "Ottawa",
+			Version:      1,
+		}))
+		return id
+	}
+
+	saveFamily := func(p1, p2 *uuid.UUID, marriageDate string) uuid.UUID {
+		id := uuid.New()
+		fam := &repository.FamilyReadModel{
+			ID:               id,
+			Partner1ID:       p1,
+			Partner2ID:       p2,
+			RelationshipType: domain.RelationMarriage,
+			MarriageDateRaw:  marriageDate,
+			Version:          1,
+		}
+		if p1 != nil {
+			p, err := store.GetPerson(ctx, main, *p1)
+			require.NoError(t, err)
+			fam.Partner1GivenName = p.GivenName
+			fam.Partner1Surname = p.Surname
+		}
+		if p2 != nil {
+			p, err := store.GetPerson(ctx, main, *p2)
+			require.NoError(t, err)
+			fam.Partner2GivenName = p.GivenName
+			fam.Partner2Surname = p.Surname
+		}
+		require.NoError(t, store.SaveFamily(ctx, main, fam))
+		return id
+	}
+
+	linkChild := func(familyID uuid.UUID, father, mother *uuid.UUID, childID uuid.UUID) {
+		require.NoError(t, store.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{
+			FamilyID:         familyID,
+			PersonID:         childID,
+			RelationshipType: domain.ChildBiological,
+		}))
+		require.NoError(t, store.SavePedigreeEdge(ctx, main, &repository.PedigreeEdge{
+			PersonID: childID,
+			FatherID: father,
+			MotherID: mother,
+		}))
+	}
+
+	// Grandparents
+	gf := savePerson("Grand", "Hooey", domain.GenderMale, "1915", "1990")
+	gm := savePerson("Grace", "Hooey", domain.GenderFemale, "1918", "1995")
+	gpFam := saveFamily(&gf, &gm, "1940")
+
+	// Parents
+	father := savePerson("Francis", "Hooey", domain.GenderMale, "7 MAY 1941", "25 DEC 2020")
+	mother := savePerson("Elizabeth", "Cobb", domain.GenderFemale, "12 SEP 1947", "")
+	linkChild(gpFam, &gf, &gm, father)
+	parentFam := saveFamily(&father, &mother, "1970")
+
+	// Focus person + spouse + 2 children
+	focus := savePerson("David", "Hooey", domain.GenderMale, "12 DEC 1974", "")
+	spouse := savePerson("Stacie", "Brownlee", domain.GenderFemale, "14 MAR 1979", "")
+	linkChild(parentFam, &father, &mother, focus)
+	focusFam := saveFamily(&focus, &spouse, "2000")
+	child1 := savePerson("Carter", "Hooey", domain.GenderMale, "18 JUN 2003", "")
+	child2 := savePerson("Teagan", "Hooey", domain.GenderFemale, "24 APR 2007", "")
+	linkChild(focusFam, &focus, &spouse, child2)
+	linkChild(focusFam, &focus, &spouse, child1)
+
+	// Sibling + spouse + child
+	sibling := savePerson("Clark", "Hooey", domain.GenderMale, "29 JUL 1976", "")
+	sibSpouse := savePerson("Kerry", "Hogg", domain.GenderFemale, "6 AUG 1976", "")
+	linkChild(parentFam, &father, &mother, sibling)
+	sibFam := saveFamily(&sibling, &sibSpouse, "2001")
+	niece := savePerson("Lauren", "Hooey", domain.GenderFemale, "19 OCT 2002", "")
+	linkChild(sibFam, &sibling, &sibSpouse, niece)
+
+	svc := NewTreeService(store)
+
+	t.Run("full tree around focus person includes ancestors, siblings, spouses and descendants", func(t *testing.T) {
+		res, err := svc.GetTree(ctx, GetTreeInput{PersonID: focus, MaxGenerations: 4})
+		require.NoError(t, err)
+		require.NotNil(t, res.Root)
+
+		assert.Equal(t, focus, res.Root.ID)
+		assert.Equal(t, "David", res.Root.GivenName)
+		require.NotNil(t, res.Root.ChildFamilyID)
+		assert.Equal(t, parentFam, *res.Root.ChildFamilyID)
+		assert.True(t, res.Root.HasFather)
+		assert.True(t, res.Root.HasMother)
+
+		// Ancestors
+		require.NotNil(t, res.Root.Father)
+		assert.Equal(t, father, res.Root.Father.ID)
+		require.NotNil(t, res.Root.Father.Father)
+		assert.Equal(t, gf, res.Root.Father.Father.ID)
+		require.NotNil(t, res.Root.Father.Mother)
+		assert.Equal(t, gm, res.Root.Father.Mother.ID)
+		require.NotNil(t, res.Root.Mother)
+		assert.Equal(t, mother, res.Root.Mother.ID)
+		assert.Equal(t, 4, res.TotalAncestors)
+		assert.Equal(t, 2, res.MaxAncestorGeneration)
+
+		// Siblings + sibling's spouse & child
+		require.Len(t, res.Siblings, 1)
+		assert.Equal(t, sibling, res.Siblings[0].ID)
+		require.Len(t, res.Siblings[0].Spouses, 1)
+		assert.Equal(t, sibSpouse, res.Siblings[0].Spouses[0].ID)
+		require.Len(t, res.Siblings[0].Children, 1)
+		assert.Equal(t, niece, res.Siblings[0].Children[0].ID)
+
+		// Focus person's spouse & children (sorted by birth date: Carter 2003 before Teagan 2007)
+		require.Len(t, res.Root.Spouses, 1)
+		assert.Equal(t, spouse, res.Root.Spouses[0].ID)
+		require.Len(t, res.Root.Children, 2)
+		assert.Equal(t, child1, res.Root.Children[0].ID)
+		assert.Equal(t, child2, res.Root.Children[1].ID)
+		assert.Equal(t, 2, res.TotalDescendants)
+		assert.Equal(t, 1, res.MaxDescendantGeneration)
+	})
+
+	t.Run("generation clamping and boundary flags", func(t *testing.T) {
+		res, err := svc.GetTree(ctx, GetTreeInput{PersonID: focus, MaxGenerations: 1})
+		require.NoError(t, err)
+		require.NotNil(t, res.Root.Father)
+		assert.Nil(t, res.Root.Father.Father, "stopped at 1 ancestor generation")
+		assert.True(t, res.Root.Father.HasFather, "still reports HasFather at boundary")
+		assert.True(t, res.Root.Father.HasMother, "still reports HasMother at boundary")
+
+		// Default (0 -> 4) and max (>10 -> 10)
+		resDefault, err := svc.GetTree(ctx, GetTreeInput{PersonID: focus, MaxGenerations: 0})
+		require.NoError(t, err)
+		assert.Equal(t, 4, resDefault.TotalAncestors)
+
+		resMax, err := svc.GetTree(ctx, GetTreeInput{PersonID: focus, MaxGenerations: 25})
+		require.NoError(t, err)
+		assert.Equal(t, 4, resMax.TotalAncestors)
+	})
+
+	t.Run("person not found returns ErrNotFound", func(t *testing.T) {
+		_, err := svc.GetTree(ctx, GetTreeInput{PersonID: uuid.New()})
+		assert.ErrorIs(t, err, ErrNotFound)
+	})
+}

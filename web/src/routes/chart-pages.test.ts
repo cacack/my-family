@@ -7,6 +7,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import PedigreePage from './pedigree/[id]/+page.svelte';
 import DescendancyPage from './descendancy/[id]/+page.svelte';
+import TreePage from './tree/[id]/+page.svelte';
 import AhnentafelPage from './ahnentafel/[id]/+page.svelte';
 import * as apiModule from '#lib/api/client.js';
 import { DEFAULT_SHORTCUTS, keyLabel, type ShortcutContext } from '#lib/keyboard/shortcuts.js';
@@ -16,7 +17,12 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof apiModule>();
 	return {
 		...actual,
-		api: { getPedigree: vi.fn(), getDescendancy: vi.fn(), getAhnentafel: vi.fn() }
+		api: {
+			getPedigree: vi.fn(),
+			getDescendancy: vi.fn(),
+			getTree: vi.fn(),
+			getAhnentafel: vi.fn()
+		}
 	};
 });
 
@@ -38,6 +44,11 @@ beforeEach(() => {
 		total_descendants: 1,
 		max_generation: 1
 	} as unknown as apiModule.Descendancy);
+	vi.mocked(apiModule.api.getTree).mockResolvedValue({
+		root: { ...ROOT, children: [CHILD] },
+		total_ancestors: 0,
+		total_descendants: 1
+	} as unknown as apiModule.FamilyTree);
 	vi.mocked(apiModule.api.getAhnentafel).mockResolvedValue({
 		subject: { id: 'p-1', given_name: 'Victoria', surname: 'Hanover' },
 		entries: [{ number: 1, generation: 0, id: 'p-1', given_name: 'Victoria', surname: 'Hanover' }],
@@ -57,6 +68,7 @@ function backLink(): HTMLAnchorElement {
 }
 
 describe.each([
+	{ name: 'tree', Page: TreePage },
 	{ name: 'pedigree', Page: PedigreePage },
 	{ name: 'descendancy', Page: DescendancyPage },
 	{ name: 'ahnentafel', Page: AhnentafelPage }
@@ -88,6 +100,7 @@ describe.each([
 });
 
 describe.each([
+	{ name: 'tree', Page: TreePage, title: 'Family Tree: Victoria Hanover | My Family' },
 	{ name: 'pedigree', Page: PedigreePage, title: 'Pedigree: Victoria Hanover | My Family' },
 	{ name: 'descendancy', Page: DescendancyPage, title: 'Descendancy: Victoria Hanover | My Family' }
 ])('$name tab title (#1119)', ({ name, Page, title }) => {
@@ -99,6 +112,7 @@ describe.each([
 });
 
 describe.each([
+	{ name: 'tree', Page: TreePage, chart: /Family tree chart/ },
 	{ name: 'pedigree', Page: PedigreePage, chart: /Pedigree chart/ },
 	{ name: 'descendancy', Page: DescendancyPage, chart: /Descendancy chart/ }
 ])('$name keyboard hints (#1123)', ({ name, Page, chart }) => {

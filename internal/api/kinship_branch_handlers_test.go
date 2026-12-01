@@ -97,6 +97,7 @@ func TestKinshipReads_BranchScope(t *testing.T) {
 		{"getAhnentafel", "/api/v1/ahnentafel/" + f.gamma, "/api/v1/ahnentafel/" + f.alpha, f.mother},
 		{"getAhnentafel text", "/api/v1/ahnentafel/" + f.gamma + "?format=text", "/api/v1/ahnentafel/" + f.alpha + "?format=text", "Guinevere"},
 		{"getDescendancy", "/api/v1/descendancy/" + f.father, "/api/v1/descendancy/" + f.alpha, f.gamma},
+		{"getTree", "/api/v1/tree/" + f.father, "/api/v1/tree/" + f.alpha, f.gamma},
 		{"getRelationship", "/api/v1/relationship/" + f.gamma + "/" + f.father, "/api/v1/relationship/" + f.alpha + "/" + f.father, `"summary":"parent"`},
 	}
 	for _, tt := range tests {
@@ -144,6 +145,7 @@ func TestKinshipReads_BranchScopeErrors(t *testing.T) {
 		"/api/v1/families/" + f.family + "/group-sheet",
 		"/api/v1/ahnentafel/" + f.father,
 		"/api/v1/descendancy/" + f.father,
+		"/api/v1/tree/" + f.father,
 		"/api/v1/relationship/" + f.father + "/" + f.mother,
 	}
 	for _, path := range paths {

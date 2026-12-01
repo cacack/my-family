@@ -36,7 +36,7 @@ const DETAIL_PATHS = [
 	/^\/evidence\/[^/]+\/[^/]+$/,
 	/^\/(import|relationship|account)$/
 ];
-const CHART_PATHS = /^\/(pedigree|descendancy)\//;
+const CHART_PATHS = /^\/(pedigree|descendancy)\/|^\/tree(\/|$)/;
 // Detail pages whose h1 sits inside a card (the record card, the evidence
 // form, the group sheet's report card): the open part of #1114.
 const RECORD_PATHS = [
