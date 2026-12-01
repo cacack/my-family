@@ -1757,7 +1757,7 @@ var occurrenceFlagFactTypes = func() map[domain.FactType]bool {
 	set := make(map[domain.FactType]bool)
 	for _, m := range []map[gedcom.EventType]domain.FactType{individualEventFactTypes, familyEventFactTypes} {
 		for tag, factType := range m {
-			if tag != gedcom.EventResidence && tag != gedcom.EventType("EVEN") {
+			if tag != gedcom.EventResidence && tag != gedcom.EventGeneric {
 				set[factType] = true
 			}
 		}
@@ -1802,7 +1802,7 @@ func toGedcomEvent(event repository.EventReadModel, fieldOwnsUnlinked bool, sour
 	// reads that NOTE into notes, not description, and the next export writes
 	// the same NOTE, so the text moves field once and is never duplicated.
 	notes := event.Notes
-	if ge.Type == "EVEN" {
+	if ge.Type == gedcom.EventGeneric {
 		ge.Description = event.Description
 	} else {
 		notes = joinNotes(notes, event.Description)
@@ -2255,7 +2255,7 @@ func mapFactTypeToGedcomTag(factType domain.FactType) string {
 	case domain.FactPersonWill:
 		return "WILL"
 	case domain.FactPersonGenericEvent:
-		return "EVEN"
+		return string(gedcom.EventGeneric)
 	// Person attributes
 	case domain.FactPersonOccupation:
 		return "OCCU"
@@ -2309,7 +2309,7 @@ func mapFactTypeToGedcomTag(factType domain.FactType) string {
 	case domain.FactFamilyResidence:
 		return "RESI"
 	case domain.FactFamilyGenericEvent:
-		return "EVEN"
+		return string(gedcom.EventGeneric)
 	default:
 		return ""
 	}

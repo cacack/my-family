@@ -1390,10 +1390,8 @@ func extensionRestriction(tags []*gedcom.Tag) string {
 
 // parseSharedNote converts a GEDCOM 7.0 shared note (SNOTE) record to NoteData,
 // preserving its MIME media type, language tag, and alternate-language
-// translations. Multi-line primary text round-trips (gedcom-go >= v2.2.2 folds
-// CONT/CONC into SharedNote.Text), but multi-line *translation* text is
-// currently truncated to its first line: gedcom-go does not yet fold CONT/CONC
-// under a TRAN sub-value (upstream cacack/gedcom-go#339).
+// translations. gedcom-go folds CONT/CONC into both SharedNote.Text and each
+// translation's Value, so multi-line text round-trips in full.
 func parseSharedNote(snote *gedcom.SharedNote) NoteData {
 	data := NoteData{
 		ID:          uuid.New(),
@@ -2252,8 +2250,7 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *Imp
 }
 
 // familyEventFactTypes maps each family event tag gedcom-go decodes to its
-// fact type. gedcom-go has no constant for a generic EVEN, so it is spelled
-// out (#1285, cacack/gedcom-go#775). The exporter writes the "Y" occurrence
+// fact type. The exporter writes the "Y" occurrence
 // flag for every tag here but RESI and EVEN (occurrenceFlagFactTypes), so a
 // tag whose value is not that flag must be excluded there too.
 var familyEventFactTypes = map[gedcom.EventType]domain.FactType{
@@ -2268,7 +2265,7 @@ var familyEventFactTypes = map[gedcom.EventType]domain.FactType{
 	gedcom.EventDivorceFiling:      domain.FactFamilyDivorceFiling,
 	gedcom.EventCensus:             domain.FactFamilyCensus,
 	gedcom.EventResidence:          domain.FactFamilyResidence,
-	gedcom.EventType("EVEN"):       domain.FactFamilyGenericEvent,
+	gedcom.EventGeneric:            domain.FactFamilyGenericEvent,
 }
 
 // familyEventFactType maps a family event type to its fact type; ok is false
