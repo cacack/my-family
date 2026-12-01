@@ -1152,6 +1152,7 @@ type PersonNameReadModel struct {
 	NameType      domain.NameType `json:"name_type"`
 	IsPrimary     bool            `json:"is_primary"`
 	Notes         string          `json:"notes,omitempty"`
+	GedcomValue   string          `json:"gedcom_value,omitempty"` // GEDCOM NAME value it was imported with, written back on export (#1850)
 	UpdatedAt     time.Time       `json:"updated_at"`
 }
 

@@ -2065,6 +2065,7 @@ func (p *Projector) projectNameAdded(ctx context.Context, e domain.NameAdded, ve
 		NameType:      e.NameType,
 		IsPrimary:     e.IsPrimary,
 		Notes:         e.Notes,
+		GedcomValue:   e.GedcomValue,
 		UpdatedAt:     e.OccurredAt(),
 	}
 
@@ -2090,12 +2091,28 @@ func (p *Projector) projectNameUpdated(ctx context.Context, e domain.NameUpdated
 		Notes:         e.Notes,
 		UpdatedAt:     e.OccurredAt(),
 	}
+	stored, err := p.readStore.GetPersonName(ctx, branchID, e.NameID)
+	if err != nil {
+		return fmt.Errorf("get name for update: %w", err)
+	}
+	if stored != nil && sameNameParts(stored, name) {
+		name.GedcomValue = stored.GedcomValue
+	}
 
 	if err := p.readStore.SavePersonName(ctx, branchID, name); err != nil {
 		return err
 	}
 
 	return p.updatePersonForName(ctx, branchID, name, version)
+}
+
+// sameNameParts reports whether a and b hold the same name parts. A name keeps
+// the GEDCOM NAME value it was imported with only while they are unchanged:
+// after an edit to a part, the value no longer spells the name (#1850).
+func sameNameParts(a, b *PersonNameReadModel) bool {
+	return a.GivenName == b.GivenName && a.Surname == b.Surname &&
+		a.NamePrefix == b.NamePrefix && a.NameSuffix == b.NameSuffix &&
+		a.SurnamePrefix == b.SurnamePrefix && a.Nickname == b.Nickname
 }
 
 func (p *Projector) projectNameRemoved(ctx context.Context, e domain.NameRemoved, version int64, branchID domain.BranchID) error {
@@ -2153,6 +2170,7 @@ func (p *Projector) syncPrimaryNameFromPerson(ctx context.Context, branchID doma
 		}
 		name.GivenName = person.GivenName
 		name.Surname = person.Surname
+		name.GedcomValue = "" // no longer spells the name (#1850)
 		name.UpdatedAt = at
 		return p.readStore.SavePersonName(ctx, branchID, name)
 	}
