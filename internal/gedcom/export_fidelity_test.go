@@ -613,7 +613,7 @@ func TestExport_ChildPedigreeRoundTrips(t *testing.T) {
 			if !strings.Contains(output, "1 FAMC @F1@\n2 PEDI "+tc.adoptedPedigree+"\n") {
 				t.Errorf("export lacks the adopted child's FAMC with PEDI %s; got:\n%s", tc.adoptedPedigree, output)
 			}
-			if !strings.Contains(output, "1 NAME Born /Smith/\n1 FAMC @F1@\n0 ") {
+			if !strings.Contains(output, "1 NAME Born /Smith/\n2 GIVN Born\n2 SURN Smith\n1 FAMC @F1@\n0 ") {
 				t.Errorf("export lacks the biological child's FAMC without PEDI; got:\n%s", output)
 			}
 			if got := strings.Count(output, "1 FAMC "); got != 3 {

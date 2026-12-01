@@ -78,6 +78,7 @@ type PersonNameData struct {
 	NameType      domain.NameType // birth, married, aka (TYPE)
 	IsPrimary     bool            // First name is primary
 	Notes         string          // NOTEs under the NAME, joined with noteJoin (#1165)
+	GedcomValue   string          // the NAME value, written back on export (#1850)
 }
 
 // PersonData contains parsed person data ready for creation.
@@ -674,6 +675,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 				NameType:      mapNameType(name.Type),
 				IsPrimary:     i == 0, // First name is primary
 				Notes:         joinNotes(append(slices.Clone(name.NoteXRefs), name.InlineNotes...)...),
+				GedcomValue:   strings.TrimSpace(name.Full),
 			}
 
 			// A missing name part stays empty: no placeholder is invented
