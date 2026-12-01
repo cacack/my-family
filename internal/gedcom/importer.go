@@ -317,6 +317,9 @@ type EventData struct {
 	Age         string // Age at event
 	IsNegated   bool   // Negative assertion (GEDCOM 7.0 NO tag)
 	Notes       string // The event's NOTEs, joined with noteJoin (#1250)
+	// HoldsRecordDetail marks the death life event holding the detail of the
+	// DEAT the person record holds (deathLifeEvents, #1721).
+	HoldsRecordDetail bool
 }
 
 // AttributeData contains parsed attribute data ready for creation.
@@ -1835,9 +1838,11 @@ func bareMarriage(event *gedcom.Event) bool {
 // merged ones, or that has a descriptor of its own (a payload other than
 // "Y"), is kept as an event of its own, so none is dropped.
 // With a record death, the merged event is kept only if it holds a detail,
-// and the record keeps the merged DEATs' citations; the exporter writes the
-// two back as one DEAT (mergeableDeathDetails). The returned map gives the
-// event each other bare death is kept in, for its citations.
+// and the record keeps the merged DEATs' citations; the event is marked
+// HoldsRecordDetail, and the exporter writes the two back as one DEAT
+// (mergeableDeathDetails) whatever the order of the events' IDs (#1721).
+// The returned map gives the event each other bare death is kept in, for its
+// citations.
 func deathLifeEvents(indi *gedcom.Individual, personID uuid.UUID) ([]EventData, map[*gedcom.Event]uuid.UUID) {
 	newDeath := func() EventData {
 		return EventData{ID: uuid.New(), OwnerType: "person", OwnerID: personID, FactType: domain.FactPersonDeath}
@@ -1846,6 +1851,7 @@ func deathLifeEvents(indi *gedcom.Individual, personID uuid.UUID) ([]EventData, 
 	merged := newDeath()
 	held := recordEvent(indi, gedcom.EventDeath)
 	if held != nil {
+		merged.HoldsRecordDetail = true
 		mergeDeathDetail(&merged, held)
 		// The record has no field for a descriptor, as in "1 DEAT Drowned"
 		// with a DATE (#1707).

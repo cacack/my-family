@@ -2978,6 +2978,63 @@ func TestProjector_PersonMerged_EventTransfer(t *testing.T) {
 	}
 }
 
+func TestProjector_PersonMerged_KeepsOneRecordDetailMark(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		resolved map[string]any
+		wantMark string // the owner whose death event keeps the mark
+	}{
+		{"death stays the survivor's", map[string]any{}, "survivor"},
+		{"death date resolves to the merged person", map[string]any{"death_date": "1900"}, "merged"},
+		{"death place resolves to the merged person", map[string]any{"death_place": "Boston"}, "merged"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			readStore := memory.NewReadModelStore()
+			projector := repository.NewProjector(readStore, nil)
+			ctx := context.Background()
+
+			survivor := domain.NewPerson("John", "Doe")
+			merged := domain.NewPerson("Johnny", "Doe")
+			projector.Project(ctx, domain.NewPersonCreated(survivor), 1, domain.MainBranchID)
+			projector.Project(ctx, domain.NewPersonCreated(merged), 1, domain.MainBranchID)
+
+			markedDeath := func(owner uuid.UUID, cause string) uuid.UUID {
+				ev := domain.NewLifeEvent(owner, domain.FactPersonDeath)
+				ev.Cause = cause
+				created := domain.NewLifeEventCreatedFromModel(ev)
+				created.HoldsRecordDetail = true
+				if err := projector.Project(ctx, created, 2, domain.MainBranchID); err != nil {
+					t.Fatalf("Project LifeEventCreated failed: %v", err)
+				}
+				return ev.ID
+			}
+			ids := map[string]uuid.UUID{
+				"survivor": markedDeath(survivor.ID, "Fever"),
+				"merged":   markedDeath(merged.ID, "Typhus"),
+			}
+
+			event := domain.NewPersonMerged(survivor.ID, merged.ID, map[string]any{}, tc.resolved,
+				nil, nil, nil, []uuid.UUID{ids["merged"]}, nil)
+			if err := projector.Project(ctx, event, 3, domain.MainBranchID); err != nil {
+				t.Fatalf("Project PersonMerged failed: %v", err)
+			}
+
+			events, err := readStore.ListEventsForPerson(ctx, domain.MainBranchID, survivor.ID)
+			if err != nil {
+				t.Fatalf("ListEventsForPerson failed: %v", err)
+			}
+			if len(events) != 2 {
+				t.Fatalf("got %d events for survivor, want 2", len(events))
+			}
+			for _, ev := range events {
+				if want := ev.ID == ids[tc.wantMark]; ev.HoldsRecordDetail != want {
+					t.Errorf("event %s (cause %q) HoldsRecordDetail = %v, want %v", ev.ID, ev.Cause, ev.HoldsRecordDetail, want)
+				}
+			}
+		})
+	}
+}
+
 func TestProjector_PersonMerged_MediaTransfer(t *testing.T) {
 	readStore := memory.NewReadModelStore()
 	projector := repository.NewProjector(readStore, nil)

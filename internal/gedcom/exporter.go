@@ -1727,18 +1727,35 @@ func mergeableBirthEvents(events []repository.EventReadModel) (merged, rest []re
 // the person record holds (deathLifeEvents), and the rest. The exporter
 // writes the first into the record's DEAT, so the file has one death (#1706).
 // Like the importer, it takes them in order and leaves among the rest one
-// whose detail conflicts with those taken before it, so none is dropped.
+// whose detail conflicts with those taken before it, so none is dropped. It
+// takes first the event marked as holding the record DEAT's own detail, so
+// that detail stays in the record's DEAT whatever the order of the events'
+// IDs, which a re-import renews (#1721).
 func mergeableDeathDetails(events []repository.EventReadModel) (merged, rest []repository.EventReadModel) {
+	order := make([]int, len(events))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		switch {
+		case events[a].HoldsRecordDetail == events[b].HoldsRecordDetail:
+			return 0
+		case events[a].HoldsRecordDetail:
+			return -1
+		}
+		return 1
+	})
+	taken := make([]bool, len(events))
 	conflicts := func(a, b string) bool { return a != "" && b != "" && a != b }
 	var cause, age, description string
 	var address *domain.Address
-	for _, e := range events {
+	for _, i := range order {
+		e := events[i]
 		if e.FactType != domain.FactPersonDeath || e.IsNegated || e.DateRaw != "" || e.Place != "" ||
 			e.PlaceLat != nil || e.PlaceLong != nil ||
 			e.Notes != "" || e.TypeDetail != "" ||
 			conflicts(cause, e.Cause) || conflicts(age, e.Age) || conflicts(description, e.Description) ||
 			address != nil && e.Address != nil && *address != *e.Address {
-			rest = append(rest, e)
 			continue
 		}
 		cause, age, description = cmp.Or(cause, e.Cause), cmp.Or(age, e.Age), cmp.Or(description, e.Description)
@@ -1746,6 +1763,13 @@ func mergeableDeathDetails(events []repository.EventReadModel) (merged, rest []r
 			address = e.Address
 		}
 		merged = append(merged, e)
+		taken[i] = true
+	}
+	// The rest keep the read model's order.
+	for i, e := range events {
+		if !taken[i] {
+			rest = append(rest, e)
+		}
 	}
 	return merged, rest
 }
