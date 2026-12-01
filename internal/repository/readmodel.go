@@ -146,6 +146,7 @@ type PersonReadModel struct {
 	BrickWallResolvedAt *time.Time               `json:"brick_wall_resolved_at,omitempty"`
 	Restriction         domain.Restriction       `json:"restriction,omitempty"`     // GEDCOM RESN (ADR-008 §2)
 	LivingOverride      domain.LivingOverride    `json:"living_override,omitempty"` // editor's override of the living rule (ADR-008 §1)
+	GedcomXref          string                   `json:"gedcom_xref,omitempty"`     // xref the person was imported under, kept on export (#1849)
 	// DeathEvidence and LivingRefDate are the projected inputs of the living
 	// rule (see SetLivingFacts); LivingFacts assembles them.
 	DeathEvidence bool       `json:"-"`
@@ -187,6 +188,7 @@ type FamilyReadModel struct {
 	MarriageTypeDetail  string                   `json:"marriage_type_detail,omitempty"`  // TYPE under MARR (#1284)
 	Notes               string                   `json:"notes,omitempty"`                 // the FAM record's own NOTEs (#1267)
 	Restriction         domain.Restriction       `json:"restriction,omitempty"`           // GEDCOM RESN (ADR-008 §2)
+	GedcomXref          string                   `json:"gedcom_xref,omitempty"`           // xref the family was imported under, kept on export (#1849)
 	ChildCount          int                      `json:"child_count"`
 	Version             int64                    `json:"version"`
 	UpdatedAt           time.Time                `json:"updated_at"`
