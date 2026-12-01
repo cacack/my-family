@@ -128,4 +128,127 @@ describe('layoutFamilyTree', () => {
 		expect(layout.nodes.find((n) => n.id === 'child-1')).toBeUndefined();
 		expect(layout.nodes.find((n) => n.id === 'sibling-1')).toBeDefined();
 	});
+
+	it('preserves direct horizontal gap connector for a single spouse and connects each additional spouse directly to the partner with child junctions on that couple route', () => {
+		const pointOnSegment = (
+			pt: { x: number; y: number },
+			a: { x: number; y: number },
+			b: { x: number; y: number }
+		) => {
+			const eps = 1e-6;
+			if (Math.abs(a.y - b.y) < eps) {
+				return (
+					Math.abs(pt.y - a.y) < eps &&
+					pt.x >= Math.min(a.x, b.x) - eps &&
+					pt.x <= Math.max(a.x, b.x) + eps
+				);
+			}
+			if (Math.abs(a.x - b.x) < eps) {
+				return (
+					Math.abs(pt.x - a.x) < eps &&
+					pt.y >= Math.min(a.y, b.y) - eps &&
+					pt.y <= Math.max(a.y, b.y) + eps
+				);
+			}
+			return false;
+		};
+
+		const pointOnPolyline = (pt: { x: number; y: number }, pts: { x: number; y: number }[]) =>
+			pts.some((p, i) => i > 0 && pointOnSegment(pt, pts[i - 1], p));
+
+		// Single-spouse check on sampleTree
+		const singleLayout = layoutFamilyTree(sampleTree, CONFIG);
+		const focusNode = singleLayout.nodes.find((n) => n.id === 'focus-1')!;
+		const singleSpouse = singleLayout.spouses.find((s) => s.id === 'spouse-1')!;
+		const singleCouple = singleLayout.coupleLinks.find((c) => c.dashed && c.dropX === singleSpouse.dropX)!;
+		expect(singleCouple.x1).toBeCloseTo(focusNode.x + CONFIG.cardWidth / 2);
+		expect(singleCouple.y1).toBe(focusNode.y);
+		expect(singleCouple.x2).toBeCloseTo(singleSpouse.x - singleSpouse.width / 2);
+		expect(singleCouple.y2).toBe(focusNode.y);
+		expect(singleCouple.dropX).toBeCloseTo((singleCouple.x1 + singleCouple.x2) / 2);
+		expect(singleCouple.dropY).toBe(focusNode.y);
+
+		// Multi-spouse tree (Alex has 3 spouses with children in each family; sibling also has 2 spouses)
+		const multiTree: FamilyTree = {
+			root: {
+				id: 'alex',
+				given_name: 'Alex',
+				surname: 'Smith',
+				spouses: [
+					{ id: 'sp-1', family_id: 'fam-1', name: 'First Spouse' },
+					{ id: 'sp-2', family_id: 'fam-2', name: 'Second Spouse' },
+					{ id: 'sp-3', family_id: 'fam-3', name: 'Third Spouse' }
+				],
+				children: [
+					{ id: 'ch-1', given_name: 'C1', family_id: 'fam-1' },
+					{ id: 'ch-2', given_name: 'C2', family_id: 'fam-2' },
+					{ id: 'ch-3', given_name: 'C3', family_id: 'fam-3' }
+				]
+			},
+			siblings: [
+				{
+					id: 'sib',
+					given_name: 'Sam',
+					surname: 'Smith',
+					spouses: [
+						{ id: 'sib-sp-1', family_id: 'sib-fam-1', name: 'Sib First' },
+						{ id: 'sib-sp-2', family_id: 'sib-fam-2', name: 'Sib Second' }
+					],
+					children: [{ id: 'sib-ch-2', given_name: 'SC2', family_id: 'sib-fam-2' }]
+				}
+			]
+		};
+
+		const layout = layoutFamilyTree(multiTree, CONFIG);
+		const alex = layout.nodes.find((n) => n.id === 'alex')!;
+		const alexSpouses = layout.spouses.filter((s) => s.partnerId === 'alex');
+		expect(alexSpouses).toHaveLength(3);
+
+		for (const sp of alexSpouses) {
+			const couple = layout.coupleLinks.find(
+				(c) => c.dashed && c.dropX === sp.dropX && c.dropY === sp.dropY
+			)!;
+			expect(couple).toBeDefined();
+			const pts = couple.points!;
+			expect(pts.length).toBeGreaterThanOrEqual(2);
+
+			// Starts on Alex's card boundary, never on an earlier spouse card
+			const start = pts[0];
+			expect(start.x).toBeGreaterThanOrEqual(alex.x - alex.width / 2);
+			expect(start.x).toBeLessThanOrEqual(alex.x + alex.width / 2);
+
+			// Ends on the actual spouse card's boundary
+			const end = pts[pts.length - 1];
+			expect(end.x).toBeGreaterThanOrEqual(sp.x - sp.width / 2 - 1e-6);
+			expect(end.x).toBeLessThanOrEqual(sp.x + sp.width / 2 + 1e-6);
+
+			// Child junction lies directly on this couple's route
+			expect(pointOnPolyline({ x: sp.dropX, y: sp.dropY }, pts)).toBe(true);
+		}
+
+		// Every child link starts at its own family spouse's (dropX, dropY) on that couple's route
+		for (const [childId, spouseId] of [
+			['ch-1', 'sp-1'],
+			['ch-2', 'sp-2'],
+			['ch-3', 'sp-3'],
+			['sib-ch-2', 'sib-sp-2']
+		] as const) {
+			const childLink = layout.childLinks.find((l) => l.childId === childId)!;
+			const sp = layout.spouses.find((s) => s.id === spouseId)!;
+			const couple = layout.coupleLinks.find(
+				(c) => c.dashed && c.dropX === sp.dropX && c.dropY === sp.dropY
+			)!;
+			expect(childLink.points[0]).toEqual({ x: sp.dropX, y: sp.dropY });
+			expect(pointOnPolyline(childLink.points[0], couple.points!)).toBe(true);
+		}
+
+		// Shifted sibling's second spouse connector also starts on the sibling's own card
+		const sibNode = layout.nodes.find((n) => n.id === 'sib')!;
+		const sibSp2 = layout.spouses.find((s) => s.id === 'sib-sp-2')!;
+		const sibCouple2 = layout.coupleLinks.find(
+			(c) => c.dashed && c.dropX === sibSp2.dropX && c.dropY === sibSp2.dropY
+		)!;
+		expect(sibCouple2.points![0].x).toBeGreaterThanOrEqual(sibNode.x - sibNode.width / 2);
+		expect(sibCouple2.points![0].x).toBeLessThanOrEqual(sibNode.x + sibNode.width / 2);
+	});
 });

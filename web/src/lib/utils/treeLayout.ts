@@ -44,9 +44,10 @@ export interface PlacedSpouseCard extends CardBox {
 	index: number;
 	linkFromX: number;
 	dropX: number;
+	dropY: number;
 }
 
-/** A horizontal connector line between two partners (either an ancestor couple or a person and spouse). */
+/** A connector between two partners (either an ancestor couple or a person and spouse). */
 export interface CoupleConnector {
 	x1: number;
 	y1: number;
@@ -55,6 +56,7 @@ export interface CoupleConnector {
 	dropX: number;
 	dropY: number;
 	dashed: boolean;
+	points?: { x: number; y: number }[];
 }
 
 /** An elbow connector from a couple's midpoint (or single parent) down to a child card. */
@@ -79,6 +81,19 @@ function rowWidth(spouseCount: number, config: TreeLayoutConfig): number {
 
 function spouseCount(node: TreeNode): number {
 	return node.spouses?.length ?? 0;
+}
+
+function coupleRailOffsets(extraSpouses: number, verticalGap: number): number[] {
+	if (extraSpouses <= 0) return [];
+	const preferredStart = 14;
+	const preferredStep = 5;
+	const maxEnd = verticalGap * 0.45;
+	const naturalEnd = preferredStart + (extraSpouses - 1) * preferredStep;
+	if (naturalEnd <= maxEnd) {
+		return Array.from({ length: extraSpouses }, (_, i) => preferredStart + i * preferredStep);
+	}
+	const step = maxEnd / (extraSpouses + 1);
+	return Array.from({ length: extraSpouses }, (_, i) => step * (i + 1));
 }
 
 export function countAllAncestors(node: TreeNode): number {
@@ -170,18 +185,62 @@ function layoutDescendantSubtree(
 
 	for (const placed of nodes) {
 		const nodeSpouses = placed.data.spouses ?? [];
+		const extraSpouses = Math.max(0, nodeSpouses.length - 1);
+		const railOffsets = coupleRailOffsets(extraSpouses, verticalGap);
+
 		nodeSpouses.forEach((spouse, index) => {
-			const linkFromX = placed.x + cardWidth / 2 + index * (spouseGap + spouseWidth);
-			const spouseX = linkFromX + spouseGap + spouseWidth / 2;
-			const dropX = linkFromX + spouseGap / 2;
+			const slotLeftX = placed.x + cardWidth / 2 + index * (spouseGap + spouseWidth);
+			const spouseX = slotLeftX + spouseGap + spouseWidth / 2;
+
+			let x1: number;
+			let y1: number;
+			let x2: number;
+			let y2: number;
+			let dropX: number;
+			let dropY: number;
+			let points: { x: number; y: number }[];
+
+			if (index === 0) {
+				x1 = slotLeftX;
+				y1 = placed.y;
+				x2 = spouseX - spouseWidth / 2;
+				y2 = placed.y;
+				dropX = slotLeftX + spouseGap / 2;
+				dropY = placed.y;
+				points = [
+					{ x: x1, y: y1 },
+					{ x: x2, y: y2 }
+				];
+			} else {
+				const stemMinX = placed.x + Math.min(16, cardWidth * 0.2);
+				const stemMaxX = placed.x + cardWidth / 2 - 8;
+				x1 =
+					extraSpouses === 1
+						? (stemMinX + stemMaxX) / 2
+						: stemMaxX - ((index - 1) * (stemMaxX - stemMinX)) / (extraSpouses - 1);
+				y1 = placed.y + cardHeight / 2;
+				x2 = spouseX - spouseWidth / 2 + Math.min(16, spouseWidth * 0.2);
+				y2 = placed.y + spouseHeight / 2;
+				const coupleY = placed.y + cardHeight / 2 + railOffsets[index - 1];
+				dropX = slotLeftX + spouseGap / 2;
+				dropY = coupleY;
+				points = [
+					{ x: x1, y: y1 },
+					{ x: x1, y: coupleY },
+					{ x: x2, y: coupleY },
+					{ x: x2, y: y2 }
+				];
+			}
+
 			const card: PlacedSpouseCard = {
 				id: spouse.id,
 				partnerId: placed.id,
 				partnerNode: placed,
 				spouse,
 				index,
-				linkFromX,
+				linkFromX: x1,
 				dropX,
+				dropY,
 				x: spouseX,
 				y: placed.y,
 				width: spouseWidth,
@@ -190,13 +249,14 @@ function layoutDescendantSubtree(
 			spouses.push(card);
 			spouseCardOf.set(`${placed.id}/${spouse.family_id}`, card);
 			coupleLinks.push({
-				x1: linkFromX,
-				y1: placed.y,
-				x2: spouseX - spouseWidth / 2,
-				y2: placed.y,
+				x1,
+				y1,
+				x2,
+				y2,
 				dropX,
-				dropY: placed.y,
-				dashed: true
+				dropY,
+				dashed: true,
+				points
 			});
 		});
 	}
@@ -219,8 +279,12 @@ function layoutDescendantSubtree(
 	const childLinks: ParentChildConnector[] = treeLinks.map(({ parent, child, card }) => {
 		const lanes = lanesOf.get(parent.id)!;
 		const lane = lanes.indexOf(laneKey(card));
-		const busY = parent.y + cardHeight / 2 + (verticalGap * (lane + 1)) / (lanes.length + 1);
-		const source = { x: card ? card.dropX : parent.x, y: card ? parent.y : parent.y + cardHeight / 2 };
+		const extraSpouses = Math.max(0, (parent.data.spouses?.length ?? 0) - 1);
+		const railOffsets = coupleRailOffsets(extraSpouses, verticalGap);
+		const busStartOffset = railOffsets.length > 0 ? railOffsets[railOffsets.length - 1] : 0;
+		const busSpan = verticalGap - busStartOffset;
+		const busY = parent.y + cardHeight / 2 + busStartOffset + (busSpan * (lane + 1)) / (lanes.length + 1);
+		const source = { x: card ? card.dropX : parent.x, y: card ? card.dropY : parent.y + cardHeight / 2 };
 		const target = { x: child.x, y: child.y - cardHeight / 2 };
 		return {
 			childId: child.id,
@@ -255,6 +319,9 @@ function shiftSubtree(sub: SubtreeDescendancy, dx: number): void {
 		c.x1 += dx;
 		c.x2 += dx;
 		c.dropX += dx;
+		if (c.points) {
+			for (const pt of c.points) pt.x += dx;
+		}
 	}
 	for (const l of sub.childLinks) {
 		for (const pt of l.points) pt.x += dx;
@@ -425,7 +492,11 @@ export function layoutFamilyTree(
 	const left = d3.min(cards, (c) => c.x - c.width / 2) ?? -cardWidth / 2;
 	const right = d3.max(cards, (c) => c.x + c.width / 2) ?? cardWidth / 2;
 	const top = d3.min(cards, (c) => c.y - c.height / 2) ?? -cardHeight / 2;
-	const bottom = d3.max(cards, (c) => c.y + c.height / 2) ?? cardHeight / 2;
+	const cardBottom = d3.max(cards, (c) => c.y + c.height / 2) ?? cardHeight / 2;
+	const coupleBottom = d3.max(
+		allCoupleLinks.flatMap((c) => (c.points ? c.points.map((p) => p.y) : [c.y1, c.y2]))
+	);
+	const bottom = coupleBottom !== undefined ? Math.max(cardBottom, coupleBottom) : cardBottom;
 
 	return {
 		nodes: allNodes,

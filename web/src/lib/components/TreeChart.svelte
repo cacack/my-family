@@ -249,35 +249,32 @@
 			targetMap.set(s.id, spouseToTargetPerson(s));
 		}
 
-		// Draw couple connectors
-		linkLayer
-			.selectAll('.couple-link')
-			.data(laidOut.coupleLinks)
-			.enter()
-			.append('line')
-			.attr('class', 'couple-link')
-			.attr('x1', (d: CoupleConnector) => d.x1)
-			.attr('y1', (d: CoupleConnector) => d.y1)
-			.attr('x2', (d: CoupleConnector) => d.x2)
-			.attr('y2', (d: CoupleConnector) => d.y2)
-			.attr('stroke', '#94a3b8')
-			.attr('stroke-width', 2)
-			.attr('stroke-dasharray', (d: CoupleConnector) => (d.dashed ? '4,2' : null));
-
-		// Draw parent-child elbow links
-		const linkPath = d3
-			.line<{ x: number; y: number }>()
-			.x((d) => d.x)
-			.y((d) => d.y)
-			.curve(d3.curveBumpY);
-
 		const elbowPath = d3
 			.line<{ x: number; y: number }>()
 			.x((d) => d.x)
 			.y((d) => d.y);
 
-		void linkPath;
+		// Draw couple connectors
+		linkLayer
+			.selectAll('.couple-link')
+			.data(laidOut.coupleLinks)
+			.enter()
+			.append('path')
+			.attr('class', 'couple-link')
+			.attr('fill', 'none')
+			.attr('stroke', '#94a3b8')
+			.attr('stroke-width', 2)
+			.attr('stroke-dasharray', (d: CoupleConnector) => (d.dashed ? '4,2' : null))
+			.attr('d', (d: CoupleConnector) =>
+				elbowPath(
+					d.points ?? [
+						{ x: d.x1, y: d.y1 },
+						{ x: d.x2, y: d.y2 }
+					]
+				)
+			);
 
+		// Draw parent-child elbow links
 		linkLayer
 			.selectAll('.link')
 			.data(laidOut.childLinks)
