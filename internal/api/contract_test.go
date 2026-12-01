@@ -304,6 +304,14 @@ func TestContractPersons(t *testing.T) {
 			wantStatus:  http.StatusBadRequest,
 		},
 		{
+			name:        "CreatePerson_WhitespaceOnlyName",
+			method:      http.MethodPost,
+			path:        "/api/v1/persons",
+			body:        `{"given_name":"  ","surname":"\t"}`,
+			contentType: "application/json",
+			wantStatus:  http.StatusBadRequest,
+		},
+		{
 			name:   "GetPerson_Success",
 			method: http.MethodGet,
 			path:   "/api/v1/persons/{id}",

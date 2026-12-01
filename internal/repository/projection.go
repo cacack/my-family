@@ -1472,24 +1472,25 @@ func (p *Projector) projectLifeEventCreated(ctx context.Context, e domain.LifeEv
 	}
 
 	event := &EventReadModel{
-		ID:          e.EventID,
-		OwnerType:   ownerType,
-		OwnerID:     ownerID,
-		FactType:    e.FactType,
-		DateRaw:     dateRaw,
-		DateSort:    dateSort,
-		Place:       e.Place,
-		PlaceLat:    e.PlaceLat,
-		PlaceLong:   e.PlaceLong,
-		Address:     e.Address,
-		Description: e.Description,
-		Cause:       e.Cause,
-		Age:         e.Age,
-		IsNegated:   e.IsNegated,
-		Notes:       e.Notes,
-		TypeDetail:  e.TypeDetail,
-		Version:     version,
-		CreatedAt:   e.OccurredAt(),
+		ID:                e.EventID,
+		OwnerType:         ownerType,
+		OwnerID:           ownerID,
+		FactType:          e.FactType,
+		DateRaw:           dateRaw,
+		DateSort:          dateSort,
+		Place:             e.Place,
+		PlaceLat:          e.PlaceLat,
+		PlaceLong:         e.PlaceLong,
+		Address:           e.Address,
+		Description:       e.Description,
+		Cause:             e.Cause,
+		Age:               e.Age,
+		IsNegated:         e.IsNegated,
+		Notes:             e.Notes,
+		TypeDetail:        e.TypeDetail,
+		HoldsRecordDetail: e.HoldsRecordDetail,
+		Version:           version,
+		CreatedAt:         e.OccurredAt(),
 	}
 
 	if err := p.readStore.SaveEvent(ctx, branchID, event); err != nil {
@@ -2376,13 +2377,40 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		return fmt.Errorf("sync primary name for survivor %s: %w", e.SurvivorID, err)
 	}
 
-	// 6. Transfer life events from merged person to survivor
+	// 6. Transfer life events from merged person to survivor. The mark on
+	// the birth or death event holding the record BIRT's or DEAT's detail
+	// follows the birth or death date and place, as the TYPE does, so the
+	// survivor keeps at most one of each (#1721): the merged person's when
+	// either resolves to it, else its own. A re-run (see above) finds the
+	// events an earlier attempt transferred among the survivor's: being the
+	// merged person's, they keep their mark.
+	resolved := func(field string) bool { _, ok := e.ResolvedFields[field]; return ok }
+	fromMerged := map[domain.FactType]bool{
+		domain.FactPersonBirth: resolved("birth_date") || resolved("birth_place"),
+		domain.FactPersonDeath: resolved("death_date") || resolved("death_place"),
+	}
+	if fromMerged[domain.FactPersonBirth] || fromMerged[domain.FactPersonDeath] {
+		own, err := p.readStore.ListEventsForPerson(ctx, branchID, e.SurvivorID)
+		if err != nil {
+			return fmt.Errorf("fetch events for survivor %s: %w", e.SurvivorID, err)
+		}
+		for _, event := range own {
+			if !event.HoldsRecordDetail || !fromMerged[event.FactType] || slices.Contains(e.TransferredEventIDs, event.ID) {
+				continue
+			}
+			event.HoldsRecordDetail = false
+			if err := p.readStore.SaveEvent(ctx, branchID, &event); err != nil {
+				return fmt.Errorf("unmark event %s for survivor %s: %w", event.ID, e.SurvivorID, err)
+			}
+		}
+	}
 	events, err := p.readStore.ListEventsForPerson(ctx, branchID, e.MergedID)
 	if err != nil {
 		return fmt.Errorf("fetch events for merged person %s: %w", e.MergedID, err)
 	}
 	for _, event := range events {
 		event.OwnerID = e.SurvivorID
+		event.HoldsRecordDetail = event.HoldsRecordDetail && fromMerged[event.FactType]
 		if err := p.readStore.SaveEvent(ctx, branchID, &event); err != nil {
 			return fmt.Errorf("migrate event %s for merged person %s: %w", event.ID, e.MergedID, err)
 		}

@@ -317,6 +317,10 @@ type EventData struct {
 	Age         string // Age at event
 	IsNegated   bool   // Negative assertion (GEDCOM 7.0 NO tag)
 	Notes       string // The event's NOTEs, joined with noteJoin (#1250)
+	// HoldsRecordDetail marks the life event holding the detail of the BIRT,
+	// DEAT or MARR the person or family record holds (deathLifeEvents,
+	// recordDetailEvent, #1721).
+	HoldsRecordDetail bool
 }
 
 // AttributeData contains parsed attribute data ready for creation.
@@ -842,7 +846,10 @@ func parseFamily(fam *gedcom.Family, doc *gedcom.Document, result *ImportResult)
 		family.RelationshipType = domain.RelationMarriage
 		family.MarriageDate = importedDate(event.Date, event.ParsedDate)
 		family.MarriagePlace = event.PlaceName()
-		family.MarriageNotes = eventNotes(event)
+		// The record has no field for a descriptor, so it is kept as the
+		// last marriage note, as a record birth's is (#1719). Its age,
+		// cause and address are kept on a life event (recordDetailEvent).
+		family.MarriageNotes = joinNotes(eventNotes(event), event.Description)
 		family.MarriageTypeDetail = event.EventTypeDetail
 		family.MarriagePlaceLat, family.MarriagePlaceLong = placeCoordinates(event.PlaceDetail, "Family "+fam.XRef, "MARR", result)
 		// Validate the date if parsed
@@ -1390,10 +1397,8 @@ func extensionRestriction(tags []*gedcom.Tag) string {
 
 // parseSharedNote converts a GEDCOM 7.0 shared note (SNOTE) record to NoteData,
 // preserving its MIME media type, language tag, and alternate-language
-// translations. Multi-line primary text round-trips (gedcom-go >= v2.2.2 folds
-// CONT/CONC into SharedNote.Text), but multi-line *translation* text is
-// currently truncated to its first line: gedcom-go does not yet fold CONT/CONC
-// under a TRAN sub-value (upstream cacack/gedcom-go#339).
+// translations. gedcom-go folds CONT/CONC into both SharedNote.Text and each
+// translation's Value, so multi-line text round-trips in full.
 func parseSharedNote(snote *gedcom.SharedNote) NoteData {
 	data := NoteData{
 		ID:          uuid.New(),
@@ -1723,8 +1728,8 @@ func importedDate(value string, parsed *gedcom.Date) string {
 // one that also has notes or TYPE re-imports to the record, which counts those
 // as evidence too.
 func bareDeath(event *gedcom.Event) bool {
-	return event.Type == gedcom.EventDeath && !event.IsNegative && event.Date == "" &&
-		event.PlaceName() == "" && eventNotes(event) == "" && event.EventTypeDetail == ""
+	return event.Type == gedcom.EventDeath && !event.IsNegative && !hasDateOrPlace(event) &&
+		eventNotes(event) == "" && event.EventTypeDetail == ""
 }
 
 // bareBirth reports whether event is "1 BIRT Y" and nothing the person
@@ -1737,32 +1742,52 @@ func bareDeath(event *gedcom.Event) bool {
 // of a person with a record birth into that BIRT instead
 // (mergeableBirthEvents, #1714).
 func bareBirth(event *gedcom.Event) bool {
-	return event.Type == gedcom.EventBirth && !event.IsNegative && event.Occurred && event.Date == "" &&
-		event.PlaceName() == "" && eventNotes(event) == "" && event.EventTypeDetail == ""
+	return event.Type == gedcom.EventBirth && !event.IsNegative && event.Occurred && !hasDateOrPlace(event) &&
+		eventNotes(event) == "" && event.EventTypeDetail == ""
 }
 
-// birthDetail reports whether a BIRT has an age, cause or address, which
-// keeps a bare birth beside a record birth as a life event. It is the
-// counterpart of mergeableBirthEvents: the exporter writes a birth life event
-// with any of them as a BIRT of its own, so the two must agree.
-func birthDetail(event *gedcom.Event) bool {
+// eventDetail reports whether a BIRT or MARR has an age, cause or address,
+// which the person or family record has no fields for. It keeps a bare birth
+// beside a record birth as a life event: it is the counterpart of
+// mergeableBirthEvents, which writes a birth life event with any of them as a
+// BIRT of its own, so the two must agree. The record's own BIRT or MARR keeps
+// them on a life event (recordDetailEvent).
+func eventDetail(event *gedcom.Event) bool {
 	return event.Age != "" || event.Cause != "" || convertGedcomAddress(event.Address) != nil
 }
 
+// recordDetailEvent returns the life event of factType that keeps the age,
+// cause and address of the BIRT or MARR the record holds (recordEvent,
+// recordMarriage), which the record has no fields for, or false when it has
+// none (eventDetail). It is marked HoldsRecordDetail, as the death life event
+// holding the record DEAT's detail is (deathLifeEvents), and the exporter
+// writes it back into the record's BIRT or MARR (recordDetail), so a
+// placed, undated record event keeps its detail beside a dated one (#1777).
+// The record keeps the event's citations.
+func recordDetailEvent(event *gedcom.Event, ownerType string, ownerID uuid.UUID, factType domain.FactType) (EventData, bool) {
+	if event == nil || !eventDetail(event) {
+		return EventData{}, false
+	}
+	return EventData{ID: uuid.New(), OwnerType: ownerType, OwnerID: ownerID, FactType: factType,
+		Age: event.Age, Cause: event.Cause, Address: convertGedcomAddress(event.Address), HoldsRecordDetail: true}, true
+}
+
 // recordEvent returns the BIRT or DEAT (by eventType) the person record
-// holds, or nil: the first that is neither negated nor bare and has a date,
-// or with none dated the first that is neither. Every other one that is
-// neither is imported as a life event, so a later BIRT or DEAT does not
-// replace the record's date (#1766). The exporter writes the record's first,
-// so a dated record keeps its place through a round trip; an undated one
-// beside a dated birth or death life event does not.
+// holds, or nil: the first that is neither negated nor bare and has a date or
+// a place, or with none of those the first that is neither. Every other one
+// that is neither is imported as a life event, so a later BIRT or DEAT does
+// not replace the record's date (#1766). The exporter writes the record's
+// first, so a record with a date or a place keeps its role through a round
+// trip, even an undated one beside a dated birth or death life event (#1777);
+// an undated, placeless one with only notes or TYPE beside a dated one does
+// not.
 func recordEvent(indi *gedcom.Individual, eventType gedcom.EventType) *gedcom.Event {
 	var first *gedcom.Event
 	for _, event := range indi.Events {
 		if event.Type != eventType || event.IsNegative || bareBirth(event) || bareDeath(event) {
 			continue
 		}
-		if event.Date != "" {
+		if hasDateOrPlace(event) {
 			return event
 		}
 		if first == nil {
@@ -1772,15 +1797,29 @@ func recordEvent(indi *gedcom.Individual, eventType gedcom.EventType) *gedcom.Ev
 	return first
 }
 
+// hasDateOrPlace reports whether event has a date or a place: a place name or
+// half a coordinate pair, as the exporter writes a place (toGedcomPlace),
+// even under a valueless PLAC (#1807). recordEvent and recordMarriage take
+// the first such one as the record, as the exporter writes the record's
+// first (#1777), and the bare predicates never count one as bare, so its
+// coordinates are kept.
+func hasDateOrPlace(event *gedcom.Event) bool {
+	if event.Date != "" || event.PlaceName() != "" {
+		return true
+	}
+	c := event.PlaceDetail
+	return c != nil && c.Coordinates != nil && (c.Coordinates.Latitude != "" || c.Coordinates.Longitude != "")
+}
+
 // recordMarriage returns the MARR the family record holds, or nil: the first
-// non-negated one that has a date, or with none dated the first that is not
-// bare, or with every one bare the first. Every other non-negated MARR that
-// is not bare is imported as a life event, so a later MARR does not replace
-// the record's date, place, notes and TYPE (#1776). The exporter writes the
-// record's first, then the life events, so a dated record keeps its place
-// through a round trip; an undated one beside a dated marriage life event,
-// or one whose only content is an address or descriptor the record does not
-// keep, does not.
+// non-negated one that has a date or a place, or with none of those the first
+// that is not bare, or with every one bare the first. Every other non-negated
+// MARR that is not bare is imported as a life event, so a later MARR does not
+// replace the record's date, place, notes and TYPE (#1776). The exporter
+// writes the record's first, then the life events, so a record with a date
+// or a place keeps its role through a round trip, even an undated one beside
+// a dated marriage life event (#1777); one with neither beside a dated
+// marriage does not.
 func recordMarriage(fam *gedcom.Family) *gedcom.Event {
 	var first, firstBare *gedcom.Event
 	for _, event := range fam.Events {
@@ -1788,7 +1827,7 @@ func recordMarriage(fam *gedcom.Family) *gedcom.Event {
 			continue
 		}
 		switch {
-		case event.Date != "":
+		case hasDateOrPlace(event):
 			return event
 		case !bareMarriage(event) && first == nil:
 			first = event
@@ -1807,8 +1846,8 @@ func recordMarriage(fam *gedcom.Family) *gedcom.Event {
 // place, notes, TYPE, descriptor or address. It only says the couple
 // married, which the record says for any MARR (recordMarriage).
 func bareMarriage(event *gedcom.Event) bool {
-	return event.Type == gedcom.EventMarriage && !event.IsNegative && event.Date == "" &&
-		event.PlaceName() == "" && eventNotes(event) == "" && event.EventTypeDetail == "" &&
+	return event.Type == gedcom.EventMarriage && !event.IsNegative && !hasDateOrPlace(event) &&
+		eventNotes(event) == "" && event.EventTypeDetail == "" &&
 		event.Description == "" && convertGedcomAddress(event.Address) == nil
 }
 
@@ -1820,9 +1859,11 @@ func bareMarriage(event *gedcom.Event) bool {
 // merged ones, or that has a descriptor of its own (a payload other than
 // "Y"), is kept as an event of its own, so none is dropped.
 // With a record death, the merged event is kept only if it holds a detail,
-// and the record keeps the merged DEATs' citations; the exporter writes the
-// two back as one DEAT (mergeableDeathDetails). The returned map gives the
-// event each other bare death is kept in, for its citations.
+// and the record keeps the merged DEATs' citations; the event is marked
+// HoldsRecordDetail, and the exporter writes the two back as one DEAT
+// (mergeableDeathDetails) whatever the order of the events' IDs (#1721).
+// The returned map gives the event each other bare death is kept in, for its
+// citations.
 func deathLifeEvents(indi *gedcom.Individual, personID uuid.UUID) ([]EventData, map[*gedcom.Event]uuid.UUID) {
 	newDeath := func() EventData {
 		return EventData{ID: uuid.New(), OwnerType: "person", OwnerID: personID, FactType: domain.FactPersonDeath}
@@ -1831,6 +1872,7 @@ func deathLifeEvents(indi *gedcom.Individual, personID uuid.UUID) ([]EventData, 
 	merged := newDeath()
 	held := recordEvent(indi, gedcom.EventDeath)
 	if held != nil {
+		merged.HoldsRecordDetail = true
 		mergeDeathDetail(&merged, held)
 		// The record has no field for a descriptor, as in "1 DEAT Drowned"
 		// with a DATE (#1707).
@@ -1950,8 +1992,15 @@ func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, re
 			// are kept as life events. A bare birth beside a record birth is
 			// kept only for an age, cause or address; otherwise it adds
 			// nothing and its citations go to the record
-			// (extractCitationsFromIndividual).
-			if event == recordBirth || (bareBirth(event) && recordBirth != nil && !birthDetail(event)) {
+			// (extractCitationsFromIndividual). The record birth's own age,
+			// cause and address are kept on a life event (recordDetailEvent).
+			if event == recordBirth {
+				if detail, ok := recordDetailEvent(event, "person", personID, domain.FactPersonBirth); ok {
+					events = append(events, detail)
+				}
+				continue
+			}
+			if bareBirth(event) && recordBirth != nil && !eventDetail(event) {
 				continue
 			}
 			factType = domain.FactPersonBirth
@@ -2183,8 +2232,9 @@ func mapAssociationRole(gedcomRole string) string {
 // with them the ID each GEDCOM event is imported with, for its citations
 // (#1294).
 // The marriage the record holds (recordMarriage) is excluded as it is stored
-// on Family directly, as is a bare marriage beside it (see bareMarriage),
-// whose citations go to the record. A negated marriage (NO MARR), which
+// on Family directly, but for its age, cause and address (recordDetailEvent),
+// as is a bare marriage beside it (see bareMarriage), whose citations go to
+// the record. A negated marriage (NO MARR), which
 // represents a negative assertion, and every other marriage are stored as
 // LifeEvents.
 func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *ImportResult) ([]EventData, map[*gedcom.Event]uuid.UUID) {
@@ -2218,7 +2268,13 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *Imp
 			continue
 		}
 
-		if event == marriage || bareMarriage(event) {
+		if event == marriage {
+			if detail, ok := recordDetailEvent(event, "family", familyID, domain.FactFamilyMarriage); ok {
+				events = append(events, detail)
+			}
+			continue
+		}
+		if bareMarriage(event) {
 			continue
 		}
 		factType, ok := familyEventFactType(event.Type)
@@ -2252,8 +2308,7 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *Imp
 }
 
 // familyEventFactTypes maps each family event tag gedcom-go decodes to its
-// fact type. gedcom-go has no constant for a generic EVEN, so it is spelled
-// out (#1285, cacack/gedcom-go#775). The exporter writes the "Y" occurrence
+// fact type. The exporter writes the "Y" occurrence
 // flag for every tag here but RESI and EVEN (occurrenceFlagFactTypes), so a
 // tag whose value is not that flag must be excluded there too.
 var familyEventFactTypes = map[gedcom.EventType]domain.FactType{
@@ -2268,7 +2323,7 @@ var familyEventFactTypes = map[gedcom.EventType]domain.FactType{
 	gedcom.EventDivorceFiling:      domain.FactFamilyDivorceFiling,
 	gedcom.EventCensus:             domain.FactFamilyCensus,
 	gedcom.EventResidence:          domain.FactFamilyResidence,
-	gedcom.EventType("EVEN"):       domain.FactFamilyGenericEvent,
+	gedcom.EventGeneric:            domain.FactFamilyGenericEvent,
 }
 
 // familyEventFactType maps a family event type to its fact type; ok is false

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -101,8 +102,9 @@ type CreatePersonResult struct {
 var errNameRequired = fmt.Errorf("%w: given_name or surname is required", ErrInvalidInput)
 
 // hasName reports whether a person or name has a given name or a surname.
+// A part of only whitespace counts as empty, as it does in the web forms.
 func hasName(givenName, surname string) bool {
-	return givenName != "" || surname != ""
+	return strings.TrimSpace(givenName) != "" || strings.TrimSpace(surname) != ""
 }
 
 // checkNameKept enforces the update rule for names: an update may leave both

@@ -136,12 +136,15 @@ A person is **living** unless one of these holds, evaluated on the person's curr
 state in the branch being viewed:
 
 1. a death, burial or cremation event exists that is not negated, with or without a date; or
-2. the birth date, or the christening or baptism date when there is no birth date, is more than
-   **N** years before today. N defaults to **110** and is a tree setting.
+2. the reference date is more than **N** years before today. N defaults to **110** and is a tree
+   setting. The reference date is the first of these that gives one: the person's birth date; a
+   birth life event's date, as when a GEDCOM import keeps a dated `BIRT` beside a placed, undated
+   record birth (#1920); a christening or baptism date. Negated events never count.
 
 A person with no qualifying dates at all is living. For date ranges and approximations the
 comparison uses the latest date the value allows (`BET 1900 AND 1920` → 1920, `BEF 1900` → 1900);
-a value with no upper bound (`AFT 1900`) counts as no date.
+a value with no upper bound (`AFT 1900`) counts as no date. Where several events of one kind give
+a date, the latest counts.
 
 An editor can override per person: **auto** (the rule), **living** or **deceased**. The override
 is event-sourced (a field on the person's events; absent means auto) and appears in history.

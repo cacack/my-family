@@ -264,11 +264,13 @@ func TestExport_RecordDeathKeepsOtherDeathEvents(t *testing.T) {
 
 // Several dateless death life events of a person with a dated death export
 // as the one DEAT the person record holds, and the export is stable through a
-// re-import. Events whose details conflict are each kept (#1706).
+// re-import. Events whose details conflict are each kept (#1706), and the
+// record DEAT keeps the same one through a re-import (#1721).
 func TestRoundTrip_SeveralDatelessDeathsWriteOneDeat(t *testing.T) {
 	tests := []struct {
 		name      string
 		events    []repository.EventReadModel
+		cited     int      // the event holding the citation
 		wantLines []string // lines the death blocks have, each once
 		want      int      // death blocks
 	}{
@@ -296,6 +298,20 @@ func TestRoundTrip_SeveralDatelessDeathsWriteOneDeat(t *testing.T) {
 			wantLines: []string{"2 DATE 1890", "2 ADDR 1 Main St", "2 ADDR 2 Elm St", "2 SOUR @S1@"},
 			want:      2,
 		},
+		{
+			name:      "the second of three holds the citation",
+			events:    []repository.EventReadModel{{Cause: "Fever"}, {Age: "70y"}, {Address: &domain.Address{Line1: "1 Main St"}}},
+			cited:     1,
+			wantLines: []string{"2 DATE 1890", "2 CAUS Fever", "2 AGE 70y", "2 ADDR 1 Main St", "2 SOUR @S1@"},
+			want:      1,
+		},
+		{
+			name:      "the third of three holds the citation",
+			events:    []repository.EventReadModel{{Cause: "Fever"}, {Age: "70y"}, {Address: &domain.Address{Line1: "1 Main St"}}},
+			cited:     2,
+			wantLines: []string{"2 DATE 1890", "2 CAUS Fever", "2 AGE 70y", "2 ADDR 1 Main St", "2 SOUR @S1@"},
+			want:      1,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -314,7 +330,7 @@ func TestRoundTrip_SeveralDatelessDeathsWriteOneDeat(t *testing.T) {
 				if err := rs.SaveEvent(ctx, domain.MainBranchID, &event); err != nil {
 					t.Fatalf("SaveEvent: %v", err)
 				}
-				if i == 0 {
+				if i == tt.cited {
 					citation := &repository.CitationReadModel{ID: uuid.New(), SourceID: source.ID, FactType: domain.FactPersonDeath,
 						FactOwnerID: person.ID, FactID: &event.ID, Version: 1}
 					if err := rs.SaveCitation(ctx, domain.MainBranchID, citation); err != nil {
@@ -346,10 +362,9 @@ func TestRoundTrip_SeveralDatelessDeathsWriteOneDeat(t *testing.T) {
 			checkDeathBlocks("first export", first)
 			second := importAndExport(t, first)
 			checkDeathBlocks("second export", second)
-			// Which of two conflicting events the record DEAT takes follows
-			// their IDs, which a re-import renews, so only a merged export is
-			// byte-stable.
-			if tt.want == 1 && second != first {
+			// The record DEAT keeps the event it took, whatever the order of
+			// the IDs a re-import renews (#1721).
+			if second != first {
 				t.Errorf("second export differs from the first:\n%s\nfirst:\n%s", second, first)
 			}
 		})
@@ -546,5 +561,96 @@ func TestRoundTrip_RecordDeathAndDescriptorDeath(t *testing.T) {
 	}
 	if second := importAndExport(t, first); second != first {
 		t.Errorf("second export differs from the first:\n%s\nfirst:\n%s", second, first)
+	}
+}
+
+// The importer marks the death life event it builds from the record DEAT's
+// own detail, and only that one (#1721).
+func TestImport_MarksDeathHoldingRecordDetail(t *testing.T) {
+	tests := []struct {
+		name       string
+		deat       string
+		wantMarked []string // causes of the marked death life events
+	}{
+		{name: "conflicting causes", deat: "1 DEAT\n2 DATE 1890\n2 CAUS Fever\n1 DEAT Y\n2 CAUS Cholera\n", wantMarked: []string{"Fever"}},
+		{name: "a bare death merged into the record's", deat: "1 DEAT\n2 DATE 1890\n1 DEAT Y\n2 CAUS Fever\n", wantMarked: []string{"Fever"}},
+		{name: "no record death", deat: "1 DEAT Y\n2 CAUS Fever\n1 DEAT Y\n2 CAUS Cholera\n"},
+		{name: "a record death with no detail", deat: "1 DEAT\n2 DATE 1890\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			data := "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME A /B/\n" + tt.deat + "0 TRLR\n"
+			rs := memory.NewReadModelStore()
+			if _, err := command.NewHandler(memory.NewEventStore(), rs).ImportGedcom(ctx, command.ImportGedcomInput{
+				Filename: "t.ged", Reader: strings.NewReader(data),
+			}); err != nil {
+				t.Fatalf("import: %v", err)
+			}
+			persons, _, err := rs.ListPersons(ctx, repository.ListOptions{Limit: 10})
+			if err != nil || len(persons) != 1 {
+				t.Fatalf("ListPersons = %+v, %v; want one", persons, err)
+			}
+			events, err := rs.ListEventsForPerson(ctx, domain.MainBranchID, persons[0].ID)
+			if err != nil {
+				t.Fatalf("ListEventsForPerson: %v", err)
+			}
+			var marked []string
+			for _, e := range events {
+				if e.HoldsRecordDetail {
+					marked = append(marked, e.Cause)
+				}
+			}
+			if !slices.Equal(marked, tt.wantMarked) {
+				t.Errorf("marked death causes = %q, want %q", marked, tt.wantMarked)
+			}
+		})
+	}
+}
+
+// With conflicting dateless deaths, the record DEAT takes the marked one
+// whatever the order of the events' IDs (#1721).
+func TestExport_RecordDeathTakesMarkedEvent(t *testing.T) {
+	low, high := uuid.MustParse("00000000-0000-0000-0000-000000000001"), uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff")
+	tests := []struct {
+		name               string
+		feverID, choleraID uuid.UUID
+		markFever          bool
+		wantRecordCause    string
+	}{
+		{name: "marked event first by ID", feverID: low, choleraID: high, markFever: true, wantRecordCause: "Fever"},
+		{name: "marked event last by ID", feverID: high, choleraID: low, markFever: true, wantRecordCause: "Fever"},
+		{name: "no marked event takes ID order", feverID: high, choleraID: low, wantRecordCause: "Cholera"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			rs := memory.NewReadModelStore()
+			person := &repository.PersonReadModel{ID: uuid.New(), GivenName: "A", Surname: "B", DeathDateRaw: "1890", Version: 1}
+			if err := rs.SavePerson(ctx, domain.MainBranchID, person); err != nil {
+				t.Fatalf("SavePerson: %v", err)
+			}
+			for _, e := range []repository.EventReadModel{
+				{ID: tt.feverID, Cause: "Fever", HoldsRecordDetail: tt.markFever},
+				{ID: tt.choleraID, Cause: "Cholera"},
+			} {
+				e.OwnerType, e.OwnerID, e.FactType = "person", person.ID, domain.FactPersonDeath
+				if err := rs.SaveEvent(ctx, domain.MainBranchID, &e); err != nil {
+					t.Fatalf("SaveEvent: %v", err)
+				}
+			}
+			var buf bytes.Buffer
+			if _, err := gedcom.NewExporter(rs).Export(ctx, &buf); err != nil {
+				t.Fatalf("Export: %v", err)
+			}
+			blocks := deathBlocks(buf.String())
+			if len(blocks) != 2 {
+				t.Fatalf("death blocks = %q, want 2", blocks)
+			}
+			want := "1 DEAT\n2 DATE 1890\n2 CAUS " + tt.wantRecordCause
+			if blocks[0] != want {
+				t.Errorf("record death block = %q, want %q", blocks[0], want)
+			}
+		})
 	}
 }

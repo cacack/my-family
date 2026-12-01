@@ -1367,9 +1367,12 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 	}
 
 	// Birth event. Media placed under it write the BIRT even when it holds
-	// nothing else: an empty BIRT re-imports as the record's birth again.
+	// nothing else: an empty BIRT re-imports as the record's birth again. So
+	// does the record's own age, cause or address (recordDetailIndex), which
+	// as a "1 BIRT Y" would re-import as a bare birth, losing the record role.
 	birthSlot := factSlot(p.ID, domain.FactPersonBirth, p.ID)
-	hasBirth := hasBirthField(p) || namesRecord(birthCitations, p.ID) || placed.has(birthSlot)
+	hasBirth := hasBirthField(p) || namesRecord(birthCitations, p.ID) || placed.has(birthSlot) ||
+		recordDetailIndex(events, domain.FactPersonBirth) >= 0
 	if hasBirth {
 		birthEvent := &gedcom.Event{Type: gedcom.EventBirth, EventTypeDetail: p.BirthTypeDetail, Media: placed.take(birthSlot)}
 		birthEvent.NoteXRefs, birthEvent.InlineNotes = splitNotes(p.BirthNotes, noteJoin)
@@ -1393,6 +1396,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 			birthEvent.NoteXRefs, birthEvent.InlineNotes = splitNotes(notes, noteJoin)
 			events = rest
 		}
+		events = writeRecordDetail(birthEvent, events, domain.FactPersonBirth, sourceXrefs, citationAPIDs, placed, readStore, ctx)
 		indi.Events = append(indi.Events, birthEvent)
 	}
 
@@ -1707,7 +1711,8 @@ func fieldCitations(citations []repository.CitationReadModel, events []repositor
 // "1 BIRT Y" and reads a later BIRT with notes as a birth life event
 // (recordEvent), so the exporter writes the first into the record's BIRT, and
 // the file has one birth (#1714). One with an age, cause or address stays a
-// BIRT of its own, as the importer keeps it (birthDetail).
+// BIRT of its own, as the importer keeps it (eventDetail), unless it holds the
+// record BIRT's own detail (writeRecordDetail).
 func mergeableBirthEvents(events []repository.EventReadModel) (merged, rest []repository.EventReadModel) {
 	for _, e := range events {
 		if e.FactType == domain.FactPersonBirth && !e.IsNegated && e.DateRaw == "" && e.Place == "" &&
@@ -1721,23 +1726,71 @@ func mergeableBirthEvents(events []repository.EventReadModel) (merged, rest []re
 	return merged, rest
 }
 
+// writeRecordDetail writes into the record's BIRT or MARR (into) the age,
+// cause and address of the life event of factType marked as holding them,
+// which the importer keeps for the record's own (recordDetailEvent), with the
+// event's citations and media, and returns events without it, so the
+// record's event keeps its detail through a round trip. Like
+// mergeableDeathDetails, it takes the marked event only while it holds
+// nothing else: one that now has a date, place, notes, TYPE or descriptor
+// stays an event of its own.
+func writeRecordDetail(into *gedcom.Event, events []repository.EventReadModel, factType domain.FactType, sourceXrefs map[uuid.UUID]string, citationAPIDs map[uuid.UUID]*gedcom.AncestryAPID, placed *placedMedia, readStore repository.ReadModelStore, ctx context.Context) []repository.EventReadModel {
+	i := recordDetailIndex(events, factType)
+	if i < 0 {
+		return events
+	}
+	detail := toGedcomEvent(events[i], true, sourceXrefs, citationAPIDs, placed, readStore, ctx)
+	into.Age, into.Cause, into.Address = detail.Age, detail.Cause, detail.Address
+	into.SourceCitations = append(into.SourceCitations, detail.SourceCitations...)
+	into.Media = append(into.Media, detail.Media...)
+	return slices.Delete(slices.Clone(events), i, i+1)
+}
+
+// recordDetailIndex returns the index in events of the life event of
+// factType marked as holding the record BIRT's or MARR's own detail that
+// writeRecordDetail writes into it, or -1.
+func recordDetailIndex(events []repository.EventReadModel, factType domain.FactType) int {
+	return slices.IndexFunc(events, func(e repository.EventReadModel) bool {
+		return e.HoldsRecordDetail && e.FactType == factType && !e.IsNegated && e.DateRaw == "" && e.Place == "" &&
+			e.PlaceLat == nil && e.PlaceLong == nil && e.Notes == "" && e.TypeDetail == "" && e.Description == ""
+	})
+}
+
 // mergeableDeathDetails splits the person's events into the dateless,
-// placeless death life events that hold nothing but a cause, age, address or
-// description, which the importer keeps for the DEAT the person record holds
-// (deathLifeEvents), and the rest. The exporter writes the first into the
-// record's DEAT, so the file has one death (#1706). Like the importer, it
-// takes them in order and leaves among the rest one whose detail conflicts
-// with those taken before it, so none is dropped.
+// placeless (no name, no coordinates) death life events that hold nothing but
+// a cause, age, address or description, which the importer keeps for the DEAT
+// the person record holds (deathLifeEvents), and the rest. The exporter
+// writes the first into the record's DEAT, so the file has one death (#1706).
+// Like the importer, it takes them in order and leaves among the rest one
+// whose detail conflicts with those taken before it, so none is dropped. It
+// takes first the event marked as holding the record DEAT's own detail, so
+// that detail stays in the record's DEAT whatever the order of the events'
+// IDs, which a re-import renews (#1721).
 func mergeableDeathDetails(events []repository.EventReadModel) (merged, rest []repository.EventReadModel) {
+	order := make([]int, len(events))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int {
+		switch {
+		case events[a].HoldsRecordDetail == events[b].HoldsRecordDetail:
+			return 0
+		case events[a].HoldsRecordDetail:
+			return -1
+		}
+		return 1
+	})
+	taken := make([]bool, len(events))
 	conflicts := func(a, b string) bool { return a != "" && b != "" && a != b }
 	var cause, age, description string
 	var address *domain.Address
-	for _, e := range events {
+	for _, i := range order {
+		e := events[i]
 		if e.FactType != domain.FactPersonDeath || e.IsNegated || e.DateRaw != "" || e.Place != "" ||
+			e.PlaceLat != nil || e.PlaceLong != nil ||
 			e.Notes != "" || e.TypeDetail != "" ||
 			conflicts(cause, e.Cause) || conflicts(age, e.Age) || conflicts(description, e.Description) ||
 			address != nil && e.Address != nil && *address != *e.Address {
-			rest = append(rest, e)
 			continue
 		}
 		cause, age, description = cmp.Or(cause, e.Cause), cmp.Or(age, e.Age), cmp.Or(description, e.Description)
@@ -1745,6 +1798,13 @@ func mergeableDeathDetails(events []repository.EventReadModel) (merged, rest []r
 			address = e.Address
 		}
 		merged = append(merged, e)
+		taken[i] = true
+	}
+	// The rest keep the read model's order.
+	for i, e := range events {
+		if !taken[i] {
+			rest = append(rest, e)
+		}
 	}
 	return merged, rest
 }
@@ -1757,7 +1817,7 @@ var occurrenceFlagFactTypes = func() map[domain.FactType]bool {
 	set := make(map[domain.FactType]bool)
 	for _, m := range []map[gedcom.EventType]domain.FactType{individualEventFactTypes, familyEventFactTypes} {
 		for tag, factType := range m {
-			if tag != gedcom.EventResidence && tag != gedcom.EventType("EVEN") {
+			if tag != gedcom.EventResidence && tag != gedcom.EventGeneric {
 				set[factType] = true
 			}
 		}
@@ -1802,7 +1862,7 @@ func toGedcomEvent(event repository.EventReadModel, fieldOwnsUnlinked bool, sour
 	// reads that NOTE into notes, not description, and the next export writes
 	// the same NOTE, so the text moves field once and is never duplicated.
 	notes := event.Notes
-	if ge.Type == "EVEN" {
+	if ge.Type == gedcom.EventGeneric {
 		ge.Description = event.Description
 	} else {
 		notes = joinNotes(notes, event.Description)
@@ -1928,6 +1988,7 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 		marriageEvent.PlaceDetail = toGedcomPlace(f.MarriagePlace, f.MarriagePlaceLat, f.MarriagePlaceLong)
 		// Citations for marriage
 		marriageEvent.SourceCitations = toGedcomSourceCitations(fieldCitations(marriageCitations, events), sourceXrefs, citationAPIDs, placed)
+		events = writeRecordDetail(marriageEvent, events, domain.FactFamilyMarriage, sourceXrefs, citationAPIDs, placed, readStore, ctx)
 		fam.Events = append(fam.Events, marriageEvent)
 	}
 
@@ -2255,7 +2316,7 @@ func mapFactTypeToGedcomTag(factType domain.FactType) string {
 	case domain.FactPersonWill:
 		return "WILL"
 	case domain.FactPersonGenericEvent:
-		return "EVEN"
+		return string(gedcom.EventGeneric)
 	// Person attributes
 	case domain.FactPersonOccupation:
 		return "OCCU"
@@ -2309,7 +2370,7 @@ func mapFactTypeToGedcomTag(factType domain.FactType) string {
 	case domain.FactFamilyResidence:
 		return "RESI"
 	case domain.FactFamilyGenericEvent:
-		return "EVEN"
+		return string(gedcom.EventGeneric)
 	default:
 		return ""
 	}

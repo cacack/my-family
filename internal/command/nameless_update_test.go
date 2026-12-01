@@ -18,6 +18,7 @@ import (
 // person nameless (#1709).
 func TestUpdatePerson_NamelessRule(t *testing.T) {
 	empty := ""
+	blank := "  "
 	tests := []struct {
 		name           string
 		given, surname string
@@ -44,6 +45,16 @@ func TestUpdatePerson_NamelessRule(t *testing.T) {
 		{
 			name:  "nameless person edited and left nameless",
 			input: command.UpdatePersonInput{GivenName: &empty, Surname: command.Set(empty), Notes: command.Set("No name in the source")},
+		},
+		{
+			name: "named person set to whitespace in both parts", given: "John", surname: "Doe",
+			input:       command.UpdatePersonInput{GivenName: &blank, Surname: command.Set(blank)},
+			wantInvalid: true, wantGiven: "John", wantSurname: "Doe",
+		},
+		{
+			name:      "nameless person left whitespace-only",
+			input:     command.UpdatePersonInput{GivenName: &blank, Surname: command.Set(blank)},
+			wantGiven: blank, wantSurname: blank,
 		},
 	}
 	for _, tt := range tests {
@@ -97,6 +108,7 @@ func addNameDirectly(t *testing.T, eventStore repository.EventStore, readStore r
 
 func TestUpdateName_NamelessRule(t *testing.T) {
 	empty := ""
+	blank := "  "
 	notes := "No name in the source"
 	tests := []struct {
 		name           string
@@ -119,6 +131,16 @@ func TestUpdateName_NamelessRule(t *testing.T) {
 		{
 			name:  "nameless name edited and left nameless",
 			input: command.UpdateNameInput{GivenName: &empty, Surname: &empty, Notes: command.Set(notes)},
+		},
+		{
+			name: "named name set to whitespace in both parts", given: "John", surname: "Doe",
+			input:       command.UpdateNameInput{GivenName: &blank, Surname: &blank},
+			wantInvalid: true, wantGiven: "John", wantSurname: "Doe",
+		},
+		{
+			name:      "nameless name left whitespace-only",
+			input:     command.UpdateNameInput{GivenName: &blank, Surname: &blank},
+			wantGiven: blank, wantSurname: blank,
 		},
 	}
 	for _, tt := range tests {

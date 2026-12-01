@@ -822,6 +822,10 @@ type LifeEventCreated struct {
 	Notes string `json:"notes,omitempty"`
 	// TypeDetail is the event's GEDCOM TYPE, set at import (#1276).
 	TypeDetail string `json:"type_detail,omitempty"`
+	// HoldsRecordDetail marks the life event the importer built from the
+	// detail of the BIRT, DEAT or MARR the person or family record holds
+	// (#1721, #1777).
+	HoldsRecordDetail bool `json:"holds_record_detail,omitempty"`
 }
 
 func (e LifeEventCreated) EventType() string      { return "LifeEventCreated" }

@@ -863,6 +863,9 @@ func (s *ReadModelStore) runMigrations() {
 	// Add the TYPE of an imported life event (issue #1276).
 	_, _ = s.db.Exec(`ALTER TABLE life_events ADD COLUMN type_detail TEXT`)
 
+	// Mark the death life event holding the record DEAT's own detail (issue #1721).
+	_, _ = s.db.Exec(`ALTER TABLE life_events ADD COLUMN holds_record_detail INTEGER NOT NULL DEFAULT 0`)
+
 	// Add the TYPE under birth, death and marriage (issue #1284).
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN birth_type_detail TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN death_type_detail TEXT`)
@@ -3922,7 +3925,7 @@ const (
 	// eventSelectCols is scanEvent's column order (unaliased).
 	eventSelectCols = `id, owner_type, owner_id, fact_type, date_raw, date_sort,
 		place, place_lat, place_long, address, description, cause,
-		age, research_status, is_negated, notes, type_detail, version, created_at`
+		age, research_status, is_negated, notes, type_detail, holds_record_detail, version, created_at`
 
 	// attributeSelectCols is scanAttribute's column order (unaliased).
 	attributeSelectCols = `id, person_id, fact_type, value, date_raw, date_sort, place,
@@ -4212,8 +4215,8 @@ func (s *ReadModelStore) SaveEvent(ctx context.Context, branchID domain.BranchID
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO life_events (id, branch_id, owner_type, owner_id, fact_type, date_raw, date_sort,
 		                    place, place_lat, place_long, address, description, cause,
-		                    age, research_status, is_negated, notes, type_detail, place_key, version, created_at, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		                    age, research_status, is_negated, notes, type_detail, holds_record_detail, place_key, version, created_at, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			owner_type = excluded.owner_type,
 			owner_id = excluded.owner_id,
@@ -4231,12 +4234,13 @@ func (s *ReadModelStore) SaveEvent(ctx context.Context, branchID domain.BranchID
 			is_negated = excluded.is_negated,
 			notes = excluded.notes,
 			type_detail = excluded.type_detail,
+			holds_record_detail = excluded.holds_record_detail,
 			place_key = excluded.place_key,
 			version = excluded.version,
 			deleted = 0
 	`, event.ID.String(), branchID.String(), event.OwnerType, event.OwnerID.String(), string(event.FactType),
 		event.DateRaw, dateSort, event.Place, placeLat, placeLong, addressJSON,
-		description, cause, age, researchStatus, event.IsNegated, event.Notes, event.TypeDetail, placeKey(event.Place), event.Version,
+		description, cause, age, researchStatus, event.IsNegated, event.Notes, event.TypeDetail, event.HoldsRecordDetail, placeKey(event.Place), event.Version,
 		formatTimestamp(event.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("save event: %w", err)
@@ -4510,14 +4514,14 @@ func scanEvent(row rowScanner) (*repository.EventReadModel, error) {
 		addressJSON                            []byte
 		description, cause, age                sql.NullString
 		researchStatus, notes, typeDetail      sql.NullString
-		isNegated                              bool
+		isNegated, holdsRecordDetail           bool
 		version                                int64
 		createdAt                              string
 	)
 
 	err := row.Scan(&idStr, &ownerType, &ownerIDStr, &factType, &dateRaw, &dateSort,
 		&place, &placeLat, &placeLong, &addressJSON, &description, &cause,
-		&age, &researchStatus, &isNegated, &notes, &typeDetail, &version, &createdAt)
+		&age, &researchStatus, &isNegated, &notes, &typeDetail, &holdsRecordDetail, &version, &createdAt)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -4530,19 +4534,20 @@ func scanEvent(row rowScanner) (*repository.EventReadModel, error) {
 	ownerID, _ := uuid.Parse(ownerIDStr)
 
 	event := &repository.EventReadModel{
-		ID:          id,
-		OwnerType:   ownerType,
-		OwnerID:     ownerID,
-		FactType:    domain.FactType(factType),
-		DateRaw:     dateRaw.String,
-		Place:       place.String,
-		Description: description.String,
-		Cause:       cause.String,
-		Age:         age.String,
-		IsNegated:   isNegated,
-		Notes:       notes.String,
-		TypeDetail:  typeDetail.String,
-		Version:     version,
+		ID:                id,
+		OwnerType:         ownerType,
+		OwnerID:           ownerID,
+		FactType:          domain.FactType(factType),
+		DateRaw:           dateRaw.String,
+		Place:             place.String,
+		Description:       description.String,
+		Cause:             cause.String,
+		Age:               age.String,
+		IsNegated:         isNegated,
+		Notes:             notes.String,
+		TypeDetail:        typeDetail.String,
+		HoldsRecordDetail: holdsRecordDetail,
+		Version:           version,
 	}
 
 	if dateSort.Valid {
