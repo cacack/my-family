@@ -1721,8 +1721,8 @@ func importedDate(value string, parsed *gedcom.Date) string {
 // one that also has notes or TYPE re-imports to the record, which counts those
 // as evidence too.
 func bareDeath(event *gedcom.Event) bool {
-	return event.Type == gedcom.EventDeath && !event.IsNegative && event.Date == "" &&
-		event.PlaceName() == "" && eventNotes(event) == "" && event.EventTypeDetail == ""
+	return event.Type == gedcom.EventDeath && !event.IsNegative && !hasDateOrPlace(event) &&
+		eventNotes(event) == "" && event.EventTypeDetail == ""
 }
 
 // bareBirth reports whether event is "1 BIRT Y" and nothing the person
@@ -1735,8 +1735,8 @@ func bareDeath(event *gedcom.Event) bool {
 // of a person with a record birth into that BIRT instead
 // (mergeableBirthEvents, #1714).
 func bareBirth(event *gedcom.Event) bool {
-	return event.Type == gedcom.EventBirth && !event.IsNegative && event.Occurred && event.Date == "" &&
-		event.PlaceName() == "" && eventNotes(event) == "" && event.EventTypeDetail == ""
+	return event.Type == gedcom.EventBirth && !event.IsNegative && event.Occurred && !hasDateOrPlace(event) &&
+		eventNotes(event) == "" && event.EventTypeDetail == ""
 }
 
 // birthDetail reports whether a BIRT has an age, cause or address, which
@@ -1762,7 +1762,7 @@ func recordEvent(indi *gedcom.Individual, eventType gedcom.EventType) *gedcom.Ev
 		if event.Type != eventType || event.IsNegative || bareBirth(event) || bareDeath(event) {
 			continue
 		}
-		if event.Date != "" || event.PlaceName() != "" {
+		if hasDateOrPlace(event) {
 			return event
 		}
 		if first == nil {
@@ -1770,6 +1770,20 @@ func recordEvent(indi *gedcom.Individual, eventType gedcom.EventType) *gedcom.Ev
 		}
 	}
 	return first
+}
+
+// hasDateOrPlace reports whether event has a date or a place: a place name or
+// half a coordinate pair, as the exporter writes a place (toGedcomPlace),
+// even under a valueless PLAC (#1807). recordEvent and recordMarriage take
+// the first such one as the record, as the exporter writes the record's
+// first (#1777), and the bare predicates never count one as bare, so its
+// coordinates are kept.
+func hasDateOrPlace(event *gedcom.Event) bool {
+	if event.Date != "" || event.PlaceName() != "" {
+		return true
+	}
+	c := event.PlaceDetail
+	return c != nil && c.Coordinates != nil && (c.Coordinates.Latitude != "" || c.Coordinates.Longitude != "")
 }
 
 // recordMarriage returns the MARR the family record holds, or nil: the first
@@ -1789,7 +1803,7 @@ func recordMarriage(fam *gedcom.Family) *gedcom.Event {
 			continue
 		}
 		switch {
-		case event.Date != "" || event.PlaceName() != "":
+		case hasDateOrPlace(event):
 			return event
 		case !bareMarriage(event) && first == nil:
 			first = event
@@ -1808,8 +1822,8 @@ func recordMarriage(fam *gedcom.Family) *gedcom.Event {
 // place, notes, TYPE, descriptor or address. It only says the couple
 // married, which the record says for any MARR (recordMarriage).
 func bareMarriage(event *gedcom.Event) bool {
-	return event.Type == gedcom.EventMarriage && !event.IsNegative && event.Date == "" &&
-		event.PlaceName() == "" && eventNotes(event) == "" && event.EventTypeDetail == "" &&
+	return event.Type == gedcom.EventMarriage && !event.IsNegative && !hasDateOrPlace(event) &&
+		eventNotes(event) == "" && event.EventTypeDetail == "" &&
 		event.Description == "" && convertGedcomAddress(event.Address) == nil
 }
 

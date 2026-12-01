@@ -1722,18 +1722,19 @@ func mergeableBirthEvents(events []repository.EventReadModel) (merged, rest []re
 }
 
 // mergeableDeathDetails splits the person's events into the dateless,
-// placeless death life events that hold nothing but a cause, age, address or
-// description, which the importer keeps for the DEAT the person record holds
-// (deathLifeEvents), and the rest. The exporter writes the first into the
-// record's DEAT, so the file has one death (#1706). Like the importer, it
-// takes them in order and leaves among the rest one whose detail conflicts
-// with those taken before it, so none is dropped.
+// placeless (no name, no coordinates) death life events that hold nothing but
+// a cause, age, address or description, which the importer keeps for the DEAT
+// the person record holds (deathLifeEvents), and the rest. The exporter
+// writes the first into the record's DEAT, so the file has one death (#1706).
+// Like the importer, it takes them in order and leaves among the rest one
+// whose detail conflicts with those taken before it, so none is dropped.
 func mergeableDeathDetails(events []repository.EventReadModel) (merged, rest []repository.EventReadModel) {
 	conflicts := func(a, b string) bool { return a != "" && b != "" && a != b }
 	var cause, age, description string
 	var address *domain.Address
 	for _, e := range events {
 		if e.FactType != domain.FactPersonDeath || e.IsNegated || e.DateRaw != "" || e.Place != "" ||
+			e.PlaceLat != nil || e.PlaceLong != nil ||
 			e.Notes != "" || e.TypeDetail != "" ||
 			conflicts(cause, e.Cause) || conflicts(age, e.Age) || conflicts(description, e.Description) ||
 			address != nil && e.Address != nil && *address != *e.Address {

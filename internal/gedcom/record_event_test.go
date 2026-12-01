@@ -101,9 +101,9 @@ func TestRoundTrip_RecordBirthBesideLaterBirth(t *testing.T) {
 	}
 }
 
-// The record holds the first dated BIRT or DEAT, whatever comes before it,
-// and each other one the record could hold is a life event with its date,
-// place, notes and cause (#1766).
+// The record holds the first BIRT or DEAT with a date or a place, whatever
+// comes before it, and each other one the record could hold is a life event
+// with its date, place, notes and cause (#1766, #1777).
 func TestImport_RecordEventIsFirstDated(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -119,6 +119,10 @@ func TestImport_RecordEventIsFirstDated(t *testing.T) {
 			factType: domain.FactPersonBirth, wantDate: "1890", wantNotes: "a", want: gedcom.EventData{Date: "1891", Place: "Springfield", Notes: "b"}},
 		{name: "undated death first", events: "1 DEAT Y\n2 NOTE x\n1 DEAT\n2 DATE 1890\n", factType: domain.FactPersonDeath,
 			wantDate: "1890", want: gedcom.EventData{Notes: "x"}},
+		{name: "placed birth first", events: "1 BIRT\n2 PLAC Boston\n1 BIRT\n2 DATE 1890\n", factType: domain.FactPersonBirth,
+			wantDate: "", want: gedcom.EventData{Date: "1890"}},
+		{name: "dated birth before placed birth", events: "1 BIRT\n2 DATE 1890\n1 BIRT\n2 PLAC Boston\n", factType: domain.FactPersonBirth,
+			wantDate: "1890", want: gedcom.EventData{Place: "Boston"}},
 		{name: "two dated deaths", events: "1 DEAT\n2 DATE 1890\n1 DEAT\n2 DATE 1891\n2 CAUS Fever\n", factType: domain.FactPersonDeath,
 			wantDate: "1890", want: gedcom.EventData{Date: "1891", Cause: "Fever"}},
 	}
@@ -217,20 +221,40 @@ func TestImport_RecordDeathCauseBesideLaterDatedDeath(t *testing.T) {
 // An undated record birth or death with a place keeps its role beside a dated
 // life event of the same kind: the exporter writes the record's BIRT or DEAT
 // first, and the importer takes it as the record because it has a place, so
-// the dated one stays a life event with its date and place (#1777).
+// the dated one stays a life event with its date and place (#1777). A place
+// with only coordinates counts, as the exporter writes it under a valueless
+// PLAC (#1807).
 func TestRoundTrip_UndatedRecordEventBesideDatedLifeEvent(t *testing.T) {
+	lat, long := "N42.36", "W71.06"
+	place := func(name string, lat *string) string {
+		if lat != nil {
+			return name + "@" + *lat
+		}
+		return name
+	}
 	tests := []struct {
-		name     string
-		factType domain.FactType
-		record   func(p *repository.PersonReadModel)
-		got      func(p gedcom.PersonData) (date, place string)
+		name      string
+		factType  domain.FactType
+		record    func(p *repository.PersonReadModel)
+		got       func(p gedcom.PersonData) (date, place string)
+		wantPlace string
 	}{
 		{name: "birth", factType: domain.FactPersonBirth,
-			record: func(p *repository.PersonReadModel) { p.BirthPlace = "Boston" },
-			got:    func(p gedcom.PersonData) (string, string) { return p.BirthDate, p.BirthPlace }},
+			record:    func(p *repository.PersonReadModel) { p.BirthPlace = "Boston" },
+			got:       func(p gedcom.PersonData) (string, string) { return p.BirthDate, place(p.BirthPlace, p.BirthPlaceLat) },
+			wantPlace: "Boston"},
 		{name: "death", factType: domain.FactPersonDeath,
-			record: func(p *repository.PersonReadModel) { p.DeathPlace = "Boston" },
-			got:    func(p gedcom.PersonData) (string, string) { return p.DeathDate, p.DeathPlace }},
+			record:    func(p *repository.PersonReadModel) { p.DeathPlace = "Boston" },
+			got:       func(p gedcom.PersonData) (string, string) { return p.DeathDate, place(p.DeathPlace, p.DeathPlaceLat) },
+			wantPlace: "Boston"},
+		{name: "birth with only coordinates", factType: domain.FactPersonBirth,
+			record:    func(p *repository.PersonReadModel) { p.BirthPlaceLat, p.BirthPlaceLong = &lat, &long },
+			got:       func(p gedcom.PersonData) (string, string) { return p.BirthDate, place(p.BirthPlace, p.BirthPlaceLat) },
+			wantPlace: "@" + lat},
+		{name: "death with only coordinates", factType: domain.FactPersonDeath,
+			record:    func(p *repository.PersonReadModel) { p.DeathPlaceLat, p.DeathPlaceLong = &lat, &long },
+			got:       func(p gedcom.PersonData) (string, string) { return p.DeathDate, place(p.DeathPlace, p.DeathPlaceLat) },
+			wantPlace: "@" + lat},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -253,8 +277,8 @@ func TestRoundTrip_UndatedRecordEventBesideDatedLifeEvent(t *testing.T) {
 			first := buf.String()
 
 			imported, events := importLifeEvents(t, first, tt.factType)
-			if date, place := tt.got(imported); date != "" || place != "Boston" {
-				t.Errorf("re-imported record date %q, place %q; want no date and Boston; export:\n%s", date, place, first)
+			if date, place := tt.got(imported); date != "" || place != tt.wantPlace {
+				t.Errorf("re-imported record date %q, place %q; want no date and %q; export:\n%s", date, place, tt.wantPlace, first)
 			}
 			if len(events) != 1 || events[0].Date != "1890" || events[0].Place != "Salem" {
 				t.Errorf("re-imported life events = %+v, want one dated 1890 in Salem; export:\n%s", events, first)
