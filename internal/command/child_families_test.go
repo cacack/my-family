@@ -2,6 +2,7 @@ package command_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -210,5 +211,119 @@ func TestImportGedcom_EmptyFamilyWarns(t *testing.T) {
 	}
 	if !slices.Contains(result.Warnings, "Family @F1@ has no partners or children; not imported") {
 		t.Errorf("warnings %q lack the empty family", result.Warnings)
+	}
+}
+
+// TestUnlinkChild_EdgeFromRemainingFamilyWithParent checks that leaving the
+// family that supplied the edge re-derives it from a remaining family that
+// names a parent, not from one that holds only children, whatever their order.
+func TestUnlinkChild_EdgeFromRemainingFamilyWithParent(t *testing.T) {
+	cf := importChildFamilies(t)
+	if err := cf.handler.UnlinkChild(context.Background(), command.UnlinkChildInput{FamilyID: cf.birth, ChildID: cf.child}); err != nil {
+		t.Fatalf("UnlinkChild(birth): %v", err)
+	}
+	if edge := cf.edge(t); edge == nil || edge.MotherID == nil || *edge.MotherID != cf.mother || edge.FatherID != nil {
+		t.Errorf("child edge = %+v, want the adoptive mother", edge)
+	}
+}
+
+// TestUpdateFamily_ChildrenOnlyFamily checks that a family imported with only
+// children can be edited without adding a partner (DI-005).
+func TestUpdateFamily_ChildrenOnlyFamily(t *testing.T) {
+	ctx := context.Background()
+	cf := importChildFamilies(t)
+	family, err := cf.readStore.GetFamily(ctx, domain.MainBranchID, cf.foster)
+	if err != nil || family == nil {
+		t.Fatalf("GetFamily(foster) = %v, %v", family, err)
+	}
+	if _, err := cf.handler.UpdateFamily(ctx, command.UpdateFamilyInput{
+		ID: cf.foster, MarriagePlace: command.Set("Sample Town"), Version: family.Version,
+	}); err != nil {
+		t.Errorf("UpdateFamily(foster) = %v, want nil", err)
+	}
+}
+
+// TestLinkChild_CircularThroughSecondFamily checks that the circular-ancestry
+// guard follows every family a person is a child of: the adoptive mother
+// cannot become the child of her adopted child.
+func TestLinkChild_CircularThroughSecondFamily(t *testing.T) {
+	ctx := context.Background()
+	cf := importChildFamilies(t)
+	family, err := cf.handler.CreateFamily(ctx, command.CreateFamilyInput{Partner1ID: &cf.child})
+	if err != nil {
+		t.Fatalf("CreateFamily: %v", err)
+	}
+	_, err = cf.handler.LinkChild(ctx, command.LinkChildInput{FamilyID: family.ID, ChildID: cf.mother})
+	if err != command.ErrCircularAncestry {
+		t.Errorf("LinkChild(mother under child) = %v, want ErrCircularAncestry", err)
+	}
+}
+
+// TestMergePersons_ChildOfSeveralFamilies checks that a person merge moves
+// every child link of the merged person, and refuses a merge that would drop
+// one (#1848).
+func TestMergePersons_ChildOfSeveralFamilies(t *testing.T) {
+	ctx := context.Background()
+	cf := importChildFamilies(t)
+	version := func(id uuid.UUID) int64 {
+		t.Helper()
+		p, err := cf.readStore.GetPerson(ctx, domain.MainBranchID, id)
+		if err != nil || p == nil {
+			t.Fatalf("GetPerson(%s) = %v, %v", id, p, err)
+		}
+		return p.Version
+	}
+	newPerson := func(given string) uuid.UUID {
+		t.Helper()
+		p, err := cf.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: given, Surname: "Example"})
+		if err != nil {
+			t.Fatalf("CreatePerson: %v", err)
+		}
+		return p.ID
+	}
+	merge := func(survivor, merged uuid.UUID) error {
+		_, err := cf.handler.MergePersons(ctx, command.MergePersonsInput{
+			SurvivorID: survivor, MergedID: merged, SurvivorVersion: version(survivor), MergedVersion: version(merged),
+		})
+		return err
+	}
+
+	// A survivor who is a child of the birth family only would lose the
+	// merged child's adoptive and foster links.
+	sibling := newPerson("Sibling")
+	if _, err := cf.handler.LinkChild(ctx, command.LinkChildInput{FamilyID: cf.birth, ChildID: sibling}); err != nil {
+		t.Fatalf("LinkChild(sibling): %v", err)
+	}
+	if err := merge(sibling, cf.child); !errors.Is(err, command.ErrChildFamilyConflict) {
+		t.Errorf("merge child into birth-family sibling = %v, want ErrChildFamilyConflict", err)
+	}
+	// The reverse loses nothing: the birth family is one of the child's.
+	if err := merge(cf.child, sibling); err != nil {
+		t.Errorf("merge birth-family sibling into child = %v, want nil", err)
+	}
+
+	// A survivor who is no one's child takes every link.
+	duplicate := newPerson("Duplicate")
+	if err := merge(duplicate, cf.child); err != nil {
+		t.Fatalf("merge child into duplicate: %v", err)
+	}
+	links, err := cf.readStore.ListAllFamilyChildren(ctx, domain.MainBranchID)
+	if err != nil {
+		t.Fatalf("ListAllFamilyChildren: %v", err)
+	}
+	got := map[uuid.UUID]bool{}
+	for _, l := range links {
+		if l.PersonID == cf.child {
+			t.Errorf("child link to %s still names the merged person", l.FamilyID)
+		}
+		if l.PersonID == duplicate {
+			got[l.FamilyID] = true
+		}
+	}
+	if !got[cf.birth] || !got[cf.adoptive] || !got[cf.foster] {
+		t.Errorf("survivor child links = %v, want birth, adoptive and foster", got)
+	}
+	if edge, err := cf.readStore.GetPedigreeEdge(ctx, domain.MainBranchID, duplicate); err != nil || edge == nil || edge.FatherID == nil || *edge.FatherID != cf.father {
+		t.Errorf("survivor edge = %+v, %v; want the birth father", edge, err)
 	}
 }

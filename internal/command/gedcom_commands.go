@@ -126,29 +126,30 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 		personXrefs[p.ID] = p.GedcomXref
 	}
 	for _, f := range families {
-		err := h.importFamily(ctx, f)
-		if errors.Is(err, errFamilyHasNoMembers) {
+		familyErr := h.importFamily(ctx, f)
+		if errors.Is(familyErr, errFamilyHasNoMembers) {
 			result.Warnings = append(result.Warnings,
 				fmt.Sprintf("Family %s has no partners or children; not imported", f.GedcomXref))
 			notImported[f.ID] = true
 			continue
 		}
-		if err != nil {
+		if familyErr != nil {
 			result.Errors = append(result.Errors,
-				fmt.Sprintf("Failed to import family %s: %v", f.GedcomXref, err))
+				fmt.Sprintf("Failed to import family %s: %v", f.GedcomXref, familyErr))
 			notImported[f.ID] = true
 		} else {
 			result.FamiliesImported++
 		}
 
-		// Link children to family
+		// Link children to family. When the family itself failed, no child
+		// can be linked to it, and each link is still warned about by name.
 		for i, childID := range f.ChildIDs {
-			relType := domain.ChildBiological
-			if i < len(f.ChildRelTypes) {
-				relType = f.ChildRelTypes[i]
-			}
-			linkErr := err
-			if linkErr == nil {
+			linkErr := familyErr
+			if familyErr == nil {
+				relType := domain.ChildBiological
+				if i < len(f.ChildRelTypes) {
+					relType = f.ChildRelTypes[i]
+				}
 				linkErr = h.linkChildToFamily(ctx, f.ID, childID, relType)
 			}
 			if linkErr != nil {

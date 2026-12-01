@@ -2751,10 +2751,11 @@ func (s *ReadModelStore) GetChildrenOfFamily(ctx context.Context, branchID domai
 	return persons, rows.Err()
 }
 
-// GetChildFamily returns the family where the person is a child, resolving both
-// the child link and the family through the branch overlay (ADR-005).
-func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
-	row := s.db.QueryRowContext(ctx, `
+// GetChildFamilies returns every family the person is a child of, ordered by
+// family id, resolving both the child link and the family through the branch
+// overlay (ADR-005).
+func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.FamilyReadModel, error) {
+	rows, err := s.db.QueryContext(ctx, `
 		WITH rc AS (
 			SELECT family_id, person_id FROM (
 				SELECT DISTINCT ON (family_id, person_id) family_id, person_id, deleted
@@ -2774,10 +2775,34 @@ func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.Bra
 			   f.child_count, f.version, f.updated_at
 		FROM rf f
 		JOIN rc ON f.id = rc.family_id
-		LIMIT 1
+		ORDER BY f.id
 	`, personID, branchID.UUID(), domain.MainBranchID.UUID())
+	if err != nil {
+		return nil, fmt.Errorf("query child families: %w", err)
+	}
+	defer rows.Close()
 
-	return s.familyWithNames(ctx, branchID, row)
+	var families []repository.FamilyReadModel
+	for rows.Next() {
+		f, err := scanFamilyRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		families = append(families, *f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return s.withFamilyNames(ctx, branchID, families)
+}
+
+// GetChildFamily returns the first of GetChildFamilies, or nil.
+func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
+	families, err := s.GetChildFamilies(ctx, branchID, personID)
+	if err != nil || len(families) == 0 {
+		return nil, err
+	}
+	return &families[0], nil
 }
 
 // SaveFamilyChild saves a family child relationship on the given branch (ADR-005).

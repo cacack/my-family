@@ -1113,26 +1113,39 @@ func (s *ReadModelStore) GetChildrenOfFamily(ctx context.Context, branchID domai
 	return result, nil
 }
 
-// GetChildFamily returns the family where the person is a child, resolving the
-// branch overlay.
-func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
+// GetChildFamilies returns every family the person is a child of, ordered by
+// family id, resolving the branch overlay.
+func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.FamilyReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	var result []repository.FamilyReadModel
 	for familyID, children := range resolveAllBuckets(s.familyChildren, branchID) {
 		for _, child := range children {
 			if child.PersonID == personID {
 				if f, ok := resolveRow(s.families, branchID, familyID); ok && f != nil {
-					result := []repository.FamilyReadModel{*f}
-					if err := repository.ResolveFamilyNames(ctx, s.personsByIDsLocked, branchID, result); err != nil {
-						return nil, err
-					}
-					return &result[0], nil
+					result = append(result, *f)
 				}
+				break
 			}
 		}
 	}
-	return nil, nil
+	slices.SortFunc(result, func(a, b repository.FamilyReadModel) int {
+		return bytes.Compare(a.ID[:], b.ID[:])
+	})
+	if err := repository.ResolveFamilyNames(ctx, s.personsByIDsLocked, branchID, result); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// GetChildFamily returns the first of GetChildFamilies, or nil.
+func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
+	families, err := s.GetChildFamilies(ctx, branchID, personID)
+	if err != nil || len(families) == 0 {
+		return nil, err
+	}
+	return &families[0], nil
 }
 
 // SaveFamilyChild saves a family child relationship on the given branch. On a

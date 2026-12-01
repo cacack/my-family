@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -143,18 +144,24 @@ func (h *Handler) validateMergeRelationships(ctx context.Context, survivorID, me
 		return ErrCircularMerge
 	}
 
-	// Child-family conflict check: if both are children in different families, block
-	survivorChildFamily, err := h.readStore.GetChildFamily(ctx, h.branchID, survivorID)
+	// Child-family conflict check: when both are children, every family the
+	// merged person is a child of must be one the survivor is a child of too,
+	// or the merge would drop the merged person's parentage. A person can be
+	// a child of several families (#1848).
+	survivorChildFamilies, err := h.readStore.GetChildFamilies(ctx, h.branchID, survivorID)
 	if err != nil {
-		return fmt.Errorf("getting survivor child family: %w", err)
+		return fmt.Errorf("getting survivor child families: %w", err)
 	}
-	mergedChildFamily, err := h.readStore.GetChildFamily(ctx, h.branchID, mergedID)
+	mergedChildFamilies, err := h.readStore.GetChildFamilies(ctx, h.branchID, mergedID)
 	if err != nil {
-		return fmt.Errorf("getting merged child family: %w", err)
+		return fmt.Errorf("getting merged child families: %w", err)
 	}
-	if survivorChildFamily != nil && mergedChildFamily != nil &&
-		survivorChildFamily.ID != mergedChildFamily.ID {
-		return ErrChildFamilyConflict
+	if len(survivorChildFamilies) > 0 {
+		for _, merged := range mergedChildFamilies {
+			if !slices.ContainsFunc(survivorChildFamilies, func(f repository.FamilyReadModel) bool { return f.ID == merged.ID }) {
+				return ErrChildFamilyConflict
+			}
+		}
 	}
 
 	return nil

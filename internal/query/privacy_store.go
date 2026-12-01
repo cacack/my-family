@@ -733,6 +733,15 @@ func (s *PrivacyStore) GetChildrenOfFamily(ctx context.Context, branchID domain.
 	return children, err
 }
 
+func (s *PrivacyStore) GetChildFamilies(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.FamilyReadModel, error) {
+	families, err := s.inner.GetChildFamilies(ctx, branchID, personID)
+	v := s.privacy(ctx)
+	if err != nil || len(families) == 0 || v.SeesAll() {
+		return families, err
+	}
+	return s.redactFamilies(ctx, v, branchID, families)
+}
+
 func (s *PrivacyStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
 	f, err := s.inner.GetChildFamily(ctx, branchID, personID)
 	v := s.privacy(ctx)
