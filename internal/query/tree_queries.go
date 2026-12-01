@@ -87,7 +87,9 @@ func (s *TreeService) GetTree(ctx context.Context, input GetTreeInput) (*TreeRes
 
 	// Build ancestors upward from root.
 	ancestorVisited := map[uuid.UUID]bool{root.ID: true}
-	s.populateAncestors(ctx, input.BranchID, root, 0, maxGen, cutoff, ancestorVisited)
+	if err := s.populateAncestors(ctx, input.BranchID, root, 0, maxGen, cutoff, ancestorVisited); err != nil {
+		return nil, err
+	}
 
 	// Load siblings from the focus person's parent family, if any.
 	siblings, err := s.loadSiblings(ctx, input.BranchID, root, cutoff)
@@ -128,41 +130,62 @@ func (s *TreeService) populateAncestors(
 	generation, maxGen int,
 	cutoff time.Time,
 	visited map[uuid.UUID]bool,
-) {
-	if cf, err := s.readStore.GetChildFamily(ctx, branchID, node.ID); err == nil && cf != nil {
+) error {
+	cf, err := s.readStore.GetChildFamily(ctx, branchID, node.ID)
+	if err != nil {
+		return err
+	}
+	if cf != nil {
 		id := cf.ID
 		node.ChildFamilyID = &id
 	}
 
 	edge, err := s.readStore.GetPedigreeEdge(ctx, branchID, node.ID)
-	if err != nil || edge == nil {
-		return
+	if err != nil {
+		return err
+	}
+	if edge == nil {
+		return nil
 	}
 
 	node.HasFather = edge.FatherID != nil
 	node.HasMother = edge.MotherID != nil
 
 	if generation >= maxGen {
-		return
+		return nil
 	}
 
 	if edge.FatherID != nil && !visited[*edge.FatherID] {
 		visited[*edge.FatherID] = true
-		if father, err := s.readStore.GetPerson(ctx, branchID, *edge.FatherID); err == nil && father != nil {
+		father, err := s.readStore.GetPerson(ctx, branchID, *edge.FatherID)
+		if err != nil {
+			return err
+		}
+		if father != nil {
 			fNode := newTreeNode(*father, generation+1, cutoff)
-			s.populateAncestors(ctx, branchID, fNode, generation+1, maxGen, cutoff, visited)
+			if err := s.populateAncestors(ctx, branchID, fNode, generation+1, maxGen, cutoff, visited); err != nil {
+				return err
+			}
 			node.Father = fNode
 		}
 	}
 
 	if edge.MotherID != nil && !visited[*edge.MotherID] {
 		visited[*edge.MotherID] = true
-		if mother, err := s.readStore.GetPerson(ctx, branchID, *edge.MotherID); err == nil && mother != nil {
+		mother, err := s.readStore.GetPerson(ctx, branchID, *edge.MotherID)
+		if err != nil {
+			return err
+		}
+		if mother != nil {
 			mNode := newTreeNode(*mother, generation+1, cutoff)
-			s.populateAncestors(ctx, branchID, mNode, generation+1, maxGen, cutoff, visited)
+			if err := s.populateAncestors(ctx, branchID, mNode, generation+1, maxGen, cutoff, visited); err != nil {
+				return err
+			}
 			node.Mother = mNode
 		}
 	}
+
+	return nil
 }
 
 // loadSiblings returns the other visible children of root's parent family,

@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/google/uuid"
@@ -169,4 +170,84 @@ func TestTreeService_GetTree(t *testing.T) {
 		_, err := svc.GetTree(ctx, GetTreeInput{PersonID: uuid.New()})
 		assert.ErrorIs(t, err, ErrNotFound)
 	})
+
+	t.Run("missing ancestor relationships succeed without error", func(t *testing.T) {
+		res, err := svc.GetTree(ctx, GetTreeInput{PersonID: gf, MaxGenerations: 4})
+		require.NoError(t, err)
+		assert.Nil(t, res.Root.ChildFamilyID)
+		assert.False(t, res.Root.HasFather)
+		assert.False(t, res.Root.HasMother)
+		assert.Nil(t, res.Root.Father)
+		assert.Nil(t, res.Root.Mother)
+		assert.Equal(t, 0, res.TotalAncestors)
+	})
+
+	t.Run("ancestor store read errors propagate from GetTree", func(t *testing.T) {
+		boom := errors.New("read failed")
+		cases := []struct {
+			name  string
+			store *errAncestorReadStore
+		}{
+			{
+				name:  "root GetChildFamily",
+				store: &errAncestorReadStore{ReadModelStore: store, childFamilyID: focus, err: boom},
+			},
+			{
+				name:  "ancestor GetChildFamily",
+				store: &errAncestorReadStore{ReadModelStore: store, childFamilyID: father, err: boom},
+			},
+			{
+				name:  "root GetPedigreeEdge",
+				store: &errAncestorReadStore{ReadModelStore: store, pedigreeEdgeID: focus, err: boom},
+			},
+			{
+				name:  "ancestor GetPedigreeEdge",
+				store: &errAncestorReadStore{ReadModelStore: store, pedigreeEdgeID: father, err: boom},
+			},
+			{
+				name:  "father GetPerson",
+				store: &errAncestorReadStore{ReadModelStore: store, personID: father, err: boom},
+			},
+			{
+				name:  "mother GetPerson",
+				store: &errAncestorReadStore{ReadModelStore: store, personID: mother, err: boom},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				_, err := NewTreeService(tc.store).GetTree(ctx, GetTreeInput{PersonID: focus, MaxGenerations: 4})
+				assert.ErrorIs(t, err, boom)
+			})
+		}
+	})
+}
+
+type errAncestorReadStore struct {
+	repository.ReadModelStore
+	childFamilyID  uuid.UUID
+	pedigreeEdgeID uuid.UUID
+	personID       uuid.UUID
+	err            error
+}
+
+func (s *errAncestorReadStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
+	if personID == s.childFamilyID {
+		return nil, s.err
+	}
+	return s.ReadModelStore.GetChildFamily(ctx, branchID, personID)
+}
+
+func (s *errAncestorReadStore) GetPedigreeEdge(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.PedigreeEdge, error) {
+	if personID == s.pedigreeEdgeID {
+		return nil, s.err
+	}
+	return s.ReadModelStore.GetPedigreeEdge(ctx, branchID, personID)
+}
+
+func (s *errAncestorReadStore) GetPerson(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.PersonReadModel, error) {
+	if id == s.personID {
+		return nil, s.err
+	}
+	return s.ReadModelStore.GetPerson(ctx, branchID, id)
 }
