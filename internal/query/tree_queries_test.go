@@ -221,6 +221,100 @@ func TestTreeService_GetTree(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("shorter ancestor path under pedigree collapse expands within maxGen", func(t *testing.T) {
+		collapseStore := memory.NewReadModelStore()
+		mkPerson := func(given string) uuid.UUID {
+			id := uuid.New()
+			require.NoError(t, collapseStore.SavePerson(ctx, main, &repository.PersonReadModel{
+				ID:        id,
+				GivenName: given,
+				Surname:   "Line",
+				FullName:  given + " Line",
+				Gender:    domain.GenderMale,
+				Version:   1,
+			}))
+			return id
+		}
+		setFather := func(child, fatherID uuid.UUID) {
+			require.NoError(t, collapseStore.SavePedigreeEdge(ctx, main, &repository.PedigreeEdge{
+				PersonID: child,
+				FatherID: &fatherID,
+			}))
+		}
+
+		// Paternal line reaches shared at gen 3 (outer at gen 4, beyond maxGen=3),
+		// while maternal line reaches shared at gen 2 (outer at gen 3, within maxGen=3).
+		outer := mkPerson("Outer")
+		shared := mkPerson("Shared")
+		patGF := mkPerson("PatGF")
+		patFather := mkPerson("PatFather")
+		matMother := mkPerson("MatMother")
+		collapseFocus := mkPerson("Focus")
+
+		setFather(shared, outer)
+		setFather(patGF, shared)
+		setFather(patFather, patGF)
+		setFather(matMother, shared)
+		require.NoError(t, collapseStore.SavePedigreeEdge(ctx, main, &repository.PedigreeEdge{
+			PersonID: collapseFocus,
+			FatherID: &patFather,
+			MotherID: &matMother,
+		}))
+
+		res, err := NewTreeService(collapseStore).GetTree(ctx, GetTreeInput{
+			PersonID:       collapseFocus,
+			MaxGenerations: 3,
+		})
+		require.NoError(t, err)
+
+		// Shared is claimed at shallowest generation (2, via MatMother), allowing Outer at generation 3.
+		require.NotNil(t, res.Root.Mother)
+		require.NotNil(t, res.Root.Mother.Father)
+		assert.Equal(t, shared, res.Root.Mother.Father.ID)
+		assert.Equal(t, 2, res.Root.Mother.Father.Generation)
+		require.NotNil(t, res.Root.Mother.Father.Father)
+		assert.Equal(t, outer, res.Root.Mother.Father.Father.ID)
+		assert.Equal(t, 3, res.Root.Mother.Father.Father.Generation)
+
+		// Paternal grandfather still reports HasFather without duplicating Shared.
+		require.NotNil(t, res.Root.Father)
+		require.NotNil(t, res.Root.Father.Father)
+		assert.Equal(t, patGF, res.Root.Father.Father.ID)
+		assert.True(t, res.Root.Father.Father.HasFather)
+		assert.Nil(t, res.Root.Father.Father.Father)
+
+		assert.Equal(t, 5, res.TotalAncestors)
+		assert.Equal(t, 3, res.MaxAncestorGeneration)
+	})
+
+	t.Run("ancestor cycle terminates without re-expanding visited nodes", func(t *testing.T) {
+		cycleStore := memory.NewReadModelStore()
+		a := uuid.New()
+		b := uuid.New()
+		for _, p := range []struct {
+			id   uuid.UUID
+			name string
+		}{{a, "A"}, {b, "B"}} {
+			require.NoError(t, cycleStore.SavePerson(ctx, main, &repository.PersonReadModel{
+				ID:        p.id,
+				GivenName: p.name,
+				FullName:  p.name,
+				Gender:    domain.GenderMale,
+				Version:   1,
+			}))
+		}
+		require.NoError(t, cycleStore.SavePedigreeEdge(ctx, main, &repository.PedigreeEdge{PersonID: a, FatherID: &b}))
+		require.NoError(t, cycleStore.SavePedigreeEdge(ctx, main, &repository.PedigreeEdge{PersonID: b, FatherID: &a}))
+
+		res, err := NewTreeService(cycleStore).GetTree(ctx, GetTreeInput{PersonID: a, MaxGenerations: 6})
+		require.NoError(t, err)
+		require.NotNil(t, res.Root.Father)
+		assert.Equal(t, b, res.Root.Father.ID)
+		assert.True(t, res.Root.Father.HasFather)
+		assert.Nil(t, res.Root.Father.Father)
+		assert.Equal(t, 1, res.TotalAncestors)
+	})
 }
 
 type errAncestorReadStore struct {

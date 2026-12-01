@@ -85,9 +85,8 @@ func (s *TreeService) GetTree(ctx context.Context, input GetTreeInput) (*TreeRes
 	cutoff := livingCutoff(ctx)
 	root := newTreeNode(*person, 0, cutoff)
 
-	// Build ancestors upward from root.
-	ancestorVisited := map[uuid.UUID]bool{root.ID: true}
-	if err := s.populateAncestors(ctx, input.BranchID, root, 0, maxGen, cutoff, ancestorVisited); err != nil {
+	// Build ancestors upward from root one generation at a time.
+	if err := s.populateAncestors(ctx, input.BranchID, root, maxGen, cutoff); err != nil {
 		return nil, err
 	}
 
@@ -122,67 +121,74 @@ func (s *TreeService) GetTree(ctx context.Context, input GetTreeInput) (*TreeRes
 }
 
 // populateAncestors attaches ChildFamilyID, HasFather, HasMother, and (up to
-// maxGen) Father and Mother recursively.
+// maxGen) Father and Mother one generation at a time. Walking breadth-first
+// ensures a person reachable along multiple lines (pedigree collapse) appears
+// once at the shallowest generation that reaches them, so all of their
+// ancestors within maxGen are included while preserving cycle protection.
 func (s *TreeService) populateAncestors(
 	ctx context.Context,
 	branchID domain.BranchID,
-	node *TreeNode,
-	generation, maxGen int,
+	root *TreeNode,
+	maxGen int,
 	cutoff time.Time,
-	visited map[uuid.UUID]bool,
 ) error {
-	cf, err := s.readStore.GetChildFamily(ctx, branchID, node.ID)
-	if err != nil {
-		return err
-	}
-	if cf != nil {
-		id := cf.ID
-		node.ChildFamilyID = &id
-	}
+	visited := map[uuid.UUID]bool{root.ID: true}
+	level := []*TreeNode{root}
 
-	edge, err := s.readStore.GetPedigreeEdge(ctx, branchID, node.ID)
-	if err != nil {
-		return err
-	}
-	if edge == nil {
-		return nil
-	}
-
-	node.HasFather = edge.FatherID != nil
-	node.HasMother = edge.MotherID != nil
-
-	if generation >= maxGen {
-		return nil
-	}
-
-	if edge.FatherID != nil && !visited[*edge.FatherID] {
-		visited[*edge.FatherID] = true
-		father, err := s.readStore.GetPerson(ctx, branchID, *edge.FatherID)
-		if err != nil {
-			return err
-		}
-		if father != nil {
-			fNode := newTreeNode(*father, generation+1, cutoff)
-			if err := s.populateAncestors(ctx, branchID, fNode, generation+1, maxGen, cutoff, visited); err != nil {
+	for generation := 0; len(level) > 0; generation++ {
+		var next []*TreeNode
+		for _, node := range level {
+			cf, err := s.readStore.GetChildFamily(ctx, branchID, node.ID)
+			if err != nil {
 				return err
 			}
-			node.Father = fNode
-		}
-	}
+			if cf != nil {
+				id := cf.ID
+				node.ChildFamilyID = &id
+			}
 
-	if edge.MotherID != nil && !visited[*edge.MotherID] {
-		visited[*edge.MotherID] = true
-		mother, err := s.readStore.GetPerson(ctx, branchID, *edge.MotherID)
-		if err != nil {
-			return err
-		}
-		if mother != nil {
-			mNode := newTreeNode(*mother, generation+1, cutoff)
-			if err := s.populateAncestors(ctx, branchID, mNode, generation+1, maxGen, cutoff, visited); err != nil {
+			edge, err := s.readStore.GetPedigreeEdge(ctx, branchID, node.ID)
+			if err != nil {
 				return err
 			}
-			node.Mother = mNode
+			if edge == nil {
+				continue
+			}
+
+			node.HasFather = edge.FatherID != nil
+			node.HasMother = edge.MotherID != nil
+
+			if generation >= maxGen {
+				continue
+			}
+
+			if edge.FatherID != nil && !visited[*edge.FatherID] {
+				visited[*edge.FatherID] = true
+				father, err := s.readStore.GetPerson(ctx, branchID, *edge.FatherID)
+				if err != nil {
+					return err
+				}
+				if father != nil {
+					fNode := newTreeNode(*father, generation+1, cutoff)
+					node.Father = fNode
+					next = append(next, fNode)
+				}
+			}
+
+			if edge.MotherID != nil && !visited[*edge.MotherID] {
+				visited[*edge.MotherID] = true
+				mother, err := s.readStore.GetPerson(ctx, branchID, *edge.MotherID)
+				if err != nil {
+					return err
+				}
+				if mother != nil {
+					mNode := newTreeNode(*mother, generation+1, cutoff)
+					node.Mother = mNode
+					next = append(next, mNode)
+				}
+			}
 		}
+		level = next
 	}
 
 	return nil
