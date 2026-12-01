@@ -91,6 +91,13 @@ const privacyGedcom = `0 HEAD
 2 DATE 1990
 1 DEAT Y
 2 SOUR @S1@
+0 @I10@ INDI
+1 NAME Placed /Birth/
+1 SEX U
+1 BIRT
+2 PLAC Boston
+1 BIRT
+2 DATE 1850
 0 @F1@ FAM
 1 RESN confidential
 1 HUSB @I2@
@@ -113,6 +120,9 @@ var privacyPeople = []struct {
 	{"Recent", "", true},            // baptism 2001 is recent
 	{"Died", "", false},             // a bare DEAT Y is death evidence (#1436)
 	{"Cited", "", false},            // so is a cited one
+	// The placed BIRT is the record birth, undated, and the dated one a
+	// birth life event, whose 1850 is over 110 years ago (#1777, #1920).
+	{"Placed", "", false},
 }
 
 // importPrivacyTree imports privacyGedcom into st and returns the person IDs
