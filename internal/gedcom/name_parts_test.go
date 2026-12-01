@@ -1,0 +1,110 @@
+package gedcom_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// namePartsGedcom is the fixture of #1850: a name with its given name and
+// surname as GIVN and SURN, one with every other name part too, and one whose
+// SURN differs from the text between the slashes.
+const namePartsGedcom = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @X_I100@ INDI
+1 NAME John Quincy /Example/
+2 GIVN John Quincy
+2 SURN Example
+0 @X_I101@ INDI
+1 NAME Dr. Hans /von Example/ Jr.
+2 NPFX Dr.
+2 GIVN Hans
+2 SPFX von
+2 SURN Example
+2 NSFX Jr.
+2 NICK Hansi
+0 @X_I102@ INDI
+1 NAME Mary /Example-Sample/
+2 GIVN Mary
+2 SURN Sample
+0 TRLR
+`
+
+// nameLines returns, for each INDI of out by xref, its NAME line and the
+// name part lines beneath it, sorted.
+func nameLines(out string) map[string][]string {
+	names := map[string][]string{}
+	for _, rec := range gedcomRecords(out) {
+		fields := strings.Fields(rec[0])
+		if len(fields) < 3 || fields[2] != "INDI" {
+			continue
+		}
+		var lines []string
+		inName := false
+		for _, line := range rec[1:] {
+			switch {
+			case strings.HasPrefix(line, "1 NAME "):
+				inName = true
+				lines = append(lines, line)
+			case strings.HasPrefix(line, "1 "):
+				inName = false
+			case inName && strings.HasPrefix(line, "2 "):
+				lines = append(lines, line)
+			}
+		}
+		slices.Sort(lines)
+		names[fields[1]] = lines
+	}
+	return names
+}
+
+// TestRoundTrip_NamePartsKept imports the #1850 fixture and exports it as 7.0:
+// every name comes back with its NAME value and each of its name part lines.
+func TestRoundTrip_NamePartsKept(t *testing.T) {
+	_, out := importAndExport70(t, namePartsGedcom)
+	got, want := nameLines(out), nameLines(namePartsGedcom)
+	for xref, lines := range want {
+		if !slices.Equal(got[xref], lines) {
+			t.Errorf("%s NAME lines = %q, want %q:\n%s", xref, got[xref], lines, out)
+		}
+	}
+}
+
+// TestRoundTrip_EachNamePartKept states, for each name part line under a NAME,
+// whether a round trip keeps it (#1850): all six are kept.
+func TestRoundTrip_EachNamePartKept(t *testing.T) {
+	_, out := importAndExport70(t, namePartsGedcom)
+	got := nameLines(out)
+	tests := []struct {
+		xref, line string
+		kept       bool
+	}{
+		{"@X_I100@", "2 GIVN John Quincy", true},
+		{"@X_I100@", "2 SURN Example", true},
+		{"@X_I101@", "2 NPFX Dr.", true},
+		{"@X_I101@", "2 NSFX Jr.", true},
+		{"@X_I101@", "2 SPFX von", true},
+		{"@X_I101@", "2 NICK Hansi", true},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Fields(tt.line)[1], func(t *testing.T) {
+			if kept := slices.Contains(got[tt.xref], tt.line); kept != tt.kept {
+				t.Errorf("%s %q kept = %v, want %v; NAME lines: %q", tt.xref, tt.line, kept, tt.kept, got[tt.xref])
+			}
+		})
+	}
+}
+
+// TestRoundTrip_SurnameDifferentFromNameValue checks that a name whose SURN
+// differs from the text between the slashes keeps both through a round trip
+// (#1850): the NAME value as imported, and the SURN beneath it.
+func TestRoundTrip_SurnameDifferentFromNameValue(t *testing.T) {
+	_, out := importAndExport70(t, namePartsGedcom)
+	got := nameLines(out)["@X_I102@"]
+	for _, line := range []string{"1 NAME Mary /Example-Sample/", "2 SURN Sample", "2 GIVN Mary"} {
+		if !slices.Contains(got, line) {
+			t.Errorf("export lacks %q; NAME lines: %q\n%s", line, got, out)
+		}
+	}
+}

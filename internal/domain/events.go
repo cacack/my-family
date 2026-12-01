@@ -975,6 +975,11 @@ type NameAdded struct {
 	NameType      NameType  `json:"name_type,omitempty"`
 	IsPrimary     bool      `json:"is_primary"`
 	Notes         string    `json:"notes,omitempty"`
+	// GedcomValue is the GEDCOM NAME value the name was imported with, kept so
+	// an export writes it back even where it and the parts disagree (#1850).
+	// NameUpdated has none: the projection keeps the stored value while the
+	// parts are unchanged.
+	GedcomValue string `json:"gedcom_value,omitempty"`
 }
 
 func (e NameAdded) EventType() string      { return "NameAdded" }
@@ -995,6 +1000,7 @@ func NewNameAdded(pn *PersonName) NameAdded {
 		NameType:      pn.NameType,
 		IsPrimary:     pn.IsPrimary,
 		Notes:         pn.Notes,
+		GedcomValue:   pn.GedcomValue,
 	}
 }
 

@@ -417,6 +417,7 @@ func (h *Handler) importPerson(ctx context.Context, p gedcom.PersonData) error {
 		personName.Nickname = nameData.Nickname
 		personName.NameType = nameData.NameType
 		personName.IsPrimary = nameData.IsPrimary
+		personName.GedcomValue = nameData.GedcomValue
 
 		nameEvent := domain.NewNameAdded(personName)
 

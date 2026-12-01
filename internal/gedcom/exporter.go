@@ -1351,7 +1351,9 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 		// table. A person with no name at all gets no NAME, as in its source.
 		if p.GivenName != "" || p.Surname != "" {
 			indi.Names = []*gedcom.PersonalName{{
-				Full: formatGedcomName(p.GivenName, p.Surname),
+				Full:    formatGedcomName(p.GivenName, p.Surname),
+				Given:   p.GivenName,
+				Surname: p.Surname,
 			}}
 		}
 	} else {
@@ -1522,9 +1524,17 @@ func mapRoleToGedcom(role string) string {
 }
 
 // toGedcomPersonalName converts a PersonNameReadModel to a gedcom.PersonalName.
+// The NAME value is the one the name was imported with, if it has one, else
+// built from the parts; each part is written beneath it (GIVN, SURN, NPFX,
+// NSFX, SPFX, NICK), so a value and parts that disagree both survive (#1850).
 func toGedcomPersonalName(nm repository.PersonNameReadModel) *gedcom.PersonalName {
 	pn := &gedcom.PersonalName{
-		Full: formatGedcomName(nm.GivenName, nm.Surname),
+		Full:    nm.GedcomValue,
+		Given:   nm.GivenName,
+		Surname: nm.Surname,
+	}
+	if pn.Full == "" {
+		pn.Full = formatGedcomName(nm.GivenName, nm.Surname)
 	}
 
 	// TYPE - only add if not birth (birth is the default)
