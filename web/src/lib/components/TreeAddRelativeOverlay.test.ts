@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/svelte';
+import { flushSync } from 'svelte';
 import TreeAddRelativeOverlay from './TreeAddRelativeOverlay.svelte';
 import type { TreeTargetPerson } from './TreeChart.svelte';
 
@@ -67,5 +68,47 @@ describe('TreeAddRelativeOverlay', () => {
 
 		await fireEvent.keyDown(window, { key: 'Escape' });
 		expect(onClose).toHaveBeenCalledTimes(1);
+	});
+
+	it('moves focus into the modal on open, traps Tab/Shift+Tab, and restores focus to trigger on close', async () => {
+		const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+		const trigger = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+		trigger.setAttribute('tabindex', '0');
+		svg.appendChild(trigger);
+		document.body.appendChild(svg);
+
+		try {
+			trigger.focus();
+			expect(document.activeElement).toBe(trigger);
+
+			const onClose = vi.fn();
+			const { rerender } = render(TreeAddRelativeOverlay, {
+				person: null,
+				onClose,
+				onPickAction: vi.fn()
+			});
+
+			await rerender({ person: targetPerson, onClose, onPickAction: vi.fn() });
+			flushSync();
+
+			const closeBtn = screen.getByRole('button', { name: 'Close add relative menu' });
+			const lastBtn = screen.getByRole('button', { name: /Add daughter/i });
+			expect(document.activeElement).toBe(closeBtn);
+
+			// Shift+Tab from first element wraps to last element
+			await fireEvent.keyDown(window, { key: 'Tab', shiftKey: true });
+			expect(document.activeElement).toBe(lastBtn);
+
+			// Tab from last element wraps back to first element
+			await fireEvent.keyDown(window, { key: 'Tab' });
+			expect(document.activeElement).toBe(closeBtn);
+
+			// Closing restores focus to the SVG trigger element
+			await rerender({ person: null, onClose, onPickAction: vi.fn() });
+			flushSync();
+			expect(document.activeElement).toBe(trigger);
+		} finally {
+			svg.remove();
+		}
 	});
 });

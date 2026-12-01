@@ -31,9 +31,81 @@
 		isRoot = false
 	}: Props = $props();
 
+	type FocusTarget = HTMLElement | SVGElement;
+
+	let overlayRef: HTMLDivElement | undefined = $state();
+	let closeButtonRef: HTMLButtonElement | undefined = $state();
+	let returnFocusTo: FocusTarget | null = null;
+	let wasOpen = false;
+
 	const canAddFather = $derived(person ? !person.has_father : false);
 	const canAddMother = $derived(person ? !person.has_mother : false);
 	const hasAnySpouse = $derived(person ? (person.spouses?.length ?? 0) > 0 : false);
+
+	function getActiveFocusTarget(): FocusTarget | null {
+		if (typeof document === 'undefined') return null;
+		const el = document.activeElement;
+		if (
+			(el instanceof HTMLElement || el instanceof SVGElement) &&
+			el !== document.body &&
+			el !== document.documentElement &&
+			typeof el.focus === 'function'
+		) {
+			return el;
+		}
+		return null;
+	}
+
+	function getFocusableElements(): HTMLElement[] {
+		if (!overlayRef) return [];
+		return Array.from(
+			overlayRef.querySelectorAll<HTMLElement>(
+				'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+			)
+		).filter((el) => el.getAttribute('aria-hidden') !== 'true');
+	}
+
+	function restoreFocus() {
+		const target = returnFocusTo;
+		returnFocusTo = null;
+		if (
+			target?.isConnected &&
+			(document.activeElement === null ||
+				document.activeElement === document.body ||
+				document.activeElement === document.documentElement ||
+				!document.activeElement.isConnected)
+		) {
+			target.focus();
+		}
+	}
+
+	$effect(() => {
+		const isOpen = person !== null;
+		if (isOpen && !wasOpen) {
+			wasOpen = true;
+			const active = getActiveFocusTarget();
+			if (active && !overlayRef?.contains(active)) {
+				returnFocusTo = active;
+			}
+			const firstFocusable = getFocusableElements()[0] ?? closeButtonRef ?? overlayRef;
+			firstFocusable?.focus();
+		} else if (isOpen && overlayRef && !overlayRef.contains(document.activeElement)) {
+			const firstFocusable = getFocusableElements()[0] ?? closeButtonRef ?? overlayRef;
+			firstFocusable?.focus();
+		} else if (!isOpen && wasOpen) {
+			wasOpen = false;
+			restoreFocus();
+		}
+	});
+
+	$effect(() => {
+		return () => {
+			if (wasOpen) {
+				wasOpen = false;
+				restoreFocus();
+			}
+		};
+	});
 
 	function formatDates(p: TreeTargetPerson): string {
 		const birth = p.birth_date?.year;
@@ -44,12 +116,39 @@
 		return `${formatYear(birth!)} - ${formatYear(death!)}`;
 	}
 
+	function handleFocusTrap(e: KeyboardEvent) {
+		if (!overlayRef) return;
+		const focusable = getFocusableElements();
+		if (focusable.length === 0) {
+			e.preventDefault();
+			overlayRef.focus();
+			return;
+		}
+		const first = focusable[0];
+		const last = focusable[focusable.length - 1];
+		const active = document.activeElement;
+
+		if (e.shiftKey) {
+			if (active === first || active === overlayRef || !overlayRef.contains(active)) {
+				e.preventDefault();
+				last.focus();
+			}
+		} else if (active === last || !overlayRef.contains(active)) {
+			e.preventDefault();
+			first.focus();
+		}
+	}
+
 	function handleWindowKeydownCapture(e: KeyboardEvent) {
 		if (!person) return;
 		if (e.key === 'Escape') {
 			e.preventDefault();
 			e.stopPropagation();
 			onClose();
+			return;
+		}
+		if (e.key === 'Tab') {
+			handleFocusTrap(e);
 		}
 	}
 
@@ -66,6 +165,7 @@
 	<!-- svelte-ignore a11y_click_events_have_key_events -->
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 	<div
+		bind:this={overlayRef}
 		class="radial-overlay-backdrop"
 		role="dialog"
 		aria-modal="true"
@@ -76,6 +176,7 @@
 	>
 		<div class="overlay-top-bar">
 			<button
+				bind:this={closeButtonRef}
 				type="button"
 				class="close-overlay-btn"
 				onclick={onClose}
