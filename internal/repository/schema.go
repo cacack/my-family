@@ -23,7 +23,9 @@ import (
 //     (death evidence and reference date, ADR-008 / #1412).
 //   - 3: each place text has its matching key beside it, derived from existing
 //     events (ADR-009 §1 / #1733).
-const ReadModelSchemaVersion = 3
+//   - 4: a person's living reference date falls back to a dated birth life
+//     event before christening and baptism (ADR-008 / #1920).
+const ReadModelSchemaVersion = 4
 
 // ErrReadModelSchemaMismatch is returned by CheckReadModelSchema when the
 // database's read model is not at ReadModelSchemaVersion.
