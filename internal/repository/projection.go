@@ -731,19 +731,65 @@ func (p *Projector) projectChildLinked(ctx context.Context, e domain.ChildLinked
 		return err
 	}
 
-	// Update pedigree edge for child
+	// Update pedigree edge for child. A child of several families has one
+	// edge, from the first linked family that names a parent (#1848): an
+	// edge that already names one is kept.
 	family, err := p.readStore.GetFamily(ctx, branchID, e.FamilyID)
 	if err != nil {
 		return err
 	}
 	if family != nil {
-		if err := p.savePedigreeEdgeFromFamily(ctx, branchID, e.PersonID, family); err != nil {
+		edge, err := p.readStore.GetPedigreeEdge(ctx, branchID, e.PersonID)
+		if err != nil {
 			return err
+		}
+		if edge == nil || (edge.FatherID == nil && edge.MotherID == nil) {
+			if err := p.savePedigreeEdgeFromFamily(ctx, branchID, e.PersonID, family); err != nil {
+				return err
+			}
 		}
 		return p.saveFamilyAfterChildChange(ctx, branchID, family, version, e.OccurredAt())
 	}
 
 	return nil
+}
+
+// releasePedigreeEdge re-derives the pedigree edge of a child leaving family,
+// whose child link is already gone. An edge naming a parent outside the
+// family's partners came from another family and is kept; otherwise the edge
+// is taken from the families the child is still in, in GetChildFamilies
+// order: the first that names a partner, else the first; with none left it is
+// removed (#1848).
+func (p *Projector) releasePedigreeEdge(ctx context.Context, branchID domain.BranchID, childID uuid.UUID, family *FamilyReadModel) error {
+	if family != nil {
+		edge, err := p.readStore.GetPedigreeEdge(ctx, branchID, childID)
+		if err != nil {
+			return err
+		}
+		isPartner := func(id *uuid.UUID) bool {
+			return id == nil ||
+				(family.Partner1ID != nil && *id == *family.Partner1ID) ||
+				(family.Partner2ID != nil && *id == *family.Partner2ID)
+		}
+		if edge != nil && (!isPartner(edge.FatherID) || !isPartner(edge.MotherID)) {
+			return nil
+		}
+	}
+	if err := p.readStore.DeletePedigreeEdge(ctx, branchID, childID); err != nil {
+		return err
+	}
+	others, err := p.readStore.GetChildFamilies(ctx, branchID, childID)
+	if err != nil || len(others) == 0 {
+		return err
+	}
+	other := &others[0]
+	for i := range others {
+		if others[i].Partner1ID != nil || others[i].Partner2ID != nil {
+			other = &others[i]
+			break
+		}
+	}
+	return p.savePedigreeEdgeFromFamily(ctx, branchID, childID, other)
 }
 
 // savePedigreeEdgeFromFamily writes the child's pedigree edge (father/mother)
@@ -891,13 +937,11 @@ func (p *Projector) projectChildUnlinked(ctx context.Context, e domain.ChildUnli
 		return err
 	}
 
-	// Remove pedigree edge
-	if err := p.readStore.DeletePedigreeEdge(ctx, branchID, e.PersonID); err != nil {
-		return err
-	}
-
 	family, err := p.readStore.GetFamily(ctx, branchID, e.FamilyID)
 	if err != nil {
+		return err
+	}
+	if err := p.releasePedigreeEdge(ctx, branchID, e.PersonID, family); err != nil {
 		return err
 	}
 	if family != nil {
@@ -913,11 +957,15 @@ func (p *Projector) projectFamilyDeleted(ctx context.Context, e domain.FamilyDel
 	if err != nil {
 		return err
 	}
+	family, err := p.readStore.GetFamily(ctx, branchID, e.FamilyID)
+	if err != nil {
+		return err
+	}
 	for _, child := range children {
 		if err := p.readStore.DeleteFamilyChild(ctx, branchID, e.FamilyID, child.PersonID); err != nil {
 			return err
 		}
-		if err := p.readStore.DeletePedigreeEdge(ctx, branchID, child.PersonID); err != nil {
+		if err := p.releasePedigreeEdge(ctx, branchID, child.PersonID, family); err != nil {
 			return err
 		}
 	}
@@ -2274,28 +2322,30 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		return err
 	}
 	if mergedEdge != nil {
-		// Transfer the child-family relationship to survivor
-		// First, get the family where merged person is a child
-		mergedChildFamily, err := p.readStore.GetChildFamily(ctx, branchID, e.MergedID)
+		// Transfer the merged person's child links, every one of them, as a
+		// person can be a child of several families (#1848).
+		mergedChildFamilies, err := p.readStore.GetChildFamilies(ctx, branchID, e.MergedID)
 		if err != nil {
 			return err
 		}
-		if mergedChildFamily != nil {
-			// Delete old family-child record
-			if err := p.readStore.DeleteFamilyChild(ctx, branchID, mergedChildFamily.ID, e.MergedID); err != nil {
-				return err
-			}
+		// Check if survivor already has a child-family relationship
+		survivorChildFamilies, err := p.readStore.GetChildFamilies(ctx, branchID, e.SurvivorID)
+		if err != nil {
+			return err
+		}
+		if len(mergedChildFamilies) > 0 {
 			// Delete old pedigree edge
 			if err := p.readStore.DeletePedigreeEdge(ctx, branchID, e.MergedID); err != nil {
 				return err
 			}
-
-			// Check if survivor already has a child-family relationship
-			survivorChildFamily, err := p.readStore.GetChildFamily(ctx, branchID, e.SurvivorID)
-			if err != nil {
+		}
+		for i := range mergedChildFamilies {
+			mergedChildFamily := &mergedChildFamilies[i]
+			// Delete old family-child record
+			if err := p.readStore.DeleteFamilyChild(ctx, branchID, mergedChildFamily.ID, e.MergedID); err != nil {
 				return err
 			}
-			if survivorChildFamily == nil {
+			if len(survivorChildFamilies) == 0 {
 				// Survivor doesn't have a child-family, transfer the relationship
 				fc := &FamilyChildReadModel{
 					FamilyID:         mergedChildFamily.ID,
@@ -2306,16 +2356,6 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 					return err
 				}
 
-				// Create pedigree edge for survivor
-				edge := &PedigreeEdge{
-					PersonID: e.SurvivorID,
-					FatherID: mergedEdge.FatherID,
-					MotherID: mergedEdge.MotherID,
-				}
-				if err := p.readStore.SavePedigreeEdge(ctx, branchID, edge); err != nil {
-					return err
-				}
-
 				// Update family child count
 				mergedChildFamily.ChildCount-- // We removed merged
 				mergedChildFamily.ChildCount++ // We added survivor (net 0 change if same family)
@@ -2323,24 +2363,35 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 				if err := p.readStore.SaveFamily(ctx, branchID, mergedChildFamily); err != nil {
 					return err
 				}
+				continue
 			}
-			if survivorChildFamily != nil {
-				// The survivor already is a child. The command refuses a merge of
-				// two persons who are children of different families
-				// (ErrChildFamilyConflict), and a branch merge refuses to replay
-				// one onto a main where they have become so
-				// (collectPersonMergeBlockers), so this is the same family, or a
-				// log written before those guards. Either way the merged person's
-				// link is gone: recount the family's children rather than leave
-				// its child count counting them.
-				if survivorChildFamily.ID != mergedChildFamily.ID {
-					slog.Warn("projection: person merge dropped the merged person's child link; the survivor is a child of another family",
-						"merged_id", e.MergedID, "survivor_id", e.SurvivorID,
-						"dropped_family_id", mergedChildFamily.ID, "survivor_family_id", survivorChildFamily.ID)
-				}
-				if err := p.recountFamilyChildren(ctx, branchID, mergedChildFamily, e.OccurredAt()); err != nil {
-					return err
-				}
+			// The survivor already is a child. The command refuses a merge
+			// unless every family the merged person is a child of is one the
+			// survivor is a child of too (ErrChildFamilyConflict), and a branch
+			// merge refuses to replay one onto a main where they have become
+			// children of different families (collectPersonMergeBlockers), so
+			// this is one of the survivor's families, or a log written before
+			// those guards. Either way the merged person's link is gone:
+			// recount the family's children rather than leave its child count
+			// counting them.
+			if !slices.ContainsFunc(survivorChildFamilies, func(f FamilyReadModel) bool { return f.ID == mergedChildFamily.ID }) {
+				slog.Warn("projection: person merge dropped the merged person's child link; the survivor is a child of another family",
+					"merged_id", e.MergedID, "survivor_id", e.SurvivorID,
+					"dropped_family_id", mergedChildFamily.ID, "survivor_family_id", survivorChildFamilies[0].ID)
+			}
+			if err := p.recountFamilyChildren(ctx, branchID, mergedChildFamily, e.OccurredAt()); err != nil {
+				return err
+			}
+		}
+		if len(mergedChildFamilies) > 0 && len(survivorChildFamilies) == 0 {
+			// Create pedigree edge for survivor
+			edge := &PedigreeEdge{
+				PersonID: e.SurvivorID,
+				FatherID: mergedEdge.FatherID,
+				MotherID: mergedEdge.MotherID,
+			}
+			if err := p.readStore.SavePedigreeEdge(ctx, branchID, edge); err != nil {
+				return err
 			}
 		}
 	}

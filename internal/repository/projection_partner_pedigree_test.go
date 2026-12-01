@@ -36,15 +36,15 @@ func TestProjector_FamilyPartnerChange_RefreshesChildEdges(t *testing.T) {
 	child := person("Wren", domain.GenderFemale)
 	adopted := person("Ellis", domain.GenderMale)
 
+	// Ellis's edge comes from another family, the first he is linked to.
+	other := domain.NewFamilyWithPartners(&stepMother.ID, nil)
+	project(domain.NewFamilyCreated(other), 1)
+	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(other.ID, adopted.ID, domain.ChildAdopted)), 2)
+
 	birth := domain.NewFamilyWithPartners(&father.ID, &mother.ID)
 	project(domain.NewFamilyCreated(birth), 1)
 	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(birth.ID, child.ID, domain.ChildBiological)), 2)
 	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(birth.ID, adopted.ID, domain.ChildBiological)), 3)
-
-	// Ellis's edge now comes from a second family.
-	other := domain.NewFamilyWithPartners(&stepMother.ID, nil)
-	project(domain.NewFamilyCreated(other), 1)
-	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(other.ID, adopted.ID, domain.ChildAdopted)), 2)
 
 	project(domain.NewFamilyUpdated(birth.ID, map[string]any{"partner2_id": nil}), 4)
 
@@ -99,13 +99,15 @@ func TestProjector_PartnerCreatedAfterFamily_FillsChildEdges(t *testing.T) {
 		project(domain.NewPersonCreated(p), 1)
 	}
 
+	// Ellis's edge comes from another family, the first he is linked to.
+	other := domain.NewFamilyWithPartners(&stepMother.ID, nil)
+	project(domain.NewFamilyCreated(other), 1)
+	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(other.ID, adopted.ID, domain.ChildAdopted)), 2)
+
 	birth := domain.NewFamilyWithPartners(&mother.ID, &lateFather.ID)
 	project(domain.NewFamilyCreated(birth), 1)
 	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(birth.ID, child.ID, domain.ChildBiological)), 2)
 	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(birth.ID, adopted.ID, domain.ChildBiological)), 3)
-	other := domain.NewFamilyWithPartners(&stepMother.ID, nil)
-	project(domain.NewFamilyCreated(other), 1)
-	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(other.ID, adopted.ID, domain.ChildAdopted)), 2)
 
 	if edge := mustEdge(t, readStore, child.ID); edge.FatherID != nil {
 		t.Fatalf("Wren father before the father exists = %v, want none", edge.FatherID)
@@ -149,13 +151,15 @@ func TestProjector_PartnerGenderChange_RefreshesChildEdges(t *testing.T) {
 	child := person("Wren", domain.GenderFemale)
 	adopted := person("Ellis", domain.GenderMale)
 
+	// Ellis's edge comes from another family, the first he is linked to.
+	other := domain.NewFamilyWithPartners(&stepMother.ID, nil)
+	project(domain.NewFamilyCreated(other), 1)
+	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(other.ID, adopted.ID, domain.ChildAdopted)), 2)
+
 	birth := domain.NewFamilyWithPartners(&first.ID, &second.ID)
 	project(domain.NewFamilyCreated(birth), 1)
 	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(birth.ID, child.ID, domain.ChildBiological)), 2)
 	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(birth.ID, adopted.ID, domain.ChildBiological)), 3)
-	other := domain.NewFamilyWithPartners(&stepMother.ID, nil)
-	project(domain.NewFamilyCreated(other), 1)
-	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(other.ID, adopted.ID, domain.ChildAdopted)), 2)
 
 	// Both unknown: the first takes the free mother slot.
 	edge := mustEdge(t, readStore, child.ID)
@@ -189,4 +193,58 @@ func mustEdge(t *testing.T, rs repository.ReadModelStore, personID uuid.UUID) *r
 		t.Fatalf("no pedigree edge for %s", personID)
 	}
 	return edge
+}
+
+// TestProjector_ChildOfSeveralFamilies_Edge (#1848): a child of several
+// families takes its edge from the first linked family that names a parent;
+// leaving another family keeps it, and leaving or deleting that family takes
+// the edge from a family the child is still in.
+func TestProjector_ChildOfSeveralFamilies_Edge(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	project := func(e domain.Event, version int64) {
+		t.Helper()
+		if err := projector.Project(ctx, e, version, domain.MainBranchID); err != nil {
+			t.Fatalf("project %T: %v", e, err)
+		}
+	}
+	person := func(name string, g domain.Gender) *domain.Person {
+		p := domain.NewPerson(name, "Placeholder")
+		p.Gender = g
+		project(domain.NewPersonCreated(p), 1)
+		return p
+	}
+	father := person("Alden", domain.GenderMale)
+	mother := person("Dana", domain.GenderFemale)
+	child := person("Ellis", domain.GenderMale)
+
+	// A family naming no parent is linked first, so its empty edge gives way.
+	foster := domain.NewFamilyWithPartners(nil, nil)
+	birth := domain.NewFamilyWithPartners(&father.ID, nil)
+	adoptive := domain.NewFamilyWithPartners(&mother.ID, nil)
+	for _, f := range []*domain.Family{foster, birth, adoptive} {
+		project(domain.NewFamilyCreated(f), 1)
+	}
+	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(foster.ID, child.ID, domain.ChildFoster)), 2)
+	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(birth.ID, child.ID, domain.ChildBiological)), 2)
+	project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(adoptive.ID, child.ID, domain.ChildAdopted)), 2)
+	if edge := mustEdge(t, readStore, child.ID); edge.FatherID == nil || *edge.FatherID != father.ID || edge.MotherID != nil {
+		t.Fatalf("edge = father %v mother %v, want the birth father %s", edge.FatherID, edge.MotherID, father.ID)
+	}
+
+	project(domain.NewChildUnlinkedFromFamily(foster.ID, child.ID), 3)
+	if edge := mustEdge(t, readStore, child.ID); edge.FatherID == nil || *edge.FatherID != father.ID {
+		t.Errorf("edge after leaving the foster family = father %v, want %s kept", edge.FatherID, father.ID)
+	}
+
+	project(domain.NewFamilyDeleted(birth.ID, ""), 3)
+	if edge := mustEdge(t, readStore, child.ID); edge.MotherID == nil || *edge.MotherID != mother.ID || edge.FatherID != nil {
+		t.Errorf("edge after deleting the birth family = father %v mother %v, want the adoptive mother %s", edge.FatherID, edge.MotherID, mother.ID)
+	}
+
+	project(domain.NewChildUnlinkedFromFamily(adoptive.ID, child.ID), 3)
+	if edge, err := readStore.GetPedigreeEdge(ctx, domain.MainBranchID, child.ID); err != nil || edge != nil {
+		t.Errorf("edge after leaving every family = %+v, %v; want none", edge, err)
+	}
 }

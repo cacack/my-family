@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
@@ -11,6 +12,10 @@ import (
 	"github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository"
 )
+
+// errFamilyHasNoMembers reports a GEDCOM family with no partner and no child,
+// which is not imported.
+var errFamilyHasNoMembers = errors.New("family has no partners or children")
 
 // ImportGedcomInput contains the data for importing a GEDCOM file.
 type ImportGedcomInput struct {
@@ -113,27 +118,43 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 		result.PersonsImported++
 	}
 
-	// Import families (after persons so we can link them)
+	// Import families (after persons so we can link them). A person can be a
+	// child of several families (birth, adoptive, foster), and each link is
+	// kept (#1848); one that cannot be is warned about by person and family.
+	personXrefs := make(map[uuid.UUID]string, len(persons))
+	for _, p := range persons {
+		personXrefs[p.ID] = p.GedcomXref
+	}
 	for _, f := range families {
-		err := h.importFamily(ctx, f)
-		if err != nil {
-			result.Errors = append(result.Errors,
-				fmt.Sprintf("Failed to import family %s: %v", f.GedcomXref, err))
+		familyErr := h.importFamily(ctx, f)
+		if errors.Is(familyErr, errFamilyHasNoMembers) {
+			result.Warnings = append(result.Warnings,
+				fmt.Sprintf("Family %s has no partners or children; not imported", f.GedcomXref))
 			notImported[f.ID] = true
 			continue
 		}
-		result.FamiliesImported++
+		if familyErr != nil {
+			result.Errors = append(result.Errors,
+				fmt.Sprintf("Failed to import family %s: %v", f.GedcomXref, familyErr))
+			notImported[f.ID] = true
+		} else {
+			result.FamiliesImported++
+		}
 
-		// Link children to family
+		// Link children to family. When the family itself failed, no child
+		// can be linked to it, and each link is still warned about by name.
 		for i, childID := range f.ChildIDs {
-			relType := domain.ChildBiological
-			if i < len(f.ChildRelTypes) {
-				relType = f.ChildRelTypes[i]
+			linkErr := familyErr
+			if familyErr == nil {
+				relType := domain.ChildBiological
+				if i < len(f.ChildRelTypes) {
+					relType = f.ChildRelTypes[i]
+				}
+				linkErr = h.linkChildToFamily(ctx, f.ID, childID, relType)
 			}
-			err := h.linkChildToFamily(ctx, f.ID, childID, relType)
-			if err != nil {
+			if linkErr != nil {
 				result.Warnings = append(result.Warnings,
-					fmt.Sprintf("Failed to link child to family %s: %v", f.GedcomXref, err))
+					fmt.Sprintf("Child %s not linked to family %s: %v", personXrefs[childID], f.GedcomXref, linkErr))
 			}
 		}
 	}
@@ -433,10 +454,11 @@ func (h *Handler) importFamily(ctx context.Context, f gedcom.FamilyData) error {
 	}
 	family.MarriagePlace = f.MarriagePlace
 
-	// Validate - allow families without partners (will be linked later or single-parent)
-	if family.Partner1ID == nil && family.Partner2ID == nil {
-		// Skip families with no partners
-		return nil
+	// A family that holds only children is kept: it is where they were
+	// recorded as children, as of an adoptive or foster home whose parents
+	// the file leaves out (#1848). One with no members at all is not.
+	if family.Partner1ID == nil && family.Partner2ID == nil && len(f.ChildIDs) == 0 {
+		return errFamilyHasNoMembers
 	}
 
 	// Create event. Marriage place coordinates, EXIDs, marriage notes and
@@ -598,16 +620,18 @@ func (h *Handler) importCitation(ctx context.Context, c gedcom.CitationData, sou
 	return h.project(ctx, event, 1, domain.MainBranchID)
 }
 
-// linkChildToFamily links a child to a family.
+// linkChildToFamily links a child to a family. A child already in the family,
+// as from a repeated CHIL, keeps its one link; a child of another family is
+// linked to this one too.
 func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.UUID, relType domain.ChildRelationType) error {
-	// Check if child is already linked
-	existingFamily, err := h.readStore.GetChildFamily(ctx, domain.MainBranchID, childID)
+	children, err := h.readStore.GetFamilyChildren(ctx, domain.MainBranchID, familyID)
 	if err != nil {
-		return fmt.Errorf("getting child family: %w", err)
+		return fmt.Errorf("getting family children: %w", err)
 	}
-	if existingFamily != nil {
-		// Child already in a family, skip
-		return nil
+	for _, c := range children {
+		if c.PersonID == childID {
+			return nil
+		}
 	}
 
 	// Create family child
@@ -620,7 +644,7 @@ func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.
 		return fmt.Errorf("getting family: %w", err)
 	}
 	if family == nil {
-		return nil // Family doesn't exist, skip
+		return ErrFamilyNotFound
 	}
 
 	// Append to event store

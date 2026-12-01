@@ -625,6 +625,12 @@ type ReadModelStore interface {
 	// are NOT filtered out here — callers join against the families they list.
 	ListAllFamilyChildren(ctx context.Context, branchID domain.BranchID) ([]FamilyChildReadModel, error)
 	GetChildrenOfFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]PersonReadModel, error)
+	// GetChildFamilies returns every family the person is a child of, ordered
+	// by family id on every backend; a person can be a child of several
+	// (birth, adoptive, foster; #1848).
+	GetChildFamilies(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]FamilyReadModel, error)
+	// GetChildFamily returns the first of GetChildFamilies, or nil when the
+	// person is a child of no family.
 	GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*FamilyReadModel, error)
 	SaveFamilyChild(ctx context.Context, branchID domain.BranchID, child *FamilyChildReadModel) error
 	DeleteFamilyChild(ctx context.Context, branchID domain.BranchID, familyID, personID uuid.UUID) error

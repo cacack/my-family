@@ -3136,9 +3136,10 @@ func (s *ReadModelStore) GetChildrenOfFamily(ctx context.Context, branchID domai
 	return persons, rows.Err()
 }
 
-// GetChildFamily returns the family where the person is a child, resolving both
-// the child link and the family through the branch overlay.
-func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
+// GetChildFamilies returns every family the person is a child of, ordered by
+// family id, resolving both the child link and the family through the branch
+// overlay.
+func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.FamilyReadModel, error) {
 	familyOverlay, familyArgs := familyOverlaySubquery(branchID)
 	// #nosec G201 G202 -- familyOverlay is a fixed internal subquery, not user input.
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
@@ -3155,11 +3156,35 @@ func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.Bra
 				FROM family_children WHERE person_id = ? AND branch_id IN (?, ?)
 			) WHERE rn = 1 AND deleted = 0
 		) fc ON f.id = fc.family_id
-		LIMIT 1`
+		ORDER BY f.id`
 	args := append(append([]any{}, familyArgs...), branchID.String(), personID.String(), branchID.String(), mainBranchID)
-	row := s.db.QueryRowContext(ctx, query, args...)
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query child families: %w", err)
+	}
+	defer rows.Close()
 
-	return s.familyWithNames(ctx, branchID, row)
+	var families []repository.FamilyReadModel
+	for rows.Next() {
+		f, err := scanFamilyRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		families = append(families, *f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return s.withFamilyNames(ctx, branchID, families)
+}
+
+// GetChildFamily returns the first of GetChildFamilies, or nil.
+func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
+	families, err := s.GetChildFamilies(ctx, branchID, personID)
+	if err != nil || len(families) == 0 {
+		return nil, err
+	}
+	return &families[0], nil
 }
 
 // SaveFamilyChild saves a family child relationship on the given branch.

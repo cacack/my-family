@@ -323,3 +323,87 @@ func runFamilyMemberNamesScenario(t *testing.T, store repository.ReadModelStore)
 	check("branch family after deleting a partner", family(branch, asPartner1), "New Zed &  ")
 	check("main family after branch delete", family(domain.MainBranchID, asPartner1), "New Main & Other Sample")
 }
+
+// TestGetChildFamilies_Parity runs the #1848 several-child-families scenario
+// against the in-memory backend; the other backend packages run the same body (DB-001).
+func TestGetChildFamilies_Parity(t *testing.T) {
+	runGetChildFamiliesScenario(t, memory.NewReadModelStore())
+}
+
+// runGetChildFamiliesScenario is the backend-agnostic body of the #1848
+// several-child-families read. Each backend package carries an identical copy
+// (DB-001). It proves GetChildFamilies returns every family a person is a
+// child of on the scope, ordered by family id, with a branch unlink hiding
+// main's link and a branch link added, and that GetChildFamily is its first.
+func runGetChildFamiliesScenario(t *testing.T, store repository.ReadModelStore) {
+	t.Helper()
+	ctx := context.Background()
+	branch := domain.BranchID(uuid.New())
+	now := time.Now().UTC().Truncate(time.Second)
+
+	child := uuid.New()
+	if err := store.SavePerson(ctx, domain.MainBranchID, &repository.PersonReadModel{
+		ID: child, GivenName: "Child", Surname: "Sample", FullName: "Child Sample", Version: 1, UpdatedAt: now,
+	}); err != nil {
+		t.Fatalf("save person: %v", err)
+	}
+	families := []uuid.UUID{uuid.New(), uuid.New(), uuid.New(), uuid.New()}
+	for _, id := range families {
+		if err := store.SaveFamily(ctx, domain.MainBranchID, &repository.FamilyReadModel{
+			ID: id, RelationshipType: domain.RelationMarriage, Version: 1, UpdatedAt: now,
+		}); err != nil {
+			t.Fatalf("save family: %v", err)
+		}
+	}
+	link := func(scope domain.BranchID, family uuid.UUID) {
+		t.Helper()
+		if err := store.SaveFamilyChild(ctx, scope, &repository.FamilyChildReadModel{
+			FamilyID: family, PersonID: child, RelationshipType: domain.ChildBiological,
+		}); err != nil {
+			t.Fatalf("save family child: %v", err)
+		}
+	}
+	link(domain.MainBranchID, families[0])
+	link(domain.MainBranchID, families[1])
+	link(domain.MainBranchID, families[2])
+	if err := store.DeleteFamilyChild(ctx, branch, families[1], child); err != nil {
+		t.Fatalf("unlink on branch: %v", err)
+	}
+	link(branch, families[3])
+
+	sorted := func(ids ...uuid.UUID) []uuid.UUID {
+		out := append([]uuid.UUID(nil), ids...)
+		sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
+		return out
+	}
+	for _, tc := range []struct {
+		name  string
+		scope domain.BranchID
+		want  []uuid.UUID
+	}{
+		{"main", domain.MainBranchID, sorted(families[0], families[1], families[2])},
+		{"branch", branch, sorted(families[0], families[2], families[3])},
+	} {
+		got, err := store.GetChildFamilies(ctx, tc.scope, child)
+		if err != nil {
+			t.Fatalf("%s: GetChildFamilies: %v", tc.name, err)
+		}
+		ids := make([]uuid.UUID, len(got))
+		for i, f := range got {
+			ids[i] = f.ID
+		}
+		if !reflect.DeepEqual(ids, tc.want) {
+			t.Errorf("%s: GetChildFamilies = %v, want %v", tc.name, ids, tc.want)
+		}
+		first, err := store.GetChildFamily(ctx, tc.scope, child)
+		if err != nil {
+			t.Fatalf("%s: GetChildFamily: %v", tc.name, err)
+		}
+		if first == nil || first.ID != tc.want[0] {
+			t.Errorf("%s: GetChildFamily = %v, want family %s", tc.name, first, tc.want[0])
+		}
+	}
+	if got, err := store.GetChildFamilies(ctx, domain.MainBranchID, uuid.New()); err != nil || len(got) != 0 {
+		t.Errorf("GetChildFamilies of a person in no family = %v, %v; want none", got, err)
+	}
+}
