@@ -2526,6 +2526,19 @@ func (ss *StrictServer) GetTree(ctx context.Context, request GetTreeRequestObjec
 		return nil, err
 	}
 
+	// A private focus is not found, as on their own page; the tree keeps
+	// placeholders only for relatives of a visible focus (ADR-008 §3).
+	focus, err := ss.server.readStore.GetPerson(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if !personFound(focus) {
+		return GetTree404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Person not found",
+		}}, nil
+	}
+
 	result, err := ss.server.treeService.GetTree(ctx, query.GetTreeInput{
 		PersonID:       request.Id,
 		MaxGenerations: maxGen,

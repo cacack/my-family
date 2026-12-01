@@ -447,6 +447,17 @@ func TestPrivacyRedaction_ChartPlaceholders(t *testing.T) {
 				}
 			}
 
+			// A private focus is not found; as a relative in a visible
+			// chart she keeps her slot as the placeholder.
+			if rec := p.get(t, f, "/api/v1/tree/"+tr.private); (rec.Code == http.StatusOK) != p.seesPrivate ||
+				(!p.seesPrivate && rec.Code != http.StatusNotFound) {
+				t.Errorf("tree(private): %d, want shown %v", rec.Code, p.seesPrivate)
+			}
+			gusTree := p.getJSON(t, f, "/api/v1/tree/"+gus)["root"].(map[string]any)
+			if mother := parent(gusTree, tr.private); mother == nil || redacted(mother) == p.seesPrivate {
+				t.Errorf("tree(gus) = %v; want the private mother, redacted %v", gusTree, !p.seesPrivate)
+			}
+
 			gus := p.getJSON(t, f, "/api/v1/pedigree/"+gus)["root"].(map[string]any)
 			if mother := parent(gus, tr.private); mother == nil || redacted(mother) == p.seesPrivate {
 				t.Errorf("pedigree(gus) = %v; want the private mother, redacted %v", gus, !p.seesPrivate)
