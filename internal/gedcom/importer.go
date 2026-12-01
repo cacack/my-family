@@ -1748,19 +1748,21 @@ func birthDetail(event *gedcom.Event) bool {
 }
 
 // recordEvent returns the BIRT or DEAT (by eventType) the person record
-// holds, or nil: the first that is neither negated nor bare and has a date,
-// or with none dated the first that is neither. Every other one that is
-// neither is imported as a life event, so a later BIRT or DEAT does not
-// replace the record's date (#1766). The exporter writes the record's first,
-// so a dated record keeps its place through a round trip; an undated one
-// beside a dated birth or death life event does not.
+// holds, or nil: the first that is neither negated nor bare and has a date or
+// a place, or with none of those the first that is neither. Every other one
+// that is neither is imported as a life event, so a later BIRT or DEAT does
+// not replace the record's date (#1766). The exporter writes the record's
+// first, so a record with a date or a place keeps its role through a round
+// trip, even an undated one beside a dated birth or death life event (#1777);
+// an undated, placeless one with only notes or TYPE beside a dated one does
+// not.
 func recordEvent(indi *gedcom.Individual, eventType gedcom.EventType) *gedcom.Event {
 	var first *gedcom.Event
 	for _, event := range indi.Events {
 		if event.Type != eventType || event.IsNegative || bareBirth(event) || bareDeath(event) {
 			continue
 		}
-		if event.Date != "" {
+		if event.Date != "" || event.PlaceName() != "" {
 			return event
 		}
 		if first == nil {
@@ -1771,14 +1773,15 @@ func recordEvent(indi *gedcom.Individual, eventType gedcom.EventType) *gedcom.Ev
 }
 
 // recordMarriage returns the MARR the family record holds, or nil: the first
-// non-negated one that has a date, or with none dated the first that is not
-// bare, or with every one bare the first. Every other non-negated MARR that
-// is not bare is imported as a life event, so a later MARR does not replace
-// the record's date, place, notes and TYPE (#1776). The exporter writes the
-// record's first, then the life events, so a dated record keeps its place
-// through a round trip; an undated one beside a dated marriage life event,
-// or one whose only content is an address or descriptor the record does not
-// keep, does not.
+// non-negated one that has a date or a place, or with none of those the first
+// that is not bare, or with every one bare the first. Every other non-negated
+// MARR that is not bare is imported as a life event, so a later MARR does not
+// replace the record's date, place, notes and TYPE (#1776). The exporter
+// writes the record's first, then the life events, so a record with a date
+// or a place keeps its role through a round trip, even an undated one beside
+// a dated marriage life event (#1777); one with neither beside a dated
+// marriage, or one whose only content is an address or descriptor the record
+// does not keep, does not.
 func recordMarriage(fam *gedcom.Family) *gedcom.Event {
 	var first, firstBare *gedcom.Event
 	for _, event := range fam.Events {
@@ -1786,7 +1789,7 @@ func recordMarriage(fam *gedcom.Family) *gedcom.Event {
 			continue
 		}
 		switch {
-		case event.Date != "":
+		case event.Date != "" || event.PlaceName() != "":
 			return event
 		case !bareMarriage(event) && first == nil:
 			first = event

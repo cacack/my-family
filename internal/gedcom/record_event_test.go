@@ -213,3 +213,55 @@ func TestImport_RecordDeathCauseBesideLaterDatedDeath(t *testing.T) {
 		t.Errorf("second export differs from the first:\n%s\nfirst:\n%s", second, first)
 	}
 }
+
+// An undated record birth or death with a place keeps its role beside a dated
+// life event of the same kind: the exporter writes the record's BIRT or DEAT
+// first, and the importer takes it as the record because it has a place, so
+// the dated one stays a life event with its date and place (#1777).
+func TestRoundTrip_UndatedRecordEventBesideDatedLifeEvent(t *testing.T) {
+	tests := []struct {
+		name     string
+		factType domain.FactType
+		record   func(p *repository.PersonReadModel)
+		got      func(p gedcom.PersonData) (date, place string)
+	}{
+		{name: "birth", factType: domain.FactPersonBirth,
+			record: func(p *repository.PersonReadModel) { p.BirthPlace = "Boston" },
+			got:    func(p gedcom.PersonData) (string, string) { return p.BirthDate, p.BirthPlace }},
+		{name: "death", factType: domain.FactPersonDeath,
+			record: func(p *repository.PersonReadModel) { p.DeathPlace = "Boston" },
+			got:    func(p gedcom.PersonData) (string, string) { return p.DeathDate, p.DeathPlace }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			rs := memory.NewReadModelStore()
+			person := &repository.PersonReadModel{ID: uuid.New(), GivenName: "A", Surname: "B", Version: 1}
+			tt.record(person)
+			if err := rs.SavePerson(ctx, domain.MainBranchID, person); err != nil {
+				t.Fatalf("SavePerson: %v", err)
+			}
+			event := &repository.EventReadModel{ID: uuid.New(), OwnerType: "person", OwnerID: person.ID,
+				FactType: tt.factType, DateRaw: "1890", Place: "Salem"}
+			if err := rs.SaveEvent(ctx, domain.MainBranchID, event); err != nil {
+				t.Fatalf("SaveEvent: %v", err)
+			}
+			var buf bytes.Buffer
+			if _, err := gedcom.NewExporter(rs).Export(ctx, &buf); err != nil {
+				t.Fatalf("Export: %v", err)
+			}
+			first := buf.String()
+
+			imported, events := importLifeEvents(t, first, tt.factType)
+			if date, place := tt.got(imported); date != "" || place != "Boston" {
+				t.Errorf("re-imported record date %q, place %q; want no date and Boston; export:\n%s", date, place, first)
+			}
+			if len(events) != 1 || events[0].Date != "1890" || events[0].Place != "Salem" {
+				t.Errorf("re-imported life events = %+v, want one dated 1890 in Salem; export:\n%s", events, first)
+			}
+			if second := importAndExport(t, first); second != first {
+				t.Errorf("second export differs from the first:\n%s\nfirst:\n%s", second, first)
+			}
+		})
+	}
+}
