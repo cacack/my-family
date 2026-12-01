@@ -34,7 +34,7 @@ Use with `/create-prompt` during feature implementation:
 
 ## When to Use
 
-- **research-feature**: Before `/speckit.specify`, to understand prior art and standards
+- **research-feature**: Before writing a feature's issue or design, to understand prior art and standards
 - **implement-with-gps**: For features involving sources, citations, evidence analysis
 - **implement-git-workflow**: For features needing versioning, history, rollback
 - **review-accessibility**: After UI implementation, before PR
