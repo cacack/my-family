@@ -1050,6 +1050,9 @@ func (s *ReadModelStore) runMigrations() {
 	// Add the TYPE of an imported life event (issue #1276)
 	_, _ = s.db.Exec(`ALTER TABLE life_events ADD COLUMN IF NOT EXISTS type_detail TEXT`)
 
+	// Mark the death life event holding the record DEAT's own detail (issue #1721)
+	_, _ = s.db.Exec(`ALTER TABLE life_events ADD COLUMN IF NOT EXISTS holds_record_detail BOOLEAN NOT NULL DEFAULT FALSE`)
+
 	// Add the GEDCOM RESN of each record that has one, and the living rule's
 	// projected inputs (ADR-008, issue #1412).
 	for _, tbl := range []string{"persons", "families", "sources", "citations", "notes", "media"} {
@@ -3572,7 +3575,7 @@ const (
 	// eventSelectCols is scanEventRow's column order (unaliased).
 	eventSelectCols = `id, owner_type, owner_id, fact_type, date_raw, date_sort,
 		place, place_lat, place_long, address, description, cause,
-		age, research_status, is_negated, notes, type_detail, version, created_at`
+		age, research_status, is_negated, notes, type_detail, holds_record_detail, version, created_at`
 
 	// attributeSelectCols is scanAttributeRow's column order (unaliased).
 	attributeSelectCols = `id, person_id, fact_type, value, date_raw, date_sort, place,
@@ -3822,9 +3825,9 @@ func (s *ReadModelStore) SaveEvent(ctx context.Context, branchID domain.BranchID
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO life_events (id, branch_id, owner_type, owner_id, fact_type, date_raw, date_sort,
 		                    place, place_lat, place_long, address, description, cause,
-		                    age, research_status, is_negated, notes, type_detail, version, created_at, place_key, deleted)
+		                    age, research_status, is_negated, notes, type_detail, holds_record_detail, version, created_at, place_key, deleted)
 		VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, NULLIF($8, ''), NULLIF($9, ''), NULLIF($10, ''),
-		        $11, NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), $16, NULLIF($17, ''), NULLIF($18, ''), $19, $20, $21, FALSE)
+		        $11, NULLIF($12, ''), NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), $16, NULLIF($17, ''), NULLIF($18, ''), $19, $20, $21, $22, FALSE)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			owner_type = EXCLUDED.owner_type,
 			owner_id = EXCLUDED.owner_id,
@@ -3842,6 +3845,7 @@ func (s *ReadModelStore) SaveEvent(ctx context.Context, branchID domain.BranchID
 			is_negated = EXCLUDED.is_negated,
 			notes = EXCLUDED.notes,
 			type_detail = EXCLUDED.type_detail,
+			holds_record_detail = EXCLUDED.holds_record_detail,
 			version = EXCLUDED.version,
 			place_key = EXCLUDED.place_key,
 			deleted = FALSE
@@ -3849,7 +3853,7 @@ func (s *ReadModelStore) SaveEvent(ctx context.Context, branchID domain.BranchID
 		event.DateRaw, nullableTime(event.DateSort), event.Place,
 		nullableStringPtr(event.PlaceLat), nullableStringPtr(event.PlaceLong),
 		addressJSON, event.Description, event.Cause, event.Age,
-		nullableString(string(event.ResearchStatus)), event.IsNegated, event.Notes, event.TypeDetail, event.Version, event.CreatedAt,
+		nullableString(string(event.ResearchStatus)), event.IsNegated, event.Notes, event.TypeDetail, event.HoldsRecordDetail, event.Version, event.CreatedAt,
 		placeKey(event.Place))
 	if err != nil {
 		return fmt.Errorf("save event: %w", err)
@@ -4115,13 +4119,14 @@ func scanEventRow(row rowScanner) (*repository.EventReadModel, error) {
 		researchStatus, notes   sql.NullString
 		typeDetail              sql.NullString
 		isNegated               bool
+		holdsRecordDetail       bool
 		version                 int64
 		createdAt               time.Time
 	)
 
 	err := row.Scan(&id, &ownerType, &ownerID, &factType, &dateRaw, &dateSort,
 		&place, &placeLat, &placeLong, &addressJSON, &description, &cause,
-		&age, &researchStatus, &isNegated, &notes, &typeDetail, &version, &createdAt)
+		&age, &researchStatus, &isNegated, &notes, &typeDetail, &holdsRecordDetail, &version, &createdAt)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -4131,20 +4136,21 @@ func scanEventRow(row rowScanner) (*repository.EventReadModel, error) {
 	}
 
 	event := &repository.EventReadModel{
-		ID:          id,
-		OwnerType:   ownerType,
-		OwnerID:     ownerID,
-		FactType:    domain.FactType(factType),
-		DateRaw:     dateRaw.String,
-		Place:       place.String,
-		Description: description.String,
-		Cause:       cause.String,
-		Age:         age.String,
-		IsNegated:   isNegated,
-		Notes:       notes.String,
-		TypeDetail:  typeDetail.String,
-		Version:     version,
-		CreatedAt:   createdAt,
+		ID:                id,
+		OwnerType:         ownerType,
+		OwnerID:           ownerID,
+		FactType:          domain.FactType(factType),
+		DateRaw:           dateRaw.String,
+		Place:             place.String,
+		Description:       description.String,
+		Cause:             cause.String,
+		Age:               age.String,
+		IsNegated:         isNegated,
+		Notes:             notes.String,
+		TypeDetail:        typeDetail.String,
+		HoldsRecordDetail: holdsRecordDetail,
+		Version:           version,
+		CreatedAt:         createdAt,
 	}
 
 	if dateSort.Valid {

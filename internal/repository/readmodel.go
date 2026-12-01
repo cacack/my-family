@@ -311,8 +311,11 @@ type EventReadModel struct {
 	IsNegated      bool                  `json:"is_negated,omitempty"`      // Negative assertion (GEDCOM 7.0 NO tag)
 	Notes          string                `json:"notes,omitempty"`           // The event's own NOTEs (#1250)
 	TypeDetail     string                `json:"type_detail,omitempty"`     // The event's GEDCOM TYPE (#1276)
-	Version        int64                 `json:"version"`
-	CreatedAt      time.Time             `json:"created_at"`
+	// HoldsRecordDetail marks the death life event holding the detail of the
+	// DEAT the person record holds, which the exporter writes back into it (#1721).
+	HoldsRecordDetail bool      `json:"holds_record_detail,omitempty"`
+	Version           int64     `json:"version"`
+	CreatedAt         time.Time `json:"created_at"`
 }
 
 // AttributeReadModel represents a person attribute in the read model.

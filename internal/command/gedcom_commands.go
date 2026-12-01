@@ -657,12 +657,13 @@ func (h *Handler) importEvent(ctx context.Context, e gedcom.EventData) error {
 		lifeEvent.SetDate(e.Date)
 	}
 
-	// Create domain event from model; coordinates, notes and TYPE are not
-	// LifeEvent fields (#1225, #1250, #1276).
+	// Create domain event from model; coordinates, notes, TYPE and the
+	// record-detail marker are not LifeEvent fields (#1225, #1250, #1276, #1721).
 	event := domain.NewLifeEventCreatedFromModel(lifeEvent)
 	event.PlaceLat, event.PlaceLong = e.PlaceLat, e.PlaceLong
 	event.Notes = e.Notes
 	event.TypeDetail = e.TypeDetail
+	event.HoldsRecordDetail = e.HoldsRecordDetail
 
 	// Append to event store using owner's stream
 	err := h.eventStore.Append(ctx, e.ID, "event", []domain.Event{event}, -1, repository.MainScope)
