@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -447,12 +448,13 @@ func (h *Handler) UnlinkChild(ctx context.Context, input UnlinkChildInput) error
 		return ErrFamilyNotFound
 	}
 
-	// Verify child is in this family
-	childFamily, err := h.readStore.GetChildFamily(ctx, h.branchID, input.ChildID)
+	// Verify child is in this family, which need not be the only family the
+	// child is in (#1848).
+	children, err := h.readStore.GetFamilyChildren(ctx, h.branchID, input.FamilyID)
 	if err != nil {
-		return fmt.Errorf("getting child family: %w", err)
+		return fmt.Errorf("getting family children: %w", err)
 	}
-	if childFamily == nil || childFamily.ID != input.FamilyID {
+	if !slices.ContainsFunc(children, func(c repository.FamilyChildReadModel) bool { return c.PersonID == input.ChildID }) {
 		return ErrChildNotInFamily
 	}
 
