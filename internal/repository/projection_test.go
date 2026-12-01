@@ -3013,10 +3013,15 @@ func TestProjector_PersonMerged_KeepsOneRecordDetailMark(t *testing.T) {
 				"merged":   markedDeath(merged.ID, "Typhus"),
 			}
 
+			// Projected twice: a resumed merge re-runs a PersonMerged that an
+			// earlier attempt projected in part or in full (#685), and then
+			// finds the transferred events among the survivor's.
 			event := domain.NewPersonMerged(survivor.ID, merged.ID, map[string]any{}, tc.resolved,
 				nil, nil, nil, []uuid.UUID{ids["merged"]}, nil)
-			if err := projector.Project(ctx, event, 3, domain.MainBranchID); err != nil {
-				t.Fatalf("Project PersonMerged failed: %v", err)
+			for range 2 {
+				if err := projector.Project(ctx, event, 3, domain.MainBranchID); err != nil {
+					t.Fatalf("Project PersonMerged failed: %v", err)
+				}
 			}
 
 			events, err := readStore.ListEventsForPerson(ctx, domain.MainBranchID, survivor.ID)

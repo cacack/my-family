@@ -2381,6 +2381,8 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 	// the death event holding the record DEAT's detail follows the death date
 	// and place, as the death TYPE does, so the survivor keeps at most one
 	// (#1721): the merged person's when either resolves to it, else its own.
+	// A re-run (see above) finds the events an earlier attempt transferred
+	// among the survivor's: being the merged person's, they keep their mark.
 	_, deathDateFromMerged := e.ResolvedFields["death_date"]
 	_, deathPlaceFromMerged := e.ResolvedFields["death_place"]
 	deathFromMerged := deathDateFromMerged || deathPlaceFromMerged
@@ -2390,7 +2392,7 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 			return fmt.Errorf("fetch events for survivor %s: %w", e.SurvivorID, err)
 		}
 		for _, event := range own {
-			if !event.HoldsRecordDetail {
+			if !event.HoldsRecordDetail || slices.Contains(e.TransferredEventIDs, event.ID) {
 				continue
 			}
 			event.HoldsRecordDetail = false
