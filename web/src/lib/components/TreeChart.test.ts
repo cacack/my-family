@@ -155,4 +155,32 @@ describe('TreeChart', () => {
 		const afterTransform = container.querySelector('svg > g')?.getAttribute('transform');
 		expect(afterTransform).toBe(initialTransform);
 	});
+
+	it('makes spouse cards keyboard-focusable and activates onPersonClick on Enter and Space', async () => {
+		const onPersonClick = vi.fn();
+		const { container } = render(TreeChart, {
+			data: sampleFamilyTree,
+			canEdit: true,
+			onPersonClick
+		});
+
+		const spouseTrigger = container.querySelector<SVGGElement>(
+			'.spouse-group .spouse-card-trigger[role="button"][tabindex="0"]'
+		)!;
+		expect(spouseTrigger).toBeTruthy();
+		expect(spouseTrigger.getAttribute('aria-label')).toBe('Center tree on Stacie Brownlee');
+		// Sibling controls must not be nested inside the spouse card button (WCAG 4.1.2 nested-interactive)
+		expect(spouseTrigger.querySelector('[role="button"], [tabindex="0"]')).toBeNull();
+
+		spouseTrigger.focus();
+		expect(document.activeElement).toBe(spouseTrigger);
+
+		await fireEvent.keyDown(spouseTrigger, { key: 'Enter' });
+		expect(onPersonClick).toHaveBeenCalledTimes(1);
+		expect(onPersonClick).toHaveBeenLastCalledWith('spouse-1');
+
+		await fireEvent.keyDown(spouseTrigger, { key: ' ' });
+		expect(onPersonClick).toHaveBeenCalledTimes(2);
+		expect(onPersonClick).toHaveBeenLastCalledWith('spouse-1');
+	});
 });

@@ -525,6 +525,7 @@
 	function renderSpouseCards(spouses: PlacedSpouseCard[]) {
 		spouses.forEach((sc) => {
 			const { spouse, x: spouseX, y: spouseY, width: spouseCardWidth, height: spouseCardHeight } = sc;
+			const spouseLabel = spouse.name || 'Unknown';
 			const spouseGroup = nodeLayer
 				.append('g')
 				.datum(sc)
@@ -538,7 +539,23 @@
 					}
 				});
 
-			spouseGroup
+			const cardTrigger = spouseGroup
+				.append('g')
+				.datum(sc)
+				.attr('class', 'spouse-card-trigger')
+				.attr('role', 'button')
+				.attr('tabindex', 0)
+				.attr('aria-label', `Center tree on ${spouseLabel}`)
+				.on('keydown', (event: KeyboardEvent) => {
+					if (event.key !== 'Enter' && event.key !== ' ') return;
+					event.preventDefault();
+					event.stopPropagation();
+					if (onPersonClick && spouse.id) {
+						onPersonClick(spouse.id);
+					}
+				});
+
+			cardTrigger
 				.append('rect')
 				.attr('class', 'spouse-card')
 				.attr('x', -spouseCardWidth / 2)
@@ -551,7 +568,7 @@
 				.attr('stroke-width', spouse.id === selectedPersonId ? 3 : 1.5);
 
 			if (spouse.id === selectedPersonId) {
-				spouseGroup
+				cardTrigger
 					.insert('rect', '.spouse-card')
 					.attr('class', 'selection-ring')
 					.attr('x', -spouseCardWidth / 2 - 3)
@@ -565,12 +582,12 @@
 					.attr('stroke-dasharray', '4,2');
 			}
 
-			spouseGroup
+			cardTrigger
 				.append('title')
-				.text([spouse.name || 'Unknown', ...personBadgeNames(spouse)].join(', '));
-			appendPrivacyMarkers(spouseGroup, (d) => d.spouse, spouseCardWidth, spouseCardHeight);
+				.text([spouseLabel, ...personBadgeNames(spouse)].join(', '));
+			appendPrivacyMarkers(cardTrigger, (d) => d.spouse, spouseCardWidth, spouseCardHeight);
 
-			const nameText1 = spouseGroup
+			const nameText1 = cardTrigger
 				.append('text')
 				.attr('y', -11)
 				.attr('text-anchor', 'middle')
@@ -578,7 +595,7 @@
 				.attr('font-weight', '600')
 				.attr('fill', '#1e293b');
 
-			const nameText2 = spouseGroup
+			const nameText2 = cardTrigger
 				.append('text')
 				.attr('y', 2)
 				.attr('text-anchor', 'middle')
@@ -587,14 +604,14 @@
 				.attr('fill', '#1e293b');
 
 			const [nameLine1, nameLine2] = wrapLabel(
-				spouse.name || 'Unknown',
+				spouseLabel,
 				spouseCardWidth - 2 * CARD_TEXT_INSET - 16,
 				measureWith(nameText1.node()!)
 			);
 			nameText1.text(nameLine1);
 			nameText2.text(nameLine2);
 
-			spouseGroup
+			cardTrigger
 				.append('text')
 				.attr('y', 16)
 				.attr('text-anchor', 'middle')
@@ -861,11 +878,13 @@
 	}
 
 	:global(.tree-chart .add-relative-tab:focus),
-	:global(.tree-chart .card-detail-btn:focus) {
+	:global(.tree-chart .card-detail-btn:focus),
+	:global(.tree-chart .spouse-card-trigger:focus) {
 		outline: none;
 	}
 
-	:global(.tree-chart .add-relative-tab:focus-visible circle.plus-focus-ring) {
+	:global(.tree-chart .add-relative-tab:focus-visible circle.plus-focus-ring),
+	:global(.tree-chart .spouse-card-trigger:focus-visible rect.spouse-card) {
 		stroke: var(--color-focus-ring);
 		stroke-width: 2.5px;
 	}
