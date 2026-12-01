@@ -44,6 +44,5 @@ Use with `/create-prompt` during feature implementation:
 
 ## Related
 
-- [../../specs/ETHOS.md](../../specs/ETHOS.md) - Core differentiators these prompts support
-- [../../specs/BACKLOG.md](../../specs/BACKLOG.md) - Feature pipeline using these prompts
+- [../../docs/ETHOS.md](../../docs/ETHOS.md) - Core differentiators these prompts support
 - [../../CONTRIBUTING.md](../../CONTRIBUTING.md) - Development workflow
