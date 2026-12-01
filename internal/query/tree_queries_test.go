@@ -315,6 +315,91 @@ func TestTreeService_GetTree(t *testing.T) {
 		assert.Nil(t, res.Root.Father.Father)
 		assert.Equal(t, 1, res.TotalAncestors)
 	})
+
+	t.Run("shared descendant reachable earlier via sibling remains under focus lineage", func(t *testing.T) {
+		sharedStore := memory.NewReadModelStore()
+		mkPerson := func(given string, gender domain.Gender) uuid.UUID {
+			id := uuid.New()
+			require.NoError(t, sharedStore.SavePerson(ctx, main, &repository.PersonReadModel{
+				ID:        id,
+				GivenName: given,
+				Surname:   "Line",
+				FullName:  given + " Line",
+				Gender:    gender,
+				Version:   1,
+			}))
+			return id
+		}
+		mkFamily := func(p1, p2 *uuid.UUID, children ...uuid.UUID) uuid.UUID {
+			famID := uuid.New()
+			require.NoError(t, sharedStore.SaveFamily(ctx, main, &repository.FamilyReadModel{
+				ID:               famID,
+				Partner1ID:       p1,
+				Partner2ID:       p2,
+				RelationshipType: domain.RelationMarriage,
+				Version:          1,
+			}))
+			for _, childID := range children {
+				require.NoError(t, sharedStore.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{
+					FamilyID:         famID,
+					PersonID:         childID,
+					RelationshipType: domain.ChildBiological,
+				}))
+				require.NoError(t, sharedStore.SavePedigreeEdge(ctx, main, &repository.PedigreeEdge{
+					PersonID: childID,
+					FatherID: p1,
+					MotherID: p2,
+				}))
+			}
+			return famID
+		}
+
+		// Parent family gives rootFocus and latSib.
+		// Focus lineage: rootFocus (0) -> focusChild (1) -> focusGC (2) -> sharedX (3) -> deeperY (4).
+		// Sibling lineage: latSib (0) -> sibChild (1) -> sharedX (2 via marriage to focusGC).
+		parentP := mkPerson("Parent", domain.GenderMale)
+		rootFocus := mkPerson("Focus", domain.GenderMale)
+		latSib := mkPerson("Sibling", domain.GenderMale)
+		mkFamily(&parentP, nil, rootFocus, latSib)
+
+		focusChild := mkPerson("FocusChild", domain.GenderMale)
+		mkFamily(&rootFocus, nil, focusChild)
+
+		focusGC := mkPerson("FocusGC", domain.GenderMale)
+		mkFamily(&focusChild, nil, focusGC)
+
+		sibChild := mkPerson("SibChild", domain.GenderFemale)
+		mkFamily(&latSib, nil, sibChild)
+
+		sharedX := mkPerson("SharedX", domain.GenderMale)
+		mkFamily(&focusGC, &sibChild, sharedX)
+
+		deeperY := mkPerson("DeeperY", domain.GenderFemale)
+		mkFamily(&sharedX, nil, deeperY)
+
+		res, err := NewTreeService(sharedStore).GetTree(ctx, GetTreeInput{
+			PersonID:       rootFocus,
+			MaxGenerations: 4,
+		})
+		require.NoError(t, err)
+
+		// All 4 descendants of rootFocus (focusChild, focusGC, sharedX, deeperY) stay in
+		// the focus subtree and are counted in TotalDescendants.
+		assert.Equal(t, 4, res.TotalDescendants)
+		assert.Equal(t, 4, res.MaxDescendantGeneration)
+		require.Len(t, res.Root.Children, 1)
+		require.Len(t, res.Root.Children[0].Children, 1)
+		require.Len(t, res.Root.Children[0].Children[0].Children, 1)
+		assert.Equal(t, sharedX, res.Root.Children[0].Children[0].Children[0].ID)
+		require.Len(t, res.Root.Children[0].Children[0].Children[0].Children, 1)
+		assert.Equal(t, deeperY, res.Root.Children[0].Children[0].Children[0].Children[0].ID)
+
+		// Lateral sibling keeps sibChild (and her spouse link to focusGC) without duplicating sharedX.
+		require.Len(t, res.Siblings, 1)
+		require.Len(t, res.Siblings[0].Children, 1)
+		assert.Equal(t, sibChild, res.Siblings[0].Children[0].ID)
+		assert.Empty(t, res.Siblings[0].Children[0].Children)
+	})
 }
 
 type errAncestorReadStore struct {

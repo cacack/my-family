@@ -96,9 +96,10 @@ func (s *TreeService) GetTree(ctx context.Context, input GetTreeInput) (*TreeRes
 		return nil, err
 	}
 
-	// Build spouses and descendants downward for root and its siblings in one
-	// batched pass per generation.
-	if err := s.populateDescendants(ctx, input.BranchID, root, siblings, maxGen, cutoff); err != nil {
+	// Build spouses and descendants downward for root first so lateral sibling
+	// branches cannot claim descendants belonging to the focus lineage.
+	siblings, err = s.populateDescendants(ctx, input.BranchID, root, siblings, maxGen, cutoff)
+	if err != nil {
 		return nil, err
 	}
 
@@ -248,7 +249,9 @@ func (s *TreeService) loadSiblings(
 }
 
 // populateDescendants populates spouses and descendants one generation at a
-// time for root and its siblings.
+// time for root first, reserving every descendant of the focus lineage in
+// visited, and then populates lateral sibling branches so shared descendants
+// remain under root and are counted in TotalDescendants.
 func (s *TreeService) populateDescendants(
 	ctx context.Context,
 	branchID domain.BranchID,
@@ -256,14 +259,38 @@ func (s *TreeService) populateDescendants(
 	siblings []*TreeNode,
 	maxGen int,
 	cutoff time.Time,
-) error {
+) ([]*TreeNode, error) {
 	visited := map[uuid.UUID]bool{root.ID: true}
-	level := make([]*TreeNode, 0, 1+len(siblings))
-	level = append(level, root)
-	for _, sib := range siblings {
-		visited[sib.ID] = true
-		level = append(level, sib)
+	if err := s.populateLevelDescendants(ctx, branchID, []*TreeNode{root}, visited, maxGen, cutoff); err != nil {
+		return nil, err
 	}
+
+	if len(siblings) == 0 {
+		return nil, nil
+	}
+
+	sibLevel := make([]*TreeNode, 0, len(siblings))
+	for _, sib := range siblings {
+		if visited[sib.ID] {
+			continue
+		}
+		visited[sib.ID] = true
+		sibLevel = append(sibLevel, sib)
+	}
+	if err := s.populateLevelDescendants(ctx, branchID, sibLevel, visited, maxGen, cutoff); err != nil {
+		return nil, err
+	}
+	return sibLevel, nil
+}
+
+func (s *TreeService) populateLevelDescendants(
+	ctx context.Context,
+	branchID domain.BranchID,
+	level []*TreeNode,
+	visited map[uuid.UUID]bool,
+	maxGen int,
+	cutoff time.Time,
+) error {
 
 	for generation := 0; len(level) > 0; generation++ {
 		levelIDs := make([]uuid.UUID, len(level))
