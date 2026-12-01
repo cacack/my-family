@@ -439,6 +439,12 @@
 			.attr('fill', 'transparent');
 
 		detailButtons
+			.append('circle')
+			.attr('class', 'detail-focus-ring')
+			.attr('r', PLUS_TAB_RADIUS)
+			.attr('fill', 'none');
+
+		detailButtons
 			.append('path')
 			.attr('d', 'M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z')
 			.attr('transform', 'translate(-6, -6) scale(0.5)')
@@ -644,6 +650,11 @@
 				});
 
 			detailBtn.append('circle').attr('r', HIT_RADIUS).attr('fill', 'transparent');
+			detailBtn
+				.append('circle')
+				.attr('class', 'detail-focus-ring')
+				.attr('r', PLUS_TAB_RADIUS)
+				.attr('fill', 'none');
 			detailBtn
 				.append('path')
 				.attr('d', 'M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z')
@@ -884,13 +895,17 @@
 	}
 
 	:global(.tree-chart .add-relative-tab:focus-visible circle.plus-focus-ring),
+	:global(.tree-chart .card-detail-btn:focus-visible circle.detail-focus-ring),
 	:global(.tree-chart .spouse-card-trigger:focus-visible rect.spouse-card) {
 		stroke: var(--color-focus-ring);
 		stroke-width: 2.5px;
 	}
 
 	@media (forced-colors: active) {
-		:global(.tree-chart .selection-ring) {
+		:global(.tree-chart .selection-ring),
+		:global(.tree-chart .add-relative-tab:focus-visible circle.plus-focus-ring),
+		:global(.tree-chart .card-detail-btn:focus-visible circle.detail-focus-ring),
+		:global(.tree-chart .spouse-card-trigger:focus-visible rect.spouse-card) {
 			stroke: Highlight !important;
 			stroke-width: 3px !important;
 		}

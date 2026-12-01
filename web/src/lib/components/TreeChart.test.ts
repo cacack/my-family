@@ -183,4 +183,23 @@ describe('TreeChart', () => {
 		expect(onPersonClick).toHaveBeenCalledTimes(2);
 		expect(onPersonClick).toHaveBeenLastCalledWith('spouse-1');
 	});
+
+	it('renders focus-ring circles for both .card-detail-btn and .add-relative-tab controls', () => {
+		const { container } = render(TreeChart, {
+			data: sampleFamilyTree,
+			canEdit: true
+		});
+
+		const detailButtons = container.querySelectorAll('.card-detail-btn');
+		expect(detailButtons.length).toBe(6); // 5 nodes + 1 spouse
+		for (const btn of detailButtons) {
+			expect(btn.querySelector('circle.detail-focus-ring')).toBeTruthy();
+		}
+
+		const addTabs = container.querySelectorAll('.add-relative-tab');
+		expect(addTabs.length).toBe(6);
+		for (const tab of addTabs) {
+			expect(tab.querySelector('circle.plus-focus-ring')).toBeTruthy();
+		}
+	});
 });
