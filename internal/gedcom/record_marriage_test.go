@@ -186,3 +186,50 @@ func TestRoundTrip_UndatedRecordMarriageBesideDatedMarriage(t *testing.T) {
 		})
 	}
 }
+
+// A placed record MARR keeps its address and descriptor beside a later dated
+// MARR: the descriptor becomes the last marriage note, as a record birth's
+// does (#1719), and a marriage life event marked as holding the record's
+// detail holds the address, which the exporter writes back into the record's
+// MARR, so a round trip keeps each and the export is stable (#1777). A record
+// MARR with no such detail gets no extra life event.
+func TestRoundTrip_RecordMarriageKeepsItsDetail(t *testing.T) {
+	data := marriageFamilyHead +
+		"1 MARR Church wedding\n2 PLAC Boston\n2 ADDR 1 Main St\n1 MARR\n2 DATE 1850\n0 TRLR\n"
+	check := func(stage, data string) {
+		t.Helper()
+		family, marriages, _, _ := importFamily(t, data)
+		if family.MarriagePlace != "Boston" || family.MarriageDate != "" || family.MarriageNotes != "Church wedding" {
+			t.Errorf("%s: record marriage = %q, %q, notes %q; want Boston, undated, notes %q",
+				stage, family.MarriageDate, family.MarriagePlace, family.MarriageNotes, "Church wedding")
+		}
+		var detail, dated int
+		for _, e := range marriages {
+			switch {
+			case e.HoldsRecordDetail && e.Address != nil && e.Address.Line1 == "1 Main St" && e.Date == "" && e.Place == "":
+				detail++
+			case !e.HoldsRecordDetail && e.Date == "1850" && e.Address == nil:
+				dated++
+			}
+		}
+		if len(marriages) != 2 || detail != 1 || dated != 1 {
+			t.Errorf("%s: marriage events = %+v; want the record's address and the 1850 marriage", stage, marriages)
+		}
+	}
+	check("import", data)
+	first := importAndExport(t, data)
+	check("re-import", first)
+	// Compare only the MARR blocks, as the person order can differ.
+	want := marriageBlocks(first)
+	if !strings.Contains(want, "1 MARR\n2 PLAC Boston\n2 ADDR 1 Main St\n2 NOTE Church wedding\n") {
+		t.Errorf("export does not write the detail into the record's MARR:\n%s", first)
+	}
+	if got := marriageBlocks(importAndExport(t, first)); got != want {
+		t.Errorf("second export's MARR blocks differ from first:\n--- first\n%s\n--- second\n%s", want, got)
+	}
+
+	_, marriages, _, _ := importFamily(t, marriageFamilyHead+"1 MARR\n2 PLAC Boston\n1 MARR\n2 DATE 1850\n0 TRLR\n")
+	if len(marriages) != 1 || marriages[0].HoldsRecordDetail {
+		t.Errorf("marriage events without detail = %+v, want only the 1850 marriage", marriages)
+	}
+}

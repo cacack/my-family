@@ -2982,11 +2982,14 @@ func TestProjector_PersonMerged_KeepsOneRecordDetailMark(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
 		resolved map[string]any
-		wantMark string // the owner whose death event keeps the mark
+		// The owners whose birth and death events keep the mark.
+		wantBirth, wantDeath string
 	}{
-		{"death stays the survivor's", map[string]any{}, "survivor"},
-		{"death date resolves to the merged person", map[string]any{"death_date": "1900"}, "merged"},
-		{"death place resolves to the merged person", map[string]any{"death_place": "Boston"}, "merged"},
+		{"birth and death stay the survivor's", map[string]any{}, "survivor", "survivor"},
+		{"death date resolves to the merged person", map[string]any{"death_date": "1900"}, "survivor", "merged"},
+		{"death place resolves to the merged person", map[string]any{"death_place": "Boston"}, "survivor", "merged"},
+		{"birth date resolves to the merged person", map[string]any{"birth_date": "1800"}, "merged", "survivor"},
+		{"birth place resolves to the merged person", map[string]any{"birth_place": "Salem"}, "merged", "survivor"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			readStore := memory.NewReadModelStore()
@@ -2998,9 +3001,9 @@ func TestProjector_PersonMerged_KeepsOneRecordDetailMark(t *testing.T) {
 			projector.Project(ctx, domain.NewPersonCreated(survivor), 1, domain.MainBranchID)
 			projector.Project(ctx, domain.NewPersonCreated(merged), 1, domain.MainBranchID)
 
-			markedDeath := func(owner uuid.UUID, cause string) uuid.UUID {
-				ev := domain.NewLifeEvent(owner, domain.FactPersonDeath)
-				ev.Cause = cause
+			marked := func(owner uuid.UUID, factType domain.FactType) uuid.UUID {
+				ev := domain.NewLifeEvent(owner, factType)
+				ev.Cause = "Fever"
 				created := domain.NewLifeEventCreatedFromModel(ev)
 				created.HoldsRecordDetail = true
 				if err := projector.Project(ctx, created, 2, domain.MainBranchID); err != nil {
@@ -3008,16 +3011,20 @@ func TestProjector_PersonMerged_KeepsOneRecordDetailMark(t *testing.T) {
 				}
 				return ev.ID
 			}
-			ids := map[string]uuid.UUID{
-				"survivor": markedDeath(survivor.ID, "Fever"),
-				"merged":   markedDeath(merged.ID, "Typhus"),
+			owners := map[string]uuid.UUID{"survivor": survivor.ID, "merged": merged.ID}
+			ids := map[domain.FactType]map[string]uuid.UUID{}
+			for _, factType := range []domain.FactType{domain.FactPersonBirth, domain.FactPersonDeath} {
+				ids[factType] = map[string]uuid.UUID{}
+				for name, owner := range owners {
+					ids[factType][name] = marked(owner, factType)
+				}
 			}
 
 			// Projected twice: a resumed merge re-runs a PersonMerged that an
 			// earlier attempt projected in part or in full (#685), and then
 			// finds the transferred events among the survivor's.
-			event := domain.NewPersonMerged(survivor.ID, merged.ID, map[string]any{}, tc.resolved,
-				nil, nil, nil, []uuid.UUID{ids["merged"]}, nil)
+			event := domain.NewPersonMerged(survivor.ID, merged.ID, map[string]any{}, tc.resolved, nil, nil, nil,
+				[]uuid.UUID{ids[domain.FactPersonBirth]["merged"], ids[domain.FactPersonDeath]["merged"]}, nil)
 			for range 2 {
 				if err := projector.Project(ctx, event, 3, domain.MainBranchID); err != nil {
 					t.Fatalf("Project PersonMerged failed: %v", err)
@@ -3028,12 +3035,16 @@ func TestProjector_PersonMerged_KeepsOneRecordDetailMark(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ListEventsForPerson failed: %v", err)
 			}
-			if len(events) != 2 {
-				t.Fatalf("got %d events for survivor, want 2", len(events))
+			if len(events) != 4 {
+				t.Fatalf("got %d events for survivor, want 4", len(events))
+			}
+			want := map[uuid.UUID]bool{
+				ids[domain.FactPersonBirth][tc.wantBirth]: true,
+				ids[domain.FactPersonDeath][tc.wantDeath]: true,
 			}
 			for _, ev := range events {
-				if want := ev.ID == ids[tc.wantMark]; ev.HoldsRecordDetail != want {
-					t.Errorf("event %s (cause %q) HoldsRecordDetail = %v, want %v", ev.ID, ev.Cause, ev.HoldsRecordDetail, want)
+				if ev.HoldsRecordDetail != want[ev.ID] {
+					t.Errorf("%s event %s HoldsRecordDetail = %v, want %v", ev.FactType, ev.ID, ev.HoldsRecordDetail, want[ev.ID])
 				}
 			}
 		})

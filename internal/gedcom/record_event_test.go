@@ -289,3 +289,49 @@ func TestRoundTrip_UndatedRecordEventBesideDatedLifeEvent(t *testing.T) {
 		})
 	}
 }
+
+// A placed record BIRT keeps its age, cause and address beside a later dated
+// BIRT: the record holds the place, a birth life event marked as holding the
+// record's detail holds the rest, and the dated BIRT is a life event; the
+// exporter writes the detail back into the record's BIRT, so a round trip
+// keeps each and the export is stable (#1777). A record BIRT with no such
+// detail gets no extra life event.
+func TestRoundTrip_RecordBirthKeepsItsDetail(t *testing.T) {
+	data := "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME A /B/\n" +
+		"1 BIRT\n2 PLAC Boston\n2 AGE 0y\n2 CAUS Breech\n2 ADDR 1 Main St\n1 BIRT\n2 DATE 1800\n0 TRLR\n"
+	check := func(stage, data string) {
+		t.Helper()
+		person, births := importLifeEvents(t, data, domain.FactPersonBirth)
+		if person.BirthPlace != "Boston" || person.BirthDate != "" {
+			t.Errorf("%s: record birth = %q, %q; want Boston, undated", stage, person.BirthDate, person.BirthPlace)
+		}
+		var detail, dated int
+		for _, e := range births {
+			switch {
+			case e.HoldsRecordDetail && e.Age == "0y" && e.Cause == "Breech" && e.Address != nil &&
+				e.Address.Line1 == "1 Main St" && e.Date == "" && e.Place == "":
+				detail++
+			case !e.HoldsRecordDetail && e.Date == "1800" && e.Age == "" && e.Cause == "" && e.Address == nil:
+				dated++
+			}
+		}
+		if len(births) != 2 || detail != 1 || dated != 1 {
+			t.Errorf("%s: birth events = %+v; want the record's detail and the 1800 birth", stage, births)
+		}
+	}
+	check("import", data)
+	first := importAndExport(t, data)
+	if !strings.Contains(first, "1 BIRT\n2 PLAC Boston\n2 CAUS Breech\n2 AGE 0y\n2 ADDR 1 Main St\n1 BIRT\n2 DATE 1800\n") {
+		t.Errorf("export does not write the detail into the record's BIRT:\n%s", first)
+	}
+	check("re-import", first)
+	if second := importAndExport(t, first); second != first {
+		t.Errorf("second export differs from the first:\n%s\nfirst:\n%s", second, first)
+	}
+
+	_, births := importLifeEvents(t, "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME A /B/\n"+
+		"1 BIRT\n2 PLAC Boston\n1 BIRT\n2 DATE 1800\n0 TRLR\n", domain.FactPersonBirth)
+	if len(births) != 1 || births[0].HoldsRecordDetail {
+		t.Errorf("birth events without detail = %+v, want only the 1800 birth", births)
+	}
+}

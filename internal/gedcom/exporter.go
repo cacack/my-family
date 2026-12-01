@@ -1393,6 +1393,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 			birthEvent.NoteXRefs, birthEvent.InlineNotes = splitNotes(notes, noteJoin)
 			events = rest
 		}
+		events = writeRecordDetail(birthEvent, events, domain.FactPersonBirth, sourceXrefs, citationAPIDs, placed, readStore, ctx)
 		indi.Events = append(indi.Events, birthEvent)
 	}
 
@@ -1707,7 +1708,8 @@ func fieldCitations(citations []repository.CitationReadModel, events []repositor
 // "1 BIRT Y" and reads a later BIRT with notes as a birth life event
 // (recordEvent), so the exporter writes the first into the record's BIRT, and
 // the file has one birth (#1714). One with an age, cause or address stays a
-// BIRT of its own, as the importer keeps it (birthDetail).
+// BIRT of its own, as the importer keeps it (eventDetail), unless it holds the
+// record BIRT's own detail (writeRecordDetail).
 func mergeableBirthEvents(events []repository.EventReadModel) (merged, rest []repository.EventReadModel) {
 	for _, e := range events {
 		if e.FactType == domain.FactPersonBirth && !e.IsNegated && e.DateRaw == "" && e.Place == "" &&
@@ -1719,6 +1721,29 @@ func mergeableBirthEvents(events []repository.EventReadModel) (merged, rest []re
 		rest = append(rest, e)
 	}
 	return merged, rest
+}
+
+// writeRecordDetail writes into the record's BIRT or MARR (into) the age,
+// cause and address of the life event of factType marked as holding them,
+// which the importer keeps for the record's own (recordDetailEvent), with the
+// event's citations and media, and returns events without it, so the
+// record's event keeps its detail through a round trip. Like
+// mergeableDeathDetails, it takes the marked event only while it holds
+// nothing else: one that now has a date, place, notes, TYPE or descriptor
+// stays an event of its own.
+func writeRecordDetail(into *gedcom.Event, events []repository.EventReadModel, factType domain.FactType, sourceXrefs map[uuid.UUID]string, citationAPIDs map[uuid.UUID]*gedcom.AncestryAPID, placed *placedMedia, readStore repository.ReadModelStore, ctx context.Context) []repository.EventReadModel {
+	i := slices.IndexFunc(events, func(e repository.EventReadModel) bool {
+		return e.HoldsRecordDetail && e.FactType == factType && !e.IsNegated && e.DateRaw == "" && e.Place == "" &&
+			e.PlaceLat == nil && e.PlaceLong == nil && e.Notes == "" && e.TypeDetail == "" && e.Description == ""
+	})
+	if i < 0 {
+		return events
+	}
+	detail := toGedcomEvent(events[i], true, sourceXrefs, citationAPIDs, placed, readStore, ctx)
+	into.Age, into.Cause, into.Address = detail.Age, detail.Cause, detail.Address
+	into.SourceCitations = append(into.SourceCitations, detail.SourceCitations...)
+	into.Media = append(into.Media, detail.Media...)
+	return slices.Delete(slices.Clone(events), i, i+1)
 }
 
 // mergeableDeathDetails splits the person's events into the dateless,
@@ -1953,6 +1978,7 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 		marriageEvent.PlaceDetail = toGedcomPlace(f.MarriagePlace, f.MarriagePlaceLat, f.MarriagePlaceLong)
 		// Citations for marriage
 		marriageEvent.SourceCitations = toGedcomSourceCitations(fieldCitations(marriageCitations, events), sourceXrefs, citationAPIDs, placed)
+		events = writeRecordDetail(marriageEvent, events, domain.FactFamilyMarriage, sourceXrefs, citationAPIDs, placed, readStore, ctx)
 		fam.Events = append(fam.Events, marriageEvent)
 	}
 
