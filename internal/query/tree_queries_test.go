@@ -400,6 +400,80 @@ func TestTreeService_GetTree(t *testing.T) {
 		assert.Equal(t, sibChild, res.Siblings[0].Children[0].ID)
 		assert.Empty(t, res.Siblings[0].Children[0].Children)
 	})
+
+	t.Run("multiple child families align GetChildFamily and siblings with GetPedigreeEdge across backends", func(t *testing.T) {
+		for _, backend := range kinshipBackends() {
+			t.Run(backend.name, func(t *testing.T) {
+				bStore, _ := backend.open(t)
+				mkP := func(given string, gender domain.Gender) uuid.UUID {
+					id := uuid.New()
+					require.NoError(t, bStore.SavePerson(ctx, main, &repository.PersonReadModel{
+						ID:        id,
+						GivenName: given,
+						Surname:   "Test",
+						FullName:  given + " Test",
+						Gender:    gender,
+						Version:   1,
+					}))
+					return id
+				}
+
+				alden := mkP("Alden", domain.GenderMale)
+				briar := mkP("Briar", domain.GenderFemale)
+				dana := mkP("Dana", domain.GenderFemale)
+				wren := mkP("Wren", domain.GenderFemale)
+				ellis := mkP("Ellis", domain.GenderMale)
+				otherSib := mkP("Sage", domain.GenderFemale)
+
+				// Force birthID < otherID lexicographically so naive ID/insertion order
+				// would pick birthFam even though Ellis's PedigreeEdge comes from otherFam.
+				birthID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+				otherID := uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff")
+
+				require.NoError(t, bStore.SaveFamily(ctx, main, &repository.FamilyReadModel{
+					ID: birthID, Partner1ID: &alden, Partner2ID: &briar, RelationshipType: domain.RelationMarriage, Version: 1,
+				}))
+				require.NoError(t, bStore.SaveFamily(ctx, main, &repository.FamilyReadModel{
+					ID: otherID, Partner1ID: &dana, RelationshipType: domain.RelationMarriage, Version: 1,
+				}))
+
+				require.NoError(t, bStore.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{
+					FamilyID: birthID, PersonID: wren, RelationshipType: domain.ChildBiological,
+				}))
+				require.NoError(t, bStore.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{
+					FamilyID: birthID, PersonID: ellis, RelationshipType: domain.ChildBiological,
+				}))
+				require.NoError(t, bStore.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{
+					FamilyID: otherID, PersonID: ellis, RelationshipType: domain.ChildAdopted,
+				}))
+				require.NoError(t, bStore.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{
+					FamilyID: otherID, PersonID: otherSib, RelationshipType: domain.ChildAdopted,
+				}))
+
+				// Ellis's pedigree edge points to Dana (otherID), as projected when a second family links Ellis.
+				require.NoError(t, bStore.SavePedigreeEdge(ctx, main, &repository.PedigreeEdge{
+					PersonID: ellis, MotherID: &dana,
+				}))
+
+				cf, err := bStore.GetChildFamily(ctx, main, ellis)
+				require.NoError(t, err)
+				require.NotNil(t, cf)
+				assert.Equal(t, otherID, cf.ID, "GetChildFamily must match PedigreeEdge's family")
+
+				res, err := NewTreeService(bStore).GetTree(ctx, GetTreeInput{PersonID: ellis, MaxGenerations: 3})
+				require.NoError(t, err)
+				require.NotNil(t, res.Root.ChildFamilyID)
+				assert.Equal(t, otherID, *res.Root.ChildFamilyID)
+				assert.Nil(t, res.Root.Father)
+				require.NotNil(t, res.Root.Mother)
+				assert.Equal(t, dana, res.Root.Mother.ID)
+
+				// Only Sage (from otherID) is paired with Dana; Wren (from birthID) is excluded.
+				require.Len(t, res.Siblings, 1)
+				assert.Equal(t, otherSib, res.Siblings[0].ID)
+			})
+		}
+	})
 }
 
 type errAncestorReadStore struct {

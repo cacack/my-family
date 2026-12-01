@@ -625,6 +625,9 @@ type ReadModelStore interface {
 	// are NOT filtered out here — callers join against the families they list.
 	ListAllFamilyChildren(ctx context.Context, branchID domain.BranchID) ([]FamilyChildReadModel, error)
 	GetChildrenOfFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]PersonReadModel, error)
+	// GetChildFamily returns the primary family where personID is linked as a
+	// child, ordered by CompareChildFamilies so it agrees with GetPedigreeEdge
+	// whenever multiple child links exist.
 	GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*FamilyReadModel, error)
 	SaveFamilyChild(ctx context.Context, branchID domain.BranchID, child *FamilyChildReadModel) error
 	DeleteFamilyChild(ctx context.Context, branchID domain.BranchID, familyID, personID uuid.UUID) error

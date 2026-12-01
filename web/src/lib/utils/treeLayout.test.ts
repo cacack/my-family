@@ -251,4 +251,25 @@ describe('layoutFamilyTree', () => {
 		expect(sibCouple2.points![0].x).toBeGreaterThanOrEqual(sibNode.x - sibNode.width / 2);
 		expect(sibCouple2.points![0].x).toBeLessThanOrEqual(sibNode.x + sibNode.width / 2);
 	});
+
+	it('only connects focus parents to focus-row siblings sharing the same child_family_id', () => {
+		const tree: FamilyTree = {
+			root: {
+				id: 'focus-1',
+				given_name: 'Ellis',
+				child_family_id: 'fam-adopted',
+				mother: { id: 'dana', given_name: 'Dana', gender: 'female' }
+			},
+			siblings: [
+				{ id: 'same-fam-sib', given_name: 'Sage', child_family_id: 'fam-adopted' },
+				{ id: 'other-fam-sib', given_name: 'Wren', child_family_id: 'fam-birth' }
+			]
+		};
+
+		const layout = layoutFamilyTree(tree, CONFIG);
+		const parentConnectedChildIds = layout.childLinks.map((l) => l.childId);
+		expect(parentConnectedChildIds).toContain('focus-1');
+		expect(parentConnectedChildIds).toContain('same-fam-sib');
+		expect(parentConnectedChildIds).not.toContain('other-fam-sib');
+	});
 });

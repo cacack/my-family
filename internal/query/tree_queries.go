@@ -143,14 +143,14 @@ func (s *TreeService) populateAncestors(
 			if err != nil {
 				return err
 			}
-			if cf != nil {
-				id := cf.ID
-				node.ChildFamilyID = &id
-			}
 
 			edge, err := s.readStore.GetPedigreeEdge(ctx, branchID, node.ID)
 			if err != nil {
 				return err
+			}
+			if cf != nil && (edge == nil || repository.ChildFamilyMatchRank(cf, edge) <= 1) {
+				id := cf.ID
+				node.ChildFamilyID = &id
 			}
 			if edge == nil {
 				continue

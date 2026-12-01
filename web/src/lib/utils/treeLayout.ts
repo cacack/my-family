@@ -398,9 +398,14 @@ export function layoutFamilyTree(
 			.nodeSize([cardWidth + horizontalGap, verticalSpacing])
 			.separation((a, b) => (a.parent === b.parent ? 1 : config.cousinSeparation))(ancestorHierarchy);
 
-		// Center the focus person's parents over the midpoint of the focus row children (focus person + siblings)
-		const firstChildX = focusRowChildren[0].x;
-		const lastChildX = focusRowChildren[focusRowChildren.length - 1].x;
+		// Center the focus person's parents over the focus row children that belong to the same child family
+		const sharedFamilyChildren = focusRowChildren.filter(
+			(child) =>
+				child.id === treeData.root.id ||
+				child.data.child_family_id === treeData.root.child_family_id
+		);
+		const firstChildX = sharedFamilyChildren[0].x;
+		const lastChildX = sharedFamilyChildren[sharedFamilyChildren.length - 1].x;
 		const focusGroupMidX = (firstChildX + lastChildX) / 2;
 		const ancRootX = ancestorTree.x;
 
@@ -466,8 +471,8 @@ export function layoutFamilyTree(
 				dropY = placedParents[0].y + cardHeight / 2;
 			}
 
-			// For depth === 0 (the focus person), the parents connect down to the focus person AND all siblings
-			const targetChildren = d.depth === 0 ? focusRowChildren : [ancPlacedById.get(d.data.id)!];
+			// For depth === 0 (the focus person), the parents connect down only to children sharing that child family
+			const targetChildren = d.depth === 0 ? sharedFamilyChildren : [ancPlacedById.get(d.data.id)!];
 			const busY = placedParents[0].y + cardHeight / 2 + verticalGap / 2;
 
 			for (const child of targetChildren) {
