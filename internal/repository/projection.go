@@ -731,19 +731,57 @@ func (p *Projector) projectChildLinked(ctx context.Context, e domain.ChildLinked
 		return err
 	}
 
-	// Update pedigree edge for child
+	// Update pedigree edge for child. A child of several families has one
+	// edge, from the first linked family that names a parent (#1848): an
+	// edge that already names one is kept.
 	family, err := p.readStore.GetFamily(ctx, branchID, e.FamilyID)
 	if err != nil {
 		return err
 	}
 	if family != nil {
-		if err := p.savePedigreeEdgeFromFamily(ctx, branchID, e.PersonID, family); err != nil {
+		edge, err := p.readStore.GetPedigreeEdge(ctx, branchID, e.PersonID)
+		if err != nil {
 			return err
+		}
+		if edge == nil || (edge.FatherID == nil && edge.MotherID == nil) {
+			if err := p.savePedigreeEdgeFromFamily(ctx, branchID, e.PersonID, family); err != nil {
+				return err
+			}
 		}
 		return p.saveFamilyAfterChildChange(ctx, branchID, family, version, e.OccurredAt())
 	}
 
 	return nil
+}
+
+// releasePedigreeEdge re-derives the pedigree edge of a child leaving family,
+// whose child link is already gone. An edge naming a parent outside the
+// family's partners came from another family and is kept; otherwise the edge
+// is taken from another family the child is still in, or removed when there
+// is none (#1848).
+func (p *Projector) releasePedigreeEdge(ctx context.Context, branchID domain.BranchID, childID uuid.UUID, family *FamilyReadModel) error {
+	if family != nil {
+		edge, err := p.readStore.GetPedigreeEdge(ctx, branchID, childID)
+		if err != nil {
+			return err
+		}
+		isPartner := func(id *uuid.UUID) bool {
+			return id == nil ||
+				(family.Partner1ID != nil && *id == *family.Partner1ID) ||
+				(family.Partner2ID != nil && *id == *family.Partner2ID)
+		}
+		if edge != nil && (!isPartner(edge.FatherID) || !isPartner(edge.MotherID)) {
+			return nil
+		}
+	}
+	if err := p.readStore.DeletePedigreeEdge(ctx, branchID, childID); err != nil {
+		return err
+	}
+	other, err := p.readStore.GetChildFamily(ctx, branchID, childID)
+	if err != nil || other == nil {
+		return err
+	}
+	return p.savePedigreeEdgeFromFamily(ctx, branchID, childID, other)
 }
 
 // savePedigreeEdgeFromFamily writes the child's pedigree edge (father/mother)
@@ -891,13 +929,11 @@ func (p *Projector) projectChildUnlinked(ctx context.Context, e domain.ChildUnli
 		return err
 	}
 
-	// Remove pedigree edge
-	if err := p.readStore.DeletePedigreeEdge(ctx, branchID, e.PersonID); err != nil {
-		return err
-	}
-
 	family, err := p.readStore.GetFamily(ctx, branchID, e.FamilyID)
 	if err != nil {
+		return err
+	}
+	if err := p.releasePedigreeEdge(ctx, branchID, e.PersonID, family); err != nil {
 		return err
 	}
 	if family != nil {
@@ -913,11 +949,15 @@ func (p *Projector) projectFamilyDeleted(ctx context.Context, e domain.FamilyDel
 	if err != nil {
 		return err
 	}
+	family, err := p.readStore.GetFamily(ctx, branchID, e.FamilyID)
+	if err != nil {
+		return err
+	}
 	for _, child := range children {
 		if err := p.readStore.DeleteFamilyChild(ctx, branchID, e.FamilyID, child.PersonID); err != nil {
 			return err
 		}
-		if err := p.readStore.DeletePedigreeEdge(ctx, branchID, child.PersonID); err != nil {
+		if err := p.releasePedigreeEdge(ctx, branchID, child.PersonID, family); err != nil {
 			return err
 		}
 	}
