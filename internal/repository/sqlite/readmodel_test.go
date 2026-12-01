@@ -2481,6 +2481,13 @@ func TestReadModelStore_EventHoldsRecordDetail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list events: %v", err)
 	}
+	listed := make(map[uuid.UUID]bool)
+	for _, e := range events {
+		listed[e.ID] = true
+	}
+	if len(events) != 2 || !listed[marked.ID] || !listed[other.ID] {
+		t.Fatalf("listed events = %+v, want %s and %s", events, marked.ID, other.ID)
+	}
 	for _, e := range events {
 		if want := e.ID == marked.ID; e.HoldsRecordDetail != want {
 			t.Errorf("event %s HoldsRecordDetail = %v, want %v", e.Cause, e.HoldsRecordDetail, want)
