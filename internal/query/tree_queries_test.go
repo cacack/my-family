@@ -3,6 +3,8 @@ package query
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -474,6 +476,64 @@ func TestTreeService_GetTree(t *testing.T) {
 			})
 		}
 	})
+
+	t.Run("ancestor SQL statement count does not scale with tree width", func(t *testing.T) {
+		const generations = 3
+		for _, backend := range countedSQLBackends() {
+			t.Run(backend.name, func(t *testing.T) {
+				var stmtCounts []int64
+				for _, fullBinary := range []bool{false, true} {
+					bStore, counter := backend.open(t)
+					k := kinshipTree{t: t, ctx: ctx, store: bStore}
+					branch := domain.BranchID(uuid.New())
+
+					var buildAnc func(child uuid.UUID, gen int)
+					buildAnc = func(child uuid.UUID, gen int) {
+						if gen > generations+1 {
+							return
+						}
+						f := k.person(branch, fmt.Sprintf("F_%d", gen))
+						if fullBinary {
+							m := k.person(branch, fmt.Sprintf("M_%d", gen))
+							fam := k.family(branch, f, m)
+							k.child(branch, fam, f, m, child)
+							buildAnc(f, gen+1)
+							buildAnc(m, gen+1)
+						} else {
+							famID := uuid.New()
+							require.NoError(t, bStore.SaveFamily(ctx, branch, &repository.FamilyReadModel{
+								ID: famID, Partner1ID: &f, RelationshipType: domain.RelationMarriage, Version: 1,
+							}))
+							require.NoError(t, bStore.SaveFamilyChild(ctx, branch, &repository.FamilyChildReadModel{
+								FamilyID: famID, PersonID: child, RelationshipType: domain.ChildBiological,
+							}))
+							require.NoError(t, bStore.SavePedigreeEdge(ctx, branch, &repository.PedigreeEdge{
+								PersonID: child, FatherID: &f,
+							}))
+							buildAnc(f, gen+1)
+						}
+					}
+
+					focusID := k.person(branch, "Focus")
+					buildAnc(focusID, 1)
+
+					counter.reset()
+					res, err := NewTreeService(bStore).GetTree(ctx, GetTreeInput{
+						PersonID: focusID, MaxGenerations: generations, BranchID: branch,
+					})
+					require.NoError(t, err)
+					if fullBinary {
+						assert.Equal(t, 14, res.TotalAncestors) // 2 + 4 + 8
+					} else {
+						assert.Equal(t, 3, res.TotalAncestors) // 1 + 1 + 1
+					}
+					stmtCounts = append(stmtCounts, counter.count())
+				}
+				require.Len(t, stmtCounts, 2)
+				assert.Equal(t, stmtCounts[0], stmtCounts[1], "%s: ancestor SQL statement count must not grow with ancestor count per generation", backend.name)
+			})
+		}
+	})
 }
 
 type errAncestorReadStore struct {
@@ -484,23 +544,23 @@ type errAncestorReadStore struct {
 	err            error
 }
 
-func (s *errAncestorReadStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
-	if personID == s.childFamilyID {
+func (s *errAncestorReadStore) GetChildFamiliesByPersonIDs(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) (map[uuid.UUID]repository.FamilyReadModel, error) {
+	if slices.Contains(personIDs, s.childFamilyID) {
 		return nil, s.err
 	}
-	return s.ReadModelStore.GetChildFamily(ctx, branchID, personID)
+	return s.ReadModelStore.GetChildFamiliesByPersonIDs(ctx, branchID, personIDs)
 }
 
-func (s *errAncestorReadStore) GetPedigreeEdge(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.PedigreeEdge, error) {
-	if personID == s.pedigreeEdgeID {
+func (s *errAncestorReadStore) GetPedigreeEdgesByPersonIDs(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) ([]repository.PedigreeEdge, error) {
+	if slices.Contains(personIDs, s.pedigreeEdgeID) {
 		return nil, s.err
 	}
-	return s.ReadModelStore.GetPedigreeEdge(ctx, branchID, personID)
+	return s.ReadModelStore.GetPedigreeEdgesByPersonIDs(ctx, branchID, personIDs)
 }
 
-func (s *errAncestorReadStore) GetPerson(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.PersonReadModel, error) {
-	if id == s.personID {
+func (s *errAncestorReadStore) GetPersonsByIDs(ctx context.Context, branchID domain.BranchID, ids []uuid.UUID) ([]repository.PersonReadModel, error) {
+	if slices.Contains(ids, s.personID) {
 		return nil, s.err
 	}
-	return s.ReadModelStore.GetPerson(ctx, branchID, id)
+	return s.ReadModelStore.GetPersonsByIDs(ctx, branchID, ids)
 }

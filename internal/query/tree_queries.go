@@ -137,57 +137,96 @@ func (s *TreeService) populateAncestors(
 	level := []*TreeNode{root}
 
 	for generation := 0; len(level) > 0; generation++ {
-		var next []*TreeNode
+		levelIDs := make([]uuid.UUID, len(level))
+		for i, node := range level {
+			levelIDs[i] = node.ID
+		}
+
+		childFamilies, err := s.readStore.GetChildFamiliesByPersonIDs(ctx, branchID, levelIDs)
+		if err != nil {
+			return err
+		}
+
+		edges, err := s.readStore.GetPedigreeEdgesByPersonIDs(ctx, branchID, levelIDs)
+		if err != nil {
+			return err
+		}
+		edgeByID := make(map[uuid.UUID]repository.PedigreeEdge, len(edges))
+		for _, e := range edges {
+			edgeByID[e.PersonID] = e
+		}
+
 		for _, node := range level {
-			cf, err := s.readStore.GetChildFamily(ctx, branchID, node.ID)
-			if err != nil {
-				return err
+			edge, hasEdge := edgeByID[node.ID]
+			if cf, hasCF := childFamilies[node.ID]; hasCF {
+				var edgePtr *repository.PedigreeEdge
+				if hasEdge {
+					edgePtr = &edge
+				}
+				if edgePtr == nil || repository.ChildFamilyMatchRank(&cf, edgePtr) <= 1 {
+					id := cf.ID
+					node.ChildFamilyID = &id
+				}
 			}
+			if hasEdge {
+				node.HasFather = edge.FatherID != nil
+				node.HasMother = edge.MotherID != nil
+			}
+		}
 
-			edge, err := s.readStore.GetPedigreeEdge(ctx, branchID, node.ID)
-			if err != nil {
-				return err
-			}
-			if cf != nil && (edge == nil || repository.ChildFamilyMatchRank(cf, edge) <= 1) {
-				id := cf.ID
-				node.ChildFamilyID = &id
-			}
-			if edge == nil {
+		if generation >= maxGen {
+			break
+		}
+
+		type parentClaim struct {
+			child    *TreeNode
+			parentID uuid.UUID
+			isFather bool
+		}
+		var claims []parentClaim
+		var parentIDs []uuid.UUID
+		for _, node := range level {
+			edge, hasEdge := edgeByID[node.ID]
+			if !hasEdge {
 				continue
 			}
-
-			node.HasFather = edge.FatherID != nil
-			node.HasMother = edge.MotherID != nil
-
-			if generation >= maxGen {
-				continue
-			}
-
 			if edge.FatherID != nil && !visited[*edge.FatherID] {
 				visited[*edge.FatherID] = true
-				father, err := s.readStore.GetPerson(ctx, branchID, *edge.FatherID)
-				if err != nil {
-					return err
-				}
-				if father != nil {
-					fNode := newTreeNode(*father, generation+1, cutoff)
-					node.Father = fNode
-					next = append(next, fNode)
-				}
+				claims = append(claims, parentClaim{child: node, parentID: *edge.FatherID, isFather: true})
+				parentIDs = append(parentIDs, *edge.FatherID)
 			}
-
 			if edge.MotherID != nil && !visited[*edge.MotherID] {
 				visited[*edge.MotherID] = true
-				mother, err := s.readStore.GetPerson(ctx, branchID, *edge.MotherID)
-				if err != nil {
-					return err
-				}
-				if mother != nil {
-					mNode := newTreeNode(*mother, generation+1, cutoff)
-					node.Mother = mNode
-					next = append(next, mNode)
-				}
+				claims = append(claims, parentClaim{child: node, parentID: *edge.MotherID, isFather: false})
+				parentIDs = append(parentIDs, *edge.MotherID)
 			}
+		}
+		if len(parentIDs) == 0 {
+			break
+		}
+
+		parents, err := s.readStore.GetPersonsByIDs(ctx, branchID, parentIDs)
+		if err != nil {
+			return err
+		}
+		parentByID := make(map[uuid.UUID]repository.PersonReadModel, len(parents))
+		for _, p := range parents {
+			parentByID[p.ID] = p
+		}
+
+		next := make([]*TreeNode, 0, len(claims))
+		for _, c := range claims {
+			parent, ok := parentByID[c.parentID]
+			if !ok {
+				continue
+			}
+			pNode := newTreeNode(parent, generation+1, cutoff)
+			if c.isFather {
+				c.child.Father = pNode
+			} else {
+				c.child.Mother = pNode
+			}
+			next = append(next, pNode)
 		}
 		level = next
 	}

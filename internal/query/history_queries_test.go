@@ -260,6 +260,9 @@ func (m *mockReadModelStore) GetChildrenOfFamily(ctx context.Context, _ domain.B
 func (m *mockReadModelStore) GetChildFamily(ctx context.Context, _ domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
 	return nil, nil
 }
+func (m *mockReadModelStore) GetChildFamiliesByPersonIDs(ctx context.Context, _ domain.BranchID, personIDs []uuid.UUID) (map[uuid.UUID]repository.FamilyReadModel, error) {
+	return nil, nil
+}
 func (m *mockReadModelStore) SaveFamilyChild(ctx context.Context, _ domain.BranchID, child *repository.FamilyChildReadModel) error {
 	return nil
 }
