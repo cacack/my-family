@@ -208,6 +208,12 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// Every stored xref is reserved before any is generated, so a generated
 	// xref never duplicates another record's stored one.
 	var storedXrefs []string
+	for _, p := range persons {
+		storedXrefs = append(storedXrefs, p.GedcomXref)
+	}
+	for _, f := range families {
+		storedXrefs = append(storedXrefs, f.GedcomXref)
+	}
 	for _, s := range sources {
 		storedXrefs = append(storedXrefs, s.GedcomXref)
 	}
@@ -222,16 +228,19 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	}
 	xrefs := newXrefAllocator(storedXrefs)
 
-	for i, p := range persons {
-		personXrefs[p.ID] = xrefs.assign("", "I", i+1)
+	// A person or family keeps the xref it was imported under; one made in
+	// the app gets an xref derived from its ID, so adding or removing a
+	// record never renumbers another (#1849).
+	for _, p := range persons {
+		personXrefs[p.ID] = xrefs.assignStable(p.GedcomXref, "I", p.ID)
 	}
 
 	// Sort families by ID for stable output
 	sort.Slice(families, func(i, j int) bool {
 		return families[i].ID.String() < families[j].ID.String()
 	})
-	for i, f := range families {
-		familyXrefs[f.ID] = xrefs.assign("", "F", i+1)
+	for _, f := range families {
+		familyXrefs[f.ID] = xrefs.assignStable(f.GedcomXref, "F", f.ID)
 	}
 
 	// Sort sources by ID for stable output
@@ -2082,6 +2091,29 @@ func (a *xrefAllocator) assign(stored, prefix string, n int) string {
 	}
 	a.taken[xref] = true
 	return xref
+}
+
+// stableXrefHexLen is how many hex digits of a record's ID make its derived
+// xref: 48 random bits of a v4 UUID keep a chance collision negligible while
+// the xref stays within GEDCOM 5.5.1's 20-character limit.
+const stableXrefHexLen = 12
+
+// assignStable is assign for a record whose generated xref must not depend on
+// the other records: in place of a count it uses @<prefix><hex>@, the last
+// stableXrefHexLen hex digits of id in upper case (GEDCOM 7.0 xrefs allow no
+// lower case). Only if that is reserved or taken does it fall back to a count.
+func (a *xrefAllocator) assignStable(stored, prefix string, id uuid.UUID) string {
+	if gedcom.IsPointerXRef(stored) && !a.taken[stored] {
+		a.taken[stored] = true
+		return stored
+	}
+	idHex := strings.ToUpper(strings.ReplaceAll(id.String(), "-", ""))
+	hex := idHex[len(idHex)-stableXrefHexLen:]
+	if xref := "@" + prefix + hex + "@"; !a.reserved[xref] && !a.taken[xref] {
+		a.taken[xref] = true
+		return xref
+	}
+	return a.assign("", prefix, 1)
 }
 
 // pointerTargets resolves pointers to one record type (NOTE or REPO) that the

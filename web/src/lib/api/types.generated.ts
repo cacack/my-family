@@ -4334,7 +4334,7 @@ export interface components {
              * @example Tag not supported in GEDCOM 5.5.1
              */
             reason: string;
-            /** @description Ephemeral GEDCOM XREFs (e.g. "@I1@") of the records affected by this loss, assigned during export from record order. They are for display and debugging only and do NOT resolve back to entity IDs in this API. */
+            /** @description GEDCOM XREFs (e.g. "@I1@") of the records affected by this loss, as written in the export: a record keeps the xref it was imported under, and one without gets a generated xref. They are for display and debugging only and do NOT resolve back to entity IDs in this API. */
             affectedRecords?: string[];
         };
         ExportPreview: {

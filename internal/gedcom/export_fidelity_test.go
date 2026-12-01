@@ -225,7 +225,7 @@ func TestExport_GeneratedXrefsAreUnique(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := readStore.SavePerson(ctx, domain.MainBranchID, &repository.PersonReadModel{
-		ID: uuid.New(), GivenName: "Ann", Surname: "Smith", Notes: "@N2@",
+		ID: uuid.MustParse("00000000-0000-0000-0000-0000000000a1"), GivenName: "Ann", Surname: "Smith", Notes: "@N2@",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestExport_GeneratedXrefsAreUnique(t *testing.T) {
 			seen[fields[1]] = true
 		}
 	}
-	for _, want := range []string{"0 @N2@ NOTE Stored note\n", "0 @I1@ SOUR\n", "0 @I2@ INDI\n"} {
+	for _, want := range []string{"0 @N2@ NOTE Stored note\n", "0 @I1@ SOUR\n", "0 @I0000000000A1@ INDI\n"} {
 		if !strings.Contains(output, want) {
 			t.Errorf("export should contain %q; got:\n%s", want, output)
 		}
@@ -580,7 +580,7 @@ func TestExport_ChildPedigreeRoundTrips(t *testing.T) {
 		}
 	}
 	familyID := uuid.New()
-	if err := readStore.SaveFamily(ctx, domain.MainBranchID, &repository.FamilyReadModel{ID: familyID, Partner1ID: &father}); err != nil {
+	if err := readStore.SaveFamily(ctx, domain.MainBranchID, &repository.FamilyReadModel{ID: familyID, Partner1ID: &father, GedcomXref: "@F1@"}); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]domain.ChildRelationType{"Adopted": domain.ChildAdopted, "Foster": domain.ChildFoster, "Born": domain.ChildBiological}
@@ -659,8 +659,8 @@ func TestExport_SpouseFamilyLinks(t *testing.T) {
 		}
 	}
 	// Family ids are ordered so the second marriage is exported first.
-	firstMarriage := uuid.MustParse("80000000-0000-0000-0000-000000000000")
-	secondMarriage := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	firstMarriage := uuid.MustParse("80000000-0000-0000-0000-0000000000f2")
+	secondMarriage := uuid.MustParse("00000000-0000-0000-0000-0000000000f1")
 	missing := uuid.New() // a partner with no person record
 	for _, f := range []repository.FamilyReadModel{
 		{ID: firstMarriage, Partner1ID: &husband, Partner2ID: &first},
@@ -691,11 +691,12 @@ func TestExport_SpouseFamilyLinks(t *testing.T) {
 					got[indi.FullName()] = append(got[indi.FullName()], link.FamilyXRef)
 				}
 			}
-			// Families are exported in id order: @F1@ is the second marriage.
+			// Families are exported in id order, each under an xref derived
+			// from its id (#1849): the second marriage comes first.
 			want := map[string][]string{
-				"Husband /Smith/": {"@F1@", "@F2@"},
-				"Second /Smith/":  {"@F1@"},
-				"First /Smith/":   {"@F2@"},
+				"Husband /Smith/": {"@F0000000000F1@", "@F0000000000F2@"},
+				"Second /Smith/":  {"@F0000000000F1@"},
+				"First /Smith/":   {"@F0000000000F2@"},
 			}
 			if !maps.EqualFunc(got, want, slices.Equal) {
 				t.Errorf("FAMS links = %v, want %v; got:\n%s", got, want, buf.String())
