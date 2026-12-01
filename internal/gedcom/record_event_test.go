@@ -335,3 +335,31 @@ func TestRoundTrip_RecordBirthKeepsItsDetail(t *testing.T) {
 		t.Errorf("birth events without detail = %+v, want only the 1800 birth", births)
 	}
 }
+
+// A record BIRT holding only an age, cause or address, with no date, place,
+// notes or TYPE, is written as the record's BIRT, not as a "1 BIRT Y" that
+// re-import would read as a bare birth: a dateless BIRT with a note after it
+// would then become the record's birth and the detail a birth of its own.
+// Its note is written into the record's BIRT (#1714), and the export is
+// stable.
+func TestRoundTrip_DetailOnlyRecordBirthKeepsItsRole(t *testing.T) {
+	data := "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME A /B/\n" +
+		"1 BIRT\n2 AGE 0y\n2 ADDR 1 Main St\n1 BIRT\n2 NOTE Family bible\n0 TRLR\n"
+	_, births := importLifeEvents(t, data, domain.FactPersonBirth)
+	if len(births) != 2 {
+		t.Fatalf("import: birth events = %+v; want the record's detail and the noted birth", births)
+	}
+	first := importAndExport(t, data)
+	if !strings.Contains(first, "1 BIRT\n2 AGE 0y\n2 ADDR 1 Main St\n2 NOTE Family bible\n") || strings.Contains(first, "BIRT Y") {
+		t.Errorf("export does not write the detail as the record's BIRT:\n%s", first)
+	}
+	person, births := importLifeEvents(t, first, domain.FactPersonBirth)
+	if person.BirthNotes != "Family bible" || len(births) != 1 || !births[0].HoldsRecordDetail ||
+		births[0].Age != "0y" || births[0].Address == nil || births[0].Address.Line1 != "1 Main St" {
+		t.Errorf("re-import: record birth notes %q, birth events %+v; want the note on the record and its detail marked",
+			person.BirthNotes, births)
+	}
+	if second := importAndExport(t, first); second != first {
+		t.Errorf("second export differs from the first:\n%s\nfirst:\n%s", second, first)
+	}
+}

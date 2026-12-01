@@ -1367,9 +1367,12 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 	}
 
 	// Birth event. Media placed under it write the BIRT even when it holds
-	// nothing else: an empty BIRT re-imports as the record's birth again.
+	// nothing else: an empty BIRT re-imports as the record's birth again. So
+	// does the record's own age, cause or address (recordDetailIndex), which
+	// as a "1 BIRT Y" would re-import as a bare birth, losing the record role.
 	birthSlot := factSlot(p.ID, domain.FactPersonBirth, p.ID)
-	hasBirth := hasBirthField(p) || namesRecord(birthCitations, p.ID) || placed.has(birthSlot)
+	hasBirth := hasBirthField(p) || namesRecord(birthCitations, p.ID) || placed.has(birthSlot) ||
+		recordDetailIndex(events, domain.FactPersonBirth) >= 0
 	if hasBirth {
 		birthEvent := &gedcom.Event{Type: gedcom.EventBirth, EventTypeDetail: p.BirthTypeDetail, Media: placed.take(birthSlot)}
 		birthEvent.NoteXRefs, birthEvent.InlineNotes = splitNotes(p.BirthNotes, noteJoin)
@@ -1732,10 +1735,7 @@ func mergeableBirthEvents(events []repository.EventReadModel) (merged, rest []re
 // nothing else: one that now has a date, place, notes, TYPE or descriptor
 // stays an event of its own.
 func writeRecordDetail(into *gedcom.Event, events []repository.EventReadModel, factType domain.FactType, sourceXrefs map[uuid.UUID]string, citationAPIDs map[uuid.UUID]*gedcom.AncestryAPID, placed *placedMedia, readStore repository.ReadModelStore, ctx context.Context) []repository.EventReadModel {
-	i := slices.IndexFunc(events, func(e repository.EventReadModel) bool {
-		return e.HoldsRecordDetail && e.FactType == factType && !e.IsNegated && e.DateRaw == "" && e.Place == "" &&
-			e.PlaceLat == nil && e.PlaceLong == nil && e.Notes == "" && e.TypeDetail == "" && e.Description == ""
-	})
+	i := recordDetailIndex(events, factType)
 	if i < 0 {
 		return events
 	}
@@ -1744,6 +1744,16 @@ func writeRecordDetail(into *gedcom.Event, events []repository.EventReadModel, f
 	into.SourceCitations = append(into.SourceCitations, detail.SourceCitations...)
 	into.Media = append(into.Media, detail.Media...)
 	return slices.Delete(slices.Clone(events), i, i+1)
+}
+
+// recordDetailIndex returns the index in events of the life event of
+// factType marked as holding the record BIRT's or MARR's own detail that
+// writeRecordDetail writes into it, or -1.
+func recordDetailIndex(events []repository.EventReadModel, factType domain.FactType) int {
+	return slices.IndexFunc(events, func(e repository.EventReadModel) bool {
+		return e.HoldsRecordDetail && e.FactType == factType && !e.IsNegated && e.DateRaw == "" && e.Place == "" &&
+			e.PlaceLat == nil && e.PlaceLong == nil && e.Notes == "" && e.TypeDetail == "" && e.Description == ""
+	})
 }
 
 // mergeableDeathDetails splits the person's events into the dateless,
