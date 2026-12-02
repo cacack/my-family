@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Mock of milestone 14 "Home & Presentation" (https://github.com/cacack/my-family/milestone/14). Sample data only. Open this file in a browser. -->
+<title>Home &amp; Presentation Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: mock-control strip (role), then tabs for the home page, its settings panel, the research-suggestions page, the person page header area and a chart card. Settings changes show on the home page. */
+:root {
+  --bg: oklch(0.985 0.003 250); --card: oklch(1 0 0); --fg: oklch(0.18 0.01 250); --muted: oklch(0.52 0.012 250);
+  --line: oklch(0.91 0.006 250); --soft: oklch(0.965 0.006 250); --primary: oklch(0.24 0.02 250); --primary-fg: oklch(0.985 0 0);
+  --accent: oklch(0.55 0.14 245); --accent-soft: oklch(0.95 0.03 245); --warn: oklch(0.62 0.15 60); --warn-soft: oklch(0.96 0.04 75);
+  --tag: oklch(0.5 0.16 300); --tag-soft: oklch(0.95 0.035 300); --mock: oklch(0.3 0.03 250); --mock-fg: oklch(0.95 0.01 250);
+  --font: "Inter", system-ui, -apple-system, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5 }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 0 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+button, input, select, textarea { font: inherit; color: inherit }
+button { cursor: pointer }
+a { color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.mockbar { background: var(--mock); color: var(--mock-fg) }
+.mockbar .inner { max-width: 1080px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center }
+.mockbar strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .8 }
+.mockbar .lbl { font-size: 12px; opacity: .75 }
+.mockbar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px }
+.seg { display: inline-flex; border: 1px solid color-mix(in oklch, var(--mock-fg) 30%, transparent); border-radius: 6px; overflow: hidden; flex-wrap: wrap }
+.seg button { background: transparent; border: 0; padding: 4px 10px; font-size: 13px; color: var(--mock-fg) }
+.seg button[aria-pressed="true"] { background: var(--mock-fg); color: var(--mock) }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 18px 0 16px; flex-wrap: wrap }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; font-weight: 500; color: var(--muted) }
+.tabs button[aria-selected="true"] { color: var(--fg); border-color: var(--fg) }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 12px; font-size: 13px; font-weight: 500 }
+.btn:hover { background: var(--soft) }
+.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary) }
+.btn.icon { padding: 3px 8px }
+.btn:disabled { opacity: .4; cursor: default }
+.tag { font-family: var(--mono); font-size: 11px; color: var(--tag); background: var(--tag-soft); border-radius: 4px; padding: 1px 6px; white-space: nowrap; font-weight: 500; letter-spacing: 0; text-transform: none }
+body:not(.show-tags) .tag { display: none }
+.hint { font-size: 12px; color: var(--muted) }
+h1 { font-size: 28px; line-height: 1.15; margin: 0; text-wrap: balance }
+.lead { color: var(--muted); margin: 6px 0 0; max-width: 70ch }
+.lead p, .lead ul { margin: 0 0 8px }
+.urlbar { font-family: var(--mono); font-size: 12px; color: var(--muted); background: var(--soft); border-radius: 6px; padding: 4px 10px; margin-bottom: 14px; overflow-x: auto; white-space: nowrap }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0 }
+.card > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap }
+.card h2 { font-size: 15px; margin: 0; font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.home { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 18px }
+.home .full { grid-column: 1 / -1 }
+@media (max-width: 760px) { .home { grid-template-columns: 1fr } }
+.stats { display: flex; gap: 16px; flex-wrap: wrap }
+.stat { flex: 1; min-width: 120px; text-align: center; padding: 10px; background: var(--soft); border-radius: 8px }
+.stat b { display: block; font-size: 26px; font-variant-numeric: tabular-nums }
+.plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px }
+.plist li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line) }
+.plist li:last-child { border-bottom: 0 }
+.cloud { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; line-height: 1.25 }
+.cloud a { text-decoration: none; color: var(--fg) }
+.cloud a:hover { color: var(--accent); text-decoration: underline }
+.carousel { position: relative; border-radius: 8px; overflow: hidden; background: var(--soft) }
+.carousel .img { aspect-ratio: 16/9; background-size: cover; background-position: center }
+.carousel .cap { padding: 8px 10px; display: flex; justify-content: space-between; gap: 8px; align-items: center; flex-wrap: wrap }
+.carousel .nav { display: flex; gap: 6px; align-items: center }
+.chg { list-style: none; margin: 0; padding: 0; display: grid }
+.chg li { padding: 6px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; justify-content: space-between }
+.chg li:last-child { border-bottom: 0 }
+.hidden-note { border: 1px dashed var(--line); border-radius: 10px; padding: 10px 14px; color: var(--muted); font-size: 13px }
+
+/* settings */
+.set { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start }
+@media (max-width: 760px) { .set { grid-template-columns: 1fr } }
+form.f { display: grid; gap: 10px }
+form.f label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); font-weight: 500 }
+form.f input, form.f textarea, .wl select { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 14px; width: 100%; min-width: 0 }
+form.f textarea { min-height: 110px; resize: vertical }
+.wl { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px }
+.wl li { display: grid; grid-template-columns: auto 1fr auto auto; gap: 8px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card) }
+.wl li.off { opacity: .65 }
+.wl .opt { display: flex; gap: 4px; align-items: center; font-size: 12px; color: var(--muted) }
+.wl .opt input { width: 56px; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; background: var(--card) }
+.wl .name small { display: block; font-size: 11px; color: var(--muted) }
+
+/* person page */
+.phead { padding-bottom: 10px }
+.phead .sub { color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums }
+.secnav { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); display: flex; gap: 2px; overflow-x: auto; padding-block: 6px; margin-bottom: 14px }
+.secnav a { white-space: nowrap; padding: 4px 10px; border-radius: 6px; text-decoration: none; color: var(--muted); font-size: 13px; font-weight: 500 }
+.secnav a[aria-current="true"] { background: var(--accent-soft); color: var(--accent) }
+.psec { scroll-margin-top: 60px; margin-bottom: 14px }
+.psec h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 8px; font-weight: 600 }
+dl.fields { display: grid; grid-template-columns: 90px 1fr; gap: 6px 12px; margin: 0 }
+dl.fields dt { color: var(--muted) }
+dl.fields dd { margin: 0 }
+sup a { text-decoration: none; font-size: 11px; font-weight: 600; padding: 0 2px; border-radius: 3px; background: var(--accent-soft) }
+ol.cites { margin: 0; padding-left: 22px; display: grid; gap: 6px }
+ol.cites li:target, ol.cites li.flash { background: var(--warn-soft); border-radius: 4px }
+.scrollbox { max-height: 520px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 0 16px 16px; background: var(--card) }
+.filler { height: 120px; border-radius: 8px; background: var(--soft); display: grid; place-items: center; color: var(--muted); font-size: 13px }
+
+/* chart card */
+.chart { display: flex; gap: 40px; align-items: center; justify-content: center; padding: 24px; background: var(--soft); border-radius: 10px; flex-wrap: wrap }
+.pcard { position: relative; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 8px 34px 8px 12px; min-width: 180px; cursor: pointer; text-align: left }
+.pcard.root { border: 2px solid var(--accent) }
+.pcard b { display: block }
+.pcard .open { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 6px; border: 1px solid var(--line); background: var(--card); display: grid; place-items: center; color: var(--muted); text-decoration: none; font-size: 13px }
+.pcard .open:hover { color: var(--accent); border-color: var(--accent) }
+.col { display: grid; gap: 14px }
+
+details.qs { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 24px }
+details.qs summary { font-weight: 600; cursor: pointer }
+details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; max-width: 75ch }
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--primary); color: var(--primary-fg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
+</style>
+</head>
+<body>
+
+<div class="mockbar" role="region" aria-label="Mock controls">
+  <div class="inner">
+    <strong>Mock · Milestone 14 “Home &amp; Presentation”</strong>
+    <span class="lbl">Signed in as</span>
+    <div class="seg" id="seg-role">
+      <button type="button" data-v="visitor" aria-pressed="false">Visitor</button>
+      <button type="button" data-v="viewer" aria-pressed="false">Viewer</button>
+      <button type="button" data-v="editor" aria-pressed="false">Editor</button>
+      <button type="button" data-v="owner" aria-pressed="true">Owner</button>
+    </div>
+    <label><input type="checkbox" id="tags" checked> Show issue numbers</label>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-tab="home" aria-selected="true">Home page</button>
+    <button role="tab" data-tab="settings" aria-selected="false">Settings › Home page</button>
+    <button role="tab" data-tab="sugg" aria-selected="false">All research suggestions</button>
+    <button role="tab" data-tab="person" aria-selected="false">Person page</button>
+    <button role="tab" data-tab="chart" aria-selected="false">Chart cards</button>
+  </div>
+  <div id="view"></div>
+
+  <details class="qs" open>
+    <summary>Things to react to</summary>
+    <ol>
+      <li><b>Try it as the owner.</b> Open Settings › Home page, write a welcome message, turn on the surname cloud and photos, move them up, then go back to Home. Switch to Visitor to see what a stranger gets.</li>
+      <li><b>Default widgets.</b> <i>Decided:</i> start with a default set enabled, including the new surname cloud, photos and recent changes. (The issues currently say hidden by default.)</li>
+      <li><b>Welcome message format.</b> <i>Decided:</i> Markdown, for rich formatting including links. Only a safe subset renders; HTML stays plain text. (#1015 currently says plain text.)</li>
+      <li><b>One layout for everyone.</b> <i>Decided:</i> start with the owner’s layout for all readers, and keep the settings shape open so a per-user layout can be added later.</li>
+      <li><b>Widgets from milestone 39.</b> “Help wanted” and “Contact the owner” will appear in the same settings list when milestone 39 lands. They are shown greyed out here.</li>
+    </ol>
+  </details>
+</div>
+
+<script>
+(() => {
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const tag = (...n) => n.map(x => `<span class="tag">#${x}</span>`).join(' ');
+  const RANK = { visitor: 0, viewer: 1, editor: 2, owner: 3 };
+  const state = { role: 'owner', tab: 'home', msg: { title: '', body: '' }, slide: 0, suggPage: 1, sec: 'overview' };
+  const at = r => RANK[state.role] >= RANK[r];
+  const WIDGETS = {
+    stats:    { title: 'Tree at a glance', existing: true },
+    you:      { title: 'You in the tree', existing: true, need: 'viewer', note: 'only for someone who can pick a home person' },
+    research: { title: 'Research suggestions', existing: true, need: 'viewer' },
+    people:   { title: 'Recent people', existing: true, count: 5 },
+    families: { title: 'Recent families', existing: true, count: 5 },
+    actions:  { title: 'Quick actions', existing: true, need: 'editor' },
+    surnames: { title: 'Surname cloud', issue: 1017, count: 30 },
+    photos:   { title: 'Photos', issue: 1018 },
+    changes:  { title: 'Recent changes', issue: 1019, count: 10, need: 'viewer' },
+    help:     { title: 'Help wanted', future: 39 },
+    contact:  { title: 'Contact the owner', future: 39 }
+  };
+  let layout = ['stats', 'you', 'research', 'people', 'families', 'actions', 'surnames', 'photos', 'changes', 'help', 'contact'].map(id => ({ id, on: !WIDGETS[id].future, count: WIDGETS[id].count }));
+  // Small, safe Markdown subset for the welcome message: escape first, then **bold**, *italic*, [links](http/https or /path), "- " lists, blank-line paragraphs.
+  function md(src) {
+    const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\*(.+?)\*/g, '<em>$1</em>')
+      .replace(/\[([^\]]+)\]\(((?:https?:\/\/|\/)[^\s)]+)\)/g, (m, t, u) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`);
+    return src.trim().split(/\n\s*\n/).map(block => {
+      const lines = block.split('\n');
+      if (lines.every(l => /^\s*- /.test(l))) return `<ul>${lines.map(l => `<li>${inline(l.replace(/^\s*- /, ''))}</li>`).join('')}</ul>`;
+      return `<p>${lines.map(inline).join('<br>')}</p>`;
+    }).join('');
+  }
+  let draft = null;
+
+  const SURNAMES = [['Doyle', 64], ['Flynn', 31], ['Sullivan', 28], ['Burke', 19], ['Kelly', 42], ['Hurley', 9], ['Murphy', 37], ['Walsh', 14], ['Nowak', 6], ['Kowalski', 22], ['O’Brien', 11], ['Collins', 8], ['Daly', 5], ['Brennan', 7], ['Fitzgerald', 12], ['McCarthy', 25], ['Sheehan', 4], ['Crowley', 10], ['Lynch', 16], ['Barry', 6], ['Hayes', 9], ['Connolly', 5], ['Quinn', 7], ['Driscoll', 13]];
+  const photo = (hue, label) => 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue} 30% 78%)"/><stop offset="1" stop-color="hsl(${hue} 25% 45%)"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><circle cx="110" cy="80" r="22" fill="hsl(${hue} 20% 30%)"/><rect x="85" y="100" width="50" height="80" rx="20" fill="hsl(${hue} 20% 30%)"/><circle cx="200" cy="75" r="20" fill="hsl(${hue} 20% 35%)"/><rect x="178" y="93" width="44" height="87" rx="18" fill="hsl(${hue} 20% 35%)"/><rect x="0" y="0" width="320" height="180" fill="none" stroke="hsl(${hue} 30% 90%)" stroke-width="8"/><text x="12" y="170" font-family="sans-serif" font-size="11" fill="hsl(${hue} 30% 92%)">${label}</text></svg>`);
+  const PHOTOS = [
+    { t: 'Patrick and Mary Ann, about 1880', owner: 'Patrick Joseph Doyle', kind: 'person', src: photo(35, 'Lowell, c. 1880') },
+    { t: 'Wedding of Thomas Doyle and Catherine Burke, 1897', owner: 'Doyle–Burke family', kind: 'family', src: photo(200, 'St. Patrick’s, 1897') },
+    { t: 'Christmas at Lowell, 1948', owner: 'Jan Kowalski', kind: 'person', src: photo(15, 'Christmas 1948') },
+    { t: 'Passenger list, Emerald Isle, 1851', owner: 'Boston Passenger Lists', kind: 'source', src: photo(60, 'Passenger list') }
+  ];
+  const CHANGES = [['Added a burial for Patrick Joseph Doyle', '2 h ago'], ['Corrected the birth date of Mary Ann Flynn', 'yesterday'], ['Added Catherine Burke', '2 days ago'], ['Linked a census citation to Thomas Doyle', '3 days ago'], ['Merged two records for Michael Doyle', 'last week'], ['Added a photo to the Doyle–Burke family', 'last week'], ['Changed the place of Thomas Doyle’s death', '2 weeks ago'], ['Added John Flynn', '2 weeks ago'], ['Added a residence for Bridget Sullivan', '3 weeks ago'], ['Started research branch “Flynn origins”', '3 weeks ago'], ['Added Ellen Kelly', 'last month']];
+  const SUGG = Array.from({ length: 47 }, (_, i) => { const n = ['Bridget Sullivan', 'John Flynn', 'Ellen Hurley', 'Denis Doyle', 'Michael Doyle', 'Anne Doyle', 'Joseph Doyle', 'Timothy Sullivan'][i % 8]; const what = ['has no birth date', 'has no death place', 'has no parents recorded', 'has no source for the birth', 'has a birth after a child’s birth', 'may be a duplicate of another person'][i % 6]; return `${n} ${what}`; });
+
+  function widget(id, cfg) {
+    const w = WIDGETS[id]; if (w.future) return '';
+    if (w.need && !at(w.need)) return '';
+    const head = (extra = '') => `<header><h2>${esc(w.title)} ${w.issue ? tag(w.issue) : ''}</h2>${extra}</header>`;
+    switch (id) {
+      case 'stats': return `<section class="card full">${head()}<div class="stats"><div class="stat"><b>412</b>people</div><div class="stat"><b>138</b>families</div><div class="stat"><b>96</b>sources</div><div class="stat"><b>6</b>generations</div></div></section>`;
+      case 'you': return `<section class="card">${head()}<div><b>Karen Doyle</b> <span class="hint">· great-great-granddaughter of Patrick</span></div><div style="display:flex;gap:6px;margin-top:8px"><button class="btn">Your pedigree</button><button class="btn">Your descendants</button></div></section>`;
+      case 'research': return `<section class="card">${head(tag(1023))}<ul class="plist">${SUGG.slice(0, 6).map(s => `<li>${esc(s)}</li>`).join('')}</ul><p style="margin:8px 0 0"><a href="#" data-goto="sugg">View all ${SUGG.length} suggestions</a></p></section>`;
+      case 'people': return `<section class="card">${head('<a href="#">View all</a>')}<ul class="plist">${['Patrick Joseph Doyle', 'Mary Ann Flynn', 'Catherine Burke', 'Thomas Doyle', 'John Flynn', 'Ellen Kelly', 'Joseph Doyle', 'Anne Doyle'].slice(0, cfg.count).map(n => `<li><a href="#" data-goto="person">${n}</a></li>`).join('')}</ul></section>`;
+      case 'families': return `<section class="card">${head('<a href="#">View all</a>')}<ul class="plist">${['Doyle – Flynn', 'Doyle – Burke', 'Kelly – Doyle', 'Michael Doyle – Bridget Sullivan', 'Sullivan – Hurley', 'Doyle – (unknown)'].slice(0, cfg.count).map(n => `<li>${n}</li>`).join('')}</ul></section>`;
+      case 'actions': return `<section class="card">${head()}<div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn">Add person</button><button class="btn">Import GEDCOM</button><button class="btn">New research branch</button></div></section>`;
+      case 'surnames': { const top = [...SURNAMES].sort((a, b) => b[1] - a[1]).slice(0, cfg.count).sort((a, b) => a[0].localeCompare(b[0])); const max = Math.max(...top.map(s => s[1])), min = Math.min(...top.map(s => s[1]));
+        const step = c => Math.round((c - min) / Math.max(1, max - min) * 4); const sizes = [0.875, 1.05, 1.3, 1.6, 2];
+        return `<section class="card">${head()}<div class="cloud">${top.map(([s, c]) => `<a href="#" aria-label="${esc(s)}, ${c} people" style="font-size:${sizes[step(c)]}rem;font-weight:${step(c) > 2 ? 600 : 400}">${esc(s)}</a>`).join('')}</div></section>`; }
+      case 'photos': { const p = PHOTOS[state.slide % PHOTOS.length];
+        return `<section class="card">${head()}<div class="carousel" aria-roledescription="carousel"><div class="img" role="img" aria-label="${esc(p.t)}" style="background-image:url('${p.src}')"></div>
+          <div class="cap"><div><div>${esc(p.t)}</div><a href="#" class="hint">${esc(p.owner)}</a></div><div class="nav"><button class="btn icon" data-slide="-1" aria-label="Previous photo">‹</button><span class="hint" aria-live="polite">${state.slide % PHOTOS.length + 1} of ${PHOTOS.length}</span><button class="btn icon" data-slide="1" aria-label="Next photo">›</button></div></div></div>
+          <p class="hint" style="margin:6px 0 0">Advances on its own every few seconds; pauses on hover or focus; still with reduced motion. Only photos this reader may see. ${tag(1616)}</p></section>`; }
+      case 'changes': return `<section class="card">${head('<a href="#">View all</a>')}<ul class="chg">${CHANGES.slice(0, cfg.count).map(([t, w]) => `<li><a href="#">${esc(t)}</a><span class="hint">${w}</span></li>`).join('')}</ul></section>`;
+    }
+  }
+
+  function homeView() {
+    const t = state.msg.title || 'My Family', b = state.msg.title || state.msg.body ? state.msg.body : 'Self-hosted genealogy software';
+    const parts = layout.filter(l => l.on).map(l => widget(l.id, l)).filter(Boolean);
+    return `<div class="urlbar">/</div><div><h1>${esc(t)} ${tag(1015)}</h1><div class="lead">${md(b)}</div></div>
+      <div class="home">${parts.join('')}</div>
+      ${at('owner') ? `<p class="hidden-note" style="margin-top:16px">You are the owner. <a href="#" data-goto="settings">Change what this page shows</a> ${tag(1615)}</p>` : ''}`;
+  }
+
+  function settingsView() {
+    if (!at('owner')) return `<div class="urlbar">/settings</div><p class="hidden-note">Only the site owner can change the home page.</p>`;
+    draft ||= { msg: { ...state.msg }, layout: layout.map(l => ({ ...l })) };
+    const rows = draft.layout.map((l, i) => { const w = WIDGETS[l.id]; const fut = !!w.future;
+      return `<li class="${l.on ? '' : 'off'}"><input type="checkbox" data-on="${i}" ${l.on ? 'checked' : ''} ${fut ? 'disabled' : ''} aria-label="Show ${esc(w.title)}">
+        <span class="name">${esc(w.title)} ${w.issue ? tag(w.issue) : ''}<small>${fut ? `arrives with milestone ${w.future}` : w.existing ? 'on the page today' : 'new, on by default'}${w.need ? ` · ${w.need === 'editor' ? 'editors only' : 'not for visitors'}` : ''}</small></span>
+        ${l.count != null ? `<label class="opt">Show <input type="number" min="1" max="${l.id === 'surnames' ? 50 : 20}" value="${l.count}" data-count="${i}" aria-label="How many in ${esc(w.title)}"></label>` : '<span></span>'}
+        <span style="display:flex;gap:2px"><button class="btn icon" data-mv="${i}" data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(w.title)} up">↑</button><button class="btn icon" data-mv="${i}" data-d="1" ${i === draft.layout.length - 1 ? 'disabled' : ''} aria-label="Move ${esc(w.title)} down">↓</button></span></li>`; }).join('');
+    return `<div class="urlbar">/settings#home-page</div><div class="set">
+      <section class="card"><header><h2>Welcome message ${tag(1015)}</h2></header><form class="f" id="msg-form">
+        <label>Title<input id="m-title" maxlength="100" placeholder="My Family" value="${esc(draft.msg.title)}"></label>
+        <label>Message<textarea id="m-body" maxlength="5000" placeholder="Welcome! This site collects the **Doyle** and **Flynn** families of Cork and Lowell.&#10;&#10;- Start with [Patrick Doyle](/persons/patrick)&#10;- Browse the [Doyle surname](/browse/surnames/Doyle)">${esc(draft.msg.body)}</textarea></label>
+        <p class="hint" style="margin:0">Markdown: **bold**, *italic*, [a link](https://…) or [a page](/browse/surnames/Doyle), and lines starting with “- ” for a list. Anything else, including HTML, shows as plain text. Leave both empty to show the default.</p></form></section>
+      <section class="card"><header><h2>Widgets ${tag(1615, 1016)}</h2></header><ul class="wl">${rows}</ul>
+        <p class="hint" style="margin:10px 0 0">Applies to everyone who opens the site. Widgets a reader may not see are skipped for them.</p></section>
+      <div style="grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end"><button class="btn" data-act="reset">Discard changes</button><button class="btn primary" data-act="save">Save home page</button></div></div>`;
+  }
+
+  function suggView() {
+    const per = 20, pages = Math.ceil(SUGG.length / per); state.suggPage = Math.min(Math.max(1, state.suggPage), pages);
+    const s = (state.suggPage - 1) * per;
+    return `<div class="urlbar">/research-suggestions?page=${state.suggPage}</div><h1 style="font-size:22px">Research suggestions ${tag(1023)}</h1><p class="hint">Computed from the mainline. ${SUGG.length} suggestions.</p>
+      <section class="card" style="margin-top:10px"><ol start="${s + 1}" style="margin:0;padding-left:28px;display:grid;gap:4px">${SUGG.slice(s, s + per).map(x => `<li>${esc(x)}</li>`).join('')}</ol>
+      <div style="display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:12px"><button class="btn" data-pg="-1" ${state.suggPage === 1 ? 'disabled' : ''}>Previous</button><span class="hint">Page ${state.suggPage} of ${pages}</span><button class="btn" data-pg="1" ${state.suggPage === pages ? 'disabled' : ''}>Next</button></div></section>`;
+  }
+
+  function personView() {
+    const SECS = [['overview', 'Overview'], ['families', 'Families'], ['parents', 'Parents'], ['media', 'Media'], ['citations', 'Citations'], ['evidence', 'Evidence'], ['names', 'Names'], ...(at('viewer') ? [['history', 'History']] : [])];
+    return `<div class="urlbar">/persons/7f3c2a10…#${state.sec}</div>
+      <div class="phead"><h1>Patrick Joseph Doyle</h1><div class="sub">Male · 1838–1901 (aged about 63) ${tag(1027)}</div></div>
+      <div class="scrollbox" id="pscroll">
+        <nav class="secnav" aria-label="Sections">${SECS.map(([k, l]) => `<a href="#" data-sec="${k}" ${state.sec === k ? 'aria-current="true"' : ''}>${l}</a>`).join('')} <span style="margin-left:auto;align-self:center">${tag(1028)}</span></nav>
+        <section class="psec" id="s-overview"><h2>Birth</h2><dl class="fields"><dt>Date</dt><dd>about 1838 <sup><a href="#" data-cite="1" aria-label="Citation 1: Passenger list, Emerald Isle, 1851">1</a></sup></dd><dt>Place</dt><dd>Skibbereen, County Cork, Ireland</dd></dl>
+          <h2 style="margin-top:14px">Death</h2><dl class="fields"><dt>Date</dt><dd>14 Mar 1901 <sup><a href="#" data-cite="2" aria-label="Citation 2: Massachusetts death register">2</a></sup><sup><a href="#" data-cite="3" aria-label="Citation 3: Lowell Sun obituary">3</a></sup></dd><dt>Place</dt><dd>Lowell, Massachusetts, USA</dd></dl>
+          <p class="hint">Numbers mark which facts have sources. ${tag(1029)}</p></section>
+        ${SECS.slice(1).map(([k, l]) => k === 'citations'
+          ? `<section class="psec" id="s-citations"><h2>Citations</h2><ol class="cites"><li id="c1">Passenger list, <i>Emerald Isle</i>, Boston, 12 May 1851 — birth</li><li id="c2">Massachusetts death register, 1901, vol. 514 p. 233 — death</li><li id="c3">Lowell Sun, 16 Mar 1901, obituary — death</li><li id="c4">1860 US Census, Lowell Ward 4 — residence</li></ol></section>`
+          : `<section class="psec" id="s-${k}"><h2>${l}</h2><div class="filler">${l} section as today</div></section>`).join('')}
+      </div>`;
+  }
+
+  function chartView() {
+    const c = (n, y, root) => `<div class="pcard ${root ? 'root' : ''}" tabindex="0" role="button" aria-label="Re-centre on ${n}"><b>${n}</b><span class="hint">${y}</span><a class="open" href="#" data-open="${n}" aria-label="Open ${n}'s page" title="Open page">↗</a></div>`;
+    return `<div class="urlbar">/pedigree/thomas</div><h1 style="font-size:22px">Pedigree ${tag(1024)}</h1>
+      <div class="chart" style="margin-top:12px"><div class="col">${c('Thomas Doyle', '1872–1933', true)}</div><div class="col">${c('Patrick Joseph Doyle', '1838–1901')}${c('Mary Ann Flynn', '1840–1915')}</div></div>
+      <p class="hint">Click a card to re-centre the chart. Use ↗ to open the person’s page.</p>`;
+  }
+
+  function render() {
+    document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
+    document.getElementById('view').innerHTML = { home: homeView, settings: settingsView, sugg: suggView, person: personView, chart: chartView }[state.tab]();
+  }
+  function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+
+  document.addEventListener('click', ev => {
+    const a = ev.target.closest('a');
+    if (a) { ev.preventDefault();
+      if (a.dataset.goto) { state.tab = a.dataset.goto; render(); return; }
+      if (a.dataset.open) { ev.stopPropagation(); toast(`Opens ${a.dataset.open}’s page`); return; }
+      if (a.dataset.sec) { state.sec = a.dataset.sec; const box = document.getElementById('pscroll'), el = document.getElementById('s-' + a.dataset.sec); box.scrollTo({ top: el.offsetTop - 50, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); setCurrent(); return; }
+      if (a.dataset.cite) { const box = document.getElementById('pscroll'), li = document.getElementById('c' + a.dataset.cite); box.scrollTo({ top: document.getElementById('s-citations').offsetTop - 50 }); li.classList.add('flash'); li.tabIndex = -1; li.focus(); setTimeout(() => li.classList.remove('flash'), 1600); return; }
+      return; }
+    const card = ev.target.closest('.pcard'); if (card) { toast('Re-centres the chart'); return; }
+    const t = ev.target.closest('button'); if (!t) return;
+    const seg = t.closest('.seg');
+    if (seg) { [...seg.children].forEach(b => b.setAttribute('aria-pressed', b === t)); state.role = t.dataset.v; draft = null; render(); return; }
+    if (t.dataset.tab) { state.tab = t.dataset.tab; render(); return; }
+    if (t.dataset.slide) { state.slide = (state.slide + +t.dataset.slide + PHOTOS.length) % PHOTOS.length; render(); return; }
+    if (t.dataset.pg) { state.suggPage += +t.dataset.pg; render(); return; }
+    if (t.dataset.mv) { const i = +t.dataset.mv, j = i + +t.dataset.d; [draft.layout[i], draft.layout[j]] = [draft.layout[j], draft.layout[i]]; render(); document.querySelector(`[data-mv="${j}"][data-d="${t.dataset.d}"]`)?.focus(); return; }
+    if (t.dataset.act === 'save') { state.msg = { ...draft.msg }; layout = draft.layout.map(l => ({ ...l })); draft = null; toast('Home page saved'); state.tab = 'home'; render(); }
+    if (t.dataset.act === 'reset') { draft = null; render(); }
+  });
+  document.addEventListener('input', ev => {
+    if (!draft) return;
+    if (ev.target.id === 'm-title') draft.msg.title = ev.target.value;
+    if (ev.target.id === 'm-body') draft.msg.body = ev.target.value;
+    if (ev.target.dataset.count) draft.layout[+ev.target.dataset.count].count = Math.max(1, Math.min(50, +ev.target.value || 1));
+  });
+  document.addEventListener('change', ev => {
+    if (ev.target.dataset.on) { draft.layout[+ev.target.dataset.on].on = ev.target.checked; render(); }
+    if (ev.target.id === 'tags') document.body.classList.toggle('show-tags', ev.target.checked);
+  });
+  function setCurrent() { document.querySelectorAll('.secnav a').forEach(x => x.toggleAttribute('aria-current', x.dataset.sec === state.sec)); document.querySelector('.urlbar').textContent = `/persons/7f3c2a10…#${state.sec}`; }
+  document.addEventListener('scroll', ev => {
+    if (ev.target.id !== 'pscroll') return;
+    const box = ev.target; let cur = 'overview';
+    box.querySelectorAll('.psec').forEach(s => { if (s.offsetTop - 70 <= box.scrollTop) cur = s.id.slice(2); });
+    if (cur !== state.sec) { state.sec = cur; setCurrent(); }
+  }, true);
+  // carousel autoplay (paused on hover/focus or reduced motion)
+  let paused = false;
+  document.addEventListener('pointerover', e => { paused = !!e.target.closest('.carousel'); });
+  setInterval(() => { try { if (matchMedia('(prefers-reduced-motion: reduce)').matches) return; } catch (e) {}
+    if (paused || state.tab !== 'home' || !document.querySelector('.carousel') || document.activeElement?.closest?.('.carousel')) return;
+    state.slide = (state.slide + 1) % PHOTOS.length; render(); }, 5000);
+  document.body.classList.add('show-tags');
+  render();
+})();
+</script>
+</body>
+</html>
