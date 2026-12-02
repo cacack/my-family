@@ -3833,6 +3833,49 @@ func TestProjector_LDSOrdinanceUpdated(t *testing.T) {
 	}
 }
 
+func TestProjector_LDSOrdinanceUpdated_StatusChangeClearsStatusDate(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+
+	person := domain.NewPerson("John", "Doe")
+	projector.Project(ctx, domain.NewPersonCreated(person), 1, domain.MainBranchID)
+
+	ordinance := domain.NewLDSOrdinance(domain.LDSBaptism)
+	ordinance.SetPersonID(person.ID)
+	ordinance.Status = "BIC"
+	ordinance.StatusDate = "1 JAN 1950"
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceCreated(ordinance), 1, domain.MainBranchID); err != nil {
+		t.Fatalf("Project create failed: %v", err)
+	}
+
+	get := func() *repository.LDSOrdinanceReadModel {
+		t.Helper()
+		rm, err := readStore.GetLDSOrdinance(ctx, ordinance.ID)
+		if err != nil {
+			t.Fatalf("GetLDSOrdinance failed: %v", err)
+		}
+		return rm
+	}
+
+	// An edit that leaves the status alone keeps its date.
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceUpdated(ordinance.ID, map[string]any{"temple": "SLAKE", "status": "BIC"}), 2, domain.MainBranchID); err != nil {
+		t.Fatalf("Project update failed: %v", err)
+	}
+	if got := get().StatusDate; got != "1 JAN 1950" {
+		t.Errorf("StatusDate after unchanged status = %q, want %q", got, "1 JAN 1950")
+	}
+
+	// A new status drops the date that belonged to the old one.
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceUpdated(ordinance.ID, map[string]any{"status": "COMPLETED"}), 3, domain.MainBranchID); err != nil {
+		t.Fatalf("Project update failed: %v", err)
+	}
+	rm := get()
+	if rm.Status != "COMPLETED" || rm.StatusDate != "" {
+		t.Errorf("Status, StatusDate = %q, %q; want %q, \"\"", rm.Status, rm.StatusDate, "COMPLETED")
+	}
+}
+
 func TestProjector_LDSOrdinanceUpdated_NonExistent(t *testing.T) {
 	readStore := memory.NewReadModelStore()
 	projector := repository.NewProjector(readStore, nil)

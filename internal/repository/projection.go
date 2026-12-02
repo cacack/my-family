@@ -2987,6 +2987,10 @@ func (p *Projector) projectLDSOrdinanceUpdated(ctx context.Context, e domain.LDS
 			}
 		case "status":
 			if v, ok := value.(string); ok {
+				// STAT.DATE dates the status it came with, so a new status drops it.
+				if v != ordinance.Status {
+					ordinance.StatusDate = ""
+				}
 				ordinance.Status = v
 			}
 		default:
