@@ -257,6 +257,9 @@ func (m *mockReadModelStore) ListAllFamilyChildren(ctx context.Context, _ domain
 func (m *mockReadModelStore) GetChildrenOfFamily(ctx context.Context, _ domain.BranchID, familyID uuid.UUID) ([]repository.PersonReadModel, error) {
 	return nil, nil
 }
+func (m *mockReadModelStore) GetChildFamilies(ctx context.Context, _ domain.BranchID, personID uuid.UUID) ([]repository.FamilyReadModel, error) {
+	return nil, nil
+}
 func (m *mockReadModelStore) GetChildFamily(ctx context.Context, _ domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
 	return nil, nil
 }
@@ -431,6 +434,12 @@ func (m *mockReadModelStore) ListPlaceAliases(ctx context.Context) ([]repository
 	return nil, nil
 }
 func (m *mockReadModelStore) ReplacePlaceAliases(ctx context.Context, _ []repository.PlaceAliasReadModel) error {
+	return nil
+}
+func (m *mockReadModelStore) ListGedcomSchemaTags(ctx context.Context) (map[string]string, error) {
+	return nil, nil
+}
+func (m *mockReadModelStore) SaveGedcomSchemaTags(ctx context.Context, _ map[string]string) error {
 	return nil
 }
 func (m *mockReadModelStore) ListPlaceDismissals(ctx context.Context) ([]repository.PlaceDismissalReadModel, error) {

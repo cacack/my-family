@@ -637,6 +637,9 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		if e.QuotedText != "" {
 			state["quoted_text"] = e.QuotedText
 		}
+		if e.EntryDate != "" {
+			state["entry_date"] = e.EntryDate
+		}
 		if e.Analysis != "" {
 			state["analysis"] = e.Analysis
 		}

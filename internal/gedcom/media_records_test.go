@@ -262,8 +262,8 @@ func mediaExportStore(t *testing.T) *memory.ReadModelStore {
 	ctx := context.Background()
 	rs := memory.NewReadModelStore()
 	now := time.Now()
-	person := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Ann", Surname: "Lee", Version: 1, UpdatedAt: now}
-	family := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &person.ID, RelationshipType: domain.RelationMarriage, Version: 1, UpdatedAt: now}
+	person := &repository.PersonReadModel{ID: uuid.New(), GedcomXref: "@I1@", GivenName: "Ann", Surname: "Lee", Version: 1, UpdatedAt: now}
+	family := &repository.FamilyReadModel{ID: uuid.New(), GedcomXref: "@F1@", Partner1ID: &person.ID, RelationshipType: domain.RelationMarriage, Version: 1, UpdatedAt: now}
 	if err := rs.SavePerson(ctx, domain.MainBranchID, person); err != nil {
 		t.Fatalf("SavePerson: %v", err)
 	}
@@ -469,8 +469,8 @@ func TestExport_MediaGroupLinkedOncePerOwner(t *testing.T) {
 	rs := memory.NewReadModelStore()
 	now := time.Now()
 	group := uuid.New()
-	survivor := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Ann", Surname: "Lee", Version: 1, UpdatedAt: now}
-	other := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Bob", Surname: "Lee", Version: 1, UpdatedAt: now}
+	survivor := &repository.PersonReadModel{ID: uuid.New(), GedcomXref: "@I1@", GivenName: "Ann", Surname: "Lee", Version: 1, UpdatedAt: now}
+	other := &repository.PersonReadModel{ID: uuid.New(), GedcomXref: "@I2@", GivenName: "Bob", Surname: "Lee", Version: 1, UpdatedAt: now}
 	for _, p := range []*repository.PersonReadModel{survivor, other} {
 		if err := rs.SavePerson(ctx, domain.MainBranchID, p); err != nil {
 			t.Fatalf("SavePerson: %v", err)
@@ -655,11 +655,11 @@ func TestExport_PlacedMediaFallsBackToRecord(t *testing.T) {
 	ctx := context.Background()
 	rs := memory.NewReadModelStore()
 	now := time.Now()
-	person := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Ann", Surname: "Lee", Version: 1, UpdatedAt: now}
+	person := &repository.PersonReadModel{ID: uuid.New(), GedcomXref: "@I1@", GivenName: "Ann", Surname: "Lee", Version: 1, UpdatedAt: now}
 	if err := rs.SavePerson(ctx, domain.MainBranchID, person); err != nil {
 		t.Fatalf("SavePerson: %v", err)
 	}
-	family := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &person.ID, RelationshipType: domain.RelationPartnership, Version: 1, UpdatedAt: now}
+	family := &repository.FamilyReadModel{ID: uuid.New(), GedcomXref: "@F1@", Partner1ID: &person.ID, RelationshipType: domain.RelationPartnership, Version: 1, UpdatedAt: now}
 	if err := rs.SaveFamily(ctx, domain.MainBranchID, family); err != nil {
 		t.Fatalf("SaveFamily: %v", err)
 	}
@@ -817,7 +817,7 @@ func TestExport_MediaCropTitleAndDescriptionRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	rs := memory.NewReadModelStore()
 	now := time.Now()
-	person := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Ann", Surname: "Lee", Version: 1, UpdatedAt: now}
+	person := &repository.PersonReadModel{ID: uuid.New(), GedcomXref: "@I1@", GivenName: "Ann", Surname: "Lee", Version: 1, UpdatedAt: now}
 	if err := rs.SavePerson(ctx, domain.MainBranchID, person); err != nil {
 		t.Fatalf("SavePerson: %v", err)
 	}

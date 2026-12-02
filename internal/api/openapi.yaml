@@ -5419,7 +5419,8 @@ paths:
             `version`, or `NOTE_IN_USE` when records still point to the note.
             A `NOTE_IN_USE` body lists them in `details.references`: an array
             of `{type, id}`, where `type` is one of `person`, `name`, `family`,
-            `event`, `attribute`, `source`, `repository` or `association`.
+            `event`, `attribute`, `citation`, `source`, `repository` or
+            `association`.
             Nothing was recorded.
           content:
             application/json:
@@ -8660,9 +8661,10 @@ components:
           items:
             type: string
           description: >-
-            Ephemeral GEDCOM XREFs (e.g. "@I1@") of the records affected by this
-            loss, assigned during export from record order. They are for display
-            and debugging only and do NOT resolve back to entity IDs in this API.
+            GEDCOM XREFs (e.g. "@I1@") of the records affected by this loss, as
+            written in the export: a record keeps the xref it was imported under,
+            and one without gets a generated xref. They are for display and
+            debugging only and do NOT resolve back to entity IDs in this API.
 
     ExportPreview:
       type: object
@@ -9064,6 +9066,14 @@ components:
             /persons and GET /persons/{id} when death_place names a place.
         notes:
           type: string
+          description: The notes as one text, each separated from the next by a blank line.
+        note_items:
+          type: array
+          description: >-
+            The person's notes, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
         birth_notes:
           type: string
           description: >-
@@ -9332,6 +9342,34 @@ components:
                 Read-only: populated from GEDCOM import; there is no direct-write endpoint.
               items:
                 $ref: '#/components/schemas/ExternalLink'
+            reference_numbers:
+              type: array
+              description: >-
+                The record's GEDCOM user reference numbers (REFN), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                $ref: '#/components/schemas/ReferenceNumber'
+            uids:
+              type: array
+              description: >-
+                The record's GEDCOM unique identifiers (UID), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                type: string
+                example: bbcc0025-34cb-4542-8cfb-45ba201c9c2c
+
+    ReferenceNumber:
+      type: object
+      required: [value]
+      description: A user reference number (GEDCOM REFN) the record was given by the program or researcher that made the file.
+      properties:
+        value:
+          type: string
+          example: "12345"
+        type:
+          type: string
+          description: The free-text kind of number (the REFN's TYPE), when the file gives one.
+          example: Record number
 
     ExternalLink:
       type: object
@@ -9478,10 +9516,24 @@ components:
           description: The marriage event's GEDCOM TYPE (e.g. "Civil"); omitted when it has none
         marriage_notes:
           type: string
-          description: NOTEs recorded on the marriage event; omitted when it has none
+          description: NOTEs recorded on the marriage event as one text, each separated from the next by a blank line; omitted when it has none
         notes:
           type: string
-          description: The family record's own NOTEs; omitted when it has none
+          description: The family record's own NOTEs as one text, each separated from the next by a blank line; omitted when it has none
+        marriage_note_items:
+          type: array
+          description: >-
+            The NOTEs recorded on the marriage event, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
+        note_items:
+          type: array
+          description: >-
+            The family record's own NOTEs, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
         private:
           type: boolean
           description: >-
@@ -9637,6 +9689,21 @@ components:
                 Read-only: populated from GEDCOM import; there is no direct-write endpoint.
               items:
                 $ref: '#/components/schemas/ExternalLink'
+            reference_numbers:
+              type: array
+              description: >-
+                The record's GEDCOM user reference numbers (REFN), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                $ref: '#/components/schemas/ReferenceNumber'
+            uids:
+              type: array
+              description: >-
+                The record's GEDCOM unique identifiers (UID), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                type: string
+                example: bbcc0025-34cb-4542-8cfb-45ba201c9c2c
 
     FamilySummary:
       type: object
@@ -10250,7 +10317,7 @@ components:
 
     ImportResult:
       type: object
-      required: [success, persons_imported, families_imported, media_imported]
+      required: [success, persons_imported, families_imported, media_imported, not_kept]
       properties:
         success:
           type: boolean
@@ -10261,6 +10328,16 @@ components:
         media_imported:
           type: integer
           description: Media items created. A GEDCOM OBJE record linked from several owners creates one item per owner.
+        not_kept:
+          type: array
+          description: >-
+            The structures of the file the import did not keep, one entry per
+            tag path, sorted by path: the lines an export of what the import
+            stored does not write back. Empty when every line was kept. HEAD
+            and TRLR, which describe the file, and CONT and CONC lines, which
+            continue a value, are not counted.
+          items:
+            $ref: '#/components/schemas/ImportNotKept'
         warnings:
           type: array
           items:
@@ -10269,6 +10346,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ImportError'
+
+    ImportNotKept:
+      type: object
+      required: [path, count]
+      properties:
+        path:
+          type: string
+          description: The record type and the tags under it, such as INDI.SEX.SOUR.PAGE.
+          example: INDI.SEX.SOUR.PAGE
+        count:
+          type: integer
+          description: How many of the file's lines at this path were not kept.
 
     ImportWarning:
       type: object
@@ -11315,6 +11404,14 @@ components:
           type: string
         notes:
           type: string
+          description: The notes as one text, each separated from the next by a blank line.
+        note_items:
+          type: array
+          description: >-
+            The notes on this source, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
         citation_count:
           type: integer
           description: Number of citations referencing this source
@@ -11483,7 +11580,16 @@ components:
           type: boolean
         notes:
           type: string
-          description: Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
+          description: >-
+            Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a
+            blank line. NOTE pointers are kept as their xref.
+        note_items:
+          type: array
+          description: >-
+            The notes on this name, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
 
     PersonNameCreate:
       description: >-
@@ -11771,9 +11877,16 @@ components:
         quoted_text:
           type: string
           description: Exact text quoted from the source
+        entry_date:
+          type: string
+          description: >-
+            When the cited entry was recorded in the source (GEDCOM DATA.DATE),
+            as written
         analysis:
           type: string
-          description: Researcher's analysis of the citation
+          description: >-
+            Researcher's analysis of the citation; GEDCOM import and export
+            carry it as the citation's NOTE
         template_id:
           type: string
           description: Evidence Explained citation template ID
@@ -11831,6 +11944,9 @@ components:
           $ref: '#/components/schemas/EvidenceType'
         quoted_text:
           type: string
+        entry_date:
+          type: string
+          description: When the cited entry was recorded in the source, as written
         analysis:
           type: string
         template_id:
@@ -11872,6 +11988,9 @@ components:
             - $ref: '#/components/schemas/EvidenceType'
           nullable: true
         quoted_text:
+          nullable: true
+          type: string
+        entry_date:
           nullable: true
           type: string
         analysis:

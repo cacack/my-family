@@ -194,6 +194,7 @@ type ReadModelStore struct {
 	placeDismissals       map[repository.PlaceDismissalReadModel]struct{}       // main-only (#1741, PL-005)
 	placeForms            map[uuid.UUID][]repository.PlaceFormReadModel         // main-only (ADR-009 §8, PL-005)
 	placeExternalIDs      map[uuid.UUID][]repository.PlaceExternalIDReadModel   // main-only (ADR-009 §8, PL-005)
+	gedcomSchemaTags      map[string]string                                     // main-only (#1852)
 	projectionFailures    []repository.ProjectionFailure                        // #845
 	rebuildState          []byte                                                // #845; outlives ResetReadModel
 	schemaVersion         int                                                   // #680; outlives ResetReadModel
@@ -239,6 +240,7 @@ func (s *ReadModelStore) clear() {
 	s.placeDismissals = make(map[repository.PlaceDismissalReadModel]struct{})
 	s.placeForms = make(map[uuid.UUID][]repository.PlaceFormReadModel)
 	s.placeExternalIDs = make(map[uuid.UUID][]repository.PlaceExternalIDReadModel)
+	s.gedcomSchemaTags = make(map[string]string)
 	s.projectionFailures = nil
 }
 
@@ -1109,6 +1111,32 @@ func (s *ReadModelStore) GetChildrenOfFamily(ctx context.Context, branchID domai
 		if p, ok := resolveRow(s.persons, branchID, child.PersonID); ok && p != nil {
 			result = append(result, *p)
 		}
+	}
+	return result, nil
+}
+
+// GetChildFamilies returns every family the person is a child of, ordered by
+// family id, resolving the branch overlay.
+func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.FamilyReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var result []repository.FamilyReadModel
+	for familyID, children := range resolveAllBuckets(s.familyChildren, branchID) {
+		for _, child := range children {
+			if child.PersonID == personID {
+				if f, ok := resolveRow(s.families, branchID, familyID); ok && f != nil {
+					result = append(result, *f)
+				}
+				break
+			}
+		}
+	}
+	slices.SortFunc(result, func(a, b repository.FamilyReadModel) int {
+		return bytes.Compare(a.ID[:], b.ID[:])
+	})
+	if err := repository.ResolveFamilyNames(ctx, s.personsByIDsLocked, branchID, result); err != nil {
+		return nil, err
 	}
 	return result, nil
 }
@@ -2568,6 +2596,22 @@ func (s *ReadModelStore) SavePlaceDismissal(ctx context.Context, d repository.Pl
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.placeDismissals[d] = struct{}{}
+	return nil
+}
+
+// ListGedcomSchemaTags returns every row of gedcom_schema_tags, as a URI by
+// tag (main-only, #1852).
+func (s *ReadModelStore) ListGedcomSchemaTags(ctx context.Context) (map[string]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return maps.Clone(s.gedcomSchemaTags), nil
+}
+
+// SaveGedcomSchemaTags upserts each tag's URI (main-only, #1852).
+func (s *ReadModelStore) SaveGedcomSchemaTags(ctx context.Context, tags map[string]string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	maps.Copy(s.gedcomSchemaTags, tags)
 	return nil
 }
 

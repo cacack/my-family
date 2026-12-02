@@ -75,7 +75,7 @@ const (
 		SELECT person_id, ` + familySelectCols + ` FROM (
 			SELECT fc.person_id, f.id, f.partner1_id, f.partner2_id,
 				   f.relationship_type, f.marriage_date_raw, f.marriage_date_sort, f.marriage_place,
-				   f.marriage_place_lat, f.marriage_place_long, f.marriage_place_origin, f.marriage_notes, f.marriage_type_detail, f.notes, f.restriction,
+				   f.marriage_place_lat, f.marriage_place_long, f.marriage_place_origin, f.marriage_notes, f.marriage_type_detail, f.notes, f.restriction, f.gedcom_xref, f.reference_numbers, f.uids, f.gedcom_extensions,
 				   f.child_count, f.version, f.updated_at,
 				   ROW_NUMBER() OVER (
 					   PARTITION BY fc.person_id

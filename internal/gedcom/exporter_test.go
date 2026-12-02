@@ -462,6 +462,11 @@ func TestExport_SourcePublishDate(t *testing.T) {
 		{"date only", "", "ABT 1901", "1 PUBL ABT 1901\n"},
 		{"publisher only", "County Archive", "", "1 PUBL County Archive\n"},
 		{"publisher already ends with date", "London, 1900", "1900", "1 PUBL London, 1900\n"},
+		{"date inside the publisher's last part", "Suite 1901", "1901", "1 PUBL Suite 1901, 1901\n"},
+		{"publisher ends with date in another case", "London, abt 1900", "ABT 1900", "1 PUBL London, abt 1900\n"},
+		{"publisher ends with date after a colon", "Provo: 1901", "1901", "1 PUBL Provo: 1901\n"},
+		{"publisher ends with date after a bare comma", "London,1900", "1900", "1 PUBL London,1900\n"},
+		{"publisher is the date", "1901", "1901", "1 PUBL 1901\n"},
 		{"neither", "", "", ""},
 	}
 	for _, tt := range tests {

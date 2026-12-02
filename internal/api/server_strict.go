@@ -788,6 +788,9 @@ func (ss *StrictServer) CreateCitation(ctx context.Context, request CreateCitati
 	if request.Body.QuotedText != nil {
 		input.QuotedText = *request.Body.QuotedText
 	}
+	if request.Body.EntryDate != nil {
+		input.EntryDate = *request.Body.EntryDate
+	}
 	if request.Body.Analysis != nil {
 		input.Analysis = *request.Body.Analysis
 	}
@@ -850,6 +853,7 @@ func (ss *StrictServer) UpdateCitation(ctx context.Context, request UpdateCitati
 		InformantType: patchString(request.Body.InformantType),
 		EvidenceType:  patchString(request.Body.EvidenceType),
 		QuotedText:    patchOf(request.Body.QuotedText),
+		EntryDate:     patchOf(request.Body.EntryDate),
 		Analysis:      patchOf(request.Body.Analysis),
 		TemplateID:    patchOf(request.Body.TemplateId),
 		Fields:        patchOf(request.Body.Fields),
@@ -2157,6 +2161,7 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 	response := ImportGedcom200JSONResponse{
 		FamiliesImported: result.FamiliesImported,
 		MediaImported:    result.MediaImported,
+		NotKept:          importNotKept(result.NotKept),
 		PersonsImported:  result.PersonsImported,
 		Success:          true,
 		Warnings:         &warnings,
@@ -2166,6 +2171,16 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 	}
 
 	return response, nil
+}
+
+// importNotKept is the structures an import did not keep, as the API returns
+// them: an empty list, not null, when it kept every line.
+func importNotKept(notKept []gedcom.NotKept) []ImportNotKept {
+	out := make([]ImportNotKept, len(notKept))
+	for i, n := range notKept {
+		out[i] = ImportNotKept{Path: n.Path, Count: n.Count}
+	}
+	return out
 }
 
 // ============================================================================
@@ -4874,9 +4889,7 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(p.DeathPlaceOrigin)
 	resp.BirthPlaceResolved = resolvedPlaceToGenerated(p.BirthPlaceResolved)
 	resp.DeathPlaceResolved = resolvedPlaceToGenerated(p.DeathPlaceResolved)
-	if p.Notes != nil {
-		resp.Notes = p.Notes
-	}
+	resp.Notes, resp.NoteItems = notesFields(stringValue(p.Notes))
 	resp.BirthNotes = p.BirthNotes
 	resp.DeathNotes = p.DeathNotes
 	if p.ResearchStatus != nil {
@@ -4932,9 +4945,7 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(pd.DeathPlaceOrigin)
 	resp.BirthPlaceResolved = resolvedPlaceToGenerated(pd.BirthPlaceResolved)
 	resp.DeathPlaceResolved = resolvedPlaceToGenerated(pd.DeathPlaceResolved)
-	if pd.Notes != nil {
-		resp.Notes = pd.Notes
-	}
+	resp.Notes, resp.NoteItems = notesFields(stringValue(pd.Notes))
 	resp.BirthNotes = pd.BirthNotes
 	resp.DeathNotes = pd.DeathNotes
 	if pd.ResearchStatus != nil {
@@ -4986,6 +4997,7 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	}
 
 	resp.ExternalIds = convertExternalIDsToLinks(pd.ExternalIDs)
+	resp.ReferenceNumbers, resp.Uids = convertRecordIdentifiers(pd.ReferenceNumbers, pd.UIDs)
 
 	return resp
 }
@@ -5012,6 +5024,26 @@ func convertExternalIDsToLinks(externalIDs []domain.ExternalIdentifier) *[]Exter
 	return &links
 }
 
+// convertRecordIdentifiers converts a record's REFNs and UIDs (#1856) for a
+// response, each nil when the record has none.
+func convertRecordIdentifiers(refns []domain.ReferenceNumber, uids []string) (*[]ReferenceNumber, *[]string) {
+	var refs *[]ReferenceNumber
+	if len(refns) > 0 {
+		out := make([]ReferenceNumber, len(refns))
+		for i, r := range refns {
+			out[i] = ReferenceNumber{Value: r.Value}
+			if r.Type != "" {
+				out[i].Type = &r.Type
+			}
+		}
+		refs = &out
+	}
+	if len(uids) == 0 {
+		return refs, nil
+	}
+	return refs, &uids
+}
+
 // optionalNameType returns nil for an untyped name, so name_type is omitted
 // rather than sent empty (#1121).
 func optionalNameType(t string) *NameType {
@@ -5036,7 +5068,8 @@ func convertQueryPersonNameToGenerated(n query.PersonName) PersonName {
 		Nickname:      &n.Nickname,
 		NameType:      optionalNameType(n.NameType),
 		IsPrimary:     n.IsPrimary,
-		Notes:         &n.Notes,
+		Notes:         nameNotesText(n.Notes),
+		NoteItems:     noteItems(n.Notes),
 	}
 }
 
@@ -5054,7 +5087,8 @@ func convertPersonNameReadModelToGenerated(n repository.PersonNameReadModel) Per
 		Nickname:      &n.Nickname,
 		NameType:      optionalNameType(string(n.NameType)),
 		IsPrimary:     n.IsPrimary,
-		Notes:         &n.Notes,
+		Notes:         nameNotesText(n.Notes),
+		NoteItems:     noteItems(n.Notes),
 	}
 }
 
@@ -5089,8 +5123,8 @@ func convertQueryFamilyToGenerated(f query.Family) Family {
 	resp.MarriagePlaceCoordinatesOrigin = coordinateOriginToGenerated(f.MarriagePlaceOrigin)
 	resp.MarriagePlaceResolved = resolvedPlaceToGenerated(f.MarriagePlaceResolved)
 	resp.MarriageTypeDetail = f.MarriageTypeDetail
-	resp.MarriageNotes = f.MarriageNotes
-	resp.Notes = f.Notes
+	resp.MarriageNotes, resp.MarriageNoteItems = notesFields(stringValue(f.MarriageNotes))
+	resp.Notes, resp.NoteItems = notesFields(stringValue(f.Notes))
 
 	return resp
 }
@@ -5144,8 +5178,8 @@ func convertQueryFamilyDetailToGenerated(fd query.FamilyDetail) FamilyDetail {
 	resp.MarriagePlaceCoordinatesOrigin = coordinateOriginToGenerated(fd.MarriagePlaceOrigin)
 	resp.MarriagePlaceResolved = resolvedPlaceToGenerated(fd.MarriagePlaceResolved)
 	resp.MarriageTypeDetail = fd.MarriageTypeDetail
-	resp.MarriageNotes = fd.MarriageNotes
-	resp.Notes = fd.Notes
+	resp.MarriageNotes, resp.MarriageNoteItems = notesFields(stringValue(fd.MarriageNotes))
+	resp.Notes, resp.NoteItems = notesFields(stringValue(fd.Notes))
 
 	// Emit the partner summary whenever the partner ID is set so callers can
 	// always pair partner1_id with a partner1 object. Either name part may be
@@ -5171,6 +5205,7 @@ func convertQueryFamilyDetailToGenerated(fd query.FamilyDetail) FamilyDetail {
 	}
 
 	resp.ExternalIds = convertExternalIDsToLinks(fd.ExternalIDs)
+	resp.ReferenceNumbers, resp.Uids = convertRecordIdentifiers(fd.ReferenceNumbers, fd.UIDs)
 
 	return resp
 }
@@ -5207,8 +5242,8 @@ func convertQueryFamilyToFamilyDetail(f query.Family) FamilyDetail {
 	resp.MarriagePlaceCoordinatesOrigin = coordinateOriginToGenerated(f.MarriagePlaceOrigin)
 	resp.MarriagePlaceResolved = resolvedPlaceToGenerated(f.MarriagePlaceResolved)
 	resp.MarriageTypeDetail = f.MarriageTypeDetail
-	resp.MarriageNotes = f.MarriageNotes
-	resp.Notes = f.Notes
+	resp.MarriageNotes, resp.MarriageNoteItems = notesFields(stringValue(f.MarriageNotes))
+	resp.Notes, resp.NoteItems = notesFields(stringValue(f.Notes))
 
 	if f.Partner1ID != nil {
 		resp.Partner1 = personSummary(*f.Partner1ID, stringValue(f.Partner1GivenName), stringValue(f.Partner1Surname), nil, f.Partner1Marks)
@@ -5354,7 +5389,7 @@ func convertQueryGroupSheetChildToGenerated(c *query.GroupSheetChild) GroupSheet
 
 // convertQuerySourceToGenerated converts a query.Source to the generated Source type.
 func convertQuerySourceToGenerated(s query.Source) Source {
-	return Source{
+	resp := Source{
 		Id:             s.ID,
 		SourceType:     SourceType(s.SourceType),
 		Title:          s.Title,
@@ -5365,11 +5400,12 @@ func convertQuerySourceToGenerated(s query.Source) Source {
 		RepositoryName: s.RepositoryName,
 		CollectionName: s.CollectionName,
 		CallNumber:     s.CallNumber,
-		Notes:          s.Notes,
 		Private:        privateFlag(s.Private),
 		CitationCount:  s.CitationCount,
 		Version:        s.Version,
 	}
+	resp.Notes, resp.NoteItems = notesFields(stringValue(s.Notes))
+	return resp
 }
 
 // convertQuerySourceDetailToGenerated converts a query.SourceDetail to the generated SourceDetail type.
@@ -5385,11 +5421,11 @@ func convertQuerySourceDetailToGenerated(sd query.SourceDetail) SourceDetail {
 		RepositoryName: sd.RepositoryName,
 		CollectionName: sd.CollectionName,
 		CallNumber:     sd.CallNumber,
-		Notes:          sd.Notes,
 		Private:        privateFlag(sd.Private),
 		CitationCount:  sd.CitationCount,
 		Version:        sd.Version,
 	}
+	resp.Notes, resp.NoteItems = notesFields(stringValue(sd.Notes))
 
 	if len(sd.Citations) > 0 {
 		citations := make([]Citation, len(sd.Citations))
@@ -5419,7 +5455,8 @@ func convertQueryCitationToGenerated(c query.Citation) Citation {
 		InformantType: (*InformantType)(c.InformantType),
 		EvidenceType:  (*EvidenceType)(c.EvidenceType),
 		QuotedText:    c.QuotedText,
-		Analysis:      c.Analysis,
+		EntryDate:     c.EntryDate,
+		Analysis:      notesText(stringValue(c.Analysis)),
 		TemplateId:    c.TemplateID,
 		Fields:        fieldsToPtr(c.Fields),
 		GedcomXref:    c.GedcomXref,
@@ -6489,9 +6526,7 @@ func convertQueryRepositoryToGenerated(r query.Repository) Repository {
 	if r.Address != nil {
 		resp.Address = convertDomainAddressToGenerated(r.Address)
 	}
-	if r.Notes != nil {
-		resp.Notes = r.Notes
-	}
+	resp.Notes = notesText(stringValue(r.Notes))
 	if r.GedcomXref != nil {
 		resp.GedcomXref = r.GedcomXref
 	}
@@ -7116,9 +7151,7 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 	resp.DeathPlaceLongitude = omitIfNil(nonEmptyString(rm.DeathPlaceLong))
 	resp.BirthPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.BirthPlaceLat, rm.BirthPlaceLong, rm.BirthPlaceOrigin))
 	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.DeathPlaceLat, rm.DeathPlaceLong, rm.DeathPlaceOrigin))
-	if rm.Notes != "" {
-		resp.Notes = &rm.Notes
-	}
+	resp.Notes, resp.NoteItems = notesFields(rm.Notes)
 	resp.BirthNotes = nonEmptyString(&rm.BirthNotes)
 	resp.DeathNotes = nonEmptyString(&rm.DeathNotes)
 	if rm.ResearchStatus != "" {
@@ -7161,12 +7194,8 @@ func convertReadModelFamilyToGenerated(rm repository.FamilyReadModel) Family {
 	if rm.MarriageTypeDetail != "" {
 		resp.MarriageTypeDetail = &rm.MarriageTypeDetail
 	}
-	if rm.MarriageNotes != "" {
-		resp.MarriageNotes = &rm.MarriageNotes
-	}
-	if rm.Notes != "" {
-		resp.Notes = &rm.Notes
-	}
+	resp.MarriageNotes, resp.MarriageNoteItems = notesFields(rm.MarriageNotes)
+	resp.Notes, resp.NoteItems = notesFields(rm.Notes)
 	return resp
 }
 
@@ -7198,9 +7227,7 @@ func convertReadModelSourceToGenerated(rm repository.SourceReadModel) Source {
 	if rm.URL != "" {
 		resp.Url = &rm.URL
 	}
-	if rm.Notes != "" {
-		resp.Notes = &rm.Notes
-	}
+	resp.Notes, resp.NoteItems = notesFields(rm.Notes)
 	return resp
 }
 
@@ -7236,9 +7263,10 @@ func convertReadModelCitationToGenerated(rm repository.CitationReadModel) Citati
 	if rm.QuotedText != "" {
 		resp.QuotedText = &rm.QuotedText
 	}
-	if rm.Analysis != "" {
-		resp.Analysis = &rm.Analysis
+	if rm.EntryDate != "" {
+		resp.EntryDate = &rm.EntryDate
 	}
+	resp.Analysis = notesText(rm.Analysis)
 	if rm.TemplateID != "" {
 		resp.TemplateId = &rm.TemplateID
 	}

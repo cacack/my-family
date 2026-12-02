@@ -104,17 +104,20 @@ func (e LDSOrdinanceValidationError) Error() string {
 // These are important for users with LDS heritage or data from FamilySearch.
 //
 // Individual ordinances (BAPL, CONL, ENDL, SLGC) are linked to a Person via PersonID.
-// Spouse sealing (SLGS) is linked to a Family via FamilyID.
+// Spouse sealing (SLGS) is linked to a Family via FamilyID. A sealing to
+// parents (SLGC) may also name the parents' family, ParentFamilyID (its FAMC).
 type LDSOrdinance struct {
-	ID       uuid.UUID        `json:"id"`
-	Type     LDSOrdinanceType `json:"type"`
-	PersonID *uuid.UUID       `json:"person_id,omitempty"` // For individual ordinances
-	FamilyID *uuid.UUID       `json:"family_id,omitempty"` // For SLGS (sealing to spouse)
-	Date     *GenDate         `json:"date,omitempty"`      // When performed
-	Place    string           `json:"place,omitempty"`     // Location (optional)
-	Temple   string           `json:"temple,omitempty"`    // Temple code (TEMP)
-	Status   string           `json:"status,omitempty"`    // COMPLETED, BIC, CHILD, EXCLUDED, etc.
-	Version  int64            `json:"version"`             // Optimistic locking version
+	ID             uuid.UUID        `json:"id"`
+	Type           LDSOrdinanceType `json:"type"`
+	PersonID       *uuid.UUID       `json:"person_id,omitempty"`        // For individual ordinances
+	FamilyID       *uuid.UUID       `json:"family_id,omitempty"`        // For SLGS (sealing to spouse)
+	ParentFamilyID *uuid.UUID       `json:"parent_family_id,omitempty"` // For SLGC: the family sealed to (FAMC)
+	Date           *GenDate         `json:"date,omitempty"`             // When performed
+	Place          string           `json:"place,omitempty"`            // Location (optional)
+	Temple         string           `json:"temple,omitempty"`           // Temple code (TEMP)
+	Status         string           `json:"status,omitempty"`           // COMPLETED, BIC, CHILD, EXCLUDED, etc.
+	StatusDate     string           `json:"status_date,omitempty"`      // When the status was set (STAT.DATE), as written
+	Version        int64            `json:"version"`                    // Optimistic locking version
 }
 
 // NewLDSOrdinance creates a new LDS Ordinance with the given type.
@@ -158,6 +161,11 @@ func (o *LDSOrdinance) Validate() error {
 	// Individual ordinances should not have FamilyID
 	if o.Type.IsIndividual() && o.FamilyID != nil {
 		errs = append(errs, LDSOrdinanceValidationError{Field: "family_id", Message: "should not be set for individual ordinances"})
+	}
+
+	// Only a sealing to parents names the parents' family
+	if o.Type != LDSSealingChild && o.ParentFamilyID != nil {
+		errs = append(errs, LDSOrdinanceValidationError{Field: "parent_family_id", Message: "only set for sealing to parents"})
 	}
 
 	// Spouse sealing should not have PersonID

@@ -187,6 +187,29 @@ func TestLDSOrdinance_Validate(t *testing.T) {
 			errContain: "person_id",
 		},
 		{
+			name: "valid sealing to parents with the parents' family",
+			ordinance: func() *LDSOrdinance {
+				o := NewLDSOrdinance(LDSSealingChild)
+				o.SetPersonID(personID)
+				o.ParentFamilyID = &familyID
+				o.SetStatus("COMPLETED")
+				o.StatusDate = "2 JAN 1990"
+				return o
+			}(),
+			wantErr: false,
+		},
+		{
+			name: "only a sealing to parents names the parents' family",
+			ordinance: func() *LDSOrdinance {
+				o := NewLDSOrdinance(LDSBaptism)
+				o.SetPersonID(personID)
+				o.ParentFamilyID = &familyID
+				return o
+			}(),
+			wantErr:    true,
+			errContain: "parent_family_id",
+		},
+		{
 			name: "temple code too long",
 			ordinance: func() *LDSOrdinance {
 				o := NewLDSOrdinance(LDSBaptism)

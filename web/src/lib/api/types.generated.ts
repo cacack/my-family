@@ -4467,7 +4467,7 @@ export interface components {
              * @example Tag not supported in GEDCOM 5.5.1
              */
             reason: string;
-            /** @description Ephemeral GEDCOM XREFs (e.g. "@I1@") of the records affected by this loss, assigned during export from record order. They are for display and debugging only and do NOT resolve back to entity IDs in this API. */
+            /** @description GEDCOM XREFs (e.g. "@I1@") of the records affected by this loss, as written in the export: a record keeps the xref it was imported under, and one without gets a generated xref. They are for display and debugging only and do NOT resolve back to entity IDs in this API. */
             affectedRecords?: string[];
         };
         ExportPreview: {
@@ -4725,7 +4725,10 @@ export interface components {
             birth_place_resolved?: components["schemas"]["ResolvedPlace"];
             /** @description The place death_place resolves to, with its own pair; set on GET /persons and GET /persons/{id} when death_place names a place. */
             death_place_resolved?: components["schemas"]["ResolvedPlace"];
+            /** @description The notes as one text, each separated from the next by a blank line. */
             notes?: string;
+            /** @description The person's notes, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
+            note_items?: string[];
             /** @description Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. */
             birth_notes?: string;
             /** @description Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. */
@@ -4819,6 +4822,20 @@ export interface components {
             family_as_child?: components["schemas"]["FamilySummary"];
             /** @description GEDCOM 7.0 external identifiers (EXID) with resolved display label and link. Read-only: populated from GEDCOM import; there is no direct-write endpoint. */
             external_ids?: components["schemas"]["ExternalLink"][];
+            /** @description The record's GEDCOM user reference numbers (REFN), in file order. Read-only: populated from GEDCOM import and written back on export. */
+            reference_numbers?: components["schemas"]["ReferenceNumber"][];
+            /** @description The record's GEDCOM unique identifiers (UID), in file order. Read-only: populated from GEDCOM import and written back on export. */
+            uids?: string[];
+        };
+        /** @description A user reference number (GEDCOM REFN) the record was given by the program or researcher that made the file. */
+        ReferenceNumber: {
+            /** @example 12345 */
+            value: string;
+            /**
+             * @description The free-text kind of number (the REFN's TYPE), when the file gives one.
+             * @example Record number
+             */
+            type?: string;
         };
         /** @description A GEDCOM 7.0 external identifier (EXID) with a resolved display label and, for recognized systems, a browsable URL. */
         ExternalLink: {
@@ -4893,10 +4910,14 @@ export interface components {
             marriage_place_resolved?: components["schemas"]["ResolvedPlace"];
             /** @description The marriage event's GEDCOM TYPE (e.g. "Civil"); omitted when it has none */
             marriage_type_detail?: string;
-            /** @description NOTEs recorded on the marriage event; omitted when it has none */
+            /** @description NOTEs recorded on the marriage event as one text, each separated from the next by a blank line; omitted when it has none */
             marriage_notes?: string;
-            /** @description The family record's own NOTEs; omitted when it has none */
+            /** @description The family record's own NOTEs as one text, each separated from the next by a blank line; omitted when it has none */
             notes?: string;
+            /** @description The NOTEs recorded on the marriage event, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
+            marriage_note_items?: string[];
+            /** @description The family record's own NOTEs, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
+            note_items?: string[];
             /** @description Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not. */
             private?: boolean;
             /** Format: int64 */
@@ -4964,6 +4985,10 @@ export interface components {
             children?: components["schemas"]["FamilyChild"][];
             /** @description GEDCOM 7.0 external identifiers (EXID) with resolved display label and link. Read-only: populated from GEDCOM import; there is no direct-write endpoint. */
             external_ids?: components["schemas"]["ExternalLink"][];
+            /** @description The record's GEDCOM user reference numbers (REFN), in file order. Read-only: populated from GEDCOM import and written back on export. */
+            reference_numbers?: components["schemas"]["ReferenceNumber"][];
+            /** @description The record's GEDCOM unique identifiers (UID), in file order. Read-only: populated from GEDCOM import and written back on export. */
+            uids?: string[];
         };
         FamilySummary: {
             /** Format: uuid */
@@ -5330,8 +5355,19 @@ export interface components {
             families_imported: number;
             /** @description Media items created. A GEDCOM OBJE record linked from several owners creates one item per owner. */
             media_imported: number;
+            /** @description The structures of the file the import did not keep, one entry per tag path, sorted by path: the lines an export of what the import stored does not write back. Empty when every line was kept. HEAD and TRLR, which describe the file, and CONT and CONC lines, which continue a value, are not counted. */
+            not_kept: components["schemas"]["ImportNotKept"][];
             warnings?: components["schemas"]["ImportWarning"][];
             errors?: components["schemas"]["ImportError"][];
+        };
+        ImportNotKept: {
+            /**
+             * @description The record type and the tags under it, such as INDI.SEX.SOUR.PAGE.
+             * @example INDI.SEX.SOUR.PAGE
+             */
+            path: string;
+            /** @description How many of the file's lines at this path were not kept. */
+            count: number;
         };
         ImportWarning: {
             line: number;
@@ -5948,7 +5984,10 @@ export interface components {
             repository_name?: string;
             collection_name?: string;
             call_number?: string;
+            /** @description The notes as one text, each separated from the next by a blank line. */
             notes?: string;
+            /** @description The notes on this source, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
+            note_items?: string[];
             /** @description Number of citations referencing this source */
             citation_count: number;
             /** @description Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not. */
@@ -6024,8 +6063,10 @@ export interface components {
             /** @description Omitted when the name has no type (a GEDCOM NAME without TYPE). */
             name_type?: components["schemas"]["NameType"];
             is_primary: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a blank line. NOTE pointers are kept as their xref. */
             notes?: string;
+            /** @description The notes on this name, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
+            note_items?: string[];
         };
         /** @description given_name or surname may be empty, but not both: a name with neither is rejected with 400. */
         PersonNameCreate: {
@@ -6169,7 +6210,9 @@ export interface components {
             evidence_type?: components["schemas"]["EvidenceType"];
             /** @description Exact text quoted from the source */
             quoted_text?: string;
-            /** @description Researcher's analysis of the citation */
+            /** @description When the cited entry was recorded in the source (GEDCOM DATA.DATE), as written */
+            entry_date?: string;
+            /** @description Researcher's analysis of the citation; GEDCOM import and export carry it as the citation's NOTE */
             analysis?: string;
             /** @description Evidence Explained citation template ID */
             template_id?: string;
@@ -6213,6 +6256,8 @@ export interface components {
             informant_type?: components["schemas"]["InformantType"];
             evidence_type?: components["schemas"]["EvidenceType"];
             quoted_text?: string;
+            /** @description When the cited entry was recorded in the source, as written */
+            entry_date?: string;
             analysis?: string;
             template_id?: string;
             /** @description Template-specific field values */
@@ -6230,6 +6275,7 @@ export interface components {
             informant_type?: components["schemas"]["InformantType"] | null;
             evidence_type?: components["schemas"]["EvidenceType"] | null;
             quoted_text?: string | null;
+            entry_date?: string | null;
             analysis?: string | null;
             template_id?: string | null;
             /** @description Template-specific field values */
@@ -14062,7 +14108,8 @@ export interface operations {
              *     `version`, or `NOTE_IN_USE` when records still point to the note.
              *     A `NOTE_IN_USE` body lists them in `details.references`: an array
              *     of `{type, id}`, where `type` is one of `person`, `name`, `family`,
-             *     `event`, `attribute`, `source`, `repository` or `association`.
+             *     `event`, `attribute`, `citation`, `source`, `repository` or
+             *     `association`.
              *     Nothing was recorded.
              */
             409: {

@@ -63,6 +63,30 @@ describe('CitationSection', () => {
 		);
 	});
 
+	// A citation shows when its entry was recorded and its note, the GEDCOM
+	// DATA.DATE and NOTE kept as its entry date and analysis (#1853).
+	it('shows the entry date and analysis of a citation', async () => {
+		vi.mocked(apiModule.api.getPersonCitations).mockResolvedValue({
+			citations: [
+				{
+					id: 'c-1',
+					source_id: 's-1',
+					source_title: 'Parish register',
+					fact_type: 'person_birth',
+					fact_owner_id: 'p-1',
+					entry_date: '3 MAR 1901',
+					analysis: 'Recorded a year after the birth.',
+					version: 1
+				} as apiModule.Citation
+			],
+			total: 1
+		});
+		render(CitationSection, { props: { personId: 'p-1' } });
+
+		expect(await screen.findByText('Entry recorded 3 MAR 1901')).toBeDefined();
+		expect(screen.getByText('Recorded a year after the birth.')).toBeDefined();
+	});
+
 	// A GEDCOM PAGE can span CONT lines; a text input would strip the breaks (#1174).
 	it('edits the page in a textarea that keeps line breaks', async () => {
 		render(CitationSection, { props: { personId: 'p-1' } });

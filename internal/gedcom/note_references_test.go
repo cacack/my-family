@@ -31,6 +31,8 @@ const noteReferencesGedcom = `0 HEAD
 2 NOTE @N11@
 1 BURI
 2 NOTE @N1@
+2 SOUR @S1@
+3 NOTE @N1@
 1 OCCU Farmer
 2 NOTE @N1@
 1 ASSO @I2@
@@ -68,7 +70,7 @@ func TestNoteReferences(t *testing.T) {
 	}
 
 	want := map[string]string{
-		"@N1@":  "association attribute event family name person repository source",
+		"@N1@":  "association attribute citation event family name person repository source",
 		"@N2@":  "",
 		"@N11@": "association person person",
 	}

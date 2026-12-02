@@ -54,6 +54,7 @@ type Citation struct {
 	InformantType *string           `json:"informant_type,omitempty"`
 	EvidenceType  *string           `json:"evidence_type,omitempty"`
 	QuotedText    *string           `json:"quoted_text,omitempty"`
+	EntryDate     *string           `json:"entry_date,omitempty"`
 	Analysis      *string           `json:"analysis,omitempty"`
 	TemplateID    *string           `json:"template_id,omitempty"`
 	Fields        map[string]string `json:"fields,omitempty"`
@@ -319,6 +320,9 @@ func convertReadModelToCitation(rm repository.CitationReadModel) Citation {
 	}
 	if rm.QuotedText != "" {
 		c.QuotedText = &rm.QuotedText
+	}
+	if rm.EntryDate != "" {
+		c.EntryDate = &rm.EntryDate
 	}
 	if rm.Analysis != "" {
 		c.Analysis = &rm.Analysis

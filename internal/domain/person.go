@@ -154,6 +154,7 @@ type PersonName struct {
 	NameType      NameType  `json:"name_type,omitempty"`      // birth, married, aka, immigrant, religious, professional
 	IsPrimary     bool      `json:"is_primary"`               // Whether this is the display name
 	Notes         string    `json:"notes,omitempty"`          // NOTEs under the GEDCOM NAME (#1165)
+	GedcomValue   string    `json:"gedcom_value,omitempty"`   // GEDCOM NAME value it was imported with (#1850)
 }
 
 // PersonNameValidationError represents a validation error for a PersonName.

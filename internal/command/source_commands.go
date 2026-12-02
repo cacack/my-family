@@ -178,7 +178,7 @@ func (h *Handler) UpdateSource(ctx context.Context, input UpdateSourceInput) (*U
 	recordChange(changes, "repository_name", input.RepositoryName, &testSource.RepositoryName)
 	recordChange(changes, "collection_name", input.CollectionName, &testSource.CollectionName)
 	recordChange(changes, "call_number", input.CallNumber, &testSource.CallNumber)
-	recordChange(changes, "notes", input.Notes, &testSource.Notes)
+	recordChange(changes, "notes", keepSeparateNotes(input.Notes, current.Notes), &testSource.Notes)
 	recordPrivate(changes, input.Private, current.Restriction)
 
 	// No changes?
@@ -251,6 +251,7 @@ type CreateCitationInput struct {
 	InformantType string
 	EvidenceType  string
 	QuotedText    string
+	EntryDate     string // when the cited entry was recorded, as written
 	Analysis      string
 	TemplateID    string
 	Fields        map[string]string
@@ -314,6 +315,7 @@ func (h *Handler) CreateCitation(ctx context.Context, input CreateCitationInput)
 	if input.QuotedText != "" {
 		citation.QuotedText = input.QuotedText
 	}
+	citation.EntryDate = input.EntryDate
 	if input.Analysis != "" {
 		citation.Analysis = input.Analysis
 	}
@@ -409,6 +411,7 @@ type UpdateCitationInput struct {
 	InformantType Patch[string]
 	EvidenceType  Patch[string]
 	QuotedText    Patch[string]
+	EntryDate     Patch[string]
 	Analysis      Patch[string]
 	TemplateID    Patch[string]
 	Fields        Patch[map[string]string] // a clear (or an empty map) removes every field
@@ -453,6 +456,7 @@ func (h *Handler) UpdateCitation(ctx context.Context, input UpdateCitationInput)
 		InformantType: current.InformantType,
 		EvidenceType:  current.EvidenceType,
 		QuotedText:    current.QuotedText,
+		EntryDate:     current.EntryDate,
 		Analysis:      current.Analysis,
 		TemplateID:    current.TemplateID,
 	}
@@ -490,7 +494,8 @@ func (h *Handler) UpdateCitation(ctx context.Context, input UpdateCitationInput)
 	recordChange(changes, "informant_type", input.InformantType, &testCitation.InformantType)
 	recordChange(changes, "evidence_type", input.EvidenceType, &testCitation.EvidenceType)
 	recordChange(changes, "quoted_text", input.QuotedText, &testCitation.QuotedText)
-	recordChange(changes, "analysis", input.Analysis, &testCitation.Analysis)
+	recordChange(changes, "entry_date", input.EntryDate, &testCitation.EntryDate)
+	recordChange(changes, "analysis", keepSeparateNotes(input.Analysis, current.Analysis), &testCitation.Analysis)
 	recordChange(changes, "template_id", input.TemplateID, &testCitation.TemplateID)
 	if fields, ok := input.Fields.Change(); ok {
 		if fields == nil {

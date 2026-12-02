@@ -1572,6 +1572,7 @@ func TestApplyEventToState_CitationDeletedAndUpdated(t *testing.T) {
 		InformantType: domain.InformantPrimary,
 		EvidenceType:  domain.EvidenceDirect,
 		QuotedText:    "Born on this date",
+		EntryDate:     "3 MAR 1901",
 		Analysis:      "Reliable record",
 		TemplateID:    "template-1",
 	}
@@ -1639,6 +1640,7 @@ func TestApplyEventToState_CitationDeletedAndUpdated(t *testing.T) {
 	assert.Equal(t, "primary", result.State["informant_type"])
 	assert.Equal(t, "direct", result.State["evidence_type"])
 	assert.Equal(t, "Born on this date", result.State["quoted_text"])
+	assert.Equal(t, "3 MAR 1901", result.State["entry_date"])
 	assert.Equal(t, "Reliable record", result.State["analysis"])
 	assert.Equal(t, "template-1", result.State["template_id"])
 

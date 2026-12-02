@@ -88,6 +88,7 @@ type Citation struct {
 	InformantType InformantType     `json:"informant_type,omitempty"`
 	EvidenceType  EvidenceType      `json:"evidence_type,omitempty"`
 	QuotedText    string            `json:"quoted_text,omitempty"` // Direct quote from source
+	EntryDate     string            `json:"entry_date,omitempty"`  // When the cited entry was recorded (GEDCOM DATA.DATE), as written
 	Analysis      string            `json:"analysis,omitempty"`    // Researcher's analysis
 	TemplateID    string            `json:"template_id,omitempty"` // Evidence Explained template ID
 	Fields        map[string]string `json:"fields,omitempty"`      // Template-specific field values

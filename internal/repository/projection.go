@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -213,6 +214,8 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		// appended — so there is nothing to project. The explicit case keeps
 		// PR-004 honest: it is handled, not silently unknown.
 		return nil
+	case domain.GedcomImported:
+		return p.projectGedcomImported(ctx, e)
 	case domain.SnapshotCreated:
 		return p.projectSnapshotCreated(ctx, e)
 	case domain.SnapshotDeleted:
@@ -221,6 +224,16 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		// Unknown event types are ignored (forward compatibility)
 		return nil
 	}
+}
+
+// projectGedcomImported stores the extension tag URIs the imported file
+// declared in its HEAD.SCHMA (#1852), which a GEDCOM 7.0 export declares
+// again. They are tree-wide, so main-only, like the import event itself.
+func (p *Projector) projectGedcomImported(ctx context.Context, e domain.GedcomImported) error {
+	if len(e.SchemaTags) == 0 {
+		return nil
+	}
+	return p.readStore.SaveGedcomSchemaTags(ctx, e.SchemaTags)
 }
 
 // projectBranchCreated upserts the branch registry row from the event. The
@@ -385,6 +398,10 @@ func (p *Projector) projectPersonCreated(ctx context.Context, e domain.PersonCre
 		ResearchStatus:   e.ResearchStatus,
 		Restriction:      e.Restriction,
 		LivingOverride:   e.LivingOverride,
+		GedcomXref:       e.GedcomXref,
+		ReferenceNumbers: e.ReferenceNumbers,
+		UIDs:             e.UIDs,
+		GedcomExtensions: e.GedcomExtensions,
 		Version:          version,
 		UpdatedAt:        e.OccurredAt(),
 	}
@@ -575,6 +592,10 @@ func (p *Projector) projectFamilyCreated(ctx context.Context, e domain.FamilyCre
 		MarriageTypeDetail:  e.MarriageTypeDetail,
 		Notes:               e.Notes,
 		Restriction:         e.Restriction,
+		GedcomXref:          e.GedcomXref,
+		ReferenceNumbers:    e.ReferenceNumbers,
+		UIDs:                e.UIDs,
+		GedcomExtensions:    e.GedcomExtensions,
 		ChildCount:          0,
 		Version:             version,
 		UpdatedAt:           e.OccurredAt(),
@@ -733,25 +754,72 @@ func (p *Projector) projectChildLinked(ctx context.Context, e domain.ChildLinked
 		PersonID:         e.PersonID,
 		RelationshipType: e.RelationshipType,
 		Sequence:         e.Sequence,
+		GedcomExtensions: e.GedcomExtensions,
 	}
 
 	if err := p.readStore.SaveFamilyChild(ctx, branchID, fc); err != nil {
 		return err
 	}
 
-	// Update pedigree edge for child
+	// Update pedigree edge for child. A child of several families has one
+	// edge, from the first linked family that names a parent (#1848): an
+	// edge that already names one is kept.
 	family, err := p.readStore.GetFamily(ctx, branchID, e.FamilyID)
 	if err != nil {
 		return err
 	}
 	if family != nil {
-		if err := p.savePedigreeEdgeFromFamily(ctx, branchID, e.PersonID, family); err != nil {
+		edge, err := p.readStore.GetPedigreeEdge(ctx, branchID, e.PersonID)
+		if err != nil {
 			return err
+		}
+		if edge == nil || (edge.FatherID == nil && edge.MotherID == nil) {
+			if err := p.savePedigreeEdgeFromFamily(ctx, branchID, e.PersonID, family); err != nil {
+				return err
+			}
 		}
 		return p.saveFamilyAfterChildChange(ctx, branchID, family, version, e.OccurredAt())
 	}
 
 	return nil
+}
+
+// releasePedigreeEdge re-derives the pedigree edge of a child leaving family,
+// whose child link is already gone. An edge naming a parent outside the
+// family's partners came from another family and is kept; otherwise the edge
+// is taken from the families the child is still in, in GetChildFamilies
+// order: the first that names a partner, else the first; with none left it is
+// removed (#1848).
+func (p *Projector) releasePedigreeEdge(ctx context.Context, branchID domain.BranchID, childID uuid.UUID, family *FamilyReadModel) error {
+	if family != nil {
+		edge, err := p.readStore.GetPedigreeEdge(ctx, branchID, childID)
+		if err != nil {
+			return err
+		}
+		isPartner := func(id *uuid.UUID) bool {
+			return id == nil ||
+				(family.Partner1ID != nil && *id == *family.Partner1ID) ||
+				(family.Partner2ID != nil && *id == *family.Partner2ID)
+		}
+		if edge != nil && (!isPartner(edge.FatherID) || !isPartner(edge.MotherID)) {
+			return nil
+		}
+	}
+	if err := p.readStore.DeletePedigreeEdge(ctx, branchID, childID); err != nil {
+		return err
+	}
+	others, err := p.readStore.GetChildFamilies(ctx, branchID, childID)
+	if err != nil || len(others) == 0 {
+		return err
+	}
+	other := &others[0]
+	for i := range others {
+		if others[i].Partner1ID != nil || others[i].Partner2ID != nil {
+			other = &others[i]
+			break
+		}
+	}
+	return p.savePedigreeEdgeFromFamily(ctx, branchID, childID, other)
 }
 
 // savePedigreeEdgeFromFamily writes the child's pedigree edge (father/mother)
@@ -899,13 +967,11 @@ func (p *Projector) projectChildUnlinked(ctx context.Context, e domain.ChildUnli
 		return err
 	}
 
-	// Remove pedigree edge
-	if err := p.readStore.DeletePedigreeEdge(ctx, branchID, e.PersonID); err != nil {
-		return err
-	}
-
 	family, err := p.readStore.GetFamily(ctx, branchID, e.FamilyID)
 	if err != nil {
+		return err
+	}
+	if err := p.releasePedigreeEdge(ctx, branchID, e.PersonID, family); err != nil {
 		return err
 	}
 	if family != nil {
@@ -921,11 +987,15 @@ func (p *Projector) projectFamilyDeleted(ctx context.Context, e domain.FamilyDel
 	if err != nil {
 		return err
 	}
+	family, err := p.readStore.GetFamily(ctx, branchID, e.FamilyID)
+	if err != nil {
+		return err
+	}
 	for _, child := range children {
 		if err := p.readStore.DeleteFamilyChild(ctx, branchID, e.FamilyID, child.PersonID); err != nil {
 			return err
 		}
-		if err := p.readStore.DeletePedigreeEdge(ctx, branchID, child.PersonID); err != nil {
+		if err := p.releasePedigreeEdge(ctx, branchID, child.PersonID, family); err != nil {
 			return err
 		}
 	}
@@ -1086,6 +1156,7 @@ func (p *Projector) projectCitationCreated(ctx context.Context, e domain.Citatio
 		InformantType: e.InformantType,
 		EvidenceType:  e.EvidenceType,
 		QuotedText:    e.QuotedText,
+		EntryDate:     e.EntryDate,
 		Analysis:      e.Analysis,
 		TemplateID:    e.TemplateID,
 		FieldsJSON:    fieldsJSON,
@@ -1093,6 +1164,8 @@ func (p *Projector) projectCitationCreated(ctx context.Context, e domain.Citatio
 		Restriction:   e.Restriction,
 		Version:       version,
 		CreatedAt:     e.OccurredAt(),
+		// Set only by an import (#1858).
+		GedcomExtensions: e.GedcomExtensions,
 	}
 
 	if err := p.readStore.SaveCitation(ctx, branchID, citation); err != nil {
@@ -1182,6 +1255,10 @@ func (p *Projector) projectCitationUpdated(ctx context.Context, e domain.Citatio
 		case "quoted_text":
 			if v, ok := value.(string); ok {
 				citation.QuotedText = v
+			}
+		case "entry_date":
+			if v, ok := value.(string); ok {
+				citation.EntryDate = v
 			}
 		case "analysis":
 			if v, ok := value.(string); ok {
@@ -2039,6 +2116,7 @@ func (p *Projector) projectNameAdded(ctx context.Context, e domain.NameAdded, ve
 		NameType:      e.NameType,
 		IsPrimary:     e.IsPrimary,
 		Notes:         e.Notes,
+		GedcomValue:   e.GedcomValue,
 		UpdatedAt:     e.OccurredAt(),
 	}
 
@@ -2064,12 +2142,28 @@ func (p *Projector) projectNameUpdated(ctx context.Context, e domain.NameUpdated
 		Notes:         e.Notes,
 		UpdatedAt:     e.OccurredAt(),
 	}
+	stored, err := p.readStore.GetPersonName(ctx, branchID, e.NameID)
+	if err != nil {
+		return fmt.Errorf("get name for update: %w", err)
+	}
+	if stored != nil && sameNameParts(stored, name) {
+		name.GedcomValue = stored.GedcomValue
+	}
 
 	if err := p.readStore.SavePersonName(ctx, branchID, name); err != nil {
 		return err
 	}
 
 	return p.updatePersonForName(ctx, branchID, name, version)
+}
+
+// sameNameParts reports whether a and b hold the same name parts. A name keeps
+// the GEDCOM NAME value it was imported with only while they are unchanged:
+// after an edit to a part, the value no longer spells the name (#1850).
+func sameNameParts(a, b *PersonNameReadModel) bool {
+	return a.GivenName == b.GivenName && a.Surname == b.Surname &&
+		a.NamePrefix == b.NamePrefix && a.NameSuffix == b.NameSuffix &&
+		a.SurnamePrefix == b.SurnamePrefix && a.Nickname == b.Nickname
 }
 
 func (p *Projector) projectNameRemoved(ctx context.Context, e domain.NameRemoved, version int64, branchID domain.BranchID) error {
@@ -2127,6 +2221,7 @@ func (p *Projector) syncPrimaryNameFromPerson(ctx context.Context, branchID doma
 		}
 		name.GivenName = person.GivenName
 		name.Surname = person.Surname
+		name.GedcomValue = "" // no longer spells the name (#1850)
 		name.UpdatedAt = at
 		return p.readStore.SavePersonName(ctx, branchID, name)
 	}
@@ -2298,28 +2393,30 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		return err
 	}
 	if mergedEdge != nil {
-		// Transfer the child-family relationship to survivor
-		// First, get the family where merged person is a child
-		mergedChildFamily, err := p.readStore.GetChildFamily(ctx, branchID, e.MergedID)
+		// Transfer the merged person's child links, every one of them, as a
+		// person can be a child of several families (#1848).
+		mergedChildFamilies, err := p.readStore.GetChildFamilies(ctx, branchID, e.MergedID)
 		if err != nil {
 			return err
 		}
-		if mergedChildFamily != nil {
-			// Delete old family-child record
-			if err := p.readStore.DeleteFamilyChild(ctx, branchID, mergedChildFamily.ID, e.MergedID); err != nil {
-				return err
-			}
+		// Check if survivor already has a child-family relationship
+		survivorChildFamilies, err := p.readStore.GetChildFamilies(ctx, branchID, e.SurvivorID)
+		if err != nil {
+			return err
+		}
+		if len(mergedChildFamilies) > 0 {
 			// Delete old pedigree edge
 			if err := p.readStore.DeletePedigreeEdge(ctx, branchID, e.MergedID); err != nil {
 				return err
 			}
-
-			// Check if survivor already has a child-family relationship
-			survivorChildFamily, err := p.readStore.GetChildFamily(ctx, branchID, e.SurvivorID)
-			if err != nil {
+		}
+		for i := range mergedChildFamilies {
+			mergedChildFamily := &mergedChildFamilies[i]
+			// Delete old family-child record
+			if err := p.readStore.DeleteFamilyChild(ctx, branchID, mergedChildFamily.ID, e.MergedID); err != nil {
 				return err
 			}
-			if survivorChildFamily == nil {
+			if len(survivorChildFamilies) == 0 {
 				// Survivor doesn't have a child-family, transfer the relationship
 				fc := &FamilyChildReadModel{
 					FamilyID:         mergedChildFamily.ID,
@@ -2330,16 +2427,6 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 					return err
 				}
 
-				// Create pedigree edge for survivor
-				edge := &PedigreeEdge{
-					PersonID: e.SurvivorID,
-					FatherID: mergedEdge.FatherID,
-					MotherID: mergedEdge.MotherID,
-				}
-				if err := p.readStore.SavePedigreeEdge(ctx, branchID, edge); err != nil {
-					return err
-				}
-
 				// Update family child count
 				mergedChildFamily.ChildCount-- // We removed merged
 				mergedChildFamily.ChildCount++ // We added survivor (net 0 change if same family)
@@ -2347,24 +2434,35 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 				if err := p.readStore.SaveFamily(ctx, branchID, mergedChildFamily); err != nil {
 					return err
 				}
+				continue
 			}
-			if survivorChildFamily != nil {
-				// The survivor already is a child. The command refuses a merge of
-				// two persons who are children of different families
-				// (ErrChildFamilyConflict), and a branch merge refuses to replay
-				// one onto a main where they have become so
-				// (collectPersonMergeBlockers), so this is the same family, or a
-				// log written before those guards. Either way the merged person's
-				// link is gone: recount the family's children rather than leave
-				// its child count counting them.
-				if survivorChildFamily.ID != mergedChildFamily.ID {
-					slog.Warn("projection: person merge dropped the merged person's child link; the survivor is a child of another family",
-						"merged_id", e.MergedID, "survivor_id", e.SurvivorID,
-						"dropped_family_id", mergedChildFamily.ID, "survivor_family_id", survivorChildFamily.ID)
-				}
-				if err := p.recountFamilyChildren(ctx, branchID, mergedChildFamily, e.OccurredAt()); err != nil {
-					return err
-				}
+			// The survivor already is a child. The command refuses a merge
+			// unless every family the merged person is a child of is one the
+			// survivor is a child of too (ErrChildFamilyConflict), and a branch
+			// merge refuses to replay one onto a main where they have become
+			// children of different families (collectPersonMergeBlockers), so
+			// this is one of the survivor's families, or a log written before
+			// those guards. Either way the merged person's link is gone:
+			// recount the family's children rather than leave its child count
+			// counting them.
+			if !slices.ContainsFunc(survivorChildFamilies, func(f FamilyReadModel) bool { return f.ID == mergedChildFamily.ID }) {
+				slog.Warn("projection: person merge dropped the merged person's child link; the survivor is a child of another family",
+					"merged_id", e.MergedID, "survivor_id", e.SurvivorID,
+					"dropped_family_id", mergedChildFamily.ID, "survivor_family_id", survivorChildFamilies[0].ID)
+			}
+			if err := p.recountFamilyChildren(ctx, branchID, mergedChildFamily, e.OccurredAt()); err != nil {
+				return err
+			}
+		}
+		if len(mergedChildFamilies) > 0 && len(survivorChildFamilies) == 0 {
+			// Create pedigree edge for survivor
+			edge := &PedigreeEdge{
+				PersonID: e.SurvivorID,
+				FatherID: mergedEdge.FatherID,
+				MotherID: mergedEdge.MotherID,
+			}
+			if err := p.readStore.SavePedigreeEdge(ctx, branchID, edge); err != nil {
+				return err
 			}
 		}
 	}
@@ -2547,7 +2645,9 @@ func (p *Projector) recountFamilyChildren(ctx context.Context, branchID domain.B
 }
 
 // joinMergedNotes appends the merged person's notes, a snapshot value, to the
-// survivor's, separated as the GEDCOM importer joins several NOTEs ("\n\n").
+// survivor's. It joins their notes (domain.SplitNotes) with
+// domain.NoteSeparator, as the GEDCOM importer joins several NOTEs, so each
+// side's notes, pointers included, stay separate notes (#1859).
 func joinMergedNotes(survivor string, merged any) string {
 	m, _ := merged.(string)
 	switch {
@@ -2556,7 +2656,7 @@ func joinMergedNotes(survivor string, merged any) string {
 	case survivor == "":
 		return m
 	}
-	return survivor + "\n\n" + m
+	return strings.Join(append(domain.SplitNotes(survivor), domain.SplitNotes(m)...), domain.NoteSeparator)
 }
 
 // relinkChildEdges points the pedigree edges of a family's children from the
@@ -2888,19 +2988,21 @@ func (p *Projector) projectLDSOrdinanceCreated(ctx context.Context, e domain.LDS
 	}
 
 	ordinance := &LDSOrdinanceReadModel{
-		ID:         e.OrdinanceID,
-		Type:       e.Type,
-		TypeLabel:  e.Type.Label(),
-		PersonID:   e.PersonID,
-		PersonName: personName,
-		FamilyID:   e.FamilyID,
-		DateRaw:    dateRaw,
-		DateSort:   dateSort,
-		Place:      e.Place,
-		Temple:     e.Temple,
-		Status:     e.Status,
-		Version:    version,
-		UpdatedAt:  e.OccurredAt(),
+		ID:             e.OrdinanceID,
+		Type:           e.Type,
+		TypeLabel:      e.Type.Label(),
+		PersonID:       e.PersonID,
+		PersonName:     personName,
+		FamilyID:       e.FamilyID,
+		ParentFamilyID: e.ParentFamilyID,
+		DateRaw:        dateRaw,
+		DateSort:       dateSort,
+		Place:          e.Place,
+		Temple:         e.Temple,
+		Status:         e.Status,
+		StatusDate:     e.StatusDate,
+		Version:        version,
+		UpdatedAt:      e.OccurredAt(),
 	}
 
 	return p.readStore.SaveLDSOrdinance(ctx, ordinance)
@@ -2934,6 +3036,10 @@ func (p *Projector) projectLDSOrdinanceUpdated(ctx context.Context, e domain.LDS
 			}
 		case "status":
 			if v, ok := value.(string); ok {
+				// STAT.DATE dates the status it came with, so a new status drops it.
+				if v != ordinance.Status {
+					ordinance.StatusDate = ""
+				}
 				ordinance.Status = v
 			}
 		default:

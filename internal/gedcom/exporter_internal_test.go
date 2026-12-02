@@ -103,10 +103,14 @@ func TestSplitNotes(t *testing.T) {
 		// pointers stays its own NOTE rather than merging into one.
 		{"interleaved", "one\n\n@N1@\n\ntwo\n\nthree\n\n@N2@\n\nfour",
 			[]string{"@N1@", "@N2@"}, []string{"one", "two\n\nthree", "four"}},
+		// Several notes are joined with noteJoin; each is a NOTE of its own,
+		// and one holding a blank line stays one (#1859).
+		{"several notes", "one\n\ntwo" + noteJoin + "@N1@" + noteJoin + "three",
+			[]string{"@N1@"}, []string{"one\n\ntwo", "three"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			xrefs, inline := splitNotes(tt.notes, noteJoin)
+			xrefs, inline := splitNotes(tt.notes)
 			if !slices.Equal(xrefs, tt.xrefs) || !slices.Equal(inline, tt.inline) {
 				t.Errorf("splitNotes(%q) = %q, %q; want %q, %q", tt.notes, xrefs, inline, tt.xrefs, tt.inline)
 			}

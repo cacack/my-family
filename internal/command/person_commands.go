@@ -287,7 +287,7 @@ func (h *Handler) UpdatePerson(ctx context.Context, input UpdatePersonInput) (*U
 	if err := recordPersonCoordinates(changes, input, current, testPerson); err != nil {
 		return nil, err
 	}
-	recordChange(changes, "notes", input.Notes, &testPerson.Notes)
+	recordChange(changes, "notes", keepSeparateNotes(input.Notes, current.Notes), &testPerson.Notes)
 	birthNotes, deathNotes := current.BirthNotes, current.DeathNotes
 	recordChange(changes, "birth_notes", input.BirthNotes, &birthNotes)
 	recordChange(changes, "death_notes", input.DeathNotes, &deathNotes)

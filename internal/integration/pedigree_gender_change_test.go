@@ -58,9 +58,10 @@ func assertGenderChangeFixture(t *testing.T, server *api.Server, f genderChangeF
 }
 
 // seedGenderFamily creates a family of the two partners with a child, and a
-// second child of the family whose edge then comes from another family. The
-// API links a child to one family only, so the second link is appended to the
-// log directly, as a GEDCOM file or a merge can leave a child in two families.
+// second child of the family whose edge comes from another family, the first
+// it was linked to (#1848). The API links a child to one family only, so the
+// second link is appended to the log directly, as a GEDCOM file or a merge can
+// leave a child in two families.
 func seedGenderFamily(t *testing.T, server *api.Server, st stores, partner1, partner2 string) (f genderChangeFixture) {
 	t.Helper()
 	f.child = createGenderedPerson(t, server, "Wren", "female")
@@ -68,14 +69,14 @@ func seedGenderFamily(t *testing.T, server *api.Server, st stores, partner1, par
 	f.otherFather = createGenderedPerson(t, server, "Corin", "male")
 	f.otherMother = createGenderedPerson(t, server, "Dana", "female")
 
-	familyPath := "/api/v1/families/" + createFamily(t, server, partner1, partner2)
-	for _, child := range []string{f.child, f.adopted} {
-		mustDo(t, server, http.MethodPost, familyPath+"/children",
-			fmt.Sprintf(`{"person_id":%q}`, child), http.StatusCreated)
-	}
-	other := uuid.MustParse(createFamily(t, server, f.otherFather, f.otherMother))
-	appendAndProject(t, context.Background(), st, other, "family", repository.MainScope,
-		domain.NewChildLinkedToFamily(domain.NewFamilyChild(other, uuid.MustParse(f.adopted), domain.ChildAdopted)))
+	otherPath := "/api/v1/families/" + createFamily(t, server, f.otherFather, f.otherMother)
+	mustDo(t, server, http.MethodPost, otherPath+"/children",
+		fmt.Sprintf(`{"person_id":%q,"relationship_type":"adopted"}`, f.adopted), http.StatusCreated)
+	family := uuid.MustParse(createFamily(t, server, partner1, partner2))
+	mustDo(t, server, http.MethodPost, "/api/v1/families/"+family.String()+"/children",
+		fmt.Sprintf(`{"person_id":%q}`, f.child), http.StatusCreated)
+	appendAndProject(t, context.Background(), st, family, "family", repository.MainScope,
+		domain.NewChildLinkedToFamily(domain.NewFamilyChild(family, uuid.MustParse(f.adopted), domain.ChildBiological)))
 	assertPedigreeParents(t, server, f.adopted, "", f.otherFather, f.otherMother)
 	return f
 }

@@ -119,7 +119,8 @@ describe('Import & Export page', () => {
 		vi.mocked(apiModule.api.importGedcomStream).mockResolvedValue({
 			success: true,
 			persons_imported: 1,
-			families_imported: 0
+			families_imported: 0,
+			not_kept: []
 		} as unknown as Awaited<ReturnType<typeof apiModule.api.importGedcomStream>>);
 		const { container } = render(ImportPage);
 		await waitFor(() => expect(apiModule.api.getExportEstimate).toHaveBeenCalledTimes(1));
@@ -135,7 +136,8 @@ describe('Import & Export page', () => {
 			success: true,
 			persons_imported: 3,
 			families_imported: 1,
-			media_imported: 5
+			media_imported: 5,
+			not_kept: []
 		});
 		const { container } = render(ImportPage);
 		await pick(container, 'tree.ged');
@@ -145,6 +147,22 @@ describe('Import & Export page', () => {
 		expect(label.previousElementSibling?.textContent).toBe('5');
 		expect(screen.getByText('People imported').previousElementSibling?.textContent).toBe('3');
 		expect(screen.getByText('Families imported').previousElementSibling?.textContent).toBe('1');
+	});
+
+	it('shows what the import did not keep with its result (#1861)', async () => {
+		vi.mocked(apiModule.api.importGedcomStream).mockResolvedValue({
+			success: true,
+			persons_imported: 1,
+			families_imported: 0,
+			media_imported: 0,
+			not_kept: [{ path: 'INDI.CHAN', count: 2 }]
+		});
+		const { container } = render(ImportPage);
+		await pick(container, 'tree.ged');
+		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
+
+		expect(await screen.findByRole('heading', { name: 'Not kept: 2 lines of the file' })).toBeTruthy();
+		expect(screen.getByRole('cell', { name: 'INDI.CHAN' })).toBeTruthy();
 	});
 
 	it('sends CSV fields in the picker order, not the tick order (#1125)', async () => {

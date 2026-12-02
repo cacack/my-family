@@ -4,6 +4,8 @@ import (
 	"slices"
 
 	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/domain"
 )
 
 // Patch is the update of one optional field in an Update* command input. It
@@ -106,4 +108,15 @@ func recordIDChange(changes map[string]any, key string, input Patch[uuid.UUID], 
 	if id, ok := changes[key].(uuid.UUID); ok {
 		changes[key] = id.String()
 	}
+}
+
+// keepSeparateNotes leaves a notes field unchanged when the update sends it
+// back as the one text a response gives (domain.NotesText): an edit form
+// shows several notes joined by a blank line, and saving it unchanged must
+// not merge them into one note (#1859).
+func keepSeparateNotes(input Patch[string], current string) Patch[string] {
+	if v, ok := input.Value(); ok && v != current && v == domain.NotesText(current) {
+		return Patch[string]{}
+	}
+	return input
 }

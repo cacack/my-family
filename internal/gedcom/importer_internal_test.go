@@ -84,6 +84,37 @@ func TestPlaceFacts_OrderWithinAPerson(t *testing.T) {
 	}
 }
 
+// An attribute with no value is imported when it has a substructure the
+// import keeps, which GEDCOM 7.0 allows, and refused otherwise (#1854).
+func TestImportedAttributeFactType_AttributeWithoutValue(t *testing.T) {
+	tests := []struct {
+		name string
+		attr *gedcom.Attribute
+		want bool
+	}{
+		{"nothing beneath it", &gedcom.Attribute{Type: gedcom.AttributeFact}, false},
+		{"only an age, not imported", &gedcom.Attribute{Type: gedcom.AttributeFact, Age: "42y"}, false},
+		{"citation without a source", &gedcom.Attribute{Type: gedcom.AttributeFact, SourceCitations: []*gedcom.SourceCitation{nil, {Page: "p. 1"}}}, false},
+		{"media link without a pointer or file", &gedcom.Attribute{Type: gedcom.AttributeFact, Media: []*gedcom.MediaLink{nil, {}}}, false},
+		{"empty place", &gedcom.Attribute{Type: gedcom.AttributeFact, PlaceDetail: &gedcom.PlaceDetail{}}, false},
+		{"type", &gedcom.Attribute{Type: gedcom.AttributeFact, TypeDetail: "Origin"}, true},
+		{"date", &gedcom.Attribute{Type: gedcom.AttributeOccupation, Date: "1850"}, true},
+		{"place", &gedcom.Attribute{Type: gedcom.AttributeFact, PlaceDetail: &gedcom.PlaceDetail{Name: "Ireland"}}, true},
+		{"note pointer", &gedcom.Attribute{Type: gedcom.AttributeFact, NoteXRefs: []string{"@N1@"}}, true},
+		{"inline note", &gedcom.Attribute{Type: gedcom.AttributeFact, InlineNotes: []string{"text"}}, true},
+		{"citation", &gedcom.Attribute{Type: gedcom.AttributeFact, SourceCitations: []*gedcom.SourceCitation{{SourceXRef: "@S1@"}}}, true},
+		{"media", &gedcom.Attribute{Type: gedcom.AttributeFact, Media: []*gedcom.MediaLink{{MediaXRef: "@O1@"}}}, true},
+		{"unknown tag with a type", &gedcom.Attribute{Type: "_MILT", TypeDetail: "Navy"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, got := importedAttributeFactType(tt.attr); got != tt.want {
+				t.Errorf("imported = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // The life event types a user can enter (#1360) are the ones the importer
 // stores as life events, without the record facts held on the person or
 // family itself.
