@@ -87,3 +87,19 @@ func TestExport_DatePhraseAt551(t *testing.T) {
 		t.Errorf("5.5.1 export has a PHRASE:\n%s", out)
 	}
 }
+
+// TestExport_BlankDatePhraseAt70 checks that a blank date phrase "()" keeps its
+// DATE line at 7.0 rather than becoming a PHRASE with no DATE, which would
+// export a dated record death as a bare "1 DEAT" (#1851).
+func TestExport_BlankDatePhraseAt70(t *testing.T) {
+	in := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME A /B/\n1 DEAT\n2 DATE ()\n1 RESI\n2 DATE ( )\n0 TRLR\n"
+	_, out := importAndExport70(t, in)
+	for _, want := range []string{"1 DEAT\n2 DATE ()\n", "1 RESI\n2 DATE ( )\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("export lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "PHRASE") {
+		t.Errorf("export has a PHRASE for a blank phrase:\n%s", out)
+	}
+}

@@ -748,10 +748,11 @@ func phraseDates(doc *gedcom.Document) {
 
 // phraseDate rewrites one "INT <date> (<phrase>)" value in place as <date>
 // with parsed carrying <phrase>, and one "(<phrase>)" value as an empty
-// value with parsed carrying <phrase>; any other value is left alone.
+// value with parsed carrying <phrase>; any other value, including a blank
+// phrase "()", which as a PHRASE would leave no DATE line, is left alone.
 func phraseDate(date *string, parsed **gedcom.Date) {
 	raw := strings.TrimSpace(*date)
-	if p, err := gedcom.ParseDate(raw); err == nil && p.IsPhrase {
+	if p, err := gedcom.ParseDate(raw); err == nil && p.IsPhrase && strings.TrimSpace(p.Phrase) != "" {
 		*date = ""
 		*parsed = &gedcom.Date{Calendar: gedcom.CalendarGregorian, Phrase: p.Phrase, IsPhrase: true}
 		return
