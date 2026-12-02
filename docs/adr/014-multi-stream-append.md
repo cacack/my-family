@@ -118,5 +118,5 @@ Out of scope: projection retries and cross-command sagas.
 
 - `internal/repository/eventstore.go` (`StreamAppend`, `AppendStreams`, `CheckStreamAppends`)
 - `internal/command/handler.go` (`executeStreams`, `execute`)
-- `runMultiStreamAppendScenario` in `internal/repository/{memory,sqlite,postgres}`
+- `eventstoretest.RunAppendStreams` in `internal/testutil/eventstoretest`, run by each store
 - [ADR-003](./003-synchronous-projections.md), [ADR-005](./005-research-branch-data-model.md)
