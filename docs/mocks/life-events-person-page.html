@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Mock of the person page after milestone 40 "Life Events" (https://github.com/cacack/my-family/milestone/40). Sample data only. Open this file in a browser. -->
+<title>Life Events Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: app-like person page in a centered column, with a distinct "mock controls" strip on top so it never reads as app UI. */
+:root {
+  --bg: oklch(0.985 0.003 250);
+  --card: oklch(1 0 0);
+  --fg: oklch(0.18 0.01 250);
+  --muted: oklch(0.52 0.012 250);
+  --line: oklch(0.91 0.006 250);
+  --soft: oklch(0.965 0.006 250);
+  --primary: oklch(0.24 0.02 250);
+  --primary-fg: oklch(0.985 0 0);
+  --accent: oklch(0.55 0.14 245);
+  --accent-soft: oklch(0.95 0.03 245);
+  --warn: oklch(0.62 0.15 60);
+  --warn-soft: oklch(0.96 0.04 75);
+  --danger: oklch(0.55 0.19 25);
+  --tag: oklch(0.5 0.16 300);
+  --tag-soft: oklch(0.95 0.035 300);
+  --mock: oklch(0.3 0.03 250);
+  --mock-fg: oklch(0.95 0.01 250);
+  --land: oklch(0.93 0.01 140);
+  --sea: oklch(0.97 0.01 235);
+  --font: "Inter", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250);
+  --muted: oklch(0.7 0.01 250); --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250);
+  --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245);
+  --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75); --danger: oklch(0.7 0.17 25);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300);
+  --mock: oklch(0.28 0.03 250); --mock-fg: oklch(0.95 0.01 250);
+  --land: oklch(0.3 0.015 140); --sea: oklch(0.22 0.015 235); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250);
+  --muted: oklch(0.7 0.01 250); --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250);
+  --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245);
+  --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75); --danger: oklch(0.7 0.17 25);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300);
+  --mock: oklch(0.28 0.03 250); --mock-fg: oklch(0.95 0.01 250);
+  --land: oklch(0.3 0.015 140); --sea: oklch(0.22 0.015 235); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 0 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+button, input, select, textarea { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+
+/* mock strip */
+.mockbar { background: var(--mock); color: var(--mock-fg); }
+.mockbar .inner { max-width: 1080px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; }
+.mockbar strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .8 }
+.seg { display: inline-flex; border: 1px solid color-mix(in oklch, var(--mock-fg) 30%, transparent); border-radius: 6px; overflow: hidden }
+.seg button { background: transparent; border: 0; padding: 4px 10px; font-size: 13px; color: var(--mock-fg) }
+.seg button[aria-pressed="true"] { background: var(--mock-fg); color: var(--mock) }
+.mockbar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px }
+.mockbar .lbl { font-size: 12px; opacity: .75 }
+
+/* page */
+.crumbs { color: var(--muted); font-size: 13px; padding-block: 18px 6px }
+.head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-end; padding-bottom: 16px; border-bottom: 1px solid var(--line); margin-bottom: 20px }
+h1 { font-size: 28px; line-height: 1.15; margin: 0; letter-spacing: -.01em; text-wrap: balance }
+.sub { color: var(--muted); margin-top: 4px }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 12px; font-size: 13px; font-weight: 500 }
+.btn:hover { background: var(--soft) }
+.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary) }
+.btn.danger { background: var(--danger); color: #fff; border-color: var(--danger) }
+.btn.ghost { border-color: transparent; background: transparent; padding: 3px 6px; color: var(--muted) }
+.btn.ghost:hover { color: var(--fg); background: var(--soft) }
+
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+section.info { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; position: relative }
+.stack { display: grid; gap: 16px }
+section.info > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap }
+section.info h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0; font-weight: 600; display: flex; gap: 8px; align-items: center }
+.count { background: var(--soft); border-radius: 99px; padding: 0 7px; font-size: 11px; color: var(--muted); letter-spacing: 0 }
+dl.fields { display: grid; grid-template-columns: 90px 1fr; gap: 6px 12px; margin: 0 }
+dl.fields dt { color: var(--muted) }
+dl.fields dd { margin: 0; min-width: 0 }
+.new { background: var(--accent-soft); border-radius: 4px; padding: 1px 4px; margin: -1px -4px }
+
+/* issue tags */
+.tag { font-family: var(--mono); font-size: 11px; color: var(--tag); background: var(--tag-soft); border-radius: 4px; padding: 1px 6px; white-space: nowrap; letter-spacing: 0; text-transform: none; font-weight: 500 }
+body:not(.show-tags) .tag { display: none }
+body.show-tags section.info.tagged { outline: 1px dashed var(--tag); outline-offset: 3px }
+
+/* life events list */
+.le-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.le-list > li { display: grid; grid-template-columns: 150px 1fr auto; gap: 4px 14px; padding: 10px 0; border-top: 1px solid var(--line); align-items: start }
+.le-list > li:first-child { border-top: 0 }
+.le-date { font-variant-numeric: tabular-nums; }
+.qual { font-size: 11px; color: var(--warn); background: var(--warn-soft); border-radius: 3px; padding: 0 4px; margin-left: 4px; font-weight: 500 }
+.le-type { font-weight: 600 }
+.le-detail { color: var(--muted); font-weight: 400 }
+.le-place, .le-desc { color: var(--muted); font-size: 13px }
+.le-actions { display: flex; gap: 2px }
+.neg { color: var(--danger); font-weight: 600 }
+.empty { color: var(--muted); padding: 18px 0; text-align: center }
+
+/* form */
+form.le-form { background: var(--soft); border-radius: 8px; padding: 14px; display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin: 8px 0 }
+form.le-form .full { grid-column: 1 / -1 }
+form.le-form label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); font-weight: 500 }
+form.le-form input, form.le-form select, form.le-form textarea { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 14px; width: 100%; min-width: 0 }
+form.le-form .err { color: var(--danger); font-size: 12px; font-weight: 500 }
+form.le-form input[aria-invalid="true"] { border-color: var(--danger) }
+form.le-form .row { display: flex; gap: 8px; justify-content: flex-end; grid-column: 1 / -1 }
+.hint { font-size: 12px; color: var(--muted) }
+
+/* timeline */
+ol.tl { list-style: none; margin: 0; padding: 0 0 0 4px; position: relative }
+ol.tl::before { content: ""; position: absolute; left: 15px; top: 8px; bottom: 8px; width: 2px; background: var(--line) }
+ol.tl > li { display: grid; grid-template-columns: 24px 1fr; gap: 12px; padding: 6px 0; position: relative }
+.dot { width: 24px; height: 24px; border-radius: 50%; background: var(--card); border: 2px solid var(--accent); display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--accent); z-index: 1; font-variant-numeric: tabular-nums }
+.dot.record { background: var(--accent); color: var(--primary-fg) }
+.dot.nomap { border-style: dashed; color: var(--muted); border-color: var(--muted) }
+.tl-body { min-width: 0; padding: 2px 8px 4px; border-radius: 6px; }
+.tl-body.hl { background: var(--accent-soft) }
+.tl-top { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline }
+.age { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto }
+.tl-note { font-size: 13px; border-left: 2px solid var(--line); padding-left: 8px; margin-top: 4px; color: var(--muted) }
+.tl-gap { font-size: 12px; color: var(--muted); padding: 2px 0 2px 36px; font-style: italic }
+.sidelist { margin: 8px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--muted) }
+.sidelist li { padding: 3px 0 }
+h3 { font-size: 12px; margin: 14px 0 4px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600 }
+
+/* map */
+.mapbox { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--sea) }
+.mapbox svg { display: block; width: 100%; height: auto }
+.marker { cursor: pointer }
+.marker rect { fill: var(--accent); stroke: var(--card); stroke-width: 2 }
+.marker.hl rect { fill: var(--warn) }
+.marker text { fill: var(--primary-fg); font-size: 11px; font-weight: 700; font-family: var(--font); pointer-events: none }
+.marker:focus { outline: none }
+.marker:focus rect { stroke: var(--fg); stroke-width: 3 }
+.grat { stroke: var(--line); stroke-width: .6; fill: none }
+.land { fill: var(--land); stroke: color-mix(in oklch, var(--muted) 40%, transparent); stroke-width: .6 }
+.maplabel { fill: var(--muted); font-size: 10px; font-family: var(--font) }
+
+/* layout B */
+.story { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 16px; align-items: start }
+.story .sticky { position: sticky; top: 12px }
+@media (max-width: 760px) { .story { grid-template-columns: 1fr } .story .sticky { position: static } .le-list > li { grid-template-columns: 1fr auto } .le-list .le-date { grid-column: 1 / -1 } }
+
+/* notes panel */
+details.qs { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 20px }
+details.qs summary { font-weight: 600; cursor: pointer }
+details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; max-width: 75ch }
+pre.json { font-family: var(--mono); font-size: 12px; background: var(--soft); border-radius: 6px; padding: 12px; overflow-x: auto; margin: 10px 0 0; max-height: 340px }
+
+/* dialog */
+.scrim { position: fixed; inset: 0; background: color-mix(in oklch, black 45%, transparent); display: grid; place-items: center; z-index: 50; padding: 16px }
+.dialog { background: var(--card); border-radius: 10px; padding: 20px; max-width: 420px; width: 100%; border: 1px solid var(--line) }
+.dialog h2 { margin: 0 0 6px; font-size: 17px }
+.dialog p { color: var(--muted); margin: 0 0 16px }
+.dialog .row { display: flex; gap: 8px; justify-content: flex-end }
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--primary); color: var(--primary-fg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
+@media (prefers-reduced-motion: no-preference) { .tl-body, .marker rect { transition: background .15s, fill .15s } }
+</style>
+</head>
+<body>
+
+<div class="mockbar" role="region" aria-label="Mock controls">
+  <div class="inner">
+    <strong>Mock · Milestone 40 “Life Events”</strong>
+    <span class="lbl">Layout</span>
+    <div class="seg" id="seg-layout">
+      <button type="button" data-v="A" aria-pressed="true">A · As the issues say</button>
+      <button type="button" data-v="B" aria-pressed="false">B · Combined “life story”</button>
+    </div>
+    <span class="lbl">Signed in as</span>
+    <div class="seg" id="seg-role">
+      <button type="button" data-v="editor" aria-pressed="true">Editor</button>
+      <button type="button" data-v="viewer" aria-pressed="false">Viewer</button>
+    </div>
+    <label><input type="checkbox" id="tags" checked> Show which issue builds each part</label>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="crumbs">People / Doyle, Patrick Joseph <span class="tag">sample data, not your tree</span></div>
+  <div class="head">
+    <div>
+      <h1>Patrick Joseph Doyle</h1>
+      <div class="sub" id="lifespan"></div>
+    </div>
+    <div style="display:flex;gap:8px" id="head-actions"><button class="btn" type="button">Edit</button><button class="btn" type="button">Tree</button></div>
+  </div>
+
+  <div id="view"></div>
+
+  <details class="qs" open>
+    <summary>Things to react to</summary>
+    <ol>
+      <li><b>Three lists of the same events.</b> As specified, the page gets a Life events list (#1621), a Timeline (#1031) and a map list (#1030), all in date order. Layout B merges them into one numbered story where the number on the timeline is the number on the map. Is that closer to what you have in mind?</li>
+      <li><b>Birth, death and marriage stay elsewhere.</b> They are edited on the person and family records, so the Life events list leaves them out while the timeline and map include them. In layout B they sit in the same rail, shown as filled dots and edited from the person or family.</li>
+      <li><b>Approximate ages.</b> Patrick's birth is “about 1838”, so every age is approximate (“~19”). The issue only says to mark approximate <em>dates</em>. Should a year-only date also make the age approximate?</li>
+      <li><b>Places with no coordinates</b> go to a “Not mapped” list. Editing coordinates is #1033, in another milestone. Should a “Not mapped” place link to where you fix it?</li>
+      <li><b>Gaps.</b> Layout B shows the years between events (“9 years”). No issue asks for that. Useful, or noise?</li>
+      <li><b>Not in the milestone at all:</b> occupation and other attributes, family events on the family page, citations on each event, historical context (#1032), lines between map markers (#49).</li>
+    </ol>
+    <details style="margin-top:12px">
+      <summary class="hint">What <code>GET /persons/{id}/life-events</code> returns (#1620)</summary>
+      <pre class="json" id="json"></pre>
+    </details>
+  </details>
+</div>
+
+<div id="modal"></div>
+
+<script>
+(() => {
+  const MONTHS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+  const MDAYS = [31,29,31,30,31,30,31,31,30,31,30,31];
+  const MNAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  const TYPES = { person_burial:'Burial', person_baptism:'Baptism', person_census:'Census', person_christening:'Christening', person_confirmation:'Confirmation', person_cremation:'Cremation', person_emigration:'Emigration', person_immigration:'Immigration', person_naturalization:'Naturalization', person_graduation:'Graduation', person_residence:'Residence', person_retirement:'Retirement', person_probate:'Probate', person_will:'Will', person_generic_event:'Event' };
+  const QWORD = { ABT:'about', EST:'estimated', CAL:'calculated', BEF:'before', AFT:'after', BET:'between' };
+
+  // Parse a typed date the way the server would (subset). Returns {gedcom, year, month, day, qual} or {error}.
+  function parseDate(raw) {
+    let s = (raw || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    if (!s) return null;
+    s = s.replace(/^ABOUT /, 'ABT ').replace(/^CIRCA /, 'ABT ').replace(/^C\. ?/, 'ABT ').replace(/^BEFORE /, 'BEF ').replace(/^AFTER /, 'AFT ').replace(/^BETWEEN /, 'BET ');
+    let m = s.match(/^BET (.+) AND (.+)$/);
+    if (m) { const a = parseDate(m[1]), b = parseDate(m[2]); if (!a || !b || a.error || b.error) return { error: 'Write a range as “between 1860 and 1870”.' }; return { gedcom: `BET ${a.gedcom} AND ${b.gedcom}`, year: a.year, month: a.month, day: a.day, qual: 'BET', endYear: b.year }; }
+    let qual = null;
+    m = s.match(/^(ABT|EST|CAL|BEF|AFT) (.+)$/);
+    if (m) { qual = m[1]; s = m[2]; }
+    m = s.match(/^(?:(\d{1,2}) )?(?:([A-Z]{3})[A-Z]* )?(\d{3,4})$/);
+    if (!m) return { error: `“${raw}” is not a date the app understands. Try “12 May 1851”, “about 1850” or “1860”.` };
+    const day = m[1] ? +m[1] : null, mon = m[2] ? MONTHS.indexOf(m[2]) : null, year = +m[3];
+    if (m[2] && mon < 0) return { error: `“${m[2]}” is not a month.` };
+    if (day && mon == null) return { error: 'A day needs a month.' };
+    if (day && (day < 1 || day > MDAYS[mon] || (mon === 1 && day === 29 && !(year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)))))
+      return { error: `${MNAMES[mon]} ${year} has no day ${day}.` };
+    const g = [day, mon != null ? MONTHS[mon] : null, year].filter(x => x != null).join(' ');
+    return { gedcom: (qual ? qual + ' ' : '') + g, year, month: mon, day, qual };
+  }
+  function fmtDate(d) {
+    if (!d) return '';
+    const one = x => { const p = parseDate(x); return [p.day, p.month != null ? MNAMES[p.month].slice(0,3) : null, p.year].filter(v => v != null).join(' '); };
+    if (d.qual === 'BET') { const [, a, b] = d.gedcom.match(/^BET (.+) AND (.+)$/); return `${one(a)}–${one(b)}`; }
+    return one(d.gedcom.replace(/^(ABT|EST|CAL|BEF|AFT) /, ''));
+  }
+  function qualChip(d) { return d && d.qual ? `<span class="qual">${QWORD[d.qual]}</span>` : ''; }
+  function sortKey(d) { return d ? d.year * 400 + ((d.month ?? 6) * 32) + (d.day ?? 16) : Infinity; }
+  function parseCoord(s) { if (!s) return null; const m = s.match(/^([NSEW])(\d+(?:\.\d+)?)$/); if (!m) return null; return (m[1] === 'S' || m[1] === 'W' ? -1 : 1) * +m[2]; }
+  const isMapped = e => !!e.place && parseCoord(e.lat) != null && parseCoord(e.lon) != null;
+
+  const D = s => parseDate(s);
+  const person = {
+    id: '7f3c2a10-4b1e-4d7a-9c55-1e2f0a6b9d31',
+    birth: { date: D('ABT 1838'), place: 'Skibbereen, County Cork, Ireland', lat: 'N51.5500', lon: 'W9.2667', notes: 'No baptism found. Year estimated from his age (13) on the 1851 passenger list.' },
+    death: { date: D('14 MAR 1901'), place: 'Lowell, Middlesex, Massachusetts, USA', lat: 'N42.6334', lon: 'W71.3162', notes: 'Drowned' },
+    marriages: [{ id: 'fam-1', date: D('22 NOV 1857'), place: 'St. Patrick’s Church, Lowell, Massachusetts, USA', lat: 'N42.6420', lon: 'W71.3110', spouse: 'Mary Ann Flynn' }]
+  };
+  let seq = 10;
+  let events = [
+    { id: 'le-1', fact_type: 'person_emigration', type_detail: null, date: D('APR 1851'), place: 'Queenstown (Cobh), County Cork, Ireland', lat: 'N51.8503', lon: 'W8.2943', description: 'Sailed on the barque Emerald Isle', is_negated: false, version: 1 },
+    { id: 'le-2', fact_type: 'person_immigration', type_detail: null, date: D('12 MAY 1851'), place: 'Boston, Suffolk, Massachusetts, USA', lat: 'N42.3601', lon: 'W71.0589', description: 'Arrived with his mother and two sisters', is_negated: false, version: 1 },
+    { id: 'le-3', fact_type: 'person_census', type_detail: null, date: D('1860'), place: 'Lowell, Middlesex, Massachusetts, USA', lat: 'N42.6334', lon: 'W71.3162', description: 'Mill operative, Ward 4', is_negated: false, version: 1 },
+    { id: 'le-4', fact_type: 'person_generic_event', type_detail: 'Military service', date: D('BET 1862 AND 1865'), place: 'New Orleans, Orleans, Louisiana, USA', lat: 'N29.9511', lon: 'W90.0715', description: 'Private, Co. G, 30th Massachusetts Infantry', is_negated: false, version: 2 },
+    { id: 'le-5', fact_type: 'person_naturalization', type_detail: null, date: D('OCT 1868'), place: 'Lowell Police Court, Lowell, Massachusetts, USA', lat: null, lon: null, description: '', is_negated: false, version: 1 },
+    { id: 'le-6', fact_type: 'person_residence', type_detail: null, date: D('BET 1870 AND 1900'), place: 'Lawrence Street, Lowell, Massachusetts, USA', lat: null, lon: null, description: 'City directories', is_negated: false, version: 1 },
+    { id: 'le-7', fact_type: 'person_burial', type_detail: null, date: D('18 MAR 1901'), place: 'St. Patrick Cemetery, Lowell, Massachusetts, USA', lat: 'N42.6151', lon: 'W71.3368', description: '', is_negated: false, version: 1 },
+    { id: 'le-8', fact_type: 'person_confirmation', type_detail: null, date: null, place: 'Skibbereen, County Cork, Ireland', lat: 'N51.5500', lon: 'W9.2667', description: 'Mentioned in a family letter', is_negated: false, version: 1 }
+  ];
+
+  const state = { layout: 'A', role: 'editor', editing: null, adding: false, hl: null, errors: {} };
+  const can = () => state.role === 'editor';
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+  const tag = (...n) => n.map(x => `<span class="tag">#${x}</span>`).join(' ');
+
+  // Everything that goes on the timeline / map, in date order.
+  function allEntries() {
+    const out = [];
+    out.push({ key: 'birth', kind: 'record', label: 'Birth', date: person.birth.date, place: person.birth.place, lat: person.birth.lat, lon: person.birth.lon, note: person.birth.notes, src: 'person' });
+    events.filter(e => !e.is_negated).forEach(e => out.push({ key: e.id, kind: 'life', label: TYPES[e.fact_type] , detail: e.type_detail, date: e.date, place: e.place, lat: e.lat, lon: e.lon, desc: e.description, ev: e }));
+    person.marriages.forEach(m => out.push({ key: m.id, kind: 'record', label: 'Marriage', detail: 'to ' + m.spouse, date: m.date, place: m.place, lat: m.lat, lon: m.lon, src: 'family' }));
+    out.push({ key: 'death', kind: 'record', label: 'Death', date: person.death.date, place: person.death.place, lat: person.death.lat, lon: person.death.lon, note: person.death.notes, src: 'person' });
+    out.sort((a, b) => sortKey(a.date) - sortKey(b.date));
+    let n = 0; out.forEach(e => e.n = ++n);
+    return out;
+  }
+  function ageAt(d) {
+    const b = person.birth.date;
+    if (!b || !d || b.year == null) return '';
+    let a = d.year - b.year;
+    if (b.month != null && d.month != null) { if (d.month < b.month || (d.month === b.month && (d.day ?? 0) < (b.day ?? 0))) a--; }
+    if (a < 0) return '';
+    const approx = b.qual || d.qual || b.month == null || d.month == null;
+    if (d.qual === 'BET' && d.endYear) return `age ${approx ? '~' : ''}${a}–${d.endYear - b.year}`;
+    return `age ${approx ? '~' : ''}${a}`;
+  }
+
+  // ---------- pieces ----------
+  function recordSection(title, r, issueTags) {
+    return `<section class="info tagged"><header><h2>${title} ${issueTags}</h2></header>
+      <dl class="fields"><dt>Date</dt><dd>${esc(fmtDate(r.date))}${qualChip(r.date)}</dd>
+      <dt>Place</dt><dd>${esc(r.place)}</dd>
+      <dt>Notes</dt><dd><span class="new">${esc(r.notes) || '—'}</span></dd></dl></section>`;
+  }
+
+  function eventRow(e) {
+    if (state.editing === e.id) return `<li style="display:block">${formHtml(e)}</li>`;
+    const type = e.is_negated ? `<span class="neg">No ${esc(TYPES[e.fact_type].toLowerCase())}</span>` : esc(TYPES[e.fact_type]);
+    return `<li>
+      <div class="le-date">${e.date ? esc(fmtDate(e.date)) + qualChip(e.date) : '<span class="hint">No date</span>'}</div>
+      <div style="min-width:0"><div class="le-type">${type}${e.type_detail ? ` <span class="le-detail">· ${esc(e.type_detail)}</span>` : ''}</div>
+        <div class="le-place">${esc(e.place)}</div>${e.description ? `<div class="le-desc">${esc(e.description)}</div>` : ''}</div>
+      <div class="le-actions">${can() ? `<button class="btn ghost" data-edit="${e.id}" aria-label="Edit ${esc(TYPES[e.fact_type])}">Edit</button><button class="btn ghost" data-del="${e.id}" aria-label="Delete ${esc(TYPES[e.fact_type])}">Delete</button>` : ''}</div>
+    </li>`;
+  }
+
+  function formHtml(e) {
+    const v = state.errors.draft || e || { fact_type: 'person_residence', type_detail: '', date: null, place: '', lat: '', lon: '', description: '' };
+    const err = state.errors;
+    const opts = Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${k === v.fact_type ? 'selected' : ''}>${l}</option>`).join('');
+    return `<form class="le-form" data-id="${e ? e.id : ''}" novalidate>
+      <label>Type<select id="f-type" name="fact_type">${opts}</select></label>
+      <label>Detail (GEDCOM TYPE)<input id="f-detail" name="type_detail" value="${esc(v.type_detail)}" placeholder="e.g. Military service"></label>
+      <label>Date<input id="f-date" name="date" value="${esc(err.draft ? err.draft.date : v.date ? v.date.gedcom : '')}" placeholder="about 1850" aria-invalid="${err.date ? 'true' : 'false'}" aria-describedby="f-date-err">${err.date ? `<span class="err" id="f-date-err">${esc(err.date)}</span>` : '<span class="hint" id="f-date-err">Try “31 Feb 1900” to see a server error</span>'}</label>
+      <label class="full">Place<input id="f-place" name="place" value="${esc(v.place)}"></label>
+      <label>Latitude<input id="f-lat" name="lat" value="${esc(v.lat)}" placeholder="N42.3601"></label>
+      <label>Longitude<input id="f-lon" name="lon" value="${esc(v.lon)}" placeholder="W71.0589"></label>
+      <label class="full">Description<input id="f-desc" name="description" value="${esc(v.description)}"></label>
+      <div class="row"><button type="button" class="btn" data-cancel>Cancel</button><button type="submit" class="btn primary">${e ? 'Save' : 'Add event'}</button></div>
+    </form>`;
+  }
+
+  function lifeEventsSection() {
+    const list = [...events].sort((a, b) => sortKey(a.date) - sortKey(b.date));
+    return `<section class="info tagged"><header><h2>Life events <span class="count">${list.length}</span> ${tag(1621)}</h2>
+      ${can() && !state.adding ? '<button class="btn" type="button" data-add>Add event</button>' : ''}</header>
+      ${state.adding ? formHtml(null) : ''}
+      ${list.length ? `<ul class="le-list">${list.map(eventRow).join('')}</ul>` : `<div class="empty">No life events yet.${can() ? ' Add a residence, a burial, an emigration…' : ''}</div>`}
+      <p class="hint" style="margin:8px 0 0">Birth, death and marriages are edited on the person and family, so they are not in this list.</p>
+    </section>`;
+  }
+
+  function timelineSection(withGaps, withControls) {
+    const all = allEntries();
+    const dated = all.filter(e => e.date), undated = all.filter(e => !e.date);
+    let prev = null;
+    const items = dated.map(e => {
+      let gap = '';
+      if (withGaps && prev && e.date.year - prev.date.year >= 5) gap = `<li class="tl-gap" aria-hidden="true">${e.date.year - prev.date.year} years</li>`;
+      prev = e;
+      const mapped = isMapped(e);
+      const ctrl = withControls && can() ? (e.kind === 'life'
+        ? `<button class="btn ghost" data-edit="${e.key}">Edit</button><button class="btn ghost" data-del="${e.key}">Delete</button>`
+        : `<button class="btn ghost" type="button" title="Opens the ${e.src} form">Edit on ${e.src}</button>`) : '';
+      const editing = withControls && state.editing === e.key;
+      return gap + `<li data-key="${e.key}">
+        <span class="dot ${e.kind === 'record' ? 'record' : ''} ${mapped ? '' : 'nomap'}" aria-hidden="true">${withControls ? e.n : ''}</span>
+        <div class="tl-body ${state.hl === e.key ? 'hl' : ''}">
+          ${editing ? formHtml(e.ev) : `<div class="tl-top"><span class="le-type">${esc(e.label)}${e.detail ? ` <span class="le-detail">· ${esc(e.detail)}</span>` : ''}</span>
+            <span class="le-date">${esc(fmtDate(e.date))}${qualChip(e.date)}</span><span class="age">${ageAt(e.date)}</span></div>
+          <div class="le-place">${esc(e.place)}${!mapped && withControls ? ' · <i>not mapped</i>' : ''}</div>
+          ${e.desc ? `<div class="le-desc">${esc(e.desc)}</div>` : ''}
+          ${e.note && withControls ? `<div class="tl-note">${esc(e.note)} ${tag(1718)}</div>` : ''}
+          ${ctrl ? `<div class="le-actions" style="margin-top:2px">${ctrl}</div>` : ''}`}
+        </div></li>`;
+    }).join('');
+    return { items: `<ol class="tl" aria-label="Life timeline">${items}</ol>`, undated };
+  }
+
+  // Simplified coastlines (hand-drawn approximation for the mock; the real map uses the bundled world atlas).
+  const LAND = [
+    // North America east (very rough)
+    [[-100,58],[-95,58],[-90,56],[-82,52],[-79,55],[-77,60],[-65,60],[-60,55],[-56,52],[-60,47],[-64,46],[-66,44.5],[-70,43.5],[-70.6,42.6],[-70,41.7],[-72,41],[-74,40.5],[-75.5,38.5],[-76,37],[-75.5,35.3],[-77.5,34.5],[-79,33],[-81,31.5],[-81,30],[-80,27],[-80.4,25.2],[-81.5,25.5],[-82.6,27.5],[-83,29],[-84.5,30],[-86.5,30.4],[-89,30.2],[-89.5,29.2],[-91,29.3],[-94,29.6],[-97,27.8],[-97.5,25],[-100,25]],
+    // Ireland
+    [[-6,52],[-6.2,53.3],[-5.6,54.6],[-6.3,55.2],[-7.6,55.3],[-8.5,54.6],[-8.2,54.3],[-10,54.2],[-9.9,53.4],[-9.4,53],[-9.9,52.2],[-10.3,51.8],[-9.6,51.5],[-8.3,51.7],[-7,52.1]],
+    // Great Britain
+    [[-5.7,50.1],[-3,50.6],[1.3,51.1],[1.7,52.6],[0.2,53.5],[-0.5,54.5],[-1.6,55.6],[-2.1,57.6],[-3.3,58.6],[-5,58.6],[-6.2,57.5],[-5.6,56.3],[-4.9,55.1],[-3.2,54.9],[-3.2,53.4],[-4.6,53.3],[-4.1,52.4],[-5.3,51.8],[-4.2,51.5],[-3.4,51.4]],
+    // Europe sliver
+    [[0,58],[0,51.2],[1.6,50.9],[-1.6,49.6],[-1.9,48.7],[-4.7,48.4],[-4.4,47.9],[-2,47],[-1.2,45],[-1.8,43.4],[-4.5,43.4],[-9.2,43.2],[-8.9,41.8],[-9.5,38.8],[-8.8,37],[-6,36.2],[-5.4,36],[0,38],[0,58]],
+    // Newfoundland
+    [[-59.4,47.6],[-56,49.6],[-55.4,51.6],[-56.8,51.4],[-58.5,49.2],[-59.4,48.2]],
+    // Cuba-ish
+    [[-85,21.9],[-82,23.1],[-77,21.5],[-74.2,20.2],[-77.5,19.9],[-80.5,21.8]]
+  ];
+  const W = 640, H = 330, LON0 = -100, LON1 = 0, LAT0 = 58, LAT1 = 22;
+  const px = lon => (lon - LON0) / (LON1 - LON0) * W, py = lat => (LAT0 - lat) / (LAT0 - LAT1) * H;
+
+  function mapSection(numbered) {
+    const all = allEntries();
+    const withPlace = all.filter(e => e.place);
+    const mapped = withPlace.filter(isMapped);
+    const notMapped = withPlace.filter(e => !isMapped(e));
+    // map numbering: dated first then undated (as #1030 says); in layout B it matches the timeline numbers
+    const mapNums = new Map();
+    if (numbered) all.forEach(e => mapNums.set(e.key, e.n));
+    else { const order = [...mapped].sort((a, b) => sortKey(a.date) - sortKey(b.date)); order.forEach((e, i) => mapNums.set(e.key, i + 1)); }
+    // cluster within 16px
+    const clusters = [];
+    mapped.forEach(e => {
+      const x = px(parseCoord(e.lon)), y = py(parseCoord(e.lat));
+      const c = clusters.find(c => Math.hypot(c.x - x, c.y - y) < 16);
+      if (c) c.items.push(e); else clusters.push({ x, y, items: [e] });
+    });
+    const grat = [];
+    for (let lon = -90; lon < 0; lon += 15) grat.push(`<line class="grat" x1="${px(lon)}" y1="0" x2="${px(lon)}" y2="${H}"/>`);
+    for (let lat = 25; lat < 58; lat += 10) grat.push(`<line class="grat" x1="0" y1="${py(lat)}" x2="${W}" y2="${py(lat)}"/>`);
+    const land = LAND.map(p => `<polygon class="land" points="${p.map(([lo, la]) => px(lo).toFixed(1) + ',' + py(la).toFixed(1)).join(' ')}"/>`).join('');
+    const marks = clusters.map(c => {
+      const nums = c.items.map(e => mapNums.get(e.key)).sort((a, b) => a - b);
+      const label = nums.join(',');
+      const r = Math.max(10, 4 + label.length * 3.2);
+      const name = c.items.map(e => `${e.label}, ${fmtDate(e.date) || 'no date'}, ${e.place}`).join('; ');
+      const hl = c.items.some(e => e.key === state.hl);
+      return `<g class="marker ${hl ? 'hl' : ''}" tabindex="0" role="button" aria-label="${esc(name)}" data-keys="${c.items.map(e => e.key).join(' ')}" transform="translate(${c.x.toFixed(1)},${c.y.toFixed(1)})">
+        <title>${esc(name)}</title><rect x="${-r}" y="-10" width="${2 * r}" height="20" rx="10"/><text text-anchor="middle" dy="4">${label}</text></g>`;
+    }).join('');
+    const svg = `<div class="mapbox"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Map of ${mapped.length} places in Patrick's life">
+      ${land}${grat.join('')}<text class="maplabel" x="${px(-45)}" y="${py(40)}">Atlantic Ocean</text>${marks}</svg></div>`;
+    const legend = numbered ? '' : `<ol class="sidelist" style="list-style:none">${[...mapped].sort((a, b) => sortKey(a.date) - sortKey(b.date)).map(e => `<li><b>${mapNums.get(e.key)}</b> · ${esc(e.label)}, ${esc(fmtDate(e.date) || 'no date')} · ${esc(e.place)}</li>`).join('')}</ol>`;
+    const nm = notMapped.length ? `<h3>Not mapped</h3><ul class="sidelist">${notMapped.map(e => `<li>${numbered ? `<b>${e.n}</b> · ` : ''}${esc(e.label)} · ${esc(e.place)} <span class="hint">(no coordinates)</span></li>`).join('')}</ul>` : '';
+    return svg + legend + nm;
+  }
+
+  // ---------- layouts ----------
+  function renderA() {
+    const tl = timelineSection(false, false);
+    return `<div class="stack">
+      <div class="grid2">${recordSection('Birth', person.birth, tag(1718))}${recordSection('Death', person.death, tag(1718))}</div>
+      ${lifeEventsSection()}
+      <div class="grid2">
+        <section class="info tagged"><header><h2>Life timeline ${tag(1031)}</h2></header>${tl.items}
+          ${tl.undated.length ? `<h3>Undated</h3><ul class="sidelist">${tl.undated.map(e => `<li>${esc(e.label)} · ${esc(e.place)}</li>`).join('')}</ul>` : ''}</section>
+        <section class="info tagged"><header><h2>Places ${tag(1030)}</h2></header>${mapSection(false)}</section>
+      </div>
+      <section class="info"><header><h2>Families</h2></header><div>Married <a href="#" onclick="return false">Mary Ann Flynn</a>, 22 Nov 1857 · 6 children</div></section>
+    </div>`;
+  }
+  function renderB() {
+    const tl = timelineSection(true, true);
+    return `<div class="story">
+      <section class="info tagged"><header><h2>Life story ${tag(1031, 1621, 1718)}</h2>${can() && !state.adding ? '<button class="btn" type="button" data-add>Add event</button>' : ''}</header>
+        ${state.adding ? formHtml(null) : ''}
+        ${tl.items}
+        ${tl.undated.length ? `<h3>Undated</h3><ul class="sidelist">${tl.undated.map(e => `<li><b>${e.n}</b> · ${esc(e.label)} · ${esc(e.place)}${can() && e.kind === 'life' ? ` <button class="btn ghost" data-edit="${e.key}">Edit</button>` : ''}</li>`).join('')}</ul>` : ''}
+        ${state.editing && tl.undated.some(e => e.key === state.editing) ? formHtml(events.find(e => e.id === state.editing)) : ''}
+        <p class="hint" style="margin:10px 0 0">Filled dots come from the person or family record. Dashed dots have no coordinates.</p>
+      </section>
+      <div class="sticky"><section class="info tagged"><header><h2>Places ${tag(1030)}</h2></header>${mapSection(true)}
+        <p class="hint" style="margin:8px 0 0">Numbers match the story. Hover either side to highlight.</p></section></div>
+    </div>`;
+  }
+
+  function render() {
+    const b = person.birth.date, d = person.death.date;
+    document.getElementById('lifespan').innerHTML = `${b.qual ? 'abt. ' : ''}${b.year} – ${d.year} · Male · ${events.length} life events`;
+    document.getElementById('view').innerHTML = state.layout === 'A' ? renderA() : renderB();
+    document.getElementById('head-actions').hidden = !can();
+    document.getElementById('json').textContent = JSON.stringify({ items: [...events].sort((a, b) => sortKey(a.date) - sortKey(b.date)).map(e => ({
+      id: e.id, fact_type: e.fact_type, type_detail: e.type_detail,
+      date: e.date ? { raw: e.date.gedcom, year: e.date.year, qualifier: e.date.qual ? QWORD[e.date.qual] : 'exact' } : null,
+      place: e.place, place_latitude: e.lat, place_longitude: e.lon, description: e.description || null, is_negated: e.is_negated, version: e.version })) }, null, 2);
+    const f = document.querySelector('form.le-form'); if (f && !f.dataset.focused) { (state.errors.date ? f.querySelector('#f-date') : f.querySelector('select, input')).focus(); f.dataset.focused = 1; }
+  }
+
+  // ---------- interaction ----------
+  function toast(msg) { document.querySelectorAll('.toast').forEach(x => x.remove()); const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+
+  // Delete dialog: background is inert and Tab wraps while it is open; focus returns on close.
+  let dlgOpener = null;
+  const modalOpen = () => !!document.getElementById('modal').innerHTML;
+  function closeDialog(focusEl) {
+    document.getElementById('modal').innerHTML = '';
+    document.querySelector('.mockbar').inert = document.querySelector('.wrap').inert = false;
+    (focusEl || dlgOpener)?.focus(); dlgOpener = null;
+  }
+
+  document.addEventListener('click', ev => {
+    const t = ev.target.closest('button'); if (!t) return;
+    const seg = t.closest('.seg');
+    if (seg) { [...seg.children].forEach(b => b.setAttribute('aria-pressed', b === t)); state[seg.id === 'seg-layout' ? 'layout' : 'role'] = t.dataset.v; state.editing = null; state.adding = false; state.errors = {}; render(); return; }
+    if (t.dataset.add != null) { state.adding = true; state.editing = null; state.errors = {}; render(); }
+    else if (t.dataset.edit) { state.editing = t.dataset.edit; state.adding = false; state.errors = {}; render(); }
+    else if (t.dataset.cancel != null) { state.editing = null; state.adding = false; state.errors = {}; render(); }
+    else if (t.dataset.del) {
+      const e = events.find(x => x.id === t.dataset.del);
+      document.getElementById('modal').innerHTML = `<div class="scrim"><div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t">
+        <h2 id="dlg-t">Delete this ${esc(TYPES[e.fact_type].toLowerCase())}?</h2><p>${esc(fmtDate(e.date) || 'Undated')} · ${esc(e.place)}. It stays in the change history.</p>
+        <div class="row"><button class="btn" data-dlg="no">Cancel</button><button class="btn danger" data-dlg="yes" data-id="${e.id}">Delete</button></div></div></div>`;
+      dlgOpener = t; document.querySelector('.mockbar').inert = document.querySelector('.wrap').inert = true;
+      document.querySelector('[data-dlg="no"]').focus();
+    }
+    else if (t.dataset.dlg) {
+      if (t.dataset.dlg === 'yes') { events = events.filter(x => x.id !== t.dataset.id); toast('Deleted'); render(); closeDialog(document.querySelector('[data-add]') || document.querySelector('[data-del]')); }
+      else closeDialog();
+    }
+  });
+  document.addEventListener('keydown', ev => {
+    if (!modalOpen()) return;
+    if (ev.key === 'Escape') closeDialog();
+    else if (ev.key === 'Tab') {
+      const f = [...document.querySelectorAll('#modal button')], first = f[0], last = f[f.length - 1];
+      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+    }
+  });
+
+  document.addEventListener('submit', ev => {
+    const f = ev.target.closest('form.le-form'); if (!f) return;
+    ev.preventDefault();
+    const fd = Object.fromEntries(new FormData(f));
+    const date = parseDate(fd.date);
+    if (date && date.error) { state.errors = { date: date.error, draft: fd }; render(); return; }
+    const rec = { fact_type: fd.fact_type, type_detail: fd.type_detail.trim() || null, date, place: fd.place.trim(), lat: fd.lat.trim() || null, lon: fd.lon.trim() || null, description: fd.description.trim(), is_negated: false };
+    if (f.dataset.id) { const e = events.find(x => x.id === f.dataset.id); Object.assign(e, rec, { version: e.version + 1 }); toast('Saved'); }
+    else { events.push({ id: 'le-' + (++seq), version: 1, ...rec }); toast('Added'); }
+    state.editing = null; state.adding = false; state.errors = {}; render();
+  });
+
+  // highlight link between timeline and map (layout B)
+  function setHl(k) { if (state.hl === k) return; state.hl = k;
+    document.querySelectorAll('.tl-body').forEach(b => b.classList.toggle('hl', b.parentElement.dataset.key === k));
+    document.querySelectorAll('.marker').forEach(m => m.classList.toggle('hl', !!k && m.dataset.keys.split(' ').includes(k))); }
+  document.addEventListener('mouseover', ev => {
+    if (state.layout !== 'B') return;
+    const li = ev.target.closest('ol.tl > li[data-key]'); const mk = ev.target.closest('.marker');
+    setHl(li ? li.dataset.key : mk ? mk.dataset.keys.split(' ')[0] : null);
+  });
+  document.addEventListener('focusin', ev => { const mk = ev.target.closest('.marker'); if (mk && state.layout === 'B') setHl(mk.dataset.keys.split(' ')[0]); });
+
+  document.getElementById('tags').addEventListener('change', e => document.body.classList.toggle('show-tags', e.target.checked));
+  document.body.classList.add('show-tags');
+  render();
+})();
+</script>
+</body>
+</html>

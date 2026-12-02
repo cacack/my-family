@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Mock of milestone 24 "Branch Workflow" (https://github.com/cacack/my-family/milestone/24). Sample data only. Open this file in a browser. -->
+<title>Branch Workflow Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: mock-control strip, then tabs for the branches list, the two-branch comparison, a partial merge, and branch-aware quality. One shared pair of competing branches throughout. */
+:root {
+  --bg: oklch(0.985 0.003 250); --card: oklch(1 0 0); --fg: oklch(0.18 0.01 250); --muted: oklch(0.52 0.012 250);
+  --line: oklch(0.91 0.006 250); --soft: oklch(0.965 0.006 250); --primary: oklch(0.24 0.02 250); --primary-fg: oklch(0.985 0 0);
+  --accent: oklch(0.55 0.14 245); --accent-soft: oklch(0.95 0.03 245); --ok: oklch(0.55 0.13 150); --ok-soft: oklch(0.95 0.04 150);
+  --warn: oklch(0.6 0.15 60); --warn-soft: oklch(0.96 0.045 80); --danger: oklch(0.55 0.19 25); --danger-soft: oklch(0.96 0.03 25);
+  --left: oklch(0.55 0.13 200); --left-soft: oklch(0.95 0.03 200); --right: oklch(0.55 0.14 320); --right-soft: oklch(0.95 0.03 320);
+  --tag: oklch(0.5 0.16 300); --tag-soft: oklch(0.95 0.035 300); --mock: oklch(0.3 0.03 250); --mock-fg: oklch(0.95 0.01 250);
+  --font: "Inter", system-ui, -apple-system, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --ok: oklch(0.75 0.13 150); --ok-soft: oklch(0.3 0.05 150);
+  --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75); --danger: oklch(0.7 0.17 25); --danger-soft: oklch(0.3 0.05 25);
+  --left: oklch(0.75 0.11 200); --left-soft: oklch(0.3 0.04 200); --right: oklch(0.75 0.12 320); --right-soft: oklch(0.3 0.05 320);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --ok: oklch(0.75 0.13 150); --ok-soft: oklch(0.3 0.05 150);
+  --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75); --danger: oklch(0.7 0.17 25); --danger-soft: oklch(0.3 0.05 25);
+  --left: oklch(0.75 0.11 200); --left-soft: oklch(0.3 0.04 200); --right: oklch(0.75 0.12 320); --right-soft: oklch(0.3 0.05 320);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5 }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 0 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+button, input, select { font: inherit; color: inherit }
+button { cursor: pointer }
+a { color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.mockbar { background: var(--mock); color: var(--mock-fg) }
+.mockbar .inner { max-width: 1080px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center }
+.mockbar strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .8 }
+.mockbar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 18px 0 16px; flex-wrap: wrap }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; font-weight: 500; color: var(--muted) }
+.tabs button[aria-selected="true"] { color: var(--fg); border-color: var(--fg) }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 12px; font-size: 13px; font-weight: 500 }
+.btn:hover { background: var(--soft) }
+.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary) }
+.btn:disabled { opacity: .45; cursor: default }
+.tag { font-family: var(--mono); font-size: 11px; color: var(--tag); background: var(--tag-soft); border-radius: 4px; padding: 1px 6px; white-space: nowrap; font-weight: 500; letter-spacing: 0; text-transform: none }
+body:not(.show-tags) .tag { display: none }
+.hint { font-size: 12px; color: var(--muted) }
+h1 { font-size: 24px; line-height: 1.2; margin: 0; text-wrap: balance }
+h3 { font-size: 13px; margin: 18px 0 8px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
+.sub { color: var(--muted); margin-top: 4px }
+.urlbar { font-family: var(--mono); font-size: 12px; color: var(--muted); background: var(--soft); border-radius: 6px; padding: 4px 10px; margin-bottom: 14px; overflow-x: auto; white-space: nowrap }
+.phead { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-end; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0 }
+.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 10px; font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.status { font-size: 11px; font-weight: 600; border-radius: 99px; padding: 1px 8px; text-transform: uppercase; letter-spacing: .05em; background: var(--soft); color: var(--muted) }
+.status.open { background: var(--accent-soft); color: var(--accent) }
+.status.partial { background: var(--warn-soft); color: var(--warn) }
+.status.merged { background: var(--ok-soft); color: var(--ok) }
+.blist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px }
+.blist li { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px }
+.blist li.picked { border-color: var(--accent); background: var(--accent-soft) }
+.blist .q { color: var(--muted); font-size: 13px }
+.pickbar { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); margin-top: 12px; background: var(--primary); color: var(--primary-fg); border-radius: 10px; padding: 10px 14px; display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap }
+.pickbar .btn { background: var(--primary-fg); color: var(--primary); border-color: var(--primary-fg) }
+
+.cmp { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px }
+@media (max-width: 760px) { .cmp { grid-template-columns: 1fr } }
+.col { border-radius: 10px; padding: 14px; border: 1px solid var(--line); background: var(--card); min-width: 0 }
+.col.l { border-top: 4px solid var(--left) } .col.r { border-top: 4px solid var(--right) }
+.col .bname { font-weight: 700; font-size: 16px }
+.col .bq { font-style: italic; color: var(--muted); margin: 4px 0 10px }
+.chg { list-style: none; margin: 0; padding: 0; display: grid }
+.chg li { padding: 6px 0; border-top: 1px solid var(--line); font-size: 13px }
+.chg li:first-child { border-top: 0 }
+.kind { font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-radius: 4px; padding: 0 5px; margin-right: 6px }
+.kind.created { background: var(--ok-soft); color: var(--ok) } .kind.edited { background: var(--accent-soft); color: var(--accent) } .kind.deleted { background: var(--danger-soft); color: var(--danger) }
+table.dis { width: 100%; border-collapse: collapse; font-size: 13px }
+table.dis th, table.dis td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top }
+table.dis th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600 }
+table.dis td.l { background: var(--left-soft) } table.dis td.r { background: var(--right-soft) }
+.scroll { overflow-x: auto }
+.empty { color: var(--muted); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: 8px }
+
+.sel { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px }
+.sel label { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); cursor: pointer }
+.sel label.done { opacity: .6; cursor: default }
+.sel small { display: block; color: var(--muted); font-size: 12px }
+.banner { border-radius: 8px; padding: 10px 14px; margin-bottom: 16px }
+.banner.warn { background: var(--warn-soft); color: var(--warn) }
+.banner.ok { background: var(--ok-soft); color: var(--ok) }
+.score { font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums }
+.qgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px }
+.iss { margin: 8px 0 0; padding-left: 18px }
+.branchbar { background: var(--warn-soft); color: var(--warn); border-radius: 8px; padding: 6px 12px; font-size: 13px; margin-bottom: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.seg2 { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--card) }
+.seg2 button { border: 0; background: none; padding: 4px 10px; font-size: 13px }
+.seg2 button[aria-pressed="true"] { background: var(--primary); color: var(--primary-fg) }
+.scrim { position: fixed; inset: 0; background: oklch(0 0 0 / .45); display: grid; place-items: center; z-index: 50; padding: 16px; overflow: auto }
+.dialog { background: var(--card); border-radius: 10px; padding: 20px; max-width: 600px; width: 100%; border: 1px solid var(--line) }
+.dialog h2 { margin: 0 0 6px; font-size: 17px }
+.dialog p { margin: 0 0 12px; color: var(--muted) }
+.dialog .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px }
+.opt { display: grid; gap: 6px; margin-top: 12px }
+.opt label { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px }
+.opt small { display: block; color: var(--muted); font-size: 12px }
+details.qs { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 24px }
+details.qs summary { font-weight: 600; cursor: pointer }
+details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; max-width: 75ch }
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--primary); color: var(--primary-fg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
+</style>
+</head>
+<body>
+
+<div class="mockbar" role="region" aria-label="Mock controls">
+  <div class="inner">
+    <strong>Mock · Milestone 24 “Branch Workflow”</strong>
+    <label><input type="checkbox" id="nooverlap"> Branches changed nothing in common</label>
+    <label><input type="checkbox" id="tags" checked> Show issue numbers</label>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-tab="list" aria-selected="true">Branches</button>
+    <button role="tab" data-tab="compare" aria-selected="false">Compare two branches</button>
+    <button role="tab" data-tab="merge" aria-selected="false">Merge some, keep working</button>
+    <button role="tab" data-tab="quality" aria-selected="false">Quality on a branch</button>
+  </div>
+  <div id="view"></div>
+
+  <details class="qs" open>
+    <summary>Things to react to</summary>
+    <ol>
+      <li><b>Comparing is read-only.</b> The comparison shows where two hypotheses disagree, but you cannot pick a winner from it. You would merge the winning branch and archive the other. Would a “Merge this one, archive that one” shortcut help, or is that too much for one click?</li>
+      <li><b>Only two at a time.</b> Three competing hypotheses means comparing them in pairs. Enough?</li>
+      <li><b>Promote by record, not by field.</b> A partial merge promotes whole records (all of Mary Ann’s changes, or none). Promoting only her birth date but not her parents is a bigger design. #1610 decides whether it is in scope.</li>
+      <li><b>What a partly-merged branch is called.</b> The mock shows “Open · 2 promoted”. #1610 may give it its own status.</li>
+    </ol>
+    <p class="hint">Not drawn because nothing changes on screen: #815 (a source’s citation count is counted when read, so a branch keeps seeing mainline edits to that source).</p>
+  </details>
+</div>
+<div id="modal"></div>
+
+<script>
+(() => {
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const tag = (...n) => n.map(x => `<span class="tag">#${x}</span>`).join(' ');
+  const BR = {
+    john: { name: 'Mary Ann — daughter of John', q: 'Is Mary Ann Flynn the daughter of John Flynn of Galway?', by: 'Morgan', st: 'open' },
+    james: { name: 'Mary Ann — daughter of James', q: 'Or the daughter of James Flynn of Clifden?', by: 'Dana', st: 'open' },
+    burke: { name: 'Catherine Burke’s Cork origins', q: 'Which Burke family in Cork city?', by: 'Morgan', st: 'open' },
+    flynn: { name: 'Flynn origins', q: 'Where did the Flynns come from?', by: 'Dana', st: 'merged' }
+  };
+  const CH = {
+    john: [['edited', 'Mary Ann Flynn', 'father: (none) → John Flynn'], ['edited', 'Mary Ann Flynn', 'birth place: Ireland → Galway'], ['edited', 'Mary Ann Flynn', 'birth year: 1840 → about 1841'], ['created', 'Citation', 'Galway baptisms, 1841, p. 12'], ['edited', 'John Flynn', 'residence 1848: Boston']],
+    james: [['edited', 'Mary Ann Flynn', 'father: (none) → James Flynn'], ['edited', 'Mary Ann Flynn', 'birth place: Ireland → Clifden, Galway'], ['edited', 'Mary Ann Flynn', 'birth year: 1840 → about 1841'], ['created', 'Person', 'James Flynn (about 1808–1862)'], ['created', 'Citation', '1850 US Census, Boston Ward 8']]
+  };
+  const state = { tab: 'list', picked: ['john', 'james'], noOverlap: false, promoted: new Set(), merging: ['m1', 'm2'], qScope: 'branch' };
+  function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); }
+
+  function listView() {
+    const rows = Object.entries(BR).map(([k, b]) => { const p = state.picked.includes(k);
+      return `<li class="${p ? 'picked' : ''}"><input type="checkbox" data-pick="${k}" ${p ? 'checked' : ''} aria-label="Pick ${esc(b.name)} to compare">
+        <div><b>${esc(b.name)}</b> <span class="status ${b.st}">${b.st}</span><div class="q">${esc(b.q)} · ${esc(b.by)}</div></div><button class="btn">Open</button></li>`; }).join('');
+    return `<div class="urlbar">/branches</div><div class="phead"><div><h1>Research branches</h1><div class="sub">Tick two to compare them with each other. ${tag(1611)}</div></div><button class="btn primary">New branch</button></div>
+      <ul class="blist">${rows}</ul>
+      <div class="pickbar"><span>${state.picked.length === 2 ? `Compare <b>${esc(BR[state.picked[0]].name)}</b> with <b>${esc(BR[state.picked[1]].name)}</b>` : `Pick ${2 - state.picked.length} more branch${state.picked.length === 1 ? '' : 'es'} to compare`}</span>
+        <button class="btn" data-act="compare" ${state.picked.length === 2 ? '' : 'disabled'}>Compare</button></div>
+      <p class="hint">Merged branches can be compared too. Visitors don’t see this page.</p>`;
+  }
+
+  function compareView() {
+    const [a, b] = state.picked.length === 2 ? state.picked : ['john', 'james'];
+    const ca = state.noOverlap ? [['edited', 'Catherine Burke', 'birth place: Cork → Cork city, St. Finbarr’s']] : (CH[a] || [['edited', 'Catherine Burke', 'birth place: Cork → Cork city']]);
+    const cb = CH[b] || [['edited', 'Thomas Doyle', 'occupation: mill hand']];
+    const col = (k, side, list) => `<div class="col ${side}"><div class="bname">${esc(BR[k].name)}</div><div class="bq">${esc(BR[k].q)}</div><ul class="chg">${list.map(([kd, w, d]) => `<li><span class="kind ${kd}">${kd}</span><b>${esc(w)}</b> · ${esc(d)}</li>`).join('')}</ul></div>`;
+    // "field: old → new" edits, keyed by record and field
+    const sets = list => new Map(list.filter(([kd, , d]) => kd === 'edited' && d.includes(' → ')).map(([, w, d]) => { const [f, v] = d.split(': '); return [`${w}|${f}`, v.split(' → ')[1]]; }));
+    const sa = sets(ca), sb = sets(cb), both = [...sa].filter(([k]) => sb.has(k)).map(([k, v]) => [...k.split('|'), v, sb.get(k)]);
+    const differ = both.filter(([, , l, r]) => l !== r), agree = both.filter(([, , l, r]) => l === r);
+    const dis = differ.map(([w, f, l, r]) => `<tr><td><b>${esc(w)}</b></td><td>${esc(f)}</td><td class="l">${esc(l)}</td><td class="r">${esc(r)}</td></tr>`).join('');
+    return `<div class="urlbar">/branches/compare?left=${a}&right=${b}</div>
+      <div class="phead"><div><h1>Compare branches ${tag(1611, 841)}</h1><div class="sub">Read-only. Nothing here changes either branch or the mainline.</div></div><button class="btn" data-act="swap">Swap sides</button></div>
+      <h3>Where they disagree</h3>
+      ${!both.length ? '<div class="empty">These two branches changed no record in common.</div>'
+        : !dis ? '<div class="empty">These two branches agree on every field they both changed.</div>'
+        : `<div class="card scroll"><table class="dis"><thead><tr><th>Record</th><th>Field</th><th>${esc(BR[a].name)}</th><th>${esc(BR[b].name)}</th></tr></thead><tbody>${dis}</tbody></table>
+          ${agree.length ? `<p class="hint" style="margin:10px 0 0">Both also set ${agree.map(([w, f, v]) => `${esc(w)}’s ${esc(f)} to “${esc(v)}”`).join(', ')}. They agree, so it isn’t listed here.</p>` : ''}</div>`}
+      <h3>Everything each branch changed</h3>
+      <div class="cmp">${col(a, 'l', ca)}${col(b, 'r', cb)}</div>`;
+  }
+
+  const MERGE_ITEMS = [
+    ['m1', 'Mary Ann Flynn', 'father → John Flynn; birth place → Galway; birth year → about 1841', 'Proved by the baptism'],
+    ['m2', 'Citation: Galway baptisms, 1841', 'new', 'Supports the above'],
+    ['m3', 'John Flynn', 'residence 1848: Boston', ''],
+  ];
+  function mergeView() {
+    const left = MERGE_ITEMS.filter(i => !state.promoted.has(i[0]));
+    const open = BR.john.st === 'open';
+    const st = `<span class="status ${BR.john.st}">${BR.john.st}</span>${open && state.promoted.size ? ` <span class="status partial">${state.promoted.size} promoted</span>` : ''}`;
+    return `<div class="urlbar">/branches/john</div>
+      <div class="phead"><div><h1>${esc(BR.john.name)} ${st}</h1><div class="sub">${esc(BR.john.q)}</div></div>
+        <button class="btn primary" data-act="merge" ${open && left.length ? '' : 'disabled'}>Merge into mainline…</button></div>
+      ${state.promoted.size ? `<div class="banner ok" role="status">Promoted ${state.promoted.size} record${state.promoted.size > 1 ? 's' : ''} to the mainline. ${open ? `The branch stays open with ${left.length} change${left.length === 1 ? '' : 's'} left.` : `The branch is closed${left.length ? ` with ${left.length} change${left.length === 1 ? '' : 's'} left behind` : ''}.`} ${tag(684)}</div>` : ''}
+      <div class="card"><h2>Changes on this branch ${tag(684)}</h2><ul class="sel">${MERGE_ITEMS.map(([id, what, d, why]) => state.promoted.has(id)
+        ? `<li><label class="done"><span>✓</span><span><b>${esc(what)}</b> · ${esc(d)}<small>On the mainline since ${new Date().toLocaleDateString()}</small></span></label></li>`
+        : `<li><label><input type="checkbox" data-mi="${id}" ${state.merging.includes(id) ? 'checked' : ''} ${open ? '' : 'disabled'}><span><b>${esc(what)}</b> · ${esc(d)}${why ? `<small>${esc(why)}</small>` : ''}</span></label></li>`).join('')}</ul>
+        <p class="hint" style="margin:10px 0 0">${open ? 'Tick what you’ve proved. The rest stays on the branch.' : 'The branch is closed, so nothing more can be merged.'}</p></div>`;
+  }
+  function openMerge() {
+    const sel = MERGE_ITEMS.filter(i => state.merging.includes(i[0]) && !state.promoted.has(i[0])), rest = MERGE_ITEMS.filter(i => !state.merging.includes(i[0]) && !state.promoted.has(i[0]));
+    if (!sel.length) { toast('Tick at least one change to merge'); return; }
+    document.getElementById('modal').innerHTML = `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mg-t"><h2 id="mg-t">Merge ${sel.length} of ${sel.length + rest.length} changes</h2>
+      <p>${sel.map(i => esc(i[1])).join(', ')} go to the mainline.</p>
+      ${rest.length ? `<div class="opt"><label><input type="radio" name="after" value="open" checked><span><b>Keep the branch open</b><small>${rest.length} change${rest.length > 1 ? 's stay' : ' stays'} here to keep working on.</small></span></label>
+        <label><input type="radio" name="after" value="close"><span><b>Close the branch</b><small>The ${rest.length} unticked change${rest.length > 1 ? 's are' : ' is'} left behind on a closed branch.</small></span></label></div>` : '<p>Everything is ticked, so the branch closes as merged.</p>'}
+      <div class="row"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="do-merge">Merge</button></div></div></div>`;
+    document.querySelector('.mockbar').inert = document.querySelector('.wrap').inert = true;
+    document.querySelector('#modal .btn').focus();
+  }
+  // Focus returns to the merge button, found again after a re-render; if it is disabled, to the Merge tab.
+  function closeMerge() {
+    document.getElementById('modal').innerHTML = '';
+    document.querySelector('.mockbar').inert = document.querySelector('.wrap').inert = false;
+    (document.querySelector('[data-act="merge"]:not(:disabled)') || document.querySelector('#tabs [aria-selected="true"]')).focus();
+  }
+
+  function qualityView() {
+    const b = state.qScope === 'branch';
+    return `<div class="urlbar">/persons/mary-ann-flynn${b ? '?branch=john' : ''}</div>
+      ${b ? `<div class="branchbar">Working on branch <b>${esc(BR.john.name)}</b></div>` : ''}
+      <div class="phead"><div><h1>Mary Ann Flynn</h1><div class="sub">Female · ${b ? 'about 1841' : '1840'}–1915</div></div><div class="seg2" role="group" aria-label="View"><button data-q="main" aria-pressed="${!b}">Mainline</button><button data-q="branch" aria-pressed="${b}">On the branch</button></div></div>
+      <div class="qgrid"><section class="card"><h2>Record quality ${tag(992)}</h2><div class="score">${b ? 82 : 54}<span class="hint"> / 100</span></div>
+        <ul class="iss">${b ? '<li>Birth date is approximate</li>' : '<li>No parents recorded</li><li>Birth place is only a country</li><li>No source for the birth</li>'}</ul></section>
+        <section class="card"><h2>Research suggestions on the home page ${tag(992)}</h2><ul class="iss" style="margin-top:0">${b ? '<li>John Flynn has no death date</li><li>Honora Flynn has no source</li>' : '<li>Mary Ann Flynn has no parents recorded</li><li>John Flynn has no death date</li><li>Honora Flynn has no source</li>'}</ul>
+        <p class="hint">Today these always describe the mainline, even on a branch, so they disagree with the score. After #992 both follow the branch you’re on.</p></section></div>`;
+  }
+
+  function render() {
+    document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
+    document.getElementById('view').innerHTML = { list: listView, compare: compareView, merge: mergeView, quality: qualityView }[state.tab]();
+  }
+  document.addEventListener('click', ev => {
+    const t = ev.target.closest('button'); if (!t) return;
+    if (t.dataset.tab) { state.tab = t.dataset.tab; render(); return; }
+    if (t.dataset.q) { state.qScope = t.dataset.q; render(); return; }
+    const a = t.dataset.act;
+    if (a === 'compare') { state.tab = 'compare'; render(); }
+    else if (a === 'swap') { state.picked.reverse(); render(); }
+    else if (a === 'merge') openMerge();
+    else if (a === 'close') closeMerge();
+    else if (a === 'do-merge') {
+      const after = document.querySelector('input[name=after]:checked')?.value || 'close';
+      state.merging.forEach(id => state.promoted.add(id)); state.merging = [];
+      if (after === 'close' || state.promoted.size === MERGE_ITEMS.length) { BR.john.st = 'merged'; toast('Merged and closed'); } else toast('Merged. The branch stays open.');
+      render(); closeMerge();
+    }
+  });
+  document.addEventListener('change', ev => {
+    const t = ev.target;
+    if (t.dataset.pick) { const k = t.dataset.pick; if (t.checked) { state.picked.push(k); if (state.picked.length > 2) state.picked.shift(); } else state.picked = state.picked.filter(x => x !== k); render(); }
+    else if (t.dataset.mi) { const id = t.dataset.mi; t.checked ? state.merging.push(id) : state.merging = state.merging.filter(x => x !== id); }
+    else if (t.id === 'nooverlap') { state.noOverlap = t.checked; render(); }
+    else if (t.id === 'tags') document.body.classList.toggle('show-tags', t.checked);
+  });
+  document.addEventListener('keydown', ev => {
+    if (!document.getElementById('modal').innerHTML) return;
+    if (ev.key === 'Escape') closeMerge();
+    else if (ev.key === 'Tab') {
+      const f = [...document.querySelectorAll('#modal button, #modal input:checked')], first = f[0], last = f[f.length - 1];
+      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+    }
+  });
+  document.body.classList.add('show-tags');
+  render();
+})();
+</script>
+</body>
+</html>

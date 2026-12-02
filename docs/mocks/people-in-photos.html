@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Mock of milestone 46 "People in Photos" (https://github.com/cacack/my-family/milestone/46). Sample data only. Open this file in a browser. -->
+<title>People in Photos Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a mock-control strip, then three app views (photo viewer, person page, GEDCOM) switched by tabs. */
+:root {
+  --bg: oklch(0.985 0.003 250); --card: oklch(1 0 0); --fg: oklch(0.18 0.01 250); --muted: oklch(0.52 0.012 250);
+  --line: oklch(0.91 0.006 250); --soft: oklch(0.965 0.006 250); --primary: oklch(0.24 0.02 250); --primary-fg: oklch(0.985 0 0);
+  --accent: oklch(0.55 0.14 245); --accent-soft: oklch(0.95 0.03 245); --warn: oklch(0.62 0.15 60); --warn-soft: oklch(0.96 0.04 75);
+  --danger: oklch(0.55 0.19 25); --tag: oklch(0.5 0.16 300); --tag-soft: oklch(0.95 0.035 300);
+  --mock: oklch(0.3 0.03 250); --mock-fg: oklch(0.95 0.01 250); --stage: oklch(0.2 0.01 250);
+  --box: oklch(0.85 0.15 90); --box-sel: oklch(0.75 0.16 230);
+  --font: "Inter", system-ui, -apple-system, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75);
+  --danger: oklch(0.7 0.17 25); --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); --stage: oklch(0.12 0.005 250); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75);
+  --danger: oklch(0.7 0.17 25); --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); --stage: oklch(0.12 0.005 250); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5 }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 0 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+button, input, select { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.mockbar { background: var(--mock); color: var(--mock-fg) }
+.mockbar .inner { max-width: 1080px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center }
+.mockbar strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .8 }
+.mockbar .lbl { font-size: 12px; opacity: .75 }
+.mockbar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px }
+.seg { display: inline-flex; border: 1px solid color-mix(in oklch, var(--mock-fg) 30%, transparent); border-radius: 6px; overflow: hidden }
+.seg button { background: transparent; border: 0; padding: 4px 10px; font-size: 13px; color: var(--mock-fg) }
+.seg button[aria-pressed="true"] { background: var(--mock-fg); color: var(--mock) }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 18px 0 16px; flex-wrap: wrap }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; font-weight: 500; color: var(--muted) }
+.tabs button[aria-selected="true"] { color: var(--fg); border-color: var(--fg) }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 12px; font-size: 13px; font-weight: 500 }
+.btn:hover { background: var(--soft) }
+.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary) }
+.btn.danger { color: var(--danger) }
+.btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent) }
+.tag { font-family: var(--mono); font-size: 11px; color: var(--tag); background: var(--tag-soft); border-radius: 4px; padding: 1px 6px; white-space: nowrap; font-weight: 500; letter-spacing: 0; text-transform: none }
+body:not(.show-tags) .tag { display: none }
+.hint { font-size: 12px; color: var(--muted) }
+section.info { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0 }
+section.info h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 10px; font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+
+/* viewer */
+.viewer { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start }
+@media (max-width: 800px) { .viewer { grid-template-columns: 1fr } }
+.stagewrap { background: var(--stage); border-radius: 8px; padding: 12px; min-width: 0 }
+.toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center }
+.toolbar .btn { background: transparent; color: oklch(0.92 0 0); border-color: oklch(0.45 0 0) }
+.toolbar .btn:hover { background: oklch(0.3 0 0) }
+.toolbar .btn[aria-pressed="true"] { background: oklch(0.92 0 0); color: oklch(0.2 0 0) }
+.toolbar .sp { flex: 1 }
+.toolbar .hint { color: oklch(0.75 0 0) }
+.stage { position: relative; user-select: none; touch-action: none; max-width: 100% }
+.stage img { display: block; width: 100%; height: auto; border-radius: 2px }
+.stage.drawing { cursor: crosshair }
+.fbox { position: absolute; border: 2px solid var(--box); border-radius: 3px; background: transparent; padding: 0; box-shadow: 0 0 0 1px oklch(0 0 0 / .5) }
+.fbox.sel { border-color: var(--box-sel); box-shadow: 0 0 0 1px oklch(0 0 0 / .6), 0 0 0 4px oklch(0.75 0.16 230 / .35) }
+.fbox.unknown { border-style: dashed }
+.fbox .name { position: absolute; left: -2px; top: 100%; margin-top: 3px; background: oklch(0.15 0 0 / .85); color: oklch(0.97 0 0); font-size: 12px; padding: 1px 6px; border-radius: 3px; white-space: nowrap; text-decoration: none; pointer-events: auto }
+.fbox .name:hover { text-decoration: underline }
+.fbox .h { position: absolute; width: 10px; height: 10px; right: -6px; bottom: -6px; background: var(--box-sel); border: 1px solid oklch(0 0 0 / .6); cursor: nwse-resize }
+.stage.hide-boxes .fbox:not(.sel) { display: none }
+.picker { position: absolute; z-index: 5; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; width: 240px; box-shadow: 0 8px 24px oklch(0 0 0 / .3) }
+.picker input { width: 100%; border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; background: var(--card) }
+.picker ul { list-style: none; margin: 6px 0; padding: 0; max-height: 170px; overflow: auto }
+.picker li button { width: 100%; text-align: left; background: none; border: 0; padding: 4px 6px; border-radius: 4px; display: flex; justify-content: space-between; gap: 6px }
+.picker li button:hover, .picker li button:focus-visible { background: var(--soft) }
+.picker .row { display: flex; gap: 6px; justify-content: space-between }
+.inlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px }
+.inlist li { display: flex; gap: 10px; align-items: center; padding: 5px 6px; border-radius: 6px }
+.inlist li.sel { background: var(--accent-soft) }
+.face { width: 36px; height: 36px; border-radius: 50%; background-repeat: no-repeat; flex: none; background-color: var(--soft); border: 1px solid var(--line) }
+.face.lg { width: 72px; height: 72px }
+.inlist .who { min-width: 0; flex: 1 }
+.inlist .who small { display: block; color: var(--muted); font-size: 12px }
+pre.ged { font-family: var(--mono); font-size: 12px; background: var(--soft); border-radius: 6px; padding: 12px; overflow-x: auto; margin: 0; line-height: 1.45 }
+.ged .hl { background: var(--accent-soft); color: var(--accent) }
+
+/* person page */
+.phead { display: flex; gap: 16px; align-items: center; padding-bottom: 16px; border-bottom: 1px solid var(--line); margin-bottom: 16px; flex-wrap: wrap }
+.phead h1 { margin: 0; font-size: 26px; line-height: 1.15 }
+.phead .sub { color: var(--muted) }
+.avatar { width: 84px; height: 84px; border-radius: 50%; border: 1px solid var(--line); background: var(--soft) no-repeat; display: grid; place-items: center; color: var(--muted); font-size: 28px; font-weight: 600; flex: none }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px }
+.thumb { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--card) }
+.thumb .pic { aspect-ratio: 1; background-repeat: no-repeat; background-color: var(--soft) }
+.thumb .cap { padding: 6px 8px; font-size: 12px }
+.thumb .cap b { display: block; font-size: 13px; font-weight: 500 }
+.badge { display: inline-block; font-size: 11px; border-radius: 99px; padding: 0 7px; background: var(--soft); color: var(--muted); margin-top: 3px }
+.badge.t { background: var(--accent-soft); color: var(--accent) }
+.badge.p { background: var(--warn-soft); color: var(--warn) }
+
+/* edit dialog */
+.scrim { position: fixed; inset: 0; background: oklch(0 0 0 / .55); display: grid; place-items: center; z-index: 50; padding: 16px; overflow: auto }
+.dialog { background: var(--card); border-radius: 10px; padding: 18px; max-width: 640px; width: 100%; border: 1px solid var(--line) }
+.dialog h2 { margin: 0 0 4px; font-size: 17px }
+.cropwrap { position: relative; background: var(--stage); border-radius: 6px; margin: 12px 0; touch-action: none; user-select: none }
+.cropwrap canvas { display: block; width: 100%; height: auto }
+.cropbox { position: absolute; border: 2px solid oklch(1 0 0); box-shadow: 0 0 0 9999px oklch(0 0 0 / .5); cursor: move }
+.cropbox .h { position: absolute; width: 12px; height: 12px; right: -7px; bottom: -7px; background: oklch(1 0 0); cursor: nwse-resize }
+.drow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between }
+.drow .grp { display: flex; gap: 6px; flex-wrap: wrap; align-items: center }
+details.qs { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 20px }
+details.qs summary { font-weight: 600; cursor: pointer }
+details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; max-width: 75ch }
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--primary); color: var(--primary-fg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
+</style>
+</head>
+<body>
+
+<div class="mockbar" role="region" aria-label="Mock controls">
+  <div class="inner">
+    <strong>Mock · Milestone 46 “People in Photos”</strong>
+    <span class="lbl">Signed in as</span>
+    <div class="seg" id="seg-role"><button type="button" data-v="editor" aria-pressed="true">Editor</button><button type="button" data-v="viewer" aria-pressed="false">Viewer (not logged in)</button></div>
+    <label><input type="checkbox" id="tags" checked> Show which issue builds each part</label>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="viewer" aria-selected="true">Photo viewer</button>
+    <button role="tab" data-tab="person" aria-selected="false">Person page</button>
+    <button role="tab" data-tab="gedcom" aria-selected="false">GEDCOM export</button>
+  </div>
+  <div id="view"></div>
+
+  <details class="qs" open>
+    <summary>Things to react to</summary>
+    <ol>
+      <li><b>Where tagging lives.</b> Here it is in the photo viewer, the existing lightbox. Should the person page also have a “Tag people in this photo” shortcut?</li>
+      <li><b>Unknown faces.</b> The mock lets a box exist with no person yet (the dashed box), so you can mark “someone is here” and come back. The ADR (#1843) has to decide whether that is allowed.</li>
+      <li><b>Private people.</b> Robert is living, so a viewer sees his box with no name. The other choice is hiding the box entirely. Which reads better to a relative browsing the tree?</li>
+      <li><b>Profile photo from a tag.</b> #1871 picks a whole image as the profile photo, and #1924 makes a cropped copy. A tag box already marks a face. Should “Use this face as profile photo” on a box be enough, with no separate edit step?</li>
+      <li><b>Tagged vs. owned.</b> On the person page, photos they are tagged in sit with their own photos and carry a “Tagged” badge. Separate rows instead?</li>
+      <li><b>Not in this milestone:</b> automatic face detection, suggestions of who a face might be, and tagging on phones beyond plain touch dragging.</li>
+    </ol>
+    <p class="hint">#1871 (profile photo) and #1924 (crop and rotate) are in the milestone but not yet in its description’s work order.</p>
+  </details>
+</div>
+<div id="modal"></div>
+
+<script>
+(() => {
+  // ----- a drawn stand-in for a scanned 1948 family photo (sepia SVG) -----
+  const PW = 800, PH = 560, ORIG_W = 2400, ORIG_H = 1680;
+  function figure(cx, headY, s, hair, coat, extra = '') {
+    return `<g>
+      <path d="M${cx - 62 * s} ${PH} Q${cx - 60 * s} ${headY + 70 * s} ${cx} ${headY + 58 * s} Q${cx + 60 * s} ${headY + 70 * s} ${cx + 62 * s} ${PH} Z" fill="${coat}"/>
+      <rect x="${cx - 9 * s}" y="${headY + 30 * s}" width="${18 * s}" height="${30 * s}" fill="#c9a77c"/>
+      <ellipse cx="${cx}" cy="${headY}" rx="${27 * s}" ry="${35 * s}" fill="#d8b98c"/>
+      <path d="M${cx - 28 * s} ${headY - 4 * s} Q${cx - 30 * s} ${headY - 42 * s} ${cx} ${headY - 38 * s} Q${cx + 30 * s} ${headY - 42 * s} ${cx + 28 * s} ${headY - 4 * s} Q${cx + 18 * s} ${headY - 26 * s} ${cx} ${headY - 24 * s} Q${cx - 18 * s} ${headY - 26 * s} ${cx - 28 * s} ${headY - 4 * s} Z" fill="${hair}"/>
+      <circle cx="${cx - 9 * s}" cy="${headY - 2 * s}" r="${2.6 * s}" fill="#4a3624"/><circle cx="${cx + 9 * s}" cy="${headY - 2 * s}" r="${2.6 * s}" fill="#4a3624"/>
+      <path d="M${cx - 8 * s} ${headY + 15 * s} Q${cx} ${headY + 20 * s} ${cx + 8 * s} ${headY + 15 * s}" stroke="#7a5a3c" stroke-width="${1.6 * s}" fill="none"/>
+      ${extra}</g>`;
+  }
+  const photoSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PW} ${PH}" width="${PW}" height="${PH}">
+    <defs><radialGradient id="g" cx="50%" cy="40%" r="75%"><stop offset="0" stop-color="#e9d7b6"/><stop offset="1" stop-color="#9c8163"/></radialGradient></defs>
+    <rect width="${PW}" height="${PH}" fill="url(#g)"/>
+    <rect x="0" y="360" width="${PW}" height="200" fill="#8d7357"/>
+    <rect x="60" y="80" width="120" height="160" fill="#b89d7a" stroke="#7d6247" stroke-width="6"/>
+    <path d="M640 60 L700 250 L580 250 Z" fill="#6f7f5a" opacity=".7"/><rect x="633" y="250" width="14" height="40" fill="#5c4630"/>
+    <rect x="120" y="330" width="560" height="120" rx="30" fill="#6e5640"/>
+    ${figure(250, 175, 1.15, '#6b6056', '#3e352c')}
+    ${figure(370, 200, 1.0, '#8a7a68', '#5b4a3a')}
+    ${figure(500, 165, 1.12, '#3e2f22', '#2f2a26')}
+    ${figure(610, 195, 0.98, '#5a3f28', '#6a4f63')}
+    ${figure(450, 330, 0.62, '#7a5a3a', '#e3d4b8')}
+    ${figure(120, 250, 0.82, '#2d241c', '#4b4038')}
+    <rect width="${PW}" height="${PH}" fill="none" stroke="#f3e9d6" stroke-width="18"/>
+  </svg>`;
+  const PHOTO = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(photoSvg);
+  function portraitUri(hair, coat) {
+    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 360"><rect width="300" height="360" fill="#cbb391"/>${figure(150, 150, 2.4, hair, coat).replaceAll(String(PH), '360')}</svg>`);
+  }
+
+  const people = [
+    { id: 'p1', name: 'Jan Kowalski', life: '1885–1961', living: false, own: [{ title: 'Jan, about 1920', src: portraitUri('#6b6056', '#3e352c') }] },
+    { id: 'p2', name: 'Agnieszka Kowalska', life: '1890–1972', living: false, own: [] },
+    { id: 'p3', name: 'Stanisław Kowalski', life: '1915–1988', living: false, own: [{ title: 'Army portrait, 1943', src: portraitUri('#3e2f22', '#55604a') }] },
+    { id: 'p4', name: 'Irene Kowalska (Nowak)', life: '1920–2004', living: false, own: [] },
+    { id: 'p5', name: 'Robert Kowalski', life: '1946–', living: true, own: [] },
+    { id: 'p6', name: 'Walter Nowak', life: '1918–1990', living: false, own: [] },
+    { id: 'p7', name: 'Helena Wiśniewska', life: '1893–1970', living: false, own: [] }
+  ];
+  const P = id => people.find(p => p.id === id);
+  let seq = 10;
+  let boxes = [
+    { id: 'b1', pid: 'p1', x: .245, y: .23, w: .087, h: .15 },
+    { id: 'b2', pid: 'p2', x: .427, y: .3, w: .07, h: .13 },
+    { id: 'b3', pid: 'p3', x: .585, y: .215, w: .082, h: .145 },
+    { id: 'b4', pid: 'p4', x: .725, y: .285, w: .07, h: .13 },
+    { id: 'b5', pid: 'p5', x: .54, y: .555, w: .05, h: .09 },
+    { id: 'b6', pid: null, x: .12, y: .39, w: .062, h: .11 }
+  ];
+  const photoMeta = { id: 'm1', title: 'Christmas at Lowell, 1948', owner: 'p1' };
+  let edited = [];         // media items made by the edit dialog
+  const profile = {};      // pid -> { src, crop? }
+
+  const state = { tab: 'viewer', role: 'editor', draw: false, showBoxes: true, sel: null, picker: null, personView: 'p3' };
+  const can = () => state.role === 'editor';
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const tag = (...n) => n.map(x => `<span class="tag">#${x}</span>`).join(' ');
+  const visibleName = p => (p.living && !can()) ? null : p.name;
+
+  function faceStyle(b, src = PHOTO, pad = .35) {
+    // crop the face box (plus padding) into a square element via background sizing
+    const cw = b.w * (1 + pad * 2), ch = b.h * (1 + pad * 2) * (PH / PW) / (PH / PW);
+    const side = Math.max(cw * PW, ch * PH);
+    const fx = (b.x + b.w / 2) * PW, fy = (b.y + b.h / 2) * PH;
+    const sizePct = PW / side * 100;
+    const left = (fx - side / 2) / (PW - side) * 100, top = (fy - side / 2) / (PH - side) * 100;
+    return `background-image:url('${src}');background-size:${sizePct}% auto;background-position:${left}% ${top}%`;
+  }
+
+  // ----- views -----
+  function viewerHtml() {
+    const list = boxes.map(b => {
+      const p = b.pid && P(b.pid); const nm = p ? visibleName(p) : null;
+      return `<li class="${state.sel === b.id ? 'sel' : ''}"><span class="face" style="${faceStyle(b)}"></span>
+        <span class="who">${p ? (nm ? `<a href="#" data-goto="${p.id}">${esc(nm)}</a><small>${esc(p.life)}</small>` : '<span>Private person</span><small>Living</small>') : '<span>Unknown</span><small>Not linked yet</small>'}</span>
+        ${can() ? `<button class="btn" data-select="${b.id}">${state.sel === b.id ? 'Selected' : 'Select'}</button>` : ''}</li>`;
+    }).join('');
+    return `<div class="viewer">
+      <div class="stagewrap">
+        <div class="toolbar">
+          <button class="btn" data-act="toggle" aria-pressed="${state.showBoxes}">${state.showBoxes ? 'Hide' : 'Show'} names</button>
+          ${can() ? `<button class="btn" data-act="draw" aria-pressed="${state.draw}">Tag a person</button>
+          <button class="btn" data-act="kbd" title="Adds a box in the middle that you move with the arrow keys">Add box (keyboard)</button>
+          <button class="btn" data-act="edit">Crop &amp; rotate…</button>` : ''}
+          <span class="sp"></span>
+          <span class="hint">${can() ? (state.draw ? 'Drag across a face' : 'Select a box: arrows move, Shift+arrows resize, Delete removes') : ''}</span>
+        </div>
+        <div class="stage ${state.draw ? 'drawing' : ''} ${state.showBoxes ? '' : 'hide-boxes'}" id="stage">
+          <img src="${PHOTO}" alt="${esc(photoMeta.title)}" draggable="false">
+          ${boxes.map(boxHtml).join('')}
+          ${state.picker ? pickerHtml() : ''}
+        </div>
+        <div style="margin-top:8px;color:oklch(0.85 0 0);font-size:13px">${esc(photoMeta.title)} · <span style="opacity:.7">original scan 2400 × 1680</span> ${tag(1846, 1845)}</div>
+      </div>
+      <section class="info"><h2>In this photo <span class="badge">${boxes.length}</span> ${tag(1846)}</h2><ul class="inlist">${list}</ul>
+        ${can() && state.sel ? selActions() : ''}</section>
+    </div>`;
+  }
+  function boxHtml(b) {
+    const p = b.pid && P(b.pid); const nm = p ? visibleName(p) : null;
+    const label = p ? (nm ? `<a class="name" href="#" data-goto="${p.id}">${esc(nm)}</a>` : `<span class="name">Private</span>`) : `<span class="name">Unknown</span>`;
+    const desc = p ? (nm || 'Private person') : 'Unknown person';
+    return `<div class="fbox ${state.sel === b.id ? 'sel' : ''} ${p ? '' : 'unknown'}" data-box="${b.id}" ${can() ? 'tabindex="0" role="button"' : ''} aria-label="${esc(desc)}"
+      style="left:${b.x * 100}%;top:${b.y * 100}%;width:${b.w * 100}%;height:${b.h * 100}%">${label}${can() && state.sel === b.id ? '<span class="h" data-handle></span>' : ''}</div>`;
+  }
+  function selActions() {
+    const b = boxes.find(x => x.id === state.sel); if (!b) return '';
+    return `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
+      <button class="btn" data-act="relink">${b.pid ? 'Change person' : 'Link a person'}</button>
+      ${b.pid ? `<button class="btn" data-act="profile">Use face as profile photo</button>` : ''}
+      <button class="btn danger" data-act="remove">Remove box</button></div>`;
+  }
+  function pickerHtml() {
+    const b = boxes.find(x => x.id === state.picker.box);
+    const q = state.picker.q.toLowerCase();
+    const res = people.filter(p => p.name.toLowerCase().includes(q)).slice(0, 6);
+    const left = Math.min(b.x * 100, 60), top = (b.y + b.h) * 100 + 4;
+    return `<div class="picker" style="left:${left}%;top:${Math.min(top, 60)}%" role="dialog" aria-label="Who is this?">
+      <input id="pick-q" placeholder="Who is this? Search people" value="${esc(state.picker.q)}" autocomplete="off">
+      <ul>${res.map(p => `<li><button data-pick="${p.id}"><span>${esc(p.name)}</span><span class="hint">${esc(p.life)}</span></button></li>`).join('') || '<li class="hint" style="padding:4px 6px">No one by that name</li>'}</ul>
+      <div class="row"><button class="btn" data-pick="">Leave unknown</button><button class="btn" data-act="cancelpick">Cancel</button></div></div>`;
+  }
+
+  function personHtml() {
+    const p = P(state.personView);
+    const tagged = boxes.filter(b => b.pid === p.id);
+    const prof = profile[p.id];
+    const items = [
+      ...p.own.map(o => `<div class="thumb"><div class="pic" style="background-image:url('${o.src}');background-size:cover;background-position:center"></div><div class="cap"><b>${esc(o.title)}</b><span class="badge">Attached</span></div></div>`),
+      ...edited.filter(e => e.pid === p.id).map(e => `<div class="thumb"><div class="pic" style="background-image:url('${e.src}');background-size:contain;background-position:center"></div><div class="cap"><b>${esc(e.title)}</b><span class="badge">Attached</span> ${prof && prof.src === e.src ? '<span class="badge p">Profile</span>' : ''}</div></div>`),
+      ...tagged.map(b => `<div class="thumb"><div class="pic" style="${faceStyle(b, PHOTO, .6)}"></div><div class="cap"><b>${esc(photoMeta.title)}</b><span class="badge t">Tagged</span> ${prof && prof.box === b.id ? '<span class="badge p">Profile</span>' : ''}</div></div>`)
+    ];
+    const av = prof ? (prof.box ? faceStyle(boxes.find(b => b.id === prof.box) || {x:0,y:0,w:1,h:1}) : `background-image:url('${prof.src}');background-size:cover;background-position:center`) : '';
+    const blocked = p.living && !can();
+    return `<div style="margin-bottom:12px" class="hint">Showing page for <select id="pv">${people.map(x => `<option value="${x.id}" ${x.id === p.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+      <div class="phead"><div class="avatar" style="${blocked ? '' : av}">${blocked || !prof ? esc(p.name[0]) : ''}</div>
+        <div><h1>${blocked ? 'Private person' : esc(p.name)}</h1><div class="sub">${blocked ? 'Living' : esc(p.life)} ${tag(1871)}</div></div></div>
+      <section class="info"><h2>Photos <span class="badge">${blocked ? 0 : items.length}</span> ${tag(1846)}</h2>
+        ${blocked ? '<p class="hint">Hidden: this person is living.</p>' : items.length ? `<div class="gallery">${items.join('')}</div>` : '<p class="hint">No photos yet.</p>'}
+        <p class="hint" style="margin:10px 0 0">Tagged photos are cropped to this person’s face. Open one to see the whole picture.</p></section>`;
+  }
+
+  function gedcomHtml() {
+    const sx = ORIG_W, sy = ORIG_H;
+    const lines = [];
+    people.forEach((p, i) => {
+      const bs = boxes.filter(b => b.pid === p.id);
+      if (!bs.length) return;
+      lines.push(`0 @I${i + 1}@ INDI`, `1 NAME ${p.name.replace(/ (\S+)$/, ' /$1/').replace(/ \((.+)\)/, '')}`);
+      bs.forEach(b => {
+        lines.push(`1 OBJE @O1@`, `<span class="hl">2 CROP</span>`, `<span class="hl">3 TOP ${Math.round(b.y * sy)}</span>`, `<span class="hl">3 LEFT ${Math.round(b.x * sx)}</span>`, `<span class="hl">3 HEIGHT ${Math.round(b.h * sy)}</span>`, `<span class="hl">3 WIDTH ${Math.round(b.w * sx)}</span>`);
+      });
+    });
+    lines.push('0 @O1@ OBJE', '1 FILE media/christmas-1948.jpg', '2 FORM image/jpeg', `2 TITL ${photoMeta.title}`);
+    const unknown = boxes.filter(b => !b.pid).length;
+    return `<div class="viewer"><section class="info"><h2>GEDCOM 7 export (excerpt) ${tag(1847)}</h2>
+      <pre class="ged">${lines.join('\n')}</pre></section>
+      <section class="info"><h2>Export report</h2><ul class="hint" style="padding-left:18px;margin:0;display:grid;gap:6px">
+        <li>One <code>OBJE</code> record, linked from each tagged person with that person’s <code>CROP</code>, in pixels of the original scan.</li>
+        ${unknown ? `<li>${unknown} unknown face${unknown > 1 ? 's' : ''} left out: GEDCOM has no place for a box with no person.</li>` : ''}
+        <li>GEDCOM 5.5.1 has no <code>CROP</code>. A 5.5.1 export links the photo to each person and reports that the boxes were left out.</li>
+        <li>Edit a box on the Photo viewer tab and the numbers here change.</li></ul></section></div>`;
+  }
+
+  function render() {
+    const v = document.getElementById('view');
+    v.innerHTML = state.tab === 'viewer' ? viewerHtml() : state.tab === 'person' ? personHtml() : gedcomHtml();
+    document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
+    if (state.picker) { const q = document.getElementById('pick-q'); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
+    else if (state.sel && state.tab === 'viewer') { const el = document.querySelector(`[data-box="${state.sel}"]`); if (el && document.activeElement?.dataset?.box !== state.sel && !state._nofocus) el.focus(); }
+    state._nofocus = false;
+  }
+  function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+
+  // ----- events -----
+  document.addEventListener('click', ev => {
+    const a = ev.target.closest('[data-goto]');
+    if (a) { ev.preventDefault(); state.personView = a.dataset.goto; state.tab = 'person'; state.picker = null; render(); return; }
+    const t = ev.target.closest('button'); if (!t) return;
+    const seg = t.closest('.seg');
+    if (seg) { [...seg.children].forEach(b => b.setAttribute('aria-pressed', b === t)); state.role = t.dataset.v; state.sel = null; state.picker = null; state.draw = false; render(); return; }
+    if (t.dataset.tab) { state.tab = t.dataset.tab; state.picker = null; render(); return; }
+    if (t.dataset.select) { state.sel = state.sel === t.dataset.select ? null : t.dataset.select; render(); return; }
+    if (t.dataset.pick !== undefined) { const b = boxes.find(x => x.id === state.picker.box); b.pid = t.dataset.pick || null; state.picker = null; state.sel = b.id; toast(b.pid ? `Tagged ${P(b.pid).name}` : 'Saved as unknown'); render(); return; }
+    const act = t.dataset.act;
+    if (act === 'toggle') state.showBoxes = !state.showBoxes;
+    else if (act === 'draw') { state.draw = !state.draw; state.sel = null; }
+    else if (act === 'kbd') { const b = { id: 'b' + (++seq), pid: null, x: .45, y: .4, w: .08, h: .14 }; boxes.push(b); state.sel = b.id; state.draw = false; }
+    else if (act === 'relink') state.picker = { box: state.sel, q: '' };
+    else if (act === 'cancelpick') { const b = boxes.find(x => x.id === state.picker.box); if (b && b._new) boxes = boxes.filter(x => x !== b); state.picker = null; }
+    else if (act === 'remove') { boxes = boxes.filter(b => b.id !== state.sel); state.sel = null; toast('Box removed'); }
+    else if (act === 'profile') { const b = boxes.find(x => x.id === state.sel); profile[b.pid] = { box: b.id }; toast(`Profile photo set for ${P(b.pid).name}`); }
+    else if (act === 'edit') { openEditor(); return; }
+    else return;
+    render();
+  });
+  document.addEventListener('input', ev => {
+    if (ev.target.id === 'pick-q') { state.picker.q = ev.target.value; render(); }
+  });
+  document.addEventListener('change', ev => {
+    if (ev.target.id === 'pv') { state.personView = ev.target.value; render(); }
+    if (ev.target.id === 'tags') document.body.classList.toggle('show-tags', ev.target.checked);
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape') { if (document.getElementById('modal').innerHTML) { document.getElementById('modal').innerHTML = ''; return; } if (state.picker) { document.querySelector('[data-act="cancelpick"]').click(); return; } }
+    if (ev.key === 'Enter' && ev.target.id === 'pick-q') { const first = document.querySelector('[data-pick]:not([data-pick=""])'); if (first) first.click(); return; }
+    const el = ev.target.closest && ev.target.closest('[data-box]');
+    if (!el || !can() || state.picker) return;
+    const b = boxes.find(x => x.id === el.dataset.box); const st = .01;
+    const k = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[ev.key];
+    if (k) { ev.preventDefault(); state.sel = b.id; if (ev.shiftKey) { b.w = Math.max(.02, b.w + k[0]); b.h = Math.max(.03, b.h + k[1]); } else { b.x = clamp(b.x + k[0], 0, 1 - b.w); b.y = clamp(b.y + k[1], 0, 1 - b.h); } render(); }
+    else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); if (state.sel === b.id) state.picker = { box: b.id, q: '' }; else state.sel = b.id; render(); }
+    else if (ev.key === 'Delete' || ev.key === 'Backspace') { boxes = boxes.filter(x => x !== b); state.sel = null; render(); }
+  });
+  const clamp = (v, a, z) => Math.max(a, Math.min(z, v));
+
+  // pointer: draw, move, resize
+  let drag = null;
+  document.addEventListener('pointerdown', ev => {
+    const stage = ev.target.closest('#stage'); if (!stage || !can() || ev.target.closest('.picker') || ev.target.closest('.name')) return;
+    const r = stage.getBoundingClientRect(); const fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height;
+    const boxEl = ev.target.closest('[data-box]');
+    if (state.draw && !boxEl) {
+      const b = { id: 'b' + (++seq), pid: null, x: fx, y: fy, w: 0, h: 0, _new: true }; boxes.push(b);
+      drag = { mode: 'draw', b, ox: fx, oy: fy, r };
+    } else if (boxEl) {
+      const b = boxes.find(x => x.id === boxEl.dataset.box); state.sel = b.id;
+      drag = { mode: ev.target.dataset.handle !== undefined ? 'resize' : 'move', b, ox: fx, oy: fy, bx: b.x, by: b.y, bw: b.w, bh: b.h, r, moved: false };
+      state._nofocus = true; render();
+    } else return;
+    ev.preventDefault();
+  });
+  document.addEventListener('pointermove', ev => {
+    if (!drag) return;
+    const { r, b } = drag; const fx = clamp((ev.clientX - r.left) / r.width, 0, 1), fy = clamp((ev.clientY - r.top) / r.height, 0, 1);
+    if (drag.mode === 'draw') { b.x = Math.min(fx, drag.ox); b.y = Math.min(fy, drag.oy); b.w = Math.abs(fx - drag.ox); b.h = Math.abs(fy - drag.oy); }
+    else if (drag.mode === 'move') { b.x = clamp(drag.bx + fx - drag.ox, 0, 1 - b.w); b.y = clamp(drag.by + fy - drag.oy, 0, 1 - b.h); drag.moved = true; }
+    else { b.w = Math.max(.02, drag.bw + fx - drag.ox); b.h = Math.max(.03, drag.bh + fy - drag.oy); drag.moved = true; }
+    const el = document.querySelector(`[data-box="${b.id}"]`);
+    if (el) Object.assign(el.style, { left: b.x * 100 + '%', top: b.y * 100 + '%', width: b.w * 100 + '%', height: b.h * 100 + '%' }); else { state._nofocus = true; render(); }
+  });
+  document.addEventListener('pointerup', () => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (d.mode === 'draw') {
+      if (d.b.w < .015 || d.b.h < .02) { boxes = boxes.filter(x => x !== d.b); render(); return; }
+      state.sel = d.b.id; state.draw = false; state.picker = { box: d.b.id, q: '' };
+    } else if (d.moved) toast('Box saved');
+    render();
+  });
+
+  // ----- crop & rotate dialog (#1924) -----
+  function openEditor() {
+    const img = new Image();
+    img.onload = () => {
+      const ed = { rot: 0, square: false, crop: { x: .2, y: .15, w: .5, h: .6 }, pid: 'p3', makeProfile: true };
+      const m = document.getElementById('modal');
+      m.innerHTML = `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="ed-t">
+        <h2 id="ed-t">Crop &amp; rotate ${tag(1924)}</h2><p class="hint" style="margin:0">Saves a new photo. The original scan is not changed.</p>
+        <div class="cropwrap" id="cw"><canvas id="cv"></canvas><div class="cropbox" id="cb"><span class="h" data-h></span></div></div>
+        <div class="drow"><div class="grp"><button class="btn" id="ed-rot">Rotate 90°</button><button class="btn" id="ed-free" aria-pressed="true">Free</button><button class="btn" id="ed-sq" aria-pressed="false">Square</button></div></div>
+        <div class="drow" style="margin-top:12px;border-top:1px solid var(--line);padding-top:12px">
+          <div class="grp"><label class="hint">Attach to <select id="ed-p">${people.map(p => `<option value="${p.id}" ${p.id === ed.pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+          <label class="hint"><input type="checkbox" id="ed-prof" checked> Make it their profile photo ${tag(1871)}</label></div>
+          <div class="grp"><button class="btn" id="ed-cancel">Cancel</button><button class="btn primary" id="ed-save">Save as new photo</button></div></div></div></div>`;
+      const cv = m.querySelector('#cv'), cb = m.querySelector('#cb'), cw = m.querySelector('#cw');
+      const draw = () => {
+        const rotd = ed.rot % 180 !== 0; cv.width = rotd ? PH : PW; cv.height = rotd ? PW : PH;
+        const c = cv.getContext('2d'); c.save(); c.translate(cv.width / 2, cv.height / 2); c.rotate(ed.rot * Math.PI / 180); c.drawImage(img, -PW / 2, -PH / 2, PW, PH); c.restore();
+        Object.assign(cb.style, { left: ed.crop.x * 100 + '%', top: ed.crop.y * 100 + '%', width: ed.crop.w * 100 + '%', height: ed.crop.h * 100 + '%' });
+      };
+      const fixSquare = () => { if (!ed.square) return; const ar = cv.width / cv.height; const side = Math.min(ed.crop.w, ed.crop.h * (cv.height / cv.width) * ar * (cv.width / cv.height)); ed.crop.w = Math.min(side, 1 - ed.crop.x); ed.crop.h = Math.min(ed.crop.w * ar, 1 - ed.crop.y); ed.crop.w = ed.crop.h / ar; };
+      draw();
+      m.querySelector('#ed-rot').onclick = () => { ed.rot = (ed.rot + 90) % 360; ed.crop = { x: .2, y: .15, w: .5, h: .6 }; fixSquare(); draw(); };
+      m.querySelector('#ed-free').onclick = e => { ed.square = false; e.target.setAttribute('aria-pressed', true); m.querySelector('#ed-sq').setAttribute('aria-pressed', false); };
+      m.querySelector('#ed-sq').onclick = e => { ed.square = true; e.target.setAttribute('aria-pressed', true); m.querySelector('#ed-free').setAttribute('aria-pressed', false); fixSquare(); draw(); };
+      m.querySelector('#ed-cancel').onclick = () => { m.innerHTML = ''; };
+      m.querySelector('#ed-save').onclick = () => {
+        const out = document.createElement('canvas'); out.width = Math.round(ed.crop.w * cv.width); out.height = Math.round(ed.crop.h * cv.height);
+        out.getContext('2d').drawImage(cv, ed.crop.x * cv.width, ed.crop.y * cv.height, out.width, out.height, 0, 0, out.width, out.height);
+        let src; try { src = out.toDataURL('image/jpeg', .88); } catch (err) { src = PHOTO; }
+        const pid = m.querySelector('#ed-p').value;
+        edited.push({ pid, src, title: `${photoMeta.title} (cropped)` });
+        if (m.querySelector('#ed-prof').checked) profile[pid] = { src };
+        m.innerHTML = ''; state.personView = pid; state.tab = 'person'; toast('Saved as a new photo'); render();
+      };
+      let cd = null;
+      cb.onpointerdown = e => { const r = cw.getBoundingClientRect(); cd = { mode: e.target.dataset.h !== undefined ? 'r' : 'm', sx: e.clientX, sy: e.clientY, r, c: { ...ed.crop } }; cb.setPointerCapture(e.pointerId); e.preventDefault(); };
+      cb.onpointermove = e => { if (!cd) return; const dx = (e.clientX - cd.sx) / cd.r.width, dy = (e.clientY - cd.sy) / cd.r.height;
+        if (cd.mode === 'm') { ed.crop.x = clamp(cd.c.x + dx, 0, 1 - ed.crop.w); ed.crop.y = clamp(cd.c.y + dy, 0, 1 - ed.crop.h); }
+        else { ed.crop.w = clamp(cd.c.w + dx, .05, 1 - ed.crop.x); ed.crop.h = ed.square ? Math.min(ed.crop.w * cv.width / cv.height, 1 - ed.crop.y) : clamp(cd.c.h + dy, .05, 1 - ed.crop.y); if (ed.square) ed.crop.w = ed.crop.h * cv.height / cv.width; }
+        draw(); };
+      cb.onpointerup = () => { cd = null; };
+      m.querySelector('#ed-rot').focus();
+    };
+    img.src = PHOTO;
+  }
+
+  document.body.classList.add('show-tags');
+  render();
+})();
+</script>
+</body>
+</html>
