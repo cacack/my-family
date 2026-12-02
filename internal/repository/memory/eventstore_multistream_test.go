@@ -47,12 +47,19 @@ func runMultiStreamAppendScenario(t *testing.T, store repository.EventStore) {
 		return v
 	}
 
-	a, b := uuid.New(), uuid.New()
-	if err := store.Append(ctx, a, "Person", []domain.Event{person(a)}, -1, repository.MainScope); err != nil {
-		t.Fatalf("append a: %v", err)
+	// seeded returns a new stream at version 1 on main, so each subtest sets up
+	// its own state and runs alone under -run.
+	seeded := func(t *testing.T) uuid.UUID {
+		t.Helper()
+		id := uuid.New()
+		if err := store.Append(ctx, id, "Person", []domain.Event{person(id)}, -1, repository.MainScope); err != nil {
+			t.Fatalf("seed stream: %v", err)
+		}
+		return id
 	}
 
 	t.Run("writes every entry, positions in entry order", func(t *testing.T) {
+		a, b := seeded(t), uuid.New()
 		before := logSize()
 		err := store.AppendStreams(ctx, []repository.StreamAppend{
 			{StreamID: a, StreamType: "Person", Events: []domain.Event{updated(a)}, ExpectedVersion: 1, Scope: repository.MainScope},
@@ -87,11 +94,11 @@ func runMultiStreamAppendScenario(t *testing.T, store repository.EventStore) {
 	})
 
 	t.Run("a stale entry writes nothing", func(t *testing.T) {
+		a, c := seeded(t), uuid.New()
 		before := logSize()
-		c := uuid.New()
 		err := store.AppendStreams(ctx, []repository.StreamAppend{
 			{StreamID: c, StreamType: "Person", Events: []domain.Event{person(c)}, ExpectedVersion: -1, Scope: repository.MainScope},
-			{StreamID: a, StreamType: "Person", Events: []domain.Event{updated(a)}, ExpectedVersion: 1, Scope: repository.MainScope},
+			{StreamID: a, StreamType: "Person", Events: []domain.Event{updated(a)}, ExpectedVersion: 2, Scope: repository.MainScope},
 		})
 		if !errors.Is(err, repository.ErrConcurrencyConflict) {
 			t.Fatalf("AppendStreams = %v, want ErrConcurrencyConflict", err)
@@ -120,6 +127,10 @@ func runMultiStreamAppendScenario(t *testing.T, store repository.EventStore) {
 	})
 
 	t.Run("a branch entry seeds from main as Append does", func(t *testing.T) {
+		a := seeded(t)
+		if err := store.Append(ctx, a, "Person", []domain.Event{updated(a)}, 1, repository.MainScope); err != nil {
+			t.Fatalf("append a: %v", err)
+		}
 		branch := domain.BranchID(uuid.New())
 		scope := repository.AppendScope{BranchID: branch}
 		e := uuid.New()
@@ -138,6 +149,26 @@ func runMultiStreamAppendScenario(t *testing.T, store repository.EventStore) {
 		}
 		if got := version(e, branch); got != 1 {
 			t.Errorf("e branch version = %d, want 1", got)
+		}
+	})
+
+	t.Run("a branch entry seeds from main as it stood before the call", func(t *testing.T) {
+		// Main and a branch both expect version 1. The main entry writes first,
+		// but the branch entry still seeds from main's pre-call version.
+		a := seeded(t)
+		branch := domain.BranchID(uuid.New())
+		err := store.AppendStreams(ctx, []repository.StreamAppend{
+			{StreamID: a, StreamType: "Person", Events: []domain.Event{updated(a)}, ExpectedVersion: 1, Scope: repository.MainScope},
+			{StreamID: a, StreamType: "Person", Events: []domain.Event{updated(a)}, ExpectedVersion: 1, Scope: repository.AppendScope{BranchID: branch}},
+		})
+		if err != nil {
+			t.Fatalf("AppendStreams: %v", err)
+		}
+		if got := version(a, domain.MainBranchID); got != 2 {
+			t.Errorf("a main version = %d, want 2", got)
+		}
+		if got := version(a, branch); got != 2 {
+			t.Errorf("a branch version = %d, want 2 (seeded from main's pre-call 1)", got)
 		}
 	})
 

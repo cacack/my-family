@@ -76,8 +76,20 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	for _, a := range appends {
-		if err := appendStream(ctx, tx, a); err != nil {
+	// Resolve and check every entry's version before writing any, so each
+	// check sees its stream as it stood before the call: a branch entry seeds
+	// from main's version, which an earlier main entry in the batch must not
+	// move (ADR-014).
+	versions := make([]int64, len(appends))
+	for i, a := range appends {
+		v, err := resolveVersion(ctx, tx, a)
+		if err != nil {
+			return err
+		}
+		versions[i] = v
+	}
+	for i, a := range appends {
+		if err := writeStream(ctx, tx, a, versions[i]); err != nil {
 			return err
 		}
 	}
@@ -85,9 +97,10 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 	return tx.Commit()
 }
 
-// appendStream checks and writes one entry of an AppendStreams call inside tx.
-func appendStream(ctx context.Context, tx *sql.Tx, a repository.StreamAppend) error {
-	streamID, streamType, events, expectedVersion, scope := a.StreamID, a.StreamType, a.Events, a.ExpectedVersion, a.Scope
+// resolveVersion returns the version one entry of an AppendStreams call
+// continues from, after its optimistic-concurrency check.
+func resolveVersion(ctx context.Context, tx *sql.Tx, a repository.StreamAppend) (int64, error) {
+	streamID, expectedVersion, scope := a.StreamID, a.ExpectedVersion, a.Scope
 
 	// Get current version for this stream ON THIS BRANCH
 	var currentVersion int64
@@ -96,7 +109,7 @@ func appendStream(ctx context.Context, tx *sql.Tx, a repository.StreamAppend) er
 		streamID.String(), scope.BranchID.String(),
 	).Scan(&currentVersion)
 	if err != nil {
-		return fmt.Errorf("get current version: %w", err)
+		return 0, fmt.Errorf("get current version: %w", err)
 	}
 
 	// A branch's first write to an existing aggregate continues the version line
@@ -109,18 +122,26 @@ func appendStream(ctx context.Context, tx *sql.Tx, a repository.StreamAppend) er
 			streamID.String(), domain.MainBranchID.String(),
 		).Scan(&currentVersion)
 		if err != nil {
-			return fmt.Errorf("seed branch version: %w", err)
+			return 0, fmt.Errorf("seed branch version: %w", err)
 		}
 		currentVersion, err = repository.BranchSeedVersion(currentVersion, scope)
 		if err != nil {
-			return err
+			return 0, err
 		}
 	}
 
 	// Check optimistic concurrency
 	if expectedVersion >= 0 && currentVersion != expectedVersion {
-		return repository.ErrConcurrencyConflict
+		return 0, repository.ErrConcurrencyConflict
 	}
+	return currentVersion, nil
+}
+
+// writeStream writes one entry of an AppendStreams call inside tx, continuing
+// from currentVersion (see resolveVersion).
+func writeStream(ctx context.Context, tx *sql.Tx, a repository.StreamAppend, currentVersion int64) error {
+	streamID, streamType, events, scope := a.StreamID, a.StreamType, a.Events, a.Scope
+	var err error
 
 	// Ensure stream exists. Keyed on currentVersion alone, NOT on
 	// expectedVersion == -1: a caller that passes 0 for a first append is making
