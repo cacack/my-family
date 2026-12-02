@@ -809,7 +809,7 @@ func TestCSVExporter_FamilyNotesFields(t *testing.T) {
 	withNotes := repository.FamilyReadModel{
 		ID:                 uuid.New(),
 		Partner1GivenName:  "Ann",
-		Notes:              "Lived on the farm",
+		Notes:              "Lived on the farm" + domain.NoteSeparator + "Moved in 1890",
 		MarriageNotes:      "Married at the town hall",
 		MarriageTypeDetail: "Civil",
 		Version:            1,
@@ -836,7 +836,8 @@ func TestCSVExporter_FamilyNotesFields(t *testing.T) {
 	for _, row := range records[1:] {
 		rows[row[0]] = row[1:]
 	}
-	assert.Equal(t, []string{"Lived on the farm", "Married at the town hall", "Civil"}, rows[withNotes.ID.String()])
+	// Several notes are written as one text, separated by a blank line (#1859).
+	assert.Equal(t, []string{"Lived on the farm\n\nMoved in 1890", "Married at the town hall", "Civil"}, rows[withNotes.ID.String()])
 	assert.Equal(t, []string{"", "", ""}, rows[withoutNotes.ID.String()])
 }
 

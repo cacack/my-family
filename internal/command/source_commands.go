@@ -178,7 +178,7 @@ func (h *Handler) UpdateSource(ctx context.Context, input UpdateSourceInput) (*U
 	recordChange(changes, "repository_name", input.RepositoryName, &testSource.RepositoryName)
 	recordChange(changes, "collection_name", input.CollectionName, &testSource.CollectionName)
 	recordChange(changes, "call_number", input.CallNumber, &testSource.CallNumber)
-	recordChange(changes, "notes", input.Notes, &testSource.Notes)
+	recordChange(changes, "notes", keepSeparateNotes(input.Notes, current.Notes), &testSource.Notes)
 	recordPrivate(changes, input.Private, current.Restriction)
 
 	// No changes?

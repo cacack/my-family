@@ -320,7 +320,7 @@ func getPersonFieldValue(p repository.PersonReadModel, field string) string {
 	case "death_place":
 		return p.DeathPlace
 	case "notes":
-		return p.Notes
+		return domain.NotesText(p.Notes)
 	case "version":
 		return strconv.FormatInt(p.Version, 10)
 	case "updated_at":
@@ -398,9 +398,9 @@ func getFamilyFieldValue(f repository.FamilyReadModel, field string) string {
 	case "marriage_type_detail":
 		return f.MarriageTypeDetail
 	case "marriage_notes":
-		return f.MarriageNotes
+		return domain.NotesText(f.MarriageNotes)
 	case "notes":
-		return f.Notes
+		return domain.NotesText(f.Notes)
 	case "child_count":
 		return strconv.Itoa(f.ChildCount)
 	case "version":
@@ -513,7 +513,7 @@ func getSourceFieldValue(s repository.SourceReadModel, field string) string {
 	case "call_number":
 		return s.CallNumber
 	case "notes":
-		return s.Notes
+		return domain.NotesText(s.Notes)
 	case "citation_count":
 		return strconv.Itoa(s.CitationCount)
 	case "version":

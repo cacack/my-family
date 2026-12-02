@@ -8810,6 +8810,14 @@ components:
             /persons and GET /persons/{id} when death_place names a place.
         notes:
           type: string
+          description: The notes as one text, each separated from the next by a blank line.
+        note_items:
+          type: array
+          description: >-
+            The person's notes, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
         brick_wall_note:
@@ -9234,10 +9242,24 @@ components:
           description: The marriage event's GEDCOM TYPE (e.g. "Civil"); omitted when it has none
         marriage_notes:
           type: string
-          description: NOTEs recorded on the marriage event; omitted when it has none
+          description: NOTEs recorded on the marriage event as one text, each separated from the next by a blank line; omitted when it has none
         notes:
           type: string
-          description: The family record's own NOTEs; omitted when it has none
+          description: The family record's own NOTEs as one text, each separated from the next by a blank line; omitted when it has none
+        marriage_note_items:
+          type: array
+          description: >-
+            The NOTEs recorded on the marriage event, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
+        note_items:
+          type: array
+          description: >-
+            The family record's own NOTEs, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
         private:
           type: boolean
           description: >-
@@ -10984,6 +11006,14 @@ components:
           type: string
         notes:
           type: string
+          description: The notes as one text, each separated from the next by a blank line.
+        note_items:
+          type: array
+          description: >-
+            The notes on this source, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
         citation_count:
           type: integer
           description: Number of citations referencing this source
@@ -11152,7 +11182,16 @@ components:
           type: boolean
         notes:
           type: string
-          description: Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
+          description: >-
+            Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a
+            blank line. NOTE pointers are kept as their xref.
+        note_items:
+          type: array
+          description: >-
+            The notes on this name, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
 
     PersonNameCreate:
       description: >-

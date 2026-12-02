@@ -186,6 +186,7 @@ func (h *Handler) UpdateName(ctx context.Context, input UpdateNameInput) (*Updat
 
 	// Build updated name from existing
 	pn := personNameFromReadModel(existingName)
+	input.Notes = keepSeparateNotes(input.Notes, existingName.Notes)
 	applyNameUpdates(pn, input)
 
 	// The edit form sends every field, so a submit that changes nothing
