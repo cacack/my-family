@@ -1967,6 +1967,46 @@ func TestGetStateAtVersion_KeepsCreatedEventNotes(t *testing.T) {
 	assert.Equal(t, map[string]any{"death_notes": "Drowned"}, changes.Changes)
 }
 
+// A merge adds the merged person's birth and death notes to the survivor's,
+// as the projection does, so a rollback to the merge after an edit restores
+// them and a rollback to before the merge keeps them.
+func TestComputeRollbackChanges_KeepsAMergesNotes(t *testing.T) {
+	id := uuid.New()
+	created, err := json.Marshal(domain.PersonCreated{PersonID: id, GivenName: "A", DeathNotes: "Buried"})
+	require.NoError(t, err)
+	merged, err := json.Marshal(domain.NewPersonMerged(id, uuid.New(),
+		map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Will proved"},
+		nil, nil, nil, nil, nil, nil))
+	require.NoError(t, err)
+	updated, err := json.Marshal(domain.NewPersonUpdated(id, map[string]any{
+		"birth_notes": "Baptized 1850\n\nSee parish book",
+		"death_notes": "",
+	}))
+	require.NoError(t, err)
+	events := []repository.StoredEvent{
+		{ID: uuid.New(), StreamID: id, StreamType: "person", EventType: "PersonCreated", Data: created, Version: 1, Position: 1},
+		{ID: uuid.New(), StreamID: id, StreamType: "person", EventType: "PersonMerged", Data: merged, Version: 2, Position: 2},
+		{ID: uuid.New(), StreamID: id, StreamType: "person", EventType: "PersonUpdated", Data: updated, Version: 3, Position: 3},
+	}
+	service := NewRollbackService(&rollbackMockEventStore{
+		readStreamFunc: func(context.Context, uuid.UUID) ([]repository.StoredEvent, error) { return events, nil },
+	}, &mockReadModelStore{})
+
+	state, err := service.GetStateAtVersion(context.Background(), "person", id, 2)
+	require.NoError(t, err)
+	assert.Equal(t, "Baptized 1850", state.State["birth_notes"])
+	assert.Equal(t, "Buried\n\nWill proved", state.State["death_notes"])
+
+	changes, err := service.ComputeRollbackChanges(context.Background(), "person", id, 2)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Buried\n\nWill proved"}, changes.Changes)
+
+	changes, err = service.ComputeRollbackChanges(context.Background(), "person", id, 1)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Buried\n\nWill proved"}, changes.Changes,
+		"a rollback to before the merge keeps the notes it added")
+}
+
 // A merge on the survivor's stream sets the fields it resolved, the privacy
 // marks among them, in the state a rollback restores.
 func TestGetStateAtVersion_AppliesAMergesResolvedFields(t *testing.T) {
