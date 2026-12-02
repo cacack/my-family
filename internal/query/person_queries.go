@@ -47,6 +47,8 @@ type Person struct {
 	BirthPlaceResolved  *ResolvedPlace `json:"birth_place_resolved,omitempty"`
 	DeathPlaceResolved  *ResolvedPlace `json:"death_place_resolved,omitempty"`
 	Notes               *string        `json:"notes,omitempty"`
+	BirthNotes          *string        `json:"birth_notes,omitempty"` // NOTEs on the birth (#1718)
+	DeathNotes          *string        `json:"death_notes,omitempty"` // NOTEs on the death (#1718)
 	ResearchStatus      *string        `json:"research_status,omitempty"`
 	BrickWallNote       *string        `json:"brick_wall_note,omitempty"`
 	BrickWallSince      *time.Time     `json:"brick_wall_since,omitempty"`
@@ -358,6 +360,8 @@ func convertReadModelToPerson(rm repository.PersonReadModel, cutoff time.Time) P
 	if rm.Notes != "" {
 		p.Notes = &rm.Notes
 	}
+	p.BirthNotes = nonEmpty(&rm.BirthNotes)
+	p.DeathNotes = nonEmpty(&rm.DeathNotes)
 	if rm.ResearchStatus != "" {
 		rs := string(rm.ResearchStatus)
 		p.ResearchStatus = &rs

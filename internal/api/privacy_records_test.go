@@ -150,6 +150,18 @@ func buildRecordTree(t *testing.T, f *authFixture, tr redactionTree) recordTree 
 	lds("LIVING-family-lds", livingSeers, nil, &family)
 	lds("PRIVATE-lds", privateSeers, &private, nil)
 
+	// Life events (#1620): a protected person's list is empty, a hidden
+	// family's is not found.
+	lifeEvent := func(marker string, who audience, ownerType string, owner uuid.UUID, fact domain.FactType) {
+		e := &repository.EventReadModel{ID: uuid.New(), OwnerType: ownerType, OwnerID: owner, FactType: fact, Description: marker, Version: 1, CreatedAt: now}
+		must(f.read.SaveEvent(ctx, main, e))
+		add(fmt.Sprintf("/api/v1/%s/%s/life-events", map[string]string{"person": "persons", "family": "families"}[ownerType], owner), markedRecord{marker, who, ""})
+	}
+	lifeEvent("OPEN-life-event", everyone, "person", dead, domain.FactPersonBurial)
+	lifeEvent("LIVING-life-event", livingSeers, "person", living, domain.FactPersonResidence)
+	lifeEvent("LIVING-family-life-event", livingSeers, "family", family, domain.FactFamilyEngagement)
+	lifeEvent("PRIVATE-life-event", privateSeers, "person", private, domain.FactPersonResidence)
+
 	// Evidence about the dead, living and private person, and the family
 	// with a living partner.
 	subjects := []struct {
@@ -283,5 +295,29 @@ func TestPrivacyRedaction_RecordSurfaces(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// A visitor who may not see a living person gets 200 with an empty life event
+// list for them, not 404 (#1620); the owner gets the event.
+func TestPrivacyRedaction_LivingPersonLifeEventsEmptyForVisitor(t *testing.T) {
+	f, tr, principals := redactionFixture(t, false)
+	e := &repository.EventReadModel{ID: uuid.New(), OwnerType: "person", OwnerID: uuid.MustParse(tr.living),
+		FactType: domain.FactPersonResidence, Place: "Springfield", Version: 1, CreatedAt: time.Now().UTC()}
+	if err := f.read.SaveEvent(context.Background(), domain.MainBranchID, e); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/persons/" + tr.living + "/life-events"
+	want := map[string]int{"owner": 1, "anonymous": 0}
+	for _, p := range principals {
+		n, ok := want[p.name]
+		if !ok {
+			continue
+		}
+		body := p.getJSON(t, f, path)
+		items, isList := body["items"].([]any)
+		if !isList || len(items) != n || body["total"] != float64(n) {
+			t.Errorf("%s GET %s = %v, want %d items", p.name, path, body, n)
+		}
 	}
 }

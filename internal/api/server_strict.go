@@ -1483,6 +1483,56 @@ func convertEventToExport(e repository.EventReadModel) EventExport {
 	return event
 }
 
+// lifeEventList converts life event read models to a LifeEventList, keeping
+// their order and resolving each event's place on branchID as the export does.
+// Items is never nil, so none is sent as [].
+func (ss *StrictServer) lifeEventList(ctx context.Context, branchID domain.BranchID, events []repository.EventReadModel) (LifeEventList, error) {
+	places, err := query.NewPlaceResolver(ctx, ss.server.readStore, branchID)
+	if err != nil {
+		return LifeEventList{}, err
+	}
+	items := make([]LifeEvent, len(events))
+	for i, e := range events {
+		items[i] = convertLifeEvent(e)
+		items[i].PlaceResolved = resolvedPlaceToGenerated(places.Resolve(&e.Place))
+	}
+	return LifeEventList{Items: items, Total: len(items)}, nil
+}
+
+// convertLifeEvent converts an EventReadModel to a LifeEvent, parsing the
+// stored GEDCOM date into a GenDate.
+func convertLifeEvent(e repository.EventReadModel) LifeEvent {
+	event := LifeEvent{
+		Id:             e.ID,
+		OwnerType:      e.OwnerType,
+		OwnerId:        e.OwnerID,
+		FactType:       FactType(e.FactType),
+		TypeDetail:     nonEmptyString(&e.TypeDetail),
+		Place:          nonEmptyString(&e.Place),
+		PlaceLatitude:  nonEmptyString(e.PlaceLat),
+		PlaceLongitude: nonEmptyString(e.PlaceLong),
+		Description:    nonEmptyString(&e.Description),
+		Cause:          nonEmptyString(&e.Cause),
+		Age:            nonEmptyString(&e.Age),
+		Notes:          nonEmptyString(&e.Notes),
+		Address:        convertDomainAddressToGenerated(e.Address),
+		IsNegated:      e.IsNegated,
+		Version:        e.Version,
+	}
+	if e.HoldsRecordDetail {
+		event.HoldsRecordDetail = &e.HoldsRecordDetail
+	}
+	if e.DateRaw != "" {
+		gd := domain.ParseGenDate(e.DateRaw)
+		event.Date = convertDomainGenDateToGenerated(&gd)
+	}
+	if e.ResearchStatus != "" {
+		rs := ResearchStatus(e.ResearchStatus)
+		event.ResearchStatus = &rs
+	}
+	return event
+}
+
 // convertAttributeToExport converts an AttributeReadModel to AttributeExport.
 func convertAttributeToExport(a repository.AttributeReadModel) AttributeExport {
 	attr := AttributeExport{
@@ -2755,6 +2805,8 @@ func (ss *StrictServer) UpdatePerson(ctx context.Context, request UpdatePersonRe
 		Origin:    coordinateOriginFromGenerated(request.Body.DeathPlaceCoordinatesOrigin),
 	}
 	input.Notes = patchOf(request.Body.Notes)
+	input.BirthNotes = patchOf(request.Body.BirthNotes)
+	input.DeathNotes = patchOf(request.Body.DeathNotes)
 	input.ResearchStatus = patchString(request.Body.ResearchStatus)
 	input.LivingOverride = patchString(request.Body.LivingOverride)
 	input.Private = request.Body.Private
@@ -3221,6 +3273,173 @@ func (ss *StrictServer) GetPersonNames(ctx context.Context, request GetPersonNam
 		Items: items,
 		Total: len(items),
 	}, nil
+}
+
+// GetPersonLifeEvents implements StrictServerInterface.
+func (ss *StrictServer) GetPersonLifeEvents(ctx context.Context, request GetPersonLifeEventsRequestObject) (GetPersonLifeEventsResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	events, err := ss.server.personService.ListLifeEvents(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return GetPersonLifeEvents404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Person not found",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	list, err := ss.lifeEventList(ctx, branchScopeID(branch), events)
+	if err != nil {
+		return nil, err
+	}
+	return GetPersonLifeEvents200JSONResponse(list), nil
+}
+
+// GetFamilyLifeEvents implements StrictServerInterface.
+func (ss *StrictServer) GetFamilyLifeEvents(ctx context.Context, request GetFamilyLifeEventsRequestObject) (GetFamilyLifeEventsResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	events, err := ss.server.familyService.ListLifeEvents(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return GetFamilyLifeEvents404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Family not found",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	list, err := ss.lifeEventList(ctx, branchScopeID(branch), events)
+	if err != nil {
+		return nil, err
+	}
+	return GetFamilyLifeEvents200JSONResponse(list), nil
+}
+
+// CreatePersonLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) CreatePersonLifeEvent(ctx context.Context, request CreatePersonLifeEventRequestObject) (CreatePersonLifeEventResponseObject, error) {
+	event, err := ss.createLifeEvent(ctx, request.Params.Branch, command.CreateLifeEventInput{PersonID: &request.Id}, request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return CreatePersonLifeEvent201JSONResponse(event), nil
+}
+
+// CreateFamilyLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) CreateFamilyLifeEvent(ctx context.Context, request CreateFamilyLifeEventRequestObject) (CreateFamilyLifeEventResponseObject, error) {
+	event, err := ss.createLifeEvent(ctx, request.Params.Branch, command.CreateLifeEventInput{FamilyID: &request.Id}, request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return CreateFamilyLifeEvent201JSONResponse(event), nil
+}
+
+// createLifeEvent creates the life event body describes for input's owner on
+// the requested branch scope and returns it as stored. An unknown owner
+// (command.ErrPersonNotFound, command.ErrFamilyNotFound) and invalid input
+// are left to the error handler, which answers 404 and 400 with the rejected
+// field's details.
+func (ss *StrictServer) createLifeEvent(ctx context.Context, branchParam *BranchScope, input command.CreateLifeEventInput, body *LifeEventCreate) (LifeEvent, error) {
+	branch, err := ss.resolveBranchScope(ctx, branchParam, branchScopeWrite)
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	input.FactType = domain.FactType(body.FactType)
+	input.TypeDetail = stringValue(body.TypeDetail)
+	if body.Date != nil {
+		input.Date = *body.Date
+	}
+	input.Place = stringValue(body.Place)
+	input.PlaceLatitude, input.PlaceLongitude = body.PlaceLatitude, body.PlaceLongitude
+	input.Description = stringValue(body.Description)
+	input.Cause = stringValue(body.Cause)
+	input.Age = stringValue(body.Age)
+	input.Notes = stringValue(body.Notes)
+
+	result, err := ss.branchWriter(branch).CreateLifeEvent(ctx, input)
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	return ss.storedLifeEvent(ctx, branchScopeID(branch), result.ID)
+}
+
+// UpdateLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) UpdateLifeEvent(ctx context.Context, request UpdateLifeEventRequestObject) (UpdateLifeEventResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
+	if err != nil {
+		return nil, err
+	}
+	body := request.Body
+	_, err = ss.branchWriter(branch).UpdateLifeEvent(ctx, command.UpdateLifeEventInput{
+		ID:             request.Id,
+		TypeDetail:     patchOf(body.TypeDetail),
+		Date:           patchString(body.Date),
+		Place:          patchOf(body.Place),
+		PlaceLatitude:  patchOf(body.PlaceLatitude),
+		PlaceLongitude: patchOf(body.PlaceLongitude),
+		Description:    patchOf(body.Description),
+		Cause:          patchOf(body.Cause),
+		Age:            patchOf(body.Age),
+		Notes:          patchOf(body.Notes),
+		Version:        body.Version,
+	})
+	if errors.Is(err, command.ErrLifeEventNotFound) {
+		return UpdateLifeEvent404JSONResponse{NotFoundJSONResponse{Code: CodeNotFound, Message: "Life event not found"}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	event, err := ss.storedLifeEvent(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	return UpdateLifeEvent200JSONResponse(event), nil
+}
+
+// DeleteLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) DeleteLifeEvent(ctx context.Context, request DeleteLifeEventRequestObject) (DeleteLifeEventResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
+	if err != nil {
+		return nil, err
+	}
+	err = ss.branchWriter(branch).DeleteLifeEvent(ctx, request.Id, request.Params.Version, "")
+	switch {
+	case errors.Is(err, command.ErrLifeEventNotFound):
+		return DeleteLifeEvent404JSONResponse{NotFoundJSONResponse{Code: CodeNotFound, Message: "Life event not found"}}, nil
+	case errors.Is(err, command.ErrLifeEventHasCitations):
+		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has citations and cannot be deleted"}}, nil
+	case errors.Is(err, command.ErrLifeEventHasEvidence):
+		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has evidence analyses, conflicts or proof summaries and cannot be deleted"}}, nil
+	case err != nil:
+		return nil, err
+	}
+	return DeleteLifeEvent204Response{}, nil
+}
+
+// storedLifeEvent reads back a life event a command just wrote on branchID,
+// in the list's response form (lifeEventList).
+func (ss *StrictServer) storedLifeEvent(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (LifeEvent, error) {
+	e, err := ss.server.readStore.GetEvent(ctx, branchID, id)
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	if e == nil {
+		return LifeEvent{}, fmt.Errorf("life event %s not found after write", id)
+	}
+	list, err := ss.lifeEventList(ctx, branchID, []repository.EventReadModel{*e})
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	return list.Items[0], nil
 }
 
 // AddPersonName implements StrictServerInterface.
@@ -4658,6 +4877,8 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	if p.Notes != nil {
 		resp.Notes = p.Notes
 	}
+	resp.BirthNotes = p.BirthNotes
+	resp.DeathNotes = p.DeathNotes
 	if p.ResearchStatus != nil {
 		rs := ResearchStatus(*p.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -4714,6 +4935,8 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	if pd.Notes != nil {
 		resp.Notes = pd.Notes
 	}
+	resp.BirthNotes = pd.BirthNotes
+	resp.DeathNotes = pd.DeathNotes
 	if pd.ResearchStatus != nil {
 		rs := ResearchStatus(*pd.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -6896,6 +7119,8 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 	if rm.Notes != "" {
 		resp.Notes = &rm.Notes
 	}
+	resp.BirthNotes = nonEmptyString(&rm.BirthNotes)
+	resp.DeathNotes = nonEmptyString(&rm.DeathNotes)
 	if rm.ResearchStatus != "" {
 		rs := ResearchStatus(rm.ResearchStatus)
 		resp.ResearchStatus = &rs

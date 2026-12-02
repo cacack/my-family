@@ -286,6 +286,10 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	{ methods: ['GET', 'POST'], pattern: new RegExp('^/associations$') },
 	{ methods: ['GET', 'PUT', 'DELETE'], pattern: new RegExp(`^/associations/${UUID_SEGMENT}$`) },
 	{ methods: ['GET'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}/associations$`) },
+	// Life event lists (#1620) and writes (#1360).
+	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}/life-events$`) },
+	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/families/${UUID_SEGMENT}/life-events$`) },
+	{ methods: ['PUT', 'DELETE'], pattern: new RegExp(`^/life-events/${UUID_SEGMENT}$`) },
 	// Evidence (#758): sources, citations and notes.
 	{ methods: ['GET', 'POST'], pattern: new RegExp('^/sources$') },
 	{ methods: ['GET'], pattern: new RegExp('^/sources/search$') },
@@ -562,6 +566,10 @@ export type PersonName = Schemas['PersonName'];
 export type PersonNameCreate = Schemas['PersonNameCreate'];
 export type PersonNameUpdate = Schemas['PersonNameUpdate'];
 export type PersonNameList = Schemas['PersonNameList'];
+export type LifeEvent = Schemas['LifeEvent'];
+export type LifeEventList = Schemas['LifeEventList'];
+export type LifeEventCreate = Schemas['LifeEventCreate'];
+export type LifeEventUpdate = Schemas['LifeEventUpdate'];
 
 // Media
 export type Media = Schemas['Media'];
@@ -1332,6 +1340,37 @@ class ApiClient {
 			`/citation-templates/${encodeURIComponent(templateId)}/preview`,
 			{ fields }
 		);
+	}
+
+	// Life event endpoints (#1620): ordered by date, earliest first, undated last.
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async getPersonLifeEvents(personId: string): Promise<LifeEventList> {
+		return this.request<LifeEventList>('GET', `/persons/${personId}/life-events`);
+	}
+
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async getFamilyLifeEvents(familyId: string): Promise<LifeEventList> {
+		return this.request<LifeEventList>('GET', `/families/${familyId}/life-events`);
+	}
+
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async createPersonLifeEvent(personId: string, data: LifeEventCreate): Promise<LifeEvent> {
+		return this.request<LifeEvent>('POST', `/persons/${personId}/life-events`, data);
+	}
+
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async createFamilyLifeEvent(familyId: string, data: LifeEventCreate): Promise<LifeEvent> {
+		return this.request<LifeEvent>('POST', `/families/${familyId}/life-events`, data);
+	}
+
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async updateLifeEvent(id: string, data: LifeEventUpdate): Promise<LifeEvent> {
+		return this.request<LifeEvent>('PUT', `/life-events/${id}`, data);
+	}
+
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async deleteLifeEvent(id: string, version: number): Promise<void> {
+		return this.request<void>('DELETE', `/life-events/${id}?version=${version}`);
 	}
 
 	// PersonName endpoints
