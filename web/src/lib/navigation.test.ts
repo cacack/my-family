@@ -9,11 +9,11 @@ function entry(label: string): NavEntry {
 
 /** Every page in the app, mapped to the top-level entry it belongs to. */
 const sections: [string, string][] = [
-	['/tree', 'Tree'],
-	['/tree/abc', 'Tree'],
 	['/persons', 'People'],
 	['/persons/add', 'People'],
 	['/persons/abc', 'People'],
+	['/tree', 'People'],
+	['/tree/abc', 'People'],
 	['/pedigree/abc', 'People'],
 	['/descendancy/abc', 'People'],
 	['/ahnentafel/abc', 'People'],
@@ -59,7 +59,7 @@ describe('main navigation', () => {
 	});
 
 	it('keeps the top level short enough to fit on one row', () => {
-		expect(mainNav.length).toBeLessThanOrEqual(7);
+		expect(mainNav.length).toBeLessThanOrEqual(6);
 	});
 
 	it('offers each destination once', () => {
