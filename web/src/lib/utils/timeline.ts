@@ -8,6 +8,10 @@ import { lifeEventLabel, listedLifeEvents } from './lifeEvents';
 
 export interface TimelineEntry {
 	key: string;
+	/** The person record's own birth or death, rather than a life event or marriage. */
+	isRecord: boolean;
+	/** A birth, the person's own or a competing one: the person has no age at it. */
+	isBirth: boolean;
 	/** What happened ("Birth", "Residence", "Marriage"). */
 	label: string;
 	/** A second part of the label, such as the GEDCOM TYPE or the spouse. */
@@ -21,7 +25,11 @@ export interface TimelineEntry {
 export interface Timeline {
 	/** Entries with a year, in date order. */
 	dated: TimelineEntry[];
-	/** Entries with no year to place them by, in the order given. */
+	/**
+	 * Entries with no year to place them by, or dated in a calendar whose years
+	 * do not line up with the Gregorian ones (Hebrew, French Republican), in the
+	 * order given.
+	 */
 	undated: TimelineEntry[];
 }
 
@@ -31,12 +39,28 @@ const DEATH_RANK = 2;
 const AFTER_DEATH_RANK = 3;
 /** Events that follow a death, so a burial dated "1901" never reads before a death dated "1901". */
 const AFTER_DEATH_TYPES = new Set(['person_burial', 'person_cremation', 'person_probate']);
+/** Calendars whose year, month and day order and subtract like the Gregorian ones; absent means Gregorian. */
+const ALIGNED_CALENDARS = new Set(['DGREGORIAN', 'DJULIAN']);
+
+function rankFor(factType: string): number {
+	if (AFTER_DEATH_TYPES.has(factType)) return AFTER_DEATH_RANK;
+	if (factType === 'person_death') return DEATH_RANK;
+	if (factType === 'person_birth') return BIRTH_RANK;
+	return EVENT_RANK;
+}
+
+/** Whether a date has a year that orders against Gregorian years. */
+function placeable(date: GenDate | undefined): date is GenDate & { year: number } {
+	return date?.year != null && (!date.calendar || ALIGNED_CALENDARS.has(date.calendar));
+}
 
 /**
  * The entries of a person's timeline: the record birth and death, each life
  * event but negated ones and the rows holding the record's own detail, and the
  * marriage of each of the person's families. A record fact with no date and no
- * place is not an event anyone recorded, so it is left out.
+ * place is not an event anyone recorded, so it is left out. A birth or death
+ * life event is competing evidence beside the record's (a second BIRT or DEAT
+ * on import, or the other side of a merge), so it reads as an alternate.
  */
 export function timelineEntries(
 	person: Pick<PersonDetail, 'id' | 'birth_date' | 'birth_place' | 'death_date' | 'death_place'>,
@@ -45,23 +69,20 @@ export function timelineEntries(
 ): TimelineEntry[] {
 	const entries: TimelineEntry[] = [];
 	if (person.birth_date || person.birth_place) {
-		entries.push({ key: 'birth', label: 'Birth', date: person.birth_date, place: person.birth_place, rank: BIRTH_RANK });
+		entries.push({ key: 'birth', isRecord: true, isBirth: true, label: 'Birth', date: person.birth_date, place: person.birth_place, rank: BIRTH_RANK });
 	}
 	for (const event of listedLifeEvents(lifeEvents)) {
 		if (event.is_negated) continue;
+		const competing = event.fact_type === 'person_birth' || event.fact_type === 'person_death';
 		entries.push({
 			key: event.id,
-			label: lifeEventLabel(event),
+			isRecord: false,
+			isBirth: event.fact_type === 'person_birth',
+			label: competing ? `${lifeEventLabel(event)} (alternate)` : lifeEventLabel(event),
 			detail: event.type_detail,
 			date: event.date,
 			place: event.place,
-			rank: AFTER_DEATH_TYPES.has(event.fact_type)
-				? AFTER_DEATH_RANK
-				: event.fact_type === 'person_death'
-					? DEATH_RANK
-					: event.fact_type === 'person_birth'
-						? BIRTH_RANK
-						: EVENT_RANK
+			rank: rankFor(event.fact_type)
 		});
 	}
 	for (const family of families) {
@@ -69,6 +90,8 @@ export function timelineEntries(
 		const spouse = family.partner1_id === person.id ? family.partner2 : family.partner1;
 		entries.push({
 			key: `marriage-${family.id}`,
+			isRecord: false,
+			isBirth: false,
 			label: 'Marriage',
 			detail: spouse ? `to ${formatPersonName(spouse)}` : undefined,
 			date: family.marriage_date,
@@ -77,7 +100,7 @@ export function timelineEntries(
 		});
 	}
 	if (person.death_date || person.death_place) {
-		entries.push({ key: 'death', label: 'Death', date: person.death_date, place: person.death_place, rank: DEATH_RANK });
+		entries.push({ key: 'death', isRecord: true, isBirth: false, label: 'Death', date: person.death_date, place: person.death_place, rank: DEATH_RANK });
 	}
 	return entries;
 }
@@ -88,11 +111,11 @@ export function timelineEntries(
  * dates keep birth first and the events after a death last.
  */
 export function buildTimeline(entries: TimelineEntry[]): Timeline {
-	const dated = entries.filter((entry) => entry.date?.year != null);
-	const undated = entries.filter((entry) => entry.date?.year == null);
+	const dated = entries.filter((entry) => placeable(entry.date));
+	const undated = entries.filter((entry) => !placeable(entry.date));
 	const sortKey = (entry: TimelineEntry) => {
-		const date = entry.date!;
-		return [date.year!, date.month ?? 0, date.day ?? 0, entry.rank];
+		const date = entry.date as GenDate & { year: number };
+		return [date.year, date.month ?? 0, date.day ?? 0, entry.rank];
 	};
 	dated.sort((a, b) => {
 		const ka = sortKey(a);
@@ -112,11 +135,12 @@ export function isApproximate(date: GenDate | undefined): boolean {
 
 /**
  * The person's age in whole years on `date`, counting the month and day when
- * both dates have them. Undefined when either year is unknown or the date is
- * before the birth, so an age is never negative.
+ * both dates have them. Undefined when either year is unknown or in a calendar
+ * that does not line up with the Gregorian one, or the date is before the
+ * birth, so an age is never negative.
  */
 export function ageAt(birth: GenDate | undefined, date: GenDate | undefined): number | undefined {
-	if (birth?.year == null || date?.year == null) return undefined;
+	if (!placeable(birth) || !placeable(date)) return undefined;
 	let age = date.year - birth.year;
 	if (birth.month != null && date.month != null) {
 		const beforeBirthday =

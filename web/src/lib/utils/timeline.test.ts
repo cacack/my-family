@@ -9,7 +9,7 @@ function lifeEvent(overrides: Partial<LifeEvent>): LifeEvent {
 }
 
 function entry(key: string, date: GenDate | undefined, rank = 1): TimelineEntry {
-	return { key, label: key, date, rank };
+	return { key, isRecord: false, isBirth: false, label: key, date, rank };
 }
 
 describe('timeline', () => {
@@ -52,6 +52,23 @@ describe('timeline', () => {
 			expect(entries).toEqual([]);
 		});
 
+		it('marks the record birth and death, and labels a competing birth or death life event as an alternate', () => {
+			const entries = timelineEntries(
+				person,
+				[
+					lifeEvent({ id: 'alt-birth', fact_type: 'person_birth', date: { year: 1852 } }),
+					lifeEvent({ id: 'alt-death', fact_type: 'person_death', date: { year: 1902 } })
+				],
+				[]
+			);
+			expect(entries.map((e) => [e.key, e.label, e.isRecord, e.isBirth])).toEqual([
+				['birth', 'Birth', true, true],
+				['alt-birth', 'Birth (alternate)', false, true],
+				['alt-death', 'Death (alternate)', false, false],
+				['death', 'Death', true, false]
+			]);
+		});
+
 		it('names the other partner when the person is partner 2', () => {
 			const family = {
 				id: 'f1',
@@ -76,6 +93,17 @@ describe('timeline', () => {
 			]);
 			expect(dated.map((e) => e.key)).toEqual(['year', 'march', 'day', 'death']);
 			expect(undated.map((e) => e.key)).toEqual(['phrase', 'none']);
+		});
+
+		it('puts a Hebrew or French Republican date under undated and orders a Julian one by its year', () => {
+			const { dated, undated } = buildTimeline([
+				entry('hebrew', { year: 5610, calendar: 'DHEBREW' }),
+				entry('french', { year: 8, calendar: 'DFRENCH R' }),
+				entry('julian', { year: 1700, calendar: 'DJULIAN' }),
+				entry('gregorian', { year: 1650, calendar: 'DGREGORIAN' })
+			]);
+			expect(dated.map((e) => e.key)).toEqual(['gregorian', 'julian']);
+			expect(undated.map((e) => e.key)).toEqual(['hebrew', 'french']);
 		});
 
 		it('keeps birth first and events after a death last on the same date', () => {
@@ -106,7 +134,10 @@ describe('timeline', () => {
 			['none with no birth year', { raw: 'in Cork' }, { year: 1874 }, undefined],
 			['none with no birth', undefined, { year: 1874 }, undefined],
 			['none before the birth year', { year: 1850 }, { year: 1849 }, undefined],
-			['none, never negative, before the birthday in the birth year', { year: 1850, month: 6 }, { year: 1850, month: 2 }, undefined]
+			['none, never negative, before the birthday in the birth year', { year: 1850, month: 6 }, { year: 1850, month: 2 }, undefined],
+			['none on a Hebrew date', { year: 1850 }, { year: 5610, calendar: 'DHEBREW' }, undefined],
+			['none from a French Republican birth', { year: 8, calendar: 'DFRENCH R' }, { year: 1874 }, undefined],
+			['whole years on a Julian date', { year: 1700, calendar: 'DJULIAN' }, { year: 1724 }, 24]
 		] as const)('%s', (_, birth, date, age) => {
 			expect(ageAt(birth as GenDate | undefined, date as GenDate)).toBe(age);
 		});

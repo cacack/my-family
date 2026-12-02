@@ -18,34 +18,47 @@
 
 	let { person, lifeEvents }: Props = $props();
 
-	let families: FamilyDetail[] = $state([]);
+	/** The families last read, and whose they are, so a re-read keeps them in place until it lands. */
+	let loaded: { personId: string; families: FamilyDetail[] } | undefined = $state();
+	/** Whether a family read failed, so the timeline says it may be missing a marriage. */
+	let familiesFailed = $state(false);
 
+	const families = $derived(loaded?.personId === person.id ? loaded.families : []);
 	const timeline = $derived(buildTimeline(timelineEntries(person, lifeEvents, families)));
 
 	/** Counts family reads, so an older person's families never land on a newer page. */
 	let loadRequest = 0;
 
-	async function loadFamilies(ids: string[]) {
+	async function loadFamilies(personId: string, ids: string[]) {
 		const request = ++loadRequest;
-		families = [];
+		let failed = false;
 		const read = await Promise.all(
 			ids.map((id) =>
 				api.getFamily(id).catch((e) => {
 					console.error('Failed to load a family for the timeline:', e);
+					failed = true;
 					return undefined;
 				})
 			)
 		);
-		if (request === loadRequest) families = read.filter((family) => family !== undefined);
+		if (request !== loadRequest) return;
+		loaded = { personId, families: read.filter((family) => family !== undefined) };
+		familiesFailed = failed;
 	}
 
 	$effect(() => {
-		loadFamilies((person.families_as_partner ?? []).map((family) => family.id));
+		loadFamilies(
+			person.id,
+			(person.families_as_partner ?? []).map((family) => family.id)
+		);
 		return () => loadRequest++;
 	});
 </script>
 
 <InfoSection title="Life timeline">
+	{#if familiesFailed}
+		<p class="warning" role="status">Some marriages could not be loaded, so the timeline may be missing them.</p>
+	{/if}
 	{#if timeline.dated.length === 0 && timeline.undated.length === 0}
 		<p class="empty">No dated events yet.</p>
 	{:else}
@@ -53,7 +66,7 @@
 			<ol class="timeline" aria-label="Life timeline">
 				{#each timeline.dated as entry (entry.key)}
 					{@const age = ageText(person.birth_date, entry.date)}
-					<li class="entry" class:record={entry.key === 'birth' || entry.key === 'death'}>
+					<li class="entry" class:record={entry.isRecord}>
 						<span class="dot" aria-hidden="true"></span>
 						<div class="entry-body">
 							<p class="entry-top">
@@ -67,7 +80,7 @@
 										<span class="approximate">approximate</span>
 									{/if}
 								</span>
-								{#if age && entry.key !== 'birth'}
+								{#if age && !entry.isBirth}
 									<span class="age">{age}</span>
 								{/if}
 							</p>
@@ -208,5 +221,11 @@
 
 	.empty {
 		margin: 0;
+	}
+
+	.warning {
+		margin: 0 0 0.5rem;
+		font-size: 0.8125rem;
+		color: var(--color-text-muted);
 	}
 </style>

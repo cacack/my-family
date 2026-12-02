@@ -137,6 +137,25 @@ describe('PersonTimeline', () => {
 		await waitFor(() => expect(api.getFamily).toHaveBeenCalled());
 		expect(timelineItems()).toHaveLength(2);
 		expect(screen.queryByText('Marriage')).toBeNull();
+		expect(await screen.findByText(/Some marriages could not be loaded/)).toBeDefined();
+	});
+
+	it('keeps the marriage in place while the same person is read again', async () => {
+		const { rerender } = render(PersonTimeline, { person: person(), lifeEvents: [] });
+		await screen.findByText("St. Patrick's, Lowell");
+
+		api.getFamily.mockImplementationOnce(() => new Promise(() => {}));
+		await rerender({ person: person({ version: 2 }), lifeEvents: [] });
+		expect(api.getFamily).toHaveBeenCalledTimes(2);
+		expect(screen.getByText("St. Patrick's, Lowell")).toBeDefined();
+	});
+
+	it('shows no age at a competing birth', async () => {
+		const altBirth = lifeEvent({ id: 'alt-birth', fact_type: 'person_birth', date: { raw: '1852', year: 1852 } });
+		render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [altBirth] });
+
+		const rows = timelineItems().map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
+		expect(rows[1]).toBe('Birth (alternate) 1852');
 	});
 
 	it("never shows an earlier person's marriages after the person changes", async () => {
