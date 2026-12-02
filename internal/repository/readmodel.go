@@ -1057,6 +1057,17 @@ type ReadModelStore interface {
 	// ID, each place's in sequence order.
 	ListPlaceExternalIDs(ctx context.Context) (map[uuid.UUID][]PlaceExternalIDReadModel, error)
 
+	// GEDCOM schema tags (#1852): the gedcom_schema_tags table, projected
+	// from GedcomImported. MAIN-ONLY like the place facts, and not private:
+	// a tag's URI says what the tag means, nothing about a person.
+
+	// ListGedcomSchemaTags returns the URI of each extension tag an imported
+	// GEDCOM 7.0 file declared in its HEAD.SCHMA, keyed by tag.
+	ListGedcomSchemaTags(ctx context.Context) (map[string]string, error)
+	// SaveGedcomSchemaTags stores the URI of each tag in tags, replacing the
+	// URI a tag already has: the latest import's declaration wins.
+	SaveGedcomSchemaTags(ctx context.Context, tags map[string]string) error
+
 	// Map operations
 
 	// GetMapLocations aggregates person birth/death coordinates within the branch

@@ -36,7 +36,7 @@ var leftOutTables = []string{
 	"family_external_ids", "life_events", "attributes", "associations", "sources", "source_external_ids",
 	"citations", "citation_external_ids", "notes", "media", "evidence_analyses", "evidence_conflicts",
 	"research_logs", "proof_summaries", "duplicate_dismissals", "submitters", "repositories",
-	"repository_external_ids", "lds_ordinances", "places", "place_aliases", "place_dismissals", "place_forms", "place_external_ids",
+	"repository_external_ids", "lds_ordinances", "places", "place_aliases", "place_dismissals", "place_forms", "place_external_ids", "gedcom_schema_tags",
 	"projection_failures",
 	"branches", "snapshots",
 	"sessions", "password_resets", "invites",

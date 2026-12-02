@@ -95,6 +95,23 @@ two no field to write them back through; the last need the same column on their 
 The export option of #499 drops extension tags through the encoder's `DropUnknownTags`, which
 filters every encoded line whose tag begins with an underscore, so it removes these too.
 
+### Declaring extension tags in `HEAD.SCHMA` (#1852)
+
+A GEDCOM 7.0 file says what each extension tag means with a `2 TAG <tag> <URI>` line under
+`HEAD.SCHMA`. The import keeps those URIs: `GedcomImported` carries them (`schema_tags`) and its
+projection stores them in the main-only `gedcom_schema_tags` table, a later import's URI for a tag
+replacing an earlier one. A 7.0 export writes a `SCHMA` straight after `GEDC` with one `TAG` line
+for each extension tag its records are written with, kept or written by the app of its own accord
+(`_APID`, `_RESN`, `_FREL`, ...), and for no other tag. A tag takes the URI an import gave it; one
+no import declared takes the documented default,
+`https://github.com/cacack/my-family/blob/main/docs/adr/013-gedcom-extension-structures.md#<tag>`:
+this record, which says how the app keeps and writes such tags. An export with no extension tag
+writes no `SCHMA`, and a 5.5 or 5.5.1 export never does: neither version has one.
+
+The records are encoded once to learn which extension tags they hold, then again under the header
+that declares them, since gedcom-go writes no `SCHMA` for a document built from typed fields; a
+7.0 export with no extension tag is encoded once.
+
 ## Consequences
 
 ### Positive

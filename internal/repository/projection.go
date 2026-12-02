@@ -214,6 +214,8 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		// appended — so there is nothing to project. The explicit case keeps
 		// PR-004 honest: it is handled, not silently unknown.
 		return nil
+	case domain.GedcomImported:
+		return p.projectGedcomImported(ctx, e)
 	case domain.SnapshotCreated:
 		return p.projectSnapshotCreated(ctx, e)
 	case domain.SnapshotDeleted:
@@ -222,6 +224,16 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		// Unknown event types are ignored (forward compatibility)
 		return nil
 	}
+}
+
+// projectGedcomImported stores the extension tag URIs the imported file
+// declared in its HEAD.SCHMA (#1852), which a GEDCOM 7.0 export declares
+// again. They are tree-wide, so main-only, like the import event itself.
+func (p *Projector) projectGedcomImported(ctx context.Context, e domain.GedcomImported) error {
+	if len(e.SchemaTags) == 0 {
+		return nil
+	}
+	return p.readStore.SaveGedcomSchemaTags(ctx, e.SchemaTags)
 }
 
 // projectBranchCreated upserts the branch registry row from the event. The

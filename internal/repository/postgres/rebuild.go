@@ -17,7 +17,7 @@ import (
 // repositories, which it references.
 var mainOnlyTables = []string{
 	"submitters", "repository_external_ids", "repositories", "lds_ordinances",
-	"places", "place_aliases", "place_dismissals", "place_forms", "place_external_ids", "projection_failures",
+	"places", "place_aliases", "place_dismissals", "place_forms", "place_external_ids", "gedcom_schema_tags", "projection_failures",
 }
 
 // readModelTables is every table ResetReadModel drops, in drop order.
