@@ -2709,6 +2709,45 @@ func (ss *StrictServer) ListPersons(ctx context.Context, request ListPersonsRequ
 	}, nil
 }
 
+func personCreateInputFromGenerated(body PersonCreate) command.CreatePersonInput {
+	input := command.CreatePersonInput{
+		GivenName: stringValue(body.GivenName),
+		Surname:   stringValue(body.Surname),
+	}
+	if body.Gender != nil {
+		input.Gender = string(*body.Gender)
+	}
+	if body.BirthDate != nil {
+		input.BirthDate = *body.BirthDate
+	}
+	if body.BirthPlace != nil {
+		input.BirthPlace = *body.BirthPlace
+	}
+	if body.DeathDate != nil {
+		input.DeathDate = *body.DeathDate
+	}
+	if body.DeathPlace != nil {
+		input.DeathPlace = *body.DeathPlace
+	}
+	if body.Notes != nil {
+		input.Notes = *body.Notes
+	}
+	if body.ResearchStatus != nil {
+		input.ResearchStatus = string(*body.ResearchStatus)
+	}
+	input.BirthPlaceCoordinates = command.CoordinatesPatch{
+		Latitude:  command.SetPtr(body.BirthPlaceLatitude),
+		Longitude: command.SetPtr(body.BirthPlaceLongitude),
+		Origin:    coordinateOriginFromGenerated(body.BirthPlaceCoordinatesOrigin),
+	}
+	input.DeathPlaceCoordinates = command.CoordinatesPatch{
+		Latitude:  command.SetPtr(body.DeathPlaceLatitude),
+		Longitude: command.SetPtr(body.DeathPlaceLongitude),
+		Origin:    coordinateOriginFromGenerated(body.DeathPlaceCoordinatesOrigin),
+	}
+	return input
+}
+
 // CreatePerson implements StrictServerInterface.
 func (ss *StrictServer) CreatePerson(ctx context.Context, request CreatePersonRequestObject) (CreatePersonResponseObject, error) {
 	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
@@ -2718,43 +2757,7 @@ func (ss *StrictServer) CreatePerson(ctx context.Context, request CreatePersonRe
 	writer := ss.branchWriter(branch)
 	scope := branchScopeID(branch)
 
-	input := command.CreatePersonInput{
-		GivenName: stringValue(request.Body.GivenName),
-		Surname:   stringValue(request.Body.Surname),
-	}
-	if request.Body.Gender != nil {
-		input.Gender = string(*request.Body.Gender)
-	}
-	if request.Body.BirthDate != nil {
-		input.BirthDate = *request.Body.BirthDate
-	}
-	if request.Body.BirthPlace != nil {
-		input.BirthPlace = *request.Body.BirthPlace
-	}
-	if request.Body.DeathDate != nil {
-		input.DeathDate = *request.Body.DeathDate
-	}
-	if request.Body.DeathPlace != nil {
-		input.DeathPlace = *request.Body.DeathPlace
-	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
-	if request.Body.ResearchStatus != nil {
-		input.ResearchStatus = string(*request.Body.ResearchStatus)
-	}
-	input.BirthPlaceCoordinates = command.CoordinatesPatch{
-		Latitude:  command.SetPtr(request.Body.BirthPlaceLatitude),
-		Longitude: command.SetPtr(request.Body.BirthPlaceLongitude),
-		Origin:    coordinateOriginFromGenerated(request.Body.BirthPlaceCoordinatesOrigin),
-	}
-	input.DeathPlaceCoordinates = command.CoordinatesPatch{
-		Latitude:  command.SetPtr(request.Body.DeathPlaceLatitude),
-		Longitude: command.SetPtr(request.Body.DeathPlaceLongitude),
-		Origin:    coordinateOriginFromGenerated(request.Body.DeathPlaceCoordinatesOrigin),
-	}
-
-	result, err := writer.CreatePerson(ctx, input)
+	result, err := writer.CreatePerson(ctx, personCreateInputFromGenerated(*request.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -2765,6 +2768,75 @@ func (ss *StrictServer) CreatePerson(ctx context.Context, request CreatePersonRe
 	}
 
 	return CreatePerson201JSONResponse(convertQueryPersonToGenerated(*person)), nil
+}
+
+// AddPersonRelative implements StrictServerInterface.
+func (ss *StrictServer) AddPersonRelative(ctx context.Context, request AddPersonRelativeRequestObject) (AddPersonRelativeResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
+	if err != nil {
+		return nil, err
+	}
+	scope := branchScopeID(branch)
+
+	target, err := ss.server.readStore.GetPerson(ctx, scope, request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if !personFound(target) {
+		return AddPersonRelative404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Person not found",
+		}}, nil
+	}
+
+	input := command.AddRelativeInput{
+		TargetPersonID:   request.Id,
+		Relation:         command.RelativeRelation(request.Body.Relation),
+		ExistingPersonID: request.Body.ExistingPersonId,
+		FamilyID:         request.Body.FamilyId,
+	}
+	if request.Body.Person != nil {
+		p := personCreateInputFromGenerated(*request.Body.Person)
+		input.Person = &p
+	}
+	if request.Body.SharedParent != nil {
+		sp := personCreateInputFromGenerated(*request.Body.SharedParent)
+		input.SharedParent = &sp
+	}
+	if request.Body.RelationshipType != nil {
+		input.RelationshipType = string(*request.Body.RelationshipType)
+	}
+	if request.Body.MarriageDate != nil {
+		input.MarriageDate = *request.Body.MarriageDate
+	}
+	if request.Body.ChildRelationshipType != nil {
+		input.ChildRelationType = string(*request.Body.ChildRelationshipType)
+	}
+	if request.Body.TargetChildRelationshipType != nil {
+		input.TargetChildRelationType = string(*request.Body.TargetChildRelationshipType)
+	}
+
+	result, err := ss.branchWriter(branch).AddRelative(ctx, input)
+	if err != nil {
+		if errors.Is(err, command.ErrPersonNotFound) || errors.Is(err, command.ErrFamilyNotFound) {
+			return AddPersonRelative404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: err.Error(),
+			}}, nil
+		}
+		return nil, err
+	}
+
+	person, err := ss.server.personService.GetPersonCore(ctx, scope, result.PersonID)
+	if err != nil {
+		return nil, err
+	}
+
+	return AddPersonRelative201JSONResponse{
+		Person:         convertQueryPersonToGenerated(*person),
+		FamilyId:       result.FamilyID,
+		SharedParentId: result.SharedParentID,
+	}, nil
 }
 
 // GetPerson implements StrictServerInterface.

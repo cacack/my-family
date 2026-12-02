@@ -245,6 +245,21 @@ describe('TreeChart', () => {
 			})
 		);
 		expect(onPersonClick).not.toHaveBeenCalled();
+
+		const spouseAddTab = container.querySelector('[aria-label="Add relative to Stacie Brownlee"]')!;
+		expect(spouseAddTab).toBeTruthy();
+		await fireEvent.click(spouseAddTab);
+
+		expect(onOpenAddMenu).toHaveBeenCalledTimes(2);
+		expect(onOpenAddMenu).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				id: 'spouse-1',
+				name: 'Stacie Brownlee',
+				preselected_family_id: 'fam-focus',
+				needs_spouses_lookup: true
+			})
+		);
+		expect(onPersonClick).not.toHaveBeenCalled();
 	});
 
 	it('renders focus-ring circles for both .card-detail-btn and .add-relative-tab controls', () => {

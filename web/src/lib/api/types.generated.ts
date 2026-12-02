@@ -74,6 +74,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/persons/{id}/relatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add or link a relative for a person
+         * @description Creates a new person or links an existing person as a parent, partner,
+         *     child, or sibling of `{id}` in one precondition-checked operation. All
+         *     invariants (open parent slot, active branch scope, circular ancestry,
+         *     child-already-linked, and DI-005 at-least-one-partner) are verified
+         *     before any event is written. Unspecified family relationship types
+         *     default to `unknown`.
+         */
+        post: operations["addPersonRelative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/families": {
         parameters: {
             query?: never;
@@ -4841,6 +4868,35 @@ export interface components {
              */
             version: number;
         };
+        /**
+         * @description Kind of relative to add or link relative to the target person
+         * @enum {string}
+         */
+        RelativeRelation: "parent" | "partner" | "child" | "sibling";
+        /** @description Adds or links a relative for the target person. Supply exactly one of `person` (to create a new person) or `existing_person_id` (to link an existing person). */
+        AddRelativeRequest: {
+            relation: components["schemas"]["RelativeRelation"];
+            person?: components["schemas"]["PersonCreate"];
+            /** Format: uuid */
+            existing_person_id?: string;
+            /**
+             * Format: uuid
+             * @description For `child`, an existing partner family of the target person to attach the child to (omit to create a new single-partner family). For `parent` or `sibling`, an optional explicit child family of the target person.
+             */
+            family_id?: string;
+            relationship_type?: components["schemas"]["RelationType"];
+            marriage_date?: components["schemas"]["DateInput"];
+            child_relationship_type?: components["schemas"]["ChildRelationType"];
+            target_child_relationship_type?: components["schemas"]["ChildRelationType"];
+            shared_parent?: components["schemas"]["PersonCreate"];
+        };
+        AddRelativeResponse: {
+            person: components["schemas"]["Person"];
+            /** Format: uuid */
+            family_id: string;
+            /** Format: uuid */
+            shared_parent_id?: string;
+        };
         PersonDetail: components["schemas"]["Person"] & {
             /** @description All name variants for the person (birth, married, aliases, etc.) */
             names?: components["schemas"]["PersonName"][];
@@ -9000,6 +9056,49 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    addPersonRelative: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddRelativeRequest"];
+            };
+        };
+        responses: {
+            /** @description Relative added and linked */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddRelativeResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["SetupRequired"];
         };
     };

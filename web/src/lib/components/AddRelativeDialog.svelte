@@ -3,6 +3,8 @@
 		api,
 		formatPersonName,
 		missingNameError,
+		type AddRelativeRequest,
+		type FamilySummary,
 		type Gender,
 		type PersonSummary,
 		type RelationType
@@ -10,6 +12,7 @@
 	import { CHILD_RELATIONSHIPS, type ChildRelationship } from './AddChildDialog.svelte';
 	import ActionError from './ActionError.svelte';
 	import FormRow from './FormRow.svelte';
+	import LoadingState from './LoadingState.svelte';
 	import PersonSelector from './PersonSelector.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -21,6 +24,11 @@
 		targetPerson: TreeTargetPerson | null;
 		action: RelativeActionPick | null;
 		onSaved: (addedPersonId: string, message: string) => void;
+	}
+
+	interface PartnerFamilyOption {
+		family_id: string;
+		label: string;
 	}
 
 	let {
@@ -39,13 +47,18 @@
 	let existingPerson: PersonSummary | null = $state(null);
 
 	let childRelationship: ChildRelationship = $state('biological');
+	let targetChildRelationship: ChildRelationship = $state('biological');
+	let partnerFamilyOptions: PartnerFamilyOption[] = $state([]);
 	let selectedFamilyId = $state('');
-	let partnerRelationType: RelationType = $state('marriage');
+	let partnerRelationType: RelationType = $state('unknown');
 	let marriageDate = $state('');
 
-	// For adding a sibling when the target person does not have a parent family yet (DI-005 requires >= 1 partner)
+	// Resolved parent family and lookup state when context is not present on the tree node/spouse card
 	let resolvedChildFamilyId: string | null = $state(null);
 	let loadingContext = $state(false);
+	let contextError: string | null = $state(null);
+	let contextSeq = 0;
+
 	let sharedParentGivenName = $state('');
 	let sharedParentSurname = $state('');
 
@@ -59,6 +72,106 @@
 		return target.surname ?? '';
 	}
 
+	function initialPartnerOptions(person: TreeTargetPerson): PartnerFamilyOption[] {
+		return (person.spouses ?? []).map((sp) => ({
+			family_id: sp.family_id,
+			label: sp.name || 'Unknown'
+		}));
+	}
+
+	function buildPartnerFamilyOptions(
+		person: TreeTargetPerson,
+		families: FamilySummary[]
+	): PartnerFamilyOption[] {
+		const knownByFamilyId = new Map<string, string>();
+		for (const sp of person.spouses ?? []) {
+			knownByFamilyId.set(sp.family_id, sp.name || 'Unknown');
+		}
+
+		const options: PartnerFamilyOption[] = [];
+		const seen = new Set<string>();
+
+		for (const fam of families) {
+			seen.add(fam.id);
+			const knownLabel = knownByFamilyId.get(fam.id);
+			if (knownLabel) {
+				options.push({ family_id: fam.id, label: knownLabel });
+				continue;
+			}
+
+			const p1 = fam.partner1_name?.trim() ?? '';
+			const p2 = fam.partner2_name?.trim() ?? '';
+			let label: string;
+			if (p1 && p2) {
+				if (p1 === person.name && p2 !== person.name) {
+					label = p2;
+				} else if (p2 === person.name && p1 !== person.name) {
+					label = p1;
+				} else {
+					label = `${p1} & ${p2}`;
+				}
+			} else {
+				label = 'Single-parent family';
+			}
+			options.push({ family_id: fam.id, label });
+		}
+
+		for (const sp of person.spouses ?? []) {
+			if (!seen.has(sp.family_id)) {
+				options.push({ family_id: sp.family_id, label: sp.name || 'Unknown' });
+			}
+		}
+
+		return options;
+	}
+
+	function loadContext(person: TreeTargetPerson, pick: RelativeActionPick) {
+		const needsChildFamilyLookup =
+			(pick.relation === 'parent' || pick.relation === 'sibling') && !person.child_family_id;
+		const needsPartnerFamiliesLookup =
+			pick.relation === 'child' && Boolean(person.needs_spouses_lookup);
+
+		if (!needsChildFamilyLookup && !needsPartnerFamiliesLookup) {
+			++contextSeq;
+			loadingContext = false;
+			contextError = null;
+			return;
+		}
+
+		const seq = ++contextSeq;
+		loadingContext = true;
+		contextError = null;
+
+		api
+			.getPerson(person.id)
+			.then((detail) => {
+				if (seq !== contextSeq) return;
+				if (needsChildFamilyLookup) {
+					resolvedChildFamilyId = detail.family_as_child?.id ?? null;
+				}
+				if (needsPartnerFamiliesLookup) {
+					const options = buildPartnerFamilyOptions(person, detail.families_as_partner ?? []);
+					partnerFamilyOptions = options;
+					const preselected = person.preselected_family_id;
+					if (preselected && options.some((opt) => opt.family_id === preselected)) {
+						selectedFamilyId = preselected;
+					} else if (!options.some((opt) => opt.family_id === selectedFamilyId)) {
+						selectedFamilyId = options[0]?.family_id ?? '';
+					}
+				}
+			})
+			.catch((err) => {
+				if (seq !== contextSeq) return;
+				contextError =
+					(err as { message?: string }).message || 'Failed to load family details.';
+			})
+			.finally(() => {
+				if (seq === contextSeq) {
+					loadingContext = false;
+				}
+			});
+	}
+
 	$effect(() => {
 		if (open && targetPerson && action) {
 			mode = 'create';
@@ -69,33 +182,23 @@
 			deathDate = '';
 			existingPerson = null;
 			childRelationship = 'biological';
-			partnerRelationType = 'marriage';
+			targetChildRelationship = 'biological';
+			partnerRelationType = 'unknown';
 			marriageDate = '';
-			selectedFamilyId = targetPerson.spouses?.[0]?.family_id ?? '';
+			const initialOptions = initialPartnerOptions(targetPerson);
+			partnerFamilyOptions = initialOptions;
+			selectedFamilyId =
+				targetPerson.preselected_family_id ?? initialOptions[0]?.family_id ?? '';
 			resolvedChildFamilyId = targetPerson.child_family_id ?? null;
 			sharedParentGivenName = '';
 			sharedParentSurname = targetPerson.surname ?? '';
 			error = null;
 
-			if (
-				(action.relation === 'sibling' || action.relation === 'parent') &&
-				!targetPerson.child_family_id
-			) {
-				loadingContext = true;
-				api
-					.getPerson(targetPerson.id)
-					.then((detail) => {
-						if (detail.family_as_child?.id) {
-							resolvedChildFamilyId = detail.family_as_child.id;
-						}
-					})
-					.catch(() => {
-						// Ignore context fetch errors; submission will handle or create
-					})
-					.finally(() => {
-						loadingContext = false;
-					});
-			}
+			loadContext(targetPerson, action);
+		} else if (!open) {
+			++contextSeq;
+			loadingContext = false;
+			contextError = null;
 		}
 	});
 
@@ -109,12 +212,24 @@
 	});
 
 	const needsSharedParent = $derived(
-		action?.relation === 'sibling' && !loadingContext && !resolvedChildFamilyId
+		action?.relation === 'sibling' &&
+			!loadingContext &&
+			!contextError &&
+			!resolvedChildFamilyId
+	);
+
+	const createsChildLink = $derived(
+		action?.relation === 'child' ||
+			action?.relation === 'sibling' ||
+			(action?.relation === 'parent' &&
+				!loadingContext &&
+				!contextError &&
+				!resolvedChildFamilyId)
 	);
 
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
-		if (!targetPerson || !action || saving) return;
+		if (!targetPerson || !action || saving || loadingContext || contextError) return;
 
 		error = null;
 
@@ -145,98 +260,56 @@
 
 		saving = true;
 		try {
-			let relativeId: string;
-			let relativeDisplayName: string;
-
-			if (mode === 'create') {
-				const created = await api.createPerson({
-					given_name: givenName.trim(),
-					surname: surname.trim(),
-					gender,
-					...(birthDate.trim() ? { birth_date: birthDate.trim() } : {}),
-					...(deathDate.trim() ? { death_date: deathDate.trim() } : {})
-				});
-				relativeId = created.id;
-				relativeDisplayName = formatPersonName(created);
-			} else {
-				relativeId = existingPerson!.id;
-				relativeDisplayName = formatPersonName(existingPerson!);
-			}
+			const payload: AddRelativeRequest = {
+				relation: action.relation,
+				...(mode === 'create'
+					? {
+							person: {
+								given_name: givenName.trim(),
+								surname: surname.trim(),
+								gender,
+								...(birthDate.trim() ? { birth_date: birthDate.trim() } : {}),
+								...(deathDate.trim() ? { death_date: deathDate.trim() } : {})
+							}
+						}
+					: {
+							existing_person_id: existingPerson!.id
+						})
+			};
 
 			if (action.relation === 'parent') {
 				if (resolvedChildFamilyId) {
-					const fam = await api.getFamily(resolvedChildFamilyId);
-					if (!fam.partner1_id) {
-						await api.updateFamily(fam.id, {
-							partner1_id: relativeId,
-							version: fam.version
-						});
-					} else if (!fam.partner2_id) {
-						await api.updateFamily(fam.id, {
-							partner2_id: relativeId,
-							version: fam.version
-						});
-					} else {
-						throw { message: 'Both parent slots are already filled for this family.' };
-					}
+					payload.family_id = resolvedChildFamilyId;
 				} else {
-					const fam = await api.createFamily({
-						partner1_id: relativeId,
-						relationship_type: 'marriage'
-					});
-					resolvedChildFamilyId = fam.id;
-					await api.addChildToFamily(fam.id, {
-						person_id: targetPerson.id,
-						relationship_type: 'biological'
-					});
+					payload.child_relationship_type = childRelationship;
 				}
 			} else if (action.relation === 'partner') {
-				await api.createFamily({
-					partner1_id: targetPerson.id,
-					partner2_id: relativeId,
-					relationship_type: partnerRelationType,
-					...(marriageDate.trim() ? { marriage_date: marriageDate.trim() } : {})
-				});
-			} else if (action.relation === 'child') {
-				let famId = selectedFamilyId;
-				if (!famId) {
-					const fam = await api.createFamily({
-						partner1_id: targetPerson.id,
-						relationship_type: 'unknown'
-					});
-					famId = fam.id;
+				payload.relationship_type = partnerRelationType;
+				if (marriageDate.trim()) {
+					payload.marriage_date = marriageDate.trim();
 				}
-				await api.addChildToFamily(famId, {
-					person_id: relativeId,
-					relationship_type: childRelationship
-				});
+			} else if (action.relation === 'child') {
+				payload.child_relationship_type = childRelationship;
+				if (selectedFamilyId) {
+					payload.family_id = selectedFamilyId;
+				}
 			} else if (action.relation === 'sibling') {
-				let famId = resolvedChildFamilyId;
-				if (!famId) {
-					const parent = await api.createPerson({
+				payload.child_relationship_type = childRelationship;
+				if (resolvedChildFamilyId) {
+					payload.family_id = resolvedChildFamilyId;
+				} else {
+					payload.shared_parent = {
 						given_name: sharedParentGivenName.trim(),
 						surname: sharedParentSurname.trim(),
 						gender: 'unknown'
-					});
-					const fam = await api.createFamily({
-						partner1_id: parent.id,
-						relationship_type: 'unknown'
-					});
-					famId = fam.id;
-					resolvedChildFamilyId = fam.id;
-					await api.addChildToFamily(famId, {
-						person_id: targetPerson.id,
-						relationship_type: 'biological'
-					});
+					};
+					payload.target_child_relationship_type = targetChildRelationship;
 				}
-				await api.addChildToFamily(famId, {
-					person_id: relativeId,
-					relationship_type: childRelationship
-				});
 			}
 
+			const result = await api.addPersonRelative(targetPerson.id, payload);
 			open = false;
-			onSaved(relativeId, `Added ${relativeDisplayName}`);
+			onSaved(result.person.id, `Added ${formatPersonName(result.person)}`);
 		} catch (err) {
 			error = (err as { message?: string }).message || 'Failed to add relative.';
 		} finally {
@@ -245,8 +318,20 @@
 	}
 </script>
 
-<Dialog.Root bind:open>
-	<Dialog.Content class="sm:max-w-lg">
+<Dialog.Root
+	{open}
+	onOpenChange={(next) => {
+		if (!saving) {
+			open = next;
+		}
+	}}
+>
+	<Dialog.Content
+		class="sm:max-w-lg"
+		showCloseButton={!saving}
+		escapeKeydownBehavior={saving ? 'ignore' : 'close'}
+		interactOutsideBehavior={saving ? 'ignore' : 'close'}
+	>
 		<Dialog.Header>
 			<Dialog.Title>{action?.title ?? 'Add relative'}</Dialog.Title>
 			<Dialog.Description>
@@ -355,7 +440,26 @@
 				/>
 			{/if}
 
-			{#if action?.relation === 'child' || action?.relation === 'sibling'}
+			{#if loadingContext}
+				<LoadingState label="Loading family details..." />
+			{/if}
+
+			{#if contextError}
+				<ActionError
+					message={contextError}
+					action={{
+						label: 'Retry',
+						disabled: saving || loadingContext,
+						onclick: () => {
+							if (targetPerson && action) {
+								loadContext(targetPerson, action);
+							}
+						}
+					}}
+				/>
+			{/if}
+
+			{#if createsChildLink}
 				<label class="field">
 					Relationship to the parents
 					<select bind:value={childRelationship} disabled={saving}>
@@ -366,12 +470,12 @@
 				</label>
 			{/if}
 
-			{#if action?.relation === 'child' && (targetPerson?.spouses?.length ?? 0) > 0}
+			{#if action?.relation === 'child' && partnerFamilyOptions.length > 0}
 				<label class="field">
 					Other parent
-					<select bind:value={selectedFamilyId} disabled={saving}>
-						{#each targetPerson?.spouses ?? [] as sp (sp.family_id)}
-							<option value={sp.family_id}>{sp.name || 'Unknown'}</option>
+					<select bind:value={selectedFamilyId} disabled={saving || loadingContext}>
+						{#each partnerFamilyOptions as opt (opt.family_id)}
+							<option value={opt.family_id}>{opt.label}</option>
 						{/each}
 						<option value="">No second parent (new family)</option>
 					</select>
@@ -383,9 +487,9 @@
 					<label class="field">
 						Relationship Type
 						<select bind:value={partnerRelationType} disabled={saving}>
+							<option value="unknown">Unknown</option>
 							<option value="marriage">Marriage</option>
 							<option value="partnership">Partnership</option>
-							<option value="unknown">Unknown</option>
 						</select>
 					</label>
 					<label class="field">
@@ -424,6 +528,14 @@
 							/>
 						</label>
 					</FormRow>
+					<label class="field shared-parent-rel">
+						{targetPerson?.name ?? 'Target'}'s relationship to shared parent
+						<select bind:value={targetChildRelationship} disabled={saving}>
+							{#each CHILD_RELATIONSHIPS as option (option.value)}
+								<option value={option.value}>{option.label}</option>
+							{/each}
+						</select>
+					</label>
 				</fieldset>
 			{/if}
 
@@ -440,7 +552,15 @@
 				>
 					Cancel
 				</Button>
-				<Button type="submit" disabled={saving || (mode === 'existing' && !existingPerson)}>
+				<Button
+					type="submit"
+					disabled={
+						saving ||
+						loadingContext ||
+						Boolean(contextError) ||
+						(mode === 'existing' && !existingPerson)
+					}
+				>
 					{saving ? 'Saving...' : action?.title ?? 'Save'}
 				</Button>
 			</Dialog.Footer>
@@ -562,5 +682,9 @@
 		font-size: 0.8125rem;
 		color: var(--color-text-muted);
 		margin: 0 0 0.75rem;
+	}
+
+	.shared-parent-rel {
+		margin-top: 0.75rem;
 	}
 </style>
