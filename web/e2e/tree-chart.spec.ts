@@ -82,7 +82,7 @@ test('family tree renders ancestors, spouses, and descendants and re-roots when 
 	await expect(page).toHaveURL(new RegExp(`/tree/${spouse.id}$`));
 });
 
-test('opening /tree without a home person set automatically starts from the top of the tree', async ({
+test('choosing Family Tree from the People menu without a home person starts from the top of the tree', async ({
 	page,
 	request
 }) => {
@@ -95,7 +95,10 @@ test('opening /tree without a home person set automatically starts from the top 
 	const clearRes = await request.delete(`${API_BASE}/settings/home-person`);
 	expect(clearRes.ok()).toBeTruthy();
 
-	await page.goto('/tree');
+	await page.goto('/');
+	const nav = page.getByRole('navigation', { name: 'Main navigation' });
+	await nav.getByRole('button', { name: 'People' }).click();
+	await page.getByRole('menuitem', { name: 'Family Tree' }).click();
 	await expect(page).toHaveURL(new RegExp(`/tree/${earliest.id}$`));
 	await expect(page.locator('.tree-chart .node').first()).toBeVisible();
 });

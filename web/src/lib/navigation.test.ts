@@ -56,6 +56,15 @@ describe('main navigation', () => {
 		if (!isGroup(research)) throw new Error('Research is a group');
 		const active = research.links.filter((l) => isLinkActive(l, '/sources/abc'));
 		expect(active.map((l) => l.label)).toEqual(['Sources']);
+
+		const people = entry('People');
+		if (!isGroup(people)) throw new Error('People is a group');
+		expect(people.links.filter((l) => isLinkActive(l, '/tree/abc')).map((l) => l.label)).toEqual([
+			'Family Tree'
+		]);
+		expect(
+			people.links.filter((l) => isLinkActive(l, '/pedigree/abc')).map((l) => l.label)
+		).toEqual(['People']);
 	});
 
 	it('keeps the top level short enough to fit on one row', () => {
