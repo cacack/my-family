@@ -67,8 +67,7 @@ const sampleFamilyTree: FamilyTree = {
 describe('TreeChart', () => {
 	it('renders ancestors, focus person, siblings, spouses, and descendants with readable font sizes', () => {
 		const { container } = render(TreeChart, {
-			data: sampleFamilyTree,
-			canEdit: true
+			data: sampleFamilyTree
 		});
 
 		const nodes = container.querySelectorAll('.node');
@@ -84,61 +83,34 @@ describe('TreeChart', () => {
 		}
 	});
 
-	it('renders bottom + add-relative tabs only when canEdit is true and card is not redacted', () => {
-		const { container: viewerContainer } = render(TreeChart, {
-			data: sampleFamilyTree,
-			canEdit: false
-		});
-		expect(viewerContainer.querySelectorAll('.add-relative-tab').length).toBe(0);
-
-		cleanup();
-
-		const { container: editorContainer } = render(TreeChart, {
-			data: {
-				...sampleFamilyTree,
-				siblings: [{ id: 'sib-redacted', given_name: 'Living', redacted: true }]
-			},
-			canEdit: true
-		});
-		// 4 non-redacted nodes + 1 non-redacted spouse = 5 tabs
-		expect(editorContainer.querySelectorAll('.add-relative-tab').length).toBe(5);
-	});
-
-	it('fires onOpenAddMenu when a card + tab is clicked without triggering onPersonClick', async () => {
+	it('fires onViewPerson when a card detail button is activated without triggering onPersonClick', async () => {
 		const onPersonClick = vi.fn();
-		const onOpenAddMenu = vi.fn();
+		const onViewPerson = vi.fn();
 		const { container } = render(TreeChart, {
 			data: sampleFamilyTree,
-			canEdit: true,
 			onPersonClick,
-			onOpenAddMenu
+			onViewPerson
 		});
 
-		const addTab = container.querySelector('[aria-label="Add relative to David Hooey"]')!;
-		expect(addTab).toBeTruthy();
-		await fireEvent.click(addTab);
+		const viewBtn = container.querySelector('[aria-label="View David Hooey"]')!;
+		expect(viewBtn).toBeTruthy();
+		await fireEvent.click(viewBtn);
 
-		expect(onOpenAddMenu).toHaveBeenCalledTimes(1);
-		expect(onOpenAddMenu).toHaveBeenCalledWith(
-			expect.objectContaining({
-				id: 'focus-1',
-				name: 'David Hooey'
-			})
-		);
+		expect(onViewPerson).toHaveBeenCalledTimes(1);
+		expect(onViewPerson).toHaveBeenCalledWith('focus-1');
 		expect(onPersonClick).not.toHaveBeenCalled();
 	});
 
-	it('preserves zoom transform across in-place data updates for the same root person', () => {
+	it('preserves zoom transform across in-place data updates for the same root person', async () => {
 		const { container, rerender } = render(TreeChart, {
-			data: sampleFamilyTree,
-			canEdit: true
+			data: sampleFamilyTree
 		});
 
 		const initialTransform = container.querySelector('svg > g')?.getAttribute('transform');
 		expect(initialTransform).toBeTruthy();
 
 		// Rerender with an added child on the same root person
-		rerender({
+		await rerender({
 			data: {
 				...sampleFamilyTree,
 				root: {
@@ -148,58 +120,98 @@ describe('TreeChart', () => {
 						{ id: 'child-2', given_name: 'Teagan', surname: 'Hooey', gender: 'female' }
 					]
 				}
-			},
-			canEdit: true
+			}
 		});
 
+		expect(container.querySelector('.node[data-person-id="child-2"]')).toBeTruthy();
 		const afterTransform = container.querySelector('svg > g')?.getAttribute('transform');
 		expect(afterTransform).toBe(initialTransform);
 	});
 
-	it('makes spouse cards keyboard-focusable and activates onPersonClick on Enter and Space', async () => {
+	it('makes main person and spouse cards keyboard-focusable and activates onPersonClick on Enter and Space', async () => {
 		const onPersonClick = vi.fn();
 		const { container } = render(TreeChart, {
 			data: sampleFamilyTree,
-			canEdit: true,
 			onPersonClick
 		});
+
+		const personTrigger = container.querySelector<SVGGElement>(
+			'.node[data-person-id="father-1"] .node-card-trigger[role="button"][tabindex="0"]'
+		)!;
+		expect(personTrigger).toBeTruthy();
+		expect(personTrigger.getAttribute('aria-label')).toBe('Center tree on Francis Hooey');
+		// Sibling controls must not be nested inside the card button (WCAG 4.1.2 nested-interactive)
+		expect(personTrigger.querySelector('[role="button"], [tabindex="0"]')).toBeNull();
+
+		personTrigger.focus();
+		expect(document.activeElement).toBe(personTrigger);
+
+		await fireEvent.keyDown(personTrigger, { key: 'Enter' });
+		expect(onPersonClick).toHaveBeenCalledTimes(1);
+		expect(onPersonClick).toHaveBeenLastCalledWith('father-1');
+
+		await fireEvent.keyDown(personTrigger, { key: ' ' });
+		expect(onPersonClick).toHaveBeenCalledTimes(2);
+		expect(onPersonClick).toHaveBeenLastCalledWith('father-1');
 
 		const spouseTrigger = container.querySelector<SVGGElement>(
 			'.spouse-group .spouse-card-trigger[role="button"][tabindex="0"]'
 		)!;
 		expect(spouseTrigger).toBeTruthy();
 		expect(spouseTrigger.getAttribute('aria-label')).toBe('Center tree on Stacie Brownlee');
-		// Sibling controls must not be nested inside the spouse card button (WCAG 4.1.2 nested-interactive)
 		expect(spouseTrigger.querySelector('[role="button"], [tabindex="0"]')).toBeNull();
 
 		spouseTrigger.focus();
 		expect(document.activeElement).toBe(spouseTrigger);
 
 		await fireEvent.keyDown(spouseTrigger, { key: 'Enter' });
-		expect(onPersonClick).toHaveBeenCalledTimes(1);
+		expect(onPersonClick).toHaveBeenCalledTimes(3);
 		expect(onPersonClick).toHaveBeenLastCalledWith('spouse-1');
 
 		await fireEvent.keyDown(spouseTrigger, { key: ' ' });
-		expect(onPersonClick).toHaveBeenCalledTimes(2);
+		expect(onPersonClick).toHaveBeenCalledTimes(4);
 		expect(onPersonClick).toHaveBeenLastCalledWith('spouse-1');
 	});
 
-	it('renders focus-ring circles for both .card-detail-btn and .add-relative-tab controls', () => {
+	it('omits button roles on card bodies when onPersonClick is not supplied', () => {
 		const { container } = render(TreeChart, {
+			data: sampleFamilyTree
+		});
+
+		expect(container.querySelector('.node-card-trigger[role="button"]')).toBeNull();
+		expect(container.querySelector('.spouse-card-trigger[role="button"]')).toBeNull();
+	});
+
+	it('updates selection-ring highlight when selectedPersonId changes', async () => {
+		const { container, rerender } = render(TreeChart, {
 			data: sampleFamilyTree,
-			canEdit: true
+			selectedPersonId: 'focus-1'
+		});
+
+		expect(
+			container.querySelector('.node[data-person-id="focus-1"] .selection-ring')
+		).toBeTruthy();
+
+		await rerender({
+			data: sampleFamilyTree,
+			selectedPersonId: 'father-1'
+		});
+
+		expect(container.querySelector('.node[data-person-id="focus-1"] .selection-ring')).toBeNull();
+		expect(
+			container.querySelector('.node[data-person-id="father-1"] .selection-ring')
+		).toBeTruthy();
+	});
+
+	it('renders focus-ring circles for .card-detail-btn controls', () => {
+		const { container } = render(TreeChart, {
+			data: sampleFamilyTree
 		});
 
 		const detailButtons = container.querySelectorAll('.card-detail-btn');
 		expect(detailButtons.length).toBe(6); // 5 nodes + 1 spouse
 		for (const btn of detailButtons) {
 			expect(btn.querySelector('circle.detail-focus-ring')).toBeTruthy();
-		}
-
-		const addTabs = container.querySelectorAll('.add-relative-tab');
-		expect(addTabs.length).toBe(6);
-		for (const tab of addTabs) {
-			expect(tab.querySelector('circle.plus-focus-ring')).toBeTruthy();
 		}
 	});
 });
