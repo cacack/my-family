@@ -1483,6 +1483,45 @@ func convertEventToExport(e repository.EventReadModel) EventExport {
 	return event
 }
 
+// convertLifeEventList converts life event read models to a LifeEventList,
+// keeping their order. Items is never nil, so none is sent as [].
+func convertLifeEventList(events []repository.EventReadModel) LifeEventList {
+	items := make([]LifeEvent, len(events))
+	for i, e := range events {
+		items[i] = convertLifeEvent(e)
+	}
+	return LifeEventList{Items: items, Total: len(items)}
+}
+
+// convertLifeEvent converts an EventReadModel to a LifeEvent, parsing the
+// stored GEDCOM date into a GenDate.
+func convertLifeEvent(e repository.EventReadModel) LifeEvent {
+	event := LifeEvent{
+		Id:             e.ID,
+		OwnerType:      e.OwnerType,
+		OwnerId:        e.OwnerID,
+		FactType:       FactType(e.FactType),
+		TypeDetail:     nonEmptyString(&e.TypeDetail),
+		Place:          nonEmptyString(&e.Place),
+		PlaceLatitude:  nonEmptyString(e.PlaceLat),
+		PlaceLongitude: nonEmptyString(e.PlaceLong),
+		Description:    nonEmptyString(&e.Description),
+		Cause:          nonEmptyString(&e.Cause),
+		Age:            nonEmptyString(&e.Age),
+		IsNegated:      e.IsNegated,
+		Version:        e.Version,
+	}
+	if e.DateRaw != "" {
+		gd := domain.ParseGenDate(e.DateRaw)
+		event.Date = convertDomainGenDateToGenerated(&gd)
+	}
+	if e.ResearchStatus != "" {
+		rs := ResearchStatus(e.ResearchStatus)
+		event.ResearchStatus = &rs
+	}
+	return event
+}
+
 // convertAttributeToExport converts an AttributeReadModel to AttributeExport.
 func convertAttributeToExport(a repository.AttributeReadModel) AttributeExport {
 	attr := AttributeExport{
@@ -3221,6 +3260,48 @@ func (ss *StrictServer) GetPersonNames(ctx context.Context, request GetPersonNam
 		Items: items,
 		Total: len(items),
 	}, nil
+}
+
+// GetPersonLifeEvents implements StrictServerInterface.
+func (ss *StrictServer) GetPersonLifeEvents(ctx context.Context, request GetPersonLifeEventsRequestObject) (GetPersonLifeEventsResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	events, err := ss.server.personService.ListLifeEvents(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return GetPersonLifeEvents404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Person not found",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	return GetPersonLifeEvents200JSONResponse(convertLifeEventList(events)), nil
+}
+
+// GetFamilyLifeEvents implements StrictServerInterface.
+func (ss *StrictServer) GetFamilyLifeEvents(ctx context.Context, request GetFamilyLifeEventsRequestObject) (GetFamilyLifeEventsResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	events, err := ss.server.familyService.ListLifeEvents(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return GetFamilyLifeEvents404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Family not found",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	return GetFamilyLifeEvents200JSONResponse(convertLifeEventList(events)), nil
 }
 
 // AddPersonName implements StrictServerInterface.

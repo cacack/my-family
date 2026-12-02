@@ -3224,6 +3224,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/persons/{id}/life-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List a person's life events
+         * @description Returns the person's life events (burial, residence, census, generic
+         *     EVEN, ...) ordered by date, earliest first, with undated events last.
+         *     The list is returned as stored, so it can hold `person_birth` or
+         *     `person_death` rows: imported negative assertions (`is_negated`) or a
+         *     death with no date or place. A person the requester may not see in
+         *     full has an empty list.
+         */
+        get: operations["getPersonLifeEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/families/{id}/life-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["familyId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List a family's life events
+         * @description Returns the family's own life events (engagement, marriage banns,
+         *     divorce, ...) ordered by date, earliest first, with undated events
+         *     last. The partners' own events are not included.
+         */
+        get: operations["getFamilyLifeEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/evidence-analyses": {
         parameters: {
             query?: never;
@@ -5938,6 +5989,38 @@ export interface components {
         };
         PersonNameList: {
             items: components["schemas"]["PersonName"][];
+            total: number;
+        };
+        /** @description A life event of a person or family */
+        LifeEvent: {
+            /** Format: uuid */
+            id: string;
+            /** @description Either person or family */
+            owner_type: string;
+            /** Format: uuid */
+            owner_id: string;
+            fact_type: components["schemas"]["FactType"];
+            /** @description The event's GEDCOM TYPE (e.g. "Migration"); omitted when the event has none */
+            type_detail?: string;
+            date?: components["schemas"]["GenDate"];
+            place?: string;
+            /** @description Latitude in GEDCOM format (e.g., "N42.3601") */
+            place_latitude?: string;
+            /** @description Longitude in GEDCOM format (e.g., "W71.0589") */
+            place_longitude?: string;
+            description?: string;
+            /** @description Cause (for death events) */
+            cause?: string;
+            /** @description Age at event */
+            age?: string;
+            research_status?: components["schemas"]["ResearchStatus"];
+            /** @description Whether this is a negative assertion (the event did NOT occur) */
+            is_negated: boolean;
+            /** Format: int64 */
+            version: number;
+        };
+        LifeEventList: {
+            items: components["schemas"]["LifeEvent"][];
             total: number;
         };
         Citation: {
@@ -14582,6 +14665,80 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LDSOrdinance"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getPersonLifeEvents: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The person's life events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifeEventList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getFamilyLifeEvents: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["familyId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The family's life events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifeEventList"];
                 };
             };
             401: components["responses"]["Unauthenticated"];
