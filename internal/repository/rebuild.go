@@ -833,12 +833,13 @@ func mainStreamCarriesImportedValues(ctx context.Context, events EventStore, bac
 // each of its coordinates is under a key in updated, and it holds no EXIDs,
 // which no update sets.
 func updatesCarry(backfill domain.ImportedValuesBackfilled, updated map[string]bool) bool {
-	if len(backfill.ExternalIDs) > 0 || backfill.PlaceLat != nil || backfill.PlaceLong != nil {
+	if len(backfill.ExternalIDs) > 0 {
 		return false
 	}
 	for key, v := range map[string]*string{
 		"birth_place_lat": backfill.BirthPlaceLat, "birth_place_long": backfill.BirthPlaceLong,
 		"death_place_lat": backfill.DeathPlaceLat, "death_place_long": backfill.DeathPlaceLong,
+		"place_lat": backfill.PlaceLat, "place_long": backfill.PlaceLong,
 	} {
 		if v != nil && !updated[key] {
 			return false
@@ -878,9 +879,9 @@ func branchSetCoordinates(ctx context.Context, events EventStore, id uuid.UUID) 
 	return set, nil
 }
 
-// updatedCoordinateKeys returns the coordinate change keys a person or family
-// update sets or clears (#1604), or a person merge resolves onto its survivor,
-// whose stream it lands on (#1799).
+// updatedCoordinateKeys returns the coordinate change keys a person, family or
+// life event update sets or clears (#1604, #1360), or a person merge resolves
+// onto its survivor, whose stream it lands on (#1799).
 func updatedCoordinateKeys(event domain.Event) []string {
 	personKeys := []string{"birth_place_lat", "birth_place_long", "death_place_lat", "death_place_long"}
 	var changes map[string]any
@@ -892,6 +893,8 @@ func updatedCoordinateKeys(event domain.Event) []string {
 		changes, keys = e.ResolvedFields, personKeys
 	case domain.FamilyUpdated:
 		changes, keys = e.Changes, []string{"marriage_place_lat", "marriage_place_long"}
+	case domain.LifeEventUpdated:
+		changes, keys = e.Changes, []string{"place_lat", "place_long"}
 	}
 	var set []string
 	for _, k := range keys {
