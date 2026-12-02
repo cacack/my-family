@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Mock of milestone 9 "Visualization" (https://github.com/cacack/my-family/milestone/9). Sample data only. Open this file in a browser. -->
+<title>Visualization Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: mock-control strip, then one tab per chart. All charts read one shared sample family (the Doyles), so the same people recur. */
+:root {
+  --bg: oklch(0.985 0.003 250); --card: oklch(1 0 0); --fg: oklch(0.18 0.01 250); --muted: oklch(0.52 0.012 250);
+  --line: oklch(0.91 0.006 250); --soft: oklch(0.965 0.006 250); --primary: oklch(0.24 0.02 250); --primary-fg: oklch(0.985 0 0);
+  --accent: oklch(0.55 0.14 245); --accent-soft: oklch(0.95 0.03 245);
+  --pat: oklch(0.55 0.12 245); --pat-soft: oklch(0.93 0.04 245); --mat: oklch(0.55 0.13 20); --mat-soft: oklch(0.94 0.035 20);
+  --c-birth: oklch(0.6 0.14 150); --c-death: oklch(0.45 0.02 250); --c-burial: oklch(0.55 0.1 300); --c-res: oklch(0.65 0.14 70); --c-marr: oklch(0.58 0.16 20);
+  --tag: oklch(0.5 0.16 300); --tag-soft: oklch(0.95 0.035 300); --mock: oklch(0.3 0.03 250); --mock-fg: oklch(0.95 0.01 250);
+  --land: oklch(0.93 0.01 140); --sea: oklch(0.97 0.01 235); --empty: oklch(0.97 0.003 250);
+  --font: "Inter", system-ui, -apple-system, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245);
+  --pat: oklch(0.72 0.11 245); --pat-soft: oklch(0.32 0.05 245); --mat: oklch(0.72 0.12 20); --mat-soft: oklch(0.33 0.05 20);
+  --c-birth: oklch(0.75 0.13 150); --c-death: oklch(0.75 0.02 250); --c-burial: oklch(0.72 0.1 300); --c-res: oklch(0.78 0.13 75); --c-marr: oklch(0.72 0.14 20);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250);
+  --land: oklch(0.3 0.015 140); --sea: oklch(0.22 0.015 235); --empty: oklch(0.22 0.006 250); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245);
+  --pat: oklch(0.72 0.11 245); --pat-soft: oklch(0.32 0.05 245); --mat: oklch(0.72 0.12 20); --mat-soft: oklch(0.33 0.05 20);
+  --c-birth: oklch(0.75 0.13 150); --c-death: oklch(0.75 0.02 250); --c-burial: oklch(0.72 0.1 300); --c-res: oklch(0.78 0.13 75); --c-marr: oklch(0.72 0.14 20);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250);
+  --land: oklch(0.3 0.015 140); --sea: oklch(0.22 0.015 235); --empty: oklch(0.22 0.006 250); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5 }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 0 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+button, input, select { font: inherit; color: inherit }
+button { cursor: pointer }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.mockbar { background: var(--mock); color: var(--mock-fg) }
+.mockbar .inner { max-width: 1080px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center }
+.mockbar strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .8 }
+.mockbar .lbl { font-size: 12px; opacity: .75 }
+.mockbar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px }
+.seg { display: inline-flex; border: 1px solid color-mix(in oklch, var(--mock-fg) 30%, transparent); border-radius: 6px; overflow: hidden }
+.seg button { background: transparent; border: 0; padding: 4px 10px; font-size: 13px; color: var(--mock-fg) }
+.seg button[aria-pressed="true"] { background: var(--mock-fg); color: var(--mock) }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 18px 0 16px; flex-wrap: wrap }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; font-weight: 500; color: var(--muted) }
+.tabs button[aria-selected="true"] { color: var(--fg); border-color: var(--fg) }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 12px; font-size: 13px; font-weight: 500 }
+.btn:hover { background: var(--soft) }
+.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary) }
+.btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent) }
+.tag { font-family: var(--mono); font-size: 11px; color: var(--tag); background: var(--tag-soft); border-radius: 4px; padding: 1px 6px; white-space: nowrap; font-weight: 500 }
+body:not(.show-tags) .tag { display: none }
+.hint { font-size: 12px; color: var(--muted) }
+h1 { font-size: 22px; margin: 0; line-height: 1.2; text-wrap: balance }
+.chead { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 12px }
+.ctrls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center }
+.ctrls select, .ctrls input[type=range] { border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; background: var(--card) }
+.urlbar { font-family: var(--mono); font-size: 12px; color: var(--muted); background: var(--soft); border-radius: 6px; padding: 4px 10px; margin-bottom: 12px; overflow-x: auto; white-space: nowrap }
+.panel { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px; min-width: 0 }
+.scroll { overflow-x: auto }
+svg text { font-family: var(--font) }
+
+/* fan */
+.fan path.seg { stroke: var(--card); stroke-width: 1.5; cursor: pointer }
+.fan path.f { fill: var(--pat-soft) } .fan path.m { fill: var(--mat-soft) } .fan path.x { fill: var(--empty); cursor: default; stroke-dasharray: 3 3; stroke: var(--line) }
+.fan path.seg:hover:not(.x), .fan path.seg:focus { fill: var(--accent-soft); outline: none; stroke: var(--accent); stroke-width: 2 }
+.fan text { fill: var(--fg); font-size: 11px; pointer-events: none }
+.fan text.y { fill: var(--muted); font-size: 9.5px }
+.fan .center { fill: var(--primary) } .fan .ctext { fill: var(--primary-fg); font-weight: 600; font-size: 12px }
+
+/* lifespan */
+.ls .bar { cursor: pointer }
+.ls .bar rect { fill: var(--accent); opacity: .85 }
+.ls .bar:focus rect, .ls .bar:hover rect { opacity: 1; stroke: var(--fg); stroke-width: 1.5 }
+.ls .bar:focus { outline: none }
+.ls text { fill: var(--fg); font-size: 12px }
+.ls .axis text { fill: var(--muted); font-size: 11px }
+.ls .axis line { stroke: var(--line) }
+.ls .now { stroke: var(--muted); stroke-dasharray: 3 3 }
+.lsrows { list-style: none; padding: 0; margin: 10px 0 0; display: flex; gap: 6px; flex-wrap: wrap }
+.chip { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--line); border-radius: 99px; padding: 1px 4px 1px 10px; font-size: 13px; background: var(--card) }
+.chip button { border: 0; background: none; color: var(--muted); padding: 0 6px; border-radius: 99px }
+.chip button:hover { background: var(--soft); color: var(--fg) }
+
+/* descendancy (CSS org chart) */
+.dtree ul { padding-top: 18px; position: relative; display: flex; justify-content: center; margin: 0; padding-left: 0 }
+.dtree li { list-style: none; text-align: center; position: relative; padding: 18px 6px 0 }
+.dtree li::before, .dtree li::after { content: ""; position: absolute; top: 0; right: 50%; border-top: 1.5px solid var(--line); width: 50%; height: 18px }
+.dtree li::after { right: auto; left: 50%; border-left: 1.5px solid var(--line) }
+.dtree li:only-child::after, .dtree li:only-child::before { display: none }
+.dtree li:only-child { padding-top: 0 }
+.dtree li:first-child::before, .dtree li:last-child::after { border: 0 none }
+.dtree li:last-child::before { border-right: 1.5px solid var(--line); border-radius: 0 5px 0 0 }
+.dtree li:first-child::after { border-radius: 5px 0 0 0 }
+.dtree ul ul::before { content: ""; position: absolute; top: 0; left: 50%; border-left: 1.5px solid var(--line); height: 18px }
+.dtree > ul { padding-top: 0 }
+.dcard { display: inline-grid; gap: 1px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); padding: 6px 10px; font-size: 12px; min-width: 120px; position: relative }
+.dcard b { font-size: 13px; font-weight: 600 }
+.dcard .sp { color: var(--muted) }
+.dtog { margin-top: 4px; border: 1px solid var(--line); background: var(--soft); border-radius: 99px; font-size: 11px; padding: 0 8px }
+.dtog[aria-expanded="false"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent) }
+
+/* map */
+.mapbox { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; background: var(--sea) }
+.mapbox svg { display: block; width: 100%; height: auto }
+.land { fill: var(--land); stroke: color-mix(in oklch, var(--muted) 40%, transparent); stroke-width: .6 }
+.grat { stroke: var(--line); stroke-width: .6; fill: none }
+.mk { cursor: pointer } .mk:focus { outline: none } .mk:focus .ring { stroke: var(--fg); stroke-width: 2.5 }
+.legend { display: flex; gap: 6px 14px; flex-wrap: wrap; margin-top: 10px; font-size: 13px }
+.legend label { display: inline-flex; gap: 6px; align-items: center }
+.sw { width: 12px; height: 12px; border-radius: 50%; display: inline-block }
+.path-f { stroke: var(--pat); stroke-dasharray: 6 4 } .path-m { stroke: var(--mat) } .path-r { stroke: var(--fg) }
+.mig-list { columns: 2 260px; font-size: 13px; margin: 10px 0 0; padding-left: 18px }
+.mig-list li { break-inside: avoid; margin-bottom: 6px }
+.player { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px }
+.player input[type=range] { flex: 1; min-width: 160px }
+.yearbig { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; min-width: 56px }
+
+details.qs { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 20px }
+details.qs summary { font-weight: 600; cursor: pointer }
+details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; max-width: 75ch }
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--primary); color: var(--primary-fg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
+</style>
+</head>
+<body>
+
+<div class="mockbar" role="region" aria-label="Mock controls">
+  <div class="inner">
+    <strong>Mock · Milestone 9 “Visualization”</strong>
+    <label><input type="checkbox" id="rm"> Reduced motion</label>
+    <label><input type="checkbox" id="tags" checked> Show issue numbers</label>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-tab="fan" aria-selected="true">Fan chart</button>
+    <button role="tab" data-tab="desc" aria-selected="false">Descendants</button>
+    <button role="tab" data-tab="life" aria-selected="false">Lifespans</button>
+    <button role="tab" data-tab="map" aria-selected="false">Places map</button>
+    <button role="tab" data-tab="mig" aria-selected="false">Migration</button>
+  </div>
+  <div id="view"></div>
+
+  <details class="qs" open>
+    <summary>Things to react to</summary>
+    <ol>
+      <li><b>Fan chart generations.</b> <i>Decided:</i> default 4, up to 6. (TNG goes to 8, but that needs scroll bars.)</li>
+      <li><b>Migration vs. the person map.</b> Milestone 40 adds a small map on each person page. Migration here is a separate view on the map page, for a person and their ancestors. <i>Decided:</i> yes, the person page links to it (“See how this family moved”).</li>
+      <li><b>Map clutter.</b> <i>Decided:</i> birth and death are on by default; burials, residences and marriages start off.</li>
+    </ol>
+    <p class="hint">Not drawn here: #1891 (unified interactive tree), which is being worked on separately; and, because nothing changes on screen, #971 (keyboard focus survives zoom), #1622 (clustering speed), #1923 (a hidden root person returns “not found”).</p>
+  </details>
+</div>
+<div id="modal"></div>
+
+<script>
+(() => {
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const tag = (...n) => n.map(x => `<span class="tag">#${x}</span>`).join(' ');
+  const PL = {
+    skib: ['Skibbereen, Cork', 51.55, -9.27], bantry: ['Bantry, Cork', 51.68, -9.45], cobh: ['Queenstown, Cork', 51.85, -8.29], cork: ['Cork city', 51.9, -8.47],
+    galway: ['Galway', 53.27, -9.05], boston: ['Boston, MA', 42.36, -71.06], lowell: ['Lowell, MA', 42.63, -71.32], lawrence: ['Lawrence, MA', 42.71, -71.16],
+    nola: ['New Orleans, LA', 29.95, -90.07], worc: ['Worcester, MA', 42.26, -71.8], chicago: ['Chicago, IL', 41.88, -87.63]
+  };
+  // people: f/m parent ids, sp spouse ids, ev events [type, year, place]
+  let P = {
+    owen: { n: 'Owen Sullivan', s: 'M', b: 1750, d: 1810, ev: [['birth', 1750, 'bantry']] },
+    denis: { n: 'Denis Doyle', s: 'M', b: 1775, d: 1840, ev: [['birth', 1775, 'skib'], ['death', 1840, 'skib']] },
+    tim: { n: 'Timothy Sullivan', s: 'M', b: 1780, d: null, f: 'owen', ev: [['birth', 1780, 'bantry']] },
+    ellenh: { n: 'Ellen Hurley', s: 'F', b: 1785, d: 1850, ev: [['birth', 1785, 'bantry'], ['death', 1850, 'bantry']] },
+    michael: { n: 'Michael Doyle', s: 'M', b: 1805, d: 1849, f: 'denis', sp: ['bridget'], ev: [['birth', 1805, 'skib'], ['marriage', 1832, 'skib'], ['death', 1849, 'skib'], ['burial', 1849, 'skib']] },
+    bridget: { n: 'Bridget Sullivan', s: 'F', b: 1810, d: 1866, f: 'tim', m: 'ellenh', sp: ['michael'], ev: [['birth', 1810, 'bantry'], ['marriage', 1832, 'skib'], ['residence', 1851, 'cobh'], ['residence', 1855, 'lowell'], ['death', 1866, 'lowell']] },
+    johnf: { n: 'John Flynn', s: 'M', b: 1812, d: 1880, ev: [['birth', 1812, 'galway'], ['residence', 1848, 'boston'], ['death', 1880, 'lowell'], ['burial', 1880, 'lowell']] },
+    patrick: { n: 'Patrick Joseph Doyle', s: 'M', b: 1838, d: 1901, f: 'michael', m: 'bridget', sp: ['mary'], ev: [['birth', 1838, 'skib'], ['residence', 1851, 'cobh'], ['residence', 1851, 'boston'], ['marriage', 1857, 'lowell'], ['residence', 1863, 'nola'], ['residence', 1870, 'lowell'], ['death', 1901, 'lowell'], ['burial', 1901, 'lowell']] },
+    mary: { n: 'Mary Ann Flynn', s: 'F', b: 1840, d: 1915, f: 'johnf', sp: ['patrick'], ev: [['birth', 1840, 'galway'], ['residence', 1848, 'boston'], ['marriage', 1857, 'lowell'], ['death', 1915, 'lowell']] },
+    margaret: { n: 'Margaret Doyle', s: 'F', b: 1860, d: 1938, f: 'patrick', m: 'mary', sp: ['jamesk'], ev: [['birth', 1860, 'lowell'], ['marriage', 1883, 'lawrence'], ['death', 1938, 'lawrence']] },
+    johnd: { n: 'John Doyle', s: 'M', b: 1863, d: 1864, f: 'patrick', m: 'mary', ev: [['birth', 1863, 'lowell'], ['death', 1864, 'lowell']] },
+    mick: { n: 'Michael Doyle', s: 'M', b: 1866, d: 1920, f: 'patrick', m: 'mary', ev: [['birth', 1866, 'lowell'], ['residence', 1900, 'chicago'], ['death', 1920, 'chicago']] },
+    thomas: { n: 'Thomas Doyle', s: 'M', b: 1872, d: 1933, f: 'patrick', m: 'mary', sp: ['cath'], ev: [['birth', 1872, 'lowell'], ['marriage', 1897, 'lowell'], ['residence', 1910, 'worc'], ['death', 1933, 'worc']] },
+    cath: { n: 'Catherine Burke', s: 'F', b: 1874, d: 1950, sp: ['thomas'], ev: [['birth', 1874, 'cork'], ['residence', 1890, 'lowell'], ['marriage', 1897, 'lowell'], ['death', 1950, 'worc']] },
+    jamesk: { n: 'James Kelly', s: 'M', b: 1858, d: 1921, sp: ['margaret'], ev: [['birth', 1858, 'lawrence']] },
+    ellenk: { n: 'Ellen Kelly', s: 'F', b: 1885, d: 1960, f: 'jamesk', m: 'margaret', ev: [['birth', 1885, 'lawrence']] },
+    patk: { n: 'Patrick Kelly', s: 'M', b: 1888, d: 1950, f: 'jamesk', m: 'margaret', ev: [['birth', 1888, 'lawrence']] },
+    joseph: { n: 'Joseph Doyle', s: 'M', b: 1899, d: 1971, f: 'thomas', m: 'cath', ev: [['birth', 1899, 'lowell']] },
+    anne: { n: 'Anne Doyle', s: 'F', b: 1902, d: 1990, f: 'thomas', m: 'cath', ev: [['birth', 1902, 'lowell']] },
+    robert: { n: 'Robert Doyle', s: 'M', b: 1928, d: 2010, f: 'joseph', ev: [['birth', 1928, 'worc']] },
+    karen: { n: 'Karen Doyle', s: 'F', b: 1958, d: null, living: true, f: 'robert', ev: [['birth', 1958, 'worc']] }
+  };
+  const kids = id => Object.keys(P).filter(k => P[k].f === id || P[k].m === id).sort((a, b) => (P[a].b || 0) - (P[b].b || 0));
+  const yrs = p => p.living ? `${p.b}–living` : `${p.b ?? '?'}–${p.d ?? '?'}`;
+  const state = { tab: 'fan', role: 'editor', rm: false, fanRoot: 'thomas', fanGen: 4, collapsed: new Set(['margaret']), life: ['patrick', 'mary', 'margaret', 'johnd', 'mick', 'thomas'], lifeRange: null, mapTypes: new Set(['birth', 'death']), migRoot: 'thomas', migGen: 3, year: 1935, playing: null };
+  function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+  const personOptions = (sel, filter = () => true) => Object.entries(P).filter(([k, p]) => filter(k, p)).sort((a, b) => a[1].n.localeCompare(b[1].n)).map(([k, p]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(p.n)} (${yrs(p)})</option>`).join('');
+
+  // ---------- fan (#48) ----------
+  function fanView() {
+    const G = state.fanGen, R0 = 46, RW = 62, W = 2 * (R0 + RW * G) + 20, cx = W / 2, cy = R0 + RW * G + 10, H = cy + 50;
+    const pt = (r, a) => [cx + r * Math.cos(a), cy - r * Math.sin(a)];
+    const anc = (path) => { let id = state.fanRoot; for (const c of path) { if (!id) return null; id = c === '0' ? P[id].f : P[id].m; } return id; };
+    let segs = '';
+    for (let g = 1; g <= G; g++) {
+      const n = 2 ** g, r0 = R0 + RW * (g - 1), r1 = r0 + RW;
+      for (let i = 0; i < n; i++) {
+        const a0 = Math.PI - i * Math.PI / n, a1 = Math.PI - (i + 1) * Math.PI / n;
+        const path = i.toString(2).padStart(g, '0'); const id = anc(path);
+        const [x0, y0] = pt(r1, a0), [x1, y1] = pt(r1, a1), [x2, y2] = pt(r0, a1), [x3, y3] = pt(r0, a0);
+        const d = `M${x0} ${y0} A${r1} ${r1} 0 0 1 ${x1} ${y1} L${x2} ${y2} A${r0} ${r0} 0 0 0 ${x3} ${y3} Z`;
+        const side = path[0] === '0' ? 'f' : 'm';
+        const rel = g === 1 ? (path === '0' ? 'father' : 'mother') : g === 2 ? 'grandparent' : `${'great-'.repeat(g - 2)}grandparent`;
+        segs += `<path class="seg ${id ? side : 'x'}" d="${d}" ${id ? `tabindex="0" role="link" data-open="${id}" aria-label="${esc(P[id].n)}, ${rel}, ${yrs(P[id])}"` : `aria-hidden="true"`}><title>${id ? esc(P[id].n) : 'Unknown'}</title></path>`;
+        if (id) {
+          const am = (a0 + a1) / 2, rm = (r0 + r1) / 2, [tx, ty] = pt(rm, am), deg = am * 180 / Math.PI;
+          const p = P[id]; const nm = g >= 3 ? p.n.split(' ').slice(-1)[0] : p.n.split(' ')[0];
+          const first = g >= 3 ? p.n.split(' ')[0][0] + '. ' : '';
+          if (g <= 2) segs += `<text x="${tx}" y="${ty - 2}" text-anchor="middle">${esc(g === 1 ? p.n.replace(/ Joseph/, '') : nm + ' ' + p.n.split(' ').slice(-1)[0])}</text><text class="y" x="${tx}" y="${ty + 11}" text-anchor="middle">${yrs(p)}</text>`;
+          else { let rot = 90 - deg; let rr = rot; if (deg < 90) rr = rot; const flip = deg > 90; rr = flip ? -deg + 180 : -deg;
+            segs += `<g transform="translate(${tx} ${ty}) rotate(${rr})"><text text-anchor="middle" y="-1">${esc(first + nm)}</text><text class="y" text-anchor="middle" y="10">${p.b ?? '?'}</text></g>`; }
+        }
+      }
+    }
+    const root = P[state.fanRoot];
+    segs += `<path class="center" d="M${cx - R0} ${cy} A${R0} ${R0} 0 0 1 ${cx + R0} ${cy} Z"/><text class="ctext" x="${cx}" y="${cy - 16}" text-anchor="middle">${esc(root.n.split(' ')[0])}</text><text x="${cx}" y="${cy - 3}" text-anchor="middle" style="fill:var(--primary-fg);font-size:10px">${yrs(root)}</text>`;
+    segs += `<text x="${cx - R0 - RW * G / 2}" y="${cy + 26}" text-anchor="middle" class="y">Father’s side</text><text x="${cx + R0 + RW * G / 2}" y="${cy + 26}" text-anchor="middle" class="y">Mother’s side</text>`;
+    return `<div class="urlbar">/fan/${state.fanRoot}?generations=${G}</div>
+      <div class="chead"><h1>Fan chart ${tag(48)}</h1><div class="ctrls"><select id="fan-root" aria-label="Person">${personOptions(state.fanRoot)}</select>
+        <label class="hint">Generations <select id="fan-gen">${[3, 4, 5, 6].map(g => `<option ${g === G ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div></div>
+      <div class="panel scroll"><svg class="fan" viewBox="0 0 ${W} ${H}" style="max-width:${W}px;width:100%;display:block;margin:auto" role="img" aria-label="Fan chart of ${esc(root.n)}'s ancestors">${segs}</svg></div>
+      <p class="hint">Grey dashed segments are ancestors not yet found. Click or press Enter on a person to open them. The person page gets a “Fan chart” button next to Pedigree and Descendants.</p>`;
+  }
+
+  // ---------- descendancy collapse (#1118) ----------
+  function countDesc(id) { return kids(id).reduce((n, k) => n + 1 + countDesc(k), 0); }
+  function dnode(id) {
+    const p = P[id], ch = kids(id), col = state.collapsed.has(id), sp = (p.sp || []).map(s => P[s].n).join(', ');
+    return `<li><div class="dcard"><b>${esc(p.n)}</b><span class="hint">${yrs(p)}</span>${sp ? `<span class="sp">m. ${esc(sp)}</span>` : ''}
+      ${ch.length ? `<button class="dtog" role="button" data-tog="${id}" aria-expanded="${!col}" aria-label="${col ? 'Expand' : 'Collapse'} descendants of ${esc(p.n)}">${col ? `+ ${countDesc(id)} hidden` : '− collapse'}</button>` : ''}</div>
+      ${ch.length && !col ? `<ul>${ch.map(dnode).join('')}</ul>` : ''}</li>`;
+  }
+  function descView() {
+    return `<div class="urlbar">/descendancy/patrick</div><div class="chead"><h1>Descendants of Patrick Joseph Doyle ${tag(1118)}</h1>
+      <div class="ctrls"><button class="btn" data-act="expand-all">Expand all</button><button class="btn" data-act="collapse-all">Collapse to children</button></div></div>
+      <div class="panel scroll"><div class="dtree" style="min-width:720px"><ul>${dnode('patrick')}</ul></div></div>
+      <p class="hint">Collapsed branches close up, so the chart gets narrower. Collapse state survives resize and Reset.</p>`;
+  }
+
+  // ---------- lifespans (#27) ----------
+  function lifeView() {
+    const rows = state.life.map(k => P[k]);
+    const NOW = 2026;
+    const dataMin = Math.min(...rows.map(p => p.b ?? NOW)), dataMax = Math.max(...rows.map(p => p.living ? NOW : (p.d ?? (p.b ?? NOW) + 10)));
+    const [y0, y1] = state.lifeRange || [Math.floor((dataMin - 5) / 10) * 10, Math.ceil((dataMax + 5) / 10) * 10];
+    const L = 170, W = 820, RH = 30, H = rows.length * RH + 40;
+    const x = y => L + (y - y0) / (y1 - y0) * (W - L - 20);
+    const step = (y1 - y0) > 120 ? 20 : 10;
+    let ax = ''; for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) ax += `<line x1="${x(y)}" x2="${x(y)}" y1="0" y2="${H - 24}"/><text x="${x(y)}" y="${H - 8}" text-anchor="middle">${y}</text>`;
+    const bars = rows.map((p, i) => {
+      const yy = i * RH + 6, b = p.b, e = p.living ? NOW : p.d, open = !p.living && p.d == null;
+      const xb = x(Math.max(b, y0)), xe = x(Math.min(e ?? b + 10, y1));
+      const lab = p.living ? 'living' : open ? 'death year unknown' : '';
+      return `<g class="bar" tabindex="0" role="link" aria-label="${esc(p.n)}, ${yrs(p)}" data-open="${state.life[i]}">
+        <text x="${L - 8}" y="${yy + 15}" text-anchor="end">${esc(p.n)}</text>
+        <rect x="${xb}" y="${yy + 3}" width="${Math.max(2, xe - xb)}" height="16" rx="3" ${open ? 'style="mask:linear-gradient(90deg,#000 60%,transparent)"' : ''}/>
+        <text x="${xe + 6}" y="${yy + 15}" style="fill:var(--muted);font-size:11px">${b}–${p.living ? '' : (p.d ?? '?')} ${lab}</text></g>`;
+    }).join('');
+    return `<div class="urlbar">/timeline?people=${state.life.join(',')}</div>
+      <div class="chead"><h1>Lifespans ${tag(27)}</h1><div class="ctrls"><select id="life-add" aria-label="Add a person"><option value="">+ Add a person…</option>${personOptions('', k => !state.life.includes(k))}</select>
+        <button class="btn" data-zoom="in" aria-label="Zoom in">+</button><button class="btn" data-zoom="out" aria-label="Zoom out">−</button><button class="btn" data-zoom="reset">Reset</button></div></div>
+      <div class="panel scroll"><svg class="ls" viewBox="0 0 ${W} ${H}" style="min-width:640px;width:100%;display:block" role="img" aria-label="Lifespans"><g class="axis">${ax}</g>${bars}</svg></div>
+      <ul class="lsrows">${state.life.map(k => `<li class="chip">${esc(P[k].n)}<button data-rm="${k}" aria-label="Remove ${esc(P[k].n)}">×</button></li>`).join('')}</ul>
+      <p class="hint">The family page gets a “Compare lifespans” action that opens this with the partners and children. Keys: + / − zoom, r resets.</p>`;
+  }
+
+  // ---------- maps (#1303, #49, #1624) ----------
+  const LAND = [
+    [[-100,58],[-95,58],[-90,56],[-82,52],[-79,55],[-77,60],[-65,60],[-60,55],[-56,52],[-60,47],[-64,46],[-66,44.5],[-70,43.5],[-70.6,42.6],[-70,41.7],[-72,41],[-74,40.5],[-75.5,38.5],[-76,37],[-75.5,35.3],[-77.5,34.5],[-79,33],[-81,31.5],[-81,30],[-80,27],[-80.4,25.2],[-81.5,25.5],[-82.6,27.5],[-83,29],[-84.5,30],[-86.5,30.4],[-89,30.2],[-89.5,29.2],[-91,29.3],[-94,29.6],[-97,27.8],[-97.5,25],[-100,25]],
+    [[-6,52],[-6.2,53.3],[-5.6,54.6],[-6.3,55.2],[-7.6,55.3],[-8.5,54.6],[-8.2,54.3],[-10,54.2],[-9.9,53.4],[-9.4,53],[-9.9,52.2],[-10.3,51.8],[-9.6,51.5],[-8.3,51.7],[-7,52.1]],
+    [[-5.7,50.1],[-3,50.6],[1.3,51.1],[1.7,52.6],[0.2,53.5],[-0.5,54.5],[-1.6,55.6],[-2.1,57.6],[-3.3,58.6],[-5,58.6],[-6.2,57.5],[-5.6,56.3],[-4.9,55.1],[-3.2,54.9],[-3.2,53.4],[-4.6,53.3],[-4.1,52.4],[-5.3,51.8],[-4.2,51.5],[-3.4,51.4]],
+    [[0,58],[0,51.2],[1.6,50.9],[-1.6,49.6],[-1.9,48.7],[-4.7,48.4],[-4.4,47.9],[-2,47],[-1.2,45],[-1.8,43.4],[-4.5,43.4],[-9.2,43.2],[-8.9,41.8],[-9.5,38.8],[-8.8,37],[-6,36.2],[-5.4,36],[0,38],[0,58]],
+    [[-59.4,47.6],[-56,49.6],[-55.4,51.6],[-56.8,51.4],[-58.5,49.2],[-59.4,48.2]],
+    [[-85,21.9],[-82,23.1],[-77,21.5],[-74.2,20.2],[-77.5,19.9],[-80.5,21.8]]
+  ];
+  const MW = 720, MH = 360, LON0 = -100, LON1 = 0, LAT0 = 58, LAT1 = 24;
+  const mx = lon => (lon - LON0) / (LON1 - LON0) * MW, my = lat => (LAT0 - lat) / (LAT0 - LAT1) * MH;
+  const base = () => LAND.map(p => `<polygon class="land" points="${p.map(([lo, la]) => mx(lo).toFixed(1) + ',' + my(la).toFixed(1)).join(' ')}"/>`).join('')
+    + [-90, -75, -60, -45, -30, -15].map(l => `<line class="grat" x1="${mx(l)}" y1="0" x2="${mx(l)}" y2="${MH}"/>`).join('') + [30, 40, 50].map(l => `<line class="grat" x1="0" y1="${my(l)}" x2="${MW}" y2="${my(l)}"/>`).join('');
+  const TYPES = { birth: 'Births', death: 'Deaths', burial: 'Burials', residence: 'Residences', marriage: 'Marriages' };
+  function mapView() {
+    const byPlace = {};
+    Object.values(P).forEach(p => p.ev.forEach(([t, y, pl]) => { if (!state.mapTypes.has(t) || !PL[pl]) return; (byPlace[pl] ||= {})[t] = ((byPlace[pl] || {})[t] || 0) + 1; }));
+    const marks = Object.entries(byPlace).map(([pl, c]) => {
+      const [name, lat, lon] = PL[pl]; const total = Object.values(c).reduce((a, b) => a + b, 0);
+      const types = Object.keys(TYPES).filter(t => c[t]); const r = 8 + Math.min(10, total * 1.2);
+      let a = -Math.PI / 2, wedges = '';
+      types.forEach(t => { const frac = c[t] / total, a2 = a + frac * 2 * Math.PI, large = frac > .5 ? 1 : 0;
+        wedges += frac === 1 ? `<circle r="${r}" fill="var(--c-${t === 'residence' ? 'res' : t === 'marriage' ? 'marr' : t})"/>` : `<path d="M0 0 L${r * Math.cos(a)} ${r * Math.sin(a)} A${r} ${r} 0 ${large} 1 ${r * Math.cos(a2)} ${r * Math.sin(a2)} Z" fill="var(--c-${t === 'residence' ? 'res' : t === 'marriage' ? 'marr' : t})"/>`; a = a2; });
+      const label = `${name}: ` + types.map(t => `${c[t]} ${TYPES[t].toLowerCase().replace(/s$/, c[t] > 1 ? 's' : '')}`).join(', ');
+      return `<g class="mk" tabindex="0" role="button" aria-label="${esc(label)}" transform="translate(${mx(lon).toFixed(1)} ${my(lat).toFixed(1)})"><title>${esc(label)}</title>${wedges}<circle class="ring" r="${r}" fill="none" stroke="var(--card)" stroke-width="1.5"/></g>`;
+    }).join('');
+    return `<div class="urlbar">/map</div><div class="chead"><h1>Places map ${tag(1303)}</h1><span class="hint">Markers are split by event type. Hover or focus for counts.</span></div>
+      <div class="panel"><div class="mapbox"><svg viewBox="0 0 ${MW} ${MH}" role="img" aria-label="Places map">${base()}${marks}</svg></div>
+      <div class="legend" role="group" aria-label="Event types">${Object.entries(TYPES).map(([t, l]) => `<label><input type="checkbox" data-mt="${t}" ${state.mapTypes.has(t) ? 'checked' : ''}><span class="sw" style="background:var(--c-${t === 'residence' ? 'res' : t === 'marriage' ? 'marr' : t})"></span>${l}${['burial', 'residence', 'marriage'].includes(t) ? ' <span class="tag">new</span>' : ''}</label>`).join('')}</div></div>`;
+  }
+
+  function migData() {
+    const out = []; const walk = (id, gen, side) => { if (!id || gen > state.migGen) return; const p = P[id];
+      const stops = p.ev.filter(e => PL[e[2]]).sort((a, b) => a[1] - b[1]).filter((e, i, arr) => i === 0 || e[2] !== arr[i - 1][2]);
+      out.push({ id, p, gen, side, stops }); walk(p.f, gen + 1, gen === 0 ? 'f' : side); walk(p.m, gen + 1, gen === 0 ? 'm' : side); };
+    walk(state.migRoot, 0, 'r'); return out;
+  }
+  function migView() {
+    const data = migData();
+    const allYears = data.flatMap(d => d.stops.map(s => s[1])); const ymin = Math.min(...allYears), ymax = Math.max(...allYears);
+    state.year = Math.max(ymin, Math.min(state.year, ymax));
+    const paths = data.map(d => {
+      const vis = d.stops.filter(s => s[1] <= state.year); if (!vis.length) return '';
+      const pts = vis.map(s => [mx(PL[s[2]][2]), my(PL[s[2]][1])]);
+      const cls = d.side === 'f' ? 'path-f' : d.side === 'm' ? 'path-m' : 'path-r';
+      const line = pts.length > 1 ? `<polyline points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="none" class="${cls}" stroke-width="2.2" marker-end="url(#arr-${d.side})" opacity=".9"/>` : '';
+      const dots = pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.2" fill="var(--card)" stroke="currentColor" class="${cls}" stroke-width="1.6" stroke-dasharray="none"/>`).join('');
+      return line + dots;
+    }).join('');
+    const defs = `<defs>${['f', 'm', 'r'].map(s => `<marker id="arr-${s}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--${s === 'f' ? 'pat' : s === 'm' ? 'mat' : 'fg'})"/></marker>`).join('')}</defs>`;
+    const list = data.map(d => `<li><b>${esc(d.p.n)}</b> <span class="hint">${d.gen === 0 ? '' : d.side === 'f' ? '· father’s side' : '· mother’s side'}</span><br>${d.stops.length ? d.stops.map(s => `${esc(PL[s[2]][0])} ${s[1]}`).join(' → ') : '<span class="hint">no dated places</span>'}${d.stops.length < 2 ? ' <span class="hint">(no path)</span>' : ''}</li>`).join('');
+    const playing = !!state.playing;
+    return `<div class="urlbar">/map/migration?person=${state.migRoot}&generations=${state.migGen}&to=${state.year}</div>
+      <div class="chead"><h1>Migration ${tag(49, 1623, 1624)}</h1><div class="ctrls"><select id="mig-root" aria-label="Person">${personOptions(state.migRoot)}</select>
+        <label class="hint">Generations <select id="mig-gen">${[1, 2, 3, 4].map(g => `<option ${g === state.migGen ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div></div>
+      <div class="panel"><div class="mapbox"><svg viewBox="0 0 ${MW} ${MH}" role="img" aria-label="Migration paths up to ${state.year}">${defs}${base()}${paths}</svg></div>
+        <div class="player">${state.rm ? `<button class="btn" data-step="-1">◀ Earlier</button><button class="btn" data-step="1">Later ▶</button>` : `<button class="btn primary" data-act="play">${playing ? 'Pause' : state.year >= ymax ? 'Replay' : 'Play'}</button>`}
+          <span class="yearbig" aria-live="polite">${state.year}</span><input type="range" id="mig-year" min="${ymin}" max="${ymax}" value="${state.year}" aria-label="Year"><span class="hint">${ymin}–${ymax}</span></div>
+        <div class="legend"><span><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" class="path-f" stroke-width="2.2"/></svg> Father’s side (dashed)</span><span><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" class="path-m" stroke-width="2.2"/></svg> Mother’s side</span><span><svg width="34" height="8"><line x1="0" y1="4" x2="34" y2="4" class="path-r" stroke-width="2.2"/></svg> ${esc(P[state.migRoot].n)}</span></div>
+        <ol class="mig-list">${list}</ol></div>
+      ${state.rm ? '<p class="hint">Reduced motion is on: play becomes Earlier / Later steps, and nothing moves on its own.</p>' : ''}`;
+  }
+
+  // ---------- render & events ----------
+  function render() {
+    document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
+    document.getElementById('view').innerHTML = { fan: fanView, desc: descView, life: lifeView, map: mapView, mig: migView }[state.tab]();
+  }
+  function stopPlay() { clearInterval(state.playing); state.playing = null; }
+  document.addEventListener('click', ev => {
+    const t = ev.target.closest('button, [data-open]'); if (!t) return;
+    if (t.dataset.tab) { stopPlay(); state.tab = t.dataset.tab; render(); return; }
+    if (t.dataset.open) { toast(`Opens ${P[t.dataset.open].n}’s page`); return; }
+    if (t.dataset.tog) { const id = t.dataset.tog; state.collapsed.has(id) ? state.collapsed.delete(id) : state.collapsed.add(id); render(); document.querySelector(`[data-tog="${id}"]`)?.focus(); return; }
+    if (t.dataset.rm) { state.life = state.life.filter(k => k !== t.dataset.rm); state.lifeRange = null; render(); return; }
+    if (t.dataset.zoom) { const cur = state.lifeRange || [1830, 1940]; const mid = (cur[0] + cur[1]) / 2, half = (cur[1] - cur[0]) / 2;
+      state.lifeRange = t.dataset.zoom === 'reset' ? null : t.dataset.zoom === 'in' ? [Math.round(mid - half * .7), Math.round(mid + half * .7)] : [Math.round(mid - half * 1.4), Math.round(mid + half * 1.4)]; render(); return; }
+    if (t.dataset.step) { state.year += +t.dataset.step * 5; render(); return; }
+    if (t.dataset.mt !== undefined) return;
+    const a = t.dataset.act;
+    if (a === 'expand-all') { state.collapsed.clear(); render(); }
+    else if (a === 'collapse-all') { kids('patrick').forEach(k => kids(k).length && state.collapsed.add(k)); render(); }
+    else if (a === 'play') {
+      if (state.playing) { stopPlay(); render(); return; }
+      const ys = migData().flatMap(d => d.stops.map(s => s[1])); const ymin = Math.min(...ys), ymax = Math.max(...ys);
+      if (state.year >= ymax) state.year = ymin;
+      state.playing = setInterval(() => { state.year += 1; if (state.year >= ymax) { state.year = ymax; stopPlay(); } if (state.tab === 'mig') render(); }, 60); render();
+    }
+  });
+  document.addEventListener('keydown', ev => {
+    if (ev.key === 'Enter' && ev.target.dataset && ev.target.dataset.open) { ev.preventDefault(); ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
+    if (state.tab === 'life' && !ev.target.closest('input,select')) { if (ev.key === '+' || ev.key === '=') document.querySelector('[data-zoom="in"]').click(); if (ev.key === '-') document.querySelector('[data-zoom="out"]').click(); if (ev.key === 'r') document.querySelector('[data-zoom="reset"]').click(); }
+  });
+  document.addEventListener('change', ev => {
+    const id = ev.target.id;
+    if (id === 'fan-root') state.fanRoot = ev.target.value; else if (id === 'fan-gen') state.fanGen = +ev.target.value;
+    else if (id === 'life-add' && ev.target.value) { state.life.push(ev.target.value); state.lifeRange = null; }
+    else if (id === 'mig-root') { stopPlay(); state.migRoot = ev.target.value; state.year = 9999; } else if (id === 'mig-gen') { stopPlay(); state.migGen = +ev.target.value; }
+    else if (ev.target.dataset.mt) { const t = ev.target.dataset.mt; ev.target.checked ? state.mapTypes.add(t) : state.mapTypes.delete(t); }
+    else if (id === 'rm') { state.rm = ev.target.checked; stopPlay(); }
+    else if (id === 'tags') { document.body.classList.toggle('show-tags', ev.target.checked); return; }
+    else return;
+    render();
+  });
+  document.addEventListener('input', ev => { if (ev.target.id === 'mig-year') { stopPlay(); state.year = +ev.target.value; render(); document.getElementById('mig-year').focus(); } });
+  try { state.rm = matchMedia('(prefers-reduced-motion: reduce)').matches; document.getElementById('rm').checked = state.rm; } catch (e) {}
+  document.body.classList.add('show-tags');
+  render();
+})();
+</script>
+</body>
+</html>
