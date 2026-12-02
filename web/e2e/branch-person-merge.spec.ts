@@ -7,6 +7,7 @@
  * another spec does can affect it; the merge itself is driven through the UI.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { recordSection } from './person-page';
 import { API_BASE } from './seed';
 
 async function post<T>(
@@ -57,7 +58,7 @@ test('two persons merge on a branch and the mainline is unaffected until the bra
 	await page.getByRole('button', { name: 'Merge persons' }).click();
 	await expect(page.getByText('Merged successfully')).toBeVisible();
 	await expect(page).toHaveURL(new RegExp(`/persons/${survivor.id}$`));
-	await expect(page.getByText('Riverton')).toBeVisible();
+	await expect(recordSection(page, 'Birth').getByText('Riverton')).toBeVisible();
 
 	// The branch has one person; the mainline still has both.
 	expect((await request.get(`${API_BASE}/persons/${merged.id}${onBranch}`)).status()).toBe(404);

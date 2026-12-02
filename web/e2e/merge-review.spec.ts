@@ -12,6 +12,7 @@
  * the branch must have dropped out of the switcher's active list.
  */
 import { expect, test } from '@playwright/test';
+import { recordSection } from './person-page';
 import { API_BASE, readSeed } from './seed';
 
 test('review resolves the conflict, merges the branch, and the mainline takes the branch value', async ({
@@ -148,7 +149,7 @@ test('review resolves the conflict, merges the branch, and the mainline takes th
 
 	// --- The merge actually moved the mainline ------------------------------
 	await page.goto(`/persons/${person.id}`);
-	await expect(page.getByText(person.branchBirthPlace)).toBeVisible();
+	await expect(recordSection(page, 'Birth').getByText(person.branchBirthPlace)).toBeVisible();
 	await expect(page.getByText(person.mainBirthPlace)).toHaveCount(0);
 
 	// --- ...and the change says where it came from (#832) --------------------

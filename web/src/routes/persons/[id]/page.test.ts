@@ -1293,3 +1293,25 @@ describe('Person detail life events (#1621)', () => {
 		expect(getPersonLifeEvents).toHaveBeenCalledWith(PERSON_ID);
 	});
 });
+
+describe('Person detail life timeline (#1031)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+		getPerson.mockResolvedValue(person({ death_date: { raw: '14 MAR 1901', year: 1901 }, death_place: 'Lowell' }));
+	});
+
+	it("puts the page's loaded life events on the timeline beside the record death", async () => {
+		const event = { owner_type: 'person', owner_id: PERSON_ID, is_negated: false, version: 1 } as const;
+		getPersonLifeEvents.mockResolvedValue({
+			items: [{ ...event, id: 'burial', fact_type: 'person_burial', date: { raw: '1901', year: 1901 }, place: 'St. Patrick Cemetery' }],
+			total: 1
+		});
+		render(Page);
+
+		const timeline = await screen.findByRole('list', { name: 'Life timeline' });
+		await waitFor(() =>
+			expect(within(timeline).getAllByRole('listitem').map((li) => li.querySelector('strong')?.textContent)).toEqual(['Death', 'Burial'])
+		);
+	});
+});
