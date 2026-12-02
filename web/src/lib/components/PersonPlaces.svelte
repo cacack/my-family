@@ -41,7 +41,8 @@
 	// Loaded once and reused when the map is redrawn on resize
 	let worldAtlas: Promise<Topology> | null = null;
 
-	function mapHeight(width: number): number {
+	// Smaller than the site-wide map's mapHeight: this map sits among the person's details
+	function personMapHeight(width: number): number {
 		return Math.max(220, Math.min(width * 0.6, 320));
 	}
 
@@ -53,7 +54,10 @@
 			.join(', ');
 	}
 
-	/** Half the width of a marker's pill, which grows with its text. */
+	/**
+	 * Half the width of a marker's pill, which grows with its text. 3.2px is
+	 * about half a character's width at the 11px .marker text size; change both together.
+	 */
 	function markerRadius(items: MappedPlace[]): number {
 		return Math.max(MARKER_HEIGHT / 2, 4 + markerText(items).length * 3.2);
 	}
@@ -75,7 +79,7 @@
 		d3.select(el).select('svg').remove();
 
 		const width = el.clientWidth;
-		const height = mapHeight(width);
+		const height = personMapHeight(width);
 		const svg = d3
 			.select(el)
 			.append('svg')
@@ -228,6 +232,7 @@
 
 	.map :global(.marker text) {
 		fill: #fff;
+		/* markerRadius() sizes the pill from this */
 		font-size: 11px;
 		font-weight: 700;
 		font-variant-numeric: tabular-nums;
