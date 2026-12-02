@@ -85,7 +85,7 @@ back, so a command must never leave half its work behind:
 - **Add a failure-injection case.** Every exported `*Handler` method that appends needs an entry in
   `failureCases` in `internal/command/failure_injection_test.go`; one that never appends goes in
   `nonAppendingMethods`. The suite fails each append in turn and checks the log and read model are
-  unchanged, and `TestFailureInjection_CoversEveryCommand` fails until a new method is listed.
+  unchanged (except at the points listed in `knownPartialWrites`, e.g. `MergeBranch` keeping its first append), and `TestFailureInjection_CoversEveryCommand` fails until a new method is listed.
 - **Schema changes go to both databases.** A read-model or store change is made in both
   `internal/repository/sqlite` and `internal/repository/postgres` and runs through the shared test
   suites against both (see [Migrations](./docs/CONVENTIONS.md#migrations) and
