@@ -6083,6 +6083,75 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /persons/{id}/life-events:
+    parameters:
+      - $ref: '#/components/parameters/personId'
+
+    get:
+      operationId: getPersonLifeEvents
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: List a person's life events
+      description: |
+        Returns the person's life events (burial, residence, census, generic
+        EVEN, ...) ordered by date, earliest first, with undated events last.
+        The list is returned as stored, so it can hold `person_birth` or
+        `person_death` rows: imported negative assertions (`is_negated`) or a
+        death with no date or place, and a `person_birth` or `person_death`
+        row marked `holds_record_detail`, which carries only the record
+        event's own detail (age, cause, address) and has no date of its own.
+        A person the requester may not see in full has an empty list.
+      tags: [persons]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      responses:
+        '200':
+          description: The person's life events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifeEventList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /families/{id}/life-events:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+
+    get:
+      operationId: getFamilyLifeEvents
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: List a family's life events
+      description: |
+        Returns the family's own life events (engagement, marriage banns,
+        divorce, ...) ordered by date, earliest first, with undated events
+        last. The partners' own events are not included. The list can hold a
+        `family_marriage` row marked `holds_record_detail`, which carries only
+        the marriage's own detail (age, address) and has no date of its own.
+        A family the requester may not see is not found; a family with a
+        partner the requester may not see in full has an empty list.
+      tags: [families]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      responses:
+        '200':
+          description: The family's life events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifeEventList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   # Evidence Analysis endpoints
   /evidence-analyses:
     get:
@@ -11322,6 +11391,75 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PersonName'
+        total:
+          type: integer
+
+    LifeEvent:
+      type: object
+      description: A life event of a person or family
+      required: [id, owner_type, owner_id, fact_type, is_negated, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_type:
+          type: string
+          description: Either person or family
+        owner_id:
+          type: string
+          format: uuid
+        fact_type:
+          $ref: '#/components/schemas/FactType'
+        type_detail:
+          type: string
+          description: The event's GEDCOM TYPE (e.g. "Migration"); omitted when the event has none
+        date:
+          $ref: '#/components/schemas/GenDate'
+        place:
+          type: string
+        place_latitude:
+          type: string
+          description: Latitude in GEDCOM format (e.g., "N42.3601")
+        place_longitude:
+          type: string
+          description: Longitude in GEDCOM format (e.g., "W71.0589")
+        place_resolved:
+          allOf:
+            - $ref: '#/components/schemas/ResolvedPlace'
+          description: The place `place` resolves to, with its own pair; set when `place` names a place.
+        address:
+          $ref: '#/components/schemas/Address'
+        description:
+          type: string
+        cause:
+          type: string
+          description: Cause (for death events)
+        age:
+          type: string
+          description: Age at event
+        research_status:
+          $ref: '#/components/schemas/ResearchStatus'
+        is_negated:
+          type: boolean
+          description: Whether this is a negative assertion (the event did NOT occur)
+        holds_record_detail:
+          type: boolean
+          description: |
+            Whether this row holds the detail (age, cause, address) of the
+            person's own birth or death or the family's own marriage rather
+            than a separate event; omitted when false.
+        version:
+          type: integer
+          format: int64
+
+    LifeEventList:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LifeEvent'
         total:
           type: integer
 
