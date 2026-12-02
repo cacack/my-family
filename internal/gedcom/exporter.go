@@ -599,7 +599,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		if targetVersion == gedcom.Version70 {
 			upcasePedigrees(doc)
 			shareNoteRecords(doc)
-			phraseInterpretedDates(doc)
+			phraseDates(doc)
 		}
 		if err := encoder.EncodeWithOptions(cw, doc, encodeOptions(targetVersion)); err != nil {
 			return result, fmt.Errorf("failed to write GEDCOM: %w", err)
@@ -718,12 +718,13 @@ func upcasePedigrees(doc *gedcom.Document) {
 	}
 }
 
-// phraseInterpretedDates writes each interpreted date as GEDCOM 7.0 does:
-// 7.0 has no INT, so "INT 1750 (about seventeen fifty)" becomes the DATE
-// value "1750" with the PHRASE "about seventeen fifty" beneath it. The
-// encoder writes a DATE's PHRASE from its ParsedDate. Import reads the pair
-// back as the same interpreted date (importedDate).
-func phraseInterpretedDates(doc *gedcom.Document) {
+// phraseDates writes each interpreted date and date phrase as GEDCOM 7.0
+// does: 7.0 has neither INT nor a parenthesized date value, so "INT 1750
+// (about seventeen fifty)" becomes the DATE value "1750" with the PHRASE
+// "about seventeen fifty" beneath it, and "(unknown)" an empty DATE with the
+// PHRASE "unknown" (#1851). The encoder writes a DATE's PHRASE from its
+// ParsedDate. Import reads each pair back as the same date (importedDate).
+func phraseDates(doc *gedcom.Document) {
 	for _, rec := range doc.Records {
 		var events []*gedcom.Event
 		var attrs []*gedcom.Attribute
@@ -734,21 +735,28 @@ func phraseInterpretedDates(doc *gedcom.Document) {
 			events, attrs, ords = fam.Events, fam.Attributes, fam.LDSOrdinances
 		}
 		for _, ev := range events {
-			phraseInterpretedDate(&ev.Date, &ev.ParsedDate)
+			phraseDate(&ev.Date, &ev.ParsedDate)
 		}
 		for _, at := range attrs {
-			phraseInterpretedDate(&at.Date, &at.ParsedDate)
+			phraseDate(&at.Date, &at.ParsedDate)
 		}
 		for _, o := range ords {
-			phraseInterpretedDate(&o.Date, &o.ParsedDate)
+			phraseDate(&o.Date, &o.ParsedDate)
 		}
 	}
 }
 
-// phraseInterpretedDate rewrites one "INT <date> (<phrase>)" value in place
-// as <date> with parsed carrying <phrase>; any other value is left alone.
-func phraseInterpretedDate(date *string, parsed **gedcom.Date) {
+// phraseDate rewrites one "INT <date> (<phrase>)" value in place as <date>
+// with parsed carrying <phrase>, and one "(<phrase>)" value as an empty
+// value with parsed carrying <phrase>; any other value, including a blank
+// phrase "()", which as a PHRASE would leave no DATE line, is left alone.
+func phraseDate(date *string, parsed **gedcom.Date) {
 	raw := strings.TrimSpace(*date)
+	if p, err := gedcom.ParseDate(raw); err == nil && p.IsPhrase && strings.TrimSpace(p.Phrase) != "" {
+		*date = ""
+		*parsed = &gedcom.Date{Calendar: gedcom.CalendarGregorian, Phrase: p.Phrase, IsPhrase: true}
+		return
+	}
 	gd := domain.ParseGenDate(raw)
 	if gd.Qualifier != domain.DateInt || !strings.HasPrefix(strings.ToUpper(raw), "INT ") {
 		return
