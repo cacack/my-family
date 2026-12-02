@@ -123,6 +123,10 @@
 			{ label: 'Address', value: formatAddress(detail.address) }
 		].filter((field) => field.value);
 	}
+	// The record birth's or death's notes (#1718), shown only when there are some.
+	function notesField(notes: string | undefined): InfoField[] {
+		return notes ? [{ label: 'Notes', value: notes }] : [];
+	}
 	let historyExpanded = $state(false);
 	let historyTab: 'history' | 'restore' = $state('history');
 	let historyCount: number | null = $state(null);
@@ -171,6 +175,8 @@
 		death_place: '',
 		death_place_latitude: '',
 		death_place_longitude: '',
+		birth_notes: '',
+		death_notes: '',
 		notes: '',
 		research_status: 'unknown' as ResearchStatus,
 		private: false,
@@ -352,6 +358,8 @@
 			death_place: saved.death_place || '',
 			death_place_latitude: toDecimalDegrees(saved.death_place_latitude, 'latitude'),
 			death_place_longitude: toDecimalDegrees(saved.death_place_longitude, 'longitude'),
+			birth_notes: saved.birth_notes || '',
+			death_notes: saved.death_notes || '',
 			notes: saved.notes || '',
 			research_status: saved.research_status || 'unknown',
 			private: saved.private === true,
@@ -379,10 +387,12 @@
 		{ key: 'birth_place', label: 'Birth Place' },
 		{ key: 'birth_place_latitude', label: 'Birth Place latitude' },
 		{ key: 'birth_place_longitude', label: 'Birth Place longitude' },
+		{ key: 'birth_notes', label: 'Birth Notes' },
 		{ key: 'death_date', label: 'Death Date' },
 		{ key: 'death_place', label: 'Death Place' },
 		{ key: 'death_place_latitude', label: 'Death Place latitude' },
 		{ key: 'death_place_longitude', label: 'Death Place longitude' },
+		{ key: 'death_notes', label: 'Death Notes' },
 		{ key: 'notes', label: 'Notes' },
 		{ key: 'private', label: 'Private', format: (value) => (value ? 'Yes' : 'No') },
 		{ key: 'living_override', label: 'Living status', format: (value) => optionLabel(LIVING_OVERRIDE_OPTIONS, String(value)) }
@@ -477,6 +487,8 @@
 				death_place: formData.death_place,
 				...coordinatesUpdate(person, 'birth_place'),
 				...coordinatesUpdate(person, 'death_place'),
+				birth_notes: formData.birth_notes,
+				death_notes: formData.death_notes,
 				notes: formData.notes,
 				// Sent only when changed, so saving a person with no status
 				// recorded doesn't set one: both read as "Not assessed".
@@ -685,6 +697,13 @@
 				</FormRow>
 
 				<FormRow>
+					<label>
+						Birth Notes
+						<textarea bind:value={formData.birth_notes} rows="2"></textarea>
+					</label>
+				</FormRow>
+
+				<FormRow>
 					<div class="date-field">
 						<label>
 							Death Date
@@ -713,6 +732,13 @@
 							placePair={formData.death_place === (person.death_place || '') ? person.death_place_resolved : undefined}
 						/>
 					</div>
+				</FormRow>
+
+				<FormRow>
+					<label>
+						Death Notes
+						<textarea bind:value={formData.death_notes} rows="2"></textarea>
+					</label>
 				</FormRow>
 
 				<label>
@@ -789,7 +815,8 @@
 									note: savedAsText(savedAs.birth_date)
 								},
 								{ label: 'Place', value: person.birth_place },
-								...detailFields('person_birth')
+								...detailFields('person_birth'),
+								...notesField(person.birth_notes)
 							]}
 						/>
 
@@ -802,7 +829,8 @@
 									note: savedAsText(savedAs.death_date)
 								},
 								{ label: 'Place', value: person.death_place },
-								...detailFields('person_death')
+								...detailFields('person_death'),
+								...notesField(person.death_notes)
 							]}
 						/>
 					</div>
