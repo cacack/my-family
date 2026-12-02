@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Mock of milestone 28 "Migrate from Ancestry" (https://github.com/cacack/my-family/milestone/28). Sample data only. Open this file in a browser. -->
+<title>Migrate from Ancestry Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: mock-control strip, then the migration in four numbered steps (the order is real: guide, import, see what's missing, attach files). Attaching updates the waiting list. */
+:root {
+  --bg: oklch(0.985 0.003 250); --card: oklch(1 0 0); --fg: oklch(0.18 0.01 250); --muted: oklch(0.52 0.012 250);
+  --line: oklch(0.91 0.006 250); --soft: oklch(0.965 0.006 250); --primary: oklch(0.24 0.02 250); --primary-fg: oklch(0.985 0 0);
+  --accent: oklch(0.55 0.14 245); --accent-soft: oklch(0.95 0.03 245); --ok: oklch(0.55 0.13 150); --ok-soft: oklch(0.95 0.04 150);
+  --warn: oklch(0.6 0.15 60); --warn-soft: oklch(0.96 0.045 80); --danger: oklch(0.55 0.19 25); --danger-soft: oklch(0.96 0.03 25);
+  --tag: oklch(0.5 0.16 300); --tag-soft: oklch(0.95 0.035 300); --mock: oklch(0.3 0.03 250); --mock-fg: oklch(0.95 0.01 250);
+  --font: "Inter", system-ui, -apple-system, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --ok: oklch(0.75 0.13 150); --ok-soft: oklch(0.3 0.05 150);
+  --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75); --danger: oklch(0.7 0.17 25); --danger-soft: oklch(0.3 0.05 25);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --ok: oklch(0.75 0.13 150); --ok-soft: oklch(0.3 0.05 150);
+  --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75); --danger: oklch(0.7 0.17 25); --danger-soft: oklch(0.3 0.05 25);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.55 }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 0 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+button, input, select { font: inherit; color: inherit }
+button { cursor: pointer }
+a { color: var(--accent) }
+code { font-family: var(--mono); font-size: 12px; background: var(--soft); border-radius: 4px; padding: 0 4px }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.mockbar { background: var(--mock); color: var(--mock-fg) }
+.mockbar .inner { max-width: 1080px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center }
+.mockbar strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .8 }
+.mockbar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px }
+.steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 18px 0 16px }
+@media (max-width: 700px) { .steps { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+.steps button { text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 8px; padding: 8px 12px; display: grid; gap: 0 }
+.steps button b { font-size: 13px }
+.steps button span { font-size: 12px; color: var(--muted) }
+.steps button[aria-selected="true"] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary) }
+.steps .n { font-family: var(--mono); font-size: 11px; color: var(--muted) }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 12px; font-size: 13px; font-weight: 500 }
+.btn:hover { background: var(--soft) }
+.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary) }
+.btn:disabled { opacity: .45; cursor: default }
+.tag { font-family: var(--mono); font-size: 11px; color: var(--tag); background: var(--tag-soft); border-radius: 4px; padding: 1px 6px; white-space: nowrap; font-weight: 500; letter-spacing: 0; text-transform: none }
+body:not(.show-tags) .tag { display: none }
+.hint { font-size: 12px; color: var(--muted) }
+h1 { font-size: 24px; line-height: 1.2; margin: 0; text-wrap: balance }
+h2 { font-size: 16px; margin: 22px 0 6px }
+.sub { color: var(--muted); margin-top: 4px }
+.urlbar { font-family: var(--mono); font-size: 12px; color: var(--muted); background: var(--soft); border-radius: 6px; padding: 4px 10px; margin-bottom: 14px; overflow-x: auto; white-space: nowrap }
+.phead { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-end; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0 }
+.doc { max-width: 72ch }
+.doc ol.big { padding-left: 22px; display: grid; gap: 12px }
+.doc ol.big > li::marker { font-weight: 700 }
+.callout { border-radius: 8px; padding: 10px 14px; margin: 12px 0 }
+.callout.warn { background: var(--warn-soft); color: var(--warn) }
+.callout.info { background: var(--accent-soft); color: var(--accent) }
+.scroll { overflow-x: auto }
+table.t { width: 100%; border-collapse: collapse; font-size: 13px }
+table.t th, table.t td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top }
+table.t th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600 }
+table.t td.num { font-variant-numeric: tabular-nums; text-align: right }
+.pill { font-size: 11px; font-weight: 600; border-radius: 99px; padding: 1px 8px; white-space: nowrap }
+.pill.kept { background: var(--ok-soft); color: var(--ok) } .pill.oneway { background: var(--warn-soft); color: var(--warn) } .pill.dropped { background: var(--danger-soft); color: var(--danger) }
+.pill.attached { background: var(--ok-soft); color: var(--ok) } .pill.ambiguous { background: var(--warn-soft); color: var(--warn) } .pill.unmatched { background: var(--soft); color: var(--muted) } .pill.rejected { background: var(--danger-soft); color: var(--danger) } .pill.already { background: var(--soft); color: var(--muted) }
+.stats { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px }
+.stat { flex: 1; min-width: 120px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px }
+.stat b { display: block; font-size: 24px; font-variant-numeric: tabular-nums }
+.bar { height: 10px; border-radius: 99px; background: var(--soft); overflow: hidden; margin: 6px 0 2px }
+.bar i { display: block; height: 100%; background: var(--ok) }
+.drop { border: 2px dashed var(--line); border-radius: 10px; padding: 26px; text-align: center; display: grid; gap: 8px; justify-items: center; background: var(--card) }
+.mono { font-family: var(--mono); font-size: 12px }
+select.pick { border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; background: var(--card); max-width: 260px }
+details.qs { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 24px }
+details.qs summary { font-weight: 600; cursor: pointer }
+details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; max-width: 75ch }
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--primary); color: var(--primary-fg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
+</style>
+</head>
+<body>
+
+<div class="mockbar" role="region" aria-label="Mock controls">
+  <div class="inner">
+    <strong>Mock · Milestone 28 “Migrate from Ancestry”</strong>
+    <label><input type="checkbox" id="tags" checked> Show issue numbers</label>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="steps" role="tablist" id="tabs">
+    <button role="tab" data-tab="guide" aria-selected="true"><span class="n">STEP 1</span><b>Read the guide</b><span>What to export, what won’t come</span></button>
+    <button role="tab" data-tab="import" aria-selected="false"><span class="n">STEP 2</span><b>Import report</b><span>After the GEDCOM import</span></button>
+    <button role="tab" data-tab="waiting" aria-selected="false"><span class="n">STEP 3</span><b>Waiting for files</b><span>Photos with no file yet</span></button>
+    <button role="tab" data-tab="attach" aria-selected="false"><span class="n">STEP 4</span><b>Attach files</b><span>Match a folder of downloads</span></button>
+  </div>
+  <div class="callout warn" id="dep-note" hidden><b>Depends on #1568.</b> Steps 3 and 4 show the fullest version (#1579, #1570, #1580). The export-route spike #1568 decides whether bulk matching is built, replaced by a GEDCOM import that takes the photo folder, or dropped in favour of the guide.</div>
+  <div id="view"></div>
+
+  <details class="qs" open>
+    <summary>Things to react to</summary>
+    <ol>
+      <li><b>Try steps 3 and 4.</b> Step 3 shows 530 photos and documents waiting for files. In step 4, press “Use sample download” to match a folder of files, settle the ones it could not match, then go back to step 3 and watch the count fall.</li>
+      <li><b>Steps 3 and 4 wait on #1568.</b> <i>Decided:</i> keep the import fixes (#1581, #1569) and the docs (#1571, #1572); let the #1568 spike decide whether #1570 and #1580 are built as shown, replaced by importing the GEDCOM together with its photo folder, or dropped.</li>
+      <li><b>A guided wizard or separate pages?</b> Here the steps are separate pages tied together by the guide. A one-time “Moving from Ancestry” wizard could walk through them in order instead. Which fits a non-technical relative better?</li>
+      <li><b>Which file to import.</b> The guide says “Ancestry’s GEDCOM, or RootsMagic’s if you used it”. #1568 decides which is better, and needs your Ancestry account and a RootsMagic install.</li>
+      <li><b>Never guessing.</b> A file that matches two photos is never attached on its own; you choose. With hundreds of files, is choosing by hand acceptable, or should there be a “trust filename match” switch?</li>
+    </ol>
+  </details>
+</div>
+
+<script>
+(() => {
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const tag = (...n) => n.map(x => `<span class="tag">#${x}</span>`).join(' ');
+  const TOTAL = 530;
+  const WAITING = [
+    { id: 'm1', t: 'Patrick Doyle — 1851 passenger list', owner: 'Patrick Joseph Doyle', oid: 'f3a1c9d2', size: '1.8 MB', dim: '2480 × 3508', date: '1851', file: null },
+    { id: 'm2', t: 'Patrick Doyle — 1860 census', owner: 'Patrick Joseph Doyle', oid: '9be0a417', size: '2.1 MB', dim: '3300 × 2550', date: '1860', file: null },
+    { id: 'm3', t: 'Mary Ann Flynn — portrait', owner: 'Mary Ann Flynn', oid: '44c8e1b0', size: '640 KB', dim: '1200 × 1600', date: 'about 1880', file: null },
+    { id: 'm4', t: 'Doyle–Flynn marriage record', owner: 'Patrick Doyle & Mary Ann Flynn', oid: 'a07d55e3', size: '1.2 MB', dim: '2000 × 2800', date: '1857', file: null },
+    { id: 'm5', t: 'Thomas Doyle — draft card', owner: 'Thomas Doyle', oid: '1c2f9a88', size: '980 KB', dim: '1700 × 2200', date: '1918', file: null },
+    { id: 'm6', t: 'Census 1870 (page 1)', owner: 'Patrick Joseph Doyle', oid: '7e5b0c13', size: '2.4 MB', dim: '3300 × 2550', date: '1870', file: null },
+    { id: 'm7', t: 'Census 1870 (page 2)', owner: 'Mary Ann Flynn', oid: '7e5b0c14', size: '2.4 MB', dim: '3300 × 2550', date: '1870', file: null },
+    { id: 'm8', t: 'St. Patrick Cemetery headstone', owner: 'Patrick Joseph Doyle', oid: 'd91e2270', size: '3.3 MB', dim: '3024 × 4032', date: '', file: null }
+  ];
+  const state = { tab: 'guide', attachedOther: 118, results: null };
+  const waitingCount = () => TOTAL - state.attachedOther - WAITING.filter(w => w.file).length;
+  function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); }
+
+  const FIDELITY = [
+    ['Record-level source citations (1 SOUR on a person)', 'kept', 'Was dropped silently, 84 of 300 in the sample', 1581],
+    ['_APID (link to the Ancestry record)', 'kept', 'Kept on each citation and written back on export', null],
+    ['_OID, _SIZE, _WDTH, _HGHT on photos', 'kept', 'Used to match files back later', 1569],
+    ['Photo and document files', 'dropped', 'Ancestry’s export contains none. Attach them in step 4.', 1570],
+    ['_MILT and other custom event tags', 'oneway', 'Imported as an event; exported as EVEN with a TYPE', null],
+    ['_TREE, _META (Ancestry tree settings)', 'dropped', 'Ancestry’s own settings; not research', null],
+    ['Map coordinates', 'dropped', 'Ancestry exports none', null],
+    ['Hints, DNA matches, comments', 'dropped', 'Not in the export at all', null]
+  ];
+
+  function guideView() {
+    return `<div class="urlbar">docs/guides/moving-from-ancestry.md</div>
+      <div class="doc"><h1>Moving your tree from Ancestry ${tag(1572)}</h1>
+      <p class="sub">About an hour for a tree of a few thousand people, most of it waiting for downloads.</p>
+      <div class="callout warn"><b>Never give my-family your Ancestry password.</b> my-family never signs in to Ancestry. You download your files there yourself and bring them here.</div>
+      <ol class="big">
+        <li><b>Export your tree as GEDCOM from Ancestry.</b> Trees › Tree settings › Export tree. This file has your people, families, events and sources, but no photos or documents.</li>
+        <li><b>Get your photos and documents.</b> The easiest way is RootsMagic’s TreeShare, which downloads them into a folder. Without it, save the ones you care about from Ancestry by hand. <span class="hint">(The recommended route is settled by #1568.)</span></li>
+        <li><b>Import the GEDCOM here.</b> Import › Choose file. Read the report: it says what came across and what didn’t. → Step 2</li>
+        <li><b>Attach the photo files.</b> Drop the folder (or a zip of it) on Media › Attach files. Files that match exactly are attached; you settle the rest. → Step 4</li>
+        <li><b>Check what is still missing.</b> Media › Waiting for files lists every photo or document that still has no file. → Step 3</li>
+      </ol>
+      <h2>What doesn’t come across ${tag(1571)}</h2>
+      <div class="card scroll"><table class="t"><thead><tr><th>Ancestry item</th><th>Result</th><th>Why</th></tr></thead><tbody>
+        ${FIDELITY.map(([w, r, why, iss]) => `<tr><td>${esc(w)}</td><td><span class="pill ${r}">${r === 'oneway' ? 'kept, changes shape' : r}</span></td><td>${esc(why)} ${iss ? tag(iss) : ''}</td></tr>`).join('')}
+      </tbody></table><p class="hint" style="margin:8px 0 0">A test keeps this table complete: an Ancestry tag missing from it fails the build. The full table has a row for all 25 of Ancestry’s own tags.</p></div></div>`;
+  }
+
+  function importView() {
+    return `<div class="urlbar">/import/result</div><div class="phead"><div><h1>Import finished</h1><div class="sub">ancestry-doyle-tree.ged · 2.4 MB · GEDCOM 5.5.1 from Ancestry</div></div><button class="btn primary" data-goto="waiting">Next: photos waiting for files</button></div>
+      <div class="stats"><div class="stat"><b>3,412</b>people</div><div class="stat"><b>1,188</b>families</div><div class="stat"><b>296</b>sources</div><div class="stat"><b>4,907</b>citations</div><div class="stat"><b>530</b>photos and documents, no files yet</div></div>
+      <div class="card"><h2 style="margin-top:0">What happened</h2><ul style="margin:0;padding-left:18px;display:grid;gap:6px">
+        <li><b>1,231 citations on whole records</b> were kept (sources Ancestry lists on the person rather than on a fact). ${tag(1581)}</li>
+        <li><b>530 photos and documents</b> were created as placeholders with their title, date, Ancestry ID, size and dimensions, so their files can be matched later. Images are filed as photos, not documents. ${tag(1569)}</li>
+        <li><b>12 source links</b> were left out because they sit under tags that can’t hold a source: 9 under <code>1 SEX</code>, 3 under <code>1 _DNA</code>. <a href="#">See the list</a> ${tag(1581)}</li>
+        <li><b>Ancestry tree settings</b> (<code>_TREE</code>, <code>_META</code>) were not imported. <a href="#" data-goto="guide">Why?</a> ${tag(1571)}</li>
+      </ul></div>`;
+  }
+
+  function waitingView() {
+    const n = waitingCount(), done = TOTAL - n, pct = Math.round(done / TOTAL * 100);
+    const list = WAITING.filter(w => !w.file);
+    return `<div class="urlbar">/media/waiting</div><div class="phead"><div><h1>Waiting for files ${tag(1579)}</h1><div class="sub">Photos and documents that came over from Ancestry without their file.</div></div><button class="btn primary" data-goto="attach">Attach files</button></div>
+      <div class="card" style="margin-bottom:14px"><b style="font-size:22px;font-variant-numeric:tabular-nums">${n}</b> of ${TOTAL} still waiting<div class="bar"><i style="width:${pct}%"></i></div><span class="hint">${done} attached (${pct}%)</span></div>
+      ${list.length ? `<div class="card scroll"><table class="t"><thead><tr><th>Title</th><th>Belongs to</th><th>Ancestry ID</th><th>Size</th><th>Date</th></tr></thead><tbody>
+        ${list.map(w => `<tr><td>${esc(w.t)}</td><td><a href="#">${esc(w.owner)}</a></td><td class="mono">${w.oid}</td><td>${w.size} · ${w.dim}</td><td>${esc(w.date) || '—'}</td></tr>`).join('')}
+        <tr><td colspan="5" class="hint">… and ${n - list.length} more</td></tr></tbody></table></div>` : '<div class="card">Nothing is waiting. Every photo has its file.</div>'}
+      <p class="hint">Viewers don’t see private photos or photos of private people in this list.</p>`;
+  }
+
+  function sampleResults() {
+    const r = [
+      { f: 'f3a1c9d2.jpg', s: 'attached', to: 'm1', how: 'Ancestry ID in the filename' },
+      { f: '9be0a417.jpg', s: 'attached', to: 'm2', how: 'Ancestry ID in the filename' },
+      { f: 'Mary Ann portrait.jpg', s: 'attached', to: 'm3', how: 'size and dimensions match' },
+      { f: '1870_census_lowell.jpg', s: 'ambiguous', cands: ['m6', 'm7'], how: 'same size and dimensions as 2 photos' },
+      { f: 'IMG_4410.jpg', s: 'unmatched', how: 'no Ancestry ID, size or name matched' },
+      { f: 'notes.docx', s: 'rejected', how: 'not an image or PDF' },
+      { f: '../../etc/passwd', s: 'rejected', how: 'path removed; read as “passwd”, not an image' }
+    ];
+    r.filter(x => x.s === 'attached').forEach(x => { const w = WAITING.find(w => w.id === x.to); if (w.file) x.s = 'already'; else w.file = x.f; });
+    return r;
+  }
+  function attachView() {
+    const r = state.results;
+    const w = id => WAITING.find(x => x.id === id);
+    const rows = r ? r.map((x, i) => `<tr><td class="mono">${esc(x.f)}</td><td><span class="pill ${x.s}">${x.s === 'already' ? 'already attached' : x.s}</span></td><td>${
+      x.s === 'attached' || x.s === 'already' ? `→ ${esc(w(x.to).t)} <span class="hint">· ${esc(x.how)}</span>`
+      : x.s === 'ambiguous' ? `<label class="hint">${esc(x.how)}. Which one? <select class="pick" data-res="${i}"><option value="">Choose…</option>${x.cands.map(c => `<option value="${c}">${esc(w(c).t)} (${esc(w(c).owner)})</option>`).join('')}</select></label>`
+      : x.s === 'unmatched' ? `<label class="hint">${esc(x.how)}. Attach to <select class="pick" data-res="${i}"><option value="">Pick from the waiting list…</option>${WAITING.filter(y => !y.file).map(y => `<option value="${y.id}">${esc(y.t)}</option>`).join('')}</select></label>`
+      : `<span class="hint">${esc(x.how)}</span>`}</td></tr>`).join('') : '';
+    const counts = r ? ['attached', 'ambiguous', 'unmatched', 'rejected', 'already'].map(k => [k, r.filter(x => x.s === k).length]).filter(([, n]) => n) : [];
+    return `<div class="urlbar">/media/attach</div><div class="phead"><div><h1>Attach files ${tag(1580, 1570)}</h1><div class="sub">Drop the folder of photos you downloaded. Each file is matched to the photo it belongs to.</div></div><a href="#" data-goto="waiting">Waiting for files (${waitingCount()})</a></div>
+      <div class="drop"><b>Drop a zip or files here</b><span class="hint">Up to 500 files or 2 GB per batch. Matching order: Ancestry ID, then size with dimensions, then filename.</span>
+        <button class="btn primary" data-act="sample">Use sample download (7 files)</button></div>
+      ${r ? `<h2>Results</h2><p class="hint" style="margin-top:0">${counts.map(([k, n]) => `${n} ${k === 'already' ? 'already attached' : k}`).join(' · ')}. Nothing was attached by guesswork.</p>
+        <div class="card scroll"><table class="t"><thead><tr><th>File</th><th>Result</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+        <p class="hint">Send the same folder again and matched files show as “already attached”; nothing is attached twice.</p>` : ''}`;
+  }
+
+  function render() {
+    document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
+    document.getElementById('dep-note').hidden = !(state.tab === 'waiting' || state.tab === 'attach');
+    document.getElementById('view').innerHTML = { guide: guideView, import: importView, waiting: waitingView, attach: attachView }[state.tab]();
+  }
+  document.addEventListener('click', ev => {
+    const g = ev.target.closest('[data-goto]'); if (g) { ev.preventDefault(); state.tab = g.dataset.goto; render(); window.scrollTo(0, 0); return; }
+    const t = ev.target.closest('button'); if (!t) return;
+    if (t.dataset.tab) { state.tab = t.dataset.tab; render(); return; }
+    if (t.dataset.act === 'sample') { state.results = sampleResults(); const a = state.results.filter(x => x.s === 'attached').length; toast(a ? `Attached ${a} files` : 'Nothing new to attach'); render(); }
+  });
+  document.addEventListener('change', ev => {
+    const t = ev.target;
+    if (t.dataset.res && t.value) { const x = state.results[+t.dataset.res]; const w = WAITING.find(y => y.id === t.value); w.file = x.f; x.s = 'attached'; x.to = t.value; x.how = 'chosen by you'; toast(`Attached to ${w.t}`); render(); }
+    if (t.id === 'tags') document.body.classList.toggle('show-tags', t.checked);
+  });
+  document.body.classList.add('show-tags');
+  render();
+})();
+</script>
+</body>
+</html>
