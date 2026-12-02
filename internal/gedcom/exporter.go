@@ -1016,7 +1016,9 @@ func (cw *countingWriter) Write(p []byte) (n int, err error) {
 // publisher, place and date together, so an entered publish date is appended
 // to the publisher ("Government Printing Office, 1901"), or stands alone when
 // there is no publisher (#1703). A publisher that already ends with the date
-// (e.g. imported "London, 1900") is written as is, so the date is not doubled.
+// as its own comma-separated part (e.g. imported "London, 1900"), or that is
+// the date, compared without regard to case, is written as is, so the date is
+// not doubled; "Suite 1901" does not end with the date 1901 (#1716).
 // The fold is one-way: import keeps the whole PUBL text as the publisher and
 // does not split a date back out (parseSource), so a re-imported source has
 // the date only as publisher text, not as a publish date. A DATE written under
@@ -1024,13 +1026,21 @@ func (cw *countingWriter) Write(p []byte) (n int, err error) {
 // folded into the publisher as "Place: Publisher" (publisherWithPlace, #1860).
 func publicationText(publisher, publishDate string) string {
 	switch {
-	case publishDate == "", strings.HasSuffix(publisher, publishDate):
+	case publishDate == "", publisherEndsWithDate(publisher, publishDate):
 		return publisher
 	case publisher == "":
 		return publishDate
 	default:
 		return publisher + ", " + publishDate
 	}
+}
+
+// publisherEndsWithDate reports whether publisher is publishDate or ends with
+// it as a comma-separated part, ignoring case ("London, abt 1900" ends with
+// "ABT 1900"). A date inside the last part ("Suite 1901") does not count.
+func publisherEndsWithDate(publisher, publishDate string) bool {
+	p, d := strings.ToLower(publisher), strings.ToLower(publishDate)
+	return p == d || strings.HasSuffix(p, ", "+d)
 }
 
 // toGedcomSource converts a repository SourceReadModel to a gedcom.Source entity.
