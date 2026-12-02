@@ -511,6 +511,10 @@ func (h *Handler) importSource(ctx context.Context, s gedcom.SourceData) error {
 		GedcomXref:     s.GedcomXref,
 		Version:        1,
 	}
+	if s.PublishDate != "" {
+		pd := domain.ParseGenDate(s.PublishDate)
+		source.PublishDate = &pd
+	}
 
 	// Create event
 	event := domain.NewSourceCreated(source)

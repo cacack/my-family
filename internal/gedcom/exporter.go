@@ -1019,7 +1019,9 @@ func (cw *countingWriter) Write(p []byte) (n int, err error) {
 // (e.g. imported "London, 1900") is written as is, so the date is not doubled.
 // The fold is one-way: import keeps the whole PUBL text as the publisher and
 // does not split a date back out (parseSource), so a re-imported source has
-// the date only as publisher text, not as a publish date.
+// the date only as publisher text, not as a publish date. A DATE written under
+// PUBL (as Ancestry does) is imported as the publish date, and a PLAC there is
+// folded into the publisher as "Place: Publisher" (publisherWithPlace, #1860).
 func publicationText(publisher, publishDate string) string {
 	switch {
 	case publishDate == "", strings.HasSuffix(publisher, publishDate):
