@@ -357,6 +357,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listPersonMedia | GET /persons/{id}/media | Media metadata | RM | a | Protected → empty; private media dropped |
 | listAssociationsForPerson | GET /persons/{id}/associations | Associations | RM | a | Protected → empty; drop when the other end is protected |
 | listLDSOrdinancesForPerson | GET /persons/{id}/lds-ordinances | LDS ordinances | RM | a | Protected → empty |
+| getPersonLifeEvents | GET /persons/{id}/life-events | Life events | RM | a | Protected → empty |
 | getPersonQuality | GET /quality/persons/{id} | Completeness score | RM | a | Protected or private → 404 |
 | getPersonHistory | GET /persons/{id}/history | Change entries | EL | b | Protected → empty; private → hidden. Anonymous: refused (sign-in required) |
 | getPersonRestorePoints | GET /persons/{id}/restore-points | Restore points | EL (+RM existence) | b | Protected → empty; private → hidden. Anonymous: refused (sign-in required) |
@@ -370,6 +371,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | getFamilyGroupSheet | GET /families/{id}/group-sheet | Group sheet with members' events and sources | RM | a | Protected members as placeholders with no events or sources |
 | listFamilyMedia | GET /families/{id}/media | Media metadata | RM | a | Private → 404; protected partner → empty; private media dropped |
 | listLDSOrdinancesForFamily | GET /families/{id}/lds-ordinances | LDS ordinances | RM | a | Hidden when a partner is protected |
+| getFamilyLifeEvents | GET /families/{id}/life-events | Life events | RM | a | Private → 404; protected partner → empty |
 | getFamilyHistory | GET /families/{id}/history | Change entries | EL | b | Hidden when private or a partner is protected. Anonymous: refused (sign-in required) |
 | getFamilyRestorePoints | GET /families/{id}/restore-points | Restore points | EL (+RM existence) | b | As getFamilyHistory. Anonymous: refused (sign-in required) |
 

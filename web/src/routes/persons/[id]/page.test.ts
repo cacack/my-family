@@ -28,6 +28,7 @@ const {
 	deletePerson,
 	getPersonNames,
 	updatePersonName,
+	getPersonLifeEvents,
 	getHomePerson,
 	geocodePlace,
 	pageState
@@ -44,6 +45,7 @@ const {
 	deletePerson: vi.fn(),
 	getPersonNames: vi.fn(async () => ({ items: [] as apiModule.PersonName[], total: 0 })),
 	updatePersonName: vi.fn(),
+	getPersonLifeEvents: vi.fn(async () => ({ items: [] as apiModule.LifeEvent[], total: 0 })),
 	getHomePerson: vi.fn(),
 	geocodePlace: vi.fn(),
 	// The history state a navigation left, e.g. a create's converted dates.
@@ -81,6 +83,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		deletePerson,
 		getPersonNames,
 		updatePersonName,
+		getPersonLifeEvents,
 		getHomePerson,
 		geocodePlace,
 		// These two answer with a bare array rather than a wrapper object.
@@ -164,6 +167,39 @@ describe('Person detail brick-wall controls', () => {
 		expect(screen.queryByRole('button', { name: /Resolve Brick Wall/ })).toBeNull();
 		expect(screen.getByText(/recorded on the mainline only/)).toBeDefined();
 		expect(resolvePersonBrickWall).not.toHaveBeenCalled();
+	});
+});
+
+describe('Person detail birth and death notes (#1718)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+	});
+
+	/** The Birth or Death section's fields, as "label: value" lines. */
+	async function sectionFields(title: string) {
+		const section = (await screen.findByRole('heading', { name: title, level: 2 })).closest('section')!;
+		return Array.from(section.querySelectorAll('dt')).map(
+			(dt) => `${dt.textContent?.trim()}: ${dt.nextElementSibling?.textContent?.trim()}`
+		);
+	}
+
+	it('shows the notes in the Birth and Death sections', async () => {
+		getPerson.mockResolvedValue(
+			person({ birth_notes: 'No baptism found.\nAge 13 in 1851.', death_notes: 'Drowned' })
+		);
+		render(Page);
+
+		expect(await sectionFields('Birth')).toContain('Notes: No baptism found.\nAge 13 in 1851.');
+		expect(await sectionFields('Death')).toContain('Notes: Drowned');
+	});
+
+	it('leaves out the Notes row when there are none', async () => {
+		getPerson.mockResolvedValue(person({ death_notes: 'Drowned' }));
+		render(Page);
+
+		expect((await sectionFields('Birth')).some((field) => field.startsWith('Notes:'))).toBe(false);
+		expect(await sectionFields('Death')).toContain('Notes: Drowned');
 	});
 });
 
@@ -353,6 +389,7 @@ describe('Person detail placeholder (#1466)', () => {
 			}
 			expect(getPersonHistory).not.toHaveBeenCalled();
 			expect(listPersonMedia).not.toHaveBeenCalled();
+			expect(getPersonLifeEvents).not.toHaveBeenCalled();
 		});
 	}
 });
@@ -433,6 +470,19 @@ describe('Person detail edit form', () => {
 		const body = await save();
 
 		expect(body).toMatchObject({ birth_place: '', notes: '', given_name: 'Ada', surname: 'Lovelace' });
+	});
+
+	it('edits the birth and death notes, sending a cleared one as an empty string (#1718)', async () => {
+		getPerson.mockResolvedValue(person({ birth_notes: 'No baptism found.', death_notes: 'Drowned' }));
+		await openEdit();
+
+		expect((screen.getByLabelText('Birth Notes') as HTMLTextAreaElement).value).toBe('No baptism found.');
+		expect((screen.getByLabelText('Death Notes') as HTMLTextAreaElement).value).toBe('Drowned');
+		await fireEvent.input(screen.getByLabelText('Birth Notes'), { target: { value: 'Born at sea' } });
+		await fireEvent.input(screen.getByLabelText('Death Notes'), { target: { value: '' } });
+		const body = await save();
+
+		expect(body).toMatchObject({ birth_notes: 'Born at sea', death_notes: '' });
 	});
 
 	/** The latitude and longitude inputs under a place (#1033). */
@@ -1257,5 +1307,57 @@ describe('Person detail name edits', () => {
 			expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Augusta Ada Lovelace')
 		);
 		expect(getPerson).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('Person detail life events (#1621)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+		getPerson.mockResolvedValue(person({ death_date: { raw: '14 MAR 1901', year: 1901 }, death_place: 'Lowell' }));
+	});
+
+	// An import keeps a record death's cause, age and address on a dateless
+	// row (#1455), which belongs on the Death section, not in the list.
+	it("lists the person's life events and shows the record death's detail on Death", async () => {
+		const event = { owner_type: 'person', owner_id: PERSON_ID, is_negated: false, version: 1 } as const;
+		getPersonLifeEvents.mockResolvedValue({
+			items: [
+				{ ...event, id: 'burial', fact_type: 'person_burial', place: 'St. Patrick Cemetery' },
+				{ ...event, id: 'detail', fact_type: 'person_death', cause: 'Drowned', age: '63y', holds_record_detail: true }
+			],
+			total: 2
+		});
+		render(Page);
+
+		expect(await screen.findByRole('heading', { name: /^Life events/ })).toBeDefined();
+		expect(await screen.findByText('St. Patrick Cemetery')).toBeDefined();
+		const death = screen.getByRole('heading', { name: 'Death' }).closest('section')!;
+		expect(within(death).getByText('Drowned')).toBeDefined();
+		expect(within(death).getByText('63y')).toBeDefined();
+		expect(within(death).queryByText('Address')).toBeNull();
+		expect(getPersonLifeEvents).toHaveBeenCalledWith(PERSON_ID);
+	});
+});
+
+describe('Person detail life timeline (#1031)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+		getPerson.mockResolvedValue(person({ death_date: { raw: '14 MAR 1901', year: 1901 }, death_place: 'Lowell' }));
+	});
+
+	it("puts the page's loaded life events on the timeline beside the record death", async () => {
+		const event = { owner_type: 'person', owner_id: PERSON_ID, is_negated: false, version: 1 } as const;
+		getPersonLifeEvents.mockResolvedValue({
+			items: [{ ...event, id: 'burial', fact_type: 'person_burial', date: { raw: '1901', year: 1901 }, place: 'St. Patrick Cemetery' }],
+			total: 1
+		});
+		render(Page);
+
+		const timeline = await screen.findByRole('list', { name: 'Life timeline' });
+		await waitFor(() =>
+			expect(within(timeline).getAllByRole('listitem').map((li) => li.querySelector('strong')?.textContent)).toEqual(['Death', 'Burial'])
+		);
 	});
 });

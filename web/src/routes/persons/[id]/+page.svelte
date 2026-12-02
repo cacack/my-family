@@ -3,7 +3,7 @@
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { api, clearedNameError, isVersionConflict, recordLoadError, type LoadFailure, type PersonDetail, type ChangeHistoryResponse, type Media, type ResearchStatus, type LivingOverride, type RollbackResponse, formatGenDate, formatPersonName, type Gender } from '#lib/api/client.js';
+	import { api, clearedNameError, isVersionConflict, recordLoadError, type LoadFailure, type PersonDetail, type ChangeHistoryResponse, type Media, type ResearchStatus, type LivingOverride, type RollbackResponse, type LifeEvent, formatGenDate, formatPersonName, type Gender } from '#lib/api/client.js';
 	import ChangeHistory from '#lib/components/ChangeHistory.svelte';
 	import RestorePointBrowser from '#lib/components/RestorePointBrowser.svelte';
 	import RollbackConfirmDialog from '#lib/components/RollbackConfirmDialog.svelte';
@@ -12,6 +12,9 @@
 	import CitationSection from '#lib/components/CitationSection.svelte';
 	import EvidencePanel from '#lib/components/EvidencePanel.svelte';
 	import NameSection from '#lib/components/NameSection.svelte';
+	import LifeEventSection from '#lib/components/LifeEventSection.svelte';
+	import PersonTimeline from '#lib/components/PersonTimeline.svelte';
+	import PersonPlaces from '#lib/components/PersonPlaces.svelte';
 	import UncertaintyBadge from '#lib/components/UncertaintyBadge.svelte';
 	import PrivacyBadges from '#lib/components/PrivacyBadges.svelte';
 	import PrivacyFields from '#lib/components/PrivacyFields.svelte';
@@ -49,6 +52,8 @@
 	} from '#lib/utils/dateInput.js';
 	import { coordinateChange, coordinatePairError, toDecimalDegrees, type CoordinateError } from '#lib/utils/coordinates.js';
 	import { pickedOrigin, type CoordinatePick } from '#lib/utils/geocode.js';
+	import { formatAddress, recordDetail } from '#lib/utils/lifeEvents.js';
+	import type { InfoField } from '#lib/components/InfoSection.svelte';
 	
 	const DATE_FIELDS = ['birth_date', 'death_date'] as const;
 	type DateField = (typeof DATE_FIELDS)[number];
@@ -105,6 +110,23 @@
 			? `${formatPersonName(person)} is a partner or child in a family. Remove them from their families first.`
 			: null
 	);
+	// The person's life event rows, for the timeline (#1031) and for the rows
+	// holding the record birth's and death's own detail (cause, age, address),
+	// shown on that record rather than as events (#1455).
+	let lifeEvents: LifeEvent[] = $state([]);
+	function detailFields(factType: 'person_birth' | 'person_death'): InfoField[] {
+		const detail = recordDetail(lifeEvents, factType);
+		if (!detail) return [];
+		return [
+			{ label: 'Cause', value: detail.cause },
+			{ label: 'Age', value: detail.age },
+			{ label: 'Address', value: formatAddress(detail.address) }
+		].filter((field) => field.value);
+	}
+	// The record birth's or death's notes (#1718), shown only when there are some.
+	function notesField(notes: string | undefined): InfoField[] {
+		return notes ? [{ label: 'Notes', value: notes }] : [];
+	}
 	let historyExpanded = $state(false);
 	let historyTab: 'history' | 'restore' = $state('history');
 	let historyCount: number | null = $state(null);
@@ -153,6 +175,8 @@
 		death_place: '',
 		death_place_latitude: '',
 		death_place_longitude: '',
+		birth_notes: '',
+		death_notes: '',
 		notes: '',
 		research_status: 'unknown' as ResearchStatus,
 		private: false,
@@ -334,6 +358,8 @@
 			death_place: saved.death_place || '',
 			death_place_latitude: toDecimalDegrees(saved.death_place_latitude, 'latitude'),
 			death_place_longitude: toDecimalDegrees(saved.death_place_longitude, 'longitude'),
+			birth_notes: saved.birth_notes || '',
+			death_notes: saved.death_notes || '',
 			notes: saved.notes || '',
 			research_status: saved.research_status || 'unknown',
 			private: saved.private === true,
@@ -361,10 +387,12 @@
 		{ key: 'birth_place', label: 'Birth Place' },
 		{ key: 'birth_place_latitude', label: 'Birth Place latitude' },
 		{ key: 'birth_place_longitude', label: 'Birth Place longitude' },
+		{ key: 'birth_notes', label: 'Birth Notes' },
 		{ key: 'death_date', label: 'Death Date' },
 		{ key: 'death_place', label: 'Death Place' },
 		{ key: 'death_place_latitude', label: 'Death Place latitude' },
 		{ key: 'death_place_longitude', label: 'Death Place longitude' },
+		{ key: 'death_notes', label: 'Death Notes' },
 		{ key: 'notes', label: 'Notes' },
 		{ key: 'private', label: 'Private', format: (value) => (value ? 'Yes' : 'No') },
 		{ key: 'living_override', label: 'Living status', format: (value) => optionLabel(LIVING_OVERRIDE_OPTIONS, String(value)) }
@@ -459,6 +487,8 @@
 				death_place: formData.death_place,
 				...coordinatesUpdate(person, 'birth_place'),
 				...coordinatesUpdate(person, 'death_place'),
+				birth_notes: formData.birth_notes,
+				death_notes: formData.death_notes,
 				notes: formData.notes,
 				// Sent only when changed, so saving a person with no status
 				// recorded doesn't set one: both read as "Not assessed".
@@ -515,6 +545,7 @@
 		if (id) {
 			// A create that stored a date in another form says so here (#996).
 			savedAs = page.state.savedAs ?? {};
+			lifeEvents = [];
 			loadPerson(id);
 		}
 	});
@@ -666,6 +697,13 @@
 				</FormRow>
 
 				<FormRow>
+					<label>
+						Birth Notes
+						<textarea bind:value={formData.birth_notes} rows="2"></textarea>
+					</label>
+				</FormRow>
+
+				<FormRow>
 					<div class="date-field">
 						<label>
 							Death Date
@@ -694,6 +732,13 @@
 							placePair={formData.death_place === (person.death_place || '') ? person.death_place_resolved : undefined}
 						/>
 					</div>
+				</FormRow>
+
+				<FormRow>
+					<label>
+						Death Notes
+						<textarea bind:value={formData.death_notes} rows="2"></textarea>
+					</label>
 				</FormRow>
 
 				<label>
@@ -769,7 +814,9 @@
 									value: formatGenDate(person.birth_date),
 									note: savedAsText(savedAs.birth_date)
 								},
-								{ label: 'Place', value: person.birth_place }
+								{ label: 'Place', value: person.birth_place },
+								...detailFields('person_birth'),
+								...notesField(person.birth_notes)
 							]}
 						/>
 
@@ -781,10 +828,18 @@
 									value: formatGenDate(person.death_date),
 									note: savedAsText(savedAs.death_date)
 								},
-								{ label: 'Place', value: person.death_place }
+								{ label: 'Place', value: person.death_place },
+								...detailFields('person_death'),
+								...notesField(person.death_notes)
 							]}
 						/>
 					</div>
+
+					<LifeEventSection personId={person.id} onLoaded={(events) => (lifeEvents = events)} />
+
+					<PersonTimeline {person} {lifeEvents} />
+
+					<PersonPlaces {person} {lifeEvents} />
 
 					<!-- Guard here (in addition to ExternalLinks' own empty check) so the
 					     "External links" heading is suppressed when there are none. -->

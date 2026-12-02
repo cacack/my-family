@@ -5,6 +5,7 @@
  * converted date was saved as (#996).
  */
 import { expect, test } from "@playwright/test";
+import { recordSection } from "./person-page";
 import { API_BASE } from "./seed";
 
 let personId = "";
@@ -37,7 +38,7 @@ test("an English date is saved as GEDCOM, and an unreadable one is kept as text"
     "is not a recognized date",
   );
   await page.getByRole("button", { name: "Keep as text" }).click();
-  await expect(page.getByText("(spring 1900)")).toBeVisible();
+  await expect(recordSection(page, "Death").getByText("(spring 1900)")).toBeVisible();
 
   const person = await (
     await request.get(`${API_BASE}/persons/${personId}`)
@@ -66,7 +67,7 @@ test("the create form keeps an unreadable date as text and says what a converted
   await expect(
     page.getByText("Saved as ABT 1850 from “about 1850”"),
   ).toBeVisible();
-  await expect(page.getByText("(spring 1900)")).toBeVisible();
+  await expect(recordSection(page, "Death").getByText("(spring 1900)")).toBeVisible();
 
   const id = page.url().split("/").pop();
   const person = await (await request.get(`${API_BASE}/persons/${id}`)).json();

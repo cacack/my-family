@@ -881,7 +881,7 @@ func ptrValue(p *string) string {
 }
 
 // TestRebuildReadModel_KeepsCoordinatesSetByUpdate covers coordinates set on a
-// person and a family by an update (#1604): the log carries them, so the
+// person, a family (#1604) and a life event (#1360) by an update: the log carries them, so the
 // replay restores them on main and on the branch that wrote them, and nothing
 // is backfilled.
 func TestRebuildReadModel_KeepsCoordinatesSetByUpdate(t *testing.T) {
@@ -896,6 +896,11 @@ func TestRebuildReadModel_KeepsCoordinatesSetByUpdate(t *testing.T) {
 	updated, err := h.UpdatePerson(ctx, command.UpdatePersonInput{ID: person.ID, Version: person.Version, BirthPlaceCoordinates: coords("N42.3601", "W71.0589")})
 	mustRebuildSetup(t, err)
 	_, err = h.UpdateFamily(ctx, command.UpdateFamilyInput{ID: family.ID, Version: family.Version, MarriagePlaceCoordinates: coords("N39.7817", "W89.6501")})
+	mustRebuildSetup(t, err)
+	burial, err := h.CreateLifeEvent(ctx, command.CreateLifeEventInput{PersonID: &person.ID, FactType: domain.FactPersonBurial, Place: "Sydney"})
+	mustRebuildSetup(t, err)
+	_, err = h.UpdateLifeEvent(ctx, command.UpdateLifeEventInput{ID: burial.ID, Version: burial.Version,
+		PlaceLatitude: command.Set("S33.8688"), PlaceLongitude: command.Set("E151.2093")})
 	mustRebuildSetup(t, err)
 	branch, err := h.CreateBranch(ctx, "placing", "")
 	mustRebuildSetup(t, err)
@@ -916,6 +921,10 @@ func TestRebuildReadModel_KeepsCoordinatesSetByUpdate(t *testing.T) {
 	f, _ := s.read.GetFamily(ctx, domain.MainBranchID, family.ID)
 	if f == nil || ptrValue(f.MarriagePlaceLat) != "N39.7817" || ptrValue(f.MarriagePlaceLong) != "W89.6501" {
 		t.Errorf("family after rebuild = %+v, want its marriage coordinates", f)
+	}
+	e, _ := s.read.GetEvent(ctx, domain.MainBranchID, burial.ID)
+	if e == nil || ptrValue(e.PlaceLat) != "S33.8688" || ptrValue(e.PlaceLong) != "E151.2093" {
+		t.Errorf("life event after rebuild = %+v, want its coordinates", e)
 	}
 	b, _ := s.read.GetPerson(ctx, domain.BranchID(branch.ID), person.ID)
 	if b == nil || ptrValue(b.BirthPlaceLat) != "N42.3601" || ptrValue(b.DeathPlaceLat) != "S33.8688" || ptrValue(b.DeathPlaceLong) != "E151.2093" {

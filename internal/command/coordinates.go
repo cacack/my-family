@@ -35,10 +35,18 @@ type CoordinatesPatch struct {
 }
 
 // coordinateNames name one pair's API fields, which errors report, and its
-// change keys.
+// change keys. A pair stored without an origin has no origin field or key.
 type coordinateNames struct {
 	place, lat, long, origin   string // API fields: the place's text and the pair's
 	latKey, longKey, originKey string // change keys
+}
+
+// lifeEventPlaceNames name a life event's pair (#1360): the API fields
+// place_latitude and place_longitude and the change keys place_lat and
+// place_long, the created event's JSON names. A life event stores no origin.
+var lifeEventPlaceNames = coordinateNames{
+	place: "place", lat: "place_latitude", long: "place_longitude",
+	latKey: "place_lat", longKey: "place_long",
 }
 
 // eventPlaceNames are the names of the pair beside an event's place text
@@ -148,11 +156,16 @@ func (c placeCoordinates) equal(o placeCoordinates) bool {
 // kept: only clearing the name clears it. A text that names no place
 // (repository.PlaceKey is "") counts as no name.
 func recordCoordinates(changes map[string]any, prefix, before, place string, input CoordinatesPatch, current placeCoordinates) error {
+	return recordPlaceCoordinates(changes, eventPlaceNames(prefix), before, place, input, current)
+}
+
+// recordPlaceCoordinates is recordCoordinates for the pair named by n.
+func recordPlaceCoordinates(changes map[string]any, n coordinateNames, before, place string, input CoordinatesPatch, current placeCoordinates) error {
 	cleared := repository.PlaceKey(before) != "" && repository.PlaceKey(place) == ""
 	if cleared && input.Latitude.Omitted() && input.Longitude.Omitted() && input.Origin == nil {
 		input.Latitude, input.Longitude = Clear[string](), Clear[string]()
 	}
-	return recordPair(changes, eventPlaceNames(prefix), place, input, current)
+	return recordPair(changes, n, place, input, current)
 }
 
 // recordPair validates the pair named by n for a place now named place (see
@@ -170,17 +183,22 @@ func recordPair(changes map[string]any, n coordinateNames, place string, input C
 	recordOptionalChange(pair, n.latKey, input.Latitude, current.Lat)
 	recordOptionalChange(pair, n.longKey, input.Longitude, current.Long)
 	if len(pair) == 0 {
-		if input.Origin != nil && *input.Origin != *domain.EffectiveCoordinateOrigin(current.Lat, current.Long, current.Origin) {
+		if n.originKey != "" && input.Origin != nil && *input.Origin != *domain.EffectiveCoordinateOrigin(current.Lat, current.Long, current.Origin) {
 			changes[n.latKey], changes[n.longKey] = *current.Lat, *current.Long
 			changes[n.originKey] = input.Origin.ChangeValue()
 		}
 		return nil
 	}
-	changes[n.latKey], changes[n.longKey], changes[n.originKey] = nil, nil, nil
+	changes[n.latKey], changes[n.longKey] = nil, nil
+	if n.originKey != "" {
+		changes[n.originKey] = nil
+	}
 	if lat, ok := input.Latitude.Value(); ok {
 		long, _ := input.Longitude.Value()
 		changes[n.latKey], changes[n.longKey] = lat, long
-		changes[n.originKey] = statedOrManual(input.Origin).ChangeValue()
+		if n.originKey != "" {
+			changes[n.originKey] = statedOrManual(input.Origin).ChangeValue()
+		}
 	}
 	return nil
 }

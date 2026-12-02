@@ -1982,6 +1982,39 @@ func TestProjector_PersonUpdated_DateClearing(t *testing.T) {
 	}
 }
 
+// TestProjector_PersonUpdated_EventNotes: an update sets the birth and death
+// notes, and a nil change (a rollback's clear) empties them (#1718).
+func TestProjector_PersonUpdated_EventNotes(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+
+	created := domain.NewPersonCreated(domain.NewPerson("John", "Doe"))
+	created.BirthNotes, created.DeathNotes = "Born at sea", "Drowned"
+	if err := projector.Project(ctx, created, 1, domain.MainBranchID); err != nil {
+		t.Fatalf("Project create failed: %v", err)
+	}
+
+	steps := []struct {
+		changes              map[string]any
+		wantBirth, wantDeath string
+	}{
+		{map[string]any{"birth_notes": "Born in Cork"}, "Born in Cork", "Drowned"},
+		{map[string]any{"death_notes": nil}, "Born in Cork", ""},
+		{map[string]any{"birth_notes": ""}, "", ""},
+	}
+	for i, step := range steps {
+		version := int64(i + 2)
+		if err := projector.Project(ctx, domain.NewPersonUpdated(created.PersonID, step.changes), version, domain.MainBranchID); err != nil {
+			t.Fatalf("Project update %d failed: %v", version, err)
+		}
+		rm, _ := readStore.GetPerson(ctx, domain.MainBranchID, created.PersonID)
+		if rm.BirthNotes != step.wantBirth || rm.DeathNotes != step.wantDeath {
+			t.Errorf("after %v: notes = %q, %q; want %q, %q", step.changes, rm.BirthNotes, rm.DeathNotes, step.wantBirth, step.wantDeath)
+		}
+	}
+}
+
 func TestProjector_FamilyUpdated_DateClearing(t *testing.T) {
 	readStore := memory.NewReadModelStore()
 	projector := repository.NewProjector(readStore, nil)

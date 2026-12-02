@@ -49,6 +49,8 @@ func TestReadModelStore_PersonCRUD(t *testing.T) {
 		BirthDateRaw: "1 JAN 1850",
 		BirthPlace:   "Springfield, IL",
 		Notes:        "Test person",
+		BirthNotes:   "Born at sea",
+		DeathNotes:   "Drowned",
 		Version:      1,
 		UpdatedAt:    now,
 	}
@@ -75,6 +77,9 @@ func TestReadModelStore_PersonCRUD(t *testing.T) {
 	}
 	if retrieved.Gender != domain.GenderMale {
 		t.Errorf("expected Gender male, got %s", retrieved.Gender)
+	}
+	if retrieved.BirthNotes != "Born at sea" || retrieved.DeathNotes != "Drowned" {
+		t.Errorf("birth, death notes = %q, %q; want the saved notes (#1718)", retrieved.BirthNotes, retrieved.DeathNotes)
 	}
 
 	// Update person
