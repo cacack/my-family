@@ -23,6 +23,10 @@ func (m *rollbackMockEventStore) Append(ctx context.Context, streamID uuid.UUID,
 	return nil
 }
 
+func (m *rollbackMockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+	return nil
+}
+
 func (m *rollbackMockEventStore) ReadStream(ctx context.Context, streamID uuid.UUID) ([]repository.StoredEvent, error) {
 	if m.readStreamFunc != nil {
 		return m.readStreamFunc(ctx, streamID)

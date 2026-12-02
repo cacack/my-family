@@ -28,17 +28,18 @@ type rivalChildLinkEventStore struct {
 	rival bool
 }
 
-func (s *rivalChildLinkEventStore) Append(ctx context.Context, streamID uuid.UUID, streamType string,
-	events []domain.Event, expectedVersion int64, scope repository.AppendScope,
-) error {
-	if s.rival && !scope.BranchID.IsMain() && len(events) == 1 && events[0].EventType() == "ChildLinkedToFamily" {
-		s.rival = false
-		rival := domain.NewChildLinkedToFamily(domain.NewFamilyChild(streamID, uuid.New(), domain.ChildBiological))
-		if err := s.EventStore.Append(ctx, streamID, streamType, []domain.Event{rival}, expectedVersion, scope); err != nil {
-			return fmt.Errorf("rival append: %w", err)
+// AppendStreams is the path commands append through (ADR-014).
+func (s *rivalChildLinkEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+	for _, a := range appends {
+		if s.rival && !a.Scope.BranchID.IsMain() && len(a.Events) == 1 && a.Events[0].EventType() == "ChildLinkedToFamily" {
+			s.rival = false
+			rival := domain.NewChildLinkedToFamily(domain.NewFamilyChild(a.StreamID, uuid.New(), domain.ChildBiological))
+			if err := s.Append(ctx, a.StreamID, a.StreamType, []domain.Event{rival}, a.ExpectedVersion, a.Scope); err != nil {
+				return fmt.Errorf("rival append: %w", err)
+			}
 		}
 	}
-	return s.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
+	return s.EventStore.AppendStreams(ctx, appends)
 }
 
 // branchChildLinkBackends builds a branch-capable server over each read-model

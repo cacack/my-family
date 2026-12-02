@@ -92,6 +92,38 @@ func BranchSeedVersion(mainVersion int64, scope AppendScope) (int64, error) {
 // explicit MainScope at a call site states intent.
 var MainScope = AppendScope{BranchID: domain.MainBranchID}
 
+// StreamAppend is one stream's share of a multi-stream append (ADR-014): the
+// arguments Append takes for a single stream.
+type StreamAppend struct {
+	StreamID        uuid.UUID
+	StreamType      string
+	Events          []domain.Event
+	ExpectedVersion int64
+	Scope           AppendScope
+}
+
+// ErrDuplicateStreamAppend is returned by AppendStreams when two entries name
+// the same stream on the same branch. Each entry's expected version is checked
+// against the stream as it stood before the call, so a second entry for the
+// same stream has no well-defined check; the caller puts all of a stream's
+// events in one entry instead.
+var ErrDuplicateStreamAppend = errors.New("multi-stream append names the same stream twice")
+
+// CheckStreamAppends rejects an AppendStreams batch that names a (stream,
+// branch) pair twice. It is the one batch rule every EventStore backend
+// applies before writing anything (DB-001).
+func CheckStreamAppends(appends []StreamAppend) error {
+	seen := make(map[[2]uuid.UUID]struct{}, len(appends))
+	for _, a := range appends {
+		key := [2]uuid.UUID{a.StreamID, a.Scope.BranchID.UUID()}
+		if _, dup := seen[key]; dup {
+			return fmt.Errorf("%w: %s", ErrDuplicateStreamAppend, a.StreamID)
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
+}
+
 // EventStore provides append-only storage for domain events.
 type EventStore interface {
 	// Append adds events to a stream with optimistic concurrency control.
@@ -104,6 +136,21 @@ type EventStore interface {
 	// branch append never contends with main, and main never contends with a
 	// branch. Divergence surfaces at merge time, not at write time (ADR-005).
 	Append(ctx context.Context, streamID uuid.UUID, streamType string, events []domain.Event, expectedVersion int64, scope AppendScope) error
+
+	// AppendStreams appends to several streams atomically (ADR-014): every
+	// entry is checked and written in one transaction (one lock in memory),
+	// so either all of the entries' events are stored or none are. Each entry
+	// gets exactly Append's optimistic-concurrency check and branch seeding,
+	// against its stream as it stood before the call; a conflict on any entry
+	// fails the whole call with ErrConcurrencyConflict. Events take positions
+	// in entry order. An entry naming a (stream, branch) pair an earlier entry
+	// named fails the call with ErrDuplicateStreamAppend. Append is
+	// AppendStreams with one entry.
+	//
+	// A wrapper that intercepts writes must override BOTH methods: command
+	// handlers write through AppendStreams, while import, merge, branch,
+	// snapshot and research-log writes still call Append directly.
+	AppendStreams(ctx context.Context, appends []StreamAppend) error
 
 	// ReadStream reads all events for a specific aggregate, across ALL branches.
 	// Branch-scoped writes reuse the same streamID as main (branch is carried on

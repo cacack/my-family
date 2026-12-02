@@ -55,6 +55,18 @@ func NewEventStore(db *sql.DB) (*EventStore, error) {
 
 // Append adds events to a stream with optimistic concurrency control.
 func (s *EventStore) Append(ctx context.Context, streamID uuid.UUID, streamType string, events []domain.Event, expectedVersion int64, scope repository.AppendScope) error {
+	return s.AppendStreams(ctx, []repository.StreamAppend{{
+		StreamID: streamID, StreamType: streamType, Events: events, ExpectedVersion: expectedVersion, Scope: scope,
+	}})
+}
+
+// AppendStreams appends to several streams in one transaction, so a failure on
+// any entry rolls back every entry (ADR-014).
+func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+	if err := repository.CheckStreamAppends(appends); err != nil {
+		return err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -64,9 +76,22 @@ func (s *EventStore) Append(ctx context.Context, streamID uuid.UUID, streamType 
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	for _, a := range appends {
+		if err := appendStream(ctx, tx, a); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+// appendStream checks and writes one entry of an AppendStreams call inside tx.
+func appendStream(ctx context.Context, tx *sql.Tx, a repository.StreamAppend) error {
+	streamID, streamType, events, expectedVersion, scope := a.StreamID, a.StreamType, a.Events, a.ExpectedVersion, a.Scope
+
 	// Get current version for this stream ON THIS BRANCH
 	var currentVersion int64
-	err = tx.QueryRowContext(ctx,
+	err := tx.QueryRowContext(ctx,
 		"SELECT COALESCE(MAX(version), 0) FROM events WHERE stream_id = ? AND branch_id = ?",
 		streamID.String(), scope.BranchID.String(),
 	).Scan(&currentVersion)
@@ -161,7 +186,7 @@ func (s *EventStore) Append(ctx context.Context, streamID uuid.UUID, streamType 
 		}
 	}
 
-	return tx.Commit()
+	return nil
 }
 
 // ReadStream reads all events for a specific aggregate.

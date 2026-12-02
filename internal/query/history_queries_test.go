@@ -28,6 +28,10 @@ func (m *mockEventStore) Append(ctx context.Context, streamID uuid.UUID, streamT
 	return nil
 }
 
+func (m *mockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+	return nil
+}
+
 func (m *mockEventStore) ReadStream(ctx context.Context, streamID uuid.UUID) ([]repository.StoredEvent, error) {
 	return nil, nil
 }
