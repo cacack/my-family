@@ -233,7 +233,7 @@ pre.json { font-family: var(--mono); font-size: 12px; background: var(--soft); b
   function parseDate(raw) {
     let s = (raw || '').trim().toUpperCase().replace(/\s+/g, ' ');
     if (!s) return null;
-    s = s.replace(/^ABOUT /, 'ABT ').replace(/^CIRCA /, 'ABT ').replace(/^C\. ?/, 'ABT ').replace(/^BEFORE /, 'BEF ').replace(/^AFTER /, 'AFT ');
+    s = s.replace(/^ABOUT /, 'ABT ').replace(/^CIRCA /, 'ABT ').replace(/^C\. ?/, 'ABT ').replace(/^BEFORE /, 'BEF ').replace(/^AFTER /, 'AFT ').replace(/^BETWEEN /, 'BET ');
     let m = s.match(/^BET (.+) AND (.+)$/);
     if (m) { const a = parseDate(m[1]), b = parseDate(m[2]); if (!a || !b || a.error || b.error) return { error: 'Write a range as “between 1860 and 1870”.' }; return { gedcom: `BET ${a.gedcom} AND ${b.gedcom}`, year: a.year, month: a.month, day: a.day, qual: 'BET', endYear: b.year }; }
     let qual = null;
@@ -258,6 +258,7 @@ pre.json { font-family: var(--mono); font-size: 12px; background: var(--soft); b
   function qualChip(d) { return d && d.qual ? `<span class="qual">${QWORD[d.qual]}</span>` : ''; }
   function sortKey(d) { return d ? d.year * 400 + ((d.month ?? 6) * 32) + (d.day ?? 16) : Infinity; }
   function parseCoord(s) { if (!s) return null; const m = s.match(/^([NSEW])(\d+(?:\.\d+)?)$/); if (!m) return null; return (m[1] === 'S' || m[1] === 'W' ? -1 : 1) * +m[2]; }
+  const isMapped = e => !!e.place && parseCoord(e.lat) != null && parseCoord(e.lon) != null;
 
   const D = s => parseDate(s);
   const person = {
@@ -325,13 +326,13 @@ pre.json { font-family: var(--mono); font-size: 12px; background: var(--soft); b
   }
 
   function formHtml(e) {
-    const v = e || { fact_type: 'person_residence', type_detail: '', date: null, place: '', lat: '', lon: '', description: '' };
+    const v = state.errors.draft || e || { fact_type: 'person_residence', type_detail: '', date: null, place: '', lat: '', lon: '', description: '' };
     const err = state.errors;
     const opts = Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${k === v.fact_type ? 'selected' : ''}>${l}</option>`).join('');
     return `<form class="le-form" data-id="${e ? e.id : ''}" novalidate>
       <label>Type<select id="f-type" name="fact_type">${opts}</select></label>
       <label>Detail (GEDCOM TYPE)<input id="f-detail" name="type_detail" value="${esc(v.type_detail)}" placeholder="e.g. Military service"></label>
-      <label>Date<input id="f-date" name="date" value="${esc(v.date ? v.date.gedcom : (err.dateRaw ?? ''))}" placeholder="about 1850" aria-invalid="${err.date ? 'true' : 'false'}" aria-describedby="f-date-err">${err.date ? `<span class="err" id="f-date-err">${esc(err.date)}</span>` : '<span class="hint" id="f-date-err">Try “31 Feb 1900” to see a server error</span>'}</label>
+      <label>Date<input id="f-date" name="date" value="${esc(err.draft ? err.draft.date : v.date ? v.date.gedcom : '')}" placeholder="about 1850" aria-invalid="${err.date ? 'true' : 'false'}" aria-describedby="f-date-err">${err.date ? `<span class="err" id="f-date-err">${esc(err.date)}</span>` : '<span class="hint" id="f-date-err">Try “31 Feb 1900” to see a server error</span>'}</label>
       <label class="full">Place<input id="f-place" name="place" value="${esc(v.place)}"></label>
       <label>Latitude<input id="f-lat" name="lat" value="${esc(v.lat)}" placeholder="N42.3601"></label>
       <label>Longitude<input id="f-lon" name="lon" value="${esc(v.lon)}" placeholder="W71.0589"></label>
@@ -358,7 +359,7 @@ pre.json { font-family: var(--mono); font-size: 12px; background: var(--soft); b
       let gap = '';
       if (withGaps && prev && e.date.year - prev.date.year >= 5) gap = `<li class="tl-gap" aria-hidden="true">${e.date.year - prev.date.year} years</li>`;
       prev = e;
-      const mapped = parseCoord(e.lat) != null;
+      const mapped = isMapped(e);
       const ctrl = withControls && can() ? (e.kind === 'life'
         ? `<button class="btn ghost" data-edit="${e.key}">Edit</button><button class="btn ghost" data-del="${e.key}">Delete</button>`
         : `<button class="btn ghost" type="button" title="Opens the ${e.src} form">Edit on ${e.src}</button>`) : '';
@@ -398,8 +399,8 @@ pre.json { font-family: var(--mono); font-size: 12px; background: var(--soft); b
   function mapSection(numbered) {
     const all = allEntries();
     const withPlace = all.filter(e => e.place);
-    const mapped = withPlace.filter(e => parseCoord(e.lat) != null && parseCoord(e.lon) != null);
-    const notMapped = withPlace.filter(e => !(parseCoord(e.lat) != null && parseCoord(e.lon) != null));
+    const mapped = withPlace.filter(isMapped);
+    const notMapped = withPlace.filter(e => !isMapped(e));
     // map numbering: dated first then undated (as #1030 says); in layout B it matches the timeline numbers
     const mapNums = new Map();
     if (numbered) all.forEach(e => mapNums.set(e.key, e.n));
@@ -473,8 +474,16 @@ pre.json { font-family: var(--mono); font-size: 12px; background: var(--soft); b
   }
 
   // ---------- interaction ----------
-  let toastT;
-  function toast(msg) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t); clearTimeout(toastT); toastT = setTimeout(() => t.remove(), 2200); }
+  function toast(msg) { document.querySelectorAll('.toast').forEach(x => x.remove()); const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = msg; document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+
+  // Delete dialog: background is inert and Tab wraps while it is open; focus returns on close.
+  let dlgOpener = null;
+  const modalOpen = () => !!document.getElementById('modal').innerHTML;
+  function closeDialog(focusEl) {
+    document.getElementById('modal').innerHTML = '';
+    document.querySelector('.mockbar').inert = document.querySelector('.wrap').inert = false;
+    (focusEl || dlgOpener)?.focus(); dlgOpener = null;
+  }
 
   document.addEventListener('click', ev => {
     const t = ev.target.closest('button'); if (!t) return;
@@ -488,21 +497,30 @@ pre.json { font-family: var(--mono); font-size: 12px; background: var(--soft); b
       document.getElementById('modal').innerHTML = `<div class="scrim"><div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dlg-t">
         <h2 id="dlg-t">Delete this ${esc(TYPES[e.fact_type].toLowerCase())}?</h2><p>${esc(fmtDate(e.date) || 'Undated')} · ${esc(e.place)}. It stays in the change history.</p>
         <div class="row"><button class="btn" data-dlg="no">Cancel</button><button class="btn danger" data-dlg="yes" data-id="${e.id}">Delete</button></div></div></div>`;
+      dlgOpener = t; document.querySelector('.mockbar').inert = document.querySelector('.wrap').inert = true;
       document.querySelector('[data-dlg="no"]').focus();
     }
     else if (t.dataset.dlg) {
-      if (t.dataset.dlg === 'yes') { events = events.filter(x => x.id !== t.dataset.id); toast('Deleted'); render(); }
-      document.getElementById('modal').innerHTML = '';
+      if (t.dataset.dlg === 'yes') { events = events.filter(x => x.id !== t.dataset.id); toast('Deleted'); render(); closeDialog(document.querySelector('[data-add]') || document.querySelector('[data-del]')); }
+      else closeDialog();
     }
   });
-  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && document.getElementById('modal').innerHTML) document.getElementById('modal').innerHTML = ''; });
+  document.addEventListener('keydown', ev => {
+    if (!modalOpen()) return;
+    if (ev.key === 'Escape') closeDialog();
+    else if (ev.key === 'Tab') {
+      const f = [...document.querySelectorAll('#modal button')], first = f[0], last = f[f.length - 1];
+      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+    }
+  });
 
   document.addEventListener('submit', ev => {
     const f = ev.target.closest('form.le-form'); if (!f) return;
     ev.preventDefault();
     const fd = Object.fromEntries(new FormData(f));
     const date = parseDate(fd.date);
-    if (date && date.error) { state.errors = { date: date.error, dateRaw: fd.date }; render(); return; }
+    if (date && date.error) { state.errors = { date: date.error, draft: fd }; render(); return; }
     const rec = { fact_type: fd.fact_type, type_detail: fd.type_detail.trim() || null, date, place: fd.place.trim(), lat: fd.lat.trim() || null, lon: fd.lon.trim() || null, description: fd.description.trim(), is_negated: false };
     if (f.dataset.id) { const e = events.find(x => x.id === f.dataset.id); Object.assign(e, rec, { version: e.version + 1 }); toast('Saved'); }
     else { events.push({ id: 'le-' + (++seq), version: 1, ...rec }); toast('Added'); }
