@@ -421,6 +421,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		indi.LDSOrdinances = toGedcomIndividualLDSOrdinances(ldsOrdinances, familyXrefs)
 		indi.ExternalIDs = externalIDs.persons[p.ID]
 		indi.RefNumbers, indi.UIDs = toGedcomRefNumbers(p.ReferenceNumbers), p.UIDs
+		indi.Tags = extensionTags(p.GedcomExtensions, "") // written after the typed fields (#1858)
 		indi.ChildInFamilies = childLinks[p.ID]
 		indi.SpouseInFamilies = spouseFamilies[p.ID]
 		// After toGedcomIndividual, which takes the links it writes in place.
@@ -465,6 +466,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		fam := toGedcomFamily(f, personXrefs, sourceXrefs, children, marriageCitations, familyEvents, familyLDSOrdinances, externalIDs.citationAPIDs, placed, exp.readStore, ctx)
 		fam.ExternalIDs = externalIDs.families[f.ID]
 		fam.RefNumbers, fam.UIDs = toGedcomRefNumbers(f.ReferenceNumbers), f.UIDs
+		fam.Tags = extensionTags(f.GedcomExtensions, "") // written after the typed fields (#1858)
 		// After toGedcomFamily, which takes the links it writes in place.
 		fam.Media = append(mediaLinks[f.ID], placed.leftover(f.ID)...)
 		citations := familyCitations(fam)
@@ -1696,6 +1698,7 @@ func toGedcomSourceCitations(citations []repository.CitationReadModel, sourceXre
 		citation.AncestryAPID = citationAPIDs[cit.ID]
 		citation.Media = placed.take(mediaSlot{ownerID: cit.FactOwnerID, citationID: cit.ID})
 		citation.Tags = extensionRestrictionTags(cit.Restriction)
+		setCitationExtensions(citation, cit.GedcomExtensions)
 
 		result = append(result, citation)
 	}
@@ -2082,6 +2085,9 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 	for _, c := range children {
 		if pXref, ok := personXrefs[c.PersonID]; ok {
 			fam.Children = append(fam.Children, pXref)
+			if link, ok := childLinkOf(pXref, c.GedcomExtensions); ok {
+				fam.ChildLinks = append(fam.ChildLinks, link) // the CHIL's _FREL and _MREL (#1858)
+			}
 		}
 	}
 
