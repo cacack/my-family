@@ -79,6 +79,29 @@ func UnmarshalStrings(data []byte, table, column string, id uuid.UUID) []string 
 	return values
 }
 
+// MarshalJSONList serializes a list for a text/JSON column. It returns an
+// empty string for an empty list, so callers store SQL NULL.
+func MarshalJSONList[T any](values []T) string {
+	if len(values) == 0 {
+		return ""
+	}
+	data, err := json.Marshal(values)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+// UnmarshalReferenceNumbers parses a record's REFNs (#1856) from a JSON
+// column, with the same empty/malformed handling as UnmarshalAddress.
+func UnmarshalReferenceNumbers(data []byte, table string, id uuid.UUID) []domain.ReferenceNumber {
+	var values []domain.ReferenceNumber
+	if !unmarshalJSONColumn(data, &values, table, "reference_numbers", id) {
+		return nil
+	}
+	return values
+}
+
 // MarshalCoordinateOrigin serializes a coordinate pair's origin (#1563) for
 // a text/JSON column. It returns an empty string for none, so callers store
 // SQL NULL, which reads as imported.
@@ -144,9 +167,11 @@ type PersonReadModel struct {
 	BrickWallNote       string                   `json:"brick_wall_note,omitempty"`
 	BrickWallSince      *time.Time               `json:"brick_wall_since,omitempty"`
 	BrickWallResolvedAt *time.Time               `json:"brick_wall_resolved_at,omitempty"`
-	Restriction         domain.Restriction       `json:"restriction,omitempty"`     // GEDCOM RESN (ADR-008 §2)
-	LivingOverride      domain.LivingOverride    `json:"living_override,omitempty"` // editor's override of the living rule (ADR-008 §1)
-	GedcomXref          string                   `json:"gedcom_xref,omitempty"`     // xref the person was imported under, kept on export (#1849)
+	Restriction         domain.Restriction       `json:"restriction,omitempty"`       // GEDCOM RESN (ADR-008 §2)
+	LivingOverride      domain.LivingOverride    `json:"living_override,omitempty"`   // editor's override of the living rule (ADR-008 §1)
+	GedcomXref          string                   `json:"gedcom_xref,omitempty"`       // xref the person was imported under, kept on export (#1849)
+	ReferenceNumbers    []domain.ReferenceNumber `json:"reference_numbers,omitempty"` // the record's REFNs (#1856)
+	UIDs                []string                 `json:"uids,omitempty"`              // the record's UIDs (#1856)
 	// DeathEvidence and LivingRefDate are the projected inputs of the living
 	// rule (see SetLivingFacts); LivingFacts assembles them.
 	DeathEvidence bool       `json:"-"`
@@ -189,6 +214,8 @@ type FamilyReadModel struct {
 	Notes               string                   `json:"notes,omitempty"`                 // the FAM record's own NOTEs (#1267)
 	Restriction         domain.Restriction       `json:"restriction,omitempty"`           // GEDCOM RESN (ADR-008 §2)
 	GedcomXref          string                   `json:"gedcom_xref,omitempty"`           // xref the family was imported under, kept on export (#1849)
+	ReferenceNumbers    []domain.ReferenceNumber `json:"reference_numbers,omitempty"`     // the record's REFNs (#1856)
+	UIDs                []string                 `json:"uids,omitempty"`                  // the record's UIDs (#1856)
 	ChildCount          int                      `json:"child_count"`
 	Version             int64                    `json:"version"`
 	UpdatedAt           time.Time                `json:"updated_at"`

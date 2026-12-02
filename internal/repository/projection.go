@@ -386,6 +386,8 @@ func (p *Projector) projectPersonCreated(ctx context.Context, e domain.PersonCre
 		Restriction:      e.Restriction,
 		LivingOverride:   e.LivingOverride,
 		GedcomXref:       e.GedcomXref,
+		ReferenceNumbers: e.ReferenceNumbers,
+		UIDs:             e.UIDs,
 		Version:          version,
 		UpdatedAt:        e.OccurredAt(),
 	}
@@ -569,6 +571,8 @@ func (p *Projector) projectFamilyCreated(ctx context.Context, e domain.FamilyCre
 		Notes:               e.Notes,
 		Restriction:         e.Restriction,
 		GedcomXref:          e.GedcomXref,
+		ReferenceNumbers:    e.ReferenceNumbers,
+		UIDs:                e.UIDs,
 		ChildCount:          0,
 		Version:             version,
 		UpdatedAt:           e.OccurredAt(),

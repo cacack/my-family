@@ -899,6 +899,12 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN gedcom_xref TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN gedcom_xref TEXT`)
 
+	// Keep a person's or family's REFNs and UIDs, as JSON lists (issue #1856).
+	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN reference_numbers TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN uids TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN reference_numbers TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN uids TEXT`)
+
 	// Link an evidence analysis, conflict or proof summary to the life event or
 	// attribute it is about (issue #1304).
 	_, _ = s.db.Exec(`ALTER TABLE evidence_analyses ADD COLUMN fact_id TEXT`)
@@ -1370,7 +1376,7 @@ func (s *ReadModelStore) ListPersons(ctx context.Context, opts repository.ListOp
 			   birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long, birth_place_origin,
 			   death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long, death_place_origin,
 			   notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status, brick_wall_note, brick_wall_since, brick_wall_resolved_at,
-			   restriction, living_override, death_evidence, living_ref_date, gedcom_xref,
+			   restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids,
 			   version, updated_at
 		FROM %s
 		%s
@@ -1507,7 +1513,7 @@ func searchPersonsLikeSQL(opts repository.SearchOptions) (string, []any) {
 			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long, p.birth_place_origin,
 			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long, p.death_place_origin,
 			   p.notes, p.birth_notes, p.death_notes, p.birth_type_detail, p.death_type_detail, p.research_status, p.brick_wall_note, p.brick_wall_since, p.brick_wall_resolved_at,
-			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date, p.gedcom_xref,
+			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date, p.gedcom_xref, p.reference_numbers, p.uids,
 			   p.version, p.updated_at
 		FROM ` + overlay + ` p
 		WHERE (` + containsFoldFunc + `(p.full_name, ?)
@@ -1945,7 +1951,7 @@ func (s *ReadModelStore) searchPersonsFiltersOnly(ctx context.Context, opts repo
 			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long, p.birth_place_origin,
 			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long, p.death_place_origin,
 			   p.notes, p.birth_notes, p.death_notes, p.birth_type_detail, p.death_type_detail, p.research_status, p.brick_wall_note, p.brick_wall_since, p.brick_wall_resolved_at,
-			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date, p.gedcom_xref,
+			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date, p.gedcom_xref, p.reference_numbers, p.uids,
 			   p.version, p.updated_at
 		FROM ` + overlay + ` p`)
 
@@ -2124,10 +2130,10 @@ func (s *ReadModelStore) SavePerson(ctx context.Context, branchID domain.BranchI
 							 birth_place_lat, birth_place_long, birth_place_origin, death_date_raw, death_date_sort, death_place,
 							 death_place_lat, death_place_long, death_place_origin, notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status,
 							 brick_wall_note, brick_wall_since, brick_wall_resolved_at,
-							 restriction, living_override, death_evidence, living_ref_date, gedcom_xref,
+							 restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids,
 							 birth_place_key, death_place_key,
 							 version, updated_at, branch_id, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT(id, branch_id) DO UPDATE SET
 			given_name = excluded.given_name,
 			surname = excluded.surname,
@@ -2158,6 +2164,8 @@ func (s *ReadModelStore) SavePerson(ctx context.Context, branchID domain.BranchI
 			death_evidence = excluded.death_evidence,
 			living_ref_date = excluded.living_ref_date,
 			gedcom_xref = excluded.gedcom_xref,
+			reference_numbers = excluded.reference_numbers,
+			uids = excluded.uids,
 			birth_place_key = excluded.birth_place_key,
 			death_place_key = excluded.death_place_key,
 			version = excluded.version,
@@ -2172,6 +2180,7 @@ func (s *ReadModelStore) SavePerson(ctx context.Context, branchID domain.BranchI
 		string(person.ResearchStatus),
 		person.BrickWallNote, brickWallSince, brickWallResolvedAt,
 		string(person.Restriction), string(person.LivingOverride), person.DeathEvidence, livingRefDate, nullableString(person.GedcomXref),
+		nullableString(repository.MarshalJSONList(person.ReferenceNumbers)), nullableString(repository.MarshalJSONList(person.UIDs)),
 		placeKey(person.BirthPlace), placeKey(person.DeathPlace),
 		person.Version, formatTimestamp(person.UpdatedAt), branchID.String())
 
@@ -2947,9 +2956,9 @@ func (s *ReadModelStore) SaveFamily(ctx context.Context, branchID domain.BranchI
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO families (id, partner1_id, partner2_id,
 							  relationship_type, marriage_date_raw, marriage_date_sort, marriage_place,
-							  marriage_place_lat, marriage_place_long, marriage_place_origin, marriage_notes, marriage_type_detail, notes, restriction, gedcom_xref,
+							  marriage_place_lat, marriage_place_long, marriage_place_origin, marriage_notes, marriage_type_detail, notes, restriction, gedcom_xref, reference_numbers, uids,
 							  marriage_place_key, child_count, version, updated_at, branch_id, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT(id, branch_id) DO UPDATE SET
 			partner1_id = excluded.partner1_id,
 			partner2_id = excluded.partner2_id,
@@ -2965,6 +2974,8 @@ func (s *ReadModelStore) SaveFamily(ctx context.Context, branchID domain.BranchI
 			notes = excluded.notes,
 			restriction = excluded.restriction,
 			gedcom_xref = excluded.gedcom_xref,
+			reference_numbers = excluded.reference_numbers,
+			uids = excluded.uids,
 			marriage_place_key = excluded.marriage_place_key,
 			child_count = excluded.child_count,
 			version = excluded.version,
@@ -2974,6 +2985,7 @@ func (s *ReadModelStore) SaveFamily(ctx context.Context, branchID domain.BranchI
 		partner1ID, partner2ID,
 		string(family.RelationshipType), family.MarriageDateRaw, marriageDateSort, family.MarriagePlace,
 		marriagePlaceLat, marriagePlaceLong, nullableString(repository.MarshalCoordinateOrigin(family.MarriagePlaceOrigin)), family.MarriageNotes, family.MarriageTypeDetail, family.Notes, string(family.Restriction), nullableString(family.GedcomXref),
+		nullableString(repository.MarshalJSONList(family.ReferenceNumbers)), nullableString(repository.MarshalJSONList(family.UIDs)),
 		placeKey(family.MarriagePlace), family.ChildCount, family.Version, formatTimestamp(family.UpdatedAt), branchID.String())
 
 	return err
@@ -3118,7 +3130,7 @@ func (s *ReadModelStore) GetChildrenOfFamily(ctx context.Context, branchID domai
 			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long, p.birth_place_origin,
 			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long, p.death_place_origin,
 			   p.notes, p.birth_notes, p.death_notes, p.birth_type_detail, p.death_type_detail, p.research_status, p.brick_wall_note, p.brick_wall_since, p.brick_wall_resolved_at,
-			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date, p.gedcom_xref,
+			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date, p.gedcom_xref, p.reference_numbers, p.uids,
 			   p.version, p.updated_at
 		FROM ` + personOverlay + ` p
 		JOIN (
@@ -3158,7 +3170,7 @@ func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.B
 	query := `
 		SELECT f.id, f.partner1_id, f.partner2_id,
 			   f.relationship_type, f.marriage_date_raw, f.marriage_date_sort, f.marriage_place,
-			   f.marriage_place_lat, f.marriage_place_long, f.marriage_place_origin, f.marriage_notes, f.marriage_type_detail, f.notes, f.restriction, f.gedcom_xref,
+			   f.marriage_place_lat, f.marriage_place_long, f.marriage_place_origin, f.marriage_notes, f.marriage_type_detail, f.notes, f.restriction, f.gedcom_xref, f.reference_numbers, f.uids,
 			   f.child_count, f.version, f.updated_at
 		FROM ` + familyOverlay + ` f
 		JOIN (
@@ -3388,6 +3400,7 @@ func scanPerson(row rowScanner, extra ...any) (*repository.PersonReadModel, erro
 		brickWallSince, brickWallResolvedAt             sql.NullString
 		restriction, livingOverride, livingRefDate      sql.NullString
 		gedcomXref                                      sql.NullString
+		referenceNumbers, uids                          []byte
 		deathEvidence                                   bool
 		version                                         int64
 		updatedAt                                       string
@@ -3397,7 +3410,7 @@ func scanPerson(row rowScanner, extra ...any) (*repository.PersonReadModel, erro
 		&birthDateRaw, &birthDateSort, &birthPlace, &birthPlaceLat, &birthPlaceLong, &birthPlaceOrigin,
 		&deathDateRaw, &deathDateSort, &deathPlace, &deathPlaceLat, &deathPlaceLong, &deathPlaceOrigin,
 		&notes, &birthNotes, &deathNotes, &birthTypeDetail, &deathTypeDetail, &researchStatus, &brickWallNote, &brickWallSince, &brickWallResolvedAt,
-		&restriction, &livingOverride, &deathEvidence, &livingRefDate, &gedcomXref,
+		&restriction, &livingOverride, &deathEvidence, &livingRefDate, &gedcomXref, &referenceNumbers, &uids,
 		&version, &updatedAt}
 	err := row.Scan(append(dest, extra...)...)
 
@@ -3432,6 +3445,8 @@ func scanPerson(row rowScanner, extra ...any) (*repository.PersonReadModel, erro
 		GedcomXref:      gedcomXref.String,
 		Version:         version,
 	}
+	p.ReferenceNumbers = repository.UnmarshalReferenceNumbers(referenceNumbers, "persons", id)
+	p.UIDs = repository.UnmarshalStrings(uids, "persons", "uids", id)
 
 	// Set coordinate pointers if values are present
 	p.BirthPlaceLat = nonEmptyStringPtr(birthPlaceLat)
@@ -3465,7 +3480,7 @@ func scanFamily(row rowScanner) (*repository.FamilyReadModel, error) {
 		relType, marriageDateRaw, marriageDateSort, marriagePlace sql.NullString
 		marriagePlaceLat, marriagePlaceLong, marriageNotes        sql.NullString
 		marriageTypeDetail, notes, restriction, gedcomXref        sql.NullString
-		marriagePlaceOrigin                                       []byte
+		marriagePlaceOrigin, referenceNumbers, uids               []byte
 		childCount                                                int
 		version                                                   int64
 		updatedAt                                                 string
@@ -3473,7 +3488,7 @@ func scanFamily(row rowScanner) (*repository.FamilyReadModel, error) {
 
 	err := row.Scan(&idStr, &partner1ID, &partner2ID,
 		&relType, &marriageDateRaw, &marriageDateSort, &marriagePlace,
-		&marriagePlaceLat, &marriagePlaceLong, &marriagePlaceOrigin, &marriageNotes, &marriageTypeDetail, &notes, &restriction, &gedcomXref,
+		&marriagePlaceLat, &marriagePlaceLong, &marriagePlaceOrigin, &marriageNotes, &marriageTypeDetail, &notes, &restriction, &gedcomXref, &referenceNumbers, &uids,
 		&childCount, &version, &updatedAt)
 
 	if err == sql.ErrNoRows {
@@ -3497,6 +3512,8 @@ func scanFamily(row rowScanner) (*repository.FamilyReadModel, error) {
 		ChildCount:         childCount,
 		Version:            version,
 	}
+	f.ReferenceNumbers = repository.UnmarshalReferenceNumbers(referenceNumbers, "families", id)
+	f.UIDs = repository.UnmarshalStrings(uids, "families", "uids", id)
 
 	if partner1ID.Valid {
 		p1ID, _ := uuid.Parse(partner1ID.String)
@@ -5298,7 +5315,7 @@ func (s *ReadModelStore) GetPersonsBySurname(ctx context.Context, surname string
 			   birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long, birth_place_origin,
 			   death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long, death_place_origin,
 			   notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status, brick_wall_note, brick_wall_since, brick_wall_resolved_at,
-			   restriction, living_override, death_evidence, living_ref_date, gedcom_xref,
+			   restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids,
 			   version, updated_at
 		FROM `+overlay+`
 		WHERE LOWER(surname) = LOWER(?)
@@ -5754,7 +5771,7 @@ func (s *ReadModelStore) GetPersonsByPlace(ctx context.Context, place uuid.UUID,
 			   birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long, birth_place_origin,
 			   death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long, death_place_origin,
 			   notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status, brick_wall_note, brick_wall_since, brick_wall_resolved_at,
-			   restriction, living_override, death_evidence, living_ref_date, gedcom_xref,
+			   restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids,
 			   version, updated_at
 		FROM `+overlay+`
 		WHERE `+where+`
@@ -5870,7 +5887,7 @@ func (s *ReadModelStore) GetPersonsByCemetery(ctx context.Context, place string,
 			   p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long, p.birth_place_origin,
 			   p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long, p.death_place_origin,
 			   p.notes, p.birth_notes, p.death_notes, p.birth_type_detail, p.death_type_detail, p.research_status, p.brick_wall_note, p.brick_wall_since, p.brick_wall_resolved_at,
-			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date, p.gedcom_xref,
+			   p.restriction, p.living_override, p.death_evidence, p.living_ref_date, p.gedcom_xref, p.reference_numbers, p.uids,
 			   p.version, p.updated_at
 		FROM `+overlay+` p
 		INNER JOIN `+events+` e ON e.owner_id = p.id

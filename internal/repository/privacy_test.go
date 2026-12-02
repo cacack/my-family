@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -106,7 +107,7 @@ func TestPlaceholderPerson_KeepsOnlyIDAndSex(t *testing.T) {
 	}
 	got := PlaceholderPerson(p, Placeholder)
 	want := &PersonReadModel{ID: p.ID, GivenName: "Living", FullName: "Living", Gender: domain.GenderFemale, Version: 3, Visibility: Placeholder}
-	if *got != *want {
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("PlaceholderPerson = %+v, want %+v", got, want)
 	}
 }
