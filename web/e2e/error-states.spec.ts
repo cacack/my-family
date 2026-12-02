@@ -25,6 +25,7 @@ const ROUTES = [
 	`/evidence/proof-summaries/${MISSING}`,
 	`/evidence/research-logs/${MISSING}`,
 	`/ahnentafel/${MISSING}`,
+	`/tree/${MISSING}`,
 	`/pedigree/${MISSING}`,
 	`/descendancy/${MISSING}`,
 	`/quality/merge/${MISSING}/${OTHER}`,

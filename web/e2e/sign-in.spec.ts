@@ -93,8 +93,8 @@ test.describe('with an owner', () => {
 	test('a request after the session is revoked returns to the sign-in page', async ({ page }) => {
 		await page.goto('/');
 		await signIn(page, server.username, server.password);
-		const people = page.getByRole('link', { name: 'People', exact: true }).first();
-		await expect(people).toBeVisible();
+		const families = page.getByRole('link', { name: 'Families', exact: true }).first();
+		await expect(families).toBeVisible();
 
 		// End this browser's session on the server, behind the page's back.
 		const session = await apiRequest.newContext({
@@ -104,7 +104,7 @@ test.describe('with an owner', () => {
 		expect((await session.post('/api/v1/auth/sign-out')).ok()).toBe(true);
 		await session.dispose();
 
-		await people.click();
+		await families.click();
 		await expect(signInHeading(page)).toBeVisible();
 	});
 });

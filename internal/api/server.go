@@ -74,6 +74,7 @@ type Server struct {
 	familyService       *query.FamilyService
 	pedigreeService     *query.PedigreeService
 	descendancyService  *query.DescendancyService
+	treeService         *query.TreeService
 	ahnentafelService   *query.AhnentafelService
 	sourceService       *query.SourceService
 	historyService      *query.HistoryService
@@ -182,6 +183,7 @@ func NewServer(
 	familySvc := query.NewFamilyService(readStore)
 	pedigreeSvc := query.NewPedigreeService(readStore)
 	descendancySvc := query.NewDescendancyService(readStore)
+	treeSvc := query.NewTreeService(readStore)
 	ahnentafelSvc := query.NewAhnentafelService(pedigreeSvc)
 	sourceSvc := query.NewSourceService(readStore)
 	historySvc := query.NewHistoryService(eventStore, readStore)
@@ -204,6 +206,7 @@ func NewServer(
 	server.familyService = familySvc
 	server.pedigreeService = pedigreeSvc
 	server.descendancyService = descendancySvc
+	server.treeService = treeSvc
 	server.ahnentafelService = ahnentafelSvc
 	server.sourceService = sourceSvc
 	server.historyService = historySvc

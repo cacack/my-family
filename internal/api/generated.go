@@ -4577,6 +4577,30 @@ type FamilySummary struct {
 	RelationshipType *RelationType `json:"relationship_type,omitempty"`
 }
 
+// FamilyTree Unified family tree showing ancestors, siblings, spouses and descendants around a focus person
+type FamilyTree struct {
+	// Generations Number of generations requested
+	Generations *int `json:"generations,omitempty"`
+
+	// MaxAncestorGeneration Maximum ancestor generation depth reached
+	MaxAncestorGeneration *int `json:"max_ancestor_generation,omitempty"`
+
+	// MaxDescendantGeneration Maximum descendant generation depth reached
+	MaxDescendantGeneration *int `json:"max_descendant_generation,omitempty"`
+
+	// Root A person node in the unified interactive family tree
+	Root TreeNode `json:"root"`
+
+	// Siblings Siblings of the focus person (other children of the focus person's parent family), ordered by birth date.
+	Siblings *[]TreeNode `json:"siblings,omitempty"`
+
+	// TotalAncestors Total number of ancestors included
+	TotalAncestors *int `json:"total_ancestors,omitempty"`
+
+	// TotalDescendants Total number of descendants of the focus person included
+	TotalDescendants *int `json:"total_descendants,omitempty"`
+}
+
 // FamilyUpdate Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null.
 type FamilyUpdate struct {
 	// ClearPartner1 Deprecated: send `partner1_id: null`. Remove partner 1 from the family. Cannot be combined with a partner1_id value.
@@ -7382,6 +7406,60 @@ type SurnameIndexResponse struct {
 	Total int `json:"total"`
 }
 
+// TreeNode A person node in the unified interactive family tree
+type TreeNode struct {
+	// BirthDate Genealogical date with flexible precision
+	BirthDate  *GenDate `json:"birth_date,omitempty"`
+	BirthPlace *string  `json:"birth_place,omitempty"`
+
+	// ChildFamilyId The family where this person is linked as a child, if any.
+	ChildFamilyId *openapi_types.UUID `json:"child_family_id,omitempty"`
+
+	// Children Children grouped by family, in spouse order, and ordered by birth
+	// date (undated last) within each family.
+	Children *[]TreeNode `json:"children,omitempty"`
+
+	// DeathDate Genealogical date with flexible precision
+	DeathDate  *GenDate `json:"death_date,omitempty"`
+	DeathPlace *string  `json:"death_place,omitempty"`
+
+	// FamilyId The family through which this person descends from their parent
+	// node. Matches the family_id of one of the parent's spouses when that
+	// family has a second partner.
+	FamilyId *openapi_types.UUID `json:"family_id,omitempty"`
+
+	// Father A person node in the unified interactive family tree
+	Father *TreeNode `json:"father,omitempty"`
+	Gender *Gender   `json:"gender,omitempty"`
+
+	// Generation Generation level (0 = focus person and siblings, positive for ancestors in father/mother or descendants in children)
+	Generation *int    `json:"generation,omitempty"`
+	GivenName  *string `json:"given_name,omitempty"`
+
+	// HasFather Whether this person has a father linked in their pedigree edge.
+	HasFather *bool `json:"has_father,omitempty"`
+
+	// HasMother Whether this person has a mother linked in their pedigree edge.
+	HasMother *bool              `json:"has_mother,omitempty"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Living Whether the person counts as living under the living rule (ADR-008), evaluated when the request is served, as on Person.
+	Living *bool `json:"living,omitempty"`
+
+	// Mother A person node in the unified interactive family tree
+	Mother *TreeNode `json:"mother,omitempty"`
+
+	// Private Whether the person's record is private (ADR-008), as on Person. Omitted when it is not.
+	Private *bool `json:"private,omitempty"`
+
+	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise.
+	Redacted *bool `json:"redacted,omitempty"`
+
+	// Spouses Spouses ordered by marriage date, undated last.
+	Spouses *[]SpouseInfo `json:"spouses,omitempty"`
+	Surname *string       `json:"surname,omitempty"`
+}
+
 // UnmappedPlace defines model for UnmappedPlace.
 type UnmappedPlace struct {
 	// Count Number of records the caller may see at the place that have no effective coordinates.
@@ -9559,6 +9637,22 @@ type DeleteSubmitterParams struct {
 	Version VersionParam `form:"version" json:"version"`
 }
 
+// GetTreeParams defines parameters for GetTree.
+type GetTreeParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+
+	// Generations Number of ancestor and descendant generations to include
+	Generations *int `form:"generations,omitempty" json:"generations,omitempty"`
+}
+
 // CreateAssociationJSONRequestBody defines body for CreateAssociation for application/json ContentType.
 type CreateAssociationJSONRequestBody = AssociationCreate
 
@@ -10365,6 +10459,9 @@ type ServerInterface interface {
 	// EmptyTree Empty the tree before a fresh import
 	// (POST /tree/empty)
 	EmptyTree(ctx echo.Context) error
+	// GetTree Get unified interactive family tree for a person
+	// (GET /tree/{id})
+	GetTree(ctx echo.Context, id PersonId, params GetTreeParams) error
 	// ListUsers List the tree's users
 	// (GET /users)
 	ListUsers(ctx echo.Context) error
@@ -15163,6 +15260,38 @@ func (w *ServerInterfaceWrapper) EmptyTree(ctx echo.Context) error {
 	return err
 }
 
+// GetTree converts echo context to params.
+func (w *ServerInterfaceWrapper) GetTree(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id PersonId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTreeParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// ------------- Optional query parameter "generations" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "generations", ctx.QueryParams(), &params.Generations, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter generations: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetTree(ctx, id, params)
+	return err
+}
+
 // ListUsers converts echo context to params.
 func (w *ServerInterfaceWrapper) ListUsers(ctx echo.Context) error {
 	var err error
@@ -15267,6 +15396,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/families/:id/group-sheet", wrapper.GetFamilyGroupSheet, options.OperationMiddlewares["getFamilyGroupSheet"]...)
 	router.GET(options.BaseURL+"/pedigree/:id", wrapper.GetPedigree, options.OperationMiddlewares["getPedigree"]...)
 	router.GET(options.BaseURL+"/descendancy/:id", wrapper.GetDescendancy, options.OperationMiddlewares["getDescendancy"]...)
+	router.GET(options.BaseURL+"/tree/:id", wrapper.GetTree, options.OperationMiddlewares["getTree"]...)
 	router.GET(options.BaseURL+"/ahnentafel/:id", wrapper.GetAhnentafel, options.OperationMiddlewares["getAhnentafel"]...)
 	router.GET(options.BaseURL+"/search", wrapper.SearchPersons, options.OperationMiddlewares["searchPersons"]...)
 	router.GET(options.BaseURL+"/browse/surnames", wrapper.BrowseSurnames, options.OperationMiddlewares["browseSurnames"]...)
@@ -30186,6 +30316,71 @@ func (response EmptyTree503JSONResponse) VisitEmptyTreeResponse(w http.ResponseW
 	return err
 }
 
+type GetTreeRequestObject struct {
+	Id     PersonId `json:"id"`
+	Params GetTreeParams
+}
+
+type GetTreeResponseObject interface {
+	VisitGetTreeResponse(w http.ResponseWriter) error
+}
+
+type GetTree200JSONResponse FamilyTree
+
+func (response GetTree200JSONResponse) VisitGetTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTree401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetTree401JSONResponse) VisitGetTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTree404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetTree404JSONResponse) VisitGetTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTree503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response GetTree503JSONResponse) VisitGetTreeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListUsersRequestObject struct {
 }
 
@@ -31042,6 +31237,9 @@ type StrictServerInterface interface {
 	// EmptyTree Empty the tree before a fresh import
 	// (POST /tree/empty)
 	EmptyTree(ctx context.Context, request EmptyTreeRequestObject) (EmptyTreeResponseObject, error)
+	// GetTree Get unified interactive family tree for a person
+	// (GET /tree/{id})
+	GetTree(ctx context.Context, request GetTreeRequestObject) (GetTreeResponseObject, error)
 	// ListUsers List the tree's users
 	// (GET /users)
 	ListUsers(ctx context.Context, request ListUsersRequestObject) (ListUsersResponseObject, error)
@@ -37560,6 +37758,32 @@ func (sh *strictHandler) EmptyTree(ctx echo.Context) error {
 		return err
 	} else if validResponse, ok := response.(EmptyTreeResponseObject); ok {
 		return validResponse.VisitEmptyTreeResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetTree operation middleware
+func (sh *strictHandler) GetTree(ctx echo.Context, id PersonId, params GetTreeParams) error {
+	var request GetTreeRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTree(ctx.Request().Context(), request.(GetTreeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTree")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetTreeResponseObject); ok {
+		return validResponse.VisitGetTreeResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

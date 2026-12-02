@@ -628,6 +628,43 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /tree/{id}:
+    parameters:
+      - $ref: '#/components/parameters/personId'
+
+    get:
+      operationId: getTree
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: Get unified interactive family tree for a person
+      description: |
+        Returns the unified family tree around a focus person, including ancestors
+        above, siblings and their families laterally, and spouses and descendants below.
+      tags: [pedigree]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+        - name: generations
+          in: query
+          description: Number of ancestor and descendant generations to include
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
+            default: 4
+      responses:
+        '200':
+          description: Unified family tree data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyTree'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   /ahnentafel/{id}:
     parameters:
       - $ref: '#/components/parameters/personId'
@@ -9777,6 +9814,108 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/DescendancyNode'
+
+    FamilyTree:
+      type: object
+      description: Unified family tree showing ancestors, siblings, spouses and descendants around a focus person
+      required: [root]
+      properties:
+        root:
+          $ref: '#/components/schemas/TreeNode'
+        siblings:
+          description: Siblings of the focus person (other children of the focus person's parent family), ordered by birth date.
+          type: array
+          items:
+            $ref: '#/components/schemas/TreeNode'
+        generations:
+          type: integer
+          description: Number of generations requested
+        total_ancestors:
+          type: integer
+          description: Total number of ancestors included
+        total_descendants:
+          type: integer
+          description: Total number of descendants of the focus person included
+        max_ancestor_generation:
+          type: integer
+          description: Maximum ancestor generation depth reached
+        max_descendant_generation:
+          type: integer
+          description: Maximum descendant generation depth reached
+
+    TreeNode:
+      type: object
+      description: A person node in the unified interactive family tree
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        given_name:
+          type: string
+        surname:
+          type: string
+        birth_date:
+          $ref: '#/components/schemas/GenDate'
+        birth_place:
+          type: string
+        death_date:
+          $ref: '#/components/schemas/GenDate'
+        death_place:
+          type: string
+        gender:
+          $ref: '#/components/schemas/Gender'
+        generation:
+          type: integer
+          description: Generation level (0 = focus person and siblings, positive for ancestors in father/mother or descendants in children)
+        living:
+          type: boolean
+          description: >-
+            Whether the person counts as living under the living rule
+            (ADR-008), evaluated when the request is served, as on Person.
+        private:
+          type: boolean
+          description: >-
+            Whether the person's record is private (ADR-008), as on Person.
+            Omitted when it is not.
+        redacted:
+          type: boolean
+          description: >-
+            Set on the placeholder shown instead of a person the caller may not
+            see (ADR-008 §3), as on Person. Omitted otherwise.
+        child_family_id:
+          type: string
+          format: uuid
+          description: The family where this person is linked as a child, if any.
+        has_father:
+          type: boolean
+          description: Whether this person has a father linked in their pedigree edge.
+        has_mother:
+          type: boolean
+          description: Whether this person has a mother linked in their pedigree edge.
+        father:
+          $ref: '#/components/schemas/TreeNode'
+        mother:
+          $ref: '#/components/schemas/TreeNode'
+        family_id:
+          type: string
+          format: uuid
+          description: |
+            The family through which this person descends from their parent
+            node. Matches the family_id of one of the parent's spouses when that
+            family has a second partner.
+        spouses:
+          description: Spouses ordered by marriage date, undated last.
+          type: array
+          items:
+            $ref: '#/components/schemas/SpouseInfo'
+        children:
+          description: |
+            Children grouped by family, in spouse order, and ordered by birth
+            date (undated last) within each family.
+          type: array
+          items:
+            $ref: '#/components/schemas/TreeNode'
 
     SpouseInfo:
       type: object

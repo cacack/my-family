@@ -1141,13 +1141,42 @@ func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.B
 	return result, nil
 }
 
-// GetChildFamily returns the first of GetChildFamilies, or nil.
+// GetChildFamily returns the primary family where the person is a child,
+// resolving the branch overlay and ordering candidates by CompareChildFamilies.
 func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
-	families, err := s.GetChildFamilies(ctx, branchID, personID)
-	if err != nil || len(families) == 0 {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var edge *repository.PedigreeEdge
+	if resolvedEdge, ok := resolveRow(s.pedigreeEdges, branchID, personID); ok {
+		edge = resolvedEdge
+	}
+
+	var bestFamily *repository.FamilyReadModel
+	var bestRel domain.ChildRelationType
+	for familyID, children := range resolveAllBuckets(s.familyChildren, branchID) {
+		for _, child := range children {
+			if child.PersonID != personID {
+				continue
+			}
+			f, ok := resolveRow(s.families, branchID, familyID)
+			if !ok || f == nil {
+				continue
+			}
+			if bestFamily == nil || repository.CompareChildFamilies(f, child.RelationshipType, bestFamily, bestRel, edge) < 0 {
+				bestFamily = f
+				bestRel = child.RelationshipType
+			}
+		}
+	}
+	if bestFamily == nil {
+		return nil, nil
+	}
+	result := []repository.FamilyReadModel{*bestFamily}
+	if err := repository.ResolveFamilyNames(ctx, s.personsByIDsLocked, branchID, result); err != nil {
 		return nil, err
 	}
-	return &families[0], nil
+	return &result[0], nil
 }
 
 // SaveFamilyChild saves a family child relationship on the given branch. On a

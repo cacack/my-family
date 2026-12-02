@@ -23,6 +23,7 @@ import ResearchLogPage from './evidence/research-logs/[id]/+page.svelte';
 import AhnentafelPage from './ahnentafel/[id]/+page.svelte';
 import PedigreePage from './pedigree/[id]/+page.svelte';
 import DescendancyPage from './descendancy/[id]/+page.svelte';
+import TreePage from './tree/[id]/+page.svelte';
 import MergePage from './quality/merge/[survivorId]/[mergedId]/+page.svelte';
 
 /** What every API call rejects with; each test sets it before rendering. */
@@ -85,6 +86,7 @@ const ROUTES: Route[] = [
 	titled('proof summary', ProofSummaryPage, `/evidence/proof-summaries/${ID}`, 'proof summary'),
 	titled('research log', ResearchLogPage, `/evidence/research-logs/${ID}`, 'research log'),
 	titled('ahnentafel', AhnentafelPage, `/ahnentafel/${ID}`, 'person'),
+	headed('tree', TreePage, `/tree/${ID}`, 'Family Tree', 'Failed to load the person. Please try again.'),
 	headed('pedigree', PedigreePage, `/pedigree/${ID}`, 'Pedigree Chart', 'Failed to load the person. Please try again.'),
 	headed(
 		'descendancy',
@@ -140,6 +142,7 @@ describe.each(ROUTES)('$name load states (#1096)', (route) => {
 
 describe('controls with nothing loaded (#1096)', () => {
 	it.each([
+		{ name: 'tree', route: ROUTES.find((r) => r.name === 'tree')! },
 		{ name: 'pedigree', route: ROUTES.find((r) => r.name === 'pedigree')! },
 		{ name: 'descendancy', route: ROUTES.find((r) => r.name === 'descendancy')! }
 	])('disables the $name chart controls', async ({ route }) => {

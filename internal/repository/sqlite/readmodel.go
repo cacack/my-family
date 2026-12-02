@@ -3204,8 +3204,8 @@ func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.B
 			   f.child_count, f.version, f.updated_at
 		FROM ` + familyOverlay + ` f
 		JOIN (
-			SELECT family_id FROM (
-				SELECT family_id, deleted,
+			SELECT family_id, relationship_type FROM (
+				SELECT family_id, relationship_type, deleted,
 					   ROW_NUMBER() OVER (PARTITION BY family_id, person_id ORDER BY (branch_id = ?) DESC) AS rn
 				FROM family_children WHERE person_id = ? AND branch_id IN (?, ?)
 			) WHERE rn = 1 AND deleted = 0
@@ -3232,13 +3232,61 @@ func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.B
 	return s.withFamilyNames(ctx, branchID, families)
 }
 
-// GetChildFamily returns the first of GetChildFamilies, or nil.
+// GetChildFamily returns the primary family where the person is a child,
+// resolving the child link, family, and pedigree edge through the branch
+// overlay (CompareChildFamilies).
 func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
-	families, err := s.GetChildFamilies(ctx, branchID, personID)
-	if err != nil || len(families) == 0 {
-		return nil, err
-	}
-	return &families[0], nil
+	familyOverlay, familyArgs := familyOverlaySubquery(branchID)
+	// #nosec G201 G202 -- familyOverlay is a fixed internal subquery, not user input.
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	query := `
+		SELECT f.id, f.partner1_id, f.partner2_id,
+			   f.relationship_type, f.marriage_date_raw, f.marriage_date_sort, f.marriage_place,
+			   f.marriage_place_lat, f.marriage_place_long, f.marriage_place_origin, f.marriage_notes, f.marriage_type_detail, f.notes, f.restriction, f.gedcom_xref, f.reference_numbers, f.uids, f.gedcom_extensions,
+			   f.child_count, f.version, f.updated_at
+		FROM ` + familyOverlay + ` f
+		JOIN (
+			SELECT family_id, relationship_type FROM (
+				SELECT family_id, relationship_type, deleted,
+					   ROW_NUMBER() OVER (PARTITION BY family_id, person_id ORDER BY (branch_id = ?) DESC) AS rn
+				FROM family_children WHERE person_id = ? AND branch_id IN (?, ?)
+			) WHERE rn = 1 AND deleted = 0
+		) fc ON f.id = fc.family_id
+		LEFT JOIN (
+			SELECT person_id, father_id, mother_id FROM (
+				SELECT person_id, father_id, mother_id, deleted,
+					   ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY (branch_id = ?) DESC) AS rn
+				FROM pedigree_edges WHERE person_id = ? AND branch_id IN (?, ?)
+			) WHERE rn = 1 AND deleted = 0
+		) pe ON 1 = 1
+		ORDER BY
+			CASE
+				WHEN pe.person_id IS NOT NULL AND (
+					(COALESCE(f.partner1_id, '') = COALESCE(pe.father_id, '') AND COALESCE(f.partner2_id, '') = COALESCE(pe.mother_id, ''))
+					OR (COALESCE(f.partner1_id, '') = COALESCE(pe.mother_id, '') AND COALESCE(f.partner2_id, '') = COALESCE(pe.father_id, ''))
+				) THEN 0
+				WHEN pe.person_id IS NOT NULL AND (pe.father_id IS NOT NULL OR pe.mother_id IS NOT NULL) AND
+					 (pe.father_id IS NULL OR f.partner1_id = pe.father_id OR f.partner2_id = pe.father_id) AND
+					 (pe.mother_id IS NULL OR f.partner1_id = pe.mother_id OR f.partner2_id = pe.mother_id)
+				THEN 1
+				ELSE 2
+			END ASC,
+			CASE fc.relationship_type
+				WHEN 'biological' THEN 0
+				WHEN 'adopted' THEN 1
+				WHEN 'foster' THEN 2
+				ELSE 3
+			END ASC,
+			f.id ASC
+		LIMIT 1`
+	args := append(
+		append([]any{}, familyArgs...),
+		branchID.String(), personID.String(), branchID.String(), mainBranchID,
+		branchID.String(), personID.String(), branchID.String(), mainBranchID,
+	)
+	row := s.db.QueryRowContext(ctx, query, args...)
+
+	return s.familyWithNames(ctx, branchID, row)
 }
 
 // SaveFamilyChild saves a family child relationship on the given branch.

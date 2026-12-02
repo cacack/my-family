@@ -108,6 +108,67 @@ func CompareFamilyChildren(a, b FamilyChildReadModel) int {
 	return strings.Compare(a.PersonID.String(), b.PersonID.String())
 }
 
+// ChildFamilyMatchRank ranks how closely a candidate child family matches a
+// person's PedigreeEdge: 0 when the family's partners match the edge's parents
+// as an unordered pair, 1 when the edge names at least one parent and every
+// named parent is a partner of the family, and 2 otherwise.
+func ChildFamilyMatchRank(f *FamilyReadModel, edge *PedigreeEdge) int {
+	if f == nil || edge == nil {
+		return 2
+	}
+	uuidEq := func(a, b *uuid.UUID) bool {
+		if a == nil || b == nil {
+			return a == nil && b == nil
+		}
+		return *a == *b
+	}
+	if (uuidEq(f.Partner1ID, edge.FatherID) && uuidEq(f.Partner2ID, edge.MotherID)) ||
+		(uuidEq(f.Partner1ID, edge.MotherID) && uuidEq(f.Partner2ID, edge.FatherID)) {
+		return 0
+	}
+	if edge.FatherID != nil || edge.MotherID != nil {
+		inFamily := func(id *uuid.UUID) bool {
+			if id == nil {
+				return true
+			}
+			return (f.Partner1ID != nil && *f.Partner1ID == *id) ||
+				(f.Partner2ID != nil && *f.Partner2ID == *id)
+		}
+		if inFamily(edge.FatherID) && inFamily(edge.MotherID) {
+			return 1
+		}
+	}
+	return 2
+}
+
+// ChildRelationRank defines the fallback priority among multiple child links
+// when pedigree-edge matching ties: biological, adopted, foster, then other.
+func ChildRelationRank(rel domain.ChildRelationType) int {
+	switch rel {
+	case domain.ChildBiological:
+		return 0
+	case domain.ChildAdopted:
+		return 1
+	case domain.ChildFoster:
+		return 2
+	default:
+		return 3
+	}
+}
+
+// CompareChildFamilies orders candidate child families for GetChildFamily on
+// every backend: first by PedigreeEdge match (ChildFamilyMatchRank), then by
+// ChildRelationRank, then by family id ascending.
+func CompareChildFamilies(aFam *FamilyReadModel, aRel domain.ChildRelationType, bFam *FamilyReadModel, bRel domain.ChildRelationType, edge *PedigreeEdge) int {
+	if c := cmp.Compare(ChildFamilyMatchRank(aFam, edge), ChildFamilyMatchRank(bFam, edge)); c != 0 {
+		return c
+	}
+	if c := cmp.Compare(ChildRelationRank(aRel), ChildRelationRank(bRel)); c != 0 {
+		return c
+	}
+	return strings.Compare(aFam.ID.String(), bFam.ID.String())
+}
+
 // personNames maps a person id to its resolved row.
 type personNames map[uuid.UUID]PersonReadModel
 

@@ -2810,8 +2810,8 @@ func (s *ReadModelStore) GetChildrenOfFamily(ctx context.Context, branchID domai
 func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.FamilyReadModel, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		WITH rc AS (
-			SELECT family_id, person_id FROM (
-				SELECT DISTINCT ON (family_id, person_id) family_id, person_id, deleted
+			SELECT family_id, person_id, relationship_type FROM (
+				SELECT DISTINCT ON (family_id, person_id) family_id, person_id, relationship_type, deleted
 				FROM family_children WHERE person_id = $1 AND branch_id IN ($2, $3)
 				ORDER BY family_id, person_id, (branch_id = $2) DESC
 			) o WHERE NOT deleted
@@ -2820,6 +2820,12 @@ func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.B
 				SELECT DISTINCT ON (id) `+familySelectCols+`, deleted
 				FROM families WHERE branch_id IN ($2, $3)
 				ORDER BY id, (branch_id = $2) DESC
+			) o WHERE NOT deleted
+		), pe AS (
+			SELECT person_id, father_id, mother_id FROM (
+				SELECT DISTINCT ON (person_id) person_id, father_id, mother_id, deleted
+				FROM pedigree_edges WHERE person_id = $1 AND branch_id IN ($2, $3)
+				ORDER BY person_id, (branch_id = $2) DESC
 			) o WHERE NOT deleted
 		)
 		SELECT f.id, f.partner1_id, f.partner2_id,
@@ -2849,13 +2855,60 @@ func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.B
 	return s.withFamilyNames(ctx, branchID, families)
 }
 
-// GetChildFamily returns the first of GetChildFamilies, or nil.
+// GetChildFamily returns the primary family where the person is a child,
+// resolving the child link, family, and pedigree edge through the branch
+// overlay (ADR-005, CompareChildFamilies).
 func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
-	families, err := s.GetChildFamilies(ctx, branchID, personID)
-	if err != nil || len(families) == 0 {
-		return nil, err
-	}
-	return &families[0], nil
+	row := s.db.QueryRowContext(ctx, `
+		WITH rc AS (
+			SELECT family_id, person_id, relationship_type FROM (
+				SELECT DISTINCT ON (family_id, person_id) family_id, person_id, relationship_type, deleted
+				FROM family_children WHERE person_id = $1 AND branch_id IN ($2, $3)
+				ORDER BY family_id, person_id, (branch_id = $2) DESC
+			) o WHERE NOT deleted
+		), rf AS (
+			SELECT `+familySelectCols+` FROM (
+				SELECT DISTINCT ON (id) `+familySelectCols+`, deleted
+				FROM families WHERE branch_id IN ($2, $3)
+				ORDER BY id, (branch_id = $2) DESC
+			) o WHERE NOT deleted
+		), pe AS (
+			SELECT person_id, father_id, mother_id FROM (
+				SELECT DISTINCT ON (person_id) person_id, father_id, mother_id, deleted
+				FROM pedigree_edges WHERE person_id = $1 AND branch_id IN ($2, $3)
+				ORDER BY person_id, (branch_id = $2) DESC
+			) o WHERE NOT deleted
+		)
+		SELECT f.id, f.partner1_id, f.partner2_id,
+			   f.relationship_type, f.marriage_date_raw, f.marriage_date_sort, f.marriage_place,
+			   f.marriage_place_lat, f.marriage_place_long, f.marriage_place_origin, f.marriage_notes, f.marriage_type_detail, f.notes, f.restriction, f.gedcom_xref, f.reference_numbers, f.uids, f.gedcom_extensions,
+			   f.child_count, f.version, f.updated_at
+		FROM rf f
+		JOIN rc ON f.id = rc.family_id
+		LEFT JOIN pe ON TRUE
+		ORDER BY
+			CASE
+				WHEN pe.person_id IS NOT NULL AND (
+					(f.partner1_id IS NOT DISTINCT FROM pe.father_id AND f.partner2_id IS NOT DISTINCT FROM pe.mother_id)
+					OR (f.partner1_id IS NOT DISTINCT FROM pe.mother_id AND f.partner2_id IS NOT DISTINCT FROM pe.father_id)
+				) THEN 0
+				WHEN pe.person_id IS NOT NULL AND (pe.father_id IS NOT NULL OR pe.mother_id IS NOT NULL) AND
+					 (pe.father_id IS NULL OR f.partner1_id = pe.father_id OR f.partner2_id = pe.father_id) AND
+					 (pe.mother_id IS NULL OR f.partner1_id = pe.mother_id OR f.partner2_id = pe.mother_id)
+				THEN 1
+				ELSE 2
+			END ASC,
+			CASE rc.relationship_type
+				WHEN 'biological' THEN 0
+				WHEN 'adopted' THEN 1
+				WHEN 'foster' THEN 2
+				ELSE 3
+			END ASC,
+			f.id ASC
+		LIMIT 1
+	`, personID, branchID.UUID(), domain.MainBranchID.UUID())
+
+	return s.familyWithNames(ctx, branchID, row)
 }
 
 // SaveFamilyChild saves a family child relationship on the given branch (ADR-005).

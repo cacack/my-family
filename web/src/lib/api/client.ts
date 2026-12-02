@@ -252,6 +252,7 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	{ methods: ['GET'], pattern: new RegExp(`^/families/${UUID_SEGMENT}/group-sheet$`) },
 	{ methods: ['GET'], pattern: new RegExp(`^/ahnentafel/${UUID_SEGMENT}$`) },
 	{ methods: ['GET'], pattern: new RegExp(`^/descendancy/${UUID_SEGMENT}$`) },
+	{ methods: ['GET'], pattern: new RegExp(`^/tree/${UUID_SEGMENT}$`) },
 	{ methods: ['GET'], pattern: new RegExp(`^/relationship/${UUID_SEGMENT}/${UUID_SEGMENT}$`) },
 	// The quality overview (#894): the analytics page's totals follow the branch.
 	{ methods: ['GET'], pattern: new RegExp('^/quality/overview$') },
@@ -470,6 +471,8 @@ export type Pedigree = Schemas['Pedigree'];
 export type SpouseInfo = Schemas['SpouseInfo'];
 export type DescendancyNode = Schemas['DescendancyNode'];
 export type Descendancy = Schemas['Descendancy'];
+export type TreeNode = Schemas['TreeNode'];
+export type FamilyTree = Schemas['FamilyTree'];
 
 // Search
 export type SearchResult = Schemas['SearchResult'];
@@ -961,6 +964,13 @@ class ApiClient {
 	async getDescendancy(personId: string, generations?: number): Promise<Descendancy> {
 		const params = generations ? `?generations=${generations}` : '';
 		return this.request<Descendancy>('GET', `/descendancy/${personId}${params}`);
+	}
+
+	// Unified Tree endpoint
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async getTree(personId: string, generations?: number): Promise<FamilyTree> {
+		const params = generations ? `?generations=${generations}` : '';
+		return this.request<FamilyTree>('GET', `/tree/${personId}${params}`);
 	}
 
 	// Search endpoint

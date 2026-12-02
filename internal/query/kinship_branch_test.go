@@ -131,6 +131,18 @@ func TestKinshipReads_FollowTheBranch(t *testing.T) {
 			assert.Equal(t, mother, report.Entries[2].ID)
 			_, err = ahnentafel.GetAhnentafel(ctx, GetAhnentafelInput{PersonID: gamma})
 			assert.ErrorIs(t, err, ErrNotFound)
+
+			tree := NewTreeService(store)
+			treeBranch, err := tree.GetTree(ctx, GetTreeInput{PersonID: gamma, BranchID: branch})
+			require.NoError(t, err)
+			require.NotNil(t, treeBranch.Root.Father)
+			assert.Equal(t, father, treeBranch.Root.Father.ID)
+			require.Len(t, treeBranch.Siblings, 1)
+			assert.Equal(t, "Beta", treeBranch.Siblings[0].GivenName)
+			_, err = tree.GetTree(ctx, GetTreeInput{PersonID: gamma})
+			assert.ErrorIs(t, err, ErrNotFound)
+			_, err = tree.GetTree(ctx, GetTreeInput{PersonID: alpha, BranchID: branch})
+			assert.ErrorIs(t, err, ErrNotFound)
 		})
 	}
 }

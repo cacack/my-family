@@ -762,6 +762,37 @@ func (s *PrivacyStore) GetChildFamily(ctx context.Context, branchID domain.Branc
 	return &families[0], nil
 }
 
+func (s *PrivacyStore) GetChildFamiliesByPersonIDs(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) (map[uuid.UUID]repository.FamilyReadModel, error) {
+	byPerson, err := s.inner.GetChildFamiliesByPersonIDs(ctx, branchID, personIDs)
+	v := s.privacy(ctx)
+	if err != nil || len(byPerson) == 0 || v.SeesAll() {
+		return byPerson, err
+	}
+	families := make([]repository.FamilyReadModel, 0, len(byPerson))
+	seen := make(map[uuid.UUID]bool, len(byPerson))
+	for _, f := range byPerson {
+		if !seen[f.ID] {
+			seen[f.ID] = true
+			families = append(families, f)
+		}
+	}
+	redacted, err := s.redactFamilies(ctx, v, branchID, families)
+	if err != nil {
+		return nil, err
+	}
+	redactedByID := make(map[uuid.UUID]repository.FamilyReadModel, len(redacted))
+	for _, f := range redacted {
+		redactedByID[f.ID] = f
+	}
+	out := make(map[uuid.UUID]repository.FamilyReadModel, len(byPerson))
+	for personID, f := range byPerson {
+		if rf, ok := redactedByID[f.ID]; ok {
+			out[personID] = rf
+		}
+	}
+	return out, nil
+}
+
 func (s *PrivacyStore) SaveFamilyChild(ctx context.Context, branchID domain.BranchID, child *repository.FamilyChildReadModel) error {
 	return s.inner.SaveFamilyChild(ctx, branchID, child)
 }

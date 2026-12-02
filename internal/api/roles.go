@@ -224,6 +224,7 @@ var anonymousCostlyRoutes = map[string]bool{
 	routeKey(http.MethodGet, apiBase+"/sources/search"):                     true,
 	routeKey(http.MethodGet, apiBase+"/pedigree/:id"):                       true,
 	routeKey(http.MethodGet, apiBase+"/descendancy/:id"):                    true,
+	routeKey(http.MethodGet, apiBase+"/tree/:id"):                           true,
 	routeKey(http.MethodGet, apiBase+"/ahnentafel/:id"):                     true,
 	routeKey(http.MethodGet, apiBase+"/relationship/:personId1/:personId2"): true,
 	routeKey(http.MethodGet, apiBase+"/families/:id/group-sheet"):           true,
