@@ -13762,7 +13762,8 @@ export interface operations {
              *     `version`, or `NOTE_IN_USE` when records still point to the note.
              *     A `NOTE_IN_USE` body lists them in `details.references`: an array
              *     of `{type, id}`, where `type` is one of `person`, `name`, `family`,
-             *     `event`, `attribute`, `source`, `repository` or `association`.
+             *     `event`, `attribute`, `citation`, `source`, `repository` or
+             *     `association`.
              *     Nothing was recorded.
              */
             409: {
