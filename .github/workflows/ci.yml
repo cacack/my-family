@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Fork PRs: `pull_request` (not `pull_request_target`) runs fork code with a
+# read-only token and no secrets. The repo's Actions setting "Approval for
+# running fork pull request workflows" is "first-time contributors" (checked
+# 2026-12-02), so a newcomer's first run waits for a maintainer to approve it.
+
 # A new push to a PR branch supersedes the run for its previous head, so cancel
 # that one. Every other run (push to main, merge queue, schedule) gets its own
 # group keyed on run_id, so it is never queued behind or cancelled by another.
@@ -164,6 +169,8 @@ jobs:
             exit 1
           fi
 
+      # CODECOV_TOKEN is empty on fork PRs; the action then uploads tokenless,
+      # which Codecov accepts for public repos (confirmed on fork PR #1955).
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
