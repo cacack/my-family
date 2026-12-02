@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -123,14 +124,18 @@ func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKe
 }
 
 // storeGedcom stores what the importer read from a GEDCOM file, record by
-// record, and reports what it stored and what it could not.
+// record, and reports what it stored and what it could not. It runs twice per
+// import (see notKeptStructures), so it must leave parsed unchanged and touch
+// nothing outside h's stores.
 func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int64, parsed parsedGedcom) *ImportGedcomResult {
 	importResult, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, media := parsed.result, parsed.persons, parsed.families, parsed.sources, parsed.citations, parsed.repositories, parsed.events, parsed.attributes, parsed.notes, parsed.submitters, parsed.associations, parsed.ldsOrdinances, parsed.media
 
 	result := &ImportGedcomResult{
 		ImportID: uuid.New(),
-		Warnings: importResult.Warnings,
-		Errors:   importResult.Errors,
+		// Cloned so that the two runs per import do not append into
+		// one shared backing array.
+		Warnings: slices.Clone(importResult.Warnings),
+		Errors:   slices.Clone(importResult.Errors),
 	}
 
 	// notImported holds the sources, persons and families whose import
