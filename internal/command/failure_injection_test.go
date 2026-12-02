@@ -194,10 +194,12 @@ func runFailureCase(t *testing.T, seed failureCase, known knownPartial) {
 			break
 		}
 
-		var problems []string
+		// The error contract holds at every append, exempt or not: a known
+		// partial write still has to report the failure.
 		if !errors.Is(err, failstoretest.ErrInjected) {
-			problems = append(problems, fmt.Sprintf("returned %v, not the injected failure", err))
+			t.Errorf("failing append %d: returned %v, not the injected failure", n, err)
 		}
+		var problems []string
 		if got := logSize(t, e.eventStore); got != before {
 			problems = append(problems, describeLeak(before, got, written))
 		}
@@ -364,6 +366,27 @@ const failureGedcom = `0 HEAD
 1 WIFE @I1@
 0 TRLR
 `
+
+// failureGedcomRecords is how many records failureGedcom holds.
+const failureGedcomRecords = 3
+
+// importFailure turns a bulk import's per-record report into the error the
+// suite checks: ImportGedcom returns nil for a partial import and lists each
+// failed record in Errors instead. It wraps failstoretest.ErrInjected when a
+// reported failure carries it, and fails when a record is neither imported
+// nor reported as failed.
+func importFailure(result *command.ImportGedcomResult, records int) error {
+	if got := result.PersonsImported + result.FamiliesImported + len(result.Errors); got < records {
+		return fmt.Errorf("imported %d persons and %d families with %d failures, want all %d records accounted for",
+			result.PersonsImported, result.FamiliesImported, len(result.Errors), records)
+	}
+	for _, msg := range result.Errors {
+		if strings.Contains(msg, failstoretest.ErrInjected.Error()) {
+			return fmt.Errorf("import reported %q: %w", msg, failstoretest.ErrInjected)
+		}
+	}
+	return nil
+}
 
 // seedPlace returns two places that mainline records mention.
 func seedPlace(t *testing.T, e *failureEnv) (uuid.UUID, uuid.UUID) {
@@ -845,7 +868,11 @@ func failureCases() map[string]failureCase {
 		// Import.
 		"ImportGedcom": func(t *testing.T, e *failureEnv) func(context.Context) error {
 			return func(ctx context.Context) error {
-				return ignoreResult(e.handler.ImportGedcom(ctx, command.ImportGedcomInput{Reader: strings.NewReader(failureGedcom)}))
+				result, err := e.handler.ImportGedcom(ctx, command.ImportGedcomInput{Reader: strings.NewReader(failureGedcom)})
+				if err != nil {
+					return err
+				}
+				return importFailure(result, failureGedcomRecords)
 			}
 		},
 	}
