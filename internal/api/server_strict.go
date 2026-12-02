@@ -3415,6 +3415,8 @@ func (ss *StrictServer) DeleteLifeEvent(ctx context.Context, request DeleteLifeE
 		return DeleteLifeEvent404JSONResponse{NotFoundJSONResponse{Code: CodeNotFound, Message: "Life event not found"}}, nil
 	case errors.Is(err, command.ErrLifeEventHasCitations):
 		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has citations and cannot be deleted"}}, nil
+	case errors.Is(err, command.ErrLifeEventHasEvidence):
+		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has evidence analyses, conflicts or proof summaries and cannot be deleted"}}, nil
 	case err != nil:
 		return nil, err
 	}

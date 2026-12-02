@@ -120,6 +120,16 @@ func TestLifeEventWrites(t *testing.T) {
 			t.Errorf("code = %v, want %s", body["code"], api.CodeConflict)
 		}
 	})
+
+	t.Run("delete of an analyzed event is refused", func(t *testing.T) {
+		created := decodeLifeEvent(t, sendStatus(t, server, http.MethodPost, personPath, `{"fact_type":"person_burial"}`, http.StatusCreated))
+		sendStatus(t, server, http.MethodPost, "/api/v1/evidence-analyses", fmt.Sprintf(`{"fact_type":"person_burial","subject_id":%q,"fact_id":%q,"conclusion":"Buried 1880"}`,
+			personID, created.Id), http.StatusCreated)
+		rec := sendStatus(t, server, http.MethodDelete, fmt.Sprintf("/api/v1/life-events/%s?version=%d", created.Id, created.Version), "", http.StatusConflict)
+		if body := decodeBody(t, rec); body["code"] != api.CodeConflict {
+			t.Errorf("code = %v, want %s", body["code"], api.CodeConflict)
+		}
+	})
 }
 
 // A life event's date is entered as a person's is: plain English is stored in

@@ -3321,9 +3321,10 @@ export interface paths {
         post?: never;
         /**
          * Delete a life event
-         * @description Deletes a life event. One a citation names (its `fact_id` is the
-         *     event's id) is refused with 409 until the citation is removed or
-         *     moved; a citation of the fact type as a whole does not block it. A
+         * @description Deletes a life event. One a citation, evidence analysis, evidence
+         *     conflict or proof summary names (its `fact_id` is the event's id) is
+         *     refused with 409 until that record is removed or moved; one of the
+         *     fact type as a whole does not block it. A
          *     `person_birth`, `person_death` or `family_marriage` row is rejected
          *     with 400, as for an update.
          */

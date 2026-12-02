@@ -16,6 +16,7 @@ import (
 var (
 	ErrLifeEventNotFound     = errors.New("life event not found")
 	ErrLifeEventHasCitations = errors.New("life event has citations and cannot be deleted")
+	ErrLifeEventHasEvidence  = errors.New("life event has evidence analyses, conflicts or proof summaries and cannot be deleted")
 )
 
 // lifeEventStreamType is the stream type of a life event, as GEDCOM import
@@ -199,8 +200,10 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 
 // DeleteLifeEvent deletes a life event on the handler's branch scope. A life
 // event a citation names by its fact_id is refused with
-// ErrLifeEventHasCitations; a citation of its fact type as a whole, with no
-// fact_id, does not block it.
+// ErrLifeEventHasCitations, and one an evidence analysis, evidence conflict or
+// proof summary names by its fact_id with ErrLifeEventHasEvidence, so no
+// fact_id is left naming a deleted event; one of its fact type as a whole,
+// with no fact_id, does not block it.
 func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int64, reason string) error {
 	current, err := h.editableLifeEvent(ctx, id, version)
 	if err != nil {
@@ -216,10 +219,48 @@ func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int
 			return ErrLifeEventHasCitations
 		}
 	}
+	if err := h.checkNoLifeEventEvidence(ctx, current, id); err != nil {
+		return err
+	}
 
 	event := domain.NewLifeEventDeleted(id, reason)
 	if _, err := h.execute(ctx, id.String(), lifeEventStreamType, []domain.Event{event}, version); err != nil {
 		return fmt.Errorf("executing delete life event command: %w", err)
+	}
+	return nil
+}
+
+// checkNoLifeEventEvidence refuses with ErrLifeEventHasEvidence when an
+// evidence analysis, evidence conflict or proof summary names the life event
+// id by its fact_id.
+func (h *Handler) checkNoLifeEventEvidence(ctx context.Context, current *repository.EventReadModel, id uuid.UUID) error {
+	names := func(factID *uuid.UUID) bool { return factID != nil && *factID == id }
+	analyses, err := h.readStore.GetAnalysesForFact(ctx, h.branchID, current.FactType, current.OwnerID)
+	if err != nil {
+		return fmt.Errorf("getting evidence analyses for life event: %w", err)
+	}
+	for _, a := range analyses {
+		if names(a.FactID) {
+			return ErrLifeEventHasEvidence
+		}
+	}
+	conflicts, err := h.readStore.GetConflictsForSubject(ctx, h.branchID, current.OwnerID)
+	if err != nil {
+		return fmt.Errorf("getting evidence conflicts for life event: %w", err)
+	}
+	for _, c := range conflicts {
+		if names(c.FactID) {
+			return ErrLifeEventHasEvidence
+		}
+	}
+	summaries, err := h.readStore.GetProofSummariesForFact(ctx, h.branchID, current.FactType, current.OwnerID)
+	if err != nil {
+		return fmt.Errorf("getting proof summaries for life event: %w", err)
+	}
+	for _, s := range summaries {
+		if names(s.FactID) {
+			return ErrLifeEventHasEvidence
+		}
 	}
 	return nil
 }
@@ -240,8 +281,8 @@ func (h *Handler) editableLifeEvent(ctx context.Context, id uuid.UUID, version i
 	if current.Version != version {
 		return nil, repository.ErrConcurrencyConflict
 	}
-	if err := checkLifeEventFactType(current.OwnerType == "person", current.FactType); err != nil {
-		return nil, err
+	if checkLifeEventFactType(current.OwnerType == "person", current.FactType) != nil {
+		return nil, fmt.Errorf("%w: a %s row is changed on its %s's record, not as a life event", ErrInvalidInput, current.FactType, current.OwnerType)
 	}
 	return current, nil
 }

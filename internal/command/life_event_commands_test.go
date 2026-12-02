@@ -273,6 +273,36 @@ func TestDeleteLifeEvent(t *testing.T) {
 		}
 	})
 
+	t.Run("refused when evidence names the event", func(t *testing.T) {
+		burial := string(domain.FactPersonBurial)
+		tests := []struct {
+			name   string
+			record func(factID uuid.UUID) error
+		}{
+			{"analysis", func(factID uuid.UUID) error {
+				_, err := f.handler.CreateEvidenceAnalysis(f.ctx, command.CreateEvidenceAnalysisInput{
+					FactType: burial, SubjectID: f.personID, FactID: &factID, Conclusion: "Buried 1880"})
+				return err
+			}},
+			{"proof summary", func(factID uuid.UUID) error {
+				_, err := f.handler.CreateProofSummary(f.ctx, command.CreateProofSummaryInput{
+					FactType: burial, SubjectID: f.personID, FactID: &factID, Conclusion: "Buried 1880", Argument: "The register says so"})
+				return err
+			}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				le := f.create(t, command.CreateLifeEventInput{FactType: domain.FactPersonBurial})
+				if err := tt.record(le.ID); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.handler.DeleteLifeEvent(f.ctx, le.ID, le.Version, ""); !errors.Is(err, command.ErrLifeEventHasEvidence) {
+					t.Errorf("DeleteLifeEvent = %v, want ErrLifeEventHasEvidence", err)
+				}
+			})
+		}
+	})
+
 	t.Run("stale version and unknown", func(t *testing.T) {
 		le := f.create(t, command.CreateLifeEventInput{FactType: domain.FactPersonBurial})
 		if err := f.handler.DeleteLifeEvent(f.ctx, le.ID, le.Version+1, ""); !errors.Is(err, repository.ErrConcurrencyConflict) {
