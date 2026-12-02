@@ -27,9 +27,11 @@ export default defineConfig({
 		fs: {
 			// `web/` is its own npm package, so Vite's file allowlist stops at it.
 			// The branch-scope drift test imports `internal/api/openapi.yaml?raw`
-			// to check the client's allowlist against the spec, so that one
-			// sibling directory is opened up — and nothing else.
-			allow: ['.', '../internal/api']
+			// to check the client's allowlist against the spec, and the enum
+			// option test imports `internal/domain/enums.go?raw` to check the
+			// life event types against the server's, so those two sibling
+			// directories are opened up — and nothing else.
+			allow: ['.', '../internal/api', '../internal/domain']
 		}
 	},
 	test: {

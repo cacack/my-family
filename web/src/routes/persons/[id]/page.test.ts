@@ -28,6 +28,7 @@ const {
 	deletePerson,
 	getPersonNames,
 	updatePersonName,
+	getPersonLifeEvents,
 	getHomePerson,
 	geocodePlace,
 	pageState
@@ -44,6 +45,7 @@ const {
 	deletePerson: vi.fn(),
 	getPersonNames: vi.fn(async () => ({ items: [] as apiModule.PersonName[], total: 0 })),
 	updatePersonName: vi.fn(),
+	getPersonLifeEvents: vi.fn(async () => ({ items: [] as apiModule.LifeEvent[], total: 0 })),
 	getHomePerson: vi.fn(),
 	geocodePlace: vi.fn(),
 	// The history state a navigation left, e.g. a create's converted dates.
@@ -81,6 +83,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		deletePerson,
 		getPersonNames,
 		updatePersonName,
+		getPersonLifeEvents,
 		getHomePerson,
 		geocodePlace,
 		// These two answer with a bare array rather than a wrapper object.
@@ -353,6 +356,7 @@ describe('Person detail placeholder (#1466)', () => {
 			}
 			expect(getPersonHistory).not.toHaveBeenCalled();
 			expect(listPersonMedia).not.toHaveBeenCalled();
+			expect(getPersonLifeEvents).not.toHaveBeenCalled();
 		});
 	}
 });
@@ -1257,5 +1261,35 @@ describe('Person detail name edits', () => {
 			expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Augusta Ada Lovelace')
 		);
 		expect(getPerson).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('Person detail life events (#1621)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+		getPerson.mockResolvedValue(person({ death_date: { raw: '14 MAR 1901', year: 1901 }, death_place: 'Lowell' }));
+	});
+
+	// An import keeps a record death's cause, age and address on a dateless
+	// row (#1455), which belongs on the Death section, not in the list.
+	it("lists the person's life events and shows the record death's detail on Death", async () => {
+		const event = { owner_type: 'person', owner_id: PERSON_ID, is_negated: false, version: 1 } as const;
+		getPersonLifeEvents.mockResolvedValue({
+			items: [
+				{ ...event, id: 'burial', fact_type: 'person_burial', place: 'St. Patrick Cemetery' },
+				{ ...event, id: 'detail', fact_type: 'person_death', cause: 'Drowned', age: '63y', holds_record_detail: true }
+			],
+			total: 2
+		});
+		render(Page);
+
+		expect(await screen.findByRole('heading', { name: /^Life events/ })).toBeDefined();
+		expect(await screen.findByText('St. Patrick Cemetery')).toBeDefined();
+		const death = screen.getByRole('heading', { name: 'Death' }).closest('section')!;
+		expect(within(death).getByText('Drowned')).toBeDefined();
+		expect(within(death).getByText('63y')).toBeDefined();
+		expect(within(death).queryByText('Address')).toBeNull();
+		expect(getPersonLifeEvents).toHaveBeenCalledWith(PERSON_ID);
 	});
 });

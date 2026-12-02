@@ -6,6 +6,7 @@
 
 import type {
 	EvidenceType,
+	FactType,
 	Gender,
 	InformantType,
 	LivingOverride,
@@ -52,6 +53,36 @@ export const NAME_TYPE_OPTIONS: readonly EnumOption<NameType>[] = [
 	{ value: 'immigrant', label: 'Immigrant' },
 	{ value: 'religious', label: 'Religious' },
 	{ value: 'professional', label: 'Professional' }
+];
+
+/**
+ * The types a person's life event can be added as, in the order and set the
+ * API accepts (domain.PersonLifeEventFactTypes, #1360). Birth and death are
+ * not among them: they are edited on the person itself.
+ */
+export const PERSON_LIFE_EVENT_TYPE_OPTIONS: readonly EnumOption<FactType>[] = [
+	{ value: 'person_burial', label: 'Burial' },
+	{ value: 'person_cremation', label: 'Cremation' },
+	{ value: 'person_baptism', label: 'Baptism' },
+	{ value: 'person_christening', label: 'Christening' },
+	{ value: 'person_emigration', label: 'Emigration' },
+	{ value: 'person_immigration', label: 'Immigration' },
+	{ value: 'person_naturalization', label: 'Naturalization' },
+	{ value: 'person_census', label: 'Census' },
+	{ value: 'person_residence', label: 'Residence' },
+	{ value: 'person_adoption', label: 'Adoption' },
+	{ value: 'person_bar_mitzvah', label: 'Bar mitzvah' },
+	{ value: 'person_bas_mitzvah', label: 'Bas mitzvah' },
+	{ value: 'person_blessing', label: 'Blessing' },
+	{ value: 'person_adult_christening', label: 'Adult christening' },
+	{ value: 'person_confirmation', label: 'Confirmation' },
+	{ value: 'person_first_communion', label: 'First communion' },
+	{ value: 'person_graduation', label: 'Graduation' },
+	{ value: 'person_retirement', label: 'Retirement' },
+	{ value: 'person_ordination', label: 'Ordination' },
+	{ value: 'person_probate', label: 'Probate' },
+	{ value: 'person_will', label: 'Will' },
+	{ value: 'person_generic_event', label: 'Event' }
 ];
 
 export const RESEARCH_STATUS_OPTIONS: readonly (EnumOption<ResearchStatus> & { readonly description: string })[] = [
