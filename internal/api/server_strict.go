@@ -1483,14 +1483,20 @@ func convertEventToExport(e repository.EventReadModel) EventExport {
 	return event
 }
 
-// convertLifeEventList converts life event read models to a LifeEventList,
-// keeping their order. Items is never nil, so none is sent as [].
-func convertLifeEventList(events []repository.EventReadModel) LifeEventList {
+// lifeEventList converts life event read models to a LifeEventList, keeping
+// their order and resolving each event's place on branchID as the export does.
+// Items is never nil, so none is sent as [].
+func (ss *StrictServer) lifeEventList(ctx context.Context, branchID domain.BranchID, events []repository.EventReadModel) (LifeEventList, error) {
+	places, err := query.NewPlaceResolver(ctx, ss.server.readStore, branchID)
+	if err != nil {
+		return LifeEventList{}, err
+	}
 	items := make([]LifeEvent, len(events))
 	for i, e := range events {
 		items[i] = convertLifeEvent(e)
+		items[i].PlaceResolved = resolvedPlaceToGenerated(places.Resolve(&e.Place))
 	}
-	return LifeEventList{Items: items, Total: len(items)}
+	return LifeEventList{Items: items, Total: len(items)}, nil
 }
 
 // convertLifeEvent converts an EventReadModel to a LifeEvent, parsing the
@@ -1508,8 +1514,12 @@ func convertLifeEvent(e repository.EventReadModel) LifeEvent {
 		Description:    nonEmptyString(&e.Description),
 		Cause:          nonEmptyString(&e.Cause),
 		Age:            nonEmptyString(&e.Age),
+		Address:        convertDomainAddressToGenerated(e.Address),
 		IsNegated:      e.IsNegated,
 		Version:        e.Version,
+	}
+	if e.HoldsRecordDetail {
+		event.HoldsRecordDetail = &e.HoldsRecordDetail
 	}
 	if e.DateRaw != "" {
 		gd := domain.ParseGenDate(e.DateRaw)
@@ -3280,7 +3290,11 @@ func (ss *StrictServer) GetPersonLifeEvents(ctx context.Context, request GetPers
 		return nil, err
 	}
 
-	return GetPersonLifeEvents200JSONResponse(convertLifeEventList(events)), nil
+	list, err := ss.lifeEventList(ctx, branchScopeID(branch), events)
+	if err != nil {
+		return nil, err
+	}
+	return GetPersonLifeEvents200JSONResponse(list), nil
 }
 
 // GetFamilyLifeEvents implements StrictServerInterface.
@@ -3301,7 +3315,11 @@ func (ss *StrictServer) GetFamilyLifeEvents(ctx context.Context, request GetFami
 		return nil, err
 	}
 
-	return GetFamilyLifeEvents200JSONResponse(convertLifeEventList(events)), nil
+	list, err := ss.lifeEventList(ctx, branchScopeID(branch), events)
+	if err != nil {
+		return nil, err
+	}
+	return GetFamilyLifeEvents200JSONResponse(list), nil
 }
 
 // AddPersonName implements StrictServerInterface.

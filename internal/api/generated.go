@@ -5008,6 +5008,9 @@ type LetterCount struct {
 
 // LifeEvent A life event of a person or family
 type LifeEvent struct {
+	// Address Structured GEDCOM address (embedded in other entities)
+	Address *Address `json:"address,omitempty"`
+
 	// Age Age at event
 	Age *string `json:"age,omitempty"`
 
@@ -5019,8 +5022,13 @@ type LifeEvent struct {
 	Description *string  `json:"description,omitempty"`
 
 	// FactType The fact a citation, analysis, conflict or proof summary is about
-	FactType FactType           `json:"fact_type"`
-	Id       openapi_types.UUID `json:"id"`
+	FactType FactType `json:"fact_type"`
+
+	// HoldsRecordDetail Whether this row holds the detail (age, cause, address) of the
+	// person's own birth or death or the family's own marriage rather
+	// than a separate event; omitted when false.
+	HoldsRecordDetail *bool              `json:"holds_record_detail,omitempty"`
+	Id                openapi_types.UUID `json:"id"`
 
 	// IsNegated Whether this is a negative assertion (the event did NOT occur)
 	IsNegated bool               `json:"is_negated"`
@@ -5035,6 +5043,9 @@ type LifeEvent struct {
 
 	// PlaceLongitude Longitude in GEDCOM format (e.g., "W71.0589")
 	PlaceLongitude *string `json:"place_longitude,omitempty"`
+
+	// PlaceResolved The place `place` resolves to, with its own pair; set when `place` names a place.
+	PlaceResolved *ResolvedPlace `json:"place_resolved,omitempty"`
 
 	// ResearchStatus Confidence level of genealogical data per GPS standards
 	//

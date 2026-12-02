@@ -6097,8 +6097,10 @@ paths:
         EVEN, ...) ordered by date, earliest first, with undated events last.
         The list is returned as stored, so it can hold `person_birth` or
         `person_death` rows: imported negative assertions (`is_negated`) or a
-        death with no date or place. A person the requester may not see in
-        full has an empty list.
+        death with no date or place, and a `person_birth` or `person_death`
+        row marked `holds_record_detail`, which carries only the record
+        event's own detail (age, cause, address) and has no date of its own.
+        A person the requester may not see in full has an empty list.
       tags: [persons]
       parameters:
         - $ref: '#/components/parameters/branchScope'
@@ -6128,7 +6130,11 @@ paths:
       description: |
         Returns the family's own life events (engagement, marriage banns,
         divorce, ...) ordered by date, earliest first, with undated events
-        last. The partners' own events are not included.
+        last. The partners' own events are not included. The list can hold a
+        `family_marriage` row marked `holds_record_detail`, which carries only
+        the marriage's own detail (age, address) and has no date of its own.
+        A family the requester may not see is not found; a family with a
+        partner the requester may not see in full has an empty list.
       tags: [families]
       parameters:
         - $ref: '#/components/parameters/branchScope'
@@ -11417,6 +11423,12 @@ components:
         place_longitude:
           type: string
           description: Longitude in GEDCOM format (e.g., "W71.0589")
+        place_resolved:
+          allOf:
+            - $ref: '#/components/schemas/ResolvedPlace'
+          description: The place `place` resolves to, with its own pair; set when `place` names a place.
+        address:
+          $ref: '#/components/schemas/Address'
         description:
           type: string
         cause:
@@ -11430,6 +11442,12 @@ components:
         is_negated:
           type: boolean
           description: Whether this is a negative assertion (the event did NOT occur)
+        holds_record_detail:
+          type: boolean
+          description: |
+            Whether this row holds the detail (age, cause, address) of the
+            person's own birth or death or the family's own marriage rather
+            than a separate event; omitted when false.
         version:
           type: integer
           format: int64

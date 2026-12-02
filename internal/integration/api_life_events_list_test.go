@@ -87,6 +87,14 @@ func TestAPI_LifeEventsList(t *testing.T) {
 				if resi["place"] != "Cambridge" || resi["place_latitude"] != "N42.3736" || resi["place_longitude"] != "W71.1097" {
 					t.Errorf("RESI place/coordinates = %v %v %v", resi["place"], resi["place_latitude"], resi["place_longitude"])
 				}
+				for _, e := range events[1:] {
+					if resolved, _ := e["place_resolved"].(map[string]any); resolved["id"] == nil {
+						t.Errorf("%v at %v has no place_resolved: %v", e["fact_type"], e["place"], e)
+					}
+				}
+				if _, ok := even["place_resolved"]; ok {
+					t.Errorf("placeless EVEN has place_resolved: %v", even)
+				}
 				if _, ok := events[2]["place_latitude"]; ok {
 					t.Errorf("BURI without MAP has place_latitude: %v", events[2])
 				}

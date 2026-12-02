@@ -3239,8 +3239,10 @@ export interface paths {
          *     EVEN, ...) ordered by date, earliest first, with undated events last.
          *     The list is returned as stored, so it can hold `person_birth` or
          *     `person_death` rows: imported negative assertions (`is_negated`) or a
-         *     death with no date or place. A person the requester may not see in
-         *     full has an empty list.
+         *     death with no date or place, and a `person_birth` or `person_death`
+         *     row marked `holds_record_detail`, which carries only the record
+         *     event's own detail (age, cause, address) and has no date of its own.
+         *     A person the requester may not see in full has an empty list.
          */
         get: operations["getPersonLifeEvents"];
         put?: never;
@@ -3264,7 +3266,11 @@ export interface paths {
          * List a family's life events
          * @description Returns the family's own life events (engagement, marriage banns,
          *     divorce, ...) ordered by date, earliest first, with undated events
-         *     last. The partners' own events are not included.
+         *     last. The partners' own events are not included. The list can hold a
+         *     `family_marriage` row marked `holds_record_detail`, which carries only
+         *     the marriage's own detail (age, address) and has no date of its own.
+         *     A family the requester may not see is not found; a family with a
+         *     partner the requester may not see in full has an empty list.
          */
         get: operations["getFamilyLifeEvents"];
         put?: never;
@@ -6008,6 +6014,9 @@ export interface components {
             place_latitude?: string;
             /** @description Longitude in GEDCOM format (e.g., "W71.0589") */
             place_longitude?: string;
+            /** @description The place `place` resolves to, with its own pair; set when `place` names a place. */
+            place_resolved?: components["schemas"]["ResolvedPlace"];
+            address?: components["schemas"]["Address"];
             description?: string;
             /** @description Cause (for death events) */
             cause?: string;
@@ -6016,6 +6025,12 @@ export interface components {
             research_status?: components["schemas"]["ResearchStatus"];
             /** @description Whether this is a negative assertion (the event did NOT occur) */
             is_negated: boolean;
+            /**
+             * @description Whether this row holds the detail (age, cause, address) of the
+             *     person's own birth or death or the family's own marriage rather
+             *     than a separate event; omitted when false.
+             */
+            holds_record_detail?: boolean;
             /** Format: int64 */
             version: number;
         };

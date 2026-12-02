@@ -38,6 +38,10 @@ func TestLifeEventLists(t *testing.T) {
 		ResearchStatus: domain.ResearchStatusProbable, Version: 3}); err != nil {
 		t.Fatal(err)
 	}
+	if err := read.SaveEvent(ctx, main, &repository.EventReadModel{ID: uuid.New(), OwnerType: "family", OwnerID: familyID,
+		FactType: domain.FactFamilyMarriage, Address: &domain.Address{City: "Boston"}, HoldsRecordDetail: true, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
 
 	unknown := uuid.NewString()
 	for _, tc := range []struct {
@@ -46,7 +50,7 @@ func TestLifeEventLists(t *testing.T) {
 		total      int
 	}{
 		{"person", "/api/v1/persons/" + personID.String() + "/life-events", http.StatusOK, 1},
-		{"family without events", "/api/v1/families/" + familyID.String() + "/life-events", http.StatusOK, 0},
+		{"family", "/api/v1/families/" + familyID.String() + "/life-events", http.StatusOK, 1},
 		{"unknown person", "/api/v1/persons/" + unknown + "/life-events", http.StatusNotFound, 0},
 		{"unknown family", "/api/v1/families/" + unknown + "/life-events", http.StatusNotFound, 0},
 		{"unknown branch", "/api/v1/persons/" + personID.String() + "/life-events?branch=" + unknown, http.StatusNotFound, 0},
@@ -85,7 +89,23 @@ func TestLifeEventLists(t *testing.T) {
 	if e.ResearchStatus == nil || *e.ResearchStatus != api.ResearchStatusProbable || e.Version != 3 {
 		t.Errorf("research_status/version = %v/%d", e.ResearchStatus, e.Version)
 	}
-	if e.OwnerType != "person" || e.Place != nil || e.TypeDetail != nil {
-		t.Errorf("owner_type/place/type_detail = %v/%v/%v", e.OwnerType, e.Place, e.TypeDetail)
+	if e.OwnerType != "person" || e.Place != nil || e.PlaceResolved != nil || e.TypeDetail != nil {
+		t.Errorf("owner_type/place/place_resolved/type_detail = %v/%v/%v/%v", e.OwnerType, e.Place, e.PlaceResolved, e.TypeDetail)
+	}
+	if e.Address != nil || e.HoldsRecordDetail != nil {
+		t.Errorf("address/holds_record_detail = %v/%v, want both omitted", e.Address, e.HoldsRecordDetail)
+	}
+
+	// A family's record-detail row is marked and carries its address.
+	rec = send(server, http.MethodGet, "/api/v1/families/"+familyID.String()+"/life-events", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	m := body.Items[0]
+	if m.OwnerType != "family" || m.FactType != api.FactTypeFamilyMarriage || m.HoldsRecordDetail == nil || !*m.HoldsRecordDetail {
+		t.Errorf("owner_type/fact_type/holds_record_detail = %v/%v/%v", m.OwnerType, m.FactType, m.HoldsRecordDetail)
+	}
+	if m.Address == nil || m.Address.City == nil || *m.Address.City != "Boston" {
+		t.Errorf("address = %+v, want city Boston", m.Address)
 	}
 }
