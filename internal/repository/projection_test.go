@@ -1125,8 +1125,12 @@ func TestProjector_CitationUpdated(t *testing.T) {
 			changes: map[string]any{
 				"quoted_text": "Born on this date",
 				"analysis":    "Primary evidence",
+				"entry_date":  "3 MAR 1901",
 			},
 			validate: func(t *testing.T, rm *repository.CitationReadModel) {
+				if rm.EntryDate != "3 MAR 1901" {
+					t.Errorf("EntryDate = %s, want '3 MAR 1901'", rm.EntryDate)
+				}
 				if rm.QuotedText != "Born on this date" {
 					t.Errorf("QuotedText = %s, want 'Born on this date'", rm.QuotedText)
 				}

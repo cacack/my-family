@@ -279,6 +279,7 @@ type CitationReadModel struct {
 	InformantType domain.InformantType `json:"informant_type,omitempty"`
 	EvidenceType  domain.EvidenceType  `json:"evidence_type,omitempty"`
 	QuotedText    string               `json:"quoted_text,omitempty"`
+	EntryDate     string               `json:"entry_date,omitempty"` // GEDCOM DATA.DATE, as written (#1853)
 	Analysis      string               `json:"analysis,omitempty"`
 	TemplateID    string               `json:"template_id,omitempty"`
 	FieldsJSON    string               `json:"fields_json,omitempty"` // JSON-serialized map[string]string

@@ -1132,6 +1132,7 @@ func (p *Projector) projectCitationCreated(ctx context.Context, e domain.Citatio
 		InformantType: e.InformantType,
 		EvidenceType:  e.EvidenceType,
 		QuotedText:    e.QuotedText,
+		EntryDate:     e.EntryDate,
 		Analysis:      e.Analysis,
 		TemplateID:    e.TemplateID,
 		FieldsJSON:    fieldsJSON,
@@ -1228,6 +1229,10 @@ func (p *Projector) projectCitationUpdated(ctx context.Context, e domain.Citatio
 		case "quoted_text":
 			if v, ok := value.(string); ok {
 				citation.QuotedText = v
+			}
+		case "entry_date":
+			if v, ok := value.(string); ok {
+				citation.EntryDate = v
 			}
 		case "analysis":
 			if v, ok := value.(string); ok {

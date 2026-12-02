@@ -1081,6 +1081,9 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN IF NOT EXISTS parent_family_id UUID`)
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN IF NOT EXISTS status_date TEXT`)
 
+	// Keep a citation's entry date, its GEDCOM DATA.DATE (issue #1853).
+	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN IF NOT EXISTS entry_date TEXT`)
+
 	// Keep a person's or family's REFNs and UIDs, as JSON lists (issue #1856).
 	// No schema bump: no event logged before #1856 carries them, so a rebuild
 	// would leave existing rows empty too; only a re-import fills them.
@@ -3264,7 +3267,7 @@ const (
 	// citationSelectCols is scanCitationRow's column order (unaliased).
 	citationSelectCols = `id, source_id, source_title, fact_type, fact_owner_id, fact_id, page, volume,
 		source_quality, informant_type, evidence_type, quoted_text, analysis,
-		template_id, fields_data, gedcom_xref, version, created_at, restriction`
+		template_id, fields_data, gedcom_xref, version, created_at, restriction, entry_date`
 
 	// noteSelectCols is scanNoteRow's column order (unaliased).
 	noteSelectCols = `id, text, mime, language, translations, gedcom_xref, version, updated_at, restriction`
@@ -3570,8 +3573,8 @@ func (s *ReadModelStore) SaveCitation(ctx context.Context, branchID domain.Branc
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO citations (id, branch_id, source_id, source_title, fact_type, fact_owner_id, fact_id, page, volume,
 							   source_quality, informant_type, evidence_type, quoted_text, analysis,
-							   template_id, fields_data, gedcom_xref, version, created_at, restriction, deleted)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, FALSE)
+							   template_id, fields_data, gedcom_xref, version, created_at, restriction, entry_date, deleted)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, FALSE)
 		ON CONFLICT(id, branch_id) DO UPDATE SET
 			source_id = EXCLUDED.source_id,
 			source_title = EXCLUDED.source_title,
@@ -3590,6 +3593,7 @@ func (s *ReadModelStore) SaveCitation(ctx context.Context, branchID domain.Branc
 			gedcom_xref = EXCLUDED.gedcom_xref,
 			version = EXCLUDED.version,
 			restriction = EXCLUDED.restriction,
+			entry_date = EXCLUDED.entry_date,
 			deleted = FALSE
 	`, citation.ID, branchID.UUID(), citation.SourceID, nullableString(citation.SourceTitle),
 		nullableString(string(citation.FactType)), citation.FactOwnerID, nullableUUID(citation.FactID),
@@ -3598,7 +3602,8 @@ func (s *ReadModelStore) SaveCitation(ctx context.Context, branchID domain.Branc
 		nullableString(string(citation.EvidenceType)), nullableString(citation.QuotedText),
 		nullableString(citation.Analysis), nullableString(citation.TemplateID),
 		nullableString(citation.FieldsJSON), nullableString(citation.GedcomXref),
-		citation.Version, citation.CreatedAt, nullableString(string(citation.Restriction)))
+		citation.Version, citation.CreatedAt, nullableString(string(citation.Restriction)),
+		nullableString(citation.EntryDate))
 	if err != nil {
 		return fmt.Errorf("save citation: %w", err)
 	}
@@ -4125,14 +4130,14 @@ func scanCitationRow(row rowScanner) (*repository.CitationReadModel, error) {
 		informantType, evidenceType      sql.NullString
 		quotedText, analysis, templateID sql.NullString
 		fieldsData, gedcomXref           sql.NullString
-		restriction                      sql.NullString
+		restriction, entryDate           sql.NullString
 		version                          int64
 		createdAt                        time.Time
 	)
 
 	err := row.Scan(&id, &sourceID, &sourceTitle, &factType, &factOwnerID, &factID,
 		&page, &volume, &sourceQuality, &informantType, &evidenceType,
-		&quotedText, &analysis, &templateID, &fieldsData, &gedcomXref, &version, &createdAt, &restriction)
+		&quotedText, &analysis, &templateID, &fieldsData, &gedcomXref, &version, &createdAt, &restriction, &entryDate)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -4153,6 +4158,7 @@ func scanCitationRow(row rowScanner) (*repository.CitationReadModel, error) {
 		InformantType: domain.InformantType(informantType.String),
 		EvidenceType:  domain.EvidenceType(evidenceType.String),
 		QuotedText:    quotedText.String,
+		EntryDate:     entryDate.String,
 		Analysis:      analysis.String,
 		TemplateID:    templateID.String,
 		FieldsJSON:    fieldsData.String,
