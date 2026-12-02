@@ -29,32 +29,73 @@ import (
 // store fails on demand.
 type failureEnv struct {
 	*branchFixture
-	store *failstoretest.Store
+	store     *failstoretest.Store
+	snapshots repository.SnapshotStore
 }
 
 func newFailureEnv() *failureEnv {
 	var store *failstoretest.Store
+	var snapshots repository.SnapshotStore
 	f := newBranchFixtureWith(branchFixtureDeps{
 		wrapEvents: func(inner repository.EventStore) repository.EventStore {
 			store = failstoretest.New(inner)
 			return store
 		},
+		wrapPositions: func(inner repository.SnapshotStore) repository.SnapshotStore {
+			snapshots = inner
+			return inner
+		},
 	})
-	return &failureEnv{branchFixture: f, store: store}
+	return &failureEnv{branchFixture: f, store: store, snapshots: snapshots}
+}
+
+// projectedState is everything the handler's projector writes: the read
+// model, the branch registry and the snapshot store.
+type projectedState struct {
+	read      repository.ReadModelStore
+	branches  repository.BranchStore
+	snapshots repository.SnapshotStore
+}
+
+func (e *failureEnv) state() projectedState {
+	return projectedState{read: e.readStore, branches: e.branchStore, snapshots: e.snapshots}
+}
+
+// diff names each part of s that differs from want.
+func (s projectedState) diff(want projectedState) []string {
+	var changed []string
+	if !reflect.DeepEqual(s.read, want.read) {
+		changed = append(changed, "read model changed")
+	}
+	if !reflect.DeepEqual(s.branches, want.branches) {
+		changed = append(changed, "branch store changed")
+	}
+	if !reflect.DeepEqual(s.snapshots, want.snapshots) {
+		changed = append(changed, "snapshot store changed")
+	}
+	return changed
 }
 
 // failureCase seeds what a command needs through e.handler, with the store
 // not yet armed, and returns the call under test.
 type failureCase func(t *testing.T, e *failureEnv) func(ctx context.Context) error
 
+// knownPartial is a command's ADR-014 exception: the failing appends (1-based)
+// at which it is known to leave earlier appends behind, and why.
+type knownPartial struct {
+	reason  string
+	appends []int
+}
+
 // knownPartialWrites names the commands that still store earlier appends when
-// a later one fails, each with ADR-014's reason (#1956). The suite runs them
-// and fails if one starts leaving nothing behind, so the entry is removed.
-var knownPartialWrites = map[string]string{
-	"ImportGedcom":              "bulk import: one append per record, failures reported as warnings (ADR-014, #1956)",
-	"MergeBranch":               "claim and replay are separate appends by design (ADR-014, #1956)",
-	"ResumeMerge":               "replays the remaining streams one append each (ADR-014, #1956)",
-	"PromoteBranchResearchLogs": "each log is an independent promotion (ADR-014, #1956)",
+// a later one fails, each with ADR-014's reason (#1956). Only the listed
+// appends are exempt: a leak at any other append fails, and so does a listed
+// append that stops leaking, so the entry is trimmed.
+var knownPartialWrites = map[string]knownPartial{
+	"ImportGedcom":              {"bulk import: one append per record, failures reported as warnings (ADR-014, #1956)", []int{1, 2, 3, 4, 5, 6}},
+	"MergeBranch":               {"claim and replay are separate appends by design (ADR-014, #1956)", []int{2, 3}},
+	"ResumeMerge":               {"replays the remaining streams one append each (ADR-014, #1956)", []int{2}},
+	"PromoteBranchResearchLogs": {"each log is an independent promotion (ADR-014, #1956)", []int{2}},
 }
 
 // nonAppendingMethods are the Handler's exported methods that never append.
@@ -101,7 +142,7 @@ func keys[V any](m map[string]V) map[string]bool {
 
 // TestFailureInjection_FailedCommandLeavesNothingBehind runs each command
 // once per append it makes, failing that append, and requires the injected
-// error back with the log and the read model unchanged.
+// error back with the log and every projected store unchanged.
 func TestFailureInjection_FailedCommandLeavesNothingBehind(t *testing.T) {
 	cases := failureCases()
 	names := make([]string, 0, len(cases))
@@ -119,8 +160,12 @@ func TestFailureInjection_FailedCommandLeavesNothingBehind(t *testing.T) {
 // maxInjectedAppends bounds the loop for a command that never stops appending.
 const maxInjectedAppends = 50
 
-func runFailureCase(t *testing.T, seed failureCase, knownPartial string) {
+func runFailureCase(t *testing.T, seed failureCase, known knownPartial) {
 	ctx := context.Background()
+	exempt := map[int]bool{}
+	for _, n := range known.appends {
+		exempt[n] = true
+	}
 	var leaks []string
 	for n := 1; ; n++ {
 		if n > maxInjectedAppends {
@@ -129,9 +174,9 @@ func runFailureCase(t *testing.T, seed failureCase, knownPartial string) {
 		e := newFailureEnv()
 		call := runSeed(t, seed, e)
 		before := logSize(t, e.eventStore)
-		readBefore := projectLog(t, e)
-		if !reflect.DeepEqual(e.readStore, readBefore) {
-			t.Fatal("the seeded read model differs from a projection of its log, so the suite cannot compare it")
+		stateBefore := projectLog(t, e)
+		if changed := e.state().diff(stateBefore); len(changed) > 0 {
+			t.Fatalf("the seeded stores differ from a projection of their log (%s), so the suite cannot compare them", strings.Join(changed, "; "))
 		}
 
 		e.store.FailAt(n)
@@ -156,27 +201,27 @@ func runFailureCase(t *testing.T, seed failureCase, knownPartial string) {
 		if got := logSize(t, e.eventStore); got != before {
 			problems = append(problems, describeLeak(before, got, written))
 		}
-		if !reflect.DeepEqual(e.readStore, readBefore) {
-			problems = append(problems, "read model changed")
-		}
+		problems = append(problems, e.state().diff(stateBefore)...)
 		if len(problems) == 0 {
+			if exempt[n] {
+				t.Errorf("knownPartialWrites lists append %d (%s) but it now leaves nothing behind: remove it", n, known.reason)
+			}
 			continue
 		}
 		msg := fmt.Sprintf("failing append %d: %s", n, strings.Join(problems, "; "))
-		if knownPartial == "" {
-			t.Error(msg)
-		} else {
+		if exempt[n] {
 			leaks = append(leaks, msg)
+			delete(exempt, n)
+		} else {
+			t.Error(msg)
 		}
 	}
-	if knownPartial == "" {
-		return
+	for n := range exempt {
+		t.Errorf("knownPartialWrites lists append %d (%s) but the command makes fewer appends: remove it", n, known.reason)
 	}
-	if len(leaks) == 0 {
-		t.Errorf("listed in knownPartialWrites (%s) but now leaves nothing behind: remove the entry", knownPartial)
-		return
+	if len(leaks) > 0 {
+		t.Logf("known failure, %s:\n  %s", known.reason, strings.Join(leaks, "\n  "))
 	}
-	t.Logf("known failure, %s:\n  %s", knownPartial, strings.Join(leaks, "\n  "))
 }
 
 func describeLeak(before, after int, written [][]repository.StreamAppend) string {
@@ -189,14 +234,18 @@ func describeLeak(before, after int, written [][]repository.StreamAppend) string
 	return fmt.Sprintf("log grew from %d to %d events (appends that reached the store: %s)", before, after, strings.Join(streams, ", "))
 }
 
-// projectLog returns a fresh read model projected from the log. The seeded
-// read model must equal it, so it stands in for a copy of the read model as
-// it was before the command.
-func projectLog(t *testing.T, e *failureEnv) *memory.ReadModelStore {
+// projectLog returns fresh stores projected from the log. The seeded stores
+// must equal them, so they stand in for a copy of the stores as they were
+// before the command.
+func projectLog(t *testing.T, e *failureEnv) projectedState {
 	t.Helper()
 	ctx := context.Background()
-	fresh := memory.NewReadModelStore()
-	projector := repository.NewProjectorWithSnapshots(fresh, memory.NewBranchStore(), memory.NewSnapshotStore(e.eventStore))
+	fresh := projectedState{
+		read:      memory.NewReadModelStore(),
+		branches:  memory.NewBranchStore(),
+		snapshots: memory.NewSnapshotStore(e.eventStore),
+	}
+	projector := repository.NewProjectorWithSnapshots(fresh.read, fresh.branches, fresh.snapshots)
 	stored, err := e.eventStore.ReadAll(ctx, 0, 100000)
 	if err != nil {
 		t.Fatalf("ReadAll: %v", err)
