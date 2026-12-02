@@ -69,7 +69,7 @@
 	});
 
 	// Chart pages fill the viewport under the header instead of growing with content
-	const FULL_HEIGHT_ROUTES = new Set(['/pedigree/[id]', '/descendancy/[id]']);
+	const FULL_HEIGHT_ROUTES = new Set(['/tree/[id]', '/pedigree/[id]', '/descendancy/[id]']);
 	const fullHeight = $derived(FULL_HEIGHT_ROUTES.has(page.route.id ?? ''));
 
 	// Component refs

@@ -16,8 +16,14 @@ export type NavGroup = { label: string; links: NavLink[] };
 export type NavEntry = NavLink | NavGroup;
 
 export const mainNav: NavEntry[] = [
-	// The chart pages are reached from a person, so they belong to People.
-	{ href: '/persons', label: 'People', match: ['/persons', '/pedigree', '/descendancy', '/ahnentafel'] },
+	{
+		label: 'People',
+		links: [
+			{ href: '/tree', label: 'Family Tree' },
+			// The other chart pages are reached from a person, so they belong to People.
+			{ href: '/persons', label: 'People', match: ['/persons', '/pedigree', '/descendancy', '/ahnentafel'] }
+		]
+	},
 	{ href: '/families', label: 'Families' },
 	{
 		label: 'Browse',

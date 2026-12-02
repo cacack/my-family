@@ -2511,6 +2511,73 @@ func (ss *StrictServer) GetDescendancy(ctx context.Context, request GetDescendan
 }
 
 // ============================================================================
+// Unified Tree endpoint
+// ============================================================================
+
+// GetTree implements StrictServerInterface.
+func (ss *StrictServer) GetTree(ctx context.Context, request GetTreeRequestObject) (GetTreeResponseObject, error) {
+	maxGen := 4
+	if request.Params.Generations != nil {
+		maxGen = *request.Params.Generations
+	}
+
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	// A private focus is not found, as on their own page; the tree keeps
+	// placeholders only for relatives of a visible focus (ADR-008 §3).
+	focus, err := ss.server.readStore.GetPerson(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if !personFound(focus) {
+		return GetTree404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Person not found",
+		}}, nil
+	}
+
+	result, err := ss.server.treeService.GetTree(ctx, query.GetTreeInput{
+		PersonID:       request.Id,
+		MaxGenerations: maxGen,
+		BranchID:       branchScopeID(branch),
+	})
+	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return GetTree404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Person not found",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	generations := maxGen
+	totalAncestors := result.TotalAncestors
+	totalDescendants := result.TotalDescendants
+	maxAncestorGen := result.MaxAncestorGeneration
+	maxDescendantGen := result.MaxDescendantGeneration
+	resp := GetTree200JSONResponse{
+		Root:                    convertQueryTreeNodeToGenerated(result.Root),
+		Generations:             &generations,
+		TotalAncestors:          &totalAncestors,
+		TotalDescendants:        &totalDescendants,
+		MaxAncestorGeneration:   &maxAncestorGen,
+		MaxDescendantGeneration: &maxDescendantGen,
+	}
+	if len(result.Siblings) > 0 {
+		siblings := make([]TreeNode, len(result.Siblings))
+		for i, sib := range result.Siblings {
+			siblings[i] = convertQueryTreeNodeToGenerated(sib)
+		}
+		resp.Siblings = &siblings
+	}
+	return resp, nil
+}
+
+// ============================================================================
 // Person endpoints
 // ============================================================================
 
@@ -5249,6 +5316,87 @@ func convertQueryDescendancyNodeToGenerated(node *query.DescendancyNode) Descend
 		children := make([]DescendancyNode, len(node.Children))
 		for i, c := range node.Children {
 			children[i] = convertQueryDescendancyNodeToGenerated(c)
+		}
+		resp.Children = &children
+	}
+
+	return resp
+}
+
+// convertQueryTreeNodeToGenerated converts a query.TreeNode to the generated TreeNode type.
+func convertQueryTreeNodeToGenerated(node *query.TreeNode) TreeNode {
+	if node == nil {
+		return TreeNode{}
+	}
+	gen := node.Generation
+	resp := TreeNode{
+		Id:            node.ID,
+		Generation:    &gen,
+		ChildFamilyId: node.ChildFamilyID,
+		FamilyId:      node.FamilyID,
+		Living:        &node.Living,
+		Private:       privateFlag(node.Private),
+		Redacted:      redactedFlag(node.Redacted),
+	}
+	if node.HasFather {
+		hasFather := true
+		resp.HasFather = &hasFather
+	}
+	if node.HasMother {
+		hasMother := true
+		resp.HasMother = &hasMother
+	}
+	if node.GivenName != "" {
+		resp.GivenName = &node.GivenName
+	}
+	if node.Surname != "" {
+		resp.Surname = &node.Surname
+	}
+	if node.Gender != "" {
+		g := Gender(node.Gender)
+		resp.Gender = &g
+	}
+	if node.BirthDate != nil {
+		resp.BirthDate = convertDomainGenDateToGenerated(node.BirthDate)
+	}
+	if node.BirthPlace != nil && *node.BirthPlace != "" {
+		resp.BirthPlace = node.BirthPlace
+	}
+	if node.DeathDate != nil {
+		resp.DeathDate = convertDomainGenDateToGenerated(node.DeathDate)
+	}
+	if node.DeathPlace != nil && *node.DeathPlace != "" {
+		resp.DeathPlace = node.DeathPlace
+	}
+	if node.Father != nil {
+		f := convertQueryTreeNodeToGenerated(node.Father)
+		resp.Father = &f
+	}
+	if node.Mother != nil {
+		m := convertQueryTreeNodeToGenerated(node.Mother)
+		resp.Mother = &m
+	}
+	if len(node.Spouses) > 0 {
+		spouses := make([]SpouseInfo, len(node.Spouses))
+		for i, s := range node.Spouses {
+			spouses[i] = SpouseInfo{
+				Id:       s.ID,
+				FamilyId: s.FamilyID,
+				Name:     s.Name,
+				Living:   &s.Living,
+				Private:  privateFlag(s.Private),
+				Redacted: redactedFlag(s.Redacted),
+			}
+			if s.MarriageDate != nil {
+				spouses[i].MarriageDate = convertDomainGenDateToGenerated(s.MarriageDate)
+			}
+		}
+		resp.Spouses = &spouses
+	}
+	if len(node.Children) > 0 {
+		children := make([]TreeNode, len(node.Children))
+		for i, c := range node.Children {
+			children[i] = convertQueryTreeNodeToGenerated(c)
 		}
 		resp.Children = &children
 	}

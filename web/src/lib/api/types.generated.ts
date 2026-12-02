@@ -249,6 +249,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/tree/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get unified interactive family tree for a person
+         * @description Returns the unified family tree around a focus person, including ancestors
+         *     above, siblings and their families laterally, and spouses and descendants below.
+         */
+        get: operations["getTree"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/ahnentafel/{id}": {
         parameters: {
             query?: never;
@@ -5012,6 +5035,67 @@ export interface components {
              */
             children?: components["schemas"]["DescendancyNode"][];
         };
+        /** @description Unified family tree showing ancestors, siblings, spouses and descendants around a focus person */
+        FamilyTree: {
+            root: components["schemas"]["TreeNode"];
+            /** @description Siblings of the focus person (other children of the focus person's parent family), ordered by birth date. */
+            siblings?: components["schemas"]["TreeNode"][];
+            /** @description Number of generations requested */
+            generations?: number;
+            /** @description Total number of ancestors included */
+            total_ancestors?: number;
+            /** @description Total number of descendants of the focus person included */
+            total_descendants?: number;
+            /** @description Maximum ancestor generation depth reached */
+            max_ancestor_generation?: number;
+            /** @description Maximum descendant generation depth reached */
+            max_descendant_generation?: number;
+        };
+        /** @description A person node in the unified interactive family tree */
+        TreeNode: {
+            /** Format: uuid */
+            id: string;
+            given_name?: string;
+            surname?: string;
+            birth_date?: components["schemas"]["GenDate"];
+            birth_place?: string;
+            death_date?: components["schemas"]["GenDate"];
+            death_place?: string;
+            gender?: components["schemas"]["Gender"];
+            /** @description Generation level (0 = focus person and siblings, positive for ancestors in father/mother or descendants in children) */
+            generation?: number;
+            /** @description Whether the person counts as living under the living rule (ADR-008), evaluated when the request is served, as on Person. */
+            living?: boolean;
+            /** @description Whether the person's record is private (ADR-008), as on Person. Omitted when it is not. */
+            private?: boolean;
+            /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise. */
+            redacted?: boolean;
+            /**
+             * Format: uuid
+             * @description The family where this person is linked as a child, if any.
+             */
+            child_family_id?: string;
+            /** @description Whether this person has a father linked in their pedigree edge. */
+            has_father?: boolean;
+            /** @description Whether this person has a mother linked in their pedigree edge. */
+            has_mother?: boolean;
+            father?: components["schemas"]["TreeNode"];
+            mother?: components["schemas"]["TreeNode"];
+            /**
+             * Format: uuid
+             * @description The family through which this person descends from their parent
+             *     node. Matches the family_id of one of the parent's spouses when that
+             *     family has a second partner.
+             */
+            family_id?: string;
+            /** @description Spouses ordered by marriage date, undated last. */
+            spouses?: components["schemas"]["SpouseInfo"][];
+            /**
+             * @description Children grouped by family, in spouse order, and ordered by birth
+             *     date (undated last) within each family.
+             */
+            children?: components["schemas"]["TreeNode"][];
+        };
         /** @description Spouse information in the descendancy tree */
         SpouseInfo: {
             /** Format: uuid */
@@ -8999,6 +9083,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Descendancy"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getTree: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+                /** @description Number of ancestor and descendant generations to include */
+                generations?: number;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Unified family tree data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyTree"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

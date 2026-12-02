@@ -2751,13 +2751,14 @@ func (s *ReadModelStore) GetChildrenOfFamily(ctx context.Context, branchID domai
 	return persons, rows.Err()
 }
 
-// GetChildFamily returns the family where the person is a child, resolving both
-// the child link and the family through the branch overlay (ADR-005).
+// GetChildFamily returns the primary family where the person is a child,
+// resolving the child link, family, and pedigree edge through the branch
+// overlay (ADR-005, CompareChildFamilies).
 func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
 	row := s.db.QueryRowContext(ctx, `
 		WITH rc AS (
-			SELECT family_id, person_id FROM (
-				SELECT DISTINCT ON (family_id, person_id) family_id, person_id, deleted
+			SELECT family_id, person_id, relationship_type FROM (
+				SELECT DISTINCT ON (family_id, person_id) family_id, person_id, relationship_type, deleted
 				FROM family_children WHERE person_id = $1 AND branch_id IN ($2, $3)
 				ORDER BY family_id, person_id, (branch_id = $2) DESC
 			) o WHERE NOT deleted
@@ -2767,6 +2768,12 @@ func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.Bra
 				FROM families WHERE branch_id IN ($2, $3)
 				ORDER BY id, (branch_id = $2) DESC
 			) o WHERE NOT deleted
+		), pe AS (
+			SELECT person_id, father_id, mother_id FROM (
+				SELECT DISTINCT ON (person_id) person_id, father_id, mother_id, deleted
+				FROM pedigree_edges WHERE person_id = $1 AND branch_id IN ($2, $3)
+				ORDER BY person_id, (branch_id = $2) DESC
+			) o WHERE NOT deleted
 		)
 		SELECT f.id, f.partner1_id, f.partner2_id,
 			   f.relationship_type, f.marriage_date_raw, f.marriage_date_sort, f.marriage_place,
@@ -2774,6 +2781,26 @@ func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.Bra
 			   f.child_count, f.version, f.updated_at
 		FROM rf f
 		JOIN rc ON f.id = rc.family_id
+		LEFT JOIN pe ON TRUE
+		ORDER BY
+			CASE
+				WHEN pe.person_id IS NOT NULL AND (
+					(f.partner1_id IS NOT DISTINCT FROM pe.father_id AND f.partner2_id IS NOT DISTINCT FROM pe.mother_id)
+					OR (f.partner1_id IS NOT DISTINCT FROM pe.mother_id AND f.partner2_id IS NOT DISTINCT FROM pe.father_id)
+				) THEN 0
+				WHEN pe.person_id IS NOT NULL AND (pe.father_id IS NOT NULL OR pe.mother_id IS NOT NULL) AND
+					 (pe.father_id IS NULL OR f.partner1_id = pe.father_id OR f.partner2_id = pe.father_id) AND
+					 (pe.mother_id IS NULL OR f.partner1_id = pe.mother_id OR f.partner2_id = pe.mother_id)
+				THEN 1
+				ELSE 2
+			END ASC,
+			CASE rc.relationship_type
+				WHEN 'biological' THEN 0
+				WHEN 'adopted' THEN 1
+				WHEN 'foster' THEN 2
+				ELSE 3
+			END ASC,
+			f.id ASC
 		LIMIT 1
 	`, personID, branchID.UUID(), domain.MainBranchID.UUID())
 

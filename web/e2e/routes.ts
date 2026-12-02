@@ -29,6 +29,7 @@ export const STATIC_ROUTES = [
 	'/quality',
 	'/relationship',
 	// Without a home person (none is left set), the chart routes explain how to pick one.
+	'/tree',
 	'/pedigree',
 	'/descendancy',
 	'/ahnentafel',
@@ -43,6 +44,7 @@ export const STATIC_ROUTES = [
 // setup has run - so callers build them inside a test, not at collection time.
 export const DETAIL_ROUTES: ((s: SeedData) => string)[] = [
 	(s) => `/persons/${s.switcher.person.id}`,
+	(s) => `/tree/${s.switcher.person.id}`,
 	(s) => `/pedigree/${s.switcher.person.id}`,
 	(s) => `/descendancy/${s.switcher.person.id}`,
 	(s) => `/ahnentafel/${s.switcher.person.id}`,

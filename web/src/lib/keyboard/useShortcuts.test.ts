@@ -33,7 +33,7 @@ describe('useShortcuts', () => {
 	});
 
 	// Every key the ? dialog lists under a chart group must fire its action.
-	describe.each<ShortcutContext>(['pedigree', 'descendancy'])('%s chart group', (context) => {
+	describe.each<ShortcutContext>(['tree', 'pedigree', 'descendancy'])('%s chart group', (context) => {
 		const shortcuts = DEFAULT_SHORTCUTS.filter((s) => s.context === context);
 
 		it.each(shortcuts.map((s) => [s.keys.join(' '), s.action, s.keys] as const))(

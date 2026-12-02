@@ -6,12 +6,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import PedigreePage from './pedigree/[id]/+page.svelte';
 import DescendancyPage from './descendancy/[id]/+page.svelte';
+import TreePage from './tree/[id]/+page.svelte';
 import * as apiModule from '#lib/api/client.js';
 import { currentPath, historyLength, resetRouter } from '#lib/test/fakeRouter.svelte.js';
 
 vi.mock('#lib/api/client.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof apiModule>();
-	return { ...actual, api: { getPedigree: vi.fn(), getDescendancy: vi.fn() } };
+	return {
+		...actual,
+		api: { getPedigree: vi.fn(), getDescendancy: vi.fn(), getTree: vi.fn() }
+	};
 });
 
 vi.mock('$app/state', async () => (await import('#lib/test/fakeRouter.svelte.js')).appState);
@@ -20,6 +24,7 @@ vi.mock('$app/navigation', async () => (await import('#lib/test/fakeRouter.svelt
 const ROOT = { id: 'p-1', given_name: 'Ada', surname: 'Lovelace', generation: 0 };
 
 describe.each([
+	{ name: 'tree', Page: TreePage, load: () => apiModule.api.getTree },
 	{ name: 'pedigree', Page: PedigreePage, load: () => apiModule.api.getPedigree },
 	{ name: 'descendancy', Page: DescendancyPage, load: () => apiModule.api.getDescendancy }
 ])('$name chart options in the URL', ({ name, Page, load }) => {
@@ -31,6 +36,9 @@ describe.each([
 		vi.mocked(apiModule.api.getDescendancy).mockResolvedValue({
 			root: ROOT
 		} as unknown as apiModule.Descendancy);
+		vi.mocked(apiModule.api.getTree).mockResolvedValue({
+			root: ROOT
+		} as unknown as apiModule.FamilyTree);
 	});
 
 	const generations = () => screen.getByLabelText('Generations:') as HTMLSelectElement;

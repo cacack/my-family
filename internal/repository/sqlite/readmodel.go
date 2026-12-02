@@ -3136,8 +3136,9 @@ func (s *ReadModelStore) GetChildrenOfFamily(ctx context.Context, branchID domai
 	return persons, rows.Err()
 }
 
-// GetChildFamily returns the family where the person is a child, resolving both
-// the child link and the family through the branch overlay.
+// GetChildFamily returns the primary family where the person is a child,
+// resolving the child link, family, and pedigree edge through the branch
+// overlay (CompareChildFamilies).
 func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*repository.FamilyReadModel, error) {
 	familyOverlay, familyArgs := familyOverlaySubquery(branchID)
 	// #nosec G201 G202 -- familyOverlay is a fixed internal subquery, not user input.
@@ -3149,14 +3150,44 @@ func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.Bra
 			   f.child_count, f.version, f.updated_at
 		FROM ` + familyOverlay + ` f
 		JOIN (
-			SELECT family_id FROM (
-				SELECT family_id, deleted,
+			SELECT family_id, relationship_type FROM (
+				SELECT family_id, relationship_type, deleted,
 					   ROW_NUMBER() OVER (PARTITION BY family_id, person_id ORDER BY (branch_id = ?) DESC) AS rn
 				FROM family_children WHERE person_id = ? AND branch_id IN (?, ?)
 			) WHERE rn = 1 AND deleted = 0
 		) fc ON f.id = fc.family_id
+		LEFT JOIN (
+			SELECT person_id, father_id, mother_id FROM (
+				SELECT person_id, father_id, mother_id, deleted,
+					   ROW_NUMBER() OVER (PARTITION BY person_id ORDER BY (branch_id = ?) DESC) AS rn
+				FROM pedigree_edges WHERE person_id = ? AND branch_id IN (?, ?)
+			) WHERE rn = 1 AND deleted = 0
+		) pe ON 1 = 1
+		ORDER BY
+			CASE
+				WHEN pe.person_id IS NOT NULL AND (
+					(COALESCE(f.partner1_id, '') = COALESCE(pe.father_id, '') AND COALESCE(f.partner2_id, '') = COALESCE(pe.mother_id, ''))
+					OR (COALESCE(f.partner1_id, '') = COALESCE(pe.mother_id, '') AND COALESCE(f.partner2_id, '') = COALESCE(pe.father_id, ''))
+				) THEN 0
+				WHEN pe.person_id IS NOT NULL AND (pe.father_id IS NOT NULL OR pe.mother_id IS NOT NULL) AND
+					 (pe.father_id IS NULL OR f.partner1_id = pe.father_id OR f.partner2_id = pe.father_id) AND
+					 (pe.mother_id IS NULL OR f.partner1_id = pe.mother_id OR f.partner2_id = pe.mother_id)
+				THEN 1
+				ELSE 2
+			END ASC,
+			CASE fc.relationship_type
+				WHEN 'biological' THEN 0
+				WHEN 'adopted' THEN 1
+				WHEN 'foster' THEN 2
+				ELSE 3
+			END ASC,
+			f.id ASC
 		LIMIT 1`
-	args := append(append([]any{}, familyArgs...), branchID.String(), personID.String(), branchID.String(), mainBranchID)
+	args := append(
+		append([]any{}, familyArgs...),
+		branchID.String(), personID.String(), branchID.String(), mainBranchID,
+		branchID.String(), personID.String(), branchID.String(), mainBranchID,
+	)
 	row := s.db.QueryRowContext(ctx, query, args...)
 
 	return s.familyWithNames(ctx, branchID, row)

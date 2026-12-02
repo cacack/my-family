@@ -306,6 +306,8 @@ func TestPrivacyRedaction_FamiliesAndCharts(t *testing.T) {
 				"/api/v1/families/" + tr.family + "/group-sheet",
 				"/api/v1/pedigree/" + tr.kid,
 				"/api/v1/descendancy/" + tr.dead,
+				"/api/v1/tree/" + tr.kid,
+				"/api/v1/tree/" + tr.dead,
 				"/api/v1/families",
 				"/api/v1/relationship/" + tr.dead + "/" + tr.kid,
 			} {
@@ -445,14 +447,30 @@ func TestPrivacyRedaction_ChartPlaceholders(t *testing.T) {
 				}
 			}
 
+			// A private focus is not found; as a relative in a visible
+			// chart she keeps her slot as the placeholder.
+			if rec := p.get(t, f, "/api/v1/tree/"+tr.private); (rec.Code == http.StatusOK) != p.seesPrivate ||
+				(!p.seesPrivate && rec.Code != http.StatusNotFound) {
+				t.Errorf("tree(private): %d, want shown %v", rec.Code, p.seesPrivate)
+			}
+			gusTree := p.getJSON(t, f, "/api/v1/tree/"+gus)["root"].(map[string]any)
+			if mother := parent(gusTree, tr.private); mother == nil || redacted(mother) == p.seesPrivate {
+				t.Errorf("tree(gus) = %v; want the private mother, redacted %v", gusTree, !p.seesPrivate)
+			}
+
 			gus := p.getJSON(t, f, "/api/v1/pedigree/"+gus)["root"].(map[string]any)
 			if mother := parent(gus, tr.private); mother == nil || redacted(mother) == p.seesPrivate {
 				t.Errorf("pedigree(gus) = %v; want the private mother, redacted %v", gus, !p.seesPrivate)
 			}
 
-			hal := p.getJSON(t, f, "/api/v1/pedigree/"+hal)["root"].(map[string]any)
-			if hasParents := hal["father"] != nil || hal["mother"] != nil; hasParents != p.seesPrivate {
-				t.Errorf("pedigree(hal) = %v; want parents shown %v", hal, p.seesPrivate)
+			halPedigree := p.getJSON(t, f, "/api/v1/pedigree/"+hal)["root"].(map[string]any)
+			if hasParents := halPedigree["father"] != nil || halPedigree["mother"] != nil; hasParents != p.seesPrivate {
+				t.Errorf("pedigree(hal) = %v; want parents shown %v", halPedigree, p.seesPrivate)
+			}
+
+			halTree := p.getJSON(t, f, "/api/v1/tree/"+hal)["root"].(map[string]any)
+			if hasParents := halTree["father"] != nil || halTree["mother"] != nil; hasParents != p.seesPrivate {
+				t.Errorf("tree(hal) = %v; want parents shown %v", halTree, p.seesPrivate)
 			}
 
 			root := p.getJSON(t, f, "/api/v1/descendancy/"+tr.dead)["root"].(map[string]any)
