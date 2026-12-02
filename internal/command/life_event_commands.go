@@ -1,0 +1,311 @@
+package command
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+
+	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
+)
+
+// Life event errors.
+var (
+	ErrLifeEventNotFound     = errors.New("life event not found")
+	ErrLifeEventHasCitations = errors.New("life event has citations and cannot be deleted")
+	ErrLifeEventHasEvidence  = errors.New("life event has evidence analyses, conflicts or proof summaries and cannot be deleted")
+)
+
+// lifeEventStreamType is the stream type of a life event, as GEDCOM import
+// gives it.
+const lifeEventStreamType = "event"
+
+// CreateLifeEventInput contains the data for creating a life event (#1360).
+// Exactly one of PersonID and FamilyID names its owner.
+type CreateLifeEventInput struct {
+	PersonID    *uuid.UUID
+	FamilyID    *uuid.UUID
+	FactType    domain.FactType
+	TypeDetail  string
+	Date        string // as entered; see normalizeDateInput
+	Place       string
+	Description string
+	Cause       string
+	Age         string
+	Notes       string
+	// The place's coordinate pair in GEDCOM form, given together.
+	PlaceLatitude  *string
+	PlaceLongitude *string
+}
+
+// CreateLifeEventResult contains the result of creating a life event.
+type CreateLifeEventResult struct {
+	ID      uuid.UUID
+	Version int64
+}
+
+// CreateLifeEvent creates a life event for a person or a family on the
+// handler's branch scope. The fact type must be one its owner's life events
+// can be entered as (domain.PersonLifeEventFactTypes,
+// domain.FamilyLifeEventFactTypes).
+func (h *Handler) CreateLifeEvent(ctx context.Context, input CreateLifeEventInput) (*CreateLifeEventResult, error) {
+	if (input.PersonID == nil) == (input.FamilyID == nil) {
+		return nil, fmt.Errorf("%w: owner: exactly one of person_id and family_id must be set", ErrInvalidInput)
+	}
+
+	var event *domain.LifeEvent
+	if input.PersonID != nil {
+		person, err := h.readStore.GetPerson(ctx, h.branchID, *input.PersonID)
+		if err != nil {
+			return nil, fmt.Errorf("getting person: %w", err)
+		}
+		if person == nil {
+			return nil, ErrPersonNotFound
+		}
+		event = domain.NewLifeEvent(*input.PersonID, input.FactType)
+	} else {
+		family, err := h.readStore.GetFamily(ctx, h.branchID, *input.FamilyID)
+		if err != nil {
+			return nil, fmt.Errorf("getting family: %w", err)
+		}
+		if family == nil {
+			return nil, ErrFamilyNotFound
+		}
+		event = domain.NewFamilyLifeEvent(*input.FamilyID, input.FactType)
+	}
+	if err := checkLifeEventFactType(event.IsPersonEvent(), input.FactType); err != nil {
+		return nil, err
+	}
+
+	date, err := normalizeDateInput("date", input.Date)
+	if err != nil {
+		return nil, err
+	}
+	event.SetDate(date)
+	event.Place = input.Place
+	event.Description = input.Description
+	event.Cause = input.Cause
+	event.Age = input.Age
+	if err := event.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+
+	coordinates, err := CoordinatesPatch{Latitude: SetPtr(input.PlaceLatitude), Longitude: SetPtr(input.PlaceLongitude)}.
+		validate(lifeEventPlaceNames, input.Place)
+	if err != nil {
+		return nil, err
+	}
+
+	// Coordinates, notes and TYPE are not LifeEvent fields; the importer sets
+	// them on the created event the same way.
+	created := domain.NewLifeEventCreatedFromModel(event)
+	if lat, ok := coordinates.Latitude.Value(); ok {
+		long, _ := coordinates.Longitude.Value()
+		created.PlaceLat, created.PlaceLong = &lat, &long
+	}
+	created.Notes = input.Notes
+	created.TypeDetail = input.TypeDetail
+
+	version, err := h.execute(ctx, event.ID.String(), lifeEventStreamType, []domain.Event{created}, -1)
+	if err != nil {
+		return nil, fmt.Errorf("executing create life event command: %w", err)
+	}
+	return &CreateLifeEventResult{ID: event.ID, Version: version}, nil
+}
+
+// UpdateLifeEventInput contains the data for updating a life event. Its owner
+// and fact type do not change.
+type UpdateLifeEventInput struct {
+	ID          uuid.UUID
+	TypeDetail  Patch[string]
+	Date        Patch[string]
+	Place       Patch[string]
+	Description Patch[string]
+	Cause       Patch[string]
+	Age         Patch[string]
+	Notes       Patch[string]
+	// The place's coordinate pair, set or cleared together. A pair left out
+	// beside a place this update clears is cleared with it.
+	PlaceLatitude  Patch[string]
+	PlaceLongitude Patch[string]
+	Version        int64 // Required for optimistic locking
+}
+
+// UpdateLifeEventResult contains the result of updating a life event.
+type UpdateLifeEventResult struct {
+	Version int64
+}
+
+// UpdateLifeEvent updates a life event on the handler's branch scope,
+// recording only the fields that change.
+func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInput) (*UpdateLifeEventResult, error) {
+	current, err := h.editableLifeEvent(ctx, input.ID, input.Version)
+	if err != nil {
+		return nil, err
+	}
+
+	changes := make(map[string]any)
+	// test holds only the fields this update changes, so a stored value that
+	// predates validation (an imported over-long place) cannot block an edit
+	// to an unrelated field.
+	test := domain.LifeEvent{ID: current.ID, FactType: current.FactType}
+	test.PersonID, test.FamilyID = lifeEventOwner(current)
+
+	date, dateChanged, err := changedDate("date", input.Date, current.DateRaw)
+	if err != nil {
+		return nil, err
+	}
+	if dateChanged {
+		changes["date"] = date
+		test.SetDate(date)
+	}
+	typeDetail, notes := current.TypeDetail, current.Notes
+	recordChange(changes, "type_detail", input.TypeDetail, &typeDetail)
+	recordChange(changes, "notes", input.Notes, &notes)
+	place, description, cause, age := current.Place, current.Description, current.Cause, current.Age
+	recordChange(changes, "place", input.Place, &place)
+	recordChange(changes, "description", input.Description, &description)
+	recordChange(changes, "cause", input.Cause, &cause)
+	recordChange(changes, "age", input.Age, &age)
+	if _, ok := changes["place"]; ok {
+		test.Place = place
+	}
+	if _, ok := changes["description"]; ok {
+		test.Description = description
+	}
+	if err := test.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+
+	pair := CoordinatesPatch{Latitude: input.PlaceLatitude, Longitude: input.PlaceLongitude}
+	if err := recordPlaceCoordinates(changes, lifeEventPlaceNames, current.Place, place, pair,
+		placeCoordinates{Lat: current.PlaceLat, Long: current.PlaceLong}); err != nil {
+		return nil, err
+	}
+
+	if len(changes) == 0 {
+		return &UpdateLifeEventResult{Version: current.Version}, nil
+	}
+
+	event := domain.NewLifeEventUpdated(input.ID, changes)
+	version, err := h.execute(ctx, input.ID.String(), lifeEventStreamType, []domain.Event{event}, input.Version)
+	if err != nil {
+		return nil, fmt.Errorf("executing update life event command: %w", err)
+	}
+	return &UpdateLifeEventResult{Version: version}, nil
+}
+
+// DeleteLifeEvent deletes a life event on the handler's branch scope. A life
+// event a citation names by its fact_id is refused with
+// ErrLifeEventHasCitations, and one an evidence analysis, evidence conflict or
+// proof summary names by its fact_id with ErrLifeEventHasEvidence, so no
+// fact_id is left naming a deleted event; one of its fact type as a whole,
+// with no fact_id, does not block it.
+func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int64, reason string) error {
+	current, err := h.editableLifeEvent(ctx, id, version)
+	if err != nil {
+		return err
+	}
+
+	citations, err := h.readStore.GetCitationsForFactInstance(ctx, h.branchID, current.FactType, current.OwnerID, id)
+	if err != nil {
+		return fmt.Errorf("getting citations for life event: %w", err)
+	}
+	for _, c := range citations {
+		if c.FactID != nil && *c.FactID == id {
+			return ErrLifeEventHasCitations
+		}
+	}
+	if err := h.checkNoLifeEventEvidence(ctx, current, id); err != nil {
+		return err
+	}
+
+	event := domain.NewLifeEventDeleted(id, reason)
+	if _, err := h.execute(ctx, id.String(), lifeEventStreamType, []domain.Event{event}, version); err != nil {
+		return fmt.Errorf("executing delete life event command: %w", err)
+	}
+	return nil
+}
+
+// checkNoLifeEventEvidence refuses with ErrLifeEventHasEvidence when an
+// evidence analysis, evidence conflict or proof summary names the life event
+// id by its fact_id.
+func (h *Handler) checkNoLifeEventEvidence(ctx context.Context, current *repository.EventReadModel, id uuid.UUID) error {
+	names := func(factID *uuid.UUID) bool { return factID != nil && *factID == id }
+	analyses, err := h.readStore.GetAnalysesForFact(ctx, h.branchID, current.FactType, current.OwnerID)
+	if err != nil {
+		return fmt.Errorf("getting evidence analyses for life event: %w", err)
+	}
+	for _, a := range analyses {
+		if names(a.FactID) {
+			return ErrLifeEventHasEvidence
+		}
+	}
+	conflicts, err := h.readStore.GetConflictsForSubject(ctx, h.branchID, current.OwnerID)
+	if err != nil {
+		return fmt.Errorf("getting evidence conflicts for life event: %w", err)
+	}
+	for _, c := range conflicts {
+		if names(c.FactID) {
+			return ErrLifeEventHasEvidence
+		}
+	}
+	summaries, err := h.readStore.GetProofSummariesForFact(ctx, h.branchID, current.FactType, current.OwnerID)
+	if err != nil {
+		return fmt.Errorf("getting proof summaries for life event: %w", err)
+	}
+	for _, s := range summaries {
+		if names(s.FactID) {
+			return ErrLifeEventHasEvidence
+		}
+	}
+	return nil
+}
+
+// editableLifeEvent returns the life event id on the handler's branch scope
+// at version: ErrLifeEventNotFound if there is none, a concurrency conflict
+// at another version, and ErrInvalidInput for a row whose fact type is held on
+// its owner's record (a birth, death or marriage row, such as one holding the
+// record's detail or a negative assertion), which is changed there instead.
+func (h *Handler) editableLifeEvent(ctx context.Context, id uuid.UUID, version int64) (*repository.EventReadModel, error) {
+	current, err := h.readStore.GetEvent(ctx, h.branchID, id)
+	if err != nil {
+		return nil, fmt.Errorf("getting life event: %w", err)
+	}
+	if current == nil {
+		return nil, ErrLifeEventNotFound
+	}
+	if current.Version != version {
+		return nil, repository.ErrConcurrencyConflict
+	}
+	if checkLifeEventFactType(current.OwnerType == "person", current.FactType) != nil {
+		return nil, fmt.Errorf("%w: a %s row is changed on its %s's record, not as a life event", ErrInvalidInput, current.FactType, current.OwnerType)
+	}
+	return current, nil
+}
+
+// checkLifeEventFactType refuses a fact type a person's (or else a family's)
+// life event cannot be entered as.
+func checkLifeEventFactType(person bool, factType domain.FactType) error {
+	accepted, owner := domain.FamilyLifeEventFactTypes(), "family"
+	if person {
+		accepted, owner = domain.PersonLifeEventFactTypes(), "person"
+	}
+	if !slices.Contains(accepted, factType) {
+		return fmt.Errorf("%w: fact_type: %q is not a %s life event type", ErrInvalidInput, factType, owner)
+	}
+	return nil
+}
+
+// lifeEventOwner returns a stored life event's owner as the person and family
+// IDs of a domain.LifeEvent.
+func lifeEventOwner(e *repository.EventReadModel) (personID, familyID *uuid.UUID) {
+	owner := e.OwnerID
+	if e.OwnerType == "person" {
+		return &owner, nil
+	}
+	return nil, &owner
+}

@@ -6,6 +6,8 @@ import (
 
 	"github.com/cacack/gedcom-go/v3/gedcom"
 	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/domain"
 )
 
 // Every imported attribute's fact type exports under the tag it came from,
@@ -79,5 +81,32 @@ func TestPlaceFacts_OrderWithinAPerson(t *testing.T) {
 				t.Errorf("tags = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// The life event types a user can enter (#1360) are the ones the importer
+// stores as life events, without the record facts held on the person or
+// family itself.
+func TestLifeEventFactTypesMatchImporter(t *testing.T) {
+	importable := func(m map[gedcom.EventType]domain.FactType, extra ...domain.FactType) []domain.FactType {
+		types := extra
+		for _, f := range m {
+			if !f.IsRecordFact() {
+				types = append(types, f)
+			}
+		}
+		slices.Sort(types)
+		return types
+	}
+	sorted := func(types []domain.FactType) []domain.FactType {
+		types = slices.Clone(types)
+		slices.Sort(types)
+		return types
+	}
+	if got, want := sorted(domain.PersonLifeEventFactTypes()), importable(individualEventFactTypes, domain.FactPersonGenericEvent); !slices.Equal(got, want) {
+		t.Errorf("PersonLifeEventFactTypes = %v, want %v", got, want)
+	}
+	if got, want := sorted(domain.FamilyLifeEventFactTypes()), importable(familyEventFactTypes); !slices.Equal(got, want) {
+		t.Errorf("FamilyLifeEventFactTypes = %v, want %v", got, want)
 	}
 }

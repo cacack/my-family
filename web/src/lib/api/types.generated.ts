@@ -3246,7 +3246,16 @@ export interface paths {
          */
         get: operations["getPersonLifeEvents"];
         put?: never;
-        post?: never;
+        /**
+         * Add a life event to a person
+         * @description Creates a life event for the person. `fact_type` must be one of the
+         *     person event types (`person_burial`, `person_residence`, `person_generic_event`, ...), without the record fact held on the person itself
+         *     (`person_birth` and `person_death`), which is edited on the person
+         *     record; any other type is rejected with 400. With `?branch=` the
+         *     person must exist on that branch and the event is created on the
+         *     branch only.
+         */
+        post: operations["createPersonLifeEvent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3274,8 +3283,52 @@ export interface paths {
          */
         get: operations["getFamilyLifeEvents"];
         put?: never;
-        post?: never;
+        /**
+         * Add a life event to a family
+         * @description Creates a life event for the family. `fact_type` must be one of the
+         *     family event types (`family_engagement`, `family_divorce`, `family_generic_event`, ...), without the record fact held on the family itself
+         *     (`family_marriage`), which is edited on the family
+         *     record; any other type is rejected with 400. With `?branch=` the
+         *     family must exist on that branch and the event is created on the
+         *     branch only.
+         */
+        post: operations["createFamilyLifeEvent"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/life-events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Life event UUID */
+                id: components["parameters"]["lifeEventId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update a life event
+         * @description Changes a life event's detail; its owner and `fact_type` stay as they
+         *     are. A `person_birth`, `person_death` or `family_marriage` row (one
+         *     holding the record's detail, or a negative assertion) is changed on
+         *     its person or family record instead and is rejected with 400.
+         */
+        put: operations["updateLifeEvent"];
+        post?: never;
+        /**
+         * Delete a life event
+         * @description Deletes a life event. One a citation, evidence analysis, evidence
+         *     conflict or proof summary names (its `fact_id` is the event's id) is
+         *     refused with 409 until that record is removed or moved; one of the
+         *     fact type as a whole does not block it. A
+         *     `person_birth`, `person_death` or `family_marriage` row is rejected
+         *     with 400, as for an update.
+         */
+        delete: operations["deleteLifeEvent"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6022,6 +6075,8 @@ export interface components {
             cause?: string;
             /** @description Age at event */
             age?: string;
+            /** @description The event's own notes; omitted when it has none */
+            notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             /** @description Whether this is a negative assertion (the event did NOT occur) */
             is_negated: boolean;
@@ -6032,6 +6087,43 @@ export interface components {
              */
             holds_record_detail?: boolean;
             /** Format: int64 */
+            version: number;
+        };
+        /** @description A new life event. Fields left out are empty. */
+        LifeEventCreate: {
+            fact_type: components["schemas"]["FactType"];
+            /** @description The event's kind in words, exported as its GEDCOM TYPE (e.g. "Migration") */
+            type_detail?: string;
+            date?: components["schemas"]["DateInput"];
+            place?: string;
+            /** @description Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a place is rejected with 400. Stored trimmed, with an upper-case letter. */
+            place_latitude?: string;
+            /** @description Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with place_latitude. */
+            place_longitude?: string;
+            description?: string;
+            cause?: string;
+            /** @description Age at the event, as written (e.g. "30y") */
+            age?: string;
+            notes?: string;
+        };
+        /** @description Partial update. A field left out stays unchanged; a field sent as null is cleared. The owner and fact_type cannot be changed. */
+        LifeEventUpdate: {
+            type_detail?: string | null;
+            date?: components["schemas"]["DateInput"] | null;
+            /** @description Null or "" clears the place name and with it the place_latitude and place_longitude pair, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair. */
+            place?: string | null;
+            /** @description Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a place is rejected with 400. Stored trimmed, with an upper-case letter. Send both as null to clear the pair; omit both to leave it unchanged. */
+            place_latitude?: string | null;
+            /** @description Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with place_latitude. */
+            place_longitude?: string | null;
+            description?: string | null;
+            cause?: string | null;
+            age?: string | null;
+            notes?: string | null;
+            /**
+             * Format: int64
+             * @description Current version for optimistic locking
+             */
             version: number;
         };
         LifeEventList: {
@@ -8529,6 +8621,8 @@ export interface components {
         placeId: string;
         /** @description Association UUID */
         associationId: string;
+        /** @description Life event UUID */
+        lifeEventId: string;
         /** @description LDS Ordinance UUID */
         ldsOrdinanceId: string;
         /** @description Evidence Analysis UUID */
@@ -14724,6 +14818,48 @@ export interface operations {
             503: components["responses"]["SetupRequired"];
         };
     };
+    createPersonLifeEvent: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LifeEventCreate"];
+            };
+        };
+        responses: {
+            /** @description Life event created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifeEvent"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
     getFamilyLifeEvents: {
         parameters: {
             query?: {
@@ -14758,6 +14894,132 @@ export interface operations {
             };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    createFamilyLifeEvent: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["familyId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LifeEventCreate"];
+            };
+        };
+        responses: {
+            /** @description Life event created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifeEvent"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    updateLifeEvent: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                /** @description Life event UUID */
+                id: components["parameters"]["lifeEventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LifeEventUpdate"];
+            };
+        };
+        responses: {
+            /** @description Life event updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LifeEvent"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    deleteLifeEvent: {
+        parameters: {
+            query: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+                /** @description Entity version for optimistic locking */
+                version: components["parameters"]["versionParam"];
+            };
+            header?: never;
+            path: {
+                /** @description Life event UUID */
+                id: components["parameters"]["lifeEventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Life event deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["SetupRequired"];
         };
     };

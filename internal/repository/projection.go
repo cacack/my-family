@@ -1687,6 +1687,22 @@ func (p *Projector) projectLifeEventUpdated(ctx context.Context, e domain.LifeEv
 			if v, ok := value.(bool); ok {
 				event.IsNegated = v
 			}
+		case "type_detail":
+			if v, ok := changeText(value); ok {
+				event.TypeDetail = v
+			}
+		case "notes":
+			if v, ok := changeText(value); ok {
+				event.Notes = v
+			}
+		case "place_lat":
+			if v, ok := changeCoordinate(value); ok {
+				event.PlaceLat = v
+			}
+		case "place_long":
+			if v, ok := changeCoordinate(value); ok {
+				event.PlaceLong = v
+			}
 		default:
 			slog.Warn("projection: ignoring unknown change key", "event", "LifeEventUpdated", "key", key)
 		}

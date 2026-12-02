@@ -5031,8 +5031,11 @@ type LifeEvent struct {
 	Id                openapi_types.UUID `json:"id"`
 
 	// IsNegated Whether this is a negative assertion (the event did NOT occur)
-	IsNegated bool               `json:"is_negated"`
-	OwnerId   openapi_types.UUID `json:"owner_id"`
+	IsNegated bool `json:"is_negated"`
+
+	// Notes The event's own notes; omitted when it has none
+	Notes   *string            `json:"notes,omitempty"`
+	OwnerId openapi_types.UUID `json:"owner_id"`
 
 	// OwnerType Either person or family
 	OwnerType string  `json:"owner_type"`
@@ -5057,10 +5060,86 @@ type LifeEvent struct {
 	Version    int64   `json:"version"`
 }
 
+// LifeEventCreate A new life event. Fields left out are empty.
+type LifeEventCreate struct {
+	// Age Age at the event, as written (e.g. "30y")
+	Age   *string `json:"age,omitempty"`
+	Cause *string `json:"cause,omitempty"`
+
+	// Date A date as entered, stored in GEDCOM form. Accepted forms:
+	//
+	// - GEDCOM dates: `1850`, `MAR 1850`, `15 MAR 1850`, including dual
+	//   years (`1 JAN 1750/51`) and BC years (`44 BC`).
+	// - GEDCOM qualifiers: `ABT`, `CAL`, `EST`, `BEF`, `AFT`,
+	//   `BET ... AND ...`, `FROM ... TO ...`, `FROM ...`, `TO ...`, and
+	//   interpreted dates such as `INT 1850 (about eighteen fifty)`.
+	// - Calendar escapes: `@#DJULIAN@`, `@#DHEBREW@`, `@#DFRENCH R@`
+	//   (for example `@#DJULIAN@ 29 FEB 1700`).
+	// - Plain English, converted to GEDCOM before it is checked and stored:
+	//   about, circa, c., ca., before, after, `between X and Y`,
+	//   `from X to Y`, and month names in full, as three letters or as
+	//   "Sept". For example `about Sept 1850` is stored as `ABT SEP 1850`.
+	//   Era markers may carry periods (`44 B.C.` is stored as `44 BC`), and
+	//   an AD marker after a year is dropped (`500 A.D.` is stored as `500`).
+	// - A date phrase in parentheses, such as `(about the time of the war)`,
+	//   kept as text.
+	//
+	// An empty string means no date. Any other text (such as `1850-01-01`
+	// or `Sept 5, 1850`), a date without a year, a date that doesn't
+	// exist in the calendar (such as `31 FEB 1900`, `0 JAN 1850` or year
+	// `0`), or a range that ends before it starts (such as
+	// `between 1860 and 1850`) is rejected with 400;
+	// the error's `details` name the field and say whether the text can be
+	// kept as a date phrase. On update, a date identical to the stored value
+	// is not re-checked, so an imported date the parser can't read never
+	// blocks an unrelated edit.
+	//
+	//
+	// Example: 1 JAN 1850
+	Date        *DateInput `json:"date,omitempty"`
+	Description *string    `json:"description,omitempty"`
+
+	// FactType The fact a citation, analysis, conflict or proof summary is about
+	FactType FactType `json:"fact_type"`
+	Notes    *string  `json:"notes,omitempty"`
+	Place    *string  `json:"place,omitempty"`
+
+	// PlaceLatitude Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a place is rejected with 400. Stored trimmed, with an upper-case letter.
+	PlaceLatitude *string `json:"place_latitude,omitempty"`
+
+	// PlaceLongitude Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with place_latitude.
+	PlaceLongitude *string `json:"place_longitude,omitempty"`
+
+	// TypeDetail The event's kind in words, exported as its GEDCOM TYPE (e.g. "Migration")
+	TypeDetail *string `json:"type_detail,omitempty"`
+}
+
 // LifeEventList defines model for LifeEventList.
 type LifeEventList struct {
 	Items []LifeEvent `json:"items"`
 	Total int         `json:"total"`
+}
+
+// LifeEventUpdate Partial update. A field left out stays unchanged; a field sent as null is cleared. The owner and fact_type cannot be changed.
+type LifeEventUpdate struct {
+	Age         nullable.Nullable[string]    `json:"age,omitempty"`
+	Cause       nullable.Nullable[string]    `json:"cause,omitempty"`
+	Date        nullable.Nullable[DateInput] `json:"date,omitempty"`
+	Description nullable.Nullable[string]    `json:"description,omitempty"`
+	Notes       nullable.Nullable[string]    `json:"notes,omitempty"`
+
+	// Place Null or "" clears the place name and with it the place_latitude and place_longitude pair, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair.
+	Place nullable.Nullable[string] `json:"place,omitempty"`
+
+	// PlaceLatitude Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a place is rejected with 400. Stored trimmed, with an upper-case letter. Send both as null to clear the pair; omit both to leave it unchanged.
+	PlaceLatitude nullable.Nullable[string] `json:"place_latitude,omitempty"`
+
+	// PlaceLongitude Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with place_latitude.
+	PlaceLongitude nullable.Nullable[string] `json:"place_longitude,omitempty"`
+	TypeDetail     nullable.Nullable[string] `json:"type_detail,omitempty"`
+
+	// Version Current version for optimistic locking
+	Version int64 `json:"version"`
 }
 
 // LivingOverride An editor's override of the living rule (ADR-008): auto lets the rule decide; living or deceased decides for it.
@@ -7583,6 +7662,9 @@ type FamilyId = openapi_types.UUID
 // LdsOrdinanceId defines model for ldsOrdinanceId.
 type LdsOrdinanceId = openapi_types.UUID
 
+// LifeEventId defines model for lifeEventId.
+type LifeEventId = openapi_types.UUID
+
 // LimitParam defines model for limitParam.
 type LimitParam = int
 
@@ -8345,6 +8427,19 @@ type GetFamilyLifeEventsParams struct {
 	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
 }
 
+// CreateFamilyLifeEventParams defines parameters for CreateFamilyLifeEvent.
+type CreateFamilyLifeEventParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
 // ListFamilyMediaParams defines parameters for ListFamilyMedia.
 type ListFamilyMediaParams struct {
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
@@ -8469,6 +8564,35 @@ type ListLDSOrdinancesParamsOrder string
 type DeleteLDSOrdinanceParams struct {
 	// Version Entity version for optimistic locking
 	Version VersionParam `form:"version" json:"version"`
+}
+
+// DeleteLifeEventParams defines parameters for DeleteLifeEvent.
+type DeleteLifeEventParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+
+	// Version Entity version for optimistic locking
+	Version VersionParam `form:"version" json:"version"`
+}
+
+// UpdateLifeEventParams defines parameters for UpdateLifeEvent.
+type UpdateLifeEventParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
 }
 
 // GetMapLocationsParams defines parameters for GetMapLocations.
@@ -8895,6 +9019,19 @@ type GetPersonHistoryParams struct {
 
 // GetPersonLifeEventsParams defines parameters for GetPersonLifeEvents.
 type GetPersonLifeEventsParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
+// CreatePersonLifeEventParams defines parameters for CreatePersonLifeEvent.
+type CreatePersonLifeEventParams struct {
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
 	// view and writes land on the branch only (ADR-005). A malformed branch id
 	// returns 400 at parameter binding, before the operation runs. An unknown
@@ -9732,6 +9869,9 @@ type UpdateFamilyJSONRequestBody = FamilyUpdate
 // AddChildToFamilyJSONRequestBody defines body for AddChildToFamily for application/json ContentType.
 type AddChildToFamilyJSONRequestBody = AddChild
 
+// CreateFamilyLifeEventJSONRequestBody defines body for CreateFamilyLifeEvent for application/json ContentType.
+type CreateFamilyLifeEventJSONRequestBody = LifeEventCreate
+
 // UploadFamilyMediaMultipartRequestBody defines body for UploadFamilyMedia for multipart/form-data ContentType.
 type UploadFamilyMediaMultipartRequestBody = MediaUpload
 
@@ -9749,6 +9889,9 @@ type CreateLDSOrdinanceJSONRequestBody = LDSOrdinanceCreate
 
 // UpdateLDSOrdinanceJSONRequestBody defines body for UpdateLDSOrdinance for application/json ContentType.
 type UpdateLDSOrdinanceJSONRequestBody = LDSOrdinanceUpdate
+
+// UpdateLifeEventJSONRequestBody defines body for UpdateLifeEvent for application/json ContentType.
+type UpdateLifeEventJSONRequestBody = LifeEventUpdate
 
 // UpdateMediaJSONRequestBody defines body for UpdateMedia for application/json ContentType.
 type UpdateMediaJSONRequestBody = MediaUpdate
@@ -9782,6 +9925,9 @@ type UpdatePersonJSONRequestBody = PersonUpdate
 
 // SetPersonBrickWallJSONRequestBody defines body for SetPersonBrickWall for application/json ContentType.
 type SetPersonBrickWallJSONRequestBody SetPersonBrickWallJSONBody
+
+// CreatePersonLifeEventJSONRequestBody defines body for CreatePersonLifeEvent for application/json ContentType.
+type CreatePersonLifeEventJSONRequestBody = LifeEventCreate
 
 // UploadPersonMediaMultipartRequestBody defines body for UploadPersonMedia for multipart/form-data ContentType.
 type UploadPersonMediaMultipartRequestBody = MediaUpload
@@ -10106,6 +10252,9 @@ type ServerInterface interface {
 	// GetFamilyLifeEvents List a family's life events
 	// (GET /families/{id}/life-events)
 	GetFamilyLifeEvents(ctx echo.Context, id FamilyId, params GetFamilyLifeEventsParams) error
+	// CreateFamilyLifeEvent Add a life event to a family
+	// (POST /families/{id}/life-events)
+	CreateFamilyLifeEvent(ctx echo.Context, id FamilyId, params CreateFamilyLifeEventParams) error
 	// ListFamilyMedia List media attached to a family
 	// (GET /families/{id}/media)
 	ListFamilyMedia(ctx echo.Context, id FamilyId, params ListFamilyMediaParams) error
@@ -10160,6 +10309,12 @@ type ServerInterface interface {
 	// UpdateLDSOrdinance Update an LDS ordinance
 	// (PUT /lds-ordinances/{id})
 	UpdateLDSOrdinance(ctx echo.Context, id LdsOrdinanceId) error
+	// DeleteLifeEvent Delete a life event
+	// (DELETE /life-events/{id})
+	DeleteLifeEvent(ctx echo.Context, id LifeEventId, params DeleteLifeEventParams) error
+	// UpdateLifeEvent Update a life event
+	// (PUT /life-events/{id})
+	UpdateLifeEvent(ctx echo.Context, id LifeEventId, params UpdateLifeEventParams) error
 	// GetMapLocations Get geographic locations for map visualization
 	// (GET /map/locations)
 	GetMapLocations(ctx echo.Context, params GetMapLocationsParams) error
@@ -10262,6 +10417,9 @@ type ServerInterface interface {
 	// GetPersonLifeEvents List a person's life events
 	// (GET /persons/{id}/life-events)
 	GetPersonLifeEvents(ctx echo.Context, id PersonId, params GetPersonLifeEventsParams) error
+	// CreatePersonLifeEvent Add a life event to a person
+	// (POST /persons/{id}/life-events)
+	CreatePersonLifeEvent(ctx echo.Context, id PersonId, params CreatePersonLifeEventParams) error
 	// ListPersonMedia List media attached to a person
 	// (GET /persons/{id}/media)
 	ListPersonMedia(ctx echo.Context, id PersonId, params ListPersonMediaParams) error
@@ -12304,6 +12462,31 @@ func (w *ServerInterfaceWrapper) GetFamilyLifeEvents(ctx echo.Context) error {
 	return err
 }
 
+// CreateFamilyLifeEvent converts echo context to params.
+func (w *ServerInterfaceWrapper) CreateFamilyLifeEvent(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id FamilyId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateFamilyLifeEventParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.CreateFamilyLifeEvent(ctx, id, params)
+	return err
+}
+
 // ListFamilyMedia converts echo context to params.
 func (w *ServerInterfaceWrapper) ListFamilyMedia(ctx echo.Context) error {
 	var err error
@@ -12686,6 +12869,63 @@ func (w *ServerInterfaceWrapper) UpdateLDSOrdinance(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.UpdateLDSOrdinance(ctx, id)
+	return err
+}
+
+// DeleteLifeEvent converts echo context to params.
+func (w *ServerInterfaceWrapper) DeleteLifeEvent(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id LifeEventId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteLifeEventParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// ------------- Required query parameter "version" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "version", ctx.QueryParams(), &params.Version, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter version: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.DeleteLifeEvent(ctx, id, params)
+	return err
+}
+
+// UpdateLifeEvent converts echo context to params.
+func (w *ServerInterfaceWrapper) UpdateLifeEvent(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id LifeEventId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateLifeEventParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.UpdateLifeEvent(ctx, id, params)
 	return err
 }
 
@@ -13549,6 +13789,31 @@ func (w *ServerInterfaceWrapper) GetPersonLifeEvents(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.GetPersonLifeEvents(ctx, id, params)
+	return err
+}
+
+// CreatePersonLifeEvent converts echo context to params.
+func (w *ServerInterfaceWrapper) CreatePersonLifeEvent(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id PersonId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreatePersonLifeEventParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.CreatePersonLifeEvent(ctx, id, params)
 	return err
 }
 
@@ -15600,7 +15865,11 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/persons/:id/lds-ordinances", wrapper.ListLDSOrdinancesForPerson, options.OperationMiddlewares["listLDSOrdinancesForPerson"]...)
 	router.GET(options.BaseURL+"/families/:id/lds-ordinances", wrapper.ListLDSOrdinancesForFamily, options.OperationMiddlewares["listLDSOrdinancesForFamily"]...)
 	router.GET(options.BaseURL+"/persons/:id/life-events", wrapper.GetPersonLifeEvents, options.OperationMiddlewares["getPersonLifeEvents"]...)
+	router.POST(options.BaseURL+"/persons/:id/life-events", wrapper.CreatePersonLifeEvent, options.OperationMiddlewares["createPersonLifeEvent"]...)
 	router.GET(options.BaseURL+"/families/:id/life-events", wrapper.GetFamilyLifeEvents, options.OperationMiddlewares["getFamilyLifeEvents"]...)
+	router.POST(options.BaseURL+"/families/:id/life-events", wrapper.CreateFamilyLifeEvent, options.OperationMiddlewares["createFamilyLifeEvent"]...)
+	router.DELETE(options.BaseURL+"/life-events/:id", wrapper.DeleteLifeEvent, options.OperationMiddlewares["deleteLifeEvent"]...)
+	router.PUT(options.BaseURL+"/life-events/:id", wrapper.UpdateLifeEvent, options.OperationMiddlewares["updateLifeEvent"]...)
 	router.GET(options.BaseURL+"/evidence-analyses", wrapper.ListEvidenceAnalyses, options.OperationMiddlewares["listEvidenceAnalyses"]...)
 	router.POST(options.BaseURL+"/evidence-analyses", wrapper.CreateEvidenceAnalysis, options.OperationMiddlewares["createEvidenceAnalysis"]...)
 	router.DELETE(options.BaseURL+"/evidence-analyses/:id", wrapper.DeleteEvidenceAnalysis, options.OperationMiddlewares["deleteEvidenceAnalysis"]...)
@@ -21654,6 +21923,86 @@ func (response GetFamilyLifeEvents503JSONResponse) VisitGetFamilyLifeEventsRespo
 	return err
 }
 
+type CreateFamilyLifeEventRequestObject struct {
+	Id     FamilyId `json:"id"`
+	Params CreateFamilyLifeEventParams
+	Body   *CreateFamilyLifeEventJSONRequestBody
+}
+
+type CreateFamilyLifeEventResponseObject interface {
+	VisitCreateFamilyLifeEventResponse(w http.ResponseWriter) error
+}
+
+type CreateFamilyLifeEvent201JSONResponse LifeEvent
+
+func (response CreateFamilyLifeEvent201JSONResponse) VisitCreateFamilyLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamilyLifeEvent400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateFamilyLifeEvent400JSONResponse) VisitCreateFamilyLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamilyLifeEvent401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CreateFamilyLifeEvent401JSONResponse) VisitCreateFamilyLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamilyLifeEvent404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreateFamilyLifeEvent404JSONResponse) VisitCreateFamilyLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateFamilyLifeEvent503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response CreateFamilyLifeEvent503JSONResponse) VisitCreateFamilyLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListFamilyMediaRequestObject struct {
 	Id     FamilyId `json:"id"`
 	Params ListFamilyMediaParams
@@ -23003,6 +23352,187 @@ func (response UpdateLDSOrdinance409JSONResponse) VisitUpdateLDSOrdinanceRespons
 type UpdateLDSOrdinance503JSONResponse struct{ SetupRequiredJSONResponse }
 
 func (response UpdateLDSOrdinance503JSONResponse) VisitUpdateLDSOrdinanceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLifeEventRequestObject struct {
+	Id     LifeEventId `json:"id"`
+	Params DeleteLifeEventParams
+}
+
+type DeleteLifeEventResponseObject interface {
+	VisitDeleteLifeEventResponse(w http.ResponseWriter) error
+}
+
+type DeleteLifeEvent204Response struct {
+}
+
+func (response DeleteLifeEvent204Response) VisitDeleteLifeEventResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteLifeEvent400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeleteLifeEvent400JSONResponse) VisitDeleteLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLifeEvent401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response DeleteLifeEvent401JSONResponse) VisitDeleteLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLifeEvent404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeleteLifeEvent404JSONResponse) VisitDeleteLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLifeEvent409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DeleteLifeEvent409JSONResponse) VisitDeleteLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteLifeEvent503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response DeleteLifeEvent503JSONResponse) VisitDeleteLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLifeEventRequestObject struct {
+	Id     LifeEventId `json:"id"`
+	Params UpdateLifeEventParams
+	Body   *UpdateLifeEventJSONRequestBody
+}
+
+type UpdateLifeEventResponseObject interface {
+	VisitUpdateLifeEventResponse(w http.ResponseWriter) error
+}
+
+type UpdateLifeEvent200JSONResponse LifeEvent
+
+func (response UpdateLifeEvent200JSONResponse) VisitUpdateLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLifeEvent400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response UpdateLifeEvent400JSONResponse) VisitUpdateLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLifeEvent401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response UpdateLifeEvent401JSONResponse) VisitUpdateLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLifeEvent404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UpdateLifeEvent404JSONResponse) VisitUpdateLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLifeEvent409JSONResponse struct{ ConflictJSONResponse }
+
+func (response UpdateLifeEvent409JSONResponse) VisitUpdateLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateLifeEvent503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response UpdateLifeEvent503JSONResponse) VisitUpdateLifeEventResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -25506,6 +26036,86 @@ func (response GetPersonLifeEvents404JSONResponse) VisitGetPersonLifeEventsRespo
 type GetPersonLifeEvents503JSONResponse struct{ SetupRequiredJSONResponse }
 
 func (response GetPersonLifeEvents503JSONResponse) VisitGetPersonLifeEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePersonLifeEventRequestObject struct {
+	Id     PersonId `json:"id"`
+	Params CreatePersonLifeEventParams
+	Body   *CreatePersonLifeEventJSONRequestBody
+}
+
+type CreatePersonLifeEventResponseObject interface {
+	VisitCreatePersonLifeEventResponse(w http.ResponseWriter) error
+}
+
+type CreatePersonLifeEvent201JSONResponse LifeEvent
+
+func (response CreatePersonLifeEvent201JSONResponse) VisitCreatePersonLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePersonLifeEvent400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreatePersonLifeEvent400JSONResponse) VisitCreatePersonLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePersonLifeEvent401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CreatePersonLifeEvent401JSONResponse) VisitCreatePersonLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePersonLifeEvent404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreatePersonLifeEvent404JSONResponse) VisitCreatePersonLifeEventResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePersonLifeEvent503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response CreatePersonLifeEvent503JSONResponse) VisitCreatePersonLifeEventResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -31072,6 +31682,9 @@ type StrictServerInterface interface {
 	// GetFamilyLifeEvents List a family's life events
 	// (GET /families/{id}/life-events)
 	GetFamilyLifeEvents(ctx context.Context, request GetFamilyLifeEventsRequestObject) (GetFamilyLifeEventsResponseObject, error)
+	// CreateFamilyLifeEvent Add a life event to a family
+	// (POST /families/{id}/life-events)
+	CreateFamilyLifeEvent(ctx context.Context, request CreateFamilyLifeEventRequestObject) (CreateFamilyLifeEventResponseObject, error)
 	// ListFamilyMedia List media attached to a family
 	// (GET /families/{id}/media)
 	ListFamilyMedia(ctx context.Context, request ListFamilyMediaRequestObject) (ListFamilyMediaResponseObject, error)
@@ -31126,6 +31739,12 @@ type StrictServerInterface interface {
 	// UpdateLDSOrdinance Update an LDS ordinance
 	// (PUT /lds-ordinances/{id})
 	UpdateLDSOrdinance(ctx context.Context, request UpdateLDSOrdinanceRequestObject) (UpdateLDSOrdinanceResponseObject, error)
+	// DeleteLifeEvent Delete a life event
+	// (DELETE /life-events/{id})
+	DeleteLifeEvent(ctx context.Context, request DeleteLifeEventRequestObject) (DeleteLifeEventResponseObject, error)
+	// UpdateLifeEvent Update a life event
+	// (PUT /life-events/{id})
+	UpdateLifeEvent(ctx context.Context, request UpdateLifeEventRequestObject) (UpdateLifeEventResponseObject, error)
 	// GetMapLocations Get geographic locations for map visualization
 	// (GET /map/locations)
 	GetMapLocations(ctx context.Context, request GetMapLocationsRequestObject) (GetMapLocationsResponseObject, error)
@@ -31228,6 +31847,9 @@ type StrictServerInterface interface {
 	// GetPersonLifeEvents List a person's life events
 	// (GET /persons/{id}/life-events)
 	GetPersonLifeEvents(ctx context.Context, request GetPersonLifeEventsRequestObject) (GetPersonLifeEventsResponseObject, error)
+	// CreatePersonLifeEvent Add a life event to a person
+	// (POST /persons/{id}/life-events)
+	CreatePersonLifeEvent(ctx context.Context, request CreatePersonLifeEventRequestObject) (CreatePersonLifeEventResponseObject, error)
 	// ListPersonMedia List media attached to a person
 	// (GET /persons/{id}/media)
 	ListPersonMedia(ctx context.Context, request ListPersonMediaRequestObject) (ListPersonMediaResponseObject, error)
@@ -34122,6 +34744,55 @@ func (sh *strictHandler) GetFamilyLifeEvents(ctx echo.Context, id FamilyId, para
 	return nil
 }
 
+// CreateFamilyLifeEvent operation middleware
+func (sh *strictHandler) CreateFamilyLifeEvent(ctx echo.Context, id FamilyId, params CreateFamilyLifeEventParams) error {
+	var request CreateFamilyLifeEventRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body CreateFamilyLifeEventJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateFamilyLifeEvent(ctx.Request().Context(), request.(CreateFamilyLifeEventRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateFamilyLifeEvent")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(CreateFamilyLifeEventResponseObject); ok {
+		return validResponse.VisitCreateFamilyLifeEventResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // ListFamilyMedia operation middleware
 func (sh *strictHandler) ListFamilyMedia(ctx echo.Context, id FamilyId, params ListFamilyMediaParams) error {
 	var request ListFamilyMediaRequestObject
@@ -34665,6 +35336,81 @@ func (sh *strictHandler) UpdateLDSOrdinance(ctx echo.Context, id LdsOrdinanceId)
 		return err
 	} else if validResponse, ok := response.(UpdateLDSOrdinanceResponseObject); ok {
 		return validResponse.VisitUpdateLDSOrdinanceResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// DeleteLifeEvent operation middleware
+func (sh *strictHandler) DeleteLifeEvent(ctx echo.Context, id LifeEventId, params DeleteLifeEventParams) error {
+	var request DeleteLifeEventRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteLifeEvent(ctx.Request().Context(), request.(DeleteLifeEventRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteLifeEvent")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(DeleteLifeEventResponseObject); ok {
+		return validResponse.VisitDeleteLifeEventResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// UpdateLifeEvent operation middleware
+func (sh *strictHandler) UpdateLifeEvent(ctx echo.Context, id LifeEventId, params UpdateLifeEventParams) error {
+	var request UpdateLifeEventRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body UpdateLifeEventJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateLifeEvent(ctx.Request().Context(), request.(UpdateLifeEventRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateLifeEvent")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(UpdateLifeEventResponseObject); ok {
+		return validResponse.VisitUpdateLifeEventResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}
@@ -35773,6 +36519,55 @@ func (sh *strictHandler) GetPersonLifeEvents(ctx echo.Context, id PersonId, para
 		return err
 	} else if validResponse, ok := response.(GetPersonLifeEventsResponseObject); ok {
 		return validResponse.VisitGetPersonLifeEventsResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// CreatePersonLifeEvent operation middleware
+func (sh *strictHandler) CreatePersonLifeEvent(ctx echo.Context, id PersonId, params CreatePersonLifeEventParams) error {
+	var request CreatePersonLifeEventRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body CreatePersonLifeEventJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.CreatePersonLifeEvent(ctx.Request().Context(), request.(CreatePersonLifeEventRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePersonLifeEvent")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(CreatePersonLifeEventResponseObject); ok {
+		return validResponse.VisitCreatePersonLifeEventResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}
