@@ -417,7 +417,8 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		p.Notes = notePointers.remapNotes(p.Notes, noteJoin, "INDI "+xref)
 		p.BirthNotes = notePointers.remapNotes(p.BirthNotes, noteJoin, "INDI "+xref)
 		p.DeathNotes = notePointers.remapNotes(p.DeathNotes, noteJoin, "INDI "+xref)
-		indi := toGedcomIndividual(p, names, sourceXrefs, personXrefs, nameCitations, birthCitations, deathCitations, events, attributes, associations, ldsOrdinances, externalIDs.citationAPIDs, placed, exp.readStore, ctx)
+		indi := toGedcomIndividual(p, names, sourceXrefs, personXrefs, nameCitations, birthCitations, deathCitations, events, attributes, associations, externalIDs.citationAPIDs, placed, exp.readStore, ctx)
+		indi.LDSOrdinances = toGedcomIndividualLDSOrdinances(ldsOrdinances, familyXrefs)
 		indi.ExternalIDs = externalIDs.persons[p.ID]
 		indi.RefNumbers, indi.UIDs = toGedcomRefNumbers(p.ReferenceNumbers), p.UIDs
 		indi.ChildInFamilies = childLinks[p.ID]
@@ -1363,7 +1364,7 @@ func extensionRestrictionTags(r domain.Restriction) []*gedcom.Tag {
 // The encoder will automatically convert this to GEDCOM tags, handling CONT/CONC.
 // names are the person's names and nameCitations its person_name citations;
 // each citation is written under the NAME it is linked to (#1165).
-func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonNameReadModel, sourceXrefs map[uuid.UUID]string, personXrefs map[uuid.UUID]string, nameCitations, birthCitations, deathCitations []repository.CitationReadModel, events []repository.EventReadModel, attributes []repository.AttributeReadModel, associations []repository.AssociationReadModel, ldsOrdinances []repository.LDSOrdinanceReadModel, citationAPIDs map[uuid.UUID]*gedcom.AncestryAPID, placed *placedMedia, readStore repository.ReadModelStore, ctx context.Context) *gedcom.Individual {
+func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonNameReadModel, sourceXrefs map[uuid.UUID]string, personXrefs map[uuid.UUID]string, nameCitations, birthCitations, deathCitations []repository.CitationReadModel, events []repository.EventReadModel, attributes []repository.AttributeReadModel, associations []repository.AssociationReadModel, citationAPIDs map[uuid.UUID]*gedcom.AncestryAPID, placed *placedMedia, readStore repository.ReadModelStore, ctx context.Context) *gedcom.Individual {
 	indi := &gedcom.Individual{Restriction: string(p.Restriction)}
 
 	if len(names) == 0 {
@@ -1493,15 +1494,6 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 	for _, assoc := range associations {
 		if gedcomAssoc := toGedcomAssociation(assoc, personXrefs); gedcomAssoc != nil {
 			indi.Associations = append(indi.Associations, gedcomAssoc)
-		}
-	}
-
-	// LDS ordinances (BAPL, CONL, ENDL, SLGC)
-	for _, ord := range ldsOrdinances {
-		// Only individual-level ordinances (not SLGS which is family-level)
-		if ord.Type == domain.LDSBaptism || ord.Type == domain.LDSConfirmation ||
-			ord.Type == domain.LDSEndowment || ord.Type == domain.LDSSealingChild {
-			indi.LDSOrdinances = append(indi.LDSOrdinances, toGedcomLDSOrdinance(ord))
 		}
 	}
 
@@ -2068,7 +2060,7 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 	// LDS ordinances (SLGS - sealing to spouse)
 	for _, ord := range ldsOrdinances {
 		if ord.Type == domain.LDSSealingSpouse {
-			fam.LDSOrdinances = append(fam.LDSOrdinances, toGedcomLDSOrdinance(ord))
+			fam.LDSOrdinances = append(fam.LDSOrdinances, toGedcomLDSOrdinance(ord, ""))
 		}
 	}
 
@@ -2572,13 +2564,34 @@ func toGedcomRepository(r repository.RepositoryReadModel) *gedcom.Repository {
 	return repo
 }
 
-// toGedcomLDSOrdinance converts a repository LDSOrdinanceReadModel to a gedcom.LDSOrdinance.
-func toGedcomLDSOrdinance(ord repository.LDSOrdinanceReadModel) *gedcom.LDSOrdinance {
+// toGedcomIndividualLDSOrdinances converts a person's individual ordinances
+// (BAPL, CONL, ENDL, SLGC; not the family-level SLGS). An SLGC's family is
+// written as its FAMC when that family is exported (#1857).
+func toGedcomIndividualLDSOrdinances(ordinances []repository.LDSOrdinanceReadModel, familyXrefs map[uuid.UUID]string) []*gedcom.LDSOrdinance {
+	var out []*gedcom.LDSOrdinance
+	for _, ord := range ordinances {
+		if !ord.Type.IsValid() || !ord.Type.IsIndividual() {
+			continue
+		}
+		var famc string
+		if ord.ParentFamilyID != nil {
+			famc = familyXrefs[*ord.ParentFamilyID]
+		}
+		out = append(out, toGedcomLDSOrdinance(ord, famc))
+	}
+	return out
+}
+
+// toGedcomLDSOrdinance converts a repository LDSOrdinanceReadModel to a
+// gedcom.LDSOrdinance; famc is the xref of an SLGC's family, or "".
+func toGedcomLDSOrdinance(ord repository.LDSOrdinanceReadModel, famc string) *gedcom.LDSOrdinance {
 	return &gedcom.LDSOrdinance{
-		Type:   gedcom.LDSOrdinanceType(ord.Type),
-		Date:   ord.DateRaw,
-		Temple: ord.Temple,
-		Place:  ord.Place,
-		Status: ord.Status,
+		Type:       gedcom.LDSOrdinanceType(ord.Type),
+		Date:       ord.DateRaw,
+		Temple:     ord.Temple,
+		Place:      ord.Place,
+		Status:     ord.Status,
+		StatusDate: ord.StatusDate,
+		FamilyXRef: famc,
 	}
 }
