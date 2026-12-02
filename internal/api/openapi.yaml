@@ -11274,9 +11274,16 @@ components:
         quoted_text:
           type: string
           description: Exact text quoted from the source
+        entry_date:
+          type: string
+          description: >-
+            When the cited entry was recorded in the source (GEDCOM DATA.DATE),
+            as written
         analysis:
           type: string
-          description: Researcher's analysis of the citation
+          description: >-
+            Researcher's analysis of the citation; GEDCOM import and export
+            carry it as the citation's NOTE
         template_id:
           type: string
           description: Evidence Explained citation template ID
@@ -11334,6 +11341,9 @@ components:
           $ref: '#/components/schemas/EvidenceType'
         quoted_text:
           type: string
+        entry_date:
+          type: string
+          description: When the cited entry was recorded in the source, as written
         analysis:
           type: string
         template_id:
@@ -11375,6 +11385,9 @@ components:
             - $ref: '#/components/schemas/EvidenceType'
           nullable: true
         quoted_text:
+          nullable: true
+          type: string
+        entry_date:
           nullable: true
           type: string
         analysis:

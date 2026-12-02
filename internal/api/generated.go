@@ -3637,8 +3637,11 @@ type ChildRelationType string
 
 // Citation defines model for Citation.
 type Citation struct {
-	// Analysis Researcher's analysis of the citation
+	// Analysis Researcher's analysis of the citation; GEDCOM import and export carry it as the citation's NOTE
 	Analysis *string `json:"analysis,omitempty"`
+
+	// EntryDate When the cited entry was recorded in the source (GEDCOM DATA.DATE), as written
+	EntryDate *string `json:"entry_date,omitempty"`
 
 	// EvidenceType How the evidence bears on the fact per GPS standards
 	EvidenceType *EvidenceType `json:"evidence_type,omitempty"`
@@ -3693,6 +3696,9 @@ type Citation struct {
 // CitationCreate defines model for CitationCreate.
 type CitationCreate struct {
 	Analysis *string `json:"analysis,omitempty"`
+
+	// EntryDate When the cited entry was recorded in the source, as written
+	EntryDate *string `json:"entry_date,omitempty"`
 
 	// EvidenceType How the evidence bears on the fact per GPS standards
 	EvidenceType *EvidenceType `json:"evidence_type,omitempty"`
@@ -3780,6 +3786,7 @@ type CitationTemplateList struct {
 // CitationUpdate Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null.
 type CitationUpdate struct {
 	Analysis     nullable.Nullable[string]       `json:"analysis,omitempty"`
+	EntryDate    nullable.Nullable[string]       `json:"entry_date,omitempty"`
 	EvidenceType nullable.Nullable[EvidenceType] `json:"evidence_type,omitempty"`
 
 	// Fields Template-specific field values
