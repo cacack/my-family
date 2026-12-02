@@ -169,7 +169,7 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
   function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); }
 
   function listView() {
-    const rows = Object.entries(BR).map(([k, b]) => { const p = state.picked.includes(k); const dis = b.st === 'merged' ? '' : '';
+    const rows = Object.entries(BR).map(([k, b]) => { const p = state.picked.includes(k);
       return `<li class="${p ? 'picked' : ''}"><input type="checkbox" data-pick="${k}" ${p ? 'checked' : ''} aria-label="Pick ${esc(b.name)} to compare">
         <div><b>${esc(b.name)}</b> <span class="status ${b.st}">${b.st}</span><div class="q">${esc(b.q)} · ${esc(b.by)}</div></div><button class="btn">Open</button></li>`; }).join('');
     return `<div class="urlbar">/branches</div><div class="phead"><div><h1>Research branches</h1><div class="sub">Tick two to compare them with each other. ${tag(1611)}</div></div><button class="btn primary">New branch</button></div>

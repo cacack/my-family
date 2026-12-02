@@ -224,7 +224,7 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
           const p = P[id]; const nm = g >= 3 ? p.n.split(' ').slice(-1)[0] : p.n.split(' ')[0];
           const first = g >= 3 ? p.n.split(' ')[0][0] + '. ' : '';
           if (g <= 2) segs += `<text x="${tx}" y="${ty - 2}" text-anchor="middle">${esc(g === 1 ? p.n.replace(/ Joseph/, '') : nm + ' ' + p.n.split(' ').slice(-1)[0])}</text><text class="y" x="${tx}" y="${ty + 11}" text-anchor="middle">${yrs(p)}</text>`;
-          else { let rot = 90 - deg; let rr = rot; if (deg < 90) rr = rot; const flip = deg > 90; rr = flip ? -deg + 180 : -deg;
+          else { const rr = deg > 90 ? 180 - deg : -deg;
             segs += `<g transform="translate(${tx} ${ty}) rotate(${rr})"><text text-anchor="middle" y="-1">${esc(first + nm)}</text><text class="y" text-anchor="middle" y="10">${p.b ?? '?'}</text></g>`; }
         }
       }
@@ -232,7 +232,7 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
     const root = P[state.fanRoot];
     segs += `<path class="center" d="M${cx - R0} ${cy} A${R0} ${R0} 0 0 1 ${cx + R0} ${cy} Z"/><text class="ctext" x="${cx}" y="${cy - 16}" text-anchor="middle">${esc(root.n.split(' ')[0])}</text><text x="${cx}" y="${cy - 3}" text-anchor="middle" style="fill:var(--primary-fg);font-size:10px">${yrs(root)}</text>`;
     segs += `<text x="${cx - R0 - RW * G / 2}" y="${cy + 26}" text-anchor="middle" class="y">Father’s side</text><text x="${cx + R0 + RW * G / 2}" y="${cy + 26}" text-anchor="middle" class="y">Mother’s side</text>`;
-    return `<div class="urlbar">/fan/${state.fanRoot}?generations=${G}</div>
+    return `<div class="urlbar">/fan/${esc(state.fanRoot)}?generations=${G}</div>
       <div class="chead"><h1>Fan chart ${tag(48)}</h1><div class="ctrls"><select id="fan-root" aria-label="Person">${personOptions(state.fanRoot)}</select>
         <label class="hint">Generations <select id="fan-gen">${[3, 4, 5, 6].map(g => `<option ${g === G ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div></div>
       <div class="panel scroll"><svg class="fan" viewBox="0 0 ${W} ${H}" style="max-width:${W}px;width:100%;display:block;margin:auto" role="img" aria-label="Fan chart of ${esc(root.n)}'s ancestors">${segs}</svg></div>
@@ -273,11 +273,11 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
         <rect x="${xb}" y="${yy + 3}" width="${Math.max(2, xe - xb)}" height="16" rx="3" ${open ? 'style="mask:linear-gradient(90deg,#000 60%,transparent)"' : ''}/>
         <text x="${xe + 6}" y="${yy + 15}" style="fill:var(--muted);font-size:11px">${b}–${p.living ? '' : (p.d ?? '?')} ${lab}</text></g>`;
     }).join('');
-    return `<div class="urlbar">/timeline?people=${state.life.join(',')}</div>
+    return `<div class="urlbar">/timeline?people=${esc(state.life.join(','))}</div>
       <div class="chead"><h1>Lifespans ${tag(27)}</h1><div class="ctrls"><select id="life-add" aria-label="Add a person"><option value="">+ Add a person…</option>${personOptions('', k => !state.life.includes(k))}</select>
         <button class="btn" data-zoom="in" aria-label="Zoom in">+</button><button class="btn" data-zoom="out" aria-label="Zoom out">−</button><button class="btn" data-zoom="reset">Reset</button></div></div>
       <div class="panel scroll"><svg class="ls" viewBox="0 0 ${W} ${H}" style="min-width:640px;width:100%;display:block" role="img" aria-label="Lifespans"><g class="axis">${ax}</g>${bars}</svg></div>
-      <ul class="lsrows">${state.life.map(k => `<li class="chip">${esc(P[k].n)}<button data-rm="${k}" aria-label="Remove ${esc(P[k].n)}">×</button></li>`).join('')}</ul>
+      <ul class="lsrows">${state.life.map(k => `<li class="chip">${esc(P[k].n)}<button data-rm="${esc(k)}" aria-label="Remove ${esc(P[k].n)}">×</button></li>`).join('')}</ul>
       <p class="hint">The family page gets a “Compare lifespans” action that opens this with the partners and children. Keys: + / − zoom, r resets.</p>`;
   }
 
@@ -333,7 +333,7 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
     const defs = `<defs>${['f', 'm', 'r'].map(s => `<marker id="arr-${s}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="var(--${s === 'f' ? 'pat' : s === 'm' ? 'mat' : 'fg'})"/></marker>`).join('')}</defs>`;
     const list = data.map(d => `<li><b>${esc(d.p.n)}</b> <span class="hint">${d.gen === 0 ? '' : d.side === 'f' ? '· father’s side' : '· mother’s side'}</span><br>${d.stops.length ? d.stops.map(s => `${esc(PL[s[2]][0])} ${s[1]}`).join(' → ') : '<span class="hint">no dated places</span>'}${d.stops.length < 2 ? ' <span class="hint">(no path)</span>' : ''}</li>`).join('');
     const playing = !!state.playing;
-    return `<div class="urlbar">/map/migration?person=${state.migRoot}&generations=${state.migGen}&to=${state.year}</div>
+    return `<div class="urlbar">/map/migration?person=${esc(state.migRoot)}&amp;generations=${state.migGen}&amp;to=${state.year}</div>
       <div class="chead"><h1>Migration ${tag(49, 1623, 1624)}</h1><div class="ctrls"><select id="mig-root" aria-label="Person">${personOptions(state.migRoot)}</select>
         <label class="hint">Generations <select id="mig-gen">${[1, 2, 3, 4].map(g => `<option ${g === state.migGen ? 'selected' : ''}>${g}</option>`).join('')}</select></label></div></div>
       <div class="panel"><div class="mapbox"><svg viewBox="0 0 ${MW} ${MH}" role="img" aria-label="Migration paths up to ${state.year}">${defs}${base()}${paths}</svg></div>
@@ -376,6 +376,8 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
   });
   document.addEventListener('change', ev => {
     const id = ev.target.id;
+    const known = v => Object.prototype.hasOwnProperty.call(P, v);
+    if (['fan-root', 'life-add', 'mig-root'].includes(id) && ev.target.value && !known(ev.target.value)) return;
     if (id === 'fan-root') state.fanRoot = ev.target.value; else if (id === 'fan-gen') state.fanGen = +ev.target.value;
     else if (id === 'life-add' && ev.target.value) { state.life.push(ev.target.value); state.lifeRange = null; }
     else if (id === 'mig-root') { stopPlay(); state.migRoot = ev.target.value; state.year = 9999; } else if (id === 'mig-gen') { stopPlay(); state.migGen = +ev.target.value; }
