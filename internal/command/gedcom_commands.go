@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/google/uuid"
 
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
 )
 
 // errFamilyHasNoMembers reports a GEDCOM family with no partner and no child,
@@ -47,6 +49,10 @@ type ImportGedcomResult struct {
 	MediaImported         int // media items created: one per owner of an OBJE record
 	Warnings              []string
 	Errors                []string
+
+	// NotKept lists, by tag path, the file's lines the import did not keep:
+	// those an export of what it stored does not write back (#1861).
+	NotKept []gedcom.NotKept
 }
 
 // ImportGedcom imports persons and families from a GEDCOM file.
@@ -73,10 +79,63 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 		return nil, fmt.Errorf("invalid GEDCOM data: %w", err)
 	}
 
+	parsed := parsedGedcom{
+		result: importResult, persons: persons, families: families, sources: sources,
+		citations: citations, repositories: repositories, events: events, attributes: attributes,
+		notes: notes, submitters: submitters, associations: associations,
+		ldsOrdinances: ldsOrdinances, media: media,
+	}
+	result := h.storeGedcom(ctx, input.Filename, input.FileSize, parsed)
+
+	notKept, err := notKeptStructures(ctx, parsed)
+	if err != nil {
+		result.Warnings = append(result.Warnings,
+			fmt.Sprintf("Could not count the structures the import did not keep: %v", err))
+	}
+	result.NotKept = notKept
+
+	return result, nil
+}
+
+// parsedGedcom is what the importer read from a GEDCOM file.
+type parsedGedcom struct {
+	result        *gedcom.ImportResult
+	persons       []gedcom.PersonData
+	families      []gedcom.FamilyData
+	sources       []gedcom.SourceData
+	citations     []gedcom.CitationData
+	repositories  []gedcom.RepositoryData
+	events        []gedcom.EventData
+	attributes    []gedcom.AttributeData
+	notes         []gedcom.NoteData
+	submitters    []gedcom.SubmitterData
+	associations  []gedcom.AssociationData
+	ldsOrdinances []gedcom.LDSOrdinanceData
+	media         []gedcom.MediaData
+}
+
+// notKeptStructures stores parsed again in a scratch store, where it is the
+// only data, and returns what an export of that store lacks of the file
+// (#1861). The scratch store is in memory and is dropped afterwards.
+func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKept, error) {
+	scratch := memory.NewReadModelStore()
+	NewHandler(memory.NewEventStore(), scratch).storeGedcom(ctx, "", 0, parsed)
+	return gedcom.NotKeptStructures(ctx, scratch, parsed.result.Version, parsed.result.TagPathCounts)
+}
+
+// storeGedcom stores what the importer read from a GEDCOM file, record by
+// record, and reports what it stored and what it could not. It runs twice per
+// import (see notKeptStructures), so it must leave parsed unchanged and touch
+// nothing outside h's stores.
+func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int64, parsed parsedGedcom) *ImportGedcomResult {
+	importResult, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, media := parsed.result, parsed.persons, parsed.families, parsed.sources, parsed.citations, parsed.repositories, parsed.events, parsed.attributes, parsed.notes, parsed.submitters, parsed.associations, parsed.ldsOrdinances, parsed.media
+
 	result := &ImportGedcomResult{
 		ImportID: uuid.New(),
-		Warnings: importResult.Warnings,
-		Errors:   importResult.Errors,
+		// Cloned so that the two runs per import do not append into
+		// one shared backing array.
+		Warnings: slices.Clone(importResult.Warnings),
+		Errors:   slices.Clone(importResult.Errors),
 	}
 
 	// notImported holds the sources, persons and families whose import
@@ -304,8 +363,8 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 
 	// Record the import event
 	importEvent := domain.NewGedcomImported(
-		input.Filename,
-		input.FileSize,
+		filename,
+		fileSize,
 		result.PersonsImported,
 		result.FamiliesImported,
 		result.Warnings,
@@ -319,7 +378,7 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 		_ = h.project(ctx, importEvent, 1, domain.MainBranchID)
 	}
 
-	return result, nil
+	return result
 }
 
 // storedGedcomXrefs returns the stored xrefs of the tree's sources,

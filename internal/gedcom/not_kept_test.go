@@ -1,0 +1,120 @@
+package gedcom_test
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	gcgedcom "github.com/cacack/gedcom-go/v3/gedcom"
+
+	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/gedcom"
+	"github.com/cacack/my-family/internal/repository/memory"
+)
+
+// everyLevel1Tag names the level-1 tags of INDI, FAM and SOUR in the GEDCOM
+// 7.0 specification, each of which the fixture has a line under.
+var everyLevel1Tag = map[string][]string{
+	"INDI": {"RESN", "NAME", "SEX", "CAST", "DSCR", "EDUC", "IDNO", "NATI", "NCHI", "NMR", "OCCU", "PROP", "RELI", "RESI", "SSN", "TITL", "FACT",
+		"ADOP", "BAPM", "BARM", "BASM", "BIRT", "BLES", "BURI", "CENS", "CHR", "CHRA", "CONF", "CREM", "DEAT", "EMIG", "FCOM", "GRAD", "IMMI", "NATU", "ORDN", "PROB", "RETI", "WILL", "EVEN",
+		"NO", "BAPL", "CONL", "ENDL", "INIL", "SLGC", "FAMC", "FAMS", "SUBM", "ASSO", "ALIA", "ANCI", "DESI", "SOUR", "OBJE", "NOTE", "SNOTE", "UID", "EXID", "REFN", "CHAN", "CREA"},
+	"FAM": {"RESN", "NCHI", "RESI", "FACT", "ANUL", "CENS", "DIV", "DIVF", "ENGA", "MARB", "MARC", "MARL", "MARR", "MARS", "EVEN",
+		"NO", "HUSB", "WIFE", "CHIL", "ASSO", "SUBM", "SLGS", "SOUR", "OBJE", "NOTE", "SNOTE", "UID", "EXID", "REFN", "CHAN", "CREA"},
+	"SOUR": {"DATA", "AUTH", "TITL", "ABBR", "PUBL", "TEXT", "REPO", "UID", "EXID", "REFN", "NOTE", "SNOTE", "OBJE", "CHAN", "CREA"},
+}
+
+// textTagPaths counts a GEDCOM file's record lines by tag path from its text,
+// apart from the importer, the way #1861 was observed: HEAD and TRLR, and CONT
+// and CONC lines, are left out.
+func textTagPaths(t *testing.T, text []byte) map[string]int {
+	t.Helper()
+	counts := make(map[string]int)
+	var path []string
+	skip := false
+	sc := bufio.NewScanner(bytes.NewReader(text))
+	for sc.Scan() {
+		fields := strings.Fields(strings.TrimPrefix(sc.Text(), "\uFEFF"))
+		if len(fields) < 2 {
+			continue
+		}
+		level, err := strconv.Atoi(fields[0])
+		if err != nil {
+			t.Fatalf("line %q has no level", sc.Text())
+		}
+		tag := fields[1]
+		if level == 0 && strings.HasPrefix(tag, "@") && len(fields) > 2 {
+			tag = fields[2]
+		}
+		if level == 0 {
+			skip = tag == "HEAD" || tag == "TRLR"
+		}
+		if skip || tag == "CONT" || tag == "CONC" {
+			continue
+		}
+		path = append(path[:level], tag)
+		counts[strings.Join(path, ".")]++
+	}
+	return counts
+}
+
+// TestImportNotKept_AccountsForEveryLine imports a file with a line under
+// every level-1 tag of INDI, FAM and SOUR in GEDCOM 7.0 and an extension tag,
+// and checks that each of its lines is either in the export of what the import
+// stored or counted in the import's summary of what it did not keep (#1861).
+func TestImportNotKept_AccountsForEveryLine(t *testing.T) {
+	ctx := context.Background()
+	file, err := os.ReadFile("../../testdata/gedcom-7.0/every-level-1-tag.ged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := textTagPaths(t, file)
+	for record, tags := range everyLevel1Tag {
+		for _, tag := range tags {
+			if in[record+"."+tag] == 0 {
+				t.Fatalf("fixture has no line under %s.%s", record, tag)
+			}
+		}
+	}
+	for _, record := range []string{"INDI", "FAM", "SOUR"} {
+		if in[record+"._MOOD"] == 0 {
+			t.Fatalf("fixture has no extension line under %s", record)
+		}
+	}
+
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	result, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "every-level-1-tag.ged", Reader: bytes.NewReader(file)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.NotKept) == 0 {
+		t.Fatal("the import kept every line of a file it cannot keep all of; want a summary")
+	}
+	notKept := make(map[string]int, len(result.NotKept))
+	for _, n := range result.NotKept {
+		notKept[n.Path] = n.Count
+	}
+
+	var exported bytes.Buffer
+	if _, err := gedcom.NewExporter(readStore).ExportWithOptions(ctx, &exported, gedcom.ExportOptions{TargetVersion: gcgedcom.Version70}); err != nil {
+		t.Fatal(err)
+	}
+	out := textTagPaths(t, exported.Bytes())
+
+	for path, n := range in {
+		want := max(0, n-out[path])
+		if notKept[path] != want {
+			t.Errorf("%s: %d in the file, %d in the export, %d counted as not kept; want %d", path, n, out[path], notKept[path], want)
+		}
+	}
+	for path := range notKept {
+		if in[path] == 0 {
+			t.Errorf("%s counted as not kept but the file has no line there", path)
+		}
+	}
+	t.Logf("not kept: %v", result.NotKept)
+}

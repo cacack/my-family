@@ -56,6 +56,14 @@ type ImportResult struct {
 	// used to interpret vendor extension tags. Empty when the file has no SCHMA.
 	SchemaMappings map[string]string
 
+	// Version is the GEDCOM version the file declares.
+	Version gedcom.Version
+
+	// TagPathCounts counts the file's record lines by tag path, such as
+	// INDI.BIRT.DATE, for NotKeptStructures (#1861). HEAD and TRLR describe
+	// the file rather than the tree, so they are not counted.
+	TagPathCounts map[string]int
+
 	// Places are the forms and EXIDs the file states on its records' PLAC
 	// lines, in file order (placeFacts), for the caller to store on each
 	// place (ADR-009 §8).
@@ -525,6 +533,10 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 
 	// Extract vendor information from the document
 	result.Vendor = string(doc.Vendor)
+	if doc.Header != nil {
+		result.Version = doc.Header.Version
+	}
+	result.TagPathCounts = tagPathCounts(doc.Records)
 
 	// Capture GEDCOM 7.0 schema definitions (SCHMA) so vendor extension tags can
 	// be interpreted by consumers of the import result.
