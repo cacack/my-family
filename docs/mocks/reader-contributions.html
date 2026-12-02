@@ -142,8 +142,8 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
     <summary>Things to react to</summary>
     <ol>
       <li><b>Try the loop.</b> As cousin Ellen, open Patrick’s page and press “Suggest a correction”. Switch to Editor and it is waiting under Suggestions. As a Visitor, send a message from the home page, then switch to Owner and open Messages.</li>
-      <li><b>Accept does not change the tree.</b> Accepting or declining is bookkeeping only (#1619). <i>Decided:</i> Accept should go further (open the page to edit, or start a research branch) as follow-up work.</li>
-      <li><b>The author sees her suggestions.</b> <i>Decided:</i> Ellen can see what she suggested and its status, under “My suggestions”. Follow-up work; no issue yet.</li>
+      <li><b>Accept does not change the tree.</b> Accepting or declining is bookkeeping only (#1619). <i>Decided:</i> Accept should go further (open the page to edit, or start a research branch) as follow-up work: #1932.</li>
+      <li><b>The author sees her suggestions.</b> <i>Decided:</i> Ellen can see what she suggested and its status, under “My suggestions”. Follow-up: #1931.</li>
       <li><b>Visitors cannot suggest.</b> <i>Decided:</i> right split. Signed-in readers suggest corrections; strangers use the contact form.</li>
       <li><b>Where messages land.</b> This mock assumes an in-app inbox for the owner. #1618 still has to choose between that, a contact link the owner supplies, or email.</li>
       <li><b>Research requests vs. brick walls.</b> The widget looks like its own list here. #1617 may decide it is just the brick walls you already mark on people. If so, the widget would show those instead.</li>
@@ -186,7 +186,7 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
   function nav() {
     const openCount = suggestions.filter(s => s.status === 'open').length, unread = messages.filter(m => !m.read).length;
     const items = [['home', 'Home'], ['person', 'People']];
-    if (state.role !== 'visitor') items.push(['mine', 'My suggestions <span class="tag">follow-up</span>']);
+    if (state.role !== 'visitor') items.push(['mine', 'My suggestions <span class="tag">#1931</span>']);
     if (at('editor')) items.push(['suggestions', `Suggestions${openCount ? ` <span class="pill" aria-label="${openCount} open">${openCount}</span>` : ''} ${tag(1619)}`]);
     if (at('owner')) items.push(['messages', `Messages${unread ? ` <span class="pill" aria-label="${unread} unread">${unread}</span>` : ''} ${tag(1021)}`]);
     const who = { visitor: 'Not signed in · <a href="#" onclick="return false">Sign in</a>', viewer: 'Ellen Murphy · viewer', editor: 'Dana · editor', owner: 'Morgan · owner' }[state.role];
@@ -260,7 +260,7 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
   function minePage() {
     const me = { viewer: 'Ellen Murphy', editor: 'Dana', owner: 'Morgan' }[state.role];
     const mine = suggestions.filter(s => s.author === me).sort((a, b) => b.at - a.at);
-    return `<div class="phead"><div><h1>My suggestions <span class="tag">follow-up, no issue yet</span></h1><div class="sub">What you have suggested, and what the editors decided.</div></div></div>
+    return `<div class="phead"><div><h1>My suggestions <span class="tag">#1931</span></h1><div class="sub">What you have suggested, and what the editors decided.</div></div></div>
       ${mine.length ? `<ul class="queue">${mine.map(s => `<li><div class="top"><div><span class="status ${s.status}">${s.status === 'open' ? 'waiting' : s.status}</span> &nbsp;<b>${s.kind}:</b> <a href="#" data-goto="person">${esc(targetName(s))}</a></div><span class="hint">sent ${ago(s.at)}${s.decided ? ` · decided ${ago(s.decided)}` : ''}</span></div><blockquote>${esc(s.text)}</blockquote></li>`).join('')}</ul>`
         : '<div class="empty">You have not suggested anything yet. Use “Suggest a correction” on any person or family.</div>'}`;
   }
