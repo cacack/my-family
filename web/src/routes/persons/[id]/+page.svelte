@@ -13,6 +13,7 @@
 	import EvidencePanel from '#lib/components/EvidencePanel.svelte';
 	import NameSection from '#lib/components/NameSection.svelte';
 	import LifeEventSection from '#lib/components/LifeEventSection.svelte';
+	import PersonTimeline from '#lib/components/PersonTimeline.svelte';
 	import UncertaintyBadge from '#lib/components/UncertaintyBadge.svelte';
 	import PrivacyBadges from '#lib/components/PrivacyBadges.svelte';
 	import PrivacyFields from '#lib/components/PrivacyFields.svelte';
@@ -108,8 +109,9 @@
 			? `${formatPersonName(person)} is a partner or child in a family. Remove them from their families first.`
 			: null
 	);
-	// The life event rows holding the record birth's and death's own detail
-	// (cause, age, address), shown on that record rather than as events (#1455).
+	// The person's life event rows, for the timeline (#1031) and for the rows
+	// holding the record birth's and death's own detail (cause, age, address),
+	// shown on that record rather than as events (#1455).
 	let lifeEvents: LifeEvent[] = $state([]);
 	function detailFields(factType: 'person_birth' | 'person_death'): InfoField[] {
 		const detail = recordDetail(lifeEvents, factType);
@@ -805,6 +807,8 @@
 					</div>
 
 					<LifeEventSection personId={person.id} onLoaded={(events) => (lifeEvents = events)} />
+
+					<PersonTimeline {person} {lifeEvents} />
 
 					<!-- Guard here (in addition to ExternalLinks' own empty check) so the
 					     "External links" heading is suppressed when there are none. -->
