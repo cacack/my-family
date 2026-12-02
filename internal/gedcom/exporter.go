@@ -1435,17 +1435,19 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 		deathEvent.SourceCitations = toGedcomSourceCitations(fieldCitations(deathCitations, events), sourceXrefs, citationAPIDs, placed)
 		merged, rest := mergeableDeathDetails(events)
 		var description string
+		var address *domain.Address
 		for _, e := range merged {
 			// Written into this DEAT, not as a DEAT of its own (#1455, #1706).
 			detail := toGedcomEvent(e, true, sourceXrefs, citationAPIDs, placed, readStore, ctx)
 			deathEvent.Cause, deathEvent.Age = cmp.Or(deathEvent.Cause, detail.Cause), cmp.Or(deathEvent.Age, detail.Age)
-			if deathEvent.Address == nil {
-				deathEvent.Address = detail.Address
+			if address.IsEmpty() {
+				address = e.Address
 			}
 			description = cmp.Or(description, e.Description)
 			deathEvent.SourceCitations = append(deathEvent.SourceCitations, detail.SourceCitations...)
 			deathEvent.Media = append(deathEvent.Media, detail.Media...)
 		}
+		setEventAddress(deathEvent, address)
 		if len(merged) > 0 {
 			// GEDCOM has no slot for a named event's descriptor, so it is
 			// written as the DEAT's last NOTE, as toGedcomEvent does (#1707);
@@ -1767,7 +1769,8 @@ func writeRecordDetail(into *gedcom.Event, events []repository.EventReadModel, f
 		return events
 	}
 	detail := toGedcomEvent(events[i], true, sourceXrefs, citationAPIDs, placed, readStore, ctx)
-	into.Age, into.Cause, into.Address = detail.Age, detail.Cause, detail.Address
+	into.Age, into.Cause = detail.Age, detail.Cause
+	setEventAddress(into, events[i].Address)
 	into.SourceCitations = append(into.SourceCitations, detail.SourceCitations...)
 	into.Media = append(into.Media, detail.Media...)
 	return slices.Delete(slices.Clone(events), i, i+1)
@@ -1877,10 +1880,7 @@ func toGedcomEvent(event repository.EventReadModel, fieldOwnsUnlinked bool, sour
 
 	ge.PlaceDetail = toGedcomPlace(event.Place, event.PlaceLat, event.PlaceLong)
 
-	// Add structured address if available
-	if event.Address != nil && !event.Address.IsEmpty() {
-		ge.Address = convertDomainAddressToGedcom(event.Address)
-	}
+	setEventAddress(ge, event.Address)
 
 	// Only a generic EVEN carries a descriptor on its own line; a named event
 	// tag's payload is the [Y|<NULL>] flag (#1276), so GEDCOM has no slot for
@@ -1925,6 +1925,25 @@ func toGedcomEvent(event repository.EventReadModel, fieldOwnsUnlinked bool, sour
 	}
 
 	return ge
+}
+
+// setEventAddress writes addr into ge: its text as the ADDR structure, if
+// it has any, and its phone, email, fax and web address as the event's PHON,
+// EMAIL, FAX and WWW (#1855).
+func setEventAddress(ge *gedcom.Event, addr *domain.Address) {
+	if addr.IsEmpty() {
+		return
+	}
+	if a := convertDomainAddressToGedcom(addr); *a != (gedcom.Address{}) {
+		ge.Address = a
+	}
+	value := func(v string) []string {
+		if v == "" {
+			return nil
+		}
+		return []string{v}
+	}
+	ge.Phone, ge.Email, ge.Fax, ge.Website = value(addr.Phone), value(addr.Email), value(addr.Fax), value(addr.Website)
 }
 
 // convertDomainAddressToGedcom converts a domain.Address to a gedcom.Address.
