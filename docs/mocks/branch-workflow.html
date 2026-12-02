@@ -184,34 +184,39 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
     const ca = state.noOverlap ? [['edited', 'Catherine Burke', 'birth place: Cork → Cork city, St. Finbarr’s']] : (CH[a] || [['edited', 'Catherine Burke', 'birth place: Cork → Cork city']]);
     const cb = CH[b] || [['edited', 'Thomas Doyle', 'occupation: mill hand']];
     const col = (k, side, list) => `<div class="col ${side}"><div class="bname">${esc(BR[k].name)}</div><div class="bq">${esc(BR[k].q)}</div><ul class="chg">${list.map(([kd, w, d]) => `<li><span class="kind ${kd}">${kd}</span><b>${esc(w)}</b> · ${esc(d)}</li>`).join('')}</ul></div>`;
-    const dis = state.noOverlap ? '' : `<tr><td><b>Mary Ann Flynn</b></td><td>father</td><td class="l">John Flynn</td><td class="r">James Flynn</td></tr><tr><td><b>Mary Ann Flynn</b></td><td>birth place</td><td class="l">Galway</td><td class="r">Clifden, Galway</td></tr>`;
+    // "field: old → new" edits, keyed by record and field
+    const sets = list => new Map(list.filter(([kd, , d]) => kd === 'edited' && d.includes(' → ')).map(([, w, d]) => { const [f, v] = d.split(': '); return [`${w}|${f}`, v.split(' → ')[1]]; }));
+    const sa = sets(ca), sb = sets(cb), both = [...sa].filter(([k]) => sb.has(k)).map(([k, v]) => [...k.split('|'), v, sb.get(k)]);
+    const differ = both.filter(([, , l, r]) => l !== r), agree = both.filter(([, , l, r]) => l === r);
+    const dis = differ.map(([w, f, l, r]) => `<tr><td><b>${esc(w)}</b></td><td>${esc(f)}</td><td class="l">${esc(l)}</td><td class="r">${esc(r)}</td></tr>`).join('');
     return `<div class="urlbar">/branches/compare?left=${a}&right=${b}</div>
       <div class="phead"><div><h1>Compare branches ${tag(1611, 841)}</h1><div class="sub">Read-only. Nothing here changes either branch or the mainline.</div></div><button class="btn" data-act="swap">Swap sides</button></div>
       <h3>Where they disagree</h3>
-      ${state.noOverlap ? '<div class="empty">These two branches changed no record in common.</div>'
+      ${!both.length ? '<div class="empty">These two branches changed no record in common.</div>'
+        : !dis ? '<div class="empty">These two branches agree on every field they both changed.</div>'
         : `<div class="card scroll"><table class="dis"><thead><tr><th>Record</th><th>Field</th><th>${esc(BR[a].name)}</th><th>${esc(BR[b].name)}</th></tr></thead><tbody>${dis}</tbody></table>
-          <p class="hint" style="margin:10px 0 0">Both also set Mary Ann’s birth year to “about 1841”. They agree, so it isn’t listed here.</p></div>`}
+          ${agree.length ? `<p class="hint" style="margin:10px 0 0">Both also set ${agree.map(([w, f, v]) => `${esc(w)}’s ${esc(f)} to “${esc(v)}”`).join(', ')}. They agree, so it isn’t listed here.</p>` : ''}</div>`}
       <h3>Everything each branch changed</h3>
       <div class="cmp">${col(a, 'l', ca)}${col(b, 'r', cb)}</div>`;
   }
 
   const MERGE_ITEMS = [
-    ['m1', 'Mary Ann Flynn', 'birth place → Galway; birth year → about 1841', 'Proved by the baptism'],
+    ['m1', 'Mary Ann Flynn', 'father → John Flynn; birth place → Galway; birth year → about 1841', 'Proved by the baptism'],
     ['m2', 'Citation: Galway baptisms, 1841', 'new', 'Supports the above'],
-    ['m3', 'Mary Ann Flynn · father', '→ John Flynn', 'Still testing against James'],
-    ['m4', 'John Flynn', 'residence 1848: Boston', ''],
+    ['m3', 'John Flynn', 'residence 1848: Boston', ''],
   ];
   function mergeView() {
     const left = MERGE_ITEMS.filter(i => !state.promoted.has(i[0]));
-    const st = state.promoted.size ? `<span class="status open">open</span> <span class="status partial">${state.promoted.size} promoted</span>` : '<span class="status open">open</span>';
+    const open = BR.john.st === 'open';
+    const st = `<span class="status ${BR.john.st}">${BR.john.st}</span>${open && state.promoted.size ? ` <span class="status partial">${state.promoted.size} promoted</span>` : ''}`;
     return `<div class="urlbar">/branches/john</div>
       <div class="phead"><div><h1>${esc(BR.john.name)} ${st}</h1><div class="sub">${esc(BR.john.q)}</div></div>
-        <button class="btn primary" data-act="merge" ${left.length ? '' : 'disabled'}>Merge into mainline…</button></div>
-      ${state.promoted.size ? `<div class="banner ok" role="status">Promoted ${state.promoted.size} record${state.promoted.size > 1 ? 's' : ''} to the mainline. The branch stays open with ${left.length} change${left.length === 1 ? '' : 's'} left. ${tag(684)}</div>` : ''}
+        <button class="btn primary" data-act="merge" ${open && left.length ? '' : 'disabled'}>Merge into mainline…</button></div>
+      ${state.promoted.size ? `<div class="banner ok" role="status">Promoted ${state.promoted.size} record${state.promoted.size > 1 ? 's' : ''} to the mainline. ${open ? `The branch stays open with ${left.length} change${left.length === 1 ? '' : 's'} left.` : `The branch is closed${left.length ? ` with ${left.length} change${left.length === 1 ? '' : 's'} left behind` : ''}.`} ${tag(684)}</div>` : ''}
       <div class="card"><h2>Changes on this branch ${tag(684)}</h2><ul class="sel">${MERGE_ITEMS.map(([id, what, d, why]) => state.promoted.has(id)
         ? `<li><label class="done"><span>✓</span><span><b>${esc(what)}</b> · ${esc(d)}<small>On the mainline since ${new Date().toLocaleDateString()}</small></span></label></li>`
-        : `<li><label><input type="checkbox" data-mi="${id}" ${state.merging.includes(id) ? 'checked' : ''}><span><b>${esc(what)}</b> · ${esc(d)}${why ? `<small>${esc(why)}</small>` : ''}</span></label></li>`).join('')}</ul>
-        <p class="hint" style="margin:10px 0 0">Tick what you’ve proved. The rest stays on the branch.</p></div>`;
+        : `<li><label><input type="checkbox" data-mi="${id}" ${state.merging.includes(id) ? 'checked' : ''} ${open ? '' : 'disabled'}><span><b>${esc(what)}</b> · ${esc(d)}${why ? `<small>${esc(why)}</small>` : ''}</span></label></li>`).join('')}</ul>
+        <p class="hint" style="margin:10px 0 0">${open ? 'Tick what you’ve proved. The rest stays on the branch.' : 'The branch is closed, so nothing more can be merged.'}</p></div>`;
   }
   function openMerge() {
     const sel = MERGE_ITEMS.filter(i => state.merging.includes(i[0]) && !state.promoted.has(i[0])), rest = MERGE_ITEMS.filter(i => !state.merging.includes(i[0]) && !state.promoted.has(i[0]));
@@ -221,7 +226,14 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
       ${rest.length ? `<div class="opt"><label><input type="radio" name="after" value="open" checked><span><b>Keep the branch open</b><small>${rest.length} change${rest.length > 1 ? 's stay' : ' stays'} here to keep working on.</small></span></label>
         <label><input type="radio" name="after" value="close"><span><b>Close the branch</b><small>The ${rest.length} unticked change${rest.length > 1 ? 's are' : ' is'} left behind on a closed branch.</small></span></label></div>` : '<p>Everything is ticked, so the branch closes as merged.</p>'}
       <div class="row"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="do-merge">Merge</button></div></div></div>`;
+    document.querySelector('.mockbar').inert = document.querySelector('.wrap').inert = true;
     document.querySelector('#modal .btn').focus();
+  }
+  // Focus returns to the merge button, found again after a re-render; if it is disabled, to the Merge tab.
+  function closeMerge() {
+    document.getElementById('modal').innerHTML = '';
+    document.querySelector('.mockbar').inert = document.querySelector('.wrap').inert = false;
+    (document.querySelector('[data-act="merge"]:not(:disabled)') || document.querySelector('#tabs [aria-selected="true"]')).focus();
   }
 
   function qualityView() {
@@ -247,12 +259,12 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
     if (a === 'compare') { state.tab = 'compare'; render(); }
     else if (a === 'swap') { state.picked.reverse(); render(); }
     else if (a === 'merge') openMerge();
-    else if (a === 'close') document.getElementById('modal').innerHTML = '';
+    else if (a === 'close') closeMerge();
     else if (a === 'do-merge') {
       const after = document.querySelector('input[name=after]:checked')?.value || 'close';
       state.merging.forEach(id => state.promoted.add(id)); state.merging = [];
       if (after === 'close' || state.promoted.size === MERGE_ITEMS.length) { BR.john.st = 'merged'; toast('Merged and closed'); } else toast('Merged. The branch stays open.');
-      document.getElementById('modal').innerHTML = ''; render();
+      render(); closeMerge();
     }
   });
   document.addEventListener('change', ev => {
@@ -262,7 +274,15 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
     else if (t.id === 'nooverlap') { state.noOverlap = t.checked; render(); }
     else if (t.id === 'tags') document.body.classList.toggle('show-tags', t.checked);
   });
-  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') document.getElementById('modal').innerHTML = ''; });
+  document.addEventListener('keydown', ev => {
+    if (!document.getElementById('modal').innerHTML) return;
+    if (ev.key === 'Escape') closeMerge();
+    else if (ev.key === 'Tab') {
+      const f = [...document.querySelectorAll('#modal button, #modal input:checked')], first = f[0], last = f[f.length - 1];
+      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+      else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+    }
+  });
   document.body.classList.add('show-tags');
   render();
 })();
