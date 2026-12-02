@@ -166,6 +166,7 @@ type SourceData struct {
 	Title          string
 	Author         string
 	Publisher      string
+	PublishDate    string     // PUBL.DATE as written, the date Ancestry writes under PUBL (#1860)
 	RepositoryID   *uuid.UUID // Link to Repository entity
 	RepositoryName string     // Fallback for unlinked repositories
 	CallNumber     string     // CALN - location within repository
@@ -1413,8 +1414,10 @@ func parseSource(src *gedcom.Source, result *ImportResult) SourceData {
 		GedcomXref: src.XRef,
 		Title:      src.Title,
 		Author:     src.Author,
-		Publisher:  src.Publication,
 	}
+	publishDate, publishPlace := publicationDetails(src.Tags)
+	source.PublishDate = publishDate
+	source.Publisher = publisherWithPlace(src.Publication, publishPlace)
 
 	// Link to repository if available. The domain models one repository per
 	// source, so take the first REPO link in document order (v2's scalar
@@ -1449,6 +1452,42 @@ func parseSource(src *gedcom.Source, result *ImportResult) SourceData {
 	source.ExternalIDs = toDomainExternalIDs(src.ExternalIDs)
 
 	return source
+}
+
+// publicationDetails returns the DATE and PLAC under a source's PUBL, which
+// Ancestry writes though GEDCOM defines no substructure there (#1860). Each is
+// the first of its kind, as written; "" when absent.
+func publicationDetails(tags []*gedcom.Tag) (date, place string) {
+	inPubl := false
+	for _, tag := range tags {
+		switch {
+		case tag.Level <= 1:
+			inPubl = tag.Level == 1 && tag.Tag == "PUBL"
+		case inPubl && tag.Level == 2 && tag.Tag == "DATE" && date == "":
+			date = strings.TrimSpace(tag.Value)
+		case inPubl && tag.Level == 2 && tag.Tag == "PLAC" && place == "":
+			place = strings.TrimSpace(tag.Value)
+		}
+	}
+	return date, place
+}
+
+// publisherWithPlace folds a source's publication place (PUBL.PLAC) into its
+// publisher text in the citation form "Place: Publisher", since a source has
+// no field for the place (#1860). A publisher that already names the place is
+// kept as is, and a place with no publisher stands alone. The exporter writes
+// the publisher back as the PUBL text, with the publish date appended
+// (publicationText), so "1 PUBL Example Press / 2 DATE 2011 / 2 PLAC Provo"
+// exports as "1 PUBL Provo: Example Press, 2011".
+func publisherWithPlace(publisher, place string) string {
+	switch {
+	case place == "", strings.Contains(publisher, place):
+		return publisher
+	case publisher == "":
+		return place
+	default:
+		return place + ": " + publisher
+	}
 }
 
 // parseRepository converts a GEDCOM repository record to RepositoryData.

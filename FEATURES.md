@@ -6,6 +6,7 @@ Completed features in my-family genealogy software.
 
 - **GEDCOM 5.5 Import** - Import existing family trees from any GEDCOM-compatible software
   - Ancestry.com: Preserves `_APID` links to Ancestry records
+  - Ancestry.com: Keeps the `DATE` and `PLAC` written under a source's `PUBL` — the date as the publish date, the place folded into the publisher as "Place: Publisher" — and exports them as one `PUBL` text, "Place: Publisher, Date"
   - FamilySearch: Preserves `_FSFTID` Family Tree identifiers
 - **GEDCOM 5.5 Export** - Export your data for backup or use in other tools
 - **JSON/CSV Export** - Export persons and families as JSON or CSV with configurable field selection
