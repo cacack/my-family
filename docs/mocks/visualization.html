@@ -268,7 +268,7 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
       const yy = i * RH + 6, b = p.b, e = p.living ? NOW : p.d, open = !p.living && p.d == null;
       const xb = x(Math.max(b, y0)), xe = x(Math.min(e ?? b + 10, y1));
       const lab = p.living ? 'living' : open ? 'death year unknown' : '';
-      return `<g class="bar" tabindex="0" role="link" aria-label="${esc(p.n)}, ${yrs(p)}" data-open="${state.life[i]}">
+      return `<g class="bar" tabindex="0" role="link" aria-label="${esc(p.n)}, ${yrs(p)}" data-open="${esc(state.life[i])}">
         <text x="${L - 8}" y="${yy + 15}" text-anchor="end">${esc(p.n)}</text>
         <rect x="${xb}" y="${yy + 3}" width="${Math.max(2, xe - xb)}" height="16" rx="3" ${open ? 'style="mask:linear-gradient(90deg,#000 60%,transparent)"' : ''}/>
         <text x="${xe + 6}" y="${yy + 15}" style="fill:var(--muted);font-size:11px">${b}–${p.living ? '' : (p.d ?? '?')} ${lab}</text></g>`;
@@ -376,11 +376,12 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
   });
   document.addEventListener('change', ev => {
     const id = ev.target.id;
-    const known = v => Object.prototype.hasOwnProperty.call(P, v);
-    if (['fan-root', 'life-add', 'mig-root'].includes(id) && ev.target.value && !known(ev.target.value)) return;
-    if (id === 'fan-root') state.fanRoot = ev.target.value; else if (id === 'fan-gen') state.fanGen = +ev.target.value;
-    else if (id === 'life-add' && ev.target.value) { state.life.push(ev.target.value); state.lifeRange = null; }
-    else if (id === 'mig-root') { stopPlay(); state.migRoot = ev.target.value; state.year = 9999; } else if (id === 'mig-gen') { stopPlay(); state.migGen = +ev.target.value; }
+    // Use the matching key from the data, never the raw DOM value.
+    const key = Object.keys(P).find(k => k === ev.target.value);
+    if (['fan-root', 'life-add', 'mig-root'].includes(id) && ev.target.value && !key) return;
+    if (id === 'fan-root') state.fanRoot = key; else if (id === 'fan-gen') state.fanGen = +ev.target.value;
+    else if (id === 'life-add' && key) { state.life.push(key); state.lifeRange = null; }
+    else if (id === 'mig-root') { stopPlay(); state.migRoot = key; state.year = 9999; } else if (id === 'mig-gen') { stopPlay(); state.migGen = +ev.target.value; }
     else if (ev.target.dataset.mt) { const t = ev.target.dataset.mt; ev.target.checked ? state.mapTypes.add(t) : state.mapTypes.delete(t); }
     else if (id === 'rm') { state.rm = ev.target.checked; stopPlay(); }
     else if (id === 'tags') { document.body.classList.toggle('show-tags', ev.target.checked); return; }
