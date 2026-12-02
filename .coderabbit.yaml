@@ -68,13 +68,14 @@ reviews:
           `execute(`, `eventStore.Append(` or `eventStore.AppendStreams(`, or
           adds an exported method on `*Handler`.
           Pass if no in-scope file adds a write.
-          Otherwise pass only if, for every command (exported `*Handler`
-          method) that gains a write, the PR adds or changes a test under
-          `internal/command/` that injects an append failure into that
-          command and asserts it leaves nothing behind: an entry for the
-          method in `failureCases` in
-          `internal/command/failure_injection_test.go`, or a test using
-          `internal/testutil/failstoretest`. A new exported method that never
-          appends passes if the PR adds it to `nonAppendingMethods` in that
-          file.
+          Otherwise pass only if every command (exported `*Handler` method)
+          that gains a write has, at the PR head, a test under
+          `internal/command/` that injects an append failure into it and
+          asserts it leaves nothing behind: an entry for the method in
+          `failureCases` in `internal/command/failure_injection_test.go`
+          (already present or added by this PR), or a test using
+          `internal/testutil/failstoretest`. An edit to an existing call on a
+          command that already has such an entry passes without new tests.
+          A new exported method that never appends passes if the PR adds it
+          to `nonAppendingMethods` in that file.
           Fail otherwise, naming each command without such a test.
