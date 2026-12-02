@@ -356,8 +356,9 @@ type streamWrite struct {
 //   - one call per stream, by design: PromoteBranchResearchLogs (each log is
 //     an independent promotion), ImportGedcom (a bulk import that reports
 //     per-record failures as warnings), and MergeBranch/ResumeMerge (a claimed
-//     replay that ResumeMerge finishes after a failure). The last two append
-//     through the event store directly, not through here.
+//     replay that ResumeMerge finishes after a failure). ImportGedcom,
+//     MergeBranch and ResumeMerge append through the event store directly,
+//     not through here, as do the single-stream branch and snapshot commands.
 func (h *Handler) executeStreams(ctx context.Context, writes ...streamWrite) ([]int64, error) {
 	appends := make([]repository.StreamAppend, len(writes))
 	for i, w := range writes {

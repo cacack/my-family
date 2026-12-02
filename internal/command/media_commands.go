@@ -214,11 +214,13 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 	recordPrivate(changes, input.Private, current.Restriction)
 
 	var writes []streamWrite
+	itemWrite := -1 // index of the item's own write in writes, if it has one
 	if len(changes) > 0 {
 		// Validate updated media
 		if err := testMedia.Validate(); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 		}
+		itemWrite = len(writes)
 		writes = append(writes, streamWrite{
 			streamID: input.ID, streamType: "Media",
 			events: []domain.Event{domain.NewMediaUpdated(input.ID, changes)}, expectedVersion: input.Version,
@@ -244,8 +246,8 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 		return nil, fmt.Errorf("executing update media command: %w", err)
 	}
 	version := current.Version
-	if len(changes) > 0 {
-		version = versions[0]
+	if itemWrite >= 0 {
+		version = versions[itemWrite]
 	}
 	return &UpdateMediaResult{Version: version}, nil
 }

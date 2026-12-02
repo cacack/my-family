@@ -451,8 +451,12 @@ func TestUpdateMedia_ResentPrivateMarkRepairsTheGroup(t *testing.T) {
 	// The target is still private, so the resend changes only the stray.
 	private := true
 	target := group[1]
-	if _, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: target.ID, Private: &private, Version: target.Version}); err != nil {
+	result, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: target.ID, Private: &private, Version: target.Version})
+	if err != nil {
 		t.Fatalf("resent UpdateMedia: %v", err)
+	}
+	if result.Version != target.Version {
+		t.Errorf("result.Version = %d, want the unchanged item's own version %d", result.Version, target.Version)
 	}
 	for _, m := range groupMedia(t, ctx, readStore) {
 		if !m.Restriction.IsPrivate() {

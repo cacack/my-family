@@ -74,7 +74,10 @@ We chose **Option 2**, a multi-stream append. It closes the bug class by constru
 keeping one aggregate per stream, and it is a small step from the per-append transaction the SQL
 stores already had.
 
-Every command goes through `executeStreams`, so every command append is an `AppendStreams` call.
+Every domain command goes through `executeStreams`, so its appends are one `AppendStreams` call.
+The exceptions call `EventStore.Append` directly: `ImportGedcom`, `MergeBranch` and `ResumeMerge`
+(below), and the branch and snapshot commands, which each write a single stream. An audit of
+command appends must cover both `executeStreams` and the direct `Append` calls.
 A command with more than one write passes them in one call; two calls are two transactions.
 
 The commands that wrote more than one stream and how each is handled:

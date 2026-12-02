@@ -146,6 +146,10 @@ type EventStore interface {
 	// in entry order. An entry naming a (stream, branch) pair an earlier entry
 	// named fails the call with ErrDuplicateStreamAppend. Append is
 	// AppendStreams with one entry.
+	//
+	// A wrapper that intercepts writes must override BOTH methods: command
+	// handlers write through AppendStreams, while import, merge, branch,
+	// snapshot and research-log writes still call Append directly.
 	AppendStreams(ctx context.Context, appends []StreamAppend) error
 
 	// ReadStream reads all events for a specific aggregate, across ALL branches.
