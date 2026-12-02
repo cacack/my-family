@@ -26,6 +26,7 @@ func TestCustomErrorHandler_ConflictCodes(t *testing.T) {
 		{"circular ancestry", command.ErrCircularAncestry, CodeConflict},
 		{"person has families", command.ErrPersonHasFamilies, CodeConflict},
 		{"child already linked", command.ErrChildAlreadyLinked, CodeConflict},
+		{"parent slots full", command.ErrParentSlotsFull, CodeConflict},
 		{"echo 409", echo.NewHTTPError(http.StatusConflict, "refused"), CodeConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

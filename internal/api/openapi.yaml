@@ -295,6 +295,48 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /persons/{id}/relatives:
+    parameters:
+      - $ref: '#/components/parameters/personId'
+
+    post:
+      operationId: addPersonRelative
+      x-min-role: editor
+      summary: Add or link a relative for a person
+      description: |
+        Creates a new person or links an existing person as a parent, partner,
+        child, or sibling of `{id}` in one precondition-checked operation. All
+        invariants (open parent slot, active branch scope, circular ancestry,
+        child-already-linked, and DI-005 at-least-one-partner) are verified
+        before any event is written. Unspecified family relationship types
+        default to `unknown`.
+      tags: [persons]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddRelativeRequest'
+      responses:
+        '201':
+          description: Relative added and linked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddRelativeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   /families:
     get:
       operationId: listFamilies
@@ -9318,6 +9360,58 @@ components:
           type: integer
           format: int64
           description: Current version for optimistic locking
+
+    RelativeRelation:
+      type: string
+      description: Kind of relative to add or link relative to the target person
+      enum: [parent, partner, child, sibling]
+
+    AddRelativeRequest:
+      type: object
+      description: >-
+        Adds or links a relative for the target person. Supply exactly one of
+        `person` (to create a new person) or `existing_person_id` (to link an
+        existing person).
+      required: [relation]
+      properties:
+        relation:
+          $ref: '#/components/schemas/RelativeRelation'
+        person:
+          $ref: '#/components/schemas/PersonCreate'
+        existing_person_id:
+          type: string
+          format: uuid
+        family_id:
+          type: string
+          format: uuid
+          description: >-
+            For `child`, an existing partner family of the target person to
+            attach the child to (omit to create a new single-partner family).
+            For `parent` or `sibling`, an optional explicit child family of the
+            target person.
+        relationship_type:
+          $ref: '#/components/schemas/RelationType'
+        marriage_date:
+          $ref: '#/components/schemas/DateInput'
+        child_relationship_type:
+          $ref: '#/components/schemas/ChildRelationType'
+        target_child_relationship_type:
+          $ref: '#/components/schemas/ChildRelationType'
+        shared_parent:
+          $ref: '#/components/schemas/PersonCreate'
+
+    AddRelativeResponse:
+      type: object
+      required: [person, family_id]
+      properties:
+        person:
+          $ref: '#/components/schemas/Person'
+        family_id:
+          type: string
+          format: uuid
+        shared_parent_id:
+          type: string
+          format: uuid
 
     PersonDetail:
       allOf:

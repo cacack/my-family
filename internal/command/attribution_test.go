@@ -92,8 +92,15 @@ func TestAttribution_EveryCommandRecordsTheActor(t *testing.T) {
 	// Branch lifecycle: edit on a branch, describe it, merge it; close another.
 	branch, err := h.CreateBranch(ctx, "theory", "")
 	must("CreateBranch", err)
-	_, err = h.WithBranch(branch).CreatePerson(ctx, command.CreatePersonInput{GivenName: "Allegra", Surname: "Byron"})
+	branchRoot, err := h.WithBranch(branch).CreatePerson(ctx, command.CreatePersonInput{GivenName: "Allegra", Surname: "Byron"})
 	must("branch CreatePerson", err)
+	_, err = h.WithBranch(branch).AddRelative(ctx, command.AddRelativeInput{
+		TargetPersonID:    branchRoot.ID,
+		Relation:          command.RelativeParent,
+		Person:            &command.CreatePersonInput{GivenName: "George", Surname: "Byron", Gender: "male"},
+		ChildRelationType: "biological",
+	})
+	must("branch AddRelative", err)
 	_, err = h.UpdateBranch(ctx, command.UpdateBranchInput{BranchID: branch.ID, Hypothesis: command.Set("Allegra belongs here")})
 	must("UpdateBranch", err)
 	_, err = h.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID, Note: "proved"})

@@ -15,6 +15,8 @@
 		has_father?: boolean;
 		has_mother?: boolean;
 		spouses?: SpouseInfo[];
+		preselected_family_id?: string;
+		needs_spouses_lookup?: boolean;
 		living?: boolean;
 		private?: boolean;
 		redacted?: boolean;
@@ -174,6 +176,8 @@
 					marriage_date: sc.spouse.marriage_date
 				}
 			],
+			preselected_family_id: sc.spouse.family_id,
+			needs_spouses_lookup: true,
 			living: sc.spouse.living,
 			private: sc.spouse.private,
 			redacted: sc.spouse.redacted
