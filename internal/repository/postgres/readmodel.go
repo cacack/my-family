@@ -589,11 +589,13 @@ func (s *ReadModelStore) createTables() error {
 			person_id UUID,
 			person_name VARCHAR(200),
 			family_id UUID,
+			parent_family_id UUID,
 			date_raw VARCHAR(100),
 			date_sort DATE,
 			place VARCHAR(255),
 			temple VARCHAR(10),
 			status VARCHAR(20),
+			status_date TEXT,
 			version BIGINT NOT NULL DEFAULT 1,
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		);
@@ -1074,6 +1076,10 @@ func (s *ReadModelStore) runMigrations() {
 	// Keep the xref a person or family was imported under (issue #1849)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS gedcom_xref TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN IF NOT EXISTS gedcom_xref TEXT`)
+
+	// Keep an SLGC's family and an ordinance's status date (issue #1857).
+	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN IF NOT EXISTS parent_family_id UUID`)
+	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN IF NOT EXISTS status_date TEXT`)
 
 	// Keep a person's or family's REFNs and UIDs, as JSON lists (issue #1856).
 	// No schema bump: no event logged before #1856 carries them, so a rebuild
@@ -6290,64 +6296,76 @@ func (s *ReadModelStore) DeleteAssociation(ctx context.Context, branchID domain.
 	return nil
 }
 
-// GetLDSOrdinance retrieves an LDS ordinance by ID.
-func (s *ReadModelStore) GetLDSOrdinance(ctx context.Context, id uuid.UUID) (*repository.LDSOrdinanceReadModel, error) {
-	row := s.db.QueryRowContext(ctx, `
-		SELECT id, type, type_label, person_id, person_name, family_id,
-		       date_raw, date_sort, place, temple, status, version, updated_at
-		FROM lds_ordinances WHERE id = $1
-	`, id)
+// ldsOrdinanceSelectCols is scanLDSOrdinance's column order.
+const ldsOrdinanceSelectCols = `id, type, type_label, person_id, person_name, family_id, parent_family_id,
+		       date_raw, date_sort, place, temple, status, status_date, version, updated_at`
 
+// scanLDSOrdinance scans one lds_ordinances row selected as
+// ldsOrdinanceSelectCols.
+func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) {
 	var ordinance repository.LDSOrdinanceReadModel
-	var personID, familyID sql.NullString
-	var personName, dateRaw, place, temple, status sql.NullString
+	var personID, familyID, parentFamilyID uuid.NullUUID
+	var personName, dateRaw, place, temple, status, statusDate sql.NullString
 	var dateSort sql.NullTime
-	err := row.Scan(
+	if err := row.Scan(
 		&ordinance.ID,
 		&ordinance.Type,
 		&ordinance.TypeLabel,
 		&personID,
 		&personName,
 		&familyID,
+		&parentFamilyID,
 		&dateRaw,
 		&dateSort,
 		&place,
 		&temple,
 		&status,
+		&statusDate,
 		&ordinance.Version,
 		&ordinance.UpdatedAt,
-	)
+	); err != nil {
+		return ordinance, err
+	}
+	ordinance.PersonID = nullUUIDPtr(personID)
+	ordinance.FamilyID = nullUUIDPtr(familyID)
+	ordinance.ParentFamilyID = nullUUIDPtr(parentFamilyID)
+	ordinance.PersonName = personName.String
+	ordinance.DateRaw = dateRaw.String
+	if dateSort.Valid {
+		ordinance.DateSort = &dateSort.Time
+	}
+	ordinance.Place = place.String
+	ordinance.Temple = temple.String
+	ordinance.Status = status.String
+	ordinance.StatusDate = statusDate.String
+	return ordinance, nil
+}
+
+// scanLDSOrdinances scans every row of rows with scanLDSOrdinance.
+func scanLDSOrdinances(rows *sql.Rows) ([]repository.LDSOrdinanceReadModel, error) {
+	var ordinances []repository.LDSOrdinanceReadModel
+	for rows.Next() {
+		ordinance, err := scanLDSOrdinance(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan lds_ordinance: %w", err)
+		}
+		ordinances = append(ordinances, ordinance)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate lds_ordinances: %w", err)
+	}
+	return ordinances, nil
+}
+
+// GetLDSOrdinance retrieves an LDS ordinance by ID.
+func (s *ReadModelStore) GetLDSOrdinance(ctx context.Context, id uuid.UUID) (*repository.LDSOrdinanceReadModel, error) {
+	row := s.db.QueryRowContext(ctx, `SELECT `+ldsOrdinanceSelectCols+` FROM lds_ordinances WHERE id = $1`, id)
+	ordinance, err := scanLDSOrdinance(row)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("scan lds_ordinance: %w", err)
-	}
-	if personID.Valid {
-		id, _ := uuid.Parse(personID.String)
-		ordinance.PersonID = &id
-	}
-	if familyID.Valid {
-		id, _ := uuid.Parse(familyID.String)
-		ordinance.FamilyID = &id
-	}
-	if personName.Valid {
-		ordinance.PersonName = personName.String
-	}
-	if dateRaw.Valid {
-		ordinance.DateRaw = dateRaw.String
-	}
-	if dateSort.Valid {
-		ordinance.DateSort = &dateSort.Time
-	}
-	if place.Valid {
-		ordinance.Place = place.String
-	}
-	if temple.Valid {
-		ordinance.Temple = temple.String
-	}
-	if status.Valid {
-		ordinance.Status = status.String
 	}
 	return &ordinance, nil
 }
@@ -6376,12 +6394,11 @@ func (s *ReadModelStore) ListLDSOrdinances(ctx context.Context, opts repository.
 
 	// #nosec G201 -- orderColumn and orderDir are validated via switch/if above, not user input
 	query := fmt.Sprintf(`
-		SELECT id, type, type_label, person_id, person_name, family_id,
-		       date_raw, date_sort, place, temple, status, version, updated_at
+		SELECT %s
 		FROM lds_ordinances
 		ORDER BY %s %s, id %s
 		LIMIT $1 OFFSET $2
-	`, orderColumn, orderDir, orderDir)
+	`, ldsOrdinanceSelectCols, orderColumn, orderDir, orderDir)
 
 	rows, err := s.db.QueryContext(ctx, query, opts.Limit, opts.Offset)
 	if err != nil {
@@ -6389,70 +6406,17 @@ func (s *ReadModelStore) ListLDSOrdinances(ctx context.Context, opts repository.
 	}
 	defer rows.Close()
 
-	var ordinances []repository.LDSOrdinanceReadModel
-	for rows.Next() {
-		var ordinance repository.LDSOrdinanceReadModel
-		var personID, familyID sql.NullString
-		var personName, dateRaw, place, temple, status sql.NullString
-		var dateSort sql.NullTime
-		if err := rows.Scan(
-			&ordinance.ID,
-			&ordinance.Type,
-			&ordinance.TypeLabel,
-			&personID,
-			&personName,
-			&familyID,
-			&dateRaw,
-			&dateSort,
-			&place,
-			&temple,
-			&status,
-			&ordinance.Version,
-			&ordinance.UpdatedAt,
-		); err != nil {
-			return nil, 0, fmt.Errorf("scan lds_ordinance: %w", err)
-		}
-		if personID.Valid {
-			id, _ := uuid.Parse(personID.String)
-			ordinance.PersonID = &id
-		}
-		if familyID.Valid {
-			id, _ := uuid.Parse(familyID.String)
-			ordinance.FamilyID = &id
-		}
-		if personName.Valid {
-			ordinance.PersonName = personName.String
-		}
-		if dateRaw.Valid {
-			ordinance.DateRaw = dateRaw.String
-		}
-		if dateSort.Valid {
-			ordinance.DateSort = &dateSort.Time
-		}
-		if place.Valid {
-			ordinance.Place = place.String
-		}
-		if temple.Valid {
-			ordinance.Temple = temple.String
-		}
-		if status.Valid {
-			ordinance.Status = status.String
-		}
-		ordinances = append(ordinances, ordinance)
+	ordinances, err := scanLDSOrdinances(rows)
+	if err != nil {
+		return nil, 0, err
 	}
-
-	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("iterate lds_ordinances: %w", err)
-	}
-
 	return ordinances, total, nil
 }
 
 // ListLDSOrdinancesForPerson returns all LDS ordinances for a given person.
 func (s *ReadModelStore) ListLDSOrdinancesForPerson(ctx context.Context, personID uuid.UUID) ([]repository.LDSOrdinanceReadModel, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, type, type_label, person_id, person_name, family_id,
-		       date_raw, date_sort, place, temple, status, version, updated_at
+		SELECT `+ldsOrdinanceSelectCols+`
 		FROM lds_ordinances
 		WHERE person_id = $1
 		ORDER BY type, date_sort
@@ -6462,70 +6426,13 @@ func (s *ReadModelStore) ListLDSOrdinancesForPerson(ctx context.Context, personI
 	}
 	defer rows.Close()
 
-	var ordinances []repository.LDSOrdinanceReadModel
-	for rows.Next() {
-		var ordinance repository.LDSOrdinanceReadModel
-		var personIDNull, familyID sql.NullString
-		var personName, dateRaw, place, temple, status sql.NullString
-		var dateSort sql.NullTime
-		if err := rows.Scan(
-			&ordinance.ID,
-			&ordinance.Type,
-			&ordinance.TypeLabel,
-			&personIDNull,
-			&personName,
-			&familyID,
-			&dateRaw,
-			&dateSort,
-			&place,
-			&temple,
-			&status,
-			&ordinance.Version,
-			&ordinance.UpdatedAt,
-		); err != nil {
-			return nil, fmt.Errorf("scan lds_ordinance: %w", err)
-		}
-		if personIDNull.Valid {
-			id, _ := uuid.Parse(personIDNull.String)
-			ordinance.PersonID = &id
-		}
-		if familyID.Valid {
-			id, _ := uuid.Parse(familyID.String)
-			ordinance.FamilyID = &id
-		}
-		if personName.Valid {
-			ordinance.PersonName = personName.String
-		}
-		if dateRaw.Valid {
-			ordinance.DateRaw = dateRaw.String
-		}
-		if dateSort.Valid {
-			ordinance.DateSort = &dateSort.Time
-		}
-		if place.Valid {
-			ordinance.Place = place.String
-		}
-		if temple.Valid {
-			ordinance.Temple = temple.String
-		}
-		if status.Valid {
-			ordinance.Status = status.String
-		}
-		ordinances = append(ordinances, ordinance)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate lds_ordinances: %w", err)
-	}
-
-	return ordinances, nil
+	return scanLDSOrdinances(rows)
 }
 
 // ListLDSOrdinancesForFamily returns all LDS ordinances for a given family.
 func (s *ReadModelStore) ListLDSOrdinancesForFamily(ctx context.Context, familyID uuid.UUID) ([]repository.LDSOrdinanceReadModel, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, type, type_label, person_id, person_name, family_id,
-		       date_raw, date_sort, place, temple, status, version, updated_at
+		SELECT `+ldsOrdinanceSelectCols+`
 		FROM lds_ordinances
 		WHERE family_id = $1
 		ORDER BY type, date_sort
@@ -6535,94 +6442,33 @@ func (s *ReadModelStore) ListLDSOrdinancesForFamily(ctx context.Context, familyI
 	}
 	defer rows.Close()
 
-	var ordinances []repository.LDSOrdinanceReadModel
-	for rows.Next() {
-		var ordinance repository.LDSOrdinanceReadModel
-		var personID, familyIDNull sql.NullString
-		var personName, dateRaw, place, temple, status sql.NullString
-		var dateSort sql.NullTime
-		if err := rows.Scan(
-			&ordinance.ID,
-			&ordinance.Type,
-			&ordinance.TypeLabel,
-			&personID,
-			&personName,
-			&familyIDNull,
-			&dateRaw,
-			&dateSort,
-			&place,
-			&temple,
-			&status,
-			&ordinance.Version,
-			&ordinance.UpdatedAt,
-		); err != nil {
-			return nil, fmt.Errorf("scan lds_ordinance: %w", err)
-		}
-		if personID.Valid {
-			id, _ := uuid.Parse(personID.String)
-			ordinance.PersonID = &id
-		}
-		if familyIDNull.Valid {
-			id, _ := uuid.Parse(familyIDNull.String)
-			ordinance.FamilyID = &id
-		}
-		if personName.Valid {
-			ordinance.PersonName = personName.String
-		}
-		if dateRaw.Valid {
-			ordinance.DateRaw = dateRaw.String
-		}
-		if dateSort.Valid {
-			ordinance.DateSort = &dateSort.Time
-		}
-		if place.Valid {
-			ordinance.Place = place.String
-		}
-		if temple.Valid {
-			ordinance.Temple = temple.String
-		}
-		if status.Valid {
-			ordinance.Status = status.String
-		}
-		ordinances = append(ordinances, ordinance)
-	}
-
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate lds_ordinances: %w", err)
-	}
-
-	return ordinances, nil
+	return scanLDSOrdinances(rows)
 }
 
 // SaveLDSOrdinance saves or updates an LDS ordinance.
 func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *repository.LDSOrdinanceReadModel) error {
-	var personID, familyID interface{}
-	if ordinance.PersonID != nil {
-		personID = ordinance.PersonID.String()
-	}
-	if ordinance.FamilyID != nil {
-		familyID = ordinance.FamilyID.String()
-	}
-
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO lds_ordinances (id, type, type_label, person_id, person_name, family_id,
-		                           date_raw, date_sort, place, temple, status, version, updated_at)
-		VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, NULLIF($7, ''), $8, NULLIF($9, ''), NULLIF($10, ''), NULLIF($11, ''), $12, $13)
+		INSERT INTO lds_ordinances (id, type, type_label, person_id, person_name, family_id, parent_family_id,
+		                           date_raw, date_sort, place, temple, status, status_date, version, updated_at)
+		VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $7, NULLIF($8, ''), $9, NULLIF($10, ''), NULLIF($11, ''), NULLIF($12, ''), NULLIF($13, ''), $14, $15)
 		ON CONFLICT (id) DO UPDATE SET
 			type = EXCLUDED.type,
 			type_label = EXCLUDED.type_label,
 			person_id = EXCLUDED.person_id,
 			person_name = EXCLUDED.person_name,
 			family_id = EXCLUDED.family_id,
+			parent_family_id = EXCLUDED.parent_family_id,
 			date_raw = EXCLUDED.date_raw,
 			date_sort = EXCLUDED.date_sort,
 			place = EXCLUDED.place,
 			temple = EXCLUDED.temple,
 			status = EXCLUDED.status,
+			status_date = EXCLUDED.status_date,
 			version = EXCLUDED.version,
 			updated_at = EXCLUDED.updated_at
-	`, ordinance.ID, ordinance.Type, ordinance.TypeLabel, personID, ordinance.PersonName, familyID,
-		ordinance.DateRaw, ordinance.DateSort, ordinance.Place, ordinance.Temple, ordinance.Status,
+	`, ordinance.ID, ordinance.Type, ordinance.TypeLabel, nullableUUID(ordinance.PersonID), ordinance.PersonName,
+		nullableUUID(ordinance.FamilyID), nullableUUID(ordinance.ParentFamilyID),
+		ordinance.DateRaw, ordinance.DateSort, ordinance.Place, ordinance.Temple, ordinance.Status, ordinance.StatusDate,
 		ordinance.Version, ordinance.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("save lds_ordinance: %w", err)

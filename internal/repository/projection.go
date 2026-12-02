@@ -2939,19 +2939,21 @@ func (p *Projector) projectLDSOrdinanceCreated(ctx context.Context, e domain.LDS
 	}
 
 	ordinance := &LDSOrdinanceReadModel{
-		ID:         e.OrdinanceID,
-		Type:       e.Type,
-		TypeLabel:  e.Type.Label(),
-		PersonID:   e.PersonID,
-		PersonName: personName,
-		FamilyID:   e.FamilyID,
-		DateRaw:    dateRaw,
-		DateSort:   dateSort,
-		Place:      e.Place,
-		Temple:     e.Temple,
-		Status:     e.Status,
-		Version:    version,
-		UpdatedAt:  e.OccurredAt(),
+		ID:             e.OrdinanceID,
+		Type:           e.Type,
+		TypeLabel:      e.Type.Label(),
+		PersonID:       e.PersonID,
+		PersonName:     personName,
+		FamilyID:       e.FamilyID,
+		ParentFamilyID: e.ParentFamilyID,
+		DateRaw:        dateRaw,
+		DateSort:       dateSort,
+		Place:          e.Place,
+		Temple:         e.Temple,
+		Status:         e.Status,
+		StatusDate:     e.StatusDate,
+		Version:        version,
+		UpdatedAt:      e.OccurredAt(),
 	}
 
 	return p.readStore.SaveLDSOrdinance(ctx, ordinance)
@@ -2985,6 +2987,10 @@ func (p *Projector) projectLDSOrdinanceUpdated(ctx context.Context, e domain.LDS
 			}
 		case "status":
 			if v, ok := value.(string); ok {
+				// STAT.DATE dates the status it came with, so a new status drops it.
+				if v != ordinance.Status {
+					ordinance.StatusDate = ""
+				}
 				ordinance.Status = v
 			}
 		default:

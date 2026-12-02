@@ -839,6 +839,8 @@ func (h *Handler) importLDSOrdinance(ctx context.Context, o gedcom.LDSOrdinanceD
 	if o.Status != "" {
 		ordinance.SetStatus(o.Status)
 	}
+	ordinance.ParentFamilyID = o.ParentFamilyID
+	ordinance.StatusDate = o.StatusDate
 
 	// Create event
 	event := domain.NewLDSOrdinanceCreated(ordinance)

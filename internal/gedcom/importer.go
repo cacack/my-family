@@ -395,10 +395,14 @@ type LDSOrdinanceData struct {
 	Type     domain.LDSOrdinanceType // BAPL, CONL, ENDL, SLGC, SLGS
 	PersonID *uuid.UUID              // For individual ordinances (BAPL, CONL, ENDL, SLGC)
 	FamilyID *uuid.UUID              // For spouse sealing (SLGS)
-	Date     string                  // Ordinance date
-	Place    string                  // Ordinance place (optional)
-	Temple   string                  // Temple code (TEMP)
-	Status   string                  // Status: COMPLETED, BIC, CHILD, EXCLUDED, etc.
+	// ParentFamilyID is the family an SLGC seals the child to (FAMC), nil
+	// when it names none or one not in the file (#1857).
+	ParentFamilyID *uuid.UUID
+	Date           string // Ordinance date
+	Place          string // Ordinance place (optional)
+	Temple         string // Temple code (TEMP)
+	Status         string // Status: COMPLETED, BIC, CHILD, EXCLUDED, etc.
+	StatusDate     string // When the status was set (STAT.DATE), as written
 }
 
 // ImportProgressCallback reports parsing progress during a GEDCOM import.
@@ -621,7 +625,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	var ldsOrdinances []LDSOrdinanceData
 	for _, indi := range doc.Individuals() {
 		personID := result.PersonXrefToID[indi.XRef]
-		personOrdinances := extractLDSOrdinancesFromIndividual(indi, personID)
+		personOrdinances := extractLDSOrdinancesFromIndividual(indi, personID, result)
 		ldsOrdinances = append(ldsOrdinances, personOrdinances...)
 	}
 	for _, fam := range doc.Families() {
@@ -2465,7 +2469,10 @@ func mapNameType(gedcomType string) domain.NameType {
 
 // extractLDSOrdinancesFromIndividual extracts LDS ordinance records from an individual.
 // Individual ordinances: BAPL (Baptism), CONL (Confirmation), ENDL (Endowment), SLGC (Sealing to Parents)
-func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.UUID) []LDSOrdinanceData {
+// An SLGC's FAMC is resolved through result.FamilyXrefToID; one naming no
+// family in the file, or a FAMC under another ordinance, is dropped with a
+// warning (#1857).
+func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.UUID, result *ImportResult) []LDSOrdinanceData {
 	var ordinances []LDSOrdinanceData
 
 	for _, ord := range indi.LDSOrdinances {
@@ -2485,14 +2492,31 @@ func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.U
 			continue
 		}
 
+		var parentFamilyID *uuid.UUID
+		if ord.FamilyXRef != "" {
+			id, ok := result.FamilyXrefToID[ord.FamilyXRef]
+			switch {
+			case ordType != domain.LDSSealingChild:
+				result.Warnings = append(result.Warnings,
+					fmt.Sprintf("Individual %s: FAMC %s under %s not imported: only a sealing to parents (SLGC) names a family", indi.XRef, ord.FamilyXRef, ord.Type))
+			case !ok:
+				result.Warnings = append(result.Warnings,
+					fmt.Sprintf("Individual %s: SLGC family %s not found", indi.XRef, ord.FamilyXRef))
+			default:
+				parentFamilyID = &id
+			}
+		}
+
 		ordinances = append(ordinances, LDSOrdinanceData{
-			ID:       uuid.New(),
-			Type:     ordType,
-			PersonID: &personID,
-			Date:     importedDate(ord.Date, ord.ParsedDate),
-			Place:    ord.Place,
-			Temple:   ord.Temple,
-			Status:   ord.Status,
+			ID:             uuid.New(),
+			Type:           ordType,
+			PersonID:       &personID,
+			ParentFamilyID: parentFamilyID,
+			Date:           importedDate(ord.Date, ord.ParsedDate),
+			Place:          ord.Place,
+			Temple:         ord.Temple,
+			Status:         ord.Status,
+			StatusDate:     ord.StatusDate,
 		})
 	}
 
@@ -2508,13 +2532,14 @@ func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID) []LD
 	for _, ord := range fam.LDSOrdinances {
 		if ord.Type == gedcom.LDSSealingSpouse {
 			ordinances = append(ordinances, LDSOrdinanceData{
-				ID:       uuid.New(),
-				Type:     domain.LDSSealingSpouse,
-				FamilyID: &familyID,
-				Date:     importedDate(ord.Date, ord.ParsedDate),
-				Place:    ord.Place,
-				Temple:   ord.Temple,
-				Status:   ord.Status,
+				ID:         uuid.New(),
+				Type:       domain.LDSSealingSpouse,
+				FamilyID:   &familyID,
+				Date:       importedDate(ord.Date, ord.ParsedDate),
+				Place:      ord.Place,
+				Temple:     ord.Temple,
+				Status:     ord.Status,
+				StatusDate: ord.StatusDate,
 			})
 		}
 	}
