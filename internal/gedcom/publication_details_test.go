@@ -70,6 +70,8 @@ func TestRoundTrip_PublicationEndingWithDate(t *testing.T) {
 		{"no DATE", "1 PUBL Government Printing Office, 1901\n", "1 PUBL Government Printing Office, 1901\n"},
 		{"DATE naming the same date", "1 PUBL Government Printing Office, 1901\n2 DATE 1901\n", "1 PUBL Government Printing Office, 1901\n"},
 		{"DATE inside the last part", "1 PUBL Suite 1901\n2 DATE 1901\n", "1 PUBL Suite 1901, 1901\n"},
+		{"PLAC folded before a PUBL that is the date", "1 PUBL 1901\n2 DATE 1901\n2 PLAC Provo\n", "1 PUBL Provo: 1901\n"},
+		{"DATE after a semicolon", "1 PUBL London; 1900\n2 DATE 1900\n", "1 PUBL London; 1900\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
