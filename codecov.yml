@@ -8,7 +8,10 @@
 # - Codecov counts lines, and a line only partly run counts as uncovered, so
 #   the same tests read a few points lower here (87.6% local vs about 83%
 #   on Codecov in Nov 2026). The project target sits at 80% to allow for that.
-# - Informational only: the local check is the gate.
+# - Project status is informational: the local per-package check is its gate.
+# - Patch status blocks a merge (the main ruleset requires codecov/patch):
+#   package totals barely move on a small PR, so the patch check is what
+#   catches untested new lines.
 
 coverage:
   status:
@@ -33,11 +36,14 @@ coverage:
       default:
         # Target 75% of new lines - prioritize meaningful tests over line count
         target: 75%
+        # Pass down to 65%, so one uncovered line in a 3-line diff (67%)
+        # does not fail the check
+        threshold: 10%
         # Only apply to actual code changes
         paths:
           - "internal/"
-        # Don't block PRs - informational only
-        informational: true
+        # Blocking: the main ruleset requires codecov/patch
+        informational: false
 
 # Ignore files that don't need test coverage.
 # Mirrors the exclude list in .testcoverage.yml.
