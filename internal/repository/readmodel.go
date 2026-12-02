@@ -436,13 +436,17 @@ type LDSOrdinanceReadModel struct {
 	PersonID   *uuid.UUID              `json:"person_id,omitempty"`   // For individual ordinances
 	PersonName string                  `json:"person_name,omitempty"` // Denormalized for display
 	FamilyID   *uuid.UUID              `json:"family_id,omitempty"`   // For SLGS (sealing to spouse)
-	DateRaw    string                  `json:"date_raw,omitempty"`    // Raw date string
-	DateSort   *time.Time              `json:"-"`                     // internal sort key; BC years cannot encode as JSON (#1065)
-	Place      string                  `json:"place,omitempty"`       // Location
-	Temple     string                  `json:"temple,omitempty"`      // Temple code (TEMP)
-	Status     string                  `json:"status,omitempty"`      // COMPLETED, BIC, CHILD, EXCLUDED, etc.
-	Version    int64                   `json:"version"`
-	UpdatedAt  time.Time               `json:"updated_at"`
+	// ParentFamilyID is the family an SLGC seals the child to (FAMC, #1857).
+	ParentFamilyID *uuid.UUID `json:"parent_family_id,omitempty"`
+	DateRaw        string     `json:"date_raw,omitempty"` // Raw date string
+	DateSort       *time.Time `json:"-"`                  // internal sort key; BC years cannot encode as JSON (#1065)
+	Place          string     `json:"place,omitempty"`    // Location
+	Temple         string     `json:"temple,omitempty"`   // Temple code (TEMP)
+	Status         string     `json:"status,omitempty"`   // COMPLETED, BIC, CHILD, EXCLUDED, etc.
+	// StatusDate is when the status was set (STAT.DATE), as written (#1857).
+	StatusDate string    `json:"status_date,omitempty"`
+	Version    int64     `json:"version"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // EvidenceAnalysisReadModel represents an evidence analysis in the read model.

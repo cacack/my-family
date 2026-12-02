@@ -1712,10 +1712,14 @@ type LDSOrdinanceCreated struct {
 	Type        LDSOrdinanceType `json:"type"`
 	PersonID    *uuid.UUID       `json:"person_id,omitempty"` // For individual ordinances
 	FamilyID    *uuid.UUID       `json:"family_id,omitempty"` // For SLGS (sealing to spouse)
-	Date        *GenDate         `json:"date,omitempty"`
-	Place       string           `json:"place,omitempty"`
-	Temple      string           `json:"temple,omitempty"` // Temple code (TEMP)
-	Status      string           `json:"status,omitempty"` // COMPLETED, BIC, etc.
+	// ParentFamilyID is the family an SLGC seals the child to (FAMC, #1857).
+	ParentFamilyID *uuid.UUID `json:"parent_family_id,omitempty"`
+	Date           *GenDate   `json:"date,omitempty"`
+	Place          string     `json:"place,omitempty"`
+	Temple         string     `json:"temple,omitempty"` // Temple code (TEMP)
+	Status         string     `json:"status,omitempty"` // COMPLETED, BIC, etc.
+	// StatusDate is when the status was set (STAT.DATE), as written (#1857).
+	StatusDate string `json:"status_date,omitempty"`
 }
 
 func (e LDSOrdinanceCreated) EventType() string      { return "LDSOrdinanceCreated" }
@@ -1724,15 +1728,17 @@ func (e LDSOrdinanceCreated) AggregateID() uuid.UUID { return e.OrdinanceID }
 // NewLDSOrdinanceCreated creates a LDSOrdinanceCreated event from an LDSOrdinance.
 func NewLDSOrdinanceCreated(o *LDSOrdinance) LDSOrdinanceCreated {
 	return LDSOrdinanceCreated{
-		BaseEvent:   NewBaseEvent(),
-		OrdinanceID: o.ID,
-		Type:        o.Type,
-		PersonID:    o.PersonID,
-		FamilyID:    o.FamilyID,
-		Date:        o.Date,
-		Place:       o.Place,
-		Temple:      o.Temple,
-		Status:      o.Status,
+		BaseEvent:      NewBaseEvent(),
+		OrdinanceID:    o.ID,
+		Type:           o.Type,
+		PersonID:       o.PersonID,
+		FamilyID:       o.FamilyID,
+		ParentFamilyID: o.ParentFamilyID,
+		Date:           o.Date,
+		Place:          o.Place,
+		Temple:         o.Temple,
+		Status:         o.Status,
+		StatusDate:     o.StatusDate,
 	}
 }
 
