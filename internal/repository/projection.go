@@ -389,6 +389,7 @@ func (p *Projector) projectPersonCreated(ctx context.Context, e domain.PersonCre
 		GedcomXref:       e.GedcomXref,
 		ReferenceNumbers: e.ReferenceNumbers,
 		UIDs:             e.UIDs,
+		GedcomExtensions: e.GedcomExtensions,
 		Version:          version,
 		UpdatedAt:        e.OccurredAt(),
 	}
@@ -574,6 +575,7 @@ func (p *Projector) projectFamilyCreated(ctx context.Context, e domain.FamilyCre
 		GedcomXref:          e.GedcomXref,
 		ReferenceNumbers:    e.ReferenceNumbers,
 		UIDs:                e.UIDs,
+		GedcomExtensions:    e.GedcomExtensions,
 		ChildCount:          0,
 		Version:             version,
 		UpdatedAt:           e.OccurredAt(),
@@ -732,6 +734,7 @@ func (p *Projector) projectChildLinked(ctx context.Context, e domain.ChildLinked
 		PersonID:         e.PersonID,
 		RelationshipType: e.RelationshipType,
 		Sequence:         e.Sequence,
+		GedcomExtensions: e.GedcomExtensions,
 	}
 
 	if err := p.readStore.SaveFamilyChild(ctx, branchID, fc); err != nil {
@@ -1141,6 +1144,8 @@ func (p *Projector) projectCitationCreated(ctx context.Context, e domain.Citatio
 		Restriction:   e.Restriction,
 		Version:       version,
 		CreatedAt:     e.OccurredAt(),
+		// Set only by an import (#1858).
+		GedcomExtensions: e.GedcomExtensions,
 	}
 
 	if err := p.readStore.SaveCitation(ctx, branchID, citation); err != nil {

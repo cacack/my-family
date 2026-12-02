@@ -1,0 +1,121 @@
+# ADR-013: GEDCOM Extension Structures Kept as Written, on the Row They Sit Under
+
+**Status:** Accepted
+**Date:** 2026-12-01
+**Decision Makers:** Project maintainer
+**Related Features:** [#1858](https://github.com/cacack/my-family/issues/1858) (this decision),
+[#499](https://github.com/cacack/my-family/issues/499) (the export option that strips vendor tags),
+[#1571](https://github.com/cacack/my-family/issues/1571) (what an Ancestry import keeps)
+
+## Context
+
+A GEDCOM file can hold extension structures: lines whose tag begins with an underscore, with their
+subordinate lines, that a program writes for its own purposes (Ancestry's `_WLNK` web link, `_WWW`
+in a citation's `DATA`, `_FREL`/`_MREL` under a `CHIL`). The app gives a few of them a meaning of
+its own: `_FSFTID` (an external ID), `_UID` (#1856), `_APID` on a citation (#1175) and `_RESN`
+(ADR-008 §2). Every other one was dropped on import, mostly without a warning, so a tree moved in
+could not be moved out again whole.
+
+What the pieces allow:
+
+- **gedcom-go** (the pinned v3) decodes a record's whole raw lines into the entity's `Tags`, a
+  citation's lines into `SourceCitation.Tags` and its `DATA`'s into `SourceCitationData.Tags`,
+  and a `CHIL`'s `_FREL` and `_MREL` into `Family.ChildLinks`. An entity built for export writes
+  the level-1 extension blocks of those same fields after its typed lines. An event (`BIRT`,
+  `OCCU`, ...) has no such field, and neither does a `CHIL` beyond `_FREL`/`_MREL`.
+- **The read model** already keeps import-only facts on the row of the record they belong to, as
+  JSON columns (REFNs and UIDs, #1856), so a branch copy, an edit and a rebuild keep them and a
+  delete removes them.
+
+## Decision Drivers
+
+- A tree must come out as it went in: what the app does not understand it must still keep.
+- No vendor tag gains a meaning in the app by being kept.
+- One way to store import-only facts; no new table or event type for this alone.
+- Privacy redaction (ADR-008 §3) must cover what is kept.
+
+## Considered Options
+
+### Option 1: A JSON column on the owning row, filled by the created event
+
+**Description:** Each extension block is stored as written (`domain.GedcomExtension`: the lines,
+levels relative to the line they sit under, and `Under`, the standard substructure of the owner
+they sit in, such as `DATA`). The created event of the owner carries them (`PersonCreated`,
+`FamilyCreated`, `CitationCreated`, `ChildLinkedToFamily`), and the projection stores them in a
+`gedcom_extensions` JSON column of `persons`, `families`, `citations` and `family_children`.
+
+**Pros:**
+- Follows #1856: the column rides with the row through branches, edits, deletes and rebuilds.
+- Redaction is the row's: a protected family or child link hides them as it hides its facts.
+
+**Cons:**
+- Every new owner type is a column on its table.
+
+### Option 2: One side table of extension blocks keyed by owner ID
+
+**Description:** A `gedcom_extensions` table keyed by owner ID, filled by its own event.
+
+**Pros:**
+- One place for every owner type.
+
+**Cons:**
+- Needs its own branch tombstones, delete cascades and privacy filter for each owner type, which
+  the row-bound columns get for free; a new event type and projection for an import-only fact.
+
+### Option 3: Keep the file's raw record and write it back verbatim
+
+**Description:** Store each record's raw lines and write them back in place of the typed export.
+
+**Cons:**
+- An edit in the app would no longer reach the export, the opposite of the app being the tree's
+  home.
+
+## Decision
+
+We chose **Option 1**.
+
+Where extensions may sit, and so are kept:
+
+| Owner | Position | Read from | Written back through |
+| --- | --- | --- | --- |
+| Person, family record | directly under the record | `Individual.Tags`, `Family.Tags` | the entity's `Tags` |
+| Source citation (on an event, attribute or name) | directly under the `SOUR` | `SourceCitation.Tags` | `SourceCitation.Tags` |
+| Source citation | in its `DATA` (`Under: "DATA"`) | `SourceCitationData.Tags` | `SourceCitationData.Tags`; a `DATA` is written for it |
+| A family's `CHIL` | `_FREL` and `_MREL` | `Family.ChildLinks` | `Family.ChildLinks` |
+
+An extension the app keeps in a field of its own is not kept again as written: `_UID` and
+`_FSFTID` on a record, `_APID` and `_RESN` on a citation. Values are kept as written, pointers
+included. Extensions are set only by an import; no edit in the app changes them. A `NOTE` inside a
+kept extension is kept with it and draws no "not imported" warning.
+
+Not kept yet: an extension directly under an event or attribute, one under a `CHIL` other than
+`_FREL`/`_MREL`, and one on a source, repository, note or media record. gedcom-go gives the first
+two no field to write them back through; the last need the same column on their tables.
+
+The export option of #499 drops extension tags through the encoder's `DropUnknownTags`, which
+filters every encoded line whose tag begins with an underscore, so it removes these too.
+
+## Consequences
+
+### Positive
+
+- An Ancestry or other vendor tree round-trips its unmodeled extensions in place, as 7.0 and as
+  5.5.1.
+- No new event type or table; a rebuild replays them from the created events.
+
+### Negative
+
+- A pointer inside a kept extension (`2 _ASSO @I1@`) is written as it was imported, not remapped
+  to the export's xrefs or a renamed note's.
+- An event's own extensions are still lost.
+- Mitigation: both are tracked as follow-ups; the event case needs a gedcom-go field.
+
+### Neutral
+
+- No rebuild is required: no event logged before this change carries extensions, so only a
+  re-import fills them.
+
+## References
+
+- [ADR-008](./008-privacy-model.md) — `_RESN` and redaction
+- `internal/gedcom/extensions.go` — the import and export rules

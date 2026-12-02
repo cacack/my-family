@@ -102,6 +102,17 @@ func UnmarshalReferenceNumbers(data []byte, table string, id uuid.UUID) []domain
 	return values
 }
 
+// UnmarshalGedcomExtensions parses a record's kept extension structures
+// (#1858) from a JSON column, with the same empty/malformed handling as
+// UnmarshalAddress.
+func UnmarshalGedcomExtensions(data []byte, table string, id uuid.UUID) []domain.GedcomExtension {
+	var values []domain.GedcomExtension
+	if !unmarshalJSONColumn(data, &values, table, "gedcom_extensions", id) {
+		return nil
+	}
+	return values
+}
+
 // MarshalCoordinateOrigin serializes a coordinate pair's origin (#1563) for
 // a text/JSON column. It returns an empty string for none, so callers store
 // SQL NULL, which reads as imported.
@@ -172,6 +183,7 @@ type PersonReadModel struct {
 	GedcomXref          string                   `json:"gedcom_xref,omitempty"`       // xref the person was imported under, kept on export (#1849)
 	ReferenceNumbers    []domain.ReferenceNumber `json:"reference_numbers,omitempty"` // the record's REFNs (#1856)
 	UIDs                []string                 `json:"uids,omitempty"`              // the record's UIDs (#1856)
+	GedcomExtensions    []domain.GedcomExtension `json:"gedcom_extensions,omitempty"` // extensions kept as written (#1858)
 	// DeathEvidence and LivingRefDate are the projected inputs of the living
 	// rule (see SetLivingFacts); LivingFacts assembles them.
 	DeathEvidence bool       `json:"-"`
@@ -216,6 +228,7 @@ type FamilyReadModel struct {
 	GedcomXref          string                   `json:"gedcom_xref,omitempty"`           // xref the family was imported under, kept on export (#1849)
 	ReferenceNumbers    []domain.ReferenceNumber `json:"reference_numbers,omitempty"`     // the record's REFNs (#1856)
 	UIDs                []string                 `json:"uids,omitempty"`                  // the record's UIDs (#1856)
+	GedcomExtensions    []domain.GedcomExtension `json:"gedcom_extensions,omitempty"`     // extensions kept as written (#1858)
 	ChildCount          int                      `json:"child_count"`
 	Version             int64                    `json:"version"`
 	UpdatedAt           time.Time                `json:"updated_at"`
@@ -230,6 +243,7 @@ type FamilyChildReadModel struct {
 	PersonSurname    string                   `json:"person_surname"`
 	RelationshipType domain.ChildRelationType `json:"relationship_type"`
 	Sequence         *int                     `json:"sequence,omitempty"`
+	GedcomExtensions []domain.GedcomExtension `json:"gedcom_extensions,omitempty"` // the CHIL's extensions kept as written (#1858)
 }
 
 // PedigreeEdge represents a parent-child relationship for pedigree traversal.
@@ -285,8 +299,11 @@ type CitationReadModel struct {
 	FieldsJSON    string               `json:"fields_json,omitempty"` // JSON-serialized map[string]string
 	GedcomXref    string               `json:"gedcom_xref,omitempty"`
 	Restriction   domain.Restriction   `json:"restriction,omitempty"` // GEDCOM RESN (ADR-008 §2)
-	Version       int64                `json:"version"`
-	CreatedAt     time.Time            `json:"created_at"`
+	// GedcomExtensions are the citation's and its DATA's extensions kept as
+	// written (#1858).
+	GedcomExtensions []domain.GedcomExtension `json:"gedcom_extensions,omitempty"`
+	Version          int64                    `json:"version"`
+	CreatedAt        time.Time                `json:"created_at"`
 }
 
 // MediaReadModel represents a media file in the read model.

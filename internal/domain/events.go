@@ -68,6 +68,9 @@ type PersonCreated struct {
 	// The record's REFNs and UIDs come from GEDCOM import (#1856).
 	ReferenceNumbers []ReferenceNumber `json:"reference_numbers,omitempty"`
 	UIDs             []string          `json:"uids,omitempty"`
+	// GedcomExtensions are the record's extension structures the import
+	// keeps as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 	// Notes under the BIRT and DEAT events come from GEDCOM import (#1250).
 	BirthNotes string `json:"birth_notes,omitempty"`
 	DeathNotes string `json:"death_notes,omitempty"`
@@ -161,6 +164,9 @@ type FamilyCreated struct {
 	// The record's REFNs and UIDs come from GEDCOM import (#1856).
 	ReferenceNumbers []ReferenceNumber `json:"reference_numbers,omitempty"`
 	UIDs             []string          `json:"uids,omitempty"`
+	// GedcomExtensions are the record's extension structures the import
+	// keeps as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 	// Marriage place coordinates come from GEDCOM import (#1265) or a create
 	// (#1604); a FamilyUpdated changes them under the same keys.
 	MarriagePlaceLat  *string `json:"marriage_place_lat,omitempty"`
@@ -222,6 +228,10 @@ type ChildLinkedToFamily struct {
 	PersonID         uuid.UUID         `json:"person_id"`
 	RelationshipType ChildRelationType `json:"relationship_type"`
 	Sequence         *int              `json:"sequence,omitempty"`
+	// GedcomExtensions are the extension structures under the family's CHIL
+	// line the import keeps as written (#1858): only _FREL and _MREL, the
+	// ones gedcom-go reads and writes there. Export writes back no others.
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 
 func (e ChildLinkedToFamily) EventType() string      { return "ChildLinkedToFamily" }
@@ -522,6 +532,9 @@ type CitationCreated struct {
 	// ExternalIDs are vendor identifiers set at import, such as an Ancestry
 	// _APID (#1175).
 	ExternalIDs []ExternalIdentifier `json:"external_ids,omitempty"`
+	// GedcomExtensions are the citation's extension structures, and those in
+	// its DATA, the import keeps as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 	// Restriction is the record's GEDCOM RESN, set at import or by marking
 	// the record private (ADR-008 §2).
 	Restriction Restriction `json:"restriction,omitempty"`

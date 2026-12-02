@@ -129,6 +129,10 @@ type PersonData struct {
 	// ReferenceNumbers and UIDs are the record's REFNs and UIDs (#1856).
 	ReferenceNumbers []domain.ReferenceNumber
 	UIDs             []string
+
+	// GedcomExtensions are the record's extension structures, kept as
+	// written (#1858).
+	GedcomExtensions []domain.GedcomExtension
 }
 
 // FamilyData contains parsed family data ready for creation.
@@ -148,6 +152,7 @@ type FamilyData struct {
 	Restriction        string  // record-level RESN (ADR-008)
 	ChildIDs           []uuid.UUID
 	ChildRelTypes      []domain.ChildRelationType
+	ChildExtensions    [][]domain.GedcomExtension // each CHIL's _FREL and _MREL, kept as written (#1858)
 
 	// ExternalIDs are GEDCOM 7.0 external identifiers (EXID tags) linking this
 	// family to records in external systems.
@@ -156,6 +161,10 @@ type FamilyData struct {
 	// ReferenceNumbers and UIDs are the record's REFNs and UIDs (#1856).
 	ReferenceNumbers []domain.ReferenceNumber
 	UIDs             []string
+
+	// GedcomExtensions are the record's extension structures, kept as
+	// written (#1858).
+	GedcomExtensions []domain.GedcomExtension
 }
 
 // SourceData contains parsed source data ready for creation.
@@ -234,6 +243,10 @@ type CitationData struct {
 	// ExternalIDs are the citation's vendor identifiers as typed external IDs:
 	// the Ancestry APID, if any, typed ancestryAPIDExternalIDType (#1175).
 	ExternalIDs []domain.ExternalIdentifier
+
+	// GedcomExtensions are the citation's and its DATA's extension
+	// structures, kept as written (#1858).
+	GedcomExtensions []domain.GedcomExtension
 }
 
 // MediaData contains parsed media data ready for creation.
@@ -784,6 +797,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 	person.ExternalIDs = withFamilySearchID(toDomainExternalIDs(indi.ExternalIDs), indi.FamilySearchID)
 	person.ReferenceNumbers = toDomainReferenceNumbers(indi.RefNumbers)
 	person.UIDs = nonEmpty(indi.UIDs)
+	person.GedcomExtensions = extensionBlocks(indi.Tags, "", recordFieldExtensions)
 
 	return person
 }
@@ -901,12 +915,14 @@ func parseFamily(fam *gedcom.Family, doc *gedcom.Document, result *ImportResult)
 
 		// Look up the child's PEDI for this family
 		family.ChildRelTypes = append(family.ChildRelTypes, childPedigreeType(child, fam.XRef))
+		family.ChildExtensions = append(family.ChildExtensions, childLinkExtensions(fam, childXRef))
 	}
 
 	// Extract GEDCOM 7.0 external identifiers (EXID)
 	family.ExternalIDs = toDomainExternalIDs(fam.ExternalIDs)
 	family.ReferenceNumbers = toDomainReferenceNumbers(fam.RefNumbers)
 	family.UIDs = nonEmpty(fam.UIDs)
+	family.GedcomExtensions = extensionBlocks(fam.Tags, "", recordFieldExtensions)
 
 	return family
 }
@@ -1185,7 +1201,8 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 		if label == "" {
 			label = string(rec.Type)
 		}
-		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keptEventNotes(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
+		keepsExtensions := rec.Type == gedcom.RecordTypeIndividual || rec.IsFamily()
+		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keepsExtensions, keptEventNotes(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
 			key := strings.Join(append([]string{string(rec.Type)}, d.path...), ".")
 			if counts[key] == 0 {
 				paths = append(paths, key)
@@ -1332,9 +1349,12 @@ type droppedNote struct {
 // directly under an OBJE link unless keptLink reports true for its text, a
 // level-2 line unless kept reports true for its level-1 block, a level-3 line
 // directly under a level-2 SOUR pointer unless keptCitation reports true for
-// its level-1 block, and any deeper one. A level-1 block is named by its tag,
-// a 7.0 negative assertion as "NO <event>".
-func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept, keptCitation func(block string) bool, keptLink func(text string) bool) []droppedNote {
+// its level-1 block, and any deeper one. A line inside an extension structure
+// the import keeps as written (keptInExtension) is kept: one on the record
+// when keepsExtensions, one on or in the DATA of a citation keptCitation
+// reports true for. A level-1 block is named by its tag, a 7.0 negative
+// assertion as "NO <event>".
+func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, keptCitation func(block string) bool, keptLink func(text string) bool) []droppedNote {
 	blockName := func(tag *gedcom.Tag) string {
 		if tag.Tag == "NO" {
 			return "NO " + strings.TrimSpace(tag.Value)
@@ -1360,6 +1380,8 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept, keptCitation func(blo
 			switch {
 			case tag.Level == 1:
 				keep = keepsOwn
+			case keptInExtension(path, keepsExtensions, citesRecord && len(path) > 1 && keptCitation(path[0])):
+				keep = true
 			case len(path) > 0 && path[len(path)-1] == "OBJE":
 				keep = keptLink(text)
 			case tag.Level == 2 && len(path) == 1:
@@ -1381,6 +1403,24 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept, keptCitation func(blo
 		path = append(path, name)
 	}
 	return dropped
+}
+
+// keptInExtension reports whether the substructure at path is inside an
+// extension structure the import keeps as written (#1858): one on the record,
+// when the record keeps them, or one on or in the DATA of the level-2 SOUR
+// citation at path[1], when that citation is kept. It follows extensionBlocks
+// and citationExtensions.
+func keptInExtension(path []string, recordKeeps, citationKept bool) bool {
+	if recordKeeps && len(path) > 0 && isExtensionTag(path[0]) && !recordFieldExtensions[path[0]] {
+		return true
+	}
+	if !citationKept || len(path) < 3 {
+		return false
+	}
+	if isExtensionTag(path[2]) {
+		return !citationFieldExtensions[path[2]]
+	}
+	return path[2] == dataSubstructure && len(path) > 3 && isExtensionTag(path[3])
 }
 
 // eventNotes joins an event's NOTE values with noteJoin: its NOTE pointers,
@@ -1771,14 +1811,16 @@ func factIDOf[K comparable](ids map[K]uuid.UUID, key K) *uuid.UUID {
 }
 
 // setCitationDetail sets a citation's quoted text and entry date from its
-// DATA, and its notes from its NOTEs: pointers, kept verbatim, then inline
-// text, as an event's are (eventNotes; #1853).
+// DATA, its notes from its NOTEs: pointers, kept verbatim, then inline text,
+// as an event's are (eventNotes; #1853), and the extensions on it and in its
+// DATA (#1858).
 func setCitationDetail(citation *CitationData, srcCit *gedcom.SourceCitation) {
 	citation.QuotedText = citationQuotedText(srcCit.Data)
 	if srcCit.Data != nil {
 		citation.EntryDate = srcCit.Data.Date
 	}
 	citation.Notes = joinNotes(append(slices.Clone(srcCit.NoteXRefs), srcCit.InlineNotes...)...)
+	citation.GedcomExtensions = citationExtensions(srcCit)
 }
 
 // citationQuotedText returns a citation's DATA.TEXT passages joined with "\n",

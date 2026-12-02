@@ -150,7 +150,11 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 				if i < len(f.ChildRelTypes) {
 					relType = f.ChildRelTypes[i]
 				}
-				linkErr = h.linkChildToFamily(ctx, f.ID, childID, relType)
+				var extensions []domain.GedcomExtension
+				if i < len(f.ChildExtensions) {
+					extensions = f.ChildExtensions[i]
+				}
+				linkErr = h.linkChildToFamily(ctx, f.ID, childID, relType, extensions)
 			}
 			if linkErr != nil {
 				result.Warnings = append(result.Warnings,
@@ -387,6 +391,7 @@ func (h *Handler) importPerson(ctx context.Context, p gedcom.PersonData) error {
 	event.DeathPlaceLat, event.DeathPlaceLong = p.DeathPlaceLat, p.DeathPlaceLong
 	event.ExternalIDs = p.ExternalIDs
 	event.ReferenceNumbers, event.UIDs = p.ReferenceNumbers, p.UIDs
+	event.GedcomExtensions = p.GedcomExtensions
 	event.BirthNotes, event.DeathNotes = p.BirthNotes, p.DeathNotes
 	event.BirthTypeDetail, event.DeathTypeDetail = p.BirthTypeDetail, p.DeathTypeDetail
 	event.Restriction = domain.Restriction(p.Restriction)
@@ -470,6 +475,7 @@ func (h *Handler) importFamily(ctx context.Context, f gedcom.FamilyData) error {
 	event.MarriagePlaceLat, event.MarriagePlaceLong = f.MarriagePlaceLat, f.MarriagePlaceLong
 	event.ExternalIDs = f.ExternalIDs
 	event.ReferenceNumbers, event.UIDs = f.ReferenceNumbers, f.UIDs
+	event.GedcomExtensions = f.GedcomExtensions
 	event.MarriageNotes = f.MarriageNotes
 	event.MarriageTypeDetail = f.MarriageTypeDetail
 	event.Notes = f.Notes
@@ -617,6 +623,7 @@ func (h *Handler) importCitation(ctx context.Context, c gedcom.CitationData, sou
 	// Create event
 	event := domain.NewCitationCreated(citation)
 	event.ExternalIDs = c.ExternalIDs
+	event.GedcomExtensions = c.GedcomExtensions
 	event.Restriction = domain.Restriction(c.Restriction)
 
 	// Append to event store
@@ -629,10 +636,11 @@ func (h *Handler) importCitation(ctx context.Context, c gedcom.CitationData, sou
 	return h.project(ctx, event, 1, domain.MainBranchID)
 }
 
-// linkChildToFamily links a child to a family. A child already in the family,
-// as from a repeated CHIL, keeps its one link; a child of another family is
-// linked to this one too.
-func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.UUID, relType domain.ChildRelationType) error {
+// linkChildToFamily links a child to a family, with the extensions kept from
+// its CHIL line (#1858). A child already in the family, as from a repeated
+// CHIL, keeps its one link; a child of another family is linked to this one
+// too.
+func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.UUID, relType domain.ChildRelationType, extensions []domain.GedcomExtension) error {
 	children, err := h.readStore.GetFamilyChildren(ctx, domain.MainBranchID, familyID)
 	if err != nil {
 		return fmt.Errorf("getting family children: %w", err)
@@ -646,6 +654,7 @@ func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.
 	// Create family child
 	fc := domain.NewFamilyChild(familyID, childID, relType)
 	event := domain.NewChildLinkedToFamily(fc)
+	event.GedcomExtensions = extensions
 
 	// Get current family version
 	family, err := h.readStore.GetFamily(ctx, domain.MainBranchID, familyID)
