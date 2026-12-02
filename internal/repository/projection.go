@@ -497,6 +497,14 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 			if v, ok := value.(string); ok {
 				person.Notes = v
 			}
+		case "birth_notes":
+			if v, ok := changeText(value); ok {
+				person.BirthNotes = v
+			}
+		case "death_notes":
+			if v, ok := changeText(value); ok {
+				person.DeathNotes = v
+			}
 		case "research_status":
 			if value == nil {
 				person.ResearchStatus = "" // cleared (#1359)

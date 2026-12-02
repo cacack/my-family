@@ -1946,6 +1946,27 @@ func TestGetStateAtVersion_KeepsCreatedRestriction(t *testing.T) {
 	}
 }
 
+// The birth and death notes a person was created with are in its state, so a
+// rollback past an edit of them restores them (#1718).
+func TestGetStateAtVersion_KeepsCreatedEventNotes(t *testing.T) {
+	id := uuid.New()
+	created, err := json.Marshal(domain.PersonCreated{PersonID: id, GivenName: "A", BirthNotes: "Born at sea", DeathNotes: "Drowned"})
+	require.NoError(t, err)
+	updated, err := json.Marshal(domain.NewPersonUpdated(id, map[string]any{"death_notes": "Lost at sea"}))
+	require.NoError(t, err)
+	events := []repository.StoredEvent{
+		{ID: uuid.New(), StreamID: id, StreamType: "person", EventType: "PersonCreated", Data: created, Version: 1, Position: 1},
+		{ID: uuid.New(), StreamID: id, StreamType: "person", EventType: "PersonUpdated", Data: updated, Version: 2, Position: 2},
+	}
+	service := NewRollbackService(&rollbackMockEventStore{
+		readStreamFunc: func(context.Context, uuid.UUID) ([]repository.StoredEvent, error) { return events, nil },
+	}, &mockReadModelStore{})
+
+	changes, err := service.ComputeRollbackChanges(context.Background(), "person", id, 1)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"death_notes": "Drowned"}, changes.Changes)
+}
+
 // A merge on the survivor's stream sets the fields it resolved, the privacy
 // marks among them, in the state a rollback restores.
 func TestGetStateAtVersion_AppliesAMergesResolvedFields(t *testing.T) {

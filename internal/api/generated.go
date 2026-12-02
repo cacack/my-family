@@ -5980,8 +5980,11 @@ type PendingPasswordResetList struct {
 // Person defines model for Person.
 type Person struct {
 	// BirthDate Genealogical date with flexible precision
-	BirthDate  *GenDate `json:"birth_date,omitempty"`
-	BirthPlace *string  `json:"birth_place,omitempty"`
+	BirthDate *GenDate `json:"birth_date,omitempty"`
+
+	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none.
+	BirthNotes *string `json:"birth_notes,omitempty"`
+	BirthPlace *string `json:"birth_place,omitempty"`
 
 	// BirthPlaceCoordinatesOrigin Where the birth place coordinates came from; present whenever they are.
 	BirthPlaceCoordinatesOrigin *CoordinateOrigin `json:"birth_place_coordinates_origin,omitempty"`
@@ -5999,8 +6002,11 @@ type Person struct {
 	BrickWallSince      nullable.Nullable[time.Time] `json:"brick_wall_since,omitempty"`
 
 	// DeathDate Genealogical date with flexible precision
-	DeathDate  *GenDate `json:"death_date,omitempty"`
-	DeathPlace *string  `json:"death_place,omitempty"`
+	DeathDate *GenDate `json:"death_date,omitempty"`
+
+	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none.
+	DeathNotes *string `json:"death_notes,omitempty"`
+	DeathPlace *string `json:"death_place,omitempty"`
 
 	// DeathPlaceCoordinatesOrigin Where the death place coordinates came from; present whenever they are.
 	DeathPlaceCoordinatesOrigin *CoordinateOrigin `json:"death_place_coordinates_origin,omitempty"`
@@ -6139,8 +6145,11 @@ type PersonCreate struct {
 // PersonDetail defines model for PersonDetail.
 type PersonDetail struct {
 	// BirthDate Genealogical date with flexible precision
-	BirthDate  *GenDate `json:"birth_date,omitempty"`
-	BirthPlace *string  `json:"birth_place,omitempty"`
+	BirthDate *GenDate `json:"birth_date,omitempty"`
+
+	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none.
+	BirthNotes *string `json:"birth_notes,omitempty"`
+	BirthPlace *string `json:"birth_place,omitempty"`
 
 	// BirthPlaceCoordinatesOrigin Where the birth place coordinates came from; present whenever they are.
 	BirthPlaceCoordinatesOrigin *CoordinateOrigin `json:"birth_place_coordinates_origin,omitempty"`
@@ -6158,8 +6167,11 @@ type PersonDetail struct {
 	BrickWallSince      nullable.Nullable[time.Time] `json:"brick_wall_since,omitempty"`
 
 	// DeathDate Genealogical date with flexible precision
-	DeathDate  *GenDate `json:"death_date,omitempty"`
-	DeathPlace *string  `json:"death_place,omitempty"`
+	DeathDate *GenDate `json:"death_date,omitempty"`
+
+	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none.
+	DeathNotes *string `json:"death_notes,omitempty"`
+	DeathPlace *string `json:"death_place,omitempty"`
 
 	// DeathPlaceCoordinatesOrigin Where the death place coordinates came from; present whenever they are.
 	DeathPlaceCoordinatesOrigin *CoordinateOrigin `json:"death_place_coordinates_origin,omitempty"`
@@ -6331,6 +6343,9 @@ type PersonSummary struct {
 type PersonUpdate struct {
 	BirthDate nullable.Nullable[DateInput] `json:"birth_date,omitempty"`
 
+	// BirthNotes Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs.
+	BirthNotes nullable.Nullable[string] `json:"birth_notes,omitempty"`
+
 	// BirthPlace Null or "" clears the place name and with it the birth_place_latitude and birth_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty.
 	BirthPlace nullable.Nullable[string] `json:"birth_place,omitempty"`
 
@@ -6343,6 +6358,9 @@ type PersonUpdate struct {
 	// BirthPlaceLongitude Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees within 180. Given with birth_place_latitude.
 	BirthPlaceLongitude nullable.Nullable[string]    `json:"birth_place_longitude,omitempty"`
 	DeathDate           nullable.Nullable[DateInput] `json:"death_date,omitempty"`
+
+	// DeathNotes Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs.
+	DeathNotes nullable.Nullable[string] `json:"death_notes,omitempty"`
 
 	// DeathPlace Null or "" clears the place name and with it the death_place_latitude and death_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty.
 	DeathPlace nullable.Nullable[string] `json:"death_place,omitempty"`

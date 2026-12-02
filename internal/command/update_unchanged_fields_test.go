@@ -73,6 +73,14 @@ func TestUpdatePerson_RecordsOnlyChangedFields(t *testing.T) {
 		{"auto when auto", func(in *command.UpdatePersonInput) { in.LivingOverride = command.Set("auto") }, nil},
 		{"override cleared when auto", func(in *command.UpdatePersonInput) { in.LivingOverride = command.Clear[string]() }, nil},
 		{"marked private", func(in *command.UpdatePersonInput) { in.Private = ptr(true) }, []string{"restriction"}},
+		{"birth and death notes", func(in *command.UpdatePersonInput) {
+			in.BirthNotes = command.Set("Born at sea")
+			in.DeathNotes = command.Set("Drowned")
+		}, []string{"birth_notes", "death_notes"}},
+		{"notes cleared when empty", func(in *command.UpdatePersonInput) {
+			in.BirthNotes = command.Clear[string]()
+			in.DeathNotes = command.Set("")
+		}, nil},
 		{"gender and status", func(in *command.UpdatePersonInput) {
 			in.Gender = command.Set("male")
 			in.ResearchStatus = command.Set("certain")

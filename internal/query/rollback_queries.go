@@ -408,6 +408,13 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		if e.Notes != "" {
 			state["notes"] = e.Notes
 		}
+		// Imported, then editable (#1718), so a rollback restores them.
+		if e.BirthNotes != "" {
+			state["birth_notes"] = e.BirthNotes
+		}
+		if e.DeathNotes != "" {
+			state["death_notes"] = e.DeathNotes
+		}
 		setRestrictionState(state, e.Restriction)
 		if e.LivingOverride != "" {
 			state["living_override"] = string(e.LivingOverride)
