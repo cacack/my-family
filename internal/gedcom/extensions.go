@@ -16,9 +16,10 @@ import (
 // DATA.
 const dataSubstructure = "DATA"
 
-// childLinkTags are the extensions gedcom-go reads under a CHIL line, the only
-// ones the import can keep there: the child's relationship to the father and
-// to the mother (Family.ChildLinks).
+// fatherRelationTag and motherRelationTag are the extensions gedcom-go reads
+// under a CHIL line, the only ones the import keeps there and childLinkOf
+// writes back: the child's relationship to the father and to the mother
+// (Family.ChildLinks).
 const (
 	fatherRelationTag = "_FREL"
 	motherRelationTag = "_MREL"

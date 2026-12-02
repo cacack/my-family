@@ -229,7 +229,8 @@ type ChildLinkedToFamily struct {
 	RelationshipType ChildRelationType `json:"relationship_type"`
 	Sequence         *int              `json:"sequence,omitempty"`
 	// GedcomExtensions are the extension structures under the family's CHIL
-	// line the import keeps as written, such as Ancestry's _FREL (#1858).
+	// line the import keeps as written (#1858): only _FREL and _MREL, the
+	// ones gedcom-go reads and writes there. Export writes back no others.
 	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 

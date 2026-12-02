@@ -94,3 +94,33 @@ func TestRoundTrip_CitationDataOnlyExtension(t *testing.T) {
 		t.Errorf("export has no\n%s\nin:\n%s", want, out)
 	}
 }
+
+// A NOTE inside an extension structure the import keeps is kept with it, so
+// it draws no dropped-note warning and is exported: this pins droppedNotes'
+// keptInExtension to extensionBlocks and citationExtensions (#1858).
+func TestRoundTrip_NoteInKeptExtensionNotWarned(t *testing.T) {
+	for _, tc := range []struct{ name, body, want string }{
+		{"record", "0 @I1@ INDI\n1 NAME Ann /Example/\n1 _WLNK\n2 NOTE kept-note\n",
+			"1 _WLNK\n2 NOTE kept-note\n"},
+		{"family", "0 @I1@ INDI\n1 NAME Ann /Example/\n0 @F1@ FAM\n1 HUSB @I1@\n1 _FAMX\n2 NOTE kept-note\n",
+			"1 _FAMX\n2 NOTE kept-note\n"},
+		{"citation", "0 @I1@ INDI\n1 NAME Ann /Example/\n1 BIRT\n2 DATE 1900\n2 SOUR @S1@\n3 _CITE\n4 NOTE kept-note\n",
+			"3 _CITE\n4 NOTE kept-note\n"},
+		{"citation DATA", "0 @I1@ INDI\n1 NAME Ann /Example/\n1 BIRT\n2 DATE 1900\n2 SOUR @S1@\n3 DATA\n4 _WWW\n5 NOTE kept-note\n",
+			"3 DATA\n4 _WWW\n5 NOTE kept-note\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data := "0 HEAD\n1 GEDC\n2 VERS 7.0\n" + tc.body +
+				"0 @S1@ SOUR\n1 TITL Register\n0 TRLR\n"
+			result, out := importAndExport70(t, data)
+			for _, w := range result.Warnings {
+				if strings.Contains(w, "kept-note") {
+					t.Errorf("import warns about a kept note: %q", w)
+				}
+			}
+			if !strings.Contains(out, tc.want) {
+				t.Errorf("export has no\n%s\nin:\n%s", tc.want, out)
+			}
+		})
+	}
+}
