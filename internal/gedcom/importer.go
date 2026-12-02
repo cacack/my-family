@@ -2161,13 +2161,27 @@ var personAttributeFactTypes = map[gedcom.AttributeType]domain.FactType{
 }
 
 // importedAttributeFactType returns the fact type of an attribute the import
-// keeps: one whose tag is in personAttributeFactTypes and that has a value.
+// keeps: one whose tag is in personAttributeFactTypes and that has a value or,
+// as GEDCOM 7.0 allows, a substructure the import keeps (#1854).
 func importedAttributeFactType(ga *gedcom.Attribute) (domain.FactType, bool) {
-	if ga == nil || ga.Value == "" {
+	if ga == nil || (ga.Value == "" && !hasImportedSubstructure(ga)) {
 		return "", false
 	}
 	factType, ok := personAttributeFactTypes[ga.Type]
 	return factType, ok
+}
+
+// hasImportedSubstructure reports whether an attribute holds something the
+// import keeps of it besides its value: a TYPE, date, place, note, cited
+// source or media link. One with only substructures the import does not keep
+// would export as a bare tag, which GEDCOM does not allow (#1854).
+func hasImportedSubstructure(ga *gedcom.Attribute) bool {
+	return ga.TypeDetail != "" ||
+		importedDate(ga.Date, ga.ParsedDate) != "" ||
+		ga.PlaceName() != "" ||
+		len(ga.NoteXRefs) > 0 || len(ga.InlineNotes) > 0 ||
+		slices.ContainsFunc(ga.SourceCitations, func(c *gedcom.SourceCitation) bool { return c != nil && c.SourceXRef != "" }) ||
+		len(ga.Media) > 0
 }
 
 // extractAssociationsFromIndividual extracts all ASSO records from an individual.
