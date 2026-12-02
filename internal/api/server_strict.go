@@ -1514,6 +1514,7 @@ func convertLifeEvent(e repository.EventReadModel) LifeEvent {
 		Description:    nonEmptyString(&e.Description),
 		Cause:          nonEmptyString(&e.Cause),
 		Age:            nonEmptyString(&e.Age),
+		Notes:          nonEmptyString(&e.Notes),
 		Address:        convertDomainAddressToGenerated(e.Address),
 		IsNegated:      e.IsNegated,
 		Version:        e.Version,
@@ -3320,6 +3321,121 @@ func (ss *StrictServer) GetFamilyLifeEvents(ctx context.Context, request GetFami
 		return nil, err
 	}
 	return GetFamilyLifeEvents200JSONResponse(list), nil
+}
+
+// CreatePersonLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) CreatePersonLifeEvent(ctx context.Context, request CreatePersonLifeEventRequestObject) (CreatePersonLifeEventResponseObject, error) {
+	event, err := ss.createLifeEvent(ctx, request.Params.Branch, command.CreateLifeEventInput{PersonID: &request.Id}, request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return CreatePersonLifeEvent201JSONResponse(event), nil
+}
+
+// CreateFamilyLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) CreateFamilyLifeEvent(ctx context.Context, request CreateFamilyLifeEventRequestObject) (CreateFamilyLifeEventResponseObject, error) {
+	event, err := ss.createLifeEvent(ctx, request.Params.Branch, command.CreateLifeEventInput{FamilyID: &request.Id}, request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return CreateFamilyLifeEvent201JSONResponse(event), nil
+}
+
+// createLifeEvent creates the life event body describes for input's owner on
+// the requested branch scope and returns it as stored. An unknown owner
+// (command.ErrPersonNotFound, command.ErrFamilyNotFound) and invalid input
+// are left to the error handler, which answers 404 and 400 with the rejected
+// field's details.
+func (ss *StrictServer) createLifeEvent(ctx context.Context, branchParam *BranchScope, input command.CreateLifeEventInput, body *LifeEventCreate) (LifeEvent, error) {
+	branch, err := ss.resolveBranchScope(ctx, branchParam, branchScopeWrite)
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	input.FactType = domain.FactType(body.FactType)
+	input.TypeDetail = stringValue(body.TypeDetail)
+	if body.Date != nil {
+		input.Date = *body.Date
+	}
+	input.Place = stringValue(body.Place)
+	input.PlaceLatitude, input.PlaceLongitude = body.PlaceLatitude, body.PlaceLongitude
+	input.Description = stringValue(body.Description)
+	input.Cause = stringValue(body.Cause)
+	input.Age = stringValue(body.Age)
+	input.Notes = stringValue(body.Notes)
+
+	result, err := ss.branchWriter(branch).CreateLifeEvent(ctx, input)
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	return ss.storedLifeEvent(ctx, branchScopeID(branch), result.ID)
+}
+
+// UpdateLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) UpdateLifeEvent(ctx context.Context, request UpdateLifeEventRequestObject) (UpdateLifeEventResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
+	if err != nil {
+		return nil, err
+	}
+	body := request.Body
+	_, err = ss.branchWriter(branch).UpdateLifeEvent(ctx, command.UpdateLifeEventInput{
+		ID:             request.Id,
+		TypeDetail:     patchOf(body.TypeDetail),
+		Date:           patchString(body.Date),
+		Place:          patchOf(body.Place),
+		PlaceLatitude:  patchOf(body.PlaceLatitude),
+		PlaceLongitude: patchOf(body.PlaceLongitude),
+		Description:    patchOf(body.Description),
+		Cause:          patchOf(body.Cause),
+		Age:            patchOf(body.Age),
+		Notes:          patchOf(body.Notes),
+		Version:        body.Version,
+	})
+	if errors.Is(err, command.ErrLifeEventNotFound) {
+		return UpdateLifeEvent404JSONResponse{NotFoundJSONResponse{Code: CodeNotFound, Message: "Life event not found"}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	event, err := ss.storedLifeEvent(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	return UpdateLifeEvent200JSONResponse(event), nil
+}
+
+// DeleteLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) DeleteLifeEvent(ctx context.Context, request DeleteLifeEventRequestObject) (DeleteLifeEventResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
+	if err != nil {
+		return nil, err
+	}
+	err = ss.branchWriter(branch).DeleteLifeEvent(ctx, request.Id, request.Params.Version, "")
+	switch {
+	case errors.Is(err, command.ErrLifeEventNotFound):
+		return DeleteLifeEvent404JSONResponse{NotFoundJSONResponse{Code: CodeNotFound, Message: "Life event not found"}}, nil
+	case errors.Is(err, command.ErrLifeEventHasCitations):
+		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has citations and cannot be deleted"}}, nil
+	case err != nil:
+		return nil, err
+	}
+	return DeleteLifeEvent204Response{}, nil
+}
+
+// storedLifeEvent reads back a life event a command just wrote on branchID,
+// in the list's response form (lifeEventList).
+func (ss *StrictServer) storedLifeEvent(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (LifeEvent, error) {
+	e, err := ss.server.readStore.GetEvent(ctx, branchID, id)
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	if e == nil {
+		return LifeEvent{}, fmt.Errorf("life event %s not found after write", id)
+	}
+	list, err := ss.lifeEventList(ctx, branchID, []repository.EventReadModel{*e})
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	return list.Items[0], nil
 }
 
 // AddPersonName implements StrictServerInterface.
