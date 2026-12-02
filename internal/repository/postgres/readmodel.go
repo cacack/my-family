@@ -1092,6 +1092,13 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN IF NOT EXISTS reference_numbers JSONB`)
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN IF NOT EXISTS uids JSONB`)
 
+	// Keep the extension structures an import does not model, as JSON lists
+	// (issue #1858). No schema bump, for the same reason as #1856's.
+	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
+	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
+	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
+	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
+
 	// Add the TYPE under birth, death and marriage (issue #1284)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS birth_type_detail TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS death_type_detail TEXT`)
@@ -1389,7 +1396,7 @@ const (
 		birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long, birth_place_origin,
 		death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long, death_place_origin,
 		notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status, brick_wall_note, brick_wall_since, brick_wall_resolved_at,
-		restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids,
+		restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids, gedcom_extensions,
 		version, updated_at`
 
 	// personInsertCols is personSelectCols without the generated full_name column,
@@ -1398,7 +1405,7 @@ const (
 		birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long, birth_place_origin,
 		death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long, death_place_origin,
 		notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status, brick_wall_note, brick_wall_since, brick_wall_resolved_at,
-		restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids,
+		restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids, gedcom_extensions,
 		version, updated_at`
 
 	// personNameSelectCols is scanPersonName's column order (unaliased).
@@ -1416,12 +1423,12 @@ const (
 	// names from the persons (#1207).
 	familySelectCols = `id, partner1_id, partner2_id,
 		relationship_type, marriage_date_raw, marriage_date_sort, marriage_place,
-		marriage_place_lat, marriage_place_long, marriage_place_origin, marriage_notes, marriage_type_detail, notes, restriction, gedcom_xref, reference_numbers, uids,
+		marriage_place_lat, marriage_place_long, marriage_place_origin, marriage_notes, marriage_type_detail, notes, restriction, gedcom_xref, reference_numbers, uids, gedcom_extensions,
 		child_count, version, updated_at`
 
 	// familyChildSelectCols matches GetFamilyChildren's scan order (unaliased);
 	// the person names are resolved, not read (#1207).
-	familyChildSelectCols = `family_id, person_id, relationship_type, sequence`
+	familyChildSelectCols = `family_id, person_id, relationship_type, sequence, gedcom_extensions`
 
 	// pedigreeSelectCols matches GetPedigreeEdge's scan order (unaliased); the
 	// parent names are resolved, not read (#1207).
@@ -1564,7 +1571,7 @@ const personCols = `p.id, p.given_name, p.surname, p.full_name, p.gender,
 	p.birth_date_raw, p.birth_date_sort, p.birth_place, p.birth_place_lat, p.birth_place_long, p.birth_place_origin,
 	p.death_date_raw, p.death_date_sort, p.death_place, p.death_place_lat, p.death_place_long, p.death_place_origin,
 	p.notes, p.birth_notes, p.death_notes, p.birth_type_detail, p.death_type_detail, p.research_status, p.brick_wall_note, p.brick_wall_since, p.brick_wall_resolved_at,
-	p.restriction, p.living_override, p.death_evidence, p.living_ref_date, p.gedcom_xref, p.reference_numbers, p.uids,
+	p.restriction, p.living_override, p.death_evidence, p.living_ref_date, p.gedcom_xref, p.reference_numbers, p.uids, p.gedcom_extensions,
 	p.version, p.updated_at`
 
 // SearchPersons searches for persons by name, date, and place using tsvector,
@@ -1752,7 +1759,7 @@ func writeDedupSelect(qb *strings.Builder) {
 			birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long, birth_place_origin,
 			death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long, death_place_origin,
 			notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status, brick_wall_note, brick_wall_since, brick_wall_resolved_at,
-		restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids,
+		restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids, gedcom_extensions,
 			version, updated_at, rank_score
 		FROM matched_persons
 		ORDER BY id, is_primary DESC, rank_score DESC
@@ -1761,7 +1768,7 @@ func writeDedupSelect(qb *strings.Builder) {
 		birth_date_raw, birth_date_sort, birth_place, birth_place_lat, birth_place_long, birth_place_origin,
 		death_date_raw, death_date_sort, death_place, death_place_lat, death_place_long, death_place_origin,
 		notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status, brick_wall_note, brick_wall_since, brick_wall_resolved_at,
-		restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids,
+		restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids, gedcom_extensions,
 		version, updated_at
 	FROM deduped p`)
 }
@@ -1844,9 +1851,9 @@ func (s *ReadModelStore) SavePerson(ctx context.Context, branchID domain.BranchI
 							 birth_place_lat, birth_place_long, birth_place_origin, death_date_raw, death_date_sort, death_place,
 							 death_place_lat, death_place_long, death_place_origin, notes, birth_notes, death_notes, birth_type_detail, death_type_detail, research_status,
 							 brick_wall_note, brick_wall_since, brick_wall_resolved_at,
-							 restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids,
+							 restriction, living_override, death_evidence, living_ref_date, gedcom_xref, reference_numbers, uids, gedcom_extensions,
 							 version, updated_at, birth_place_key, death_place_key, deleted)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, FALSE)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, $38, FALSE)
 		ON CONFLICT(id, branch_id) DO UPDATE SET
 			given_name = EXCLUDED.given_name,
 			surname = EXCLUDED.surname,
@@ -1879,6 +1886,7 @@ func (s *ReadModelStore) SavePerson(ctx context.Context, branchID domain.BranchI
 			gedcom_xref = EXCLUDED.gedcom_xref,
 			reference_numbers = EXCLUDED.reference_numbers,
 			uids = EXCLUDED.uids,
+			gedcom_extensions = EXCLUDED.gedcom_extensions,
 			version = EXCLUDED.version,
 			updated_at = EXCLUDED.updated_at,
 			birth_place_key = EXCLUDED.birth_place_key,
@@ -1897,7 +1905,7 @@ func (s *ReadModelStore) SavePerson(ctx context.Context, branchID domain.BranchI
 		nullableString(person.BrickWallNote), nullableTime(person.BrickWallSince), nullableTime(person.BrickWallResolvedAt),
 		nullableString(string(person.Restriction)), nullableString(string(person.LivingOverride)),
 		person.DeathEvidence, nullableTime(person.LivingRefDate), nullableString(person.GedcomXref),
-		nullableString(repository.MarshalJSONList(person.ReferenceNumbers)), nullableString(repository.MarshalJSONList(person.UIDs)),
+		nullableString(repository.MarshalJSONList(person.ReferenceNumbers)), nullableString(repository.MarshalJSONList(person.UIDs)), nullableString(repository.MarshalJSONList(person.GedcomExtensions)),
 		person.Version, person.UpdatedAt, placeKey(person.BirthPlace), placeKey(person.DeathPlace))
 
 	return err
@@ -2567,9 +2575,9 @@ func (s *ReadModelStore) SaveFamily(ctx context.Context, branchID domain.BranchI
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO families (id, branch_id, partner1_id, partner2_id,
 							  relationship_type, marriage_date_raw, marriage_date_sort, marriage_place,
-							  marriage_place_lat, marriage_place_long, marriage_place_origin, marriage_notes, marriage_type_detail, notes, restriction, gedcom_xref, reference_numbers, uids,
+							  marriage_place_lat, marriage_place_long, marriage_place_origin, marriage_notes, marriage_type_detail, notes, restriction, gedcom_xref, reference_numbers, uids, gedcom_extensions,
 							  child_count, version, updated_at, marriage_place_key, deleted)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, FALSE)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, FALSE)
 		ON CONFLICT(id, branch_id) DO UPDATE SET
 			partner1_id = EXCLUDED.partner1_id,
 			partner2_id = EXCLUDED.partner2_id,
@@ -2587,6 +2595,7 @@ func (s *ReadModelStore) SaveFamily(ctx context.Context, branchID domain.BranchI
 			gedcom_xref = EXCLUDED.gedcom_xref,
 			reference_numbers = EXCLUDED.reference_numbers,
 			uids = EXCLUDED.uids,
+			gedcom_extensions = EXCLUDED.gedcom_extensions,
 			child_count = EXCLUDED.child_count,
 			version = EXCLUDED.version,
 			updated_at = EXCLUDED.updated_at,
@@ -2602,7 +2611,7 @@ func (s *ReadModelStore) SaveFamily(ctx context.Context, branchID domain.BranchI
 		nullableString(repository.MarshalCoordinateOrigin(family.MarriagePlaceOrigin)),
 		nullableString(family.MarriageNotes), nullableString(family.MarriageTypeDetail), nullableString(family.Notes),
 		nullableString(string(family.Restriction)), nullableString(family.GedcomXref),
-		nullableString(repository.MarshalJSONList(family.ReferenceNumbers)), nullableString(repository.MarshalJSONList(family.UIDs)),
+		nullableString(repository.MarshalJSONList(family.ReferenceNumbers)), nullableString(repository.MarshalJSONList(family.UIDs)), nullableString(repository.MarshalJSONList(family.GedcomExtensions)),
 		family.ChildCount, family.Version, family.UpdatedAt, placeKey(family.MarriagePlace))
 
 	return err
@@ -2725,8 +2734,9 @@ func scanFamilyChildRows(rows *sql.Rows) ([]repository.FamilyChildReadModel, err
 			familyID, personID uuid.UUID
 			relType            string
 			sequence           sql.NullInt64
+			gedcomExtensions   []byte
 		)
-		err := rows.Scan(&familyID, &personID, &relType, &sequence)
+		err := rows.Scan(&familyID, &personID, &relType, &sequence, &gedcomExtensions)
 		if err != nil {
 			return nil, fmt.Errorf("scan family child: %w", err)
 		}
@@ -2735,6 +2745,7 @@ func scanFamilyChildRows(rows *sql.Rows) ([]repository.FamilyChildReadModel, err
 			FamilyID:         familyID,
 			PersonID:         personID,
 			RelationshipType: domain.ChildRelationType(relType),
+			GedcomExtensions: repository.UnmarshalGedcomExtensions(gedcomExtensions, "family_children", familyID),
 		}
 		if sequence.Valid {
 			seq := int(sequence.Int64)
@@ -2805,7 +2816,7 @@ func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.B
 		)
 		SELECT f.id, f.partner1_id, f.partner2_id,
 			   f.relationship_type, f.marriage_date_raw, f.marriage_date_sort, f.marriage_place,
-			   f.marriage_place_lat, f.marriage_place_long, f.marriage_place_origin, f.marriage_notes, f.marriage_type_detail, f.notes, f.restriction, f.gedcom_xref, f.reference_numbers, f.uids,
+			   f.marriage_place_lat, f.marriage_place_long, f.marriage_place_origin, f.marriage_notes, f.marriage_type_detail, f.notes, f.restriction, f.gedcom_xref, f.reference_numbers, f.uids, f.gedcom_extensions,
 			   f.child_count, f.version, f.updated_at
 		FROM rf f
 		JOIN rc ON f.id = rc.family_id
@@ -2843,14 +2854,15 @@ func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.Bra
 // Keyed by (family_id, person_id, branch_id); untouched children fall back to main.
 func (s *ReadModelStore) SaveFamilyChild(ctx context.Context, branchID domain.BranchID, child *repository.FamilyChildReadModel) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO family_children (family_id, person_id, branch_id, relationship_type, sequence, deleted)
-		VALUES ($1, $2, $3, $4, $5, FALSE)
+		INSERT INTO family_children (family_id, person_id, branch_id, relationship_type, sequence, gedcom_extensions, deleted)
+		VALUES ($1, $2, $3, $4, $5, $6, FALSE)
 		ON CONFLICT(family_id, person_id, branch_id) DO UPDATE SET
 			relationship_type = EXCLUDED.relationship_type,
 			sequence = EXCLUDED.sequence,
+			gedcom_extensions = EXCLUDED.gedcom_extensions,
 			deleted = FALSE
 	`, child.FamilyID, child.PersonID, branchID.UUID(),
-		string(child.RelationshipType), nullableInt(child.Sequence))
+		string(child.RelationshipType), nullableInt(child.Sequence), nullableString(repository.MarshalJSONList(child.GedcomExtensions)))
 
 	return err
 }
@@ -3010,6 +3022,7 @@ func scanPerson(row rowScanner) (*repository.PersonReadModel, error) {
 		restriction, livingOverride      sql.NullString
 		gedcomXref                       sql.NullString
 		referenceNumbers, uids           []byte
+		gedcomExtensions                 []byte
 		deathEvidence                    bool
 		livingRefDate                    sql.NullTime
 		version                          int64
@@ -3020,7 +3033,7 @@ func scanPerson(row rowScanner) (*repository.PersonReadModel, error) {
 		&birthDateRaw, &birthDateSort, &birthPlace, &birthPlaceLat, &birthPlaceLong, &birthPlaceOrigin,
 		&deathDateRaw, &deathDateSort, &deathPlace, &deathPlaceLat, &deathPlaceLong, &deathPlaceOrigin,
 		&notes, &birthNotes, &deathNotes, &birthTypeDetail, &deathTypeDetail, &researchStatus, &brickWallNote, &brickWallSince, &brickWallResolvedAt,
-		&restriction, &livingOverride, &deathEvidence, &livingRefDate, &gedcomXref, &referenceNumbers, &uids,
+		&restriction, &livingOverride, &deathEvidence, &livingRefDate, &gedcomXref, &referenceNumbers, &uids, &gedcomExtensions,
 		&version, &updatedAt)
 
 	if err == sql.ErrNoRows {
@@ -3056,6 +3069,7 @@ func scanPerson(row rowScanner) (*repository.PersonReadModel, error) {
 	}
 	p.ReferenceNumbers = repository.UnmarshalReferenceNumbers(referenceNumbers, "persons", id)
 	p.UIDs = repository.UnmarshalStrings(uids, "persons", "uids", id)
+	p.GedcomExtensions = repository.UnmarshalGedcomExtensions(gedcomExtensions, "persons", id)
 
 	// Set coordinate pointers if values are present
 	p.BirthPlaceLat = nonEmptyStringPtr(birthPlaceLat)
@@ -3085,7 +3099,7 @@ func scanFamily(row rowScanner) (*repository.FamilyReadModel, error) {
 		relType, marriageDateRaw, marriagePlace  sql.NullString
 		marriagePlaceLat, marriagePlaceLong      sql.NullString
 		marriagePlaceOrigin, referenceNumbers    []byte
-		uids                                     []byte
+		uids, gedcomExtensions                   []byte
 		marriageNotes, marriageTypeDetail, notes sql.NullString
 		restriction, gedcomXref                  sql.NullString
 		marriageDateSort                         sql.NullTime
@@ -3096,7 +3110,7 @@ func scanFamily(row rowScanner) (*repository.FamilyReadModel, error) {
 
 	err := row.Scan(&id, &partner1ID, &partner2ID,
 		&relType, &marriageDateRaw, &marriageDateSort, &marriagePlace,
-		&marriagePlaceLat, &marriagePlaceLong, &marriagePlaceOrigin, &marriageNotes, &marriageTypeDetail, &notes, &restriction, &gedcomXref, &referenceNumbers, &uids,
+		&marriagePlaceLat, &marriagePlaceLong, &marriagePlaceOrigin, &marriageNotes, &marriageTypeDetail, &notes, &restriction, &gedcomXref, &referenceNumbers, &uids, &gedcomExtensions,
 		&childCount, &version, &updatedAt)
 
 	if err == sql.ErrNoRows {
@@ -3122,6 +3136,7 @@ func scanFamily(row rowScanner) (*repository.FamilyReadModel, error) {
 	}
 	f.ReferenceNumbers = repository.UnmarshalReferenceNumbers(referenceNumbers, "families", id)
 	f.UIDs = repository.UnmarshalStrings(uids, "families", "uids", id)
+	f.GedcomExtensions = repository.UnmarshalGedcomExtensions(gedcomExtensions, "families", id)
 
 	if partner1ID.Valid {
 		p1ID, _ := uuid.Parse(partner1ID.String)
@@ -3267,7 +3282,7 @@ const (
 	// citationSelectCols is scanCitationRow's column order (unaliased).
 	citationSelectCols = `id, source_id, source_title, fact_type, fact_owner_id, fact_id, page, volume,
 		source_quality, informant_type, evidence_type, quoted_text, analysis,
-		template_id, fields_data, gedcom_xref, version, created_at, restriction, entry_date`
+		template_id, fields_data, gedcom_xref, version, created_at, restriction, entry_date, gedcom_extensions`
 
 	// noteSelectCols is scanNoteRow's column order (unaliased).
 	noteSelectCols = `id, text, mime, language, translations, gedcom_xref, version, updated_at, restriction`
@@ -3573,8 +3588,8 @@ func (s *ReadModelStore) SaveCitation(ctx context.Context, branchID domain.Branc
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO citations (id, branch_id, source_id, source_title, fact_type, fact_owner_id, fact_id, page, volume,
 							   source_quality, informant_type, evidence_type, quoted_text, analysis,
-							   template_id, fields_data, gedcom_xref, version, created_at, restriction, entry_date, deleted)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, FALSE)
+							   template_id, fields_data, gedcom_xref, version, created_at, restriction, entry_date, gedcom_extensions, deleted)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, FALSE)
 		ON CONFLICT(id, branch_id) DO UPDATE SET
 			source_id = EXCLUDED.source_id,
 			source_title = EXCLUDED.source_title,
@@ -3594,6 +3609,7 @@ func (s *ReadModelStore) SaveCitation(ctx context.Context, branchID domain.Branc
 			version = EXCLUDED.version,
 			restriction = EXCLUDED.restriction,
 			entry_date = EXCLUDED.entry_date,
+			gedcom_extensions = EXCLUDED.gedcom_extensions,
 			deleted = FALSE
 	`, citation.ID, branchID.UUID(), citation.SourceID, nullableString(citation.SourceTitle),
 		nullableString(string(citation.FactType)), citation.FactOwnerID, nullableUUID(citation.FactID),
@@ -3603,7 +3619,7 @@ func (s *ReadModelStore) SaveCitation(ctx context.Context, branchID domain.Branc
 		nullableString(citation.Analysis), nullableString(citation.TemplateID),
 		nullableString(citation.FieldsJSON), nullableString(citation.GedcomXref),
 		citation.Version, citation.CreatedAt, nullableString(string(citation.Restriction)),
-		nullableString(citation.EntryDate))
+		nullableString(citation.EntryDate), nullableString(repository.MarshalJSONList(citation.GedcomExtensions)))
 	if err != nil {
 		return fmt.Errorf("save citation: %w", err)
 	}
@@ -4131,13 +4147,14 @@ func scanCitationRow(row rowScanner) (*repository.CitationReadModel, error) {
 		quotedText, analysis, templateID sql.NullString
 		fieldsData, gedcomXref           sql.NullString
 		restriction, entryDate           sql.NullString
+		gedcomExtensions                 []byte
 		version                          int64
 		createdAt                        time.Time
 	)
 
 	err := row.Scan(&id, &sourceID, &sourceTitle, &factType, &factOwnerID, &factID,
 		&page, &volume, &sourceQuality, &informantType, &evidenceType,
-		&quotedText, &analysis, &templateID, &fieldsData, &gedcomXref, &version, &createdAt, &restriction, &entryDate)
+		&quotedText, &analysis, &templateID, &fieldsData, &gedcomXref, &version, &createdAt, &restriction, &entryDate, &gedcomExtensions)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -4166,6 +4183,8 @@ func scanCitationRow(row rowScanner) (*repository.CitationReadModel, error) {
 		Restriction:   domain.Restriction(restriction.String),
 		Version:       version,
 		CreatedAt:     createdAt,
+		// Kept from an import (#1858).
+		GedcomExtensions: repository.UnmarshalGedcomExtensions(gedcomExtensions, "citations", id),
 	}
 	if factID.Valid {
 		cit.FactID = &factID.UUID

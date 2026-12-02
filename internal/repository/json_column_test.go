@@ -64,3 +64,18 @@ func TestReferenceNumbersJSONColumn(t *testing.T) {
 		t.Errorf("NULL column = %+v, want nil", got)
 	}
 }
+
+// A record's kept extension structures (#1858) round-trip through
+// MarshalJSONList and UnmarshalGedcomExtensions; an empty list is stored as
+// NULL and read back as none.
+func TestGedcomExtensionsJSONColumn(t *testing.T) {
+	id := uuid.New()
+	ext := []domain.GedcomExtension{{Under: "DATA", Lines: []domain.GedcomLine{{Level: 1, Tag: "_WWW", Value: "https://example.com"}}}}
+	data := MarshalJSONList(ext)
+	if got := UnmarshalGedcomExtensions([]byte(data), "citations", id); len(got) != 1 || got[0].Under != "DATA" || !slices.Equal(got[0].Lines, ext[0].Lines) {
+		t.Errorf("round trip = %+v, want %+v", got, ext)
+	}
+	if got := UnmarshalGedcomExtensions(nil, "citations", id); got != nil {
+		t.Errorf("NULL column = %+v, want nil", got)
+	}
+}

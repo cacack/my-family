@@ -152,6 +152,8 @@ func redactFamily(f repository.FamilyReadModel, vis map[uuid.UUID]repository.Vis
 		f.MarriageNotes, f.MarriageTypeDetail, f.Notes = "", "", ""
 		// Its REFNs and UIDs are hidden like its external IDs (#1856).
 		f.ReferenceNumbers, f.UIDs = nil, nil
+		// So are its extensions kept from an import (#1858).
+		f.GedcomExtensions = nil
 	}
 	return f, protected
 }
@@ -383,6 +385,9 @@ func (s *PrivacyStore) redactChildren(ctx context.Context, v repository.Privacy,
 			continue
 		}
 		c.PersonGivenName, c.PersonSurname = placeholderName(vis[c.PersonID], c.PersonGivenName, c.PersonSurname)
+		if vis[c.PersonID] != repository.Visible {
+			c.GedcomExtensions = nil // the link's own extensions (#1858)
+		}
 		out = append(out, c)
 	}
 	return out, nil

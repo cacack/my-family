@@ -35,6 +35,10 @@ type privacyTree struct {
 	association, livingLDS, openLDS                      uuid.UUID
 }
 
+// privacyExtensions are the extension structures kept from an import (#1858)
+// on the tree's families and child link.
+var privacyExtensions = []domain.GedcomExtension{{Lines: []domain.GedcomLine{{Level: 1, Tag: "_FREL", Value: "Natural"}}}}
+
 func newPrivacyTree(t *testing.T) *privacyTree {
 	t.Helper()
 	ctx := context.Background()
@@ -63,7 +67,7 @@ func newPrivacyTree(t *testing.T) *privacyTree {
 	family := func(p1, p2 uuid.UUID, restriction domain.Restriction) uuid.UUID {
 		f := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &p1, Partner2ID: &p2, RelationshipType: domain.RelationMarriage,
 			MarriageDateRaw: "1 JAN 1950", MarriagePlace: "Chapel", Notes: "wed", Restriction: restriction, Version: 1, UpdatedAt: now,
-			ReferenceNumbers: []domain.ReferenceNumber{{Value: "R1"}}, UIDs: []string{"U1"}}
+			ReferenceNumbers: []domain.ReferenceNumber{{Value: "R1"}}, UIDs: []string{"U1"}, GedcomExtensions: privacyExtensions}
 		must(raw.SaveFamily(ctx, main, f))
 		must(raw.ReplaceFamilyExternalIDs(ctx, main, f.ID, []repository.FamilyExternalIDReadModel{{FamilyID: f.ID, Value: "F-" + f.ID.String()}}))
 		return f.ID
@@ -71,7 +75,7 @@ func newPrivacyTree(t *testing.T) *privacyTree {
 	tr.open = family(tr.dead, tr.living, "")
 	tr.closed = family(tr.dead, tr.dead, "privacy")
 	tr.withPrivate = family(tr.dead, tr.private, "")
-	must(raw.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{FamilyID: tr.open, PersonID: tr.kid, RelationshipType: domain.ChildBiological}))
+	must(raw.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{FamilyID: tr.open, PersonID: tr.kid, RelationshipType: domain.ChildBiological, GedcomExtensions: privacyExtensions}))
 	must(raw.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{FamilyID: tr.closed, PersonID: tr.dead, RelationshipType: domain.ChildBiological}))
 	must(raw.SavePedigreeEdge(ctx, main, &repository.PedigreeEdge{PersonID: tr.kid, FatherID: &tr.dead, MotherID: &tr.living}))
 
@@ -313,7 +317,7 @@ func TestPrivacyStore_Families(t *testing.T) {
 		t.Errorf("open family partners = %q %q / %q %q, want Dora and the placeholder",
 			open.Partner1GivenName, open.Partner1Surname, open.Partner2GivenName, open.Partner2Surname)
 	}
-	if open.MarriageDateRaw != "" || open.MarriagePlace != "" || open.Notes != "" || open.ReferenceNumbers != nil || open.UIDs != nil {
+	if open.MarriageDateRaw != "" || open.MarriagePlace != "" || open.Notes != "" || open.ReferenceNumbers != nil || open.UIDs != nil || open.GedcomExtensions != nil {
 		t.Errorf("a family with a living partner shows its facts: %+v", open)
 	}
 	if f, err := tr.store.GetFamily(ctx, main, tr.closed); err != nil || f != nil {
@@ -352,8 +356,11 @@ func TestPrivacyStore_Families(t *testing.T) {
 	}
 
 	children, err := tr.store.GetFamilyChildren(ctx, main, tr.open)
-	if err != nil || len(children) != 1 || children[0].PersonGivenName != "Living" {
-		t.Errorf("GetFamilyChildren(open) = %+v, %v; want the kid as placeholder", children, err)
+	if err != nil || len(children) != 1 || children[0].PersonGivenName != "Living" || children[0].GedcomExtensions != nil {
+		t.Errorf("GetFamilyChildren(open) = %+v, %v; want the kid as placeholder, without the link's extensions", children, err)
+	}
+	if children, _ := tr.store.GetFamilyChildren(viewerCtx, main, tr.open); len(children) != 1 || children[0].GedcomExtensions == nil {
+		t.Errorf("the viewer's GetFamilyChildren(open) = %+v; want the link's extensions", children)
 	}
 	for name, call := range map[string]func() ([]repository.FamilyChildReadModel, error){
 		"GetFamilyChildrenByFamilyIDs": func() ([]repository.FamilyChildReadModel, error) {
@@ -402,7 +409,7 @@ func TestPrivacyStore_Families(t *testing.T) {
 	}
 
 	// A viewer who sees living people sees the open family in full.
-	if f, _ := tr.store.GetFamily(viewerCtx, main, tr.open); f == nil || f.MarriagePlace != "Chapel" || f.Partner2GivenName != "Lena" || len(f.ReferenceNumbers) != 1 || len(f.UIDs) != 1 {
+	if f, _ := tr.store.GetFamily(viewerCtx, main, tr.open); f == nil || f.MarriagePlace != "Chapel" || f.Partner2GivenName != "Lena" || len(f.ReferenceNumbers) != 1 || len(f.UIDs) != 1 || len(f.GedcomExtensions) != 1 {
 		t.Errorf("the viewer's GetFamily(open) = %+v; want it in full", f)
 	}
 	if events, _ := tr.store.ListEventsForFamily(viewerCtx, main, tr.open); len(events) != 1 {
