@@ -1,0 +1,580 @@
+<script lang="ts">
+	/**
+	 * A person's life events (#1621): burials, residences, emigrations and the
+	 * other events beside birth and death, in the order the API lists them
+	 * (by date, undated last). An editor adds, edits and deletes them here; a
+	 * viewer sees the list only. Birth and death rows the list can hold (an
+	 * imported negative assertion, a competing death) belong to the person's
+	 * record, which the API changes only through the person, so they have no
+	 * controls; a row holding the record's own detail is left out and shown
+	 * on the record instead (`onLoaded`).
+	 */
+	import {
+		api,
+		formatGenDate,
+		isVersionConflict,
+		type FactType,
+		type LifeEvent,
+		type LifeEventUpdate
+	} from '#lib/api/client.js';
+	import { can } from '#lib/stores/access.svelte.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Badge } from '#lib/components/ui/badge/index.js';
+	import InfoSection from './InfoSection.svelte';
+	import FormRow from './FormRow.svelte';
+	import ActionError from './ActionError.svelte';
+	import ConfirmDialog from './ConfirmDialog.svelte';
+	import EmptyState from './EmptyState.svelte';
+	import LoadingState from './LoadingState.svelte';
+	import SaveConflict from './SaveConflict.svelte';
+	import { PERSON_LIFE_EVENT_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
+	import { SaveConflictFlow, type ConflictRow } from '#lib/utils/saveConflict.svelte.js';
+	import {
+		asDatePhrase,
+		dateErrorAttrs,
+		dateErrorId,
+		dateFieldError,
+		focusFirstInvalid,
+		type DateFieldError
+	} from '#lib/utils/dateInput.js';
+	import { isRecordFactRow, lifeEventLabel, listedLifeEvents } from '#lib/utils/lifeEvents.js';
+
+	interface Props {
+		personId: string;
+		/** Called with every row the API returned, after each load. */
+		onLoaded?: (events: LifeEvent[]) => void;
+	}
+
+	let { personId, onLoaded }: Props = $props();
+
+	/** The fields an add or edit form sets; the type is fixed once added. */
+	type EventForm = { type_detail: string; date: string; place: string; description: string };
+	const FORM_FIELDS = ['type_detail', 'date', 'place', 'description'] as const;
+	/** The API names a refused date `date` (`details.field`). */
+	const DATE_FIELDS = ['date'] as const;
+
+	let events: LifeEvent[] = $state([]);
+	const listed = $derived(listedLifeEvents(events));
+	let loading = $state(true);
+	let loadFailed = $state(false);
+
+	let adding = $state(false);
+	/** The event whose edit form is open. */
+	let editing: LifeEvent | null = $state(null);
+	let factType: FactType | '' = $state('');
+	let form: EventForm = $state(emptyForm());
+	let formEl: HTMLFormElement | undefined = $state();
+	let saving = $state(false);
+	let formError: string | null = $state(null);
+	let dateError: DateFieldError<'date'> | null = $state(null);
+	/** A refusal outside a form, such as a delete of a version changed since. */
+	let actionError: string | null = $state(null);
+
+	let deleteTarget: LifeEvent | null = $state(null);
+	let deleteOpen = $state(false);
+
+	const conflict = new SaveConflictFlow<LifeEvent, EventForm>({
+		base: () => editing,
+		formFrom,
+		form: () => form,
+		adopt: (latest, values) => {
+			editing = latest;
+			form = values;
+		},
+		save: () => saveEdit()
+	});
+	const conflictRows: ConflictRow<EventForm>[] = [
+		{ key: 'type_detail', label: 'Detail' },
+		{ key: 'date', label: 'Date' },
+		{ key: 'place', label: 'Place' },
+		{ key: 'description', label: 'Description' }
+	];
+
+	function emptyForm(): EventForm {
+		return { type_detail: '', date: '', place: '', description: '' };
+	}
+
+	function formFrom(event: LifeEvent): EventForm {
+		return {
+			type_detail: event.type_detail ?? '',
+			date: event.date?.raw ?? '',
+			place: event.place ?? '',
+			description: event.description ?? ''
+		};
+	}
+
+	async function load() {
+		loading = true;
+		loadFailed = false;
+		try {
+			events = (await api.getPersonLifeEvents(personId)).items;
+			onLoaded?.(events);
+		} catch (e) {
+			console.error('Failed to load life events:', e);
+			loadFailed = true;
+		} finally {
+			loading = false;
+		}
+	}
+
+	function clearFormState() {
+		formError = null;
+		dateError = null;
+		conflict.clear();
+	}
+
+	function openAdd() {
+		editing = null;
+		factType = '';
+		form = emptyForm();
+		clearFormState();
+		actionError = null;
+		adding = true;
+	}
+
+	function startEdit(event: LifeEvent) {
+		adding = false;
+		editing = event;
+		form = formFrom(event);
+		clearFormState();
+		actionError = null;
+	}
+
+	function closeForm() {
+		adding = false;
+		editing = null;
+		clearFormState();
+	}
+
+	/** A refused save: a date the server can't take is shown on the date field, anything else under the form. */
+	function showRefusal(e: unknown, fallback: string) {
+		dateError = dateFieldError(e, DATE_FIELDS);
+		if (dateError) focusFirstInvalid(formEl);
+		else formError = (e as { message?: string }).message || fallback;
+	}
+
+	async function saveNew() {
+		if (!factType) {
+			formError = 'Choose a type.';
+			return;
+		}
+		saving = true;
+		formError = null;
+		dateError = null;
+		try {
+			await api.createPersonLifeEvent(personId, {
+				fact_type: factType,
+				type_detail: form.type_detail.trim() || undefined,
+				date: form.date.trim() || undefined,
+				place: form.place.trim() || undefined,
+				description: form.description.trim() || undefined
+			});
+			closeForm();
+			await load();
+		} catch (e) {
+			showRefusal(e, 'Failed to add the event');
+		} finally {
+			saving = false;
+		}
+	}
+
+	/** The fields changed from `base`, so another writer's change to the others is kept; empty clears. */
+	function changes(base: LifeEvent): LifeEventUpdate | null {
+		const before = formFrom(base);
+		const update: LifeEventUpdate = { version: base.version };
+		let changed = false;
+		for (const key of FORM_FIELDS) {
+			const value = form[key].trim();
+			if (value !== before[key].trim()) {
+				update[key] = value || null;
+				changed = true;
+			}
+		}
+		return changed ? update : null;
+	}
+
+	async function saveEdit() {
+		const base = editing;
+		if (!base) return;
+		const update = changes(base);
+		if (!update) {
+			closeForm();
+			return;
+		}
+		saving = true;
+		clearFormState();
+		try {
+			await api.updateLifeEvent(base.id, update);
+			closeForm();
+			await load();
+		} catch (e) {
+			// Only a stale version is compared with the latest; any other refusal is shown as it came.
+			if (!(isVersionConflict(e) && (await conflict.load(() => latestVersion(base.id))))) {
+				showRefusal(e, 'Failed to save the event');
+			}
+		} finally {
+			saving = false;
+		}
+	}
+
+	/** The event as saved now, from a fresh list, which the page shows too. */
+	async function latestVersion(id: string): Promise<LifeEvent> {
+		events = (await api.getPersonLifeEvents(personId)).items;
+		onLoaded?.(events);
+		const latest = events.find((event) => event.id === id);
+		if (!latest) throw new Error('The event is no longer listed');
+		return latest;
+	}
+
+	/** Save an unreadable date as a date phrase, so it is kept as text (#978). */
+	function keepDateAsText() {
+		form.date = asDatePhrase(form.date);
+		if (editing) saveEdit();
+		else saveNew();
+	}
+
+	/**
+	 * Run from the delete dialog, which shows any refusal (such as an event a
+	 * citation names). A stale version closes it and says so here instead,
+	 * with the list re-read, so the event is deleted only as now saved.
+	 */
+	async function deleteEvent(event: LifeEvent) {
+		actionError = null;
+		try {
+			await api.deleteLifeEvent(event.id, event.version);
+		} catch (e) {
+			if (!isVersionConflict(e)) throw e;
+			actionError = 'This event was changed elsewhere, so it was not deleted. Check it and delete it again.';
+		}
+		await load();
+	}
+
+	$effect(() => {
+		if (personId) {
+			closeForm();
+			deleteOpen = false;
+			actionError = null;
+			load();
+		}
+	});
+</script>
+
+<ConfirmDialog
+	bind:open={deleteOpen}
+	title={`Delete this ${deleteTarget ? lifeEventLabel(deleteTarget).toLowerCase() : 'event'}?`}
+	description="It will be removed from this person. This cannot be undone."
+	onconfirm={() => deleteTarget && deleteEvent(deleteTarget)}
+/>
+
+{#snippet eventForm(event: LifeEvent | null)}
+	<form
+		class="event-form"
+		aria-label={event ? `Edit ${lifeEventLabel(event).toLowerCase()}` : 'Add a life event'}
+		bind:this={formEl}
+		onsubmit={(e) => {
+			e.preventDefault();
+			if (event) saveEdit();
+			else saveNew();
+		}}
+	>
+		<FormRow>
+			{#if event}
+				<div class="fixed-type">
+					<span class="field-label">Type</span>
+					<span>{lifeEventLabel(event)}</span>
+				</div>
+			{:else}
+				<label>
+					<span>Type <span class="required">*</span></span>
+					<select bind:value={factType} required>
+						<option value="" disabled>Choose a type</option>
+						{#each PERSON_LIFE_EVENT_TYPE_OPTIONS as option (option.value)}
+							<option value={option.value}>{option.label}</option>
+						{/each}
+					</select>
+					<span class="field-hint">Birth and death are edited on the person.</span>
+				</label>
+			{/if}
+			<label>
+				Detail (GEDCOM TYPE)
+				<input type="text" bind:value={form.type_detail} placeholder="e.g., Military service" />
+			</label>
+		</FormRow>
+
+		<FormRow>
+			<div class="date-field">
+				<label>
+					Date
+					<input
+						type="text"
+						bind:value={form.date}
+						{...dateErrorAttrs(dateError, 'date')}
+						placeholder="e.g., 12 MAY 1851 or about 1850"
+					/>
+				</label>
+				{#if dateError}
+					<ActionError
+						id={dateErrorId('date')}
+						message={dateError.message}
+						action={dateError.unreadable
+							? { label: 'Keep as text', onclick: keepDateAsText, disabled: saving }
+							: undefined}
+					/>
+				{/if}
+			</div>
+			<label>
+				Place
+				<input type="text" bind:value={form.place} maxlength="500" />
+			</label>
+		</FormRow>
+
+		<label>
+			Description
+			<textarea bind:value={form.description} rows="2" maxlength="2000"></textarea>
+		</label>
+
+		{#if conflict.latest}
+			<SaveConflict
+				noun="event"
+				fields={conflict.fields(conflictRows)}
+				onKeepMine={conflict.keepMine}
+				onUseLatest={conflict.useLatest}
+				busy={saving}
+			/>
+		{:else if formError}
+			<ActionError message={formError} />
+		{/if}
+
+		<div class="form-actions">
+			<Button variant="outline" onclick={closeForm} disabled={saving}>Cancel</Button>
+			<Button type="submit" disabled={saving}>
+				{saving ? 'Saving...' : event ? 'Save' : 'Add event'}
+			</Button>
+		</div>
+	</form>
+{/snippet}
+
+<InfoSection title="Life events">
+	{#snippet badge()}
+		{#if listed.length > 0}
+			<Badge variant="outline" class="ml-2">{listed.length}</Badge>
+		{/if}
+	{/snippet}
+	{#snippet actions()}
+		{#if can('editor') && !adding && !loading && !loadFailed}
+			<Button variant="outline" size="sm" onclick={openAdd}>Add event</Button>
+		{/if}
+	{/snippet}
+
+	{#if actionError}
+		<ActionError message={actionError} />
+	{/if}
+
+	{#if loading}
+		<LoadingState label="Loading life events..." />
+	{:else if loadFailed}
+		<ActionError
+			message="Failed to load life events. Please try again."
+			action={{ label: 'Retry', onclick: load }}
+		/>
+	{:else}
+		{#if adding}
+			{@render eventForm(null)}
+		{/if}
+		{#if listed.length === 0}
+			{#if !adding}
+				<EmptyState
+					message="No life events yet."
+					description={can('editor') ? 'Add a burial, a residence, an emigration or another event.' : undefined}
+				/>
+			{/if}
+		{:else}
+			<ul class="event-list">
+				{#each listed as event (event.id)}
+					<li class="event-item">
+						{#if editing?.id === event.id}
+							{@render eventForm(event)}
+						{:else}
+							<div class="event-date" class:undated={!event.date}>
+								{event.date ? formatGenDate(event.date) : 'No date'}
+							</div>
+							<div class="event-body">
+								<p class="event-type">
+									<strong class:negated={event.is_negated}>{lifeEventLabel(event)}</strong>
+									{#if event.type_detail}
+										<span class="event-detail">· {event.type_detail}</span>
+									{/if}
+								</p>
+								{#if event.place}
+									<p class="event-place">{event.place}</p>
+								{/if}
+								{#if event.description}
+									<p class="event-description">{event.description}</p>
+								{/if}
+							</div>
+							{#if can('editor') && !isRecordFactRow(event)}
+								<div class="event-actions">
+									<Button variant="ghost" size="sm" onclick={() => startEdit(event)}>Edit</Button>
+									<Button
+										variant="ghost"
+										size="sm"
+										onclick={() => {
+											deleteTarget = event;
+											deleteOpen = true;
+										}}>Delete</Button
+									>
+								</div>
+							{/if}
+						{/if}
+					</li>
+				{/each}
+			</ul>
+		{/if}
+	{/if}
+</InfoSection>
+
+<style>
+	.event-list {
+		list-style: none;
+		padding: 0;
+		margin: 0;
+	}
+
+	.event-item {
+		display: grid;
+		grid-template-columns: 9rem minmax(0, 1fr) auto;
+		gap: 0.25rem 1rem;
+		align-items: start;
+		padding: 0.75rem 0;
+		border-top: 1px solid #f1f5f9;
+	}
+
+	.event-item:first-child {
+		border-top: none;
+		padding-top: 0;
+	}
+
+	/* An open form takes the whole row. */
+	.event-item:has(.event-form) {
+		display: block;
+	}
+
+	.event-date {
+		font-size: 0.875rem;
+		color: var(--color-text);
+		overflow-wrap: anywhere;
+	}
+
+	.event-date.undated {
+		color: var(--color-text-muted);
+		font-size: 0.8125rem;
+	}
+
+	.event-body p {
+		margin: 0;
+		overflow-wrap: anywhere;
+	}
+
+	.event-type {
+		font-size: 0.875rem;
+		color: var(--color-text);
+	}
+
+	.event-type strong {
+		font-weight: 600;
+	}
+
+	.event-type strong.negated {
+		font-style: italic;
+	}
+
+	.event-detail,
+	.event-place,
+	.event-description {
+		font-size: 0.8125rem;
+		color: var(--color-text-muted);
+	}
+
+	.event-description {
+		white-space: pre-line;
+	}
+
+	.event-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem;
+	}
+
+	/* Narrow screens: the date sits above the event, the controls below it. */
+	@media (max-width: 640px) {
+		.event-item {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	.event-form {
+		background: #f8fafc;
+		border: 1px solid #e2e8f0;
+		border-radius: 8px;
+		padding: 1rem;
+		margin-bottom: 1rem;
+	}
+
+	.event-form label,
+	.fixed-type,
+	.date-field {
+		display: flex;
+		flex-direction: column;
+		gap: 0.375rem;
+		font-size: 0.875rem;
+		color: #475569;
+	}
+
+	.fixed-type span:last-child {
+		padding: 0.5rem 0;
+		color: var(--color-text);
+	}
+
+	.required {
+		color: #dc2626;
+	}
+
+	.field-hint {
+		font-size: 0.75rem;
+		color: var(--color-text-muted);
+	}
+
+	.event-form input,
+	.event-form select,
+	.event-form textarea {
+		padding: 0.5rem 0.75rem;
+		border: 1px solid #e2e8f0;
+		border-radius: 6px;
+		font-size: 0.875rem;
+		font-family: inherit;
+		background: white;
+		color: var(--color-text);
+	}
+
+	.event-form textarea {
+		resize: vertical;
+	}
+
+	.event-form input:focus,
+	.event-form select:focus,
+	.event-form textarea:focus {
+		outline: none;
+		border-color: #3b82f6;
+		box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+	}
+
+	.form-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 0.75rem;
+		margin-top: 1rem;
+		padding-top: 1rem;
+		border-top: 1px solid #e2e8f0;
+	}
+</style>

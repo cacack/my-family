@@ -3,7 +3,7 @@
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { api, clearedNameError, isVersionConflict, recordLoadError, type LoadFailure, type PersonDetail, type ChangeHistoryResponse, type Media, type ResearchStatus, type LivingOverride, type RollbackResponse, formatGenDate, formatPersonName, type Gender } from '#lib/api/client.js';
+	import { api, clearedNameError, isVersionConflict, recordLoadError, type LoadFailure, type PersonDetail, type ChangeHistoryResponse, type Media, type ResearchStatus, type LivingOverride, type RollbackResponse, type LifeEvent, formatGenDate, formatPersonName, type Gender } from '#lib/api/client.js';
 	import ChangeHistory from '#lib/components/ChangeHistory.svelte';
 	import RestorePointBrowser from '#lib/components/RestorePointBrowser.svelte';
 	import RollbackConfirmDialog from '#lib/components/RollbackConfirmDialog.svelte';
@@ -12,6 +12,7 @@
 	import CitationSection from '#lib/components/CitationSection.svelte';
 	import EvidencePanel from '#lib/components/EvidencePanel.svelte';
 	import NameSection from '#lib/components/NameSection.svelte';
+	import LifeEventSection from '#lib/components/LifeEventSection.svelte';
 	import UncertaintyBadge from '#lib/components/UncertaintyBadge.svelte';
 	import PrivacyBadges from '#lib/components/PrivacyBadges.svelte';
 	import PrivacyFields from '#lib/components/PrivacyFields.svelte';
@@ -49,6 +50,8 @@
 	} from '#lib/utils/dateInput.js';
 	import { coordinateChange, coordinatePairError, toDecimalDegrees, type CoordinateError } from '#lib/utils/coordinates.js';
 	import { pickedOrigin, type CoordinatePick } from '#lib/utils/geocode.js';
+	import { formatAddress, recordDetail } from '#lib/utils/lifeEvents.js';
+	import type { InfoField } from '#lib/components/InfoSection.svelte';
 	
 	const DATE_FIELDS = ['birth_date', 'death_date'] as const;
 	type DateField = (typeof DATE_FIELDS)[number];
@@ -105,6 +108,18 @@
 			? `${formatPersonName(person)} is a partner or child in a family. Remove them from their families first.`
 			: null
 	);
+	// The life event rows holding the record birth's and death's own detail
+	// (cause, age, address), shown on that record rather than as events (#1455).
+	let lifeEvents: LifeEvent[] = $state([]);
+	function detailFields(factType: 'person_birth' | 'person_death'): InfoField[] {
+		const detail = recordDetail(lifeEvents, factType);
+		if (!detail) return [];
+		return [
+			{ label: 'Cause', value: detail.cause },
+			{ label: 'Age', value: detail.age },
+			{ label: 'Address', value: formatAddress(detail.address) }
+		].filter((field) => field.value);
+	}
 	let historyExpanded = $state(false);
 	let historyTab: 'history' | 'restore' = $state('history');
 	let historyCount: number | null = $state(null);
@@ -515,6 +530,7 @@
 		if (id) {
 			// A create that stored a date in another form says so here (#996).
 			savedAs = page.state.savedAs ?? {};
+			lifeEvents = [];
 			loadPerson(id);
 		}
 	});
@@ -769,7 +785,8 @@
 									value: formatGenDate(person.birth_date),
 									note: savedAsText(savedAs.birth_date)
 								},
-								{ label: 'Place', value: person.birth_place }
+								{ label: 'Place', value: person.birth_place },
+								...detailFields('person_birth')
 							]}
 						/>
 
@@ -781,10 +798,13 @@
 									value: formatGenDate(person.death_date),
 									note: savedAsText(savedAs.death_date)
 								},
-								{ label: 'Place', value: person.death_place }
+								{ label: 'Place', value: person.death_place },
+								...detailFields('person_death')
 							]}
 						/>
 					</div>
+
+					<LifeEventSection personId={person.id} onLoaded={(events) => (lifeEvents = events)} />
 
 					<!-- Guard here (in addition to ExternalLinks' own empty check) so the
 					     "External links" heading is suppressed when there are none. -->
