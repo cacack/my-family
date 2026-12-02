@@ -9,7 +9,7 @@ Manual configuration required for repository settings to enable semi-linear hist
   CONTRIBUTING.md, "Checks that block a merge")
   - Location: Settings → Branches → Branch protection rules → main → Require status checks to pass before merging
   - Check: "Require status checks to pass before merging"
-  - Select: "CI Success" (from the list of available checks)
+  - Select: "CI Success", "codecov/patch", "security" and "GitGuardian Security Checks" (from the list of available checks)
   - Why: Allows adding/removing CI jobs without updating branch protection rules
 
 - [ ] **Require branches to be up to date**: Force PRs to be rebased on main before merging

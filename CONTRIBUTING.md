@@ -175,6 +175,10 @@ The `main` ruleset requires these status checks to pass:
   10-point threshold; see `codecov.yml`).
 - **GitGuardian Security Checks**: secret scanning.
 
+If the PR title check fails, rename the PR, then push a commit or close and reopen the PR:
+re-running the job reuses the old title. If `codecov/patch` never reports, the Codecov upload in
+the backend job failed (it does not fail the job); re-run the backend job.
+
 Every review thread must also be resolved. Codecov project coverage and CodeQL report on the PR
 but do not block a merge. Update this list when the ruleset changes.
 
