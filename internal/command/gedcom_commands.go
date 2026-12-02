@@ -311,9 +311,13 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 		result.Warnings,
 		result.Errors,
 	)
+	importEvent.SchemaTags = importResult.SchemaMappings
 
-	// Store import event (using a special "import" stream)
-	_ = h.eventStore.Append(ctx, importEvent.ImportID, "import", []domain.Event{importEvent}, -1, repository.MainScope)
+	// Store import event (using a special "import" stream) and project the
+	// tag URIs its SCHMA declared, which a 7.0 export declares again (#1852).
+	if err := h.eventStore.Append(ctx, importEvent.ImportID, "import", []domain.Event{importEvent}, -1, repository.MainScope); err == nil {
+		_ = h.project(ctx, importEvent, 1, domain.MainBranchID)
+	}
 
 	return result, nil
 }

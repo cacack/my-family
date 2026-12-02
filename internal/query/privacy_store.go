@@ -1714,6 +1714,17 @@ func (s *PrivacyStore) ReplacePlaceAliases(ctx context.Context, aliases []reposi
 	return s.inner.ReplacePlaceAliases(ctx, aliases)
 }
 
+// ListGedcomSchemaTags passes through: a tag's URI says what the tag means,
+// nothing about a person.
+func (s *PrivacyStore) ListGedcomSchemaTags(ctx context.Context) (map[string]string, error) {
+	return s.inner.ListGedcomSchemaTags(ctx)
+}
+
+// SaveGedcomSchemaTags passes through, as every write does.
+func (s *PrivacyStore) SaveGedcomSchemaTags(ctx context.Context, tags map[string]string) error {
+	return s.inner.SaveGedcomSchemaTags(ctx, tags)
+}
+
 // ListPlaceDismissals passes through: it is read only to leave dismissed
 // pairs out of the place suggestions, which pair only places ListPlaces shows
 // the principal (ADR-009 §10). No read returns its rows.

@@ -433,6 +433,12 @@ func (m *mockReadModelStore) ListPlaceAliases(ctx context.Context) ([]repository
 func (m *mockReadModelStore) ReplacePlaceAliases(ctx context.Context, _ []repository.PlaceAliasReadModel) error {
 	return nil
 }
+func (m *mockReadModelStore) ListGedcomSchemaTags(ctx context.Context) (map[string]string, error) {
+	return nil, nil
+}
+func (m *mockReadModelStore) SaveGedcomSchemaTags(ctx context.Context, _ map[string]string) error {
+	return nil
+}
 func (m *mockReadModelStore) ListPlaceDismissals(ctx context.Context) ([]repository.PlaceDismissalReadModel, error) {
 	return nil, nil
 }

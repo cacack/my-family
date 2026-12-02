@@ -419,6 +419,14 @@ func (s *ReadModelStore) createTables() error {
 			resolved_key TEXT NOT NULL
 		);
 
+		-- GEDCOM schema tags (#1852), projected from GedcomImported: the URI
+		-- an imported GEDCOM 7.0 file's HEAD.SCHMA gave each extension tag.
+		-- Main-only, like the import.
+		CREATE TABLE IF NOT EXISTS gedcom_schema_tags (
+			tag TEXT PRIMARY KEY,
+			uri TEXT NOT NULL
+		);
+
 		-- Place dismissals (#1741), projected from PlaceSuggestionDismissed:
 		-- two places, by key in order, an editor said are not one place, so
 		-- they are not suggested as one again. Main-only (PL-005).
@@ -5325,6 +5333,42 @@ func (s *ReadModelStore) SavePlaceDismissal(ctx context.Context, d repository.Pl
 		return fmt.Errorf("save place dismissal: %w", err)
 	}
 	return nil
+}
+
+// ListGedcomSchemaTags returns every row of gedcom_schema_tags, as a URI by
+// tag (main-only, #1852).
+func (s *ReadModelStore) ListGedcomSchemaTags(ctx context.Context) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT tag, uri FROM gedcom_schema_tags`)
+	if err != nil {
+		return nil, fmt.Errorf("list gedcom schema tags: %w", err)
+	}
+	defer rows.Close()
+	tags := make(map[string]string)
+	for rows.Next() {
+		var tag, uri string
+		if err := rows.Scan(&tag, &uri); err != nil {
+			return nil, fmt.Errorf("scan gedcom schema tag: %w", err)
+		}
+		tags[tag] = uri
+	}
+	return tags, rows.Err()
+}
+
+// SaveGedcomSchemaTags upserts each tag's URI in one transaction (main-only,
+// #1852).
+func (s *ReadModelStore) SaveGedcomSchemaTags(ctx context.Context, tags map[string]string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin save gedcom schema tags: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for tag, uri := range tags {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO gedcom_schema_tags (tag, uri) VALUES ($1, $2)
+			ON CONFLICT (tag) DO UPDATE SET uri = excluded.uri`, tag, uri); err != nil {
+			return fmt.Errorf("save gedcom schema tag %q: %w", tag, err)
+		}
+	}
+	return tx.Commit()
 }
 
 // ReplacePlaceForms replaces a place's forms in one transaction (main-only,

@@ -296,6 +296,9 @@ type GedcomImported struct {
 	FamiliesImported int       `json:"families_imported"`
 	Warnings         []string  `json:"warnings,omitempty"`
 	Errors           []string  `json:"errors,omitempty"`
+	// SchemaTags are the extension tags the file's GEDCOM 7.0 HEAD.SCHMA
+	// declares, each with its URI (#1852). Nil when it has none.
+	SchemaTags map[string]string `json:"schema_tags,omitempty"`
 }
 
 func (e GedcomImported) EventType() string      { return "GedcomImported" }
