@@ -75,29 +75,22 @@ func (h *Handler) CreateEvidenceAnalysis(ctx context.Context, input CreateEviden
 	// Create event
 	event := domain.NewEvidenceAnalysisCreated(analysis)
 
-	// Execute command (append + project)
-	version, err := h.execute(ctx, analysis.ID.String(), "EvidenceAnalysis", []domain.Event{event}, -1)
+	// Auto-detect conflicts: query existing analyses for same FactType + SubjectID.
+	conflictID, writes := h.evidenceConflictWrites(ctx, analysis)
+
+	// Execute command (append + project), with any new conflict, in one
+	// transaction (ADR-014).
+	writes = append([]streamWrite{{streamID: analysis.ID, streamType: "EvidenceAnalysis", events: []domain.Event{event}, expectedVersion: -1}}, writes...)
+	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
 		return nil, fmt.Errorf("executing create evidence analysis command: %w", err)
 	}
 
-	result := &CreateEvidenceAnalysisResult{
-		ID:      analysis.ID,
-		Version: version,
-	}
-
-	// Auto-detect conflicts: query existing analyses for same FactType + SubjectID.
-	// Non-critical: the analysis is already committed, so a detection failure is
-	// logged rather than failing the create.
-	conflictID, err := h.detectEvidenceConflicts(ctx, analysis)
-	if err != nil {
-		slog.Warn("evidence conflict detection failed after creating an analysis",
-			"analysis_id", analysis.ID, "branch_id", h.branchID, "error", err)
-	} else if conflictID != nil {
-		result.ConflictID = conflictID
-	}
-
-	return result, nil
+	return &CreateEvidenceAnalysisResult{
+		ID:         analysis.ID,
+		Version:    versions[0],
+		ConflictID: conflictID,
+	}, nil
 }
 
 // UpdateEvidenceAnalysisInput contains the data for updating an evidence analysis.
@@ -190,24 +183,35 @@ func (h *Handler) UpdateEvidenceAnalysis(ctx context.Context, input UpdateEviden
 	// Create event
 	event := domain.NewEvidenceAnalysisUpdated(input.ID, changes)
 
-	// Execute command
-	version, err := h.execute(ctx, input.ID.String(), "EvidenceAnalysis", []domain.Event{event}, input.Version)
+	// Auto-detect conflicts against the analysis as updated (as on create).
+	conflictID, writes := h.evidenceConflictWrites(ctx, testAnalysis)
+
+	// Execute command, with any new conflict, in one transaction (ADR-014).
+	writes = append([]streamWrite{{streamID: input.ID, streamType: "EvidenceAnalysis", events: []domain.Event{event}, expectedVersion: input.Version}}, writes...)
+	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
 		return nil, fmt.Errorf("executing update evidence analysis command: %w", err)
 	}
 
-	result := &UpdateEvidenceAnalysisResult{Version: version}
+	return &UpdateEvidenceAnalysisResult{Version: versions[0], ConflictID: conflictID}, nil
+}
 
-	// Auto-detect conflicts after update (non-critical, as on create).
-	conflictID, err := h.detectEvidenceConflicts(ctx, testAnalysis)
+// evidenceConflictWrites runs conflict detection for an analysis about to be
+// written and returns the conflict it reports, with the write that records it
+// when the conflict is new. Detection is non-critical: a failure is logged and
+// the analysis is written without a conflict, as before detection moved ahead
+// of the write.
+func (h *Handler) evidenceConflictWrites(ctx context.Context, analysis *domain.EvidenceAnalysis) (*uuid.UUID, []streamWrite) {
+	conflictID, write, err := h.detectEvidenceConflicts(ctx, analysis)
 	if err != nil {
-		slog.Warn("evidence conflict detection failed after updating an analysis",
-			"analysis_id", testAnalysis.ID, "branch_id", h.branchID, "error", err)
-	} else if conflictID != nil {
-		result.ConflictID = conflictID
+		slog.Warn("evidence conflict detection failed for an analysis",
+			"analysis_id", analysis.ID, "branch_id", h.branchID, "error", err)
+		return nil, nil
 	}
-
-	return result, nil
+	if write == nil {
+		return conflictID, nil
+	}
+	return conflictID, []streamWrite{*write}
 }
 
 // DeleteEvidenceAnalysis deletes an evidence analysis record.
@@ -589,13 +593,18 @@ func (h *Handler) DeleteProofSummary(ctx context.Context, id uuid.UUID, version 
 // analyses the branch sees, and a conflict it records lives on that branch until
 // merged. This is the genealogical evidence conflict (two analyses disagree), not
 // an ADR-005 merge conflict.
-func (h *Handler) detectEvidenceConflicts(ctx context.Context, analysis *domain.EvidenceAnalysis) (*uuid.UUID, error) {
+//
+// It runs BEFORE the analysis is written, so the read model shows the
+// analysis's previous state, if any; that row is skipped by ID. A new conflict
+// is returned as a write for the caller to append with the analysis, not
+// appended here (ADR-014).
+func (h *Handler) detectEvidenceConflicts(ctx context.Context, analysis *domain.EvidenceAnalysis) (*uuid.UUID, *streamWrite, error) {
 	analysisID, factType, subjectID := analysis.ID, analysis.FactType, analysis.SubjectID
 
 	// Get analyses for the same fact type and subject
 	analyses, err := h.readStore.GetAnalysesForFact(ctx, h.branchID, factType, subjectID)
 	if err != nil {
-		return nil, fmt.Errorf("getting analyses for fact: %w", err)
+		return nil, nil, fmt.Errorf("getting analyses for fact: %w", err)
 	}
 
 	var conflicting []uuid.UUID
@@ -606,17 +615,17 @@ func (h *Handler) detectEvidenceConflicts(ctx context.Context, analysis *domain.
 	}
 
 	if len(conflicting) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 
 	// Check for existing open conflict to avoid duplicates
 	existingConflicts, err := h.readStore.GetConflictsForSubject(ctx, h.branchID, subjectID)
 	if err != nil {
-		return nil, fmt.Errorf("getting conflicts for subject: %w", err)
+		return nil, nil, fmt.Errorf("getting conflicts for subject: %w", err)
 	}
 	for _, c := range existingConflicts {
 		if c.FactType == factType && sameFactInstance(c.FactID, analysis.FactID) && c.Status == domain.ConflictStatusOpen {
-			return &c.ID, nil
+			return &c.ID, nil, nil
 		}
 	}
 
@@ -631,12 +640,7 @@ func (h *Handler) detectEvidenceConflicts(ctx context.Context, analysis *domain.
 	conflict.FactID = analysis.FactID
 
 	event := domain.NewEvidenceConflictDetected(conflict)
-	_, err = h.execute(ctx, conflict.ID.String(), "EvidenceConflict", []domain.Event{event}, -1)
-	if err != nil {
-		return nil, fmt.Errorf("executing create evidence conflict command: %w", err)
-	}
-
-	return &conflict.ID, nil
+	return &conflict.ID, &streamWrite{streamID: conflict.ID, streamType: "EvidenceConflict", events: []domain.Event{event}, expectedVersion: -1}, nil
 }
 
 // --- Fact instance helpers (#1304) ---

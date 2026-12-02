@@ -213,54 +213,68 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 	addCropChanges(changes, input, current)
 	recordPrivate(changes, input.Private, current.Restriction)
 
-	version := current.Version
+	var writes []streamWrite
 	if len(changes) > 0 {
 		// Validate updated media
 		if err := testMedia.Validate(); err != nil {
 			return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 		}
-
-		// Create event
-		event := domain.NewMediaUpdated(input.ID, changes)
-
-		// Execute command
-		version, err = h.execute(ctx, input.ID.String(), "Media", []domain.Event{event}, input.Version)
-		if err != nil {
-			return nil, fmt.Errorf("executing update media command: %w", err)
-		}
+		writes = append(writes, streamWrite{
+			streamID: input.ID, streamType: "Media",
+			events: []domain.Event{domain.NewMediaUpdated(input.ID, changes)}, expectedVersion: input.Version,
+		})
 	}
 
-	// Run even when this item is unchanged, so that resending the mark
-	// repairs a group a failed earlier update left out of step.
+	// Mark the rest of the group even when this item is unchanged, so that
+	// resending the mark repairs a group left out of step. The group's writes
+	// go in the same transaction as the item's own (ADR-014).
 	if input.Private != nil && current.GroupID != nil {
-		if err := h.markMediaGroupPrivate(ctx, *current.GroupID, *input.Private); err != nil {
+		groupWrites, err := h.mediaGroupPrivateWrites(ctx, *current.GroupID, *input.Private, input.ID)
+		if err != nil {
 			return nil, err
 		}
+		writes = append(writes, groupWrites...)
 	}
 
+	if len(writes) == 0 {
+		return &UpdateMediaResult{Version: current.Version}, nil
+	}
+	versions, err := h.executeStreams(ctx, writes...)
+	if err != nil {
+		return nil, fmt.Errorf("executing update media command: %w", err)
+	}
+	version := current.Version
+	if len(changes) > 0 {
+		version = versions[0]
+	}
 	return &UpdateMediaResult{Version: version}, nil
 }
 
-// markMediaGroupPrivate marks or unmarks private every item of a media group:
-// the copies an import made of one OBJE record linked from several owners,
-// which show the same file (#1478). An item already marked so is left as is.
-func (h *Handler) markMediaGroupPrivate(ctx context.Context, groupID uuid.UUID, private bool) error {
+// mediaGroupPrivateWrites returns the writes that mark or unmark private every
+// item of a media group but except: the copies an import made of one OBJE
+// record linked from several owners, which show the same file (#1478). An item
+// already marked so gets no write. The caller writes except itself.
+func (h *Handler) mediaGroupPrivateWrites(ctx context.Context, groupID uuid.UUID, private bool, except uuid.UUID) ([]streamWrite, error) {
 	items, err := h.readStore.ListMediaInGroup(ctx, h.branchID, groupID)
 	if err != nil {
-		return fmt.Errorf("listing media group: %w", err)
+		return nil, fmt.Errorf("listing media group: %w", err)
 	}
+	var writes []streamWrite
 	for _, item := range items {
+		if item.ID == except {
+			continue
+		}
 		changes := make(map[string]any)
 		recordPrivate(changes, &private, item.Restriction)
 		if len(changes) == 0 {
 			continue
 		}
-		event := domain.NewMediaUpdated(item.ID, changes)
-		if _, err := h.execute(ctx, item.ID.String(), "Media", []domain.Event{event}, item.Version); err != nil {
-			return fmt.Errorf("marking media %s of the group: %w", item.ID, err)
-		}
+		writes = append(writes, streamWrite{
+			streamID: item.ID, streamType: "Media",
+			events: []domain.Event{domain.NewMediaUpdated(item.ID, changes)}, expectedVersion: item.Version,
+		})
 	}
-	return nil
+	return writes, nil
 }
 
 // addCropChanges records each crop field in input that differs from current.
@@ -300,29 +314,28 @@ func (h *Handler) DeleteMedia(ctx context.Context, id uuid.UUID, version int64, 
 
 // RollbackMedia rolls back media to a specific version.
 // A rollback that changes the private mark of a group item gives the mark to
-// the whole group, as UpdateMedia does (#1478).
+// the whole group, as UpdateMedia does (#1478), in the same transaction.
 func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
-	result, err := h.rollbackEntity(ctx, "Media", mediaID, targetVersion, func(id uuid.UUID) (bool, error) {
+	isDeleted := func(id uuid.UUID) (bool, error) {
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, id)
 		if err != nil {
 			return false, err
 		}
 		return m == nil, nil
-	})
-	if err != nil {
-		return nil, err
 	}
-	if _, ok := result.Changes["restriction"]; !ok {
-		return result, nil
-	}
-	m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, mediaID)
-	if err != nil {
-		return nil, fmt.Errorf("getting rolled back media: %w", err)
-	}
-	if m != nil && m.GroupID != nil {
-		if err := h.markMediaGroupPrivate(ctx, *m.GroupID, m.Restriction.IsPrivate()); err != nil {
-			return nil, err
+	groupWrites := func(changes map[string]any) ([]streamWrite, error) {
+		if _, ok := changes["restriction"]; !ok {
+			return nil, nil
 		}
+		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, mediaID)
+		if err != nil {
+			return nil, fmt.Errorf("getting media: %w", err)
+		}
+		if m == nil || m.GroupID == nil {
+			return nil, nil
+		}
+		restriction, _ := changes["restriction"].(string)
+		return h.mediaGroupPrivateWrites(ctx, *m.GroupID, domain.Restriction(restriction).IsPrivate(), mediaID)
 	}
-	return result, nil
+	return h.rollbackEntity(ctx, "Media", mediaID, targetVersion, isDeleted, groupWrites)
 }
