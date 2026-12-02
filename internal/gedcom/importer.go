@@ -1759,7 +1759,7 @@ func bareBirth(event *gedcom.Event) bool {
 // BIRT of its own, so the two must agree. The record's own BIRT or MARR keeps
 // them on a life event (recordDetailEvent).
 func eventDetail(event *gedcom.Event) bool {
-	return event.Age != "" || event.Cause != "" || convertGedcomAddress(event.Address) != nil
+	return event.Age != "" || event.Cause != "" || eventAddress(event) != nil
 }
 
 // recordDetailEvent returns the life event of factType that keeps the age,
@@ -1775,7 +1775,7 @@ func recordDetailEvent(event *gedcom.Event, ownerType string, ownerID uuid.UUID,
 		return EventData{}, false
 	}
 	return EventData{ID: uuid.New(), OwnerType: ownerType, OwnerID: ownerID, FactType: factType,
-		Age: event.Age, Cause: event.Cause, Address: convertGedcomAddress(event.Address), HoldsRecordDetail: true}, true
+		Age: event.Age, Cause: event.Cause, Address: eventAddress(event), HoldsRecordDetail: true}, true
 }
 
 // recordEvent returns the BIRT or DEAT (by eventType) the person record
@@ -1854,7 +1854,7 @@ func recordMarriage(fam *gedcom.Family) *gedcom.Event {
 func bareMarriage(event *gedcom.Event) bool {
 	return event.Type == gedcom.EventMarriage && !event.IsNegative && !hasDateOrPlace(event) &&
 		eventNotes(event) == "" && event.EventTypeDetail == "" &&
-		event.Description == "" && convertGedcomAddress(event.Address) == nil
+		event.Description == "" && eventAddress(event) == nil
 }
 
 // deathLifeEvents returns the individual's dateless, placeless death life
@@ -1917,7 +1917,7 @@ func deathLifeEvents(indi *gedcom.Individual, personID uuid.UUID) ([]EventData, 
 // a death life event, unless one of them conflicts with the event's, and
 // reports whether it did.
 func mergeDeathDetail(into *EventData, event *gedcom.Event) bool {
-	addr := convertGedcomAddress(event.Address)
+	addr := eventAddress(event)
 	conflicts := func(a, b string) bool { return a != "" && b != "" && a != b }
 	if conflicts(into.Cause, event.Cause) || conflicts(into.Age, event.Age) ||
 		into.Address != nil && addr != nil && *into.Address != *addr {
@@ -1942,6 +1942,7 @@ func mergeDeathDetail(into *EventData, event *gedcom.Event) bool {
 func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, result *ImportResult) ([]EventData, map[*gedcom.Event]uuid.UUID) {
 	var events []EventData
 	owner := "Individual " + indi.XRef
+	warnExtraContacts(owner, indi.Events, result)
 	deaths, ids := deathLifeEvents(indi, personID)
 	recordBirth, recordDeath := recordEvent(indi, gedcom.EventBirth), recordEvent(indi, gedcom.EventDeath)
 
@@ -1972,9 +1973,7 @@ func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, re
 				Notes:       eventNotes(event),
 			}
 			eventData.PlaceLat, eventData.PlaceLong = placeCoordinates(event.PlaceDetail, owner, string(event.Type), result)
-			if event.Address != nil {
-				eventData.Address = convertGedcomAddress(event.Address)
-			}
+			eventData.Address = eventAddress(event)
 			events = append(events, eventData)
 			ids[event] = eventData.ID
 			continue
@@ -2031,10 +2030,7 @@ func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, re
 			Notes:       eventNotes(event),
 		}
 		eventData.PlaceLat, eventData.PlaceLong = placeCoordinates(event.PlaceDetail, owner, string(event.Type), result)
-		// Extract structured address if available
-		if event.Address != nil {
-			eventData.Address = convertGedcomAddress(event.Address)
-		}
+		eventData.Address = eventAddress(event)
 		events = append(events, eventData)
 		ids[event] = eventData.ID
 	}
@@ -2091,6 +2087,45 @@ func convertGedcomAddress(addr *gedcom.Address) *domain.Address {
 		return nil
 	}
 	return domainAddr
+}
+
+// eventAddress returns the address of an event: its ADDR structure
+// (convertGedcomAddress) with the first of its PHON, EMAIL, FAX and WWW
+// values, which domain.Address holds one of each (#1855). It returns nil
+// when the event has none of them. warnExtraContacts names the values left
+// out.
+func eventAddress(event *gedcom.Event) *domain.Address {
+	addr := convertGedcomAddress(event.Address)
+	if addr == nil {
+		addr = &domain.Address{}
+	}
+	first := func(values []string) string {
+		if len(values) == 0 {
+			return ""
+		}
+		return values[0]
+	}
+	addr.Phone, addr.Email, addr.Fax, addr.Website = first(event.Phone), first(event.Email), first(event.Fax), first(event.Website)
+	if addr.IsEmpty() {
+		return nil
+	}
+	return addr
+}
+
+// warnExtraContacts warns about each PHON, EMAIL, FAX or WWW of the owner's
+// events after the first of its tag, which eventAddress does not import.
+func warnExtraContacts(owner string, events []*gedcom.Event, result *ImportResult) {
+	for _, event := range events {
+		for _, contact := range []struct {
+			tag    string
+			values []string
+		}{{"PHON", event.Phone}, {"EMAIL", event.Email}, {"FAX", event.Fax}, {"WWW", event.Website}} {
+			if n := len(contact.values) - 1; n > 0 {
+				result.Warnings = append(result.Warnings, fmt.Sprintf(
+					"%s: %s has %d %s values, only the first imported", owner, event.Type, n+1, contact.tag))
+			}
+		}
+	}
 }
 
 // extractAttributesFromIndividual extracts all attributes from an individual,
@@ -2261,6 +2296,7 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *Imp
 	var events []EventData
 	ids := make(map[*gedcom.Event]uuid.UUID)
 	owner := "Family " + fam.XRef
+	warnExtraContacts(owner, fam.Events, result)
 	marriage := recordMarriage(fam)
 
 	for _, event := range fam.Events {
@@ -2280,9 +2316,7 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *Imp
 				Notes:       eventNotes(event),
 			}
 			eventData.PlaceLat, eventData.PlaceLong = placeCoordinates(event.PlaceDetail, owner, string(event.Type), result)
-			if event.Address != nil {
-				eventData.Address = convertGedcomAddress(event.Address)
-			}
+			eventData.Address = eventAddress(event)
 			events = append(events, eventData)
 			ids[event] = eventData.ID
 			continue
@@ -2316,10 +2350,7 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *Imp
 			Notes:       eventNotes(event),
 		}
 		eventData.PlaceLat, eventData.PlaceLong = placeCoordinates(event.PlaceDetail, owner, string(event.Type), result)
-		// Extract structured address if available
-		if event.Address != nil {
-			eventData.Address = convertGedcomAddress(event.Address)
-		}
+		eventData.Address = eventAddress(event)
 		events = append(events, eventData)
 		ids[event] = eventData.ID
 	}
