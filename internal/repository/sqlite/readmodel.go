@@ -905,6 +905,9 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN parent_family_id TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN status_date TEXT`)
 
+	// Keep a citation's entry date, its GEDCOM DATA.DATE (issue #1853).
+	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN entry_date TEXT`)
+
 	// Keep a person's or family's REFNs and UIDs, as JSON lists (issue #1856).
 	// No schema bump: no event logged before #1856 carries them, so a rebuild
 	// would leave existing rows empty too; only a re-import fills them.
@@ -3602,7 +3605,7 @@ const (
 	// citationSelectCols is scanCitation's column order (unaliased).
 	citationSelectCols = `id, source_id, source_title, fact_type, fact_owner_id, fact_id, page, volume,
 		source_quality, informant_type, evidence_type, quoted_text, analysis,
-		template_id, fields_data, gedcom_xref, version, created_at, restriction`
+		template_id, fields_data, gedcom_xref, version, created_at, restriction, entry_date`
 
 	// noteSelectCols is scanNote's column order (unaliased).
 	noteSelectCols = `id, text, mime, language, translations, gedcom_xref, version, updated_at, restriction`
@@ -3914,8 +3917,8 @@ func (s *ReadModelStore) SaveCitation(ctx context.Context, branchID domain.Branc
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO citations (id, branch_id, source_id, source_title, fact_type, fact_owner_id, fact_id, page, volume,
 							   source_quality, informant_type, evidence_type, quoted_text, analysis,
-							   template_id, fields_data, gedcom_xref, version, created_at, restriction, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+							   template_id, fields_data, gedcom_xref, version, created_at, restriction, entry_date, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT(id, branch_id) DO UPDATE SET
 			source_id = excluded.source_id,
 			source_title = excluded.source_title,
@@ -3934,12 +3937,13 @@ func (s *ReadModelStore) SaveCitation(ctx context.Context, branchID domain.Branc
 			gedcom_xref = excluded.gedcom_xref,
 			version = excluded.version,
 			restriction = excluded.restriction,
+			entry_date = excluded.entry_date,
 			deleted = 0
 	`, citation.ID.String(), branchID.String(), citation.SourceID.String(), citation.SourceTitle,
 		string(citation.FactType), citation.FactOwnerID.String(), nullableUUID(citation.FactID), citation.Page, citation.Volume,
 		string(citation.SourceQuality), string(citation.InformantType), string(citation.EvidenceType),
 		citation.QuotedText, citation.Analysis, citation.TemplateID, citation.FieldsJSON,
-		citation.GedcomXref, citation.Version, formatTimestamp(citation.CreatedAt), string(citation.Restriction))
+		citation.GedcomXref, citation.Version, formatTimestamp(citation.CreatedAt), string(citation.Restriction), citation.EntryDate)
 	if err != nil {
 		return fmt.Errorf("save citation: %w", err)
 	}
@@ -4516,12 +4520,12 @@ func scanCitation(row rowScanner) (*repository.CitationReadModel, error) {
 		quotedText, analysis, templateID, fieldsData, gedcomXref  sql.NullString
 		version                                                   int64
 		createdAt                                                 string
-		restriction                                               sql.NullString
+		restriction, entryDate                                    sql.NullString
 	)
 
 	err := row.Scan(&idStr, &sourceIDStr, &sourceTitle, &factType, &factOwnerIDStr, &factIDStr,
 		&page, &volume, &sourceQuality, &informantType, &evidenceType,
-		&quotedText, &analysis, &templateID, &fieldsData, &gedcomXref, &version, &createdAt, &restriction)
+		&quotedText, &analysis, &templateID, &fieldsData, &gedcomXref, &version, &createdAt, &restriction, &entryDate)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -4551,6 +4555,7 @@ func scanCitation(row rowScanner) (*repository.CitationReadModel, error) {
 		InformantType: domain.InformantType(informantType.String),
 		EvidenceType:  domain.EvidenceType(evidenceType.String),
 		QuotedText:    quotedText.String,
+		EntryDate:     entryDate.String,
 		Analysis:      analysis.String,
 		TemplateID:    templateID.String,
 		FieldsJSON:    fieldsData.String,

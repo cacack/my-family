@@ -253,7 +253,7 @@ func TestImport_WarnsOnDroppedNotes(t *testing.T) {
 	want := []string{
 		`Repository @R1@: NOTE under ADDR not imported: "Entrance on the side street"`,
 		`Source @S1@: NOTE under REPO not imported: "Microfilm only"`,
-		`Individual @I1@: NOTE under BIRT.SOUR not imported: "Page is torn"`,
+		// The note under the BIRT's citation is kept with it (#1853).
 		`Submitter @U1@: NOTE not imported: "Contact by mail"`,
 	}
 	if !slices.Equal(got, want) {
@@ -271,13 +271,14 @@ func TestImport_WarnsOnDroppedNotes(t *testing.T) {
 
 func TestImport_CapsDroppedNoteWarningsPerPath(t *testing.T) {
 	// Past five dropped notes under the same record type and path, the rest
-	// are counted in one summary warning (#1250).
+	// are counted in one summary warning (#1250). The citations are inline,
+	// which the import does not keep, so neither are their notes (#1853).
 	var b strings.Builder
 	b.WriteString("0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n0 @S1@ SOUR\n1 TITL Census\n")
 	for i := 1; i <= 7; i++ {
-		fmt.Fprintf(&b, "0 @I%d@ INDI\n1 NAME P%d /Doe/\n1 BIRT\n2 SOUR @S1@\n3 NOTE Citation note %d\n", i, i, i)
+		fmt.Fprintf(&b, "0 @I%d@ INDI\n1 NAME P%d /Doe/\n1 BIRT\n2 SOUR Census\n3 NOTE Citation note %d\n", i, i, i)
 	}
-	b.WriteString("0 @I8@ INDI\n1 NAME P8 /Doe/\n2 SOUR @S1@\n3 NOTE Name note\n0 TRLR\n")
+	b.WriteString("0 @I8@ INDI\n1 NAME P8 /Doe/\n2 SOUR Census\n3 NOTE Name note\n0 TRLR\n")
 
 	got, _ := droppedNoteWarnings(t, b.String())
 	var want []string

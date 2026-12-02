@@ -514,6 +514,7 @@ type CitationCreated struct {
 	InformantType InformantType     `json:"informant_type,omitempty"`
 	EvidenceType  EvidenceType      `json:"evidence_type,omitempty"`
 	QuotedText    string            `json:"quoted_text,omitempty"`
+	EntryDate     string            `json:"entry_date,omitempty"` // GEDCOM DATA.DATE, as written (#1853)
 	Analysis      string            `json:"analysis,omitempty"`
 	TemplateID    string            `json:"template_id,omitempty"`
 	Fields        map[string]string `json:"fields,omitempty"`
@@ -544,6 +545,7 @@ func NewCitationCreated(c *Citation) CitationCreated {
 		InformantType: c.InformantType,
 		EvidenceType:  c.EvidenceType,
 		QuotedText:    c.QuotedText,
+		EntryDate:     c.EntryDate,
 		Analysis:      c.Analysis,
 		TemplateID:    c.TemplateID,
 		Fields:        c.Fields,

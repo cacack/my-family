@@ -14,8 +14,8 @@ import (
 )
 
 // NoteReference is a record that points to a shared note: its type ("person",
-// "name", "family", "event", "attribute", "source", "repository" or
-// "association") and id.
+// "name", "family", "event", "attribute", "citation", "source", "repository"
+// or "association") and id.
 type NoteReference struct {
 	Type string
 	ID   uuid.UUID
@@ -138,6 +138,15 @@ func noteXrefReferences(ctx context.Context, store repository.ReadModelStore, br
 	}
 	for _, a := range attributes {
 		add(NoteReference{Type: "attribute", ID: a.ID}, a.Notes, noteJoin)
+	}
+
+	// A citation's analysis is its GEDCOM NOTE (#1853).
+	citations, err := repository.ListAllOn(ctx, branchID, noteReferencePageSize, store.ListCitations)
+	if err != nil {
+		return fmt.Errorf("listing citations: %w", err)
+	}
+	for _, c := range citations {
+		add(NoteReference{Type: "citation", ID: c.ID}, c.Analysis, noteJoin)
 	}
 
 	sources, err := repository.ListAllOn(ctx, branchID, noteReferencePageSize, store.ListSources)

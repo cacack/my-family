@@ -802,6 +802,7 @@ func TestUpdateCitation_AllFields(t *testing.T) {
 		InformantType: command.Set("primary"),
 		EvidenceType:  command.Set("direct"),
 		QuotedText:    command.Set("John Doe was born..."),
+		EntryDate:     command.Set("3 MAR 1901"),
 		Analysis:      command.Set("This is a strong source"),
 		TemplateID:    command.Set("template-123"),
 		Version:       createResult.Version,
@@ -821,6 +822,9 @@ func TestUpdateCitation_AllFields(t *testing.T) {
 	}
 	if citation.Volume != "Vol 1" {
 		t.Errorf("Volume = %s, want Vol 1", citation.Volume)
+	}
+	if citation.EntryDate != "3 MAR 1901" {
+		t.Errorf("EntryDate = %s, want 3 MAR 1901", citation.EntryDate)
 	}
 }
 

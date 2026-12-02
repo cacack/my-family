@@ -788,6 +788,9 @@ func (ss *StrictServer) CreateCitation(ctx context.Context, request CreateCitati
 	if request.Body.QuotedText != nil {
 		input.QuotedText = *request.Body.QuotedText
 	}
+	if request.Body.EntryDate != nil {
+		input.EntryDate = *request.Body.EntryDate
+	}
 	if request.Body.Analysis != nil {
 		input.Analysis = *request.Body.Analysis
 	}
@@ -850,6 +853,7 @@ func (ss *StrictServer) UpdateCitation(ctx context.Context, request UpdateCitati
 		InformantType: patchString(request.Body.InformantType),
 		EvidenceType:  patchString(request.Body.EvidenceType),
 		QuotedText:    patchOf(request.Body.QuotedText),
+		EntryDate:     patchOf(request.Body.EntryDate),
 		Analysis:      patchOf(request.Body.Analysis),
 		TemplateID:    patchOf(request.Body.TemplateId),
 		Fields:        patchOf(request.Body.Fields),
@@ -5151,6 +5155,7 @@ func convertQueryCitationToGenerated(c query.Citation) Citation {
 		InformantType: (*InformantType)(c.InformantType),
 		EvidenceType:  (*EvidenceType)(c.EvidenceType),
 		QuotedText:    c.QuotedText,
+		EntryDate:     c.EntryDate,
 		Analysis:      c.Analysis,
 		TemplateId:    c.TemplateID,
 		Fields:        fieldsToPtr(c.Fields),
@@ -6884,6 +6889,9 @@ func convertReadModelCitationToGenerated(rm repository.CitationReadModel) Citati
 	}
 	if rm.QuotedText != "" {
 		resp.QuotedText = &rm.QuotedText
+	}
+	if rm.EntryDate != "" {
+		resp.EntryDate = &rm.EntryDate
 	}
 	if rm.Analysis != "" {
 		resp.Analysis = &rm.Analysis

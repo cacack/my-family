@@ -5905,7 +5905,9 @@ export interface components {
             evidence_type?: components["schemas"]["EvidenceType"];
             /** @description Exact text quoted from the source */
             quoted_text?: string;
-            /** @description Researcher's analysis of the citation */
+            /** @description When the cited entry was recorded in the source (GEDCOM DATA.DATE), as written */
+            entry_date?: string;
+            /** @description Researcher's analysis of the citation; GEDCOM import and export carry it as the citation's NOTE */
             analysis?: string;
             /** @description Evidence Explained citation template ID */
             template_id?: string;
@@ -5949,6 +5951,8 @@ export interface components {
             informant_type?: components["schemas"]["InformantType"];
             evidence_type?: components["schemas"]["EvidenceType"];
             quoted_text?: string;
+            /** @description When the cited entry was recorded in the source, as written */
+            entry_date?: string;
             analysis?: string;
             template_id?: string;
             /** @description Template-specific field values */
@@ -5966,6 +5970,7 @@ export interface components {
             informant_type?: components["schemas"]["InformantType"] | null;
             evidence_type?: components["schemas"]["EvidenceType"] | null;
             quoted_text?: string | null;
+            entry_date?: string | null;
             analysis?: string | null;
             template_id?: string | null;
             /** @description Template-specific field values */
@@ -13757,7 +13762,8 @@ export interface operations {
              *     `version`, or `NOTE_IN_USE` when records still point to the note.
              *     A `NOTE_IN_USE` body lists them in `details.references`: an array
              *     of `{type, id}`, where `type` is one of `person`, `name`, `family`,
-             *     `event`, `attribute`, `source`, `repository` or `association`.
+             *     `event`, `attribute`, `citation`, `source`, `repository` or
+             *     `association`.
              *     Nothing was recorded.
              */
             409: {

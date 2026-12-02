@@ -525,6 +525,10 @@
 						<blockquote class="quoted-text">"{citation.quoted_text}"</blockquote>
 					{/if}
 
+					{#if citation.entry_date}
+						<p class="entry-date">Entry recorded {citation.entry_date}</p>
+					{/if}
+
 					{#if citation.analysis}
 						<p class="analysis">{citation.analysis}</p>
 					{/if}
@@ -883,6 +887,7 @@
 		font-style: italic;
 	}
 
+	.entry-date,
 	.analysis {
 		margin: 0.5rem 0 0;
 		font-size: 0.8125rem;

@@ -1271,8 +1271,8 @@ func (s *PrivacyStore) notesShown(ctx context.Context, v repository.Privacy, bra
 }
 
 // referenceShown reports whether v may see the record that ref names. A
-// name, event or attribute is shown when its owner is, an association when
-// both its people are; a repository holds no person data.
+// name, event or attribute is shown when its owner is, a citation or an
+// association when the decorator shows it; a repository holds no person data.
 func (s *PrivacyStore) referenceShown(ctx context.Context, v repository.Privacy, branchID domain.BranchID, ref gedcom.NoteReference) (bool, error) {
 	switch ref.Type {
 	case "person", "family", "source":
@@ -1297,6 +1297,9 @@ func (s *PrivacyStore) referenceShown(ctx context.Context, v repository.Privacy,
 			return false, err
 		}
 		return s.ownerShown(ctx, v, branchID, "person", a.PersonID)
+	case "citation":
+		c, err := s.GetCitation(ctx, branchID, ref.ID)
+		return c != nil, err
 	case "association":
 		a, err := s.GetAssociation(ctx, branchID, ref.ID)
 		return a != nil, err
