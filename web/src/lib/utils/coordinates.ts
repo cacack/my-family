@@ -128,3 +128,20 @@ export function coordinateChange(
 		longitude: toGedcomCoordinate(pair.longitude, 'longitude')
 	};
 }
+
+/**
+ * A GEDCOM coordinate as a signed number of degrees for a map: "S33.8688" is
+ * -33.8688. Undefined when empty, on the wrong axis or out of range, so a bad
+ * pair is left off the map rather than drawn in the wrong place (as the
+ * server's ParseMapCoordinates does).
+ */
+export function parseGedcomCoordinate(value: string | null | undefined, axis: CoordinateAxis): number | undefined {
+	const match = GEDCOM_COORDINATE.exec((value ?? '').trim());
+	if (!match) return undefined;
+	const { limit, positive, negative } = AXES[axis];
+	const letter = match[1].toUpperCase();
+	if (letter !== positive && letter !== negative) return undefined;
+	const degrees = Number(match[2]);
+	if (degrees > limit) return undefined;
+	return letter === negative && degrees !== 0 ? -degrees : degrees;
+}
