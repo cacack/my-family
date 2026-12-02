@@ -140,8 +140,8 @@ describe('TreeChart', () => {
 		)!;
 		expect(personTrigger).toBeTruthy();
 		expect(personTrigger.getAttribute('aria-label')).toBe('Center tree on Francis Hooey');
-		// Sibling controls must not be nested inside the card button (WCAG 4.1.2 nested-interactive)
-		expect(personTrigger.querySelector('[role="button"], [tabindex="0"]')).toBeNull();
+		// Sibling controls and card text must not sit inside the button (WCAG 4.1.2 / 2.5.3)
+		expect(personTrigger.querySelector('[role="button"], [tabindex="0"], text')).toBeNull();
 
 		personTrigger.focus();
 		expect(document.activeElement).toBe(personTrigger);
@@ -159,7 +159,7 @@ describe('TreeChart', () => {
 		)!;
 		expect(spouseTrigger).toBeTruthy();
 		expect(spouseTrigger.getAttribute('aria-label')).toBe('Center tree on Stacie Brownlee');
-		expect(spouseTrigger.querySelector('[role="button"], [tabindex="0"]')).toBeNull();
+		expect(spouseTrigger.querySelector('[role="button"], [tabindex="0"], text')).toBeNull();
 
 		spouseTrigger.focus();
 		expect(document.activeElement).toBe(spouseTrigger);

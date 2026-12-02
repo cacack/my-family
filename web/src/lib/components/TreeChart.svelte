@@ -303,11 +303,11 @@
 			.attr('stroke-width', 2)
 			.attr('stroke-dasharray', '4,2');
 
-		cardTriggers.append('title').text((d) => cardTitle(d.data));
-		appendPrivacyMarkers(cardTriggers, (d) => d.data, cardWidth, cardHeight);
+		nodeGroups.append('title').text((d) => cardTitle(d.data));
+		appendPrivacyMarkers(nodeGroups, (d) => d.data, cardWidth, cardHeight);
 
 		// Given name
-		cardTriggers
+		nodeGroups
 			.append('text')
 			.attr('class', 'given-name')
 			.attr('y', -13)
@@ -315,13 +315,14 @@
 			.attr('font-size', '13px')
 			.attr('font-weight', '600')
 			.attr('fill', '#1e293b')
+			.attr('pointer-events', 'none')
 			.text((d) => nameLines(d.data)[0])
 			.each(function () {
 				fitText(this, cardWidth - 2 * CARD_TEXT_INSET - 20);
 			});
 
 		// Surname
-		cardTriggers
+		nodeGroups
 			.append('text')
 			.attr('class', 'surname')
 			.attr('y', 3)
@@ -329,19 +330,21 @@
 			.attr('font-size', '13px')
 			.attr('font-weight', '500')
 			.attr('fill', '#334155')
+			.attr('pointer-events', 'none')
 			.text((d) => nameLines(d.data)[1])
 			.each(function () {
 				fitText(this, cardWidth - 2 * CARD_TEXT_INSET - 20);
 			});
 
 		// Birth-death dates
-		cardTriggers
+		nodeGroups
 			.append('text')
 			.attr('class', 'dates')
 			.attr('y', 19)
 			.attr('text-anchor', 'middle')
 			.attr('font-size', '11px')
 			.attr('fill', '#475569')
+			.attr('pointer-events', 'none')
 			.text((d) => {
 				const birth = d.data.birth_date?.year;
 				const death = d.data.death_date?.year;
@@ -456,26 +459,28 @@
 					.attr('stroke-dasharray', '4,2');
 			}
 
-			cardTrigger
+			spouseGroup
 				.append('title')
 				.text([spouseLabel, ...personBadgeNames(spouse)].join(', '));
-			appendPrivacyMarkers(cardTrigger, (d) => d.spouse, spouseCardWidth, spouseCardHeight);
+			appendPrivacyMarkers(spouseGroup, (d) => d.spouse, spouseCardWidth, spouseCardHeight);
 
-			const nameText1 = cardTrigger
+			const nameText1 = spouseGroup
 				.append('text')
 				.attr('y', -11)
 				.attr('text-anchor', 'middle')
 				.attr('font-size', '11px')
 				.attr('font-weight', '600')
-				.attr('fill', '#1e293b');
+				.attr('fill', '#1e293b')
+				.attr('pointer-events', 'none');
 
-			const nameText2 = cardTrigger
+			const nameText2 = spouseGroup
 				.append('text')
 				.attr('y', 2)
 				.attr('text-anchor', 'middle')
 				.attr('font-size', '11px')
 				.attr('font-weight', '600')
-				.attr('fill', '#1e293b');
+				.attr('fill', '#1e293b')
+				.attr('pointer-events', 'none');
 
 			const [nameLine1, nameLine2] = wrapLabel(
 				spouseLabel,
@@ -485,12 +490,13 @@
 			nameText1.text(nameLine1);
 			nameText2.text(nameLine2);
 
-			cardTrigger
+			spouseGroup
 				.append('text')
 				.attr('y', 16)
 				.attr('text-anchor', 'middle')
 				.attr('font-size', '11px')
 				.attr('fill', '#475569')
+				.attr('pointer-events', 'none')
 				.text(
 					spouse.marriage_date
 						? `m. ${spouse.marriage_date.year != null ? formatYear(spouse.marriage_date.year) : formatGenDate(spouse.marriage_date)}`
