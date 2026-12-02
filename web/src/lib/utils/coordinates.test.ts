@@ -3,6 +3,7 @@ import {
 	coordinateChange,
 	coordinateInput,
 	coordinatePairError,
+	parseGedcomCoordinate,
 	toDecimalDegrees,
 	toGedcomCoordinate
 } from './coordinates';
@@ -116,5 +117,32 @@ describe('coordinateChange', () => {
 			longitude: 'E151.2093'
 		});
 		expect(coordinateChange({ latitude: '42.3601', longitude: '-71.0589' })).toEqual(saved);
+	});
+});
+
+describe('parseGedcomCoordinate', () => {
+	it.each([
+		['N42.3601', 'latitude', 42.3601],
+		['S33.8688', 'latitude', -33.8688],
+		['w71.0589', 'longitude', -71.0589],
+		[' E174.7762 ', 'longitude', 174.7762],
+		['S0', 'latitude', 0],
+		['N.5', 'latitude', 0.5]
+	] as const)('reads %s as a %s of %d', (value, axis, expected) => {
+		expect(parseGedcomCoordinate(value, axis)).toBe(expected);
+	});
+
+	it.each([
+		[undefined, 'latitude'],
+		[null, 'longitude'],
+		['', 'latitude'],
+		['E42', 'latitude'],
+		['N71', 'longitude'],
+		['N90.5', 'latitude'],
+		['W180.1', 'longitude'],
+		['42.36', 'latitude'],
+		['N4e1', 'latitude']
+	] as const)('leaves %s off the map as a %s', (value, axis) => {
+		expect(parseGedcomCoordinate(value, axis)).toBeUndefined();
 	});
 });
