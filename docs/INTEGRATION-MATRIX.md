@@ -62,7 +62,7 @@ New entity types (Person, Family, Source, Citation, Media, Repository) require i
 | # | Requirement | Why | Verify |
 |---|-------------|-----|--------|
 | 9 | `CreateX`, `UpdateX`, `DeleteX` handlers | CQRS write side | Handler tests |
-| 10 | Use `execute()` helper for persistence | Consistent transaction handling | Code review |
+| 10 | Use `execute()` for persistence, or `executeStreams()` with every write in one call when the command writes several streams | One transaction per command ([ADR-014](./adr/014-multi-stream-append.md)) | Code review |
 
 #### Projection Layer (2 items)
 
