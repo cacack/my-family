@@ -110,6 +110,8 @@ describe('isBranchScopedRequest', () => {
 		['POST', `/persons/${PERSON_ID}/names`],
 		['PUT', `/persons/${PERSON_ID}/names/${NAME_ID}`],
 		['DELETE', `/persons/${PERSON_ID}/names/${NAME_ID}`],
+		['GET', `/persons/${PERSON_ID}/life-events`],
+		['GET', `/families/${FAMILY_ID}/life-events`],
 		['POST', '/families'],
 		['GET', `/families/${FAMILY_ID}`],
 		['PUT', `/families/${FAMILY_ID}`],
@@ -358,6 +360,16 @@ describe('branch scope threading', () => {
 		expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
 			`/api/v1/search?q=Ada&limit=10&branch=${BRANCH_ID}`,
 			`/api/v1/families?limit=20&branch=${BRANCH_ID}`
+		]);
+	});
+
+	it('scopes the person and family life event lists (#1620)', async () => {
+		setClientBranch(BRANCH_ID);
+		await api.getPersonLifeEvents(PERSON_ID);
+		await api.getFamilyLifeEvents(FAMILY_ID);
+		expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+			`/api/v1/persons/${PERSON_ID}/life-events?branch=${BRANCH_ID}`,
+			`/api/v1/families/${FAMILY_ID}/life-events?branch=${BRANCH_ID}`
 		]);
 	});
 
