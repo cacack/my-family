@@ -2,6 +2,11 @@ name: Dependabot Auto-Merge
 
 on: pull_request_target
 
+# pull_request_target runs with this repo's secrets even for fork PRs, so the
+# called workflow must stay inert for them. At the pinned SHA it never checks
+# out PR code (it reads only Dependabot metadata via the API) and its one job
+# runs only when the PR author is dependabot[bot]; any other PR, fork or not,
+# skips it. Re-check both when bumping the pin.
 # The logic lives in cacack/workflows so a fix lands once for every repo that
 # calls it, instead of being copy-pasted and drifting. Pinned to a commit SHA
 # like every other action here, so changes there are opt-in and Dependabot

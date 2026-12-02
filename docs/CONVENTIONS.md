@@ -342,7 +342,7 @@ A citation, evidence analysis, evidence conflict or proof summary names which in
 ### CI Behaviour
 
 - A new push to a PR branch cancels that PR's in-progress CI and CodeQL runs. Every other run (pushes to `main`, merge queue, schedule) has its own concurrency group, so it is never queued behind or cancelled by another run.
-- The auto-rebase workflow rebases open PRs onto `main` after every merge, restarting their CI. Add the `no-auto-rebase` label to a PR to skip it (Dependabot PRs, labelled `dependencies`, are skipped too).
+- The auto-rebase workflow rebases open PRs onto `main` after every merge, restarting their CI. Add the `no-auto-rebase` label to a PR to skip it (Dependabot PRs, labelled `dependencies`, and PRs from forks are skipped too).
 
 ### PR Checklist
 
