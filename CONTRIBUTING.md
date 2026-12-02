@@ -167,15 +167,16 @@ how it was tested.
 The `main` ruleset requires these status checks to pass:
 
 - **CI Success**: passes only when every job it depends on in `.github/workflows/ci.yml` passes:
-  backend tests and coverage thresholds, Go integration, release SQLite build, lint, frontend,
-  E2E, security, integration, Docker smoke test and dependency review.
+  PR title check, backend tests and coverage thresholds, Go integration, release SQLite build,
+  lint, frontend, E2E, security, integration, Docker smoke test and dependency review.
 - **security**: the security scans in `ci.yml` (govulncheck, npm audit, gosec, gitleaks, Trivy);
   it is also part of CI Success.
+- **codecov/patch**: at least 65% of the changed lines under `internal/` are covered (75% target,
+  10-point threshold; see `codecov.yml`).
 - **GitGuardian Security Checks**: secret scanning.
 
-Every review thread must also be resolved. The PR Title Check, Codecov and CodeQL report on the PR
-but do not block a merge ([#1959](https://github.com/cacack/my-family/issues/1959) tracks making
-patch coverage and the PR title blocking). Update this list when the ruleset changes.
+Every review thread must also be resolved. Codecov project coverage and CodeQL report on the PR
+but do not block a merge. Update this list when the ruleset changes.
 
 ### 5. Answer the Acceptance Criteria
 

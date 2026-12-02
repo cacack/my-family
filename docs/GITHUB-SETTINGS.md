@@ -4,7 +4,9 @@ Manual configuration required for repository settings to enable semi-linear hist
 
 ## Branch Protection Rules (main branch)
 
-- [ ] **Require status checks**: Enable only "CI Success" check (not individual job names)
+- [ ] **Require status checks**: "CI Success" for CI jobs (not individual job names), plus
+  "codecov/patch", "security" and "GitGuardian Security Checks" (the full list is in
+  CONTRIBUTING.md, "Checks that block a merge")
   - Location: Settings → Branches → Branch protection rules → main → Require status checks to pass before merging
   - Check: "Require status checks to pass before merging"
   - Select: "CI Success" (from the list of available checks)

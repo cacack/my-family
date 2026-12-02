@@ -793,7 +793,7 @@ jobs:
   ci-success:
     name: CI Success
     runs-on: ubuntu-latest
-    needs: [backend, go-integration, release-sqlite, lint, frontend, e2e, security, integration, docker-smoke-test, dependency-review]
+    needs: [pr-title, backend, go-integration, release-sqlite, lint, frontend, e2e, security, integration, docker-smoke-test, dependency-review]
     if: always()
     steps:
       - name: Harden Runner
