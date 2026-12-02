@@ -2181,7 +2181,7 @@ func hasImportedSubstructure(ga *gedcom.Attribute) bool {
 		ga.PlaceName() != "" ||
 		len(ga.NoteXRefs) > 0 || len(ga.InlineNotes) > 0 ||
 		slices.ContainsFunc(ga.SourceCitations, func(c *gedcom.SourceCitation) bool { return c != nil && c.SourceXRef != "" }) ||
-		len(ga.Media) > 0
+		len(importedMediaLinks(ga.Media)) > 0
 }
 
 // extractAssociationsFromIndividual extracts all ASSO records from an individual.

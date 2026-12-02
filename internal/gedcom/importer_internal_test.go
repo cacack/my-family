@@ -93,6 +93,7 @@ func TestImportedAttributeFactType_AttributeWithoutValue(t *testing.T) {
 		{"nothing beneath it", &gedcom.Attribute{Type: gedcom.AttributeFact}, false},
 		{"only an age, not imported", &gedcom.Attribute{Type: gedcom.AttributeFact, Age: "42y"}, false},
 		{"citation without a source", &gedcom.Attribute{Type: gedcom.AttributeFact, SourceCitations: []*gedcom.SourceCitation{nil, {Page: "p. 1"}}}, false},
+		{"media link without a pointer or file", &gedcom.Attribute{Type: gedcom.AttributeFact, Media: []*gedcom.MediaLink{nil, {}}}, false},
 		{"empty place", &gedcom.Attribute{Type: gedcom.AttributeFact, PlaceDetail: &gedcom.PlaceDetail{}}, false},
 		{"type", &gedcom.Attribute{Type: gedcom.AttributeFact, TypeDetail: "Origin"}, true},
 		{"date", &gedcom.Attribute{Type: gedcom.AttributeOccupation, Date: "1850"}, true},
