@@ -58,8 +58,11 @@ type Person struct {
 	Private        bool   `json:"private,omitempty"` // restriction marks the person private (ADR-008 §2)
 	// Redacted marks the placeholder shown instead of a protected person
 	// (ADR-008 §3).
-	Redacted bool  `json:"redacted,omitempty"`
-	Version  int64 `json:"version"`
+	Redacted bool `json:"redacted,omitempty"`
+	// ReferenceNumbers and UIDs are the record's GEDCOM REFNs and UIDs (#1856).
+	ReferenceNumbers []domain.ReferenceNumber `json:"reference_numbers,omitempty"`
+	UIDs             []string                 `json:"uids,omitempty"`
+	Version          int64                    `json:"version"`
 }
 
 // PersonName represents a name variant for a person in query results.
@@ -371,6 +374,7 @@ func convertReadModelToPerson(rm repository.PersonReadModel, cutoff time.Time) P
 	if rm.BrickWallResolvedAt != nil {
 		p.BrickWallResolvedAt = rm.BrickWallResolvedAt
 	}
+	p.ReferenceNumbers, p.UIDs = rm.ReferenceNumbers, rm.UIDs
 	p.Living = rm.LivingFacts().IsLiving(cutoff)
 	p.LivingOverride = string(rm.LivingOverride)
 	p.Private = rm.Restriction.IsPrivate()

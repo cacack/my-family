@@ -4696,6 +4696,7 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	}
 
 	resp.ExternalIds = convertExternalIDsToLinks(pd.ExternalIDs)
+	resp.ReferenceNumbers, resp.Uids = convertRecordIdentifiers(pd.ReferenceNumbers, pd.UIDs)
 
 	return resp
 }
@@ -4720,6 +4721,26 @@ func convertExternalIDsToLinks(externalIDs []domain.ExternalIdentifier) *[]Exter
 		links[i] = link
 	}
 	return &links
+}
+
+// convertRecordIdentifiers converts a record's REFNs and UIDs (#1856) for a
+// response, each nil when the record has none.
+func convertRecordIdentifiers(refns []domain.ReferenceNumber, uids []string) (*[]ReferenceNumber, *[]string) {
+	var refs *[]ReferenceNumber
+	if len(refns) > 0 {
+		out := make([]ReferenceNumber, len(refns))
+		for i, r := range refns {
+			out[i] = ReferenceNumber{Value: r.Value}
+			if r.Type != "" {
+				out[i].Type = &r.Type
+			}
+		}
+		refs = &out
+	}
+	if len(uids) == 0 {
+		return refs, nil
+	}
+	return refs, &uids
 }
 
 // optionalNameType returns nil for an untyped name, so name_type is omitted
@@ -4881,6 +4902,7 @@ func convertQueryFamilyDetailToGenerated(fd query.FamilyDetail) FamilyDetail {
 	}
 
 	resp.ExternalIds = convertExternalIDsToLinks(fd.ExternalIDs)
+	resp.ReferenceNumbers, resp.Uids = convertRecordIdentifiers(fd.ReferenceNumbers, fd.UIDs)
 
 	return resp
 }

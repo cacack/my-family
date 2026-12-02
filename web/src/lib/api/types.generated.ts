@@ -4678,6 +4678,20 @@ export interface components {
             family_as_child?: components["schemas"]["FamilySummary"];
             /** @description GEDCOM 7.0 external identifiers (EXID) with resolved display label and link. Read-only: populated from GEDCOM import; there is no direct-write endpoint. */
             external_ids?: components["schemas"]["ExternalLink"][];
+            /** @description The record's GEDCOM user reference numbers (REFN), in file order. Read-only: populated from GEDCOM import and written back on export. */
+            reference_numbers?: components["schemas"]["ReferenceNumber"][];
+            /** @description The record's GEDCOM unique identifiers (UID), in file order. Read-only: populated from GEDCOM import and written back on export. */
+            uids?: string[];
+        };
+        /** @description A user reference number (GEDCOM REFN) the record was given by the program or researcher that made the file. */
+        ReferenceNumber: {
+            /** @example 12345 */
+            value: string;
+            /**
+             * @description The free-text kind of number (the REFN's TYPE), when the file gives one.
+             * @example Record number
+             */
+            type?: string;
         };
         /** @description A GEDCOM 7.0 external identifier (EXID) with a resolved display label and, for recognized systems, a browsable URL. */
         ExternalLink: {
@@ -4823,6 +4837,10 @@ export interface components {
             children?: components["schemas"]["FamilyChild"][];
             /** @description GEDCOM 7.0 external identifiers (EXID) with resolved display label and link. Read-only: populated from GEDCOM import; there is no direct-write endpoint. */
             external_ids?: components["schemas"]["ExternalLink"][];
+            /** @description The record's GEDCOM user reference numbers (REFN), in file order. Read-only: populated from GEDCOM import and written back on export. */
+            reference_numbers?: components["schemas"]["ReferenceNumber"][];
+            /** @description The record's GEDCOM unique identifiers (UID), in file order. Read-only: populated from GEDCOM import and written back on export. */
+            uids?: string[];
         };
         FamilySummary: {
             /** Format: uuid */

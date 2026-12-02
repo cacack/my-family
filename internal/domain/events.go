@@ -65,6 +65,9 @@ type PersonCreated struct {
 	BirthPlaceOrigin *CoordinateOrigin    `json:"birth_place_origin,omitempty"`
 	DeathPlaceOrigin *CoordinateOrigin    `json:"death_place_origin,omitempty"`
 	ExternalIDs      []ExternalIdentifier `json:"external_ids,omitempty"`
+	// The record's REFNs and UIDs come from GEDCOM import (#1856).
+	ReferenceNumbers []ReferenceNumber `json:"reference_numbers,omitempty"`
+	UIDs             []string          `json:"uids,omitempty"`
 	// Notes under the BIRT and DEAT events come from GEDCOM import (#1250).
 	BirthNotes string `json:"birth_notes,omitempty"`
 	DeathNotes string `json:"death_notes,omitempty"`
@@ -155,6 +158,9 @@ type FamilyCreated struct {
 	GedcomXref       string       `json:"gedcom_xref,omitempty"`
 	// ExternalIDs are GEDCOM 7.0 EXIDs set at import (#1225).
 	ExternalIDs []ExternalIdentifier `json:"external_ids,omitempty"`
+	// The record's REFNs and UIDs come from GEDCOM import (#1856).
+	ReferenceNumbers []ReferenceNumber `json:"reference_numbers,omitempty"`
+	UIDs             []string          `json:"uids,omitempty"`
 	// Marriage place coordinates come from GEDCOM import (#1265) or a create
 	// (#1604); a FamilyUpdated changes them under the same keys.
 	MarriagePlaceLat  *string `json:"marriage_place_lat,omitempty"`

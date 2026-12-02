@@ -150,6 +150,8 @@ func redactFamily(f repository.FamilyReadModel, vis map[uuid.UUID]repository.Vis
 		f.MarriageDateRaw, f.MarriageDateSort = "", nil
 		f.MarriagePlace, f.MarriagePlaceLat, f.MarriagePlaceLong, f.MarriagePlaceOrigin = "", nil, nil, nil
 		f.MarriageNotes, f.MarriageTypeDetail, f.Notes = "", "", ""
+		// Its REFNs and UIDs are hidden like its external IDs (#1856).
+		f.ReferenceNumbers, f.UIDs = nil, nil
 	}
 	return f, protected
 }
