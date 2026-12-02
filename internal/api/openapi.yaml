@@ -9064,6 +9064,16 @@ components:
             /persons and GET /persons/{id} when death_place names a place.
         notes:
           type: string
+        birth_notes:
+          type: string
+          description: >-
+            Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted
+            when there are none.
+        death_notes:
+          type: string
+          description: >-
+            Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted
+            when there are none.
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
         brick_wall_note:
@@ -9268,6 +9278,14 @@ components:
         notes:
           nullable: true
           type: string
+        birth_notes:
+          nullable: true
+          type: string
+          description: Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs.
+        death_notes:
+          nullable: true
+          type: string
+          description: Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs.
         research_status:
           allOf:
             - $ref: '#/components/schemas/ResearchStatus'

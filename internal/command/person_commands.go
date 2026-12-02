@@ -205,6 +205,8 @@ type UpdatePersonInput struct {
 	DeathDate      Patch[string]
 	DeathPlace     Patch[string]
 	Notes          Patch[string]
+	BirthNotes     Patch[string] // the NOTEs on the birth; a clear empties them (#1718)
+	DeathNotes     Patch[string] // the NOTEs on the death; a clear empties them (#1718)
 	ResearchStatus Patch[string]
 	LivingOverride Patch[string] // auto (or a clear), living or deceased
 	Private        *bool         // marks or unmarks the person private
@@ -286,6 +288,9 @@ func (h *Handler) UpdatePerson(ctx context.Context, input UpdatePersonInput) (*U
 		return nil, err
 	}
 	recordChange(changes, "notes", input.Notes, &testPerson.Notes)
+	birthNotes, deathNotes := current.BirthNotes, current.DeathNotes
+	recordChange(changes, "birth_notes", input.BirthNotes, &birthNotes)
+	recordChange(changes, "death_notes", input.DeathNotes, &deathNotes)
 	// A clear leaves the status unset (""), recorded as nil: an empty string
 	// in a stored event has always meant "unknown" (ParseResearchStatus).
 	if input.ResearchStatus.Cleared() {

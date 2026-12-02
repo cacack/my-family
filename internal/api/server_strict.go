@@ -2805,6 +2805,8 @@ func (ss *StrictServer) UpdatePerson(ctx context.Context, request UpdatePersonRe
 		Origin:    coordinateOriginFromGenerated(request.Body.DeathPlaceCoordinatesOrigin),
 	}
 	input.Notes = patchOf(request.Body.Notes)
+	input.BirthNotes = patchOf(request.Body.BirthNotes)
+	input.DeathNotes = patchOf(request.Body.DeathNotes)
 	input.ResearchStatus = patchString(request.Body.ResearchStatus)
 	input.LivingOverride = patchString(request.Body.LivingOverride)
 	input.Private = request.Body.Private
@@ -4875,6 +4877,8 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	if p.Notes != nil {
 		resp.Notes = p.Notes
 	}
+	resp.BirthNotes = p.BirthNotes
+	resp.DeathNotes = p.DeathNotes
 	if p.ResearchStatus != nil {
 		rs := ResearchStatus(*p.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -4931,6 +4935,8 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	if pd.Notes != nil {
 		resp.Notes = pd.Notes
 	}
+	resp.BirthNotes = pd.BirthNotes
+	resp.DeathNotes = pd.DeathNotes
 	if pd.ResearchStatus != nil {
 		rs := ResearchStatus(*pd.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -7113,6 +7119,8 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 	if rm.Notes != "" {
 		resp.Notes = &rm.Notes
 	}
+	resp.BirthNotes = nonEmptyString(&rm.BirthNotes)
+	resp.DeathNotes = nonEmptyString(&rm.DeathNotes)
 	if rm.ResearchStatus != "" {
 		rs := ResearchStatus(rm.ResearchStatus)
 		resp.ResearchStatus = &rs

@@ -170,6 +170,39 @@ describe('Person detail brick-wall controls', () => {
 	});
 });
 
+describe('Person detail birth and death notes (#1718)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+	});
+
+	/** The Birth or Death section's fields, as "label: value" lines. */
+	async function sectionFields(title: string) {
+		const section = (await screen.findByRole('heading', { name: title, level: 2 })).closest('section')!;
+		return Array.from(section.querySelectorAll('dt')).map(
+			(dt) => `${dt.textContent?.trim()}: ${dt.nextElementSibling?.textContent?.trim()}`
+		);
+	}
+
+	it('shows the notes in the Birth and Death sections', async () => {
+		getPerson.mockResolvedValue(
+			person({ birth_notes: 'No baptism found.\nAge 13 in 1851.', death_notes: 'Drowned' })
+		);
+		render(Page);
+
+		expect(await sectionFields('Birth')).toContain('Notes: No baptism found.\nAge 13 in 1851.');
+		expect(await sectionFields('Death')).toContain('Notes: Drowned');
+	});
+
+	it('leaves out the Notes row when there are none', async () => {
+		getPerson.mockResolvedValue(person({ death_notes: 'Drowned' }));
+		render(Page);
+
+		expect((await sectionFields('Birth')).some((field) => field.startsWith('Notes:'))).toBe(false);
+		expect(await sectionFields('Death')).toContain('Notes: Drowned');
+	});
+});
+
 describe('Person detail badge counts (#823)', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -437,6 +470,19 @@ describe('Person detail edit form', () => {
 		const body = await save();
 
 		expect(body).toMatchObject({ birth_place: '', notes: '', given_name: 'Ada', surname: 'Lovelace' });
+	});
+
+	it('edits the birth and death notes, sending a cleared one as an empty string (#1718)', async () => {
+		getPerson.mockResolvedValue(person({ birth_notes: 'No baptism found.', death_notes: 'Drowned' }));
+		await openEdit();
+
+		expect((screen.getByLabelText('Birth Notes') as HTMLTextAreaElement).value).toBe('No baptism found.');
+		expect((screen.getByLabelText('Death Notes') as HTMLTextAreaElement).value).toBe('Drowned');
+		await fireEvent.input(screen.getByLabelText('Birth Notes'), { target: { value: 'Born at sea' } });
+		await fireEvent.input(screen.getByLabelText('Death Notes'), { target: { value: '' } });
+		const body = await save();
+
+		expect(body).toMatchObject({ birth_notes: 'Born at sea', death_notes: '' });
 	});
 
 	/** The latitude and longitude inputs under a place (#1033). */
