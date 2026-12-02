@@ -9059,6 +9059,34 @@ components:
                 Read-only: populated from GEDCOM import; there is no direct-write endpoint.
               items:
                 $ref: '#/components/schemas/ExternalLink'
+            reference_numbers:
+              type: array
+              description: >-
+                The record's GEDCOM user reference numbers (REFN), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                $ref: '#/components/schemas/ReferenceNumber'
+            uids:
+              type: array
+              description: >-
+                The record's GEDCOM unique identifiers (UID), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                type: string
+                example: bbcc0025-34cb-4542-8cfb-45ba201c9c2c
+
+    ReferenceNumber:
+      type: object
+      required: [value]
+      description: A user reference number (GEDCOM REFN) the record was given by the program or researcher that made the file.
+      properties:
+        value:
+          type: string
+          example: "12345"
+        type:
+          type: string
+          description: The free-text kind of number (the REFN's TYPE), when the file gives one.
+          example: Record number
 
     ExternalLink:
       type: object
@@ -9364,6 +9392,21 @@ components:
                 Read-only: populated from GEDCOM import; there is no direct-write endpoint.
               items:
                 $ref: '#/components/schemas/ExternalLink'
+            reference_numbers:
+              type: array
+              description: >-
+                The record's GEDCOM user reference numbers (REFN), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                $ref: '#/components/schemas/ReferenceNumber'
+            uids:
+              type: array
+              description: >-
+                The record's GEDCOM unique identifiers (UID), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                type: string
+                example: bbcc0025-34cb-4542-8cfb-45ba201c9c2c
 
     FamilySummary:
       type: object

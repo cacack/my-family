@@ -4512,9 +4512,15 @@ type FamilyDetail struct {
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
+	// ReferenceNumbers The record's GEDCOM user reference numbers (REFN), in file order. Read-only: populated from GEDCOM import and written back on export.
+	ReferenceNumbers *[]ReferenceNumber `json:"reference_numbers,omitempty"`
+
 	// RelationshipType Relationship between a family's partners
 	RelationshipType *RelationType `json:"relationship_type,omitempty"`
-	Version          int64         `json:"version"`
+
+	// Uids The record's GEDCOM unique identifiers (UID), in file order. Read-only: populated from GEDCOM import and written back on export.
+	Uids    *[]string `json:"uids,omitempty"`
+	Version int64     `json:"version"`
 }
 
 // FamilyGroupSheet Traditional family group sheet showing parents, children, and key events
@@ -6037,11 +6043,17 @@ type PersonDetail struct {
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3): only its ID, sex and the given name "Living" are real, and it has nothing more to show. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
 
+	// ReferenceNumbers The record's GEDCOM user reference numbers (REFN), in file order. Read-only: populated from GEDCOM import and written back on export.
+	ReferenceNumbers *[]ReferenceNumber `json:"reference_numbers,omitempty"`
+
 	// ResearchStatus Confidence level of genealogical data per GPS standards
 	//
 	// Example: probable
 	ResearchStatus *ResearchStatus `json:"research_status,omitempty"`
 	Surname        string          `json:"surname"`
+
+	// Uids The record's GEDCOM unique identifiers (UID), in file order. Read-only: populated from GEDCOM import and written back on export.
+	Uids *[]string `json:"uids,omitempty"`
 
 	// Version Optimistic locking version
 	Version int64 `json:"version"`
@@ -6564,6 +6576,17 @@ type QualityReportIssue struct {
 
 	// Count Number of occurrences of this issue
 	Count int `json:"count"`
+}
+
+// ReferenceNumber A user reference number (GEDCOM REFN) the record was given by the program or researcher that made the file.
+type ReferenceNumber struct {
+	// Type The free-text kind of number (the REFN's TYPE), when the file gives one.
+	//
+	// Example: Record number
+	Type *string `json:"type,omitempty"`
+
+	// Value Example: 12345
+	Value string `json:"value"`
 }
 
 // RelationType Relationship between a family's partners

@@ -45,8 +45,11 @@ type Family struct {
 	// Partner1Marks and Partner2Marks are the partners' privacy marks.
 	Partner1Marks PersonMarks `json:"partner1_marks"`
 	Partner2Marks PersonMarks `json:"partner2_marks"`
-	ChildCount    int         `json:"child_count"`
-	Version       int64       `json:"version"`
+	// ReferenceNumbers and UIDs are the record's GEDCOM REFNs and UIDs (#1856).
+	ReferenceNumbers []domain.ReferenceNumber `json:"reference_numbers,omitempty"`
+	UIDs             []string                 `json:"uids,omitempty"`
+	ChildCount       int                      `json:"child_count"`
+	Version          int64                    `json:"version"`
 }
 
 // FamilyDetail includes children information.
@@ -280,6 +283,7 @@ func convertReadModelToFamily(rm repository.FamilyReadModel) Family {
 		Private:    rm.Restriction.IsPrivate(),
 		Version:    rm.Version,
 	}
+	f.ReferenceNumbers, f.UIDs = rm.ReferenceNumbers, rm.UIDs
 
 	if rm.Partner1GivenName != "" {
 		v := rm.Partner1GivenName
