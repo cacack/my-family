@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"slices"
 	"sort"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -176,7 +175,8 @@ func pointedNotes(notes, sep string, byXref map[string][]uuid.UUID) []uuid.UUID 
 		return nil
 	}
 	ids := slices.Clone(byXref[notes])
-	for _, part := range strings.Split(notes, sep) {
+	parts, _ := splitParts(notes, sep)
+	for _, part := range parts {
 		if part != notes {
 			ids = append(ids, byXref[part]...)
 		}

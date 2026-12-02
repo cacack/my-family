@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/gedcom"
 )
 
@@ -86,7 +87,7 @@ func TestFamilyNotes_FollowRenamedNoteXref(t *testing.T) {
 	if len(notes) != 1 || notes[0].GedcomXref == "@N1@" {
 		t.Fatalf("notes = %+v, want the one note renamed", notes)
 	}
-	want := notes[0].GedcomXref + "\n\nLived on the family farm\nuntil 1890."
+	want := notes[0].GedcomXref + domain.NoteSeparator + "Lived on the family farm\nuntil 1890."
 	if len(families) != 1 || families[0].Notes != want {
 		t.Errorf("families = %+v, want Notes %q", families, want)
 	}

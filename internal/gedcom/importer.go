@@ -19,8 +19,13 @@ import (
 	"github.com/cacack/my-family/internal/domain"
 )
 
-// noteJoin separates a record's several NOTE values in its single Notes field.
-const noteJoin = "\n\n"
+// noteJoin separates a record's several NOTE values in its single Notes
+// field, so each stays a note of its own (#1859).
+const noteJoin = domain.NoteSeparator
+
+// mediaTextJoin separates the paragraphs of a media item's description,
+// which is plain text shown as it is.
+const mediaTextJoin = "\n\n"
 
 // associationNoteJoin separates an association's NOTE values in its single
 // Notes field.
@@ -1387,13 +1392,18 @@ func eventNotes(event *gedcom.Event) string {
 
 // joinNotes joins the non-empty notes with noteJoin.
 func joinNotes(notes ...string) string {
-	kept := make([]string, 0, len(notes))
-	for _, n := range notes {
-		if n != "" {
-			kept = append(kept, n)
+	return joinNonEmpty(noteJoin, notes...)
+}
+
+// joinNonEmpty joins the non-empty parts with sep.
+func joinNonEmpty(sep string, parts ...string) string {
+	kept := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
 		}
 	}
-	return strings.Join(kept, noteJoin)
+	return strings.Join(kept, sep)
 }
 
 // parseSource converts a GEDCOM source record to SourceData.
@@ -2782,7 +2792,7 @@ func recordMediaLinks(rec *gedcom.Record) []*gedcom.MediaLink {
 	return nil
 }
 
-// mediaNotes joins the notes of an OBJE record or link with noteJoin: the
+// mediaNotes joins the notes of an OBJE record or link with mediaTextJoin: the
 // text of each shared note it points to, then its inline text (#1756). A
 // media description is plain text, so a pointer is replaced by its note's
 // text. A pointer to no note record in the file, or to a private note (whose
@@ -2807,7 +2817,7 @@ func mediaNotes(where string, pointers, inline []string, noteTexts map[string]No
 			notes = append(notes, note.Text)
 		}
 	}
-	return joinNotes(append(notes, inline...)...)
+	return joinNonEmpty(mediaTextJoin, append(notes, inline...)...)
 }
 
 // OwnerText returns the title and description of owner's item: the link's
@@ -2820,9 +2830,9 @@ func (m MediaData) OwnerText(owner MediaOwner) (title, description string, short
 	if owner.Title != "" {
 		title = owner.Title
 	}
-	description = joinNotes(m.Description, owner.NoteText)
+	description = joinNonEmpty(mediaTextJoin, m.Description, owner.NoteText)
 	if runes := []rune(title); len(runes) > domain.MaxMediaTitleLength {
-		description = joinNotes(title, description)
+		description = joinNonEmpty(mediaTextJoin, title, description)
 		title = string(runes[:domain.MaxMediaTitleLength-1]) + "…"
 		shortened = true
 	}

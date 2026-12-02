@@ -1085,7 +1085,7 @@ func toGedcomSource(s repository.SourceReadModel, repoIDToXref map[uuid.UUID]str
 	}
 
 	// Notes - encoder handles CONT/CONC automatically for multiline text
-	src.NoteXRefs, src.InlineNotes = splitNotes(s.Notes, noteJoin)
+	src.NoteXRefs, src.InlineNotes = splitNotes(s.Notes)
 	src.Tags = extensionRestrictionTags(s.Restriction)
 
 	return src
@@ -1244,16 +1244,16 @@ func shareMediaText(rec *gedcom.Record, items []linkedMedia) {
 		return
 	}
 	obj := rec.Entity.(*gedcom.MediaObject)
-	shared := strings.Split(items[0].item.Description, noteJoin)
+	shared := strings.Split(items[0].item.Description, mediaTextJoin)
 	for _, it := range items[1:] {
-		own := strings.Split(it.item.Description, noteJoin)
+		own := strings.Split(it.item.Description, mediaTextJoin)
 		n := 0
 		for n < len(shared) && n < len(own) && shared[n] == own[n] {
 			n++
 		}
 		shared = shared[:n]
 	}
-	common := strings.Join(shared, noteJoin)
+	common := strings.Join(shared, mediaTextJoin)
 	obj.InlineNotes = nil
 	if common != "" {
 		obj.InlineNotes = []string{common}
@@ -1262,7 +1262,7 @@ func shareMediaText(rec *gedcom.Record, items []linkedMedia) {
 		if it.item.Title != obj.Files[0].Title {
 			it.link.Title = it.item.Title
 		}
-		rest := strings.TrimPrefix(strings.TrimPrefix(it.item.Description, common), noteJoin)
+		rest := strings.TrimPrefix(strings.TrimPrefix(it.item.Description, common), mediaTextJoin)
 		if rest != "" {
 			it.link.InlineNotes = []string{rest}
 		}
@@ -1411,7 +1411,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 		recordDetailIndex(events, domain.FactPersonBirth) >= 0
 	if hasBirth {
 		birthEvent := &gedcom.Event{Type: gedcom.EventBirth, EventTypeDetail: p.BirthTypeDetail, Media: placed.take(birthSlot)}
-		birthEvent.NoteXRefs, birthEvent.InlineNotes = splitNotes(p.BirthNotes, noteJoin)
+		birthEvent.NoteXRefs, birthEvent.InlineNotes = splitNotes(p.BirthNotes)
 		if p.BirthDateRaw != "" {
 			birthEvent.Date = p.BirthDateRaw
 		}
@@ -1419,17 +1419,17 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 		// Citations for birth
 		birthEvent.SourceCitations = toGedcomSourceCitations(fieldCitations(birthCitations, events), sourceXrefs, citationAPIDs, placed)
 		merged, rest := mergeableBirthEvents(events)
-		notes := p.BirthNotes
 		for _, e := range merged {
 			// Written into this BIRT, not as a "1 BIRT Y" that re-import
 			// would drop beside it (#1714).
 			detail := toGedcomEvent(e, true, sourceXrefs, citationAPIDs, placed, readStore, ctx)
-			notes = joinNotes(notes, e.Notes, e.Description)
+			xrefs, inline := splitNotes(e.Notes)
+			birthEvent.NoteXRefs = append(birthEvent.NoteXRefs, xrefs...)
+			birthEvent.InlineNotes = appendNote(append(birthEvent.InlineNotes, inline...), e.Description)
 			birthEvent.SourceCitations = append(birthEvent.SourceCitations, detail.SourceCitations...)
 			birthEvent.Media = append(birthEvent.Media, detail.Media...)
 		}
 		if len(merged) > 0 {
-			birthEvent.NoteXRefs, birthEvent.InlineNotes = splitNotes(notes, noteJoin)
 			events = rest
 		}
 		events = writeRecordDetail(birthEvent, events, domain.FactPersonBirth, sourceXrefs, citationAPIDs, placed, readStore, ctx)
@@ -1443,7 +1443,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 	hasDeath := hasDeathField(p) || namesRecord(deathCitations, p.ID)
 	if hasDeath {
 		deathEvent := &gedcom.Event{Type: gedcom.EventDeath, EventTypeDetail: p.DeathTypeDetail, Media: placed.take(deathSlot)}
-		deathEvent.NoteXRefs, deathEvent.InlineNotes = splitNotes(p.DeathNotes, noteJoin)
+		deathEvent.NoteXRefs, deathEvent.InlineNotes = splitNotes(p.DeathNotes)
 		if p.DeathDateRaw != "" {
 			deathEvent.Date = p.DeathDateRaw
 		}
@@ -1469,7 +1469,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 			// GEDCOM has no slot for a named event's descriptor, so it is
 			// written as the DEAT's last NOTE, as toGedcomEvent does (#1707);
 			// re-import reads it into the death notes, moving field once.
-			deathEvent.NoteXRefs, deathEvent.InlineNotes = splitNotes(joinNotes(p.DeathNotes, description), noteJoin)
+			deathEvent.InlineNotes = appendNote(deathEvent.InlineNotes, description)
 			events = rest
 		}
 		indi.Events = append(indi.Events, deathEvent)
@@ -1492,7 +1492,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 	}
 
 	// Notes - encoder handles CONT/CONC automatically for multiline text
-	indi.NoteXRefs, indi.InlineNotes = splitNotes(p.Notes, noteJoin)
+	indi.NoteXRefs, indi.InlineNotes = splitNotes(p.Notes)
 
 	// Associations (godparents, witnesses, etc.)
 	for _, assoc := range associations {
@@ -1523,7 +1523,7 @@ func toGedcomAssociation(a repository.AssociationReadModel, personXrefs map[uuid
 		assoc.Phrase = a.Phrase
 	}
 
-	assoc.NoteXRefs, assoc.InlineNotes = splitNotes(a.Notes, associationNoteJoin)
+	assoc.NoteXRefs, assoc.InlineNotes = splitAssociationNotes(a.Notes)
 
 	return assoc
 }
@@ -1574,7 +1574,7 @@ func toGedcomPersonalName(nm repository.PersonNameReadModel) *gedcom.PersonalNam
 		pn.Nickname = nm.Nickname
 	}
 
-	pn.NoteXRefs, pn.InlineNotes = splitNotes(nm.Notes, noteJoin)
+	pn.NoteXRefs, pn.InlineNotes = splitNotes(nm.Notes)
 
 	return pn
 }
@@ -1671,7 +1671,7 @@ func toGedcomSourceCitations(citations []repository.CitationReadModel, sourceXre
 
 		// The analysis is the citation's NOTEs; its pointers are remapped by
 		// remapCitations once the record is built (#1853).
-		citation.NoteXRefs, citation.InlineNotes = splitNotes(cit.Analysis, noteJoin)
+		citation.NoteXRefs, citation.InlineNotes = splitNotes(cit.Analysis)
 
 		citation.AncestryAPID = citationAPIDs[cit.ID]
 		citation.Media = placed.take(mediaSlot{ownerID: cit.FactOwnerID, citationID: cit.ID})
@@ -1897,15 +1897,15 @@ func toGedcomEvent(event repository.EventReadModel, fieldOwnsUnlinked bool, sour
 
 	// Only a generic EVEN carries a descriptor on its own line; a named event
 	// tag's payload is the [Y|<NULL>] flag (#1276), so GEDCOM has no slot for
-	// a named event's description. It is appended to the event's notes and
-	// written as (the end of) its trailing inline NOTE (#1283). Re-import
+	// a named event's description. It is written as the event's last inline
+	// NOTE (#1283, #1859). Re-import
 	// reads that NOTE into notes, not description, and the next export writes
 	// the same NOTE, so the text moves field once and is never duplicated.
-	notes := event.Notes
+	ge.NoteXRefs, ge.InlineNotes = splitNotes(event.Notes)
 	if ge.Type == gedcom.EventGeneric {
 		ge.Description = event.Description
 	} else {
-		notes = joinNotes(notes, event.Description)
+		ge.InlineNotes = appendNote(ge.InlineNotes, event.Description)
 	}
 	ge.EventTypeDetail = event.TypeDetail
 	// A named event with no date or place is written with the "Y" flag
@@ -1923,7 +1923,6 @@ func toGedcomEvent(event repository.EventReadModel, fieldOwnsUnlinked bool, sour
 		ge.Age = event.Age
 	}
 
-	ge.NoteXRefs, ge.InlineNotes = splitNotes(notes, noteJoin)
 	ge.Media = placed.take(factSlot(event.OwnerID, event.FactType, event.ID))
 
 	// Fetch and add this event's citations: not those of another event of
@@ -2000,7 +1999,7 @@ func toGedcomAttribute(attr repository.AttributeReadModel, sourceXrefs map[uuid.
 
 	ga.PlaceDetail = toGedcomPlace(attr.Place, attr.PlaceLat, attr.PlaceLong)
 
-	ga.NoteXRefs, ga.InlineNotes = splitNotes(attr.Notes, noteJoin)
+	ga.NoteXRefs, ga.InlineNotes = splitNotes(attr.Notes)
 	ga.Media = placed.take(factSlot(attr.PersonID, attr.FactType, attr.ID))
 
 	// The attribute's own citations, as a life event's: not those of another
@@ -2017,7 +2016,7 @@ func toGedcomAttribute(attr repository.AttributeReadModel, sourceXrefs map[uuid.
 // The encoder will automatically convert this to GEDCOM tags, handling CONT/CONC.
 func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[uuid.UUID]string, children []repository.FamilyChildReadModel, marriageCitations []repository.CitationReadModel, events []repository.EventReadModel, ldsOrdinances []repository.LDSOrdinanceReadModel, citationAPIDs map[uuid.UUID]*gedcom.AncestryAPID, placed *placedMedia, readStore repository.ReadModelStore, ctx context.Context) *gedcom.Family {
 	fam := &gedcom.Family{Restriction: string(f.Restriction)}
-	fam.NoteXRefs, fam.InlineNotes = splitNotes(f.Notes, noteJoin)
+	fam.NoteXRefs, fam.InlineNotes = splitNotes(f.Notes)
 
 	// Husband (Partner1)
 	if f.Partner1ID != nil {
@@ -2040,7 +2039,7 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 	hasMarriage := hasMarriageField(f) || namesRecord(marriageCitations, f.ID)
 	if hasMarriage {
 		marriageEvent := &gedcom.Event{Type: gedcom.EventMarriage, EventTypeDetail: f.MarriageTypeDetail, Media: placed.take(marriageSlot)}
-		marriageEvent.NoteXRefs, marriageEvent.InlineNotes = splitNotes(f.MarriageNotes, noteJoin)
+		marriageEvent.NoteXRefs, marriageEvent.InlineNotes = splitNotes(f.MarriageNotes)
 		if f.MarriageDateRaw != "" {
 			marriageEvent.Date = f.MarriageDateRaw
 		}
@@ -2232,7 +2231,7 @@ func (t *pointerTargets) remapNotes(v, sep, owner string) string {
 	if xref, ok := t.resolve(v); ok {
 		return xref
 	}
-	parts := strings.Split(v, sep)
+	parts, sep := splitParts(v, sep)
 	kept := parts[:0]
 	for _, part := range parts {
 		if xref, ok := t.resolve(part); ok {
@@ -2278,7 +2277,7 @@ func renameXrefs(v, sep string, rename func(string) (string, bool)) string {
 	if xref, ok := rename(v); ok {
 		return xref
 	}
-	parts := strings.Split(v, sep)
+	parts, sep := splitParts(v, sep)
 	for i, part := range parts {
 		if xref, ok := rename(part); ok {
 			parts[i] = xref
@@ -2287,35 +2286,68 @@ func renameXrefs(v, sep string, rename func(string) (string, bool)) string {
 	return strings.Join(parts, sep)
 }
 
+// splitParts splits v on sep, the separator v's parts were joined with, and
+// returns the parts and that separator. A Notes value (sep noteJoin) with
+// one note, or written before noteJoin was domain.NoteSeparator, joins its
+// parts with a blank line instead (domain.NoteJoinOf).
+func splitParts(v, sep string) ([]string, string) {
+	if sep == noteJoin {
+		sep = domain.NoteJoinOf(v)
+	}
+	return strings.Split(v, sep), sep
+}
+
 // splitNotes splits a stored Notes value back into the NOTE pointers and the
-// inline note text that GEDCOM models as separate lists (#1201, #1178). The
-// importer joins an entity's NOTE values with sep and keeps pointers
-// verbatim, so each sep-separated part that is a valid pointer is a NOTE
-// pointer. Each run of other parts between pointers, rejoined with sep, is
-// one inline note, so a value with no pointer exports unchanged. The encoder
-// writes every pointer ahead of the inline notes, so text interleaved with
-// pointers keeps its own NOTE but not its place.
-func splitNotes(notes, sep string) (xrefs, inline []string) {
+// inline notes that GEDCOM models as separate lists (#1201, #1178): each of
+// its notes (domain.SplitNotes) that is a valid pointer is a NOTE pointer,
+// and each other one an inline NOTE of its own (#1859). The encoder writes
+// every pointer ahead of the inline notes, so text interleaved with pointers
+// keeps its own NOTE but not its place.
+func splitNotes(notes string) (xrefs, inline []string) {
+	for _, note := range domain.SplitNotes(notes) {
+		if gedcom.IsPointerXRef(note) {
+			xrefs = append(xrefs, note)
+		} else {
+			inline = append(inline, note)
+		}
+	}
+	return xrefs, inline
+}
+
+// splitAssociationNotes splits an association's Notes value, its NOTE
+// values joined with associationNoteJoin, into its NOTE pointers and inline
+// text: each line that is a valid pointer is a NOTE pointer, and each run of
+// other lines between pointers one inline note.
+func splitAssociationNotes(notes string) (xrefs, inline []string) {
 	if notes == "" {
 		return nil, nil
 	}
 	var text []string
 	flush := func() {
 		if len(text) > 0 {
-			inline = append(inline, strings.Join(text, sep))
+			inline = append(inline, strings.Join(text, associationNoteJoin))
 			text = nil
 		}
 	}
-	for _, part := range strings.Split(notes, sep) {
-		if gedcom.IsPointerXRef(part) {
+	for _, line := range strings.Split(notes, associationNoteJoin) {
+		if gedcom.IsPointerXRef(line) {
 			flush()
-			xrefs = append(xrefs, part)
+			xrefs = append(xrefs, line)
 		} else {
-			text = append(text, part)
+			text = append(text, line)
 		}
 	}
 	flush()
 	return xrefs, inline
+}
+
+// appendNote appends text, when it is not empty, to inline as a NOTE of its
+// own.
+func appendNote(inline []string, text string) []string {
+	if text == "" {
+		return inline
+	}
+	return append(inline, text)
 }
 
 // formatGedcomName formats a name in GEDCOM format (Given /Surname/).
@@ -2582,7 +2614,7 @@ func toGedcomRepository(r repository.RepositoryReadModel) *gedcom.Repository {
 	}
 
 	// Notes - encoder handles CONT/CONC automatically for multiline text.
-	repo.NoteXRefs, repo.InlineNotes = splitNotes(r.Notes, noteJoin)
+	repo.NoteXRefs, repo.InlineNotes = splitNotes(r.Notes)
 
 	return repo
 }
