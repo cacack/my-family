@@ -479,6 +479,7 @@ export type SearchResults = Schemas['SearchResults'];
 export type ImportWarning = Schemas['ImportWarning'];
 export type ImportError = Schemas['ImportError'];
 export type ImportResult = Schemas['ImportResult'];
+export type ImportNotKept = Schemas['ImportNotKept'];
 export type ExportEstimate = Schemas['ExportEstimate'];
 export type ExportPreview = Schemas['ExportPreview'];
 export type DataLossItem = Schemas['DataLossItem'];
