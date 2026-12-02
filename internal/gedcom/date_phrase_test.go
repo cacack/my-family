@@ -1,0 +1,89 @@
+package gedcom_test
+
+import (
+	"strings"
+	"testing"
+)
+
+// datePhraseGedcom dates a person's record birth, a life event that is not a
+// birth, death or marriage, and a family's record marriage with a value and a
+// PHRASE, and a record death, a life event and a family event with an empty
+// DATE and a PHRASE, which GEDCOM 7.0 allows (#1851).
+const datePhraseGedcom = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @X_I100@ INDI
+1 NAME John /Example/
+1 BIRT
+2 DATE 1900
+3 PHRASE 02/11/1900
+1 DEAT
+2 DATE
+3 PHRASE after the war
+1 RESI
+2 DATE 1910
+3 PHRASE the year of the flood
+1 OCCU Farmer
+2 DATE
+3 PHRASE in his youth
+1 FAMS @X_F1@
+0 @X_F1@ FAM
+1 HUSB @X_I100@
+1 MARR
+2 DATE 1925
+3 PHRASE about harvest time
+1 ENGA
+2 DATE
+3 PHRASE that spring
+0 TRLR
+`
+
+// TestRoundTrip_DatePhrase checks that a DATE's PHRASE, beside a value or an
+// empty one, is in a 7.0 export under its date, on a person's and a family's
+// record events and on life events, through two round trips (#1851).
+func TestRoundTrip_DatePhrase(t *testing.T) {
+	tests := []struct {
+		marker, event string
+		want          []string // the DATE and PHRASE lines under the event
+	}{
+		{marker: "@X_I100@ INDI", event: "1 BIRT", want: []string{"2 DATE 1900", "3 PHRASE 02/11/1900"}},
+		{marker: "@X_I100@ INDI", event: "1 DEAT", want: []string{"2 DATE", "3 PHRASE after the war"}},
+		{marker: "@X_I100@ INDI", event: "1 RESI", want: []string{"2 DATE 1910", "3 PHRASE the year of the flood"}},
+		{marker: "@X_I100@ INDI", event: "1 OCCU Farmer", want: []string{"2 DATE", "3 PHRASE in his youth"}},
+		{marker: "@X_F1@ FAM", event: "1 MARR", want: []string{"2 DATE 1925", "3 PHRASE about harvest time"}},
+		{marker: "@X_F1@ FAM", event: "1 ENGA", want: []string{"2 DATE", "3 PHRASE that spring"}},
+	}
+	_, first := importAndExport70(t, datePhraseGedcom)
+	_, second := importAndExport70(t, first)
+	for stage, out := range map[string]string{"first export": first, "second export": second} {
+		for _, tt := range tests {
+			block := eventBlock(out, tt.marker, tt.event)
+			if !strings.Contains(strings.Join(block, "\n"), strings.Join(tt.want, "\n")) {
+				t.Errorf("%s: %s %q = %q, want it to hold %q", stage, tt.marker, tt.event, block, tt.want)
+			}
+		}
+	}
+	if second != first {
+		t.Errorf("second export differs from the first:\n%s\nfirst:\n%s", second, first)
+	}
+}
+
+// TestExport_DatePhraseAt551 checks that a 5.5.1 export, which has no PHRASE,
+// writes a phrase that dates an empty DATE as the date phrase "(<phrase>)"
+// and one beside a value as an INT date (#1851).
+func TestExport_DatePhraseAt551(t *testing.T) {
+	out := importAndExport(t, datePhraseGedcom)
+	for _, want := range []string{
+		"1 BIRT\n2 DATE INT 1900 (02/11/1900)\n",
+		"1 DEAT\n2 DATE (after the war)\n",
+		"1 OCCU Farmer\n2 DATE (in his youth)\n",
+		"1 ENGA\n2 DATE (that spring)\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("export lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "PHRASE") {
+		t.Errorf("5.5.1 export has a PHRASE:\n%s", out)
+	}
+}

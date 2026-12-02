@@ -1707,12 +1707,16 @@ func individualEventFactType(t gedcom.EventType) domain.FactType {
 // importedDate returns the DATE value to store for a fact dated value, whose
 // parsed form is parsed. A GEDCOM 7.0 PHRASE beside an exact date becomes the
 // 5.5.1 interpreted date "INT <date> (<phrase>)", which the domain models as
-// domain.DateInt; the exporter writes it back as a value and PHRASE at 7.0
-// (phraseInterpretedDates). Any other value is stored as written.
+// domain.DateInt, and a PHRASE beside an empty DATE becomes the 5.5.1 date
+// phrase "(<phrase>)" (#1851); the exporter writes both back as a value and
+// PHRASE at 7.0 (phraseDates). Any other value is stored as written.
 func importedDate(value string, parsed *gedcom.Date) string {
 	phrase := parsed.PhraseSubstructure(value)
 	if phrase == "" {
 		return value
+	}
+	if strings.TrimSpace(value) == "" {
+		return "(" + phrase + ")"
 	}
 	if gd := domain.ParseGenDate(value); gd.Qualifier != domain.DateExact || gd.Year == nil {
 		return value
@@ -1806,7 +1810,7 @@ func recordEvent(indi *gedcom.Individual, eventType gedcom.EventType) *gedcom.Ev
 // first (#1777), and the bare predicates never count one as bare, so its
 // coordinates are kept.
 func hasDateOrPlace(event *gedcom.Event) bool {
-	if event.Date != "" || event.PlaceName() != "" {
+	if importedDate(event.Date, event.ParsedDate) != "" || event.PlaceName() != "" {
 		return true
 	}
 	c := event.PlaceDetail
