@@ -604,6 +604,8 @@ func (h *Handler) importCitation(ctx context.Context, c gedcom.CitationData, sou
 		InformantType: informantType,
 		EvidenceType:  evidenceType,
 		QuotedText:    c.QuotedText,
+		EntryDate:     c.EntryDate,
+		Analysis:      c.Notes,
 		GedcomXref:    c.GedcomXref,
 		Version:       1,
 	}

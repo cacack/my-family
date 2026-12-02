@@ -216,6 +216,8 @@ type CitationData struct {
 	Page        string
 	Quality     string
 	QuotedText  string
+	EntryDate   string // DATA.DATE: when the cited entry was recorded, as written (#1853)
+	Notes       string // NOTE values joined with noteJoin, pointers verbatim, stored as the citation's analysis (#1853)
 	GedcomXref  string
 	Restriction string // _RESN: GEDCOM defines no RESN on a citation (ADR-008)
 
@@ -616,9 +618,10 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	}
 
 	warnDroppedNestedNotes(doc, result)
+	warnDroppedSexCitations(doc, result)
 	warnReplacedChangeDates(doc, result)
 
-	renameCollidingNotes(doc, importOpts.ExistingXrefs, notes, persons, families, events, attributes, sources, repositories, associations, result)
+	renameCollidingNotes(doc, importOpts.ExistingXrefs, notes, persons, families, events, attributes, sources, citations, repositories, associations, result)
 
 	// Eighth pass: parse LDS ordinance records from individuals and families
 	// GEDCOM was originally developed by the LDS Church and includes temple ordinance tags
@@ -997,7 +1000,7 @@ func childPedigreeType(indi *gedcom.Individual, familyXRef string) domain.ChildR
 // export cannot tell which one a pointer meant (#1228). Every note-bearing
 // import type must be rewritten here; TestRenameCollidingNotes_EveryNoteField
 // fails when a new Notes field is not.
-func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteData, persons []PersonData, families []FamilyData, events []EventData, attributes []AttributeData, sources []SourceData, repositories []RepositoryData, associations []AssociationData, result *ImportResult) {
+func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteData, persons []PersonData, families []FamilyData, events []EventData, attributes []AttributeData, sources []SourceData, citations []CitationData, repositories []RepositoryData, associations []AssociationData, result *ImportResult) {
 	inTree := make(map[string]bool, len(existing))
 	for _, xref := range existing {
 		if xref != "" {
@@ -1065,6 +1068,9 @@ func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteD
 	}
 	for i := range sources {
 		sources[i].Notes = renameXrefs(sources[i].Notes, noteJoin, rename)
+	}
+	for i := range citations {
+		citations[i].Notes = renameXrefs(citations[i].Notes, noteJoin, rename)
 	}
 	for i := range repositories {
 		repositories[i].Notes = renameXrefs(repositories[i].Notes, noteJoin, rename)
@@ -1162,8 +1168,9 @@ const droppedNotesPerPath = 5
 // the loss is visible (#1250). Kept are the level-1 NOTE lines of the record
 // types in recordKeepsNotes, and the NOTEs directly under an individual's ASSO, NAME,
 // events and imported attributes and a family's imported events, MARR among
-// them, and the NOTEs directly under the OBJE links the import keeps
-// (keptLinkNotes).
+// them, the NOTEs directly under the source citations the import keeps on
+// those (keptCitationNotes, #1853), and the NOTEs directly under the OBJE
+// links the import keeps (keptLinkNotes).
 func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 	counts := map[string]int{}
 	var paths []string // keys of counts, in first-seen order
@@ -1172,7 +1179,7 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 		if label == "" {
 			label = string(rec.Type)
 		}
-		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keptEventNotes(rec), keptLinkNotes(doc, rec)) {
+		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keptEventNotes(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
 			key := strings.Join(append([]string{string(rec.Type)}, d.path...), ".")
 			if counts[key] == 0 {
 				paths = append(paths, key)
@@ -1192,6 +1199,29 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 	for _, key := range paths {
 		if n := counts[key] - droppedNotesPerPath; n > 0 {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("%d more notes under %s not imported", n, key))
+		}
+	}
+}
+
+// warnDroppedSexCitations adds a warning for each SOUR citation under an
+// individual's SEX, naming the record and the source: gedcom-go keeps a sex
+// as a bare string, so the citation has nowhere to go and is not imported
+// (#1853).
+func warnDroppedSexCitations(doc *gedcom.Document, result *ImportResult) {
+	for _, rec := range doc.Records {
+		if rec.Type != gedcom.RecordTypeIndividual {
+			continue
+		}
+		inSex := false
+		for _, tag := range rec.Tags {
+			if tag.Level <= 1 {
+				inSex = tag.Level == 1 && tag.Tag == "SEX"
+				continue
+			}
+			if inSex && tag.Level == 2 && tag.Tag == "SOUR" {
+				result.Warnings = append(result.Warnings,
+					fmt.Sprintf("Individual %s: SOUR under SEX not imported: %q", rec.XRef, tag.Value))
+			}
 		}
 	}
 }
@@ -1228,6 +1258,18 @@ func keptEventNotes(rec *gedcom.Record) func(block string) bool {
 		}
 	}
 	return func(string) bool { return false }
+}
+
+// keptCitationNotes reports, for a record, whether the NOTEs directly under a
+// SOUR citation pointing at a source record, in a level-1 block, are kept:
+// those under the citations the extractCitationsFrom* and
+// extractNameCitations calls import (#1853). An ASSO's citations and a
+// SEX's are not imported.
+func keptCitationNotes(rec *gedcom.Record) func(block string) bool {
+	kept := keptEventNotes(rec)
+	return func(block string) bool {
+		return block != "ASSO" && kept(block)
+	}
 }
 
 // keptLinkNotes reports, for a record, whether a NOTE directly under one of
@@ -1282,10 +1324,11 @@ type droppedNote struct {
 // droppedNotes returns the non-empty NOTE and SNOTE lines in a record's tags
 // that the import does not keep: a level-1 line unless keepsOwn, a line
 // directly under an OBJE link unless keptLink reports true for its text, a
-// level-2 line unless kept reports true for its level-1 block, and any deeper
-// one. A level-1 block is named by its tag, a 7.0 negative assertion as
-// "NO <event>".
-func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept func(block string) bool, keptLink func(text string) bool) []droppedNote {
+// level-2 line unless kept reports true for its level-1 block, a level-3 line
+// directly under a level-2 SOUR pointer unless keptCitation reports true for
+// its level-1 block, and any deeper one. A level-1 block is named by its tag,
+// a 7.0 negative assertion as "NO <event>".
+func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept, keptCitation func(block string) bool, keptLink func(text string) bool) []droppedNote {
 	blockName := func(tag *gedcom.Tag) string {
 		if tag.Tag == "NO" {
 			return "NO " + strings.TrimSpace(tag.Value)
@@ -1294,13 +1337,17 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept func(block string) boo
 	}
 
 	var dropped []droppedNote
-	var path []string // path[l-1] names the open level-l substructure
+	var path []string    // path[l-1] names the open level-l substructure
+	citesRecord := false // whether the open level-2 substructure is a SOUR pointer
 	for i, tag := range tags {
 		if tag.Level < 1 {
 			path = path[:0]
 			continue
 		}
 		path = path[:min(len(path), tag.Level-1)]
+		if tag.Level == 2 {
+			citesRecord = tag.Tag == "SOUR" && gedcom.IsPointerXRef(strings.TrimSpace(tag.Value))
+		}
 		if tag.Tag == "NOTE" || tag.Tag == "SNOTE" {
 			text := noteText(tags, i)
 			var keep bool
@@ -1311,6 +1358,8 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn bool, kept func(block string) boo
 				keep = keptLink(text)
 			case tag.Level == 2 && len(path) == 1:
 				keep = kept(path[0])
+			case tag.Level == 3 && len(path) == 2 && citesRecord:
+				keep = keptCitation(path[0])
 			}
 			if !keep && text != "" {
 				if r := []rune(text); len(r) > droppedNoteMaxLen {
@@ -1543,10 +1592,7 @@ func extractCitationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID,
 				Page:        srcCit.Page,
 				Quality:     mapGedcomQualityToGPS(srcCit.Quality),
 			}
-
-			// Extract quoted text if available
-			citation.QuotedText = citationQuotedText(srcCit.Data)
-
+			setCitationDetail(&citation, srcCit)
 			citation.Restriction = extensionRestriction(srcCit.Tags)
 			setAncestryAPID(&citation, srcCit.AncestryAPID)
 			positions.placeCitation(srcCit, citation)
@@ -1576,8 +1622,8 @@ func extractCitationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID,
 				FactID:      factID,
 				Page:        srcCit.Page,
 				Quality:     mapGedcomQualityToGPS(srcCit.Quality),
-				QuotedText:  citationQuotedText(srcCit.Data),
 			}
+			setCitationDetail(&citation, srcCit)
 			citation.Restriction = extensionRestriction(srcCit.Tags)
 			setAncestryAPID(&citation, srcCit.AncestryAPID)
 			positions.placeCitation(srcCit, citation)
@@ -1608,8 +1654,8 @@ func extractNameCitations(indi *gedcom.Individual, person PersonData, positions 
 				FactID:      &nameID,
 				Page:        srcCit.Page,
 				Quality:     mapGedcomQualityToGPS(srcCit.Quality),
-				QuotedText:  citationQuotedText(srcCit.Data),
 			}
+			setCitationDetail(&citation, srcCit)
 			citation.Restriction = extensionRestriction(srcCit.Tags)
 			setAncestryAPID(&citation, srcCit.AncestryAPID)
 			positions.placeCitation(srcCit, citation)
@@ -1652,10 +1698,7 @@ func extractCitationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs
 				Page:        srcCit.Page,
 				Quality:     mapGedcomQualityToGPS(srcCit.Quality),
 			}
-
-			// Extract quoted text if available
-			citation.QuotedText = citationQuotedText(srcCit.Data)
-
+			setCitationDetail(&citation, srcCit)
 			citation.Restriction = extensionRestriction(srcCit.Tags)
 			setAncestryAPID(&citation, srcCit.AncestryAPID)
 			positions.placeCitation(srcCit, citation)
@@ -1676,6 +1719,17 @@ func factIDOf[K comparable](ids map[K]uuid.UUID, key K) *uuid.UUID {
 		return nil
 	}
 	return &id
+}
+
+// setCitationDetail sets a citation's quoted text and entry date from its
+// DATA, and its notes from its NOTEs: pointers, kept verbatim, then inline
+// text, as an event's are (eventNotes; #1853).
+func setCitationDetail(citation *CitationData, srcCit *gedcom.SourceCitation) {
+	citation.QuotedText = citationQuotedText(srcCit.Data)
+	if srcCit.Data != nil {
+		citation.EntryDate = srcCit.Data.Date
+	}
+	citation.Notes = joinNotes(append(slices.Clone(srcCit.NoteXRefs), srcCit.InlineNotes...)...)
 }
 
 // citationQuotedText returns a citation's DATA.TEXT passages joined with "\n",

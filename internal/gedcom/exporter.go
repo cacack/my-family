@@ -425,7 +425,9 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		indi.SpouseInFamilies = spouseFamilies[p.ID]
 		// After toGedcomIndividual, which takes the links it writes in place.
 		indi.Media = append(mediaLinks[p.ID], placed.leftover(p.ID)...)
-		result.CitationsExported += individualCitations(indi)
+		citations := individualCitations(indi)
+		notePointers.remapCitations(citations, "INDI "+xref)
+		result.CitationsExported += len(citations)
 		doc.Records = append(doc.Records, &gedcom.Record{
 			XRef:   xref,
 			Type:   gedcom.RecordTypeIndividual,
@@ -465,7 +467,9 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		fam.RefNumbers, fam.UIDs = toGedcomRefNumbers(f.ReferenceNumbers), f.UIDs
 		// After toGedcomFamily, which takes the links it writes in place.
 		fam.Media = append(mediaLinks[f.ID], placed.leftover(f.ID)...)
-		result.CitationsExported += familyCitations(fam)
+		citations := familyCitations(fam)
+		notePointers.remapCitations(citations, "FAM "+xref)
+		result.CitationsExported += len(citations)
 		doc.Records = append(doc.Records, &gedcom.Record{
 			XRef:   xref,
 			Type:   gedcom.RecordTypeFamily,
@@ -1597,38 +1601,38 @@ func nameCitationsByName(citations []repository.CitationReadModel, names []repos
 	return groups
 }
 
-// individualCitations counts the source citations written under indi: the
-// count is taken from what is built, so a citation dropped on the way (its
+// individualCitations returns the source citations written under indi. They
+// are counted from what is built, so a citation dropped on the way (its
 // source not exported, or a name citation with no NAME to go under) is not
 // counted, and one on a life event or attribute is (#1354).
-func individualCitations(indi *gedcom.Individual) int {
-	n := len(indi.SourceCitations)
+func individualCitations(indi *gedcom.Individual) []*gedcom.SourceCitation {
+	citations := slices.Clone(indi.SourceCitations)
 	for _, nm := range indi.Names {
-		n += len(nm.SourceCitations)
+		citations = append(citations, nm.SourceCitations...)
 	}
 	for _, e := range indi.Events {
-		n += len(e.SourceCitations)
+		citations = append(citations, e.SourceCitations...)
 	}
 	for _, a := range indi.Attributes {
-		n += len(a.SourceCitations)
+		citations = append(citations, a.SourceCitations...)
 	}
 	for _, a := range indi.Associations {
-		n += len(a.SourceCitations)
+		citations = append(citations, a.SourceCitations...)
 	}
-	return n
+	return citations
 }
 
-// familyCitations counts the source citations written under fam, as
+// familyCitations returns the source citations written under fam, as
 // individualCitations does for an individual.
-func familyCitations(fam *gedcom.Family) int {
-	n := len(fam.SourceCitations)
+func familyCitations(fam *gedcom.Family) []*gedcom.SourceCitation {
+	citations := slices.Clone(fam.SourceCitations)
 	for _, e := range fam.Events {
-		n += len(e.SourceCitations)
+		citations = append(citations, e.SourceCitations...)
 	}
 	for _, a := range fam.Attributes {
-		n += len(a.SourceCitations)
+		citations = append(citations, a.SourceCitations...)
 	}
-	return n
+	return citations
 }
 
 // toGedcomSourceCitations converts a slice of CitationReadModel to gedcom.SourceCitation slice.
@@ -1657,12 +1661,17 @@ func toGedcomSourceCitations(citations []repository.CitationReadModel, sourceXre
 			citation.Quality = &q
 		}
 
-		// DATA with TEXT (quoted text)
-		if cit.QuotedText != "" {
-			citation.Data = &gedcom.SourceCitationData{
-				Text: []*gedcom.SourceText{{Value: cit.QuotedText}},
+		// DATA with the entry date and the quoted text (#1853)
+		if cit.EntryDate != "" || cit.QuotedText != "" {
+			citation.Data = &gedcom.SourceCitationData{Date: cit.EntryDate}
+			if cit.QuotedText != "" {
+				citation.Data.Text = []*gedcom.SourceText{{Value: cit.QuotedText}}
 			}
 		}
+
+		// The analysis is the citation's NOTEs; its pointers are remapped by
+		// remapCitations once the record is built (#1853).
+		citation.NoteXRefs, citation.InlineNotes = splitNotes(cit.Analysis, noteJoin)
 
 		citation.AncestryAPID = citationAPIDs[cit.ID]
 		citation.Media = placed.take(mediaSlot{ownerID: cit.FactOwnerID, citationID: cit.ID})
@@ -2239,6 +2248,20 @@ func (t *pointerTargets) remapNotes(v, sep, owner string) string {
 		kept = append(kept, part)
 	}
 	return strings.Join(kept, sep)
+}
+
+// remapCitations remaps the NOTE pointers of each citation written under the
+// record exported as owner, in place, as remapNotes does (#1853).
+func (t *pointerTargets) remapCitations(citations []*gedcom.SourceCitation, owner string) {
+	for _, c := range citations {
+		kept := c.NoteXRefs[:0]
+		for _, ptr := range c.NoteXRefs {
+			if xref := t.remapNotes(ptr, noteJoin, owner); xref != "" {
+				kept = append(kept, xref)
+			}
+		}
+		c.NoteXRefs = kept
+	}
 }
 
 // remapEvents remaps the NOTE pointers in each event's Notes, in place.
