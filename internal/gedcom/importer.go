@@ -120,6 +120,10 @@ type PersonData struct {
 	// ExternalIDs are GEDCOM 7.0 external identifiers (EXID tags) linking this
 	// person to records in external systems (FamilySearch, Find a Grave, etc.).
 	ExternalIDs []domain.ExternalIdentifier
+
+	// ReferenceNumbers and UIDs are the record's REFNs and UIDs (#1856).
+	ReferenceNumbers []domain.ReferenceNumber
+	UIDs             []string
 }
 
 // FamilyData contains parsed family data ready for creation.
@@ -143,6 +147,10 @@ type FamilyData struct {
 	// ExternalIDs are GEDCOM 7.0 external identifiers (EXID tags) linking this
 	// family to records in external systems.
 	ExternalIDs []domain.ExternalIdentifier
+
+	// ReferenceNumbers and UIDs are the record's REFNs and UIDs (#1856).
+	ReferenceNumbers []domain.ReferenceNumber
+	UIDs             []string
 }
 
 // SourceData contains parsed source data ready for creation.
@@ -604,6 +612,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	}
 
 	warnDroppedNestedNotes(doc, result)
+	warnReplacedChangeDates(doc, result)
 
 	renameCollidingNotes(doc, importOpts.ExistingXrefs, notes, persons, families, events, attributes, sources, repositories, associations, result)
 
@@ -760,6 +769,8 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 	// vendor-tag field: export writes it as a FamilySearch EXID, which a
 	// 5.5.1 export maps back to _FSFTID (#1175).
 	person.ExternalIDs = withFamilySearchID(toDomainExternalIDs(indi.ExternalIDs), indi.FamilySearchID)
+	person.ReferenceNumbers = toDomainReferenceNumbers(indi.RefNumbers)
+	person.UIDs = nonEmpty(indi.UIDs)
 
 	return person
 }
@@ -881,8 +892,55 @@ func parseFamily(fam *gedcom.Family, doc *gedcom.Document, result *ImportResult)
 
 	// Extract GEDCOM 7.0 external identifiers (EXID)
 	family.ExternalIDs = toDomainExternalIDs(fam.ExternalIDs)
+	family.ReferenceNumbers = toDomainReferenceNumbers(fam.RefNumbers)
+	family.UIDs = nonEmpty(fam.UIDs)
 
 	return family
+}
+
+// toDomainReferenceNumbers converts gedcom-go REFNs to domain reference
+// numbers, in file order, skipping any with an empty value.
+func toDomainReferenceNumbers(refns []gedcom.RefNumber) []domain.ReferenceNumber {
+	var result []domain.ReferenceNumber
+	for _, r := range refns {
+		if r.Value != "" {
+			result = append(result, domain.ReferenceNumber{Value: r.Value, Type: r.Type})
+		}
+	}
+	return result
+}
+
+// nonEmpty returns values without its empty strings, in order, or nil if none
+// is left.
+func nonEmpty(values []string) []string {
+	var result []string
+	for _, v := range values {
+		if v != "" {
+			result = append(result, v)
+		}
+	}
+	return result
+}
+
+// warnReplacedChangeDates adds one warning counting the people and families
+// whose CHAN change date the import does not keep: the app logs every change
+// itself, so a record's change history starts at its import (#1856).
+func warnReplacedChangeDates(doc *gedcom.Document, result *ImportResult) {
+	var n int
+	for _, indi := range doc.Individuals() {
+		if indi.ChangeDate != nil {
+			n++
+		}
+	}
+	for _, fam := range doc.Families() {
+		if fam.ChangeDate != nil {
+			n++
+		}
+	}
+	if n > 0 {
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"CHAN change dates not imported on %d people and families: the app keeps its own change history, which starts at this import", n))
+	}
 }
 
 // resolvePartner maps a resolved partner individual to its internal UUID.

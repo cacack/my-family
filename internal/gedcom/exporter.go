@@ -419,6 +419,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		p.DeathNotes = notePointers.remapNotes(p.DeathNotes, noteJoin, "INDI "+xref)
 		indi := toGedcomIndividual(p, names, sourceXrefs, personXrefs, nameCitations, birthCitations, deathCitations, events, attributes, associations, ldsOrdinances, externalIDs.citationAPIDs, placed, exp.readStore, ctx)
 		indi.ExternalIDs = externalIDs.persons[p.ID]
+		indi.RefNumbers, indi.UIDs = toGedcomRefNumbers(p.ReferenceNumbers), p.UIDs
 		indi.ChildInFamilies = childLinks[p.ID]
 		indi.SpouseInFamilies = spouseFamilies[p.ID]
 		// After toGedcomIndividual, which takes the links it writes in place.
@@ -460,6 +461,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 
 		fam := toGedcomFamily(f, personXrefs, sourceXrefs, children, marriageCitations, familyEvents, familyLDSOrdinances, externalIDs.citationAPIDs, placed, exp.readStore, ctx)
 		fam.ExternalIDs = externalIDs.families[f.ID]
+		fam.RefNumbers, fam.UIDs = toGedcomRefNumbers(f.ReferenceNumbers), f.UIDs
 		// After toGedcomFamily, which takes the links it writes in place.
 		fam.Media = append(mediaLinks[f.ID], placed.leftover(f.ID)...)
 		result.CitationsExported += familyCitations(fam)
@@ -841,6 +843,16 @@ func loadExternalIDs(ctx context.Context, rs repository.ReadModelStore) (*export
 		}),
 		citationAPIDs: citationAPIDs,
 	}, nil
+}
+
+// toGedcomRefNumbers converts a record's reference numbers to GEDCOM REFNs,
+// in order (#1856).
+func toGedcomRefNumbers(refns []domain.ReferenceNumber) []gedcom.RefNumber {
+	var out []gedcom.RefNumber
+	for _, r := range refns {
+		out = append(out, gedcom.RefNumber{Value: r.Value, Type: r.Type})
+	}
+	return out
 }
 
 // toGedcomExternalIDs converts each owner's read-model external IDs, in

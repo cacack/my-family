@@ -386,6 +386,7 @@ func (h *Handler) importPerson(ctx context.Context, p gedcom.PersonData) error {
 	event.BirthPlaceLat, event.BirthPlaceLong = p.BirthPlaceLat, p.BirthPlaceLong
 	event.DeathPlaceLat, event.DeathPlaceLong = p.DeathPlaceLat, p.DeathPlaceLong
 	event.ExternalIDs = p.ExternalIDs
+	event.ReferenceNumbers, event.UIDs = p.ReferenceNumbers, p.UIDs
 	event.BirthNotes, event.DeathNotes = p.BirthNotes, p.DeathNotes
 	event.BirthTypeDetail, event.DeathTypeDetail = p.BirthTypeDetail, p.DeathTypeDetail
 	event.Restriction = domain.Restriction(p.Restriction)
@@ -468,6 +469,7 @@ func (h *Handler) importFamily(ctx context.Context, f gedcom.FamilyData) error {
 	event := domain.NewFamilyCreated(family)
 	event.MarriagePlaceLat, event.MarriagePlaceLong = f.MarriagePlaceLat, f.MarriagePlaceLong
 	event.ExternalIDs = f.ExternalIDs
+	event.ReferenceNumbers, event.UIDs = f.ReferenceNumbers, f.UIDs
 	event.MarriageNotes = f.MarriageNotes
 	event.MarriageTypeDetail = f.MarriageTypeDetail
 	event.Notes = f.Notes
