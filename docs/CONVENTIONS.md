@@ -346,12 +346,8 @@ A citation, evidence analysis, evidence conflict or proof summary names which in
 
 ### PR Checklist
 
-- [ ] Tests added/updated
-- [ ] Documentation updated if needed
-- [ ] No commented-out code
-- [ ] Linter passes (`make lint`)
-- [ ] Build succeeds (`make build`)
-- [ ] Coverage meets thresholds (`make check-coverage`)
+The checklist lives in the [PR template](../.github/pull_request_template.md); the command-layer
+rules it checks are in [CONTRIBUTING.md](../CONTRIBUTING.md#writing-a-command).
 
 ---
 
