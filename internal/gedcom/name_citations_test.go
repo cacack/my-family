@@ -90,7 +90,7 @@ func TestImport_NameSourcesAndNotes(t *testing.T) {
 	if got, want := notes["de Vermandois"], "Spelling varies."; got != want {
 		t.Errorf("de Vermandois notes = %q, want %q", got, want)
 	}
-	if got, want := notes["of Vermandois"], "@N1@" + domain.NoteSeparator + "Used in the charter."; got != want {
+	if got, want := notes["of Vermandois"], "@N1@"+domain.NoteSeparator+"Used in the charter."; got != want {
 		t.Errorf("of Vermandois notes = %q, want %q", got, want)
 	}
 

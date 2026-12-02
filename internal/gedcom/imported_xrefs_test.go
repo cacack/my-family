@@ -156,4 +156,3 @@ func derivedHex(id uuid.UUID) string {
 	hex := strings.ToUpper(strings.ReplaceAll(id.String(), "-", ""))
 	return hex[len(hex)-12:]
 }
-
