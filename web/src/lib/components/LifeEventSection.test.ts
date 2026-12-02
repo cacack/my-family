@@ -130,6 +130,36 @@ describe('LifeEventSection', () => {
 			await fireEvent.click(await screen.findByRole('button', { name: 'Retry' }));
 			expect(await screen.findByText('Burial')).toBeTruthy();
 		});
+		it("ignores the last person's list when it arrives after the next person's", async () => {
+			const onLoaded = vi.fn();
+			let resolveFirst!: (value: ReturnType<typeof list>) => void;
+			api.getPersonLifeEvents
+				.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)))
+				.mockResolvedValueOnce(list(lifeEvent({ id: 'b-burial', owner_id: 'p2', fact_type: 'person_burial' })));
+			const { rerender } = render(LifeEventSection, { personId: PERSON_ID, onLoaded });
+
+			await rerender({ personId: 'p2', onLoaded });
+			await screen.findByText('Burial');
+			resolveFirst(list(service, deathDetail));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(screen.queryByText('Event')).toBeNull();
+			expect(onLoaded).toHaveBeenCalledTimes(1);
+			expect(onLoaded.mock.calls[0][0][0].owner_id).toBe('p2');
+		});
+
+		it('hands the page nothing from a read that lands after the section is gone', async () => {
+			const onLoaded = vi.fn();
+			let resolveFirst!: (value: ReturnType<typeof list>) => void;
+			api.getPersonLifeEvents.mockReturnValueOnce(new Promise((resolve) => (resolveFirst = resolve)));
+			const { unmount } = render(LifeEventSection, { personId: PERSON_ID, onLoaded });
+
+			unmount();
+			resolveFirst(list(deathDetail));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(onLoaded).not.toHaveBeenCalled();
+		});
 	});
 
 	describe('add', () => {

@@ -103,17 +103,32 @@
 		};
 	}
 
+	/**
+	 * Counts list reads, so a slower, older read (such as the last person's,
+	 * still in flight after a navigation) never overwrites a newer one or
+	 * hands the page another person's rows. Bumped when the person changes
+	 * or the section goes away.
+	 */
+	let loadRequest = 0;
+
+	function showEvents(items: LifeEvent[]) {
+		events = items;
+		onLoaded?.(items);
+	}
+
 	async function load() {
+		const request = ++loadRequest;
 		loading = true;
 		loadFailed = false;
 		try {
-			events = (await api.getPersonLifeEvents(personId)).items;
-			onLoaded?.(events);
+			const items = (await api.getPersonLifeEvents(personId)).items;
+			if (request === loadRequest) showEvents(items);
 		} catch (e) {
+			if (request !== loadRequest) return;
 			console.error('Failed to load life events:', e);
 			loadFailed = true;
 		} finally {
-			loading = false;
+			if (request === loadRequest) loading = false;
 		}
 	}
 
@@ -219,9 +234,11 @@
 
 	/** The event as saved now, from a fresh list, which the page shows too. */
 	async function latestVersion(id: string): Promise<LifeEvent> {
-		events = (await api.getPersonLifeEvents(personId)).items;
-		onLoaded?.(events);
-		const latest = events.find((event) => event.id === id);
+		const request = loadRequest;
+		const items = (await api.getPersonLifeEvents(personId)).items;
+		if (request !== loadRequest) throw new Error('The list was read again since');
+		showEvents(items);
+		const latest = items.find((event) => event.id === id);
 		if (!latest) throw new Error('The event is no longer listed');
 		return latest;
 	}
@@ -256,6 +273,9 @@
 			actionError = null;
 			load();
 		}
+		return () => {
+			loadRequest++;
+		};
 	});
 </script>
 
