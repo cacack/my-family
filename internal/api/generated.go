@@ -4383,7 +4383,10 @@ type Family struct {
 	// MarriageDate Genealogical date with flexible precision
 	MarriageDate *GenDate `json:"marriage_date,omitempty"`
 
-	// MarriageNotes NOTEs recorded on the marriage event; omitted when it has none
+	// MarriageNoteItems The NOTEs recorded on the marriage event, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
+	MarriageNoteItems *[]string `json:"marriage_note_items,omitempty"`
+
+	// MarriageNotes NOTEs recorded on the marriage event as one text, each separated from the next by a blank line; omitted when it has none
 	MarriageNotes *string `json:"marriage_notes,omitempty"`
 	MarriagePlace *string `json:"marriage_place,omitempty"`
 
@@ -4402,7 +4405,10 @@ type Family struct {
 	// MarriageTypeDetail The marriage event's GEDCOM TYPE (e.g. "Civil"); omitted when it has none
 	MarriageTypeDetail *string `json:"marriage_type_detail,omitempty"`
 
-	// Notes The family record's own NOTEs; omitted when it has none
+	// NoteItems The family record's own NOTEs, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
+	NoteItems *[]string `json:"note_items,omitempty"`
+
+	// Notes The family record's own NOTEs as one text, each separated from the next by a blank line; omitted when it has none
 	Notes      *string             `json:"notes,omitempty"`
 	Partner1Id *openapi_types.UUID `json:"partner1_id,omitempty"`
 	Partner2Id *openapi_types.UUID `json:"partner2_id,omitempty"`
@@ -4486,7 +4492,10 @@ type FamilyDetail struct {
 	// MarriageDate Genealogical date with flexible precision
 	MarriageDate *GenDate `json:"marriage_date,omitempty"`
 
-	// MarriageNotes NOTEs recorded on the marriage event; omitted when it has none
+	// MarriageNoteItems The NOTEs recorded on the marriage event, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
+	MarriageNoteItems *[]string `json:"marriage_note_items,omitempty"`
+
+	// MarriageNotes NOTEs recorded on the marriage event as one text, each separated from the next by a blank line; omitted when it has none
 	MarriageNotes *string `json:"marriage_notes,omitempty"`
 	MarriagePlace *string `json:"marriage_place,omitempty"`
 
@@ -4505,7 +4514,10 @@ type FamilyDetail struct {
 	// MarriageTypeDetail The marriage event's GEDCOM TYPE (e.g. "Civil"); omitted when it has none
 	MarriageTypeDetail *string `json:"marriage_type_detail,omitempty"`
 
-	// Notes The family record's own NOTEs; omitted when it has none
+	// NoteItems The family record's own NOTEs, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
+	NoteItems *[]string `json:"note_items,omitempty"`
+
+	// Notes The family record's own NOTEs as one text, each separated from the next by a blank line; omitted when it has none
 	Notes *string `json:"notes,omitempty"`
 
 	// Partner1 Partner 1 summary. Present whenever partner1_id is set; given_name and surname may be empty strings if the partner has no recorded name.
@@ -5875,7 +5887,12 @@ type Person struct {
 
 	// LivingOverride An editor's override of the living rule (ADR-008): auto lets the rule decide; living or deceased decides for it.
 	LivingOverride *LivingOverride `json:"living_override,omitempty"`
-	Notes          *string         `json:"notes,omitempty"`
+
+	// NoteItems The person's notes, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
+	NoteItems *[]string `json:"note_items,omitempty"`
+
+	// Notes The notes as one text, each separated from the next by a blank line.
+	Notes *string `json:"notes,omitempty"`
 
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
@@ -6042,7 +6059,12 @@ type PersonDetail struct {
 
 	// Names All name variants for the person (birth, married, aliases, etc.)
 	Names *[]PersonName `json:"names,omitempty"`
-	Notes *string       `json:"notes,omitempty"`
+
+	// NoteItems The person's notes, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
+	NoteItems *[]string `json:"note_items,omitempty"`
+
+	// Notes The notes as one text, each separated from the next by a blank line.
+	Notes *string `json:"notes,omitempty"`
 
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
@@ -6099,7 +6121,10 @@ type PersonName struct {
 	NameType *NameType `json:"name_type,omitempty"`
 	Nickname *string   `json:"nickname,omitempty"`
 
-	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
+	// NoteItems The notes on this name, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
+	NoteItems *[]string `json:"note_items,omitempty"`
+
+	// Notes Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a blank line. NOTE pointers are kept as their xref.
 	Notes         *string            `json:"notes,omitempty"`
 	PersonId      openapi_types.UUID `json:"person_id"`
 	Surname       string             `json:"surname"`
@@ -7037,7 +7062,12 @@ type Source struct {
 	CitationCount  int                `json:"citation_count"`
 	CollectionName *string            `json:"collection_name,omitempty"`
 	Id             openapi_types.UUID `json:"id"`
-	Notes          *string            `json:"notes,omitempty"`
+
+	// NoteItems The notes on this source, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
+	NoteItems *[]string `json:"note_items,omitempty"`
+
+	// Notes The notes as one text, each separated from the next by a blank line.
+	Notes *string `json:"notes,omitempty"`
 
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private        *bool   `json:"private,omitempty"`
@@ -7114,7 +7144,12 @@ type SourceDetail struct {
 	// ExternalIds GEDCOM 7.0 external identifiers (EXID) with resolved display label and link. Read-only: populated from GEDCOM import; there is no direct-write endpoint.
 	ExternalIds *[]ExternalLink    `json:"external_ids,omitempty"`
 	Id          openapi_types.UUID `json:"id"`
-	Notes       *string            `json:"notes,omitempty"`
+
+	// NoteItems The notes on this source, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
+	NoteItems *[]string `json:"note_items,omitempty"`
+
+	// Notes The notes as one text, each separated from the next by a blank line.
+	Notes *string `json:"notes,omitempty"`
 
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private        *bool   `json:"private,omitempty"`

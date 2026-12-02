@@ -3357,7 +3357,7 @@ func TestImportMultiLineInlineNotes(t *testing.T) {
 	if len(persons) != 1 || len(sources) != 1 || len(repositories) != 1 {
 		t.Fatalf("got %d persons, %d sources, %d repositories; want 1 each", len(persons), len(sources), len(repositories))
 	}
-	if want := "line a\nline b\n\n@N1@\n\n\nafter empty\n\nlast"; persons[0].Notes != want {
+	if want := "line a\nline b" + domain.NoteSeparator + "@N1@" + domain.NoteSeparator + "\nafter empty" + domain.NoteSeparator + "last"; persons[0].Notes != want {
 		t.Errorf("person Notes = %q, want %q", persons[0].Notes, want)
 	}
 	if want := "src abc\n\nsrc d"; sources[0].Notes != want {
@@ -3458,7 +3458,7 @@ func TestImportRecordSharedNotePointers(t *testing.T) {
 	if len(persons) != 1 || len(sources) != 1 || len(repositories) != 1 {
 		t.Fatalf("got %d persons, %d sources, %d repositories; want 1 each", len(persons), len(sources), len(repositories))
 	}
-	if want := "Inline text\n\n@N1@"; persons[0].Notes != want {
+	if want := "Inline text" + domain.NoteSeparator + "@N1@"; persons[0].Notes != want {
 		t.Errorf("person Notes = %q, want %q", persons[0].Notes, want)
 	}
 	if sources[0].Notes != "@N1@" {
@@ -3498,8 +3498,8 @@ func TestImport_ExistingXrefsRenameCollidingNotes(t *testing.T) {
 		t.Fatalf("note xrefs = %v, want Renamed @N5@, Kept @N3@, Unrelated @N4@", xrefs)
 	}
 	for _, p := range persons {
-		if p.GivenName == "Ann" && p.Notes != "@N5@\n\n@N3@" {
-			t.Errorf("person Notes = %q, want %q", p.Notes, "@N5@\n\n@N3@")
+		if p.GivenName == "Ann" && p.Notes != "@N5@"+domain.NoteSeparator+"@N3@" {
+			t.Errorf("person Notes = %q, want %q", p.Notes, "@N5@"+domain.NoteSeparator+"@N3@")
 		}
 	}
 	if len(sources) != 1 || sources[0].Notes != "@N5@" {

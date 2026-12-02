@@ -4592,7 +4592,10 @@ export interface components {
             birth_place_resolved?: components["schemas"]["ResolvedPlace"];
             /** @description The place death_place resolves to, with its own pair; set on GET /persons and GET /persons/{id} when death_place names a place. */
             death_place_resolved?: components["schemas"]["ResolvedPlace"];
+            /** @description The notes as one text, each separated from the next by a blank line. */
             notes?: string;
+            /** @description The person's notes, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
+            note_items?: string[];
             research_status?: components["schemas"]["ResearchStatus"];
             brick_wall_note?: string | null;
             /** Format: date-time */
@@ -4766,10 +4769,14 @@ export interface components {
             marriage_place_resolved?: components["schemas"]["ResolvedPlace"];
             /** @description The marriage event's GEDCOM TYPE (e.g. "Civil"); omitted when it has none */
             marriage_type_detail?: string;
-            /** @description NOTEs recorded on the marriage event; omitted when it has none */
+            /** @description NOTEs recorded on the marriage event as one text, each separated from the next by a blank line; omitted when it has none */
             marriage_notes?: string;
-            /** @description The family record's own NOTEs; omitted when it has none */
+            /** @description The family record's own NOTEs as one text, each separated from the next by a blank line; omitted when it has none */
             notes?: string;
+            /** @description The NOTEs recorded on the marriage event, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
+            marriage_note_items?: string[];
+            /** @description The family record's own NOTEs, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
+            note_items?: string[];
             /** @description Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not. */
             private?: boolean;
             /** Format: int64 */
@@ -5764,7 +5771,10 @@ export interface components {
             repository_name?: string;
             collection_name?: string;
             call_number?: string;
+            /** @description The notes as one text, each separated from the next by a blank line. */
             notes?: string;
+            /** @description The notes on this source, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
+            note_items?: string[];
             /** @description Number of citations referencing this source */
             citation_count: number;
             /** @description Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not. */
@@ -5840,8 +5850,10 @@ export interface components {
             /** @description Omitted when the name has no type (a GEDCOM NAME without TYPE). */
             name_type?: components["schemas"]["NameType"];
             is_primary: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a blank line. NOTE pointers are kept as their xref. */
             notes?: string;
+            /** @description The notes on this name, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
+            note_items?: string[];
         };
         /** @description given_name or surname may be empty, but not both: a name with neither is rejected with 400. */
         PersonNameCreate: {

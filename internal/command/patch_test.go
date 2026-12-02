@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/domain"
 )
 
 func TestPatch_States(t *testing.T) {
@@ -86,5 +88,28 @@ func TestRecordListChange(t *testing.T) {
 	recordListChange(changes, "l", Clear[[]string](), nil)
 	if len(changes) != 0 {
 		t.Errorf("clearing an empty list recorded %v", changes)
+	}
+}
+
+func TestKeepSeparateNotes(t *testing.T) {
+	several := "First." + domain.NoteSeparator + "Second."
+	tests := []struct {
+		name    string
+		input   Patch[string]
+		current string
+		want    Patch[string]
+	}{
+		{"several notes sent back as their text", Set("First.\n\nSecond."), several, Patch[string]{}},
+		{"several notes edited", Set("First.\n\nSecond, edited."), several, Set("First.\n\nSecond, edited.")},
+		{"several notes cleared", Clear[string](), several, Clear[string]()},
+		{"omitted", Patch[string]{}, several, Patch[string]{}},
+		{"one note sent back unchanged", Set("Only.\n\nNote."), "Only.\n\nNote.", Set("Only.\n\nNote.")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := keepSeparateNotes(tt.input, tt.current); got != tt.want {
+				t.Errorf("keepSeparateNotes = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }

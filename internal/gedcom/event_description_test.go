@@ -73,7 +73,7 @@ func TestExport_NamedEventDescription(t *testing.T) {
 	}
 	want := map[int][]string{
 		0: {"2 NOTE Family plot, north corner"},
-		1: {"2 NOTE @N1@", "2 NOTE Plot bought 1880", "3 CONT", "3 CONT Beside her husband"},
+		1: {"2 NOTE @N1@", "2 NOTE Plot bought 1880", "2 NOTE Beside her husband"},
 		2: {"2 NOTE By wagon"},
 		3: {"2 NOTE Uncontested"},
 	}

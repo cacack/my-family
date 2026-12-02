@@ -43,7 +43,10 @@ func TestExport_MultipleNotePointers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Stored as an import joined notes before #1859; a re-import joins the
+	// two pointers with domain.NoteSeparator.
 	const twoPointers = "@N1@\n\n@N2@"
+	const twoPointersReimported = "@N1@" + domain.NoteSeparator + "@N2@"
 	const inlineOnly = "Line one\n\nLine two"
 	if err := readStore.SavePerson(ctx, domain.MainBranchID, &repository.PersonReadModel{
 		ID: uuid.New(), GivenName: "Ann", Surname: "Smith", Notes: twoPointers,
@@ -99,14 +102,14 @@ func TestExport_MultipleNotePointers(t *testing.T) {
 			for _, p := range persons {
 				got[p.GivenName] = p.Notes
 			}
-			if got["Ann"] != twoPointers || got["Bob"] != inlineOnly {
-				t.Errorf("re-imported person notes = %q, want Ann %q and Bob %q", got, twoPointers, inlineOnly)
+			if got["Ann"] != twoPointersReimported || got["Bob"] != inlineOnly {
+				t.Errorf("re-imported person notes = %q, want Ann %q and Bob %q", got, twoPointersReimported, inlineOnly)
 			}
-			if len(sources) != 1 || sources[0].Notes != twoPointers {
-				t.Errorf("re-imported source notes = %+v, want %q", sources, twoPointers)
+			if len(sources) != 1 || sources[0].Notes != twoPointersReimported {
+				t.Errorf("re-imported source notes = %+v, want %q", sources, twoPointersReimported)
 			}
-			if len(repos) != 1 || repos[0].Notes != twoPointers {
-				t.Errorf("re-imported repository notes = %+v, want %q", repos, twoPointers)
+			if len(repos) != 1 || repos[0].Notes != twoPointersReimported {
+				t.Errorf("re-imported repository notes = %+v, want %q", repos, twoPointersReimported)
 			}
 		})
 	}
@@ -124,7 +127,9 @@ func TestExport_MixedNotePointerAndText(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// Stored as an import joined notes before #1859.
 	const mixed = "@N1@\n\nsome text"
+	const mixedReimported = "@N1@" + domain.NoteSeparator + "some text"
 	// Inline-only text, multi-line (CONT) and over one line's length (CONC),
 	// must still export exactly as before.
 	long := strings.Repeat("word ", 60) + "end"
@@ -189,14 +194,14 @@ func TestExport_MixedNotePointerAndText(t *testing.T) {
 			for _, p := range persons {
 				got[p.GivenName] = p.Notes
 			}
-			if got["Ann"] != mixed || got["Bob"] != "plain text" || got["Cy"] != inlineOnly {
-				t.Errorf("re-imported person notes = %q, want Ann %q, Bob %q and Cy %q", got, mixed, "plain text", inlineOnly)
+			if got["Ann"] != mixedReimported || got["Bob"] != "plain text" || got["Cy"] != inlineOnly {
+				t.Errorf("re-imported person notes = %q, want Ann %q, Bob %q and Cy %q", got, mixedReimported, "plain text", inlineOnly)
 			}
-			if len(sources) != 1 || sources[0].Notes != mixed {
-				t.Errorf("re-imported source notes = %+v, want %q", sources, mixed)
+			if len(sources) != 1 || sources[0].Notes != mixedReimported {
+				t.Errorf("re-imported source notes = %+v, want %q", sources, mixedReimported)
 			}
-			if len(repos) != 1 || repos[0].Notes != mixed {
-				t.Errorf("re-imported repository notes = %+v, want %q", repos, mixed)
+			if len(repos) != 1 || repos[0].Notes != mixedReimported {
+				t.Errorf("re-imported repository notes = %+v, want %q", repos, mixedReimported)
 			}
 		})
 	}

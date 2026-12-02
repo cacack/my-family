@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository/memory"
 )
@@ -163,7 +164,7 @@ func TestEventNotes_FollowRenamedNoteXref(t *testing.T) {
 			john = p
 		}
 	}
-	if want := renamed + "\n\nDied of a fever,\nafter a week in bed."; john.DeathNotes != want {
+	if want := renamed + domain.NoteSeparator + "Died of a fever,\nafter a week in bed."; john.DeathNotes != want {
 		t.Errorf("DeathNotes = %q, want %q", john.DeathNotes, want)
 	}
 	if john.BirthNotes != "Born at home" {

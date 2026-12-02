@@ -285,7 +285,7 @@ func (h *Handler) UpdatePerson(ctx context.Context, input UpdatePersonInput) (*U
 	if err := recordPersonCoordinates(changes, input, current, testPerson); err != nil {
 		return nil, err
 	}
-	recordChange(changes, "notes", input.Notes, &testPerson.Notes)
+	recordChange(changes, "notes", keepSeparateNotes(input.Notes, current.Notes), &testPerson.Notes)
 	// A clear leaves the status unset (""), recorded as nil: an empty string
 	// in a stored event has always meant "unknown" (ParseResearchStatus).
 	if input.ResearchStatus.Cleared() {

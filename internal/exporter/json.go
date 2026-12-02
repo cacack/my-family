@@ -55,9 +55,42 @@ func withFamilyOrigins(families []repository.FamilyReadModel) {
 	}
 }
 
+// The helpers below give each notes field as domain.NotesText, its notes
+// separated by a blank line as the API and CSV give them, so the export
+// carries no domain.NoteSeparator (#1859).
+func withPersonNotesText(persons []repository.PersonReadModel) {
+	for i := range persons {
+		p := &persons[i]
+		p.Notes = domain.NotesText(p.Notes)
+		p.BirthNotes = domain.NotesText(p.BirthNotes)
+		p.DeathNotes = domain.NotesText(p.DeathNotes)
+	}
+}
+
+func withFamilyNotesText(families []repository.FamilyReadModel) {
+	for i := range families {
+		f := &families[i]
+		f.Notes = domain.NotesText(f.Notes)
+		f.MarriageNotes = domain.NotesText(f.MarriageNotes)
+	}
+}
+
+func withSourceNotesText(sources []repository.SourceReadModel) {
+	for i := range sources {
+		sources[i].Notes = domain.NotesText(sources[i].Notes)
+	}
+}
+
+func withCitationNotesText(citations []repository.CitationReadModel) {
+	for i := range citations {
+		citations[i].Analysis = domain.NotesText(citations[i].Analysis)
+	}
+}
+
 func eventExports(events []repository.EventReadModel) []EventExport {
 	out := make([]EventExport, len(events))
 	for i, e := range events {
+		e.Notes = domain.NotesText(e.Notes)
 		out[i] = EventExport{EventReadModel: e, PlaceOrigin: domain.EffectiveCoordinateOrigin(e.PlaceLat, e.PlaceLong, nil)}
 	}
 	return out
@@ -66,6 +99,7 @@ func eventExports(events []repository.EventReadModel) []EventExport {
 func attributeExports(attributes []repository.AttributeReadModel) []AttributeExport {
 	out := make([]AttributeExport, len(attributes))
 	for i, a := range attributes {
+		a.Notes = domain.NotesText(a.Notes)
 		out[i] = AttributeExport{AttributeReadModel: a, PlaceOrigin: domain.EffectiveCoordinateOrigin(a.PlaceLat, a.PlaceLong, nil)}
 	}
 	return out
@@ -157,6 +191,10 @@ func (e *DataExporter) exportJSONTree(ctx context.Context, cw *countingWriter, r
 	// Build export structure
 	withPersonOrigins(persons)
 	withFamilyOrigins(families)
+	withPersonNotesText(persons)
+	withFamilyNotesText(families)
+	withSourceNotesText(sources)
+	withCitationNotesText(citations)
 	tree := TreeExport{
 		Persons:    persons,
 		Families:   families,
@@ -199,6 +237,7 @@ func (e *DataExporter) exportJSONPersons(ctx context.Context, cw *countingWriter
 	encoder := json.NewEncoder(cw)
 	encoder.SetIndent("", "  ")
 	withPersonOrigins(persons)
+	withPersonNotesText(persons)
 	if err := encoder.Encode(persons); err != nil {
 		return result, fmt.Errorf("failed to encode JSON: %w", err)
 	}
@@ -224,6 +263,7 @@ func (e *DataExporter) exportJSONFamilies(ctx context.Context, cw *countingWrite
 	encoder := json.NewEncoder(cw)
 	encoder.SetIndent("", "  ")
 	withFamilyOrigins(families)
+	withFamilyNotesText(families)
 	if err := encoder.Encode(families); err != nil {
 		return result, fmt.Errorf("failed to encode JSON: %w", err)
 	}
@@ -248,6 +288,7 @@ func (e *DataExporter) exportJSONSources(ctx context.Context, cw *countingWriter
 
 	encoder := json.NewEncoder(cw)
 	encoder.SetIndent("", "  ")
+	withSourceNotesText(sources)
 	if err := encoder.Encode(sources); err != nil {
 		return result, fmt.Errorf("failed to encode JSON: %w", err)
 	}
@@ -272,6 +313,7 @@ func (e *DataExporter) exportJSONCitations(ctx context.Context, cw *countingWrit
 
 	encoder := json.NewEncoder(cw)
 	encoder.SetIndent("", "  ")
+	withCitationNotesText(citations)
 	if err := encoder.Encode(citations); err != nil {
 		return result, fmt.Errorf("failed to encode JSON: %w", err)
 	}

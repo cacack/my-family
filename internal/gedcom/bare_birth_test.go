@@ -43,8 +43,8 @@ func TestRoundTrip_DatelessBirthEventBesideRecordBirth(t *testing.T) {
 		wantNotes string // the re-imported record birth notes
 	}{
 		{name: "with a citation", wantNotes: "Born at home"},
-		{name: "with notes", event: repository.EventReadModel{Notes: "Midwife's record"}, wantNotes: "Born at home\n\nMidwife's record"},
-		{name: "with a description", event: repository.EventReadModel{Description: "Twin"}, wantNotes: "Born at home\n\nTwin"},
+		{name: "with notes", event: repository.EventReadModel{Notes: "Midwife's record"}, wantNotes: "Born at home" + domain.NoteSeparator + "Midwife's record"},
+		{name: "with a description", event: repository.EventReadModel{Description: "Twin"}, wantNotes: "Born at home" + domain.NoteSeparator + "Twin"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
