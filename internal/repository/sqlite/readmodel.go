@@ -900,6 +900,8 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN gedcom_xref TEXT`)
 
 	// Keep a person's or family's REFNs and UIDs, as JSON lists (issue #1856).
+	// No schema bump: no event logged before #1856 carries them, so a rebuild
+	// would leave existing rows empty too; only a re-import fills them.
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN reference_numbers TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN uids TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN reference_numbers TEXT`)

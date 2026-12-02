@@ -62,7 +62,8 @@ func newPrivacyTree(t *testing.T) *privacyTree {
 
 	family := func(p1, p2 uuid.UUID, restriction domain.Restriction) uuid.UUID {
 		f := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &p1, Partner2ID: &p2, RelationshipType: domain.RelationMarriage,
-			MarriageDateRaw: "1 JAN 1950", MarriagePlace: "Chapel", Notes: "wed", Restriction: restriction, Version: 1, UpdatedAt: now}
+			MarriageDateRaw: "1 JAN 1950", MarriagePlace: "Chapel", Notes: "wed", Restriction: restriction, Version: 1, UpdatedAt: now,
+			ReferenceNumbers: []domain.ReferenceNumber{{Value: "R1"}}, UIDs: []string{"U1"}}
 		must(raw.SaveFamily(ctx, main, f))
 		must(raw.ReplaceFamilyExternalIDs(ctx, main, f.ID, []repository.FamilyExternalIDReadModel{{FamilyID: f.ID, Value: "F-" + f.ID.String()}}))
 		return f.ID
@@ -312,7 +313,7 @@ func TestPrivacyStore_Families(t *testing.T) {
 		t.Errorf("open family partners = %q %q / %q %q, want Dora and the placeholder",
 			open.Partner1GivenName, open.Partner1Surname, open.Partner2GivenName, open.Partner2Surname)
 	}
-	if open.MarriageDateRaw != "" || open.MarriagePlace != "" || open.Notes != "" {
+	if open.MarriageDateRaw != "" || open.MarriagePlace != "" || open.Notes != "" || open.ReferenceNumbers != nil || open.UIDs != nil {
 		t.Errorf("a family with a living partner shows its facts: %+v", open)
 	}
 	if f, err := tr.store.GetFamily(ctx, main, tr.closed); err != nil || f != nil {
@@ -401,7 +402,7 @@ func TestPrivacyStore_Families(t *testing.T) {
 	}
 
 	// A viewer who sees living people sees the open family in full.
-	if f, _ := tr.store.GetFamily(viewerCtx, main, tr.open); f == nil || f.MarriagePlace != "Chapel" || f.Partner2GivenName != "Lena" {
+	if f, _ := tr.store.GetFamily(viewerCtx, main, tr.open); f == nil || f.MarriagePlace != "Chapel" || f.Partner2GivenName != "Lena" || len(f.ReferenceNumbers) != 1 || len(f.UIDs) != 1 {
 		t.Errorf("the viewer's GetFamily(open) = %+v; want it in full", f)
 	}
 	if events, _ := tr.store.ListEventsForFamily(viewerCtx, main, tr.open); len(events) != 1 {
