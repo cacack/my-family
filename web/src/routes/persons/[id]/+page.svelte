@@ -14,6 +14,7 @@
 	import NameSection from '#lib/components/NameSection.svelte';
 	import LifeEventSection from '#lib/components/LifeEventSection.svelte';
 	import PersonTimeline from '#lib/components/PersonTimeline.svelte';
+	import PersonPlaces from '#lib/components/PersonPlaces.svelte';
 	import UncertaintyBadge from '#lib/components/UncertaintyBadge.svelte';
 	import PrivacyBadges from '#lib/components/PrivacyBadges.svelte';
 	import PrivacyFields from '#lib/components/PrivacyFields.svelte';
@@ -809,6 +810,8 @@
 					<LifeEventSection personId={person.id} onLoaded={(events) => (lifeEvents = events)} />
 
 					<PersonTimeline {person} {lifeEvents} />
+
+					<PersonPlaces {person} {lifeEvents} />
 
 					<!-- Guard here (in addition to ExternalLinks' own empty check) so the
 					     "External links" heading is suppressed when there are none. -->
