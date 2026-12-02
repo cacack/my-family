@@ -495,7 +495,7 @@ func (h *Handler) UpdateCitation(ctx context.Context, input UpdateCitationInput)
 	recordChange(changes, "evidence_type", input.EvidenceType, &testCitation.EvidenceType)
 	recordChange(changes, "quoted_text", input.QuotedText, &testCitation.QuotedText)
 	recordChange(changes, "entry_date", input.EntryDate, &testCitation.EntryDate)
-	recordChange(changes, "analysis", input.Analysis, &testCitation.Analysis)
+	recordChange(changes, "analysis", keepSeparateNotes(input.Analysis, current.Analysis), &testCitation.Analysis)
 	recordChange(changes, "template_id", input.TemplateID, &testCitation.TemplateID)
 	if fields, ok := input.Fields.Change(); ok {
 		if fields == nil {

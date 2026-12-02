@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -5514,5 +5515,55 @@ func TestProjector_BranchCloseRecord(t *testing.T) {
 	// Closing a branch the registry does not know is an error.
 	if err := projector.Project(ctx, domain.NewBranchClosed(uuid.New(), domain.BranchOutcomeAbandoned, ""), 2, domain.MainBranchID); err == nil {
 		t.Error("closing an unknown branch succeeded, want an error")
+	}
+}
+
+// A merge adds the merged person's birth and death notes to the survivor's as
+// separate notes, NOTE pointers included, whichever side holds several
+// (#1859).
+func TestProjector_PersonMerged_KeepsNotesSeparate(t *testing.T) {
+	sep := domain.NoteSeparator
+	tests := []struct {
+		name, survivor, merged string
+		want                   []string
+	}{
+		{"survivor holds several", "@N1@" + sep + "Text", "@N2@", []string{"@N1@", "Text", "@N2@"}},
+		{"merged holds several", "A", "C" + sep + "D", []string{"A", "C", "D"}},
+		{"legacy pointer and text", "@N1@\n\nText", "B", []string{"@N1@", "Text", "B"}},
+		{"merged has none", "A" + sep + "B", "", []string{"A", "B"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readStore := memory.NewReadModelStore()
+			projector := repository.NewProjector(readStore, nil)
+			ctx := context.Background()
+
+			survivor := domain.NewPerson("John", "Doe")
+			merged := domain.NewPerson("Johnny", "Doe")
+			created := domain.NewPersonCreated(survivor)
+			created.BirthNotes, created.DeathNotes = tt.survivor, tt.survivor
+			if err := projector.Project(ctx, created, 1, domain.MainBranchID); err != nil {
+				t.Fatalf("Project survivor: %v", err)
+			}
+			if err := projector.Project(ctx, domain.NewPersonCreated(merged), 1, domain.MainBranchID); err != nil {
+				t.Fatalf("Project merged: %v", err)
+			}
+			event := domain.NewPersonMerged(survivor.ID, merged.ID,
+				map[string]any{"birth_notes": tt.merged, "death_notes": tt.merged}, map[string]any{},
+				nil, nil, nil, nil, nil)
+			if err := projector.Project(ctx, event, 2, domain.MainBranchID); err != nil {
+				t.Fatalf("Project PersonMerged: %v", err)
+			}
+
+			rm, _ := readStore.GetPerson(ctx, domain.MainBranchID, survivor.ID)
+			if rm == nil {
+				t.Fatal("survivor missing after merge")
+			}
+			for what, got := range map[string]string{"birth": rm.BirthNotes, "death": rm.DeathNotes} {
+				if notes := domain.SplitNotes(got); !slices.Equal(notes, tt.want) {
+					t.Errorf("%s notes = %q, want %q", what, notes, tt.want)
+				}
+			}
+		})
 	}
 }

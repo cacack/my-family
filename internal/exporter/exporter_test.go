@@ -1967,3 +1967,47 @@ func TestJSONExport_CoordinateOrigins(t *testing.T) {
 		assert.Equal(t, map[string]any{"source": "imported"}, rows[0][key], entity)
 	}
 }
+
+// The JSON exports and the citation CSV give every notes field as one text,
+// its notes separated by a blank line, so no domain.NoteSeparator leaks into
+// them (#1859).
+func TestExport_NotesFieldsWithoutSeparator(t *testing.T) {
+	store := setupTestStore(t)
+	ctx := context.Background()
+	several := "First." + domain.NoteSeparator + "Second."
+	person := repository.PersonReadModel{ID: uuid.New(), GivenName: "Ann", Notes: several, BirthNotes: several, DeathNotes: several, Version: 1}
+	family := repository.FamilyReadModel{ID: uuid.New(), Notes: several, MarriageNotes: several, Version: 1}
+	source := repository.SourceReadModel{ID: uuid.New(), Title: "Census", Notes: several, Version: 1}
+	citation := repository.CitationReadModel{ID: uuid.New(), SourceID: source.ID, Analysis: several, Version: 1}
+	event := repository.EventReadModel{ID: uuid.New(), OwnerID: person.ID, Notes: several, Version: 1}
+	attribute := repository.AttributeReadModel{ID: uuid.New(), PersonID: person.ID, Notes: several, Version: 1}
+	require.NoError(t, store.SavePerson(ctx, domain.MainBranchID, &person))
+	require.NoError(t, store.SaveFamily(ctx, domain.MainBranchID, &family))
+	require.NoError(t, store.SaveSource(ctx, domain.MainBranchID, &source))
+	require.NoError(t, store.SaveCitation(ctx, domain.MainBranchID, &citation))
+	require.NoError(t, store.SaveEvent(ctx, domain.MainBranchID, &event))
+	require.NoError(t, store.SaveAttribute(ctx, domain.MainBranchID, &attribute))
+
+	exp := exporter.NewDataExporter(store)
+	export := func(opts exporter.ExportOptions) string {
+		t.Helper()
+		var buf bytes.Buffer
+		_, err := exp.Export(ctx, &buf, opts)
+		require.NoError(t, err)
+		return buf.String()
+	}
+	for _, entity := range []exporter.EntityType{
+		exporter.EntityTypeAll, exporter.EntityTypePersons, exporter.EntityTypeFamilies, exporter.EntityTypeSources,
+		exporter.EntityTypeCitations, exporter.EntityTypeEvents, exporter.EntityTypeAttributes,
+	} {
+		out := export(exporter.ExportOptions{Format: exporter.FormatJSON, EntityType: entity})
+		assert.NotContains(t, out, `\u001e`, "JSON %s export", entity)
+		assert.Contains(t, out, `"First.\n\nSecond."`, "JSON %s export", entity)
+	}
+
+	records, err := csv.NewReader(strings.NewReader(export(exporter.ExportOptions{
+		Format: exporter.FormatCSV, EntityType: exporter.EntityTypeCitations, Fields: []string{"analysis"},
+	}))).ReadAll()
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"analysis"}, {"First.\n\nSecond."}}, records)
+}

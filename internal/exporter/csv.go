@@ -603,7 +603,7 @@ func getCitationFieldValue(c repository.CitationReadModel, field string) string 
 	case "quoted_text":
 		return c.QuotedText
 	case "analysis":
-		return c.Analysis
+		return domain.NotesText(c.Analysis)
 	case "version":
 		return strconv.FormatInt(c.Version, 10)
 	case "created_at":

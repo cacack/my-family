@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -2603,7 +2604,9 @@ func (p *Projector) recountFamilyChildren(ctx context.Context, branchID domain.B
 }
 
 // joinMergedNotes appends the merged person's notes, a snapshot value, to the
-// survivor's, separated as the GEDCOM importer joins several NOTEs ("\n\n").
+// survivor's. It joins their notes (domain.SplitNotes) with
+// domain.NoteSeparator, as the GEDCOM importer joins several NOTEs, so each
+// side's notes, pointers included, stay separate notes (#1859).
 func joinMergedNotes(survivor string, merged any) string {
 	m, _ := merged.(string)
 	switch {
@@ -2612,7 +2615,7 @@ func joinMergedNotes(survivor string, merged any) string {
 	case survivor == "":
 		return m
 	}
-	return survivor + "\n\n" + m
+	return strings.Join(append(domain.SplitNotes(survivor), domain.SplitNotes(m)...), domain.NoteSeparator)
 }
 
 // relinkChildEdges points the pedigree edges of a family's children from the
