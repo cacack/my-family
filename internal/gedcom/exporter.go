@@ -609,8 +609,14 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 			upcasePedigrees(doc)
 			shareNoteRecords(doc)
 			phraseDates(doc)
-		}
-		if err := encoder.EncodeWithOptions(cw, doc, encodeOptions(targetVersion)); err != nil {
+			declared, err := exp.readStore.ListGedcomSchemaTags(ctx)
+			if err != nil {
+				return result, fmt.Errorf("failed to list GEDCOM schema tags: %w", err)
+			}
+			if err := encodeWithSchema(cw, doc, declared); err != nil {
+				return result, err
+			}
+		} else if err := encoder.EncodeWithOptions(cw, doc, encodeOptions(targetVersion)); err != nil {
 			return result, fmt.Errorf("failed to write GEDCOM: %w", err)
 		}
 	}
