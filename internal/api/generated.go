@@ -4829,13 +4829,27 @@ type ImportError struct {
 	Record  *string `json:"record,omitempty"`
 }
 
+// ImportNotKept defines model for ImportNotKept.
+type ImportNotKept struct {
+	// Count How many of the file's lines at this path were not kept.
+	Count int `json:"count"`
+
+	// Path The record type and the tags under it, such as INDI.SEX.SOUR.PAGE.
+	//
+	// Example: INDI.SEX.SOUR.PAGE
+	Path string `json:"path"`
+}
+
 // ImportResult defines model for ImportResult.
 type ImportResult struct {
 	Errors           *[]ImportError `json:"errors,omitempty"`
 	FamiliesImported int            `json:"families_imported"`
 
 	// MediaImported Media items created. A GEDCOM OBJE record linked from several owners creates one item per owner.
-	MediaImported   int              `json:"media_imported"`
+	MediaImported int `json:"media_imported"`
+
+	// NotKept The structures of the file the import did not keep, one entry per tag path, sorted by path: the lines an export of what the import stored does not write back. Empty when every line was kept. HEAD and TRLR, which describe the file, and CONT and CONC lines, which continue a value, are not counted.
+	NotKept         []ImportNotKept  `json:"not_kept"`
 	PersonsImported int              `json:"persons_imported"`
 	Success         bool             `json:"success"`
 	Warnings        *[]ImportWarning `json:"warnings,omitempty"`

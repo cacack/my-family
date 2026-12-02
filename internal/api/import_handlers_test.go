@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/cacack/my-family/internal/api"
@@ -577,5 +578,75 @@ func TestImportGedcom_FamilyNotesReturned(t *testing.T) {
 			t.Fatalf("unmarshal detail: %v", err)
 		}
 		check("detail "+name, detail, expected)
+	}
+}
+
+// notKeptGedcom has a repository extension the import does not keep.
+const notKeptGedcom = `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+0 @R1@ REPO
+1 NAME Archive
+1 _SHELF B4
+0 @I1@ INDI
+1 NAME John /Doe/
+0 TRLR
+`
+
+// Both import endpoints list the structures an import did not keep, and an
+// empty list, not null or nothing, when it kept every line (#1861).
+func TestImportGedcom_ReportsNotKept(t *testing.T) {
+	type notKept struct {
+		Path  string `json:"path"`
+		Count int    `json:"count"`
+	}
+	tests := []struct {
+		name string
+		file string
+		want []notKept
+	}{
+		{"every line kept", testGedcom, []notKept{}},
+		{"an extension not kept", notKeptGedcom, []notKept{{Path: "REPO._SHELF", Count: 1}}},
+	}
+	for endpoint, stream := range map[string]bool{"/api/v1/gedcom/import": false, "/api/v1/gedcom/import/stream": true} {
+		for _, tt := range tests {
+			t.Run(endpoint+"/"+tt.name, func(t *testing.T) {
+				server := setupImportTestServer(t)
+				body := &bytes.Buffer{}
+				writer := multipart.NewWriter(body)
+				part, err := writer.CreateFormFile("file", "test.ged")
+				if err != nil {
+					t.Fatal(err)
+				}
+				io.WriteString(part, tt.file)
+				writer.Close()
+
+				req := httptest.NewRequest(http.MethodPost, endpoint, body)
+				req.Header.Set("Content-Type", writer.FormDataContentType())
+				rec := httptest.NewRecorder()
+				server.Echo().ServeHTTP(rec, req)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("Expected status 200, got %d: %s", rec.Code, rec.Body.String())
+				}
+
+				payload := rec.Body.Bytes()
+				if stream {
+					events := parseSSE(rec.Body.String())
+					payload = []byte(events[len(events)-1].data)
+				}
+				var result struct {
+					NotKept *[]notKept `json:"not_kept"`
+				}
+				if err := json.Unmarshal(payload, &result); err != nil {
+					t.Fatalf("Failed to parse response: %v", err)
+				}
+				if result.NotKept == nil {
+					t.Fatalf("response lacks not_kept: %s", payload)
+				}
+				if !slices.Equal(*result.NotKept, tt.want) {
+					t.Errorf("not_kept = %v, want %v", *result.NotKept, tt.want)
+				}
+			})
+		}
 	}
 }

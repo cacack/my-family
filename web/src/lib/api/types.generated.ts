@@ -5153,8 +5153,19 @@ export interface components {
             families_imported: number;
             /** @description Media items created. A GEDCOM OBJE record linked from several owners creates one item per owner. */
             media_imported: number;
+            /** @description The structures of the file the import did not keep, one entry per tag path, sorted by path: the lines an export of what the import stored does not write back. Empty when every line was kept. HEAD and TRLR, which describe the file, and CONT and CONC lines, which continue a value, are not counted. */
+            not_kept: components["schemas"]["ImportNotKept"][];
             warnings?: components["schemas"]["ImportWarning"][];
             errors?: components["schemas"]["ImportError"][];
+        };
+        ImportNotKept: {
+            /**
+             * @description The record type and the tags under it, such as INDI.SEX.SOUR.PAGE.
+             * @example INDI.SEX.SOUR.PAGE
+             */
+            path: string;
+            /** @description How many of the file's lines at this path were not kept. */
+            count: number;
         };
         ImportWarning: {
             line: number;
