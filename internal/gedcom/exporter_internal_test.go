@@ -8,6 +8,8 @@ import (
 
 	"github.com/cacack/gedcom-go/v3/encoder"
 	"github.com/cacack/gedcom-go/v3/gedcom"
+
+	"github.com/cacack/my-family/internal/repository"
 )
 
 func TestXrefAllocator_Validity(t *testing.T) {
@@ -138,5 +140,20 @@ func TestEncodeOptions_KeepVendorTags(t *testing.T) {
 		if !strings.Contains(buf.String(), "1 _FSFTID KWCB-QZ1\n") {
 			t.Errorf("%s encode dropped the vendor tag; got:\n%s", version, buf.String())
 		}
+	}
+}
+
+// An ordinance PLAC is written only from its place name, so a pair held with
+// no name gets no PlaceDetail: it would not be written and would still make
+// the default export GEDCOM 7.0 (#1857).
+func TestToGedcomLDSOrdinance_PairWithoutPlace(t *testing.T) {
+	lat, long := "N40.7608", "W111.8910"
+	ord := toGedcomLDSOrdinance(repository.LDSOrdinanceReadModel{Type: "BAPL", PlaceLat: &lat, PlaceLong: &long}, "")
+	if ord.PlaceDetail != nil {
+		t.Errorf("PlaceDetail = %+v, want nil", ord.PlaceDetail)
+	}
+	ord = toGedcomLDSOrdinance(repository.LDSOrdinanceReadModel{Type: "BAPL", Place: "Utah", PlaceLat: &lat, PlaceLong: &long}, "")
+	if ord.PlaceDetail == nil || ord.PlaceDetail.Coordinates == nil {
+		t.Errorf("PlaceDetail = %+v, want coordinates", ord.PlaceDetail)
 	}
 }

@@ -3883,6 +3883,7 @@ func TestProjector_LDSOrdinanceUpdated_StatusChangeClearsStatusDate(t *testing.T
 	ordinance.SetPersonID(person.ID)
 	ordinance.Status = "BIC"
 	ordinance.StatusDate = "1 JAN 1950"
+	ordinance.StatusTime = "10:00"
 	if err := projector.Project(ctx, domain.NewLDSOrdinanceCreated(ordinance), 1, domain.MainBranchID); err != nil {
 		t.Fatalf("Project create failed: %v", err)
 	}
@@ -3900,8 +3901,8 @@ func TestProjector_LDSOrdinanceUpdated_StatusChangeClearsStatusDate(t *testing.T
 	if err := projector.Project(ctx, domain.NewLDSOrdinanceUpdated(ordinance.ID, map[string]any{"temple": "SLAKE", "status": "BIC"}), 2, domain.MainBranchID); err != nil {
 		t.Fatalf("Project update failed: %v", err)
 	}
-	if got := get().StatusDate; got != "1 JAN 1950" {
-		t.Errorf("StatusDate after unchanged status = %q, want %q", got, "1 JAN 1950")
+	if rm := get(); rm.StatusDate != "1 JAN 1950" || rm.StatusTime != "10:00" {
+		t.Errorf("StatusDate, StatusTime after unchanged status = %q, %q; want %q, %q", rm.StatusDate, rm.StatusTime, "1 JAN 1950", "10:00")
 	}
 
 	// A new status drops the date that belonged to the old one.
@@ -3909,8 +3910,54 @@ func TestProjector_LDSOrdinanceUpdated_StatusChangeClearsStatusDate(t *testing.T
 		t.Fatalf("Project update failed: %v", err)
 	}
 	rm := get()
-	if rm.Status != "COMPLETED" || rm.StatusDate != "" {
-		t.Errorf("Status, StatusDate = %q, %q; want %q, \"\"", rm.Status, rm.StatusDate, "COMPLETED")
+	if rm.Status != "COMPLETED" || rm.StatusDate != "" || rm.StatusTime != "" {
+		t.Errorf("Status, StatusDate, StatusTime = %q, %q, %q; want %q, \"\", \"\"", rm.Status, rm.StatusDate, rm.StatusTime, "COMPLETED")
+	}
+}
+
+func TestProjector_LDSOrdinanceUpdated_PlaceChangeClearsCoordinates(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+
+	person := domain.NewPerson("John", "Doe")
+	projector.Project(ctx, domain.NewPersonCreated(person), 1, domain.MainBranchID)
+
+	lat, long := "N40.7608", "W111.8910"
+	ordinance := domain.NewLDSOrdinance(domain.LDSBaptism)
+	ordinance.SetPersonID(person.ID)
+	ordinance.Place = "Salt Lake City, Utah"
+	ordinance.PlaceLat, ordinance.PlaceLong = &lat, &long
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceCreated(ordinance), 1, domain.MainBranchID); err != nil {
+		t.Fatalf("Project create failed: %v", err)
+	}
+
+	get := func() *repository.LDSOrdinanceReadModel {
+		t.Helper()
+		rm, err := readStore.GetLDSOrdinance(ctx, ordinance.ID)
+		if err != nil {
+			t.Fatalf("GetLDSOrdinance failed: %v", err)
+		}
+		return rm
+	}
+	if rm := get(); rm.PlaceLat == nil || *rm.PlaceLat != lat || rm.PlaceLong == nil || *rm.PlaceLong != long {
+		t.Fatalf("created coordinates = %v, %v; want %s, %s", rm.PlaceLat, rm.PlaceLong, lat, long)
+	}
+
+	// An edit that leaves the place alone keeps its coordinates.
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceUpdated(ordinance.ID, map[string]any{"temple": "SLAKE", "place": "Salt Lake City, Utah"}), 2, domain.MainBranchID); err != nil {
+		t.Fatalf("Project update failed: %v", err)
+	}
+	if rm := get(); rm.PlaceLat == nil || rm.PlaceLong == nil {
+		t.Errorf("coordinates after unchanged place = %v, %v; want kept", rm.PlaceLat, rm.PlaceLong)
+	}
+
+	// A new place drops the coordinates that located the old one.
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceUpdated(ordinance.ID, map[string]any{"place": "Provo, Utah"}), 3, domain.MainBranchID); err != nil {
+		t.Fatalf("Project update failed: %v", err)
+	}
+	if rm := get(); rm.Place != "Provo, Utah" || rm.PlaceLat != nil || rm.PlaceLong != nil {
+		t.Errorf("Place, PlaceLat, PlaceLong = %q, %v, %v; want %q, nil, nil", rm.Place, rm.PlaceLat, rm.PlaceLong, "Provo, Utah")
 	}
 }
 

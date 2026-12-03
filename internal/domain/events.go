@@ -850,6 +850,9 @@ type LifeEventCreated struct {
 	// detail of the BIRT, DEAT or MARR the person or family record holds
 	// (#1721, #1777).
 	HoldsRecordDetail bool `json:"holds_record_detail,omitempty"`
+	// GedcomExtensions are the event's extension structures the import keeps
+	// as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 
 func (e LifeEventCreated) EventType() string      { return "LifeEventCreated" }
@@ -928,6 +931,9 @@ type AttributeCreated struct {
 	PlaceLong  *string `json:"place_long,omitempty"`
 	Notes      string  `json:"notes,omitempty"`
 	TypeDetail string  `json:"type_detail,omitempty"`
+	// GedcomExtensions are the attribute's extension structures the import
+	// keeps as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 
 func (e AttributeCreated) EventType() string      { return "AttributeCreated" }
@@ -1734,10 +1740,17 @@ type LDSOrdinanceCreated struct {
 	ParentFamilyID *uuid.UUID `json:"parent_family_id,omitempty"`
 	Date           *GenDate   `json:"date,omitempty"`
 	Place          string     `json:"place,omitempty"`
-	Temple         string     `json:"temple,omitempty"` // Temple code (TEMP)
-	Status         string     `json:"status,omitempty"` // COMPLETED, BIC, etc.
+	// PlaceLat and PlaceLong are the place's MAP coordinates, from GEDCOM
+	// import (#1857).
+	PlaceLat  *string `json:"place_lat,omitempty"`
+	PlaceLong *string `json:"place_long,omitempty"`
+	Temple    string  `json:"temple,omitempty"` // Temple code (TEMP)
+	Status    string  `json:"status,omitempty"` // COMPLETED, BIC, etc.
 	// StatusDate is when the status was set (STAT.DATE), as written (#1857).
 	StatusDate string `json:"status_date,omitempty"`
+	// StatusTime is the time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0),
+	// as written (#1938).
+	StatusTime string `json:"status_time,omitempty"`
 }
 
 func (e LDSOrdinanceCreated) EventType() string      { return "LDSOrdinanceCreated" }
@@ -1754,9 +1767,12 @@ func NewLDSOrdinanceCreated(o *LDSOrdinance) LDSOrdinanceCreated {
 		ParentFamilyID: o.ParentFamilyID,
 		Date:           o.Date,
 		Place:          o.Place,
+		PlaceLat:       o.PlaceLat,
+		PlaceLong:      o.PlaceLong,
 		Temple:         o.Temple,
 		Status:         o.Status,
 		StatusDate:     o.StatusDate,
+		StatusTime:     o.StatusTime,
 	}
 }
 

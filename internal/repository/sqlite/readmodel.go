@@ -661,9 +661,12 @@ func (s *ReadModelStore) createTables() error {
 			date_raw TEXT,
 			date_sort TEXT,
 			place TEXT,
+			place_lat TEXT,
+			place_long TEXT,
 			temple TEXT,
 			status TEXT,
 			status_date TEXT,
+			status_time TEXT,
 			version INTEGER NOT NULL DEFAULT 1,
 			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 		);
@@ -912,6 +915,11 @@ func (s *ReadModelStore) runMigrations() {
 	// Keep an SLGC's family and an ordinance's status date (issue #1857).
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN parent_family_id TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN status_date TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN place_lat TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN place_long TEXT`)
+
+	// Keep the TIME beneath an ordinance's status date (issue #1938).
+	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN status_time TEXT`)
 
 	// Keep a citation's entry date, its GEDCOM DATA.DATE (issue #1853).
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN entry_date TEXT`)
@@ -930,6 +938,8 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN gedcom_extensions TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE life_events ADD COLUMN gedcom_extensions TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE attributes ADD COLUMN gedcom_extensions TEXT`)
 
 	// Link an evidence analysis, conflict or proof summary to the life event or
 	// attribute it is about (issue #1304).
@@ -4067,11 +4077,11 @@ const (
 	// eventSelectCols is scanEvent's column order (unaliased).
 	eventSelectCols = `id, owner_type, owner_id, fact_type, date_raw, date_sort,
 		place, place_lat, place_long, address, description, cause,
-		age, research_status, is_negated, notes, type_detail, holds_record_detail, version, created_at`
+		age, research_status, is_negated, notes, type_detail, holds_record_detail, gedcom_extensions, version, created_at`
 
 	// attributeSelectCols is scanAttribute's column order (unaliased).
 	attributeSelectCols = `id, person_id, fact_type, value, date_raw, date_sort, place,
-		place_lat, place_long, notes, type_detail, version, created_at`
+		place_lat, place_long, notes, type_detail, gedcom_extensions, version, created_at`
 
 	// associationSelectCols is scanAssociation's column order (unaliased).
 	associationSelectCols = `id, person_id, person_name, associate_id, associate_name,
@@ -4357,8 +4367,8 @@ func (s *ReadModelStore) SaveEvent(ctx context.Context, branchID domain.BranchID
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO life_events (id, branch_id, owner_type, owner_id, fact_type, date_raw, date_sort,
 		                    place, place_lat, place_long, address, description, cause,
-		                    age, research_status, is_negated, notes, type_detail, holds_record_detail, place_key, version, created_at, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		                    age, research_status, is_negated, notes, type_detail, holds_record_detail, gedcom_extensions, place_key, version, created_at, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			owner_type = excluded.owner_type,
 			owner_id = excluded.owner_id,
@@ -4377,12 +4387,14 @@ func (s *ReadModelStore) SaveEvent(ctx context.Context, branchID domain.BranchID
 			notes = excluded.notes,
 			type_detail = excluded.type_detail,
 			holds_record_detail = excluded.holds_record_detail,
+			gedcom_extensions = excluded.gedcom_extensions,
 			place_key = excluded.place_key,
 			version = excluded.version,
 			deleted = 0
 	`, event.ID.String(), branchID.String(), event.OwnerType, event.OwnerID.String(), string(event.FactType),
 		event.DateRaw, dateSort, event.Place, placeLat, placeLong, addressJSON,
-		description, cause, age, researchStatus, event.IsNegated, event.Notes, event.TypeDetail, event.HoldsRecordDetail, placeKey(event.Place), event.Version,
+		description, cause, age, researchStatus, event.IsNegated, event.Notes, event.TypeDetail, event.HoldsRecordDetail,
+		nullableString(repository.MarshalJSONList(event.GedcomExtensions)), placeKey(event.Place), event.Version,
 		formatTimestamp(event.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("save event: %w", err)
@@ -4486,8 +4498,8 @@ func (s *ReadModelStore) SaveAttribute(ctx context.Context, branchID domain.Bran
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO attributes (id, branch_id, person_id, fact_type, value, date_raw, date_sort, place,
-		                        place_lat, place_long, notes, type_detail, place_key, version, created_at, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		                        place_lat, place_long, notes, type_detail, gedcom_extensions, place_key, version, created_at, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			person_id = excluded.person_id,
 			fact_type = excluded.fact_type,
@@ -4499,12 +4511,14 @@ func (s *ReadModelStore) SaveAttribute(ctx context.Context, branchID domain.Bran
 			place_long = excluded.place_long,
 			notes = excluded.notes,
 			type_detail = excluded.type_detail,
+			gedcom_extensions = excluded.gedcom_extensions,
 			place_key = excluded.place_key,
 			version = excluded.version,
 			deleted = 0
 	`, attribute.ID.String(), branchID.String(), attribute.PersonID.String(), string(attribute.FactType),
 		attribute.Value, attribute.DateRaw, dateSort, attribute.Place,
-		placeLat, placeLong, attribute.Notes, attribute.TypeDetail, placeKey(attribute.Place),
+		placeLat, placeLong, attribute.Notes, attribute.TypeDetail,
+		nullableString(repository.MarshalJSONList(attribute.GedcomExtensions)), placeKey(attribute.Place),
 		attribute.Version, formatTimestamp(attribute.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("save attribute: %w", err)
@@ -4656,7 +4670,7 @@ func scanEvent(row rowScanner) (*repository.EventReadModel, error) {
 		dateRaw, place                         sql.NullString
 		dateSort                               sql.NullString
 		placeLat, placeLong                    sql.NullString
-		addressJSON                            []byte
+		addressJSON, gedcomExtensions          []byte
 		description, cause, age                sql.NullString
 		researchStatus, notes, typeDetail      sql.NullString
 		isNegated, holdsRecordDetail           bool
@@ -4666,7 +4680,7 @@ func scanEvent(row rowScanner) (*repository.EventReadModel, error) {
 
 	err := row.Scan(&idStr, &ownerType, &ownerIDStr, &factType, &dateRaw, &dateSort,
 		&place, &placeLat, &placeLong, &addressJSON, &description, &cause,
-		&age, &researchStatus, &isNegated, &notes, &typeDetail, &holdsRecordDetail, &version, &createdAt)
+		&age, &researchStatus, &isNegated, &notes, &typeDetail, &holdsRecordDetail, &gedcomExtensions, &version, &createdAt)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -4692,6 +4706,7 @@ func scanEvent(row rowScanner) (*repository.EventReadModel, error) {
 		Notes:             notes.String,
 		TypeDetail:        typeDetail.String,
 		HoldsRecordDetail: holdsRecordDetail,
+		GedcomExtensions:  repository.UnmarshalGedcomExtensions(gedcomExtensions, "life_events", id),
 		Version:           version,
 	}
 
@@ -4731,12 +4746,13 @@ func scanAttribute(row rowScanner) (*repository.AttributeReadModel, error) {
 		dateSort                     sql.NullString
 		placeLat, placeLong          sql.NullString
 		notes, typeDetail            sql.NullString
+		gedcomExtensions             []byte
 		version                      int64
 		createdAt                    string
 	)
 
 	err := row.Scan(&idStr, &personIDStr, &factType, &value, &dateRaw, &dateSort,
-		&place, &placeLat, &placeLong, &notes, &typeDetail, &version, &createdAt)
+		&place, &placeLat, &placeLong, &notes, &typeDetail, &gedcomExtensions, &version, &createdAt)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -4758,6 +4774,8 @@ func scanAttribute(row rowScanner) (*repository.AttributeReadModel, error) {
 		Notes:      notes.String,
 		TypeDetail: typeDetail.String,
 		Version:    version,
+		// Kept from an import (#1858).
+		GedcomExtensions: repository.UnmarshalGedcomExtensions(gedcomExtensions, "attributes", id),
 	}
 
 	if dateSort.Valid {
@@ -6905,7 +6923,7 @@ func (s *ReadModelStore) DeleteAssociation(ctx context.Context, branchID domain.
 
 // ldsOrdinanceSelectCols is scanLDSOrdinance's column order.
 const ldsOrdinanceSelectCols = `id, type, type_label, person_id, person_name, family_id, parent_family_id,
-		       date_raw, date_sort, place, temple, status, status_date, version, updated_at`
+		       date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, version, updated_at`
 
 // scanLDSOrdinance scans one lds_ordinances row selected as
 // ldsOrdinanceSelectCols.
@@ -6913,7 +6931,7 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 	var ordinance repository.LDSOrdinanceReadModel
 	var idStr string
 	var personID, familyID, parentFamilyID sql.NullString
-	var personName, dateRaw, place, temple, status, statusDate sql.NullString
+	var personName, dateRaw, place, placeLat, placeLong, temple, status, statusDate, statusTime sql.NullString
 	var dateSort sql.NullString
 	var updatedAtStr string
 	if err := row.Scan(
@@ -6927,9 +6945,12 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 		&dateRaw,
 		&dateSort,
 		&place,
+		&placeLat,
+		&placeLong,
 		&temple,
 		&status,
 		&statusDate,
+		&statusTime,
 		&ordinance.Version,
 		&updatedAtStr,
 	); err != nil {
@@ -6954,9 +6975,12 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 		}
 	}
 	ordinance.Place = place.String
+	ordinance.PlaceLat = nonEmptyStringPtr(placeLat)
+	ordinance.PlaceLong = nonEmptyStringPtr(placeLong)
 	ordinance.Temple = temple.String
 	ordinance.Status = status.String
 	ordinance.StatusDate = statusDate.String
+	ordinance.StatusTime = statusTime.String
 	if t, err := parseTimestamp(updatedAtStr); err == nil {
 		ordinance.UpdatedAt = t
 	}
@@ -7070,8 +7094,8 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO lds_ordinances (id, type, type_label, person_id, person_name, family_id, parent_family_id,
-		                           date_raw, date_sort, place, temple, status, status_date, version, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		                           date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, version, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			type = excluded.type,
 			type_label = excluded.type_label,
@@ -7082,16 +7106,21 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 			date_raw = excluded.date_raw,
 			date_sort = excluded.date_sort,
 			place = excluded.place,
+			place_lat = excluded.place_lat,
+			place_long = excluded.place_long,
 			temple = excluded.temple,
 			status = excluded.status,
 			status_date = excluded.status_date,
+			status_time = excluded.status_time,
 			version = excluded.version,
 			updated_at = excluded.updated_at
 	`, ordinance.ID.String(), ordinance.Type, ordinance.TypeLabel,
 		nullableUUID(ordinance.PersonID), nullableString(ordinance.PersonName),
 		nullableUUID(ordinance.FamilyID), nullableUUID(ordinance.ParentFamilyID),
 		nullableString(ordinance.DateRaw), dateSort, nullableString(ordinance.Place),
+		nullableStringPtr(ordinance.PlaceLat), nullableStringPtr(ordinance.PlaceLong),
 		nullableString(ordinance.Temple), nullableString(ordinance.Status), nullableString(ordinance.StatusDate),
+		nullableString(ordinance.StatusTime),
 		ordinance.Version, ordinance.UpdatedAt.Format(time.RFC3339))
 	if err != nil {
 		return fmt.Errorf("save lds_ordinance: %w", err)

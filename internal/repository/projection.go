@@ -1574,6 +1574,7 @@ func (p *Projector) projectLifeEventCreated(ctx context.Context, e domain.LifeEv
 		Notes:             e.Notes,
 		TypeDetail:        e.TypeDetail,
 		HoldsRecordDetail: e.HoldsRecordDetail,
+		GedcomExtensions:  e.GedcomExtensions,
 		Version:           version,
 		CreatedAt:         e.OccurredAt(),
 	}
@@ -1716,6 +1717,8 @@ func (p *Projector) projectAttributeCreated(ctx context.Context, e domain.Attrib
 		TypeDetail: e.TypeDetail,
 		Version:    version,
 		CreatedAt:  e.OccurredAt(),
+		// Set only by an import (#1858).
+		GedcomExtensions: e.GedcomExtensions,
 	}
 
 	return p.readStore.SaveAttribute(ctx, branchID, attribute)
@@ -2998,9 +3001,12 @@ func (p *Projector) projectLDSOrdinanceCreated(ctx context.Context, e domain.LDS
 		DateRaw:        dateRaw,
 		DateSort:       dateSort,
 		Place:          e.Place,
+		PlaceLat:       e.PlaceLat,
+		PlaceLong:      e.PlaceLong,
 		Temple:         e.Temple,
 		Status:         e.Status,
 		StatusDate:     e.StatusDate,
+		StatusTime:     e.StatusTime,
 		Version:        version,
 		UpdatedAt:      e.OccurredAt(),
 	}
@@ -3028,6 +3034,11 @@ func (p *Projector) projectLDSOrdinanceUpdated(ctx context.Context, e domain.LDS
 			}
 		case "place":
 			if v, ok := value.(string); ok {
+				// The coordinates locate the place they came with, so a new
+				// place drops them (#1857).
+				if v != ordinance.Place {
+					ordinance.PlaceLat, ordinance.PlaceLong = nil, nil
+				}
 				ordinance.Place = v
 			}
 		case "temple":
@@ -3036,9 +3047,10 @@ func (p *Projector) projectLDSOrdinanceUpdated(ctx context.Context, e domain.LDS
 			}
 		case "status":
 			if v, ok := value.(string); ok {
-				// STAT.DATE dates the status it came with, so a new status drops it.
+				// STAT.DATE dates the status it came with, so a new status
+				// drops it and its TIME.
 				if v != ordinance.Status {
-					ordinance.StatusDate = ""
+					ordinance.StatusDate, ordinance.StatusTime = "", ""
 				}
 				ordinance.Status = v
 			}
