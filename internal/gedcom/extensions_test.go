@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	gedcomgo "github.com/cacack/gedcom-go/v3/gedcom"
 )
 
 // unmodeledExtensionsGedcom is the fixture of #1858: an extension structure
@@ -183,7 +185,10 @@ func TestRoundTrip_EventExtensions(t *testing.T) {
 // A 5.5.1 export keeps the event, attribute and CHIL extensions in the same
 // positions (#1858).
 func TestRoundTrip_EventExtensions551(t *testing.T) {
-	out := importAndExport(t, eventExtensionsGedcom)
+	_, out := importAndExportVersion(t, eventExtensionsGedcom, gedcomgo.Version551)
+	if !strings.Contains(out, "\n2 VERS 5.5.1\n") {
+		t.Fatalf("export is not 5.5.1:\n%s", out)
+	}
 	records := recordsByHead(out)
 	for _, tc := range eventExtensionWants {
 		if !strings.Contains(records[tc.record], tc.want) {

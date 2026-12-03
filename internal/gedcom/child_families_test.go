@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	gedcomgo "github.com/cacack/gedcom-go/v3/gedcom"
+
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository/memory"
@@ -48,6 +50,13 @@ const childFamiliesGedcom = `0 HEAD
 // in-memory store and returns the import result and the GEDCOM 7.0 export.
 func importAndExport70(t *testing.T, data string) (*command.ImportGedcomResult, string) {
 	t.Helper()
+	return importAndExportVersion(t, data, gedcomgo.Version70)
+}
+
+// importAndExportVersion is importAndExport70 with the export's GEDCOM
+// version given.
+func importAndExportVersion(t *testing.T, data string, version gedcomgo.Version) (*command.ImportGedcomResult, string) {
+	t.Helper()
 	ctx := context.Background()
 	readStore := memory.NewReadModelStore()
 	result, err := command.NewHandler(memory.NewEventStore(), readStore).ImportGedcom(ctx, command.ImportGedcomInput{
@@ -57,7 +66,7 @@ func importAndExport70(t *testing.T, data string) (*command.ImportGedcomResult, 
 		t.Fatalf("import: %v", err)
 	}
 	buf := &bytes.Buffer{}
-	if _, err := gedcom.NewExporter(readStore).ExportWithOptions(ctx, buf, gedcom.ExportOptions{TargetVersion: "7.0"}); err != nil {
+	if _, err := gedcom.NewExporter(readStore).ExportWithOptions(ctx, buf, gedcom.ExportOptions{TargetVersion: version}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
 	return result, buf.String()
