@@ -119,6 +119,7 @@ type LDSOrdinance struct {
 	Temple         string           `json:"temple,omitempty"`           // Temple code (TEMP)
 	Status         string           `json:"status,omitempty"`           // COMPLETED, BIC, CHILD, EXCLUDED, etc.
 	StatusDate     string           `json:"status_date,omitempty"`      // When the status was set (STAT.DATE), as written
+	StatusTime     string           `json:"status_time,omitempty"`      // Time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0), as written
 	Version        int64            `json:"version"`                    // Optimistic locking version
 }
 
