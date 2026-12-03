@@ -2677,7 +2677,7 @@ func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.U
 			Status:         ord.Status,
 			StatusDate:     ord.StatusDate,
 		}
-		data.PlaceLat, data.PlaceLong = placeCoordinates(ord.PlaceDetail, "Individual "+indi.XRef, string(ord.Type), result)
+		data.PlaceLat, data.PlaceLong = ldsPlaceCoordinates(ord, "Individual "+indi.XRef, result)
 		ordinances = append(ordinances, data)
 	}
 
@@ -2702,7 +2702,7 @@ func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID, resu
 				Status:     ord.Status,
 				StatusDate: ord.StatusDate,
 			}
-			data.PlaceLat, data.PlaceLong = placeCoordinates(ord.PlaceDetail, "Family "+fam.XRef, string(ord.Type), result)
+			data.PlaceLat, data.PlaceLong = ldsPlaceCoordinates(ord, "Family "+fam.XRef, result)
 			ordinances = append(ordinances, data)
 		}
 	}

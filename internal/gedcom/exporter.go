@@ -2672,14 +2672,19 @@ func toGedcomIndividualLDSOrdinances(ordinances []repository.LDSOrdinanceReadMod
 // toGedcomLDSOrdinance converts a repository LDSOrdinanceReadModel to a
 // gedcom.LDSOrdinance; famc is the xref of an SLGC's family, or "".
 func toGedcomLDSOrdinance(ord repository.LDSOrdinanceReadModel, famc string) *gedcom.LDSOrdinance {
-	return &gedcom.LDSOrdinance{
-		Type:        gedcom.LDSOrdinanceType(ord.Type),
-		Date:        ord.DateRaw,
-		Temple:      ord.Temple,
-		Place:       ord.Place,
-		PlaceDetail: toGedcomPlace(ord.Place, ord.PlaceLat, ord.PlaceLong),
-		Status:      ord.Status,
-		StatusDate:  ord.StatusDate,
-		FamilyXRef:  famc,
+	out := &gedcom.LDSOrdinance{
+		Type:       gedcom.LDSOrdinanceType(ord.Type),
+		Date:       ord.DateRaw,
+		Temple:     ord.Temple,
+		Place:      ord.Place,
+		Status:     ord.Status,
+		StatusDate: ord.StatusDate,
+		FamilyXRef: famc,
 	}
+	// An ordinance PLAC is written only from Place, so a pair with no place
+	// name would not be written and would still force a 7.0 export.
+	if ord.Place != "" {
+		out.PlaceDetail = toGedcomPlace(ord.Place, ord.PlaceLat, ord.PlaceLong)
+	}
+	return out
 }

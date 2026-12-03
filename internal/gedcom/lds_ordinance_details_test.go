@@ -85,3 +85,23 @@ func recordsByHead(out string) map[string]string {
 	}
 	return records
 }
+
+// A MAP under an ordinance PLAC that names no place cannot be written back,
+// since an ordinance PLAC is written only from its name, so it is dropped
+// with a warning rather than reported as kept (#1857).
+func TestImport_LDSOrdinanceNamelessPlaceCoordinatesDropped(t *testing.T) {
+	data := "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME Ann /Example/\n" +
+		"1 BAPL\n2 DATE 1 JAN 1990\n2 PLAC\n3 MAP\n4 LATI N40.7608\n4 LONG W111.8910\n0 TRLR\n"
+	result, out := importAndExport70(t, data)
+	want := "Individual @I1@: BAPL coordinates have no place name; dropped"
+	var found bool
+	for _, w := range result.Warnings {
+		found = found || strings.Contains(w, want)
+	}
+	if !found {
+		t.Errorf("warnings = %q, want one containing %q", result.Warnings, want)
+	}
+	if strings.Contains(out, "MAP") {
+		t.Errorf("export writes a dropped ordinance MAP:\n%s", out)
+	}
+}
