@@ -2679,6 +2679,7 @@ func toGedcomLDSOrdinance(ord repository.LDSOrdinanceReadModel, famc string) *ge
 		Place:      ord.Place,
 		Status:     ord.Status,
 		StatusDate: ord.StatusDate,
+		StatusTime: ord.StatusTime,
 		FamilyXRef: famc,
 	}
 	// An ordinance PLAC is written only from Place, so a pair with no place

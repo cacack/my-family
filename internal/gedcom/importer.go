@@ -434,6 +434,7 @@ type LDSOrdinanceData struct {
 	Temple         string  // Temple code (TEMP)
 	Status         string  // Status: COMPLETED, BIC, CHILD, EXCLUDED, etc.
 	StatusDate     string  // When the status was set (STAT.DATE), as written
+	StatusTime     string  // Time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0), as written
 }
 
 // ImportProgressCallback reports parsing progress during a GEDCOM import.
@@ -2676,6 +2677,7 @@ func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.U
 			Temple:         ord.Temple,
 			Status:         ord.Status,
 			StatusDate:     ord.StatusDate,
+			StatusTime:     ord.StatusTime,
 		}
 		data.PlaceLat, data.PlaceLong = ldsPlaceCoordinates(ord, "Individual "+indi.XRef, result)
 		ordinances = append(ordinances, data)
@@ -2701,6 +2703,7 @@ func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID, resu
 				Temple:     ord.Temple,
 				Status:     ord.Status,
 				StatusDate: ord.StatusDate,
+				StatusTime: ord.StatusTime,
 			}
 			data.PlaceLat, data.PlaceLong = ldsPlaceCoordinates(ord, "Family "+fam.XRef, result)
 			ordinances = append(ordinances, data)

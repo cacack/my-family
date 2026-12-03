@@ -11,7 +11,8 @@ import (
 
 // An LDS ordinance's family, status date and place coordinates (issue #1857).
 //
-// An SLGC's FAMC, an ordinance's STAT.DATE and the MAP under its PLAC are
+// An SLGC's FAMC, an ordinance's STAT.DATE and its TIME (issue #1938), and
+// the MAP under its PLAC are
 // kept in the read model on every backend, so the GEDCOM export writes them
 // back, also after a rebuild.
 
@@ -40,6 +41,7 @@ const ldsOrdinanceGedcom = `0 HEAD
 4 LONG W111.6369
 2 STAT COMPLETED
 3 DATE 4 JAN 1990
+4 TIME 10:00
 0 TRLR
 `
 
@@ -63,7 +65,7 @@ func TestGedcomImport_LDSOrdinanceFamilyAndStatusDate(t *testing.T) {
 				if want := "1 BAPL\n2 PLAC Salt Lake City, Salt Lake, Utah, USA\n3 MAP\n4 LATI N40.7608\n4 LONG W111.8910\n"; !strings.Contains(records["@X_I100@"], want) {
 					t.Errorf("%s: exported person has no\n%s\nin:\n%s", stage, want, records["@X_I100@"])
 				}
-				if want := "1 SLGS\n2 PLAC Manti, Sanpete, Utah, USA\n3 MAP\n4 LATI N39.2683\n4 LONG W111.6369\n2 STAT COMPLETED\n3 DATE 4 JAN 1990\n"; !strings.Contains(records["@X_F1@"], want) {
+				if want := "1 SLGS\n2 PLAC Manti, Sanpete, Utah, USA\n3 MAP\n4 LATI N39.2683\n4 LONG W111.6369\n2 STAT COMPLETED\n3 DATE 4 JAN 1990\n4 TIME 10:00\n"; !strings.Contains(records["@X_F1@"], want) {
 					t.Errorf("%s: exported family has no\n%s\nin:\n%s", stage, want, records["@X_F1@"])
 				}
 			}
