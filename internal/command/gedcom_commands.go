@@ -767,12 +767,14 @@ func (h *Handler) importEvent(ctx context.Context, e gedcom.EventData) error {
 	}
 
 	// Create domain event from model; coordinates, notes, TYPE and the
-	// record-detail marker are not LifeEvent fields (#1225, #1250, #1276, #1721).
+	// record-detail marker are not LifeEvent fields (#1225, #1250, #1276, #1721),
+	// nor are its kept extensions (#1858).
 	event := domain.NewLifeEventCreatedFromModel(lifeEvent)
 	event.PlaceLat, event.PlaceLong = e.PlaceLat, e.PlaceLong
 	event.Notes = e.Notes
 	event.TypeDetail = e.TypeDetail
 	event.HoldsRecordDetail = e.HoldsRecordDetail
+	event.GedcomExtensions = e.GedcomExtensions
 
 	// Append to event store using owner's stream
 	err := h.eventStore.Append(ctx, e.ID, "event", []domain.Event{event}, -1, repository.MainScope)
@@ -802,12 +804,13 @@ func (h *Handler) importAttribute(ctx context.Context, a gedcom.AttributeData) e
 		attr.SetDate(a.Date)
 	}
 
-	// Create domain event from model; coordinates, notes and TYPE are not
-	// Attribute fields (#1286).
+	// Create domain event from model; coordinates, notes, TYPE and kept
+	// extensions are not Attribute fields (#1286, #1858).
 	event := domain.NewAttributeCreatedFromModel(attr)
 	event.PlaceLat, event.PlaceLong = a.PlaceLat, a.PlaceLong
 	event.Notes = a.Notes
 	event.TypeDetail = a.TypeDetail
+	event.GedcomExtensions = a.GedcomExtensions
 
 	// Append to event store
 	err := h.eventStore.Append(ctx, a.ID, "attribute", []domain.Event{event}, -1, repository.MainScope)

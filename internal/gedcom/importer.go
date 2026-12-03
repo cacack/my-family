@@ -160,7 +160,7 @@ type FamilyData struct {
 	Restriction        string  // record-level RESN (ADR-008)
 	ChildIDs           []uuid.UUID
 	ChildRelTypes      []domain.ChildRelationType
-	ChildExtensions    [][]domain.GedcomExtension // each CHIL's _FREL and _MREL, kept as written (#1858)
+	ChildExtensions    [][]domain.GedcomExtension // each CHIL's extensions, kept as written (#1858)
 
 	// ExternalIDs are GEDCOM 7.0 external identifiers (EXID tags) linking this
 	// family to records in external systems.
@@ -359,6 +359,9 @@ type EventData struct {
 	// DEAT or MARR the person or family record holds (deathLifeEvents,
 	// recordDetailEvent, #1721).
 	HoldsRecordDetail bool
+	// GedcomExtensions are the event's extension structures, kept as
+	// written (#1858).
+	GedcomExtensions []domain.GedcomExtension
 }
 
 // AttributeData contains parsed attribute data ready for creation.
@@ -373,6 +376,9 @@ type AttributeData struct {
 	PlaceLong  *string // Longitude in GEDCOM format (e.g., "W71.0589")
 	TypeDetail string  // The attribute's TYPE (#1286)
 	Notes      string  // The attribute's NOTEs, joined with noteJoin (#1286)
+	// GedcomExtensions are the attribute's extension structures, kept as
+	// written (#1858).
+	GedcomExtensions []domain.GedcomExtension
 }
 
 // NoteData contains parsed note data ready for creation.
@@ -574,11 +580,12 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	positions := make(mediaPositions)
 	for _, indi := range doc.Individuals() {
 		person := parseIndividual(indi, doc, result)
-		persons = append(persons, person)
 		result.PersonXrefToID[indi.XRef] = person.ID
 
 		// Extract life events from individual
 		personEvents, eventIDs := extractEventsFromIndividual(indi, person.ID, result)
+		placeEventExtensions(indi.Events, individualEventFactType, eventIDs, personEvents, &person.GedcomExtensions)
+		persons = append(persons, person) // after placeEventExtensions: person is appended by value
 		events = append(events, personEvents...)
 
 		// Extract attributes from individual
@@ -596,11 +603,15 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	var families []FamilyData
 	for _, fam := range doc.Families() {
 		family := parseFamily(fam, doc, result)
-		families = append(families, family)
 		result.FamilyXrefToID[fam.XRef] = family.ID
 
 		// Extract life events from family
 		familyEvents, eventIDs := extractEventsFromFamily(fam, family.ID, result)
+		placeEventExtensions(fam.Events, func(t gedcom.EventType) domain.FactType {
+			factType, _ := familyEventFactType(t)
+			return factType
+		}, eventIDs, familyEvents, &family.GedcomExtensions)
+		families = append(families, family) // after placeEventExtensions: family is appended by value
 		events = append(events, familyEvents...)
 
 		// Extract citations from family events, each linked to the life event
@@ -1217,7 +1228,7 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 			label = string(rec.Type)
 		}
 		keepsExtensions := rec.Type == gedcom.RecordTypeIndividual || rec.IsFamily()
-		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keepsExtensions, keptEventNotes(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
+		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keepsExtensions, keptEventNotes(rec), keptFacts(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
 			key := strings.Join(append([]string{string(rec.Type)}, d.path...), ".")
 			if counts[key] == 0 {
 				paths = append(paths, key)
@@ -1267,11 +1278,24 @@ func warnDroppedSexCitations(doc *gedcom.Document, result *ImportResult) {
 // keptEventNotes reports, for a record, whether the NOTEs directly under a
 // level-1 block are kept.
 func keptEventNotes(rec *gedcom.Record) func(block string) bool {
-	if indi, ok := rec.GetIndividual(); ok {
+	facts := keptFacts(rec)
+	if _, ok := rec.GetIndividual(); ok {
 		return func(block string) bool {
 			if block == "ASSO" || block == "NAME" {
 				return true // every ASSO and NAME is imported with its notes (#1165)
 			}
+			return facts(block)
+		}
+	}
+	return facts
+}
+
+// keptFacts reports, for a record, whether a level-1 block is an event or
+// attribute the import keeps, with its notes and extensions
+// (placeEventExtensions).
+func keptFacts(rec *gedcom.Record) func(block string) bool {
+	if indi, ok := rec.GetIndividual(); ok {
+		return func(block string) bool {
 			// Every event, BIRT and DEAT among them, keeps its notes, on the
 			// person record or a life event (#1766).
 			eventType := gedcom.EventType(strings.TrimPrefix(block, "NO "))
@@ -1367,9 +1391,10 @@ type droppedNote struct {
 // its level-1 block, and any deeper one. A line inside an extension structure
 // the import keeps as written (keptInExtension) is kept: one on the record
 // when keepsExtensions, one on or in the DATA of a citation keptCitation
-// reports true for. A level-1 block is named by its tag, a 7.0 negative
-// assertion as "NO <event>".
-func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, keptCitation func(block string) bool, keptLink func(text string) bool) []droppedNote {
+// reports true for, or one directly under a level-1 block keptFact reports
+// true for. A level-1 block is named by its tag, a 7.0 negative assertion as
+// "NO <event>".
+func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, keptFact, keptCitation func(block string) bool, keptLink func(text string) bool) []droppedNote {
 	blockName := func(tag *gedcom.Tag) string {
 		if tag.Tag == "NO" {
 			return "NO " + strings.TrimSpace(tag.Value)
@@ -1395,7 +1420,7 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, kept
 			switch {
 			case tag.Level == 1:
 				keep = keepsOwn
-			case keptInExtension(path, keepsExtensions, citesRecord && len(path) > 1 && keptCitation(path[0])):
+			case keptInExtension(path, keepsExtensions, len(path) > 1 && keptFact(path[0]), citesRecord && len(path) > 1 && keptCitation(path[0])):
 				keep = true
 			case len(path) > 0 && path[len(path)-1] == "OBJE":
 				keep = keptLink(text)
@@ -1421,12 +1446,17 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, kept
 }
 
 // keptInExtension reports whether the substructure at path is inside an
-// extension structure the import keeps as written (#1858): one on the record,
-// when the record keeps them, or one on or in the DATA of the level-2 SOUR
-// citation at path[1], when that citation is kept. It follows extensionBlocks
-// and citationExtensions.
-func keptInExtension(path []string, recordKeeps, citationKept bool) bool {
+// extension structure the import keeps as written (#1858): one on the record
+// or under a CHIL, when the record keeps them, one under the event or
+// attribute at path[0], when it is kept (factKept), or one on or in the DATA
+// of the level-2 SOUR citation at path[1], when that citation is kept. It
+// follows extensionBlocks, childLinkExtensions, placeEventExtensions and
+// citationExtensions.
+func keptInExtension(path []string, recordKeeps, factKept, citationKept bool) bool {
 	if recordKeeps && len(path) > 0 && isExtensionTag(path[0]) && !recordFieldExtensions[path[0]] {
+		return true
+	}
+	if len(path) > 1 && isExtensionTag(path[1]) && (factKept || recordKeeps && path[0] == "CHIL") {
 		return true
 	}
 	if !citationKept || len(path) < 3 {
@@ -2389,6 +2419,8 @@ func extractAttributesFromIndividual(indi *gedcom.Individual, personID uuid.UUID
 			Place:      ga.PlaceName(),
 			TypeDetail: ga.TypeDetail,
 			Notes:      joinNotes(append(slices.Clone(ga.NoteXRefs), ga.InlineNotes...)...),
+			// Its extensions, kept as written (#1858).
+			GedcomExtensions: extensionBlocks(ga.Tags, "", nil),
 		}
 		attr.PlaceLat, attr.PlaceLong = placeCoordinates(ga.PlaceDetail, "Individual "+indi.XRef, string(ga.Type), result)
 
