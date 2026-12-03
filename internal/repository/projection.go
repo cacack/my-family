@@ -1574,6 +1574,7 @@ func (p *Projector) projectLifeEventCreated(ctx context.Context, e domain.LifeEv
 		Notes:             e.Notes,
 		TypeDetail:        e.TypeDetail,
 		HoldsRecordDetail: e.HoldsRecordDetail,
+		GedcomExtensions:  e.GedcomExtensions,
 		Version:           version,
 		CreatedAt:         e.OccurredAt(),
 	}
@@ -1716,6 +1717,8 @@ func (p *Projector) projectAttributeCreated(ctx context.Context, e domain.Attrib
 		TypeDetail: e.TypeDetail,
 		Version:    version,
 		CreatedAt:  e.OccurredAt(),
+		// Set only by an import (#1858).
+		GedcomExtensions: e.GedcomExtensions,
 	}
 
 	return p.readStore.SaveAttribute(ctx, branchID, attribute)

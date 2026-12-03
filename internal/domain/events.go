@@ -850,6 +850,9 @@ type LifeEventCreated struct {
 	// detail of the BIRT, DEAT or MARR the person or family record holds
 	// (#1721, #1777).
 	HoldsRecordDetail bool `json:"holds_record_detail,omitempty"`
+	// GedcomExtensions are the event's extension structures the import keeps
+	// as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 
 func (e LifeEventCreated) EventType() string      { return "LifeEventCreated" }
@@ -928,6 +931,9 @@ type AttributeCreated struct {
 	PlaceLong  *string `json:"place_long,omitempty"`
 	Notes      string  `json:"notes,omitempty"`
 	TypeDetail string  `json:"type_detail,omitempty"`
+	// GedcomExtensions are the attribute's extension structures the import
+	// keeps as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 
 func (e AttributeCreated) EventType() string      { return "AttributeCreated" }

@@ -361,9 +361,10 @@ type EventReadModel struct {
 	// HoldsRecordDetail marks the life event holding the detail of the BIRT,
 	// DEAT or MARR the person or family record holds, which the exporter
 	// writes back into it (#1721, #1777).
-	HoldsRecordDetail bool      `json:"holds_record_detail,omitempty"`
-	Version           int64     `json:"version"`
-	CreatedAt         time.Time `json:"created_at"`
+	HoldsRecordDetail bool                     `json:"holds_record_detail,omitempty"`
+	GedcomExtensions  []domain.GedcomExtension `json:"gedcom_extensions,omitempty"` // extensions kept as written (#1858)
+	Version           int64                    `json:"version"`
+	CreatedAt         time.Time                `json:"created_at"`
 }
 
 // AttributeReadModel represents a person attribute in the read model.
@@ -378,10 +379,11 @@ type AttributeReadModel struct {
 	PlaceLat  *string         `json:"place_lat,omitempty"`
 	PlaceLong *string         `json:"place_long,omitempty"`
 	// Notes and TypeDetail are the attribute's own NOTEs and GEDCOM TYPE (#1286).
-	Notes      string    `json:"notes,omitempty"`
-	TypeDetail string    `json:"type_detail,omitempty"`
-	Version    int64     `json:"version"`
-	CreatedAt  time.Time `json:"created_at"`
+	Notes            string                   `json:"notes,omitempty"`
+	TypeDetail       string                   `json:"type_detail,omitempty"`
+	GedcomExtensions []domain.GedcomExtension `json:"gedcom_extensions,omitempty"` // extensions kept as written (#1858)
+	Version          int64                    `json:"version"`
+	CreatedAt        time.Time                `json:"created_at"`
 }
 
 // NoteReadModel represents a shared GEDCOM note in the read model.
