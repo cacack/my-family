@@ -7,6 +7,14 @@ reviews:
   profile: chill
   request_changes_workflow: true
 
+  # Review a PR once, when it leaves draft, then only on request. Agents push
+  # often and every push would spend a review from a small hourly limit; the
+  # delivery workflows open PRs as drafts, run `gh pr ready` when done, and post
+  # one `@coderabbitai review` after fixing its findings.
+  auto_review:
+    drafts: false
+    auto_incremental_review: false
+
   # The rules come from docs/ARCHITECTURAL-INVARIANTS.md (ES-010, DB-001) and
   # ADR-014; keep them in step with those docs.
   path_instructions:
