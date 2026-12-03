@@ -19,9 +19,9 @@ const ldsOrdinanceDetailsGedcom = "0 HEAD\n1 GEDC\n2 VERS 7.0\n" +
 	"1 SLGS\n2 DATE 3 JAN 1990\n2 STAT COMPLETED\n3 DATE 4 JAN 1990\n" +
 	"0 TRLR\n"
 
-// An SLGC's FAMC and an ordinance's STAT.DATE, on a person's SLGC and a
-// family's SLGS, are kept through a GEDCOM 7.0 round trip, and the export is
-// stable (#1857).
+// An SLGC's FAMC, an ordinance's STAT.DATE, on a person's SLGC and a
+// family's SLGS, and the MAP under a BAPL's PLAC are kept through a GEDCOM
+// 7.0 round trip, and the export is stable (#1857).
 func TestRoundTrip_LDSOrdinanceFamilyAndStatusDate(t *testing.T) {
 	result, first := importAndExport70(t, ldsOrdinanceDetailsGedcom)
 	if len(result.Warnings) != 0 {
@@ -43,10 +43,6 @@ func TestRoundTrip_LDSOrdinanceFamilyAndStatusDate(t *testing.T) {
 	}
 
 	t.Run("BAPL place coordinates", func(t *testing.T) {
-		// gedcom-go's LDSOrdinance holds its PLAC as a bare string, with no
-		// PlaceDetail for a MAP beneath it (cacack/gedcom-go#523, closed as
-		// an accepted asymmetry).
-		t.Skip("needs a typed place under an LDS ordinance in gedcom-go (cacack/gedcom-go#523)")
 		want := "2 PLAC Salt Lake City, Salt Lake, Utah, USA\n3 MAP\n4 LATI N40.7608\n4 LONG W111.8910\n"
 		if !strings.Contains(records["0 @X_I100@ INDI"], want) {
 			t.Errorf("BAPL has no\n%s\nin:\n%s", want, first)

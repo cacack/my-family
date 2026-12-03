@@ -2673,12 +2673,13 @@ func toGedcomIndividualLDSOrdinances(ordinances []repository.LDSOrdinanceReadMod
 // gedcom.LDSOrdinance; famc is the xref of an SLGC's family, or "".
 func toGedcomLDSOrdinance(ord repository.LDSOrdinanceReadModel, famc string) *gedcom.LDSOrdinance {
 	return &gedcom.LDSOrdinance{
-		Type:       gedcom.LDSOrdinanceType(ord.Type),
-		Date:       ord.DateRaw,
-		Temple:     ord.Temple,
-		Place:      ord.Place,
-		Status:     ord.Status,
-		StatusDate: ord.StatusDate,
-		FamilyXRef: famc,
+		Type:        gedcom.LDSOrdinanceType(ord.Type),
+		Date:        ord.DateRaw,
+		Temple:      ord.Temple,
+		Place:       ord.Place,
+		PlaceDetail: toGedcomPlace(ord.Place, ord.PlaceLat, ord.PlaceLong),
+		Status:      ord.Status,
+		StatusDate:  ord.StatusDate,
+		FamilyXRef:  famc,
 	}
 }

@@ -427,11 +427,13 @@ type LDSOrdinanceData struct {
 	// ParentFamilyID is the family an SLGC seals the child to (FAMC), nil
 	// when it names none or one not in the file (#1857).
 	ParentFamilyID *uuid.UUID
-	Date           string // Ordinance date
-	Place          string // Ordinance place (optional)
-	Temple         string // Temple code (TEMP)
-	Status         string // Status: COMPLETED, BIC, CHILD, EXCLUDED, etc.
-	StatusDate     string // When the status was set (STAT.DATE), as written
+	Date           string  // Ordinance date
+	Place          string  // Ordinance place (optional)
+	PlaceLat       *string // Place latitude (PLAC.MAP.LATI), GEDCOM form (#1857)
+	PlaceLong      *string // Place longitude (PLAC.MAP.LONG), GEDCOM form (#1857)
+	Temple         string  // Temple code (TEMP)
+	Status         string  // Status: COMPLETED, BIC, CHILD, EXCLUDED, etc.
+	StatusDate     string  // When the status was set (STAT.DATE), as written
 }
 
 // ImportProgressCallback reports parsing progress during a GEDCOM import.
@@ -664,7 +666,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	}
 	for _, fam := range doc.Families() {
 		familyID := result.FamilyXrefToID[fam.XRef]
-		familyOrdinances := extractLDSOrdinancesFromFamily(fam, familyID)
+		familyOrdinances := extractLDSOrdinancesFromFamily(fam, familyID, result)
 		ldsOrdinances = append(ldsOrdinances, familyOrdinances...)
 	}
 
@@ -2664,7 +2666,7 @@ func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.U
 			}
 		}
 
-		ordinances = append(ordinances, LDSOrdinanceData{
+		data := LDSOrdinanceData{
 			ID:             uuid.New(),
 			Type:           ordType,
 			PersonID:       &personID,
@@ -2674,7 +2676,9 @@ func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.U
 			Temple:         ord.Temple,
 			Status:         ord.Status,
 			StatusDate:     ord.StatusDate,
-		})
+		}
+		data.PlaceLat, data.PlaceLong = placeCoordinates(ord.PlaceDetail, "Individual "+indi.XRef, string(ord.Type), result)
+		ordinances = append(ordinances, data)
 	}
 
 	return ordinances
@@ -2682,13 +2686,13 @@ func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.U
 
 // extractLDSOrdinancesFromFamily extracts LDS ordinance records from a family.
 // Family ordinance: SLGS (Sealing to Spouse)
-func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID) []LDSOrdinanceData {
+func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *ImportResult) []LDSOrdinanceData {
 	var ordinances []LDSOrdinanceData
 
 	// Extract SLGS (Sealing to Spouse) from family's LDS ordinances
 	for _, ord := range fam.LDSOrdinances {
 		if ord.Type == gedcom.LDSSealingSpouse {
-			ordinances = append(ordinances, LDSOrdinanceData{
+			data := LDSOrdinanceData{
 				ID:         uuid.New(),
 				Type:       domain.LDSSealingSpouse,
 				FamilyID:   &familyID,
@@ -2697,7 +2701,9 @@ func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID) []LD
 				Temple:     ord.Temple,
 				Status:     ord.Status,
 				StatusDate: ord.StatusDate,
-			})
+			}
+			data.PlaceLat, data.PlaceLong = placeCoordinates(ord.PlaceDetail, "Family "+fam.XRef, string(ord.Type), result)
+			ordinances = append(ordinances, data)
 		}
 	}
 
