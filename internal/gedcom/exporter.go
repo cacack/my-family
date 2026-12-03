@@ -1436,7 +1436,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 	// as a "1 BIRT Y" would re-import as a bare birth, losing the record role.
 	birthSlot := factSlot(p.ID, domain.FactPersonBirth, p.ID)
 	hasBirth := hasBirthField(p) || namesRecord(birthCitations, p.ID) || placed.has(birthSlot) ||
-		recordDetailIndex(events, domain.FactPersonBirth) >= 0
+		recordDetailIndex(events, domain.FactPersonBirth) >= 0 || keepsExtensionsUnder(p.GedcomExtensions, gedcom.EventBirth)
 	if hasBirth {
 		birthEvent := &gedcom.Event{Type: gedcom.EventBirth, EventTypeDetail: p.BirthTypeDetail, Media: placed.take(birthSlot),
 			Tags: extensionTags(p.GedcomExtensions, string(gedcom.EventBirth))} // its kept extensions (#1858)
@@ -1470,7 +1470,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 	// empty DEAT re-imports as death evidence (bareDeath), so they fall back
 	// to the record (placed.leftover).
 	deathSlot := factSlot(p.ID, domain.FactPersonDeath, p.ID)
-	hasDeath := hasDeathField(p) || namesRecord(deathCitations, p.ID)
+	hasDeath := hasDeathField(p) || namesRecord(deathCitations, p.ID) || keepsExtensionsUnder(p.GedcomExtensions, gedcom.EventDeath)
 	if hasDeath {
 		deathEvent := &gedcom.Event{Type: gedcom.EventDeath, EventTypeDetail: p.DeathTypeDetail, Media: placed.take(deathSlot),
 			Tags: extensionTags(p.GedcomExtensions, string(gedcom.EventDeath))} // its kept extensions (#1858)
@@ -2072,7 +2072,7 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 	// which would re-import the family as a marriage; they fall back to the
 	// record (placed.leftover).
 	marriageSlot := factSlot(f.ID, domain.FactFamilyMarriage, f.ID)
-	hasMarriage := hasMarriageField(f) || namesRecord(marriageCitations, f.ID)
+	hasMarriage := hasMarriageField(f) || namesRecord(marriageCitations, f.ID) || keepsExtensionsUnder(f.GedcomExtensions, gedcom.EventMarriage)
 	if hasMarriage {
 		marriageEvent := &gedcom.Event{Type: gedcom.EventMarriage, EventTypeDetail: f.MarriageTypeDetail, Media: placed.take(marriageSlot),
 			Tags: extensionTags(f.GedcomExtensions, string(gedcom.EventMarriage))} // its kept extensions (#1858)

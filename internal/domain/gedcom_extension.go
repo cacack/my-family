@@ -9,9 +9,11 @@ package domain
 //	  2 TITL A web link
 //	  2 NOTE https://example.com/page
 type GedcomExtension struct {
-	// Under is the standard substructure of the owner the extension sits in,
-	// "DATA" for a citation's DATA; empty when it sits directly under the
-	// owner's own line (the record, the citation's SOUR, the CHIL).
+	// Under is the standard substructure of the owner the extension sits in:
+	// "DATA" for a citation's DATA, or "BIRT", "DEAT" or "MARR" for the event
+	// a person or family record holds; empty when it sits directly under the
+	// owner's own line (the record, the citation's SOUR, the CHIL, a life
+	// event or attribute).
 	Under string `json:"under,omitempty"`
 	// Lines are the extension's lines in file order, the extension line
 	// first. Levels are relative to the line it sits under, so the extension

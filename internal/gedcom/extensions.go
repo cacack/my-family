@@ -16,8 +16,7 @@ import (
 // under an event or attribute.
 
 // dataSubstructure is GedcomExtension.Under for an extension in a citation's
-// DATA. An extension in the BIRT, DEAT or MARR a person or family record
-// holds is kept on the record under that event's tag (placeEventExtensions).
+// DATA.
 const dataSubstructure = "DATA"
 
 // fatherRelationTag and motherRelationTag are the extensions gedcom-go reads
@@ -142,6 +141,13 @@ func extensionTags(blocks []domain.GedcomExtension, under string) []*gedcom.Tag 
 		}
 	}
 	return tags
+}
+
+// keepsExtensionsUnder reports whether a record keeps extensions under its
+// event of type eventType, which then writes that event even when it holds
+// nothing else, so they are not lost (#1858).
+func keepsExtensionsUnder(blocks []domain.GedcomExtension, eventType gedcom.EventType) bool {
+	return slices.ContainsFunc(blocks, func(b domain.GedcomExtension) bool { return b.Under == string(eventType) })
 }
 
 // setCitationExtensions writes a citation's kept extensions back onto

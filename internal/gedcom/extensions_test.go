@@ -203,6 +203,10 @@ func TestRoundTrip_BareEventExtensions(t *testing.T) {
 			"1 DEAT\n2 DATE 1980\n2 _BB bare\n"},
 		{"bare death alone", "0 @I1@ INDI\n1 NAME Ann /Example/\n1 DEAT\n2 _BB bare\n",
 			"1 DEAT Y\n2 _BB bare\n"},
+		{"birth with only an extension", "0 @I1@ INDI\n1 NAME Ann /Example/\n1 BIRT\n2 _BB bare\n",
+			"1 BIRT\n2 _BB bare\n"},
+		{"marriage with only an extension", "0 @I1@ INDI\n1 NAME Ann /Example/\n0 @F1@ FAM\n1 HUSB @I1@\n1 MARR\n2 _BB bare\n",
+			"1 MARR\n2 _BB bare\n"},
 		{"bare marriage beside the record's", "0 @I1@ INDI\n1 NAME Ann /Example/\n0 @F1@ FAM\n1 HUSB @I1@\n1 MARR\n2 DATE 1920\n1 MARR\n2 _BB bare\n",
 			"1 MARR\n2 DATE 1920\n2 _BB bare\n"},
 	} {

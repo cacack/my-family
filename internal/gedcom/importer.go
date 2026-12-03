@@ -585,7 +585,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		// Extract life events from individual
 		personEvents, eventIDs := extractEventsFromIndividual(indi, person.ID, result)
 		placeEventExtensions(indi.Events, individualEventFactType, eventIDs, personEvents, &person.GedcomExtensions)
-		persons = append(persons, person)
+		persons = append(persons, person) // after placeEventExtensions: person is appended by value
 		events = append(events, personEvents...)
 
 		// Extract attributes from individual
@@ -611,7 +611,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 			factType, _ := familyEventFactType(t)
 			return factType
 		}, eventIDs, familyEvents, &family.GedcomExtensions)
-		families = append(families, family)
+		families = append(families, family) // after placeEventExtensions: family is appended by value
 		events = append(events, familyEvents...)
 
 		// Extract citations from family events, each linked to the life event
