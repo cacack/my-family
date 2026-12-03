@@ -114,6 +114,8 @@ type LDSOrdinance struct {
 	ParentFamilyID *uuid.UUID       `json:"parent_family_id,omitempty"` // For SLGC: the family sealed to (FAMC)
 	Date           *GenDate         `json:"date,omitempty"`             // When performed
 	Place          string           `json:"place,omitempty"`            // Location (optional)
+	PlaceLat       *string          `json:"place_lat,omitempty"`        // Place latitude (PLAC.MAP.LATI), GEDCOM form
+	PlaceLong      *string          `json:"place_long,omitempty"`       // Place longitude (PLAC.MAP.LONG), GEDCOM form
 	Temple         string           `json:"temple,omitempty"`           // Temple code (TEMP)
 	Status         string           `json:"status,omitempty"`           // COMPLETED, BIC, CHILD, EXCLUDED, etc.
 	StatusDate     string           `json:"status_date,omitempty"`      // When the status was set (STAT.DATE), as written

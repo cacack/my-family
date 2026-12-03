@@ -923,6 +923,7 @@ func (h *Handler) importLDSOrdinance(ctx context.Context, o gedcom.LDSOrdinanceD
 	}
 	ordinance.ParentFamilyID = o.ParentFamilyID
 	ordinance.StatusDate = o.StatusDate
+	ordinance.PlaceLat, ordinance.PlaceLong = o.PlaceLat, o.PlaceLong
 
 	// Create event
 	event := domain.NewLDSOrdinanceCreated(ordinance)
