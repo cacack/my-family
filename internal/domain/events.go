@@ -1734,8 +1734,12 @@ type LDSOrdinanceCreated struct {
 	ParentFamilyID *uuid.UUID `json:"parent_family_id,omitempty"`
 	Date           *GenDate   `json:"date,omitempty"`
 	Place          string     `json:"place,omitempty"`
-	Temple         string     `json:"temple,omitempty"` // Temple code (TEMP)
-	Status         string     `json:"status,omitempty"` // COMPLETED, BIC, etc.
+	// PlaceLat and PlaceLong are the place's MAP coordinates, from GEDCOM
+	// import (#1857).
+	PlaceLat  *string `json:"place_lat,omitempty"`
+	PlaceLong *string `json:"place_long,omitempty"`
+	Temple    string  `json:"temple,omitempty"` // Temple code (TEMP)
+	Status    string  `json:"status,omitempty"` // COMPLETED, BIC, etc.
 	// StatusDate is when the status was set (STAT.DATE), as written (#1857).
 	StatusDate string `json:"status_date,omitempty"`
 }
@@ -1754,6 +1758,8 @@ func NewLDSOrdinanceCreated(o *LDSOrdinance) LDSOrdinanceCreated {
 		ParentFamilyID: o.ParentFamilyID,
 		Date:           o.Date,
 		Place:          o.Place,
+		PlaceLat:       o.PlaceLat,
+		PlaceLong:      o.PlaceLong,
 		Temple:         o.Temple,
 		Status:         o.Status,
 		StatusDate:     o.StatusDate,

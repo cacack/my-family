@@ -661,6 +661,8 @@ func (s *ReadModelStore) createTables() error {
 			date_raw TEXT,
 			date_sort TEXT,
 			place TEXT,
+			place_lat TEXT,
+			place_long TEXT,
 			temple TEXT,
 			status TEXT,
 			status_date TEXT,
@@ -912,6 +914,8 @@ func (s *ReadModelStore) runMigrations() {
 	// Keep an SLGC's family and an ordinance's status date (issue #1857).
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN parent_family_id TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN status_date TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN place_lat TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN place_long TEXT`)
 
 	// Keep a citation's entry date, its GEDCOM DATA.DATE (issue #1853).
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN entry_date TEXT`)
@@ -6905,7 +6909,7 @@ func (s *ReadModelStore) DeleteAssociation(ctx context.Context, branchID domain.
 
 // ldsOrdinanceSelectCols is scanLDSOrdinance's column order.
 const ldsOrdinanceSelectCols = `id, type, type_label, person_id, person_name, family_id, parent_family_id,
-		       date_raw, date_sort, place, temple, status, status_date, version, updated_at`
+		       date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, version, updated_at`
 
 // scanLDSOrdinance scans one lds_ordinances row selected as
 // ldsOrdinanceSelectCols.
@@ -6913,7 +6917,7 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 	var ordinance repository.LDSOrdinanceReadModel
 	var idStr string
 	var personID, familyID, parentFamilyID sql.NullString
-	var personName, dateRaw, place, temple, status, statusDate sql.NullString
+	var personName, dateRaw, place, placeLat, placeLong, temple, status, statusDate sql.NullString
 	var dateSort sql.NullString
 	var updatedAtStr string
 	if err := row.Scan(
@@ -6927,6 +6931,8 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 		&dateRaw,
 		&dateSort,
 		&place,
+		&placeLat,
+		&placeLong,
 		&temple,
 		&status,
 		&statusDate,
@@ -6954,6 +6960,8 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 		}
 	}
 	ordinance.Place = place.String
+	ordinance.PlaceLat = nonEmptyStringPtr(placeLat)
+	ordinance.PlaceLong = nonEmptyStringPtr(placeLong)
 	ordinance.Temple = temple.String
 	ordinance.Status = status.String
 	ordinance.StatusDate = statusDate.String
@@ -7070,8 +7078,8 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO lds_ordinances (id, type, type_label, person_id, person_name, family_id, parent_family_id,
-		                           date_raw, date_sort, place, temple, status, status_date, version, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		                           date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, version, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			type = excluded.type,
 			type_label = excluded.type_label,
@@ -7082,6 +7090,8 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 			date_raw = excluded.date_raw,
 			date_sort = excluded.date_sort,
 			place = excluded.place,
+			place_lat = excluded.place_lat,
+			place_long = excluded.place_long,
 			temple = excluded.temple,
 			status = excluded.status,
 			status_date = excluded.status_date,
@@ -7091,6 +7101,7 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 		nullableUUID(ordinance.PersonID), nullableString(ordinance.PersonName),
 		nullableUUID(ordinance.FamilyID), nullableUUID(ordinance.ParentFamilyID),
 		nullableString(ordinance.DateRaw), dateSort, nullableString(ordinance.Place),
+		nullableStringPtr(ordinance.PlaceLat), nullableStringPtr(ordinance.PlaceLong),
 		nullableString(ordinance.Temple), nullableString(ordinance.Status), nullableString(ordinance.StatusDate),
 		ordinance.Version, ordinance.UpdatedAt.Format(time.RFC3339))
 	if err != nil {

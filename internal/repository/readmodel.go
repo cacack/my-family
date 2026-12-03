@@ -459,8 +459,11 @@ type LDSOrdinanceReadModel struct {
 	DateRaw        string     `json:"date_raw,omitempty"` // Raw date string
 	DateSort       *time.Time `json:"-"`                  // internal sort key; BC years cannot encode as JSON (#1065)
 	Place          string     `json:"place,omitempty"`    // Location
-	Temple         string     `json:"temple,omitempty"`   // Temple code (TEMP)
-	Status         string     `json:"status,omitempty"`   // COMPLETED, BIC, CHILD, EXCLUDED, etc.
+	// PlaceLat and PlaceLong are the place's MAP coordinates (#1857).
+	PlaceLat  *string `json:"place_lat,omitempty"`
+	PlaceLong *string `json:"place_long,omitempty"`
+	Temple    string  `json:"temple,omitempty"` // Temple code (TEMP)
+	Status    string  `json:"status,omitempty"` // COMPLETED, BIC, CHILD, EXCLUDED, etc.
 	// StatusDate is when the status was set (STAT.DATE), as written (#1857).
 	StatusDate string    `json:"status_date,omitempty"`
 	Version    int64     `json:"version"`

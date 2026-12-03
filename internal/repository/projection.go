@@ -2998,6 +2998,8 @@ func (p *Projector) projectLDSOrdinanceCreated(ctx context.Context, e domain.LDS
 		DateRaw:        dateRaw,
 		DateSort:       dateSort,
 		Place:          e.Place,
+		PlaceLat:       e.PlaceLat,
+		PlaceLong:      e.PlaceLong,
 		Temple:         e.Temple,
 		Status:         e.Status,
 		StatusDate:     e.StatusDate,
@@ -3028,6 +3030,11 @@ func (p *Projector) projectLDSOrdinanceUpdated(ctx context.Context, e domain.LDS
 			}
 		case "place":
 			if v, ok := value.(string); ok {
+				// The coordinates locate the place they came with, so a new
+				// place drops them (#1857).
+				if v != ordinance.Place {
+					ordinance.PlaceLat, ordinance.PlaceLong = nil, nil
+				}
 				ordinance.Place = v
 			}
 		case "temple":
