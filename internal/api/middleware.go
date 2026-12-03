@@ -94,6 +94,12 @@ func customErrorHandler(err error, c echo.Context) {
 			Code:    CodeConflict,
 			Message: "Child is already linked to a family",
 		}
+	case errors.Is(err, command.ErrParentSlotsFull):
+		code = http.StatusConflict
+		apiErr = APIError{
+			Code:    CodeConflict,
+			Message: "Both parent slots are already filled for this family",
+		}
 	case errors.Is(err, command.ErrChildNotInFamily):
 		code = http.StatusBadRequest
 		apiErr = APIError{

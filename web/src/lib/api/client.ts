@@ -231,6 +231,7 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 }> = [
 	{ methods: ['GET', 'POST'], pattern: new RegExp('^/persons$') },
 	{ methods: ['GET', 'PUT', 'DELETE'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}$`) },
+	{ methods: ['POST'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}/relatives$`) },
 	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}/names$`) },
 	{
 		methods: ['PUT', 'DELETE'],
@@ -461,6 +462,9 @@ export type FamilyChild = Schemas['FamilyChild'];
 export type FamilyDetail = Schemas['FamilyDetail'];
 export type FamilyList = Schemas['FamilyList'];
 export type AddChild = Schemas['AddChild'];
+export type RelativeRelation = Schemas['RelativeRelation'];
+export type AddRelativeRequest = Schemas['AddRelativeRequest'];
+export type AddRelativeResponse = Schemas['AddRelativeResponse'];
 
 // Family group sheet
 export type GroupSheetCitation = Schemas['GroupSheetCitation'];
@@ -875,6 +879,11 @@ class ApiClient {
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
 	async createPerson(data: PersonCreate): Promise<Person> {
 		return this.request<Person>('POST', '/persons', data);
+	}
+
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async addPersonRelative(id: string, data: AddRelativeRequest): Promise<AddRelativeResponse> {
+		return this.request<AddRelativeResponse>('POST', `/persons/${id}/relatives`, data);
 	}
 
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
