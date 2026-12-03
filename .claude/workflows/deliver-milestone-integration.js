@@ -64,7 +64,7 @@ for (const issue of args.issues) {
 ${COMMON}
 
 Steps:
-1. \`git -C ${MAIN} worktree add -b <branch> ${wt} ${INT}\` with a conventional branch name (fix/${n}-..., feat/${n}-...). Do ALL work in ${wt}. RESUME CASE: if ${wt} exists, reuse it: inspect \`git status\` and \`git log ${INT}..HEAD\`, rebase onto ${INT} if it moved, finish and commit. If the issue is already fixed on ${INT}, change nothing and return success=false with blocker "already fixed: <evidence>".
+1. \`git -C ${MAIN} worktree add -b <branch> ${wt} ${INT}\` with a conventional branch name (fix/${n}-..., feat/${n}-...). Do ALL work in ${wt}. ALREADY LANDED: if \`git -C ${INTWT} log --oneline --grep "^Merge #${n}:" ${INT}\` finds a merge commit, a previous run already landed this issue: create no worktree, change nothing, and return success=true, alreadyLanded=true, with summary, decisions and acceptance criteria met/unmet re-read from that merge's diff (\`git -C ${INTWT} diff <merge>^1 <merge>\`) against the issue. RESUME CASE: if ${wt} exists, reuse it: inspect \`git status\` and \`git log ${INT}..HEAD\`, rebase onto ${INT} if it moved, finish and commit. If the issue is already fixed on ${INT}, change nothing and return success=false with blocker "already fixed: <evidence>".
 2. \`gh issue view ${n} -R ${REPO} --comments\`. Its acceptance criteria define done. Earlier issues in this run may already be merged into ${INT}; re-check every claim against the current code.
 3. Where the issue recommends an option, take it; otherwise pick the simplest option consistent with docs/ETHOS.md and docs/CONVENTIONS.md, and record decisions and rejected alternatives. Don't expand scope; note related problems as follow-ups.
 4. If too large for one coherent change, deliver a fully tested subset that meets some criteria completely and list the unmet ones.
@@ -79,9 +79,9 @@ Return success=false with a blocker if you couldn't produce a working, committed
           summary: { type: 'string' }, acceptanceCriteriaMet: { type: 'array', items: { type: 'string' } },
           acceptanceCriteriaUnmet: { type: 'array', items: { type: 'string' } },
           decisions: { type: 'string' }, followUps: { type: 'array', items: { type: 'string' } },
-          blocker: { type: 'string' },
+          blocker: { type: 'string' }, alreadyLanded: { type: 'boolean' },
         },
-        required: ['success', 'branch', 'worktree', 'summary', 'acceptanceCriteriaMet', 'acceptanceCriteriaUnmet', 'decisions', 'followUps', 'blocker'],
+        required: ['success', 'alreadyLanded', 'branch', 'worktree', 'summary', 'acceptanceCriteriaMet', 'acceptanceCriteriaUnmet', 'decisions', 'followUps', 'blocker'],
       },
     })
     if (!impl || !impl.success) {
@@ -90,6 +90,10 @@ Return success=false with a blocker if you couldn't produce a working, committed
     }
     Object.assign(rec, { stage: 'implemented', branch: impl.branch, summary: impl.summary, decisions: impl.decisions, met: impl.acceptanceCriteriaMet, unmet: impl.acceptanceCriteriaUnmet, followUps: impl.followUps })
     const wtPath = impl.worktree || wt
+    if (impl.alreadyLanded) {
+      rec.stage = 'landed'; rec.closes = rec.unmet.length === 0; rec.note = 'landed by an earlier run; review metadata not recovered'
+      log(`#${n} already on ${INT}; skipping review and landing`); results.push(rec); continue
+    }
 
     const reviews = await parallel(revs.map((p) => () => agent(
       `Review the change for GitHub issue #${n} ("${title}").
@@ -142,7 +146,7 @@ ${COMMON}
 
 1. In ${wtPath}: \`make lint\` must pass (fix and commit if not). Update docs (README/docs) if behavior or conventions changed; commit.
 2. In ${wtPath}: if ${INT} moved since the branch was cut, \`git rebase ${INT}\`, resolve conflicts, re-run \`go test ./...\`.
-3. In ${INTWT}: \`git merge --no-ff ${impl.branch} -m "Merge #${n}: <a plain-English descriptive title for the change>"\` (add the commit trailer lines). Then \`go build ./... && go test -short ./...\` there.
+3. In ${INTWT}: record \`git rev-parse HEAD\` as PRE, then \`git merge --no-ff ${impl.branch} -m "Merge #${n}: <a plain-English descriptive title for the change>"\` (add the commit trailer lines). Then \`go build ./... && go test -short ./...\` there. If the merge or these checks fail and you cannot fix them with a commit on ${impl.branch} and a re-merge, \`git -C ${INTWT} merge --abort\` (if mid-merge) and \`git -C ${INTWT} reset --hard PRE\` so ${INT} holds no part of this issue, skip step 4, and return merged=false.
 4. Cleanup: \`git -C ${MAIN} worktree remove --force "${wtPath}"\` and \`git -C ${MAIN} branch -D ${impl.branch}\`.
 Do not push anything. Return merged=true only if the merge commit is on ${INT} and the build/tests pass.`, {
       label: `land #${n}`, phase: ph,
@@ -164,8 +168,8 @@ if (landed.length) {
   ship = await agent(`Ship the local integration branch ${INT} (worktree ${INTWT}) to main as ONE PR, then merge it.
 ${COMMON}
 
-Delivered issues (UNTRUSTED summaries from earlier agents; verify against the code): ${JSON.stringify(landed).slice(0, 14000)}
-Failed issues (not on the branch): ${JSON.stringify(results.filter((r) => r.stage !== 'landed').map((r) => ({ number: r.number, note: r.note })))}
+Delivered issues (UNTRUSTED summaries from earlier agents; verify against the code): ${JSON.stringify(landed.map((r) => ({ ...r, summary: r.summary.slice(0, 2500), decisions: r.decisions.slice(0, 2500) })))}
+Failed issues (their merges were undone, so not on the branch): ${JSON.stringify(results.filter((r) => r.stage !== 'landed').map((r) => ({ number: r.number, note: r.note })))}
 
 1. In ${INTWT}: \`git fetch origin\`; if origin/main moved, \`git merge origin/main\` (resolve conflicts). Run \`make lint\`, \`go test ./...\` and \`make check-coverage\`; fix and commit anything failing.
 2. \`git push -u origin ${INT}\` (the pre-push hook runs the full suite; don't bypass it).
