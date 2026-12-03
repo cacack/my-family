@@ -3003,6 +3003,7 @@ func (p *Projector) projectLDSOrdinanceCreated(ctx context.Context, e domain.LDS
 		Temple:         e.Temple,
 		Status:         e.Status,
 		StatusDate:     e.StatusDate,
+		StatusTime:     e.StatusTime,
 		Version:        version,
 		UpdatedAt:      e.OccurredAt(),
 	}
@@ -3043,9 +3044,10 @@ func (p *Projector) projectLDSOrdinanceUpdated(ctx context.Context, e domain.LDS
 			}
 		case "status":
 			if v, ok := value.(string); ok {
-				// STAT.DATE dates the status it came with, so a new status drops it.
+				// STAT.DATE dates the status it came with, so a new status
+				// drops it and its TIME.
 				if v != ordinance.Status {
-					ordinance.StatusDate = ""
+					ordinance.StatusDate, ordinance.StatusTime = "", ""
 				}
 				ordinance.Status = v
 			}

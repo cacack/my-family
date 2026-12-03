@@ -3883,6 +3883,7 @@ func TestProjector_LDSOrdinanceUpdated_StatusChangeClearsStatusDate(t *testing.T
 	ordinance.SetPersonID(person.ID)
 	ordinance.Status = "BIC"
 	ordinance.StatusDate = "1 JAN 1950"
+	ordinance.StatusTime = "10:00"
 	if err := projector.Project(ctx, domain.NewLDSOrdinanceCreated(ordinance), 1, domain.MainBranchID); err != nil {
 		t.Fatalf("Project create failed: %v", err)
 	}
@@ -3900,8 +3901,8 @@ func TestProjector_LDSOrdinanceUpdated_StatusChangeClearsStatusDate(t *testing.T
 	if err := projector.Project(ctx, domain.NewLDSOrdinanceUpdated(ordinance.ID, map[string]any{"temple": "SLAKE", "status": "BIC"}), 2, domain.MainBranchID); err != nil {
 		t.Fatalf("Project update failed: %v", err)
 	}
-	if got := get().StatusDate; got != "1 JAN 1950" {
-		t.Errorf("StatusDate after unchanged status = %q, want %q", got, "1 JAN 1950")
+	if rm := get(); rm.StatusDate != "1 JAN 1950" || rm.StatusTime != "10:00" {
+		t.Errorf("StatusDate, StatusTime after unchanged status = %q, %q; want %q, %q", rm.StatusDate, rm.StatusTime, "1 JAN 1950", "10:00")
 	}
 
 	// A new status drops the date that belonged to the old one.
@@ -3909,8 +3910,8 @@ func TestProjector_LDSOrdinanceUpdated_StatusChangeClearsStatusDate(t *testing.T
 		t.Fatalf("Project update failed: %v", err)
 	}
 	rm := get()
-	if rm.Status != "COMPLETED" || rm.StatusDate != "" {
-		t.Errorf("Status, StatusDate = %q, %q; want %q, \"\"", rm.Status, rm.StatusDate, "COMPLETED")
+	if rm.Status != "COMPLETED" || rm.StatusDate != "" || rm.StatusTime != "" {
+		t.Errorf("Status, StatusDate, StatusTime = %q, %q, %q; want %q, \"\", \"\"", rm.Status, rm.StatusDate, rm.StatusTime, "COMPLETED")
 	}
 }
 

@@ -8,7 +8,7 @@ import (
 
 // ldsOrdinanceDetailsGedcom is the fixture of #1857: a BAPL with coordinates
 // under its place, an SLGC naming its family and a status date, and an SLGS
-// with a status date.
+// with a status date and, under it, a time (#1938).
 const ldsOrdinanceDetailsGedcom = "0 HEAD\n1 GEDC\n2 VERS 7.0\n" +
 	"0 @X_I100@ INDI\n1 NAME John /Example/\n" +
 	"1 BAPL\n2 DATE 1 JAN 1990\n2 PLAC Salt Lake City, Salt Lake, Utah, USA\n3 MAP\n4 LATI N40.7608\n4 LONG W111.8910\n" +
@@ -16,12 +16,13 @@ const ldsOrdinanceDetailsGedcom = "0 HEAD\n1 GEDC\n2 VERS 7.0\n" +
 	"1 FAMC @X_F1@\n" +
 	"0 @X_I101@ INDI\n1 NAME Mary /Sample/\n1 FAMS @X_F1@\n" +
 	"0 @X_F1@ FAM\n1 WIFE @X_I101@\n1 CHIL @X_I100@\n" +
-	"1 SLGS\n2 DATE 3 JAN 1990\n2 STAT COMPLETED\n3 DATE 4 JAN 1990\n" +
+	"1 SLGS\n2 DATE 3 JAN 1990\n2 STAT COMPLETED\n3 DATE 4 JAN 1990\n4 TIME 10:00\n" +
 	"0 TRLR\n"
 
 // An SLGC's FAMC, an ordinance's STAT.DATE, on a person's SLGC and a
-// family's SLGS, and the MAP under a BAPL's PLAC are kept through a GEDCOM
-// 7.0 round trip, and the export is stable (#1857).
+// family's SLGS, the TIME under the SLGS's STAT.DATE (#1938), and the MAP
+// under a BAPL's PLAC are kept through a GEDCOM 7.0 round trip, and the
+// export is stable (#1857).
 func TestRoundTrip_LDSOrdinanceFamilyAndStatusDate(t *testing.T) {
 	result, first := importAndExport70(t, ldsOrdinanceDetailsGedcom)
 	if len(result.Warnings) != 0 {
@@ -31,7 +32,7 @@ func TestRoundTrip_LDSOrdinanceFamilyAndStatusDate(t *testing.T) {
 	for _, tc := range []struct{ record, want string }{
 		// gedcom-go writes the FAMC after the STAT.
 		{"0 @X_I100@ INDI", "1 SLGC\n2 DATE 2 JAN 1990\n2 STAT COMPLETED\n3 DATE 2 JAN 1990\n2 FAMC @X_F1@\n"},
-		{"0 @X_F1@ FAM", "1 SLGS\n2 DATE 3 JAN 1990\n2 STAT COMPLETED\n3 DATE 4 JAN 1990\n"},
+		{"0 @X_F1@ FAM", "1 SLGS\n2 DATE 3 JAN 1990\n2 STAT COMPLETED\n3 DATE 4 JAN 1990\n4 TIME 10:00\n"},
 	} {
 		if !strings.Contains(records[tc.record], tc.want) {
 			t.Errorf("%s has no\n%s\nin:\n%s", tc.record, tc.want, first)
