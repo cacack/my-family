@@ -70,6 +70,28 @@ Follow the patterns documented in [docs/CONVENTIONS.md](./docs/CONVENTIONS.md) -
 - Search operations: <500ms for databases up to 10,000 individuals
 - Memory usage: <100MB for typical family trees (<5000 individuals)
 
+### Writing a command
+
+Commands (`internal/command`) are the only way data changes, and every change is an event in an
+append-only log ([ADR-001](./docs/adr/001-event-sourcing-cqrs.md)). A stored event cannot be taken
+back, so a command must never leave half its work behind:
+
+- **Validate before any write.** Check every input and every referenced record first, and only then
+  append. A refused command stores nothing.
+- **One append per command.** Pass all of a command's writes, even to several streams, to one
+  `executeStreams` call, which stores them in one transaction. Two calls are two transactions, and
+  a failure in the second leaves the first stored ([ADR-014](./docs/adr/014-multi-stream-append.md),
+  invariant ES-010).
+- **Add a failure-injection case.** Every exported `*Handler` method that appends needs an entry in
+  `failureCases` in `internal/command/failure_injection_test.go`; one that never appends goes in
+  `nonAppendingMethods`. The suite fails each append in turn and checks the log and read model are
+  unchanged (except at the points listed in `knownPartialWrites`, e.g. `MergeBranch` keeping its first append), and `TestFailureInjection_CoversEveryCommand` fails until a new method is listed.
+- **Schema changes go to both databases.** A read-model or store change is made in both
+  `internal/repository/sqlite` and `internal/repository/postgres` and runs through the shared test
+  suites against both (see [Migrations](./docs/CONVENTIONS.md#migrations) and
+  [Dual-Database Testing](./docs/TESTING-STRATEGY.md#dual-database-testing-pattern)). PostgreSQL
+  tests need Docker locally; CI always runs them.
+
 ## Feature Development Workflow
 
 When implementing a feature from [GitHub Issues](https://github.com/cacack/my-family/issues)
@@ -136,6 +158,31 @@ gh pr create
 ```
 
 **PR titles** use descriptive format (NOT conventional commits) to avoid duplicate changelog entries. See [CONVENTIONS.md](./docs/CONVENTIONS.md#commit-messages) for details.
+
+The [PR template](./.github/pull_request_template.md) asks for the linked issue, what changed and
+how it was tested.
+
+#### Checks that block a merge
+
+The `main` ruleset requires these status checks to pass:
+
+- **CI Success**: passes only when every job it depends on in `.github/workflows/ci.yml` passes:
+  backend tests and coverage thresholds, Go integration, release SQLite build,
+  lint, frontend, E2E, security, integration, Docker smoke test and dependency review.
+- **security**: the security scans in `ci.yml` (govulncheck, npm audit, gosec, gitleaks, Trivy);
+  it is also part of CI Success.
+- **codecov/patch**: at least 65% of the changed lines under `internal/` are covered (75% target,
+  10-point threshold; see `codecov.yml`).
+- **PR Title Check**: the PR title is descriptive, not a conventional commit
+  (`.github/workflows/pr-title.yml`).
+- **GitGuardian Security Checks**: secret scanning.
+
+If the PR title check fails, rename the PR; the check runs again on its own (re-running the old
+job reuses the old title). If `codecov/patch` never reports, the Codecov upload in
+the backend job failed (it does not fail the job); re-run the backend job.
+
+Every review thread must also be resolved. Codecov project coverage and CodeQL report on the PR
+but do not block a merge. Update this list when the ruleset changes.
 
 ### 5. Answer the Acceptance Criteria
 

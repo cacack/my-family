@@ -38,66 +38,98 @@ func NewEventStore() *EventStore {
 
 // Append adds events to a stream with optimistic concurrency control.
 func (s *EventStore) Append(ctx context.Context, streamID uuid.UUID, streamType string, events []domain.Event, expectedVersion int64, scope repository.AppendScope) error {
+	return s.AppendStreams(ctx, []repository.StreamAppend{{
+		StreamID: streamID, StreamType: streamType, Events: events, ExpectedVersion: expectedVersion, Scope: scope,
+	}})
+}
+
+// AppendStreams appends to several streams under one lock: every entry's
+// version is checked and every event encoded before anything is stored, so a
+// failure leaves the store untouched (ADR-014).
+func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+	if err := repository.CheckStreamAppends(appends); err != nil {
+		return err
+	}
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := streamBranch{streamID: streamID, branchID: scope.BranchID}
-	currentVersion := s.versions[key]
-
-	// A branch's first write to an existing aggregate continues the version line
-	// the branch's read shows rather than restarting at 1: main's CURRENT version,
-	// or the branch's cross-stream shadow row version when the caller reports one
-	// (repository.BranchSeedVersion; ADR-005, #844).
-	if currentVersion == 0 && !scope.BranchID.IsMain() {
-		seed, err := repository.BranchSeedVersion(s.versions[streamBranch{streamID: streamID, branchID: domain.MainBranchID}], scope)
-		if err != nil {
-			return err
-		}
-		currentVersion = seed
+	// Check every entry, then stage its events, before storing any of them.
+	type staged struct {
+		key     streamBranch
+		version int64
+		events  []repository.StoredEvent
 	}
-
-	// Check optimistic concurrency
-	if expectedVersion >= 0 && currentVersion != expectedVersion {
-		return repository.ErrConcurrencyConflict
-	}
-
-	// Append events
-	for _, event := range events {
-		s.position++
-		currentVersion++
-
-		// The payload is the event's own; a stamp's metadata and record time
-		// (a merge's provenance, #832) are kept beside it, as the SQL stores do.
-		data, metadata, recordedAt, err := domain.EncodeForStore(event)
+	plan := make([]staged, 0, len(appends))
+	position := s.position
+	for _, a := range appends {
+		key := streamBranch{streamID: a.StreamID, branchID: a.Scope.BranchID}
+		currentVersion, err := s.currentVersion(key, a.Scope)
 		if err != nil {
 			return err
 		}
 
-		stored := repository.StoredEvent{
-			ID:         uuid.New(),
-			StreamID:   streamID,
-			StreamType: streamType,
-			BranchID:   scope.BranchID,
-			EventType:  event.EventType(),
-			Data:       data,
-			Metadata:   metadata,
-			Version:    currentVersion,
-			Position:   s.position,
-			Timestamp:  recordedAt,
+		// Check optimistic concurrency
+		if a.ExpectedVersion >= 0 && currentVersion != a.ExpectedVersion {
+			return repository.ErrConcurrencyConflict
 		}
 
-		s.events = append(s.events, stored)
-		s.streams[streamID] = append(s.streams[streamID], stored)
+		entry := staged{key: key}
+		for _, event := range a.Events {
+			position++
+			currentVersion++
+
+			// The payload is the event's own; a stamp's metadata and record time
+			// (a merge's provenance, #832) are kept beside it, as the SQL stores do.
+			data, metadata, recordedAt, err := domain.EncodeForStore(event)
+			if err != nil {
+				return err
+			}
+
+			entry.events = append(entry.events, repository.StoredEvent{
+				ID:         uuid.New(),
+				StreamID:   a.StreamID,
+				StreamType: a.StreamType,
+				BranchID:   a.Scope.BranchID,
+				EventType:  event.EventType(),
+				Data:       data,
+				Metadata:   metadata,
+				Version:    currentVersion,
+				Position:   position,
+				Timestamp:  recordedAt,
+			})
+		}
+		entry.version = currentVersion
+		plan = append(plan, entry)
 	}
 
-	// Only record a version once the branch actually holds events for the stream —
-	// an empty append must not persist a seeded version the SQL backends (which
-	// derive it from MAX(version)) would report as 0.
-	if len(events) > 0 {
-		s.versions[key] = currentVersion
+	for _, entry := range plan {
+		s.events = append(s.events, entry.events...)
+		s.streams[entry.key.streamID] = append(s.streams[entry.key.streamID], entry.events...)
+		// Only record a version once the branch actually holds events for the
+		// stream — an empty append must not persist a seeded version the SQL
+		// backends (which derive it from MAX(version)) would report as 0.
+		if len(entry.events) > 0 {
+			s.versions[entry.key] = entry.version
+		}
 	}
+	s.position = position
 
 	return nil
+}
+
+// currentVersion is the version an append to key checks its expected version
+// against. A branch's first write to an existing aggregate continues the
+// version line the branch's read shows rather than restarting at 1: main's
+// CURRENT version, or the branch's cross-stream shadow row version when the
+// caller reports one (repository.BranchSeedVersion; ADR-005, #844). The caller
+// holds s.mu.
+func (s *EventStore) currentVersion(key streamBranch, scope repository.AppendScope) (int64, error) {
+	currentVersion := s.versions[key]
+	if currentVersion == 0 && !scope.BranchID.IsMain() {
+		return repository.BranchSeedVersion(s.versions[streamBranch{streamID: key.streamID, branchID: domain.MainBranchID}], scope)
+	}
+	return currentVersion, nil
 }
 
 // ReadStream reads all events for a specific aggregate.

@@ -1,3 +1,81 @@
 # yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
 reviews:
+  # Profile: chill. #1955's missed validate-after-save order came from missing
+  # project rules, not from the profile; the path_instructions and the
+  # pre-merge check below apply on any profile. Assertive would add style
+  # nitpicks that golangci-lint and svelte-check already gate in CI.
+  profile: chill
   request_changes_workflow: true
+
+  # The rules come from docs/ARCHITECTURAL-INVARIANTS.md (ES-010, DB-001) and
+  # ADR-014; keep them in step with those docs.
+  path_instructions:
+    - path: "internal/command/**"
+      instructions: |
+        Command handlers are the write side (ADR-001, ADR-014). Flag each of these:
+        1. Validate before writing. Every input check, lookup and refusal
+           (not-found, conflict, cycle, permission) must run before the
+           command's first append. A check that runs after an append, or
+           between two appends, can refuse a request whose earlier events are
+           already stored.
+        2. One append per command (ES-010, #1956). A command writes all its
+           events with ONE call to `executeStreams` (or `execute` for a single
+           stream), which is one `EventStore.AppendStreams` transaction. Two
+           `execute`/`executeStreams` calls, or a direct `h.eventStore.Append`,
+           in one command are two transactions: a failure in the second leaves
+           the first stored. Only the exceptions listed on `executeStreams`
+           and in ADR-014 (ImportGedcom, MergeBranch, ResumeMerge,
+           PromoteBranchResearchLogs, the branch and snapshot commands) may
+           append more than once.
+        3. No read-model reads after a write in the same command. Once a
+           command has appended, it must not read the read model to decide,
+           validate or build its result: projection runs after the commit and
+           may lag or fail (#845). Use what the command already holds (the
+           events it wrote, the returned stream versions).
+        4. Failure-path tests (#1957). A new or changed command that appends
+           needs a case in `failureCases` in `failure_injection_test.go`
+           (driven by `internal/testutil/failstoretest`) proving a failed
+           append leaves the event log and read model unchanged. A new
+           Handler method that never appends goes in `nonAppendingMethods`
+           instead. Adding to `knownPartialWrites` needs an ADR-014 reason.
+    - path: "internal/repository/**"
+      instructions: |
+        The three stores change together (DB-001, ADR-002). A new or changed
+        EventStore, ReadModelStore, BranchStore or SnapshotStore operation
+        must land in `memory/`, `sqlite/` and `postgres/` in the same PR, and
+        be covered by the shared test suite that runs against all three.
+        Flag a change to one backend with no matching change to the others,
+        and a PostgreSQL-only feature without a SQLite fallback (DB-004).
+        EventStore is append-only: flag any update or delete method (ES-002).
+        A table shape change is a new numbered migration in both backends
+        (DB-010). New event types need a projection case in `projection.go`
+        (PR-004) and a `DecodeEvent()` case in `eventstore.go` (ES-007).
+    - path: "web/e2e/**"
+      instructions: |
+        No fixed sleeps. Flag `page.waitForTimeout(...)`, `setTimeout`-based
+        waits and similar delays; wait on an observable condition instead
+        (web-first `expect(...).toBeVisible()`/`toHaveText()`, `waitForResponse`,
+        `expect.poll`). Seed data over the HTTP API as `global-setup.ts` does.
+
+  pre_merge_checks:
+    custom_checks:
+      - name: "Command writes have failure-path tests"
+        mode: error
+        instructions: |
+          Scope: non-test `.go` files under `internal/command/` changed in
+          this PR.
+          A file ADDS A WRITE when the diff adds a call to `executeStreams(`,
+          `execute(`, `eventStore.Append(` or `eventStore.AppendStreams(`, or
+          adds an exported method on `*Handler`.
+          Pass if no in-scope file adds a write.
+          Otherwise pass only if every command (exported `*Handler` method)
+          that gains a write has, at the PR head, a test under
+          `internal/command/` that injects an append failure into it and
+          asserts it leaves nothing behind: an entry for the method in
+          `failureCases` in `internal/command/failure_injection_test.go`
+          (already present or added by this PR), or a test using
+          `internal/testutil/failstoretest`. An edit to an existing call on a
+          command that already has such an entry passes without new tests.
+          A new exported method that never appends passes if the PR adds it
+          to `nonAppendingMethods` in that file.
+          Fail otherwise, naming each command without such a test.

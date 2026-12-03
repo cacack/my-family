@@ -1,0 +1,63 @@
+name: PR Title
+
+# Runs on its own so renaming a PR re-checks the title without restarting CI:
+# ci.yml does not trigger on `edited`, which also fires on description edits.
+# "PR Title Check" is a required check in the main ruleset.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # PR title validation - must NOT use conventional commit format
+  pr-title:
+    name: PR Title Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            codeload.github.com:443
+            objects.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            raw.githubusercontent.com:443
+            *.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            actions-results-receiver-production.githubapp.com:443
+
+      - name: Check PR title is not conventional commit format
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          # Exempt release-please PRs
+          if echo "$PR_TITLE" | grep -qE "^chore\(main\): release [0-9]"; then
+            echo "✅ Release-please PR exempt"
+            exit 0
+          fi
+
+          # Exempt Dependabot PRs
+          if echo "$PR_TITLE" | grep -qE "^chore\(deps(-dev)?\): [Bb]ump "; then
+            echo "✅ Dependabot PR exempt"
+            exit 0
+          fi
+
+          PATTERN="^(feat|fix|perf|docs|refactor|ci|chore)(\(.+\))?!?:"
+          if echo "$PR_TITLE" | grep -qE "$PATTERN"; then
+            echo "::error::PR title should NOT use conventional commit format."
+            echo "::error::Use a descriptive title instead (e.g., 'Add date support' not 'feat: add date support')"
+            echo "::error::Conventional commit format is for commit messages only."
+            exit 1
+          fi
+          echo "✅ PR title format is valid"

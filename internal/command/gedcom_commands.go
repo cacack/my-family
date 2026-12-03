@@ -374,7 +374,11 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 
 	// Store import event (using a special "import" stream) and project the
 	// tag URIs its SCHMA declared, which a 7.0 export declares again (#1852).
-	if err := h.eventStore.Append(ctx, importEvent.ImportID, "import", []domain.Event{importEvent}, -1, repository.MainScope); err == nil {
+	// A failure here leaves the records imported but the run unrecorded; it is
+	// reported like any failed record rather than dropped.
+	if err := h.eventStore.Append(ctx, importEvent.ImportID, "import", []domain.Event{importEvent}, -1, repository.MainScope); err != nil {
+		result.Errors = append(result.Errors, fmt.Sprintf("Failed to record the import: %v", err))
+	} else {
 		_ = h.project(ctx, importEvent, 1, domain.MainBranchID)
 	}
 

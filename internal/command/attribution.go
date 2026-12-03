@@ -38,16 +38,34 @@ func withAttribution(store repository.EventStore) repository.EventStore {
 
 // Append stamps events with the context's actor, then appends them.
 func (s attributingEventStore) Append(ctx context.Context, streamID uuid.UUID, streamType string, events []domain.Event, expectedVersion int64, scope repository.AppendScope) error {
-	if actor := domain.ActorFromContext(ctx); actor != "" {
-		attributed := make([]domain.Event, len(events))
-		for i, event := range events {
-			if _, stamped := event.(domain.StampedEvent); stamped {
-				attributed[i] = event
-				continue
-			}
-			attributed[i] = domain.Stamp(event, domain.EventMetadata{UserID: actor}, time.Time{})
-		}
-		events = attributed
+	return s.EventStore.Append(ctx, streamID, streamType, attribute(ctx, events), expectedVersion, scope)
+}
+
+// AppendStreams stamps every entry's events with the context's actor, then
+// appends them all in one transaction.
+func (s attributingEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+	attributed := make([]repository.StreamAppend, len(appends))
+	for i, a := range appends {
+		a.Events = attribute(ctx, a.Events)
+		attributed[i] = a
 	}
-	return s.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
+	return s.EventStore.AppendStreams(ctx, attributed)
+}
+
+// attribute returns events stamped with the context's actor: a copy when there
+// is an actor, events itself when there is none.
+func attribute(ctx context.Context, events []domain.Event) []domain.Event {
+	actor := domain.ActorFromContext(ctx)
+	if actor == "" {
+		return events
+	}
+	attributed := make([]domain.Event, len(events))
+	for i, event := range events {
+		if _, stamped := event.(domain.StampedEvent); stamped {
+			attributed[i] = event
+			continue
+		}
+		attributed[i] = domain.Stamp(event, domain.EventMetadata{UserID: actor}, time.Time{})
+	}
+	return attributed
 }

@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Fork PRs: `pull_request` (not `pull_request_target`) runs fork code with a
+# read-only token and no secrets. The repo's Actions setting "Approval for
+# running fork pull request workflows" is "first-time contributors" (checked
+# 2026-12-02), so a newcomer's first run waits for a maintainer to approve it.
+
 # A new push to a PR branch supersedes the run for its previous head, so cancel
 # that one. Every other run (push to main, merge queue, schedule) gets its own
 # group keyed on run_id, so it is never queued behind or cancelled by another.
@@ -19,52 +24,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # PR title validation - must NOT use conventional commit format
-  pr-title:
-    name: PR Title Check
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    steps:
-      - name: Harden Runner
-        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: block
-          allowed-endpoints: >
-            github.com:443
-            api.github.com:443
-            codeload.github.com:443
-            objects.githubusercontent.com:443
-            release-assets.githubusercontent.com:443
-            raw.githubusercontent.com:443
-            *.actions.githubusercontent.com:443
-            *.blob.core.windows.net:443
-            actions-results-receiver-production.githubapp.com:443
-
-      - name: Check PR title is not conventional commit format
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          # Exempt release-please PRs
-          if echo "$PR_TITLE" | grep -qE "^chore\(main\): release [0-9]"; then
-            echo "✅ Release-please PR exempt"
-            exit 0
-          fi
-
-          # Exempt Dependabot PRs
-          if echo "$PR_TITLE" | grep -qE "^chore\(deps(-dev)?\): [Bb]ump "; then
-            echo "✅ Dependabot PR exempt"
-            exit 0
-          fi
-
-          PATTERN="^(feat|fix|perf|docs|refactor|ci|chore)(\(.+\))?!?:"
-          if echo "$PR_TITLE" | grep -qE "$PATTERN"; then
-            echo "::error::PR title should NOT use conventional commit format."
-            echo "::error::Use a descriptive title instead (e.g., 'Add date support' not 'feat: add date support')"
-            echo "::error::Conventional commit format is for commit messages only."
-            exit 1
-          fi
-          echo "✅ PR title format is valid"
-
   # Go backend tests and checks
   backend:
     runs-on: ubuntu-latest
@@ -164,6 +123,8 @@ jobs:
             exit 1
           fi
 
+      # CODECOV_TOKEN is empty on fork PRs; the action then uploads tokenless,
+      # which Codecov accepts for public repos (confirmed on fork PR #1955).
       - name: Upload coverage to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
