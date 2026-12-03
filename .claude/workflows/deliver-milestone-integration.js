@@ -64,7 +64,7 @@ for (const issue of args.issues) {
 ${COMMON}
 
 Steps:
-1. \`git -C ${MAIN} worktree add -b <branch> ${wt} ${INT}\` with a conventional branch name (fix/${n}-..., feat/${n}-...). Do ALL work in ${wt}. ALREADY LANDED: if \`git -C ${INTWT} log --oneline --grep "^Merge #${n}:" ${INT}\` finds a merge commit, a previous run already landed this issue: create no worktree, change nothing, and return success=true, alreadyLanded=true, with summary, decisions and acceptance criteria met/unmet re-read from that merge's diff (\`git -C ${INTWT} diff <merge>^1 <merge>\`) against the issue. RESUME CASE: if ${wt} exists, reuse it: inspect \`git status\` and \`git log ${INT}..HEAD\`, rebase onto ${INT} if it moved, finish and commit. If the issue is already fixed on ${INT}, change nothing and return success=false with blocker "already fixed: <evidence>".
+1. \`git -C ${MAIN} worktree add -b <branch> ${wt} ${INT}\` with a conventional branch name (fix/${n}-..., feat/${n}-...). Do ALL work in ${wt}. ALREADY LANDED: if \`git -C ${INTWT} log --oneline --grep "^Merge #${n}:" ${INT}\` finds a merge commit, a previous run already landed this issue: create no worktree, change nothing, and return success=true, alreadyLanded=true, with summary, decisions and acceptance criteria met/unmet re-read from that merge's diff (\`git -C ${INTWT} diff <merge>^1 <merge>\`) against the issue, plus the review metadata from that merge commit's message body (the lines under "Unverified:", "Deferred:" and "Fixed:", into unverified, deferred and fixed). RESUME CASE: if ${wt} exists, reuse it: inspect \`git status\` and \`git log ${INT}..HEAD\`, rebase onto ${INT} if it moved, finish and commit. If the issue is already fixed on ${INT}, change nothing and return success=false with blocker "already fixed: <evidence>".
 2. \`gh issue view ${n} -R ${REPO} --comments\`. Its acceptance criteria define done. Earlier issues in this run may already be merged into ${INT}; re-check every claim against the current code.
 3. Where the issue recommends an option, take it; otherwise pick the simplest option consistent with docs/ETHOS.md and docs/CONVENTIONS.md, and record decisions and rejected alternatives. Don't expand scope; note related problems as follow-ups.
 4. If too large for one coherent change, deliver a fully tested subset that meets some criteria completely and list the unmet ones.
@@ -80,6 +80,8 @@ Return success=false with a blocker if you couldn't produce a working, committed
           acceptanceCriteriaUnmet: { type: 'array', items: { type: 'string' } },
           decisions: { type: 'string' }, followUps: { type: 'array', items: { type: 'string' } },
           blocker: { type: 'string' }, alreadyLanded: { type: 'boolean' },
+          unverified: { type: 'array', items: { type: 'string' } }, deferred: { type: 'array', items: { type: 'string' } },
+          fixed: { type: 'array', items: { type: 'string' } },
         },
         required: ['success', 'alreadyLanded', 'branch', 'worktree', 'summary', 'acceptanceCriteriaMet', 'acceptanceCriteriaUnmet', 'decisions', 'followUps', 'blocker'],
       },
@@ -91,7 +93,7 @@ Return success=false with a blocker if you couldn't produce a working, committed
     Object.assign(rec, { stage: 'implemented', branch: impl.branch, summary: impl.summary, decisions: impl.decisions, met: impl.acceptanceCriteriaMet, unmet: impl.acceptanceCriteriaUnmet, followUps: impl.followUps })
     const wtPath = impl.worktree || wt
     if (impl.alreadyLanded) {
-      rec.stage = 'landed'; rec.closes = rec.unmet.length === 0; rec.note = 'landed by an earlier run; review metadata not recovered'
+      Object.assign(rec, { stage: 'landed', closes: rec.unmet.length === 0, unverified: impl.unverified || [], deferred: impl.deferred || [], fixed: impl.fixed || [], note: 'landed by an earlier run' })
       log(`#${n} already on ${INT}; skipping review and landing`); results.push(rec); continue
     }
 
@@ -146,7 +148,7 @@ ${COMMON}
 
 1. In ${wtPath}: \`make lint\` must pass (fix and commit if not). Update docs (README/docs) if behavior or conventions changed; commit.
 2. In ${wtPath}: if ${INT} moved since the branch was cut, \`git rebase ${INT}\`, resolve conflicts, re-run \`go test ./...\`.
-3. In ${INTWT}: record \`git rev-parse HEAD\` as PRE, then \`git merge --no-ff ${impl.branch} -m "Merge #${n}: <a plain-English descriptive title for the change>"\` (add the commit trailer lines). Then \`go build ./... && go test -short ./...\` there. If the merge or these checks fail and you cannot fix them with a commit on ${impl.branch} and a re-merge, \`git -C ${INTWT} merge --abort\` (if mid-merge) and \`git -C ${INTWT} reset --hard PRE\` so ${INT} holds no part of this issue, skip step 4, and return merged=false.
+3. In ${INTWT}: record \`git rev-parse HEAD\` as PRE, then \`git merge --no-ff ${impl.branch} -m "Merge #${n}: <a plain-English descriptive title for the change>"\` with a message body that records the review metadata for a resumed run: a "Fixed:" section, a "Deferred:" section and an "Unverified:" section, one "- " line each, from ${JSON.stringify({ fixed: rec.fixed, deferred: rec.deferred, unverified: rec.unverified })} (write the message to a file and use \`git merge -F\`), then the commit trailer lines. Then \`go build ./... && go test -short ./...\` there. If the merge or these checks fail and you cannot fix them with a commit on ${impl.branch} and a re-merge, \`git -C ${INTWT} merge --abort\` (if mid-merge) and \`git -C ${INTWT} reset --hard PRE\` so ${INT} holds no part of this issue, skip step 4, and return merged=false.
 4. Cleanup: \`git -C ${MAIN} worktree remove --force "${wtPath}"\` and \`git -C ${MAIN} branch -D ${impl.branch}\`.
 Do not push anything. Return merged=true only if the merge commit is on ${INT} and the build/tests pass.`, {
       label: `land #${n}`, phase: ph,
