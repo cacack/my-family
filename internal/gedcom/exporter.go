@@ -1438,7 +1438,8 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 	hasBirth := hasBirthField(p) || namesRecord(birthCitations, p.ID) || placed.has(birthSlot) ||
 		recordDetailIndex(events, domain.FactPersonBirth) >= 0
 	if hasBirth {
-		birthEvent := &gedcom.Event{Type: gedcom.EventBirth, EventTypeDetail: p.BirthTypeDetail, Media: placed.take(birthSlot)}
+		birthEvent := &gedcom.Event{Type: gedcom.EventBirth, EventTypeDetail: p.BirthTypeDetail, Media: placed.take(birthSlot),
+			Tags: extensionTags(p.GedcomExtensions, string(gedcom.EventBirth))} // its kept extensions (#1858)
 		birthEvent.NoteXRefs, birthEvent.InlineNotes = splitNotes(p.BirthNotes)
 		if p.BirthDateRaw != "" {
 			birthEvent.Date = p.BirthDateRaw
@@ -1456,6 +1457,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 			birthEvent.InlineNotes = appendNote(append(birthEvent.InlineNotes, inline...), e.Description)
 			birthEvent.SourceCitations = append(birthEvent.SourceCitations, detail.SourceCitations...)
 			birthEvent.Media = append(birthEvent.Media, detail.Media...)
+			birthEvent.Tags = append(birthEvent.Tags, detail.Tags...)
 		}
 		if len(merged) > 0 {
 			events = rest
@@ -1470,7 +1472,8 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 	deathSlot := factSlot(p.ID, domain.FactPersonDeath, p.ID)
 	hasDeath := hasDeathField(p) || namesRecord(deathCitations, p.ID)
 	if hasDeath {
-		deathEvent := &gedcom.Event{Type: gedcom.EventDeath, EventTypeDetail: p.DeathTypeDetail, Media: placed.take(deathSlot)}
+		deathEvent := &gedcom.Event{Type: gedcom.EventDeath, EventTypeDetail: p.DeathTypeDetail, Media: placed.take(deathSlot),
+			Tags: extensionTags(p.GedcomExtensions, string(gedcom.EventDeath))} // its kept extensions (#1858)
 		deathEvent.NoteXRefs, deathEvent.InlineNotes = splitNotes(p.DeathNotes)
 		if p.DeathDateRaw != "" {
 			deathEvent.Date = p.DeathDateRaw
@@ -1491,6 +1494,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 			description = cmp.Or(description, e.Description)
 			deathEvent.SourceCitations = append(deathEvent.SourceCitations, detail.SourceCitations...)
 			deathEvent.Media = append(deathEvent.Media, detail.Media...)
+			deathEvent.Tags = append(deathEvent.Tags, detail.Tags...)
 		}
 		setEventAddress(deathEvent, address)
 		if len(merged) > 0 {
@@ -1815,6 +1819,7 @@ func writeRecordDetail(into *gedcom.Event, events []repository.EventReadModel, f
 	setEventAddress(into, events[i].Address)
 	into.SourceCitations = append(into.SourceCitations, detail.SourceCitations...)
 	into.Media = append(into.Media, detail.Media...)
+	into.Tags = append(into.Tags, detail.Tags...)
 	return slices.Delete(slices.Clone(events), i, i+1)
 }
 
@@ -1953,6 +1958,7 @@ func toGedcomEvent(event repository.EventReadModel, fieldOwnsUnlinked bool, sour
 	}
 
 	ge.Media = placed.take(factSlot(event.OwnerID, event.FactType, event.ID))
+	ge.Tags = extensionTags(event.GedcomExtensions, "") // written after the typed fields (#1858)
 
 	// Fetch and add this event's citations: not those of another event of
 	// the same fact type (#1294) or of the birth, death or marriage held on
@@ -2030,6 +2036,7 @@ func toGedcomAttribute(attr repository.AttributeReadModel, sourceXrefs map[uuid.
 
 	ga.NoteXRefs, ga.InlineNotes = splitNotes(attr.Notes)
 	ga.Media = placed.take(factSlot(attr.PersonID, attr.FactType, attr.ID))
+	ga.Tags = extensionTags(attr.GedcomExtensions, "") // written after the typed fields (#1858)
 
 	// The attribute's own citations, as a life event's: not those of another
 	// attribute of the same fact type (#1294).
@@ -2067,7 +2074,8 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 	marriageSlot := factSlot(f.ID, domain.FactFamilyMarriage, f.ID)
 	hasMarriage := hasMarriageField(f) || namesRecord(marriageCitations, f.ID)
 	if hasMarriage {
-		marriageEvent := &gedcom.Event{Type: gedcom.EventMarriage, EventTypeDetail: f.MarriageTypeDetail, Media: placed.take(marriageSlot)}
+		marriageEvent := &gedcom.Event{Type: gedcom.EventMarriage, EventTypeDetail: f.MarriageTypeDetail, Media: placed.take(marriageSlot),
+			Tags: extensionTags(f.GedcomExtensions, string(gedcom.EventMarriage))} // its kept extensions (#1858)
 		marriageEvent.NoteXRefs, marriageEvent.InlineNotes = splitNotes(f.MarriageNotes)
 		if f.MarriageDateRaw != "" {
 			marriageEvent.Date = f.MarriageDateRaw
@@ -2093,6 +2101,9 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 			fam.Children = append(fam.Children, pXref)
 			if link, ok := childLinkOf(pXref, c.GedcomExtensions); ok {
 				fam.ChildLinks = append(fam.ChildLinks, link) // the CHIL's _FREL and _MREL (#1858)
+			}
+			if ext, ok := childExtensionOf(pXref, c.GedcomExtensions); ok {
+				fam.ChildExtensions = append(fam.ChildExtensions, ext) // its other extensions (#1858)
 			}
 		}
 	}

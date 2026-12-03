@@ -1,19 +1,23 @@
 package gedcom
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/cacack/gedcom-go/v3/gedcom"
+	"github.com/google/uuid"
 
 	"github.com/cacack/my-family/internal/domain"
 )
 
 // Extension structures the app has no field for are kept as written and
 // written back where they sat (ADR-013, #1858): those on a person or family
-// record, on a source citation and in its DATA, and under a family's CHIL.
+// record, on a source citation and in its DATA, under a family's CHIL, and
+// under an event or attribute.
 
 // dataSubstructure is GedcomExtension.Under for an extension in a citation's
-// DATA.
+// DATA. An extension in the BIRT, DEAT or MARR a person or family record
+// holds is kept on the record under that event's tag (placeEventExtensions).
 const dataSubstructure = "DATA"
 
 // fatherRelationTag and motherRelationTag are the extensions gedcom-go reads
@@ -61,6 +65,30 @@ func extensionBlocks(tags []*gedcom.Tag, under string, fielded map[string]bool) 
 	return blocks
 }
 
+// placeEventExtensions keeps the extensions under each of an owner's events
+// where the event's citations go (extractCitationsFromIndividual,
+// extractCitationsFromFamily): on the life event ids gives it, or, for a
+// non-negated BIRT, DEAT or MARR with none (the one the owner's record holds,
+// or a bare one the import folds into it), on the record, kept under the
+// event's tag. factType maps an event type to its fact type. The extensions
+// of an event imported as neither are dropped with it.
+func placeEventExtensions(gedEvents []*gedcom.Event, factType func(gedcom.EventType) domain.FactType, ids map[*gedcom.Event]uuid.UUID, lifeEvents []EventData, record *[]domain.GedcomExtension) {
+	for _, event := range gedEvents {
+		if event == nil || len(event.Tags) == 0 {
+			continue
+		}
+		if id, ok := ids[event]; ok {
+			if i := slices.IndexFunc(lifeEvents, func(e EventData) bool { return e.ID == id }); i >= 0 {
+				lifeEvents[i].GedcomExtensions = append(lifeEvents[i].GedcomExtensions, extensionBlocks(event.Tags, "", nil)...)
+			}
+			continue
+		}
+		if !event.IsNegative && factType(event.Type).IsRecordFact() {
+			*record = append(*record, extensionBlocks(event.Tags, string(event.Type), nil)...)
+		}
+	}
+}
+
 // isExtensionTag reports whether tag is an extension tag: one that begins
 // with an underscore.
 func isExtensionTag(tag string) bool {
@@ -78,19 +106,24 @@ func citationExtensions(srcCit *gedcom.SourceCitation) []domain.GedcomExtension 
 }
 
 // childLinkExtensions returns the extensions under the CHIL line of childXRef
-// in fam: its _FREL and _MREL, in that order.
+// in fam: its _FREL and _MREL, in that order, then its other extensions in
+// file order (Family.ChildExtensions).
 func childLinkExtensions(fam *gedcom.Family, childXRef string) []domain.GedcomExtension {
-	link := fam.LinkForChild(childXRef)
-	if link == nil {
-		return nil
-	}
 	var blocks []domain.GedcomExtension
-	for _, line := range []domain.GedcomLine{
-		{Level: 1, Tag: fatherRelationTag, Value: link.FatherRelation},
-		{Level: 1, Tag: motherRelationTag, Value: link.MotherRelation},
-	} {
-		if line.Value != "" {
-			blocks = append(blocks, domain.GedcomExtension{Lines: []domain.GedcomLine{line}})
+	if link := fam.LinkForChild(childXRef); link != nil {
+		for _, line := range []domain.GedcomLine{
+			{Level: 1, Tag: fatherRelationTag, Value: link.FatherRelation},
+			{Level: 1, Tag: motherRelationTag, Value: link.MotherRelation},
+		} {
+			if line.Value != "" {
+				blocks = append(blocks, domain.GedcomExtension{Lines: []domain.GedcomLine{line}})
+			}
+		}
+	}
+	for _, ext := range fam.ChildExtensions {
+		if ext.XRef == childXRef {
+			// The first CHIL of the child, as LinkForChild takes.
+			return append(blocks, extensionBlocks(ext.Tags, "", nil)...)
 		}
 	}
 	return blocks
@@ -122,6 +155,19 @@ func setCitationExtensions(citation *gedcom.SourceCitation, blocks []domain.Gedc
 		}
 		citation.Data.Tags = data
 	}
+}
+
+// childExtensionOf returns the ChildExtension that writes a CHIL's kept
+// extensions other than _FREL and _MREL back, or false when it kept none.
+func childExtensionOf(childXRef string, blocks []domain.GedcomExtension) (gedcom.ChildExtension, bool) {
+	var others []domain.GedcomExtension
+	for _, b := range blocks {
+		if len(b.Lines) > 0 && b.Lines[0].Tag != fatherRelationTag && b.Lines[0].Tag != motherRelationTag {
+			others = append(others, b)
+		}
+	}
+	tags := extensionTags(others, "")
+	return gedcom.ChildExtension{XRef: childXRef, Tags: tags}, len(tags) > 0
 }
 
 // childLinkOf returns the ChildLink that writes a CHIL's kept _FREL and _MREL
