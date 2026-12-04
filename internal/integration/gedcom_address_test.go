@@ -116,7 +116,7 @@ func assertImportedAddresses(t *testing.T, ctx context.Context, st stores) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(events) != 1 || events[0].Address == nil || *events[0].Address != tc.want {
+		if len(events) != 1 || events[0].Address == nil || !events[0].Address.Equal(&tc.want) {
 			t.Errorf("%s's residence = %+v, want address %+v", tc.given, events, tc.want)
 		}
 	}
@@ -126,7 +126,7 @@ func assertImportedAddresses(t *testing.T, ctx context.Context, st stores) {
 		t.Fatal(err)
 	}
 	want := domain.Address{Line1: "1 Archive Way", City: "Salem"}
-	if len(repos) != 1 || repos[0].Address == nil || *repos[0].Address != want {
+	if len(repos) != 1 || repos[0].Address == nil || !repos[0].Address.Equal(&want) {
 		t.Errorf("repositories = %+v, want one with address %+v", repos, want)
 	}
 }

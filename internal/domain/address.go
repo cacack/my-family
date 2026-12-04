@@ -1,6 +1,9 @@
 package domain
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Address represents a structured GEDCOM address.
 // This is an embedded struct used by LifeEvent (RESI events), Repository,
@@ -17,6 +20,13 @@ type Address struct {
 	Email      string `json:"email,omitempty"`       // EMAIL
 	Fax        string `json:"fax,omitempty"`         // FAX
 	Website    string `json:"website,omitempty"`     // WWW
+	// MorePhones, MoreEmails, MoreFaxes and MoreWebsites are the PHON, EMAIL,
+	// FAX and WWW values after the first, in order (#1982). Older addresses
+	// have none.
+	MorePhones   []string `json:"more_phones,omitempty"`
+	MoreEmails   []string `json:"more_emails,omitempty"`
+	MoreFaxes    []string `json:"more_faxes,omitempty"`
+	MoreWebsites []string `json:"more_websites,omitempty"`
 }
 
 // String returns a single-line representation of the address.
@@ -85,7 +95,65 @@ func (a *Address) IsEmpty() bool {
 		a.Phone == "" &&
 		a.Email == "" &&
 		a.Fax == "" &&
-		a.Website == ""
+		a.Website == "" &&
+		len(a.MorePhones) == 0 &&
+		len(a.MoreEmails) == 0 &&
+		len(a.MoreFaxes) == 0 &&
+		len(a.MoreWebsites) == 0
+}
+
+// Equal reports whether a and b hold the same values; nil equals only nil.
+func (a *Address) Equal(b *Address) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Line1 == b.Line1 && a.Line2 == b.Line2 && a.Line3 == b.Line3 &&
+		a.City == b.City && a.State == b.State && a.PostalCode == b.PostalCode && a.Country == b.Country &&
+		slices.Equal(a.Phones(), b.Phones()) && slices.Equal(a.Emails(), b.Emails()) &&
+		slices.Equal(a.Faxes(), b.Faxes()) && slices.Equal(a.Websites(), b.Websites())
+}
+
+// Phones returns every phone number: Phone, then MorePhones.
+func (a *Address) Phones() []string { return withMore(a.Phone, a.MorePhones) }
+
+// Emails returns every email address: Email, then MoreEmails.
+func (a *Address) Emails() []string { return withMore(a.Email, a.MoreEmails) }
+
+// Faxes returns every fax number: Fax, then MoreFaxes.
+func (a *Address) Faxes() []string { return withMore(a.Fax, a.MoreFaxes) }
+
+// Websites returns every website: Website, then MoreWebsites.
+func (a *Address) Websites() []string { return withMore(a.Website, a.MoreWebsites) }
+
+// withMore returns first, unless empty, followed by more.
+func withMore(first string, more []string) []string {
+	var all []string
+	if first != "" {
+		all = append(all, first)
+	}
+	return append(all, more...)
+}
+
+// SetContacts sets the address's phone numbers, email addresses, fax numbers
+// and websites: the first of each in Phone, Email, Fax and Website, the rest
+// in MorePhones, MoreEmails, MoreFaxes and MoreWebsites.
+func (a *Address) SetContacts(phones, emails, faxes, websites []string) {
+	a.Phone, a.MorePhones = splitFirst(phones)
+	a.Email, a.MoreEmails = splitFirst(emails)
+	a.Fax, a.MoreFaxes = splitFirst(faxes)
+	a.Website, a.MoreWebsites = splitFirst(websites)
+}
+
+// splitFirst returns the first of values and the rest, nil when there are
+// none.
+func splitFirst(values []string) (string, []string) {
+	if len(values) == 0 {
+		return "", nil
+	}
+	if len(values) == 1 {
+		return values[0], nil
+	}
+	return values[0], slices.Clone(values[1:])
 }
 
 // StreetAddress returns the address lines joined with newlines, so

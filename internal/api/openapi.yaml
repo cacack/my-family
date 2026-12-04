@@ -14458,6 +14458,26 @@ components:
         website:
           type: string
           description: Website URL (WWW)
+        more_phones:
+          type: array
+          items:
+            type: string
+          description: The phone numbers after the first (PHON), in order
+        more_emails:
+          type: array
+          items:
+            type: string
+          description: The email addresses after the first (EMAIL), in order
+        more_faxes:
+          type: array
+          items:
+            type: string
+          description: The fax numbers after the first (FAX), in order
+        more_websites:
+          type: array
+          items:
+            type: string
+          description: The website URLs after the first (WWW), in order
 
     # Submitter schemas
     Submitter:

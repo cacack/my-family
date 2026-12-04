@@ -2520,6 +2520,18 @@ type Address struct {
 	// Line3 Third address line (ADR3)
 	Line3 *string `json:"line3,omitempty"`
 
+	// MoreEmails The email addresses after the first (EMAIL), in order
+	MoreEmails *[]string `json:"more_emails,omitempty"`
+
+	// MoreFaxes The fax numbers after the first (FAX), in order
+	MoreFaxes *[]string `json:"more_faxes,omitempty"`
+
+	// MorePhones The phone numbers after the first (PHON), in order
+	MorePhones *[]string `json:"more_phones,omitempty"`
+
+	// MoreWebsites The website URLs after the first (WWW), in order
+	MoreWebsites *[]string `json:"more_websites,omitempty"`
+
 	// Phone Phone number (PHON)
 	Phone *string `json:"phone,omitempty"`
 

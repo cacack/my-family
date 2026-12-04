@@ -2219,7 +2219,7 @@ func TestImportAddressPayloadOverThreeLines(t *testing.T) {
 		t.Fatalf("Import failed: %v", err)
 	}
 	want := domain.Address{Line1: "Care of the Rector", Line2: "The Rectory", Line3: "Church Lane\nLower Slaughter"}
-	if len(events) != 1 || events[0].Address == nil || *events[0].Address != want {
+	if len(events) != 1 || !events[0].Address.Equal(&want) {
 		t.Fatalf("events = %+v, want one with address %+v", events, want)
 	}
 }

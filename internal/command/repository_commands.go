@@ -160,7 +160,7 @@ func recordAddressChange(changes map[string]any, input Patch[domain.Address], cu
 	if current != nil {
 		currentAddress = *current
 	}
-	if addr != currentAddress {
+	if !addr.Equal(&currentAddress) {
 		changes["address"] = &addr
 	}
 }

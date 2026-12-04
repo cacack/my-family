@@ -1957,7 +1957,7 @@ func mergeableDeathDetails(events []repository.EventReadModel) (merged, rest []r
 			e.PlaceLat != nil || e.PlaceLong != nil ||
 			e.Notes != "" || e.TypeDetail != "" ||
 			conflicts(cause, e.Cause) || conflicts(age, e.Age) || conflicts(description, e.Description) ||
-			address != nil && e.Address != nil && *address != *e.Address {
+			address != nil && e.Address != nil && !address.Equal(e.Address) {
 			continue
 		}
 		cause, age, description = cmp.Or(cause, e.Cause), cmp.Or(age, e.Age), cmp.Or(description, e.Description)
@@ -2074,13 +2074,7 @@ func setEventAddress(ge *gedcom.Event, addr *domain.Address) {
 	if a := convertDomainAddressToGedcom(addr); *a != (gedcom.Address{}) {
 		ge.Address = a
 	}
-	value := func(v string) []string {
-		if v == "" {
-			return nil
-		}
-		return []string{v}
-	}
-	ge.Phone, ge.Email, ge.Fax, ge.Website = value(addr.Phone), value(addr.Email), value(addr.Fax), value(addr.Website)
+	ge.Phone, ge.Email, ge.Fax, ge.Website = addr.Phones(), addr.Emails(), addr.Faxes(), addr.Websites()
 }
 
 // convertDomainAddressToGedcom converts a domain.Address to a gedcom.Address.

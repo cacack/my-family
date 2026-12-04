@@ -7911,6 +7911,14 @@ export interface components {
             fax?: string;
             /** @description Website URL (WWW) */
             website?: string;
+            /** @description The phone numbers after the first (PHON), in order */
+            more_phones?: string[];
+            /** @description The email addresses after the first (EMAIL), in order */
+            more_emails?: string[];
+            /** @description The fax numbers after the first (FAX), in order */
+            more_faxes?: string[];
+            /** @description The website URLs after the first (WWW), in order */
+            more_websites?: string[];
         };
         /** @description A GEDCOM SUBM (submitter) record tracking who created or submitted data */
         Submitter: {

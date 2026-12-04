@@ -2239,7 +2239,7 @@ func mergeDeathDetail(into *EventData, event *gedcom.Event) bool {
 	addr := eventAddress(event)
 	conflicts := func(a, b string) bool { return a != "" && b != "" && a != b }
 	if conflicts(into.Cause, event.Cause) || conflicts(into.Age, event.Age) ||
-		into.Address != nil && addr != nil && *into.Address != *addr {
+		into.Address != nil && addr != nil && !into.Address.Equal(addr) {
 		return false
 	}
 	into.Cause = cmp.Or(into.Cause, event.Cause)
@@ -2261,7 +2261,6 @@ func mergeDeathDetail(into *EventData, event *gedcom.Event) bool {
 func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, result *ImportResult) ([]EventData, map[*gedcom.Event]uuid.UUID) {
 	var events []EventData
 	owner := "Individual " + indi.XRef
-	warnExtraContacts(owner, indi.Events, result)
 	deaths, ids := deathLifeEvents(indi, personID)
 	recordBirth, recordDeath := recordEvent(indi, gedcom.EventBirth), recordEvent(indi, gedcom.EventDeath)
 
@@ -2409,42 +2408,22 @@ func convertGedcomAddress(addr *gedcom.Address) *domain.Address {
 }
 
 // eventAddress returns the address of an event: its ADDR structure
-// (convertGedcomAddress) with the first of its PHON, EMAIL, FAX and WWW
-// values, which domain.Address holds one of each (#1855). It returns nil
-// when the event has none of them. warnExtraContacts names the values left
-// out.
+// (convertGedcomAddress) with every one of its PHON, EMAIL, FAX and WWW
+// values, in order (#1855, #1982). It returns nil when the event has none of
+// them.
+//
+// TODO(#1982): gedcom-go drops an extension under ADDR, so it cannot be kept
+// here: https://github.com/cacack/gedcom-go/issues/1102
 func eventAddress(event *gedcom.Event) *domain.Address {
 	addr := convertGedcomAddress(event.Address)
 	if addr == nil {
 		addr = &domain.Address{}
 	}
-	first := func(values []string) string {
-		if len(values) == 0 {
-			return ""
-		}
-		return values[0]
-	}
-	addr.Phone, addr.Email, addr.Fax, addr.Website = first(event.Phone), first(event.Email), first(event.Fax), first(event.Website)
+	addr.SetContacts(event.Phone, event.Email, event.Fax, event.Website)
 	if addr.IsEmpty() {
 		return nil
 	}
 	return addr
-}
-
-// warnExtraContacts warns about each PHON, EMAIL, FAX or WWW of the owner's
-// events after the first of its tag, which eventAddress does not import.
-func warnExtraContacts(owner string, events []*gedcom.Event, result *ImportResult) {
-	for _, event := range events {
-		for _, contact := range []struct {
-			tag    string
-			values []string
-		}{{"PHON", event.Phone}, {"EMAIL", event.Email}, {"FAX", event.Fax}, {"WWW", event.Website}} {
-			if n := len(contact.values) - 1; n > 0 {
-				result.Warnings = append(result.Warnings, fmt.Sprintf(
-					"%s: %s has %d %s values, only the first imported", owner, event.Type, n+1, contact.tag))
-			}
-		}
-	}
 }
 
 // extractAttributesFromIndividual extracts all attributes from an individual,
@@ -2617,7 +2596,6 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *Imp
 	var events []EventData
 	ids := make(map[*gedcom.Event]uuid.UUID)
 	owner := "Family " + fam.XRef
-	warnExtraContacts(owner, fam.Events, result)
 	marriage := recordMarriage(fam)
 
 	for _, event := range fam.Events {

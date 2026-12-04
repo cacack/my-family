@@ -6350,18 +6350,30 @@ func convertDomainAddressToGenerated(a *domain.Address) *Address {
 		return nil
 	}
 	return &Address{
-		Line1:      &a.Line1,
-		Line2:      &a.Line2,
-		Line3:      &a.Line3,
-		City:       &a.City,
-		State:      &a.State,
-		PostalCode: &a.PostalCode,
-		Country:    &a.Country,
-		Phone:      &a.Phone,
-		Email:      &a.Email,
-		Fax:        &a.Fax,
-		Website:    &a.Website,
+		Line1:        &a.Line1,
+		Line2:        &a.Line2,
+		Line3:        &a.Line3,
+		City:         &a.City,
+		State:        &a.State,
+		PostalCode:   &a.PostalCode,
+		Country:      &a.Country,
+		Phone:        &a.Phone,
+		Email:        &a.Email,
+		Fax:          &a.Fax,
+		Website:      &a.Website,
+		MorePhones:   optionalStrings(a.MorePhones),
+		MoreEmails:   optionalStrings(a.MoreEmails),
+		MoreFaxes:    optionalStrings(a.MoreFaxes),
+		MoreWebsites: optionalStrings(a.MoreWebsites),
 	}
+}
+
+// optionalStrings returns a pointer to values, or nil when there are none.
+func optionalStrings(values []string) *[]string {
+	if len(values) == 0 {
+		return nil
+	}
+	return &values
 }
 
 // Repository endpoints
@@ -6880,6 +6892,18 @@ func convertGeneratedAddressToDomain(a *Address) *domain.Address {
 	}
 	if a.Website != nil {
 		addr.Website = *a.Website
+	}
+	if a.MorePhones != nil {
+		addr.MorePhones = *a.MorePhones
+	}
+	if a.MoreEmails != nil {
+		addr.MoreEmails = *a.MoreEmails
+	}
+	if a.MoreFaxes != nil {
+		addr.MoreFaxes = *a.MoreFaxes
+	}
+	if a.MoreWebsites != nil {
+		addr.MoreWebsites = *a.MoreWebsites
 	}
 	return addr
 }
