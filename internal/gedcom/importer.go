@@ -849,6 +849,10 @@ const ancestryAPIDExternalIDType = "https://www.ancestry.com/apid"
 // setAncestryAPID records an Ancestry APID (vendor extension) on citation,
 // both as AncestryAPID and as an external ID, which is what the read model
 // stores. A nil apid leaves citation unchanged.
+//
+// TODO(#1979): gedcom-go reads one _APID per citation, so a repeated one is
+// lost (not_kept counts it); keep every one once it reads them all:
+// https://github.com/cacack/gedcom-go/issues/1101
 func setAncestryAPID(citation *CitationData, apid *gedcom.AncestryAPID) {
 	if apid == nil {
 		return

@@ -106,7 +106,9 @@ func citationExtensions(srcCit *gedcom.SourceCitation) []domain.GedcomExtension 
 
 // childLinkExtensions returns the extensions under the CHIL line of childXRef
 // in fam: its _FREL and _MREL, in that order, then its other extensions in
-// file order (Family.ChildExtensions).
+// file order (Family.ChildExtensions). The family keeps one link per child, so
+// the other extensions of a second CHIL of the same child are kept under it
+// too (#1979); gedcom-go reads the _FREL and _MREL of the first only.
 func childLinkExtensions(fam *gedcom.Family, childXRef string) []domain.GedcomExtension {
 	var blocks []domain.GedcomExtension
 	if link := fam.LinkForChild(childXRef); link != nil {
@@ -121,8 +123,7 @@ func childLinkExtensions(fam *gedcom.Family, childXRef string) []domain.GedcomEx
 	}
 	for _, ext := range fam.ChildExtensions {
 		if ext.XRef == childXRef {
-			// The first CHIL of the child, as LinkForChild takes.
-			return append(blocks, extensionBlocks(ext.Tags, "", nil)...)
+			blocks = append(blocks, extensionBlocks(ext.Tags, "", nil)...)
 		}
 	}
 	return blocks

@@ -942,6 +942,9 @@ func toGedcomExternalIDs[T any](byOwner map[uuid.UUID][]T, field func(T) (value,
 // external ID of type ancestryAPIDExternalIDType (#1175), for export as
 // _APID; nil when it has none. The encoder writes only Raw, so a value
 // ParseAPID rejects is still written back unchanged.
+//
+// TODO(#1979): write every _APID once gedcom-go encodes more than one per
+// citation: https://github.com/cacack/gedcom-go/issues/1101
 func citationAncestryAPID(ids []repository.CitationExternalIDReadModel) *gedcom.AncestryAPID {
 	for _, ext := range ids {
 		if ext.Type != ancestryAPIDExternalIDType {
