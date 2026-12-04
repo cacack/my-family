@@ -3115,10 +3115,36 @@ export interface paths {
         /**
          * List associations for a person
          * @description Returns all associations where the person is either the subject or
-         *     associate. With `?branch=` both the person and the associations are read
-         *     from that branch's isolated view.
+         *     associate, among them those under another person's or a family's
+         *     event that name the person as associate. With `?branch=` both the
+         *     person and the associations are read from that branch's isolated view.
          */
         get: operations["listAssociationsForPerson"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/families/{id}/associations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["familyId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List associations for a family
+         * @description Returns the associations under the family's events, such as the
+         *     witnesses of its marriage (GEDCOM ASSO under MARR). With `?branch=`
+         *     both the family and the associations are read from that branch's
+         *     isolated view.
+         */
+        get: operations["listAssociationsForFamily"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4612,7 +4638,7 @@ export interface components {
          * @description The fact a citation, analysis, conflict or proof summary is about
          * @enum {string}
          */
-        FactType: "person_birth" | "person_death" | "person_name" | "person_gender" | "person_burial" | "person_cremation" | "person_baptism" | "person_christening" | "person_emigration" | "person_immigration" | "person_naturalization" | "person_census" | "person_adoption" | "person_bar_mitzvah" | "person_bas_mitzvah" | "person_blessing" | "person_adult_christening" | "person_confirmation" | "person_first_communion" | "person_graduation" | "person_retirement" | "person_ordination" | "person_probate" | "person_will" | "person_generic_event" | "person_occupation" | "person_residence" | "person_education" | "person_religion" | "person_title" | "person_physical_description" | "person_nationality" | "person_caste" | "person_property" | "person_social_security_number" | "person_identification_number" | "person_children_count" | "person_marriage_count" | "person_generic_fact" | "family_marriage" | "family_divorce" | "family_marriage_bann" | "family_marriage_contract" | "family_marriage_license" | "family_marriage_settlement" | "family_annulment" | "family_engagement" | "family_divorce_filing" | "family_census" | "family_residence" | "family_generic_event";
+        FactType: "person_birth" | "person_death" | "person_name" | "person_gender" | "person_burial" | "person_cremation" | "person_baptism" | "person_christening" | "person_emigration" | "person_immigration" | "person_naturalization" | "person_census" | "person_adoption" | "person_bar_mitzvah" | "person_bas_mitzvah" | "person_blessing" | "person_adult_christening" | "person_confirmation" | "person_first_communion" | "person_graduation" | "person_retirement" | "person_ordination" | "person_probate" | "person_will" | "person_generic_event" | "person_occupation" | "person_residence" | "person_education" | "person_religion" | "person_title" | "person_physical_description" | "person_nationality" | "person_caste" | "person_property" | "person_social_security_number" | "person_identification_number" | "person_children_count" | "person_marriage_count" | "person_generic_fact" | "family_marriage" | "family_divorce" | "family_marriage_bann" | "family_marriage_contract" | "family_marriage_license" | "family_marriage_settlement" | "family_annulment" | "family_engagement" | "family_divorce_filing" | "family_census" | "family_residence" | "family_generic_event" | "person_association" | "family_association";
         /**
          * @description A date as entered, stored in GEDCOM form. Accepted forms:
          *
@@ -8049,16 +8075,34 @@ export interface components {
             limit?: number;
             offset?: number;
         };
+        /**
+         * @description A GEDCOM ASSO. Its owner is a person (person_id) or, for one under a
+         *     family's event, a family (family_id). One under an event or attribute
+         *     names it by fact_type and fact_id: the life event's or attribute's
+         *     ID, or the owner's own ID for the birth, death or marriage held on
+         *     its record.
+         */
         Association: {
             /** Format: uuid */
             id: string;
             /**
              * Format: uuid
-             * @description The person who has the association
+             * @description The person who has the association; absent for a family's
              */
-            person_id: string;
+            person_id?: string;
             /** @description Denormalized name of the person */
             person_name?: string;
+            /**
+             * Format: uuid
+             * @description The family who has the association, under one of its events
+             */
+            family_id?: string;
+            fact_type?: components["schemas"]["FactType"];
+            /**
+             * Format: uuid
+             * @description The event or attribute the association is under; the owner's ID for a birth, death or marriage on its record
+             */
+            fact_id?: string;
             /**
              * Format: uuid
              * @description The associated person
@@ -14661,6 +14705,43 @@ export interface operations {
             header?: never;
             path: {
                 id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of associations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Association"][];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    listAssociationsForFamily: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["familyId"];
             };
             cookie?: never;
         };

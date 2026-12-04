@@ -1046,10 +1046,15 @@ func (s *ReadModelStore) DeleteFamily(ctx context.Context, branchID domain.Branc
 	defer s.mu.Unlock()
 
 	// The family's own life events (owner_type "family") cascade with it (#757),
-	// and so does its media (#759).
+	// and so do its associations (#1981) and its media (#759).
 	for _, e := range resolveAllRows(s.events, branchID) {
 		if e.OwnerType == "family" && e.OwnerID == id {
 			removeRow(s.events, branchID, e.ID)
+		}
+	}
+	for _, a := range resolveAllRows(s.associations, branchID) {
+		if a.FamilyID != nil && *a.FamilyID == id {
+			removeRow(s.associations, branchID, a.ID)
 		}
 	}
 	s.cascadeMedia(branchID, "family", id)
@@ -3109,6 +3114,27 @@ func (s *ReadModelStore) ListAssociationsForPerson(ctx context.Context, branchID
 		return results[i].UpdatedAt.After(results[j].UpdatedAt)
 	})
 
+	return results, nil
+}
+
+// ListAssociationsForFamily returns the associations visible on branchID that
+// the family owns (#1981), ordered as ListAssociationsForPerson orders them.
+func (s *ReadModelStore) ListAssociationsForFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]repository.AssociationReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var results []repository.AssociationReadModel
+	for _, assoc := range resolveAllRows(s.associations, branchID) {
+		if assoc.FamilyID != nil && *assoc.FamilyID == familyID {
+			results = append(results, *assoc)
+		}
+	}
+	sort.Slice(results, func(i, j int) bool {
+		if c := strings.Compare(results[i].Role, results[j].Role); c != 0 {
+			return c < 0
+		}
+		return results[i].UpdatedAt.After(results[j].UpdatedAt)
+	})
 	return results, nil
 }
 

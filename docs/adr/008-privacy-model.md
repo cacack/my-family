@@ -372,6 +372,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listFamilyMedia | GET /families/{id}/media | Media metadata | RM | a | Private → 404; protected partner → empty; private media dropped |
 | listLDSOrdinancesForFamily | GET /families/{id}/lds-ordinances | LDS ordinances | RM | a | Hidden when a partner is protected |
 | getFamilyLifeEvents | GET /families/{id}/life-events | Life events | RM | a | Private → 404; protected partner → empty |
+| listAssociationsForFamily | GET /families/{id}/associations | Associations under the family's events | RM | a | Hidden when the family's facts are; drop when the associate is protected |
 | getFamilyHistory | GET /families/{id}/history | Change entries | EL | b | Hidden when private or a partner is protected. Anonymous: refused (sign-in required) |
 | getFamilyRestorePoints | GET /families/{id}/restore-points | Restore points | EL (+RM existence) | b | As getFamilyHistory. Anonymous: refused (sign-in required) |
 

@@ -126,6 +126,9 @@ func (h *Handler) UpdateAssociation(ctx context.Context, input UpdateAssociation
 	testAssociation := domain.Association{
 		ID:          current.ID,
 		PersonID:    current.PersonID,
+		FamilyID:    current.FamilyID,
+		FactType:    current.FactType,
+		FactID:      current.FactID,
 		AssociateID: current.AssociateID,
 		Role:        current.Role,
 		Phrase:      current.Phrase,

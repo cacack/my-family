@@ -136,8 +136,8 @@ func TestImportInlineMedia_FormWithoutFile55(t *testing.T) {
 }
 
 // OBJE links under citations of a name, an association and an attribute make
-// the person an owner (#1479), at the citation of the name and the attribute,
-// which are imported; an association's citation is not (#1753).
+// the person an owner (#1479), at the citation each sits under (#1753), an
+// association's among them since its citations are imported (#1981).
 func TestImportMediaObject_LinksUnderNameAssociationAttributeCitations(t *testing.T) {
 	const input = `0 HEAD
 1 GEDC
@@ -172,7 +172,7 @@ func TestImportMediaObject_LinksUnderNameAssociationAttributeCitations(t *testin
 	if len(media) != 3 {
 		t.Fatalf("media = %+v, want three records", media)
 	}
-	underCitation := map[string]bool{"@M1@": true, "@M2@": false, "@M3@": true}
+	underCitation := map[string]bool{"@M1@": true, "@M2@": true, "@M3@": true}
 	for _, m := range media {
 		if len(m.Owners) != 1 || m.Owners[0].EntityType != "person" || m.Owners[0].EntityID != result.PersonXrefToID["@I1@"] {
 			t.Errorf("%s owners = %+v, want @I1@ alone", m.GedcomXref, m.Owners)

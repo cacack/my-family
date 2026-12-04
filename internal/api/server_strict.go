@@ -6814,15 +6814,54 @@ func (ss *StrictServer) ListAssociationsForPerson(ctx context.Context, request L
 	return ListAssociationsForPerson200JSONResponse(items), nil
 }
 
+// ListAssociationsForFamily implements StrictServerInterface: the
+// associations under the family's events (#1981).
+func (ss *StrictServer) ListAssociationsForFamily(ctx context.Context, request ListAssociationsForFamilyRequestObject) (ListAssociationsForFamilyResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	family, err := ss.server.readStore.GetFamily(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if family == nil {
+		return ListAssociationsForFamily404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Family not found",
+		}}, nil
+	}
+
+	associations, err := ss.server.associationService.ListAssociationsForFamily(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]Association, len(associations))
+	for i, a := range associations {
+		items[i] = convertReadModelAssociationToGenerated(a)
+	}
+	return ListAssociationsForFamily200JSONResponse(items), nil
+}
+
 // convertReadModelAssociationToGenerated converts a repository.AssociationReadModel to the generated Association type.
 func convertReadModelAssociationToGenerated(a repository.AssociationReadModel) Association {
 	resp := Association{
 		Id:          a.ID,
-		PersonId:    a.PersonID,
+		FamilyId:    a.FamilyID,
+		FactId:      a.FactID,
 		AssociateId: a.AssociateID,
 		Role:        a.Role,
 		Version:     a.Version,
 		UpdatedAt:   &a.UpdatedAt,
+	}
+	if a.PersonID != uuid.Nil {
+		resp.PersonId = &a.PersonID
+	}
+	if a.FactType != "" {
+		factType := FactType(a.FactType)
+		resp.FactType = &factType
 	}
 
 	if a.PersonName != "" {

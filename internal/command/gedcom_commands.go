@@ -884,6 +884,7 @@ func (h *Handler) importSubmitter(ctx context.Context, s gedcom.SubmitterData) e
 func (h *Handler) importAssociation(ctx context.Context, a gedcom.AssociationData) error {
 	// Create association entity
 	association := domain.NewAssociationWithID(a.ID, a.PersonID, a.AssociateID, a.Role)
+	association.FamilyID, association.FactType, association.FactID = a.FamilyID, a.FactType, a.FactID
 
 	if a.Phrase != "" {
 		association.SetPhrase(a.Phrase)

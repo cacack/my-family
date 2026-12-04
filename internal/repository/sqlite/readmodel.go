@@ -575,8 +575,11 @@ func (s *ReadModelStore) createTables() error {
 		CREATE TABLE IF NOT EXISTS associations (
 			id TEXT NOT NULL,
 			branch_id TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
-			person_id TEXT NOT NULL,
+			person_id TEXT,
 			person_name TEXT,
+			family_id TEXT,
+			fact_type TEXT,
+			fact_id TEXT,
 			associate_id TEXT NOT NULL,
 			associate_name TEXT,
 			role TEXT NOT NULL,
@@ -946,6 +949,14 @@ func (s *ReadModelStore) runMigrations() {
 	// A child link's PEDI PHRASE and NOTEs (issue #1977).
 	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN pedigree_phrase TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN notes TEXT`)
+	// An association under a person's or a family's event (issue #1981). Its
+	// owner is a person or a family, so person_id may be NULL; SQLite cannot
+	// drop a NOT NULL in place, so an older table gets it from `myfamily
+	// rebuild` (ReadModelSchemaVersion 6).
+	_, _ = s.db.Exec(`ALTER TABLE associations ADD COLUMN family_id TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE associations ADD COLUMN fact_type TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE associations ADD COLUMN fact_id TEXT`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_associations_family ON associations(family_id)`)
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE life_events ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE attributes ADD COLUMN gedcom_extensions TEXT`)
@@ -3059,8 +3070,12 @@ func (s *ReadModelStore) DeleteFamily(ctx context.Context, branchID domain.Branc
 	defer func() { _ = tx.Rollback() }()
 
 	// The family's own life events cascade with it on either scope (#757), and
-	// so do its media (#759) and the GPS artifacts about it (#760).
+	// so do its associations (#1981), its media (#759) and the GPS artifacts
+	// about it (#760).
 	if err := cascadeFactRows(ctx, tx, "life_events", eventSelectCols, familyEventsFilter, branchID, id); err != nil {
+		return err
+	}
+	if err := cascadeFactRows(ctx, tx, "associations", associationSelectCols, familyAssociationFilter, branchID, id); err != nil {
 		return err
 	}
 	if err := cascadeMedia(ctx, tx, familyMediaFilter, branchID, id); err != nil {
@@ -4104,7 +4119,7 @@ const (
 		place_lat, place_long, notes, type_detail, gedcom_extensions, version, created_at`
 
 	// associationSelectCols is scanAssociation's column order (unaliased).
-	associationSelectCols = `id, person_id, person_name, associate_id, associate_name,
+	associationSelectCols = `id, person_id, person_name, family_id, fact_type, fact_id, associate_id, associate_name,
 		role, phrase, notes, note_ids, gedcom_xref, version, updated_at`
 
 	// eventOrder is the deterministic life-event order every backend returns.
@@ -4115,6 +4130,7 @@ const (
 	familyEventsFilter      = `owner_type = 'family' AND owner_id = ?`
 	personAttributesFilter  = `person_id = ?`
 	personAssociationFilter = `(person_id = ? OR associate_id = ?)`
+	familyAssociationFilter = `family_id = ?`
 )
 
 // factOverlaySubquery returns a parenthesized subquery holding branchID's
@@ -6753,8 +6769,8 @@ func (s *ReadModelStore) DeleteRepository(ctx context.Context, id uuid.UUID) err
 // sql.ErrNoRows so single-row lookups report absence as nil.
 func scanAssociation(row rowScanner) (*repository.AssociationReadModel, error) {
 	var assoc repository.AssociationReadModel
-	var idStr, personIDStr, associateIDStr string
-	var personName, associateName, phrase, notes sql.NullString
+	var idStr, associateIDStr string
+	var personIDStr, personName, familyID, factType, factID, associateName, phrase, notes sql.NullString
 	var noteIDsJSON sql.NullString
 	var gedcomXref sql.NullString
 	var updatedAtStr string
@@ -6762,6 +6778,9 @@ func scanAssociation(row rowScanner) (*repository.AssociationReadModel, error) {
 		&idStr,
 		&personIDStr,
 		&personName,
+		&familyID,
+		&factType,
+		&factID,
 		&associateIDStr,
 		&associateName,
 		&assoc.Role,
@@ -6781,9 +6800,18 @@ func scanAssociation(row rowScanner) (*repository.AssociationReadModel, error) {
 	if assoc.ID, err = uuid.Parse(idStr); err != nil {
 		return nil, fmt.Errorf("parse association id: %w", err)
 	}
-	if assoc.PersonID, err = uuid.Parse(personIDStr); err != nil {
-		return nil, fmt.Errorf("parse association person_id: %w", err)
+	if personIDStr.Valid {
+		if assoc.PersonID, err = uuid.Parse(personIDStr.String); err != nil {
+			return nil, fmt.Errorf("parse association person_id: %w", err)
+		}
 	}
+	if assoc.FamilyID, err = parseNullUUID(familyID); err != nil {
+		return nil, fmt.Errorf("parse association family_id: %w", err)
+	}
+	if assoc.FactID, err = parseNullUUID(factID); err != nil {
+		return nil, fmt.Errorf("parse association fact_id: %w", err)
+	}
+	assoc.FactType = domain.FactType(factType.String)
 	if assoc.AssociateID, err = uuid.Parse(associateIDStr); err != nil {
 		return nil, fmt.Errorf("parse association associate_id: %w", err)
 	}
@@ -6884,6 +6912,31 @@ func (s *ReadModelStore) ListAssociationsForPerson(ctx context.Context, branchID
 	return scanAssociations(rows)
 }
 
+// ListAssociationsForFamily returns the associations visible on branchID that
+// the family owns (#1981).
+func (s *ReadModelStore) ListAssociationsForFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]repository.AssociationReadModel, error) {
+	sub, args := factOverlaySubquery("associations", familyAssociationFilter, []any{familyID.String()}, branchID)
+	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+associationSelectCols+` FROM `+sub+` a
+		ORDER BY role, updated_at DESC
+	`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query associations for family: %w", err)
+	}
+	return scanAssociations(rows)
+}
+
+// ownerPersonID returns the association's owning person, nil for a family's
+// association, whose PersonID is uuid.Nil (#1981).
+func ownerPersonID(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
 // SaveAssociation saves or updates an association on the given branch
 // (ADR-005). A save always clears any prior tombstone.
 func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.BranchID, assoc *repository.AssociationReadModel) error {
@@ -6919,11 +6972,15 @@ func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.Br
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO associations (id, branch_id, person_id, person_name, associate_id, associate_name,
-		                         role, phrase, notes, note_ids, gedcom_xref, version, updated_at, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		                         role, phrase, notes, note_ids, gedcom_xref, version, updated_at,
+		                         family_id, fact_type, fact_id, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			person_id = excluded.person_id,
 			person_name = excluded.person_name,
+			family_id = excluded.family_id,
+			fact_type = excluded.fact_type,
+			fact_id = excluded.fact_id,
 			associate_id = excluded.associate_id,
 			associate_name = excluded.associate_name,
 			role = excluded.role,
@@ -6934,8 +6991,9 @@ func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.Br
 			version = excluded.version,
 			updated_at = excluded.updated_at,
 			deleted = 0
-	`, assoc.ID.String(), branchID.String(), assoc.PersonID.String(), personName, assoc.AssociateID.String(), associateName,
-		assoc.Role, phrase, notes, noteIDsJSON, gedcomXref, assoc.Version, assoc.UpdatedAt.Format(time.RFC3339))
+	`, assoc.ID.String(), branchID.String(), nullableUUID(ownerPersonID(assoc.PersonID)), personName, assoc.AssociateID.String(), associateName,
+		assoc.Role, phrase, notes, noteIDsJSON, gedcomXref, assoc.Version, assoc.UpdatedAt.Format(time.RFC3339),
+		nullableUUID(assoc.FamilyID), nullableString(string(assoc.FactType)), nullableUUID(assoc.FactID))
 	if err != nil {
 		return fmt.Errorf("save association: %w", err)
 	}

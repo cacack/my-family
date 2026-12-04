@@ -1431,8 +1431,12 @@ func (s *PrivacyStore) ListRepositoryExternalIDs(ctx context.Context) (map[uuid.
 // Associations and LDS ordinances
 // ============================================================================
 
-// associationOwners are an association's two people.
+// associationOwners are an association's owner, a person or a family
+// (#1981), and its associate.
 func associationOwners(a *repository.AssociationReadModel) []owner {
+	if a.FamilyID != nil {
+		return []owner{{"family", *a.FamilyID}, {"person", a.AssociateID}}
+	}
 	return []owner{{"person", a.PersonID}, {"person", a.AssociateID}}
 }
 
@@ -1458,28 +1462,31 @@ func (s *PrivacyStore) ListAssociations(ctx context.Context, opts repository.Lis
 }
 
 // ListAssociationsForPerson hides a protected person's associations, and
-// drops those whose other end is protected.
+// drops those whose other end, a person or a family (#1981), is hidden.
 func (s *PrivacyStore) ListAssociationsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.AssociationReadModel, error) {
 	associations, err := s.inner.ListAssociationsForPerson(ctx, branchID, personID)
 	v := s.privacy(ctx)
 	if err != nil || v.SeesAll() {
 		return associations, err
 	}
-	ids := []uuid.UUID{personID}
-	for _, a := range associations {
-		ids = append(ids, a.PersonID, a.AssociateID)
-	}
-	vis, err := s.visibilities(ctx, v, branchID, ids)
-	if err != nil || vis[personID] != repository.Visible {
+	if shown, err := s.ownerShown(ctx, v, branchID, "person", personID); err != nil || !shown {
 		return nil, err
 	}
-	out := make([]repository.AssociationReadModel, 0, len(associations))
-	for _, a := range associations {
-		if vis[a.PersonID] == repository.Visible && vis[a.AssociateID] == repository.Visible {
-			out = append(out, a)
-		}
+	return keepShown(ctx, s, v, branchID, associations, associationOwners)
+}
+
+// ListAssociationsForFamily hides the associations of a family whose facts
+// it hides, and drops those whose associate is protected (#1981).
+func (s *PrivacyStore) ListAssociationsForFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]repository.AssociationReadModel, error) {
+	associations, err := s.inner.ListAssociationsForFamily(ctx, branchID, familyID)
+	v := s.privacy(ctx)
+	if err != nil || v.SeesAll() {
+		return associations, err
 	}
-	return out, nil
+	if shown, err := s.familyShown(ctx, v, branchID, familyID); err != nil || !shown {
+		return nil, err
+	}
+	return keepShown(ctx, s, v, branchID, associations, associationOwners)
 }
 
 func (s *PrivacyStore) SaveAssociation(ctx context.Context, branchID domain.BranchID, association *repository.AssociationReadModel) error {

@@ -356,8 +356,9 @@ func (h *Handler) CreateCitation(ctx context.Context, input CreateCitationInput)
 // factType owned by factOwnerID on the handler's branch, so a citation (#1294)
 // or an evidence analysis or proof summary (#1304) linked to it is listed with
 // it and with no other fact, or, for a person_name fact, that it is one of the
-// owner's names (#1165). A factID equal to factOwnerID names the birth, death
-// or marriage held on the owner's own record (#1319).
+// owner's names (#1165), or for an association fact type, that it is one of
+// the owner's associations (#1981). A factID equal to factOwnerID names the
+// birth, death or marriage held on the owner's own record (#1319).
 func (h *Handler) checkFactInstance(ctx context.Context, factID uuid.UUID, factType domain.FactType, factOwnerID uuid.UUID) error {
 	if factID == factOwnerID {
 		// The birth, death or marriage held on the owner's own record (#1319).
@@ -365,6 +366,9 @@ func (h *Handler) checkFactInstance(ctx context.Context, factID uuid.UUID, factT
 			return fmt.Errorf("%w: fact_id names the owner's own record, which holds a birth, death or marriage but no %s; give the ID of a life event, attribute or name instead", ErrInvalidInput, factType)
 		}
 		return nil
+	}
+	if factType.IsAssociationFact() {
+		return h.checkAssociationFact(ctx, factID, factOwnerID)
 	}
 	if factType == domain.FactPersonName {
 		name, err := h.readStore.GetPersonName(ctx, h.branchID, factID)
@@ -395,6 +399,26 @@ func (h *Handler) checkFactInstance(ctx context.Context, factID uuid.UUID, factT
 	}
 	if attr.FactType != factType || attr.PersonID != factOwnerID {
 		return fmt.Errorf("%w: fact_id is an attribute of another fact type or owner", ErrInvalidInput)
+	}
+	return nil
+}
+
+// checkAssociationFact verifies that factID is an association owned by
+// factOwnerID, a person or a family, on the handler's branch (#1981).
+func (h *Handler) checkAssociationFact(ctx context.Context, factID, factOwnerID uuid.UUID) error {
+	assoc, err := h.readStore.GetAssociation(ctx, h.branchID, factID)
+	if err != nil {
+		return fmt.Errorf("getting association: %w", err)
+	}
+	if assoc == nil {
+		return fmt.Errorf("%w: fact_id is not an association", ErrInvalidInput)
+	}
+	owner := assoc.PersonID
+	if assoc.FamilyID != nil {
+		owner = *assoc.FamilyID
+	}
+	if owner != factOwnerID {
+		return fmt.Errorf("%w: fact_id is an association of another owner", ErrInvalidInput)
 	}
 	return nil
 }

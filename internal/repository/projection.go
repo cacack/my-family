@@ -2882,8 +2882,10 @@ func (p *Projector) projectAssociationCreated(ctx context.Context, e domain.Asso
 	personName := ""
 	associateName := ""
 
-	if person, err := p.readStore.GetPerson(ctx, branchID, e.PersonID); err == nil && person != nil {
-		personName = person.FullName
+	if e.FamilyID == nil {
+		if person, err := p.readStore.GetPerson(ctx, branchID, e.PersonID); err == nil && person != nil {
+			personName = person.FullName
+		}
 	}
 	if associate, err := p.readStore.GetPerson(ctx, branchID, e.AssociateID); err == nil && associate != nil {
 		associateName = associate.FullName
@@ -2893,6 +2895,9 @@ func (p *Projector) projectAssociationCreated(ctx context.Context, e domain.Asso
 		ID:            e.AssociationID,
 		PersonID:      e.PersonID,
 		PersonName:    personName,
+		FamilyID:      e.FamilyID,
+		FactType:      e.FactType,
+		FactID:        e.FactID,
 		AssociateID:   e.AssociateID,
 		AssociateName: associateName,
 		Role:          e.Role,

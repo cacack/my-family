@@ -29,6 +29,7 @@ const {
 	getPersonNames,
 	updatePersonName,
 	getPersonLifeEvents,
+	getPersonAssociations,
 	getHomePerson,
 	geocodePlace,
 	pageState
@@ -46,6 +47,7 @@ const {
 	getPersonNames: vi.fn(async () => ({ items: [] as apiModule.PersonName[], total: 0 })),
 	updatePersonName: vi.fn(),
 	getPersonLifeEvents: vi.fn(async () => ({ items: [] as apiModule.LifeEvent[], total: 0 })),
+	getPersonAssociations: vi.fn(async (): Promise<apiModule.Association[]> => []),
 	getHomePerson: vi.fn(),
 	geocodePlace: vi.fn(),
 	// The history state a navigation left, e.g. a create's converted dates.
@@ -84,6 +86,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		getPersonNames,
 		updatePersonName,
 		getPersonLifeEvents,
+		getPersonAssociations,
 		getHomePerson,
 		geocodePlace,
 		// These two answer with a bare array rather than a wrapper object.
@@ -451,6 +454,29 @@ describe('Person detail family shortcuts (#826)', () => {
 		render(Page);
 		const type = await screen.findByText('adopted');
 		expect(type.closest('a')?.getAttribute('href')).toBe('/families/fam-parents');
+	});
+
+	it('shows an association naming the person under a family event (#1981)', async () => {
+		getPerson.mockResolvedValue(person());
+		getPersonAssociations.mockResolvedValueOnce([
+			{
+				id: 'a1',
+				person_id: 'owner-id',
+				person_name: 'John Example',
+				fact_type: 'person_baptism',
+				fact_id: 'e1',
+				associate_id: PERSON_ID,
+				role: 'godparent',
+				version: 1
+			}
+		]);
+		render(Page);
+
+		const link = await screen.findByRole('link', { name: 'John Example' });
+		expect(link.getAttribute('href')).toBe('/persons/owner-id');
+		expect(screen.getByRole('heading', { name: 'Associations' })).toBeDefined();
+		expect(screen.getByText('Godparent of')).toBeDefined();
+		expect(screen.getByText('Baptism')).toBeDefined();
 	});
 
 	it('offers the shortcuts on a branch too, since family writes follow the branch', async () => {

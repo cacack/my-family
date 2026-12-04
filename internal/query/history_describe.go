@@ -884,6 +884,9 @@ func (d *historyDescription) parent(entityType string, entityID uuid.UUID) (pare
 		if id, ok := state.id("person_id"); ok {
 			return entityTypePerson, id, true
 		}
+		if id, ok := state.id("family_id"); ok {
+			return entityTypeFamily, id, true // a family's association (#1981)
+		}
 	case entityTypeCitation:
 		if id, ok := state.id("source_id"); ok {
 			return entityTypeSource, id, true

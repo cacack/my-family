@@ -440,18 +440,22 @@ type RepositoryReadModel struct {
 // AssociationReadModel represents a GEDCOM ASSO (Association) record in the read model.
 // Associations capture non-family relationships like godparents, witnesses, mentors, etc.
 type AssociationReadModel struct {
-	ID            uuid.UUID   `json:"id"`
-	PersonID      uuid.UUID   `json:"person_id"`             // The individual (INDI containing ASSO)
-	PersonName    string      `json:"person_name"`           // Denormalized for display
-	AssociateID   uuid.UUID   `json:"associate_id"`          // The associated person
-	AssociateName string      `json:"associate_name"`        // Denormalized for display
-	Role          string      `json:"role"`                  // godparent, witness, or custom
-	Phrase        string      `json:"phrase,omitempty"`      // GEDCOM 7.0 human-readable description
-	Notes         string      `json:"notes,omitempty"`       // Inline note text
-	NoteIDs       []uuid.UUID `json:"note_ids,omitempty"`    // Linked Note entities
-	GedcomXref    string      `json:"gedcom_xref,omitempty"` // GEDCOM cross-reference ID for round-trip
-	Version       int64       `json:"version"`
-	UpdatedAt     time.Time   `json:"updated_at"`
+	ID         uuid.UUID `json:"id"`
+	PersonID   uuid.UUID `json:"person_id"`   // The individual owning the ASSO, uuid.Nil for a family's
+	PersonName string    `json:"person_name"` // Denormalized for display
+	// FamilyID, FactType and FactID are domain.Association's (#1981).
+	FamilyID      *uuid.UUID      `json:"family_id,omitempty"`
+	FactType      domain.FactType `json:"fact_type,omitempty"`
+	FactID        *uuid.UUID      `json:"fact_id,omitempty"`
+	AssociateID   uuid.UUID       `json:"associate_id"`          // The associated person
+	AssociateName string          `json:"associate_name"`        // Denormalized for display
+	Role          string          `json:"role"`                  // godparent, witness, or custom
+	Phrase        string          `json:"phrase,omitempty"`      // GEDCOM 7.0 human-readable description
+	Notes         string          `json:"notes,omitempty"`       // Inline note text
+	NoteIDs       []uuid.UUID     `json:"note_ids,omitempty"`    // Linked Note entities
+	GedcomXref    string          `json:"gedcom_xref,omitempty"` // GEDCOM cross-reference ID for round-trip
+	Version       int64           `json:"version"`
+	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 // LDSOrdinanceReadModel represents an LDS temple ordinance in the read model.
@@ -909,6 +913,9 @@ type ReadModelStore interface {
 	GetAssociation(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*AssociationReadModel, error)
 	ListAssociations(ctx context.Context, opts ListOptions) ([]AssociationReadModel, int, error)
 	ListAssociationsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]AssociationReadModel, error)
+	// ListAssociationsForFamily lists the associations the family owns: those
+	// under its events (#1981).
+	ListAssociationsForFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]AssociationReadModel, error)
 	SaveAssociation(ctx context.Context, branchID domain.BranchID, association *AssociationReadModel) error
 	DeleteAssociation(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error
 

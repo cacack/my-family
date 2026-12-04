@@ -20,7 +20,8 @@ export const FACT_TYPES: readonly FactType[] = [
 	'family_marriage', 'family_divorce', 'family_marriage_bann', 'family_marriage_contract',
 	'family_marriage_license', 'family_marriage_settlement', 'family_annulment',
 	'family_engagement', 'family_divorce_filing', 'family_census', 'family_residence',
-	'family_generic_event'
+	'family_generic_event',
+	'person_association', 'family_association'
 ];
 
 /** Narrow an arbitrary string (a URL parameter, say) to a fact type the API accepts. */
@@ -28,8 +29,11 @@ export function isFactType(value: string): value is FactType {
 	return (FACT_TYPES as readonly string[]).includes(value);
 }
 
-/** The fact types of a person (person_*). */
-export const PERSON_FACT_TYPES = FACT_TYPES.filter((t) => t.startsWith('person_'));
+/**
+ * The fact types of a person (person_*), without its associations, whose
+ * citations name the association they are under (#1981).
+ */
+export const PERSON_FACT_TYPES = FACT_TYPES.filter((t) => t.startsWith('person_') && t !== 'person_association');
 
 /** Format a fact_type enum value for display (e.g., "person_birth" → "Person Birth"). */
 export function formatFactType(factType: string): string {

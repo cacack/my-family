@@ -286,6 +286,7 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	{ methods: ['GET', 'POST'], pattern: new RegExp('^/associations$') },
 	{ methods: ['GET', 'PUT', 'DELETE'], pattern: new RegExp(`^/associations/${UUID_SEGMENT}$`) },
 	{ methods: ['GET'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}/associations$`) },
+	{ methods: ['GET'], pattern: new RegExp(`^/families/${UUID_SEGMENT}/associations$`) },
 	// Life event lists (#1620) and writes (#1360).
 	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}/life-events$`) },
 	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/families/${UUID_SEGMENT}/life-events$`) },
@@ -571,6 +572,7 @@ export type LifeEvent = Schemas['LifeEvent'];
 export type LifeEventList = Schemas['LifeEventList'];
 export type LifeEventCreate = Schemas['LifeEventCreate'];
 export type LifeEventUpdate = Schemas['LifeEventUpdate'];
+export type Association = Schemas['Association'];
 
 // Media
 export type Media = Schemas['Media'];
@@ -1363,6 +1365,18 @@ class ApiClient {
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
 	async getFamilyLifeEvents(familyId: string): Promise<LifeEventList> {
 		return this.request<LifeEventList>('GET', `/families/${familyId}/life-events`);
+	}
+
+	// Association endpoints: a person's lists those it owns and those naming it
+	// as associate, a family's those under its events (#1981).
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async getPersonAssociations(personId: string): Promise<Association[]> {
+		return this.request<Association[]>('GET', `/persons/${personId}/associations`);
+	}
+
+	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
+	async getFamilyAssociations(familyId: string): Promise<Association[]> {
+		return this.request<Association[]>('GET', `/families/${familyId}/associations`);
 	}
 
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */

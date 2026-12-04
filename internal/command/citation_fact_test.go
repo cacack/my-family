@@ -156,3 +156,58 @@ func TestCreateCitation_FactIDRecordFact(t *testing.T) {
 		}
 	}
 }
+
+// A citation of an association names it by its ID, under the association's
+// owner, here a family whose marriage it is under (#1981).
+func TestCreateCitation_FactIDAssociation(t *testing.T) {
+	const witnessed = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @S1@ SOUR
+1 TITL Register
+0 @I1@ INDI
+1 NAME A /B/
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME C /D/
+0 @F1@ FAM
+1 HUSB @I1@
+1 MARR
+2 DATE 1900
+2 ASSO @I2@
+3 ROLE WITN
+0 TRLR
+`
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(witnessed)}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	families, _ := repository.ListAll(ctx, 10, readStore.ListFamilies)
+	sources, _ := repository.ListAll(ctx, 10, readStore.ListSources)
+	if len(families) != 1 || len(sources) != 1 {
+		t.Fatalf("families %d, sources %d; want one each", len(families), len(sources))
+	}
+	familyID := families[0].ID
+	assocs, err := readStore.ListAssociationsForFamily(ctx, domain.MainBranchID, familyID)
+	if err != nil || len(assocs) != 1 {
+		t.Fatalf("family associations = %+v, %v; want one", assocs, err)
+	}
+	assocID := assocs[0].ID
+	input := func(factType domain.FactType, owner, factID uuid.UUID) command.CreateCitationInput {
+		return command.CreateCitationInput{SourceID: sources[0].ID, FactType: string(factType), FactOwnerID: owner, FactID: &factID}
+	}
+
+	if _, err := handler.CreateCitation(ctx, input(domain.FactFamilyAssociation, familyID, assocID)); err != nil {
+		t.Errorf("cite the family's association: %v", err)
+	}
+	for name, bad := range map[string]command.CreateCitationInput{
+		"another owner":       input(domain.FactPersonAssociation, assocs[0].AssociateID, assocID),
+		"no such association": input(domain.FactFamilyAssociation, familyID, uuid.New()),
+	} {
+		if _, err := handler.CreateCitation(ctx, bad); !errors.Is(err, command.ErrInvalidInput) {
+			t.Errorf("%s: err = %v, want ErrInvalidInput", name, err)
+		}
+	}
+}

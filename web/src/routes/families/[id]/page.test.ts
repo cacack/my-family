@@ -35,6 +35,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			removeChildFromFamily: vi.fn(),
 			searchPersons: vi.fn(),
 			listFamilyMedia: vi.fn(async () => ({ items: [], total: 0 })),
+			getFamilyAssociations: vi.fn(async () => []),
 			uploadFamilyMedia: vi.fn(),
 			geocodePlace: vi.fn()
 		}
@@ -223,6 +224,32 @@ describe('Family Detail Page', () => {
 		await waitFor(() => {
 			expect(screen.getByText('Chicago, IL')).toBeDefined();
 		});
+	});
+
+	it("shows a witness of the family's marriage (#1981)", async () => {
+		vi.mocked(apiModule.api.getFamily).mockResolvedValue(mockFamilyWithChildren);
+		vi.mocked(apiModule.api.getFamilyAssociations).mockResolvedValueOnce([
+			{
+				id: 'a1',
+				family_id: 'test-family-id',
+				fact_type: 'family_marriage',
+				fact_id: 'test-family-id',
+				associate_id: 'witness-id',
+				associate_name: 'Paul Witness',
+				role: 'witness',
+				phrase: 'The officiant',
+				version: 1
+			}
+		]);
+
+		render(FamilyPage);
+
+		const link = await screen.findByRole('link', { name: 'Paul Witness' });
+		expect(link.getAttribute('href')).toBe('/persons/witness-id');
+		expect(screen.getByRole('heading', { name: 'Associations' })).toBeDefined();
+		expect(screen.getByText('Witness')).toBeDefined();
+		expect(screen.getByText('The officiant')).toBeDefined();
+		expect(apiModule.api.getFamilyAssociations).toHaveBeenCalledWith('test-family-id');
 	});
 
 	it('renders partner links to person pages', async () => {

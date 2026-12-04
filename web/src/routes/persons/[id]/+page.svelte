@@ -9,6 +9,7 @@
 	import RollbackConfirmDialog from '#lib/components/RollbackConfirmDialog.svelte';
 	import RollbackSuccessBanner from '#lib/components/RollbackSuccessBanner.svelte';
 	import MediaGallery from '#lib/components/MediaGallery.svelte';
+	import AssociationSection from '#lib/components/AssociationSection.svelte';
 	import CitationSection from '#lib/components/CitationSection.svelte';
 	import EvidencePanel from '#lib/components/EvidencePanel.svelte';
 	import NameSection from '#lib/components/NameSection.svelte';
@@ -995,6 +996,8 @@
 				</InfoSection>
 
 				{#if !redacted}
+					<AssociationSection ownerType="person" ownerId={person.id} />
+
 					<div class="media-section">
 						<InfoSection title="Media">
 							{#snippet badge()}

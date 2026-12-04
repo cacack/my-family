@@ -1682,6 +1682,9 @@ type AssociationCreated struct {
 	BaseEvent
 	AssociationID uuid.UUID   `json:"association_id"`
 	PersonID      uuid.UUID   `json:"person_id"`
+	FamilyID      *uuid.UUID  `json:"family_id,omitempty"` // #1981; absent before it
+	FactType      FactType    `json:"fact_type,omitempty"` // #1981; absent before it
+	FactID        *uuid.UUID  `json:"fact_id,omitempty"`   // #1981; absent before it
 	AssociateID   uuid.UUID   `json:"associate_id"`
 	Role          string      `json:"role"`
 	Phrase        string      `json:"phrase,omitempty"`
@@ -1699,6 +1702,9 @@ func NewAssociationCreated(a *Association) AssociationCreated {
 		BaseEvent:     NewBaseEvent(),
 		AssociationID: a.ID,
 		PersonID:      a.PersonID,
+		FamilyID:      a.FamilyID,
+		FactType:      a.FactType,
+		FactID:        a.FactID,
 		AssociateID:   a.AssociateID,
 		Role:          a.Role,
 		Phrase:        a.Phrase,

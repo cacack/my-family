@@ -519,8 +519,11 @@ func (s *ReadModelStore) createTables() error {
 		CREATE TABLE IF NOT EXISTS associations (
 			id UUID NOT NULL,
 			branch_id UUID NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
-			person_id UUID NOT NULL,
+			person_id UUID,
 			person_name VARCHAR(200),
+			family_id UUID,
+			fact_type VARCHAR(100),
+			fact_id UUID,
 			associate_id UUID NOT NULL,
 			associate_name VARCHAR(200),
 			role VARCHAR(100) NOT NULL,
@@ -1123,6 +1126,14 @@ func (s *ReadModelStore) runMigrations() {
 	// the same reason as #1856's.
 	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN IF NOT EXISTS pedigree_phrase TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN IF NOT EXISTS notes TEXT`)
+	// An association under a person's or a family's event (issue #1981): its
+	// owner is a person or a family, so person_id may be NULL. A database
+	// before it is rebuilt (ReadModelSchemaVersion 6) and altered here.
+	_, _ = s.db.Exec(`ALTER TABLE associations ALTER COLUMN person_id DROP NOT NULL`)
+	_, _ = s.db.Exec(`ALTER TABLE associations ADD COLUMN IF NOT EXISTS family_id UUID`)
+	_, _ = s.db.Exec(`ALTER TABLE associations ADD COLUMN IF NOT EXISTS fact_type VARCHAR(100)`)
+	_, _ = s.db.Exec(`ALTER TABLE associations ADD COLUMN IF NOT EXISTS fact_id UUID`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_associations_family ON associations(family_id)`)
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
 	_, _ = s.db.Exec(`ALTER TABLE life_events ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
 	_, _ = s.db.Exec(`ALTER TABLE attributes ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
@@ -2667,8 +2678,12 @@ func (s *ReadModelStore) DeleteFamily(ctx context.Context, branchID domain.Branc
 	}
 
 	// The family's own life events cascade with it on either scope (#757), and
-	// so do its media (#759) and the GPS artifacts about it (#760).
+	// so do its associations (#1981), its media (#759) and the GPS artifacts
+	// about it (#760).
 	if err := cascadeOverlayRows(ctx, tx, "life_events", eventSelectCols, familyEventsFilter, branchID, id); err != nil {
+		return err
+	}
+	if err := cascadeOverlayRows(ctx, tx, "associations", associationSelectCols, familyAssociationFilter, branchID, id); err != nil {
 		return err
 	}
 	if err := cascadeMedia(ctx, tx, familyMediaFilter, branchID, id); err != nil {
@@ -3760,7 +3775,7 @@ const (
 		place_lat, place_long, notes, type_detail, gedcom_extensions, version, created_at`
 
 	// associationSelectCols is scanAssociationRow's column order (unaliased).
-	associationSelectCols = `id, person_id, person_name, associate_id, associate_name,
+	associationSelectCols = `id, person_id, person_name, family_id, fact_type, fact_id, associate_id, associate_name,
 		role, phrase, notes, note_ids, gedcom_xref, version, updated_at`
 
 	// Per-owner filters for the fact tables. %[1]d is the placeholder number of
@@ -3769,6 +3784,7 @@ const (
 	familyEventsFilter      = `owner_type = 'family' AND owner_id = $%[1]d`
 	personAttributesFilter  = `person_id = $%[1]d`
 	personAssociationFilter = `(person_id = $%[1]d OR associate_id = $%[1]d)`
+	familyAssociationFilter = `family_id = $%[1]d`
 )
 
 // overlayArgs returns the leading query args bound by an overlaySrc source and
@@ -6301,13 +6317,17 @@ func (s *ReadModelStore) DeleteRepository(ctx context.Context, id uuid.UUID) err
 // for sql.ErrNoRows so single-row lookups report absence as nil.
 func scanAssociationRow(row rowScanner) (*repository.AssociationReadModel, error) {
 	var assoc repository.AssociationReadModel
-	var personName, associateName, phrase, notes sql.NullString
+	var personName, factType, associateName, phrase, notes sql.NullString
+	var personID, familyID, factID uuid.NullUUID
 	var noteIDsJSON []byte
 	var gedcomXref sql.NullString
 	err := row.Scan(
 		&assoc.ID,
-		&assoc.PersonID,
+		&personID,
 		&personName,
+		&familyID,
+		&factType,
+		&factID,
 		&assoc.AssociateID,
 		&associateName,
 		&assoc.Role,
@@ -6324,6 +6344,10 @@ func scanAssociationRow(row rowScanner) (*repository.AssociationReadModel, error
 	if err != nil {
 		return nil, fmt.Errorf("scan association: %w", err)
 	}
+	assoc.PersonID = personID.UUID
+	assoc.FamilyID = nullUUIDPtr(familyID)
+	assoc.FactType = domain.FactType(factType.String)
+	assoc.FactID = nullUUIDPtr(factID)
 	assoc.PersonName = personName.String
 	assoc.AssociateName = associateName.String
 	assoc.Phrase = phrase.String
@@ -6420,6 +6444,23 @@ func (s *ReadModelStore) ListAssociationsForPerson(ctx context.Context, branchID
 	return scanAssociations(rows)
 }
 
+// ListAssociationsForFamily returns the associations visible on branchID that
+// the family owns (#1981).
+func (s *ReadModelStore) ListAssociationsForFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]repository.AssociationReadModel, error) {
+	args, n := overlayArgs(branchID)
+	src := overlaySrc("associations", associationSelectCols, fmt.Sprintf(familyAssociationFilter, n), branchID)
+	// #nosec G202 -- src is built from package constants carrying only $-placeholders
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+associationSelectCols+` FROM `+src+` a
+		ORDER BY role, updated_at DESC
+	`, append(args, familyID)...)
+	if err != nil {
+		return nil, fmt.Errorf("query associations for family: %w", err)
+	}
+	return scanAssociations(rows)
+}
+
 // SaveAssociation saves or updates an association on the given branch
 // (ADR-005). A save always clears any prior tombstone.
 func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.BranchID, assoc *repository.AssociationReadModel) error {
@@ -6435,11 +6476,16 @@ func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.Br
 
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO associations (id, branch_id, person_id, person_name, associate_id, associate_name,
-		                         role, phrase, notes, note_ids, gedcom_xref, version, updated_at, deleted)
-		VALUES ($1, $2, $3, NULLIF($4, ''), $5, NULLIF($6, ''), $7, NULLIF($8, ''), NULLIF($9, ''), $10, NULLIF($11, ''), $12, $13, FALSE)
+		                         role, phrase, notes, note_ids, gedcom_xref, version, updated_at,
+		                         family_id, fact_type, fact_id, deleted)
+		VALUES ($1, $2, $3, NULLIF($4, ''), $5, NULLIF($6, ''), $7, NULLIF($8, ''), NULLIF($9, ''), $10, NULLIF($11, ''), $12, $13,
+		        $14, $15, $16, FALSE)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			person_id = EXCLUDED.person_id,
 			person_name = EXCLUDED.person_name,
+			family_id = EXCLUDED.family_id,
+			fact_type = EXCLUDED.fact_type,
+			fact_id = EXCLUDED.fact_id,
 			associate_id = EXCLUDED.associate_id,
 			associate_name = EXCLUDED.associate_name,
 			role = EXCLUDED.role,
@@ -6450,8 +6496,9 @@ func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.Br
 			version = EXCLUDED.version,
 			updated_at = EXCLUDED.updated_at,
 			deleted = FALSE
-	`, assoc.ID, branchID.UUID(), assoc.PersonID, assoc.PersonName, assoc.AssociateID, assoc.AssociateName,
-		assoc.Role, assoc.Phrase, assoc.Notes, noteIDsJSON, assoc.GedcomXref, assoc.Version, assoc.UpdatedAt)
+	`, assoc.ID, branchID.UUID(), nullableID(assoc.PersonID), assoc.PersonName, assoc.AssociateID, assoc.AssociateName,
+		assoc.Role, assoc.Phrase, assoc.Notes, noteIDsJSON, assoc.GedcomXref, assoc.Version, assoc.UpdatedAt,
+		nullableUUID(assoc.FamilyID), nullableString(string(assoc.FactType)), nullableUUID(assoc.FactID))
 	if err != nil {
 		return fmt.Errorf("save association: %w", err)
 	}

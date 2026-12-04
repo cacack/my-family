@@ -731,6 +731,7 @@ func (e ExportFormat) Valid() bool {
 // Defines values for FactType.
 const (
 	FactTypeFamilyAnnulment            FactType = "family_annulment"
+	FactTypeFamilyAssociation          FactType = "family_association"
 	FactTypeFamilyCensus               FactType = "family_census"
 	FactTypeFamilyDivorce              FactType = "family_divorce"
 	FactTypeFamilyDivorceFiling        FactType = "family_divorce_filing"
@@ -744,6 +745,7 @@ const (
 	FactTypeFamilyResidence            FactType = "family_residence"
 	FactTypePersonAdoption             FactType = "person_adoption"
 	FactTypePersonAdultChristening     FactType = "person_adult_christening"
+	FactTypePersonAssociation          FactType = "person_association"
 	FactTypePersonBaptism              FactType = "person_baptism"
 	FactTypePersonBarMitzvah           FactType = "person_bar_mitzvah"
 	FactTypePersonBasMitzvah           FactType = "person_bas_mitzvah"
@@ -788,6 +790,8 @@ func (e FactType) Valid() bool {
 	switch e {
 	case FactTypeFamilyAnnulment:
 		return true
+	case FactTypeFamilyAssociation:
+		return true
 	case FactTypeFamilyCensus:
 		return true
 	case FactTypeFamilyDivorce:
@@ -813,6 +817,8 @@ func (e FactType) Valid() bool {
 	case FactTypePersonAdoption:
 		return true
 	case FactTypePersonAdultChristening:
+		return true
+	case FactTypePersonAssociation:
 		return true
 	case FactTypePersonBaptism:
 		return true
@@ -2665,13 +2671,26 @@ type ArchivedResearchLog struct {
 	SubjectName *string `json:"subject_name,omitempty"`
 }
 
-// Association defines model for Association.
+// Association A GEDCOM ASSO. Its owner is a person (person_id) or, for one under a
+// family's event, a family (family_id). One under an event or attribute
+// names it by fact_type and fact_id: the life event's or attribute's
+// ID, or the owner's own ID for the birth, death or marriage held on
+// its record.
 type Association struct {
 	// AssociateId The associated person
 	AssociateId openapi_types.UUID `json:"associate_id"`
 
 	// AssociateName Denormalized name of the associate
 	AssociateName *string `json:"associate_name,omitempty"`
+
+	// FactId The event or attribute the association is under; the owner's ID for a birth, death or marriage on its record
+	FactId *openapi_types.UUID `json:"fact_id,omitempty"`
+
+	// FactType The fact a citation, analysis, conflict or proof summary is about
+	FactType *FactType `json:"fact_type,omitempty"`
+
+	// FamilyId The family who has the association, under one of its events
+	FamilyId *openapi_types.UUID `json:"family_id,omitempty"`
 
 	// GedcomXref Original GEDCOM cross-reference ID
 	GedcomXref *string            `json:"gedcom_xref,omitempty"`
@@ -2683,8 +2702,8 @@ type Association struct {
 	// Notes Inline note text
 	Notes *string `json:"notes,omitempty"`
 
-	// PersonId The person who has the association
-	PersonId openapi_types.UUID `json:"person_id"`
+	// PersonId The person who has the association; absent for a family's
+	PersonId *openapi_types.UUID `json:"person_id,omitempty"`
 
 	// PersonName Denormalized name of the person
 	PersonName *string `json:"person_name,omitempty"`
@@ -8514,6 +8533,19 @@ type UpdateFamilyParams struct {
 	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
 }
 
+// ListAssociationsForFamilyParams defines parameters for ListAssociationsForFamily.
+type ListAssociationsForFamilyParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
 // AddChildToFamilyParams defines parameters for AddChildToFamily.
 type AddChildToFamilyParams struct {
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
@@ -10389,6 +10421,9 @@ type ServerInterface interface {
 	// UpdateFamily Update a family
 	// (PUT /families/{id})
 	UpdateFamily(ctx echo.Context, id FamilyId, params UpdateFamilyParams) error
+	// ListAssociationsForFamily List associations for a family
+	// (GET /families/{id}/associations)
+	ListAssociationsForFamily(ctx echo.Context, id FamilyId, params ListAssociationsForFamilyParams) error
 	// AddChildToFamily Add a child to a family
 	// (POST /families/{id}/children)
 	AddChildToFamily(ctx echo.Context, id FamilyId, params AddChildToFamilyParams) error
@@ -12451,6 +12486,31 @@ func (w *ServerInterfaceWrapper) UpdateFamily(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.UpdateFamily(ctx, id, params)
+	return err
+}
+
+// ListAssociationsForFamily converts echo context to params.
+func (w *ServerInterfaceWrapper) ListAssociationsForFamily(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id FamilyId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAssociationsForFamilyParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListAssociationsForFamily(ctx, id, params)
 	return err
 }
 
@@ -16012,6 +16072,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/associations/:id", wrapper.GetAssociation, options.OperationMiddlewares["getAssociation"]...)
 	router.PUT(options.BaseURL+"/associations/:id", wrapper.UpdateAssociation, options.OperationMiddlewares["updateAssociation"]...)
 	router.GET(options.BaseURL+"/persons/:id/associations", wrapper.ListAssociationsForPerson, options.OperationMiddlewares["listAssociationsForPerson"]...)
+	router.GET(options.BaseURL+"/families/:id/associations", wrapper.ListAssociationsForFamily, options.OperationMiddlewares["listAssociationsForFamily"]...)
 	router.GET(options.BaseURL+"/lds-ordinances", wrapper.ListLDSOrdinances, options.OperationMiddlewares["listLDSOrdinances"]...)
 	router.POST(options.BaseURL+"/lds-ordinances", wrapper.CreateLDSOrdinance, options.OperationMiddlewares["createLDSOrdinance"]...)
 	router.DELETE(options.BaseURL+"/lds-ordinances/:id", wrapper.DeleteLDSOrdinance, options.OperationMiddlewares["deleteLDSOrdinance"]...)
@@ -21640,6 +21701,71 @@ func (response UpdateFamily409JSONResponse) VisitUpdateFamilyResponse(w http.Res
 type UpdateFamily503JSONResponse struct{ SetupRequiredJSONResponse }
 
 func (response UpdateFamily503JSONResponse) VisitUpdateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssociationsForFamilyRequestObject struct {
+	Id     FamilyId `json:"id"`
+	Params ListAssociationsForFamilyParams
+}
+
+type ListAssociationsForFamilyResponseObject interface {
+	VisitListAssociationsForFamilyResponse(w http.ResponseWriter) error
+}
+
+type ListAssociationsForFamily200JSONResponse []Association
+
+func (response ListAssociationsForFamily200JSONResponse) VisitListAssociationsForFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssociationsForFamily401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListAssociationsForFamily401JSONResponse) VisitListAssociationsForFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssociationsForFamily404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListAssociationsForFamily404JSONResponse) VisitListAssociationsForFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssociationsForFamily503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response ListAssociationsForFamily503JSONResponse) VisitListAssociationsForFamilyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -31819,6 +31945,9 @@ type StrictServerInterface interface {
 	// UpdateFamily Update a family
 	// (PUT /families/{id})
 	UpdateFamily(ctx context.Context, request UpdateFamilyRequestObject) (UpdateFamilyResponseObject, error)
+	// ListAssociationsForFamily List associations for a family
+	// (GET /families/{id}/associations)
+	ListAssociationsForFamily(ctx context.Context, request ListAssociationsForFamilyRequestObject) (ListAssociationsForFamilyResponseObject, error)
 	// AddChildToFamily Add a child to a family
 	// (POST /families/{id}/children)
 	AddChildToFamily(ctx context.Context, request AddChildToFamilyRequestObject) (AddChildToFamilyResponseObject, error)
@@ -34714,6 +34843,32 @@ func (sh *strictHandler) UpdateFamily(ctx echo.Context, id FamilyId, params Upda
 		return err
 	} else if validResponse, ok := response.(UpdateFamilyResponseObject); ok {
 		return validResponse.VisitUpdateFamilyResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListAssociationsForFamily operation middleware
+func (sh *strictHandler) ListAssociationsForFamily(ctx echo.Context, id FamilyId, params ListAssociationsForFamilyParams) error {
+	var request ListAssociationsForFamilyRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAssociationsForFamily(ctx.Request().Context(), request.(ListAssociationsForFamilyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAssociationsForFamily")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListAssociationsForFamilyResponseObject); ok {
+		return validResponse.VisitListAssociationsForFamilyResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

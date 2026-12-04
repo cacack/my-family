@@ -1091,6 +1091,10 @@ func personReferences(evt repository.StoredEvent) ([]uuid.UUID, error) {
 		if err := json.Unmarshal(evt.Data, &payload); err != nil {
 			return nil, fmt.Errorf("decoding association on stream %s: %w", evt.StreamID, err)
 		}
+		if payload.PersonID == uuid.Nil {
+			// A family's association names its associate only (#1981).
+			return []uuid.UUID{payload.AssociateID}, nil
+		}
 		return []uuid.UUID{payload.PersonID, payload.AssociateID}, nil
 	case "PersonMerged":
 		return personMergeSurvivor(evt)
