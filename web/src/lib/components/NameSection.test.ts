@@ -94,6 +94,33 @@ describe('NameSection', () => {
 		});
 	});
 
+	// An `other` name is described by its type phrase (#1983).
+	it('asks for a type description only for an other name, and sends it', async () => {
+		render(NameSection, { personId: PERSON_ID });
+		await fireEvent.click(await screen.findByRole('button', { name: 'Add Name' }));
+		expect(screen.queryByLabelText('Type Description')).toBeNull();
+
+		await fireEvent.change(screen.getByLabelText(/^Name Type/), { target: { value: 'other' } });
+		await fireEvent.input(screen.getByLabelText('Type Description'), { target: { value: 'Monastic name' } });
+		await fireEvent.input(screen.getByLabelText(/^Given Name/), { target: { value: 'Benedicta' } });
+		await fireEvent.submit(screen.getByLabelText(/^Given Name/).closest('form')!);
+
+		await waitFor(() => expect(apiModule.api.addPersonName).toHaveBeenCalled());
+		expect(vi.mocked(apiModule.api.addPersonName).mock.calls[0][1]).toMatchObject({
+			name_type: 'other',
+			name_type_phrase: 'Monastic name'
+		});
+	});
+
+	it('labels an other name with its type description', async () => {
+		vi.mocked(apiModule.api.getPersonNames).mockResolvedValue({
+			items: [{ ...surnameless(), name_type: 'other', name_type_phrase: 'Monastic name' }],
+			total: 1
+		});
+		render(NameSection, { personId: PERSON_ID });
+		expect(await screen.findByText('Monastic name')).toBeTruthy();
+	});
+
 	// An edit can rename the person (the primary name, #1093), so the page is told.
 	it('reports a saved edit and a saved add to the page', async () => {
 		const onNamesChanged = vi.fn();

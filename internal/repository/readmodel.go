@@ -1215,20 +1215,21 @@ type PlaceEntry struct {
 
 // PersonNameReadModel represents a name variant for a person in the read model.
 type PersonNameReadModel struct {
-	ID            uuid.UUID       `json:"id"`
-	PersonID      uuid.UUID       `json:"person_id"`
-	GivenName     string          `json:"given_name"`
-	Surname       string          `json:"surname"`
-	FullName      string          `json:"full_name"` // set by SavePersonName from the parts; see JoinFullName
-	NamePrefix    string          `json:"name_prefix,omitempty"`
-	NameSuffix    string          `json:"name_suffix,omitempty"`
-	SurnamePrefix string          `json:"surname_prefix,omitempty"`
-	Nickname      string          `json:"nickname,omitempty"`
-	NameType      domain.NameType `json:"name_type"`
-	IsPrimary     bool            `json:"is_primary"`
-	Notes         string          `json:"notes,omitempty"`
-	GedcomValue   string          `json:"gedcom_value,omitempty"` // GEDCOM NAME value it was imported with, written back on export (#1850)
-	UpdatedAt     time.Time       `json:"updated_at"`
+	ID             uuid.UUID       `json:"id"`
+	PersonID       uuid.UUID       `json:"person_id"`
+	GivenName      string          `json:"given_name"`
+	Surname        string          `json:"surname"`
+	FullName       string          `json:"full_name"` // set by SavePersonName from the parts; see JoinFullName
+	NamePrefix     string          `json:"name_prefix,omitempty"`
+	NameSuffix     string          `json:"name_suffix,omitempty"`
+	SurnamePrefix  string          `json:"surname_prefix,omitempty"`
+	Nickname       string          `json:"nickname,omitempty"`
+	NameType       domain.NameType `json:"name_type"`
+	NameTypePhrase string          `json:"name_type_phrase,omitempty"` // free-text type description, the GEDCOM 7.0 TYPE PHRASE (#1983)
+	IsPrimary      bool            `json:"is_primary"`
+	Notes          string          `json:"notes,omitempty"`
+	GedcomValue    string          `json:"gedcom_value,omitempty"` // GEDCOM NAME value it was imported with, written back on export (#1850)
+	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
 // JoinFullName is the name's full name by the one person_names.full_name rule

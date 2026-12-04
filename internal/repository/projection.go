@@ -2108,19 +2108,20 @@ func (p *Projector) projectRepositoryDeleted(ctx context.Context, e domain.Repos
 
 func (p *Projector) projectNameAdded(ctx context.Context, e domain.NameAdded, version int64, branchID domain.BranchID) error {
 	name := &PersonNameReadModel{
-		ID:            e.NameID,
-		PersonID:      e.PersonID,
-		GivenName:     e.GivenName,
-		Surname:       e.Surname,
-		NamePrefix:    e.NamePrefix,
-		NameSuffix:    e.NameSuffix,
-		SurnamePrefix: e.SurnamePrefix,
-		Nickname:      e.Nickname,
-		NameType:      e.NameType,
-		IsPrimary:     e.IsPrimary,
-		Notes:         e.Notes,
-		GedcomValue:   e.GedcomValue,
-		UpdatedAt:     e.OccurredAt(),
+		ID:             e.NameID,
+		PersonID:       e.PersonID,
+		GivenName:      e.GivenName,
+		Surname:        e.Surname,
+		NamePrefix:     e.NamePrefix,
+		NameSuffix:     e.NameSuffix,
+		SurnamePrefix:  e.SurnamePrefix,
+		Nickname:       e.Nickname,
+		NameType:       e.NameType,
+		NameTypePhrase: e.NameTypePhrase,
+		IsPrimary:      e.IsPrimary,
+		Notes:          e.Notes,
+		GedcomValue:    e.GedcomValue,
+		UpdatedAt:      e.OccurredAt(),
 	}
 
 	if err := p.readStore.SavePersonName(ctx, branchID, name); err != nil {
@@ -2132,18 +2133,19 @@ func (p *Projector) projectNameAdded(ctx context.Context, e domain.NameAdded, ve
 
 func (p *Projector) projectNameUpdated(ctx context.Context, e domain.NameUpdated, version int64, branchID domain.BranchID) error {
 	name := &PersonNameReadModel{
-		ID:            e.NameID,
-		PersonID:      e.PersonID,
-		GivenName:     e.GivenName,
-		Surname:       e.Surname,
-		NamePrefix:    e.NamePrefix,
-		NameSuffix:    e.NameSuffix,
-		SurnamePrefix: e.SurnamePrefix,
-		Nickname:      e.Nickname,
-		NameType:      e.NameType,
-		IsPrimary:     e.IsPrimary,
-		Notes:         e.Notes,
-		UpdatedAt:     e.OccurredAt(),
+		ID:             e.NameID,
+		PersonID:       e.PersonID,
+		GivenName:      e.GivenName,
+		Surname:        e.Surname,
+		NamePrefix:     e.NamePrefix,
+		NameSuffix:     e.NameSuffix,
+		SurnamePrefix:  e.SurnamePrefix,
+		Nickname:       e.Nickname,
+		NameType:       e.NameType,
+		NameTypePhrase: e.NameTypePhrase,
+		IsPrimary:      e.IsPrimary,
+		Notes:          e.Notes,
+		UpdatedAt:      e.OccurredAt(),
 	}
 	stored, err := p.readStore.GetPersonName(ctx, branchID, e.NameID)
 	if err != nil {

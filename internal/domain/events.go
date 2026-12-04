@@ -1003,8 +1003,11 @@ type NameAdded struct {
 	SurnamePrefix string    `json:"surname_prefix,omitempty"`
 	Nickname      string    `json:"nickname,omitempty"`
 	NameType      NameType  `json:"name_type,omitempty"`
-	IsPrimary     bool      `json:"is_primary"`
-	Notes         string    `json:"notes,omitempty"`
+	// NameTypePhrase describes the type in free text, the GEDCOM 7.0 TYPE
+	// PHRASE (#1983); events logged before it replay with none.
+	NameTypePhrase string `json:"name_type_phrase,omitempty"`
+	IsPrimary      bool   `json:"is_primary"`
+	Notes          string `json:"notes,omitempty"`
 	// GedcomValue is the GEDCOM NAME value the name was imported with, kept so
 	// an export writes it back even where it and the parts disagree (#1850).
 	// NameUpdated has none: the projection keeps the stored value while the
@@ -1018,19 +1021,20 @@ func (e NameAdded) AggregateID() uuid.UUID { return e.PersonID }
 // NewNameAdded creates a NameAdded event from a PersonName.
 func NewNameAdded(pn *PersonName) NameAdded {
 	return NameAdded{
-		BaseEvent:     NewBaseEvent(),
-		PersonID:      pn.PersonID,
-		NameID:        pn.ID,
-		GivenName:     pn.GivenName,
-		Surname:       pn.Surname,
-		NamePrefix:    pn.NamePrefix,
-		NameSuffix:    pn.NameSuffix,
-		SurnamePrefix: pn.SurnamePrefix,
-		Nickname:      pn.Nickname,
-		NameType:      pn.NameType,
-		IsPrimary:     pn.IsPrimary,
-		Notes:         pn.Notes,
-		GedcomValue:   pn.GedcomValue,
+		BaseEvent:      NewBaseEvent(),
+		PersonID:       pn.PersonID,
+		NameID:         pn.ID,
+		GivenName:      pn.GivenName,
+		Surname:        pn.Surname,
+		NamePrefix:     pn.NamePrefix,
+		NameSuffix:     pn.NameSuffix,
+		SurnamePrefix:  pn.SurnamePrefix,
+		Nickname:       pn.Nickname,
+		NameType:       pn.NameType,
+		NameTypePhrase: pn.NameTypePhrase,
+		IsPrimary:      pn.IsPrimary,
+		Notes:          pn.Notes,
+		GedcomValue:    pn.GedcomValue,
 	}
 }
 
@@ -1046,8 +1050,11 @@ type NameUpdated struct {
 	SurnamePrefix string    `json:"surname_prefix,omitempty"`
 	Nickname      string    `json:"nickname,omitempty"`
 	NameType      NameType  `json:"name_type,omitempty"`
-	IsPrimary     bool      `json:"is_primary"`
-	Notes         string    `json:"notes,omitempty"`
+	// NameTypePhrase describes the type in free text, the GEDCOM 7.0 TYPE
+	// PHRASE (#1983); events logged before it replay with none.
+	NameTypePhrase string `json:"name_type_phrase,omitempty"`
+	IsPrimary      bool   `json:"is_primary"`
+	Notes          string `json:"notes,omitempty"`
 }
 
 func (e NameUpdated) EventType() string      { return "NameUpdated" }
@@ -1056,18 +1063,19 @@ func (e NameUpdated) AggregateID() uuid.UUID { return e.PersonID }
 // NewNameUpdated creates a NameUpdated event from a PersonName.
 func NewNameUpdated(pn *PersonName) NameUpdated {
 	return NameUpdated{
-		BaseEvent:     NewBaseEvent(),
-		PersonID:      pn.PersonID,
-		NameID:        pn.ID,
-		GivenName:     pn.GivenName,
-		Surname:       pn.Surname,
-		NamePrefix:    pn.NamePrefix,
-		NameSuffix:    pn.NameSuffix,
-		SurnamePrefix: pn.SurnamePrefix,
-		Nickname:      pn.Nickname,
-		NameType:      pn.NameType,
-		IsPrimary:     pn.IsPrimary,
-		Notes:         pn.Notes,
+		BaseEvent:      NewBaseEvent(),
+		PersonID:       pn.PersonID,
+		NameID:         pn.ID,
+		GivenName:      pn.GivenName,
+		Surname:        pn.Surname,
+		NamePrefix:     pn.NamePrefix,
+		NameSuffix:     pn.NameSuffix,
+		SurnamePrefix:  pn.SurnamePrefix,
+		Nickname:       pn.Nickname,
+		NameType:       pn.NameType,
+		NameTypePhrase: pn.NameTypePhrase,
+		IsPrimary:      pn.IsPrimary,
+		Notes:          pn.Notes,
 	}
 }
 

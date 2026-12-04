@@ -3483,6 +3483,9 @@ func (ss *StrictServer) AddPersonName(ctx context.Context, request AddPersonName
 	}
 	// NameType is required (not a pointer) per OpenAPI spec
 	input.NameType = string(request.Body.NameType)
+	if request.Body.NameTypePhrase != nil {
+		input.NameTypePhrase = *request.Body.NameTypePhrase
+	}
 	if request.Body.IsPrimary != nil {
 		input.IsPrimary = *request.Body.IsPrimary
 	}
@@ -3523,17 +3526,18 @@ func (ss *StrictServer) UpdatePersonName(ctx context.Context, request UpdatePers
 	}
 
 	input := command.UpdateNameInput{
-		PersonID:      request.Id,
-		NameID:        request.NameId,
-		GivenName:     request.Body.GivenName,
-		Surname:       request.Body.Surname,
-		NamePrefix:    patchOf(request.Body.NamePrefix),
-		NameSuffix:    patchOf(request.Body.NameSuffix),
-		SurnamePrefix: patchOf(request.Body.SurnamePrefix),
-		Nickname:      patchOf(request.Body.Nickname),
-		NameType:      nameType,
-		IsPrimary:     request.Body.IsPrimary,
-		Notes:         patchOf(request.Body.Notes),
+		PersonID:       request.Id,
+		NameID:         request.NameId,
+		GivenName:      request.Body.GivenName,
+		Surname:        request.Body.Surname,
+		NamePrefix:     patchOf(request.Body.NamePrefix),
+		NameSuffix:     patchOf(request.Body.NameSuffix),
+		SurnamePrefix:  patchOf(request.Body.SurnamePrefix),
+		Nickname:       patchOf(request.Body.Nickname),
+		NameType:       nameType,
+		NameTypePhrase: patchOf(request.Body.NameTypePhrase),
+		IsPrimary:      request.Body.IsPrimary,
+		Notes:          patchOf(request.Body.Notes),
 	}
 
 	_, err = ss.branchWriter(branch).UpdateName(ctx, input)
@@ -5057,38 +5061,40 @@ func optionalNameType(t string) *NameType {
 // convertQueryPersonNameToGenerated converts a query.PersonName to the generated PersonName type.
 func convertQueryPersonNameToGenerated(n query.PersonName) PersonName {
 	return PersonName{
-		Id:            n.ID,
-		PersonId:      n.PersonID,
-		GivenName:     n.GivenName,
-		Surname:       n.Surname,
-		FullName:      n.FullName,
-		NamePrefix:    &n.NamePrefix,
-		NameSuffix:    &n.NameSuffix,
-		SurnamePrefix: &n.SurnamePrefix,
-		Nickname:      &n.Nickname,
-		NameType:      optionalNameType(n.NameType),
-		IsPrimary:     n.IsPrimary,
-		Notes:         nameNotesText(n.Notes),
-		NoteItems:     noteItems(n.Notes),
+		Id:             n.ID,
+		PersonId:       n.PersonID,
+		GivenName:      n.GivenName,
+		Surname:        n.Surname,
+		FullName:       n.FullName,
+		NamePrefix:     &n.NamePrefix,
+		NameSuffix:     &n.NameSuffix,
+		SurnamePrefix:  &n.SurnamePrefix,
+		Nickname:       &n.Nickname,
+		NameType:       optionalNameType(n.NameType),
+		NameTypePhrase: strPtr(n.NameTypePhrase),
+		IsPrimary:      n.IsPrimary,
+		Notes:          nameNotesText(n.Notes),
+		NoteItems:      noteItems(n.Notes),
 	}
 }
 
 // convertPersonNameReadModelToGenerated converts a repository.PersonNameReadModel to the generated PersonName type.
 func convertPersonNameReadModelToGenerated(n repository.PersonNameReadModel) PersonName {
 	return PersonName{
-		Id:            n.ID,
-		PersonId:      n.PersonID,
-		GivenName:     n.GivenName,
-		Surname:       n.Surname,
-		FullName:      n.FullName,
-		NamePrefix:    &n.NamePrefix,
-		NameSuffix:    &n.NameSuffix,
-		SurnamePrefix: &n.SurnamePrefix,
-		Nickname:      &n.Nickname,
-		NameType:      optionalNameType(string(n.NameType)),
-		IsPrimary:     n.IsPrimary,
-		Notes:         nameNotesText(n.Notes),
-		NoteItems:     noteItems(n.Notes),
+		Id:             n.ID,
+		PersonId:       n.PersonID,
+		GivenName:      n.GivenName,
+		Surname:        n.Surname,
+		FullName:       n.FullName,
+		NamePrefix:     &n.NamePrefix,
+		NameSuffix:     &n.NameSuffix,
+		SurnamePrefix:  &n.SurnamePrefix,
+		Nickname:       &n.Nickname,
+		NameType:       optionalNameType(string(n.NameType)),
+		NameTypePhrase: strPtr(n.NameTypePhrase),
+		IsPrimary:      n.IsPrimary,
+		Notes:          nameNotesText(n.Notes),
+		NoteItems:      noteItems(n.Notes),
 	}
 }
 

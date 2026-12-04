@@ -81,3 +81,43 @@ func TestProjector_NameKeepsGedcomValueWhilePartsUnchanged(t *testing.T) {
 		})
 	}
 }
+
+// TestProjector_NameTypePhrase checks, on every backend, that a name's type
+// phrase is stored by NameAdded, changed by NameUpdated and cleared by one
+// without it (#1983).
+func TestProjector_NameTypePhrase(t *testing.T) {
+	for backend, open := range fullNameStores() {
+		t.Run(backend, func(t *testing.T) {
+			readStore := open(t)
+			ctx := context.Background()
+			projector := repository.NewProjector(readStore, nil)
+			person := domain.NewPerson("Ann", "Example")
+			pn := domain.NewPersonName(person.ID, "Ann", "Example")
+			pn.NameType, pn.NameTypePhrase = domain.NameTypeOther, "Monastic name"
+
+			for i, step := range []struct {
+				event  domain.Event
+				phrase string
+			}{
+				{domain.NewPersonCreated(person), ""},
+				{domain.NewNameAdded(pn), "Monastic name"},
+				{domain.NewNameUpdated(&domain.PersonName{ID: pn.ID, PersonID: person.ID, GivenName: "Ann", Surname: "Example", NameType: domain.NameTypeOther, NameTypePhrase: "Stage name"}), "Stage name"},
+				{domain.NewNameUpdated(&domain.PersonName{ID: pn.ID, PersonID: person.ID, GivenName: "Ann", Surname: "Example", NameType: domain.NameTypeMaiden}), ""},
+			} {
+				if err := projector.Project(ctx, step.event, int64(i+1), domain.MainBranchID); err != nil {
+					t.Fatalf("Project %s: %v", step.event.EventType(), err)
+				}
+				if i == 0 {
+					continue
+				}
+				got, err := readStore.GetPersonName(ctx, domain.MainBranchID, pn.ID)
+				if err != nil || got == nil {
+					t.Fatalf("GetPersonName = %v, %v", got, err)
+				}
+				if got.NameTypePhrase != step.phrase {
+					t.Errorf("after %s: NameTypePhrase = %q, want %q", step.event.EventType(), got.NameTypePhrase, step.phrase)
+				}
+			}
+		})
+	}
+}

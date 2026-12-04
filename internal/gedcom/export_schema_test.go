@@ -136,7 +136,7 @@ func TestExport70_SchemaKeepsHeaderLines(t *testing.T) {
 	want := []string{
 		"0 HEAD", "1 GEDC", "2 VERS 7.0", "1 SCHMA",
 		"2 TAG _WLNK https://github.com/cacack/my-family/blob/main/docs/adr/013-gedcom-extension-structures.md#_WLNK",
-		"1 SOUR MyFamily", "1 CHAR UTF-8", "1 PLAC", "2 FORM City, Country",
+		"1 SOUR MyFamily", "1 PLAC", "2 FORM City, Country",
 	}
 	if !slices.Equal(head, want) {
 		t.Errorf("header = %q, want %q", head, want)

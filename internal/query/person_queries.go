@@ -69,18 +69,19 @@ type Person struct {
 
 // PersonName represents a name variant for a person in query results.
 type PersonName struct {
-	ID            uuid.UUID `json:"id"`
-	PersonID      uuid.UUID `json:"person_id"`
-	GivenName     string    `json:"given_name"`
-	Surname       string    `json:"surname"`
-	FullName      string    `json:"full_name"`
-	NamePrefix    string    `json:"name_prefix,omitempty"`
-	NameSuffix    string    `json:"name_suffix,omitempty"`
-	SurnamePrefix string    `json:"surname_prefix,omitempty"`
-	Nickname      string    `json:"nickname,omitempty"`
-	NameType      string    `json:"name_type"`
-	IsPrimary     bool      `json:"is_primary"`
-	Notes         string    `json:"notes,omitempty"`
+	ID             uuid.UUID `json:"id"`
+	PersonID       uuid.UUID `json:"person_id"`
+	GivenName      string    `json:"given_name"`
+	Surname        string    `json:"surname"`
+	FullName       string    `json:"full_name"`
+	NamePrefix     string    `json:"name_prefix,omitempty"`
+	NameSuffix     string    `json:"name_suffix,omitempty"`
+	SurnamePrefix  string    `json:"surname_prefix,omitempty"`
+	Nickname       string    `json:"nickname,omitempty"`
+	NameType       string    `json:"name_type"`
+	NameTypePhrase string    `json:"name_type_phrase,omitempty"`
+	IsPrimary      bool      `json:"is_primary"`
+	Notes          string    `json:"notes,omitempty"`
 }
 
 // PersonDetail includes family relationships and names.
@@ -482,18 +483,19 @@ func (s *PersonService) GetPersonNames(ctx context.Context, branchID domain.Bran
 // convertPersonNameReadModel converts a PersonNameReadModel to a PersonName query result.
 func convertPersonNameReadModel(rm repository.PersonNameReadModel) PersonName {
 	return PersonName{
-		ID:            rm.ID,
-		PersonID:      rm.PersonID,
-		GivenName:     rm.GivenName,
-		Surname:       rm.Surname,
-		FullName:      rm.FullName,
-		NamePrefix:    rm.NamePrefix,
-		NameSuffix:    rm.NameSuffix,
-		SurnamePrefix: rm.SurnamePrefix,
-		Nickname:      rm.Nickname,
-		NameType:      string(rm.NameType),
-		IsPrimary:     rm.IsPrimary,
-		Notes:         rm.Notes,
+		ID:             rm.ID,
+		PersonID:       rm.PersonID,
+		GivenName:      rm.GivenName,
+		Surname:        rm.Surname,
+		FullName:       rm.FullName,
+		NamePrefix:     rm.NamePrefix,
+		NameSuffix:     rm.NameSuffix,
+		SurnamePrefix:  rm.SurnamePrefix,
+		Nickname:       rm.Nickname,
+		NameType:       string(rm.NameType),
+		NameTypePhrase: rm.NameTypePhrase,
+		IsPrimary:      rm.IsPrimary,
+		Notes:          rm.Notes,
 	}
 }
 

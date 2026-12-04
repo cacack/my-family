@@ -336,11 +336,11 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		shareMediaText(rec, recordItems[rec])
 	}
 
-	// Build GEDCOM document
+	// Build GEDCOM document. Encoding is left unset: the encoder declares
+	// CHAR UTF-8 for every 5.x output, and 7.0 has no CHAR (#1983).
 	doc := &gedcom.Document{
 		Header: &gedcom.Header{
 			Version:      gedcom.Version55,
-			Encoding:     gedcom.EncodingUTF8,
 			SourceSystem: "MyFamily",
 		},
 		Records: make([]*gedcom.Record, 0),
@@ -607,6 +607,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	} else {
 		if targetVersion == gedcom.Version70 {
 			upcasePedigrees(doc)
+			typeNames(doc, targetVersion)
 			shareNoteRecords(doc)
 			phraseDates(doc)
 			declared, err := exp.readStore.ListGedcomSchemaTags(ctx)
@@ -1587,10 +1588,10 @@ func toGedcomPersonalName(nm repository.PersonNameReadModel) *gedcom.PersonalNam
 		pn.Full = formatGedcomName(nm.GivenName, nm.Surname)
 	}
 
-	// TYPE - only add if not birth (birth is the default)
-	if nm.NameType != "" && nm.NameType != domain.NameTypeBirth {
-		pn.Type = mapNameTypeToGedcom(nm.NameType)
-	}
+	// TYPE in its 5.x form; typeNames rewrites it once a 7.0 export is
+	// decided. The stored phrase is set now, so a name with one makes the
+	// export default to 7.0, the version that can carry it.
+	pn.Type, pn.TypePhrase = mapNameTypeToGedcom(nm.NameType, nm.NameTypePhrase, gedcom.Version551)
 
 	// Name components
 	if nm.NamePrefix != "" {
@@ -2417,23 +2418,46 @@ func sortNamesByPrimary(names []repository.PersonNameReadModel) []repository.Per
 	return names
 }
 
-// mapNameTypeToGedcom converts a domain NameType to GEDCOM TYPE value.
-func mapNameTypeToGedcom(nameType domain.NameType) string {
-	switch nameType {
-	case domain.NameTypeBirth:
-		return "birth"
-	case domain.NameTypeMarried:
-		return "married"
-	case domain.NameTypeAKA:
-		return "aka"
-	case domain.NameTypeImmigrant:
-		return "immigrant"
-	case domain.NameTypeReligious:
-		return "religious"
-	case domain.NameTypeProfessional:
-		return "professional"
-	default:
-		return string(nameType)
+// religiousNamePhrase is the TYPE PHRASE a religious name is written with in
+// GEDCOM 7.0, whose name-type enumeration has no RELIGIOUS (#1983).
+const religiousNamePhrase = "religious"
+
+// mapNameTypeToGedcom returns the TYPE value and PHRASE a name of nameType
+// with the type phrase phrase is written with at version. GEDCOM 5.x writes
+// the type in lower case; 7.0 writes its enumeration value (AKA, BIRTH,
+// IMMIGRANT, MAIDEN, MARRIED, OTHER, PROFESSIONAL) in upper case, and a
+// religious name as OTHER with the PHRASE "religious" unless it has its own
+// phrase. An untyped name has no TYPE, so no PHRASE either.
+func mapNameTypeToGedcom(nameType domain.NameType, phrase string, version gedcom.Version) (value, typePhrase string) {
+	if nameType == "" {
+		return "", ""
+	}
+	if version != gedcom.Version70 {
+		return string(nameType), phrase
+	}
+	if nameType == domain.NameTypeReligious {
+		if phrase == "" {
+			phrase = religiousNamePhrase
+		}
+		return "OTHER", phrase
+	}
+	return strings.ToUpper(string(nameType)), phrase
+}
+
+// typeNames writes each name's TYPE and PHRASE as version does. The
+// document's names are built in their 5.x form (toGedcomPersonalName), since
+// the version is chosen from the built document; this maps each back to its
+// domain type and writes it for version.
+func typeNames(doc *gedcom.Document, version gedcom.Version) {
+	for _, rec := range doc.Records {
+		indi, ok := rec.GetIndividual()
+		if !ok {
+			continue
+		}
+		for _, name := range indi.Names {
+			nameType, phrase := mapNameType(name.Type, name.TypePhrase)
+			name.Type, name.TypePhrase = mapNameTypeToGedcom(nameType, phrase, version)
+		}
 	}
 }
 

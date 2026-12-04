@@ -20,16 +20,17 @@ var (
 
 // AddNameInput contains the data for adding a name to a person.
 type AddNameInput struct {
-	PersonID      uuid.UUID
-	GivenName     string
-	Surname       string
-	NamePrefix    string
-	NameSuffix    string
-	SurnamePrefix string
-	Nickname      string
-	NameType      string
-	IsPrimary     bool
-	Notes         string
+	PersonID       uuid.UUID
+	GivenName      string
+	Surname        string
+	NamePrefix     string
+	NameSuffix     string
+	SurnamePrefix  string
+	Nickname       string
+	NameType       string
+	NameTypePhrase string // free-text type description, the GEDCOM 7.0 TYPE PHRASE
+	IsPrimary      bool
+	Notes          string
 }
 
 // AddNameResult contains the result of adding a name.
@@ -70,6 +71,7 @@ func (h *Handler) AddName(ctx context.Context, input AddNameInput) (*AddNameResu
 	if input.NameType != "" {
 		pn.NameType = domain.NameType(input.NameType)
 	}
+	pn.NameTypePhrase = input.NameTypePhrase
 	pn.IsPrimary = input.IsPrimary
 	pn.Notes = input.Notes
 
@@ -126,17 +128,18 @@ func (h *Handler) AddName(ctx context.Context, input AddNameInput) (*AddNameResu
 
 // UpdateNameInput contains the data for updating a name.
 type UpdateNameInput struct {
-	PersonID      uuid.UUID
-	NameID        uuid.UUID
-	GivenName     *string // cannot be null; "" stores an empty given name
-	Surname       *string // required: cannot be cleared
-	NamePrefix    Patch[string]
-	NameSuffix    Patch[string]
-	SurnamePrefix Patch[string]
-	Nickname      Patch[string]
-	NameType      *string // required: cannot be cleared
-	IsPrimary     *bool   // required: cannot be cleared
-	Notes         Patch[string]
+	PersonID       uuid.UUID
+	NameID         uuid.UUID
+	GivenName      *string // cannot be null; "" stores an empty given name
+	Surname        *string // required: cannot be cleared
+	NamePrefix     Patch[string]
+	NameSuffix     Patch[string]
+	SurnamePrefix  Patch[string]
+	Nickname       Patch[string]
+	NameType       *string // required: cannot be cleared
+	NameTypePhrase Patch[string]
+	IsPrimary      *bool // required: cannot be cleared
+	Notes          Patch[string]
 }
 
 // UpdateNameResult contains the result of updating a name.
@@ -168,6 +171,9 @@ func applyNameUpdates(pn *domain.PersonName, input UpdateNameInput) {
 	}
 	if input.NameType != nil {
 		pn.NameType = domain.NameType(*input.NameType)
+	}
+	if v, ok := input.NameTypePhrase.Change(); ok {
+		pn.NameTypePhrase = v
 	}
 	if input.IsPrimary != nil {
 		pn.IsPrimary = *input.IsPrimary
@@ -249,17 +255,18 @@ func (h *Handler) validateNameUpdate(ctx context.Context, input UpdateNameInput)
 // personNameFromReadModel creates a PersonName from a read model.
 func personNameFromReadModel(rm *repository.PersonNameReadModel) *domain.PersonName {
 	return &domain.PersonName{
-		ID:            rm.ID,
-		PersonID:      rm.PersonID,
-		GivenName:     rm.GivenName,
-		Surname:       rm.Surname,
-		NamePrefix:    rm.NamePrefix,
-		NameSuffix:    rm.NameSuffix,
-		SurnamePrefix: rm.SurnamePrefix,
-		Nickname:      rm.Nickname,
-		NameType:      rm.NameType,
-		IsPrimary:     rm.IsPrimary,
-		Notes:         rm.Notes,
+		ID:             rm.ID,
+		PersonID:       rm.PersonID,
+		GivenName:      rm.GivenName,
+		Surname:        rm.Surname,
+		NamePrefix:     rm.NamePrefix,
+		NameSuffix:     rm.NameSuffix,
+		SurnamePrefix:  rm.SurnamePrefix,
+		Nickname:       rm.Nickname,
+		NameType:       rm.NameType,
+		NameTypePhrase: rm.NameTypePhrase,
+		IsPrimary:      rm.IsPrimary,
+		Notes:          rm.Notes,
 	}
 }
 

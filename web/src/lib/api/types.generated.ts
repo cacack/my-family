@@ -4600,7 +4600,7 @@ export interface components {
          */
         MediaType: "photo" | "document" | "audio" | "video" | "certificate";
         /** @enum {string} */
-        NameType: "birth" | "married" | "aka" | "immigrant" | "religious" | "professional";
+        NameType: "birth" | "married" | "aka" | "immigrant" | "religious" | "professional" | "maiden" | "other";
         /** @enum {string} */
         ConflictStatus: "open" | "resolved" | "accepted";
         /**
@@ -6062,6 +6062,8 @@ export interface components {
             nickname?: string;
             /** @description Omitted when the name has no type (a GEDCOM NAME without TYPE). */
             name_type?: components["schemas"]["NameType"];
+            /** @description Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE), such as what an `other` name is. Omitted when there is none. */
+            name_type_phrase?: string;
             is_primary: boolean;
             /** @description Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a blank line. NOTE pointers are kept as their xref. */
             notes?: string;
@@ -6077,6 +6079,8 @@ export interface components {
             surname_prefix?: string;
             nickname?: string;
             name_type: components["schemas"]["NameType"];
+            /** @description Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE). */
+            name_type_phrase?: string;
             /** @default false */
             is_primary?: boolean;
             /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. */
@@ -6091,6 +6095,8 @@ export interface components {
             surname_prefix?: string | null;
             nickname?: string | null;
             name_type?: components["schemas"]["NameType"];
+            /** @description Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE). */
+            name_type_phrase?: string | null;
             is_primary?: boolean;
             /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. */
             notes?: string | null;

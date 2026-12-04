@@ -513,6 +513,9 @@ func nameAddedChanges(fields map[string]any, _ *streamState, _ bool) map[string]
 	if nameType, ok := fields["name_type"].(string); ok && nameType != "" {
 		changes["name_type"] = FieldChange{NewValue: nameType}
 	}
+	if phrase, ok := fields["name_type_phrase"].(string); ok && phrase != "" {
+		changes["name_type_phrase"] = FieldChange{NewValue: phrase}
+	}
 	return changes
 }
 
@@ -529,7 +532,7 @@ func nameUpdatedChanges(fields map[string]any, prior *streamState, withOld bool)
 	if oldName := formatPersonNameFields(before); oldName != newName {
 		changes["name"] = FieldChange{OldValue: emptyToNil(oldName), NewValue: newName}
 	}
-	for _, key := range []string{"name_type", "is_primary", "notes"} {
+	for _, key := range []string{"name_type", "name_type_phrase", "is_primary", "notes"} {
 		if !reflect.DeepEqual(before[key], fields[key]) {
 			changes[key] = FieldChange{OldValue: before[key], NewValue: fields[key]}
 		}

@@ -1411,7 +1411,9 @@ const (
 	NameTypeAka          NameType = "aka"
 	NameTypeBirth        NameType = "birth"
 	NameTypeImmigrant    NameType = "immigrant"
+	NameTypeMaiden       NameType = "maiden"
 	NameTypeMarried      NameType = "married"
+	NameTypeOther        NameType = "other"
 	NameTypeProfessional NameType = "professional"
 	NameTypeReligious    NameType = "religious"
 )
@@ -1425,7 +1427,11 @@ func (e NameType) Valid() bool {
 		return true
 	case NameTypeImmigrant:
 		return true
+	case NameTypeMaiden:
+		return true
 	case NameTypeMarried:
+		return true
+	case NameTypeOther:
 		return true
 	case NameTypeProfessional:
 		return true
@@ -6305,7 +6311,10 @@ type PersonName struct {
 
 	// NameType Omitted when the name has no type (a GEDCOM NAME without TYPE).
 	NameType *NameType `json:"name_type,omitempty"`
-	Nickname *string   `json:"nickname,omitempty"`
+
+	// NameTypePhrase Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE), such as what an `other` name is. Omitted when there is none.
+	NameTypePhrase *string `json:"name_type_phrase,omitempty"`
+	Nickname       *string `json:"nickname,omitempty"`
 
 	// NoteItems The notes on this name, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
 	NoteItems *[]string `json:"note_items,omitempty"`
@@ -6324,7 +6333,10 @@ type PersonNameCreate struct {
 	NamePrefix *string  `json:"name_prefix,omitempty"`
 	NameSuffix *string  `json:"name_suffix,omitempty"`
 	NameType   NameType `json:"name_type"`
-	Nickname   *string  `json:"nickname,omitempty"`
+
+	// NameTypePhrase Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE).
+	NameTypePhrase *string `json:"name_type_phrase,omitempty"`
+	Nickname       *string `json:"nickname,omitempty"`
 
 	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
 	Notes         *string `json:"notes,omitempty"`
@@ -6345,7 +6357,10 @@ type PersonNameUpdate struct {
 	NamePrefix nullable.Nullable[string] `json:"name_prefix,omitempty"`
 	NameSuffix nullable.Nullable[string] `json:"name_suffix,omitempty"`
 	NameType   *NameType                 `json:"name_type,omitempty"`
-	Nickname   nullable.Nullable[string] `json:"nickname,omitempty"`
+
+	// NameTypePhrase Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE).
+	NameTypePhrase nullable.Nullable[string] `json:"name_type_phrase,omitempty"`
+	Nickname       nullable.Nullable[string] `json:"nickname,omitempty"`
 
 	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
 	Notes         nullable.Nullable[string] `json:"notes,omitempty"`

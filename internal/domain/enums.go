@@ -179,13 +179,15 @@ const (
 	NameTypeImmigrant    NameType = "immigrant"    // Name after immigration (anglicized, etc.)
 	NameTypeReligious    NameType = "religious"    // Religious name (confirmation, ordination)
 	NameTypeProfessional NameType = "professional" // Professional/stage name
+	NameTypeMaiden       NameType = "maiden"       // Name before marriage
+	NameTypeOther        NameType = "other"        // Another kind, described by the name's type phrase
 )
 
 // AllNameTypes returns every valid NameType value.
 func AllNameTypes() []NameType {
 	return []NameType{
 		NameTypeBirth, NameTypeMarried, NameTypeAKA, NameTypeImmigrant, NameTypeReligious,
-		NameTypeProfessional,
+		NameTypeProfessional, NameTypeMaiden, NameTypeOther,
 	}
 }
 

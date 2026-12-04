@@ -489,6 +489,7 @@ func (h *Handler) importPerson(ctx context.Context, p gedcom.PersonData) error {
 		personName.SurnamePrefix = nameData.SurnamePrefix
 		personName.Nickname = nameData.Nickname
 		personName.NameType = nameData.NameType
+		personName.NameTypePhrase = nameData.NameTypePhrase
 		personName.IsPrimary = nameData.IsPrimary
 		personName.GedcomValue = nameData.GedcomValue
 

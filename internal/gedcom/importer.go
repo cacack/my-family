@@ -81,17 +81,18 @@ type ImportResult struct {
 
 // PersonNameData contains parsed name data for a person.
 type PersonNameData struct {
-	ID            uuid.UUID // The name's ID; a NAME.SOUR citation links to it (#1165)
-	GivenName     string
-	Surname       string
-	NamePrefix    string          // Dr., Rev., Sir (NPFX)
-	NameSuffix    string          // Jr., III, PhD (NSFX)
-	SurnamePrefix string          // von, de, van (SPFX)
-	Nickname      string          // Informal name (NICK)
-	NameType      domain.NameType // birth, married, aka (TYPE)
-	IsPrimary     bool            // First name is primary
-	Notes         string          // NOTEs under the NAME, joined with noteJoin (#1165)
-	GedcomValue   string          // the NAME value, written back on export (#1850)
+	ID             uuid.UUID // The name's ID; a NAME.SOUR citation links to it (#1165)
+	GivenName      string
+	Surname        string
+	NamePrefix     string          // Dr., Rev., Sir (NPFX)
+	NameSuffix     string          // Jr., III, PhD (NSFX)
+	SurnamePrefix  string          // von, de, van (SPFX)
+	Nickname       string          // Informal name (NICK)
+	NameType       domain.NameType // birth, married, aka (TYPE)
+	NameTypePhrase string          // the TYPE's PHRASE (#1983)
+	IsPrimary      bool            // First name is primary
+	Notes          string          // NOTEs under the NAME, joined with noteJoin (#1165)
+	GedcomValue    string          // the NAME value, written back on export (#1850)
 }
 
 // PersonData contains parsed person data ready for creation.
@@ -733,11 +734,11 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 				NameSuffix:    strings.TrimSpace(name.Suffix),
 				SurnamePrefix: strings.TrimSpace(name.SurnamePrefix),
 				Nickname:      strings.TrimSpace(name.Nickname),
-				NameType:      mapNameType(name.Type),
 				IsPrimary:     i == 0, // First name is primary
 				Notes:         joinNotes(append(slices.Clone(name.NoteXRefs), name.InlineNotes...)...),
 				GedcomValue:   strings.TrimSpace(name.Full),
 			}
+			nameData.NameType, nameData.NameTypePhrase = mapNameType(name.Type, strings.TrimSpace(name.TypePhrase))
 
 			// A missing name part stays empty: no placeholder is invented
 			// (docs/CONVENTIONS.md "Person names").
@@ -2638,24 +2639,33 @@ func familyEventFactType(eventType gedcom.EventType) (factType domain.FactType, 
 	return factType, ok
 }
 
-// mapNameType converts a GEDCOM name TYPE value to a domain NameType.
-func mapNameType(gedcomType string) domain.NameType {
+// mapNameType converts a GEDCOM name TYPE value and its PHRASE to a domain
+// NameType and type phrase. OTHER with the PHRASE "religious" is the 7.0 form
+// the exporter writes for a religious name, so it reads back as one (#1983).
+func mapNameType(gedcomType, phrase string) (domain.NameType, string) {
 	switch strings.ToLower(gedcomType) {
 	case "birth":
-		return domain.NameTypeBirth
+		return domain.NameTypeBirth, phrase
 	case "married", "marriage":
-		return domain.NameTypeMarried
+		return domain.NameTypeMarried, phrase
 	case "aka", "alias":
-		return domain.NameTypeAKA
+		return domain.NameTypeAKA, phrase
 	case "immigrant", "immigration":
-		return domain.NameTypeImmigrant
+		return domain.NameTypeImmigrant, phrase
 	case "religious":
-		return domain.NameTypeReligious
+		return domain.NameTypeReligious, phrase
 	case "professional", "stage":
-		return domain.NameTypeProfessional
+		return domain.NameTypeProfessional, phrase
+	case "maiden":
+		return domain.NameTypeMaiden, phrase
+	case "other":
+		if strings.EqualFold(phrase, religiousNamePhrase) {
+			return domain.NameTypeReligious, ""
+		}
+		return domain.NameTypeOther, phrase
 	default:
 		// Return empty for unknown types (valid per NameType.IsValid)
-		return ""
+		return "", ""
 	}
 }
 

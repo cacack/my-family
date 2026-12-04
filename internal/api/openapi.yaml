@@ -8823,7 +8823,7 @@ components:
 
     NameType:
       type: string
-      enum: [birth, married, aka, immigrant, religious, professional]
+      enum: [birth, married, aka, immigrant, religious, professional, maiden, other]
 
     ConflictStatus:
       type: string
@@ -11576,6 +11576,11 @@ components:
           description: Omitted when the name has no type (a GEDCOM NAME without TYPE).
           allOf:
             - $ref: '#/components/schemas/NameType'
+        name_type_phrase:
+          type: string
+          description: >-
+            Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE), such as
+            what an `other` name is. Omitted when there is none.
         is_primary:
           type: boolean
         notes:
@@ -11614,6 +11619,9 @@ components:
           type: string
         name_type:
           $ref: '#/components/schemas/NameType'
+        name_type_phrase:
+          type: string
+          description: Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE).
         is_primary:
           type: boolean
           default: false
@@ -11650,6 +11658,10 @@ components:
           type: string
         name_type:
           $ref: '#/components/schemas/NameType'
+        name_type_phrase:
+          nullable: true
+          type: string
+          description: Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE).
         is_primary:
           type: boolean
         notes:
