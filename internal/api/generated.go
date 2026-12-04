@@ -4672,7 +4672,7 @@ type GenDate struct {
 	Day      *int    `json:"day,omitempty"`
 	Day2     *int    `json:"day2,omitempty"`
 
-	// InterpretedFrom Original ambiguous phrase for interpreted (INT) dates, preserved for research transparency (e.g. "about eighteen fifty")
+	// InterpretedFrom Original phrase the date was read from, preserved for research transparency: the phrase of an interpreted (INT) date (e.g. "about eighteen fifty"), or a GEDCOM 7.0 PHRASE kept beside any other date form (e.g. "Est. 1890-1950" on "BET 1890 AND 1950")
 	//
 	// Example: about eighteen fifty
 	InterpretedFrom *string `json:"interpreted_from,omitempty"`

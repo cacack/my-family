@@ -1958,9 +1958,12 @@ func individualEventFactType(t gedcom.EventType) domain.FactType {
 // importedDate returns the DATE value to store for a fact dated value, whose
 // parsed form is parsed. A GEDCOM 7.0 PHRASE beside an exact date becomes the
 // 5.5.1 interpreted date "INT <date> (<phrase>)", which the domain models as
-// domain.DateInt, and a PHRASE beside an empty DATE becomes the 5.5.1 date
-// phrase "(<phrase>)" (#1851); the exporter writes both back as a value and
-// PHRASE at 7.0 (phraseDates). Any other value is stored as written.
+// domain.DateInt; beside any other date it follows the value as
+// "<date> (<phrase>)" (#1978), which the domain reads as that date with the
+// phrase; and beside an empty DATE it becomes the 5.5.1 date phrase
+// "(<phrase>)" (#1851). The exporter writes each back as a value and PHRASE
+// at 7.0 (phraseDates). Any other value, including one the domain can't
+// read, is stored as written.
 func importedDate(value string, parsed *gedcom.Date) string {
 	phrase := parsed.PhraseSubstructure(value)
 	if phrase == "" {
@@ -1969,10 +1972,13 @@ func importedDate(value string, parsed *gedcom.Date) string {
 	if strings.TrimSpace(value) == "" {
 		return "(" + phrase + ")"
 	}
-	if gd := domain.ParseGenDate(value); gd.Qualifier != domain.DateExact || gd.Year == nil {
+	switch gd := domain.ParseGenDate(value); {
+	case gd.Year == nil:
 		return value
+	case gd.Qualifier == domain.DateExact:
+		return "INT " + value + " (" + phrase + ")"
 	}
-	return "INT " + value + " (" + phrase + ")"
+	return value + " (" + phrase + ")"
 }
 
 // bareDeath reports whether event is a DEAT asserting only that the death

@@ -26,7 +26,7 @@ func TestImport_DatePhraseReadsAsInterpretedDate(t *testing.T) {
 		want    string // the person record's death date
 	}{
 		{name: "7.0 date with a phrase", version: "7.0", deat: "2 DATE 1750\n3 PHRASE about seventeen fifty\n", want: "INT 1750 (about seventeen fifty)"},
-		{name: "7.0 qualified date with a phrase", version: "7.0", deat: "2 DATE ABT 1750\n3 PHRASE around then\n", want: "ABT 1750"},
+		{name: "7.0 qualified date with a phrase", version: "7.0", deat: "2 DATE ABT 1750\n3 PHRASE around then\n", want: "ABT 1750 (around then)"},
 		{name: "7.0 date without a phrase", version: "7.0", deat: "2 DATE 1750\n", want: "1750"},
 		{name: "7.0 empty date with a phrase", version: "7.0", deat: "2 DATE\n3 PHRASE unknown\n", want: "(unknown)"},
 		{name: "5.5.1 INT date", version: "5.5.1", deat: "2 DATE INT 1750 (about seventeen fifty)\n", want: "INT 1750 (about seventeen fifty)"},

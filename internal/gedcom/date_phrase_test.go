@@ -68,6 +68,52 @@ func TestRoundTrip_DatePhrase(t *testing.T) {
 	}
 }
 
+// TestRoundTrip_RangeDatePhrase checks that a PHRASE under a range or
+// approximate date (BET/AND, FROM/TO, BEF, AFT) on a person's record birth
+// and death and a family's record marriage is in a 7.0 export under the same
+// date, through two round trips, and that not_kept no longer lists it (#1978).
+func TestRoundTrip_RangeDatePhrase(t *testing.T) {
+	dates := []struct{ value, phrase string }{
+		{"BET 1890 AND 1950", "Est. 1890-1950"}, // the #1978 repro
+		{"FROM 1890 TO 1950", "while he farmed"},
+		{"BEF 1890", "before the census"},
+		{"AFT 1950", "after the war"},
+	}
+	events := []struct{ marker, anchor, event string }{
+		{"@I1@ INDI", "1 NAME John /Example/\n", "BIRT"},
+		{"@I1@ INDI", "1 NAME John /Example/\n", "DEAT"},
+		{"@F1@ FAM", "1 HUSB @I1@\n", "MARR"},
+	}
+	const base = "0 HEAD\n1 GEDC\n2 VERS 7.0\n" +
+		"0 @I1@ INDI\n1 NAME John /Example/\n1 FAMS @F1@\n" +
+		"0 @F1@ FAM\n1 HUSB @I1@\n" +
+		"0 TRLR\n"
+	for _, d := range dates {
+		for _, e := range events {
+			t.Run(e.marker+" "+e.event+" "+d.value, func(t *testing.T) {
+				dated := "1 " + e.event + "\n2 DATE " + d.value + "\n3 PHRASE " + d.phrase + "\n"
+				in := strings.Replace(base, e.anchor, e.anchor+dated, 1)
+				want := "2 DATE " + d.value + "\n3 PHRASE " + d.phrase
+
+				result, first := importAndExport70(t, in)
+				for _, nk := range result.NotKept {
+					if strings.HasSuffix(nk.Path, ".DATE.PHRASE") {
+						t.Errorf("not_kept lists %+v", nk)
+					}
+				}
+				_, second := importAndExport70(t, first)
+				for stage, out := range map[string]string{"first export": first, "second export": second} {
+					block := eventBlock(out, e.marker, "1 "+e.event)
+					if !strings.Contains(strings.Join(block, "\n"), want) {
+						t.Errorf("%s: %s %s = %q, want it to hold %q", stage, e.marker, e.event, block, want)
+					}
+				}
+				validate70(t, first)
+			})
+		}
+	}
+}
+
 // TestExport_DatePhraseAt551 checks that a 5.5.1 export, which has no PHRASE,
 // writes a phrase that dates an empty DATE as the date phrase "(<phrase>)"
 // and one beside a value as an INT date (#1851).

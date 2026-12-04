@@ -751,11 +751,13 @@ func upcasePedigrees(doc *gedcom.Document) {
 	}
 }
 
-// phraseDates writes each interpreted date and date phrase as GEDCOM 7.0
-// does: 7.0 has neither INT nor a parenthesized date value, so "INT 1750
-// (about seventeen fifty)" becomes the DATE value "1750" with the PHRASE
-// "about seventeen fifty" beneath it, and "(unknown)" an empty DATE with the
-// PHRASE "unknown" (#1851). The encoder writes a DATE's PHRASE from its
+// phraseDates writes each date read from a phrase, and each date phrase, as
+// GEDCOM 7.0 does: 7.0 has neither INT nor a parenthesized date value, so
+// "INT 1750 (about seventeen fifty)" becomes the DATE value "1750" with the
+// PHRASE "about seventeen fifty" beneath it, "BET 1890 AND 1950 (Est.
+// 1890-1950)" the DATE value "BET 1890 AND 1950" with the PHRASE "Est.
+// 1890-1950" (#1978), and "(unknown)" an empty DATE with the PHRASE
+// "unknown" (#1851). The encoder writes a DATE's PHRASE from its
 // ParsedDate. Import reads each pair back as the same date (importedDate).
 func phraseDates(doc *gedcom.Document) {
 	for _, rec := range doc.Records {
@@ -779,10 +781,11 @@ func phraseDates(doc *gedcom.Document) {
 	}
 }
 
-// phraseDate rewrites one "INT <date> (<phrase>)" value in place as <date>
-// with parsed carrying <phrase>, and one "(<phrase>)" value as an empty
-// value with parsed carrying <phrase>; any other value, including a blank
-// phrase "()", which as a PHRASE would leave no DATE line, is left alone.
+// phraseDate rewrites one value with a trailing phrase, "INT <date>
+// (<phrase>)" or "<date> (<phrase>)", in place as <date> with parsed carrying
+// <phrase>, and one "(<phrase>)" value as an empty value with parsed carrying
+// <phrase>; any other value, including a blank phrase "()", which as a PHRASE
+// would leave no DATE line, is left alone.
 func phraseDate(date *string, parsed **gedcom.Date) {
 	raw := strings.TrimSpace(*date)
 	if p, err := gedcom.ParseDate(raw); err == nil && p.IsPhrase && strings.TrimSpace(p.Phrase) != "" {
@@ -791,10 +794,13 @@ func phraseDate(date *string, parsed **gedcom.Date) {
 		return
 	}
 	gd := domain.ParseGenDate(raw)
-	if gd.Qualifier != domain.DateInt || !strings.HasPrefix(strings.ToUpper(raw), "INT ") {
+	if gd.InterpretedFrom == "" || gd.Year == nil {
 		return
 	}
-	value, _, _ := strings.Cut(raw[len("INT "):], "(")
+	value, _, _ := strings.Cut(raw, "(")
+	if strings.HasPrefix(strings.ToUpper(value), "INT ") {
+		value = value[len("INT "):]
+	}
 	*date = strings.TrimSpace(value)
 	p, err := gedcom.ParseDate(*date)
 	if err != nil {

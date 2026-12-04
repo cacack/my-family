@@ -8966,8 +8966,10 @@ components:
         interpreted_from:
           type: string
           description: >-
-            Original ambiguous phrase for interpreted (INT) dates, preserved for
-            research transparency (e.g. "about eighteen fifty")
+            Original phrase the date was read from, preserved for research
+            transparency: the phrase of an interpreted (INT) date (e.g. "about
+            eighteen fifty"), or a GEDCOM 7.0 PHRASE kept beside any other date
+            form (e.g. "Est. 1890-1950" on "BET 1890 AND 1950")
           example: "about eighteen fifty"
 
     LivingOverride:

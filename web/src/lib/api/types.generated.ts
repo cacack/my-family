@@ -4672,7 +4672,7 @@ export interface components {
             month2?: number;
             day2?: number;
             /**
-             * @description Original ambiguous phrase for interpreted (INT) dates, preserved for research transparency (e.g. "about eighteen fifty")
+             * @description Original phrase the date was read from, preserved for research transparency: the phrase of an interpreted (INT) date (e.g. "about eighteen fifty"), or a GEDCOM 7.0 PHRASE kept beside any other date form (e.g. "Est. 1890-1950" on "BET 1890 AND 1950")
              * @example about eighteen fifty
              */
             interpreted_from?: string;
