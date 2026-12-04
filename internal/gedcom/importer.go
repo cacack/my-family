@@ -285,7 +285,7 @@ type MediaData struct {
 // MediaOwner is a record that links to an OBJE record, with what its link
 // says about this use of the media (#1584): a title (TITL), the link's inline
 // note text and a crop (CROP). A record linking an OBJE record more than once
-// keeps its first link's.
+// keeps its first link's, and the place of each (#1973).
 type MediaOwner struct {
 	EntityType string // "person", "family" or "source"
 	EntityID   uuid.UUID
@@ -298,8 +298,10 @@ type MediaOwner struct {
 	// crop always has both; WIDTH and HEIGHT are nil when absent (the rest of
 	// the image).
 	CropLeft, CropTop, CropWidth, CropHeight *int
-	// Position is where in the record the link sat (#1753).
-	Position MediaPosition
+	// Position is where in the record the first link sat (#1753), and
+	// MorePositions where the others did, in file order and each once (#1973).
+	Position      MediaPosition
+	MorePositions []MediaPosition
 }
 
 // MediaPosition is where in its owner's record an OBJE link sits (#1753):
@@ -308,11 +310,7 @@ type MediaOwner struct {
 // marriage held on its record, #1319), or under a citation (CitationID). The
 // zero value is a link on the record itself, or under a part of it the import
 // keeps no ID for, such as an association.
-type MediaPosition struct {
-	FactType   domain.FactType
-	FactID     *uuid.UUID
-	CitationID *uuid.UUID
-}
+type MediaPosition = domain.MediaPlace
 
 // mediaPositions maps each OBJE link under an imported event, attribute or
 // citation to its position; extractCitationsFromIndividual,
@@ -1337,7 +1335,7 @@ func keptCitationNotes(rec *gedcom.Record) func(block string) bool {
 
 // keptLinkNotes reports, for a record, whether a NOTE directly under one of
 // its OBJE links, given by its text (noteText), is kept: each call takes one
-// note of the links the import keeps (importedMediaLinks) whose OBJE record,
+// note of the links whose notes the import keeps (itemMediaLinks) whose OBJE record,
 // if they point to one, is in doc, so a second link to the same OBJE record
 // with the same note, or a link to no record, still reports it dropped. Call
 // it once per note line. The typed links don't say where in the record they
@@ -1345,7 +1343,7 @@ func keptCitationNotes(rec *gedcom.Record) func(block string) bool {
 // links share a note the warning may name either one's path.
 func keptLinkNotes(doc *gedcom.Document, rec *gedcom.Record) func(text string) bool {
 	left := map[string]int{}
-	for _, link := range importedMediaLinks(recordMediaLinks(rec)) {
+	for _, link := range itemMediaLinks(recordMediaLinks(rec)) {
 		if link.MediaXRef != "" && doc.GetMediaObject(link.MediaXRef) == nil {
 			continue
 		}
@@ -2850,10 +2848,11 @@ func parseMediaFiles(files []*gedcom.MediaFile) MediaData {
 	mediaData := MediaData{ID: uuid.New()}
 	for i, file := range files {
 		domainFile := domain.MediaFile{
-			Path:      file.FileRef,
-			Format:    file.Form,
-			MediaType: file.MediaType,
-			Title:     file.Title,
+			Path:        file.FileRef,
+			Format:      file.Form,
+			MediaType:   file.MediaType,
+			MediaPhrase: file.MediaPhrase,
+			Title:       file.Title,
 		}
 
 		// Parse translations for this file
@@ -2883,8 +2882,8 @@ func parseMediaFiles(files []*gedcom.MediaFile) MediaData {
 // at record level and under their names, events, attributes, associations and
 // citations. It returns, per OBJE xref, the records that link to it, in file
 // order and each once, and an item for each inline link that names a file,
-// owned by the record that contains it. Each owner carries the position of its
-// link in positions (#1753), so the extractCitationsFrom* and
+// owned by the record that contains it. Each owner carries the position of
+// each of its links in positions (#1753, #1973), so the extractCitationsFrom* and
 // extractNameCitations calls that fill positions must run first.
 func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[string]NoteData, result *ImportResult) (map[string][]MediaOwner, []MediaData) {
 	owners := make(map[string][]MediaOwner)
@@ -2896,10 +2895,16 @@ func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[st
 		recordNotes[media.XRef] = mediaNotePointers(media)
 	}
 	add := func(links []*gedcom.MediaLink, owner MediaOwner, where string) {
+		item := make(map[string]int) // this record's entry in owners, by OBJE xref
 		for _, link := range importedMediaLinks(links) {
 			owner.Position = positions[link]
-			if link.MediaXRef != "" {
-				owners[link.MediaXRef] = append(owners[link.MediaXRef], linkOwner(owner, link, recordNotes[link.MediaXRef], noteTexts, where, result))
+			if xref := link.MediaXRef; xref != "" {
+				if i, ok := item[xref]; ok {
+					owners[xref][i].addPosition(owner.Position)
+					continue
+				}
+				item[xref] = len(owners[xref])
+				owners[xref] = append(owners[xref], linkOwner(owner, link, recordNotes[xref], noteTexts, where, result))
 			} else {
 				inline = append(inline, parseInlineMedia(link, linkOwner(owner, link, nil, noteTexts, where, result), where, result))
 			}
@@ -2917,19 +2922,30 @@ func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[st
 	return owners, inline
 }
 
-// importedMediaLinks returns the links of one record that the import keeps,
-// with their notes: the first pointer link to each OBJE record, and each
-// inline link that names a file (#1479).
+// addPosition adds pos to o's positions, unless o has it already: two links
+// in one place are written back as one.
+func (o *MediaOwner) addPosition(pos MediaPosition) {
+	if !slices.ContainsFunc(append([]MediaPosition{o.Position}, o.MorePositions...), pos.Equal) {
+		o.MorePositions = append(o.MorePositions, pos)
+	}
+}
+
+// importedMediaLinks returns the links of one record that the import keeps:
+// each pointer link, the first to an OBJE record giving its item and the
+// others its places (#1973), and each inline link that names a file (#1479).
 func importedMediaLinks(links []*gedcom.MediaLink) []*gedcom.MediaLink {
+	return slices.DeleteFunc(slices.Clone(links), func(link *gedcom.MediaLink) bool {
+		return link == nil || (link.MediaXRef == "" && !slices.ContainsFunc(link.Files, hasFileRef))
+	})
+}
+
+// itemMediaLinks returns the links of importedMediaLinks whose title, notes
+// and crop an item takes (linkOwner): the first pointer link to each OBJE
+// record, and each inline link.
+func itemMediaLinks(links []*gedcom.MediaLink) []*gedcom.MediaLink {
 	var kept []*gedcom.MediaLink
-	for _, link := range links {
-		switch {
-		case link == nil:
-		case link.MediaXRef != "":
-			if !slices.ContainsFunc(kept, func(k *gedcom.MediaLink) bool { return k.MediaXRef == link.MediaXRef }) {
-				kept = append(kept, link)
-			}
-		case slices.ContainsFunc(link.Files, hasFileRef):
+	for _, link := range importedMediaLinks(links) {
+		if link.MediaXRef == "" || !slices.ContainsFunc(kept, func(k *gedcom.MediaLink) bool { return k.MediaXRef == link.MediaXRef }) {
 			kept = append(kept, link)
 		}
 	}
@@ -3006,6 +3022,8 @@ func linkOwner(owner MediaOwner, link *gedcom.MediaLink, recordNotes []string, n
 	owner.Title = link.Title
 	pointers := slices.DeleteFunc(slices.Clone(link.NoteXRefs), func(ptr string) bool { return slices.Contains(recordNotes, ptr) })
 	owner.NoteText = mediaNotes(where, pointers, link.InlineNotes, noteTexts, result)
+	// TODO(#1976): keep the extension tags under CROP once gedcom-go decodes
+	// them: https://github.com/cacack/gedcom-go/issues/1100
 	if c := link.Crop; c != nil {
 		owner.CropLeft, owner.CropTop = new(c.Left), new(c.Top)
 		if c.Width != 0 {

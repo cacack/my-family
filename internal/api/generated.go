@@ -5271,6 +5271,9 @@ type Media struct {
 	// MimeType Example: image/jpeg
 	MimeType string `json:"mime_type"`
 
+	// MorePlaces Where else on its owner a GEDCOM import found the item's link, in file order, when the owner linked it more than once. Export writes a link at each. Set only by import.
+	MorePlaces *[]MediaPlace `json:"more_places,omitempty"`
+
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool  `json:"private,omitempty"`
 	Title   string `json:"title"`
@@ -5290,6 +5293,9 @@ type MediaFile struct {
 	//
 	// Example: image/jpeg
 	Format *string `json:"format,omitempty"`
+
+	// MediaPhrase Free text that goes with the media type (MEDI's PHRASE), as with MEDI OTHER
+	MediaPhrase *string `json:"media_phrase,omitempty"`
 
 	// MediaType Media type categorization (MEDI tag)
 	//
@@ -5312,6 +5318,15 @@ type MediaList struct {
 
 	// Total Total number of media items
 	Total int `json:"total"`
+}
+
+// MediaPlace A place on its owner where a GEDCOM media link sat: under an event or attribute (fact_type and fact_id), under a citation (citation_id), or, with none set, on the owner's record.
+type MediaPlace struct {
+	CitationId *openapi_types.UUID `json:"citation_id,omitempty"`
+	FactId     *openapi_types.UUID `json:"fact_id,omitempty"`
+
+	// FactType The fact a citation, analysis, conflict or proof summary is about
+	FactType *FactType `json:"fact_type,omitempty"`
 }
 
 // MediaTranslation Alternate version of a file (GEDCOM 7.0 FILE-TRAN structure)

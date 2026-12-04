@@ -24,6 +24,7 @@ type MediaFile struct {
 	Path         string             `json:"path"`                   // File path or URL (FILE)
 	Format       string             `json:"format,omitempty"`       // MIME type (FORM) - e.g., "image/jpeg"
 	MediaType    string             `json:"media_type,omitempty"`   // Type categorization (MEDI) - e.g., "PHOTO", "VIDEO"
+	MediaPhrase  string             `json:"media_phrase,omitempty"` // MEDI's PHRASE, the free text that goes with MEDI OTHER (GEDCOM 7.0, #1976)
 	Title        string             `json:"title,omitempty"`        // Title for this specific file (TITL)
 	Translations []MediaTranslation `json:"translations,omitempty"` // GEDCOM 7.0 FILE-TRAN translations
 }
@@ -58,14 +59,79 @@ type Media struct {
 	// a citation names its fact (the owner's ID for the birth, death or
 	// marriage held on its record, #1319), or under a citation (CitationID).
 	// All empty for a link on the owner's record itself.
-	FactType   FactType   `json:"fact_type,omitempty"`
-	FactID     *uuid.UUID `json:"fact_id,omitempty"`
-	CitationID *uuid.UUID `json:"citation_id,omitempty"`
-	Version    int64      `json:"version"` // Optimistic locking version
+	// These are the item's first place; MorePlaces holds the others, in file
+	// order, where its owner linked it more than once (#1973).
+	FactType   FactType     `json:"fact_type,omitempty"`
+	FactID     *uuid.UUID   `json:"fact_id,omitempty"`
+	CitationID *uuid.UUID   `json:"citation_id,omitempty"`
+	MorePlaces []MediaPlace `json:"more_places,omitempty"`
+	Version    int64        `json:"version"` // Optimistic locking version
 	// GEDCOM 7.0 enhanced fields
 	Files        []MediaFile `json:"files,omitempty"`        // Multiple file references (GEDCOM 7.0)
 	Format       string      `json:"format,omitempty"`       // Primary format/MIME type (FORM)
 	Translations []string    `json:"translations,omitempty"` // Translated titles (GEDCOM 7.0)
+}
+
+// MediaPlace is one place on its owner where a GEDCOM import found a media
+// item's link (#1753, #1973): under an event or attribute (FactType and
+// FactID), under a citation (CitationID), or, all empty, on the owner's
+// record itself.
+type MediaPlace struct {
+	FactType   FactType   `json:"fact_type,omitempty"`
+	FactID     *uuid.UUID `json:"fact_id,omitempty"`
+	CitationID *uuid.UUID `json:"citation_id,omitempty"`
+}
+
+// Equal reports whether p and q are the same place.
+func (p MediaPlace) Equal(q MediaPlace) bool {
+	return p.FactType == q.FactType && equalUUIDPtr(p.FactID, q.FactID) && equalUUIDPtr(p.CitationID, q.CitationID)
+}
+
+func equalUUIDPtr(a, b *uuid.UUID) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+}
+
+// MediaPlaces returns every place of an item: first, then more.
+func MediaPlaces(first MediaPlace, more []MediaPlace) []MediaPlace {
+	return append([]MediaPlace{first}, more...)
+}
+
+// Places returns every place of m (MediaPlaces).
+func (m *Media) Places() []MediaPlace {
+	return MediaPlaces(MediaPlace{FactType: m.FactType, FactID: m.FactID, CitationID: m.CitationID}, m.MorePlaces)
+}
+
+// validate reports what is wrong with p: a link sits under one event or one
+// citation, never both.
+func (p MediaPlace) validate() []error {
+	var errs []error
+	if (p.FactID == nil) != (p.FactType == "") {
+		errs = append(errs, MediaValidationError{Field: "fact_id", Message: "fact_type and fact_id must be set together"})
+	}
+	if p.FactID != nil && p.CitationID != nil {
+		errs = append(errs, MediaValidationError{Field: "citation_id", Message: "cannot be set with fact_id"})
+	}
+	return errs
+}
+
+// MarshalPlacesToJSON serializes places to JSON for database storage.
+func MarshalPlacesToJSON(places []MediaPlace) ([]byte, error) {
+	if len(places) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(places)
+}
+
+// UnmarshalPlacesFromJSON deserializes JSON to places.
+func UnmarshalPlacesFromJSON(data []byte) ([]MediaPlace, error) {
+	if len(data) == 0 {
+		return nil, nil
+	}
+	var places []MediaPlace
+	if err := json.Unmarshal(data, &places); err != nil {
+		return nil, fmt.Errorf("unmarshal media places: %w", err)
+	}
+	return places, nil
 }
 
 // MediaValidationError represents a validation error for a Media.
@@ -109,12 +175,8 @@ func (m *Media) Validate() error {
 		errs = append(errs, MediaValidationError{Field: "entity_id", Message: "cannot be empty"})
 	}
 
-	// A link sits under one event or one citation, never both
-	if (m.FactID == nil) != (m.FactType == "") {
-		errs = append(errs, MediaValidationError{Field: "fact_id", Message: "fact_type and fact_id must be set together"})
-	}
-	if m.FactID != nil && m.CitationID != nil {
-		errs = append(errs, MediaValidationError{Field: "citation_id", Message: "cannot be set with fact_id"})
+	for _, place := range m.Places() {
+		errs = append(errs, place.validate()...)
 	}
 
 	// MediaType validation

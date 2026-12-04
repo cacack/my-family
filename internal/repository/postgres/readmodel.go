@@ -1080,6 +1080,8 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN IF NOT EXISTS fact_type TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN IF NOT EXISTS fact_id UUID`)
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN IF NOT EXISTS citation_id UUID`)
+	// An item's other places (issue #1973)
+	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN IF NOT EXISTS more_places JSONB`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS living_override TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS death_evidence BOOLEAN NOT NULL DEFAULT FALSE`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS living_ref_date DATE`)
@@ -4418,14 +4420,14 @@ const (
 	mediaSelectCols = `id, entity_type, entity_id, title, description, mime_type, media_type,
 		filename, file_size, crop_left, crop_top, crop_width, crop_height,
 		gedcom_xref, version, created_at, updated_at, files, format, translations, restriction, group_id,
-		fact_type, fact_id, citation_id`
+		fact_type, fact_id, citation_id, more_places`
 
 	// mediaWinnerCols is mediaSelectCols qualified by the w alias the byte reads
 	// join the winning row under.
 	mediaWinnerCols = `w.id, w.entity_type, w.entity_id, w.title, w.description, w.mime_type, w.media_type,
 		w.filename, w.file_size, w.crop_left, w.crop_top, w.crop_width, w.crop_height,
 		w.gedcom_xref, w.version, w.created_at, w.updated_at, w.files, w.format, w.translations, w.restriction, w.group_id,
-		w.fact_type, w.fact_id, w.citation_id`
+		w.fact_type, w.fact_id, w.citation_id, w.more_places`
 
 	// mediaWinnerJoin resolves the winning row of one media id WITHOUT reading
 	// its bytes (o picks the row by (id, branch_id) alone), joins it back as w,
@@ -4639,6 +4641,10 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 	if err != nil {
 		return fmt.Errorf("marshal translations: %w", err)
 	}
+	placesJSON, err := domain.MarshalPlacesToJSON(media.MorePlaces)
+	if err != nil {
+		return fmt.Errorf("marshal more places: %w", err)
+	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -4666,13 +4672,13 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 						  crop_left, crop_top, crop_width, crop_height,
 						  gedcom_xref, version, created_at, updated_at,
 						  files, format, translations, restriction, group_id,
-						  fact_type, fact_id, citation_id, deleted)
+						  fact_type, fact_id, citation_id, more_places, deleted)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
 			CASE WHEN $2::uuid <> $23::uuid AND EXISTS (SELECT 1 FROM media WHERE id = $1 AND branch_id = $23::uuid)
 				THEN NULL ELSE $11::bytea END,
 			CASE WHEN $2::uuid <> $23::uuid AND EXISTS (SELECT 1 FROM media WHERE id = $1 AND branch_id = $23::uuid)
 				THEN NULL ELSE $12::bytea END,
-			$13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $24, $25, $26, $27, $28, $29, FALSE)
+			$13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $24, $25, $26, $27, $28, $29, $30, FALSE)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			entity_type = EXCLUDED.entity_type,
 			entity_id = EXCLUDED.entity_id,
@@ -4699,6 +4705,7 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 			fact_type = EXCLUDED.fact_type,
 			fact_id = EXCLUDED.fact_id,
 			citation_id = EXCLUDED.citation_id,
+			more_places = EXCLUDED.more_places,
 			deleted = FALSE
 	`, media.ID, branchID.UUID(), media.EntityType, media.EntityID, media.Title,
 		nullableString(media.Description), media.MimeType, string(media.MediaType),
@@ -4708,7 +4715,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 		nullableString(media.GedcomXref), media.Version, media.CreatedAt, media.UpdatedAt,
 		nullableBytes(filesJSON), nullableString(media.Format), domain.MainBranchID.UUID(), nullableBytes(translationsJSON),
 		nullableString(string(media.Restriction)), nullableUUID(media.GroupID),
-		nullableString(string(media.FactType)), nullableUUID(media.FactID), nullableUUID(media.CitationID))
+		nullableString(string(media.FactType)), nullableUUID(media.FactID), nullableUUID(media.CitationID),
+		nullableBytes(placesJSON))
 	if err != nil {
 		return fmt.Errorf("save media: %w", err)
 	}
@@ -4872,6 +4880,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		cropLeft, cropTop           sql.NullInt64
 		cropWidth, cropHeight       sql.NullInt64
 		filesJSON, translationsJSON []byte
+		placesJSON                  []byte
 		format, restriction         sql.NullString
 		groupID, factID, citationID uuid.NullUUID
 		factType                    sql.NullString
@@ -4882,7 +4891,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		&cropLeft, &cropTop, &cropWidth, &cropHeight,
 		&gedcomXref, &m.Version, &m.CreatedAt, &m.UpdatedAt,
 		&filesJSON, &format, &translationsJSON, &restriction, &groupID,
-		&factType, &factID, &citationID}
+		&factType, &factID, &citationID, &placesJSON}
 	if withData {
 		dest = append(dest, &m.FileData, &m.ThumbnailData)
 	} else {
@@ -4906,6 +4915,9 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 	}
 	if m.Translations, err = domain.UnmarshalTranslationsFromJSON(translationsJSON); err != nil {
 		return nil, fmt.Errorf("unmarshal translations: %w", err)
+	}
+	if m.MorePlaces, err = domain.UnmarshalPlacesFromJSON(placesJSON); err != nil {
+		return nil, err
 	}
 
 	m.MediaType = domain.MediaType(mediaType)

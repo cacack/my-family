@@ -58,6 +58,26 @@ func TestMedia_Validate(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name: "valid more places",
+			media: &Media{ID: uuid.New(), Title: "T", EntityType: "person", EntityID: entityID,
+				MorePlaces: []MediaPlace{{FactType: FactPersonBirth, FactID: &entityID}, {CitationID: &entityID}}},
+			wantErr: false,
+		},
+		{
+			name: "more place with fact id but no fact type",
+			media: &Media{ID: uuid.New(), Title: "T", EntityType: "person", EntityID: entityID,
+				MorePlaces: []MediaPlace{{FactID: &entityID}}},
+			wantErr: true,
+			errMsg:  "fact_type and fact_id must be set together",
+		},
+		{
+			name: "more place under an event and a citation",
+			media: &Media{ID: uuid.New(), Title: "T", EntityType: "person", EntityID: entityID,
+				MorePlaces: []MediaPlace{{FactType: FactPersonBirth, FactID: &entityID, CitationID: &entityID}}},
+			wantErr: true,
+			errMsg:  "cannot be set with fact_id",
+		},
+		{
 			name:    "valid media under a citation",
 			media:   &Media{ID: uuid.New(), Title: "T", EntityType: "person", EntityID: entityID, CitationID: &entityID},
 			wantErr: false,
@@ -545,5 +565,28 @@ func TestMediaWithGedcom7Fields(t *testing.T) {
 	}
 	if len(m.Translations) != 2 {
 		t.Errorf("Translations count = %d, want 2", len(m.Translations))
+	}
+}
+
+func TestMediaPlacesJSON(t *testing.T) {
+	if data, err := MarshalPlacesToJSON(nil); data != nil || err != nil {
+		t.Errorf("MarshalPlacesToJSON(nil) = %s, %v; want nil", data, err)
+	}
+	if places, err := UnmarshalPlacesFromJSON(nil); places != nil || err != nil {
+		t.Errorf("UnmarshalPlacesFromJSON(nil) = %+v, %v; want nil", places, err)
+	}
+	if _, err := UnmarshalPlacesFromJSON([]byte("{")); err == nil {
+		t.Error("UnmarshalPlacesFromJSON(invalid) returned no error")
+	}
+
+	id := uuid.New()
+	places := []MediaPlace{{FactType: FactPersonBirth, FactID: &id}, {CitationID: &id}}
+	data, err := MarshalPlacesToJSON(places)
+	if err != nil {
+		t.Fatalf("MarshalPlacesToJSON: %v", err)
+	}
+	got, err := UnmarshalPlacesFromJSON(data)
+	if err != nil || len(got) != 2 || !got[0].Equal(places[0]) || !got[1].Equal(places[1]) || got[0].Equal(got[1]) {
+		t.Errorf("round trip = %+v, %v; want %+v", got, err, places)
 	}
 }

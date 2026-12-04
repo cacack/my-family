@@ -5607,6 +5607,16 @@ export interface components {
             format?: string;
             /** @description Translated titles (GEDCOM 7.0 support) */
             translations?: string[];
+            /** @description Where else on its owner a GEDCOM import found the item's link, in file order, when the owner linked it more than once. Export writes a link at each. Set only by import. */
+            readonly more_places?: components["schemas"]["MediaPlace"][];
+        };
+        /** @description A place on its owner where a GEDCOM media link sat: under an event or attribute (fact_type and fact_id), under a citation (citation_id), or, with none set, on the owner's record. */
+        MediaPlace: {
+            fact_type?: components["schemas"]["FactType"];
+            /** Format: uuid */
+            fact_id?: string;
+            /** Format: uuid */
+            citation_id?: string;
         };
         /** @description A single file reference within a media object (GEDCOM 7.0 FILE structure) */
         MediaFile: {
@@ -5622,6 +5632,8 @@ export interface components {
              * @example PHOTO
              */
             media_type?: string;
+            /** @description Free text that goes with the media type (MEDI's PHRASE), as with MEDI OTHER */
+            media_phrase?: string;
             /** @description Title for this specific file */
             title?: string;
             /** @description Alternate versions (transcripts, thumbnails, different formats) */

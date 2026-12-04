@@ -308,35 +308,41 @@ type CitationReadModel struct {
 
 // MediaReadModel represents a media file in the read model.
 type MediaReadModel struct {
-	ID            uuid.UUID          `json:"id"`
-	EntityType    string             `json:"entity_type"`
-	EntityID      uuid.UUID          `json:"entity_id"`
-	Title         string             `json:"title"`
-	Description   string             `json:"description,omitempty"`
-	MimeType      string             `json:"mime_type"`
-	MediaType     domain.MediaType   `json:"media_type"`
-	Filename      string             `json:"filename"`
-	FileSize      int64              `json:"file_size"`
-	FileData      []byte             `json:"-"`             // Excluded from JSON by default
-	ThumbnailData []byte             `json:"-"`             // Excluded from JSON by default
-	HasThumbnail  bool               `json:"has_thumbnail"` // Derived on every read without loading bytes (#903); not stored, so SaveMedia ignores it
-	CropLeft      *int               `json:"crop_left,omitempty"`
-	CropTop       *int               `json:"crop_top,omitempty"`
-	CropWidth     *int               `json:"crop_width,omitempty"`
-	CropHeight    *int               `json:"crop_height,omitempty"`
-	GedcomXref    string             `json:"gedcom_xref,omitempty"`
-	Restriction   domain.Restriction `json:"restriction,omitempty"` // GEDCOM RESN (ADR-008 §2)
-	GroupID       *uuid.UUID         `json:"group_id,omitempty"`    // shared by the copies of one imported OBJE record (MediaCreated.GroupID)
-	FactType      domain.FactType    `json:"fact_type,omitempty"`   // with FactID, the event or attribute the GEDCOM link sat under (domain.Media.FactType, #1753)
-	FactID        *uuid.UUID         `json:"fact_id,omitempty"`
-	CitationID    *uuid.UUID         `json:"citation_id,omitempty"` // the citation the GEDCOM link sat under (#1753)
-	Version       int64              `json:"version"`
-	CreatedAt     time.Time          `json:"created_at"`
-	UpdatedAt     time.Time          `json:"updated_at"`
+	ID            uuid.UUID           `json:"id"`
+	EntityType    string              `json:"entity_type"`
+	EntityID      uuid.UUID           `json:"entity_id"`
+	Title         string              `json:"title"`
+	Description   string              `json:"description,omitempty"`
+	MimeType      string              `json:"mime_type"`
+	MediaType     domain.MediaType    `json:"media_type"`
+	Filename      string              `json:"filename"`
+	FileSize      int64               `json:"file_size"`
+	FileData      []byte              `json:"-"`             // Excluded from JSON by default
+	ThumbnailData []byte              `json:"-"`             // Excluded from JSON by default
+	HasThumbnail  bool                `json:"has_thumbnail"` // Derived on every read without loading bytes (#903); not stored, so SaveMedia ignores it
+	CropLeft      *int                `json:"crop_left,omitempty"`
+	CropTop       *int                `json:"crop_top,omitempty"`
+	CropWidth     *int                `json:"crop_width,omitempty"`
+	CropHeight    *int                `json:"crop_height,omitempty"`
+	GedcomXref    string              `json:"gedcom_xref,omitempty"`
+	Restriction   domain.Restriction  `json:"restriction,omitempty"` // GEDCOM RESN (ADR-008 §2)
+	GroupID       *uuid.UUID          `json:"group_id,omitempty"`    // shared by the copies of one imported OBJE record (MediaCreated.GroupID)
+	FactType      domain.FactType     `json:"fact_type,omitempty"`   // with FactID, the event or attribute the GEDCOM link sat under (domain.Media.FactType, #1753)
+	FactID        *uuid.UUID          `json:"fact_id,omitempty"`
+	CitationID    *uuid.UUID          `json:"citation_id,omitempty"` // the citation the GEDCOM link sat under (#1753)
+	MorePlaces    []domain.MediaPlace `json:"more_places,omitempty"` // the item's other places (domain.Media.MorePlaces, #1973)
+	Version       int64               `json:"version"`
+	CreatedAt     time.Time           `json:"created_at"`
+	UpdatedAt     time.Time           `json:"updated_at"`
 	// GEDCOM 7.0 enhanced fields
 	Files        []domain.MediaFile `json:"files,omitempty"`        // Multiple file references (GEDCOM 7.0)
 	Format       string             `json:"format,omitempty"`       // Primary format/MIME type (FORM)
 	Translations []string           `json:"translations,omitempty"` // Translated titles (GEDCOM 7.0)
+}
+
+// Places returns every place of m: its first, then MorePlaces.
+func (m MediaReadModel) Places() []domain.MediaPlace {
+	return domain.MediaPlaces(domain.MediaPlace{FactType: m.FactType, FactID: m.FactID, CitationID: m.CitationID}, m.MorePlaces)
 }
 
 // EventReadModel represents a life event in the read model.

@@ -1894,6 +1894,7 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 
 	key := branchKey{branchID, media.ID}
 	row := &mediaRow{m: *media}
+	row.m.MorePlaces = slices.Clone(media.MorePlaces) // not shared with the caller's copy
 	_, hasMain := s.media[branchKey{domain.MainBranchID, media.ID}]
 	prev, hasOwn := s.media[key]
 	// A byte-less branch save of an id with no row anywhere is a metadata edit

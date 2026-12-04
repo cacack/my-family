@@ -644,6 +644,8 @@ type MediaCreated struct {
 	FactType   FactType   `json:"fact_type,omitempty"`
 	FactID     *uuid.UUID `json:"fact_id,omitempty"`
 	CitationID *uuid.UUID `json:"citation_id,omitempty"`
+	// MorePlaces are the item's other places (Media.MorePlaces, #1973).
+	MorePlaces []MediaPlace `json:"more_places,omitempty"`
 }
 
 func (e MediaCreated) EventType() string      { return "MediaCreated" }
@@ -672,6 +674,7 @@ func NewMediaCreated(m *Media) MediaCreated {
 		FactType:      m.FactType,
 		FactID:        m.FactID,
 		CitationID:    m.CitationID,
+		MorePlaces:    m.MorePlaces,
 		Files:         m.Files,
 		Format:        m.Format,
 		Translations:  m.Translations,

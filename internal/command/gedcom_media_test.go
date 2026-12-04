@@ -80,6 +80,9 @@ func TestImportGedcom_MediaOneItemPerOwner(t *testing.T) {
 			len(m.Files) != 1 || m.Files[0].Path != "photos/wedding.jpg" || !m.Restriction.IsPrivate() {
 			t.Errorf("%s media = %+v, want the private Wedding photo of @M1@", owner.entityType, m)
 		}
+		if len(m.MorePlaces) != 0 {
+			t.Errorf("%s media places = %+v, want only its record (two links there are one place)", owner.entityType, m.MorePlaces)
+		}
 	}
 }
 
@@ -241,6 +244,15 @@ func TestImportGedcom_MediaBelowRecordLevelAndInline(t *testing.T) {
 	} {
 		if got := at(tc.item); got.factType != tc.want.factType || !equalID(got.factID, tc.want.factID) || !equalID(got.citationID, tc.want.citationID) {
 			t.Errorf("%s position = %+v, want %+v", tc.title, got, tc.want)
+		}
+	}
+	// Portrait's second link, under the birth, is its other place (#1973).
+	if more := person["Portrait"].MorePlaces; len(more) != 1 || more[0].FactType != domain.FactPersonBirth || !equalID(more[0].FactID, &personID) || more[0].CitationID != nil {
+		t.Errorf("Portrait more places = %+v, want the birth", more)
+	}
+	for title, m := range person {
+		if title != "Portrait" && len(m.MorePlaces) != 0 {
+			t.Errorf("%s more places = %+v, want none", title, m.MorePlaces)
 		}
 	}
 }

@@ -10674,6 +10674,31 @@ components:
           description: Translated titles (GEDCOM 7.0 support)
           items:
             type: string
+        more_places:
+          type: array
+          readOnly: true
+          description: >-
+            Where else on its owner a GEDCOM import found the item's link, in
+            file order, when the owner linked it more than once. Export writes
+            a link at each. Set only by import.
+          items:
+            $ref: '#/components/schemas/MediaPlace'
+
+    MediaPlace:
+      type: object
+      description: >-
+        A place on its owner where a GEDCOM media link sat: under an event or
+        attribute (fact_type and fact_id), under a citation (citation_id), or,
+        with none set, on the owner's record.
+      properties:
+        fact_type:
+          $ref: '#/components/schemas/FactType'
+        fact_id:
+          type: string
+          format: uuid
+        citation_id:
+          type: string
+          format: uuid
 
     MediaFile:
       type: object
@@ -10690,6 +10715,9 @@ components:
           type: string
           description: Media type categorization (MEDI tag)
           example: "PHOTO"
+        media_phrase:
+          type: string
+          description: Free text that goes with the media type (MEDI's PHRASE), as with MEDI OTHER
         title:
           type: string
           description: Title for this specific file

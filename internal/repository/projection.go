@@ -1369,6 +1369,7 @@ func (p *Projector) projectMediaCreated(ctx context.Context, e domain.MediaCreat
 		FactType:      e.FactType,
 		FactID:        e.FactID,
 		CitationID:    e.CitationID,
+		MorePlaces:    e.MorePlaces,
 		Version:       version,
 		CreatedAt:     e.OccurredAt(),
 		UpdatedAt:     e.OccurredAt(),
@@ -2551,6 +2552,12 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 	for _, media := range mediaList {
 		media.EntityID = e.SurvivorID
 		media.FactID = mergedOwnFact(media.FactID, e)
+		var more []domain.MediaPlace // a new slice: the store may share the old one
+		for _, place := range media.MorePlaces {
+			place.FactID = mergedOwnFact(place.FactID, e)
+			more = append(more, place)
+		}
+		media.MorePlaces = more
 		media.UpdatedAt = e.OccurredAt()
 		if err := p.readStore.SaveMedia(ctx, branchID, &media); err != nil {
 			return fmt.Errorf("migrate media %s for merged person %s: %w", media.ID, e.MergedID, err)

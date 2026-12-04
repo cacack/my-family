@@ -5775,6 +5775,17 @@ func convertMediaReadModelToGenerated(m repository.MediaReadModel) Media {
 		translations := m.Translations
 		resp.Translations = &translations
 	}
+	if len(m.MorePlaces) > 0 {
+		places := make([]MediaPlace, len(m.MorePlaces))
+		for i, p := range m.MorePlaces {
+			places[i] = MediaPlace{FactId: p.FactID, CitationId: p.CitationID}
+			if p.FactType != "" {
+				ft := FactType(p.FactType)
+				places[i].FactType = &ft
+			}
+		}
+		resp.MorePlaces = &places
+	}
 
 	return resp
 }
@@ -5785,10 +5796,11 @@ func convertMediaFilesToGenerated(files []domain.MediaFile) []MediaFile {
 	out := make([]MediaFile, len(files))
 	for i, f := range files {
 		out[i] = MediaFile{
-			Path:      strPtr(f.Path),
-			Format:    strPtr(f.Format),
-			MediaType: strPtr(f.MediaType),
-			Title:     strPtr(f.Title),
+			Path:        strPtr(f.Path),
+			Format:      strPtr(f.Format),
+			MediaType:   strPtr(f.MediaType),
+			MediaPhrase: strPtr(f.MediaPhrase),
+			Title:       strPtr(f.Title),
 		}
 		if len(f.Translations) > 0 {
 			translations := make([]MediaTranslation, len(f.Translations))

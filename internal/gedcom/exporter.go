@@ -295,18 +295,23 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// group, and the ones that would still write the same record are written
 	// as that one record linked from each owner, so a re-import keeps them a
 	// group (#1478). An owner holding two such items, as a person merge can
-	// leave, links that record once (#1507). An item's crop is written on its
-	// owner's link, which makes the export GEDCOM 7.0, and so are the title
-	// and notes that set it apart from the other items of its record
-	// (shareMediaText), as an import gives each item its link's (#1584).
-	// The link of an item imported from under an event, attribute or citation
-	// is written there again (placedMedia, #1753).
+	// leave, links that record once in each place (#1507). An item's crop is
+	// written on its owner's first link, which makes the export GEDCOM 7.0,
+	// and so are the title and notes that set it apart from the other items
+	// of its record (shareMediaText), as an import gives each item its first
+	// link's (#1584). An item is linked in each of its places: on its owner's
+	// record, or under the event, attribute or citation an import found the
+	// link under (placedMedia, #1753, #1973).
 	media, err := ownedMedia(ctx, exp.readStore, persons, families, sources)
 	if err != nil {
 		return nil, err
 	}
 	mediaLinks := make(map[uuid.UUID][]*gedcom.MediaLink)
-	linkedRecords := make(map[uuid.UUID][]string)
+	type recordSlot struct {
+		xref string
+		slot mediaSlot
+	}
+	linked := make(map[recordSlot]bool)
 	placed := newPlacedMedia()
 	mediaRecords := make([]*gedcom.Record, 0, len(media))
 	groupRecords := make(map[uuid.UUID][]*gedcom.Record)
@@ -325,13 +330,23 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 				groupRecords[*m.GroupID] = append(groupRecords[*m.GroupID], rec)
 			}
 		}
-		if !slices.Contains(linkedRecords[m.EntityID], rec.XRef) {
-			linkedRecords[m.EntityID] = append(linkedRecords[m.EntityID], rec.XRef)
-			link := &gedcom.MediaLink{MediaXRef: rec.XRef, Crop: mediaCrop(m)}
-			if !placed.add(m, link) {
+		for i, place := range m.Places() {
+			slot, below := placeSlot(m.EntityID, place)
+			key := recordSlot{rec.XRef, slot}
+			if linked[key] {
+				continue
+			}
+			linked[key] = true
+			link := &gedcom.MediaLink{MediaXRef: rec.XRef}
+			if i == 0 {
+				link.Crop = mediaCrop(m)
+				recordItems[rec] = append(recordItems[rec], linkedMedia{m, link})
+			}
+			if below {
+				placed.add(slot, link)
+			} else {
 				mediaLinks[m.EntityID] = append(mediaLinks[m.EntityID], link)
 			}
-			recordItems[rec] = append(recordItems[rec], linkedMedia{m, link})
 		}
 	}
 	for _, rec := range mediaRecords {
@@ -355,7 +370,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		s.RepositoryName = repoPointers.remap(s.RepositoryName, noteJoin)
 		src := toGedcomSource(s, repoIDToXref, repoNameToXref)
 		src.ExternalIDs = externalIDs.sources[s.ID]
-		src.Media = append(mediaLinks[s.ID], placed.leftover(s.ID)...)
+		src.Media = placed.withLeftover(mediaLinks[s.ID], s.ID)
 		doc.Records = append(doc.Records, &gedcom.Record{
 			XRef:   xref,
 			Type:   gedcom.RecordTypeSource,
@@ -427,7 +442,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		indi.ChildInFamilies = childLinks[p.ID]
 		indi.SpouseInFamilies = spouseFamilies[p.ID]
 		// After toGedcomIndividual, which takes the links it writes in place.
-		indi.Media = append(mediaLinks[p.ID], placed.leftover(p.ID)...)
+		indi.Media = placed.withLeftover(mediaLinks[p.ID], p.ID)
 		citations := individualCitations(indi)
 		notePointers.remapCitations(citations, "INDI "+xref)
 		result.CitationsExported += len(citations)
@@ -470,7 +485,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		fam.RefNumbers, fam.UIDs = toGedcomRefNumbers(f.ReferenceNumbers), f.UIDs
 		fam.Tags = extensionTags(f.GedcomExtensions, "") // written after the typed fields (#1858)
 		// After toGedcomFamily, which takes the links it writes in place.
-		fam.Media = append(mediaLinks[f.ID], placed.leftover(f.ID)...)
+		fam.Media = placed.withLeftover(mediaLinks[f.ID], f.ID)
 		citations := familyCitations(fam)
 		notePointers.remapCitations(citations, "FAM "+xref)
 		result.CitationsExported += len(citations)
@@ -1220,23 +1235,25 @@ func newPlacedMedia() *placedMedia {
 	return &placedMedia{links: make(map[mediaSlot][]*gedcom.MediaLink), slots: make(map[uuid.UUID][]mediaSlot)}
 }
 
-// add places link at m's position, reporting false when m has none, as for
-// an item linked from its owner's record.
-func (p *placedMedia) add(m repository.MediaReadModel, link *gedcom.MediaLink) bool {
-	var slot mediaSlot
+// placeSlot is the slot of place on owner; below reports that it is under an
+// event, attribute or citation rather than on the owner's record.
+func placeSlot(owner uuid.UUID, place domain.MediaPlace) (slot mediaSlot, below bool) {
 	switch {
-	case m.CitationID != nil:
-		slot = mediaSlot{ownerID: m.EntityID, citationID: *m.CitationID}
-	case m.FactID != nil:
-		slot = factSlot(m.EntityID, m.FactType, *m.FactID)
+	case place.CitationID != nil:
+		return mediaSlot{ownerID: owner, citationID: *place.CitationID}, true
+	case place.FactID != nil:
+		return factSlot(owner, place.FactType, *place.FactID), true
 	default:
-		return false
+		return mediaSlot{ownerID: owner}, false
 	}
+}
+
+// add places link in slot, which is below its owner's record (placeSlot).
+func (p *placedMedia) add(slot mediaSlot, link *gedcom.MediaLink) {
 	if _, ok := p.links[slot]; !ok {
-		p.slots[m.EntityID] = append(p.slots[m.EntityID], slot)
+		p.slots[slot.ownerID] = append(p.slots[slot.ownerID], slot)
 	}
 	p.links[slot] = append(p.links[slot], link)
-	return true
 }
 
 // has reports whether links are placed in slot.
@@ -1261,6 +1278,19 @@ func (p *placedMedia) leftover(owner uuid.UUID) []*gedcom.MediaLink {
 		links = append(links, p.take(slot)...)
 	}
 	delete(p.slots, owner)
+	return links
+}
+
+// withLeftover returns owner's record-level links followed by its leftover
+// placed links (leftover), less those to a record the owner already links at
+// record level: an item placed there and under a deleted event is linked
+// there once (#1973).
+func (p *placedMedia) withLeftover(links []*gedcom.MediaLink, owner uuid.UUID) []*gedcom.MediaLink {
+	for _, link := range p.leftover(owner) {
+		if !slices.ContainsFunc(links, func(l *gedcom.MediaLink) bool { return l.MediaXRef == link.MediaXRef }) {
+			links = append(links, link)
+		}
+	}
 	return links
 }
 
@@ -1319,7 +1349,7 @@ var gedcomMediaTypes = map[domain.MediaType]string{
 func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	obj := &gedcom.MediaObject{Tags: extensionRestrictionTags(m.Restriction)}
 	for _, f := range m.Files {
-		file := &gedcom.MediaFile{FileRef: f.Path, Form: mediaForm(f.Path, f.Format), MediaType: f.MediaType, Title: f.Title}
+		file := &gedcom.MediaFile{FileRef: f.Path, Form: mediaForm(f.Path, f.Format), MediaType: f.MediaType, MediaPhrase: f.MediaPhrase, Title: f.Title}
 		for _, t := range f.Translations {
 			file.Translations = append(file.Translations, &gedcom.MediaTranslation{FileRef: t.Path, Form: mediaForm(t.Path, t.Format)})
 		}
