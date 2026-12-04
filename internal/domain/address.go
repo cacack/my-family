@@ -88,7 +88,8 @@ func (a *Address) IsEmpty() bool {
 		a.Website == ""
 }
 
-// StreetAddress returns a combined string of the address lines.
+// StreetAddress returns the address lines joined with newlines, so
+// Repository.GetAddress can split them back into lines.
 func (a *Address) StreetAddress() string {
 	if a == nil {
 		return ""
@@ -105,5 +106,5 @@ func (a *Address) StreetAddress() string {
 		lines = append(lines, a.Line3)
 	}
 
-	return strings.Join(lines, ", ")
+	return strings.Join(lines, "\n")
 }

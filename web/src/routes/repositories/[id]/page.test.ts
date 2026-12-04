@@ -87,6 +87,40 @@ describe('Repository detail page', () => {
 		const body = vi.mocked(apiModule.api.updateRepository).mock.calls[0][1];
 		expect(body).toMatchObject({ notes: '', gedcom_xref: '', address: null });
 	});
+
+	it('shows and saves a three-line address, one line each (#1980)', async () => {
+		const address = { line1: '1 Archive Road', line2: 'Floor 2', line3: 'Example City' };
+		vi.mocked(apiModule.api.getRepository).mockResolvedValue({
+			id: 'repo-1',
+			name: 'Example Archive',
+			address,
+			version: 1
+		} as apiModule.RepositoryDetail);
+		vi.mocked(apiModule.api.updateRepository).mockResolvedValue({
+			id: 'repo-1',
+			name: 'Example Archive',
+			address,
+			version: 2
+		} as apiModule.Repository);
+		render(RepositoryPage);
+
+		for (const [label, value] of [
+			['Line 1', '1 Archive Road'],
+			['Line 2', 'Floor 2'],
+			['Line 3', 'Example City']
+		]) {
+			const term = await screen.findByText(label);
+			expect(term.nextElementSibling?.textContent?.trim()).toBe(value);
+		}
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+		expect((screen.getByLabelText('Address Line 3') as HTMLInputElement).value).toBe('Example City');
+		await fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+		await waitFor(() => expect(apiModule.api.updateRepository).toHaveBeenCalled());
+		const body = vi.mocked(apiModule.api.updateRepository).mock.calls[0][1];
+		expect(body).toMatchObject({ address });
+	});
 });
 
 describe('Repository detail page: failed actions (#899)', () => {

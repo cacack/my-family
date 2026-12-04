@@ -1586,7 +1586,7 @@ func parseRepository(repo *gedcom.Repository, _ *ImportResult) RepositoryData {
 	// Extract address components if available
 	if repo.Address != nil {
 		addr := repo.Address
-		repository.Address = strings.Join(gedcomAddressLines(addr), ", ")
+		repository.Address = strings.Join(gedcomAddressLines(addr), "\n")
 		repository.City = addr.City
 		repository.State = addr.State
 		repository.PostalCode = addr.PostalCode

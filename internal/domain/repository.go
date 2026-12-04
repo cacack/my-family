@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 )
@@ -66,7 +67,7 @@ func (r *Repository) Validate() error {
 func (r *Repository) FullAddress() string {
 	parts := []string{}
 	if r.StreetAddress != "" {
-		parts = append(parts, r.StreetAddress)
+		parts = append(parts, strings.ReplaceAll(r.StreetAddress, "\n", ", "))
 	}
 	if r.City != "" {
 		parts = append(parts, r.City)
@@ -92,9 +93,15 @@ func (r *Repository) FullAddress() string {
 }
 
 // GetAddress returns an Address struct representation of this repository's address fields.
+// StreetAddress's lines fill Line1-Line3 and Line3 keeps any further lines.
+// A street address without newlines (one stored before #1980, joined with
+// ", ") stays whole in Line1.
 func (r *Repository) GetAddress() *Address {
+	lines := append(strings.SplitN(r.StreetAddress, "\n", 3), "", "") // pad so Line1-Line3 can be indexed
 	addr := &Address{
-		Line1:      r.StreetAddress,
+		Line1:      lines[0],
+		Line2:      lines[1],
+		Line3:      lines[2],
 		City:       r.City,
 		State:      r.State,
 		PostalCode: r.PostalCode,

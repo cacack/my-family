@@ -2318,9 +2318,9 @@ func TestImportRepositoryWithAddress(t *testing.T) {
 		t.Errorf("Name = %s, want 'Family History Library'", repo.Name)
 	}
 	// Address should be combined from the ADDR payload and ADR2, which the
-	// payload lacks (#1291)
-	if repo.Address != "35 N West Temple St, Suite 100" {
-		t.Errorf("Address = %s, want '35 N West Temple St, Suite 100'", repo.Address)
+	// payload lacks (#1291), one line each (#1980)
+	if repo.Address != "35 N West Temple St\nSuite 100" {
+		t.Errorf("Address = %q, want %q", repo.Address, "35 N West Temple St\nSuite 100")
 	}
 	if repo.City != "Salt Lake City" {
 		t.Errorf("City = %s, want 'Salt Lake City'", repo.City)

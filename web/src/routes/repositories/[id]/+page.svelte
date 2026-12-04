@@ -30,6 +30,7 @@
 		name: '',
 		line1: '',
 		line2: '',
+		line3: '',
 		city: '',
 		state: '',
 		postal_code: '',
@@ -59,6 +60,7 @@
 		{ key: 'name', label: 'Name' },
 		{ key: 'line1', label: 'Address Line 1' },
 		{ key: 'line2', label: 'Address Line 2' },
+		{ key: 'line3', label: 'Address Line 3' },
 		{ key: 'city', label: 'City' },
 		{ key: 'state', label: 'State/Province' },
 		{ key: 'postal_code', label: 'Postal Code' },
@@ -92,6 +94,7 @@
 			name: saved.name,
 			line1: a.line1 ?? '',
 			line2: a.line2 ?? '',
+			line3: a.line3 ?? '',
 			city: a.city ?? '',
 			state: a.state ?? '',
 			postal_code: a.postal_code ?? '',
@@ -128,6 +131,7 @@
 		const address: Address = {};
 		if (f.line1.trim()) address.line1 = f.line1.trim();
 		if (f.line2.trim()) address.line2 = f.line2.trim();
+		if (f.line3.trim()) address.line3 = f.line3.trim();
 		if (f.city.trim()) address.city = f.city.trim();
 		if (f.state.trim()) address.state = f.state.trim();
 		if (f.postal_code.trim()) address.postal_code = f.postal_code.trim();
@@ -259,6 +263,10 @@
 							Address Line 2
 							<input type="text" bind:value={formData.line2} />
 						</label>
+						<label>
+							Address Line 3
+							<input type="text" bind:value={formData.line3} />
+						</label>
 					</FormRow>
 					<FormRow>
 						<label>
@@ -340,6 +348,7 @@
 						fields={[
 							{ label: 'Line 1', value: a?.line1 },
 							{ label: 'Line 2', value: a?.line2 },
+							{ label: 'Line 3', value: a?.line3 },
 							{ label: 'City', value: a?.city },
 							{ label: 'State/Province', value: a?.state },
 							{ label: 'Postal Code', value: a?.postal_code },

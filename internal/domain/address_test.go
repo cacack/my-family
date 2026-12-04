@@ -251,7 +251,7 @@ func TestAddress_StreetAddress(t *testing.T) {
 				Line1: "123 Main St",
 				Line2: "Apt 4B",
 			},
-			want: "123 Main St, Apt 4B",
+			want: "123 Main St\nApt 4B",
 		},
 		{
 			name: "three lines",
@@ -260,7 +260,7 @@ func TestAddress_StreetAddress(t *testing.T) {
 				Line2: "35 N West Temple St",
 				Line3: "Suite 100",
 			},
-			want: "Family History Library, 35 N West Temple St, Suite 100",
+			want: "Family History Library\n35 N West Temple St\nSuite 100",
 		},
 		{
 			name: "lines with city ignored",
