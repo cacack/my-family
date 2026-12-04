@@ -774,8 +774,8 @@ func TestImportGedcom_MediaTitleOverLimitIsShortened(t *testing.T) {
 	fits := strings.Repeat("é", 500)
 	long := strings.Repeat("é", 501)
 	ged := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n" +
-		"0 @M1@ OBJE\n1 FILE a.jpg\n2 TITL " + fits + "\n" +
-		"0 @M2@ OBJE\n1 FILE b.jpg\n2 TITL " + long + "\n1 NOTE A record note.\n" +
+		"0 @M1@ OBJE\n1 FILE a.jpg\n2 FORM jpg\n2 TITL " + fits + "\n" +
+		"0 @M2@ OBJE\n1 FILE b.jpg\n2 FORM jpg\n2 TITL " + long + "\n1 NOTE A record note.\n" +
 		"0 @I1@ INDI\n1 NAME A /B/\n1 OBJE @M1@\n1 OBJE @M2@\n0 TRLR\n"
 	result, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(ged)})
 	if err != nil {

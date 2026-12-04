@@ -69,9 +69,9 @@ func TestImportMediaObject_RestrictionAndOwners(t *testing.T) {
 	}
 }
 
-// An inline OBJE link with no title takes its file's path as the title, and
-// one with no FILE describes no media and is skipped, even with a 5.5 FORM
-// beside it (#1479).
+// An inline OBJE link with no title imports with none, not its file's path
+// (#1975), and one with no FILE describes no media and is skipped, even with
+// a 5.5 FORM beside it (#1479).
 func TestImportInlineMedia_TitleFallback(t *testing.T) {
 	const input = `0 HEAD
 1 GEDC
@@ -101,8 +101,8 @@ func TestImportInlineMedia_TitleFallback(t *testing.T) {
 	}
 	m := media[0]
 	want := []gedcom.MediaOwner{{EntityType: "person", EntityID: result.PersonXrefToID["@I1@"]}}
-	if m.Title != "photos/a.jpg" || m.GedcomXref != "" || m.Format != "jpg" || !slices.Equal(m.Owners, want) {
-		t.Errorf("inline media = %+v, want photos/a.jpg owned by @I1@ with no xref", m)
+	if m.Title != "" || m.FileRef != "photos/a.jpg" || m.GedcomXref != "" || m.Format != "jpg" || !slices.Equal(m.Owners, want) {
+		t.Errorf("inline media = %+v, want untitled photos/a.jpg owned by @I1@ with no xref", m)
 	}
 }
 
@@ -241,7 +241,7 @@ func TestImportMediaObject_RecordLevelTitleAndForm(t *testing.T) {
 		{"@M1@", "Wedding photo", "jpg", "jpg"},
 		{"@M2@", "File title", "tif", "tif"},
 		{"@M3@", "No file here", "pdf", ""},
-		{"@M4@", "@M4@", "", ""},
+		{"@M4@", "", "", ""},
 	}
 	for i, tt := range tests {
 		m := media[i]
@@ -379,6 +379,7 @@ func TestExport_MediaRecordsReimport(t *testing.T) {
 // An item with no file references is written with a FILE naming its filename,
 // or, if it has content, its title; one imported with no FILE, and an empty
 // file reference, as Ancestry writes, are written with an empty FILE (#1585).
+// Every FILE has a FORM (#1974), and an untitled item has no TITL (#1975).
 func TestExport_MediaWithoutFileReference(t *testing.T) {
 	ctx := context.Background()
 	rs := memory.NewReadModelStore()
@@ -390,7 +391,7 @@ func TestExport_MediaWithoutFileReference(t *testing.T) {
 	for _, m := range []*repository.MediaReadModel{
 		{Title: "Scan", MimeType: "image/png", MediaType: domain.MediaPhoto, FileSize: 1, FileData: []byte{1}},
 		{Title: "Ancestry photo", MediaType: domain.MediaDocument, GedcomXref: "@M2@", Files: []domain.MediaFile{{Format: "jpg"}}},
-		{Title: "@M1@", MediaType: domain.MediaDocument, GedcomXref: "@M1@"},
+		{MediaType: domain.MediaDocument, GedcomXref: "@M1@"},
 	} {
 		m.ID, m.EntityType, m.EntityID, m.Version, m.CreatedAt, m.UpdatedAt = uuid.New(), "person", person.ID, 1, now, now
 		if err := rs.SaveMedia(ctx, domain.MainBranchID, m); err != nil {
@@ -406,11 +407,14 @@ func TestExport_MediaWithoutFileReference(t *testing.T) {
 	for _, want := range []string{
 		"1 FILE Scan\n2 FORM image/png\n3 TYPE PHOTO\n2 TITL Scan",
 		"1 FILE\n2 FORM jpg\n2 TITL Ancestry photo",
-		"1 FILE\n2 TITL @@M1@",
+		"1 FILE\n2 FORM application/octet-stream\n0 ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("export lacks\n%s\nin\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "TITL @") {
+		t.Errorf("export writes an xref as a title:\n%s", out)
 	}
 }
 

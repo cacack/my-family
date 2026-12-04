@@ -57,7 +57,7 @@ func TestUpdateCommands_RejectInvalidResult(t *testing.T) {
 		return updateFixture[struct{}]{events: events, stream: created.ID, version: created.Version}, err
 	})
 
-	run(t, "media empty title", func(t *testing.T) (updateFixture[struct{}], error) {
+	run(t, "media over-long title", func(t *testing.T) (updateFixture[struct{}], error) {
 		ctx, events, _, h := newTestHandler()
 		person, err := h.CreatePerson(ctx, command.CreatePersonInput{GivenName: "John", Surname: "Doe"})
 		if err != nil {
@@ -70,7 +70,7 @@ func TestUpdateCommands_RejectInvalidResult(t *testing.T) {
 		if err != nil {
 			t.Fatalf("UploadMedia: %v", err)
 		}
-		_, err = h.UpdateMedia(ctx, command.UpdateMediaInput{ID: created.ID, Title: ptr(""), Version: created.Version})
+		_, err = h.UpdateMedia(ctx, command.UpdateMediaInput{ID: created.ID, Title: ptr(long(501)), Version: created.Version})
 		return updateFixture[struct{}]{events: events, stream: created.ID, version: created.Version}, err
 	})
 

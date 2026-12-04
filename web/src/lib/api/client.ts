@@ -586,6 +586,17 @@ export function isReferenceOnly(media: Media): boolean {
 	return !media.has_content;
 }
 
+/**
+ * The label a media item is shown by: its title, else the base name of its
+ * filename or first file path, else "Untitled". An item imported from GEDCOM
+ * may have no title (#1975); the label is only shown, never saved as one.
+ */
+export function mediaLabel(media: Pick<Media, 'title' | 'filename' | 'files'>): string {
+	if (media.title) return media.title;
+	const path = media.filename || media.files?.[0]?.path || '';
+	return path.split(/[\\/]/).pop() || 'Untitled';
+}
+
 // Relationship calculator
 export type RelationshipPathNode = Schemas['RelationshipPathNode'];
 export type RelationshipPath = Schemas['RelationshipPath'];

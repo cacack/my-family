@@ -75,10 +75,10 @@ func TestMedia_Validate(t *testing.T) {
 			errMsg:  "citation_id",
 		},
 		{
+			// An imported OBJE may have no title (#1975)
 			name:    "empty title",
 			media:   &Media{ID: uuid.New(), EntityType: "person", EntityID: entityID},
-			wantErr: true,
-			errMsg:  "title",
+			wantErr: false,
 		},
 		{
 			name: "title too long",

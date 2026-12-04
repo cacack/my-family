@@ -2,7 +2,7 @@
 	import { can } from '#lib/stores/access.svelte.js';
 	import { activeBranch } from '#lib/stores/activeBranch.svelte.js';
 	import { tick } from 'svelte';
-	import { api, isReferenceOnly, isStaleVersion, type Media, type MediaType } from '#lib/api/client.js';
+	import { api, isReferenceOnly, isStaleVersion, mediaLabel, type Media, type MediaType } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -123,7 +123,7 @@
 	 */
 	async function saveEdit(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || !editTitle.trim()) return;
+		if (saving || titleMissing) return;
 		const target = currentMedia;
 		saving = true;
 		editError = null;
@@ -183,6 +183,9 @@
 
 	let currentIndex = $derived(allMedia.findIndex((m) => m.id === media.id));
 	let currentMedia = $derived(allMedia[currentIndex] || media);
+	/** An item imported with no title may be saved without one (#1975). */
+	let titleRequired = $derived(currentMedia.title !== '');
+	let titleMissing = $derived(titleRequired && !editTitle.trim());
 	let isImage = $derived(currentMedia.mime_type.startsWith('image/'));
 	let isPdf = $derived(currentMedia.mime_type === 'application/pdf');
 	let referenceOnly = $derived(isReferenceOnly(currentMedia));
@@ -254,7 +257,7 @@
 	>
 		<div class="sr-only">
 			<Dialog.Header>
-				<Dialog.Title>Media lightbox - {currentMedia.title}</Dialog.Title>
+				<Dialog.Title>Media lightbox - {mediaLabel(currentMedia)}</Dialog.Title>
 			</Dialog.Header>
 		</div>
 
@@ -323,7 +326,7 @@
 				{:else if isImage}
 					<img
 						src={api.getMediaContentUrl(currentMedia.id)}
-						alt={currentMedia.title}
+						alt={mediaLabel(currentMedia)}
 						class="media-image"
 					/>
 				{:else if isPdf}
@@ -372,15 +375,15 @@
 			</div>
 
 			<div class="metadata-panel">
-				<h3>{currentMedia.title}</h3>
+				<h3>{mediaLabel(currentMedia)}</h3>
 
 				<!-- Under the title, so it is in view on a phone, where the panel scrolls (#1550). -->
 				{#if can('editor')}
 					{#if editing}
 						<form class="edit-form" onsubmit={saveEdit} aria-label="Edit details">
 							<label class="edit-field">
-								<span>Title <span class="required">*</span></span>
-								<input bind:this={titleInput} type="text" bind:value={editTitle} maxlength="500" required />
+								<span>Title{#if titleRequired} <span class="required">*</span>{/if}</span>
+								<input bind:this={titleInput} type="text" bind:value={editTitle} maxlength="500" required={titleRequired} />
 							</label>
 							<label class="edit-field">
 								<span>Description</span>
@@ -407,7 +410,7 @@
 									size="sm"
 									class="bg-white text-slate-900 hover:bg-white/90"
 									aria-disabled={saving}
-									disabled={!editTitle.trim()}
+									disabled={titleMissing}
 									>{saving ? 'Saving…' : retrySave ? 'Try again' : 'Save'}</Button
 								>
 								<Button

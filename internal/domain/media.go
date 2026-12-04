@@ -93,10 +93,9 @@ func NewMedia(title string, entityType string, entityID uuid.UUID) *Media {
 func (m *Media) Validate() error {
 	var errs []error
 
-	// Title required and max MaxMediaTitleLength chars
-	if m.Title == "" {
-		errs = append(errs, MediaValidationError{Field: "title", Message: "cannot be empty"})
-	} else if utf8.RuneCountInString(m.Title) > MaxMediaTitleLength {
+	// Title optional, as an imported OBJE may have none (#1975); max
+	// MaxMediaTitleLength chars. An upload requires one (UploadMedia).
+	if utf8.RuneCountInString(m.Title) > MaxMediaTitleLength {
 		errs = append(errs, MediaValidationError{Field: "title", Message: fmt.Sprintf("cannot exceed %d characters", MaxMediaTitleLength)})
 	}
 

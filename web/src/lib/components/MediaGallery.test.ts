@@ -418,6 +418,28 @@ describe('MediaGallery', () => {
 			expect((within(dialog).getByRole('textbox', { name: /^Title/ }) as HTMLInputElement).value).toBe('Grandma');
 		});
 
+		it('labels an untitled import by its file and saves it still untitled (#1975)', async () => {
+			const untitled = media({ ...reference, title: '', version: 2 });
+			vi.mocked(apiModule.api.updateMedia).mockResolvedValue(
+				media({ ...untitled, description: 'A story', version: 3 })
+			);
+			const dialog = await open(untitled, /^View wedding\.jpg photos\/wedding\.jpg/);
+
+			expect(within(dialog).getByRole('heading', { name: 'wedding.jpg' })).toBeDefined();
+			await fill(dialog, '', 'A story', 'document');
+			const title = within(dialog).getByRole('textbox', { name: /^Title/ }) as HTMLInputElement;
+			expect(title.value).toBe('');
+			expect(title.required).toBe(false);
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+			expect(apiModule.api.updateMedia).toHaveBeenCalledWith('m-ref', {
+				title: '',
+				description: 'A story',
+				media_type: 'document',
+				version: 2
+			});
+		});
+
 		it('does not save an empty title', async () => {
 			const dialog = await open(media({}), 'View Portrait');
 

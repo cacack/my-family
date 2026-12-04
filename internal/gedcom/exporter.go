@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"mime"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"sort"
@@ -1317,14 +1319,15 @@ var gedcomMediaTypes = map[domain.MediaType]string{
 func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	obj := &gedcom.MediaObject{Tags: extensionRestrictionTags(m.Restriction)}
 	for _, f := range m.Files {
-		file := &gedcom.MediaFile{FileRef: f.Path, Form: f.Format, MediaType: f.MediaType, Title: f.Title}
+		file := &gedcom.MediaFile{FileRef: f.Path, Form: mediaForm(f.Path, f.Format), MediaType: f.MediaType, Title: f.Title}
 		for _, t := range f.Translations {
-			file.Translations = append(file.Translations, &gedcom.MediaTranslation{FileRef: t.Path, Form: t.Format})
+			file.Translations = append(file.Translations, &gedcom.MediaTranslation{FileRef: t.Path, Form: mediaForm(t.Path, t.Format)})
 		}
 		obj.Files = append(obj.Files, file)
 	}
 	if len(obj.Files) == 0 {
-		obj.Files = []*gedcom.MediaFile{{FileRef: uploadFileRef(m), Form: m.MimeType}}
+		ref := uploadFileRef(m)
+		obj.Files = []*gedcom.MediaFile{{FileRef: ref, Form: mediaForm(ref, m.MimeType)}}
 	}
 	first := obj.Files[0]
 	first.Title = m.Title
@@ -1337,6 +1340,20 @@ func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 		obj.InlineNotes = []string{m.Description}
 	}
 	return obj
+}
+
+// mediaForm is the FORM written for the file at path: form, or, when form is
+// empty, the media type of path's extension without parameters, else
+// application/octet-stream, as GEDCOM requires a FORM under every FILE and
+// TRAN (#1974).
+func mediaForm(path, form string) string {
+	if form != "" {
+		return form
+	}
+	if t, _, _ := strings.Cut(mime.TypeByExtension(filepath.Ext(path)), ";"); t != "" {
+		return strings.TrimSpace(t)
+	}
+	return "application/octet-stream"
 }
 
 // mediaCrop is the CROP of the link to m's record, or nil when m has no crop.

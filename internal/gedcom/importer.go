@@ -2773,10 +2773,26 @@ func parseMediaObject(media *gedcom.MediaObject, noteTexts map[string]NoteData, 
 		mediaData.Restriction = extensionRestriction(media.Tags)
 	}
 	applyRecordLevelTitleAndForm(&mediaData, media.Tags)
-	if mediaData.Title == "" {
-		mediaData.Title = media.XRef // Use XRef as fallback
-	}
+	warnEmptyMediaForms("Media "+media.XRef, mediaData.Files, result)
 	return mediaData
+}
+
+// warnEmptyMediaForms warns, for where, of each file or translation in files
+// with an empty FORM, naming the value export writes in its place (mediaForm,
+// #1974).
+func warnEmptyMediaForms(where string, files []domain.MediaFile, result *ImportResult) {
+	warn := func(path, form string) {
+		if form == "" {
+			result.Warnings = append(result.Warnings,
+				fmt.Sprintf("%s FILE %q has an empty FORM; it will be exported as FORM %s", where, path, mediaForm(path, form)))
+		}
+	}
+	for _, f := range files {
+		warn(f.Path, f.Format)
+		for _, t := range f.Translations {
+			warn(t.Path, t.Format)
+		}
+	}
 }
 
 // mediaNotePointers returns the shared notes an OBJE record points to, NOTE
@@ -2815,17 +2831,16 @@ func levelOneTagValue(tags []*gedcom.Tag, name string) string {
 }
 
 // parseInlineMedia converts an inline OBJE link (no pointer) to MediaData
-// owned by owner: the link's title, else its first file's, else that file's
-// path. The link's notes and crop are owner's (linkOwner).
-func parseInlineMedia(link *gedcom.MediaLink, owner MediaOwner) MediaData {
+// owned by owner: the link's title, else its first file's, else none (#1975).
+// The link's notes and crop are owner's (linkOwner); where names the linking
+// record in a warning.
+func parseInlineMedia(link *gedcom.MediaLink, owner MediaOwner, where string, result *ImportResult) MediaData {
 	mediaData := parseMediaFiles(link.Files)
 	mediaData.Owners = []MediaOwner{owner}
 	if link.Title != "" {
 		mediaData.Title = link.Title
 	}
-	if mediaData.Title == "" {
-		mediaData.Title = mediaData.FileRef
-	}
+	warnEmptyMediaForms(where, mediaData.Files, result)
 	return mediaData
 }
 
@@ -2886,7 +2901,7 @@ func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[st
 			if link.MediaXRef != "" {
 				owners[link.MediaXRef] = append(owners[link.MediaXRef], linkOwner(owner, link, recordNotes[link.MediaXRef], noteTexts, where, result))
 			} else {
-				inline = append(inline, parseInlineMedia(link, linkOwner(owner, link, nil, noteTexts, where, result)))
+				inline = append(inline, parseInlineMedia(link, linkOwner(owner, link, nil, noteTexts, where, result), where, result))
 			}
 		}
 	}
