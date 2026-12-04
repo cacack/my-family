@@ -607,6 +607,7 @@ func (s *ReadModelStore) createTables() error {
 			status VARCHAR(20),
 			status_date TEXT,
 			status_time TEXT,
+			notes TEXT,
 			version BIGINT NOT NULL DEFAULT 1,
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 		);
@@ -1098,6 +1099,9 @@ func (s *ReadModelStore) runMigrations() {
 
 	// Keep the TIME beneath an ordinance's status date (issue #1938).
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN IF NOT EXISTS status_time TEXT`)
+
+	// Keep an ordinance's NOTEs (issue #1982).
+	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN IF NOT EXISTS notes TEXT`)
 
 	// Keep a citation's entry date, its GEDCOM DATA.DATE (issue #1853).
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN IF NOT EXISTS entry_date TEXT`)
@@ -6465,14 +6469,14 @@ func (s *ReadModelStore) DeleteAssociation(ctx context.Context, branchID domain.
 
 // ldsOrdinanceSelectCols is scanLDSOrdinance's column order.
 const ldsOrdinanceSelectCols = `id, type, type_label, person_id, person_name, family_id, parent_family_id,
-		       date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, version, updated_at`
+		       date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, notes, version, updated_at`
 
 // scanLDSOrdinance scans one lds_ordinances row selected as
 // ldsOrdinanceSelectCols.
 func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) {
 	var ordinance repository.LDSOrdinanceReadModel
 	var personID, familyID, parentFamilyID uuid.NullUUID
-	var personName, dateRaw, place, placeLat, placeLong, temple, status, statusDate, statusTime sql.NullString
+	var personName, dateRaw, place, placeLat, placeLong, temple, status, statusDate, statusTime, notes sql.NullString
 	var dateSort sql.NullTime
 	if err := row.Scan(
 		&ordinance.ID,
@@ -6491,6 +6495,7 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 		&status,
 		&statusDate,
 		&statusTime,
+		&notes,
 		&ordinance.Version,
 		&ordinance.UpdatedAt,
 	); err != nil {
@@ -6511,6 +6516,7 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 	ordinance.Status = status.String
 	ordinance.StatusDate = statusDate.String
 	ordinance.StatusTime = statusTime.String
+	ordinance.Notes = notes.String
 	return ordinance, nil
 }
 
@@ -6622,8 +6628,8 @@ func (s *ReadModelStore) ListLDSOrdinancesForFamily(ctx context.Context, familyI
 func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *repository.LDSOrdinanceReadModel) error {
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO lds_ordinances (id, type, type_label, person_id, person_name, family_id, parent_family_id,
-		                           date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, version, updated_at)
-		VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $7, NULLIF($8, ''), $9, NULLIF($10, ''), $11, $12, NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), NULLIF($16, ''), $17, $18)
+		                           date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, notes, version, updated_at)
+		VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $7, NULLIF($8, ''), $9, NULLIF($10, ''), $11, $12, NULLIF($13, ''), NULLIF($14, ''), NULLIF($15, ''), NULLIF($16, ''), NULLIF($17, ''), $18, $19)
 		ON CONFLICT (id) DO UPDATE SET
 			type = EXCLUDED.type,
 			type_label = EXCLUDED.type_label,
@@ -6640,13 +6646,14 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 			status = EXCLUDED.status,
 			status_date = EXCLUDED.status_date,
 			status_time = EXCLUDED.status_time,
+			notes = EXCLUDED.notes,
 			version = EXCLUDED.version,
 			updated_at = EXCLUDED.updated_at
 	`, ordinance.ID, ordinance.Type, ordinance.TypeLabel, nullableUUID(ordinance.PersonID), ordinance.PersonName,
 		nullableUUID(ordinance.FamilyID), nullableUUID(ordinance.ParentFamilyID),
 		ordinance.DateRaw, ordinance.DateSort, ordinance.Place,
 		nullableStringPtr(ordinance.PlaceLat), nullableStringPtr(ordinance.PlaceLong),
-		ordinance.Temple, ordinance.Status, ordinance.StatusDate, ordinance.StatusTime,
+		ordinance.Temple, ordinance.Status, ordinance.StatusDate, ordinance.StatusTime, ordinance.Notes,
 		ordinance.Version, ordinance.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("save lds_ordinance: %w", err)

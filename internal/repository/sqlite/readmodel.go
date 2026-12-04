@@ -667,6 +667,7 @@ func (s *ReadModelStore) createTables() error {
 			status TEXT,
 			status_date TEXT,
 			status_time TEXT,
+			notes TEXT,
 			version INTEGER NOT NULL DEFAULT 1,
 			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 		);
@@ -922,6 +923,9 @@ func (s *ReadModelStore) runMigrations() {
 
 	// Keep the TIME beneath an ordinance's status date (issue #1938).
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN status_time TEXT`)
+
+	// Keep an ordinance's NOTEs (issue #1982).
+	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN notes TEXT`)
 
 	// Keep a citation's entry date, its GEDCOM DATA.DATE (issue #1853).
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN entry_date TEXT`)
@@ -6949,7 +6953,7 @@ func (s *ReadModelStore) DeleteAssociation(ctx context.Context, branchID domain.
 
 // ldsOrdinanceSelectCols is scanLDSOrdinance's column order.
 const ldsOrdinanceSelectCols = `id, type, type_label, person_id, person_name, family_id, parent_family_id,
-		       date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, version, updated_at`
+		       date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, notes, version, updated_at`
 
 // scanLDSOrdinance scans one lds_ordinances row selected as
 // ldsOrdinanceSelectCols.
@@ -6957,7 +6961,7 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 	var ordinance repository.LDSOrdinanceReadModel
 	var idStr string
 	var personID, familyID, parentFamilyID sql.NullString
-	var personName, dateRaw, place, placeLat, placeLong, temple, status, statusDate, statusTime sql.NullString
+	var personName, dateRaw, place, placeLat, placeLong, temple, status, statusDate, statusTime, notes sql.NullString
 	var dateSort sql.NullString
 	var updatedAtStr string
 	if err := row.Scan(
@@ -6977,6 +6981,7 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 		&status,
 		&statusDate,
 		&statusTime,
+		&notes,
 		&ordinance.Version,
 		&updatedAtStr,
 	); err != nil {
@@ -7007,6 +7012,7 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 	ordinance.Status = status.String
 	ordinance.StatusDate = statusDate.String
 	ordinance.StatusTime = statusTime.String
+	ordinance.Notes = notes.String
 	if t, err := parseTimestamp(updatedAtStr); err == nil {
 		ordinance.UpdatedAt = t
 	}
@@ -7120,8 +7126,8 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO lds_ordinances (id, type, type_label, person_id, person_name, family_id, parent_family_id,
-		                           date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, version, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		                           date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, notes, version, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			type = excluded.type,
 			type_label = excluded.type_label,
@@ -7138,6 +7144,7 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 			status = excluded.status,
 			status_date = excluded.status_date,
 			status_time = excluded.status_time,
+			notes = excluded.notes,
 			version = excluded.version,
 			updated_at = excluded.updated_at
 	`, ordinance.ID.String(), ordinance.Type, ordinance.TypeLabel,
@@ -7146,7 +7153,7 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 		nullableString(ordinance.DateRaw), dateSort, nullableString(ordinance.Place),
 		nullableStringPtr(ordinance.PlaceLat), nullableStringPtr(ordinance.PlaceLong),
 		nullableString(ordinance.Temple), nullableString(ordinance.Status), nullableString(ordinance.StatusDate),
-		nullableString(ordinance.StatusTime),
+		nullableString(ordinance.StatusTime), nullableString(ordinance.Notes),
 		ordinance.Version, ordinance.UpdatedAt.Format(time.RFC3339))
 	if err != nil {
 		return fmt.Errorf("save lds_ordinance: %w", err)

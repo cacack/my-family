@@ -8160,6 +8160,8 @@ export interface components {
             /** @description Temple code (GEDCOM TEMP tag) */
             temple?: string;
             status?: components["schemas"]["LDSOrdinanceStatus"];
+            /** @description The ordinance's notes (GEDCOM NOTE). Read-only, from GEDCOM import. */
+            notes?: string;
             /** Format: int64 */
             version: number;
             /** Format: date-time */

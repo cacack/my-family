@@ -478,9 +478,11 @@ type LDSOrdinanceReadModel struct {
 	StatusDate string `json:"status_date,omitempty"`
 	// StatusTime is the time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0),
 	// as written (#1938).
-	StatusTime string    `json:"status_time,omitempty"`
-	Version    int64     `json:"version"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	StatusTime string `json:"status_time,omitempty"`
+	// Notes are the ordinance's NOTEs, joined like a record's (#1982).
+	Notes     string    `json:"notes,omitempty"`
+	Version   int64     `json:"version"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // EvidenceAnalysisReadModel represents an evidence analysis in the read model.

@@ -1768,6 +1768,9 @@ type LDSOrdinanceCreated struct {
 	// StatusTime is the time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0),
 	// as written (#1938).
 	StatusTime string `json:"status_time,omitempty"`
+	// Notes are LDSOrdinance's (#1982). Optional, so older events replay
+	// without them.
+	Notes string `json:"notes,omitempty"`
 }
 
 func (e LDSOrdinanceCreated) EventType() string      { return "LDSOrdinanceCreated" }
@@ -1790,6 +1793,7 @@ func NewLDSOrdinanceCreated(o *LDSOrdinance) LDSOrdinanceCreated {
 		Status:         o.Status,
 		StatusDate:     o.StatusDate,
 		StatusTime:     o.StatusTime,
+		Notes:          o.Notes,
 	}
 }
 

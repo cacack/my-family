@@ -3018,6 +3018,7 @@ func (p *Projector) projectLDSOrdinanceCreated(ctx context.Context, e domain.LDS
 		Status:         e.Status,
 		StatusDate:     e.StatusDate,
 		StatusTime:     e.StatusTime,
+		Notes:          e.Notes,
 		Version:        version,
 		UpdatedAt:      e.OccurredAt(),
 	}

@@ -14876,6 +14876,9 @@ components:
           description: Temple code (GEDCOM TEMP tag)
         status:
           $ref: '#/components/schemas/LDSOrdinanceStatus'
+        notes:
+          type: string
+          description: The ordinance's notes (GEDCOM NOTE). Read-only, from GEDCOM import.
         version:
           type: integer
           format: int64

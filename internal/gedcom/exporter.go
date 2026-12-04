@@ -2806,6 +2806,7 @@ func toGedcomLDSOrdinance(ord repository.LDSOrdinanceReadModel, famc string) *ge
 		StatusTime: ord.StatusTime,
 		FamilyXRef: famc,
 	}
+	out.NoteXRefs, out.InlineNotes = splitNotes(ord.Notes)
 	// An ordinance PLAC is written only from Place, so a pair with no place
 	// name would not be written and would still force a 7.0 export.
 	if ord.Place != "" {

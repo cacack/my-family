@@ -7136,6 +7136,9 @@ func convertQueryLDSOrdinanceToGenerated(o query.LDSOrdinance) LDSOrdinance {
 		status := LDSOrdinanceStatus(o.Status)
 		resp.Status = &status
 	}
+	if o.Notes != "" {
+		resp.Notes = &o.Notes
+	}
 
 	return resp
 }

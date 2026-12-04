@@ -4928,6 +4928,9 @@ type LDSOrdinance struct {
 	FamilyId *openapi_types.UUID `json:"family_id,omitempty"`
 	Id       openapi_types.UUID  `json:"id"`
 
+	// Notes The ordinance's notes (GEDCOM NOTE). Read-only, from GEDCOM import.
+	Notes *string `json:"notes,omitempty"`
+
 	// PersonId Person ID (for individual ordinances BAPL, CONL, ENDL, SLGC)
 	PersonId *openapi_types.UUID `json:"person_id,omitempty"`
 

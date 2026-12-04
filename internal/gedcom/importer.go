@@ -448,6 +448,7 @@ type LDSOrdinanceData struct {
 	Status         string  // Status: COMPLETED, BIC, CHILD, EXCLUDED, etc.
 	StatusDate     string  // When the status was set (STAT.DATE), as written
 	StatusTime     string  // Time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0), as written
+	Notes          string  // NOTE values, joined like a record's (#1982)
 }
 
 // ImportProgressCallback reports parsing progress during a GEDCOM import.
@@ -673,8 +674,6 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	warnDroppedSexCitations(doc, result)
 	warnReplacedChangeDates(doc, result)
 
-	renameCollidingNotes(doc, importOpts.ExistingXrefs, notes, persons, families, events, attributes, sources, citations, repositories, associations, result)
-
 	// Eighth pass: parse LDS ordinance records from individuals and families
 	// GEDCOM was originally developed by the LDS Church and includes temple ordinance tags
 	var ldsOrdinances []LDSOrdinanceData
@@ -688,6 +687,8 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		familyOrdinances := extractLDSOrdinancesFromFamily(fam, familyID, result)
 		ldsOrdinances = append(ldsOrdinances, familyOrdinances...)
 	}
+
+	renameCollidingNotes(doc, importOpts.ExistingXrefs, notes, persons, families, events, attributes, sources, citations, repositories, associations, ldsOrdinances, result)
 
 	// Ninth pass: parse OBJE (media object) records, then the inline OBJE
 	// links that describe their media in place (#1479)
@@ -1075,7 +1076,7 @@ func childPedigreeType(link *gedcom.FamilyLink) domain.ChildRelationType {
 // export cannot tell which one a pointer meant (#1228). Every note-bearing
 // import type must be rewritten here; TestRenameCollidingNotes_EveryNoteField
 // fails when a new Notes field is not.
-func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteData, persons []PersonData, families []FamilyData, events []EventData, attributes []AttributeData, sources []SourceData, citations []CitationData, repositories []RepositoryData, associations []AssociationData, result *ImportResult) {
+func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteData, persons []PersonData, families []FamilyData, events []EventData, attributes []AttributeData, sources []SourceData, citations []CitationData, repositories []RepositoryData, associations []AssociationData, ldsOrdinances []LDSOrdinanceData, result *ImportResult) {
 	inTree := make(map[string]bool, len(existing))
 	for _, xref := range existing {
 		if xref != "" {
@@ -1155,6 +1156,9 @@ func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteD
 	}
 	for i := range associations {
 		associations[i].Notes = renameXrefs(associations[i].Notes, associationNoteJoin, rename)
+	}
+	for i := range ldsOrdinances {
+		ldsOrdinances[i].Notes = renameXrefs(ldsOrdinances[i].Notes, noteJoin, rename)
 	}
 }
 
@@ -1246,7 +1250,7 @@ const droppedNotesPerPath = 5
 // the loss is visible (#1250). Kept are the level-1 NOTE lines of the record
 // types in recordKeepsNotes, and the NOTEs directly under an individual's ASSO, NAME,
 // events and imported attributes and a family's imported events, MARR among
-// them, the NOTEs directly under the source citations the import keeps on
+// them, the NOTEs directly under an LDS ordinance (#1982), the NOTEs directly under the source citations the import keeps on
 // those (keptCitationNotes, #1853), and the NOTEs directly under the OBJE
 // links the import keeps (keptLinkNotes).
 func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
@@ -1314,6 +1318,9 @@ func keptEventNotes(doc *gedcom.Document, rec *gedcom.Record) func(block string)
 			if block == "ASSO" || block == "NAME" {
 				return true // every ASSO and NAME is imported with its notes (#1165)
 			}
+			if block == "BAPL" || block == "CONL" || block == "ENDL" || block == "SLGC" {
+				return true // every ordinance gedcom-go types is imported with its notes (#1982)
+			}
 			if block == "FAMC" {
 				// A FAMC's notes go on its child link (#1977). The block is
 				// named by tag alone, so they count as kept only when every
@@ -1321,6 +1328,11 @@ func keptEventNotes(doc *gedcom.Document, rec *gedcom.Record) func(block string)
 				return keptChildLinks(doc, indi)
 			}
 			return facts(block)
+		}
+	}
+	if rec.IsFamily() {
+		return func(block string) bool {
+			return block == "SLGS" || facts(block) // an SLGS keeps its notes (#1982)
 		}
 	}
 	return facts
@@ -2774,12 +2786,19 @@ func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.U
 			Status:         ord.Status,
 			StatusDate:     ord.StatusDate,
 			StatusTime:     ord.StatusTime,
+			Notes:          ldsOrdinanceNotes(ord),
 		}
 		data.PlaceLat, data.PlaceLong = ldsPlaceCoordinates(ord, "Individual "+indi.XRef, result)
 		ordinances = append(ordinances, data)
 	}
 
 	return ordinances
+}
+
+// ldsOrdinanceNotes joins an ordinance's NOTE values like eventNotes: its
+// NOTE pointers, kept verbatim, then its inline text (#1982).
+func ldsOrdinanceNotes(ord *gedcom.LDSOrdinance) string {
+	return joinNotes(append(slices.Clone(ord.NoteXRefs), ord.InlineNotes...)...)
 }
 
 // extractLDSOrdinancesFromFamily extracts LDS ordinance records from a family.
@@ -2800,6 +2819,7 @@ func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID, resu
 				Status:     ord.Status,
 				StatusDate: ord.StatusDate,
 				StatusTime: ord.StatusTime,
+				Notes:      ldsOrdinanceNotes(ord),
 			}
 			data.PlaceLat, data.PlaceLong = ldsPlaceCoordinates(ord, "Family "+fam.XRef, result)
 			ordinances = append(ordinances, data)
