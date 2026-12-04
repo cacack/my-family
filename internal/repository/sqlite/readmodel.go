@@ -939,6 +939,9 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN gedcom_extensions TEXT`)
+	// A child link's PEDI PHRASE and NOTEs (issue #1977).
+	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN pedigree_phrase TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN notes TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE life_events ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE attributes ADD COLUMN gedcom_extensions TEXT`)
@@ -3132,7 +3135,7 @@ func (s *ReadModelStore) ListAllFamilyChildren(ctx context.Context, branchID dom
 
 // familyChildSelectCols is scanFamilyChildRows' column order (unaliased). The
 // person name columns are legacy and no longer read or written (#1207).
-const familyChildSelectCols = `family_id, person_id, relationship_type, sequence, gedcom_extensions`
+const familyChildSelectCols = `family_id, person_id, relationship_type, sequence, pedigree_phrase, notes, gedcom_extensions`
 
 // scanFamilyChildRows scans familyChildSelectCols rows.
 func scanFamilyChildRows(rows *sql.Rows) ([]repository.FamilyChildReadModel, error) {
@@ -3141,9 +3144,10 @@ func scanFamilyChildRows(rows *sql.Rows) ([]repository.FamilyChildReadModel, err
 		var (
 			familyIDStr, personIDStr, relType string
 			sequence                          sql.NullInt64
+			phrase, notes                     sql.NullString
 			gedcomExtensions                  []byte
 		)
-		err := rows.Scan(&familyIDStr, &personIDStr, &relType, &sequence, &gedcomExtensions)
+		err := rows.Scan(&familyIDStr, &personIDStr, &relType, &sequence, &phrase, &notes, &gedcomExtensions)
 		if err != nil {
 			return nil, fmt.Errorf("scan family child: %w", err)
 		}
@@ -3155,6 +3159,8 @@ func scanFamilyChildRows(rows *sql.Rows) ([]repository.FamilyChildReadModel, err
 			FamilyID:         fID,
 			PersonID:         pID,
 			RelationshipType: domain.ChildRelationType(relType),
+			PedigreePhrase:   phrase.String,
+			Notes:            notes.String,
 			GedcomExtensions: repository.UnmarshalGedcomExtensions(gedcomExtensions, "family_children", fID),
 		}
 		if sequence.Valid {
@@ -3317,15 +3323,18 @@ func (s *ReadModelStore) SaveFamilyChild(ctx context.Context, branchID domain.Br
 	}
 
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO family_children (family_id, person_id, relationship_type, sequence, gedcom_extensions, branch_id, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, 0)
+		INSERT INTO family_children (family_id, person_id, relationship_type, sequence, pedigree_phrase, notes, gedcom_extensions, branch_id, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT(family_id, person_id, branch_id) DO UPDATE SET
 			relationship_type = excluded.relationship_type,
 			sequence = excluded.sequence,
+			pedigree_phrase = excluded.pedigree_phrase,
+			notes = excluded.notes,
 			gedcom_extensions = excluded.gedcom_extensions,
 			deleted = 0
 	`, child.FamilyID.String(), child.PersonID.String(),
-		string(child.RelationshipType), sequence, nullableString(repository.MarshalJSONList(child.GedcomExtensions)), branchID.String())
+		string(child.RelationshipType), sequence, nullableString(child.PedigreePhrase), nullableString(child.Notes),
+		nullableString(repository.MarshalJSONList(child.GedcomExtensions)), branchID.String())
 
 	return err
 }

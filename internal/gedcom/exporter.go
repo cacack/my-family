@@ -595,6 +595,8 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	result.SourceVersion = targetVersion
 	if targetVersion == gedcom.Version70 {
 		typeMediaRestrictions(doc)
+	} else {
+		pedigrees551(doc)
 	}
 
 	// Report encoding phase
@@ -649,18 +651,25 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	return result, nil
 }
 
-// childPedigrees is the GEDCOM 5.5.1 PEDI value of each non-biological child
-// relationship, the one childPedigreeType reads back.
+// childPedigrees is the PEDI value of each non-biological child relationship,
+// the one childPedigreeType reads back: 5.5.1's form, except "other", which
+// only GEDCOM 7.0 has (pedigrees551 leaves it out of a 5.5.1 export).
 var childPedigrees = map[domain.ChildRelationType]string{
 	domain.ChildAdopted: "adopted",
 	domain.ChildFoster:  "foster",
+	domain.ChildOther:   "other",
 }
+
+// pedigreeOther is childPedigrees' value for domain.ChildOther.
+const pedigreeOther = "other"
 
 // childFamilyLinks returns, per person, a FAMC link for each exported family
 // the person is a child of, in family xref order. GEDCOM 5.5.1 links children
 // in both directions, so each CHIL has a FAMC pointing back (#1374). PEDI is
-// set only for an adopted or foster child; without it an imported adopted
-// child came back biological (#622).
+// set for a child that is not biological, and for a biological one with a
+// PHRASE, as "birth", since a PHRASE goes under a PEDI; without it an imported
+// adopted child came back biological (#622). The link's NOTEs go under the
+// FAMC (#1977).
 func childFamilyLinks(children []repository.FamilyChildReadModel, familyXrefs map[uuid.UUID]string) map[uuid.UUID][]gedcom.FamilyLink {
 	links := map[uuid.UUID][]gedcom.FamilyLink{}
 	for _, c := range children {
@@ -668,7 +677,12 @@ func childFamilyLinks(children []repository.FamilyChildReadModel, familyXrefs ma
 		if xref == "" {
 			continue
 		}
-		links[c.PersonID] = append(links[c.PersonID], gedcom.FamilyLink{FamilyXRef: xref, Pedigree: childPedigrees[c.RelationshipType]})
+		link := gedcom.FamilyLink{FamilyXRef: xref, Pedigree: childPedigrees[c.RelationshipType], PedigreePhrase: c.PedigreePhrase}
+		if link.Pedigree == "" && link.PedigreePhrase != "" {
+			link.Pedigree = "birth"
+		}
+		link.NoteXRefs, link.InlineNotes = splitNotes(c.Notes)
+		links[c.PersonID] = append(links[c.PersonID], link)
 	}
 	for _, l := range links {
 		sort.Slice(l, func(i, j int) bool { return l[i].FamilyXRef < l[j].FamilyXRef })
@@ -737,6 +751,25 @@ func spouseLinks(families []repository.FamilyReadModel, familyXrefs map[uuid.UUI
 		}
 	}
 	return links
+}
+
+// pedigrees551 fits each FAMC's PEDI to GEDCOM 5.5.x, which has neither the
+// value OTHER nor a PHRASE (#1977): a PEDI "other" is left out, so the child
+// reads back biological, and every PHRASE is dropped. Without this a PHRASE
+// would force the downgrade path (RequiresGEDCOM7) and "other" would be
+// written as a value 5.5.1 does not define.
+func pedigrees551(doc *gedcom.Document) {
+	for _, rec := range doc.Records {
+		if indi, ok := rec.GetIndividual(); ok {
+			for i := range indi.ChildInFamilies {
+				link := &indi.ChildInFamilies[i]
+				if link.Pedigree == pedigreeOther {
+					link.Pedigree = ""
+				}
+				link.PedigreePhrase = ""
+			}
+		}
+	}
 }
 
 // upcasePedigrees writes each FAMC's PEDI in GEDCOM 7.0's upper-case

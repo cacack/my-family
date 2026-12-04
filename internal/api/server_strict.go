@@ -4992,10 +4992,12 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 
 	if pd.FamilyAsChild != nil {
 		fac := FamilySummary{
-			Id:               pd.FamilyAsChild.ID,
-			Partner1Name:     pd.FamilyAsChild.Partner1Name,
-			Partner2Name:     pd.FamilyAsChild.Partner2Name,
-			RelationshipType: (*RelationType)(pd.FamilyAsChild.RelationshipType),
+			Id:                    pd.FamilyAsChild.ID,
+			Partner1Name:          pd.FamilyAsChild.Partner1Name,
+			Partner2Name:          pd.FamilyAsChild.Partner2Name,
+			RelationshipType:      (*RelationType)(pd.FamilyAsChild.RelationshipType),
+			ChildRelationshipType: (*ChildRelationType)(pd.FamilyAsChild.ChildRelationshipType),
+			PedigreePhrase:        pd.FamilyAsChild.PedigreePhrase,
 		}
 		resp.FamilyAsChild = &fac
 	}
@@ -5204,6 +5206,8 @@ func convertQueryFamilyDetailToGenerated(fd query.FamilyDetail) FamilyDetail {
 			children[i] = FamilyChild{
 				PersonId:         c.ID,
 				RelationshipType: ChildRelationType(c.RelationshipType),
+				PedigreePhrase:   strPtr(c.PedigreePhrase),
+				Notes:            notesText(c.Notes),
 				Person:           personSummary(c.ID, c.GivenName, c.Surname, c.Gender, c.PersonMarks),
 			}
 		}

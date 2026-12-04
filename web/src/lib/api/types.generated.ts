@@ -4557,10 +4557,10 @@ export interface components {
          */
         RelationType: "marriage" | "partnership" | "unknown";
         /**
-         * @description Relationship between a child and its family
+         * @description Relationship between a child and its family. other is GEDCOM 7.0's PEDI OTHER, usually named by a pedigree phrase.
          * @enum {string}
          */
-        ChildRelationType: "biological" | "adopted" | "foster";
+        ChildRelationType: "biological" | "adopted" | "foster" | "other";
         /**
          * @description Kind of source material
          * @enum {string}
@@ -4996,12 +4996,20 @@ export interface components {
             partner1_name?: string;
             partner2_name?: string;
             relationship_type?: components["schemas"]["RelationType"];
+            /** @description The person's link to this family; set only on a person's family_as_child. */
+            child_relationship_type?: components["schemas"]["ChildRelationType"];
+            /** @description The phrase naming the person's link to this family, such as "Stepchild of the husband" (GEDCOM 7.0 PEDI PHRASE); set only on a person's family_as_child. Read-only, from GEDCOM import. */
+            pedigree_phrase?: string;
         };
         FamilyChild: {
             /** Format: uuid */
             person_id: string;
             person?: components["schemas"]["PersonSummary"];
             relationship_type: components["schemas"]["ChildRelationType"];
+            /** @description The phrase naming the child's link (GEDCOM 7.0 PEDI PHRASE). Read-only, from GEDCOM import. */
+            pedigree_phrase?: string;
+            /** @description The notes on the child's link (GEDCOM FAMC NOTE). Read-only, from GEDCOM import. */
+            notes?: string;
             sequence?: number;
         };
         AddChild: {

@@ -68,6 +68,8 @@ type FamilyChildInfo struct {
 	Surname          string    `json:"surname"`
 	Gender           *string   `json:"gender,omitempty"`
 	RelationshipType string    `json:"relationship_type"`
+	PedigreePhrase   string    `json:"pedigree_phrase,omitempty"` // #1977
+	Notes            string    `json:"notes,omitempty"`           // the link's notes (#1977)
 	PersonMarks
 }
 
@@ -188,6 +190,8 @@ func (s *FamilyService) GetFamily(ctx context.Context, branchID domain.BranchID,
 			GivenName:        c.PersonGivenName,
 			Surname:          c.PersonSurname,
 			RelationshipType: string(c.RelationshipType),
+			PedigreePhrase:   c.PedigreePhrase,
+			Notes:            c.Notes,
 		})
 	}
 

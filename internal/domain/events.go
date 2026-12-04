@@ -228,9 +228,13 @@ type ChildLinkedToFamily struct {
 	PersonID         uuid.UUID         `json:"person_id"`
 	RelationshipType ChildRelationType `json:"relationship_type"`
 	Sequence         *int              `json:"sequence,omitempty"`
+	// PedigreePhrase and Notes are FamilyChild's (#1977). Both are optional,
+	// so older events replay without them.
+	PedigreePhrase string `json:"pedigree_phrase,omitempty"`
+	Notes          string `json:"notes,omitempty"`
 	// GedcomExtensions are the extension structures under the family's CHIL
-	// line the import keeps as written (#1858): only _FREL and _MREL, the
-	// ones gedcom-go reads and writes there. Export writes back no others.
+	// line the import keeps as written (#1858): its _FREL and _MREL, then
+	// its other extensions. Export writes them back under the CHIL.
 	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 
@@ -245,6 +249,8 @@ func NewChildLinkedToFamily(fc *FamilyChild) ChildLinkedToFamily {
 		PersonID:         fc.PersonID,
 		RelationshipType: fc.RelationshipType,
 		Sequence:         fc.Sequence,
+		PedigreePhrase:   fc.PedigreePhrase,
+		Notes:            fc.Notes,
 	}
 }
 

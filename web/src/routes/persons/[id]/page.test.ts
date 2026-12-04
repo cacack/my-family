@@ -425,6 +425,34 @@ describe('Person detail family shortcuts (#826)', () => {
 		expect(screen.getByText(/John Smith/).closest('a')?.getAttribute('href')).toBe('/families/fam-parents');
 	});
 
+	it("shows the parent link's phrase, or its type when it has none (#1977)", async () => {
+		getPerson.mockResolvedValue(
+			person({
+				family_as_child: {
+					id: 'fam-parents',
+					partner1_name: 'John Example',
+					child_relationship_type: 'other',
+					pedigree_phrase: 'Stepchild of the husband'
+				}
+			})
+		);
+		const { unmount } = render(Page);
+
+		const phrase = await screen.findByText('Stepchild of the husband');
+		expect(phrase.closest('a')?.getAttribute('href')).toBe('/families/fam-parents');
+		expect(screen.queryByText('other')).toBeNull();
+		unmount();
+
+		getPerson.mockResolvedValue(
+			person({
+				family_as_child: { id: 'fam-parents', partner1_name: 'John Example', child_relationship_type: 'adopted' }
+			})
+		);
+		render(Page);
+		const type = await screen.findByText('adopted');
+		expect(type.closest('a')?.getAttribute('href')).toBe('/families/fam-parents');
+	});
+
 	it('offers the shortcuts on a branch too, since family writes follow the branch', async () => {
 		branchState.id = BRANCH_ID;
 		getPerson.mockResolvedValue(person());

@@ -99,6 +99,10 @@ type FamilySummary struct {
 	Partner1Name     *string   `json:"partner1_name,omitempty"`
 	Partner2Name     *string   `json:"partner2_name,omitempty"`
 	RelationshipType *string   `json:"relationship_type,omitempty"`
+	// ChildRelationshipType and PedigreePhrase describe the person's link to
+	// the family, set only on a PersonDetail's FamilyAsChild (#1977).
+	ChildRelationshipType *string `json:"child_relationship_type,omitempty"`
+	PedigreePhrase        *string `json:"pedigree_phrase,omitempty"`
 }
 
 // PersonListResult contains paginated person results.
@@ -210,6 +214,20 @@ func (s *PersonService) GetPerson(ctx context.Context, branchID domain.BranchID,
 	}
 	if childFamily != nil {
 		summary := convertToFamilySummary(*childFamily)
+		children, err := s.readStore.GetFamilyChildren(ctx, branchID, childFamily.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range children {
+			if c.PersonID == id {
+				rt := string(c.RelationshipType)
+				summary.ChildRelationshipType = &rt
+				if c.PedigreePhrase != "" {
+					summary.PedigreePhrase = &c.PedigreePhrase
+				}
+				break
+			}
+		}
 		detail.FamilyAsChild = &summary
 	}
 

@@ -1115,6 +1115,10 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
 	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
+	// A child link's PEDI PHRASE and NOTEs (issue #1977). No schema bump, for
+	// the same reason as #1856's.
+	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN IF NOT EXISTS pedigree_phrase TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN IF NOT EXISTS notes TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
 	_, _ = s.db.Exec(`ALTER TABLE life_events ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
 	_, _ = s.db.Exec(`ALTER TABLE attributes ADD COLUMN IF NOT EXISTS gedcom_extensions JSONB`)
@@ -1451,7 +1455,7 @@ const (
 
 	// familyChildSelectCols matches GetFamilyChildren's scan order (unaliased);
 	// the person names are resolved, not read (#1207).
-	familyChildSelectCols = `family_id, person_id, relationship_type, sequence, gedcom_extensions`
+	familyChildSelectCols = `family_id, person_id, relationship_type, sequence, pedigree_phrase, notes, gedcom_extensions`
 
 	// pedigreeSelectCols matches GetPedigreeEdge's scan order (unaliased); the
 	// parent names are resolved, not read (#1207).
@@ -2698,10 +2702,10 @@ func (s *ReadModelStore) DeleteFamily(ctx context.Context, branchID domain.Branc
 
 	// Cascade tombstone the family's children (every child visible on the branch).
 	if _, err := tx.ExecContext(ctx, `
-		INSERT INTO family_children (family_id, person_id, relationship_type, sequence, branch_id, deleted)
-		SELECT family_id, person_id, relationship_type, sequence, $2, TRUE
+		INSERT INTO family_children (family_id, person_id, relationship_type, sequence, pedigree_phrase, notes, branch_id, deleted)
+		SELECT family_id, person_id, relationship_type, sequence, pedigree_phrase, notes, $2, TRUE
 		FROM (
-			SELECT DISTINCT ON (family_id, person_id) family_id, person_id, relationship_type, sequence, deleted
+			SELECT DISTINCT ON (family_id, person_id) family_id, person_id, relationship_type, sequence, pedigree_phrase, notes, deleted
 			FROM family_children WHERE family_id = $1 AND branch_id IN ($2, $3)
 			ORDER BY family_id, person_id, (branch_id = $2) DESC
 		) o WHERE NOT o.deleted
@@ -2759,9 +2763,10 @@ func scanFamilyChildRows(rows *sql.Rows) ([]repository.FamilyChildReadModel, err
 			familyID, personID uuid.UUID
 			relType            string
 			sequence           sql.NullInt64
+			phrase, notes      sql.NullString
 			gedcomExtensions   []byte
 		)
-		err := rows.Scan(&familyID, &personID, &relType, &sequence, &gedcomExtensions)
+		err := rows.Scan(&familyID, &personID, &relType, &sequence, &phrase, &notes, &gedcomExtensions)
 		if err != nil {
 			return nil, fmt.Errorf("scan family child: %w", err)
 		}
@@ -2770,6 +2775,8 @@ func scanFamilyChildRows(rows *sql.Rows) ([]repository.FamilyChildReadModel, err
 			FamilyID:         familyID,
 			PersonID:         personID,
 			RelationshipType: domain.ChildRelationType(relType),
+			PedigreePhrase:   phrase.String,
+			Notes:            notes.String,
 			GedcomExtensions: repository.UnmarshalGedcomExtensions(gedcomExtensions, "family_children", familyID),
 		}
 		if sequence.Valid {
@@ -2932,15 +2939,18 @@ func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.Bra
 // Keyed by (family_id, person_id, branch_id); untouched children fall back to main.
 func (s *ReadModelStore) SaveFamilyChild(ctx context.Context, branchID domain.BranchID, child *repository.FamilyChildReadModel) error {
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO family_children (family_id, person_id, branch_id, relationship_type, sequence, gedcom_extensions, deleted)
-		VALUES ($1, $2, $3, $4, $5, $6, FALSE)
+		INSERT INTO family_children (family_id, person_id, branch_id, relationship_type, sequence, pedigree_phrase, notes, gedcom_extensions, deleted)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, FALSE)
 		ON CONFLICT(family_id, person_id, branch_id) DO UPDATE SET
 			relationship_type = EXCLUDED.relationship_type,
 			sequence = EXCLUDED.sequence,
+			pedigree_phrase = EXCLUDED.pedigree_phrase,
+			notes = EXCLUDED.notes,
 			gedcom_extensions = EXCLUDED.gedcom_extensions,
 			deleted = FALSE
 	`, child.FamilyID, child.PersonID, branchID.UUID(),
-		string(child.RelationshipType), nullableInt(child.Sequence), nullableString(repository.MarshalJSONList(child.GedcomExtensions)))
+		string(child.RelationshipType), nullableInt(child.Sequence), nullableString(child.PedigreePhrase), nullableString(child.Notes),
+		nullableString(repository.MarshalJSONList(child.GedcomExtensions)))
 
 	return err
 }
@@ -2955,10 +2965,10 @@ func (s *ReadModelStore) DeleteFamilyChild(ctx context.Context, branchID domain.
 		return err
 	}
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO family_children (family_id, person_id, relationship_type, sequence, branch_id, deleted)
-		SELECT family_id, person_id, relationship_type, sequence, $3, TRUE
+		INSERT INTO family_children (family_id, person_id, relationship_type, sequence, pedigree_phrase, notes, branch_id, deleted)
+		SELECT family_id, person_id, relationship_type, sequence, pedigree_phrase, notes, $3, TRUE
 		FROM (
-			SELECT DISTINCT ON (family_id, person_id) family_id, person_id, relationship_type, sequence
+			SELECT DISTINCT ON (family_id, person_id) family_id, person_id, relationship_type, sequence, pedigree_phrase, notes
 			FROM family_children WHERE family_id = $1 AND person_id = $2 AND branch_id IN ($3, $4)
 			ORDER BY family_id, person_id, (branch_id = $3) DESC
 		) o

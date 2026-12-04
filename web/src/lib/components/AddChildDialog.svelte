@@ -7,7 +7,8 @@
 	export const CHILD_RELATIONSHIPS: ReadonlyArray<{ value: ChildRelationship; label: string }> = [
 		{ value: 'biological', label: 'Birth (biological)' },
 		{ value: 'adopted', label: 'Adopted' },
-		{ value: 'foster', label: 'Foster' }
+		{ value: 'foster', label: 'Foster' },
+		{ value: 'other', label: 'Other' }
 	];
 </script>
 

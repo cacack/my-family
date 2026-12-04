@@ -243,6 +243,8 @@ type FamilyChildReadModel struct {
 	PersonSurname    string                   `json:"person_surname"`
 	RelationshipType domain.ChildRelationType `json:"relationship_type"`
 	Sequence         *int                     `json:"sequence,omitempty"`
+	PedigreePhrase   string                   `json:"pedigree_phrase,omitempty"`   // the FAMC's PEDI PHRASE (#1977)
+	Notes            string                   `json:"notes,omitempty"`             // the FAMC's NOTEs (#1977)
 	GedcomExtensions []domain.GedcomExtension `json:"gedcom_extensions,omitempty"` // the CHIL's extensions kept as written (#1858)
 }
 

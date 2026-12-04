@@ -48,11 +48,14 @@ const (
 	ChildBiological ChildRelationType = "biological"
 	ChildAdopted    ChildRelationType = "adopted"
 	ChildFoster     ChildRelationType = "foster"
+	// ChildOther is a link of another kind, GEDCOM 7.0's PEDI OTHER, which
+	// FamilyChild.PedigreePhrase usually names (#1977).
+	ChildOther ChildRelationType = "other"
 )
 
 // AllChildRelationTypes returns every valid ChildRelationType value.
 func AllChildRelationTypes() []ChildRelationType {
-	return []ChildRelationType{ChildBiological, ChildAdopted, ChildFoster}
+	return []ChildRelationType{ChildBiological, ChildAdopted, ChildFoster, ChildOther}
 }
 
 // IsValid reports whether the value is one of AllChildRelationTypes.

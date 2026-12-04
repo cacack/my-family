@@ -754,6 +754,8 @@ func (p *Projector) projectChildLinked(ctx context.Context, e domain.ChildLinked
 		PersonID:         e.PersonID,
 		RelationshipType: e.RelationshipType,
 		Sequence:         e.Sequence,
+		PedigreePhrase:   e.PedigreePhrase,
+		Notes:            e.Notes,
 		GedcomExtensions: e.GedcomExtensions,
 	}
 

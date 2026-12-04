@@ -213,7 +213,12 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 				if i < len(f.ChildExtensions) {
 					extensions = f.ChildExtensions[i]
 				}
-				linkErr = h.linkChildToFamily(ctx, f.ID, childID, relType, extensions)
+				fc := domain.NewFamilyChild(f.ID, childID, relType)
+				if i < len(f.ChildLinks) {
+					fc.PedigreePhrase = f.ChildLinks[i].PedigreePhrase
+					fc.Notes = f.ChildLinks[i].Notes
+				}
+				linkErr = h.linkChildToFamily(ctx, fc, extensions)
 			}
 			if linkErr != nil {
 				result.Warnings = append(result.Warnings,
@@ -704,11 +709,11 @@ func (h *Handler) importCitation(ctx context.Context, c gedcom.CitationData, sou
 	return h.project(ctx, event, 1, domain.MainBranchID)
 }
 
-// linkChildToFamily links a child to a family, with the extensions kept from
-// its CHIL line (#1858). A child already in the family, as from a repeated
-// CHIL, keeps its one link; a child of another family is linked to this one
-// too.
-func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.UUID, relType domain.ChildRelationType, extensions []domain.GedcomExtension) error {
+// linkChildToFamily makes the child link fc, with the extensions kept from its
+// CHIL line (#1858). A child already in the family, as from a repeated CHIL,
+// keeps its one link; a child of another family is linked to this one too.
+func (h *Handler) linkChildToFamily(ctx context.Context, fc *domain.FamilyChild, extensions []domain.GedcomExtension) error {
+	familyID, childID := fc.FamilyID, fc.PersonID
 	children, err := h.readStore.GetFamilyChildren(ctx, domain.MainBranchID, familyID)
 	if err != nil {
 		return fmt.Errorf("getting family children: %w", err)
@@ -719,8 +724,6 @@ func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.
 		}
 	}
 
-	// Create family child
-	fc := domain.NewFamilyChild(familyID, childID, relType)
 	event := domain.NewChildLinkedToFamily(fc)
 	event.GedcomExtensions = extensions
 

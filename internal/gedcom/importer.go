@@ -144,6 +144,13 @@ type PersonData struct {
 	GedcomExtensions []domain.GedcomExtension
 }
 
+// ChildLinkData is what a child's FAMC to a family says beside its pedigree
+// type: the PEDI PHRASE and the FAMC's NOTEs, joined with noteJoin (#1977).
+type ChildLinkData struct {
+	PedigreePhrase string
+	Notes          string
+}
+
 // FamilyData contains parsed family data ready for creation.
 type FamilyData struct {
 	ID                 uuid.UUID
@@ -162,6 +169,7 @@ type FamilyData struct {
 	ChildIDs           []uuid.UUID
 	ChildRelTypes      []domain.ChildRelationType
 	ChildExtensions    [][]domain.GedcomExtension // each CHIL's extensions, kept as written (#1858)
+	ChildLinks         []ChildLinkData            // each child's FAMC phrase and notes (#1977)
 
 	// ExternalIDs are GEDCOM 7.0 external identifiers (EXID tags) linking this
 	// family to records in external systems.
@@ -938,9 +946,18 @@ func parseFamily(fam *gedcom.Family, doc *gedcom.Document, result *ImportResult)
 		}
 		family.ChildIDs = append(family.ChildIDs, result.PersonXrefToID[child.XRef])
 
-		// Look up the child's PEDI for this family
-		family.ChildRelTypes = append(family.ChildRelTypes, childPedigreeType(child, fam.XRef))
+		// Look up the child's FAMC for this family: its PEDI, PHRASE and NOTEs.
+		link := childFamilyLink(child, fam.XRef)
+		family.ChildRelTypes = append(family.ChildRelTypes, childPedigreeType(link))
 		family.ChildExtensions = append(family.ChildExtensions, childLinkExtensions(fam, childXRef))
+		var linkData ChildLinkData
+		if link != nil {
+			linkData = ChildLinkData{
+				PedigreePhrase: link.PedigreePhrase,
+				Notes:          joinNotes(append(slices.Clone(link.NoteXRefs), link.InlineNotes...)...),
+			}
+		}
+		family.ChildLinks = append(family.ChildLinks, linkData)
 	}
 
 	// Extract GEDCOM 7.0 external identifiers (EXID)
@@ -1014,30 +1031,37 @@ func resolvePartner(xref string, indi *gedcom.Individual, familyXRef, role strin
 	return &id
 }
 
-// childPedigreeType returns the pedigree linkage type for a child in a family
-// based on the GEDCOM PEDI tag on the child's FAMC link.
-func childPedigreeType(indi *gedcom.Individual, familyXRef string) domain.ChildRelationType {
-	// Find the FAMC link for this family and check its Pedigree
-	for _, famLink := range indi.ChildInFamilies {
-		if famLink.FamilyXRef == familyXRef {
-			switch strings.ToLower(famLink.Pedigree) {
-			case "adopted", "adop":
-				return domain.ChildAdopted
-			case "foster":
-				return domain.ChildFoster
-			case "birth", "":
-				return domain.ChildBiological
-			case "sealing":
-				// LDS sealing - treat as biological for now
-				return domain.ChildBiological
-			default:
-				// Unknown pedigree type, default to biological
-				return domain.ChildBiological
-			}
+// childFamilyLink returns indi's first FAMC link to familyXRef, or nil if it
+// has none.
+func childFamilyLink(indi *gedcom.Individual, familyXRef string) *gedcom.FamilyLink {
+	for i := range indi.ChildInFamilies {
+		if indi.ChildInFamilies[i].FamilyXRef == familyXRef {
+			return &indi.ChildInFamilies[i]
 		}
 	}
+	return nil
+}
 
-	return domain.ChildBiological // Default if no FAMC link found
+// childPedigreeType returns the pedigree linkage type of a child's FAMC link
+// (childFamilyLink) from its PEDI; a missing link is biological.
+func childPedigreeType(link *gedcom.FamilyLink) domain.ChildRelationType {
+	if link == nil {
+		return domain.ChildBiological
+	}
+	switch strings.ToLower(link.Pedigree) {
+	case "adopted", "adop":
+		return domain.ChildAdopted
+	case "foster":
+		return domain.ChildFoster
+	case "other":
+		return domain.ChildOther // GEDCOM 7.0, usually with a PHRASE (#1977)
+	case "sealing":
+		// LDS sealing - treat as biological for now
+		return domain.ChildBiological
+	default:
+		// birth, none, or an unknown pedigree type
+		return domain.ChildBiological
+	}
 }
 
 // renameCollidingNotes gives each NOTE record whose xref an existing record of
@@ -1106,6 +1130,9 @@ func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteD
 	for i := range families {
 		families[i].MarriageNotes = renameXrefs(families[i].MarriageNotes, noteJoin, rename)
 		families[i].Notes = renameXrefs(families[i].Notes, noteJoin, rename)
+		for j := range families[i].ChildLinks {
+			families[i].ChildLinks[j].Notes = renameXrefs(families[i].ChildLinks[j].Notes, noteJoin, rename)
+		}
 	}
 	for i := range events {
 		events[i].Notes = renameXrefs(events[i].Notes, noteJoin, rename)
@@ -1227,7 +1254,7 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 			label = string(rec.Type)
 		}
 		keepsExtensions := rec.Type == gedcom.RecordTypeIndividual || rec.IsFamily()
-		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keepsExtensions, keptEventNotes(rec), keptFacts(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
+		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keepsExtensions, keptEventNotes(doc, rec), keptFacts(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
 			key := strings.Join(append([]string{string(rec.Type)}, d.path...), ".")
 			if counts[key] == 0 {
 				paths = append(paths, key)
@@ -1276,17 +1303,35 @@ func warnDroppedSexCitations(doc *gedcom.Document, result *ImportResult) {
 
 // keptEventNotes reports, for a record, whether the NOTEs directly under a
 // level-1 block are kept.
-func keptEventNotes(rec *gedcom.Record) func(block string) bool {
+func keptEventNotes(doc *gedcom.Document, rec *gedcom.Record) func(block string) bool {
 	facts := keptFacts(rec)
-	if _, ok := rec.GetIndividual(); ok {
+	if indi, ok := rec.GetIndividual(); ok {
 		return func(block string) bool {
 			if block == "ASSO" || block == "NAME" {
 				return true // every ASSO and NAME is imported with its notes (#1165)
+			}
+			if block == "FAMC" {
+				// A FAMC's notes go on its child link (#1977). The block is
+				// named by tag alone, so they count as kept only when every
+				// FAMC of the person is a link the import makes.
+				return keptChildLinks(doc, indi)
 			}
 			return facts(block)
 		}
 	}
 	return facts
+}
+
+// keptChildLinks reports whether every FAMC of indi is a child link the
+// import makes: one to a family record whose CHIL lists indi (parseFamily).
+func keptChildLinks(doc *gedcom.Document, indi *gedcom.Individual) bool {
+	for _, link := range indi.ChildInFamilies {
+		fam := doc.GetFamily(link.FamilyXRef)
+		if fam == nil || !slices.Contains(fam.Children, indi.XRef) {
+			return false
+		}
+	}
+	return true
 }
 
 // keptFacts reports, for a record, whether a level-1 block is an event or
@@ -1327,9 +1372,10 @@ func keptFacts(rec *gedcom.Record) func(block string) bool {
 // extractNameCitations calls import (#1853). An ASSO's citations and a
 // SEX's are not imported.
 func keptCitationNotes(rec *gedcom.Record) func(block string) bool {
-	kept := keptEventNotes(rec)
+	facts := keptFacts(rec)
+	_, isIndividual := rec.GetIndividual()
 	return func(block string) bool {
-		return block != "ASSO" && kept(block)
+		return isIndividual && block == "NAME" || facts(block)
 	}
 }
 

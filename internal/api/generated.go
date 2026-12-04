@@ -538,6 +538,7 @@ const (
 	ChildRelationTypeAdopted    ChildRelationType = "adopted"
 	ChildRelationTypeBiological ChildRelationType = "biological"
 	ChildRelationTypeFoster     ChildRelationType = "foster"
+	ChildRelationTypeOther      ChildRelationType = "other"
 )
 
 // Valid indicates whether the value is a known member of the ChildRelationType enum.
@@ -548,6 +549,8 @@ func (e ChildRelationType) Valid() bool {
 	case ChildRelationTypeBiological:
 		return true
 	case ChildRelationTypeFoster:
+		return true
+	case ChildRelationTypeOther:
 		return true
 	default:
 		return false
@@ -3638,7 +3641,7 @@ type ChangeHistoryResponse struct {
 	Total   int           `json:"total"`
 }
 
-// ChildRelationType Relationship between a child and its family
+// ChildRelationType Relationship between a child and its family. other is GEDCOM 7.0's PEDI OTHER, usually named by a pedigree phrase.
 type ChildRelationType string
 
 // Citation defines model for Citation.
@@ -4429,10 +4432,15 @@ type Family struct {
 
 // FamilyChild defines model for FamilyChild.
 type FamilyChild struct {
-	Person   *PersonSummary     `json:"person,omitempty"`
-	PersonId openapi_types.UUID `json:"person_id"`
+	// Notes The notes on the child's link (GEDCOM FAMC NOTE). Read-only, from GEDCOM import.
+	Notes *string `json:"notes,omitempty"`
 
-	// RelationshipType Relationship between a child and its family
+	// PedigreePhrase The phrase naming the child's link (GEDCOM 7.0 PEDI PHRASE). Read-only, from GEDCOM import.
+	PedigreePhrase *string            `json:"pedigree_phrase,omitempty"`
+	Person         *PersonSummary     `json:"person,omitempty"`
+	PersonId       openapi_types.UUID `json:"person_id"`
+
+	// RelationshipType Relationship between a child and its family. other is GEDCOM 7.0's PEDI OTHER, usually named by a pedigree phrase.
 	RelationshipType ChildRelationType `json:"relationship_type"`
 	Sequence         *int              `json:"sequence,omitempty"`
 }
@@ -4575,9 +4583,14 @@ type FamilyList struct {
 
 // FamilySummary defines model for FamilySummary.
 type FamilySummary struct {
-	Id           openapi_types.UUID `json:"id"`
-	Partner1Name *string            `json:"partner1_name,omitempty"`
-	Partner2Name *string            `json:"partner2_name,omitempty"`
+	// ChildRelationshipType The person's link to this family; set only on a person's family_as_child.
+	ChildRelationshipType *ChildRelationType `json:"child_relationship_type,omitempty"`
+	Id                    openapi_types.UUID `json:"id"`
+	Partner1Name          *string            `json:"partner1_name,omitempty"`
+	Partner2Name          *string            `json:"partner2_name,omitempty"`
+
+	// PedigreePhrase The phrase naming the person's link to this family, such as "Stepchild of the husband" (GEDCOM 7.0 PEDI PHRASE); set only on a person's family_as_child. Read-only, from GEDCOM import.
+	PedigreePhrase *string `json:"pedigree_phrase,omitempty"`
 
 	// RelationshipType Relationship between a family's partners
 	RelationshipType *RelationType `json:"relationship_type,omitempty"`
@@ -4761,7 +4774,7 @@ type GroupSheetChild struct {
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
 
-	// RelationshipType Relationship between a child and its family
+	// RelationshipType Relationship between a child and its family. other is GEDCOM 7.0's PEDI OTHER, usually named by a pedigree phrase.
 	RelationshipType *ChildRelationType `json:"relationship_type,omitempty"`
 
 	// Sequence Birth order

@@ -108,6 +108,11 @@ func TestChildRelationType_IsValid(t *testing.T) {
 			want:              true,
 		},
 		{
+			name:              "other is valid",
+			childRelationType: ChildOther,
+			want:              true,
+		},
+		{
 			name:              "empty string is invalid",
 			childRelationType: "",
 			want:              false,
