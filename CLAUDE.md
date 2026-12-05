@@ -23,6 +23,7 @@ When adding new features, consult these docs to ensure proper integration:
 - [Integration Matrix](./docs/INTEGRATION-MATRIX.md) - What features must integrate with (checklists by category), includes **entity status matrix** showing current completion
 - [Architectural Invariants](./docs/ARCHITECTURAL-INVARIANTS.md) - Rules that must always hold
 - [Testing Strategy](./docs/TESTING-STRATEGY.md) - Cross-feature test scenarios
+- [Review Checklist](./docs/REVIEW.md) - Bug classes reviews keep finding; check every diff against it
 
 **New entity types** require integration across 7 layers (domain, events, commands, projections, read model, API, GEDCOM). Use the 20-item checklist in the Integration Matrix.
 

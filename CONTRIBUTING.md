@@ -188,6 +188,10 @@ CodeRabbit reviews a PR once, when it opens or leaves draft, and not again on la
 it requests changes, push your fixes, then comment `@coderabbitai review` once to have it check
 them; its "changes requested" review blocks the merge until it does.
 
+To catch those findings before the PR, check your diff against the
+[review checklist](docs/REVIEW.md), the bug classes reviews of this repo keep finding. When
+CodeRabbit finds something the checklist would have missed, add a check for it in the same PR.
+
 ### 5. Answer the Acceptance Criteria
 
 Issues state acceptance criteria as a `- [ ]` task list under `## Acceptance Criteria` (the issue
