@@ -17,7 +17,7 @@ Review the codebase for security vulnerabilities, focusing on input boundaries, 
 
 Read these files:
 - `docs/ARCHITECTURAL-INVARIANTS.md` — API invariants (API-*)
-- `CLAUDE.md` — architecture overview
+- `AGENTS.md` — architecture overview
 
 ### Step 2: Check Input Validation
 

@@ -3,7 +3,7 @@ model: anthropic/claude-sonnet-4-6
 temperature: 0.3
 max_tokens: 8192
 docs:
-  - CLAUDE.md
+  - AGENTS.md
   - docs/ARCHITECTURAL-INVARIANTS.md
   - docs/CONVENTIONS.md
   - docs/INTEGRATION-MATRIX.md

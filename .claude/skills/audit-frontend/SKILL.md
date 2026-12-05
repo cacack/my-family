@@ -19,7 +19,7 @@ Read these files:
 - `web/package.json` — dependencies and scripts
 - `web/src/lib/api/types.generated.ts` — generated TypeScript types
 - `docs/CONVENTIONS.md` — frontend conventions section
-- `CLAUDE.md` — architecture overview
+- `AGENTS.md` — architecture overview
 
 ### Step 2: Check Component Architecture
 

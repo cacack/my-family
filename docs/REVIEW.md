@@ -1,0 +1,101 @@
+# Review Checklist
+
+Bug classes that reviews of this repo keep finding. The reviewer panel in the `deliver-milestone`
+workflows checks every diff against this list. CodeRabbit finds `REVIEW.md` files by default but
+applies each one only to files in its own directory, so it uses this list only for changes under
+`docs/`. Anyone reviewing by hand, or with another tool, should check a diff against it too.
+
+Each check names the PRs where CodeRabbit caught a case the local review missed. When it catches
+another, add the check that would have caught it, or sharpen the closest one, in the same PR.
+Project rules with their own home (commands, the three stores, E2E waits) stay in
+[ARCHITECTURAL-INVARIANTS.md](./ARCHITECTURAL-INVARIANTS.md) and `.coderabbit.yaml`; this list is
+for the bug classes that cut across them.
+
+## Failure, retry and resume paths
+
+- **Every step of a multi-step operation can fail.** For each step after the first, ask what the
+  user or caller is left with when it fails: is the earlier work kept, undone, or reused on retry?
+  A retry must not create a second person or family when the first attempt already made one.
+  (#1919: a created person was not reused when attaching them failed; #1970: a failed local merge
+  stayed on the integration branch.)
+- **Partial success is not success.** Don't report or record a step as done when only part of it
+  happened. (#1919: creating a family was treated as attaching the relative to it.)
+- **Resume and rerun keep earlier results.** Code or instructions that can run again after an
+  interruption must recognize finished work and keep what it recorded. (#1970: resuming a delivery
+  forgot already-landed issues and their review notes; #1995: an incremental CLI rerun dropped
+  earlier findings.)
+- **Every state reaches an outcome.** Walk each branch of a gate or state machine, including the
+  ones the author didn't plan for (a CI fix after approval, a rebase, a rate limit), and check that
+  each one can finish or stop with a stated reason. (#1972: the merge gate could never pass after a
+  CI fix pushed a commit CodeRabbit hadn't reviewed.)
+
+- **Finished is not succeeded.** When code or instructions wait on an external tool, check its exit
+  status and the outcome fields it documents, not only that it stopped. (#1995: the CodeRabbit CLI can
+  emit `complete` for a review that skipped files.)
+
+## Upgrades and replay
+
+- **Existing data, not just new data.** When a rule, default or derived value changes, check rows
+  written before the change: does an upgrade or replay recompute them? (#1922: people imported
+  earlier kept the old living reference date.)
+- **Replaying events gives the same result as the first run.** A projection change must hold when
+  events replay in order, including merges and transfers. (#1922: a replayed merge cleared a
+  transferred record-detail marker.)
+- **Import and export keep every field on every path.** A field a merge or a selection path drops
+  is lost on round trip. (#1897, #1922: births with coordinates or detail-only records lost data on
+  export; a marriage's address and descriptor were dropped.)
+
+## Privacy
+
+- **Every way to reach a record goes through the privacy check.** That includes a record used as a
+  focus, root or anchor, not only listed records, and a check made earlier in the request can go
+  stale before the response. (#1919: a private person could be requested as the tree focus.)
+- **Redaction clears the whole record.** A redacted copy must not keep fields from an earlier,
+  unredacted read. (#1919: a redacted spouse kept their name and marriage date.)
+- **The UI doesn't offer an action privacy will refuse.** (#1919: private spouse cards offered a
+  re-root that returned 404.)
+
+## Graph traversal
+
+- **A visited set must not hide reachable records.** When one person is reachable along several
+  paths (ancestor and sibling, two depths), check that marking them visited on one path doesn't
+  drop what another path should still show. (#1919: a shorter path couldn't expand a shared
+  ancestor; sibling traversal removed descendants.)
+- **Read relationships from the edge, not from slots.** Parent and pedigree flags belong to each
+  person's own relationship, not to their position in a family. (#1919)
+- **Propagate read errors.** A failed read inside a traversal must surface, naming what failed,
+  not quietly return a smaller tree. (#1919)
+
+## UI state and async work
+
+- **A stale response must not overwrite newer state.** When a request, timer or transition
+  outlives the view or input that started it (the user typed again, closed the dialog, the chart
+  re-rendered), it must be cancelled or ignored. (#1919: an old family lookup overwrote a later
+  dialog session; a stale drag moved the replacement chart.)
+- **Clean up before replacing.** Stop transitions, timers and listeners on an element before
+  removing or replacing it. (#1919, #1930)
+- **Validation failure keeps the user's input.** (#1930)
+
+## Keyboard and accessibility
+
+- **Dialogs manage focus.** Use a real dialog: focus moves in on open, stays inside, and returns to
+  the trigger on Cancel, Escape and successful submit. (#1919, #1930)
+- **Every pointer action works from the keyboard,** and focus stays visible. Declared tabs get
+  arrow-key navigation. A keyboard-selected item scrolls into view. (#1919, #1930)
+- **Replacing a view keeps focus somewhere sensible.** (#1930)
+
+## Tests
+
+- **Check before you dereference.** Assert a pointer, slice length or response status before
+  using it, so a failure reports the cause instead of a panic. (#1919)
+- **Assert all of it.** When a call returns several items, assert each one, not just the count or
+  the first. (#1922)
+- **Each subtest sets up what it needs.** Don't rely on state left by an earlier subtest. (#1963)
+- **Pin the input the test depends on,** such as the GEDCOM version. (#1965)
+
+## Docs and messages
+
+- **A doc claims only what the code guarantees.** Qualify any guarantee that has exceptions, and
+  check a claim about what a tool or config does against the config itself. (#1963, #1995)
+- **An error message's suggested fix must work.** If it recommends a syntax or step, the code must
+  accept it. (#1930)

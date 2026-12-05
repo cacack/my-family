@@ -2,7 +2,7 @@
 
 Code patterns, standards, and practices for my-family development.
 
-This file is the **canonical source** for conventions. CLAUDE.md and CONTRIBUTING.md reference this file rather than duplicating details.
+This file is the **canonical source** for conventions. AGENTS.md and CONTRIBUTING.md reference this file rather than duplicating details.
 
 ## Branch Naming
 
@@ -356,4 +356,4 @@ rules it checks are in [CONTRIBUTING.md](../CONTRIBUTING.md#writing-a-command).
 - [ETHOS.md](./ETHOS.md) - Principles guiding these conventions
 - [adr/](./adr/) - Architectural decisions
 - [../CONTRIBUTING.md](../CONTRIBUTING.md) - Full contributor workflow
-- [../CLAUDE.md](../CLAUDE.md) - Claude Code guidance
+- [../AGENTS.md](../AGENTS.md) - Guidance for AI coding agents (CLAUDE.md and GEMINI.md import it)

@@ -18,7 +18,7 @@ Review the Go source code for adherence to Go idioms and best practices.
 Read these files:
 - `docs/CONVENTIONS.md` — project-specific Go conventions
 - `go.mod` — dependencies
-- `CLAUDE.md` — architecture overview
+- `AGENTS.md` — architecture overview
 
 ### Step 2: Check Error Handling
 

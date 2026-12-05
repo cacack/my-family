@@ -21,7 +21,7 @@ Every audit prompt expects these project documents as context. Attach them along
 | `docs/ARCHITECTURAL-INVARIANTS.md` | Rules that must always hold |
 | `docs/TESTING-STRATEGY.md` | Test organization and scenarios |
 | `docs/INTEGRATION-MATRIX.md` | Feature integration checklists |
-| `CLAUDE.md` | Architecture overview and build commands |
+| `AGENTS.md` | Architecture overview and build commands |
 
 Some prompts require additional files (noted in their `## Context Required` section).
 
