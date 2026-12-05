@@ -3,7 +3,7 @@ model: gemini/gemini-3.1-pro-preview
 temperature: 0.3
 max_tokens: 8192
 docs:
-  - CLAUDE.md
+  - AGENTS.md
   - docs/ETHOS.md
   - docs/ROADMAP.md
 source_patterns:
@@ -22,7 +22,7 @@ source_patterns:
 Standard context bundle (see README.md), plus:
 - `README.md` — project README
 - `CONTRIBUTING.md` — contributor guide
-- `CLAUDE.md` — AI assistant guide
+- `AGENTS.md` — AI assistant guide
 - `docs/` — all documentation files
 - `Makefile` — build targets
 
@@ -39,15 +39,15 @@ Standard context bundle (see README.md), plus:
 > - Are common problems addressed (port conflicts, missing dependencies, database setup)?
 >
 > **2. Architecture Understanding**
-> - Does CLAUDE.md give an accurate mental model of the codebase?
+> - Does AGENTS.md give an accurate mental model of the codebase?
 > - Are the ADRs (Architecture Decision Records) complete and up to date?
 > - Can you trace how a request flows from API to domain to database from the docs alone?
 > - Is the event sourcing model explained clearly enough to modify safely?
 >
 > **3. Doc-Code Consistency**
-> - Does the directory tree in CLAUDE.md match the actual directory structure?
+> - Does the directory tree in AGENTS.md match the actual directory structure?
 > - Do technology lists match actual dependencies (go.mod, package.json)?
-> - Are the build commands in CLAUDE.md accurate and complete?
+> - Are the build commands in AGENTS.md accurate and complete?
 > - Do internal doc cross-references (links between .md files) resolve correctly?
 >
 > **4. Contributing Guide**
@@ -56,10 +56,10 @@ Standard context bundle (see README.md), plus:
 > - Are the pre-commit and pre-push hooks documented (so devs aren't surprised)?
 > - Is there guidance for adding new entity types (the 20-item integration checklist)?
 >
-> **5. CLAUDE.md Effectiveness**
+> **5. AGENTS.md Effectiveness**
 > - Does it help an AI assistant work productively in this codebase?
 > - Are the gotchas section and generated code warnings accurate?
-> - Would an AI following CLAUDE.md avoid common mistakes?
+> - Would an AI following AGENTS.md avoid common mistakes?
 >
 > **6. Knowledge Transfer / Bus Factor**
 > - If the maintainer were unavailable, what knowledge is NOT in the docs?
@@ -69,7 +69,7 @@ Standard context bundle (see README.md), plus:
 >
 > ### Scorecard Dimensions
 >
-> Rate 0-5: Getting Started, Architecture Docs, Doc-Code Consistency, Contributing Guide, CLAUDE.md, Bus Factor
+> Rate 0-5: Getting Started, Architecture Docs, Doc-Code Consistency, Contributing Guide, AGENTS.md, Bus Factor
 
 ## Output Format
 
