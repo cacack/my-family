@@ -3434,6 +3434,8 @@ func (ss *StrictServer) DeleteLifeEvent(ctx context.Context, request DeleteLifeE
 		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has citations and cannot be deleted"}}, nil
 	case errors.Is(err, command.ErrLifeEventHasEvidence):
 		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has evidence analyses, conflicts or proof summaries and cannot be deleted"}}, nil
+	case errors.Is(err, command.ErrLifeEventHasAssociations):
+		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has associations and cannot be deleted"}}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -6773,6 +6775,12 @@ func (ss *StrictServer) DeleteAssociation(ctx context.Context, request DeleteAss
 			return DeleteAssociation409JSONResponse{ConflictJSONResponse{
 				Code:    CodeVersionConflict,
 				Message: "Version conflict - association was modified by another request",
+			}}, nil
+		}
+		if errors.Is(err, command.ErrAssociationHasCitations) {
+			return DeleteAssociation409JSONResponse{ConflictJSONResponse{
+				Code:    CodeConflict,
+				Message: "Association has citations and cannot be deleted",
 			}}, nil
 		}
 		return nil, err

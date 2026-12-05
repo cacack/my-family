@@ -17,6 +17,9 @@ var (
 	ErrLifeEventNotFound     = errors.New("life event not found")
 	ErrLifeEventHasCitations = errors.New("life event has citations and cannot be deleted")
 	ErrLifeEventHasEvidence  = errors.New("life event has evidence analyses, conflicts or proof summaries and cannot be deleted")
+	// ErrLifeEventHasAssociations rejects deleting a life event an
+	// association sits under (#1981).
+	ErrLifeEventHasAssociations = errors.New("life event has associations and cannot be deleted")
 )
 
 // lifeEventStreamType is the stream type of a life event, as GEDCOM import
@@ -201,7 +204,8 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 // DeleteLifeEvent deletes a life event on the handler's branch scope. A life
 // event a citation names by its fact_id is refused with
 // ErrLifeEventHasCitations, and one an evidence analysis, evidence conflict or
-// proof summary names by its fact_id with ErrLifeEventHasEvidence, so no
+// proof summary names by its fact_id with ErrLifeEventHasEvidence, and one an
+// association sits under with ErrLifeEventHasAssociations, so no
 // fact_id is left naming a deleted event; one of its fact type as a whole,
 // with no fact_id, does not block it.
 func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int64, reason string) error {
@@ -222,6 +226,9 @@ func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int
 	if err := h.checkNoLifeEventEvidence(ctx, current, id); err != nil {
 		return err
 	}
+	if err := h.checkNoLifeEventAssociations(ctx, current, id); err != nil {
+		return err
+	}
 
 	event := domain.NewLifeEventDeleted(id, reason)
 	if _, err := h.execute(ctx, id.String(), lifeEventStreamType, []domain.Event{event}, version); err != nil {
@@ -233,6 +240,27 @@ func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int
 // checkNoLifeEventEvidence refuses with ErrLifeEventHasEvidence when an
 // evidence analysis, evidence conflict or proof summary names the life event
 // id by its fact_id.
+// checkNoLifeEventAssociations refuses a life event one of its owner's
+// associations sits under, which export could no longer place (#1981).
+func (h *Handler) checkNoLifeEventAssociations(ctx context.Context, current *repository.EventReadModel, id uuid.UUID) error {
+	var associations []repository.AssociationReadModel
+	var err error
+	if current.OwnerType == "family" {
+		associations, err = h.readStore.ListAssociationsForFamily(ctx, h.branchID, current.OwnerID)
+	} else {
+		associations, err = h.readStore.ListAssociationsForPerson(ctx, h.branchID, current.OwnerID)
+	}
+	if err != nil {
+		return fmt.Errorf("getting associations for life event: %w", err)
+	}
+	for _, a := range associations {
+		if a.FactID != nil && *a.FactID == id {
+			return ErrLifeEventHasAssociations
+		}
+	}
+	return nil
+}
+
 func (h *Handler) checkNoLifeEventEvidence(ctx context.Context, current *repository.EventReadModel, id uuid.UUID) error {
 	names := func(factID *uuid.UUID) bool { return factID != nil && *factID == id }
 	analyses, err := h.readStore.GetAnalysesForFact(ctx, h.branchID, current.FactType, current.OwnerID)

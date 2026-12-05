@@ -14,6 +14,9 @@ import (
 // Association-related errors.
 var (
 	ErrAssociationNotFound = errors.New("association not found")
+	// ErrAssociationHasCitations rejects deleting an association a citation
+	// names (#1981).
+	ErrAssociationHasCitations = errors.New("association has citations and cannot be deleted")
 )
 
 // CreateAssociationInput contains the data for creating a new association.
@@ -183,6 +186,19 @@ func (h *Handler) DeleteAssociation(ctx context.Context, id uuid.UUID, version i
 	// Check version for optimistic locking
 	if current.Version != version {
 		return repository.ErrConcurrencyConflict
+	}
+
+	// A citation of the association would be left naming a deleted fact,
+	// which export then drops (#1981).
+	factType, owner := current.CitedAs()
+	citations, err := h.readStore.GetCitationsForFactInstance(ctx, h.branchID, factType, owner, id)
+	if err != nil {
+		return fmt.Errorf("getting citations for association: %w", err)
+	}
+	for _, c := range citations {
+		if c.FactID != nil && *c.FactID == id {
+			return ErrAssociationHasCitations
+		}
 	}
 
 	// Create event

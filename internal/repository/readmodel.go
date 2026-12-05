@@ -458,6 +458,16 @@ type AssociationReadModel struct {
 	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
+// CitedAs returns the fact type and owner a citation of this association
+// carries: family_association and the family for a family's, else
+// person_association and the person (#1981).
+func (a *AssociationReadModel) CitedAs() (domain.FactType, uuid.UUID) {
+	if a.FamilyID != nil {
+		return domain.FactFamilyAssociation, *a.FamilyID
+	}
+	return domain.FactPersonAssociation, a.PersonID
+}
+
 // LDSOrdinanceReadModel represents an LDS temple ordinance in the read model.
 // GEDCOM was originally developed by the LDS Church and includes tags for temple ordinances
 // (BAPL, CONL, ENDL, SLGC, SLGS). These are important for users with LDS heritage or data from FamilySearch.

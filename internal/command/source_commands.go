@@ -368,7 +368,7 @@ func (h *Handler) checkFactInstance(ctx context.Context, factID uuid.UUID, factT
 		return nil
 	}
 	if factType.IsAssociationFact() {
-		return h.checkAssociationFact(ctx, factID, factOwnerID)
+		return h.checkAssociationFact(ctx, factID, factType, factOwnerID)
 	}
 	if factType == domain.FactPersonName {
 		name, err := h.readStore.GetPersonName(ctx, h.branchID, factID)
@@ -404,8 +404,9 @@ func (h *Handler) checkFactInstance(ctx context.Context, factID uuid.UUID, factT
 }
 
 // checkAssociationFact verifies that factID is an association owned by
-// factOwnerID, a person or a family, on the handler's branch (#1981).
-func (h *Handler) checkAssociationFact(ctx context.Context, factID, factOwnerID uuid.UUID) error {
+// factOwnerID, a person or a family, on the handler's branch, and that
+// factType is the one its owner's kind takes (#1981).
+func (h *Handler) checkAssociationFact(ctx context.Context, factID uuid.UUID, factType domain.FactType, factOwnerID uuid.UUID) error {
 	assoc, err := h.readStore.GetAssociation(ctx, h.branchID, factID)
 	if err != nil {
 		return fmt.Errorf("getting association: %w", err)
@@ -413,12 +414,12 @@ func (h *Handler) checkAssociationFact(ctx context.Context, factID, factOwnerID 
 	if assoc == nil {
 		return fmt.Errorf("%w: fact_id is not an association", ErrInvalidInput)
 	}
-	owner := assoc.PersonID
-	if assoc.FamilyID != nil {
-		owner = *assoc.FamilyID
-	}
+	wantType, owner := assoc.CitedAs()
 	if owner != factOwnerID {
 		return fmt.Errorf("%w: fact_id is an association of another owner", ErrInvalidInput)
+	}
+	if factType != wantType {
+		return fmt.Errorf("%w: fact_id is a %s, not a %s", ErrInvalidInput, wantType, factType)
 	}
 	return nil
 }

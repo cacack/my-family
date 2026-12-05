@@ -8080,7 +8080,9 @@ export interface components {
          *     family's event, a family (family_id). One under an event or attribute
          *     names it by fact_type and fact_id: the life event's or attribute's
          *     ID, or the owner's own ID for the birth, death or marriage held on
-         *     its record.
+         *     its record. Exactly one of person_id and family_id is set. A
+         *     family's association comes only from GEDCOM import; the API creates
+         *     a person's only.
          */
         Association: {
             /** Format: uuid */

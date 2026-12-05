@@ -205,6 +205,7 @@ func TestCreateCitation_FactIDAssociation(t *testing.T) {
 	for name, bad := range map[string]command.CreateCitationInput{
 		"another owner":       input(domain.FactPersonAssociation, assocs[0].AssociateID, assocID),
 		"no such association": input(domain.FactFamilyAssociation, familyID, uuid.New()),
+		"person fact type for a family's association": input(domain.FactPersonAssociation, familyID, assocID),
 	} {
 		if _, err := handler.CreateCitation(ctx, bad); !errors.Is(err, command.ErrInvalidInput) {
 			t.Errorf("%s: err = %v, want ErrInvalidInput", name, err)
