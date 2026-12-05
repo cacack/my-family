@@ -123,6 +123,6 @@ When changes to gedcom-go are needed:
 
 ## Before Opening a PR
 
-- Check the diff against the [review checklist](./docs/REVIEW.md); CodeRabbit reviews every PR against the same list.
+- Check the diff against the [review checklist](./docs/REVIEW.md), the bug classes reviews of this repo keep finding.
 - Run `make lint`, `make test` and `make check-coverage`.
 - Attribute the tool in each commit, as [CONTRIBUTING.md](./CONTRIBUTING.md#ai-assisted-contributions) describes.

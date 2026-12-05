@@ -1,8 +1,9 @@
 # Review Checklist
 
-Bug classes that reviews of this repo keep finding. The local review panel (the `deliver-milestone`
-workflows and `/delivery:panel-review`) checks every diff against this list, and CodeRabbit reads it
-as review guidance (`REVIEW.md` is one of its default guideline files).
+Bug classes that reviews of this repo keep finding. The reviewer panel in the `deliver-milestone`
+workflows checks every diff against this list. CodeRabbit finds `REVIEW.md` files by default but
+applies each one only to files in its own directory, so it uses this list only for changes under
+`docs/`. Anyone reviewing by hand, or with another tool, should check a diff against it too.
 
 Each check names the PRs where CodeRabbit caught a case the local review missed. When it catches
 another, add the check that would have caught it, or sharpen the closest one, in the same PR.
@@ -26,6 +27,10 @@ for the bug classes that cut across them.
   ones the author didn't plan for (a CI fix after approval, a rebase, a rate limit), and check that
   each one can finish or stop with a stated reason. (#1972: the merge gate could never pass after a
   CI fix pushed a commit CodeRabbit hadn't reviewed.)
+
+- **Finished is not succeeded.** When code or instructions wait on an external tool, check its exit
+  status and the outcome fields it documents, not only that it stopped. (#1995: the CodeRabbit CLI can
+  emit `complete` for a review that skipped files.)
 
 ## Upgrades and replay
 
@@ -89,7 +94,7 @@ for the bug classes that cut across them.
 
 ## Docs and messages
 
-- **A doc claims only what the code guarantees.** Qualify any guarantee that has exceptions.
-  (#1963)
+- **A doc claims only what the code guarantees.** Qualify any guarantee that has exceptions, and
+  check a claim about what a tool or config does against the config itself. (#1963, #1995)
 - **An error message's suggested fix must work.** If it recommends a syntax or step, the code must
   accept it. (#1930)
