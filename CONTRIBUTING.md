@@ -184,6 +184,10 @@ the backend job failed (it does not fail the job); re-run the backend job.
 Every review thread must also be resolved. Codecov project coverage and CodeQL report on the PR
 but do not block a merge. Update this list when the ruleset changes.
 
+CodeRabbit reviews a PR once, when it opens or leaves draft, and not again on later pushes. When
+it requests changes, push your fixes, then comment `@coderabbitai review` once to have it check
+them; its "changes requested" review blocks the merge until it does.
+
 ### 5. Answer the Acceptance Criteria
 
 Issues state acceptance criteria as a `- [ ]` task list under `## Acceptance Criteria` (the issue
