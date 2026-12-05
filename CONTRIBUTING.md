@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing to the my-family genealogy platform.
 
+Everyone taking part in this project follows the [Code of Conduct](./CODE_OF_CONDUCT.md).
+
 ## Development Setup
 
 See [README.md](./README.md) for prerequisites and quick start.
