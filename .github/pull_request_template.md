@@ -24,6 +24,11 @@ Closes #<!-- issue number; use "Refs #N" if this PR delivers only part of it -->
 
 <!-- Anything a reviewer should run or look at by hand: -->
 
+## AI assistance
+
+<!-- Tools and models used, if any (e.g. "Claude Code, Claude Opus"), or "None". See
+CONTRIBUTING.md#ai-assisted-contributions. -->
+
 ## Checklist
 
 - [ ] The PR title is descriptive, not a conventional commit

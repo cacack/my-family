@@ -198,6 +198,31 @@ Issues state acceptance criteria as a `- [ ]` task list under `## Acceptance Cri
 forms render this as `### Acceptance Criteria`). Before the issue closes, post a comment answering
 each criterion by position: met (link the PR or test), deferred to #N, or not met.
 
+## AI-assisted contributions
+
+AI coding tools are welcome; most of this project was built with them. Agents working in the repo
+read [AGENTS.md](./AGENTS.md). The ground rules, modeled on
+[Fedora's](https://docs.fedoraproject.org/en-US/council/policy/ai-contribution-policy/) and
+[LLVM's](https://llvm.org/docs/AIToolPolicy.html) policies:
+
+- **You own what you submit.** Read and understand every line before you open a PR, and be able to
+  explain it in review. "The tool wrote it" is not an answer to a review comment.
+- **Attribute the tool.** A commit with substantial AI-written content carries a trailer naming the
+  tool and model, such as `Assisted-by: Claude Code (Claude Opus)`. A tool's own `Co-Authored-By:`
+  trailer, which Claude Code adds, counts. Name the tools in the PR description too. Attribution is
+  not a judgment: it tells reviewers what they are looking at, and shows which kinds of mistakes
+  slip past our checks.
+- **Same gates as everyone.** AI-assisted changes go through the same hooks, CI, security scans,
+  CodeRabbit review and [review checklist](docs/REVIEW.md) as any other change. Never bypass a
+  hook or a check, and never resolve a review thread you haven't addressed. This holds for agents
+  acting on your behalf too.
+- **A human answers for every PR.** An agent that opens PRs by itself needs a person who reviews
+  its work before marking the PR ready and who answers its review comments.
+- **Keep secrets and private data out of prompts.** Don't give a hosted tool credentials, `.env`
+  files, or family data you don't have the right to share.
+- **Respect the license.** The project is AGPL-3.0. Don't submit generated code you have reason to
+  believe copies code under an incompatible license.
+
 ## Architecture Decision Records
 
 For project-wide architectural decisions, use the template in [docs/adr/TEMPLATE.md](./docs/adr/TEMPLATE.md).
