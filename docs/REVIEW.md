@@ -22,7 +22,8 @@ for the bug classes that cut across them.
   happened. (#1919: creating a family was treated as attaching the relative to it.)
 - **Resume and rerun keep earlier results.** Code or instructions that can run again after an
   interruption must recognize finished work and keep what it recorded. (#1970: resuming a delivery
-  forgot already-landed issues and their review notes.)
+  forgot already-landed issues and their review notes; #1995: an incremental CLI rerun dropped
+  earlier findings.)
 - **Every state reaches an outcome.** Walk each branch of a gate or state machine, including the
   ones the author didn't plan for (a CI fix after approval, a rebase, a rate limit), and check that
   each one can finish or stop with a stated reason. (#1972: the merge gate could never pass after a
