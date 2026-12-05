@@ -25,8 +25,9 @@ export const meta = {
  *   prFooter            text appended to the PR body (attribution)
  *   issues              [{ number, title, effort? }, ...] delivered in order; effort "low" gets the two-reviewer panel
  *   coderabbitCli       (optional) true runs the CodeRabbit CLI once on the integration branch before the PR opens.
- *                       Off by default; when launching, offer it as an easy-to-skip option. Its reviews count against
- *                       the same hourly limit as PR reviews (3/hour on the free plan) and take 7-30 minutes each
+ *                       Off by default; when launching, offer it as an easy-to-skip option. The CLI has its own
+ *                       hourly limit, separate from PR reviews (3 reviews/hour on the free plan), and each review
+ *                       takes 7-30 minutes
  */
 for (const k of ['repo', 'mainCheckout', 'integrationBranch', 'integrationWorktree', 'milestone', 'project', 'today', 'commitTrailer', 'prFooter', 'issues']) {
   if (!args || args[k] === undefined) throw new Error(`deliver-milestone-integration: missing args.${k}`)

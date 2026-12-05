@@ -26,8 +26,8 @@ export const meta = {
  *                   on "sonnet" (mechanical); every other stage runs on "opus". Stages are pinned so that a run
  *                   launched from a planning session on a larger model still executes on these
  *   coderabbitCli   (optional) true runs the CodeRabbit CLI on each branch before its PR opens. Off by default; when
- *                   launching, offer it as an easy-to-skip option. Its reviews count against the same hourly limit
- *                   as PR reviews (3/hour on the free plan) and take 7-30 minutes each
+ *                   launching, offer it as an easy-to-skip option. The CLI has its own hourly limit, separate
+ *                   from PR reviews (3 reviews/hour on the free plan), and each review takes 7-30 minutes
  * Follow-ups go to the issue's milestone only when the PR left its own work half-done; otherwise to "Backlog".
  */
 
