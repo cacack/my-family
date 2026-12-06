@@ -388,6 +388,10 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		}
 	}
 
+	// A child link's NOTEs are written under the child's FAMC (#1977).
+	for i, c := range children {
+		children[i].Notes = notePointers.remapNotes(c.Notes, noteJoin, "INDI "+personXrefs[c.PersonID])
+	}
 	childLinks := childFamilyLinks(children, familyXrefs)
 	spouseFamilies := spouseLinks(families, familyXrefs)
 
@@ -432,6 +436,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		// Fetch LDS ordinances for this person
 		ldsOrdinances, _ := exp.readStore.ListLDSOrdinancesForPerson(ctx, p.ID)
 		result.LDSOrdinancesExported += len(ldsOrdinances)
+		notePointers.remapOrdinances(ldsOrdinances, "INDI "+xref)
 
 		p.Notes = notePointers.remapNotes(p.Notes, noteJoin, "INDI "+xref)
 		p.BirthNotes = notePointers.remapNotes(p.BirthNotes, noteJoin, "INDI "+xref)
@@ -481,6 +486,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		// Fetch LDS ordinances for this family
 		familyLDSOrdinances, _ := exp.readStore.ListLDSOrdinancesForFamily(ctx, f.ID)
 		result.LDSOrdinancesExported += len(familyLDSOrdinances)
+		notePointers.remapOrdinances(familyLDSOrdinances, "FAM "+xref)
 
 		// The associations under the family's events (#1981)
 		familyAssocs, _ := exp.readStore.ListAssociationsForFamily(ctx, domain.MainBranchID, f.ID)
@@ -2485,6 +2491,14 @@ func (t *pointerTargets) remapCitations(citations []*gedcom.SourceCitation, owne
 func (t *pointerTargets) remapEvents(events []repository.EventReadModel, owner string) {
 	for i := range events {
 		events[i].Notes = t.remapNotes(events[i].Notes, noteJoin, owner)
+	}
+}
+
+// remapOrdinances remaps the NOTE pointers in each LDS ordinance's Notes, in
+// place (#1982).
+func (t *pointerTargets) remapOrdinances(ordinances []repository.LDSOrdinanceReadModel, owner string) {
+	for i := range ordinances {
+		ordinances[i].Notes = t.remapNotes(ordinances[i].Notes, noteJoin, owner)
 	}
 }
 
