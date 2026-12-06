@@ -117,32 +117,30 @@ func checkNameKept(beforeGiven, beforeSurname, afterGiven, afterSurname string) 
 	return nil
 }
 
-// CreatePerson creates a new person record.
-func (h *Handler) CreatePerson(ctx context.Context, input CreatePersonInput) (*CreatePersonResult, error) {
-	// Validate required fields
+// preparePersonCreate validates input and builds a new Person aggregate along
+// with its initial [PersonCreated, NameAdded] events without writing anything.
+func preparePersonCreate(input CreatePersonInput) (*domain.Person, []domain.Event, error) {
 	if !hasName(input.GivenName, input.Surname) {
-		return nil, errNameRequired
+		return nil, nil, errNameRequired
 	}
 	birthDate, err := normalizeDateInput("birth_date", input.BirthDate)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	deathDate, err := normalizeDateInput("death_date", input.DeathDate)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	birth, err := createdCoordinates("birth_place", input.BirthPlace, input.BirthPlaceCoordinates)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	death, err := createdCoordinates("death_place", input.DeathPlace, input.DeathPlaceCoordinates)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	// Create person entity
 	person := domain.NewPerson(input.GivenName, input.Surname)
-
 	if input.Gender != "" {
 		person.Gender = domain.Gender(input.Gender)
 	}
@@ -165,9 +163,8 @@ func (h *Handler) CreatePerson(ctx context.Context, input CreatePersonInput) (*C
 		person.ResearchStatus = domain.ParseResearchStatus(input.ResearchStatus)
 	}
 
-	// Validate person
 	if err := person.Validate(); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		return nil, nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 
 	// A person's name is its primary name (docs/CONVENTIONS.md "Person Name and
@@ -180,9 +177,16 @@ func (h *Handler) CreatePerson(ctx context.Context, input CreatePersonInput) (*C
 	created := domain.NewPersonCreated(person)
 	created.BirthPlaceLat, created.BirthPlaceLong, created.BirthPlaceOrigin = birth.Lat, birth.Long, birth.Origin
 	created.DeathPlaceLat, created.DeathPlaceLong, created.DeathPlaceOrigin = death.Lat, death.Long, death.Origin
-	events := []domain.Event{created, domain.NewNameAdded(primary)}
+	return person, []domain.Event{created, domain.NewNameAdded(primary)}, nil
+}
 
-	// Execute command (append + project)
+// CreatePerson creates a new person record.
+func (h *Handler) CreatePerson(ctx context.Context, input CreatePersonInput) (*CreatePersonResult, error) {
+	person, events, err := preparePersonCreate(input)
+	if err != nil {
+		return nil, err
+	}
+
 	version, err := h.execute(ctx, person.ID.String(), "Person", events, -1)
 	if err != nil {
 		return nil, fmt.Errorf("executing create person command: %w", err)

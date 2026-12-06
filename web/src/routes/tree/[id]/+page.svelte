@@ -9,7 +9,15 @@
 		type LoadFailure,
 		type TreeNode
 	} from '#lib/api/client.js';
-	import TreeChart, { type LayoutMode } from '#lib/components/TreeChart.svelte';
+	import TreeChart, {
+		type LayoutMode,
+		type TreeTargetPerson
+	} from '#lib/components/TreeChart.svelte';
+	import TreeAddRelativeOverlay, {
+		type RelativeActionPick
+	} from '#lib/components/TreeAddRelativeOverlay.svelte';
+	import AddRelativeDialog from '#lib/components/AddRelativeDialog.svelte';
+	import { can } from '#lib/stores/access.svelte.js';
 	import { CHART_DEFAULTS, readChartOptions, setQuery } from '#lib/utils/urlState.js';
 	import { createShortcutHandler } from '#lib/keyboard/useShortcuts.svelte.js';
 	import { describeContextKeys } from '#lib/keyboard/shortcuts.js';
@@ -27,10 +35,18 @@
 	const chartOptions = $derived(readChartOptions(page.url.searchParams));
 	const generations = $derived(chartOptions.generations);
 	const layout: LayoutMode = $derived(chartOptions.layout);
+	const canEdit = $derived(can('editor'));
 
 	let chart: TreeChart | undefined = $state();
 	let selectedPersonId: string | null = $state(null);
 	let announceMessage: string = $state('');
+
+	// Radial add-relative overlay & dialog state
+	let overlayPerson: TreeTargetPerson | null = $state(null);
+	let dialogOpen = $state(false);
+	let dialogTarget: TreeTargetPerson | null = $state(null);
+	let dialogAction: RelativeActionPick | null = $state(null);
+	let lastPersonId: string | undefined;
 
 	const rootName = $derived.by(() => (treeData?.root ? formatPersonName(treeData.root) : null));
 	const back = useBackLink(() => ({
@@ -162,15 +178,17 @@
 
 	let loadSeq = 0;
 
-	async function loadTree(id: string, gens: number) {
+	async function loadTree(id: string, gens: number, preserveView = false) {
 		const seq = ++loadSeq;
-		loading = true;
+		if (!preserveView) {
+			loading = true;
+		}
 		error = null;
 		try {
 			const result = await api.getTree(id, gens);
 			if (seq !== loadSeq) return;
 			treeData = result;
-			if (treeData?.root?.id) {
+			if (!preserveView && treeData?.root?.id) {
 				selectedPersonId = treeData.root.id;
 			}
 		} catch (e) {
@@ -191,6 +209,26 @@
 		goto(`/persons/${id}`);
 	}
 
+	function handleOpenAddMenu(person: TreeTargetPerson) {
+		selectedPersonId = person.id;
+		overlayPerson = person;
+	}
+
+	function handlePickRelativeAction(pick: RelativeActionPick) {
+		dialogTarget = overlayPerson;
+		dialogAction = pick;
+		overlayPerson = null;
+		dialogOpen = true;
+	}
+
+	async function handleRelativeSaved(_addedId: string, message: string) {
+		announce(message);
+		const rootAtSave = personId;
+		if (rootAtSave && personId === rootAtSave) {
+			await loadTree(rootAtSave, generations, true);
+		}
+	}
+
 	function setChartOption(updates: { gens?: number; layout?: LayoutMode }) {
 		setQuery(page.url, updates, { defaults: CHART_DEFAULTS });
 	}
@@ -201,6 +239,13 @@
 
 	$effect(() => {
 		if (personId) {
+			if (lastPersonId !== undefined && lastPersonId !== personId) {
+				overlayPerson = null;
+				dialogOpen = false;
+				dialogTarget = null;
+				dialogAction = null;
+			}
+			lastPersonId = personId;
 			loadTree(personId, generations);
 		}
 	});
@@ -282,8 +327,18 @@
 					data={treeData}
 					{layout}
 					{selectedPersonId}
+					{canEdit}
 					onPersonClick={handlePersonClick}
 					onViewPerson={handleViewPerson}
+					onOpenAddMenu={handleOpenAddMenu}
+				/>
+				<TreeAddRelativeOverlay
+					person={overlayPerson}
+					isRoot={overlayPerson?.id === treeData.root.id}
+					onClose={() => (overlayPerson = null)}
+					onPickAction={handlePickRelativeAction}
+					onViewPerson={handleViewPerson}
+					onCenterTree={handlePersonClick}
 				/>
 			</div>
 			<div class="chart-info">
@@ -295,7 +350,7 @@
 				</span>
 			</div>
 			<p class="hint">
-				Click a card to center the tree on that person. Scroll to zoom, drag to pan (two fingers on a touchscreen). Keys:
+				Click a card to center the tree on that person, or click + beneath a card to add a parent, sibling, partner, or child. Scroll to zoom, drag to pan (two fingers on a touchscreen). Keys:
 				{describeContextKeys('tree')}. Press ? for all shortcuts.
 			</p>
 		{:else}
@@ -303,6 +358,13 @@
 		{/if}
 	</div>
 </div>
+
+<AddRelativeDialog
+	bind:open={dialogOpen}
+	targetPerson={dialogTarget}
+	action={dialogAction}
+	onSaved={handleRelativeSaved}
+/>
 
 <style>
 	.tree-page {
