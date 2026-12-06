@@ -167,6 +167,7 @@ var anonymousCheapRoutes = []string{
 	"GET /api/v1/evidence-conflicts/by-subject/:subjectId",
 	"GET /api/v1/families/:id",
 	"GET /api/v1/families/:id/life-events",
+	"GET /api/v1/families/:id/associations",
 	"GET /api/v1/families/:id/lds-ordinances",
 	"GET /api/v1/families/:id/media",
 	"GET /api/v1/lds-ordinances/:id",

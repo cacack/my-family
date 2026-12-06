@@ -9,6 +9,7 @@
 	import RollbackConfirmDialog from '#lib/components/RollbackConfirmDialog.svelte';
 	import RollbackSuccessBanner from '#lib/components/RollbackSuccessBanner.svelte';
 	import MediaGallery from '#lib/components/MediaGallery.svelte';
+	import AssociationSection from '#lib/components/AssociationSection.svelte';
 	import CitationSection from '#lib/components/CitationSection.svelte';
 	import EvidencePanel from '#lib/components/EvidencePanel.svelte';
 	import NameSection from '#lib/components/NameSection.svelte';
@@ -983,6 +984,11 @@
 						<a href="/families/{person.family_as_child.id}" class="parent-link">
 							{person.family_as_child.partner1_name || 'Unknown'}
 							{#if person.family_as_child.partner2_name} &amp; {person.family_as_child.partner2_name}{/if}
+							{#if person.family_as_child.pedigree_phrase}
+								<Badge variant="secondary">{person.family_as_child.pedigree_phrase}</Badge>
+							{:else if person.family_as_child.child_relationship_type && person.family_as_child.child_relationship_type !== 'biological'}
+								<Badge variant="secondary" class="capitalize">{person.family_as_child.child_relationship_type}</Badge>
+							{/if}
 						</a>
 					{:else}
 						<p class="empty-links">No parents recorded.</p>
@@ -990,6 +996,8 @@
 				</InfoSection>
 
 				{#if !redacted}
+					<AssociationSection ownerType="person" ownerId={person.id} />
+
 					<div class="media-section">
 						<InfoSection title="Media">
 							{#snippet badge()}

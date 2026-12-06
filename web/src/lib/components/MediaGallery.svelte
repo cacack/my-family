@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { can } from '#lib/stores/access.svelte.js';
-	import { api, isReferenceOnly, isStaleVersion, type Media } from '#lib/api/client.js';
+	import { api, isReferenceOnly, isStaleVersion, mediaLabel, type Media } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import MediaUpload, { type MediaOwnerType } from './MediaUpload.svelte';
 	import MediaLightbox from './MediaLightbox.svelte';
@@ -185,7 +185,7 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title={`Delete "${deleteTarget?.title ?? ''}"?`}
+	title={`Delete "${deleteTarget ? mediaLabel(deleteTarget) : ''}"?`}
 	description="This cannot be undone."
 	onconfirm={deleteMedia}
 />
@@ -230,13 +230,13 @@
 						type="button"
 						class="thumbnail-button"
 						onclick={() => openLightbox(media)}
-						aria-label={isReferenceOnly(media) ? undefined : `View ${media.title}`}
+						aria-label={isReferenceOnly(media) ? undefined : `View ${mediaLabel(media)}`}
 					>
 						{#if isReferenceOnly(media)}
 							<!-- Named by its visible text, so the name holds the path too. -->
 							<div class="reference-card">
 								<span class="sr-only">View</span>
-								<span class="reference-title">{media.title}</span>
+								<span class="reference-title">{mediaLabel(media)}</span>
 								{#each media.files ?? [] as file, i (i)}
 									{#if file.path}
 										<span class="reference-path">{file.path}</span>
@@ -261,7 +261,7 @@
 
 						{#if !isReferenceOnly(media)}
 							<div class="thumbnail-overlay" aria-hidden="true">
-								<span class="thumbnail-title">{media.title}</span>
+								<span class="thumbnail-title">{mediaLabel(media)}</span>
 							</div>
 						{/if}
 					</button>
@@ -275,7 +275,7 @@
 						class="delete-btn"
 						onclick={(e) => askDelete(media, e)}
 						disabled={deletingId === media.id}
-						aria-label="Delete {media.title}"
+						aria-label="Delete {mediaLabel(media)}"
 					>
 						{#if deletingId === media.id}
 							<span class="spinner-small"></span>

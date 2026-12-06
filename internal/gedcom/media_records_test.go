@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -61,7 +62,7 @@ func TestImportMediaObject_RestrictionAndOwners(t *testing.T) {
 		{EntityType: "family", EntityID: result.FamilyXrefToID["@F1@"]},
 		{EntityType: "source", EntityID: result.SourceXrefToID["@S1@"]},
 	}
-	if !slices.Equal(m1.Owners, want) {
+	if !reflect.DeepEqual(m1.Owners, want) {
 		t.Errorf("@M1@ owners = %+v, want %+v", m1.Owners, want)
 	}
 	if m2.Restriction != "" || len(m2.Owners) != 0 {
@@ -69,9 +70,9 @@ func TestImportMediaObject_RestrictionAndOwners(t *testing.T) {
 	}
 }
 
-// An inline OBJE link with no title takes its file's path as the title, and
-// one with no FILE describes no media and is skipped, even with a 5.5 FORM
-// beside it (#1479).
+// An inline OBJE link with no title imports with none, not its file's path
+// (#1975), and one with no FILE describes no media and is skipped, even with
+// a 5.5 FORM beside it (#1479).
 func TestImportInlineMedia_TitleFallback(t *testing.T) {
 	const input = `0 HEAD
 1 GEDC
@@ -101,8 +102,8 @@ func TestImportInlineMedia_TitleFallback(t *testing.T) {
 	}
 	m := media[0]
 	want := []gedcom.MediaOwner{{EntityType: "person", EntityID: result.PersonXrefToID["@I1@"]}}
-	if m.Title != "photos/a.jpg" || m.GedcomXref != "" || m.Format != "jpg" || !slices.Equal(m.Owners, want) {
-		t.Errorf("inline media = %+v, want photos/a.jpg owned by @I1@ with no xref", m)
+	if m.Title != "" || m.FileRef != "photos/a.jpg" || m.GedcomXref != "" || m.Format != "jpg" || !reflect.DeepEqual(m.Owners, want) {
+		t.Errorf("inline media = %+v, want untitled photos/a.jpg owned by @I1@ with no xref", m)
 	}
 }
 
@@ -135,8 +136,8 @@ func TestImportInlineMedia_FormWithoutFile55(t *testing.T) {
 }
 
 // OBJE links under citations of a name, an association and an attribute make
-// the person an owner (#1479), at the citation of the name and the attribute,
-// which are imported; an association's citation is not (#1753).
+// the person an owner (#1479), at the citation each sits under (#1753), an
+// association's among them since its citations are imported (#1981).
 func TestImportMediaObject_LinksUnderNameAssociationAttributeCitations(t *testing.T) {
 	const input = `0 HEAD
 1 GEDC
@@ -171,7 +172,7 @@ func TestImportMediaObject_LinksUnderNameAssociationAttributeCitations(t *testin
 	if len(media) != 3 {
 		t.Fatalf("media = %+v, want three records", media)
 	}
-	underCitation := map[string]bool{"@M1@": true, "@M2@": false, "@M3@": true}
+	underCitation := map[string]bool{"@M1@": true, "@M2@": true, "@M3@": true}
 	for _, m := range media {
 		if len(m.Owners) != 1 || m.Owners[0].EntityType != "person" || m.Owners[0].EntityID != result.PersonXrefToID["@I1@"] {
 			t.Errorf("%s owners = %+v, want @I1@ alone", m.GedcomXref, m.Owners)
@@ -241,7 +242,7 @@ func TestImportMediaObject_RecordLevelTitleAndForm(t *testing.T) {
 		{"@M1@", "Wedding photo", "jpg", "jpg"},
 		{"@M2@", "File title", "tif", "tif"},
 		{"@M3@", "No file here", "pdf", ""},
-		{"@M4@", "@M4@", "", ""},
+		{"@M4@", "", "", ""},
 	}
 	for i, tt := range tests {
 		m := media[i]
@@ -379,6 +380,7 @@ func TestExport_MediaRecordsReimport(t *testing.T) {
 // An item with no file references is written with a FILE naming its filename,
 // or, if it has content, its title; one imported with no FILE, and an empty
 // file reference, as Ancestry writes, are written with an empty FILE (#1585).
+// Every FILE has a FORM (#1974), and an untitled item has no TITL (#1975).
 func TestExport_MediaWithoutFileReference(t *testing.T) {
 	ctx := context.Background()
 	rs := memory.NewReadModelStore()
@@ -390,7 +392,7 @@ func TestExport_MediaWithoutFileReference(t *testing.T) {
 	for _, m := range []*repository.MediaReadModel{
 		{Title: "Scan", MimeType: "image/png", MediaType: domain.MediaPhoto, FileSize: 1, FileData: []byte{1}},
 		{Title: "Ancestry photo", MediaType: domain.MediaDocument, GedcomXref: "@M2@", Files: []domain.MediaFile{{Format: "jpg"}}},
-		{Title: "@M1@", MediaType: domain.MediaDocument, GedcomXref: "@M1@"},
+		{MediaType: domain.MediaDocument, GedcomXref: "@M1@"},
 	} {
 		m.ID, m.EntityType, m.EntityID, m.Version, m.CreatedAt, m.UpdatedAt = uuid.New(), "person", person.ID, 1, now, now
 		if err := rs.SaveMedia(ctx, domain.MainBranchID, m); err != nil {
@@ -406,11 +408,14 @@ func TestExport_MediaWithoutFileReference(t *testing.T) {
 	for _, want := range []string{
 		"1 FILE Scan\n2 FORM image/png\n3 TYPE PHOTO\n2 TITL Scan",
 		"1 FILE\n2 FORM jpg\n2 TITL Ancestry photo",
-		"1 FILE\n2 TITL @@M1@",
+		"1 FILE\n2 FORM application/octet-stream\n0 ",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("export lacks\n%s\nin\n%s", want, out)
 		}
+	}
+	if strings.Contains(out, "TITL @") {
+		t.Errorf("export writes an xref as a title:\n%s", out)
 	}
 }
 
@@ -462,8 +467,8 @@ func TestExport_MediaGroupRecords(t *testing.T) {
 }
 
 // A person holding two alike items of a group, as a person merge can leave,
-// links the group's record once, and a re-import gives that person one item
-// (#1507).
+// links the group's record once in each place, and a re-import gives that
+// person one item with those places (#1507, #1973).
 func TestExport_MediaGroupLinkedOncePerOwner(t *testing.T) {
 	ctx := context.Background()
 	rs := memory.NewReadModelStore()
@@ -476,10 +481,14 @@ func TestExport_MediaGroupLinkedOncePerOwner(t *testing.T) {
 			t.Fatalf("SavePerson: %v", err)
 		}
 	}
+	survivorBirth := []domain.MediaPlace{{FactType: domain.FactPersonBirth, FactID: &survivor.ID}}
 	for _, owner := range []uuid.UUID{survivor.ID, survivor.ID, other.ID} {
 		m := &repository.MediaReadModel{ID: uuid.New(), EntityType: "person", EntityID: owner, Title: "Reunion", MediaType: domain.MediaPhoto,
 			GedcomXref: "@M1@", Files: []domain.MediaFile{{Path: "photos/reunion.jpg", Format: "jpg"}},
 			GroupID: &group, Version: 1, CreatedAt: now, UpdatedAt: now}
+		if owner == survivor.ID {
+			m.MorePlaces = survivorBirth
+		}
 		if err := rs.SaveMedia(ctx, domain.MainBranchID, m); err != nil {
 			t.Fatalf("SaveMedia: %v", err)
 		}
@@ -494,15 +503,18 @@ func TestExport_MediaGroupLinkedOncePerOwner(t *testing.T) {
 	if result.MediaExported != 1 {
 		t.Fatalf("media exported %d, want 1:\n%s", result.MediaExported, out)
 	}
-	for _, head := range []string{"0 @I1@ INDI", "0 @I2@ INDI"} {
-		var links int
+	for head, want := range map[string][2]int{"0 @I1@ INDI": {1, 1}, "0 @I2@ INDI": {1, 0}} {
+		var links [2]int // on the record, under the birth
 		for _, line := range recordOf(out, head) {
-			if line == "1 OBJE @O1@" {
-				links++
+			switch line {
+			case "1 OBJE @O1@":
+				links[0]++
+			case "2 OBJE @O1@":
+				links[1]++
 			}
 		}
-		if links != 1 {
-			t.Errorf("%s links @O1@ %d times, want 1:\n%s", head, links, out)
+		if links != want {
+			t.Errorf("%s links @O1@ %v times (record, birth), want %v:\n%s", head, links, want, out)
 		}
 	}
 
@@ -515,8 +527,13 @@ func TestExport_MediaGroupLinkedOncePerOwner(t *testing.T) {
 	}
 	for _, xref := range []string{"@I1@", "@I2@"} {
 		id := imported.PersonXrefToID[xref]
-		if n := slices.IndexFunc(media[0].Owners, func(o gedcom.MediaOwner) bool { return o.EntityID == id }); n < 0 {
+		n := slices.IndexFunc(media[0].Owners, func(o gedcom.MediaOwner) bool { return o.EntityID == id })
+		if n < 0 {
 			t.Errorf("%s is not an owner of the re-imported record: %+v", xref, media[0].Owners)
+			continue
+		}
+		if more, want := len(media[0].Owners[n].MorePositions), map[string]int{"@I1@": 1, "@I2@": 0}[xref]; more != want {
+			t.Errorf("%s owner has %d more places, want %d: %+v", xref, more, want, media[0].Owners[n])
 		}
 	}
 }
@@ -526,7 +543,7 @@ func TestExport_MediaGroupLinkedOncePerOwner(t *testing.T) {
 // writes each link there again, under a record or life event, an attribute or
 // a citation, and re-importing it gives every item the same owner and
 // position (#1479, #1753). @M1@, linked from John's record and his BIRT, is
-// one item, at record level.
+// one item in both places (#1973).
 func TestExport_NestedAndInlineMediaRoundTrip(t *testing.T) {
 	const input = `0 HEAD
 1 GEDC
@@ -592,7 +609,7 @@ func TestExport_NestedAndInlineMediaRoundTrip(t *testing.T) {
 		t.Fatalf("import: %v", err)
 	}
 	want := map[string]string{
-		"Birth certificate": "person",
+		"Birth certificate": "person | person > record person_birth",
 		"John at ten":       "person",
 		"Census page":       "person > citation of person_birth",
 		"Grave":             "person > event person_burial",
@@ -628,8 +645,8 @@ func TestExport_NestedAndInlineMediaRoundTrip(t *testing.T) {
 				}
 				return n
 			}
-			if p, f := links("0 @I1@ INDI"), links("0 @F1@ FAM"); p != [3]int{2, 2, 1} || f != [3]int{0, 2, 0} {
-				t.Errorf("OBJE links by level: person %v, family %v; want [2 2 1] and [0 2 0]:\n%s", p, f, out)
+			if p, f := links("0 @I1@ INDI"), links("0 @F1@ FAM"); p != [3]int{2, 3, 1} || f != [3]int{0, 2, 0} {
+				t.Errorf("OBJE links by level: person %v, family %v; want [2 3 1] and [0 2 0]:\n%s", p, f, out)
 			}
 
 			again := memory.NewReadModelStore()
@@ -720,26 +737,30 @@ func mediaPlaces(t *testing.T, rs repository.ReadModelStore) map[string]string {
 	}
 	places := make(map[string]string, len(all))
 	for _, m := range all {
-		place := m.EntityType
-		switch {
-		case m.CitationID != nil:
-			c, err := rs.GetCitation(ctx, domain.MainBranchID, *m.CitationID)
-			if err != nil || c == nil || c.FactOwnerID != m.EntityID {
-				t.Fatalf("%s citation = %+v, %v; want one of its owner", m.Title, c, err)
+		var each []string
+		for _, p := range m.Places() {
+			place := m.EntityType
+			switch {
+			case p.CitationID != nil:
+				c, err := rs.GetCitation(ctx, domain.MainBranchID, *p.CitationID)
+				if err != nil || c == nil || c.FactOwnerID != m.EntityID {
+					t.Fatalf("%s citation = %+v, %v; want one of its owner", m.Title, c, err)
+				}
+				place += " > citation of " + string(c.FactType)
+			case p.FactID != nil && *p.FactID == m.EntityID:
+				place += " > record " + string(p.FactType)
+			case p.FactID != nil:
+				if e, err := rs.GetEvent(ctx, domain.MainBranchID, *p.FactID); err == nil && e != nil && e.OwnerID == m.EntityID && e.FactType == p.FactType {
+					place += " > event " + string(e.FactType)
+				} else if a, err := rs.GetAttribute(ctx, domain.MainBranchID, *p.FactID); err == nil && a != nil && a.PersonID == m.EntityID && a.FactType == p.FactType {
+					place += " > attribute " + string(a.FactType)
+				} else {
+					t.Fatalf("%s fact %s %s is no event or attribute of its owner", m.Title, p.FactType, *p.FactID)
+				}
 			}
-			place += " > citation of " + string(c.FactType)
-		case m.FactID != nil && *m.FactID == m.EntityID:
-			place += " > record " + string(m.FactType)
-		case m.FactID != nil:
-			if e, err := rs.GetEvent(ctx, domain.MainBranchID, *m.FactID); err == nil && e != nil && e.OwnerID == m.EntityID && e.FactType == m.FactType {
-				place += " > event " + string(e.FactType)
-			} else if a, err := rs.GetAttribute(ctx, domain.MainBranchID, *m.FactID); err == nil && a != nil && a.PersonID == m.EntityID && a.FactType == m.FactType {
-				place += " > attribute " + string(a.FactType)
-			} else {
-				t.Fatalf("%s fact %s %s is no event or attribute of its owner", m.Title, m.FactType, *m.FactID)
-			}
+			each = append(each, place)
 		}
-		places[m.Title] = place
+		places[m.Title] = strings.Join(each, " | ")
 	}
 	return places
 }
@@ -812,7 +833,8 @@ func TestExport_MediaReadsDoNotGrowWithOwners(t *testing.T) {
 }
 
 // An item's crop, title and description are exported, the crop on its
-// owner's link as GEDCOM 7.0, and import back equal (#1584).
+// owner's first link as GEDCOM 7.0, and import back equal (#1584); the link
+// in its other place carries none (#1973).
 func TestExport_MediaCropTitleAndDescriptionRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	rs := memory.NewReadModelStore()
@@ -826,7 +848,8 @@ func TestExport_MediaCropTitleAndDescriptionRoundTrip(t *testing.T) {
 		Description: "Taken in 1910.\n\nSecond from the left.", MediaType: domain.MediaPhoto,
 		Files:    []domain.MediaFile{{Path: "photos/reunion.jpg", Format: "image/jpeg", Title: "Reunion"}},
 		CropLeft: new(20), CropTop: new(10), CropWidth: new(80), CropHeight: new(100),
-		Version: 1, CreatedAt: now, UpdatedAt: now,
+		MorePlaces: []domain.MediaPlace{{FactType: domain.FactPersonBirth, FactID: &person.ID}},
+		Version:    1, CreatedAt: now, UpdatedAt: now,
 	}
 	if err := rs.SaveMedia(ctx, domain.MainBranchID, item); err != nil {
 		t.Fatalf("SaveMedia: %v", err)
@@ -842,8 +865,9 @@ func TestExport_MediaCropTitleAndDescriptionRoundTrip(t *testing.T) {
 		t.Errorf("version = %s, want 7.0 for the crop", result.Version)
 	}
 	link := "1 OBJE @O1@\n2 CROP\n3 TOP 10\n3 LEFT 20\n3 HEIGHT 100\n3 WIDTH 80"
-	if indi := strings.Join(recordOf(out, "0 @I1@ INDI"), "\n"); !strings.Contains(indi, link) {
-		t.Errorf("person record =\n%s\nwant the link\n%s", indi, link)
+	birth := "1 BIRT\n2 OBJE @O1@\n"
+	if indi := strings.Join(recordOf(out, "0 @I1@ INDI"), "\n") + "\n"; !strings.Contains(indi, link) || !strings.Contains(indi, birth) {
+		t.Errorf("person record =\n%s\nwant the link\n%s\nand, with no crop,\n%s", indi, link, birth)
 	}
 
 	_, _, _, _, _, _, _, _, _, _, _, _, media, err := gedcom.NewImporter().Import(ctx, &buf)
@@ -854,6 +878,9 @@ func TestExport_MediaCropTitleAndDescriptionRoundTrip(t *testing.T) {
 		t.Fatalf("media = %+v, want one record with one owner", media)
 	}
 	owner := media[0].Owners[0]
+	if len(owner.MorePositions) != 1 || owner.MorePositions[0].FactType != domain.FactPersonBirth {
+		t.Errorf("re-imported more places = %+v, want the birth", owner.MorePositions)
+	}
 	if title, description, _ := media[0].OwnerText(owner); title != item.Title || description != item.Description {
 		t.Errorf("re-imported title %q, description %q; want %q, %q", title, description, item.Title, item.Description)
 	}

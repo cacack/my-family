@@ -538,6 +538,7 @@ const (
 	ChildRelationTypeAdopted    ChildRelationType = "adopted"
 	ChildRelationTypeBiological ChildRelationType = "biological"
 	ChildRelationTypeFoster     ChildRelationType = "foster"
+	ChildRelationTypeOther      ChildRelationType = "other"
 )
 
 // Valid indicates whether the value is a known member of the ChildRelationType enum.
@@ -548,6 +549,8 @@ func (e ChildRelationType) Valid() bool {
 	case ChildRelationTypeBiological:
 		return true
 	case ChildRelationTypeFoster:
+		return true
+	case ChildRelationTypeOther:
 		return true
 	default:
 		return false
@@ -728,6 +731,7 @@ func (e ExportFormat) Valid() bool {
 // Defines values for FactType.
 const (
 	FactTypeFamilyAnnulment            FactType = "family_annulment"
+	FactTypeFamilyAssociation          FactType = "family_association"
 	FactTypeFamilyCensus               FactType = "family_census"
 	FactTypeFamilyDivorce              FactType = "family_divorce"
 	FactTypeFamilyDivorceFiling        FactType = "family_divorce_filing"
@@ -741,6 +745,7 @@ const (
 	FactTypeFamilyResidence            FactType = "family_residence"
 	FactTypePersonAdoption             FactType = "person_adoption"
 	FactTypePersonAdultChristening     FactType = "person_adult_christening"
+	FactTypePersonAssociation          FactType = "person_association"
 	FactTypePersonBaptism              FactType = "person_baptism"
 	FactTypePersonBarMitzvah           FactType = "person_bar_mitzvah"
 	FactTypePersonBasMitzvah           FactType = "person_bas_mitzvah"
@@ -785,6 +790,8 @@ func (e FactType) Valid() bool {
 	switch e {
 	case FactTypeFamilyAnnulment:
 		return true
+	case FactTypeFamilyAssociation:
+		return true
 	case FactTypeFamilyCensus:
 		return true
 	case FactTypeFamilyDivorce:
@@ -810,6 +817,8 @@ func (e FactType) Valid() bool {
 	case FactTypePersonAdoption:
 		return true
 	case FactTypePersonAdultChristening:
+		return true
+	case FactTypePersonAssociation:
 		return true
 	case FactTypePersonBaptism:
 		return true
@@ -1411,7 +1420,9 @@ const (
 	NameTypeAka          NameType = "aka"
 	NameTypeBirth        NameType = "birth"
 	NameTypeImmigrant    NameType = "immigrant"
+	NameTypeMaiden       NameType = "maiden"
 	NameTypeMarried      NameType = "married"
+	NameTypeOther        NameType = "other"
 	NameTypeProfessional NameType = "professional"
 	NameTypeReligious    NameType = "religious"
 )
@@ -1425,7 +1436,11 @@ func (e NameType) Valid() bool {
 		return true
 	case NameTypeImmigrant:
 		return true
+	case NameTypeMaiden:
+		return true
 	case NameTypeMarried:
+		return true
+	case NameTypeOther:
 		return true
 	case NameTypeProfessional:
 		return true
@@ -2511,6 +2526,18 @@ type Address struct {
 	// Line3 Third address line (ADR3)
 	Line3 *string `json:"line3,omitempty"`
 
+	// MoreEmails The email addresses after the first (EMAIL), in order
+	MoreEmails *[]string `json:"more_emails,omitempty"`
+
+	// MoreFaxes The fax numbers after the first (FAX), in order
+	MoreFaxes *[]string `json:"more_faxes,omitempty"`
+
+	// MorePhones The phone numbers after the first (PHON), in order
+	MorePhones *[]string `json:"more_phones,omitempty"`
+
+	// MoreWebsites The website URLs after the first (WWW), in order
+	MoreWebsites *[]string `json:"more_websites,omitempty"`
+
 	// Phone Phone number (PHON)
 	Phone *string `json:"phone,omitempty"`
 
@@ -2644,13 +2671,28 @@ type ArchivedResearchLog struct {
 	SubjectName *string `json:"subject_name,omitempty"`
 }
 
-// Association defines model for Association.
+// Association A GEDCOM ASSO. Its owner is a person (person_id) or, for one under a
+// family's event, a family (family_id). One under an event or attribute
+// names it by fact_type and fact_id: the life event's or attribute's
+// ID, or the owner's own ID for the birth, death or marriage held on
+// its record. Exactly one of person_id and family_id is set. A
+// family's association comes only from GEDCOM import; the API creates
+// a person's only.
 type Association struct {
 	// AssociateId The associated person
 	AssociateId openapi_types.UUID `json:"associate_id"`
 
 	// AssociateName Denormalized name of the associate
 	AssociateName *string `json:"associate_name,omitempty"`
+
+	// FactId The event or attribute the association is under; the owner's ID for a birth, death or marriage on its record
+	FactId *openapi_types.UUID `json:"fact_id,omitempty"`
+
+	// FactType The fact a citation, analysis, conflict or proof summary is about
+	FactType *FactType `json:"fact_type,omitempty"`
+
+	// FamilyId The family who has the association, under one of its events
+	FamilyId *openapi_types.UUID `json:"family_id,omitempty"`
 
 	// GedcomXref Original GEDCOM cross-reference ID
 	GedcomXref *string            `json:"gedcom_xref,omitempty"`
@@ -2662,8 +2704,8 @@ type Association struct {
 	// Notes Inline note text
 	Notes *string `json:"notes,omitempty"`
 
-	// PersonId The person who has the association
-	PersonId openapi_types.UUID `json:"person_id"`
+	// PersonId The person who has the association; absent for a family's
+	PersonId *openapi_types.UUID `json:"person_id,omitempty"`
 
 	// PersonName Denormalized name of the person
 	PersonName *string `json:"person_name,omitempty"`
@@ -3632,7 +3674,7 @@ type ChangeHistoryResponse struct {
 	Total   int           `json:"total"`
 }
 
-// ChildRelationType Relationship between a child and its family
+// ChildRelationType Relationship between a child and its family. other is GEDCOM 7.0's PEDI OTHER, usually named by a pedigree phrase.
 type ChildRelationType string
 
 // Citation defines model for Citation.
@@ -4423,10 +4465,15 @@ type Family struct {
 
 // FamilyChild defines model for FamilyChild.
 type FamilyChild struct {
-	Person   *PersonSummary     `json:"person,omitempty"`
-	PersonId openapi_types.UUID `json:"person_id"`
+	// Notes The notes on the child's link (GEDCOM FAMC NOTE). Read-only, from GEDCOM import.
+	Notes *string `json:"notes,omitempty"`
 
-	// RelationshipType Relationship between a child and its family
+	// PedigreePhrase The phrase naming the child's link (GEDCOM 7.0 PEDI PHRASE). Read-only, from GEDCOM import.
+	PedigreePhrase *string            `json:"pedigree_phrase,omitempty"`
+	Person         *PersonSummary     `json:"person,omitempty"`
+	PersonId       openapi_types.UUID `json:"person_id"`
+
+	// RelationshipType Relationship between a child and its family. other is GEDCOM 7.0's PEDI OTHER, usually named by a pedigree phrase.
 	RelationshipType ChildRelationType `json:"relationship_type"`
 	Sequence         *int              `json:"sequence,omitempty"`
 }
@@ -4569,9 +4616,14 @@ type FamilyList struct {
 
 // FamilySummary defines model for FamilySummary.
 type FamilySummary struct {
-	Id           openapi_types.UUID `json:"id"`
-	Partner1Name *string            `json:"partner1_name,omitempty"`
-	Partner2Name *string            `json:"partner2_name,omitempty"`
+	// ChildRelationshipType The person's link to this family; set only on a person's family_as_child.
+	ChildRelationshipType *ChildRelationType `json:"child_relationship_type,omitempty"`
+	Id                    openapi_types.UUID `json:"id"`
+	Partner1Name          *string            `json:"partner1_name,omitempty"`
+	Partner2Name          *string            `json:"partner2_name,omitempty"`
+
+	// PedigreePhrase The phrase naming the person's link to this family, such as "Stepchild of the husband" (GEDCOM 7.0 PEDI PHRASE); set only on a person's family_as_child. Read-only, from GEDCOM import.
+	PedigreePhrase *string `json:"pedigree_phrase,omitempty"`
 
 	// RelationshipType Relationship between a family's partners
 	RelationshipType *RelationType `json:"relationship_type,omitempty"`
@@ -4666,7 +4718,7 @@ type GenDate struct {
 	Day      *int    `json:"day,omitempty"`
 	Day2     *int    `json:"day2,omitempty"`
 
-	// InterpretedFrom Original ambiguous phrase for interpreted (INT) dates, preserved for research transparency (e.g. "about eighteen fifty")
+	// InterpretedFrom Original phrase the date was read from, preserved for research transparency: the phrase of an interpreted (INT) date (e.g. "about eighteen fifty"), or a GEDCOM 7.0 PHRASE kept beside any other date form (e.g. "Est. 1890-1950" on "BET 1890 AND 1950")
 	//
 	// Example: about eighteen fifty
 	InterpretedFrom *string `json:"interpreted_from,omitempty"`
@@ -4755,7 +4807,7 @@ type GroupSheetChild struct {
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
 
-	// RelationshipType Relationship between a child and its family
+	// RelationshipType Relationship between a child and its family. other is GEDCOM 7.0's PEDI OTHER, usually named by a pedigree phrase.
 	RelationshipType *ChildRelationType `json:"relationship_type,omitempty"`
 
 	// Sequence Birth order
@@ -4908,6 +4960,9 @@ type LDSOrdinance struct {
 	// FamilyId Family ID (for spouse sealing SLGS)
 	FamilyId *openapi_types.UUID `json:"family_id,omitempty"`
 	Id       openapi_types.UUID  `json:"id"`
+
+	// Notes The ordinance's notes (GEDCOM NOTE). Read-only, from GEDCOM import.
+	Notes *string `json:"notes,omitempty"`
 
 	// PersonId Person ID (for individual ordinances BAPL, CONL, ENDL, SLGC)
 	PersonId *openapi_types.UUID `json:"person_id,omitempty"`
@@ -5265,6 +5320,9 @@ type Media struct {
 	// MimeType Example: image/jpeg
 	MimeType string `json:"mime_type"`
 
+	// MorePlaces Where else on its owner a GEDCOM import found the item's link, in file order, when the owner linked it more than once. Export writes a link at each. Set only by import.
+	MorePlaces *[]MediaPlace `json:"more_places,omitempty"`
+
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool  `json:"private,omitempty"`
 	Title   string `json:"title"`
@@ -5284,6 +5342,9 @@ type MediaFile struct {
 	//
 	// Example: image/jpeg
 	Format *string `json:"format,omitempty"`
+
+	// MediaPhrase Free text that goes with the media type (MEDI's PHRASE), as with MEDI OTHER
+	MediaPhrase *string `json:"media_phrase,omitempty"`
 
 	// MediaType Media type categorization (MEDI tag)
 	//
@@ -5306,6 +5367,15 @@ type MediaList struct {
 
 	// Total Total number of media items
 	Total int `json:"total"`
+}
+
+// MediaPlace A place on its owner where a GEDCOM media link sat: under an event or attribute (fact_type and fact_id), under a citation (citation_id), or, with none set, on the owner's record.
+type MediaPlace struct {
+	CitationId *openapi_types.UUID `json:"citation_id,omitempty"`
+	FactId     *openapi_types.UUID `json:"fact_id,omitempty"`
+
+	// FactType The fact a citation, analysis, conflict or proof summary is about
+	FactType *FactType `json:"fact_type,omitempty"`
 }
 
 // MediaTranslation Alternate version of a file (GEDCOM 7.0 FILE-TRAN structure)
@@ -6305,7 +6375,10 @@ type PersonName struct {
 
 	// NameType Omitted when the name has no type (a GEDCOM NAME without TYPE).
 	NameType *NameType `json:"name_type,omitempty"`
-	Nickname *string   `json:"nickname,omitempty"`
+
+	// NameTypePhrase Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE), such as what an `other` name is. Omitted when there is none.
+	NameTypePhrase *string `json:"name_type_phrase,omitempty"`
+	Nickname       *string `json:"nickname,omitempty"`
 
 	// NoteItems The notes on this name, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
 	NoteItems *[]string `json:"note_items,omitempty"`
@@ -6324,7 +6397,10 @@ type PersonNameCreate struct {
 	NamePrefix *string  `json:"name_prefix,omitempty"`
 	NameSuffix *string  `json:"name_suffix,omitempty"`
 	NameType   NameType `json:"name_type"`
-	Nickname   *string  `json:"nickname,omitempty"`
+
+	// NameTypePhrase Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE).
+	NameTypePhrase *string `json:"name_type_phrase,omitempty"`
+	Nickname       *string `json:"nickname,omitempty"`
 
 	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
 	Notes         *string `json:"notes,omitempty"`
@@ -6345,7 +6421,10 @@ type PersonNameUpdate struct {
 	NamePrefix nullable.Nullable[string] `json:"name_prefix,omitempty"`
 	NameSuffix nullable.Nullable[string] `json:"name_suffix,omitempty"`
 	NameType   *NameType                 `json:"name_type,omitempty"`
-	Nickname   nullable.Nullable[string] `json:"nickname,omitempty"`
+
+	// NameTypePhrase Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE).
+	NameTypePhrase nullable.Nullable[string] `json:"name_type_phrase,omitempty"`
+	Nickname       nullable.Nullable[string] `json:"nickname,omitempty"`
 
 	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
 	Notes         nullable.Nullable[string] `json:"notes,omitempty"`
@@ -8456,6 +8535,19 @@ type UpdateFamilyParams struct {
 	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
 }
 
+// ListAssociationsForFamilyParams defines parameters for ListAssociationsForFamily.
+type ListAssociationsForFamilyParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
 // AddChildToFamilyParams defines parameters for AddChildToFamily.
 type AddChildToFamilyParams struct {
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
@@ -10331,6 +10423,9 @@ type ServerInterface interface {
 	// UpdateFamily Update a family
 	// (PUT /families/{id})
 	UpdateFamily(ctx echo.Context, id FamilyId, params UpdateFamilyParams) error
+	// ListAssociationsForFamily List associations for a family
+	// (GET /families/{id}/associations)
+	ListAssociationsForFamily(ctx echo.Context, id FamilyId, params ListAssociationsForFamilyParams) error
 	// AddChildToFamily Add a child to a family
 	// (POST /families/{id}/children)
 	AddChildToFamily(ctx echo.Context, id FamilyId, params AddChildToFamilyParams) error
@@ -12393,6 +12488,31 @@ func (w *ServerInterfaceWrapper) UpdateFamily(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.UpdateFamily(ctx, id, params)
+	return err
+}
+
+// ListAssociationsForFamily converts echo context to params.
+func (w *ServerInterfaceWrapper) ListAssociationsForFamily(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id FamilyId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAssociationsForFamilyParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListAssociationsForFamily(ctx, id, params)
 	return err
 }
 
@@ -15954,6 +16074,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/associations/:id", wrapper.GetAssociation, options.OperationMiddlewares["getAssociation"]...)
 	router.PUT(options.BaseURL+"/associations/:id", wrapper.UpdateAssociation, options.OperationMiddlewares["updateAssociation"]...)
 	router.GET(options.BaseURL+"/persons/:id/associations", wrapper.ListAssociationsForPerson, options.OperationMiddlewares["listAssociationsForPerson"]...)
+	router.GET(options.BaseURL+"/families/:id/associations", wrapper.ListAssociationsForFamily, options.OperationMiddlewares["listAssociationsForFamily"]...)
 	router.GET(options.BaseURL+"/lds-ordinances", wrapper.ListLDSOrdinances, options.OperationMiddlewares["listLDSOrdinances"]...)
 	router.POST(options.BaseURL+"/lds-ordinances", wrapper.CreateLDSOrdinance, options.OperationMiddlewares["createLDSOrdinance"]...)
 	router.DELETE(options.BaseURL+"/lds-ordinances/:id", wrapper.DeleteLDSOrdinance, options.OperationMiddlewares["deleteLDSOrdinance"]...)
@@ -21582,6 +21703,71 @@ func (response UpdateFamily409JSONResponse) VisitUpdateFamilyResponse(w http.Res
 type UpdateFamily503JSONResponse struct{ SetupRequiredJSONResponse }
 
 func (response UpdateFamily503JSONResponse) VisitUpdateFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssociationsForFamilyRequestObject struct {
+	Id     FamilyId `json:"id"`
+	Params ListAssociationsForFamilyParams
+}
+
+type ListAssociationsForFamilyResponseObject interface {
+	VisitListAssociationsForFamilyResponse(w http.ResponseWriter) error
+}
+
+type ListAssociationsForFamily200JSONResponse []Association
+
+func (response ListAssociationsForFamily200JSONResponse) VisitListAssociationsForFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssociationsForFamily401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListAssociationsForFamily401JSONResponse) VisitListAssociationsForFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssociationsForFamily404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListAssociationsForFamily404JSONResponse) VisitListAssociationsForFamilyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAssociationsForFamily503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response ListAssociationsForFamily503JSONResponse) VisitListAssociationsForFamilyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -31761,6 +31947,9 @@ type StrictServerInterface interface {
 	// UpdateFamily Update a family
 	// (PUT /families/{id})
 	UpdateFamily(ctx context.Context, request UpdateFamilyRequestObject) (UpdateFamilyResponseObject, error)
+	// ListAssociationsForFamily List associations for a family
+	// (GET /families/{id}/associations)
+	ListAssociationsForFamily(ctx context.Context, request ListAssociationsForFamilyRequestObject) (ListAssociationsForFamilyResponseObject, error)
 	// AddChildToFamily Add a child to a family
 	// (POST /families/{id}/children)
 	AddChildToFamily(ctx context.Context, request AddChildToFamilyRequestObject) (AddChildToFamilyResponseObject, error)
@@ -34656,6 +34845,32 @@ func (sh *strictHandler) UpdateFamily(ctx echo.Context, id FamilyId, params Upda
 		return err
 	} else if validResponse, ok := response.(UpdateFamilyResponseObject); ok {
 		return validResponse.VisitUpdateFamilyResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListAssociationsForFamily operation middleware
+func (sh *strictHandler) ListAssociationsForFamily(ctx echo.Context, id FamilyId, params ListAssociationsForFamilyParams) error {
+	var request ListAssociationsForFamilyRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAssociationsForFamily(ctx.Request().Context(), request.(ListAssociationsForFamilyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAssociationsForFamily")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListAssociationsForFamilyResponseObject); ok {
+		return validResponse.VisitListAssociationsForFamilyResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

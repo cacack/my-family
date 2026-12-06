@@ -52,7 +52,9 @@ export const NAME_TYPE_OPTIONS: readonly EnumOption<NameType>[] = [
 	{ value: 'aka', label: 'AKA' },
 	{ value: 'immigrant', label: 'Immigrant' },
 	{ value: 'religious', label: 'Religious' },
-	{ value: 'professional', label: 'Professional' }
+	{ value: 'professional', label: 'Professional' },
+	{ value: 'maiden', label: 'Maiden' },
+	{ value: 'other', label: 'Other' }
 ];
 
 /**

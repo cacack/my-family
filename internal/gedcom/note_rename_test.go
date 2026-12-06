@@ -36,13 +36,21 @@ const noteRenameGedcom = `0 HEAD
 1 ASSO @I2@
 2 RELA godfather
 2 NOTE @N1@
+1 BAPL
+2 DATE 1860
+2 NOTE @N1@
 1 NOTE @N1@
 0 @I2@ INDI
 1 NAME Mary /Roe/
 1 SEX F
+0 @I3@ INDI
+1 NAME Ann /Doe/
+1 FAMC @F1@
+2 NOTE @N1@
 0 @F1@ FAM
 1 HUSB @I1@
 1 WIFE @I2@
+1 CHIL @I3@
 1 MARR
 2 DATE 1875
 2 NOTE @N1@

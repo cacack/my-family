@@ -37,3 +37,9 @@ func (s *AssociationService) ListAssociations(ctx context.Context, opts reposito
 func (s *AssociationService) ListAssociationsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.AssociationReadModel, error) {
 	return s.readStore.ListAssociationsForPerson(ctx, branchID, personID)
 }
+
+// ListAssociationsForFamily retrieves the associations a family owns: those
+// under its events (#1981). branchID scopes the lookup to a branch's overlay.
+func (s *AssociationService) ListAssociationsForFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]repository.AssociationReadModel, error) {
+	return s.readStore.ListAssociationsForFamily(ctx, branchID, familyID)
+}

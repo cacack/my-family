@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -53,8 +54,9 @@ type readModelState struct {
 // reason the log explains: its stream ends in a delete; (for a person) main
 // merged it into another person with PersonMerged, which removes the row
 // without writing to the merged person's stream; (for an association) one
-// of its persons is gone from main, whose delete cascade removes the
-// association's row without writing to its stream either; or (for a citation)
+// of its persons, or the family that owns it (#1981), is gone from main, whose
+// delete cascade removes the association's row without writing to its stream
+// either; or (for a citation)
 // the source it cites was deleted on main, whose cascade removes the citation
 // the same way; or (for media, #759) its owner was deleted on main, whose
 // cascade removes the item the same way; or (for a GPS artifact, #760) its
@@ -182,9 +184,30 @@ func (h *Handler) goneForLoggedReason(ctx context.Context, group streamGroup, ev
 				return true, nil // removed by the person's delete cascade
 			}
 		}
-		return false, nil
+		return h.associationFamilyGone(ctx, events[i], group.streamID)
 	}
 	return false, nil
+}
+
+// associationFamilyGone reports whether the family that owns the association
+// an AssociationCreated records is gone from main: the family's delete
+// cascade removes its associations' rows without writing to their streams
+// (#1981). A person's association has no family and is never gone this way.
+func (h *Handler) associationFamilyGone(ctx context.Context, evt repository.StoredEvent, streamID uuid.UUID) (bool, error) {
+	var payload struct {
+		FamilyID *uuid.UUID `json:"family_id"`
+	}
+	if err := json.Unmarshal(evt.Data, &payload); err != nil {
+		return false, fmt.Errorf("decoding association on stream %s: %w", streamID, err)
+	}
+	if payload.FamilyID == nil {
+		return false, nil
+	}
+	family, err := h.readStore.GetFamily(ctx, domain.MainBranchID, *payload.FamilyID)
+	if err != nil {
+		return false, fmt.Errorf("reading main family %s for association %s: %w", *payload.FamilyID, streamID, err)
+	}
+	return family == nil, nil
 }
 
 // reprojectAttempts bounds how often reprojectStream re-runs a stream that a

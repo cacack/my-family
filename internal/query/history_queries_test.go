@@ -540,6 +540,9 @@ func (m *mockReadModelStore) ListAssociations(ctx context.Context, opts reposito
 func (m *mockReadModelStore) ListAssociationsForPerson(ctx context.Context, _ domain.BranchID, personID uuid.UUID) ([]repository.AssociationReadModel, error) {
 	return nil, nil
 }
+func (m *mockReadModelStore) ListAssociationsForFamily(ctx context.Context, _ domain.BranchID, familyID uuid.UUID) ([]repository.AssociationReadModel, error) {
+	return nil, nil
+}
 func (m *mockReadModelStore) SaveAssociation(ctx context.Context, _ domain.BranchID, association *repository.AssociationReadModel) error {
 	return nil
 }

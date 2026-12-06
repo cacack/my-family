@@ -1742,9 +1742,10 @@ func TestExport_MultipleNames(t *testing.T) {
 		t.Error("Output should contain AKA name 'Mary Elizabeth /Smith/'")
 	}
 
-	// Verify TYPE tags (birth should NOT have TYPE tag, others should)
-	if strings.Contains(output, "2 TYPE birth") {
-		t.Error("Birth type should not be exported as it's the default")
+	// Verify TYPE tags: a 5.5 export writes each type, birth included, in
+	// lower case (#1983)
+	if !strings.Contains(output, "2 TYPE birth") {
+		t.Error("Output should contain '2 TYPE birth'")
 	}
 	if !strings.Contains(output, "2 TYPE married") {
 		t.Error("Output should contain '2 TYPE married'")

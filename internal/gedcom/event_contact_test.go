@@ -53,26 +53,64 @@ func TestRoundTrip_EventContactDetails(t *testing.T) {
 	}
 }
 
-// An event holds one value of each of PHON, EMAIL, FAX and WWW: the import
-// keeps the first and names the others in a warning (#1855).
-func TestImport_EventExtraContactValuesAreWarnedAbout(t *testing.T) {
-	result, out := importAndExport70(t, "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @X_I100@ INDI\n1 NAME John /Example/\n"+
-		"1 RESI\n2 PHON 555 0100\n2 PHON 555 0199\n2 EMAIL john@example.com\n0 TRLR\n")
-	if !strings.Contains(out, "1 RESI\n2 PHON 555 0100\n2 EMAIL john@example.com\n") || strings.Contains(out, "555 0199") {
-		t.Errorf("export does not keep only the first phone:\n%s", out)
-	}
-	want := "Individual @X_I100@: RESI has 2 PHON values, only the first imported"
-	var found int
+// issue1982Gedcom is the repro of #1982: a RESI with two EMAILs and an
+// extension under its ADDR, and a BAPL with a NOTE.
+const issue1982Gedcom = "0 HEAD\n1 GEDC\n2 VERS 7.0\n1 SCHMA\n2 TAG _NAME https://example.com/_NAME\n" +
+	"0 @I1@ INDI\n1 NAME John /Example/\n" +
+	"1 RESI\n2 ADDR 1 Main St\n3 _NAME Example House\n2 EMAIL one@example.com\n2 EMAIL two@example.com\n" +
+	"1 BAPL\n2 DATE 1 JAN 1950\n2 NOTE An ordinance note\n" +
+	"0 TRLR\n"
+
+// The #1982 repro keeps both EMAILs under the RESI and the BAPL's NOTE, with
+// no warning about either. The ADDR extension waits on gedcom-go, which drops
+// it (https://github.com/cacack/gedcom-go/issues/1102).
+func TestRoundTrip_Issue1982(t *testing.T) {
+	result, out := importAndExport70(t, issue1982Gedcom)
 	for _, w := range result.Warnings {
-		if strings.Contains(w, want) {
-			found++
-		}
-		if strings.Contains(w, "EMAIL") {
-			t.Errorf("warning about the one email: %q", w)
+		if strings.Contains(w, "EMAIL") || strings.Contains(w, "NOTE") {
+			t.Errorf("import warns about a kept value: %q", w)
 		}
 	}
-	if found != 1 {
-		t.Errorf("warnings = %q, want one %q", result.Warnings, want)
+	for _, want := range []string{
+		"1 RESI\n2 ADDR 1 Main St\n2 EMAIL one@example.com\n2 EMAIL two@example.com\n",
+		"1 BAPL\n2 DATE 1 JAN 1950\n2 NOTE An ordinance note\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("export has no\n%s\nin:\n%s", want, out)
+		}
+	}
+	for _, n := range result.NotKept {
+		if n.Path != "INDI.RESI.ADDR._NAME" {
+			t.Errorf("not_kept lists %s (%d)", n.Path, n.Count)
+		}
+	}
+	validate70(t, out)
+}
+
+// Every PHON, EMAIL, FAX and WWW of an event is kept in order, on a person's
+// and a family's events, and the export is stable (#1982).
+func TestRoundTrip_EventRepeatedContactValues(t *testing.T) {
+	contacts := "2 PHON 555 0100\n2 PHON 555 0199\n2 EMAIL a@example.com\n2 EMAIL b@example.com\n2 EMAIL c@example.com\n" +
+		"2 FAX 555 0200\n2 FAX 555 0201\n2 WWW https://example.com/1\n2 WWW https://example.com/2\n"
+	data := "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME John /Example/\n1 FAMS @F1@\n" +
+		"1 RESI\n" + contacts +
+		"0 @F1@ FAM\n1 HUSB @I1@\n1 MARR\n2 DATE 1925\n" + contacts + "0 TRLR\n"
+	result, first := importAndExport70(t, data)
+	for _, w := range result.Warnings {
+		if strings.Contains(w, "values") {
+			t.Errorf("import warns about kept values: %q", w)
+		}
+	}
+	if len(result.NotKept) != 0 {
+		t.Errorf("not_kept = %v, want none", result.NotKept)
+	}
+	for _, want := range []string{"1 RESI\n" + contacts, "1 MARR\n2 DATE 1925\n" + contacts} {
+		if !strings.Contains(first, want) {
+			t.Errorf("export has no\n%s\nin:\n%s", want, first)
+		}
+	}
+	if _, second := importAndExport70(t, first); second != first {
+		t.Errorf("second export differs from the first:\n%s\nfirst:\n%s", second, first)
 	}
 }
 

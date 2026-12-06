@@ -69,18 +69,19 @@ type Person struct {
 
 // PersonName represents a name variant for a person in query results.
 type PersonName struct {
-	ID            uuid.UUID `json:"id"`
-	PersonID      uuid.UUID `json:"person_id"`
-	GivenName     string    `json:"given_name"`
-	Surname       string    `json:"surname"`
-	FullName      string    `json:"full_name"`
-	NamePrefix    string    `json:"name_prefix,omitempty"`
-	NameSuffix    string    `json:"name_suffix,omitempty"`
-	SurnamePrefix string    `json:"surname_prefix,omitempty"`
-	Nickname      string    `json:"nickname,omitempty"`
-	NameType      string    `json:"name_type"`
-	IsPrimary     bool      `json:"is_primary"`
-	Notes         string    `json:"notes,omitempty"`
+	ID             uuid.UUID `json:"id"`
+	PersonID       uuid.UUID `json:"person_id"`
+	GivenName      string    `json:"given_name"`
+	Surname        string    `json:"surname"`
+	FullName       string    `json:"full_name"`
+	NamePrefix     string    `json:"name_prefix,omitempty"`
+	NameSuffix     string    `json:"name_suffix,omitempty"`
+	SurnamePrefix  string    `json:"surname_prefix,omitempty"`
+	Nickname       string    `json:"nickname,omitempty"`
+	NameType       string    `json:"name_type"`
+	NameTypePhrase string    `json:"name_type_phrase,omitempty"`
+	IsPrimary      bool      `json:"is_primary"`
+	Notes          string    `json:"notes,omitempty"`
 }
 
 // PersonDetail includes family relationships and names.
@@ -98,6 +99,10 @@ type FamilySummary struct {
 	Partner1Name     *string   `json:"partner1_name,omitempty"`
 	Partner2Name     *string   `json:"partner2_name,omitempty"`
 	RelationshipType *string   `json:"relationship_type,omitempty"`
+	// ChildRelationshipType and PedigreePhrase describe the person's link to
+	// the family, set only on a PersonDetail's FamilyAsChild (#1977).
+	ChildRelationshipType *string `json:"child_relationship_type,omitempty"`
+	PedigreePhrase        *string `json:"pedigree_phrase,omitempty"`
 }
 
 // PersonListResult contains paginated person results.
@@ -209,6 +214,20 @@ func (s *PersonService) GetPerson(ctx context.Context, branchID domain.BranchID,
 	}
 	if childFamily != nil {
 		summary := convertToFamilySummary(*childFamily)
+		children, err := s.readStore.GetFamilyChildren(ctx, branchID, childFamily.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range children {
+			if c.PersonID == id {
+				rt := string(c.RelationshipType)
+				summary.ChildRelationshipType = &rt
+				if c.PedigreePhrase != "" {
+					summary.PedigreePhrase = &c.PedigreePhrase
+				}
+				break
+			}
+		}
 		detail.FamilyAsChild = &summary
 	}
 
@@ -482,18 +501,19 @@ func (s *PersonService) GetPersonNames(ctx context.Context, branchID domain.Bran
 // convertPersonNameReadModel converts a PersonNameReadModel to a PersonName query result.
 func convertPersonNameReadModel(rm repository.PersonNameReadModel) PersonName {
 	return PersonName{
-		ID:            rm.ID,
-		PersonID:      rm.PersonID,
-		GivenName:     rm.GivenName,
-		Surname:       rm.Surname,
-		FullName:      rm.FullName,
-		NamePrefix:    rm.NamePrefix,
-		NameSuffix:    rm.NameSuffix,
-		SurnamePrefix: rm.SurnamePrefix,
-		Nickname:      rm.Nickname,
-		NameType:      string(rm.NameType),
-		IsPrimary:     rm.IsPrimary,
-		Notes:         rm.Notes,
+		ID:             rm.ID,
+		PersonID:       rm.PersonID,
+		GivenName:      rm.GivenName,
+		Surname:        rm.Surname,
+		FullName:       rm.FullName,
+		NamePrefix:     rm.NamePrefix,
+		NameSuffix:     rm.NameSuffix,
+		SurnamePrefix:  rm.SurnamePrefix,
+		Nickname:       rm.Nickname,
+		NameType:       string(rm.NameType),
+		NameTypePhrase: rm.NameTypePhrase,
+		IsPrimary:      rm.IsPrimary,
+		Notes:          rm.Notes,
 	}
 }
 

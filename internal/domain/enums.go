@@ -48,11 +48,14 @@ const (
 	ChildBiological ChildRelationType = "biological"
 	ChildAdopted    ChildRelationType = "adopted"
 	ChildFoster     ChildRelationType = "foster"
+	// ChildOther is a link of another kind, GEDCOM 7.0's PEDI OTHER, which
+	// FamilyChild.PedigreePhrase usually names (#1977).
+	ChildOther ChildRelationType = "other"
 )
 
 // AllChildRelationTypes returns every valid ChildRelationType value.
 func AllChildRelationTypes() []ChildRelationType {
-	return []ChildRelationType{ChildBiological, ChildAdopted, ChildFoster}
+	return []ChildRelationType{ChildBiological, ChildAdopted, ChildFoster, ChildOther}
 }
 
 // IsValid reports whether the value is one of AllChildRelationTypes.
@@ -179,13 +182,15 @@ const (
 	NameTypeImmigrant    NameType = "immigrant"    // Name after immigration (anglicized, etc.)
 	NameTypeReligious    NameType = "religious"    // Religious name (confirmation, ordination)
 	NameTypeProfessional NameType = "professional" // Professional/stage name
+	NameTypeMaiden       NameType = "maiden"       // Name before marriage
+	NameTypeOther        NameType = "other"        // Another kind, described by the name's type phrase
 )
 
 // AllNameTypes returns every valid NameType value.
 func AllNameTypes() []NameType {
 	return []NameType{
 		NameTypeBirth, NameTypeMarried, NameTypeAKA, NameTypeImmigrant, NameTypeReligious,
-		NameTypeProfessional,
+		NameTypeProfessional, NameTypeMaiden, NameTypeOther,
 	}
 }
 
@@ -337,6 +342,11 @@ const (
 	FactFamilyCensus             FactType = "family_census"              // CENS
 	FactFamilyResidence          FactType = "family_residence"           // RESI
 	FactFamilyGenericEvent       FactType = "family_generic_event"       // EVEN
+
+	// A person's or a family's association (ASSO), as cited (#1981): a
+	// citation under an ASSO names the association's ID as its fact_id.
+	FactPersonAssociation FactType = "person_association"
+	FactFamilyAssociation FactType = "family_association"
 )
 
 // AllFactTypes returns every valid FactType value.
@@ -363,7 +373,15 @@ func AllFactTypes() []FactType {
 		FactFamilyMarriageBann, FactFamilyMarriageContract, FactFamilyMarriageLicense,
 		FactFamilyMarriageSettlement, FactFamilyAnnulment, FactFamilyEngagement,
 		FactFamilyDivorceFiling, FactFamilyCensus, FactFamilyResidence, FactFamilyGenericEvent,
+		// Associations (#1981)
+		FactPersonAssociation, FactFamilyAssociation,
 	}
+}
+
+// IsAssociationFact reports whether the fact is an association, which a
+// citation names by the association's ID (#1981).
+func (f FactType) IsAssociationFact() bool {
+	return f == FactPersonAssociation || f == FactFamilyAssociation
 }
 
 // IsRecordFact reports whether the fact is held on its owner's own record:

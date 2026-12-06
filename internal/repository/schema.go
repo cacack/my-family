@@ -27,7 +27,9 @@ import (
 //     event before christening and baptism (ADR-008 / #1920).
 //   - 5: persons and families store the xref they were imported under, from
 //     existing events (#1849).
-const ReadModelSchemaVersion = 5
+//   - 6: an association's owner is a person or a family, so its person_id
+//     may be NULL, a constraint SQLite cannot drop in place (#1981).
+const ReadModelSchemaVersion = 6
 
 // ErrReadModelSchemaMismatch is returned by CheckReadModelSchema when the
 // database's read model is not at ReadModelSchemaVersion.

@@ -30,11 +30,19 @@ func (e AssociationValidationError) Error() string {
 // godparents, witnesses, business partners, mentors, etc.
 // These capture non-family relationships that are important for genealogical research.
 //
-// Structure is DIRECTED: PersonID has association with AssociateID.
-// This matches the GEDCOM structure where ASSO is a subordinate tag under INDI.
+// Structure is DIRECTED: the owner has an association with AssociateID. The
+// owner is a person (PersonID: an ASSO under INDI or under one of its events)
+// or a family (FamilyID: an ASSO under one of its events, #1981); the other
+// owner field is empty. An ASSO under an event names that event by FactType
+// and FactID, as a citation names its fact: FactID is the life event's or
+// attribute's ID, or the owner's own ID for the birth, death or marriage held
+// on its record (#1319). Both are empty for an ASSO on the INDI record itself.
 type Association struct {
 	ID          uuid.UUID   `json:"id"`
-	PersonID    uuid.UUID   `json:"person_id"`             // The individual (INDI containing ASSO)
+	PersonID    uuid.UUID   `json:"person_id"`             // The individual owning the ASSO, uuid.Nil for a family's
+	FamilyID    *uuid.UUID  `json:"family_id,omitempty"`   // The family owning the ASSO (#1981)
+	FactType    FactType    `json:"fact_type,omitempty"`   // The event the ASSO is under, if any (#1981)
+	FactID      *uuid.UUID  `json:"fact_id,omitempty"`     // That event's ID, or the owner's for a record fact
 	AssociateID uuid.UUID   `json:"associate_id"`          // The associated person (@I2@)
 	Role        string      `json:"role"`                  // godparent, witness, or custom
 	Phrase      string      `json:"phrase,omitempty"`      // GEDCOM 7.0 human-readable description (PHRASE)
@@ -71,8 +79,19 @@ func NewAssociationWithID(id, personID, associateID uuid.UUID, role string) *Ass
 func (a *Association) Validate() error {
 	var errs []error
 
-	if a.PersonID == uuid.Nil {
+	switch {
+	case a.FamilyID != nil && *a.FamilyID == uuid.Nil:
+		errs = append(errs, AssociationValidationError{Field: "family_id", Message: "cannot be empty"})
+	case a.FamilyID != nil && a.PersonID != uuid.Nil:
+		errs = append(errs, AssociationValidationError{Field: "family_id", Message: "cannot be given with person_id"})
+	case a.FamilyID == nil && a.PersonID == uuid.Nil:
 		errs = append(errs, AssociationValidationError{Field: "person_id", Message: "cannot be empty"})
+	}
+	if !a.FactType.IsValid() || a.FactType.IsAssociationFact() {
+		errs = append(errs, AssociationValidationError{Field: "fact_type", Message: "is not an event or attribute fact type"})
+	}
+	if (a.FactType == "") != (a.FactID == nil) {
+		errs = append(errs, AssociationValidationError{Field: "fact_id", Message: "must be given with fact_type"})
 	}
 	if a.AssociateID == uuid.Nil {
 		errs = append(errs, AssociationValidationError{Field: "associate_id", Message: "cannot be empty"})

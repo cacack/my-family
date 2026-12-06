@@ -120,6 +120,7 @@ type LDSOrdinance struct {
 	Status         string           `json:"status,omitempty"`           // COMPLETED, BIC, CHILD, EXCLUDED, etc.
 	StatusDate     string           `json:"status_date,omitempty"`      // When the status was set (STAT.DATE), as written
 	StatusTime     string           `json:"status_time,omitempty"`      // Time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0), as written
+	Notes          string           `json:"notes,omitempty"`            // NOTEs, inline text and shared-note pointers, joined like a record's (#1982)
 	Version        int64            `json:"version"`                    // Optimistic locking version
 }
 

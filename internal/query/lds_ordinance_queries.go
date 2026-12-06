@@ -32,6 +32,7 @@ type LDSOrdinance struct {
 	Place      string                  `json:"place,omitempty"`
 	Temple     string                  `json:"temple,omitempty"`
 	Status     string                  `json:"status,omitempty"`
+	Notes      string                  `json:"notes,omitempty"` // NOTEs, joined like a record's (#1982)
 	Version    int64                   `json:"version"`
 	UpdatedAt  time.Time               `json:"updated_at"`
 }
@@ -163,6 +164,7 @@ func convertReadModelToLDSOrdinance(rm repository.LDSOrdinanceReadModel) LDSOrdi
 		Place:      rm.Place,
 		Temple:     rm.Temple,
 		Status:     rm.Status,
+		Notes:      rm.Notes,
 		Version:    rm.Version,
 		UpdatedAt:  rm.UpdatedAt,
 	}

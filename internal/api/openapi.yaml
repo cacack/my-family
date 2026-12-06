@@ -5866,8 +5866,42 @@ paths:
       summary: List associations for a person
       description: |
         Returns all associations where the person is either the subject or
-        associate. With `?branch=` both the person and the associations are read
-        from that branch's isolated view.
+        associate, among them those under another person's or a family's
+        event that name the person as associate. With `?branch=` both the
+        person and the associations are read from that branch's isolated view.
+      tags: [associations]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      responses:
+        '200':
+          description: List of associations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Association'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /families/{id}/associations:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+
+    get:
+      operationId: listAssociationsForFamily
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: List associations for a family
+      description: |
+        Returns the associations under the family's events, such as the
+        witnesses of its marriage (GEDCOM ASSO under MARR). With `?branch=`
+        both the family and the associations are read from that branch's
+        isolated view.
       tags: [associations]
       parameters:
         - $ref: '#/components/parameters/branchScope'
@@ -8772,8 +8806,10 @@ components:
 
     ChildRelationType:
       type: string
-      description: Relationship between a child and its family
-      enum: [biological, adopted, foster]
+      description: >-
+        Relationship between a child and its family. other is GEDCOM 7.0's PEDI OTHER,
+        usually named by a pedigree phrase.
+      enum: [biological, adopted, foster, other]
 
     SourceType:
       type: string
@@ -8823,7 +8859,7 @@ components:
 
     NameType:
       type: string
-      enum: [birth, married, aka, immigrant, religious, professional]
+      enum: [birth, married, aka, immigrant, religious, professional, maiden, other]
 
     ConflictStatus:
       type: string
@@ -8889,6 +8925,8 @@ components:
         - family_census
         - family_residence
         - family_generic_event
+        - person_association
+        - family_association
 
     DateInput:
       type: string
@@ -8966,8 +9004,10 @@ components:
         interpreted_from:
           type: string
           description: >-
-            Original ambiguous phrase for interpreted (INT) dates, preserved for
-            research transparency (e.g. "about eighteen fifty")
+            Original phrase the date was read from, preserved for research
+            transparency: the phrase of an interpreted (INT) date (e.g. "about
+            eighteen fifty"), or a GEDCOM 7.0 PHRASE kept beside any other date
+            form (e.g. "Est. 1890-1950" on "BET 1890 AND 1950")
           example: "about eighteen fifty"
 
     LivingOverride:
@@ -9718,6 +9758,15 @@ components:
           type: string
         relationship_type:
           $ref: '#/components/schemas/RelationType'
+        child_relationship_type:
+          allOf:
+            - $ref: '#/components/schemas/ChildRelationType'
+          description: The person's link to this family; set only on a person's family_as_child.
+        pedigree_phrase:
+          type: string
+          description: >-
+            The phrase naming the person's link to this family, such as "Stepchild of the husband"
+            (GEDCOM 7.0 PEDI PHRASE); set only on a person's family_as_child. Read-only, from GEDCOM import.
 
     FamilyChild:
       type: object
@@ -9730,6 +9779,12 @@ components:
           $ref: '#/components/schemas/PersonSummary'
         relationship_type:
           $ref: '#/components/schemas/ChildRelationType'
+        pedigree_phrase:
+          type: string
+          description: The phrase naming the child's link (GEDCOM 7.0 PEDI PHRASE). Read-only, from GEDCOM import.
+        notes:
+          type: string
+          description: The notes on the child's link (GEDCOM FAMC NOTE). Read-only, from GEDCOM import.
         sequence:
           type: integer
 
@@ -10674,6 +10729,31 @@ components:
           description: Translated titles (GEDCOM 7.0 support)
           items:
             type: string
+        more_places:
+          type: array
+          readOnly: true
+          description: >-
+            Where else on its owner a GEDCOM import found the item's link, in
+            file order, when the owner linked it more than once. Export writes
+            a link at each. Set only by import.
+          items:
+            $ref: '#/components/schemas/MediaPlace'
+
+    MediaPlace:
+      type: object
+      description: >-
+        A place on its owner where a GEDCOM media link sat: under an event or
+        attribute (fact_type and fact_id), under a citation (citation_id), or,
+        with none set, on the owner's record.
+      properties:
+        fact_type:
+          $ref: '#/components/schemas/FactType'
+        fact_id:
+          type: string
+          format: uuid
+        citation_id:
+          type: string
+          format: uuid
 
     MediaFile:
       type: object
@@ -10690,6 +10770,9 @@ components:
           type: string
           description: Media type categorization (MEDI tag)
           example: "PHOTO"
+        media_phrase:
+          type: string
+          description: Free text that goes with the media type (MEDI's PHRASE), as with MEDI OTHER
         title:
           type: string
           description: Title for this specific file
@@ -11576,6 +11659,11 @@ components:
           description: Omitted when the name has no type (a GEDCOM NAME without TYPE).
           allOf:
             - $ref: '#/components/schemas/NameType'
+        name_type_phrase:
+          type: string
+          description: >-
+            Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE), such as
+            what an `other` name is. Omitted when there is none.
         is_primary:
           type: boolean
         notes:
@@ -11614,6 +11702,9 @@ components:
           type: string
         name_type:
           $ref: '#/components/schemas/NameType'
+        name_type_phrase:
+          type: string
+          description: Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE).
         is_primary:
           type: boolean
           default: false
@@ -11650,6 +11741,10 @@ components:
           type: string
         name_type:
           $ref: '#/components/schemas/NameType'
+        name_type_phrase:
+          nullable: true
+          type: string
+          description: Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE).
         is_primary:
           type: boolean
         notes:
@@ -14399,6 +14494,26 @@ components:
         website:
           type: string
           description: Website URL (WWW)
+        more_phones:
+          type: array
+          items:
+            type: string
+          description: The phone numbers after the first (PHON), in order
+        more_emails:
+          type: array
+          items:
+            type: string
+          description: The email addresses after the first (EMAIL), in order
+        more_faxes:
+          type: array
+          items:
+            type: string
+          description: The fax numbers after the first (FAX), in order
+        more_websites:
+          type: array
+          items:
+            type: string
+          description: The website URLs after the first (WWW), in order
 
     # Submitter schemas
     Submitter:
@@ -14645,7 +14760,15 @@ components:
     # Association schemas (GEDCOM ASSO records)
     Association:
       type: object
-      required: [id, person_id, associate_id, role, version]
+      description: |
+        A GEDCOM ASSO. Its owner is a person (person_id) or, for one under a
+        family's event, a family (family_id). One under an event or attribute
+        names it by fact_type and fact_id: the life event's or attribute's
+        ID, or the owner's own ID for the birth, death or marriage held on
+        its record. Exactly one of person_id and family_id is set. A
+        family's association comes only from GEDCOM import; the API creates
+        a person's only.
+      required: [id, associate_id, role, version]
       properties:
         id:
           type: string
@@ -14653,10 +14776,20 @@ components:
         person_id:
           type: string
           format: uuid
-          description: The person who has the association
+          description: The person who has the association; absent for a family's
         person_name:
           type: string
           description: Denormalized name of the person
+        family_id:
+          type: string
+          format: uuid
+          description: The family who has the association, under one of its events
+        fact_type:
+          $ref: '#/components/schemas/FactType'
+        fact_id:
+          type: string
+          format: uuid
+          description: The event or attribute the association is under; the owner's ID for a birth, death or marriage on its record
         associate_id:
           type: string
           format: uuid
@@ -14817,6 +14950,9 @@ components:
           description: Temple code (GEDCOM TEMP tag)
         status:
           $ref: '#/components/schemas/LDSOrdinanceStatus'
+        notes:
+          type: string
+          description: The ordinance's notes (GEDCOM NOTE). Read-only, from GEDCOM import.
         version:
           type: integer
           format: int64

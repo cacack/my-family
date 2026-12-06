@@ -3434,6 +3434,8 @@ func (ss *StrictServer) DeleteLifeEvent(ctx context.Context, request DeleteLifeE
 		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has citations and cannot be deleted"}}, nil
 	case errors.Is(err, command.ErrLifeEventHasEvidence):
 		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has evidence analyses, conflicts or proof summaries and cannot be deleted"}}, nil
+	case errors.Is(err, command.ErrLifeEventHasAssociations):
+		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has associations and cannot be deleted"}}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -3483,6 +3485,9 @@ func (ss *StrictServer) AddPersonName(ctx context.Context, request AddPersonName
 	}
 	// NameType is required (not a pointer) per OpenAPI spec
 	input.NameType = string(request.Body.NameType)
+	if request.Body.NameTypePhrase != nil {
+		input.NameTypePhrase = *request.Body.NameTypePhrase
+	}
 	if request.Body.IsPrimary != nil {
 		input.IsPrimary = *request.Body.IsPrimary
 	}
@@ -3523,17 +3528,18 @@ func (ss *StrictServer) UpdatePersonName(ctx context.Context, request UpdatePers
 	}
 
 	input := command.UpdateNameInput{
-		PersonID:      request.Id,
-		NameID:        request.NameId,
-		GivenName:     request.Body.GivenName,
-		Surname:       request.Body.Surname,
-		NamePrefix:    patchOf(request.Body.NamePrefix),
-		NameSuffix:    patchOf(request.Body.NameSuffix),
-		SurnamePrefix: patchOf(request.Body.SurnamePrefix),
-		Nickname:      patchOf(request.Body.Nickname),
-		NameType:      nameType,
-		IsPrimary:     request.Body.IsPrimary,
-		Notes:         patchOf(request.Body.Notes),
+		PersonID:       request.Id,
+		NameID:         request.NameId,
+		GivenName:      request.Body.GivenName,
+		Surname:        request.Body.Surname,
+		NamePrefix:     patchOf(request.Body.NamePrefix),
+		NameSuffix:     patchOf(request.Body.NameSuffix),
+		SurnamePrefix:  patchOf(request.Body.SurnamePrefix),
+		Nickname:       patchOf(request.Body.Nickname),
+		NameType:       nameType,
+		NameTypePhrase: patchOf(request.Body.NameTypePhrase),
+		IsPrimary:      request.Body.IsPrimary,
+		Notes:          patchOf(request.Body.Notes),
 	}
 
 	_, err = ss.branchWriter(branch).UpdateName(ctx, input)
@@ -4988,10 +4994,12 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 
 	if pd.FamilyAsChild != nil {
 		fac := FamilySummary{
-			Id:               pd.FamilyAsChild.ID,
-			Partner1Name:     pd.FamilyAsChild.Partner1Name,
-			Partner2Name:     pd.FamilyAsChild.Partner2Name,
-			RelationshipType: (*RelationType)(pd.FamilyAsChild.RelationshipType),
+			Id:                    pd.FamilyAsChild.ID,
+			Partner1Name:          pd.FamilyAsChild.Partner1Name,
+			Partner2Name:          pd.FamilyAsChild.Partner2Name,
+			RelationshipType:      (*RelationType)(pd.FamilyAsChild.RelationshipType),
+			ChildRelationshipType: (*ChildRelationType)(pd.FamilyAsChild.ChildRelationshipType),
+			PedigreePhrase:        pd.FamilyAsChild.PedigreePhrase,
 		}
 		resp.FamilyAsChild = &fac
 	}
@@ -5057,38 +5065,40 @@ func optionalNameType(t string) *NameType {
 // convertQueryPersonNameToGenerated converts a query.PersonName to the generated PersonName type.
 func convertQueryPersonNameToGenerated(n query.PersonName) PersonName {
 	return PersonName{
-		Id:            n.ID,
-		PersonId:      n.PersonID,
-		GivenName:     n.GivenName,
-		Surname:       n.Surname,
-		FullName:      n.FullName,
-		NamePrefix:    &n.NamePrefix,
-		NameSuffix:    &n.NameSuffix,
-		SurnamePrefix: &n.SurnamePrefix,
-		Nickname:      &n.Nickname,
-		NameType:      optionalNameType(n.NameType),
-		IsPrimary:     n.IsPrimary,
-		Notes:         nameNotesText(n.Notes),
-		NoteItems:     noteItems(n.Notes),
+		Id:             n.ID,
+		PersonId:       n.PersonID,
+		GivenName:      n.GivenName,
+		Surname:        n.Surname,
+		FullName:       n.FullName,
+		NamePrefix:     &n.NamePrefix,
+		NameSuffix:     &n.NameSuffix,
+		SurnamePrefix:  &n.SurnamePrefix,
+		Nickname:       &n.Nickname,
+		NameType:       optionalNameType(n.NameType),
+		NameTypePhrase: strPtr(n.NameTypePhrase),
+		IsPrimary:      n.IsPrimary,
+		Notes:          nameNotesText(n.Notes),
+		NoteItems:      noteItems(n.Notes),
 	}
 }
 
 // convertPersonNameReadModelToGenerated converts a repository.PersonNameReadModel to the generated PersonName type.
 func convertPersonNameReadModelToGenerated(n repository.PersonNameReadModel) PersonName {
 	return PersonName{
-		Id:            n.ID,
-		PersonId:      n.PersonID,
-		GivenName:     n.GivenName,
-		Surname:       n.Surname,
-		FullName:      n.FullName,
-		NamePrefix:    &n.NamePrefix,
-		NameSuffix:    &n.NameSuffix,
-		SurnamePrefix: &n.SurnamePrefix,
-		Nickname:      &n.Nickname,
-		NameType:      optionalNameType(string(n.NameType)),
-		IsPrimary:     n.IsPrimary,
-		Notes:         nameNotesText(n.Notes),
-		NoteItems:     noteItems(n.Notes),
+		Id:             n.ID,
+		PersonId:       n.PersonID,
+		GivenName:      n.GivenName,
+		Surname:        n.Surname,
+		FullName:       n.FullName,
+		NamePrefix:     &n.NamePrefix,
+		NameSuffix:     &n.NameSuffix,
+		SurnamePrefix:  &n.SurnamePrefix,
+		Nickname:       &n.Nickname,
+		NameType:       optionalNameType(string(n.NameType)),
+		NameTypePhrase: strPtr(n.NameTypePhrase),
+		IsPrimary:      n.IsPrimary,
+		Notes:          nameNotesText(n.Notes),
+		NoteItems:      noteItems(n.Notes),
 	}
 }
 
@@ -5198,6 +5208,8 @@ func convertQueryFamilyDetailToGenerated(fd query.FamilyDetail) FamilyDetail {
 			children[i] = FamilyChild{
 				PersonId:         c.ID,
 				RelationshipType: ChildRelationType(c.RelationshipType),
+				PedigreePhrase:   strPtr(c.PedigreePhrase),
+				Notes:            notesText(c.Notes),
 				Person:           personSummary(c.ID, c.GivenName, c.Surname, c.Gender, c.PersonMarks),
 			}
 		}
@@ -5769,6 +5781,17 @@ func convertMediaReadModelToGenerated(m repository.MediaReadModel) Media {
 		translations := m.Translations
 		resp.Translations = &translations
 	}
+	if len(m.MorePlaces) > 0 {
+		places := make([]MediaPlace, len(m.MorePlaces))
+		for i, p := range m.MorePlaces {
+			places[i] = MediaPlace{FactId: p.FactID, CitationId: p.CitationID}
+			if p.FactType != "" {
+				ft := FactType(p.FactType)
+				places[i].FactType = &ft
+			}
+		}
+		resp.MorePlaces = &places
+	}
 
 	return resp
 }
@@ -5779,10 +5802,11 @@ func convertMediaFilesToGenerated(files []domain.MediaFile) []MediaFile {
 	out := make([]MediaFile, len(files))
 	for i, f := range files {
 		out[i] = MediaFile{
-			Path:      strPtr(f.Path),
-			Format:    strPtr(f.Format),
-			MediaType: strPtr(f.MediaType),
-			Title:     strPtr(f.Title),
+			Path:        strPtr(f.Path),
+			Format:      strPtr(f.Format),
+			MediaType:   strPtr(f.MediaType),
+			MediaPhrase: strPtr(f.MediaPhrase),
+			Title:       strPtr(f.Title),
 		}
 		if len(f.Translations) > 0 {
 			translations := make([]MediaTranslation, len(f.Translations))
@@ -6328,18 +6352,30 @@ func convertDomainAddressToGenerated(a *domain.Address) *Address {
 		return nil
 	}
 	return &Address{
-		Line1:      &a.Line1,
-		Line2:      &a.Line2,
-		Line3:      &a.Line3,
-		City:       &a.City,
-		State:      &a.State,
-		PostalCode: &a.PostalCode,
-		Country:    &a.Country,
-		Phone:      &a.Phone,
-		Email:      &a.Email,
-		Fax:        &a.Fax,
-		Website:    &a.Website,
+		Line1:        &a.Line1,
+		Line2:        &a.Line2,
+		Line3:        &a.Line3,
+		City:         &a.City,
+		State:        &a.State,
+		PostalCode:   &a.PostalCode,
+		Country:      &a.Country,
+		Phone:        &a.Phone,
+		Email:        &a.Email,
+		Fax:          &a.Fax,
+		Website:      &a.Website,
+		MorePhones:   optionalStrings(a.MorePhones),
+		MoreEmails:   optionalStrings(a.MoreEmails),
+		MoreFaxes:    optionalStrings(a.MoreFaxes),
+		MoreWebsites: optionalStrings(a.MoreWebsites),
 	}
+}
+
+// optionalStrings returns a pointer to values, or nil when there are none.
+func optionalStrings(values []string) *[]string {
+	if len(values) == 0 {
+		return nil
+	}
+	return &values
 }
 
 // Repository endpoints
@@ -6741,6 +6777,12 @@ func (ss *StrictServer) DeleteAssociation(ctx context.Context, request DeleteAss
 				Message: "Version conflict - association was modified by another request",
 			}}, nil
 		}
+		if errors.Is(err, command.ErrAssociationHasCitations) {
+			return DeleteAssociation409JSONResponse{ConflictJSONResponse{
+				Code:    CodeConflict,
+				Message: "Association has citations and cannot be deleted",
+			}}, nil
+		}
 		return nil, err
 	}
 
@@ -6780,15 +6822,54 @@ func (ss *StrictServer) ListAssociationsForPerson(ctx context.Context, request L
 	return ListAssociationsForPerson200JSONResponse(items), nil
 }
 
+// ListAssociationsForFamily implements StrictServerInterface: the
+// associations under the family's events (#1981).
+func (ss *StrictServer) ListAssociationsForFamily(ctx context.Context, request ListAssociationsForFamilyRequestObject) (ListAssociationsForFamilyResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	family, err := ss.server.readStore.GetFamily(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if family == nil {
+		return ListAssociationsForFamily404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Family not found",
+		}}, nil
+	}
+
+	associations, err := ss.server.associationService.ListAssociationsForFamily(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]Association, len(associations))
+	for i, a := range associations {
+		items[i] = convertReadModelAssociationToGenerated(a)
+	}
+	return ListAssociationsForFamily200JSONResponse(items), nil
+}
+
 // convertReadModelAssociationToGenerated converts a repository.AssociationReadModel to the generated Association type.
 func convertReadModelAssociationToGenerated(a repository.AssociationReadModel) Association {
 	resp := Association{
 		Id:          a.ID,
-		PersonId:    a.PersonID,
+		FamilyId:    a.FamilyID,
+		FactId:      a.FactID,
 		AssociateId: a.AssociateID,
 		Role:        a.Role,
 		Version:     a.Version,
 		UpdatedAt:   &a.UpdatedAt,
+	}
+	if a.PersonID != uuid.Nil {
+		resp.PersonId = &a.PersonID
+	}
+	if a.FactType != "" {
+		factType := FactType(a.FactType)
+		resp.FactType = &factType
 	}
 
 	if a.PersonName != "" {
@@ -6858,6 +6939,18 @@ func convertGeneratedAddressToDomain(a *Address) *domain.Address {
 	}
 	if a.Website != nil {
 		addr.Website = *a.Website
+	}
+	if a.MorePhones != nil {
+		addr.MorePhones = *a.MorePhones
+	}
+	if a.MoreEmails != nil {
+		addr.MoreEmails = *a.MoreEmails
+	}
+	if a.MoreFaxes != nil {
+		addr.MoreFaxes = *a.MoreFaxes
+	}
+	if a.MoreWebsites != nil {
+		addr.MoreWebsites = *a.MoreWebsites
 	}
 	return addr
 }
@@ -7113,6 +7206,9 @@ func convertQueryLDSOrdinanceToGenerated(o query.LDSOrdinance) LDSOrdinance {
 	if o.Status != "" {
 		status := LDSOrdinanceStatus(o.Status)
 		resp.Status = &status
+	}
+	if o.Notes != "" {
+		resp.Notes = &o.Notes
 	}
 
 	return resp

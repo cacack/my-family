@@ -304,6 +304,57 @@ func TestPrivacyStore_PersonFacts(t *testing.T) {
 	}
 }
 
+// A family's associations (#1981) are hidden with the family's facts, and one
+// whose associate is protected is dropped, on the family's list and on the
+// associate's.
+func TestPrivacyStore_FamilyAssociations(t *testing.T) {
+	tr := newPrivacyTree(t)
+	main := domain.MainBranchID
+	ctx := context.Background()
+	now := time.Now().UTC()
+	widowed := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &tr.dead, Version: 1, UpdatedAt: now}
+	if err := tr.raw.SaveFamily(ctx, main, widowed); err != nil {
+		t.Fatal(err)
+	}
+	witness := func(familyID, associateID uuid.UUID) {
+		t.Helper()
+		a := &repository.AssociationReadModel{ID: uuid.New(), FamilyID: &familyID, FactType: domain.FactFamilyMarriage,
+			FactID: &familyID, AssociateID: associateID, Role: "witness", Version: 1, UpdatedAt: now}
+		if err := tr.raw.SaveAssociation(ctx, main, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	witness(widowed.ID, tr.dead)
+	witness(widowed.ID, tr.living)
+	witness(tr.open, tr.dead)
+
+	for _, ctx := range []context.Context{viewerCtx, visitorCtx} {
+		livingShown := ctx == viewerCtx
+		got, err := tr.store.ListAssociationsForFamily(ctx, main, widowed.ID)
+		if want := map[bool]int{true: 2, false: 1}[livingShown]; err != nil || len(got) != want {
+			t.Errorf("ListAssociationsForFamily(widowed) = %d, %v; want %d", len(got), err, want)
+		}
+		got, err = tr.store.ListAssociationsForFamily(ctx, main, tr.open)
+		if err != nil || (len(got) == 1) != livingShown {
+			t.Errorf("ListAssociationsForFamily(open) = %v, %v; want shown %v, as its living partner is", got, err, livingShown)
+		}
+		got, err = tr.store.ListAssociationsForPerson(ctx, main, tr.dead)
+		if err != nil || countFamilyOwned(got) != map[bool]int{true: 2, false: 1}[livingShown] {
+			t.Errorf("ListAssociationsForPerson(dead) family-owned = %d, %v", countFamilyOwned(got), err)
+		}
+	}
+}
+
+func countFamilyOwned(associations []repository.AssociationReadModel) int {
+	n := 0
+	for _, a := range associations {
+		if a.FamilyID != nil {
+			n++
+		}
+	}
+	return n
+}
+
 func TestPrivacyStore_Families(t *testing.T) {
 	tr := newPrivacyTree(t)
 	main := domain.MainBranchID

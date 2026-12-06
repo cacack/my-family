@@ -53,8 +53,10 @@ type GenDate struct {
 	// 1710"); empty means the end is in Calendar.
 	Calendar2 string `json:"calendar2,omitempty"`
 
-	// InterpretedFrom holds the original ambiguous phrase for interpreted (INT)
-	// dates, e.g. "about eighteen fifty" from "INT 1850 (about eighteen fifty)".
+	// InterpretedFrom holds the original phrase a date was read from, e.g.
+	// "about eighteen fifty" from the interpreted date "INT 1850 (about
+	// eighteen fifty)", or "Est. 1890-1950" from "BET 1890 AND 1950 (Est.
+	// 1890-1950)", a GEDCOM 7.0 PHRASE beside any other date form (#1978).
 	// Preserved for research transparency so others can evaluate the interpretation.
 	InterpretedFrom string `json:"interpreted_from,omitempty"`
 }
@@ -177,6 +179,11 @@ var qualifierPrefixes = []struct {
 // negative year ("44 BC" is -44), so both sort sensibly in memory (Before,
 // After) and in the read model's sort columns. Raw keeps the text as written
 // for display and GEDCOM export.
+//
+// A trailing "(<phrase>)" after a date that is not INT ("BET 1890 AND 1950
+// (Est. 1890-1950)") is the phrase the date was read from, kept in
+// InterpretedFrom with its casing (#1978); a date that is only "(<phrase>)"
+// is a date phrase with no parsed parts.
 func ParseGenDate(s string) GenDate {
 	s = strings.TrimSpace(s)
 	if s == "" {
@@ -187,6 +194,13 @@ func ParseGenDate(s string) GenDate {
 		Raw:       s,
 		Qualifier: DateExact,
 		Calendar:  CalendarGregorian,
+	}
+
+	if !strings.HasPrefix(strings.ToUpper(s), "INT ") {
+		if date, phrase, ok := strings.Cut(s, "("); ok && date != "" && strings.HasSuffix(phrase, ")") {
+			s = strings.TrimSpace(date)
+			gd.InterpretedFrom = strings.TrimSuffix(phrase, ")")
+		}
 	}
 
 	work := strings.ToUpper(s)
@@ -691,11 +705,22 @@ func (g *GenDate) String() string {
 	return g.Format()
 }
 
-// Format generates a GEDCOM-format date string from the parsed components.
+// Format generates a GEDCOM-format date string from the parsed components,
+// followed by " (<InterpretedFrom>)" when the date was read from a phrase.
 func (g *GenDate) Format() string {
 	if g.Year == nil {
 		return ""
 	}
+	date := g.formatDate()
+	if g.InterpretedFrom != "" {
+		return fmt.Sprintf("%s (%s)", date, g.InterpretedFrom)
+	}
+	return date
+}
+
+// formatDate generates a GEDCOM-format date string from the parsed
+// components other than InterpretedFrom.
+func (g *GenDate) formatDate() string {
 
 	// GEDCOM order is qualifier then calendar escape, e.g. "ABT @#DJULIAN@ 1600".
 	var qualPrefix string
@@ -717,11 +742,7 @@ func (g *GenDate) Format() string {
 	case DateFrom:
 		return fmt.Sprintf("FROM %s TO %s", g.calendarEscape()+formatSimpleDate(g.Calendar, g.Year, g.Month, g.Day), g.endCalendarEscape()+formatSimpleDate(g.endCalendar(), g.Year2, g.Month2, g.Day2))
 	case DateInt:
-		datePart := g.calendarEscape() + formatSimpleDate(g.Calendar, g.Year, g.Month, g.Day)
-		if g.InterpretedFrom != "" {
-			return fmt.Sprintf("INT %s (%s)", datePart, g.InterpretedFrom)
-		}
-		return "INT " + datePart
+		qualPrefix = "INT "
 	}
 
 	return qualPrefix + g.calendarEscape() + formatSimpleDate(g.Calendar, g.Year, g.Month, g.Day)

@@ -785,3 +785,59 @@ func TestExport_DanglingNotePointerDropped(t *testing.T) {
 		})
 	}
 }
+
+func TestExport_ChildLinkAndOrdinanceNotePointersRemapped(t *testing.T) {
+	// The NOTEs under a FAMC (#1977) and an LDS ordinance (#1982) go through
+	// the same pointer remap as a record's: a dangling pointer is dropped
+	// with a warning and a kept one still resolves to its note (#1353).
+	const file = `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Ann /Smith/
+1 FAMC @F1@
+2 NOTE @N9@
+2 NOTE @N2@
+1 BAPL
+2 NOTE @N8@
+0 @F1@ FAM
+1 CHIL @I1@
+1 SLGS
+2 NOTE @N7@
+0 @N2@ NOTE Kept note
+0 TRLR
+`
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{
+		Filename: "child-ord-notes.ged", Reader: strings.NewReader(file),
+	}); err != nil {
+		t.Fatalf("ImportGedcom failed: %v", err)
+	}
+
+	for _, version := range []gcgedcom.Version{gcgedcom.Version551, gcgedcom.Version70} {
+		t.Run(string(version), func(t *testing.T) {
+			buf := &bytes.Buffer{}
+			res, err := gedcom.NewExporter(readStore).ExportWithOptions(ctx, buf, gedcom.ExportOptions{TargetVersion: version})
+			if err != nil {
+				t.Fatalf("Export failed: %v", err)
+			}
+			output := buf.String()
+			for _, gone := range []string{"@N9@", "@N8@", "@N7@"} {
+				if strings.Contains(output, gone) {
+					t.Errorf("export should drop the dangling pointer %s; got:\n%s", gone, output)
+				}
+			}
+			if want := "2 " + notePointerTag(version) + " @N2@\n"; !strings.Contains(output, want) {
+				t.Errorf("export should keep %q under the FAMC; got:\n%s", want, output)
+			}
+			for _, want := range []string{"INDI @I1@ points to NOTE @N9@", "INDI @I1@ points to NOTE @N8@", "FAM @F1@ points to NOTE @N7@"} {
+				if !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.HasPrefix(w, want) }) {
+					t.Errorf("warnings = %q, want one starting %q", res.Warnings, want)
+				}
+			}
+		})
+	}
+}

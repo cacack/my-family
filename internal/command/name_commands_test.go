@@ -683,3 +683,48 @@ func TestUpdateName_AllFields(t *testing.T) {
 		t.Errorf("Expected ID %s, got %s", nameResult.ID, result.ID)
 	}
 }
+
+// TestNameTypePhrase checks that AddName stores a name's type phrase, an
+// UpdateName that leaves it out keeps it, and one that clears it drops it
+// (#1983).
+func TestNameTypePhrase(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	ctx := context.Background()
+	person, err := handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Ann", Surname: "Example"})
+	if err != nil {
+		t.Fatalf("CreatePerson: %v", err)
+	}
+	added, err := handler.AddName(ctx, command.AddNameInput{
+		PersonID: person.ID, GivenName: "Sister", Surname: "Mary", NameType: "other", NameTypePhrase: "Monastic name",
+	})
+	if err != nil {
+		t.Fatalf("AddName: %v", err)
+	}
+	phrase := func() string {
+		t.Helper()
+		n, err := readStore.GetPersonName(ctx, domain.MainBranchID, added.ID)
+		if err != nil || n == nil {
+			t.Fatalf("GetPersonName = %v, %v", n, err)
+		}
+		return n.NameTypePhrase
+	}
+	if got := phrase(); got != "Monastic name" {
+		t.Errorf("after AddName: phrase = %q, want %q", got, "Monastic name")
+	}
+
+	nickname := "Mae"
+	if _, err := handler.UpdateName(ctx, command.UpdateNameInput{PersonID: person.ID, NameID: added.ID, Nickname: command.SetPtr(&nickname)}); err != nil {
+		t.Fatalf("UpdateName: %v", err)
+	}
+	if got := phrase(); got != "Monastic name" {
+		t.Errorf("after an update without it: phrase = %q, want %q", got, "Monastic name")
+	}
+
+	if _, err := handler.UpdateName(ctx, command.UpdateNameInput{PersonID: person.ID, NameID: added.ID, NameTypePhrase: command.Clear[string]()}); err != nil {
+		t.Fatalf("UpdateName: %v", err)
+	}
+	if got := phrase(); got != "" {
+		t.Errorf("after clearing: phrase = %q, want empty", got)
+	}
+}

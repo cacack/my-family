@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -883,6 +884,85 @@ func TestResumeMerge_RepairsAnAssociation(t *testing.T) {
 			t.Errorf("association on main = %v (err %v), want it to stay gone with its person", got, err)
 		}
 	})
+}
+
+// TestResumeMerge_FamilyAssociationStaysGoneWithItsFamily: a branch edits a
+// family's imported association, its main projection fails, and main then
+// deletes the family, whose cascade removes the association's row without
+// writing to its stream. A resume must not bring the row back (#1981).
+func TestResumeMerge_FamilyAssociationStaysGoneWithItsFamily(t *testing.T) {
+	const witnessed = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME A /B/
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME C /D/
+0 @F1@ FAM
+1 HUSB @I1@
+1 CENS
+2 DATE 1900
+2 ASSO @I2@
+3 ROLE WITN
+0 TRLR
+`
+	var reads *faultyReadStore
+	f := newBranchFixtureWith(branchFixtureDeps{
+		wrapReads: func(inner repository.ReadModelStore) repository.ReadModelStore {
+			reads = &faultyReadStore{ReadModelStore: inner}
+			return reads
+		},
+	})
+	ctx := context.Background()
+	if _, err := f.handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(witnessed)}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	families, _ := repository.ListAll(ctx, 10, f.readStore.ListFamilies)
+	if len(families) != 1 {
+		t.Fatalf("families = %d, want 1", len(families))
+	}
+	family := families[0]
+	assocs, err := f.readStore.ListAssociationsForFamily(ctx, domain.MainBranchID, family.ID)
+	if err != nil || len(assocs) != 1 {
+		t.Fatalf("family associations = %+v, %v; want one", assocs, err)
+	}
+	association := assocs[0]
+
+	branch, err := f.handler.CreateBranch(ctx, "family-association", "")
+	if err != nil {
+		t.Fatalf("CreateBranch failed: %v", err)
+	}
+	role := "witness to the census"
+	if _, err := f.handler.WithBranch(branch).UpdateAssociation(ctx, command.UpdateAssociationInput{
+		ID: association.ID, Role: &role, Version: association.Version,
+	}); err != nil {
+		t.Fatalf("branch UpdateAssociation failed: %v", err)
+	}
+	reads.armed, reads.failAssociation = true, association.ID
+	_, err = f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID})
+	reads.armed = false
+	if !errors.Is(err, command.ErrMergePartiallyApplied) {
+		t.Fatalf("MergeBranch error = %v, want ErrMergePartiallyApplied", err)
+	}
+
+	row, err := f.readStore.GetFamily(ctx, domain.MainBranchID, family.ID)
+	if err != nil || row == nil {
+		t.Fatalf("main GetFamily = %v (err %v)", row, err)
+	}
+	if err := f.handler.DeleteFamily(ctx, command.DeleteFamilyInput{ID: family.ID, Version: row.Version}); err != nil {
+		t.Fatalf("main DeleteFamily failed: %v", err)
+	}
+	result, err := f.handler.ResumeMerge(ctx, command.ResumeMergeInput{BranchID: branch.ID})
+	if err != nil {
+		t.Fatalf("ResumeMerge failed: %v", err)
+	}
+	if slices.Contains(result.ReprojectedStreamIDs, association.ID) {
+		t.Errorf("ReprojectedStreamIDs = %v, want the association left out", result.ReprojectedStreamIDs)
+	}
+	if got, err := f.readStore.GetAssociation(ctx, domain.MainBranchID, association.ID); err != nil || got != nil {
+		t.Errorf("association on main = %+v (err %v), want it to stay gone with its family", got, err)
+	}
 }
 
 // TestMergeBranch_RefusesAnAssociationToADeletedPerson: an association the

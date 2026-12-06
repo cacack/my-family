@@ -575,8 +575,11 @@ func (s *ReadModelStore) createTables() error {
 		CREATE TABLE IF NOT EXISTS associations (
 			id TEXT NOT NULL,
 			branch_id TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
-			person_id TEXT NOT NULL,
+			person_id TEXT,
 			person_name TEXT,
+			family_id TEXT,
+			fact_type TEXT,
+			fact_id TEXT,
 			associate_id TEXT NOT NULL,
 			associate_name TEXT,
 			role TEXT NOT NULL,
@@ -667,6 +670,7 @@ func (s *ReadModelStore) createTables() error {
 			status TEXT,
 			status_date TEXT,
 			status_time TEXT,
+			notes TEXT,
 			version INTEGER NOT NULL DEFAULT 1,
 			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 		);
@@ -904,6 +908,8 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN fact_type TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN fact_id TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN citation_id TEXT`)
+	// An item's other places, as JSON (issue #1973).
+	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN more_places TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN living_override TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN death_evidence INTEGER NOT NULL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN living_ref_date TEXT`)
@@ -921,6 +927,9 @@ func (s *ReadModelStore) runMigrations() {
 	// Keep the TIME beneath an ordinance's status date (issue #1938).
 	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN status_time TEXT`)
 
+	// Keep an ordinance's NOTEs (issue #1982).
+	_, _ = s.db.Exec(`ALTER TABLE lds_ordinances ADD COLUMN notes TEXT`)
+
 	// Keep a citation's entry date, its GEDCOM DATA.DATE (issue #1853).
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN entry_date TEXT`)
 
@@ -937,6 +946,17 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE families ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN gedcom_extensions TEXT`)
+	// A child link's PEDI PHRASE and NOTEs (issue #1977).
+	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN pedigree_phrase TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE family_children ADD COLUMN notes TEXT`)
+	// An association under a person's or a family's event (issue #1981). Its
+	// owner is a person or a family, so person_id may be NULL; SQLite cannot
+	// drop a NOT NULL in place, so an older table gets it from `myfamily
+	// rebuild` (ReadModelSchemaVersion 6).
+	_, _ = s.db.Exec(`ALTER TABLE associations ADD COLUMN family_id TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE associations ADD COLUMN fact_type TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE associations ADD COLUMN fact_id TEXT`)
+	_, _ = s.db.Exec(`CREATE INDEX IF NOT EXISTS idx_associations_family ON associations(family_id)`)
 	_, _ = s.db.Exec(`ALTER TABLE citations ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE life_events ADD COLUMN gedcom_extensions TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE attributes ADD COLUMN gedcom_extensions TEXT`)
@@ -969,6 +989,9 @@ func (s *ReadModelStore) runMigrations() {
 
 	// Keep the GEDCOM NAME value a name was imported with (issue #1850).
 	_, _ = s.db.Exec(`ALTER TABLE person_names ADD COLUMN gedcom_value TEXT`)
+
+	// Keep a name's type phrase, the GEDCOM 7.0 TYPE PHRASE (issue #1983).
+	_, _ = s.db.Exec(`ALTER TABLE person_names ADD COLUMN name_type_phrase TEXT`)
 
 	// Add GEDCOM 7.0 shared-note (SNOTE) metadata columns (issue #225).
 	// SQLite ALTER TABLE ADD COLUMN has no IF NOT EXISTS; rely on the _,_ = swallowing.
@@ -2412,8 +2435,8 @@ func (s *ReadModelStore) SavePersonName(ctx context.Context, branchID domain.Bra
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO person_names (id, person_id, given_name, surname, full_name, name_prefix, name_suffix,
-								  surname_prefix, nickname, name_type, is_primary, notes, gedcom_value, updated_at, branch_id, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+								  surname_prefix, nickname, name_type, name_type_phrase, is_primary, notes, gedcom_value, updated_at, branch_id, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT(id, branch_id) DO UPDATE SET
 			person_id = excluded.person_id,
 			given_name = excluded.given_name,
@@ -2424,6 +2447,7 @@ func (s *ReadModelStore) SavePersonName(ctx context.Context, branchID domain.Bra
 			surname_prefix = excluded.surname_prefix,
 			nickname = excluded.nickname,
 			name_type = excluded.name_type,
+			name_type_phrase = excluded.name_type_phrase,
 			is_primary = excluded.is_primary,
 			notes = excluded.notes,
 			gedcom_value = excluded.gedcom_value,
@@ -2432,7 +2456,7 @@ func (s *ReadModelStore) SavePersonName(ctx context.Context, branchID domain.Bra
 	`, name.ID.String(), name.PersonID.String(), name.GivenName, name.Surname, name.JoinFullName(),
 		nullableString(name.NamePrefix), nullableString(name.NameSuffix),
 		nullableString(name.SurnamePrefix), nullableString(name.Nickname),
-		string(name.NameType), isPrimary, nullableString(name.Notes), nullableString(name.GedcomValue),
+		string(name.NameType), nullableString(name.NameTypePhrase), isPrimary, nullableString(name.Notes), nullableString(name.GedcomValue),
 		formatTimestamp(name.UpdatedAt), branchID.String())
 
 	return err
@@ -2442,7 +2466,7 @@ func (s *ReadModelStore) SavePersonName(ctx context.Context, branchID domain.Bra
 func (s *ReadModelStore) GetPersonName(ctx context.Context, branchID domain.BranchID, nameID uuid.UUID) (*repository.PersonNameReadModel, error) {
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, person_id, given_name, surname, full_name, name_prefix, name_suffix,
-			   surname_prefix, nickname, name_type, is_primary, notes, gedcom_value, updated_at
+			   surname_prefix, nickname, name_type, name_type_phrase, is_primary, notes, gedcom_value, updated_at
 		FROM (
 			SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY (branch_id = ?) DESC) AS rn
 			FROM person_names WHERE id = ? AND branch_id IN (?, ?)
@@ -2458,7 +2482,7 @@ func (s *ReadModelStore) GetPersonName(ctx context.Context, branchID domain.Bran
 func (s *ReadModelStore) GetPersonNames(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.PersonNameReadModel, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, person_id, given_name, surname, full_name, name_prefix, name_suffix,
-			   surname_prefix, nickname, name_type, is_primary, notes, gedcom_value, updated_at
+			   surname_prefix, nickname, name_type, name_type_phrase, is_primary, notes, gedcom_value, updated_at
 		FROM (
 			SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY (branch_id = ?) DESC) AS rn
 			FROM person_names
@@ -2816,14 +2840,14 @@ func scanPersonName(row rowScanner) (*repository.PersonNameReadModel, error) {
 	var (
 		idStr, personIDStr, givenName, surname, fullName string
 		namePrefix, nameSuffix, surnamePrefix, nickname  sql.NullString
-		nameType, notes, gedcomValue                     sql.NullString
+		nameType, nameTypePhrase, notes, gedcomValue     sql.NullString
 		isPrimary                                        int
 		updatedAt                                        string
 	)
 
 	err := row.Scan(&idStr, &personIDStr, &givenName, &surname, &fullName,
 		&namePrefix, &nameSuffix, &surnamePrefix, &nickname,
-		&nameType, &isPrimary, &notes, &gedcomValue, &updatedAt)
+		&nameType, &nameTypePhrase, &isPrimary, &notes, &gedcomValue, &updatedAt)
 
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -2836,19 +2860,20 @@ func scanPersonName(row rowScanner) (*repository.PersonNameReadModel, error) {
 	personID, _ := uuid.Parse(personIDStr)
 
 	n := &repository.PersonNameReadModel{
-		ID:            id,
-		PersonID:      personID,
-		GivenName:     givenName,
-		Surname:       surname,
-		FullName:      fullName,
-		NamePrefix:    namePrefix.String,
-		NameSuffix:    nameSuffix.String,
-		SurnamePrefix: surnamePrefix.String,
-		Nickname:      nickname.String,
-		NameType:      domain.NameType(nameType.String),
-		IsPrimary:     isPrimary == 1,
-		Notes:         notes.String,
-		GedcomValue:   gedcomValue.String,
+		ID:             id,
+		PersonID:       personID,
+		GivenName:      givenName,
+		Surname:        surname,
+		FullName:       fullName,
+		NamePrefix:     namePrefix.String,
+		NameSuffix:     nameSuffix.String,
+		SurnamePrefix:  surnamePrefix.String,
+		Nickname:       nickname.String,
+		NameType:       domain.NameType(nameType.String),
+		NameTypePhrase: nameTypePhrase.String,
+		IsPrimary:      isPrimary == 1,
+		Notes:          notes.String,
+		GedcomValue:    gedcomValue.String,
 	}
 
 	if t, err := parseTimestamp(updatedAt); err == nil {
@@ -3045,8 +3070,12 @@ func (s *ReadModelStore) DeleteFamily(ctx context.Context, branchID domain.Branc
 	defer func() { _ = tx.Rollback() }()
 
 	// The family's own life events cascade with it on either scope (#757), and
-	// so do its media (#759) and the GPS artifacts about it (#760).
+	// so do its associations (#1981), its media (#759) and the GPS artifacts
+	// about it (#760).
 	if err := cascadeFactRows(ctx, tx, "life_events", eventSelectCols, familyEventsFilter, branchID, id); err != nil {
+		return err
+	}
+	if err := cascadeFactRows(ctx, tx, "associations", associationSelectCols, familyAssociationFilter, branchID, id); err != nil {
 		return err
 	}
 	if err := cascadeMedia(ctx, tx, familyMediaFilter, branchID, id); err != nil {
@@ -3125,7 +3154,7 @@ func (s *ReadModelStore) ListAllFamilyChildren(ctx context.Context, branchID dom
 
 // familyChildSelectCols is scanFamilyChildRows' column order (unaliased). The
 // person name columns are legacy and no longer read or written (#1207).
-const familyChildSelectCols = `family_id, person_id, relationship_type, sequence, gedcom_extensions`
+const familyChildSelectCols = `family_id, person_id, relationship_type, sequence, pedigree_phrase, notes, gedcom_extensions`
 
 // scanFamilyChildRows scans familyChildSelectCols rows.
 func scanFamilyChildRows(rows *sql.Rows) ([]repository.FamilyChildReadModel, error) {
@@ -3134,9 +3163,10 @@ func scanFamilyChildRows(rows *sql.Rows) ([]repository.FamilyChildReadModel, err
 		var (
 			familyIDStr, personIDStr, relType string
 			sequence                          sql.NullInt64
+			phrase, notes                     sql.NullString
 			gedcomExtensions                  []byte
 		)
-		err := rows.Scan(&familyIDStr, &personIDStr, &relType, &sequence, &gedcomExtensions)
+		err := rows.Scan(&familyIDStr, &personIDStr, &relType, &sequence, &phrase, &notes, &gedcomExtensions)
 		if err != nil {
 			return nil, fmt.Errorf("scan family child: %w", err)
 		}
@@ -3148,6 +3178,8 @@ func scanFamilyChildRows(rows *sql.Rows) ([]repository.FamilyChildReadModel, err
 			FamilyID:         fID,
 			PersonID:         pID,
 			RelationshipType: domain.ChildRelationType(relType),
+			PedigreePhrase:   phrase.String,
+			Notes:            notes.String,
 			GedcomExtensions: repository.UnmarshalGedcomExtensions(gedcomExtensions, "family_children", fID),
 		}
 		if sequence.Valid {
@@ -3310,15 +3342,18 @@ func (s *ReadModelStore) SaveFamilyChild(ctx context.Context, branchID domain.Br
 	}
 
 	_, err := s.db.ExecContext(ctx, `
-		INSERT INTO family_children (family_id, person_id, relationship_type, sequence, gedcom_extensions, branch_id, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, 0)
+		INSERT INTO family_children (family_id, person_id, relationship_type, sequence, pedigree_phrase, notes, gedcom_extensions, branch_id, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT(family_id, person_id, branch_id) DO UPDATE SET
 			relationship_type = excluded.relationship_type,
 			sequence = excluded.sequence,
+			pedigree_phrase = excluded.pedigree_phrase,
+			notes = excluded.notes,
 			gedcom_extensions = excluded.gedcom_extensions,
 			deleted = 0
 	`, child.FamilyID.String(), child.PersonID.String(),
-		string(child.RelationshipType), sequence, nullableString(repository.MarshalJSONList(child.GedcomExtensions)), branchID.String())
+		string(child.RelationshipType), sequence, nullableString(child.PedigreePhrase), nullableString(child.Notes),
+		nullableString(repository.MarshalJSONList(child.GedcomExtensions)), branchID.String())
 
 	return err
 }
@@ -4084,7 +4119,7 @@ const (
 		place_lat, place_long, notes, type_detail, gedcom_extensions, version, created_at`
 
 	// associationSelectCols is scanAssociation's column order (unaliased).
-	associationSelectCols = `id, person_id, person_name, associate_id, associate_name,
+	associationSelectCols = `id, person_id, person_name, family_id, fact_type, fact_id, associate_id, associate_name,
 		role, phrase, notes, note_ids, gedcom_xref, version, updated_at`
 
 	// eventOrder is the deterministic life-event order every backend returns.
@@ -4095,6 +4130,7 @@ const (
 	familyEventsFilter      = `owner_type = 'family' AND owner_id = ?`
 	personAttributesFilter  = `person_id = ?`
 	personAssociationFilter = `(person_id = ? OR associate_id = ?)`
+	familyAssociationFilter = `family_id = ?`
 )
 
 // factOverlaySubquery returns a parenthesized subquery holding branchID's
@@ -4816,14 +4852,14 @@ const (
 	mediaSelectCols = `id, entity_type, entity_id, title, description, mime_type, media_type,
 		filename, file_size, crop_left, crop_top, crop_width, crop_height,
 		gedcom_xref, version, created_at, updated_at, files, format, translations, restriction, group_id,
-		fact_type, fact_id, citation_id`
+		fact_type, fact_id, citation_id, more_places`
 
 	// mediaWinnerCols is mediaSelectCols qualified by the w alias the byte reads
 	// join the winning row under.
 	mediaWinnerCols = `w.id, w.entity_type, w.entity_id, w.title, w.description, w.mime_type, w.media_type,
 		w.filename, w.file_size, w.crop_left, w.crop_top, w.crop_width, w.crop_height,
 		w.gedcom_xref, w.version, w.created_at, w.updated_at, w.files, w.format, w.translations, w.restriction, w.group_id,
-		w.fact_type, w.fact_id, w.citation_id`
+		w.fact_type, w.fact_id, w.citation_id, w.more_places`
 
 	// mediaWinnerJoin resolves the winning row of one media id WITHOUT reading
 	// its bytes (o ranks the rows by (id, branch_id) alone), joins it back as w,
@@ -5046,6 +5082,10 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 	if err != nil {
 		return fmt.Errorf("marshal translations: %w", err)
 	}
+	placesJSON, err := domain.MarshalPlacesToJSON(media.MorePlaces)
+	if err != nil {
+		return fmt.Errorf("marshal more places: %w", err)
+	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -5062,13 +5102,13 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 						  crop_left, crop_top, crop_width, crop_height,
 						  gedcom_xref, version, created_at, updated_at,
 						  files, format, translations, restriction, group_id,
-						  fact_type, fact_id, citation_id, deleted)
+						  fact_type, fact_id, citation_id, more_places, deleted)
 		SELECT ?1, ?2,
 			CASE WHEN ?2 <> ?3 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id = ?3) THEN NULL
 				ELSE COALESCE(?4, (SELECT file_data FROM media WHERE id = ?1 AND branch_id = ?2)) END,
 			CASE WHEN ?2 <> ?3 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id = ?3) THEN NULL
 				ELSE ?5 END,
-			?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, 0
+			?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, 0
 		WHERE NOT (?2 <> ?3 AND ?4 IS NULL
 			AND NOT EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id IN (?2, ?3)))
 		ON CONFLICT(id, branch_id) DO UPDATE SET
@@ -5097,6 +5137,7 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 			fact_type = excluded.fact_type,
 			fact_id = excluded.fact_id,
 			citation_id = excluded.citation_id,
+			more_places = excluded.more_places,
 			deleted = 0
 	`, media.ID.String(), branchID.String(), mainBranchID,
 		nullableBlob(media.FileData), nullableBlob(media.ThumbnailData),
@@ -5109,7 +5150,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 		formatTimestamp(media.CreatedAt), formatTimestamp(media.UpdatedAt),
 		nullableBytes(filesJSON), nullableString(media.Format), nullableBytes(translationsJSON),
 		string(media.Restriction), nullableUUID(media.GroupID),
-		nullableString(string(media.FactType)), nullableUUID(media.FactID), nullableUUID(media.CitationID))
+		nullableString(string(media.FactType)), nullableUUID(media.FactID), nullableUUID(media.CitationID),
+		nullableBytes(placesJSON))
 	if err != nil {
 		return fmt.Errorf("save media: %w", err)
 	}
@@ -5235,6 +5277,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		filesJSON, translationsJSON   sql.NullString
 		format, restriction, groupID  sql.NullString
 		factType, factID, citationID  sql.NullString
+		placesJSON                    sql.NullString
 	)
 
 	dest := []any{&idStr, &m.EntityType, &entityIDStr, &m.Title, &description,
@@ -5242,7 +5285,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		&cropLeft, &cropTop, &cropWidth, &cropHeight,
 		&gedcomXref, &m.Version, &createdAt, &updatedAt,
 		&filesJSON, &format, &translationsJSON, &restriction, &groupID,
-		&factType, &factID, &citationID}
+		&factType, &factID, &citationID, &placesJSON}
 	if withData {
 		dest = append(dest, &m.FileData, &m.ThumbnailData)
 	} else {
@@ -5283,6 +5326,9 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 	}
 	if m.Translations, err = domain.UnmarshalTranslationsFromJSON([]byte(translationsJSON.String)); err != nil {
 		return nil, fmt.Errorf("unmarshal translations: %w", err)
+	}
+	if m.MorePlaces, err = domain.UnmarshalPlacesFromJSON([]byte(placesJSON.String)); err != nil {
+		return nil, err
 	}
 
 	m.MediaType = domain.MediaType(mediaType)
@@ -6723,8 +6769,8 @@ func (s *ReadModelStore) DeleteRepository(ctx context.Context, id uuid.UUID) err
 // sql.ErrNoRows so single-row lookups report absence as nil.
 func scanAssociation(row rowScanner) (*repository.AssociationReadModel, error) {
 	var assoc repository.AssociationReadModel
-	var idStr, personIDStr, associateIDStr string
-	var personName, associateName, phrase, notes sql.NullString
+	var idStr, associateIDStr string
+	var personIDStr, personName, familyID, factType, factID, associateName, phrase, notes sql.NullString
 	var noteIDsJSON sql.NullString
 	var gedcomXref sql.NullString
 	var updatedAtStr string
@@ -6732,6 +6778,9 @@ func scanAssociation(row rowScanner) (*repository.AssociationReadModel, error) {
 		&idStr,
 		&personIDStr,
 		&personName,
+		&familyID,
+		&factType,
+		&factID,
 		&associateIDStr,
 		&associateName,
 		&assoc.Role,
@@ -6751,9 +6800,18 @@ func scanAssociation(row rowScanner) (*repository.AssociationReadModel, error) {
 	if assoc.ID, err = uuid.Parse(idStr); err != nil {
 		return nil, fmt.Errorf("parse association id: %w", err)
 	}
-	if assoc.PersonID, err = uuid.Parse(personIDStr); err != nil {
-		return nil, fmt.Errorf("parse association person_id: %w", err)
+	if personIDStr.Valid {
+		if assoc.PersonID, err = uuid.Parse(personIDStr.String); err != nil {
+			return nil, fmt.Errorf("parse association person_id: %w", err)
+		}
 	}
+	if assoc.FamilyID, err = parseNullUUID(familyID); err != nil {
+		return nil, fmt.Errorf("parse association family_id: %w", err)
+	}
+	if assoc.FactID, err = parseNullUUID(factID); err != nil {
+		return nil, fmt.Errorf("parse association fact_id: %w", err)
+	}
+	assoc.FactType = domain.FactType(factType.String)
 	if assoc.AssociateID, err = uuid.Parse(associateIDStr); err != nil {
 		return nil, fmt.Errorf("parse association associate_id: %w", err)
 	}
@@ -6854,6 +6912,22 @@ func (s *ReadModelStore) ListAssociationsForPerson(ctx context.Context, branchID
 	return scanAssociations(rows)
 }
 
+// ListAssociationsForFamily returns the associations visible on branchID that
+// the family owns (#1981).
+func (s *ReadModelStore) ListAssociationsForFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]repository.AssociationReadModel, error) {
+	sub, args := factOverlaySubquery("associations", familyAssociationFilter, []any{familyID.String()}, branchID)
+	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+associationSelectCols+` FROM `+sub+` a
+		ORDER BY role, updated_at DESC
+	`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query associations for family: %w", err)
+	}
+	return scanAssociations(rows)
+}
+
 // SaveAssociation saves or updates an association on the given branch
 // (ADR-005). A save always clears any prior tombstone.
 func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.BranchID, assoc *repository.AssociationReadModel) error {
@@ -6889,11 +6963,15 @@ func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.Br
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO associations (id, branch_id, person_id, person_name, associate_id, associate_name,
-		                         role, phrase, notes, note_ids, gedcom_xref, version, updated_at, deleted)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+		                         role, phrase, notes, note_ids, gedcom_xref, version, updated_at,
+		                         family_id, fact_type, fact_id, deleted)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			person_id = excluded.person_id,
 			person_name = excluded.person_name,
+			family_id = excluded.family_id,
+			fact_type = excluded.fact_type,
+			fact_id = excluded.fact_id,
 			associate_id = excluded.associate_id,
 			associate_name = excluded.associate_name,
 			role = excluded.role,
@@ -6904,8 +6982,9 @@ func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.Br
 			version = excluded.version,
 			updated_at = excluded.updated_at,
 			deleted = 0
-	`, assoc.ID.String(), branchID.String(), assoc.PersonID.String(), personName, assoc.AssociateID.String(), associateName,
-		assoc.Role, phrase, notes, noteIDsJSON, gedcomXref, assoc.Version, assoc.UpdatedAt.Format(time.RFC3339))
+	`, assoc.ID.String(), branchID.String(), nullableID(assoc.PersonID), personName, assoc.AssociateID.String(), associateName,
+		assoc.Role, phrase, notes, noteIDsJSON, gedcomXref, assoc.Version, assoc.UpdatedAt.Format(time.RFC3339),
+		nullableUUID(assoc.FamilyID), nullableString(string(assoc.FactType)), nullableUUID(assoc.FactID))
 	if err != nil {
 		return fmt.Errorf("save association: %w", err)
 	}
@@ -6923,7 +7002,7 @@ func (s *ReadModelStore) DeleteAssociation(ctx context.Context, branchID domain.
 
 // ldsOrdinanceSelectCols is scanLDSOrdinance's column order.
 const ldsOrdinanceSelectCols = `id, type, type_label, person_id, person_name, family_id, parent_family_id,
-		       date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, version, updated_at`
+		       date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, notes, version, updated_at`
 
 // scanLDSOrdinance scans one lds_ordinances row selected as
 // ldsOrdinanceSelectCols.
@@ -6931,7 +7010,7 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 	var ordinance repository.LDSOrdinanceReadModel
 	var idStr string
 	var personID, familyID, parentFamilyID sql.NullString
-	var personName, dateRaw, place, placeLat, placeLong, temple, status, statusDate, statusTime sql.NullString
+	var personName, dateRaw, place, placeLat, placeLong, temple, status, statusDate, statusTime, notes sql.NullString
 	var dateSort sql.NullString
 	var updatedAtStr string
 	if err := row.Scan(
@@ -6951,6 +7030,7 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 		&status,
 		&statusDate,
 		&statusTime,
+		&notes,
 		&ordinance.Version,
 		&updatedAtStr,
 	); err != nil {
@@ -6981,6 +7061,7 @@ func scanLDSOrdinance(row rowScanner) (repository.LDSOrdinanceReadModel, error) 
 	ordinance.Status = status.String
 	ordinance.StatusDate = statusDate.String
 	ordinance.StatusTime = statusTime.String
+	ordinance.Notes = notes.String
 	if t, err := parseTimestamp(updatedAtStr); err == nil {
 		ordinance.UpdatedAt = t
 	}
@@ -7094,8 +7175,8 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO lds_ordinances (id, type, type_label, person_id, person_name, family_id, parent_family_id,
-		                           date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, version, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		                           date_raw, date_sort, place, place_lat, place_long, temple, status, status_date, status_time, notes, version, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			type = excluded.type,
 			type_label = excluded.type_label,
@@ -7112,6 +7193,7 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 			status = excluded.status,
 			status_date = excluded.status_date,
 			status_time = excluded.status_time,
+			notes = excluded.notes,
 			version = excluded.version,
 			updated_at = excluded.updated_at
 	`, ordinance.ID.String(), ordinance.Type, ordinance.TypeLabel,
@@ -7120,7 +7202,7 @@ func (s *ReadModelStore) SaveLDSOrdinance(ctx context.Context, ordinance *reposi
 		nullableString(ordinance.DateRaw), dateSort, nullableString(ordinance.Place),
 		nullableStringPtr(ordinance.PlaceLat), nullableStringPtr(ordinance.PlaceLong),
 		nullableString(ordinance.Temple), nullableString(ordinance.Status), nullableString(ordinance.StatusDate),
-		nullableString(ordinance.StatusTime),
+		nullableString(ordinance.StatusTime), nullableString(ordinance.Notes),
 		ordinance.Version, ordinance.UpdatedAt.Format(time.RFC3339))
 	if err != nil {
 		return fmt.Errorf("save lds_ordinance: %w", err)

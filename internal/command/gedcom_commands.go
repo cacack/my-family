@@ -213,7 +213,12 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 				if i < len(f.ChildExtensions) {
 					extensions = f.ChildExtensions[i]
 				}
-				linkErr = h.linkChildToFamily(ctx, f.ID, childID, relType, extensions)
+				fc := domain.NewFamilyChild(f.ID, childID, relType)
+				if i < len(f.ChildLinks) {
+					fc.PedigreePhrase = f.ChildLinks[i].PedigreePhrase
+					fc.Notes = f.ChildLinks[i].Notes
+				}
+				linkErr = h.linkChildToFamily(ctx, fc, extensions)
 			}
 			if linkErr != nil {
 				result.Warnings = append(result.Warnings,
@@ -489,6 +494,7 @@ func (h *Handler) importPerson(ctx context.Context, p gedcom.PersonData) error {
 		personName.SurnamePrefix = nameData.SurnamePrefix
 		personName.Nickname = nameData.Nickname
 		personName.NameType = nameData.NameType
+		personName.NameTypePhrase = nameData.NameTypePhrase
 		personName.IsPrimary = nameData.IsPrimary
 		personName.GedcomValue = nameData.GedcomValue
 
@@ -703,11 +709,11 @@ func (h *Handler) importCitation(ctx context.Context, c gedcom.CitationData, sou
 	return h.project(ctx, event, 1, domain.MainBranchID)
 }
 
-// linkChildToFamily links a child to a family, with the extensions kept from
-// its CHIL line (#1858). A child already in the family, as from a repeated
-// CHIL, keeps its one link; a child of another family is linked to this one
-// too.
-func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.UUID, relType domain.ChildRelationType, extensions []domain.GedcomExtension) error {
+// linkChildToFamily makes the child link fc, with the extensions kept from its
+// CHIL line (#1858). A child already in the family, as from a repeated CHIL,
+// keeps its one link; a child of another family is linked to this one too.
+func (h *Handler) linkChildToFamily(ctx context.Context, fc *domain.FamilyChild, extensions []domain.GedcomExtension) error {
+	familyID, childID := fc.FamilyID, fc.PersonID
 	children, err := h.readStore.GetFamilyChildren(ctx, domain.MainBranchID, familyID)
 	if err != nil {
 		return fmt.Errorf("getting family children: %w", err)
@@ -718,8 +724,6 @@ func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.
 		}
 	}
 
-	// Create family child
-	fc := domain.NewFamilyChild(familyID, childID, relType)
 	event := domain.NewChildLinkedToFamily(fc)
 	event.GedcomExtensions = extensions
 
@@ -880,6 +884,7 @@ func (h *Handler) importSubmitter(ctx context.Context, s gedcom.SubmitterData) e
 func (h *Handler) importAssociation(ctx context.Context, a gedcom.AssociationData) error {
 	// Create association entity
 	association := domain.NewAssociationWithID(a.ID, a.PersonID, a.AssociateID, a.Role)
+	association.FamilyID, association.FactType, association.FactID = a.FamilyID, a.FactType, a.FactID
 
 	if a.Phrase != "" {
 		association.SetPhrase(a.Phrase)
@@ -927,6 +932,7 @@ func (h *Handler) importLDSOrdinance(ctx context.Context, o gedcom.LDSOrdinanceD
 	ordinance.ParentFamilyID = o.ParentFamilyID
 	ordinance.StatusDate = o.StatusDate
 	ordinance.StatusTime = o.StatusTime
+	ordinance.Notes = o.Notes
 	ordinance.PlaceLat, ordinance.PlaceLong = o.PlaceLat, o.PlaceLong
 
 	// Create event
@@ -944,8 +950,8 @@ func (h *Handler) importLDSOrdinance(ctx context.Context, o gedcom.LDSOrdinanceD
 
 // importMedia creates the media item id, owned by owner and in group (nil for
 // none), from an OBJE record. The file references are kept; no file content is
-// read. The owner's link gives the item its title, notes and crop (#1584),
-// and its position in the owner's record (#1753).
+// read. The owner's first link gives the item its title, notes and crop
+// (#1584), and each of its links a place in the owner's record (#1753, #1973).
 // shortened reports that an over-long title was shortened (#1761).
 func (h *Handler) importMedia(ctx context.Context, id uuid.UUID, group *uuid.UUID, owner gedcom.MediaOwner, m gedcom.MediaData) (shortened bool, err error) {
 	title, description, shortened := m.OwnerText(owner)
@@ -954,6 +960,7 @@ func (h *Handler) importMedia(ctx context.Context, id uuid.UUID, group *uuid.UUI
 	item.Description = description
 	item.CropLeft, item.CropTop, item.CropWidth, item.CropHeight = owner.CropLeft, owner.CropTop, owner.CropWidth, owner.CropHeight
 	item.FactType, item.FactID, item.CitationID = owner.Position.FactType, owner.Position.FactID, owner.Position.CitationID
+	item.MorePlaces = owner.MorePositions
 	item.MimeType = m.MimeType
 	item.MediaType = m.MediaType
 	item.GedcomXref = m.GedcomXref

@@ -385,6 +385,18 @@ func (h *Handler) DeletePerson(ctx context.Context, input DeletePersonInput) err
 		return ErrPersonHasFamilies
 	}
 
+	// Deleting the person removes every association naming them, on either
+	// side; a cited one would leave its citation behind (#1981).
+	associations, err := h.readStore.ListAssociationsForPerson(ctx, h.branchID, input.ID)
+	if err != nil {
+		return fmt.Errorf("listing associations for person: %w", err)
+	}
+	for i := range associations {
+		if err := h.checkAssociationUncited(ctx, &associations[i]); err != nil {
+			return err
+		}
+	}
+
 	// Create event
 	event := domain.NewPersonDeleted(input.ID, input.Reason)
 

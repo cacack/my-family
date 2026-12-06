@@ -243,6 +243,8 @@ type FamilyChildReadModel struct {
 	PersonSurname    string                   `json:"person_surname"`
 	RelationshipType domain.ChildRelationType `json:"relationship_type"`
 	Sequence         *int                     `json:"sequence,omitempty"`
+	PedigreePhrase   string                   `json:"pedigree_phrase,omitempty"`   // the FAMC's PEDI PHRASE (#1977)
+	Notes            string                   `json:"notes,omitempty"`             // the FAMC's NOTEs (#1977)
 	GedcomExtensions []domain.GedcomExtension `json:"gedcom_extensions,omitempty"` // the CHIL's extensions kept as written (#1858)
 }
 
@@ -308,35 +310,41 @@ type CitationReadModel struct {
 
 // MediaReadModel represents a media file in the read model.
 type MediaReadModel struct {
-	ID            uuid.UUID          `json:"id"`
-	EntityType    string             `json:"entity_type"`
-	EntityID      uuid.UUID          `json:"entity_id"`
-	Title         string             `json:"title"`
-	Description   string             `json:"description,omitempty"`
-	MimeType      string             `json:"mime_type"`
-	MediaType     domain.MediaType   `json:"media_type"`
-	Filename      string             `json:"filename"`
-	FileSize      int64              `json:"file_size"`
-	FileData      []byte             `json:"-"`             // Excluded from JSON by default
-	ThumbnailData []byte             `json:"-"`             // Excluded from JSON by default
-	HasThumbnail  bool               `json:"has_thumbnail"` // Derived on every read without loading bytes (#903); not stored, so SaveMedia ignores it
-	CropLeft      *int               `json:"crop_left,omitempty"`
-	CropTop       *int               `json:"crop_top,omitempty"`
-	CropWidth     *int               `json:"crop_width,omitempty"`
-	CropHeight    *int               `json:"crop_height,omitempty"`
-	GedcomXref    string             `json:"gedcom_xref,omitempty"`
-	Restriction   domain.Restriction `json:"restriction,omitempty"` // GEDCOM RESN (ADR-008 §2)
-	GroupID       *uuid.UUID         `json:"group_id,omitempty"`    // shared by the copies of one imported OBJE record (MediaCreated.GroupID)
-	FactType      domain.FactType    `json:"fact_type,omitempty"`   // with FactID, the event or attribute the GEDCOM link sat under (domain.Media.FactType, #1753)
-	FactID        *uuid.UUID         `json:"fact_id,omitempty"`
-	CitationID    *uuid.UUID         `json:"citation_id,omitempty"` // the citation the GEDCOM link sat under (#1753)
-	Version       int64              `json:"version"`
-	CreatedAt     time.Time          `json:"created_at"`
-	UpdatedAt     time.Time          `json:"updated_at"`
+	ID            uuid.UUID           `json:"id"`
+	EntityType    string              `json:"entity_type"`
+	EntityID      uuid.UUID           `json:"entity_id"`
+	Title         string              `json:"title"`
+	Description   string              `json:"description,omitempty"`
+	MimeType      string              `json:"mime_type"`
+	MediaType     domain.MediaType    `json:"media_type"`
+	Filename      string              `json:"filename"`
+	FileSize      int64               `json:"file_size"`
+	FileData      []byte              `json:"-"`             // Excluded from JSON by default
+	ThumbnailData []byte              `json:"-"`             // Excluded from JSON by default
+	HasThumbnail  bool                `json:"has_thumbnail"` // Derived on every read without loading bytes (#903); not stored, so SaveMedia ignores it
+	CropLeft      *int                `json:"crop_left,omitempty"`
+	CropTop       *int                `json:"crop_top,omitempty"`
+	CropWidth     *int                `json:"crop_width,omitempty"`
+	CropHeight    *int                `json:"crop_height,omitempty"`
+	GedcomXref    string              `json:"gedcom_xref,omitempty"`
+	Restriction   domain.Restriction  `json:"restriction,omitempty"` // GEDCOM RESN (ADR-008 §2)
+	GroupID       *uuid.UUID          `json:"group_id,omitempty"`    // shared by the copies of one imported OBJE record (MediaCreated.GroupID)
+	FactType      domain.FactType     `json:"fact_type,omitempty"`   // with FactID, the event or attribute the GEDCOM link sat under (domain.Media.FactType, #1753)
+	FactID        *uuid.UUID          `json:"fact_id,omitempty"`
+	CitationID    *uuid.UUID          `json:"citation_id,omitempty"` // the citation the GEDCOM link sat under (#1753)
+	MorePlaces    []domain.MediaPlace `json:"more_places,omitempty"` // the item's other places (domain.Media.MorePlaces, #1973)
+	Version       int64               `json:"version"`
+	CreatedAt     time.Time           `json:"created_at"`
+	UpdatedAt     time.Time           `json:"updated_at"`
 	// GEDCOM 7.0 enhanced fields
 	Files        []domain.MediaFile `json:"files,omitempty"`        // Multiple file references (GEDCOM 7.0)
 	Format       string             `json:"format,omitempty"`       // Primary format/MIME type (FORM)
 	Translations []string           `json:"translations,omitempty"` // Translated titles (GEDCOM 7.0)
+}
+
+// Places returns every place of m: its first, then MorePlaces.
+func (m MediaReadModel) Places() []domain.MediaPlace {
+	return domain.MediaPlaces(domain.MediaPlace{FactType: m.FactType, FactID: m.FactID, CitationID: m.CitationID}, m.MorePlaces)
 }
 
 // EventReadModel represents a life event in the read model.
@@ -432,18 +440,32 @@ type RepositoryReadModel struct {
 // AssociationReadModel represents a GEDCOM ASSO (Association) record in the read model.
 // Associations capture non-family relationships like godparents, witnesses, mentors, etc.
 type AssociationReadModel struct {
-	ID            uuid.UUID   `json:"id"`
-	PersonID      uuid.UUID   `json:"person_id"`             // The individual (INDI containing ASSO)
-	PersonName    string      `json:"person_name"`           // Denormalized for display
-	AssociateID   uuid.UUID   `json:"associate_id"`          // The associated person
-	AssociateName string      `json:"associate_name"`        // Denormalized for display
-	Role          string      `json:"role"`                  // godparent, witness, or custom
-	Phrase        string      `json:"phrase,omitempty"`      // GEDCOM 7.0 human-readable description
-	Notes         string      `json:"notes,omitempty"`       // Inline note text
-	NoteIDs       []uuid.UUID `json:"note_ids,omitempty"`    // Linked Note entities
-	GedcomXref    string      `json:"gedcom_xref,omitempty"` // GEDCOM cross-reference ID for round-trip
-	Version       int64       `json:"version"`
-	UpdatedAt     time.Time   `json:"updated_at"`
+	ID         uuid.UUID `json:"id"`
+	PersonID   uuid.UUID `json:"person_id"`   // The individual owning the ASSO, uuid.Nil for a family's
+	PersonName string    `json:"person_name"` // Denormalized for display
+	// FamilyID, FactType and FactID are domain.Association's (#1981).
+	FamilyID      *uuid.UUID      `json:"family_id,omitempty"`
+	FactType      domain.FactType `json:"fact_type,omitempty"`
+	FactID        *uuid.UUID      `json:"fact_id,omitempty"`
+	AssociateID   uuid.UUID       `json:"associate_id"`          // The associated person
+	AssociateName string          `json:"associate_name"`        // Denormalized for display
+	Role          string          `json:"role"`                  // godparent, witness, or custom
+	Phrase        string          `json:"phrase,omitempty"`      // GEDCOM 7.0 human-readable description
+	Notes         string          `json:"notes,omitempty"`       // Inline note text
+	NoteIDs       []uuid.UUID     `json:"note_ids,omitempty"`    // Linked Note entities
+	GedcomXref    string          `json:"gedcom_xref,omitempty"` // GEDCOM cross-reference ID for round-trip
+	Version       int64           `json:"version"`
+	UpdatedAt     time.Time       `json:"updated_at"`
+}
+
+// CitedAs returns the fact type and owner a citation of this association
+// carries: family_association and the family for a family's, else
+// person_association and the person (#1981).
+func (a *AssociationReadModel) CitedAs() (domain.FactType, uuid.UUID) {
+	if a.FamilyID != nil {
+		return domain.FactFamilyAssociation, *a.FamilyID
+	}
+	return domain.FactPersonAssociation, a.PersonID
 }
 
 // LDSOrdinanceReadModel represents an LDS temple ordinance in the read model.
@@ -470,9 +492,11 @@ type LDSOrdinanceReadModel struct {
 	StatusDate string `json:"status_date,omitempty"`
 	// StatusTime is the time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0),
 	// as written (#1938).
-	StatusTime string    `json:"status_time,omitempty"`
-	Version    int64     `json:"version"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	StatusTime string `json:"status_time,omitempty"`
+	// Notes are the ordinance's NOTEs, joined like a record's (#1982).
+	Notes     string    `json:"notes,omitempty"`
+	Version   int64     `json:"version"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // EvidenceAnalysisReadModel represents an evidence analysis in the read model.
@@ -899,6 +923,9 @@ type ReadModelStore interface {
 	GetAssociation(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*AssociationReadModel, error)
 	ListAssociations(ctx context.Context, opts ListOptions) ([]AssociationReadModel, int, error)
 	ListAssociationsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]AssociationReadModel, error)
+	// ListAssociationsForFamily lists the associations the family owns: those
+	// under its events (#1981).
+	ListAssociationsForFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]AssociationReadModel, error)
 	SaveAssociation(ctx context.Context, branchID domain.BranchID, association *AssociationReadModel) error
 	DeleteAssociation(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error
 
@@ -1215,20 +1242,21 @@ type PlaceEntry struct {
 
 // PersonNameReadModel represents a name variant for a person in the read model.
 type PersonNameReadModel struct {
-	ID            uuid.UUID       `json:"id"`
-	PersonID      uuid.UUID       `json:"person_id"`
-	GivenName     string          `json:"given_name"`
-	Surname       string          `json:"surname"`
-	FullName      string          `json:"full_name"` // set by SavePersonName from the parts; see JoinFullName
-	NamePrefix    string          `json:"name_prefix,omitempty"`
-	NameSuffix    string          `json:"name_suffix,omitempty"`
-	SurnamePrefix string          `json:"surname_prefix,omitempty"`
-	Nickname      string          `json:"nickname,omitempty"`
-	NameType      domain.NameType `json:"name_type"`
-	IsPrimary     bool            `json:"is_primary"`
-	Notes         string          `json:"notes,omitempty"`
-	GedcomValue   string          `json:"gedcom_value,omitempty"` // GEDCOM NAME value it was imported with, written back on export (#1850)
-	UpdatedAt     time.Time       `json:"updated_at"`
+	ID             uuid.UUID       `json:"id"`
+	PersonID       uuid.UUID       `json:"person_id"`
+	GivenName      string          `json:"given_name"`
+	Surname        string          `json:"surname"`
+	FullName       string          `json:"full_name"` // set by SavePersonName from the parts; see JoinFullName
+	NamePrefix     string          `json:"name_prefix,omitempty"`
+	NameSuffix     string          `json:"name_suffix,omitempty"`
+	SurnamePrefix  string          `json:"surname_prefix,omitempty"`
+	Nickname       string          `json:"nickname,omitempty"`
+	NameType       domain.NameType `json:"name_type"`
+	NameTypePhrase string          `json:"name_type_phrase,omitempty"` // free-text type description, the GEDCOM 7.0 TYPE PHRASE (#1983)
+	IsPrimary      bool            `json:"is_primary"`
+	Notes          string          `json:"notes,omitempty"`
+	GedcomValue    string          `json:"gedcom_value,omitempty"` // GEDCOM NAME value it was imported with, written back on export (#1850)
+	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
 // JoinFullName is the name's full name by the one person_names.full_name rule

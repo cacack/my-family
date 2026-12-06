@@ -25,6 +25,12 @@ type FamilyChild struct {
 	PersonID         uuid.UUID         `json:"person_id"`
 	RelationshipType ChildRelationType `json:"relationship_type"`
 	Sequence         *int              `json:"sequence,omitempty"` // Birth order (optional)
+	// PedigreePhrase is the link's GEDCOM 7.0 PEDI PHRASE, such as
+	// "Stepchild of the husband" (#1977).
+	PedigreePhrase string `json:"pedigree_phrase,omitempty"`
+	// Notes are the NOTEs on the link (its FAMC), joined like a record's:
+	// inline text and shared-note pointers (#1977).
+	Notes string `json:"notes,omitempty"`
 }
 
 // FamilyValidationError represents a validation error for a Family.

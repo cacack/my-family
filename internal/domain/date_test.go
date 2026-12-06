@@ -248,6 +248,62 @@ func TestParseGenDate_Interpreted(t *testing.T) {
 	}
 }
 
+// TestParseGenDate_TrailingPhrase checks that a "(<phrase>)" after a date that
+// is not INT is read as the phrase the date was read from: the date keeps its
+// qualifier, parts, sort date and validity, Raw is kept verbatim, and Format
+// writes the same text back (#1978).
+func TestParseGenDate_TrailingPhrase(t *testing.T) {
+	tests := []struct {
+		input     string
+		qualifier DateQualifier
+		year      int
+		year2     *int
+		phrase    string
+	}{
+		{input: "BET 1890 AND 1950 (Est. 1890-1950)", qualifier: DateBet, year: 1890, year2: intPtr(1950), phrase: "Est. 1890-1950"},
+		{input: "FROM 1890 TO 1950 (while he farmed)", qualifier: DateFrom, year: 1890, year2: intPtr(1950), phrase: "while he farmed"},
+		{input: "BEF 1890 (before the census)", qualifier: DateBef, year: 1890, phrase: "before the census"},
+		{input: "AFT 1950 (After AND To)", qualifier: DateAft, year: 1950, phrase: "After AND To"},
+		{input: "ABT 1850 (guessed (best effort))", qualifier: DateAbout, year: 1850, phrase: "guessed (best effort)"},
+		{input: "TO 1860 (to the end)", qualifier: DateTo, year: 1860, phrase: "to the end"},
+		{input: "1900 (02/11/1900)", qualifier: DateExact, year: 1900, phrase: "02/11/1900"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.input, func(t *testing.T) {
+			got := ParseGenDate(tt.input)
+			if got.Qualifier != tt.qualifier || got.Year == nil || *got.Year != tt.year || !reflect.DeepEqual(got.Year2, tt.year2) {
+				t.Errorf("ParseGenDate = %+v, want qualifier %v, year %d, year2 %v", got, tt.qualifier, tt.year, tt.year2)
+			}
+			if got.InterpretedFrom != tt.phrase {
+				t.Errorf("InterpretedFrom = %q, want %q", got.InterpretedFrom, tt.phrase)
+			}
+			if got.Raw != tt.input {
+				t.Errorf("Raw = %q, want %q", got.Raw, tt.input)
+			}
+			if f := got.Format(); f != tt.input {
+				t.Errorf("Format() = %q, want %q", f, tt.input)
+			}
+			if err := got.Validate(); err != nil {
+				t.Errorf("Validate() = %v", err)
+			}
+			bare := ParseGenDate(got.formatDate())
+			if !got.SortDate().Equal(bare.SortDate()) {
+				t.Errorf("SortDate() = %v, want the bare date's %v", got.SortDate(), bare.SortDate())
+			}
+		})
+	}
+}
+
+// TestParseGenDate_PhraseOnly checks that a date phrase "(<phrase>)" and an
+// unclosed parenthesis are not split into a date and a phrase.
+func TestParseGenDate_PhraseOnly(t *testing.T) {
+	for _, input := range []string{"(about the time of the war)", "ABT 1850 (circa"} {
+		if got := ParseGenDate(input); got.InterpretedFrom != "" {
+			t.Errorf("ParseGenDate(%q).InterpretedFrom = %q, want none", input, got.InterpretedFrom)
+		}
+	}
+}
+
 func TestGenDate_String(t *testing.T) {
 	tests := []struct {
 		name string
@@ -663,6 +719,16 @@ func TestGenDate_Format(t *testing.T) {
 			name: "interpreted date with phrase",
 			date: GenDate{Qualifier: DateInt, Year: intPtr(1850), InterpretedFrom: "about eighteen fifty"},
 			want: "INT 1850 (about eighteen fifty)",
+		},
+		{
+			name: "between dates with phrase",
+			date: GenDate{Qualifier: DateBet, Year: intPtr(1890), Year2: intPtr(1950), InterpretedFrom: "Est. 1890-1950"},
+			want: "BET 1890 AND 1950 (Est. 1890-1950)",
+		},
+		{
+			name: "before date with phrase",
+			date: GenDate{Qualifier: DateBef, Calendar: CalendarJulian, Year: intPtr(1700), InterpretedFrom: "before the fire"},
+			want: "BEF @#DJULIAN@ 1700 (before the fire)",
 		},
 		{
 			name: "to date",

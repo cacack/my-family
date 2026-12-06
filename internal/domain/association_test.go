@@ -281,3 +281,45 @@ func TestRoleConstants(t *testing.T) {
 		t.Errorf("RoleWitness = %v, want 'witness'", RoleWitness)
 	}
 }
+
+// An association is owned by a person or a family, and names the event it is
+// under by a fact type and a fact ID given together (#1981).
+func TestAssociation_ValidateEventScope(t *testing.T) {
+	personID, familyID, associateID, factID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	nilFamily := uuid.Nil
+	tests := []struct {
+		name      string
+		edit      func(a *Association)
+		wantField string // "" for valid
+	}{
+		{"person's event", func(a *Association) { a.FactType, a.FactID = FactPersonBaptism, &factID }, ""},
+		{"family's marriage", func(a *Association) {
+			a.PersonID, a.FamilyID, a.FactType, a.FactID = uuid.Nil, &familyID, FactFamilyMarriage, &familyID
+		}, ""},
+		{"family with person", func(a *Association) { a.FamilyID, a.FactType, a.FactID = &familyID, FactFamilyMarriage, &familyID }, "family_id"},
+		{"empty family", func(a *Association) { a.PersonID, a.FamilyID = uuid.Nil, &nilFamily }, "family_id"},
+		{"fact type without ID", func(a *Association) { a.FactType = FactPersonBaptism }, "fact_id"},
+		{"fact ID without type", func(a *Association) { a.FactID = &factID }, "fact_id"},
+		{"unknown fact type", func(a *Association) { a.FactType, a.FactID = "person_flight", &factID }, "fact_type"},
+		{"association fact type", func(a *Association) { a.FactType, a.FactID = FactPersonAssociation, &factID }, "fact_type"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			a := NewAssociation(personID, associateID, RoleWitness)
+			tt.edit(a)
+			err := a.Validate()
+			if tt.wantField == "" {
+				if err != nil {
+					t.Errorf("Validate() = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.wantField+":") {
+				t.Errorf("Validate() = %v, want an error on %s", err, tt.wantField)
+			}
+		})
+	}
+	if !FactFamilyAssociation.IsAssociationFact() || FactFamilyMarriage.IsAssociationFact() {
+		t.Error("IsAssociationFact: want true for family_association only")
+	}
+}

@@ -134,6 +134,10 @@ func (c *Citation) Validate() error {
 		errs = append(errs, CitationValidationError{Field: "fact_type", Message: "cannot be empty"})
 	} else if !c.FactType.IsValid() {
 		errs = append(errs, CitationValidationError{Field: "fact_type", Message: fmt.Sprintf("invalid value: %s", c.FactType)})
+	} else if c.FactType.IsAssociationFact() && c.FactID == nil {
+		// Export writes an association's citation under the association its
+		// fact_id names; without one it would be dropped (#1981).
+		errs = append(errs, CitationValidationError{Field: "fact_id", Message: fmt.Sprintf("is required for %s", c.FactType)})
 	}
 	if !c.SourceQuality.IsValid() {
 		errs = append(errs, CitationValidationError{Field: "source_quality", Message: fmt.Sprintf("invalid value: %s", c.SourceQuality)})

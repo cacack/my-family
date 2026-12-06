@@ -18,6 +18,7 @@
 		type RelationType
 	} from '#lib/api/client.js';
 	import AddChildDialog from '#lib/components/AddChildDialog.svelte';
+	import AssociationSection from '#lib/components/AssociationSection.svelte';
 	import PartnerPickers, { partnerChanges } from '#lib/components/PartnerPickers.svelte';
 	import PersonCard from '#lib/components/PersonCard.svelte';
 	import PrivacyBadges from '#lib/components/PrivacyBadges.svelte';
@@ -692,6 +693,8 @@
 						<p class="empty-message">No children recorded</p>
 					{/if}
 				</InfoSection>
+
+				<AssociationSection ownerType="family" ownerId={family.id} />
 
 				<InfoSection title="Media">
 					<MediaGallery ownerType="family" ownerId={family.id} />

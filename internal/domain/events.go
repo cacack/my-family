@@ -228,9 +228,13 @@ type ChildLinkedToFamily struct {
 	PersonID         uuid.UUID         `json:"person_id"`
 	RelationshipType ChildRelationType `json:"relationship_type"`
 	Sequence         *int              `json:"sequence,omitempty"`
+	// PedigreePhrase and Notes are FamilyChild's (#1977). Both are optional,
+	// so older events replay without them.
+	PedigreePhrase string `json:"pedigree_phrase,omitempty"`
+	Notes          string `json:"notes,omitempty"`
 	// GedcomExtensions are the extension structures under the family's CHIL
-	// line the import keeps as written (#1858): only _FREL and _MREL, the
-	// ones gedcom-go reads and writes there. Export writes back no others.
+	// line the import keeps as written (#1858): its _FREL and _MREL, then
+	// its other extensions. Export writes them back under the CHIL.
 	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 
@@ -245,6 +249,8 @@ func NewChildLinkedToFamily(fc *FamilyChild) ChildLinkedToFamily {
 		PersonID:         fc.PersonID,
 		RelationshipType: fc.RelationshipType,
 		Sequence:         fc.Sequence,
+		PedigreePhrase:   fc.PedigreePhrase,
+		Notes:            fc.Notes,
 	}
 }
 
@@ -644,6 +650,8 @@ type MediaCreated struct {
 	FactType   FactType   `json:"fact_type,omitempty"`
 	FactID     *uuid.UUID `json:"fact_id,omitempty"`
 	CitationID *uuid.UUID `json:"citation_id,omitempty"`
+	// MorePlaces are the item's other places (Media.MorePlaces, #1973).
+	MorePlaces []MediaPlace `json:"more_places,omitempty"`
 }
 
 func (e MediaCreated) EventType() string      { return "MediaCreated" }
@@ -672,6 +680,7 @@ func NewMediaCreated(m *Media) MediaCreated {
 		FactType:      m.FactType,
 		FactID:        m.FactID,
 		CitationID:    m.CitationID,
+		MorePlaces:    m.MorePlaces,
 		Files:         m.Files,
 		Format:        m.Format,
 		Translations:  m.Translations,
@@ -1003,8 +1012,11 @@ type NameAdded struct {
 	SurnamePrefix string    `json:"surname_prefix,omitempty"`
 	Nickname      string    `json:"nickname,omitempty"`
 	NameType      NameType  `json:"name_type,omitempty"`
-	IsPrimary     bool      `json:"is_primary"`
-	Notes         string    `json:"notes,omitempty"`
+	// NameTypePhrase describes the type in free text, the GEDCOM 7.0 TYPE
+	// PHRASE (#1983); events logged before it replay with none.
+	NameTypePhrase string `json:"name_type_phrase,omitempty"`
+	IsPrimary      bool   `json:"is_primary"`
+	Notes          string `json:"notes,omitempty"`
 	// GedcomValue is the GEDCOM NAME value the name was imported with, kept so
 	// an export writes it back even where it and the parts disagree (#1850).
 	// NameUpdated has none: the projection keeps the stored value while the
@@ -1018,19 +1030,20 @@ func (e NameAdded) AggregateID() uuid.UUID { return e.PersonID }
 // NewNameAdded creates a NameAdded event from a PersonName.
 func NewNameAdded(pn *PersonName) NameAdded {
 	return NameAdded{
-		BaseEvent:     NewBaseEvent(),
-		PersonID:      pn.PersonID,
-		NameID:        pn.ID,
-		GivenName:     pn.GivenName,
-		Surname:       pn.Surname,
-		NamePrefix:    pn.NamePrefix,
-		NameSuffix:    pn.NameSuffix,
-		SurnamePrefix: pn.SurnamePrefix,
-		Nickname:      pn.Nickname,
-		NameType:      pn.NameType,
-		IsPrimary:     pn.IsPrimary,
-		Notes:         pn.Notes,
-		GedcomValue:   pn.GedcomValue,
+		BaseEvent:      NewBaseEvent(),
+		PersonID:       pn.PersonID,
+		NameID:         pn.ID,
+		GivenName:      pn.GivenName,
+		Surname:        pn.Surname,
+		NamePrefix:     pn.NamePrefix,
+		NameSuffix:     pn.NameSuffix,
+		SurnamePrefix:  pn.SurnamePrefix,
+		Nickname:       pn.Nickname,
+		NameType:       pn.NameType,
+		NameTypePhrase: pn.NameTypePhrase,
+		IsPrimary:      pn.IsPrimary,
+		Notes:          pn.Notes,
+		GedcomValue:    pn.GedcomValue,
 	}
 }
 
@@ -1046,8 +1059,11 @@ type NameUpdated struct {
 	SurnamePrefix string    `json:"surname_prefix,omitempty"`
 	Nickname      string    `json:"nickname,omitempty"`
 	NameType      NameType  `json:"name_type,omitempty"`
-	IsPrimary     bool      `json:"is_primary"`
-	Notes         string    `json:"notes,omitempty"`
+	// NameTypePhrase describes the type in free text, the GEDCOM 7.0 TYPE
+	// PHRASE (#1983); events logged before it replay with none.
+	NameTypePhrase string `json:"name_type_phrase,omitempty"`
+	IsPrimary      bool   `json:"is_primary"`
+	Notes          string `json:"notes,omitempty"`
 }
 
 func (e NameUpdated) EventType() string      { return "NameUpdated" }
@@ -1056,18 +1072,19 @@ func (e NameUpdated) AggregateID() uuid.UUID { return e.PersonID }
 // NewNameUpdated creates a NameUpdated event from a PersonName.
 func NewNameUpdated(pn *PersonName) NameUpdated {
 	return NameUpdated{
-		BaseEvent:     NewBaseEvent(),
-		PersonID:      pn.PersonID,
-		NameID:        pn.ID,
-		GivenName:     pn.GivenName,
-		Surname:       pn.Surname,
-		NamePrefix:    pn.NamePrefix,
-		NameSuffix:    pn.NameSuffix,
-		SurnamePrefix: pn.SurnamePrefix,
-		Nickname:      pn.Nickname,
-		NameType:      pn.NameType,
-		IsPrimary:     pn.IsPrimary,
-		Notes:         pn.Notes,
+		BaseEvent:      NewBaseEvent(),
+		PersonID:       pn.PersonID,
+		NameID:         pn.ID,
+		GivenName:      pn.GivenName,
+		Surname:        pn.Surname,
+		NamePrefix:     pn.NamePrefix,
+		NameSuffix:     pn.NameSuffix,
+		SurnamePrefix:  pn.SurnamePrefix,
+		Nickname:       pn.Nickname,
+		NameType:       pn.NameType,
+		NameTypePhrase: pn.NameTypePhrase,
+		IsPrimary:      pn.IsPrimary,
+		Notes:          pn.Notes,
 	}
 }
 
@@ -1665,6 +1682,9 @@ type AssociationCreated struct {
 	BaseEvent
 	AssociationID uuid.UUID   `json:"association_id"`
 	PersonID      uuid.UUID   `json:"person_id"`
+	FamilyID      *uuid.UUID  `json:"family_id,omitempty"` // #1981; absent before it
+	FactType      FactType    `json:"fact_type,omitempty"` // #1981; absent before it
+	FactID        *uuid.UUID  `json:"fact_id,omitempty"`   // #1981; absent before it
 	AssociateID   uuid.UUID   `json:"associate_id"`
 	Role          string      `json:"role"`
 	Phrase        string      `json:"phrase,omitempty"`
@@ -1682,6 +1702,9 @@ func NewAssociationCreated(a *Association) AssociationCreated {
 		BaseEvent:     NewBaseEvent(),
 		AssociationID: a.ID,
 		PersonID:      a.PersonID,
+		FamilyID:      a.FamilyID,
+		FactType:      a.FactType,
+		FactID:        a.FactID,
 		AssociateID:   a.AssociateID,
 		Role:          a.Role,
 		Phrase:        a.Phrase,
@@ -1751,6 +1774,9 @@ type LDSOrdinanceCreated struct {
 	// StatusTime is the time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0),
 	// as written (#1938).
 	StatusTime string `json:"status_time,omitempty"`
+	// Notes are LDSOrdinance's (#1982). Optional, so older events replay
+	// without them.
+	Notes string `json:"notes,omitempty"`
 }
 
 func (e LDSOrdinanceCreated) EventType() string      { return "LDSOrdinanceCreated" }
@@ -1773,6 +1799,7 @@ func NewLDSOrdinanceCreated(o *LDSOrdinance) LDSOrdinanceCreated {
 		Status:         o.Status,
 		StatusDate:     o.StatusDate,
 		StatusTime:     o.StatusTime,
+		Notes:          o.Notes,
 	}
 }
 

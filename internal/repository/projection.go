@@ -754,6 +754,8 @@ func (p *Projector) projectChildLinked(ctx context.Context, e domain.ChildLinked
 		PersonID:         e.PersonID,
 		RelationshipType: e.RelationshipType,
 		Sequence:         e.Sequence,
+		PedigreePhrase:   e.PedigreePhrase,
+		Notes:            e.Notes,
 		GedcomExtensions: e.GedcomExtensions,
 	}
 
@@ -1369,6 +1371,7 @@ func (p *Projector) projectMediaCreated(ctx context.Context, e domain.MediaCreat
 		FactType:      e.FactType,
 		FactID:        e.FactID,
 		CitationID:    e.CitationID,
+		MorePlaces:    e.MorePlaces,
 		Version:       version,
 		CreatedAt:     e.OccurredAt(),
 		UpdatedAt:     e.OccurredAt(),
@@ -2108,19 +2111,20 @@ func (p *Projector) projectRepositoryDeleted(ctx context.Context, e domain.Repos
 
 func (p *Projector) projectNameAdded(ctx context.Context, e domain.NameAdded, version int64, branchID domain.BranchID) error {
 	name := &PersonNameReadModel{
-		ID:            e.NameID,
-		PersonID:      e.PersonID,
-		GivenName:     e.GivenName,
-		Surname:       e.Surname,
-		NamePrefix:    e.NamePrefix,
-		NameSuffix:    e.NameSuffix,
-		SurnamePrefix: e.SurnamePrefix,
-		Nickname:      e.Nickname,
-		NameType:      e.NameType,
-		IsPrimary:     e.IsPrimary,
-		Notes:         e.Notes,
-		GedcomValue:   e.GedcomValue,
-		UpdatedAt:     e.OccurredAt(),
+		ID:             e.NameID,
+		PersonID:       e.PersonID,
+		GivenName:      e.GivenName,
+		Surname:        e.Surname,
+		NamePrefix:     e.NamePrefix,
+		NameSuffix:     e.NameSuffix,
+		SurnamePrefix:  e.SurnamePrefix,
+		Nickname:       e.Nickname,
+		NameType:       e.NameType,
+		NameTypePhrase: e.NameTypePhrase,
+		IsPrimary:      e.IsPrimary,
+		Notes:          e.Notes,
+		GedcomValue:    e.GedcomValue,
+		UpdatedAt:      e.OccurredAt(),
 	}
 
 	if err := p.readStore.SavePersonName(ctx, branchID, name); err != nil {
@@ -2132,18 +2136,19 @@ func (p *Projector) projectNameAdded(ctx context.Context, e domain.NameAdded, ve
 
 func (p *Projector) projectNameUpdated(ctx context.Context, e domain.NameUpdated, version int64, branchID domain.BranchID) error {
 	name := &PersonNameReadModel{
-		ID:            e.NameID,
-		PersonID:      e.PersonID,
-		GivenName:     e.GivenName,
-		Surname:       e.Surname,
-		NamePrefix:    e.NamePrefix,
-		NameSuffix:    e.NameSuffix,
-		SurnamePrefix: e.SurnamePrefix,
-		Nickname:      e.Nickname,
-		NameType:      e.NameType,
-		IsPrimary:     e.IsPrimary,
-		Notes:         e.Notes,
-		UpdatedAt:     e.OccurredAt(),
+		ID:             e.NameID,
+		PersonID:       e.PersonID,
+		GivenName:      e.GivenName,
+		Surname:        e.Surname,
+		NamePrefix:     e.NamePrefix,
+		NameSuffix:     e.NameSuffix,
+		SurnamePrefix:  e.SurnamePrefix,
+		Nickname:       e.Nickname,
+		NameType:       e.NameType,
+		NameTypePhrase: e.NameTypePhrase,
+		IsPrimary:      e.IsPrimary,
+		Notes:          e.Notes,
+		UpdatedAt:      e.OccurredAt(),
 	}
 	stored, err := p.readStore.GetPersonName(ctx, branchID, e.NameID)
 	if err != nil {
@@ -2549,6 +2554,12 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 	for _, media := range mediaList {
 		media.EntityID = e.SurvivorID
 		media.FactID = mergedOwnFact(media.FactID, e)
+		var more []domain.MediaPlace // a new slice: the store may share the old one
+		for _, place := range media.MorePlaces {
+			place.FactID = mergedOwnFact(place.FactID, e)
+			more = append(more, place)
+		}
+		media.MorePlaces = more
 		media.UpdatedAt = e.OccurredAt()
 		if err := p.readStore.SaveMedia(ctx, branchID, &media); err != nil {
 			return fmt.Errorf("migrate media %s for merged person %s: %w", media.ID, e.MergedID, err)
@@ -2871,8 +2882,10 @@ func (p *Projector) projectAssociationCreated(ctx context.Context, e domain.Asso
 	personName := ""
 	associateName := ""
 
-	if person, err := p.readStore.GetPerson(ctx, branchID, e.PersonID); err == nil && person != nil {
-		personName = person.FullName
+	if e.FamilyID == nil {
+		if person, err := p.readStore.GetPerson(ctx, branchID, e.PersonID); err == nil && person != nil {
+			personName = person.FullName
+		}
 	}
 	if associate, err := p.readStore.GetPerson(ctx, branchID, e.AssociateID); err == nil && associate != nil {
 		associateName = associate.FullName
@@ -2882,6 +2895,9 @@ func (p *Projector) projectAssociationCreated(ctx context.Context, e domain.Asso
 		ID:            e.AssociationID,
 		PersonID:      e.PersonID,
 		PersonName:    personName,
+		FamilyID:      e.FamilyID,
+		FactType:      e.FactType,
+		FactID:        e.FactID,
 		AssociateID:   e.AssociateID,
 		AssociateName: associateName,
 		Role:          e.Role,
@@ -3007,6 +3023,7 @@ func (p *Projector) projectLDSOrdinanceCreated(ctx context.Context, e domain.LDS
 		Status:         e.Status,
 		StatusDate:     e.StatusDate,
 		StatusTime:     e.StatusTime,
+		Notes:          e.Notes,
 		Version:        version,
 		UpdatedAt:      e.OccurredAt(),
 	}

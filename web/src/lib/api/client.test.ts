@@ -19,6 +19,7 @@ import {
 	notFoundFailure,
 	isVersionConflict,
 	isStaleVersion,
+	mediaLabel,
 	type BranchMergeConflictError,
 	type BranchMergeResult,
 	type BranchMergeResumeResult,
@@ -1043,6 +1044,19 @@ describe('isStaleVersion (#988)', () => {
 		['no error', undefined, false]
 	])('reads %s', (_name, error, want) => {
 		expect(isStaleVersion(error)).toBe(want);
+	});
+});
+
+describe('mediaLabel (#1975)', () => {
+	it.each([
+		['its title', { title: 'Wedding', filename: 'w.jpg' }, 'Wedding'],
+		['its filename', { title: '', filename: 'scan.png' }, 'scan.png'],
+		['its first file path base name', { title: '', filename: '', files: [{ path: 'photos/one.jpg' }, { path: 'two.jpg' }] }, 'one.jpg'],
+		['a Windows path base name', { title: '', filename: '', files: [{ path: 'C:\\photos\\one.jpg' }] }, 'one.jpg'],
+		['Untitled for an empty path', { title: '', filename: '', files: [{ path: '' }] }, 'Untitled'],
+		['Untitled for no file', { title: '', filename: '' }, 'Untitled']
+	])('labels an item by %s', (_name, media, want) => {
+		expect(mediaLabel(media)).toBe(want);
 	});
 });
 

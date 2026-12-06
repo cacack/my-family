@@ -212,10 +212,20 @@ func TestUpdateMedia(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			// An imported item may have no title (#1975), so clearing it is allowed
+			name: "clear title",
+			input: command.UpdateMediaInput{
+				ID:      uploadResult.ID,
+				Title:   strPtr(""),
+				Version: 4,
+			},
+			wantErr: false,
+		},
+		{
 			name: "no changes",
 			input: command.UpdateMediaInput{
 				ID:      uploadResult.ID,
-				Version: 4,
+				Version: 5,
 			},
 			wantErr: false, // Should succeed with no changes
 		},

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 
@@ -81,17 +82,18 @@ type ImportResult struct {
 
 // PersonNameData contains parsed name data for a person.
 type PersonNameData struct {
-	ID            uuid.UUID // The name's ID; a NAME.SOUR citation links to it (#1165)
-	GivenName     string
-	Surname       string
-	NamePrefix    string          // Dr., Rev., Sir (NPFX)
-	NameSuffix    string          // Jr., III, PhD (NSFX)
-	SurnamePrefix string          // von, de, van (SPFX)
-	Nickname      string          // Informal name (NICK)
-	NameType      domain.NameType // birth, married, aka (TYPE)
-	IsPrimary     bool            // First name is primary
-	Notes         string          // NOTEs under the NAME, joined with noteJoin (#1165)
-	GedcomValue   string          // the NAME value, written back on export (#1850)
+	ID             uuid.UUID // The name's ID; a NAME.SOUR citation links to it (#1165)
+	GivenName      string
+	Surname        string
+	NamePrefix     string          // Dr., Rev., Sir (NPFX)
+	NameSuffix     string          // Jr., III, PhD (NSFX)
+	SurnamePrefix  string          // von, de, van (SPFX)
+	Nickname       string          // Informal name (NICK)
+	NameType       domain.NameType // birth, married, aka (TYPE)
+	NameTypePhrase string          // the TYPE's PHRASE (#1983)
+	IsPrimary      bool            // First name is primary
+	Notes          string          // NOTEs under the NAME, joined with noteJoin (#1165)
+	GedcomValue    string          // the NAME value, written back on export (#1850)
 }
 
 // PersonData contains parsed person data ready for creation.
@@ -143,6 +145,13 @@ type PersonData struct {
 	GedcomExtensions []domain.GedcomExtension
 }
 
+// ChildLinkData is what a child's FAMC to a family says beside its pedigree
+// type: the PEDI PHRASE and the FAMC's NOTEs, joined with noteJoin (#1977).
+type ChildLinkData struct {
+	PedigreePhrase string
+	Notes          string
+}
+
 // FamilyData contains parsed family data ready for creation.
 type FamilyData struct {
 	ID                 uuid.UUID
@@ -161,6 +170,7 @@ type FamilyData struct {
 	ChildIDs           []uuid.UUID
 	ChildRelTypes      []domain.ChildRelationType
 	ChildExtensions    [][]domain.GedcomExtension // each CHIL's extensions, kept as written (#1858)
+	ChildLinks         []ChildLinkData            // each child's FAMC phrase and notes (#1977)
 
 	// ExternalIDs are GEDCOM 7.0 external identifiers (EXID tags) linking this
 	// family to records in external systems.
@@ -284,7 +294,7 @@ type MediaData struct {
 // MediaOwner is a record that links to an OBJE record, with what its link
 // says about this use of the media (#1584): a title (TITL), the link's inline
 // note text and a crop (CROP). A record linking an OBJE record more than once
-// keeps its first link's.
+// keeps its first link's, and the place of each (#1973).
 type MediaOwner struct {
 	EntityType string // "person", "family" or "source"
 	EntityID   uuid.UUID
@@ -297,8 +307,10 @@ type MediaOwner struct {
 	// crop always has both; WIDTH and HEIGHT are nil when absent (the rest of
 	// the image).
 	CropLeft, CropTop, CropWidth, CropHeight *int
-	// Position is where in the record the link sat (#1753).
-	Position MediaPosition
+	// Position is where in the record the first link sat (#1753), and
+	// MorePositions where the others did, in file order and each once (#1973).
+	Position      MediaPosition
+	MorePositions []MediaPosition
 }
 
 // MediaPosition is where in its owner's record an OBJE link sits (#1753):
@@ -307,11 +319,7 @@ type MediaOwner struct {
 // marriage held on its record, #1319), or under a citation (CitationID). The
 // zero value is a link on the record itself, or under a part of it the import
 // keeps no ID for, such as an association.
-type MediaPosition struct {
-	FactType   domain.FactType
-	FactID     *uuid.UUID
-	CitationID *uuid.UUID
-}
+type MediaPosition = domain.MediaPlace
 
 // mediaPositions maps each OBJE link under an imported event, attribute or
 // citation to its position; extractCitationsFromIndividual,
@@ -412,15 +420,20 @@ type SubmitterData struct {
 
 // AssociationData contains parsed association data ready for creation.
 // GEDCOM ASSO records link individuals with specific roles like godparents, witnesses, etc.
+// An ASSO under an event (#1981) belongs to the event's owner, a person or a
+// family, and names the event by FactType and FactID, as a citation does.
 type AssociationData struct {
 	ID            uuid.UUID
-	PersonID      uuid.UUID // The person who has the association (from INDI record)
-	AssociateXref string    // The associated person's XREF (resolved after person pass)
-	AssociateID   uuid.UUID // Resolved UUID of the associate
-	Role          string    // Role: godparent, witness, or custom
-	Phrase        string    // GEDCOM 7.0 PHRASE - human-readable description
-	Notes         string    // Inline note text
-	NoteXrefs     []string  // Note XREFs (resolved after note pass)
+	PersonID      uuid.UUID       // The person who has the association, uuid.Nil for a family's
+	FamilyID      *uuid.UUID      // The family who has the association (#1981)
+	FactType      domain.FactType // The event the ASSO is under, "" on the INDI record (#1981)
+	FactID        *uuid.UUID      // That event's ID, or the owner's for a record fact (#1319)
+	AssociateXref string          // The associated person's XREF (resolved after person pass)
+	AssociateID   uuid.UUID       // Resolved UUID of the associate
+	Role          string          // Role: godparent, witness, or custom
+	Phrase        string          // GEDCOM 7.0 PHRASE - human-readable description
+	Notes         string          // Inline note text
+	NoteXrefs     []string        // Note XREFs (resolved after note pass)
 }
 
 // LDSOrdinanceData contains parsed LDS temple ordinance data ready for creation.
@@ -441,6 +454,7 @@ type LDSOrdinanceData struct {
 	Status         string  // Status: COMPLETED, BIC, CHILD, EXCLUDED, etc.
 	StatusDate     string  // When the status was set (STAT.DATE), as written
 	StatusTime     string  // Time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0), as written
+	Notes          string  // NOTE values, joined like a record's (#1982)
 }
 
 // ImportProgressCallback reports parsing progress during a GEDCOM import.
@@ -578,23 +592,29 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	var events []EventData
 	var attributes []AttributeData
 	positions := make(mediaPositions)
+	// The ID each GEDCOM event and attribute is imported with, for the
+	// associations under them (seventh pass, #1981).
+	eventIDs := make(map[*gedcom.Event]uuid.UUID)
+	attributeIDs := make(map[*gedcom.Attribute]uuid.UUID)
 	for _, indi := range doc.Individuals() {
 		person := parseIndividual(indi, doc, result)
 		result.PersonXrefToID[indi.XRef] = person.ID
 
 		// Extract life events from individual
-		personEvents, eventIDs := extractEventsFromIndividual(indi, person.ID, result)
-		placeEventExtensions(indi.Events, individualEventFactType, eventIDs, personEvents, &person.GedcomExtensions)
+		personEvents, personEventIDs := extractEventsFromIndividual(indi, person.ID, result)
+		maps.Copy(eventIDs, personEventIDs)
+		placeEventExtensions(indi.Events, individualEventFactType, personEventIDs, personEvents, &person.GedcomExtensions)
 		persons = append(persons, person) // after placeEventExtensions: person is appended by value
 		events = append(events, personEvents...)
 
 		// Extract attributes from individual
-		personAttributes, attributeIDs := extractAttributesFromIndividual(indi, person.ID, result)
+		personAttributes, personAttributeIDs := extractAttributesFromIndividual(indi, person.ID, result)
+		maps.Copy(attributeIDs, personAttributeIDs)
 		attributes = append(attributes, personAttributes...)
 
 		// Extract citations from person events and attributes, each linked to
 		// the life event or attribute it sits under (#1294)
-		personCitations := extractCitationsFromIndividual(indi, person.ID, eventIDs, attributeIDs, positions, result)
+		personCitations := extractCitationsFromIndividual(indi, person.ID, personEventIDs, personAttributeIDs, positions, result)
 		citations = append(citations, personCitations...)
 		citations = append(citations, extractNameCitations(indi, person, positions)...)
 	}
@@ -606,17 +626,18 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		result.FamilyXrefToID[fam.XRef] = family.ID
 
 		// Extract life events from family
-		familyEvents, eventIDs := extractEventsFromFamily(fam, family.ID, result)
+		familyEvents, familyEventIDs := extractEventsFromFamily(fam, family.ID, result)
+		maps.Copy(eventIDs, familyEventIDs)
 		placeEventExtensions(fam.Events, func(t gedcom.EventType) domain.FactType {
 			factType, _ := familyEventFactType(t)
 			return factType
-		}, eventIDs, familyEvents, &family.GedcomExtensions)
+		}, familyEventIDs, familyEvents, &family.GedcomExtensions)
 		families = append(families, family) // after placeEventExtensions: family is appended by value
 		events = append(events, familyEvents...)
 
 		// Extract citations from family events, each linked to the life event
 		// it sits under (#1294)
-		familyCitations := extractCitationsFromFamily(fam, family.ID, eventIDs, positions, result)
+		familyCitations := extractCitationsFromFamily(fam, family.ID, familyEventIDs, positions, result)
 		citations = append(citations, familyCitations...)
 	}
 
@@ -653,20 +674,27 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		result.SubmitterXrefToID[subm.XRef] = submitterData.ID
 	}
 
-	// Seventh pass: parse ASSO (association) records from individuals
-	// These are extracted after person XREFs are mapped so we can resolve associate references
+	// Seventh pass: parse ASSO (association) records from individuals, their
+	// events and attributes, and families' events (#1981), with their
+	// citations. These are extracted after person XREFs are mapped so we can
+	// resolve associate references
 	var associations []AssociationData
 	for _, indi := range doc.Individuals() {
 		personID := result.PersonXrefToID[indi.XRef]
-		personAssocs := extractAssociationsFromIndividual(indi, personID, result)
+		personAssocs, assocCitations := extractAssociationsFromIndividual(indi, personID, eventIDs, attributeIDs, positions, result)
 		associations = append(associations, personAssocs...)
+		citations = append(citations, assocCitations...)
+	}
+	for _, fam := range doc.Families() {
+		familyID := result.FamilyXrefToID[fam.XRef]
+		familyAssocs, assocCitations := extractAssociationsFromFamily(fam, familyID, eventIDs, positions, result)
+		associations = append(associations, familyAssocs...)
+		citations = append(citations, assocCitations...)
 	}
 
 	warnDroppedNestedNotes(doc, result)
 	warnDroppedSexCitations(doc, result)
 	warnReplacedChangeDates(doc, result)
-
-	renameCollidingNotes(doc, importOpts.ExistingXrefs, notes, persons, families, events, attributes, sources, citations, repositories, associations, result)
 
 	// Eighth pass: parse LDS ordinance records from individuals and families
 	// GEDCOM was originally developed by the LDS Church and includes temple ordinance tags
@@ -681,6 +709,8 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		familyOrdinances := extractLDSOrdinancesFromFamily(fam, familyID, result)
 		ldsOrdinances = append(ldsOrdinances, familyOrdinances...)
 	}
+
+	renameCollidingNotes(doc, importOpts.ExistingXrefs, notes, persons, families, events, attributes, sources, citations, repositories, associations, ldsOrdinances, result)
 
 	// Ninth pass: parse OBJE (media object) records, then the inline OBJE
 	// links that describe their media in place (#1479)
@@ -733,11 +763,11 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 				NameSuffix:    strings.TrimSpace(name.Suffix),
 				SurnamePrefix: strings.TrimSpace(name.SurnamePrefix),
 				Nickname:      strings.TrimSpace(name.Nickname),
-				NameType:      mapNameType(name.Type),
 				IsPrimary:     i == 0, // First name is primary
 				Notes:         joinNotes(append(slices.Clone(name.NoteXRefs), name.InlineNotes...)...),
 				GedcomValue:   strings.TrimSpace(name.Full),
 			}
+			nameData.NameType, nameData.NameTypePhrase = mapNameType(name.Type, strings.TrimSpace(name.TypePhrase))
 
 			// A missing name part stays empty: no placeholder is invented
 			// (docs/CONVENTIONS.md "Person names").
@@ -842,6 +872,10 @@ const ancestryAPIDExternalIDType = "https://www.ancestry.com/apid"
 // setAncestryAPID records an Ancestry APID (vendor extension) on citation,
 // both as AncestryAPID and as an external ID, which is what the read model
 // stores. A nil apid leaves citation unchanged.
+//
+// TODO(#1979): gedcom-go reads one _APID per citation, so a repeated one is
+// lost (not_kept counts it); keep every one once it reads them all:
+// https://github.com/cacack/gedcom-go/issues/1101
 func setAncestryAPID(citation *CitationData, apid *gedcom.AncestryAPID) {
 	if apid == nil {
 		return
@@ -939,9 +973,18 @@ func parseFamily(fam *gedcom.Family, doc *gedcom.Document, result *ImportResult)
 		}
 		family.ChildIDs = append(family.ChildIDs, result.PersonXrefToID[child.XRef])
 
-		// Look up the child's PEDI for this family
-		family.ChildRelTypes = append(family.ChildRelTypes, childPedigreeType(child, fam.XRef))
+		// Look up the child's FAMC for this family: its PEDI, PHRASE and NOTEs.
+		link := childFamilyLink(child, fam.XRef)
+		family.ChildRelTypes = append(family.ChildRelTypes, childPedigreeType(link))
 		family.ChildExtensions = append(family.ChildExtensions, childLinkExtensions(fam, childXRef))
+		var linkData ChildLinkData
+		if link != nil {
+			linkData = ChildLinkData{
+				PedigreePhrase: link.PedigreePhrase,
+				Notes:          joinNotes(append(slices.Clone(link.NoteXRefs), link.InlineNotes...)...),
+			}
+		}
+		family.ChildLinks = append(family.ChildLinks, linkData)
 	}
 
 	// Extract GEDCOM 7.0 external identifiers (EXID)
@@ -1015,30 +1058,37 @@ func resolvePartner(xref string, indi *gedcom.Individual, familyXRef, role strin
 	return &id
 }
 
-// childPedigreeType returns the pedigree linkage type for a child in a family
-// based on the GEDCOM PEDI tag on the child's FAMC link.
-func childPedigreeType(indi *gedcom.Individual, familyXRef string) domain.ChildRelationType {
-	// Find the FAMC link for this family and check its Pedigree
-	for _, famLink := range indi.ChildInFamilies {
-		if famLink.FamilyXRef == familyXRef {
-			switch strings.ToLower(famLink.Pedigree) {
-			case "adopted", "adop":
-				return domain.ChildAdopted
-			case "foster":
-				return domain.ChildFoster
-			case "birth", "":
-				return domain.ChildBiological
-			case "sealing":
-				// LDS sealing - treat as biological for now
-				return domain.ChildBiological
-			default:
-				// Unknown pedigree type, default to biological
-				return domain.ChildBiological
-			}
+// childFamilyLink returns indi's first FAMC link to familyXRef, or nil if it
+// has none.
+func childFamilyLink(indi *gedcom.Individual, familyXRef string) *gedcom.FamilyLink {
+	for i := range indi.ChildInFamilies {
+		if indi.ChildInFamilies[i].FamilyXRef == familyXRef {
+			return &indi.ChildInFamilies[i]
 		}
 	}
+	return nil
+}
 
-	return domain.ChildBiological // Default if no FAMC link found
+// childPedigreeType returns the pedigree linkage type of a child's FAMC link
+// (childFamilyLink) from its PEDI; a missing link is biological.
+func childPedigreeType(link *gedcom.FamilyLink) domain.ChildRelationType {
+	if link == nil {
+		return domain.ChildBiological
+	}
+	switch strings.ToLower(link.Pedigree) {
+	case "adopted", "adop":
+		return domain.ChildAdopted
+	case "foster":
+		return domain.ChildFoster
+	case "other":
+		return domain.ChildOther // GEDCOM 7.0, usually with a PHRASE (#1977)
+	case "sealing":
+		// LDS sealing - treat as biological for now
+		return domain.ChildBiological
+	default:
+		// birth, none, or an unknown pedigree type
+		return domain.ChildBiological
+	}
 }
 
 // renameCollidingNotes gives each NOTE record whose xref an existing record of
@@ -1048,7 +1098,7 @@ func childPedigreeType(indi *gedcom.Individual, familyXRef string) domain.ChildR
 // export cannot tell which one a pointer meant (#1228). Every note-bearing
 // import type must be rewritten here; TestRenameCollidingNotes_EveryNoteField
 // fails when a new Notes field is not.
-func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteData, persons []PersonData, families []FamilyData, events []EventData, attributes []AttributeData, sources []SourceData, citations []CitationData, repositories []RepositoryData, associations []AssociationData, result *ImportResult) {
+func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteData, persons []PersonData, families []FamilyData, events []EventData, attributes []AttributeData, sources []SourceData, citations []CitationData, repositories []RepositoryData, associations []AssociationData, ldsOrdinances []LDSOrdinanceData, result *ImportResult) {
 	inTree := make(map[string]bool, len(existing))
 	for _, xref := range existing {
 		if xref != "" {
@@ -1107,6 +1157,9 @@ func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteD
 	for i := range families {
 		families[i].MarriageNotes = renameXrefs(families[i].MarriageNotes, noteJoin, rename)
 		families[i].Notes = renameXrefs(families[i].Notes, noteJoin, rename)
+		for j := range families[i].ChildLinks {
+			families[i].ChildLinks[j].Notes = renameXrefs(families[i].ChildLinks[j].Notes, noteJoin, rename)
+		}
 	}
 	for i := range events {
 		events[i].Notes = renameXrefs(events[i].Notes, noteJoin, rename)
@@ -1125,6 +1178,9 @@ func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteD
 	}
 	for i := range associations {
 		associations[i].Notes = renameXrefs(associations[i].Notes, associationNoteJoin, rename)
+	}
+	for i := range ldsOrdinances {
+		ldsOrdinances[i].Notes = renameXrefs(ldsOrdinances[i].Notes, noteJoin, rename)
 	}
 }
 
@@ -1216,7 +1272,7 @@ const droppedNotesPerPath = 5
 // the loss is visible (#1250). Kept are the level-1 NOTE lines of the record
 // types in recordKeepsNotes, and the NOTEs directly under an individual's ASSO, NAME,
 // events and imported attributes and a family's imported events, MARR among
-// them, the NOTEs directly under the source citations the import keeps on
+// them, the NOTEs directly under an LDS ordinance (#1982), the NOTEs directly under the source citations the import keeps on
 // those (keptCitationNotes, #1853), and the NOTEs directly under the OBJE
 // links the import keeps (keptLinkNotes).
 func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
@@ -1228,7 +1284,7 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 			label = string(rec.Type)
 		}
 		keepsExtensions := rec.Type == gedcom.RecordTypeIndividual || rec.IsFamily()
-		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keepsExtensions, keptEventNotes(rec), keptFacts(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
+		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keepsExtensions, keptEventNotes(doc, rec), keptFacts(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
 			key := strings.Join(append([]string{string(rec.Type)}, d.path...), ".")
 			if counts[key] == 0 {
 				paths = append(paths, key)
@@ -1277,17 +1333,43 @@ func warnDroppedSexCitations(doc *gedcom.Document, result *ImportResult) {
 
 // keptEventNotes reports, for a record, whether the NOTEs directly under a
 // level-1 block are kept.
-func keptEventNotes(rec *gedcom.Record) func(block string) bool {
+func keptEventNotes(doc *gedcom.Document, rec *gedcom.Record) func(block string) bool {
 	facts := keptFacts(rec)
-	if _, ok := rec.GetIndividual(); ok {
+	if indi, ok := rec.GetIndividual(); ok {
 		return func(block string) bool {
 			if block == "ASSO" || block == "NAME" {
 				return true // every ASSO and NAME is imported with its notes (#1165)
 			}
+			if block == "BAPL" || block == "CONL" || block == "ENDL" || block == "SLGC" {
+				return true // every ordinance gedcom-go types is imported with its notes (#1982)
+			}
+			if block == "FAMC" {
+				// A FAMC's notes go on its child link (#1977). The block is
+				// named by tag alone, so they count as kept only when every
+				// FAMC of the person is a link the import makes.
+				return keptChildLinks(doc, indi)
+			}
 			return facts(block)
 		}
 	}
+	if rec.IsFamily() {
+		return func(block string) bool {
+			return block == "SLGS" || facts(block) // an SLGS keeps its notes (#1982)
+		}
+	}
 	return facts
+}
+
+// keptChildLinks reports whether every FAMC of indi is a child link the
+// import makes: one to a family record whose CHIL lists indi (parseFamily).
+func keptChildLinks(doc *gedcom.Document, indi *gedcom.Individual) bool {
+	for _, link := range indi.ChildInFamilies {
+		fam := doc.GetFamily(link.FamilyXRef)
+		if fam == nil || !slices.Contains(fam.Children, indi.XRef) {
+			return false
+		}
+	}
+	return true
 }
 
 // keptFacts reports, for a record, whether a level-1 block is an event or
@@ -1324,19 +1406,20 @@ func keptFacts(rec *gedcom.Record) func(block string) bool {
 
 // keptCitationNotes reports, for a record, whether the NOTEs directly under a
 // SOUR citation pointing at a source record, in a level-1 block, are kept:
-// those under the citations the extractCitationsFrom* and
-// extractNameCitations calls import (#1853). An ASSO's citations and a
-// SEX's are not imported.
+// those under the citations the extractCitationsFrom*, extractNameCitations
+// and associationCitations calls import (#1853, #1981). A SEX's are not
+// imported.
 func keptCitationNotes(rec *gedcom.Record) func(block string) bool {
-	kept := keptEventNotes(rec)
+	facts := keptFacts(rec)
+	_, isIndividual := rec.GetIndividual()
 	return func(block string) bool {
-		return block != "ASSO" && kept(block)
+		return isIndividual && (block == "NAME" || block == "ASSO") || facts(block)
 	}
 }
 
 // keptLinkNotes reports, for a record, whether a NOTE directly under one of
 // its OBJE links, given by its text (noteText), is kept: each call takes one
-// note of the links the import keeps (importedMediaLinks) whose OBJE record,
+// note of the links whose notes the import keeps (itemMediaLinks) whose OBJE record,
 // if they point to one, is in doc, so a second link to the same OBJE record
 // with the same note, or a link to no record, still reports it dropped. Call
 // it once per note line. The typed links don't say where in the record they
@@ -1344,7 +1427,7 @@ func keptCitationNotes(rec *gedcom.Record) func(block string) bool {
 // links share a note the warning may name either one's path.
 func keptLinkNotes(doc *gedcom.Document, rec *gedcom.Record) func(text string) bool {
 	left := map[string]int{}
-	for _, link := range importedMediaLinks(recordMediaLinks(rec)) {
+	for _, link := range itemMediaLinks(recordMediaLinks(rec)) {
 		if link.MediaXRef != "" && doc.GetMediaObject(link.MediaXRef) == nil {
 			continue
 		}
@@ -1388,7 +1471,9 @@ type droppedNote struct {
 // directly under an OBJE link unless keptLink reports true for its text, a
 // level-2 line unless kept reports true for its level-1 block, a level-3 line
 // directly under a level-2 SOUR pointer unless keptCitation reports true for
-// its level-1 block, and any deeper one. A line inside an extension structure
+// its level-1 block, a level-3 line directly under a level-2 ASSO, or a
+// level-4 one directly under a SOUR pointer in it, unless keptFact reports
+// true for its level-1 block (#1981), and any deeper one. A line inside an extension structure
 // the import keeps as written (keptInExtension) is kept: one on the record
 // when keepsExtensions, one on or in the DATA of a citation keptCitation
 // reports true for, or one directly under a level-1 block keptFact reports
@@ -1405,6 +1490,7 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, kept
 	var dropped []droppedNote
 	var path []string    // path[l-1] names the open level-l substructure
 	citesRecord := false // whether the open level-2 substructure is a SOUR pointer
+	assoCites := false   // whether the open level-3 substructure is a SOUR pointer under a level-2 ASSO
 	for i, tag := range tags {
 		if tag.Level < 1 {
 			path = path[:0]
@@ -1413,6 +1499,9 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, kept
 		path = path[:min(len(path), tag.Level-1)]
 		if tag.Level == 2 {
 			citesRecord = tag.Tag == "SOUR" && gedcom.IsPointerXRef(strings.TrimSpace(tag.Value))
+		}
+		if tag.Level <= 3 {
+			assoCites = tag.Level == 3 && len(path) == 2 && path[1] == "ASSO" && tag.Tag == "SOUR" && gedcom.IsPointerXRef(strings.TrimSpace(tag.Value))
 		}
 		if tag.Tag == "NOTE" || tag.Tag == "SNOTE" {
 			text := noteText(tags, i)
@@ -1428,6 +1517,9 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, kept
 				keep = kept(path[0])
 			case tag.Level == 3 && len(path) == 2 && citesRecord:
 				keep = keptCitation(path[0])
+			case tag.Level == 3 && len(path) == 2 && path[1] == "ASSO",
+				tag.Level == 4 && len(path) == 3 && assoCites:
+				keep = keptFact(path[0]) // an event's ASSO and its citations (#1981)
 			}
 			if !keep && text != "" {
 				if r := []rune(text); len(r) > droppedNoteMaxLen {
@@ -1587,7 +1679,7 @@ func parseRepository(repo *gedcom.Repository, _ *ImportResult) RepositoryData {
 	// Extract address components if available
 	if repo.Address != nil {
 		addr := repo.Address
-		repository.Address = strings.Join(gedcomAddressLines(addr), ", ")
+		repository.Address = strings.Join(gedcomAddressLines(addr), "\n")
 		repository.City = addr.City
 		repository.State = addr.State
 		repository.PostalCode = addr.PostalCode
@@ -1705,11 +1797,7 @@ func extractCitationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID,
 		// imported as a negated generic event, so its citations follow that
 		// event's fact type.
 		factType := individualEventFactType(event.Type)
-		factID := factIDOf(eventIDs, event)
-		if factID == nil && !event.IsNegative && factType.IsRecordFact() {
-			// A birth or death held on the person record (#1319).
-			factID = &personID
-		}
+		factID := eventFactID(eventIDs, event, factType, personID)
 		positions.placeFact(event.Media, factType, factID)
 
 		for _, srcCit := range event.SourceCitations {
@@ -1811,11 +1899,7 @@ func extractCitationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs
 		if !ok {
 			continue // Skip events we don't track citations for
 		}
-		factID := factIDOf(eventIDs, event)
-		if factID == nil && !event.IsNegative && factType.IsRecordFact() {
-			// A marriage held on the family record (#1319).
-			factID = &familyID
-		}
+		factID := eventFactID(eventIDs, event, factType, familyID)
 		positions.placeFact(event.Media, factType, factID)
 
 		for _, srcCit := range event.SourceCitations {
@@ -1842,6 +1926,18 @@ func extractCitationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs
 	}
 
 	return citations
+}
+
+// eventFactID returns the fact ID that names event, of factType, owned by
+// ownerID, for what sits under it (#1294): the ID it is imported with, the
+// owner's for the birth, death or marriage held on the owner's record
+// (#1319), or nil when it is neither.
+func eventFactID(eventIDs map[*gedcom.Event]uuid.UUID, event *gedcom.Event, factType domain.FactType, ownerID uuid.UUID) *uuid.UUID {
+	factID := factIDOf(eventIDs, event)
+	if factID == nil && !event.IsNegative && factType.IsRecordFact() {
+		factID = &ownerID
+	}
+	return factID
 }
 
 // factIDOf returns the ID a GEDCOM event or attribute is imported with, or nil
@@ -1959,9 +2055,12 @@ func individualEventFactType(t gedcom.EventType) domain.FactType {
 // importedDate returns the DATE value to store for a fact dated value, whose
 // parsed form is parsed. A GEDCOM 7.0 PHRASE beside an exact date becomes the
 // 5.5.1 interpreted date "INT <date> (<phrase>)", which the domain models as
-// domain.DateInt, and a PHRASE beside an empty DATE becomes the 5.5.1 date
-// phrase "(<phrase>)" (#1851); the exporter writes both back as a value and
-// PHRASE at 7.0 (phraseDates). Any other value is stored as written.
+// domain.DateInt; beside any other date it follows the value as
+// "<date> (<phrase>)" (#1978), which the domain reads as that date with the
+// phrase; and beside an empty DATE it becomes the 5.5.1 date phrase
+// "(<phrase>)" (#1851). The exporter writes each back as a value and PHRASE
+// at 7.0 (phraseDates). Any other value, including one the domain can't
+// read, is stored as written.
 func importedDate(value string, parsed *gedcom.Date) string {
 	phrase := parsed.PhraseSubstructure(value)
 	if phrase == "" {
@@ -1970,10 +2069,13 @@ func importedDate(value string, parsed *gedcom.Date) string {
 	if strings.TrimSpace(value) == "" {
 		return "(" + phrase + ")"
 	}
-	if gd := domain.ParseGenDate(value); gd.Qualifier != domain.DateExact || gd.Year == nil {
+	switch gd := domain.ParseGenDate(value); {
+	case gd.Year == nil:
 		return value
+	case gd.Qualifier == domain.DateExact:
+		return "INT " + value + " (" + phrase + ")"
 	}
-	return "INT " + value + " (" + phrase + ")"
+	return value + " (" + phrase + ")"
 }
 
 // bareDeath reports whether event is a DEAT asserting only that the death
@@ -2172,7 +2274,7 @@ func mergeDeathDetail(into *EventData, event *gedcom.Event) bool {
 	addr := eventAddress(event)
 	conflicts := func(a, b string) bool { return a != "" && b != "" && a != b }
 	if conflicts(into.Cause, event.Cause) || conflicts(into.Age, event.Age) ||
-		into.Address != nil && addr != nil && *into.Address != *addr {
+		into.Address != nil && addr != nil && !into.Address.Equal(addr) {
 		return false
 	}
 	into.Cause = cmp.Or(into.Cause, event.Cause)
@@ -2194,7 +2296,6 @@ func mergeDeathDetail(into *EventData, event *gedcom.Event) bool {
 func extractEventsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, result *ImportResult) ([]EventData, map[*gedcom.Event]uuid.UUID) {
 	var events []EventData
 	owner := "Individual " + indi.XRef
-	warnExtraContacts(owner, indi.Events, result)
 	deaths, ids := deathLifeEvents(indi, personID)
 	recordBirth, recordDeath := recordEvent(indi, gedcom.EventBirth), recordEvent(indi, gedcom.EventDeath)
 
@@ -2342,42 +2443,22 @@ func convertGedcomAddress(addr *gedcom.Address) *domain.Address {
 }
 
 // eventAddress returns the address of an event: its ADDR structure
-// (convertGedcomAddress) with the first of its PHON, EMAIL, FAX and WWW
-// values, which domain.Address holds one of each (#1855). It returns nil
-// when the event has none of them. warnExtraContacts names the values left
-// out.
+// (convertGedcomAddress) with every one of its PHON, EMAIL, FAX and WWW
+// values, in order (#1855, #1982). It returns nil when the event has none of
+// them.
+//
+// TODO(#1982): gedcom-go drops an extension under ADDR, so it cannot be kept
+// here: https://github.com/cacack/gedcom-go/issues/1102
 func eventAddress(event *gedcom.Event) *domain.Address {
 	addr := convertGedcomAddress(event.Address)
 	if addr == nil {
 		addr = &domain.Address{}
 	}
-	first := func(values []string) string {
-		if len(values) == 0 {
-			return ""
-		}
-		return values[0]
-	}
-	addr.Phone, addr.Email, addr.Fax, addr.Website = first(event.Phone), first(event.Email), first(event.Fax), first(event.Website)
+	addr.SetContacts(event.Phone, event.Email, event.Fax, event.Website)
 	if addr.IsEmpty() {
 		return nil
 	}
 	return addr
-}
-
-// warnExtraContacts warns about each PHON, EMAIL, FAX or WWW of the owner's
-// events after the first of its tag, which eventAddress does not import.
-func warnExtraContacts(owner string, events []*gedcom.Event, result *ImportResult) {
-	for _, event := range events {
-		for _, contact := range []struct {
-			tag    string
-			values []string
-		}{{"PHON", event.Phone}, {"EMAIL", event.Email}, {"FAX", event.Fax}, {"WWW", event.Website}} {
-			if n := len(contact.values) - 1; n > 0 {
-				result.Warnings = append(result.Warnings, fmt.Sprintf(
-					"%s: %s has %d %s values, only the first imported", owner, event.Type, n+1, contact.tag))
-			}
-		}
-	}
 }
 
 // extractAttributesFromIndividual extracts all attributes from an individual,
@@ -2473,16 +2554,75 @@ func hasImportedSubstructure(ga *gedcom.Attribute) bool {
 		len(importedMediaLinks(ga.Media)) > 0
 }
 
-// extractAssociationsFromIndividual extracts all ASSO records from an individual.
+// extractAssociationsFromIndividual extracts the ASSO structures of an
+// individual: those on its record, and those under its events and imported
+// attributes, each named by the fact it sits under as its citations are
+// (#1981), with the citations under each ASSO. An ASSO under an event or
+// attribute the import keeps no fact for is kept on the record.
 // GEDCOM associations link individuals with specific roles like godparents, witnesses, etc.
-func extractAssociationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, result *ImportResult) []AssociationData {
-	var associations []AssociationData
+func extractAssociationsFromIndividual(indi *gedcom.Individual, personID uuid.UUID, eventIDs map[*gedcom.Event]uuid.UUID, attributeIDs map[*gedcom.Attribute]uuid.UUID, positions mediaPositions, result *ImportResult) ([]AssociationData, []CitationData) {
+	owner := AssociationData{PersonID: personID}
+	where := "Individual " + indi.XRef
+	associations, citations := extractAssociations(indi.Associations, owner, where, positions, result)
+	for _, event := range indi.Events {
+		fact := owner
+		fact.FactType = individualEventFactType(event.Type)
+		if fact.FactID = eventFactID(eventIDs, event, fact.FactType, personID); fact.FactID == nil {
+			fact.FactType = ""
+		}
+		a, c := extractAssociations(event.Associations, fact, where, positions, result)
+		associations, citations = append(associations, a...), append(citations, c...)
+	}
+	for _, ga := range indi.Attributes {
+		fact := owner
+		if factType, ok := importedAttributeFactType(ga); ok {
+			if fact.FactID = factIDOf(attributeIDs, ga); fact.FactID != nil {
+				fact.FactType = factType
+			}
+		}
+		a, c := extractAssociations(ga.Associations, fact, where, positions, result)
+		associations, citations = append(associations, a...), append(citations, c...)
+	}
+	return associations, citations
+}
 
-	for _, assoc := range indi.Associations {
+// extractAssociationsFromFamily extracts the ASSO structures under a family's
+// events, the marriage on its record among them, each named by the event it
+// sits under, with the citations under each ASSO (#1981). GEDCOM has no ASSO
+// on the family record itself, so one under an event the import does not
+// keep is not imported.
+func extractAssociationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs map[*gedcom.Event]uuid.UUID, positions mediaPositions, result *ImportResult) ([]AssociationData, []CitationData) {
+	var associations []AssociationData
+	var citations []CitationData
+	for _, event := range fam.Events {
+		factType, ok := familyEventFactType(event.Type)
+		if !ok {
+			continue
+		}
+		factID := eventFactID(eventIDs, event, factType, familyID)
+		if factID == nil {
+			continue
+		}
+		fact := AssociationData{FamilyID: &familyID, FactType: factType, FactID: factID}
+		a, c := extractAssociations(event.Associations, fact, "Family "+fam.XRef, positions, result)
+		associations, citations = append(associations, a...), append(citations, c...)
+	}
+	return associations, citations
+}
+
+// extractAssociations extracts assocs as associations of owner, whose
+// PersonID or FamilyID and FactType and FactID it copies, and the citations
+// under them, each naming its association as its fact (#1981). where names
+// the record in warnings.
+func extractAssociations(assocs []*gedcom.Association, owner AssociationData, where string, positions mediaPositions, result *ImportResult) ([]AssociationData, []CitationData) {
+	var associations []AssociationData
+	var citations []CitationData
+
+	for _, assoc := range assocs {
 		// Skip if no associate reference
 		if assoc.IndividualXRef == "" {
 			result.Warnings = append(result.Warnings,
-				fmt.Sprintf("Individual %s: association without IndividualXRef, skipping", indi.XRef))
+				fmt.Sprintf("%s: association without IndividualXRef, skipping", where))
 			continue
 		}
 
@@ -2490,7 +2630,7 @@ func extractAssociationsFromIndividual(indi *gedcom.Individual, personID uuid.UU
 		associateID, found := result.PersonXrefToID[assoc.IndividualXRef]
 		if !found {
 			result.Warnings = append(result.Warnings,
-				fmt.Sprintf("Individual %s: association references unknown individual %s, skipping", indi.XRef, assoc.IndividualXRef))
+				fmt.Sprintf("%s: association references unknown individual %s, skipping", where, assoc.IndividualXRef))
 			continue
 		}
 
@@ -2498,18 +2638,16 @@ func extractAssociationsFromIndividual(indi *gedcom.Individual, personID uuid.UU
 		role := mapAssociationRole(assoc.Role)
 		if role == "" {
 			result.Warnings = append(result.Warnings,
-				fmt.Sprintf("Individual %s: association without role, using 'unknown'", indi.XRef))
+				fmt.Sprintf("%s: association without role, using 'unknown'", where))
 			role = "unknown"
 		}
 
-		associationData := AssociationData{
-			ID:            uuid.New(),
-			PersonID:      personID,
-			AssociateXref: assoc.IndividualXRef,
-			AssociateID:   associateID,
-			Role:          role,
-			Phrase:        assoc.Phrase,
-		}
+		associationData := owner
+		associationData.ID = uuid.New()
+		associationData.AssociateXref = assoc.IndividualXRef
+		associationData.AssociateID = associateID
+		associationData.Role = role
+		associationData.Phrase = assoc.Phrase
 
 		// Combine notes into a single string. Pointers are kept verbatim, as
 		// v2's interleaved Notes slice did; v3 groups them ahead of the text.
@@ -2518,9 +2656,41 @@ func extractAssociationsFromIndividual(indi *gedcom.Individual, personID uuid.UU
 		}
 
 		associations = append(associations, associationData)
+		citations = append(citations, associationCitations(assoc, associationData, positions)...)
 	}
 
-	return associations
+	return associations, citations
+}
+
+// associationCitations returns the citations under an ASSO, each naming the
+// association a as its fact (#1981): a person_association or
+// family_association of a's owner, with the association's ID as fact_id.
+func associationCitations(assoc *gedcom.Association, a AssociationData, positions mediaPositions) []CitationData {
+	factType, ownerID := domain.FactPersonAssociation, a.PersonID
+	if a.FamilyID != nil {
+		factType, ownerID = domain.FactFamilyAssociation, *a.FamilyID
+	}
+	var citations []CitationData
+	for _, srcCit := range assoc.SourceCitations {
+		if srcCit.SourceXRef == "" {
+			continue
+		}
+		citation := CitationData{
+			ID:          uuid.New(),
+			SourceXref:  srcCit.SourceXRef,
+			FactType:    string(factType),
+			FactOwnerID: ownerID,
+			FactID:      &a.ID,
+			Page:        srcCit.Page,
+			Quality:     mapGedcomQualityToGPS(srcCit.Quality),
+		}
+		setCitationDetail(&citation, srcCit)
+		citation.Restriction = extensionRestriction(srcCit.Tags)
+		setAncestryAPID(&citation, srcCit.AncestryAPID)
+		positions.placeCitation(srcCit, citation)
+		citations = append(citations, citation)
+	}
+	return citations
 }
 
 // mapAssociationRole converts GEDCOM RELA values to lowercase role names.
@@ -2550,7 +2720,6 @@ func extractEventsFromFamily(fam *gedcom.Family, familyID uuid.UUID, result *Imp
 	var events []EventData
 	ids := make(map[*gedcom.Event]uuid.UUID)
 	owner := "Family " + fam.XRef
-	warnExtraContacts(owner, fam.Events, result)
 	marriage := recordMarriage(fam)
 
 	for _, event := range fam.Events {
@@ -2638,24 +2807,33 @@ func familyEventFactType(eventType gedcom.EventType) (factType domain.FactType, 
 	return factType, ok
 }
 
-// mapNameType converts a GEDCOM name TYPE value to a domain NameType.
-func mapNameType(gedcomType string) domain.NameType {
+// mapNameType converts a GEDCOM name TYPE value and its PHRASE to a domain
+// NameType and type phrase. OTHER with the PHRASE "religious" is the 7.0 form
+// the exporter writes for a religious name, so it reads back as one (#1983).
+func mapNameType(gedcomType, phrase string) (domain.NameType, string) {
 	switch strings.ToLower(gedcomType) {
 	case "birth":
-		return domain.NameTypeBirth
+		return domain.NameTypeBirth, phrase
 	case "married", "marriage":
-		return domain.NameTypeMarried
+		return domain.NameTypeMarried, phrase
 	case "aka", "alias":
-		return domain.NameTypeAKA
+		return domain.NameTypeAKA, phrase
 	case "immigrant", "immigration":
-		return domain.NameTypeImmigrant
+		return domain.NameTypeImmigrant, phrase
 	case "religious":
-		return domain.NameTypeReligious
+		return domain.NameTypeReligious, phrase
 	case "professional", "stage":
-		return domain.NameTypeProfessional
+		return domain.NameTypeProfessional, phrase
+	case "maiden":
+		return domain.NameTypeMaiden, phrase
+	case "other":
+		if strings.EqualFold(phrase, religiousNamePhrase) {
+			return domain.NameTypeReligious, ""
+		}
+		return domain.NameTypeOther, phrase
 	default:
 		// Return empty for unknown types (valid per NameType.IsValid)
-		return ""
+		return "", ""
 	}
 }
 
@@ -2710,12 +2888,19 @@ func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.U
 			Status:         ord.Status,
 			StatusDate:     ord.StatusDate,
 			StatusTime:     ord.StatusTime,
+			Notes:          ldsOrdinanceNotes(ord),
 		}
 		data.PlaceLat, data.PlaceLong = ldsPlaceCoordinates(ord, "Individual "+indi.XRef, result)
 		ordinances = append(ordinances, data)
 	}
 
 	return ordinances
+}
+
+// ldsOrdinanceNotes joins an ordinance's NOTE values like eventNotes: its
+// NOTE pointers, kept verbatim, then its inline text (#1982).
+func ldsOrdinanceNotes(ord *gedcom.LDSOrdinance) string {
+	return joinNotes(append(slices.Clone(ord.NoteXRefs), ord.InlineNotes...)...)
 }
 
 // extractLDSOrdinancesFromFamily extracts LDS ordinance records from a family.
@@ -2736,6 +2921,7 @@ func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID, resu
 				Status:     ord.Status,
 				StatusDate: ord.StatusDate,
 				StatusTime: ord.StatusTime,
+				Notes:      ldsOrdinanceNotes(ord),
 			}
 			data.PlaceLat, data.PlaceLong = ldsPlaceCoordinates(ord, "Family "+fam.XRef, result)
 			ordinances = append(ordinances, data)
@@ -2763,10 +2949,26 @@ func parseMediaObject(media *gedcom.MediaObject, noteTexts map[string]NoteData, 
 		mediaData.Restriction = extensionRestriction(media.Tags)
 	}
 	applyRecordLevelTitleAndForm(&mediaData, media.Tags)
-	if mediaData.Title == "" {
-		mediaData.Title = media.XRef // Use XRef as fallback
-	}
+	warnEmptyMediaForms("Media "+media.XRef, mediaData.Files, result)
 	return mediaData
+}
+
+// warnEmptyMediaForms warns, for where, of each file or translation in files
+// with an empty FORM, naming the value export writes in its place (mediaForm,
+// #1974).
+func warnEmptyMediaForms(where string, files []domain.MediaFile, result *ImportResult) {
+	warn := func(path, form string) {
+		if form == "" {
+			result.Warnings = append(result.Warnings,
+				fmt.Sprintf("%s FILE %q has an empty FORM; it will be exported as FORM %s", where, path, mediaForm(path, form)))
+		}
+	}
+	for _, f := range files {
+		warn(f.Path, f.Format)
+		for _, t := range f.Translations {
+			warn(t.Path, t.Format)
+		}
+	}
 }
 
 // mediaNotePointers returns the shared notes an OBJE record points to, NOTE
@@ -2805,17 +3007,16 @@ func levelOneTagValue(tags []*gedcom.Tag, name string) string {
 }
 
 // parseInlineMedia converts an inline OBJE link (no pointer) to MediaData
-// owned by owner: the link's title, else its first file's, else that file's
-// path. The link's notes and crop are owner's (linkOwner).
-func parseInlineMedia(link *gedcom.MediaLink, owner MediaOwner) MediaData {
+// owned by owner: the link's title, else its first file's, else none (#1975).
+// The link's notes and crop are owner's (linkOwner); where names the linking
+// record in a warning.
+func parseInlineMedia(link *gedcom.MediaLink, owner MediaOwner, where string, result *ImportResult) MediaData {
 	mediaData := parseMediaFiles(link.Files)
 	mediaData.Owners = []MediaOwner{owner}
 	if link.Title != "" {
 		mediaData.Title = link.Title
 	}
-	if mediaData.Title == "" {
-		mediaData.Title = mediaData.FileRef
-	}
+	warnEmptyMediaForms(where, mediaData.Files, result)
 	return mediaData
 }
 
@@ -2825,10 +3026,11 @@ func parseMediaFiles(files []*gedcom.MediaFile) MediaData {
 	mediaData := MediaData{ID: uuid.New()}
 	for i, file := range files {
 		domainFile := domain.MediaFile{
-			Path:      file.FileRef,
-			Format:    file.Form,
-			MediaType: file.MediaType,
-			Title:     file.Title,
+			Path:        file.FileRef,
+			Format:      file.Form,
+			MediaType:   file.MediaType,
+			MediaPhrase: file.MediaPhrase,
+			Title:       file.Title,
 		}
 
 		// Parse translations for this file
@@ -2858,8 +3060,8 @@ func parseMediaFiles(files []*gedcom.MediaFile) MediaData {
 // at record level and under their names, events, attributes, associations and
 // citations. It returns, per OBJE xref, the records that link to it, in file
 // order and each once, and an item for each inline link that names a file,
-// owned by the record that contains it. Each owner carries the position of its
-// link in positions (#1753), so the extractCitationsFrom* and
+// owned by the record that contains it. Each owner carries the position of
+// each of its links in positions (#1753, #1973), so the extractCitationsFrom* and
 // extractNameCitations calls that fill positions must run first.
 func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[string]NoteData, result *ImportResult) (map[string][]MediaOwner, []MediaData) {
 	owners := make(map[string][]MediaOwner)
@@ -2871,12 +3073,18 @@ func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[st
 		recordNotes[media.XRef] = mediaNotePointers(media)
 	}
 	add := func(links []*gedcom.MediaLink, owner MediaOwner, where string) {
+		item := make(map[string]int) // this record's entry in owners, by OBJE xref
 		for _, link := range importedMediaLinks(links) {
 			owner.Position = positions[link]
-			if link.MediaXRef != "" {
-				owners[link.MediaXRef] = append(owners[link.MediaXRef], linkOwner(owner, link, recordNotes[link.MediaXRef], noteTexts, where, result))
+			if xref := link.MediaXRef; xref != "" {
+				if i, ok := item[xref]; ok {
+					owners[xref][i].addPosition(owner.Position)
+					continue
+				}
+				item[xref] = len(owners[xref])
+				owners[xref] = append(owners[xref], linkOwner(owner, link, recordNotes[xref], noteTexts, where, result))
 			} else {
-				inline = append(inline, parseInlineMedia(link, linkOwner(owner, link, nil, noteTexts, where, result)))
+				inline = append(inline, parseInlineMedia(link, linkOwner(owner, link, nil, noteTexts, where, result), where, result))
 			}
 		}
 	}
@@ -2892,19 +3100,30 @@ func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[st
 	return owners, inline
 }
 
-// importedMediaLinks returns the links of one record that the import keeps,
-// with their notes: the first pointer link to each OBJE record, and each
-// inline link that names a file (#1479).
+// addPosition adds pos to o's positions, unless o has it already: two links
+// in one place are written back as one.
+func (o *MediaOwner) addPosition(pos MediaPosition) {
+	if !slices.ContainsFunc(append([]MediaPosition{o.Position}, o.MorePositions...), pos.Equal) {
+		o.MorePositions = append(o.MorePositions, pos)
+	}
+}
+
+// importedMediaLinks returns the links of one record that the import keeps:
+// each pointer link, the first to an OBJE record giving its item and the
+// others its places (#1973), and each inline link that names a file (#1479).
 func importedMediaLinks(links []*gedcom.MediaLink) []*gedcom.MediaLink {
+	return slices.DeleteFunc(slices.Clone(links), func(link *gedcom.MediaLink) bool {
+		return link == nil || (link.MediaXRef == "" && !slices.ContainsFunc(link.Files, hasFileRef))
+	})
+}
+
+// itemMediaLinks returns the links of importedMediaLinks whose title, notes
+// and crop an item takes (linkOwner): the first pointer link to each OBJE
+// record, and each inline link.
+func itemMediaLinks(links []*gedcom.MediaLink) []*gedcom.MediaLink {
 	var kept []*gedcom.MediaLink
-	for _, link := range links {
-		switch {
-		case link == nil:
-		case link.MediaXRef != "":
-			if !slices.ContainsFunc(kept, func(k *gedcom.MediaLink) bool { return k.MediaXRef == link.MediaXRef }) {
-				kept = append(kept, link)
-			}
-		case slices.ContainsFunc(link.Files, hasFileRef):
+	for _, link := range importedMediaLinks(links) {
+		if link.MediaXRef == "" || !slices.ContainsFunc(kept, func(k *gedcom.MediaLink) bool { return k.MediaXRef == link.MediaXRef }) {
 			kept = append(kept, link)
 		}
 	}
@@ -2981,6 +3200,8 @@ func linkOwner(owner MediaOwner, link *gedcom.MediaLink, recordNotes []string, n
 	owner.Title = link.Title
 	pointers := slices.DeleteFunc(slices.Clone(link.NoteXRefs), func(ptr string) bool { return slices.Contains(recordNotes, ptr) })
 	owner.NoteText = mediaNotes(where, pointers, link.InlineNotes, noteTexts, result)
+	// TODO(#1976): keep the extension tags under CROP once gedcom-go decodes
+	// them: https://github.com/cacack/gedcom-go/issues/1100
 	if c := link.Crop; c != nil {
 		owner.CropLeft, owner.CropTop = new(c.Left), new(c.Top)
 		if c.Width != 0 {

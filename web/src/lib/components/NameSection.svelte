@@ -42,6 +42,7 @@
 		surname_prefix: '',
 		nickname: '',
 		name_type: 'birth' as NameType | '',
+		name_type_phrase: '',
 		is_primary: false,
 		notes: ''
 	});
@@ -74,6 +75,7 @@
 			surname_prefix: '',
 			nickname: '',
 			name_type: 'birth',
+			name_type_phrase: '',
 			is_primary: false,
 			notes: ''
 		};
@@ -120,6 +122,7 @@
 			nickname: name.nickname || '',
 			// An untyped name has no name_type (#1121, #1131); keep it untyped.
 			name_type: name.name_type || '',
+			name_type_phrase: name.name_type_phrase || '',
 			is_primary: name.is_primary,
 			notes: name.notes || ''
 		};
@@ -152,6 +155,7 @@
 				surname_prefix: formData.surname_prefix.trim() || undefined,
 				nickname: formData.nickname.trim() || undefined,
 				name_type: formData.name_type,
+				name_type_phrase: formData.name_type_phrase.trim() || undefined,
 				is_primary: formData.is_primary,
 				notes: formData.notes.trim() || undefined
 			});
@@ -193,6 +197,7 @@
 				surname_prefix: formData.surname_prefix.trim(),
 				nickname: formData.nickname.trim(),
 				name_type: formData.name_type || undefined,
+				name_type_phrase: formData.name_type_phrase.trim(),
 				is_primary: formData.is_primary,
 				notes: formData.notes.trim() === originalNotes.trim() ? undefined : formData.notes.trim()
 			});
@@ -247,7 +252,15 @@
 		return parts.join(' ');
 	}
 
-	function nameTypeBadgeInfo(type: NameType): { label: string; bg: string; color: string } {
+	// The phrase describes the type (GEDCOM TYPE PHRASE, #1983); it is the
+	// label of an `other` name and qualifies any other type's label.
+	function nameTypeBadgeInfo(type: NameType, phrase?: string): { label: string; bg: string; color: string } {
+		const info = nameTypeBadgeStyle(type);
+		if (!phrase) return info;
+		return { ...info, label: type === 'other' ? phrase : `${info.label}: ${phrase}` };
+	}
+
+	function nameTypeBadgeStyle(type: NameType): { label: string; bg: string; color: string } {
 		switch (type) {
 			case 'birth':
 				return { label: 'Birth', bg: '#dbeafe', color: 'var(--color-link)' };
@@ -261,6 +274,10 @@
 				return { label: 'Religious', bg: '#fef9c3', color: '#b45309' };
 			case 'professional':
 				return { label: 'Professional', bg: '#f1f5f9', color: 'var(--color-text-muted)' };
+			case 'maiden':
+				return { label: 'Maiden', bg: '#ffedd5', color: '#c2410c' };
+			case 'other':
+				return { label: 'Other', bg: '#f1f5f9', color: 'var(--color-text-muted)' };
 			default:
 				return { label: type, bg: '#f1f5f9', color: 'var(--color-text-muted)' };
 		}
@@ -342,6 +359,12 @@
 						{/each}
 					</select>
 				</label>
+				{#if formData.name_type === 'other' || formData.name_type_phrase}
+					<label>
+						Type Description
+						<input type="text" bind:value={formData.name_type_phrase} placeholder="e.g., Religious name" />
+					</label>
+				{/if}
 			</FormRow>
 
 			<div class="checkbox-row">
@@ -426,6 +449,12 @@
 										{/each}
 									</select>
 								</label>
+								{#if formData.name_type === 'other' || formData.name_type_phrase}
+									<label>
+										Type Description
+										<input type="text" bind:value={formData.name_type_phrase} />
+									</label>
+								{/if}
 							</FormRow>
 
 							<div class="checkbox-row">
@@ -452,7 +481,7 @@
 							</div>
 						</form>
 					{:else}
-						{@const badgeInfo = name.name_type ? nameTypeBadgeInfo(name.name_type) : null}
+						{@const badgeInfo = name.name_type ? nameTypeBadgeInfo(name.name_type, name.name_type_phrase) : null}
 						<div class="name-header">
 							<span class="name-display">{formatDisplayName(name)}</span>
 							{#if badgeInfo}

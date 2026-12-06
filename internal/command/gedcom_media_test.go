@@ -80,6 +80,9 @@ func TestImportGedcom_MediaOneItemPerOwner(t *testing.T) {
 			len(m.Files) != 1 || m.Files[0].Path != "photos/wedding.jpg" || !m.Restriction.IsPrivate() {
 			t.Errorf("%s media = %+v, want the private Wedding photo of @M1@", owner.entityType, m)
 		}
+		if len(m.MorePlaces) != 0 {
+			t.Errorf("%s media places = %+v, want only its record (two links there are one place)", owner.entityType, m.MorePlaces)
+		}
 	}
 }
 
@@ -241,6 +244,15 @@ func TestImportGedcom_MediaBelowRecordLevelAndInline(t *testing.T) {
 	} {
 		if got := at(tc.item); got.factType != tc.want.factType || !equalID(got.factID, tc.want.factID) || !equalID(got.citationID, tc.want.citationID) {
 			t.Errorf("%s position = %+v, want %+v", tc.title, got, tc.want)
+		}
+	}
+	// Portrait's second link, under the birth, is its other place (#1973).
+	if more := person["Portrait"].MorePlaces; len(more) != 1 || more[0].FactType != domain.FactPersonBirth || !equalID(more[0].FactID, &personID) || more[0].CitationID != nil {
+		t.Errorf("Portrait more places = %+v, want the birth", more)
+	}
+	for title, m := range person {
+		if title != "Portrait" && len(m.MorePlaces) != 0 {
+			t.Errorf("%s more places = %+v, want none", title, m.MorePlaces)
 		}
 	}
 }
@@ -774,8 +786,8 @@ func TestImportGedcom_MediaTitleOverLimitIsShortened(t *testing.T) {
 	fits := strings.Repeat("é", 500)
 	long := strings.Repeat("é", 501)
 	ged := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n" +
-		"0 @M1@ OBJE\n1 FILE a.jpg\n2 TITL " + fits + "\n" +
-		"0 @M2@ OBJE\n1 FILE b.jpg\n2 TITL " + long + "\n1 NOTE A record note.\n" +
+		"0 @M1@ OBJE\n1 FILE a.jpg\n2 FORM jpg\n2 TITL " + fits + "\n" +
+		"0 @M2@ OBJE\n1 FILE b.jpg\n2 FORM jpg\n2 TITL " + long + "\n1 NOTE A record note.\n" +
 		"0 @I1@ INDI\n1 NAME A /B/\n1 OBJE @M1@\n1 OBJE @M2@\n0 TRLR\n"
 	result, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(ged)})
 	if err != nil {

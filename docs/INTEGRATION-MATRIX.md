@@ -280,6 +280,10 @@ index, now that `life_events` carries a `branch_id`, and the six association ope
 | `deleteAssociation` | DELETE | `/associations/{id}` |
 | `listAssociationsForPerson` | GET | `/persons/{id}/associations` |
 
+[#1981](https://github.com/cacack/my-family/issues/1981) added `listAssociationsForFamily`
+(GET `/families/{id}/associations`): an association's owner is a person or a family, and one under
+an event names it by `fact_type`/`fact_id`, as a citation does.
+
 Sub-issue C ([#758](https://github.com/cacack/my-family/issues/758)) added eighteen for the
 evidence. Source and citation history, restore points and rollback stay mainline, as rollback does
 for every entity:

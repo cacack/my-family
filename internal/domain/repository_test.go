@@ -152,6 +152,33 @@ func TestRepository_GetAddress(t *testing.T) {
 	}
 }
 
+// The street address's lines fill Line1-Line3 (#1980); a comma-joined one,
+// stored before that, stays whole in Line1.
+func TestRepository_GetAddress_Lines(t *testing.T) {
+	tests := []struct {
+		name   string
+		street string
+		want   [3]string
+	}{
+		{"comma-joined", "1 Archive Road, Floor 2", [3]string{"1 Archive Road, Floor 2", "", ""}},
+		{"three lines", "1 Archive Road\nFloor 2\nExample City", [3]string{"1 Archive Road", "Floor 2", "Example City"}},
+		{"four lines", "A\nB\nC\nD", [3]string{"A", "B", "C\nD"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			addr := (&domain.Repository{StreetAddress: tt.street}).GetAddress()
+			got := [3]string{addr.Line1, addr.Line2, addr.Line3}
+			if got != tt.want {
+				t.Errorf("GetAddress() lines = %q, want %q", got, tt.want)
+			}
+			// The lines join back into the same street address.
+			if back := addr.StreetAddress(); back != tt.street {
+				t.Errorf("StreetAddress() = %q, want %q", back, tt.street)
+			}
+		})
+	}
+}
+
 func TestRepository_SetAddress(t *testing.T) {
 	repo := domain.NewRepository("Test Repo")
 	addr := &domain.Address{
@@ -168,9 +195,9 @@ func TestRepository_SetAddress(t *testing.T) {
 
 	repo.SetAddress(addr)
 
-	// StreetAddress should be the combined lines
-	if repo.StreetAddress != "123 Main St, Suite 100" {
-		t.Errorf("StreetAddress = %q, want %q", repo.StreetAddress, "123 Main St, Suite 100")
+	// StreetAddress should be the lines joined with newlines
+	if repo.StreetAddress != "123 Main St\nSuite 100" {
+		t.Errorf("StreetAddress = %q, want %q", repo.StreetAddress, "123 Main St\nSuite 100")
 	}
 	if repo.City != "Boston" {
 		t.Errorf("City = %q, want %q", repo.City, "Boston")

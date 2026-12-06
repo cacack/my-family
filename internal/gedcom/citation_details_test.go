@@ -74,8 +74,8 @@ func TestRoundTrip_CitationEntryDateAloneAndNotePointer(t *testing.T) {
 }
 
 // A NOTE under a citation the import does not keep is still warned about:
-// one under an inline citation, one under an ASSO's citation and one under
-// a citation on SEX (#1853).
+// one under an inline citation and one under a citation on SEX (#1853). One
+// under an ASSO's citation is kept, with the citation (#1981).
 func TestImport_CitationNoteNotKeptWarns(t *testing.T) {
 	data := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n" +
 		"0 @I1@ INDI\n1 NAME Ann /Example/\n" +
@@ -89,7 +89,6 @@ func TestImport_CitationNoteNotKeptWarns(t *testing.T) {
 	for _, want := range []string{
 		`Individual @I1@: NOTE under BIRT.SOUR not imported: "Inline citation note"`,
 		`Individual @I1@: NOTE under SEX.SOUR not imported: "Sex citation note"`,
-		`Individual @I1@: NOTE under ASSO.SOUR not imported: "Association citation note"`,
 		`Individual @I1@: SOUR under SEX not imported: "@S1@"`,
 	} {
 		var found bool
@@ -98,6 +97,11 @@ func TestImport_CitationNoteNotKeptWarns(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("warnings = %q, want %q", result.Warnings, want)
+		}
+	}
+	for _, w := range result.Warnings {
+		if strings.Contains(w, "ASSO") {
+			t.Errorf("warning %q, want none about the ASSO", w)
 		}
 	}
 }

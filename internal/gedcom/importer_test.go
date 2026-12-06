@@ -2219,7 +2219,7 @@ func TestImportAddressPayloadOverThreeLines(t *testing.T) {
 		t.Fatalf("Import failed: %v", err)
 	}
 	want := domain.Address{Line1: "Care of the Rector", Line2: "The Rectory", Line3: "Church Lane\nLower Slaughter"}
-	if len(events) != 1 || events[0].Address == nil || *events[0].Address != want {
+	if len(events) != 1 || !events[0].Address.Equal(&want) {
 		t.Fatalf("events = %+v, want one with address %+v", events, want)
 	}
 }
@@ -2318,9 +2318,9 @@ func TestImportRepositoryWithAddress(t *testing.T) {
 		t.Errorf("Name = %s, want 'Family History Library'", repo.Name)
 	}
 	// Address should be combined from the ADDR payload and ADR2, which the
-	// payload lacks (#1291)
-	if repo.Address != "35 N West Temple St, Suite 100" {
-		t.Errorf("Address = %s, want '35 N West Temple St, Suite 100'", repo.Address)
+	// payload lacks (#1291), one line each (#1980)
+	if repo.Address != "35 N West Temple St\nSuite 100" {
+		t.Errorf("Address = %q, want %q", repo.Address, "35 N West Temple St\nSuite 100")
 	}
 	if repo.City != "Salt Lake City" {
 		t.Errorf("City = %s, want 'Salt Lake City'", repo.City)
