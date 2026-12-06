@@ -188,17 +188,8 @@ func (h *Handler) DeleteAssociation(ctx context.Context, id uuid.UUID, version i
 		return repository.ErrConcurrencyConflict
 	}
 
-	// A citation of the association would be left naming a deleted fact,
-	// which export then drops (#1981).
-	factType, owner := current.CitedAs()
-	citations, err := h.readStore.GetCitationsForFactInstance(ctx, h.branchID, factType, owner, id)
-	if err != nil {
-		return fmt.Errorf("getting citations for association: %w", err)
-	}
-	for _, c := range citations {
-		if c.FactID != nil && *c.FactID == id {
-			return ErrAssociationHasCitations
-		}
+	if err := h.checkAssociationUncited(ctx, current); err != nil {
+		return err
 	}
 
 	// Create event
@@ -208,6 +199,23 @@ func (h *Handler) DeleteAssociation(ctx context.Context, id uuid.UUID, version i
 	_, err = h.execute(ctx, id.String(), "Association", []domain.Event{event}, version)
 	if err != nil {
 		return fmt.Errorf("executing delete association command: %w", err)
+	}
+	return nil
+}
+
+// checkAssociationUncited returns ErrAssociationHasCitations when a citation
+// names assoc: deleting it would leave the citation naming a deleted fact,
+// which export then drops (#1981).
+func (h *Handler) checkAssociationUncited(ctx context.Context, assoc *repository.AssociationReadModel) error {
+	factType, owner := assoc.CitedAs()
+	citations, err := h.readStore.GetCitationsForFactInstance(ctx, h.branchID, factType, owner, assoc.ID)
+	if err != nil {
+		return fmt.Errorf("getting citations for association: %w", err)
+	}
+	for _, c := range citations {
+		if c.FactID != nil && *c.FactID == assoc.ID {
+			return ErrAssociationHasCitations
+		}
 	}
 	return nil
 }

@@ -237,9 +237,6 @@ func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int
 	return nil
 }
 
-// checkNoLifeEventEvidence refuses with ErrLifeEventHasEvidence when an
-// evidence analysis, evidence conflict or proof summary names the life event
-// id by its fact_id.
 // checkNoLifeEventAssociations refuses a life event one of its owner's
 // associations sits under, which export could no longer place (#1981).
 func (h *Handler) checkNoLifeEventAssociations(ctx context.Context, current *repository.EventReadModel, id uuid.UUID) error {
@@ -261,6 +258,9 @@ func (h *Handler) checkNoLifeEventAssociations(ctx context.Context, current *rep
 	return nil
 }
 
+// checkNoLifeEventEvidence refuses with ErrLifeEventHasEvidence when an
+// evidence analysis, evidence conflict or proof summary names the life event
+// id by its fact_id.
 func (h *Handler) checkNoLifeEventEvidence(ctx context.Context, current *repository.EventReadModel, id uuid.UUID) error {
 	names := func(factID *uuid.UUID) bool { return factID != nil && *factID == id }
 	analyses, err := h.readStore.GetAnalysesForFact(ctx, h.branchID, current.FactType, current.OwnerID)

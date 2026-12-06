@@ -38,9 +38,9 @@ const eventAssociations = `0 HEAD
 0 TRLR
 `
 
-// A life event an association sits under, and an association a citation
-// names, cannot be deleted: export would lose the association or the
-// citation (#1981).
+// A life event an association sits under, an association a citation names,
+// and a person such an association names, cannot be deleted: export would
+// lose the association or the citation (#1981).
 func TestDelete_RefusesEventAssociationDependents(t *testing.T) {
 	ctx := context.Background()
 	readStore := memory.NewReadModelStore()
@@ -107,6 +107,33 @@ func TestDelete_RefusesEventAssociationDependents(t *testing.T) {
 		err := handler.DeleteAssociation(ctx, baptism.ID, baptism.Version, "")
 		if !errors.Is(err, command.ErrAssociationHasCitations) {
 			t.Errorf("DeleteAssociation = %v, want ErrAssociationHasCitations", err)
+		}
+	})
+
+	t.Run("association citation edit keeps its association", func(t *testing.T) {
+		factType, owner := baptism.CitedAs()
+		citations, err := readStore.GetCitationsForFactInstance(ctx, domain.MainBranchID, factType, owner, baptism.ID)
+		if err != nil || len(citations) != 1 {
+			t.Fatalf("association citations = %+v, %v; want one", citations, err)
+		}
+		page := "p. 7"
+		if _, err := handler.UpdateCitation(ctx, command.UpdateCitationInput{ID: citations[0].ID, Version: citations[0].Version, Page: command.Set(page)}); err != nil {
+			t.Fatalf("UpdateCitation: %v", err)
+		}
+		got, err := readStore.GetCitation(ctx, domain.MainBranchID, citations[0].ID)
+		if err != nil || got.Page != page || got.FactID == nil || *got.FactID != baptism.ID {
+			t.Errorf("citation after edit = %+v, %v; want page %q under association %s", got, err, page, baptism.ID)
+		}
+	})
+
+	t.Run("associate of an association with a citation", func(t *testing.T) {
+		associate, err := readStore.GetPerson(ctx, domain.MainBranchID, baptism.AssociateID)
+		if err != nil || associate == nil {
+			t.Fatalf("GetPerson(associate) = %v, %v", associate, err)
+		}
+		err = handler.DeletePerson(ctx, command.DeletePersonInput{ID: associate.ID, Version: associate.Version})
+		if !errors.Is(err, command.ErrAssociationHasCitations) {
+			t.Errorf("DeletePerson = %v, want ErrAssociationHasCitations", err)
 		}
 	})
 

@@ -76,6 +76,12 @@ func customErrorHandler(err error, c echo.Context) {
 			Code:    CodeConflict,
 			Message: "Person is linked to families and cannot be deleted",
 		}
+	case errors.Is(err, command.ErrAssociationHasCitations):
+		code = http.StatusConflict
+		apiErr = APIError{
+			Code:    CodeConflict,
+			Message: "Person is named in an association that has citations and cannot be deleted",
+		}
 	case errors.Is(err, command.ErrFamilyNotFound):
 		code = http.StatusNotFound
 		apiErr = APIError{

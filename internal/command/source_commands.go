@@ -475,6 +475,7 @@ func (h *Handler) UpdateCitation(ctx context.Context, input UpdateCitationInput)
 		SourceID:      current.SourceID,
 		FactType:      current.FactType,
 		FactOwnerID:   current.FactOwnerID,
+		FactID:        current.FactID,
 		Page:          current.Page,
 		Volume:        current.Volume,
 		SourceQuality: current.SourceQuality,
@@ -511,6 +512,7 @@ func (h *Handler) UpdateCitation(ctx context.Context, input UpdateCitationInput)
 	_, typeChanged := changes["fact_type"]
 	_, ownerChanged := changes["fact_owner_id"]
 	if current.FactID != nil && (typeChanged || ownerChanged) {
+		testCitation.FactID = nil
 		changes["fact_id"] = nil
 	}
 	recordChange(changes, "page", input.Page, &testCitation.Page)

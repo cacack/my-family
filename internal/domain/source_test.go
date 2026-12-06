@@ -159,6 +159,27 @@ func TestCitation_Validate(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "association fact_type without fact_id",
+			citation: &Citation{
+				ID:          uuid.New(),
+				SourceID:    sourceID,
+				FactType:    FactPersonAssociation,
+				FactOwnerID: factOwnerID,
+			},
+			wantErr: true,
+		},
+		{
+			name: "association fact_type with fact_id",
+			citation: &Citation{
+				ID:          uuid.New(),
+				SourceID:    sourceID,
+				FactType:    FactFamilyAssociation,
+				FactOwnerID: factOwnerID,
+				FactID:      &factOwnerID,
+			},
+			wantErr: false,
+		},
+		{
 			name: "invalid source_quality",
 			citation: &Citation{
 				ID:            uuid.New(),
