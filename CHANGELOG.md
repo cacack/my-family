@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.21.0](https://github.com/cacack/my-family/compare/v0.20.0...v0.21.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **associations:** run `myfamily rebuild` once after upgrading. SQLite cannot drop the NOT NULL constraint on associations.person_id in place, so the read model must be rebuilt from the event store.
+
+### Bug Fixes
+
+* **associations:** keep event associations and their citations consistent ([f9ba27a](https://github.com/cacack/my-family/commit/f9ba27a39df524a02e7552bbfaedbbd827188e1f))
+* **associations:** let a family own an association ([a84e4af](https://github.com/cacack/my-family/commit/a84e4afc9c82bf47e71fb3449f4d96316be22b5e))
+* **associations:** refuse deletes and citations that would orphan an association citation ([7ed774a](https://github.com/cacack/my-family/commit/7ed774afe40aa52488caecc7067a2f8aaf48fd38))
+* **ci:** wait for a real CodeRabbit review and tell contributors how to get one ([1cb1dae](https://github.com/cacack/my-family/commit/1cb1daeecc16e5a78c6adf56c8b97c5cefd96012))
+* **docs:** check CLI review outcome; state CodeRabbit's checklist scope accurately ([5f4ee6f](https://github.com/cacack/my-family/commit/5f4ee6fd7759e7234b2d35731904f2731978b3ac))
+* **gedcom:** keep a child link's PEDI OTHER, its PHRASE and its NOTE ([3479ce5](https://github.com/cacack/my-family/commit/3479ce53116a39ddb67ce2103568b187d83eeb90)), closes [#1977](https://github.com/cacack/my-family/issues/1977)
+* **gedcom:** keep a date PHRASE under range and approximate dates ([c2c1a06](https://github.com/cacack/my-family/commit/c2c1a06eee576d2399266bd28e3cb0d7c0576574)), closes [#1978](https://github.com/cacack/my-family/issues/1978)
+* **gedcom:** keep a repository address's line breaks ([ae8943f](https://github.com/cacack/my-family/commit/ae8943f91e547941653b71adca9c20b973728f9c)), closes [#1980](https://github.com/cacack/my-family/issues/1980)
+* **gedcom:** keep an association under a family or person event ([182374e](https://github.com/cacack/my-family/commit/182374e64da0331e637e30e6d515ad13fc2d4f46)), closes [#1981](https://github.com/cacack/my-family/issues/1981)
+* **gedcom:** keep an LDS ordinance's NOTE ([dd7a847](https://github.com/cacack/my-family/commit/dd7a84727e3578e0aea682066948fb1449074578)), closes [#1982](https://github.com/cacack/my-family/issues/1982)
+* **gedcom:** keep every EMAIL, PHON, FAX and WWW of an event ([7c1f462](https://github.com/cacack/my-family/commit/7c1f46253e4d3ca6e21432ae607460a70e3f9eeb)), closes [#1982](https://github.com/cacack/my-family/issues/1982)
+* **gedcom:** keep every link from a record to one media item and the MEDI phrase ([301d915](https://github.com/cacack/my-family/commit/301d9150e8687adef432e8268632f229e870e82b)), closes [#1973](https://github.com/cacack/my-family/issues/1973) [#1976](https://github.com/cacack/my-family/issues/1976)
+* **gedcom:** keep the extensions under a second CHIL of the same child ([3407b6d](https://github.com/cacack/my-family/commit/3407b6d08a57c9ead31c8b9aaac49428e431d837)), closes [#1979](https://github.com/cacack/my-family/issues/1979)
+* **gedcom:** remap NOTE pointers under a child link and an LDS ordinance ([d41cc30](https://github.com/cacack/my-family/commit/d41cc304a033a06c9c565d93bff5c11f5e804d8a))
+* **gedcom:** write 7.0 name types in upper case and drop HEAD.CHAR ([281d144](https://github.com/cacack/my-family/commit/281d14494b6c140c9fef769e35f8d52b8faba0c1)), closes [#1983](https://github.com/cacack/my-family/issues/1983)
+* **gedcom:** write a FORM under every media FILE and keep untitled media untitled ([1b1b638](https://github.com/cacack/my-family/commit/1b1b6382e58b9648fe771eada93e4d5c7e17c72c)), closes [#1974](https://github.com/cacack/my-family/issues/1974) [#1975](https://github.com/cacack/my-family/issues/1975)
+* **web:** ignore a stale family-name load in the associations section ([1632e19](https://github.com/cacack/my-family/commit/1632e192152a48d47e582ccc61401c83cb33dc03))
+* **workflows:** merge only the head CodeRabbit reviewed ([d2a6293](https://github.com/cacack/my-family/commit/d2a6293245264165664a6a4ca1c3cc12ab0596d8))
+* **workflows:** request one CodeRabbit review after any post-review change ([8a55e1f](https://github.com/cacack/my-family/commit/8a55e1fc94ffa48cf4e0589ffe02391378ffa595))
+* **workflows:** run the CodeRabbit CLI with --fresh so a rerun keeps earlier findings ([da08c26](https://github.com/cacack/my-family/commit/da08c26e450682626303f874c2a055deecd66553))
+
 ## [0.20.0](https://github.com/cacack/my-family/compare/v0.19.0...v0.20.0) (2026-12-03)
 
 
