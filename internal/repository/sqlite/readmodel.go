@@ -6928,15 +6928,6 @@ func (s *ReadModelStore) ListAssociationsForFamily(ctx context.Context, branchID
 	return scanAssociations(rows)
 }
 
-// ownerPersonID returns the association's owning person, nil for a family's
-// association, whose PersonID is uuid.Nil (#1981).
-func ownerPersonID(id uuid.UUID) *uuid.UUID {
-	if id == uuid.Nil {
-		return nil
-	}
-	return &id
-}
-
 // SaveAssociation saves or updates an association on the given branch
 // (ADR-005). A save always clears any prior tombstone.
 func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.BranchID, assoc *repository.AssociationReadModel) error {
@@ -6991,7 +6982,7 @@ func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.Br
 			version = excluded.version,
 			updated_at = excluded.updated_at,
 			deleted = 0
-	`, assoc.ID.String(), branchID.String(), nullableUUID(ownerPersonID(assoc.PersonID)), personName, assoc.AssociateID.String(), associateName,
+	`, assoc.ID.String(), branchID.String(), nullableID(assoc.PersonID), personName, assoc.AssociateID.String(), associateName,
 		assoc.Role, phrase, notes, noteIDsJSON, gedcomXref, assoc.Version, assoc.UpdatedAt.Format(time.RFC3339),
 		nullableUUID(assoc.FamilyID), nullableString(string(assoc.FactType)), nullableUUID(assoc.FactID))
 	if err != nil {

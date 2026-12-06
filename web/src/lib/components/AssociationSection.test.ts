@@ -75,7 +75,8 @@ describe('AssociationSection', () => {
 		} as apiModule.FamilyDetail);
 		render(AssociationSection, { ownerType: 'person', ownerId: 'paul' });
 
-		await waitFor(() => expect(screen.getByRole('link', { name: 'John Example' })).toBeDefined());
+		// The family is named after its partner, so both rows link "John Example".
+		await waitFor(() => expect(screen.getAllByRole('link', { name: 'John Example' })).toHaveLength(2));
 		const [family, person] = rows();
 		expect(family.textContent).toContain('Witness of');
 		expect(family.textContent).toContain('Marriage');

@@ -33,9 +33,10 @@
 		try {
 			const items =
 				ownerType === 'family' ? await api.getFamilyAssociations(ownerId) : await api.getPersonAssociations(ownerId);
+			const names = ownerType === 'person' ? await loadFamilyNames(items) : {};
 			if (request !== loadRequest) return;
 			associations = items;
-			familyNames = ownerType === 'person' ? await loadFamilyNames(items) : {};
+			familyNames = names;
 		} catch (e) {
 			if (request !== loadRequest) return;
 			console.error('Failed to load associations:', e);
