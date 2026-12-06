@@ -270,6 +270,10 @@ func (s *RollbackService) ComputeRollbackChanges(ctx context.Context, entityType
 		return nil, fmt.Errorf("getting current state: %w", err)
 	}
 
+	if err := keepMergedNotes(events, targetVersion, targetState.State); err != nil {
+		return nil, err
+	}
+
 	// Compute diff: what values from target state differ from current state
 	changes := s.computeStateDiff(currentState.State, targetState.State)
 	if err := keepBackfilledCoordinates(events, targetVersion, changes); err != nil {
@@ -322,6 +326,40 @@ func keepBackfilledCoordinates(events []repository.StoredEvent, targetVersion in
 			}
 		}
 		return nil
+	}
+	return nil
+}
+
+// addMergedNotes adds a merge's birth and death notes to the survivor's, as
+// the projection does: they are not resolved fields, so neither is lost (#1250).
+func addMergedNotes(state map[string]any, e domain.PersonMerged) {
+	for _, field := range []string{"birth_notes", "death_notes"} {
+		merged, _ := e.MergedPersonSnapshot[field].(string)
+		if merged == "" {
+			continue
+		}
+		if survivor := stateString(state, field); survivor != "" {
+			merged = survivor + "\n\n" + merged
+		}
+		state[field] = merged
+	}
+}
+
+// keepMergedNotes stops a rollback to before a person merge from dropping the
+// notes the merge added. The rollback does not undo the merge's transfers, so
+// the target keeps them, as it keeps the privacy marks (keepPrivacyMarks).
+func keepMergedNotes(events []repository.StoredEvent, targetVersion int64, target map[string]any) error {
+	for _, evt := range events {
+		if evt.Version <= targetVersion || evt.EventType != "PersonMerged" {
+			continue
+		}
+		decoded, err := evt.DecodeEvent()
+		if err != nil {
+			return fmt.Errorf("decoding merge: %w", err)
+		}
+		if e, ok := decoded.(domain.PersonMerged); ok {
+			addMergedNotes(target, e)
+		}
 	}
 	return nil
 }
@@ -408,6 +446,13 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		if e.Notes != "" {
 			state["notes"] = e.Notes
 		}
+		// Imported, then editable (#1718), so a rollback restores them.
+		if e.BirthNotes != "" {
+			state["birth_notes"] = e.BirthNotes
+		}
+		if e.DeathNotes != "" {
+			state["death_notes"] = e.DeathNotes
+		}
 		setRestrictionState(state, e.Restriction)
 		if e.LivingOverride != "" {
 			state["living_override"] = string(e.LivingOverride)
@@ -439,6 +484,7 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 				state[field] = normalizeValue(value)
 			}
 		}
+		addMergedNotes(state, e)
 		return false, nil
 
 	// A primary name sets the person's given name and surname, as the
@@ -590,6 +636,9 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		}
 		if e.QuotedText != "" {
 			state["quoted_text"] = e.QuotedText
+		}
+		if e.EntryDate != "" {
+			state["entry_date"] = e.EntryDate
 		}
 		if e.Analysis != "" {
 			state["analysis"] = e.Analysis

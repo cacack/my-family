@@ -13,8 +13,8 @@ This is a READ-ONLY audit. Do NOT modify any files.
 
 Check these documents against the actual code:
 
-### 1. CLAUDE.md Architecture Tree
-- Read `CLAUDE.md` and extract the `internal/` directory tree
+### 1. AGENTS.md Architecture Tree
+- Read `AGENTS.md` and extract the `internal/` directory tree
 - Run `ls` on `internal/*/` and `internal/repository/*/` to get actual directories
 - Report any directories listed in docs but missing from code, or present in code but missing from docs
 
@@ -23,8 +23,8 @@ Check these documents against the actual code:
 - Compare against the same actual directory listing
 - Report mismatches
 
-### 3. CLAUDE.md Technology List
-- Read `CLAUDE.md` "Active Technologies" section
+### 3. AGENTS.md Technology List
+- Read `AGENTS.md` "Active Technologies" section
 - Check `go.mod` for actual Go dependencies
 - Check `web/package.json` for actual frontend dependencies
 - Report any technologies listed in docs that aren't in dependency files, or major dependencies not mentioned
@@ -37,7 +37,7 @@ Check these documents against the actual code:
 
 ### 5. Commit Convention Consistency
 - Read commit type definitions in `docs/CONVENTIONS.md`
-- Read commit references in `CLAUDE.md` and `CONTRIBUTING.md`
+- Read commit references in `AGENTS.md` and `CONTRIBUTING.md`
 - Verify all docs point to CONVENTIONS.md as canonical and don't define their own lists
 
 ### 6. Generated Code References
@@ -58,13 +58,13 @@ Produce a structured report:
 
 ### Status: [PASS | DRIFT DETECTED]
 
-### Architecture Tree (CLAUDE.md)
+### Architecture Tree (AGENTS.md)
 - [PASS/FAIL] Details...
 
 ### Package Organization (CONVENTIONS.md)
 - [PASS/FAIL] Details...
 
-### Technology List (CLAUDE.md)
+### Technology List (AGENTS.md)
 - [PASS/FAIL] Details...
 
 ### Entity Status Matrix (INTEGRATION-MATRIX.md)

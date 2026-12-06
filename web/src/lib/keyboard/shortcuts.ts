@@ -31,6 +31,7 @@ export interface Shortcut {
  */
 export type ShortcutContext =
 	| 'global'
+	| 'tree'
 	| 'pedigree'
 	| 'descendancy'
 	| 'person-detail'
@@ -115,6 +116,68 @@ export const DEFAULT_SHORTCUTS: Shortcut[] = [
 		action: 'close-modal',
 		description: 'Close modal or cancel action',
 		context: 'global'
+	},
+
+	// Unified Family Tree chart navigation & zoom shortcuts
+	{
+		keys: ['ArrowUp'],
+		action: 'navigate-parent',
+		description: 'Navigate to parent',
+		context: 'tree'
+	},
+	{
+		keys: ['ArrowDown'],
+		action: 'navigate-first-child',
+		description: 'Navigate to first child',
+		context: 'tree'
+	},
+	{
+		keys: ['ArrowLeft'],
+		action: 'navigate-prev-sibling',
+		description: 'Navigate to previous relative',
+		context: 'tree'
+	},
+	{
+		keys: ['ArrowRight'],
+		action: 'navigate-next-sibling',
+		description: 'Navigate to next relative',
+		context: 'tree'
+	},
+	{
+		keys: ['Home'],
+		action: 'navigate-root',
+		description: 'Navigate to root person',
+		context: 'tree'
+	},
+	{
+		keys: ['Enter'],
+		action: 'view-person-detail',
+		description: 'View selected person details',
+		context: 'tree'
+	},
+	{
+		keys: ['+'],
+		action: 'zoom-in',
+		description: 'Zoom in',
+		context: 'tree'
+	},
+	{
+		keys: ['='],
+		action: 'zoom-in',
+		description: 'Zoom in',
+		context: 'tree'
+	},
+	{
+		keys: ['-'],
+		action: 'zoom-out',
+		description: 'Zoom out',
+		context: 'tree'
+	},
+	{
+		keys: ['r'],
+		action: 'reset-view',
+		description: 'Reset view to center',
+		context: 'tree'
 	},
 
 	// Pedigree chart navigation shortcuts

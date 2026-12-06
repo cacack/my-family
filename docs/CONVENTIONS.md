@@ -2,7 +2,7 @@
 
 Code patterns, standards, and practices for my-family development.
 
-This file is the **canonical source** for conventions. CLAUDE.md and CONTRIBUTING.md reference this file rather than duplicating details.
+This file is the **canonical source** for conventions. AGENTS.md and CONTRIBUTING.md reference this file rather than duplicating details.
 
 ## Branch Naming
 
@@ -342,16 +342,12 @@ A citation, evidence analysis, evidence conflict or proof summary names which in
 ### CI Behaviour
 
 - A new push to a PR branch cancels that PR's in-progress CI and CodeQL runs. Every other run (pushes to `main`, merge queue, schedule) has its own concurrency group, so it is never queued behind or cancelled by another run.
-- The auto-rebase workflow rebases open PRs onto `main` after every merge, restarting their CI. Add the `no-auto-rebase` label to a PR to skip it (Dependabot PRs, labelled `dependencies`, are skipped too).
+- The auto-rebase workflow rebases open PRs onto `main` after every merge, restarting their CI. Add the `no-auto-rebase` label to a PR to skip it (Dependabot PRs, labelled `dependencies`, and PRs from forks are skipped too).
 
 ### PR Checklist
 
-- [ ] Tests added/updated
-- [ ] Documentation updated if needed
-- [ ] No commented-out code
-- [ ] Linter passes (`make lint`)
-- [ ] Build succeeds (`make build`)
-- [ ] Coverage meets thresholds (`make check-coverage`)
+The checklist lives in the [PR template](../.github/pull_request_template.md); the command-layer
+rules it checks are in [CONTRIBUTING.md](../CONTRIBUTING.md#writing-a-command).
 
 ---
 
@@ -360,4 +356,4 @@ A citation, evidence analysis, evidence conflict or proof summary names which in
 - [ETHOS.md](./ETHOS.md) - Principles guiding these conventions
 - [adr/](./adr/) - Architectural decisions
 - [../CONTRIBUTING.md](../CONTRIBUTING.md) - Full contributor workflow
-- [../CLAUDE.md](../CLAUDE.md) - Claude Code guidance
+- [../AGENTS.md](../AGENTS.md) - Guidance for AI coding agents (CLAUDE.md and GEMINI.md import it)

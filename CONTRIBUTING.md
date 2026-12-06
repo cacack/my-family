@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing to the my-family genealogy platform.
 
+Everyone taking part in this project follows the [Code of Conduct](./CODE_OF_CONDUCT.md).
+
 ## Development Setup
 
 See [README.md](./README.md) for prerequisites and quick start.
@@ -70,6 +72,28 @@ Follow the patterns documented in [docs/CONVENTIONS.md](./docs/CONVENTIONS.md) -
 - Search operations: <500ms for databases up to 10,000 individuals
 - Memory usage: <100MB for typical family trees (<5000 individuals)
 
+### Writing a command
+
+Commands (`internal/command`) are the only way data changes, and every change is an event in an
+append-only log ([ADR-001](./docs/adr/001-event-sourcing-cqrs.md)). A stored event cannot be taken
+back, so a command must never leave half its work behind:
+
+- **Validate before any write.** Check every input and every referenced record first, and only then
+  append. A refused command stores nothing.
+- **One append per command.** Pass all of a command's writes, even to several streams, to one
+  `executeStreams` call, which stores them in one transaction. Two calls are two transactions, and
+  a failure in the second leaves the first stored ([ADR-014](./docs/adr/014-multi-stream-append.md),
+  invariant ES-010).
+- **Add a failure-injection case.** Every exported `*Handler` method that appends needs an entry in
+  `failureCases` in `internal/command/failure_injection_test.go`; one that never appends goes in
+  `nonAppendingMethods`. The suite fails each append in turn and checks the log and read model are
+  unchanged (except at the points listed in `knownPartialWrites`, e.g. `MergeBranch` keeping its first append), and `TestFailureInjection_CoversEveryCommand` fails until a new method is listed.
+- **Schema changes go to both databases.** A read-model or store change is made in both
+  `internal/repository/sqlite` and `internal/repository/postgres` and runs through the shared test
+  suites against both (see [Migrations](./docs/CONVENTIONS.md#migrations) and
+  [Dual-Database Testing](./docs/TESTING-STRATEGY.md#dual-database-testing-pattern)). PostgreSQL
+  tests need Docker locally; CI always runs them.
+
 ## Feature Development Workflow
 
 When implementing a feature from [GitHub Issues](https://github.com/cacack/my-family/issues)
@@ -137,11 +161,69 @@ gh pr create
 
 **PR titles** use descriptive format (NOT conventional commits) to avoid duplicate changelog entries. See [CONVENTIONS.md](./docs/CONVENTIONS.md#commit-messages) for details.
 
+The [PR template](./.github/pull_request_template.md) asks for the linked issue, what changed and
+how it was tested.
+
+#### Checks that block a merge
+
+The `main` ruleset requires these status checks to pass:
+
+- **CI Success**: passes only when every job it depends on in `.github/workflows/ci.yml` passes:
+  backend tests and coverage thresholds, Go integration, release SQLite build,
+  lint, frontend, E2E, security, integration, Docker smoke test and dependency review.
+- **security**: the security scans in `ci.yml` (govulncheck, npm audit, gosec, gitleaks, Trivy);
+  it is also part of CI Success.
+- **codecov/patch**: at least 65% of the changed lines under `internal/` are covered (75% target,
+  10-point threshold; see `codecov.yml`).
+- **PR Title Check**: the PR title is descriptive, not a conventional commit
+  (`.github/workflows/pr-title.yml`).
+- **GitGuardian Security Checks**: secret scanning.
+
+If the PR title check fails, rename the PR; the check runs again on its own (re-running the old
+job reuses the old title). If `codecov/patch` never reports, the Codecov upload in
+the backend job failed (it does not fail the job); re-run the backend job.
+
+Every review thread must also be resolved. Codecov project coverage and CodeQL report on the PR
+but do not block a merge. Update this list when the ruleset changes.
+
+CodeRabbit reviews a PR once, when it opens or leaves draft, and not again on later pushes. When
+it requests changes, push your fixes, then comment `@coderabbitai review` once to have it check
+them; its "changes requested" review blocks the merge until it does.
+
+To catch those findings before the PR, check your diff against the
+[review checklist](docs/REVIEW.md), the bug classes reviews of this repo keep finding. When
+CodeRabbit finds something the checklist would have missed, add a check for it in the same PR.
+
 ### 5. Answer the Acceptance Criteria
 
 Issues state acceptance criteria as a `- [ ]` task list under `## Acceptance Criteria` (the issue
 forms render this as `### Acceptance Criteria`). Before the issue closes, post a comment answering
 each criterion by position: met (link the PR or test), deferred to #N, or not met.
+
+## AI-assisted contributions
+
+AI coding tools are welcome; most of this project was built with them. Agents working in the repo
+read [AGENTS.md](./AGENTS.md). The ground rules, modeled on
+[Fedora's](https://docs.fedoraproject.org/en-US/council/policy/ai-contribution-policy/) and
+[LLVM's](https://llvm.org/docs/AIToolPolicy.html) policies:
+
+- **You own what you submit.** Read and understand every line before you open a PR, and be able to
+  explain it in review. "The tool wrote it" is not an answer to a review comment.
+- **Attribute the tool.** A commit with substantial AI-written content carries a trailer naming the
+  tool and model, such as `Assisted-by: Claude Code (Claude Opus)`. A tool's own `Co-Authored-By:`
+  trailer, which Claude Code adds, counts. Name the tools in the PR description too. Attribution is
+  not a judgment: it tells reviewers what they are looking at, and shows which kinds of mistakes
+  slip past our checks.
+- **Same gates as everyone.** AI-assisted changes go through the same hooks, CI, security scans,
+  CodeRabbit review and [review checklist](docs/REVIEW.md) as any other change. Never bypass a
+  hook or a check, and never resolve a review thread you haven't addressed. This holds for agents
+  acting on your behalf too.
+- **A human answers for every PR.** An agent that opens PRs by itself needs a person who reviews
+  its work before marking the PR ready and who answers its review comments.
+- **Keep secrets and private data out of prompts.** Don't give a hosted tool credentials, `.env`
+  files, or family data you don't have the right to share.
+- **Respect the license.** The project is AGPL-3.0. Don't submit generated code you have reason to
+  believe copies code under an incompatible license.
 
 ## Architecture Decision Records
 

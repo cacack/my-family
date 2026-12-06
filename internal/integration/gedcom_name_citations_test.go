@@ -62,7 +62,7 @@ func TestGedcomRoundTrip_NameSourcesAndNotes(t *testing.T) {
 					notes = append(notes, n.Surname+": "+n.Notes)
 				}
 				slices.Sort(notes)
-				if wantNotes := []string{"de Vermandois: Spelling varies.", "of Vermandois: @N1@\n\nUsed in the charter."}; !slices.Equal(notes, wantNotes) {
+				if wantNotes := []string{"de Vermandois: Spelling varies.", "of Vermandois: @N1@" + domain.NoteSeparator + "Used in the charter."}; !slices.Equal(notes, wantNotes) {
 					t.Errorf("%s: name notes = %q, want %q", stage, notes, wantNotes)
 				}
 			}

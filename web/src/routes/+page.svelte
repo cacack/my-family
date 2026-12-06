@@ -128,6 +128,7 @@
 					{#if homePerson.person}
 						<PersonCard person={homePerson.person} href="/persons/{homePerson.person.id}" variant="compact" />
 						<div class="you-actions">
+							<Button variant="outline" size="sm" href="/tree">Your tree</Button>
 							<Button variant="outline" size="sm" href="/pedigree">Your pedigree</Button>
 							<Button variant="outline" size="sm" href="/descendancy">Your descendants</Button>
 							<Button variant="ghost" size="sm" onclick={clearYou} disabled={clearing}>Not me</Button>

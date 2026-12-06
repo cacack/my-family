@@ -462,6 +462,11 @@ func TestExport_SourcePublishDate(t *testing.T) {
 		{"date only", "", "ABT 1901", "1 PUBL ABT 1901\n"},
 		{"publisher only", "County Archive", "", "1 PUBL County Archive\n"},
 		{"publisher already ends with date", "London, 1900", "1900", "1 PUBL London, 1900\n"},
+		{"date inside the publisher's last part", "Suite 1901", "1901", "1 PUBL Suite 1901, 1901\n"},
+		{"publisher ends with date in another case", "London, abt 1900", "ABT 1900", "1 PUBL London, abt 1900\n"},
+		{"publisher ends with date after a colon", "Provo: 1901", "1901", "1 PUBL Provo: 1901\n"},
+		{"publisher ends with date after a bare comma", "London,1900", "1900", "1 PUBL London,1900\n"},
+		{"publisher is the date", "1901", "1901", "1 PUBL 1901\n"},
 		{"neither", "", "", ""},
 	}
 	for _, tt := range tests {
@@ -3491,13 +3496,9 @@ func TestExport_PlainNoteStaysNote(t *testing.T) {
 
 func TestSharedNote_RoundTrip(t *testing.T) {
 	// A shared note with metadata and a translation must survive
-	// export → re-import unchanged, including multi-line primary text: the
-	// exporter emits CONT continuation lines and gedcom-go's decoder folds
-	// them back into SharedNote.Text (gedcom-go >= v2.2.2, issue #598).
-	//
-	// The translation text stays single-line: gedcom-go folds CONT into the
-	// primary text but not yet under a TRAN sub-value, so a multi-line
-	// translation would truncate on import (upstream cacack/gedcom-go#339).
+	// export → re-import unchanged, including multi-line primary and
+	// translation text: the exporter emits CONT continuation lines and
+	// gedcom-go's decoder folds them back in (#598, #1711).
 	readStore := memory.NewReadModelStore()
 	ctx := context.Background()
 
@@ -3507,7 +3508,7 @@ func TestSharedNote_RoundTrip(t *testing.T) {
 		MIME:     "text/html",
 		Language: "en",
 		Translations: []domain.NoteTranslation{
-			{Text: "Nota de texto enriquecido.", MIME: "text/plain", Language: "es"},
+			{Text: "Nota de texto enriquecido.\nSegunda línea.", MIME: "text/plain", Language: "es"},
 		},
 	}
 	if err := readStore.SaveNote(ctx, domain.MainBranchID, original); err != nil {
@@ -3546,6 +3547,41 @@ func TestSharedNote_RoundTrip(t *testing.T) {
 	want := original.Translations[0]
 	if got.Text != want.Text || got.MIME != want.MIME || got.Language != want.Language {
 		t.Errorf("Translation = %+v, want %+v", got, want)
+	}
+}
+
+func TestSharedNote_MultiLineTranslationImportExportImport(t *testing.T) {
+	// A GEDCOM 7.0 shared note whose TRAN text spans a CONT line keeps the
+	// whole translation through import → export → import (#1711).
+	const data = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @N1@ SNOTE Primary text
+1 LANG en
+1 TRAN Primera línea
+2 CONT Segunda línea
+2 LANG es
+0 @I1@ INDI
+1 NAME Ada /Lovelace/
+1 SNOTE @N1@
+0 TRLR
+`
+	const want = "Primera línea\nSegunda línea"
+
+	out := importAndExport(t, data)
+	if !strings.Contains(out, "CONT Segunda línea") {
+		t.Fatalf("export lacks the translation's CONT line:\n%s", out)
+	}
+
+	_, _, _, _, _, _, _, _, notes, _, _, _, _, err := gedcom.NewImporter().Import(context.Background(), strings.NewReader(out))
+	if err != nil {
+		t.Fatalf("re-import: %v\n%s", err, out)
+	}
+	if len(notes) != 1 || len(notes[0].Translations) != 1 {
+		t.Fatalf("notes = %+v, want one note with one translation\n%s", notes, out)
+	}
+	if got := notes[0].Translations[0]; got.Text != want || got.Language != "es" {
+		t.Errorf("translation = %+v, want Text %q, Language %q", got, want, "es")
 	}
 }
 

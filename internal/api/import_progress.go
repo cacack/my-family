@@ -30,6 +30,7 @@ type importStreamResult struct {
 	PersonsImported  int             `json:"persons_imported"`
 	FamiliesImported int             `json:"families_imported"`
 	MediaImported    int             `json:"media_imported"`
+	NotKept          []ImportNotKept `json:"not_kept"`
 	Warnings         []importMessage `json:"warnings,omitempty"`
 	Errors           []importMessage `json:"errors,omitempty"`
 }
@@ -123,6 +124,7 @@ func (s *Server) importGedcomStream(c echo.Context) error {
 		PersonsImported:  result.PersonsImported,
 		FamiliesImported: result.FamiliesImported,
 		MediaImported:    result.MediaImported,
+		NotKept:          importNotKept(result.NotKept),
 	}
 	for _, w := range result.Warnings {
 		payload.Warnings = append(payload.Warnings, importMessage{Message: w})

@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Mock of milestone 41 "Recoverable Merges" (https://github.com/cacack/my-family/milestone/41). Sample data only. Open this file in a browser. -->
+<title>Recoverable Merges Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: mock-control strip (role), then tabs for the merged branch page (revert), a person's restore points, and a deleted record's page (restore). */
+:root {
+  --bg: oklch(0.985 0.003 250); --card: oklch(1 0 0); --fg: oklch(0.18 0.01 250); --muted: oklch(0.52 0.012 250);
+  --line: oklch(0.91 0.006 250); --soft: oklch(0.965 0.006 250); --primary: oklch(0.24 0.02 250); --primary-fg: oklch(0.985 0 0);
+  --accent: oklch(0.55 0.14 245); --accent-soft: oklch(0.95 0.03 245); --ok: oklch(0.55 0.13 150); --ok-soft: oklch(0.95 0.04 150);
+  --warn: oklch(0.6 0.15 60); --warn-soft: oklch(0.96 0.045 80); --danger: oklch(0.55 0.19 25); --danger-soft: oklch(0.96 0.03 25);
+  --tag: oklch(0.5 0.16 300); --tag-soft: oklch(0.95 0.035 300); --mock: oklch(0.3 0.03 250); --mock-fg: oklch(0.95 0.01 250);
+  --font: "Inter", system-ui, -apple-system, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --ok: oklch(0.75 0.13 150); --ok-soft: oklch(0.3 0.05 150);
+  --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75); --danger: oklch(0.7 0.17 25); --danger-soft: oklch(0.3 0.05 25);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --ok: oklch(0.75 0.13 150); --ok-soft: oklch(0.3 0.05 150);
+  --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75); --danger: oklch(0.7 0.17 25); --danger-soft: oklch(0.3 0.05 25);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5 }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 0 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+button, input, select { font: inherit; color: inherit }
+button { cursor: pointer }
+a { color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.mockbar { background: var(--mock); color: var(--mock-fg) }
+.mockbar .inner { max-width: 1080px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center }
+.mockbar strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .8 }
+.mockbar .lbl { font-size: 12px; opacity: .75 }
+.mockbar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px }
+.seg { display: inline-flex; border: 1px solid color-mix(in oklch, var(--mock-fg) 30%, transparent); border-radius: 6px; overflow: hidden }
+.seg button { background: transparent; border: 0; padding: 4px 10px; font-size: 13px; color: var(--mock-fg) }
+.seg button[aria-pressed="true"] { background: var(--mock-fg); color: var(--mock) }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin: 18px 0 16px; flex-wrap: wrap }
+.tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 8px 12px; font-weight: 500; color: var(--muted) }
+.tabs button[aria-selected="true"] { color: var(--fg); border-color: var(--fg) }
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 12px; font-size: 13px; font-weight: 500 }
+.btn:hover { background: var(--soft) }
+.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary) }
+.btn.danger { background: var(--danger); color: oklch(0.99 0 0); border-color: var(--danger) }
+.btn.warn { color: var(--warn); border-color: color-mix(in oklch, var(--warn) 45%, var(--line)) }
+.btn:disabled { opacity: .45; cursor: default }
+.tag { font-family: var(--mono); font-size: 11px; color: var(--tag); background: var(--tag-soft); border-radius: 4px; padding: 1px 6px; white-space: nowrap; font-weight: 500; letter-spacing: 0; text-transform: none }
+body:not(.show-tags) .tag { display: none }
+.hint { font-size: 12px; color: var(--muted) }
+h1 { font-size: 24px; line-height: 1.2; margin: 0; text-wrap: balance }
+.sub { color: var(--muted); margin-top: 4px }
+.urlbar { font-family: var(--mono); font-size: 12px; color: var(--muted); background: var(--soft); border-radius: 6px; padding: 4px 10px; margin-bottom: 14px; overflow-x: auto; white-space: nowrap }
+.phead { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-end; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0 }
+.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0 0 10px; font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start }
+@media (max-width: 760px) { .grid { grid-template-columns: 1fr } }
+dl.fields { display: grid; grid-template-columns: 110px 1fr; gap: 6px 12px; margin: 0 }
+dl.fields dt { color: var(--muted) }
+dl.fields dd { margin: 0 }
+.banner { border-radius: 8px; padding: 10px 14px; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-bottom: 16px }
+.banner.ok { background: var(--ok-soft); color: var(--ok) }
+.banner.warn { background: var(--warn-soft); color: var(--warn) }
+.banner.del { background: var(--danger-soft); color: var(--danger) }
+.counts { display: flex; gap: 10px; flex-wrap: wrap }
+.count { flex: 1; min-width: 90px; background: var(--soft); border-radius: 8px; padding: 8px 10px }
+.count b { display: block; font-size: 22px; font-variant-numeric: tabular-nums }
+.chg { list-style: none; margin: 0; padding: 0; display: grid }
+.chg li { padding: 7px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 74px 1fr; gap: 10px; align-items: baseline }
+.chg li:first-child { border-top: 0 }
+.kind { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; border-radius: 4px; padding: 0 6px; text-align: center }
+.kind.created { background: var(--ok-soft); color: var(--ok) }
+.kind.edited { background: var(--accent-soft); color: var(--accent) }
+.kind.deleted { background: var(--danger-soft); color: var(--danger) }
+.kind.reverted { background: var(--soft); color: var(--muted) }
+.chg .was { color: var(--muted); font-size: 13px }
+.chg s { color: var(--muted) }
+.rp { list-style: none; margin: 0; padding: 0; display: grid }
+.rp li { display: grid; grid-template-columns: 44px 1fr auto; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); align-items: center }
+.rp li:first-child { border-top: 0 }
+.rp .v { font-family: var(--mono); font-size: 12px; color: var(--muted) }
+.rp .what b { font-weight: 500 }
+.rp .what small { display: block; color: var(--muted); font-size: 12px }
+.rp li.cur { background: var(--soft); border-radius: 6px }
+.rp li.gone .what b { color: var(--danger) }
+.rp li.unk .what b { color: var(--muted); font-style: italic }
+
+.scrim { position: fixed; inset: 0; background: oklch(0 0 0 / .45); display: grid; place-items: center; z-index: 50; padding: 16px; overflow: auto }
+.dialog { background: var(--card); border-radius: 10px; padding: 20px; max-width: 620px; width: 100%; border: 1px solid var(--line) }
+.dialog h2 { margin: 0 0 6px; font-size: 17px }
+.dialog p { margin: 0 0 12px; color: var(--muted) }
+.dialog .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 14px }
+.conf { display: grid; gap: 10px }
+.conf fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 0 }
+.conf legend { font-weight: 600; padding: 0 4px }
+.conf label { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0 }
+.conf label small { display: block; color: var(--muted); font-size: 12px }
+.conf .val { font-family: var(--mono); font-size: 12px; background: var(--soft); border-radius: 4px; padding: 0 5px }
+.note { border-radius: 6px; padding: 8px 10px; font-size: 13px; margin-top: 10px }
+.note.err { background: var(--danger-soft); color: var(--danger) }
+details.qs { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 24px }
+details.qs summary { font-weight: 600; cursor: pointer }
+details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; max-width: 75ch }
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--primary); color: var(--primary-fg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
+</style>
+</head>
+<body>
+
+<div class="mockbar" role="region" aria-label="Mock controls">
+  <div class="inner">
+    <strong>Mock · Milestone 41 “Recoverable Merges”</strong>
+    <span class="lbl">Signed in as</span>
+    <div class="seg" id="seg-role">
+      <button type="button" data-v="viewer" aria-pressed="false">Viewer</button>
+      <button type="button" data-v="editor" aria-pressed="false">Editor</button>
+      <button type="button" data-v="owner" aria-pressed="true">Owner</button>
+    </div>
+    <label><input type="checkbox" id="conflicts" checked> Mainline changed since the merge</label>
+    <label><input type="checkbox" id="tags" checked> Show issue numbers</label>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="tabs" role="tablist" id="tabs">
+    <button role="tab" data-tab="branch" aria-selected="true">Merged branch</button>
+    <button role="tab" data-tab="restore" aria-selected="false">Person › Restore points</button>
+    <button role="tab" data-tab="deleted" aria-selected="false">Deleted person</button>
+  </div>
+  <div id="view"></div>
+
+  <details class="qs" open>
+    <summary>Things to react to</summary>
+    <ol>
+      <li><b>Try the revert.</b> On the merged branch, press “Revert merge”. With “Mainline changed since the merge” ticked, you are asked about the two records edited after the merge, one choice each. Untick it to see the plain path.</li>
+      <li><b>All or nothing.</b> A revert undoes the whole merge. There is no “revert just these three records”; for that you would roll back each record. Is whole-merge enough?</li>
+      <li><b>Finding a deleted record.</b> Restore works from a deleted record’s own page, but no issue in this milestone adds a list of deleted records. You get there from the change history or the merge’s change list. Do you want a “Recently deleted” page?</li>
+      <li><b>Who can do what.</b> Here an editor can revert a merge, but only the owner can roll a record back (as today). #1612 may settle on one rule for both. Which feels right?</li>
+      <li><b>A name-less rollback (#1723).</b> Rolling Patrick back to version 1 would leave him with no name. The mock refuses it. The other choice is to allow it, since it is what the record really looked like then.</li>
+    </ol>
+    <p class="hint">Not drawn because nothing changes on screen: #1771 (a rolled-back photo keeps its file and file details).</p>
+  </details>
+</div>
+<div id="modal"></div>
+
+<script>
+(() => {
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const tag = (...n) => n.map(x => `<span class="tag">#${x}</span>`).join(' ');
+  const RANK = { viewer: 1, editor: 2, owner: 3 };
+  const state = { role: 'owner', tab: 'branch', reverted: null, conflicts: true, personVersion: 9, deleted: { gone: true }, restoreErr: '' };
+  const at = r => RANK[state.role] >= RANK[r];
+  const CHANGES = [
+    ['created', 'Person', 'Honora Flynn', 'born about 1815, Galway'],
+    ['created', 'Family', 'John Flynn & Honora Flynn', 'married about 1836'],
+    ['created', 'Source', 'Galway Catholic parish registers', ''],
+    ['edited', 'Person', 'John Flynn', 'mother: (none) → Honora Flynn', true],
+    ['edited', 'Person', 'Mary Ann Flynn', 'birth place: Ireland → Galway, Ireland', true],
+    ['edited', 'Person', 'John Flynn', 'birth year: 1812 → about 1810'],
+    ['edited', 'Citation', 'Census 1850, Boston', 'page: 112 → 114'],
+    ['edited', 'Person', 'Bridget Flynn', 'death date: 1871 → 14 Feb 1871'],
+    ['deleted', 'Person', 'Brigid Flinn', 'duplicate of Bridget Flynn']
+  ];
+  const n = k => CHANGES.filter(c => c[0] === k).length;
+  const fmtNow = () => new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); }
+  const modal = h => { document.getElementById('modal').innerHTML = h; const f = document.querySelector('#modal button, #modal input'); f && f.focus(); };
+  const closeModal = () => { document.getElementById('modal').innerHTML = ''; };
+
+  // ---------- merged branch (#1614, #842) ----------
+  function branchView() {
+    const r = state.reverted;
+    const list = CHANGES.map(([k, t, name, d]) => `<li><span class="kind ${r ? 'reverted' : k}">${r ? 'undone' : k}</span><div><b>${esc(t)}:</b> ${esc(name)} ${d ? `<span class="was">· ${esc(d)}</span>` : ''}</div></li>`).join('');
+    const action = !r && at('editor') ? `<button class="btn warn" data-act="revert">Revert merge</button>` : '';
+    return `<div class="urlbar">/branches/flynn-origins</div>
+      <div class="phead"><div><h1>Flynn origins</h1><div class="sub">Research branch · merged into the mainline 18 Nov 2026 by Dana</div></div><div>${action} ${tag(1614)}</div></div>
+      ${r ? `<div class="banner ok" role="status"><span><b>Merge reverted</b> ${r.when} by ${r.who}. Every record is back to how it was before the merge${r.kept ? `, except ${r.kept} you chose to keep` : ''}. History keeps both the merge and the revert.</span></div>` : ''}
+      <div class="grid">
+        <section class="card"><h2>Merge record</h2><dl class="fields"><dt>Merged</dt><dd>18 Nov 2026, 21:14</dd><dt>Merged by</dt><dd>Dana</dd><dt>Status</dt><dd>${r ? `<b>Reverted</b> ${r.when} by ${r.who} ${tag(842)}` : 'Merged'}</dd></dl>
+          <div class="counts" style="margin-top:12px"><div class="count"><b>${n('created')}</b>created</div><div class="count"><b>${n('edited')}</b>edited</div><div class="count"><b>${n('deleted')}</b>deleted</div></div></section>
+        <section class="card"><h2 id="chg">What the merge changed</h2><ul class="chg">${list}</ul></section>
+      </div>
+      ${!at('editor') ? '<p class="hint">Viewers see the merge record but no revert action.</p>' : ''}`;
+  }
+  function openRevert() {
+    modal(`<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rv-t">
+      <h2 id="rv-t">Revert the “Flynn origins” merge?</h2>
+      <p>This puts ${CHANGES.length} records back the way they were before the merge on 18 Nov 2026: ${n('created')} created records are deleted, ${n('edited')} edited records get their earlier values, and ${n('deleted')} deleted record comes back. <a href="#chg" data-act="close">See the full list</a>.</p>
+      <p>Nothing is erased. The merge and the revert both stay in the history, and you can roll any single record forward again later.</p>
+      <div class="row"><button class="btn" data-act="close">Cancel</button><button class="btn danger" data-act="do-revert">Revert ${CHANGES.length} records</button></div></div></div>`);
+  }
+  function openConflicts() {
+    modal(`<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="cf-t">
+      <h2 id="cf-t">2 records changed after the merge</h2>
+      <p>Someone edited these on the mainline after the merge. Choose what each should end up as. Everything else reverts as planned.</p>
+      <form class="conf" id="cf-form">
+        <fieldset><legend>John Flynn · mother</legend>
+          <label><input type="radio" name="c1" value="before" checked><span>Before the merge <span class="val">(none)</span><small>Undo the merge’s change</small></span></label>
+          <label><input type="radio" name="c1" value="now"><span>Keep the current value <span class="val">Honora Walsh</span><small>Changed by Morgan on 24 Nov 2026</small></span></label></fieldset>
+        <fieldset><legend>Mary Ann Flynn · birth place</legend>
+          <label><input type="radio" name="c2" value="before"><span>Before the merge <span class="val">Ireland</span></span></label>
+          <label><input type="radio" name="c2" value="now" checked><span>Keep the current value <span class="val">Galway, County Galway, Ireland</span><small>Changed by Dana on 27 Nov 2026</small></span></label></fieldset>
+        <div class="row"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn danger">Revert with these choices</button></div></form></div></div>`);
+    document.getElementById('cf-form').onsubmit = e => { e.preventDefault(); const fd = new FormData(e.target); const kept = [...fd.values()].filter(v => v === 'now').length; finishRevert(kept); };
+  }
+  function finishRevert(kept) { closeModal(); state.reverted = { when: fmtNow(), who: state.role === 'owner' ? 'Morgan' : 'Dana', kept: kept ? `${kept} value${kept > 1 ? 's' : ''}` : '' }; toast('Merge reverted'); render(); }
+
+  // ---------- restore points (#1487, #1613, #1723) ----------
+  const POINTS = [
+    [9, 'Changed the death place', 'Lowell → Lowell, Middlesex, Massachusetts', 'Morgan · 28 Nov 2026'],
+    [8, 'Merged with Patrick Doyle (born 1838)', 'the duplicate record from the 1999 GEDCOM', 'Dana · 20 Nov 2026', 'merged'],
+    [7, 'Marked a brick wall on parents', 'Who were Michael’s parents?', 'Morgan · 12 Oct 2026'],
+    [6, 'Added the name “Pádraig Ó Dubhghaill”', 'Irish form, from the baptism', 'Morgan · 3 Oct 2026'],
+    [5, 'Changed the birth date', '1838 → about 1838', 'Morgan · 1 Oct 2026'],
+    [4, 'Added a residence', 'Lowell, 1870', 'Import · 14 Mar 2025'],
+    [1, 'Created with no name', 'from a census index line', 'Import · 14 Mar 2025']
+  ];
+  function restoreView() {
+    const owner = at('owner');
+    const rows = POINTS.map(([v, what, detail, who, kind]) => `<li class="${v === state.personVersion ? 'cur' : ''}"><span class="v">v${v}</span><span class="what"><b>${esc(what)}</b> ${kind === 'merged' ? `<span class="kind edited" style="font-size:10px">merge</span>` : ''}<small>${esc(detail)} · ${esc(who)}</small></span>
+      ${v === state.personVersion ? '<span class="hint">current</span>' : owner ? `<button class="btn" data-rb="${v}">Roll back to here</button>` : '<span></span>'}</li>`).join('');
+    return `<div class="urlbar">/persons/7f3c2a10…#history</div>
+      <div class="phead"><div><h1>Patrick Joseph Doyle</h1><div class="sub">History › Restore points</div></div></div>
+      <section class="card"><h2>Restore points ${tag(1487)}</h2>
+        <p class="hint" style="margin-top:0">Each point says what changed. Before, the merge (v8), the name (v6) and the brick wall (v7) all read “unknown change”.</p>
+        <ul class="rp">${rows}</ul>${state.restoreErr ? `<div class="note err" role="alert">${state.restoreErr}</div>` : ''}
+        ${owner ? '' : '<p class="hint">Only the owner can roll a record back.</p>'}</section>`;
+  }
+  function rollback(v) {
+    state.restoreErr = '';
+    if (v === 1) { state.restoreErr = `Can’t roll back to v1: Patrick would have no name. Add a name first, or choose a later version. ${tag(1723)}`; render(); return; }
+    const p = POINTS.find(x => x[0] === v);
+    modal(`<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rb-t"><h2 id="rb-t">Roll Patrick back to v${v}?</h2>
+      <p>His record goes back to how it was after “${esc(p[1])}”. ${v < 8 ? 'That is before the merge, so the merged-in details go too. The other record stays deleted; restore it from its own page if you want it back.' : ''} This adds a new version; nothing is erased.</p>
+      <div class="row"><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="do-rb" data-v="${v}">Roll back</button></div></div></div>`);
+  }
+
+  // ---------- deleted record (#1613) ----------
+  function deletedView() {
+    const d = state.deleted;
+    if (!d.gone) return `<div class="urlbar">/persons/brigid-flinn</div><div class="banner ok" role="status"><span><b>Restored.</b> Brigid Flinn is back with her names, events and citations as they were at v3.</span></div>
+      <div class="phead"><div><h1>Brigid Flinn</h1><div class="sub">Female · about 1843–1871</div></div></div><p class="hint">Her change history now ends with “Restored from v3 by ${state.role === 'owner' ? 'Morgan' : 'Dana'}”.</p>`;
+    const owner = at('owner');
+    return `<div class="urlbar">/persons/brigid-flinn</div>
+      <div class="banner del" role="status"><span><b>This person was deleted</b> on 18 Nov 2026 by the “Flynn origins” merge (marked a duplicate of Bridget Flynn).</span></div>
+      <div class="phead"><div><h1 style="color:var(--muted)">Brigid Flinn</h1><div class="sub">Female · about 1843–1871 · as of v3, before the delete</div></div></div>
+      <div class="grid"><section class="card"><h2>Restore ${tag(1613)}</h2>
+        <ul class="rp">
+          <li class="gone"><span class="v">v4</span><span class="what"><b>Deleted</b><small>by the merge · 18 Nov 2026</small></span><span class="hint">current</span></li>
+          <li><span class="v">v3</span><span class="what"><b>Added a citation</b><small>Lowell death register, 1871</small></span>${owner ? '<button class="btn primary" data-act="restore" data-v="3">Restore to here</button>' : '<span></span>'}</li>
+          <li><span class="v">v2</span><span class="what"><b>Changed the death date</b><small>1870 → 1871</small></span>${owner ? '<button class="btn" data-act="restore" data-v="2">Restore to here</button>' : '<span></span>'}</li>
+          <li><span class="v">v1</span><span class="what"><b>Created</b><small>GEDCOM import · 14 Mar 2025</small></span>${owner ? '<button class="btn" data-act="restore" data-v="1">Restore to here</button>' : '<span></span>'}</li>
+        </ul>${state.restoreErr ? `<div class="note err" role="alert">${state.restoreErr}</div>` : ''}
+        ${owner ? '' : '<p class="hint">Only the owner can restore a deleted record.</p>'}</section>
+        <section class="card"><h2>What comes back</h2><p style="margin:0">Her names, life events, attributes and citations, exactly as they were at the version you pick. Links to her family come back too.</p>
+          <p class="hint">Try v1: it points at a source that was itself deleted, so the restore is refused and says which one.</p></section></div>`;
+  }
+
+  function render() {
+    document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === state.tab));
+    document.getElementById('view').innerHTML = { branch: branchView, restore: restoreView, deleted: deletedView }[state.tab]();
+  }
+  document.addEventListener('click', ev => {
+    const t = ev.target.closest('button, a[data-act]'); if (!t) return;
+    const seg = t.closest('.seg');
+    if (seg) { [...seg.children].forEach(b => b.setAttribute('aria-pressed', b === t)); state.role = t.dataset.v; state.restoreErr = ''; render(); return; }
+    if (t.dataset.tab) { state.tab = t.dataset.tab; state.restoreErr = ''; render(); return; }
+    if (t.dataset.rb) { rollback(+t.dataset.rb); return; }
+    const a = t.dataset.act;
+    if (a === 'close') { closeModal(); if (t.tagName === 'A') { ev.preventDefault(); document.getElementById('chg').scrollIntoView({ block: 'start' }); } }
+    else if (a === 'revert') openRevert();
+    else if (a === 'do-revert') { if (state.conflicts) openConflicts(); else finishRevert(0); }
+    else if (a === 'do-rb') { state.personVersion = 10; POINTS.unshift([10, `Rolled back to v${t.dataset.v}`, 'restores the fields from that version', `${state.role === 'owner' ? 'Morgan' : 'Dana'} · just now`]); closeModal(); toast('Rolled back'); render(); }
+    else if (a === 'restore') {
+      if (t.dataset.v === '1') { state.restoreErr = 'Can’t restore v1: its birth citation points at the source “Galway parish index”, which is deleted. Restore that source first.'; render(); return; }
+      state.deleted.gone = false; state.restoreErr = ''; toast('Brigid Flinn restored'); render(); }
+  });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') closeModal(); });
+  document.addEventListener('change', ev => {
+    if (ev.target.id === 'conflicts') state.conflicts = ev.target.checked;
+    if (ev.target.id === 'tags') document.body.classList.toggle('show-tags', ev.target.checked);
+  });
+  document.body.classList.add('show-tags');
+  render();
+})();
+</script>
+</body>
+</html>

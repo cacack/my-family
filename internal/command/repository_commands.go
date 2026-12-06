@@ -115,7 +115,7 @@ func (h *Handler) UpdateRepository(ctx context.Context, input UpdateRepositoryIn
 		changes["name"] = *input.Name
 	}
 	recordAddressChange(changes, input.Address, current.Address)
-	if notes, ok := input.Notes.Change(); ok && notes != current.Notes {
+	if notes, ok := keepSeparateNotes(input.Notes, current.Notes).Change(); ok && notes != current.Notes {
 		changes["notes"] = notes
 	}
 	if xref, ok := input.GedcomXref.Change(); ok && xref != current.GedcomXref {

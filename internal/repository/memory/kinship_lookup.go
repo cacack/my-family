@@ -79,3 +79,71 @@ func (s *ReadModelStore) GetFamilyChildrenByFamilyIDs(ctx context.Context, branc
 	slices.SortStableFunc(results, repository.CompareFamilyChildren)
 	return results, nil
 }
+
+// GetChildFamiliesByPersonIDs retrieves the primary child family visible on
+// branchID for each person in personIDs, ordered per person by
+// CompareChildFamilies. Persons with no child family are absent.
+func (s *ReadModelStore) GetChildFamiliesByPersonIDs(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) (map[uuid.UUID]repository.FamilyReadModel, error) {
+	if len(personIDs) == 0 {
+		return nil, nil
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	wanted := make(map[uuid.UUID]bool, len(personIDs))
+	for _, id := range personIDs {
+		wanted[id] = true
+	}
+
+	type candidate struct {
+		family *repository.FamilyReadModel
+		rel    domain.ChildRelationType
+	}
+	best := make(map[uuid.UUID]candidate, len(wanted))
+	for familyID, children := range resolveAllBuckets(s.familyChildren, branchID) {
+		var resolvedFam *repository.FamilyReadModel
+		famChecked := false
+		for _, child := range children {
+			if !wanted[child.PersonID] {
+				continue
+			}
+			if !famChecked {
+				famChecked = true
+				if f, ok := resolveRow(s.families, branchID, familyID); ok {
+					resolvedFam = f
+				}
+			}
+			if resolvedFam == nil {
+				continue
+			}
+			var edge *repository.PedigreeEdge
+			if resolvedEdge, ok := resolveRow(s.pedigreeEdges, branchID, child.PersonID); ok {
+				edge = resolvedEdge
+			}
+			cur, hasCur := best[child.PersonID]
+			if !hasCur || repository.CompareChildFamilies(resolvedFam, child.RelationshipType, cur.family, cur.rel, edge) < 0 {
+				best[child.PersonID] = candidate{family: resolvedFam, rel: child.RelationshipType}
+			}
+		}
+	}
+	if len(best) == 0 {
+		return map[uuid.UUID]repository.FamilyReadModel{}, nil
+	}
+
+	unique := make([]repository.FamilyReadModel, 0, len(best))
+	idxByID := make(map[uuid.UUID]int, len(best))
+	for _, c := range best {
+		if _, exists := idxByID[c.family.ID]; !exists {
+			idxByID[c.family.ID] = len(unique)
+			unique = append(unique, *c.family)
+		}
+	}
+	if err := repository.ResolveFamilyNames(ctx, s.personsByIDsLocked, branchID, unique); err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]repository.FamilyReadModel, len(best))
+	for personID, c := range best {
+		out[personID] = unique[idxByID[c.family.ID]]
+	}
+	return out, nil
+}

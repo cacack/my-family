@@ -23,6 +23,8 @@ const noteRenameGedcom = `0 HEAD
 1 BIRT
 2 DATE 1850
 2 NOTE @N1@
+2 SOUR @S1@
+3 NOTE @N1@
 1 DEAT
 2 DATE 1920
 2 NOTE @N1@

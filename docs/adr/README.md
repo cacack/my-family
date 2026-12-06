@@ -36,6 +36,8 @@ See [TEMPLATE.md](./TEMPLATE.md) for the ADR structure.
 - [010-backup-archive-format.md](./010-backup-archive-format.md) - Backups as a zip of the event log plus the tables held nowhere else, verified by a SHA-256 manifest, restored into an empty database on either backend by replay
 - [011-store-schema-migrations.md](./011-store-schema-migrations.md) - Numbered migrations with a version stamp for the tables outside the rebuild (event log, accounts, settings), applied at start-up, refusing a newer database, never ignoring a failure
 - [012-historical-events.md](./012-historical-events.md) - Historical events on timelines from a bundled CC0 Wikidata set, matched by lifetime and the country at the top of each place, read-only until user-entered events follow
+- [013-gedcom-extension-structures.md](./013-gedcom-extension-structures.md) - GEDCOM extension structures the app does not model kept as written on the row they sit under and written back in place on export
+- [014-multi-stream-append.md](./014-multi-stream-append.md) - A command's events appended in one transaction even across streams, through a multi-stream append with the same per-stream optimistic-concurrency check
 
 ## Related
 

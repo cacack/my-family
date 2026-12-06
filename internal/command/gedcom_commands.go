@@ -2,15 +2,22 @@ package command
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"slices"
 
 	"github.com/google/uuid"
 
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
 )
+
+// errFamilyHasNoMembers reports a GEDCOM family with no partner and no child,
+// which is not imported.
+var errFamilyHasNoMembers = errors.New("family has no partners or children")
 
 // ImportGedcomInput contains the data for importing a GEDCOM file.
 type ImportGedcomInput struct {
@@ -42,6 +49,10 @@ type ImportGedcomResult struct {
 	MediaImported         int // media items created: one per owner of an OBJE record
 	Warnings              []string
 	Errors                []string
+
+	// NotKept lists, by tag path, the file's lines the import did not keep:
+	// those an export of what it stored does not write back (#1861).
+	NotKept []gedcom.NotKept
 }
 
 // ImportGedcom imports persons and families from a GEDCOM file.
@@ -68,10 +79,63 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 		return nil, fmt.Errorf("invalid GEDCOM data: %w", err)
 	}
 
+	parsed := parsedGedcom{
+		result: importResult, persons: persons, families: families, sources: sources,
+		citations: citations, repositories: repositories, events: events, attributes: attributes,
+		notes: notes, submitters: submitters, associations: associations,
+		ldsOrdinances: ldsOrdinances, media: media,
+	}
+	result := h.storeGedcom(ctx, input.Filename, input.FileSize, parsed)
+
+	notKept, err := notKeptStructures(ctx, parsed)
+	if err != nil {
+		result.Warnings = append(result.Warnings,
+			fmt.Sprintf("Could not count the structures the import did not keep: %v", err))
+	}
+	result.NotKept = notKept
+
+	return result, nil
+}
+
+// parsedGedcom is what the importer read from a GEDCOM file.
+type parsedGedcom struct {
+	result        *gedcom.ImportResult
+	persons       []gedcom.PersonData
+	families      []gedcom.FamilyData
+	sources       []gedcom.SourceData
+	citations     []gedcom.CitationData
+	repositories  []gedcom.RepositoryData
+	events        []gedcom.EventData
+	attributes    []gedcom.AttributeData
+	notes         []gedcom.NoteData
+	submitters    []gedcom.SubmitterData
+	associations  []gedcom.AssociationData
+	ldsOrdinances []gedcom.LDSOrdinanceData
+	media         []gedcom.MediaData
+}
+
+// notKeptStructures stores parsed again in a scratch store, where it is the
+// only data, and returns what an export of that store lacks of the file
+// (#1861). The scratch store is in memory and is dropped afterwards.
+func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKept, error) {
+	scratch := memory.NewReadModelStore()
+	NewHandler(memory.NewEventStore(), scratch).storeGedcom(ctx, "", 0, parsed)
+	return gedcom.NotKeptStructures(ctx, scratch, parsed.result.Version, parsed.result.TagPathCounts)
+}
+
+// storeGedcom stores what the importer read from a GEDCOM file, record by
+// record, and reports what it stored and what it could not. It runs twice per
+// import (see notKeptStructures), so it must leave parsed unchanged and touch
+// nothing outside h's stores.
+func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int64, parsed parsedGedcom) *ImportGedcomResult {
+	importResult, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, media := parsed.result, parsed.persons, parsed.families, parsed.sources, parsed.citations, parsed.repositories, parsed.events, parsed.attributes, parsed.notes, parsed.submitters, parsed.associations, parsed.ldsOrdinances, parsed.media
+
 	result := &ImportGedcomResult{
 		ImportID: uuid.New(),
-		Warnings: importResult.Warnings,
-		Errors:   importResult.Errors,
+		// Cloned so that the two runs per import do not append into
+		// one shared backing array.
+		Warnings: slices.Clone(importResult.Warnings),
+		Errors:   slices.Clone(importResult.Errors),
 	}
 
 	// notImported holds the sources, persons and families whose import
@@ -113,27 +177,47 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 		result.PersonsImported++
 	}
 
-	// Import families (after persons so we can link them)
+	// Import families (after persons so we can link them). A person can be a
+	// child of several families (birth, adoptive, foster), and each link is
+	// kept (#1848); one that cannot be is warned about by person and family.
+	personXrefs := make(map[uuid.UUID]string, len(persons))
+	for _, p := range persons {
+		personXrefs[p.ID] = p.GedcomXref
+	}
 	for _, f := range families {
-		err := h.importFamily(ctx, f)
-		if err != nil {
-			result.Errors = append(result.Errors,
-				fmt.Sprintf("Failed to import family %s: %v", f.GedcomXref, err))
+		familyErr := h.importFamily(ctx, f)
+		if errors.Is(familyErr, errFamilyHasNoMembers) {
+			result.Warnings = append(result.Warnings,
+				fmt.Sprintf("Family %s has no partners or children; not imported", f.GedcomXref))
 			notImported[f.ID] = true
 			continue
 		}
-		result.FamiliesImported++
+		if familyErr != nil {
+			result.Errors = append(result.Errors,
+				fmt.Sprintf("Failed to import family %s: %v", f.GedcomXref, familyErr))
+			notImported[f.ID] = true
+		} else {
+			result.FamiliesImported++
+		}
 
-		// Link children to family
+		// Link children to family. When the family itself failed, no child
+		// can be linked to it, and each link is still warned about by name.
 		for i, childID := range f.ChildIDs {
-			relType := domain.ChildBiological
-			if i < len(f.ChildRelTypes) {
-				relType = f.ChildRelTypes[i]
+			linkErr := familyErr
+			if familyErr == nil {
+				relType := domain.ChildBiological
+				if i < len(f.ChildRelTypes) {
+					relType = f.ChildRelTypes[i]
+				}
+				var extensions []domain.GedcomExtension
+				if i < len(f.ChildExtensions) {
+					extensions = f.ChildExtensions[i]
+				}
+				linkErr = h.linkChildToFamily(ctx, f.ID, childID, relType, extensions)
 			}
-			err := h.linkChildToFamily(ctx, f.ID, childID, relType)
-			if err != nil {
+			if linkErr != nil {
 				result.Warnings = append(result.Warnings,
-					fmt.Sprintf("Failed to link child to family %s: %v", f.GedcomXref, err))
+					fmt.Sprintf("Child %s not linked to family %s: %v", personXrefs[childID], f.GedcomXref, linkErr))
 			}
 		}
 	}
@@ -279,18 +363,26 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 
 	// Record the import event
 	importEvent := domain.NewGedcomImported(
-		input.Filename,
-		input.FileSize,
+		filename,
+		fileSize,
 		result.PersonsImported,
 		result.FamiliesImported,
 		result.Warnings,
 		result.Errors,
 	)
+	importEvent.SchemaTags = importResult.SchemaMappings
 
-	// Store import event (using a special "import" stream)
-	_ = h.eventStore.Append(ctx, importEvent.ImportID, "import", []domain.Event{importEvent}, -1, repository.MainScope)
+	// Store import event (using a special "import" stream) and project the
+	// tag URIs its SCHMA declared, which a 7.0 export declares again (#1852).
+	// A failure here leaves the records imported but the run unrecorded; it is
+	// reported like any failed record rather than dropped.
+	if err := h.eventStore.Append(ctx, importEvent.ImportID, "import", []domain.Event{importEvent}, -1, repository.MainScope); err != nil {
+		result.Errors = append(result.Errors, fmt.Sprintf("Failed to record the import: %v", err))
+	} else {
+		_ = h.project(ctx, importEvent, 1, domain.MainBranchID)
+	}
 
-	return result, nil
+	return result
 }
 
 // storedGedcomXrefs returns the stored xrefs of the tree's sources,
@@ -365,6 +457,8 @@ func (h *Handler) importPerson(ctx context.Context, p gedcom.PersonData) error {
 	event.BirthPlaceLat, event.BirthPlaceLong = p.BirthPlaceLat, p.BirthPlaceLong
 	event.DeathPlaceLat, event.DeathPlaceLong = p.DeathPlaceLat, p.DeathPlaceLong
 	event.ExternalIDs = p.ExternalIDs
+	event.ReferenceNumbers, event.UIDs = p.ReferenceNumbers, p.UIDs
+	event.GedcomExtensions = p.GedcomExtensions
 	event.BirthNotes, event.DeathNotes = p.BirthNotes, p.DeathNotes
 	event.BirthTypeDetail, event.DeathTypeDetail = p.BirthTypeDetail, p.DeathTypeDetail
 	event.Restriction = domain.Restriction(p.Restriction)
@@ -396,6 +490,7 @@ func (h *Handler) importPerson(ctx context.Context, p gedcom.PersonData) error {
 		personName.Nickname = nameData.Nickname
 		personName.NameType = nameData.NameType
 		personName.IsPrimary = nameData.IsPrimary
+		personName.GedcomValue = nameData.GedcomValue
 
 		nameEvent := domain.NewNameAdded(personName)
 
@@ -433,10 +528,11 @@ func (h *Handler) importFamily(ctx context.Context, f gedcom.FamilyData) error {
 	}
 	family.MarriagePlace = f.MarriagePlace
 
-	// Validate - allow families without partners (will be linked later or single-parent)
-	if family.Partner1ID == nil && family.Partner2ID == nil {
-		// Skip families with no partners
-		return nil
+	// A family that holds only children is kept: it is where they were
+	// recorded as children, as of an adoptive or foster home whose parents
+	// the file leaves out (#1848). One with no members at all is not.
+	if family.Partner1ID == nil && family.Partner2ID == nil && len(f.ChildIDs) == 0 {
+		return errFamilyHasNoMembers
 	}
 
 	// Create event. Marriage place coordinates, EXIDs, marriage notes and
@@ -445,6 +541,8 @@ func (h *Handler) importFamily(ctx context.Context, f gedcom.FamilyData) error {
 	event := domain.NewFamilyCreated(family)
 	event.MarriagePlaceLat, event.MarriagePlaceLong = f.MarriagePlaceLat, f.MarriagePlaceLong
 	event.ExternalIDs = f.ExternalIDs
+	event.ReferenceNumbers, event.UIDs = f.ReferenceNumbers, f.UIDs
+	event.GedcomExtensions = f.GedcomExtensions
 	event.MarriageNotes = f.MarriageNotes
 	event.MarriageTypeDetail = f.MarriageTypeDetail
 	event.Notes = f.Notes
@@ -485,6 +583,10 @@ func (h *Handler) importSource(ctx context.Context, s gedcom.SourceData) error {
 		Notes:          s.Notes,
 		GedcomXref:     s.GedcomXref,
 		Version:        1,
+	}
+	if s.PublishDate != "" {
+		pd := domain.ParseGenDate(s.PublishDate)
+		source.PublishDate = &pd
 	}
 
 	// Create event
@@ -579,6 +681,8 @@ func (h *Handler) importCitation(ctx context.Context, c gedcom.CitationData, sou
 		InformantType: informantType,
 		EvidenceType:  evidenceType,
 		QuotedText:    c.QuotedText,
+		EntryDate:     c.EntryDate,
+		Analysis:      c.Notes,
 		GedcomXref:    c.GedcomXref,
 		Version:       1,
 	}
@@ -586,6 +690,7 @@ func (h *Handler) importCitation(ctx context.Context, c gedcom.CitationData, sou
 	// Create event
 	event := domain.NewCitationCreated(citation)
 	event.ExternalIDs = c.ExternalIDs
+	event.GedcomExtensions = c.GedcomExtensions
 	event.Restriction = domain.Restriction(c.Restriction)
 
 	// Append to event store
@@ -598,21 +703,25 @@ func (h *Handler) importCitation(ctx context.Context, c gedcom.CitationData, sou
 	return h.project(ctx, event, 1, domain.MainBranchID)
 }
 
-// linkChildToFamily links a child to a family.
-func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.UUID, relType domain.ChildRelationType) error {
-	// Check if child is already linked
-	existingFamily, err := h.readStore.GetChildFamily(ctx, domain.MainBranchID, childID)
+// linkChildToFamily links a child to a family, with the extensions kept from
+// its CHIL line (#1858). A child already in the family, as from a repeated
+// CHIL, keeps its one link; a child of another family is linked to this one
+// too.
+func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.UUID, relType domain.ChildRelationType, extensions []domain.GedcomExtension) error {
+	children, err := h.readStore.GetFamilyChildren(ctx, domain.MainBranchID, familyID)
 	if err != nil {
-		return fmt.Errorf("getting child family: %w", err)
+		return fmt.Errorf("getting family children: %w", err)
 	}
-	if existingFamily != nil {
-		// Child already in a family, skip
-		return nil
+	for _, c := range children {
+		if c.PersonID == childID {
+			return nil
+		}
 	}
 
 	// Create family child
 	fc := domain.NewFamilyChild(familyID, childID, relType)
 	event := domain.NewChildLinkedToFamily(fc)
+	event.GedcomExtensions = extensions
 
 	// Get current family version
 	family, err := h.readStore.GetFamily(ctx, domain.MainBranchID, familyID)
@@ -620,7 +729,7 @@ func (h *Handler) linkChildToFamily(ctx context.Context, familyID, childID uuid.
 		return fmt.Errorf("getting family: %w", err)
 	}
 	if family == nil {
-		return nil // Family doesn't exist, skip
+		return ErrFamilyNotFound
 	}
 
 	// Append to event store
@@ -657,12 +766,15 @@ func (h *Handler) importEvent(ctx context.Context, e gedcom.EventData) error {
 		lifeEvent.SetDate(e.Date)
 	}
 
-	// Create domain event from model; coordinates, notes and TYPE are not
-	// LifeEvent fields (#1225, #1250, #1276).
+	// Create domain event from model; coordinates, notes, TYPE and the
+	// record-detail marker are not LifeEvent fields (#1225, #1250, #1276, #1721),
+	// nor are its kept extensions (#1858).
 	event := domain.NewLifeEventCreatedFromModel(lifeEvent)
 	event.PlaceLat, event.PlaceLong = e.PlaceLat, e.PlaceLong
 	event.Notes = e.Notes
 	event.TypeDetail = e.TypeDetail
+	event.HoldsRecordDetail = e.HoldsRecordDetail
+	event.GedcomExtensions = e.GedcomExtensions
 
 	// Append to event store using owner's stream
 	err := h.eventStore.Append(ctx, e.ID, "event", []domain.Event{event}, -1, repository.MainScope)
@@ -692,12 +804,13 @@ func (h *Handler) importAttribute(ctx context.Context, a gedcom.AttributeData) e
 		attr.SetDate(a.Date)
 	}
 
-	// Create domain event from model; coordinates, notes and TYPE are not
-	// Attribute fields (#1286).
+	// Create domain event from model; coordinates, notes, TYPE and kept
+	// extensions are not Attribute fields (#1286, #1858).
 	event := domain.NewAttributeCreatedFromModel(attr)
 	event.PlaceLat, event.PlaceLong = a.PlaceLat, a.PlaceLong
 	event.Notes = a.Notes
 	event.TypeDetail = a.TypeDetail
+	event.GedcomExtensions = a.GedcomExtensions
 
 	// Append to event store
 	err := h.eventStore.Append(ctx, a.ID, "attribute", []domain.Event{event}, -1, repository.MainScope)
@@ -811,6 +924,10 @@ func (h *Handler) importLDSOrdinance(ctx context.Context, o gedcom.LDSOrdinanceD
 	if o.Status != "" {
 		ordinance.SetStatus(o.Status)
 	}
+	ordinance.ParentFamilyID = o.ParentFamilyID
+	ordinance.StatusDate = o.StatusDate
+	ordinance.StatusTime = o.StatusTime
+	ordinance.PlaceLat, ordinance.PlaceLong = o.PlaceLat, o.PlaceLong
 
 	// Create event
 	event := domain.NewLDSOrdinanceCreated(ordinance)

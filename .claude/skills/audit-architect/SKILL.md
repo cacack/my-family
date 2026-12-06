@@ -22,7 +22,7 @@ Read these files to understand the project's stated architecture:
 - `docs/INTEGRATION-MATRIX.md`
 - `docs/adr/001-event-sourcing-cqrs.md`
 - `docs/adr/002-dual-database-strategy.md`
-- `CLAUDE.md` (architecture overview)
+- `AGENTS.md` (architecture overview)
 
 ### Step 2: Verify Layer Separation
 

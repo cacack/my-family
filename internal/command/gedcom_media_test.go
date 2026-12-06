@@ -320,6 +320,17 @@ func (s failingStreamOnce) Append(ctx context.Context, streamID uuid.UUID, strea
 	return s.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
 }
 
+// AppendStreams fails the whole call when any entry names the stream.
+func (s failingStreamOnce) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+	for _, a := range appends {
+		if s.streamID != nil && *s.streamID == a.StreamID {
+			*s.streamID = uuid.Nil
+			return io.ErrUnexpectedEOF
+		}
+	}
+	return s.EventStore.AppendStreams(ctx, appends)
+}
+
 // groupMedia returns the items of the group of the media of person, family and
 // source in mediaGedcom, failing unless they are one group of three.
 func groupMedia(t *testing.T, ctx context.Context, readStore repository.ReadModelStore) []repository.MediaReadModel {
@@ -367,9 +378,10 @@ func TestUpdateMedia_PrivateMarkCoversTheGroup(t *testing.T) {
 	}
 }
 
-// A group item the update fails to mark is marked when the mark is sent
-// again, though the item it was sent for is unchanged then.
-func TestUpdateMedia_ResentPrivateMarkRepairsTheGroup(t *testing.T) {
+// A failed append to one group item leaves the whole group as it was, the
+// item the mark was sent for included (ADR-014), and the mark can be sent
+// again.
+func TestUpdateMedia_FailedGroupMarkWritesNothing(t *testing.T) {
 	ctx := context.Background()
 	readStore := memory.NewReadModelStore()
 	failing := failingStreamOnce{memory.NewEventStore(), new(uuid.UUID)}
@@ -381,22 +393,74 @@ func TestUpdateMedia_ResentPrivateMarkRepairsTheGroup(t *testing.T) {
 	target := slices.IndexFunc(group, func(m repository.MediaReadModel) bool { return m.EntityType == "person" })
 	other := (target + 1) % len(group)
 	*failing.streamID = group[other].ID
+	before, err := failing.ReadAll(ctx, 0, 10000)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
 
 	public := false
 	if _, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: group[target].ID, Private: &public, Version: group[target].Version}); err == nil {
 		t.Fatal("UpdateMedia succeeded, want the failed append of the other item")
 	}
-	if m, _ := readStore.GetMedia(ctx, domain.MainBranchID, group[other].ID); m == nil || !m.Restriction.IsPrivate() {
-		t.Fatalf("other item = %+v, want it still private after the failure", m)
+	after, _ := failing.ReadAll(ctx, 0, 10000)
+	if len(after) != len(before) {
+		t.Errorf("event log grew from %d to %d events, want no events from the failed update", len(before), len(after))
+	}
+	for _, m := range groupMedia(t, ctx, readStore) {
+		if !m.Restriction.IsPrivate() {
+			t.Errorf("item of %s has restriction %q, want it still private after the failure", m.EntityType, m.Restriction)
+		}
 	}
 
-	updated, _ := readStore.GetMedia(ctx, domain.MainBranchID, group[target].ID)
-	if _, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: updated.ID, Private: &public, Version: updated.Version}); err != nil {
+	if _, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: group[target].ID, Private: &public, Version: group[target].Version}); err != nil {
 		t.Fatalf("resent UpdateMedia: %v", err)
 	}
 	for _, m := range groupMedia(t, ctx, readStore) {
 		if m.Restriction.IsPrivate() {
 			t.Errorf("item of %s has restriction %q, want none private", m.EntityType, m.Restriction)
+		}
+	}
+}
+
+// A group left out of step is repaired when the mark is sent again, though
+// the item it is sent for is unchanged then.
+func TestUpdateMedia_ResentPrivateMarkRepairsTheGroup(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	eventStore := memory.NewEventStore()
+	handler := command.NewHandler(eventStore, readStore)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(mediaGedcom)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	group := groupMedia(t, ctx, readStore)
+
+	// Unmark one item below the command layer, leaving the group out of step.
+	stray := group[0]
+	event := domain.NewMediaUpdated(stray.ID, map[string]any{"restriction": string(stray.Restriction.WithPrivate(false))})
+	if err := eventStore.Append(ctx, stray.ID, "Media", []domain.Event{event}, stray.Version, repository.MainScope); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+	if err := repository.NewProjector(readStore, nil).Project(ctx, event, stray.Version+1, domain.MainBranchID); err != nil {
+		t.Fatalf("Project: %v", err)
+	}
+
+	if m, _ := readStore.GetMedia(ctx, domain.MainBranchID, stray.ID); m == nil || m.Restriction.IsPrivate() {
+		t.Fatalf("stray = %+v, want it unmarked before the resend", m)
+	}
+
+	// The target is still private, so the resend changes only the stray.
+	private := true
+	target := group[1]
+	result, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: target.ID, Private: &private, Version: target.Version})
+	if err != nil {
+		t.Fatalf("resent UpdateMedia: %v", err)
+	}
+	if result.Version != target.Version {
+		t.Errorf("result.Version = %d, want the unchanged item's own version %d", result.Version, target.Version)
+	}
+	for _, m := range groupMedia(t, ctx, readStore) {
+		if !m.Restriction.IsPrivate() {
+			t.Errorf("item of %s has restriction %q, want all private after the resend", m.EntityType, m.Restriction)
 		}
 	}
 }
@@ -1185,4 +1249,36 @@ func TestRollbackMedia_ToImportedVersionRestoresTheCrop(t *testing.T) {
 		t.Fatalf("RollbackMedia: %v", err)
 	}
 	wantCrop(t, "rolled back item", personMedia(t, ctx, readStore, "John"), [4]*int{new(10), new(20), new(100), new(80)})
+}
+
+// A rollback whose group mark fails to append on another item stores nothing,
+// the rolled back item included (ADR-014).
+func TestRollbackMedia_FailedGroupMarkWritesNothing(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	failing := failingStreamOnce{memory.NewEventStore(), new(uuid.UUID)}
+	handler := command.NewHandler(failing, readStore)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(mediaGedcom)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	group := groupMedia(t, ctx, readStore)
+	target := group[0]
+	public := false
+	if _, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: target.ID, Private: &public, Version: target.Version}); err != nil {
+		t.Fatalf("UpdateMedia: %v", err)
+	}
+	*failing.streamID = group[1].ID
+	before, _ := failing.ReadAll(ctx, 0, 10000)
+
+	if _, err := handler.RollbackMedia(ctx, target.ID, 1); err == nil {
+		t.Fatal("RollbackMedia succeeded, want the failed append of the other item")
+	}
+	if after, _ := failing.ReadAll(ctx, 0, 10000); len(after) != len(before) {
+		t.Errorf("event log grew from %d to %d events, want none from the failed rollback", len(before), len(after))
+	}
+	for _, m := range groupMedia(t, ctx, readStore) {
+		if m.Restriction.IsPrivate() {
+			t.Errorf("item of %s has restriction %q, want none private after the failed rollback", m.EntityType, m.Restriction)
+		}
+	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -101,8 +102,9 @@ type CreatePersonResult struct {
 var errNameRequired = fmt.Errorf("%w: given_name or surname is required", ErrInvalidInput)
 
 // hasName reports whether a person or name has a given name or a surname.
+// A part of only whitespace counts as empty, as it does in the web forms.
 func hasName(givenName, surname string) bool {
-	return givenName != "" || surname != ""
+	return strings.TrimSpace(givenName) != "" || strings.TrimSpace(surname) != ""
 }
 
 // checkNameKept enforces the update rule for names: an update may leave both
@@ -203,6 +205,8 @@ type UpdatePersonInput struct {
 	DeathDate      Patch[string]
 	DeathPlace     Patch[string]
 	Notes          Patch[string]
+	BirthNotes     Patch[string] // the NOTEs on the birth; a clear empties them (#1718)
+	DeathNotes     Patch[string] // the NOTEs on the death; a clear empties them (#1718)
 	ResearchStatus Patch[string]
 	LivingOverride Patch[string] // auto (or a clear), living or deceased
 	Private        *bool         // marks or unmarks the person private
@@ -283,7 +287,10 @@ func (h *Handler) UpdatePerson(ctx context.Context, input UpdatePersonInput) (*U
 	if err := recordPersonCoordinates(changes, input, current, testPerson); err != nil {
 		return nil, err
 	}
-	recordChange(changes, "notes", input.Notes, &testPerson.Notes)
+	recordChange(changes, "notes", keepSeparateNotes(input.Notes, current.Notes), &testPerson.Notes)
+	birthNotes, deathNotes := current.BirthNotes, current.DeathNotes
+	recordChange(changes, "birth_notes", input.BirthNotes, &birthNotes)
+	recordChange(changes, "death_notes", input.DeathNotes, &deathNotes)
 	// A clear leaves the status unset (""), recorded as nil: an empty string
 	// in a stored event has always meant "unknown" (ParseResearchStatus).
 	if input.ResearchStatus.Cleared() {

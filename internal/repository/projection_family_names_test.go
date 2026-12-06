@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/google/uuid"
@@ -222,7 +223,7 @@ func TestProjector_FamilyMemberNamesReplay(t *testing.T) {
 				}
 				wantChildren, _ := live.GetFamilyChildren(ctx, domain.MainBranchID, parents.ID)
 				gotChildren, _ := readStore.GetFamilyChildren(ctx, domain.MainBranchID, parents.ID)
-				if len(gotChildren) != 1 || len(wantChildren) != 1 || gotChildren[0] != wantChildren[0] {
+				if len(gotChildren) != 1 || len(wantChildren) != 1 || !reflect.DeepEqual(gotChildren[0], wantChildren[0]) {
 					t.Errorf("rebuilt children = %+v, want %+v", gotChildren, wantChildren)
 				}
 			})

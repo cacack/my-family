@@ -158,7 +158,8 @@ const mergeNotesGedcom = `0 HEAD
 func TestMergePersons_KeepsBothPersonsEventNotes(t *testing.T) {
 	// A merge adds the merged person's birth and death notes to the
 	// survivor's, even when the birth date resolves to the merged person, and
-	// a replay of the log reproduces the result (#1250).
+	// a replay of the log reproduces the result (#1250). Each side's notes
+	// stay separate notes (#1859).
 	for _, backend := range backends {
 		t.Run(backend.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -191,7 +192,7 @@ func TestMergePersons_KeepsBothPersonsEventNotes(t *testing.T) {
 				if err != nil || got == nil {
 					t.Fatalf("%s: get survivor: %v, %v", name, got, err)
 				}
-				if want := "Born at home\n\nBaptised the same week"; got.BirthNotes != want || got.BirthDateRaw != "1851" {
+				if want := "Born at home" + domain.NoteSeparator + "Baptised the same week"; got.BirthNotes != want || got.BirthDateRaw != "1851" {
 					t.Errorf("%s: survivor birth = %q, notes %q; want 1851, %q", name, got.BirthDateRaw, got.BirthNotes, want)
 				}
 				if got.DeathNotes != "Died abroad" {

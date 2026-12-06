@@ -86,7 +86,7 @@ func (h *Handler) AddName(ctx context.Context, input AddNameInput) (*AddNameResu
 	// an alternate, after a primary name recording the person's current name.
 	if len(existingNames) == 0 {
 		sameAsPerson := pn.GivenName == person.GivenName && pn.Surname == person.Surname
-		if pn.IsPrimary || sameAsPerson || person.GivenName == "" && person.Surname == "" {
+		if pn.IsPrimary || sameAsPerson || !hasName(person.GivenName, person.Surname) {
 			pn.IsPrimary = true
 		} else {
 			current := domain.NewPersonName(input.PersonID, person.GivenName, person.Surname)
@@ -186,6 +186,7 @@ func (h *Handler) UpdateName(ctx context.Context, input UpdateNameInput) (*Updat
 
 	// Build updated name from existing
 	pn := personNameFromReadModel(existingName)
+	input.Notes = keepSeparateNotes(input.Notes, existingName.Notes)
 	applyNameUpdates(pn, input)
 
 	// The edit form sends every field, so a submit that changes nothing

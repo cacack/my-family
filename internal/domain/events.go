@@ -65,6 +65,12 @@ type PersonCreated struct {
 	BirthPlaceOrigin *CoordinateOrigin    `json:"birth_place_origin,omitempty"`
 	DeathPlaceOrigin *CoordinateOrigin    `json:"death_place_origin,omitempty"`
 	ExternalIDs      []ExternalIdentifier `json:"external_ids,omitempty"`
+	// The record's REFNs and UIDs come from GEDCOM import (#1856).
+	ReferenceNumbers []ReferenceNumber `json:"reference_numbers,omitempty"`
+	UIDs             []string          `json:"uids,omitempty"`
+	// GedcomExtensions are the record's extension structures the import
+	// keeps as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 	// Notes under the BIRT and DEAT events come from GEDCOM import (#1250).
 	BirthNotes string `json:"birth_notes,omitempty"`
 	DeathNotes string `json:"death_notes,omitempty"`
@@ -155,6 +161,12 @@ type FamilyCreated struct {
 	GedcomXref       string       `json:"gedcom_xref,omitempty"`
 	// ExternalIDs are GEDCOM 7.0 EXIDs set at import (#1225).
 	ExternalIDs []ExternalIdentifier `json:"external_ids,omitempty"`
+	// The record's REFNs and UIDs come from GEDCOM import (#1856).
+	ReferenceNumbers []ReferenceNumber `json:"reference_numbers,omitempty"`
+	UIDs             []string          `json:"uids,omitempty"`
+	// GedcomExtensions are the record's extension structures the import
+	// keeps as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 	// Marriage place coordinates come from GEDCOM import (#1265) or a create
 	// (#1604); a FamilyUpdated changes them under the same keys.
 	MarriagePlaceLat  *string `json:"marriage_place_lat,omitempty"`
@@ -216,6 +228,10 @@ type ChildLinkedToFamily struct {
 	PersonID         uuid.UUID         `json:"person_id"`
 	RelationshipType ChildRelationType `json:"relationship_type"`
 	Sequence         *int              `json:"sequence,omitempty"`
+	// GedcomExtensions are the extension structures under the family's CHIL
+	// line the import keeps as written (#1858): only _FREL and _MREL, the
+	// ones gedcom-go reads and writes there. Export writes back no others.
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 
 func (e ChildLinkedToFamily) EventType() string      { return "ChildLinkedToFamily" }
@@ -280,6 +296,9 @@ type GedcomImported struct {
 	FamiliesImported int       `json:"families_imported"`
 	Warnings         []string  `json:"warnings,omitempty"`
 	Errors           []string  `json:"errors,omitempty"`
+	// SchemaTags are the extension tags the file's GEDCOM 7.0 HEAD.SCHMA
+	// declares, each with its URI (#1852). Nil when it has none.
+	SchemaTags map[string]string `json:"schema_tags,omitempty"`
 }
 
 func (e GedcomImported) EventType() string      { return "GedcomImported" }
@@ -508,6 +527,7 @@ type CitationCreated struct {
 	InformantType InformantType     `json:"informant_type,omitempty"`
 	EvidenceType  EvidenceType      `json:"evidence_type,omitempty"`
 	QuotedText    string            `json:"quoted_text,omitempty"`
+	EntryDate     string            `json:"entry_date,omitempty"` // GEDCOM DATA.DATE, as written (#1853)
 	Analysis      string            `json:"analysis,omitempty"`
 	TemplateID    string            `json:"template_id,omitempty"`
 	Fields        map[string]string `json:"fields,omitempty"`
@@ -515,6 +535,9 @@ type CitationCreated struct {
 	// ExternalIDs are vendor identifiers set at import, such as an Ancestry
 	// _APID (#1175).
 	ExternalIDs []ExternalIdentifier `json:"external_ids,omitempty"`
+	// GedcomExtensions are the citation's extension structures, and those in
+	// its DATA, the import keeps as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 	// Restriction is the record's GEDCOM RESN, set at import or by marking
 	// the record private (ADR-008 §2).
 	Restriction Restriction `json:"restriction,omitempty"`
@@ -538,6 +561,7 @@ func NewCitationCreated(c *Citation) CitationCreated {
 		InformantType: c.InformantType,
 		EvidenceType:  c.EvidenceType,
 		QuotedText:    c.QuotedText,
+		EntryDate:     c.EntryDate,
 		Analysis:      c.Analysis,
 		TemplateID:    c.TemplateID,
 		Fields:        c.Fields,
@@ -822,6 +846,13 @@ type LifeEventCreated struct {
 	Notes string `json:"notes,omitempty"`
 	// TypeDetail is the event's GEDCOM TYPE, set at import (#1276).
 	TypeDetail string `json:"type_detail,omitempty"`
+	// HoldsRecordDetail marks the life event the importer built from the
+	// detail of the BIRT, DEAT or MARR the person or family record holds
+	// (#1721, #1777).
+	HoldsRecordDetail bool `json:"holds_record_detail,omitempty"`
+	// GedcomExtensions are the event's extension structures the import keeps
+	// as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 
 func (e LifeEventCreated) EventType() string      { return "LifeEventCreated" }
@@ -900,6 +931,9 @@ type AttributeCreated struct {
 	PlaceLong  *string `json:"place_long,omitempty"`
 	Notes      string  `json:"notes,omitempty"`
 	TypeDetail string  `json:"type_detail,omitempty"`
+	// GedcomExtensions are the attribute's extension structures the import
+	// keeps as written (#1858).
+	GedcomExtensions []GedcomExtension `json:"gedcom_extensions,omitempty"`
 }
 
 func (e AttributeCreated) EventType() string      { return "AttributeCreated" }
@@ -971,6 +1005,11 @@ type NameAdded struct {
 	NameType      NameType  `json:"name_type,omitempty"`
 	IsPrimary     bool      `json:"is_primary"`
 	Notes         string    `json:"notes,omitempty"`
+	// GedcomValue is the GEDCOM NAME value the name was imported with, kept so
+	// an export writes it back even where it and the parts disagree (#1850).
+	// NameUpdated has none: the projection keeps the stored value while the
+	// parts are unchanged.
+	GedcomValue string `json:"gedcom_value,omitempty"`
 }
 
 func (e NameAdded) EventType() string      { return "NameAdded" }
@@ -991,6 +1030,7 @@ func NewNameAdded(pn *PersonName) NameAdded {
 		NameType:      pn.NameType,
 		IsPrimary:     pn.IsPrimary,
 		Notes:         pn.Notes,
+		GedcomValue:   pn.GedcomValue,
 	}
 }
 
@@ -1696,10 +1736,21 @@ type LDSOrdinanceCreated struct {
 	Type        LDSOrdinanceType `json:"type"`
 	PersonID    *uuid.UUID       `json:"person_id,omitempty"` // For individual ordinances
 	FamilyID    *uuid.UUID       `json:"family_id,omitempty"` // For SLGS (sealing to spouse)
-	Date        *GenDate         `json:"date,omitempty"`
-	Place       string           `json:"place,omitempty"`
-	Temple      string           `json:"temple,omitempty"` // Temple code (TEMP)
-	Status      string           `json:"status,omitempty"` // COMPLETED, BIC, etc.
+	// ParentFamilyID is the family an SLGC seals the child to (FAMC, #1857).
+	ParentFamilyID *uuid.UUID `json:"parent_family_id,omitempty"`
+	Date           *GenDate   `json:"date,omitempty"`
+	Place          string     `json:"place,omitempty"`
+	// PlaceLat and PlaceLong are the place's MAP coordinates, from GEDCOM
+	// import (#1857).
+	PlaceLat  *string `json:"place_lat,omitempty"`
+	PlaceLong *string `json:"place_long,omitempty"`
+	Temple    string  `json:"temple,omitempty"` // Temple code (TEMP)
+	Status    string  `json:"status,omitempty"` // COMPLETED, BIC, etc.
+	// StatusDate is when the status was set (STAT.DATE), as written (#1857).
+	StatusDate string `json:"status_date,omitempty"`
+	// StatusTime is the time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0),
+	// as written (#1938).
+	StatusTime string `json:"status_time,omitempty"`
 }
 
 func (e LDSOrdinanceCreated) EventType() string      { return "LDSOrdinanceCreated" }
@@ -1708,15 +1759,20 @@ func (e LDSOrdinanceCreated) AggregateID() uuid.UUID { return e.OrdinanceID }
 // NewLDSOrdinanceCreated creates a LDSOrdinanceCreated event from an LDSOrdinance.
 func NewLDSOrdinanceCreated(o *LDSOrdinance) LDSOrdinanceCreated {
 	return LDSOrdinanceCreated{
-		BaseEvent:   NewBaseEvent(),
-		OrdinanceID: o.ID,
-		Type:        o.Type,
-		PersonID:    o.PersonID,
-		FamilyID:    o.FamilyID,
-		Date:        o.Date,
-		Place:       o.Place,
-		Temple:      o.Temple,
-		Status:      o.Status,
+		BaseEvent:      NewBaseEvent(),
+		OrdinanceID:    o.ID,
+		Type:           o.Type,
+		PersonID:       o.PersonID,
+		FamilyID:       o.FamilyID,
+		ParentFamilyID: o.ParentFamilyID,
+		Date:           o.Date,
+		Place:          o.Place,
+		PlaceLat:       o.PlaceLat,
+		PlaceLong:      o.PlaceLong,
+		Temple:         o.Temple,
+		Status:         o.Status,
+		StatusDate:     o.StatusDate,
+		StatusTime:     o.StatusTime,
 	}
 }
 

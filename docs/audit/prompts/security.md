@@ -3,7 +3,7 @@ model: openai/gpt-5.2
 temperature: 0.3
 max_tokens: 8192
 docs:
-  - CLAUDE.md
+  - AGENTS.md
   - docs/ARCHITECTURAL-INVARIANTS.md
 source_patterns:
   - "^internal/api/"

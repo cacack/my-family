@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -1125,8 +1126,12 @@ func TestProjector_CitationUpdated(t *testing.T) {
 			changes: map[string]any{
 				"quoted_text": "Born on this date",
 				"analysis":    "Primary evidence",
+				"entry_date":  "3 MAR 1901",
 			},
 			validate: func(t *testing.T, rm *repository.CitationReadModel) {
+				if rm.EntryDate != "3 MAR 1901" {
+					t.Errorf("EntryDate = %s, want '3 MAR 1901'", rm.EntryDate)
+				}
 				if rm.QuotedText != "Born on this date" {
 					t.Errorf("QuotedText = %s, want 'Born on this date'", rm.QuotedText)
 				}
@@ -1974,6 +1979,39 @@ func TestProjector_PersonUpdated_DateClearing(t *testing.T) {
 	}
 	if rm.DeathDateRaw != "ABOUT 1920" {
 		t.Errorf("DeathDateRaw = %s, want 'ABOUT 1920'", rm.DeathDateRaw)
+	}
+}
+
+// TestProjector_PersonUpdated_EventNotes: an update sets the birth and death
+// notes, and a nil change (a rollback's clear) empties them (#1718).
+func TestProjector_PersonUpdated_EventNotes(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+
+	created := domain.NewPersonCreated(domain.NewPerson("John", "Doe"))
+	created.BirthNotes, created.DeathNotes = "Born at sea", "Drowned"
+	if err := projector.Project(ctx, created, 1, domain.MainBranchID); err != nil {
+		t.Fatalf("Project create failed: %v", err)
+	}
+
+	steps := []struct {
+		changes              map[string]any
+		wantBirth, wantDeath string
+	}{
+		{map[string]any{"birth_notes": "Born in Cork"}, "Born in Cork", "Drowned"},
+		{map[string]any{"death_notes": nil}, "Born in Cork", ""},
+		{map[string]any{"birth_notes": ""}, "", ""},
+	}
+	for i, step := range steps {
+		version := int64(i + 2)
+		if err := projector.Project(ctx, domain.NewPersonUpdated(created.PersonID, step.changes), version, domain.MainBranchID); err != nil {
+			t.Fatalf("Project update %d failed: %v", version, err)
+		}
+		rm, _ := readStore.GetPerson(ctx, domain.MainBranchID, created.PersonID)
+		if rm.BirthNotes != step.wantBirth || rm.DeathNotes != step.wantDeath {
+			t.Errorf("after %v: notes = %q, %q; want %q, %q", step.changes, rm.BirthNotes, rm.DeathNotes, step.wantBirth, step.wantDeath)
+		}
 	}
 }
 
@@ -2978,6 +3016,79 @@ func TestProjector_PersonMerged_EventTransfer(t *testing.T) {
 	}
 }
 
+func TestProjector_PersonMerged_KeepsOneRecordDetailMark(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		resolved map[string]any
+		// The owners whose birth and death events keep the mark.
+		wantBirth, wantDeath string
+	}{
+		{"birth and death stay the survivor's", map[string]any{}, "survivor", "survivor"},
+		{"death date resolves to the merged person", map[string]any{"death_date": "1900"}, "survivor", "merged"},
+		{"death place resolves to the merged person", map[string]any{"death_place": "Boston"}, "survivor", "merged"},
+		{"birth date resolves to the merged person", map[string]any{"birth_date": "1800"}, "merged", "survivor"},
+		{"birth place resolves to the merged person", map[string]any{"birth_place": "Salem"}, "merged", "survivor"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			readStore := memory.NewReadModelStore()
+			projector := repository.NewProjector(readStore, nil)
+			ctx := context.Background()
+
+			survivor := domain.NewPerson("John", "Doe")
+			merged := domain.NewPerson("Johnny", "Doe")
+			projector.Project(ctx, domain.NewPersonCreated(survivor), 1, domain.MainBranchID)
+			projector.Project(ctx, domain.NewPersonCreated(merged), 1, domain.MainBranchID)
+
+			marked := func(owner uuid.UUID, factType domain.FactType) uuid.UUID {
+				ev := domain.NewLifeEvent(owner, factType)
+				ev.Cause = "Fever"
+				created := domain.NewLifeEventCreatedFromModel(ev)
+				created.HoldsRecordDetail = true
+				if err := projector.Project(ctx, created, 2, domain.MainBranchID); err != nil {
+					t.Fatalf("Project LifeEventCreated failed: %v", err)
+				}
+				return ev.ID
+			}
+			owners := map[string]uuid.UUID{"survivor": survivor.ID, "merged": merged.ID}
+			ids := map[domain.FactType]map[string]uuid.UUID{}
+			for _, factType := range []domain.FactType{domain.FactPersonBirth, domain.FactPersonDeath} {
+				ids[factType] = map[string]uuid.UUID{}
+				for name, owner := range owners {
+					ids[factType][name] = marked(owner, factType)
+				}
+			}
+
+			// Projected twice: a resumed merge re-runs a PersonMerged that an
+			// earlier attempt projected in part or in full (#685), and then
+			// finds the transferred events among the survivor's.
+			event := domain.NewPersonMerged(survivor.ID, merged.ID, map[string]any{}, tc.resolved, nil, nil, nil,
+				[]uuid.UUID{ids[domain.FactPersonBirth]["merged"], ids[domain.FactPersonDeath]["merged"]}, nil)
+			for range 2 {
+				if err := projector.Project(ctx, event, 3, domain.MainBranchID); err != nil {
+					t.Fatalf("Project PersonMerged failed: %v", err)
+				}
+			}
+
+			events, err := readStore.ListEventsForPerson(ctx, domain.MainBranchID, survivor.ID)
+			if err != nil {
+				t.Fatalf("ListEventsForPerson failed: %v", err)
+			}
+			if len(events) != 4 {
+				t.Fatalf("got %d events for survivor, want 4", len(events))
+			}
+			want := map[uuid.UUID]bool{
+				ids[domain.FactPersonBirth][tc.wantBirth]: true,
+				ids[domain.FactPersonDeath][tc.wantDeath]: true,
+			}
+			for _, ev := range events {
+				if ev.HoldsRecordDetail != want[ev.ID] {
+					t.Errorf("%s event %s HoldsRecordDetail = %v, want %v", ev.FactType, ev.ID, ev.HoldsRecordDetail, want[ev.ID])
+				}
+			}
+		})
+	}
+}
+
 func TestProjector_PersonMerged_MediaTransfer(t *testing.T) {
 	readStore := memory.NewReadModelStore()
 	projector := repository.NewProjector(readStore, nil)
@@ -3757,6 +3868,96 @@ func TestProjector_LDSOrdinanceUpdated(t *testing.T) {
 			}
 			tt.validate(t, rm)
 		})
+	}
+}
+
+func TestProjector_LDSOrdinanceUpdated_StatusChangeClearsStatusDate(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+
+	person := domain.NewPerson("John", "Doe")
+	projector.Project(ctx, domain.NewPersonCreated(person), 1, domain.MainBranchID)
+
+	ordinance := domain.NewLDSOrdinance(domain.LDSBaptism)
+	ordinance.SetPersonID(person.ID)
+	ordinance.Status = "BIC"
+	ordinance.StatusDate = "1 JAN 1950"
+	ordinance.StatusTime = "10:00"
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceCreated(ordinance), 1, domain.MainBranchID); err != nil {
+		t.Fatalf("Project create failed: %v", err)
+	}
+
+	get := func() *repository.LDSOrdinanceReadModel {
+		t.Helper()
+		rm, err := readStore.GetLDSOrdinance(ctx, ordinance.ID)
+		if err != nil {
+			t.Fatalf("GetLDSOrdinance failed: %v", err)
+		}
+		return rm
+	}
+
+	// An edit that leaves the status alone keeps its date.
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceUpdated(ordinance.ID, map[string]any{"temple": "SLAKE", "status": "BIC"}), 2, domain.MainBranchID); err != nil {
+		t.Fatalf("Project update failed: %v", err)
+	}
+	if rm := get(); rm.StatusDate != "1 JAN 1950" || rm.StatusTime != "10:00" {
+		t.Errorf("StatusDate, StatusTime after unchanged status = %q, %q; want %q, %q", rm.StatusDate, rm.StatusTime, "1 JAN 1950", "10:00")
+	}
+
+	// A new status drops the date that belonged to the old one.
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceUpdated(ordinance.ID, map[string]any{"status": "COMPLETED"}), 3, domain.MainBranchID); err != nil {
+		t.Fatalf("Project update failed: %v", err)
+	}
+	rm := get()
+	if rm.Status != "COMPLETED" || rm.StatusDate != "" || rm.StatusTime != "" {
+		t.Errorf("Status, StatusDate, StatusTime = %q, %q, %q; want %q, \"\", \"\"", rm.Status, rm.StatusDate, rm.StatusTime, "COMPLETED")
+	}
+}
+
+func TestProjector_LDSOrdinanceUpdated_PlaceChangeClearsCoordinates(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+
+	person := domain.NewPerson("John", "Doe")
+	projector.Project(ctx, domain.NewPersonCreated(person), 1, domain.MainBranchID)
+
+	lat, long := "N40.7608", "W111.8910"
+	ordinance := domain.NewLDSOrdinance(domain.LDSBaptism)
+	ordinance.SetPersonID(person.ID)
+	ordinance.Place = "Salt Lake City, Utah"
+	ordinance.PlaceLat, ordinance.PlaceLong = &lat, &long
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceCreated(ordinance), 1, domain.MainBranchID); err != nil {
+		t.Fatalf("Project create failed: %v", err)
+	}
+
+	get := func() *repository.LDSOrdinanceReadModel {
+		t.Helper()
+		rm, err := readStore.GetLDSOrdinance(ctx, ordinance.ID)
+		if err != nil {
+			t.Fatalf("GetLDSOrdinance failed: %v", err)
+		}
+		return rm
+	}
+	if rm := get(); rm.PlaceLat == nil || *rm.PlaceLat != lat || rm.PlaceLong == nil || *rm.PlaceLong != long {
+		t.Fatalf("created coordinates = %v, %v; want %s, %s", rm.PlaceLat, rm.PlaceLong, lat, long)
+	}
+
+	// An edit that leaves the place alone keeps its coordinates.
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceUpdated(ordinance.ID, map[string]any{"temple": "SLAKE", "place": "Salt Lake City, Utah"}), 2, domain.MainBranchID); err != nil {
+		t.Fatalf("Project update failed: %v", err)
+	}
+	if rm := get(); rm.PlaceLat == nil || rm.PlaceLong == nil {
+		t.Errorf("coordinates after unchanged place = %v, %v; want kept", rm.PlaceLat, rm.PlaceLong)
+	}
+
+	// A new place drops the coordinates that located the old one.
+	if err := projector.Project(ctx, domain.NewLDSOrdinanceUpdated(ordinance.ID, map[string]any{"place": "Provo, Utah"}), 3, domain.MainBranchID); err != nil {
+		t.Fatalf("Project update failed: %v", err)
+	}
+	if rm := get(); rm.Place != "Provo, Utah" || rm.PlaceLat != nil || rm.PlaceLong != nil {
+		t.Errorf("Place, PlaceLat, PlaceLong = %q, %v, %v; want %q, nil, nil", rm.Place, rm.PlaceLat, rm.PlaceLong, "Provo, Utah")
 	}
 }
 
@@ -5394,5 +5595,55 @@ func TestProjector_BranchCloseRecord(t *testing.T) {
 	// Closing a branch the registry does not know is an error.
 	if err := projector.Project(ctx, domain.NewBranchClosed(uuid.New(), domain.BranchOutcomeAbandoned, ""), 2, domain.MainBranchID); err == nil {
 		t.Error("closing an unknown branch succeeded, want an error")
+	}
+}
+
+// A merge adds the merged person's birth and death notes to the survivor's as
+// separate notes, NOTE pointers included, whichever side holds several
+// (#1859).
+func TestProjector_PersonMerged_KeepsNotesSeparate(t *testing.T) {
+	sep := domain.NoteSeparator
+	tests := []struct {
+		name, survivor, merged string
+		want                   []string
+	}{
+		{"survivor holds several", "@N1@" + sep + "Text", "@N2@", []string{"@N1@", "Text", "@N2@"}},
+		{"merged holds several", "A", "C" + sep + "D", []string{"A", "C", "D"}},
+		{"legacy pointer and text", "@N1@\n\nText", "B", []string{"@N1@", "Text", "B"}},
+		{"merged has none", "A" + sep + "B", "", []string{"A", "B"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			readStore := memory.NewReadModelStore()
+			projector := repository.NewProjector(readStore, nil)
+			ctx := context.Background()
+
+			survivor := domain.NewPerson("John", "Doe")
+			merged := domain.NewPerson("Johnny", "Doe")
+			created := domain.NewPersonCreated(survivor)
+			created.BirthNotes, created.DeathNotes = tt.survivor, tt.survivor
+			if err := projector.Project(ctx, created, 1, domain.MainBranchID); err != nil {
+				t.Fatalf("Project survivor: %v", err)
+			}
+			if err := projector.Project(ctx, domain.NewPersonCreated(merged), 1, domain.MainBranchID); err != nil {
+				t.Fatalf("Project merged: %v", err)
+			}
+			event := domain.NewPersonMerged(survivor.ID, merged.ID,
+				map[string]any{"birth_notes": tt.merged, "death_notes": tt.merged}, map[string]any{},
+				nil, nil, nil, nil, nil)
+			if err := projector.Project(ctx, event, 2, domain.MainBranchID); err != nil {
+				t.Fatalf("Project PersonMerged: %v", err)
+			}
+
+			rm, _ := readStore.GetPerson(ctx, domain.MainBranchID, survivor.ID)
+			if rm == nil {
+				t.Fatal("survivor missing after merge")
+			}
+			for what, got := range map[string]string{"birth": rm.BirthNotes, "death": rm.DeathNotes} {
+				if notes := domain.SplitNotes(got); !slices.Equal(notes, tt.want) {
+					t.Errorf("%s notes = %q, want %q", what, notes, tt.want)
+				}
+			}
+		})
 	}
 }

@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Mock of milestone 39 "Reader Contributions" (https://github.com/cacack/my-family/milestone/39). Sample data only. Open this file in a browser. -->
+<title>Reader Contributions Mock</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: mock-control strip (role switcher), then a fake app shell with nav; four pages share one in-memory state so a suggestion or message sent as one role shows up for another. */
+:root {
+  --bg: oklch(0.985 0.003 250); --card: oklch(1 0 0); --fg: oklch(0.18 0.01 250); --muted: oklch(0.52 0.012 250);
+  --line: oklch(0.91 0.006 250); --soft: oklch(0.965 0.006 250); --primary: oklch(0.24 0.02 250); --primary-fg: oklch(0.985 0 0);
+  --accent: oklch(0.55 0.14 245); --accent-soft: oklch(0.95 0.03 245); --ok: oklch(0.55 0.13 150); --ok-soft: oklch(0.95 0.04 150);
+  --warn: oklch(0.62 0.15 60); --warn-soft: oklch(0.96 0.04 75); --danger: oklch(0.55 0.19 25); --danger-soft: oklch(0.96 0.03 25);
+  --tag: oklch(0.5 0.16 300); --tag-soft: oklch(0.95 0.035 300); --mock: oklch(0.3 0.03 250); --mock-fg: oklch(0.95 0.01 250);
+  --font: "Inter", system-ui, -apple-system, sans-serif; --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --ok: oklch(0.75 0.13 150); --ok-soft: oklch(0.3 0.05 150);
+  --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75); --danger: oklch(0.7 0.17 25); --danger-soft: oklch(0.3 0.05 25);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: oklch(0.16 0.006 250); --card: oklch(0.205 0.008 250); --fg: oklch(0.95 0.005 250); --muted: oklch(0.7 0.01 250);
+  --line: oklch(0.3 0.01 250); --soft: oklch(0.25 0.01 250); --primary: oklch(0.92 0.005 250); --primary-fg: oklch(0.2 0.01 250);
+  --accent: oklch(0.72 0.12 245); --accent-soft: oklch(0.3 0.05 245); --ok: oklch(0.75 0.13 150); --ok-soft: oklch(0.3 0.05 150);
+  --warn: oklch(0.78 0.13 75); --warn-soft: oklch(0.3 0.05 75); --danger: oklch(0.7 0.17 25); --danger-soft: oklch(0.3 0.05 25);
+  --tag: oklch(0.78 0.12 300); --tag-soft: oklch(0.3 0.06 300); --mock: oklch(0.28 0.03 250); color-scheme: dark }
+
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5 }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 0 48px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+button, input, select, textarea { font: inherit; color: inherit }
+button { cursor: pointer }
+a { color: var(--accent) }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.mockbar { background: var(--mock); color: var(--mock-fg) }
+.mockbar .inner { max-width: 1080px; margin: 0 auto; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center }
+.mockbar strong { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .8 }
+.mockbar .lbl { font-size: 12px; opacity: .75 }
+.mockbar label { display: inline-flex; gap: 6px; align-items: center; font-size: 13px }
+.seg { display: inline-flex; border: 1px solid color-mix(in oklch, var(--mock-fg) 30%, transparent); border-radius: 6px; overflow: hidden; flex-wrap: wrap }
+.seg button { background: transparent; border: 0; padding: 4px 10px; font-size: 13px; color: var(--mock-fg) }
+.seg button[aria-pressed="true"] { background: var(--mock-fg); color: var(--mock) }
+
+.appnav { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding-block: 12px; border-bottom: 1px solid var(--line); margin-bottom: 20px }
+.appnav .brand { font-weight: 700; margin-right: 12px }
+.appnav button { background: none; border: 0; padding: 6px 10px; border-radius: 6px; color: var(--muted); font-weight: 500; display: inline-flex; gap: 6px; align-items: center }
+.appnav button:hover { background: var(--soft); color: var(--fg) }
+.appnav button[aria-current="page"] { color: var(--fg); background: var(--soft) }
+.appnav .sp { flex: 1 }
+.appnav .who { font-size: 13px; color: var(--muted) }
+.pill { background: var(--accent); color: var(--primary-fg); border-radius: 99px; font-size: 11px; padding: 0 6px; font-weight: 600; min-width: 18px; text-align: center }
+.urlbar { font-family: var(--mono); font-size: 12px; color: var(--muted); background: var(--soft); border-radius: 6px; padding: 4px 10px; margin-bottom: 14px; overflow-x: auto; white-space: nowrap }
+
+.btn { border: 1px solid var(--line); background: var(--card); border-radius: 6px; padding: 5px 12px; font-size: 13px; font-weight: 500 }
+.btn:hover { background: var(--soft) }
+.btn.primary { background: var(--primary); color: var(--primary-fg); border-color: var(--primary) }
+.btn.ok { color: var(--ok); border-color: color-mix(in oklch, var(--ok) 40%, var(--line)) }
+.btn.no { color: var(--danger); border-color: color-mix(in oklch, var(--danger) 40%, var(--line)) }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 3px 6px }
+.tag { font-family: var(--mono); font-size: 11px; color: var(--tag); background: var(--tag-soft); border-radius: 4px; padding: 1px 6px; white-space: nowrap; font-weight: 500; letter-spacing: 0; text-transform: none }
+body:not(.show-tags) .tag { display: none }
+.hint { font-size: 12px; color: var(--muted) }
+h1 { font-size: 26px; line-height: 1.15; margin: 0; text-wrap: balance }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px }
+section.info { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0 }
+section.info > header { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap }
+section.info h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); margin: 0; font-weight: 600; display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
+dl.fields { display: grid; grid-template-columns: 90px 1fr; gap: 6px 12px; margin: 0 }
+dl.fields dt { color: var(--muted) }
+dl.fields dd { margin: 0 }
+.phead { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; align-items: flex-end; padding-bottom: 16px; border-bottom: 1px solid var(--line); margin-bottom: 16px }
+.sub { color: var(--muted); margin-top: 4px }
+
+.reqs { list-style: none; margin: 0; padding: 0; display: grid }
+.reqs li { padding: 10px 0; border-top: 1px solid var(--line); display: grid; gap: 2px }
+.reqs li:first-child { border-top: 0 }
+.reqs .meta { font-size: 12px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center }
+form.f { display: grid; gap: 10px }
+form.f label { display: grid; gap: 3px; font-size: 12px; color: var(--muted); font-weight: 500 }
+form.f input, form.f textarea, form.f select { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font-size: 14px; width: 100%; min-width: 0 }
+form.f textarea { min-height: 96px; resize: vertical }
+form.f .row { display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap }
+.note { border-radius: 6px; padding: 8px 10px; font-size: 13px }
+.note.ok { background: var(--ok-soft); color: var(--ok) }
+.note.err { background: var(--danger-soft); color: var(--danger) }
+.note.info { background: var(--soft); color: var(--muted) }
+
+.filters { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 12px }
+.filters button { border: 1px solid var(--line); background: var(--card); border-radius: 99px; padding: 3px 12px; font-size: 13px }
+.filters button[aria-pressed="true"] { background: var(--primary); color: var(--primary-fg); border-color: var(--primary) }
+.queue { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px }
+.queue li { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: grid; gap: 8px }
+.queue .top { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: baseline }
+.queue blockquote { margin: 0; padding-left: 10px; border-left: 3px solid var(--line); max-width: 75ch; white-space: pre-wrap }
+.status { font-size: 11px; font-weight: 600; border-radius: 99px; padding: 1px 8px; text-transform: uppercase; letter-spacing: .05em }
+.status.open { background: var(--accent-soft); color: var(--accent) }
+.status.accepted { background: var(--ok-soft); color: var(--ok) }
+.status.declined { background: var(--soft); color: var(--muted) }
+.status.new { background: var(--warn-soft); color: var(--warn) }
+.empty { color: var(--muted); padding: 28px; text-align: center; border: 1px dashed var(--line); border-radius: 8px }
+.pager { display: flex; gap: 8px; align-items: center; justify-content: flex-end; margin-top: 12px }
+
+.scrim { position: fixed; inset: 0; background: oklch(0 0 0 / .45); display: grid; place-items: center; z-index: 50; padding: 16px }
+.dialog { background: var(--card); border-radius: 10px; padding: 20px; max-width: 480px; width: 100%; border: 1px solid var(--line) }
+.dialog h2 { margin: 0 0 4px; font-size: 17px }
+.dialog p { margin: 0 0 12px; color: var(--muted) }
+details.qs { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin-top: 24px }
+details.qs summary { font-weight: 600; cursor: pointer }
+details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; max-width: 75ch }
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--primary); color: var(--primary-fg); padding: 8px 14px; border-radius: 6px; font-size: 13px; z-index: 60 }
+.private { color: var(--muted); font-style: italic }
+</style>
+</head>
+<body>
+
+<div class="mockbar" role="region" aria-label="Mock controls">
+  <div class="inner">
+    <strong>Mock · Milestone 39 “Reader Contributions”</strong>
+    <span class="lbl">Signed in as</span>
+    <div class="seg" id="seg-role">
+      <button type="button" data-v="visitor" aria-pressed="false">Visitor (not signed in)</button>
+      <button type="button" data-v="viewer" aria-pressed="true">Viewer (cousin Ellen)</button>
+      <button type="button" data-v="editor" aria-pressed="false">Editor</button>
+      <button type="button" data-v="owner" aria-pressed="false">Owner</button>
+    </div>
+    <label><input type="checkbox" id="failnext"> Make the next submit fail</label>
+    <label><input type="checkbox" id="tags" checked> Show issue numbers</label>
+  </div>
+</div>
+
+<div class="wrap">
+  <nav class="appnav" id="nav" aria-label="Main"></nav>
+  <div id="view"></div>
+
+  <details class="qs" open>
+    <summary>Things to react to</summary>
+    <ol>
+      <li><b>Try the loop.</b> As cousin Ellen, open Patrick’s page and press “Suggest a correction”. Switch to Editor and it is waiting under Suggestions. As a Visitor, send a message from the home page, then switch to Owner and open Messages.</li>
+      <li><b>Accept does not change the tree.</b> Accepting or declining is bookkeeping only (#1619). <i>Decided:</i> Accept should go further (open the page to edit, or start a research branch) as follow-up work: #1932.</li>
+      <li><b>The author sees her suggestions.</b> <i>Decided:</i> Ellen can see what she suggested and its status, under “My suggestions”. Follow-up: #1931.</li>
+      <li><b>Visitors cannot suggest.</b> <i>Decided:</i> right split. Signed-in readers suggest corrections; strangers use the contact form.</li>
+      <li><b>Where messages land.</b> This mock assumes an in-app inbox for the owner. #1618 still has to choose between that, a contact link the owner supplies, or email.</li>
+      <li><b>Research requests vs. brick walls.</b> The widget looks like its own list here. #1617 may decide it is just the brick walls you already mark on people. If so, the widget would show those instead.</li>
+    </ol>
+  </details>
+</div>
+<div id="modal"></div>
+
+<script>
+(() => {
+  const ROLE_RANK = { visitor: 0, viewer: 1, editor: 2, owner: 3 };
+  const state = { role: 'viewer', page: 'person', personId: 'p1', filter: 'open', pageNo: 1, contactOn: true, suggestDraft: '', contactSent: [], reqForm: null };
+  const at = r => ROLE_RANK[state.role] >= ROLE_RANK[r];
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const tag = (...n) => n.map(x => `<span class="tag">#${x}</span>`).join(' ');
+  const PER_PAGE = 4;
+  const people = { p1: { name: 'Patrick Joseph Doyle', life: '1838–1901', living: false }, p2: { name: 'Mary Ann Flynn', life: '1840–1915', living: false }, p3: { name: 'Thomas Doyle', life: '1872–1933', living: false }, p4: { name: 'Karen Doyle', life: '1958–', living: true } };
+  const pname = id => (people[id].living && state.role === 'visitor') ? null : people[id].name;
+  const ago = d => { const m = Math.round((Date.now() - d) / 60000); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`; };
+  const now = Date.now(), DAY = 86400000;
+
+  let seq = 100;
+  let suggestions = [
+    { id: 1, target: 'p1', kind: 'Person', author: 'Ellen Murphy', text: 'Grandma always said he came over on the Emerald Isle with his mother and two sisters, not alone. The 1851 list might have them under “Doyle, Bridget”.', status: 'open', at: now - 2 * DAY },
+    { id: 2, target: 'fam1', kind: 'Family', author: 'Ellen Murphy', text: 'The marriage was at St. Patrick’s, but I think it was 1856, not 1857. My aunt has the certificate.', status: 'open', at: now - 5 * DAY },
+    { id: 3, target: 'p3', kind: 'Person', author: null, text: 'Thomas worked at the Boott Mills, not the Merrimack. He is in the 1900 census on Lawrence St.', status: 'open', at: now - 9 * DAY },
+    { id: 4, target: 'p2', kind: 'Person', author: 'Dan Flynn', text: 'Mary Ann’s maiden name was spelled Flinn in the parish register.', status: 'accepted', at: now - 20 * DAY, by: 'Morgan', decided: now - 18 * DAY },
+    { id: 5, target: 'p1', kind: 'Person', author: '(account removed)', text: 'Is this the Patrick who served in the 9th Massachusetts?', status: 'declined', at: now - 40 * DAY, by: 'Morgan', decided: now - 39 * DAY }
+  ];
+  let messages = [
+    { id: 1, name: 'Siobhán Doyle', reply: 'siobhan@example.ie', text: 'I think we share Patrick Doyle of Skibbereen. My line comes from his brother Michael who stayed in Cork. Would love to compare notes.', at: now - 3 * DAY, read: false }
+  ];
+  let requests = [
+    { id: 1, text: 'Death record for Bridget Doyle, Patrick’s mother. Probably Lowell, 1860s.', people: ['p1'], open: true, at: now - 30 * DAY },
+    { id: 2, text: 'Any photo of Thomas Doyle before 1900.', people: ['p3'], open: true, at: now - 12 * DAY },
+    { id: 3, text: 'Karen’s school records for a family history project.', people: ['p4'], open: true, at: now - 4 * DAY }
+  ];
+  const targetPerson = s => s.target === 'fam1' ? 'p1' : s.target;
+  const targetName = s => s.target === 'fam1' ? 'Patrick Joseph Doyle & Mary Ann Flynn' : people[s.target].name;
+
+  function nav() {
+    const openCount = suggestions.filter(s => s.status === 'open').length, unread = messages.filter(m => !m.read).length;
+    const items = [['home', 'Home'], ['person', 'People']];
+    if (state.role !== 'visitor') items.push(['mine', 'My suggestions <span class="tag">#1931</span>']);
+    if (at('editor')) items.push(['suggestions', `Suggestions${openCount ? ` <span class="pill" aria-label="${openCount} open">${openCount}</span>` : ''} ${tag(1619)}`]);
+    if (at('owner')) items.push(['messages', `Messages${unread ? ` <span class="pill" aria-label="${unread} unread">${unread}</span>` : ''} ${tag(1021)}`]);
+    const who = { visitor: 'Not signed in · <a href="#" onclick="return false">Sign in</a>', viewer: 'Ellen Murphy · viewer', editor: 'Dana · editor', owner: 'Morgan · owner' }[state.role];
+    return `<span class="brand">Doyle Family Tree</span>${items.map(([k, l]) => `<button data-page="${k}" ${state.page === k ? 'aria-current="page"' : ''}>${l}</button>`).join('')}<span class="sp"></span><span class="who">${who}</span>`;
+  }
+
+  // ---------- pages ----------
+  function homePage() {
+    const reqs = requests.filter(r => r.open).sort((a, b) => b.at - a.at);
+    const reqItems = reqs.map(r => `<li><div>${esc(r.text)}</div><div class="meta">${r.people.map(p => pname(p) ? `<a href="#" data-goto="person" data-person="${p}">${esc(pname(p))}</a>` : '<span class="private">a living relative</span>').join(', ')} · posted ${ago(r.at)}
+      ${at('editor') ? `<button class="btn ghost" data-close-req="${r.id}">Mark found</button>` : ''}</div></li>`).join('');
+    const reqForm = state.reqForm ? `<form class="f" id="req-form" style="margin-bottom:12px;background:var(--soft);padding:12px;border-radius:8px">
+        <label>What are you looking for?<textarea id="req-text" required placeholder="e.g. Naturalization papers for Patrick Doyle, Lowell, around 1868"></textarea></label>
+        <label>About<select id="req-p">${Object.entries(people).map(([k, p]) => `<option value="${k}">${esc(p.name)}</option>`).join('')}</select></label>
+        <div class="row"><span></span><span style="display:flex;gap:8px"><button type="button" class="btn" data-act="req-cancel">Cancel</button><button class="btn primary">Post request</button></span></div></form>` : '';
+    let contact;
+    if (!state.contactOn) contact = at('owner') ? `<section class="info" style="border-style:dashed"><header><h2>Contact the owner ${tag(1021)}</h2></header><p class="hint" style="margin:0">Hidden. Only you see this placeholder. <button class="btn" data-act="contact-on">Turn on</button></p></section>` : '';
+    else if (state.role === 'visitor') contact = `<section class="info"><header><h2>Contact the owner ${tag(1021)}</h2></header>
+        ${state.contactMsg || ''}
+        <form class="f" id="contact-form" novalidate>
+          <p class="hint" style="margin:0">Found a relative here, or have a correction? Send the owner a note. Only the owner can read it.</p>
+          <label>Your name<input id="c-name" maxlength="100" value="${esc(state.cDraft?.name)}"></label>
+          <label>Reply address<input id="c-reply" maxlength="200" placeholder="email or phone" value="${esc(state.cDraft?.reply)}"></label>
+          <label>Message<textarea id="c-text" maxlength="2000">${esc(state.cDraft?.text)}</textarea></label>
+          <div class="row"><span class="hint">Up to 2,000 characters</span><button class="btn primary">Send</button></div></form></section>`;
+    else contact = `<section class="info"><header><h2>Contact the owner ${tag(1021)}</h2>${at('owner') ? '<button class="btn ghost" data-act="contact-off">Hide widget</button>' : ''}</header><p class="hint" style="margin:0">Visitors see a contact form here. ${at('owner') ? 'Their messages arrive under Messages.' : 'Signed-in relatives can use “Suggest a correction” on any person.'}</p></section>`;
+    return `<div class="phead"><div><h1>The Doyles of Skibbereen and Lowell</h1><div class="sub">412 people · 6 generations · last updated 3 days ago</div></div></div>
+      <div class="grid2">
+        <section class="info"><header><h2>Help wanted ${tag(1020)}</h2>${at('editor') && !state.reqForm ? '<button class="btn" data-act="req-add">Add request</button>' : ''}</header>
+          ${reqForm}${reqs.length ? `<ul class="reqs">${reqItems}</ul>` : '<p class="hint">Nothing is being looked for right now.</p>'}
+          ${!at('editor') && state.role !== 'visitor' ? '<p class="hint" style="margin:8px 0 0">Know something? Use “Suggest a correction” on the person’s page.</p>' : ''}</section>
+        ${contact}
+        <section class="info"><header><h2>Recent changes</h2></header><p class="hint" style="margin:0">Existing home page widgets stay as they are.</p></section>
+      </div>`;
+  }
+
+  function personPage() {
+    const canSuggest = state.role !== 'visitor', p = people[state.personId], full = state.personId === 'p1';
+    return `<div class="urlbar">/persons/${full ? '7f3c2a10…' : state.personId}</div>
+      <div class="phead"><div><h1>${esc(p.name)}</h1><div class="sub">${full ? 'abt. 1838 – 1901 · Male' : esc(p.life)}</div></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">${at('editor') ? '<button class="btn">Edit</button>' : ''}
+          ${canSuggest ? `<button class="btn ${at('editor') ? '' : 'primary'}" data-act="suggest">Suggest a correction</button>` : ''} ${tag(1035)}</div></div>
+      ${full ? `<div class="grid2">
+        <section class="info"><header><h2>Birth</h2></header><dl class="fields"><dt>Date</dt><dd>about 1838</dd><dt>Place</dt><dd>Skibbereen, County Cork, Ireland</dd></dl></section>
+        <section class="info"><header><h2>Death</h2></header><dl class="fields"><dt>Date</dt><dd>14 Mar 1901</dd><dt>Place</dt><dd>Lowell, Massachusetts, USA</dd></dl></section>
+        <section class="info"><header><h2>Families</h2>${canSuggest ? '<button class="btn ghost" data-act="suggest-fam">Suggest a correction</button>' : ''}</header><div>Married <a href="#" onclick="return false">Mary Ann Flynn</a>, 22 Nov 1857, Lowell</div></section>
+      </div>` : '<p class="hint">This mock fills in only Patrick’s page.</p>'}
+      ${state.role === 'visitor' ? '<p class="hint" style="margin-top:12px">Visitors see no Suggest button. They can use the contact form on the home page.</p>' : ''}`;
+  }
+
+  function suggestionsPage() {
+    if (!at('editor')) return '<div class="empty">This page is for editors.</div>';
+    const list = suggestions.filter(s => state.filter === 'all' || s.status === state.filter).sort((a, b) => b.at - a.at);
+    const total = list.length, pages = Math.max(1, Math.ceil(total / PER_PAGE));
+    state.pageNo = Math.min(state.pageNo, pages);
+    const shown = list.slice((state.pageNo - 1) * PER_PAGE, state.pageNo * PER_PAGE);
+    const counts = s => suggestions.filter(x => s === 'all' || x.status === s).length;
+    return `<div class="urlbar">/suggested-corrections?status=${state.filter}${state.pageNo > 1 ? '&page=' + state.pageNo : ''}</div>
+      <div class="phead"><div><h1>Suggested corrections ${tag(1619)}</h1><div class="sub">Notes from relatives who read the tree. Accepting or declining only records your decision; change the tree yourself.</div></div></div>
+      <div class="filters" role="group" aria-label="Status">${['open', 'accepted', 'declined', 'all'].map(s => `<button data-filter="${s}" aria-pressed="${state.filter === s}">${s[0].toUpperCase() + s.slice(1)} (${counts(s)})</button>`).join('')}</div>
+      ${shown.length ? `<ul class="queue">${shown.map(s => `<li>
+        <div class="top"><div><span class="status ${s.status}">${s.status}</span> &nbsp;<b>${s.kind}:</b> <a href="#" data-goto="person" data-person="${targetPerson(s)}">${esc(targetName(s))}</a></div>
+          <span class="hint">${s.author ? esc(s.author) : 'Unknown reader (open mode)'} · ${ago(s.at)}</span></div>
+        <blockquote>${esc(s.text)}</blockquote>
+        ${s.status === 'open' ? `<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn ok" data-decide="accepted" data-id="${s.id}">Accept</button><button class="btn no" data-decide="declined" data-id="${s.id}">Decline</button><button class="btn ghost" data-goto="person" data-person="${targetPerson(s)}">Open ${s.kind.toLowerCase()} to edit</button></div>`
+          : `<div class="hint">${s.status === 'accepted' ? 'Accepted' : 'Declined'} by ${esc(s.by)} · ${ago(s.decided)}</div>`}
+      </li>`).join('')}</ul>${pages > 1 ? `<div class="pager"><button class="btn" data-pg="-1" ${state.pageNo === 1 ? 'disabled' : ''}>Previous</button><span class="hint">Page ${state.pageNo} of ${pages}</span><button class="btn" data-pg="1" ${state.pageNo === pages ? 'disabled' : ''}>Next</button></div>` : ''}`
+      : `<div class="empty">${state.filter === 'open' ? 'No open suggestions. When a relative suggests a correction, it appears here.' : 'Nothing here.'}</div>`}`;
+  }
+
+  function minePage() {
+    const me = { viewer: 'Ellen Murphy', editor: 'Dana', owner: 'Morgan' }[state.role];
+    const mine = suggestions.filter(s => s.author === me).sort((a, b) => b.at - a.at);
+    return `<div class="phead"><div><h1>My suggestions <span class="tag">#1931</span></h1><div class="sub">What you have suggested, and what the editors decided.</div></div></div>
+      ${mine.length ? `<ul class="queue">${mine.map(s => `<li><div class="top"><div><span class="status ${s.status}">${s.status === 'open' ? 'waiting' : s.status}</span> &nbsp;<b>${s.kind}:</b> <a href="#" data-goto="person" data-person="${targetPerson(s)}">${esc(targetName(s))}</a></div><span class="hint">sent ${ago(s.at)}${s.decided ? ` · decided ${ago(s.decided)}` : ''}</span></div><blockquote>${esc(s.text)}</blockquote></li>`).join('')}</ul>`
+        : '<div class="empty">You have not suggested anything yet. Use “Suggest a correction” on any person or family.</div>'}`;
+  }
+
+  function messagesPage() {
+    if (!at('owner')) return '<div class="empty">Only the owner can read messages.</div>';
+    messages.forEach(m => m.seen = m.read); messages.forEach(m => m.read = true);
+    return `<div class="phead"><div><h1>Messages ${tag(1021, 1618)}</h1><div class="sub">From visitors, through the contact form. Not part of the tree: never in history or exports. Kept 90 days (an example; #1618 decides).</div></div></div>
+      ${messages.length ? `<ul class="queue">${[...messages].sort((a, b) => b.at - a.at).map(m => `<li>
+        <div class="top"><div>${!m.seen ? '<span class="status new">new</span> &nbsp;' : ''}<b>${esc(m.name || 'No name given')}</b> <span class="hint">· reply to ${esc(m.reply || '—')}</span></div><span class="hint">${ago(m.at)}</span></div>
+        <blockquote>${esc(m.text)}</blockquote>
+        <div><button class="btn ghost" data-delmsg="${m.id}">Delete</button></div></li>`).join('')}</ul>`
+      : '<div class="empty">No messages.</div>'}`;
+  }
+
+  function render() {
+    document.getElementById('nav').innerHTML = nav();
+    const v = document.getElementById('view');
+    v.innerHTML = ({ home: homePage, person: personPage, mine: minePage, suggestions: suggestionsPage, messages: messagesPage })[state.page]();
+  }
+  function toast(m) { const t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); t.textContent = m; document.body.appendChild(t); setTimeout(() => t.remove(), 2400); }
+  const failNext = () => { const c = document.getElementById('failnext'); if (c.checked) { c.checked = false; return true; } return false; };
+
+  function openSuggest(kind) {
+    const m = document.getElementById('modal');
+    const target = kind === 'Family' ? 'Patrick Joseph Doyle & Mary Ann Flynn' : people[state.personId].name;
+    m.innerHTML = `<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="sg-t">
+      <h2 id="sg-t">Suggest a correction ${tag(1035)}</h2><p>About ${esc(target)}. Your note goes to the people who keep this tree. It does not change anything by itself.</p>
+      <form class="f" id="sg-form" novalidate><div id="sg-msg"></div>
+        <label for="sg-text">What should change, and how do you know?</label><textarea id="sg-text" maxlength="2000" placeholder="e.g. His mother was Bridget, not Brigid. I have her prayer card.">${esc(state.suggestDraft)}</textarea>
+        <div class="row"><span class="hint" id="sg-count">${state.suggestDraft.length} / 2,000</span><span style="display:flex;gap:8px"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">Send suggestion</button></span></div></form></div></div>`;
+    m.querySelector('#sg-text').focus();
+    m.querySelector('#sg-text').oninput = e => { state.suggestDraft = e.target.value; m.querySelector('#sg-count').textContent = `${e.target.value.length.toLocaleString()} / 2,000`; };
+    m.querySelector('#sg-form').onsubmit = e => {
+      e.preventDefault();
+      const text = state.suggestDraft.trim(), msg = m.querySelector('#sg-msg');
+      if (!text) { msg.innerHTML = '<div class="note err">Write a note before sending.</div>'; return; }
+      if (failNext()) { msg.innerHTML = '<div class="note err">Could not send. Your text is still here; try again.</div>'; return; }
+      suggestions.push({ id: ++seq, target: kind === 'Family' ? 'fam1' : state.personId, kind, author: { viewer: 'Ellen Murphy', editor: 'Dana', owner: 'Morgan' }[state.role], text, status: 'open', at: Date.now() });
+      state.suggestDraft = ''; m.innerHTML = ''; toast('Thanks. Your suggestion was sent to the tree’s editors.'); render();
+    };
+  }
+
+  document.addEventListener('click', ev => {
+    const g = ev.target.closest('[data-goto]'); if (g) { ev.preventDefault(); state.page = g.dataset.goto; if (g.dataset.person) state.personId = g.dataset.person; render(); return; }
+    const t = ev.target.closest('button'); if (!t) return;
+    const seg = t.closest('.seg');
+    if (seg) { [...seg.children].forEach(b => b.setAttribute('aria-pressed', b === t)); state.role = t.dataset.v; state.contactMsg = '';
+      if (state.role === 'visitor' && people[state.personId].living) state.personId = 'p1';
+      if ((state.page === 'mine' && state.role === 'visitor') || (state.page === 'suggestions' && !at('editor')) || (state.page === 'messages' && !at('owner'))) state.page = 'home';
+      if (state.role === 'editor' && state.page === 'person' && suggestions.some(s => s.status === 'open')) state.page = 'suggestions';
+      if (state.role === 'owner' && messages.some(m => !m.read)) state.page = 'messages';
+      render(); return; }
+    if (t.dataset.page) { state.page = t.dataset.page; render(); return; }
+    if (t.dataset.filter) { state.filter = t.dataset.filter; state.pageNo = 1; render(); return; }
+    if (t.dataset.pg) { state.pageNo += +t.dataset.pg; render(); return; }
+    if (t.dataset.decide) { const s = suggestions.find(x => x.id === +t.dataset.id); s.status = t.dataset.decide; s.by = state.role === 'owner' ? 'Morgan' : 'Dana'; s.decided = Date.now(); toast(`Marked ${s.status}`); render(); return; }
+    if (t.dataset.delmsg) { messages = messages.filter(m => m.id !== +t.dataset.delmsg); toast('Message deleted'); render(); return; }
+    if (t.dataset.closeReq) { requests.find(r => r.id === +t.dataset.closeReq).open = false; toast('Request closed'); render(); return; }
+    const a = t.dataset.act;
+    if (a === 'suggest') openSuggest('Person');
+    else if (a === 'suggest-fam') openSuggest('Family');
+    else if (a === 'close') document.getElementById('modal').innerHTML = '';
+    else if (a === 'req-add') { state.reqForm = true; render(); document.getElementById('req-text').focus(); }
+    else if (a === 'req-cancel') { state.reqForm = null; render(); }
+    else if (a === 'contact-on') { state.contactOn = true; render(); }
+    else if (a === 'contact-off') { state.contactOn = false; render(); }
+  });
+  document.addEventListener('submit', ev => {
+    if (ev.target.id === 'req-form') { ev.preventDefault(); const text = document.getElementById('req-text').value.trim(); if (!text) return;
+      requests.push({ id: ++seq, text, people: [document.getElementById('req-p').value], open: true, at: Date.now() }); state.reqForm = null; toast('Request posted'); render(); }
+    if (ev.target.id === 'contact-form') { ev.preventDefault();
+      const d = { name: document.getElementById('c-name').value.trim(), reply: document.getElementById('c-reply').value.trim(), text: document.getElementById('c-text').value.trim() };
+      state.cDraft = d;
+      if (!d.text) { state.contactMsg = '<div class="note err" style="margin-bottom:10px">Write a message before sending.</div>'; render(); return; }
+      if (state.contactSent.filter(t => Date.now() - t < 3600000).length >= 3) { state.contactMsg = '<div class="note err" style="margin-bottom:10px">Too many messages from this connection. Try again in an hour.</div>'; render(); return; }
+      if (failNext()) { state.contactMsg = '<div class="note err" style="margin-bottom:10px">Could not send. Your message is still here; try again.</div>'; render(); return; }
+      messages.push({ id: ++seq, ...d, at: Date.now(), read: false }); state.contactSent.push(Date.now()); state.cDraft = null;
+      state.contactMsg = `<div class="note ok" style="margin-bottom:10px">Sent. The owner will reply to ${esc(d.reply || 'you if you left an address')}.</div>`; render(); }
+  });
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') document.getElementById('modal').innerHTML = ''; });
+  document.getElementById('tags').addEventListener('change', e => document.body.classList.toggle('show-tags', e.target.checked));
+  document.body.classList.add('show-tags');
+  render();
+})();
+</script>
+</body>
+</html>

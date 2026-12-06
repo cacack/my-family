@@ -1,0 +1,160 @@
+import { describe, it, expect } from 'vitest';
+import type { FamilyDetail, GenDate, LifeEvent } from '#lib/api/client.js';
+import { ageAt, ageText, buildTimeline, isApproximate, timelineEntries, type TimelineEntry } from './timeline';
+
+const PERSON_ID = 'p';
+
+function lifeEvent(overrides: Partial<LifeEvent>): LifeEvent {
+	return { id: 'e', owner_type: 'person', owner_id: PERSON_ID, fact_type: 'person_residence', is_negated: false, version: 1, ...overrides };
+}
+
+function entry(key: string, date: GenDate | undefined, rank = 1): TimelineEntry {
+	return { key, isRecord: false, isBirth: false, label: key, date, rank };
+}
+
+describe('timeline', () => {
+	describe('timelineEntries', () => {
+		const person = {
+			id: PERSON_ID,
+			birth_date: { raw: '1850', year: 1850 },
+			birth_place: 'Skibbereen',
+			death_date: { raw: '1901', year: 1901 }
+		};
+
+		it('holds birth, life events, marriages and death, leaving out negated rows and record detail rows', () => {
+			const family = {
+				id: 'f1',
+				partner1_id: PERSON_ID,
+				partner2_id: 's',
+				partner2: { id: 's', given_name: 'Mary', surname: 'Flynn' },
+				marriage_date: { raw: '1874', year: 1874 },
+				marriage_place: 'Lowell'
+			} as FamilyDetail;
+			const entries = timelineEntries(
+				person,
+				[
+					lifeEvent({ id: 'res', type_detail: 'Boarding' }),
+					lifeEvent({ id: 'no-death', fact_type: 'person_death', is_negated: true }),
+					lifeEvent({ id: 'detail', fact_type: 'person_death', holds_record_detail: true })
+				],
+				[family]
+			);
+			expect(entries.map((e) => [e.key, e.label, e.detail])).toEqual([
+				['birth', 'Birth', undefined],
+				['res', 'Residence', 'Boarding'],
+				['marriage-f1', 'Marriage', 'to Mary Flynn'],
+				['death', 'Death', undefined]
+			]);
+		});
+
+		it('leaves out a birth, death or marriage with no date and no place', () => {
+			const entries = timelineEntries({ id: PERSON_ID }, [], [{ id: 'f1' } as FamilyDetail]);
+			expect(entries).toEqual([]);
+		});
+
+		it('marks the record birth and death, and labels a competing birth or death life event as an alternate', () => {
+			const entries = timelineEntries(
+				person,
+				[
+					lifeEvent({ id: 'alt-birth', fact_type: 'person_birth', date: { year: 1852 } }),
+					lifeEvent({ id: 'alt-death', fact_type: 'person_death', date: { year: 1902 } })
+				],
+				[]
+			);
+			expect(entries.map((e) => [e.key, e.label, e.isRecord, e.isBirth])).toEqual([
+				['birth', 'Birth', true, true],
+				['alt-birth', 'Birth (alternate)', false, true],
+				['alt-death', 'Death (alternate)', false, false],
+				['death', 'Death', true, false]
+			]);
+		});
+
+		it('names the other partner when the person is partner 2', () => {
+			const family = {
+				id: 'f1',
+				partner1_id: 's',
+				partner1: { id: 's', given_name: 'Mary', surname: 'Flynn' },
+				partner2_id: PERSON_ID,
+				marriage_place: 'Lowell'
+			} as FamilyDetail;
+			expect(timelineEntries({ id: PERSON_ID }, [], [family])[0].detail).toBe('to Mary Flynn');
+		});
+	});
+
+	describe('buildTimeline', () => {
+		it('orders by year, month and day, a date missing its month first, and puts entries with no year in undated', () => {
+			const { dated, undated } = buildTimeline([
+				entry('death', { year: 1901 }, 2),
+				entry('march', { year: 1874, month: 3 }),
+				entry('phrase', { raw: 'in his youth' }),
+				entry('year', { year: 1874 }),
+				entry('day', { year: 1874, month: 3, day: 2 }),
+				entry('none', undefined)
+			]);
+			expect(dated.map((e) => e.key)).toEqual(['year', 'march', 'day', 'death']);
+			expect(undated.map((e) => e.key)).toEqual(['phrase', 'none']);
+		});
+
+		it('puts a Hebrew or French Republican date under undated and orders a Julian one by its year', () => {
+			const { dated, undated } = buildTimeline([
+				entry('hebrew', { year: 5610, calendar: 'DHEBREW' }),
+				entry('french', { year: 8, calendar: 'DFRENCH R' }),
+				entry('julian', { year: 1700, calendar: 'DJULIAN' }),
+				entry('gregorian', { year: 1650, calendar: 'DGREGORIAN' })
+			]);
+			expect(dated.map((e) => e.key)).toEqual(['gregorian', 'julian']);
+			expect(undated.map((e) => e.key)).toEqual(['hebrew', 'french']);
+		});
+
+		it('keeps birth first and events after a death last on the same date', () => {
+			const { dated } = buildTimeline([
+				entry('burial', { year: 1901 }, 3),
+				entry('death', { year: 1901 }, 2),
+				entry('census', { year: 1901 }, 1)
+			]);
+			expect(dated.map((e) => e.key)).toEqual(['census', 'death', 'burial']);
+		});
+
+		it('ranks a burial after the death', () => {
+			const entries = timelineEntries(
+				{ id: PERSON_ID, death_date: { year: 1901 } },
+				[lifeEvent({ id: 'burial', fact_type: 'person_burial', date: { year: 1901 } })],
+				[]
+			);
+			expect(buildTimeline(entries).dated.map((e) => e.key)).toEqual(['death', 'burial']);
+		});
+	});
+
+	describe('ages', () => {
+		it.each([
+			['whole years by year alone', { year: 1850 }, { year: 1874 }, 24],
+			['one less before the birthday', { year: 1850, month: 6, day: 10 }, { year: 1874, month: 6, day: 9 }, 23],
+			['the full count on the birthday', { year: 1850, month: 6, day: 10 }, { year: 1874, month: 6, day: 10 }, 24],
+			['zero in the birth year', { year: 1850 }, { year: 1850 }, 0],
+			['none with no birth year', { raw: 'in Cork' }, { year: 1874 }, undefined],
+			['none with no birth', undefined, { year: 1874 }, undefined],
+			['none before the birth year', { year: 1850 }, { year: 1849 }, undefined],
+			['none, never negative, before the birthday in the birth year', { year: 1850, month: 6 }, { year: 1850, month: 2 }, undefined],
+			['none on a Hebrew date', { year: 1850 }, { year: 5610, calendar: 'DHEBREW' }, undefined],
+			['none from a French Republican birth', { year: 8, calendar: 'DFRENCH R' }, { year: 1874 }, undefined],
+			['whole years on a Julian date', { year: 1700, calendar: 'DJULIAN' }, { year: 1724 }, 24]
+		] as const)('%s', (_, birth, date, age) => {
+			expect(ageAt(birth as GenDate | undefined, date as GenDate)).toBe(age);
+		});
+
+		it('says "about" when either date is not exact', () => {
+			expect(ageText({ year: 1850 }, { year: 1874 })).toBe('age 24');
+			expect(ageText({ year: 1850, qualifier: 'abt' }, { year: 1874 })).toBe('age about 24');
+			expect(ageText({ year: 1850 }, { year: 1874, qualifier: 'bef' })).toBe('age about 24');
+			expect(ageText(undefined, { year: 1874 })).toBe('');
+		});
+
+		it('marks every qualifier but exact as approximate', () => {
+			expect(isApproximate({ year: 1850, qualifier: 'exact' })).toBe(false);
+			expect(isApproximate({ year: 1850 })).toBe(false);
+			for (const qualifier of ['abt', 'cal', 'est', 'bef', 'aft', 'bet', 'from', 'to', 'int'] as const) {
+				expect(isApproximate({ year: 1850, qualifier })).toBe(true);
+			}
+		});
+	});
+});

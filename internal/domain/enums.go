@@ -375,6 +375,34 @@ func (f FactType) IsRecordFact() bool {
 	return f == FactPersonBirth || f == FactPersonDeath || f == FactFamilyMarriage
 }
 
+// PersonLifeEventFactTypes returns the fact types a person's life event can be
+// entered as: the individual events the GEDCOM importer stores as life events,
+// without the record facts (IsRecordFact), which are edited on the person
+// itself (#1360).
+func PersonLifeEventFactTypes() []FactType {
+	return []FactType{
+		FactPersonBurial, FactPersonCremation, FactPersonBaptism, FactPersonChristening,
+		FactPersonEmigration, FactPersonImmigration, FactPersonNaturalization,
+		FactPersonCensus, FactPersonResidence, FactPersonAdoption, FactPersonBarMitzvah,
+		FactPersonBasMitzvah, FactPersonBlessing, FactPersonAdultChristening,
+		FactPersonConfirmation, FactPersonFirstCommunion, FactPersonGraduation,
+		FactPersonRetirement, FactPersonOrdination, FactPersonProbate, FactPersonWill,
+		FactPersonGenericEvent,
+	}
+}
+
+// FamilyLifeEventFactTypes returns the fact types a family's life event can be
+// entered as: the family events the GEDCOM importer stores as life events,
+// without the marriage, which is edited on the family itself (#1360).
+func FamilyLifeEventFactTypes() []FactType {
+	return []FactType{
+		FactFamilyDivorce, FactFamilyMarriageBann, FactFamilyMarriageContract,
+		FactFamilyMarriageLicense, FactFamilyMarriageSettlement, FactFamilyAnnulment,
+		FactFamilyEngagement, FactFamilyDivorceFiling, FactFamilyCensus,
+		FactFamilyResidence, FactFamilyGenericEvent,
+	}
+}
+
 // IsValid reports whether the value is empty (unset) or one of AllFactTypes.
 func (f FactType) IsValid() bool {
 	return f == "" || slices.Contains(AllFactTypes(), f)

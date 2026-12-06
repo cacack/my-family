@@ -41,6 +41,9 @@ func TestSetLivingFacts(t *testing.T) {
 		{"baptism fallback", repository.PersonReadModel{}, []repository.EventReadModel{event(domain.FactPersonBaptism, "1901", false)}, false, endOf(1901)},
 		{"christening fallback", repository.PersonReadModel{}, []repository.EventReadModel{event(domain.FactPersonChristening, "1902", false)}, false, endOf(1902)},
 		{"negated christening ignored", repository.PersonReadModel{}, []repository.EventReadModel{event(domain.FactPersonChristening, "1902", true)}, false, nil},
+		{"birth event fallback", repository.PersonReadModel{}, []repository.EventReadModel{event(domain.FactPersonBirth, "1850", false), event(domain.FactPersonBaptism, "1901", false)}, false, endOf(1850)},
+		{"record birth over birth event", repository.PersonReadModel{BirthDateRaw: "1900"}, []repository.EventReadModel{event(domain.FactPersonBirth, "1850", false)}, false, endOf(1900)},
+		{"negated birth event ignored", repository.PersonReadModel{}, []repository.EventReadModel{event(domain.FactPersonBirth, "1850", true)}, false, nil},
 		{"undated baptism ignored", repository.PersonReadModel{}, []repository.EventReadModel{event(domain.FactPersonBaptism, "", false)}, false, nil},
 		{"ancient birth is clamped", repository.PersonReadModel{BirthDateRaw: "9000 BC"}, nil, false, &domain.EarliestSortDate},
 	}
@@ -60,7 +63,7 @@ func TestSetLivingFacts(t *testing.T) {
 }
 
 // TestProjector_LifeEventsDriveTheLivingRule proves a person's living-rule
-// inputs follow its burials and baptisms as they are added, changed and
+// inputs follow its burials, births and baptisms as they are added, changed and
 // removed, and follow an override and a restriction set by PersonUpdated, on
 // every backend.
 func TestProjector_LifeEventsDriveTheLivingRule(t *testing.T) {
@@ -104,6 +107,22 @@ func TestProjector_LifeEventsDriveTheLivingRule(t *testing.T) {
 			if f := facts(); f.ReferenceDate != nil {
 				t.Errorf("after baptism removed: reference date = %v, want none", f.ReferenceDate)
 			}
+
+			// A birth life event dates a person with no record birth date
+			// (#1920); a negated one does not.
+			cutoff := domain.LivingCutoff(time.Now(), domain.DefaultLivingThresholdYears)
+			birthDate := domain.ParseGenDate("1850")
+			birth := domain.NewLifeEventCreatedFromModel(&domain.LifeEvent{ID: uuid.New(), PersonID: &person.ID,
+				FactType: domain.FactPersonBirth, Date: &birthDate})
+			project(birth, 1)
+			if f := facts(); f.ReferenceDate == nil || f.ReferenceDate.Year() != 1850 || f.IsLiving(cutoff) {
+				t.Errorf("after birth event: facts = %+v, want reference date 1850, not living", f)
+			}
+			project(domain.NewLifeEventUpdated(birth.EventID, map[string]any{"is_negated": true}), 2)
+			if f := facts(); f.ReferenceDate != nil || !f.IsLiving(cutoff) {
+				t.Errorf("after birth event negated: facts = %+v, want no reference date, living", f)
+			}
+			project(domain.NewLifeEventDeleted(birth.EventID, ""), 3)
 
 			burial := domain.NewLifeEventCreatedFromModel(&domain.LifeEvent{ID: uuid.New(), PersonID: &person.ID, FactType: domain.FactPersonBurial})
 			project(burial, 1)

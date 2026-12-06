@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -227,7 +228,7 @@ func (h *Handler) UpdateFamily(ctx context.Context, input UpdateFamilyInput) (*U
 
 // validateFamilyUpdate checks an update against the family it changes: a new
 // partner must exist on the
-// handler's scope, at least one partner must remain and the two partners must
+// handler's scope, a family with a partner must keep one and the two partners must
 // differ once the update is applied (the same rule CreateFamily and
 // domain.Family.Validate enforce), a new partner must not be one of the family's
 // children or their descendant (the same circular-ancestry rule LinkChild
@@ -263,13 +264,15 @@ func (h *Handler) validateFamilyUpdate(ctx context.Context, family *repository.F
 	return nil
 }
 
-// checkPartnersAfterUpdate checks the partner slots an update leaves: at
-// least one partner must remain, and the two partners must be different
-// people.
+// checkPartnersAfterUpdate checks the partner slots an update leaves: a
+// family with a partner must keep at least one, and the two partners must be
+// different people. A family imported with only children (#1848) has none to
+// keep and stays editable.
 func checkPartnersAfterUpdate(family *repository.FamilyReadModel, input UpdateFamilyInput) error {
 	partner1 := partnerAfterUpdate(family.Partner1ID, input.Partner1ID)
 	partner2 := partnerAfterUpdate(family.Partner2ID, input.Partner2ID)
-	if partner1 == nil && partner2 == nil {
+	hadPartner := family.Partner1ID != nil || family.Partner2ID != nil
+	if hadPartner && partner1 == nil && partner2 == nil {
 		return fmt.Errorf("%w: a family must keep at least one partner", ErrInvalidFamilyInput)
 	}
 	if partner1 != nil && partner2 != nil && *partner1 == *partner2 {
@@ -447,12 +450,13 @@ func (h *Handler) UnlinkChild(ctx context.Context, input UnlinkChildInput) error
 		return ErrFamilyNotFound
 	}
 
-	// Verify child is in this family
-	childFamily, err := h.readStore.GetChildFamily(ctx, h.branchID, input.ChildID)
+	// Verify child is in this family, which need not be the only family the
+	// child is in (#1848).
+	children, err := h.readStore.GetFamilyChildren(ctx, h.branchID, input.FamilyID)
 	if err != nil {
-		return fmt.Errorf("getting child family: %w", err)
+		return fmt.Errorf("getting family children: %w", err)
 	}
-	if childFamily == nil || childFamily.ID != input.FamilyID {
+	if !slices.ContainsFunc(children, func(c repository.FamilyChildReadModel) bool { return c.PersonID == input.ChildID }) {
 		return ErrChildNotInFamily
 	}
 
@@ -477,28 +481,21 @@ func (h *Handler) isAncestor(ctx context.Context, potentialAncestor, personID uu
 		return true, nil
 	}
 
-	// Get the person's parent family
-	parentFamily, err := h.readStore.GetChildFamily(ctx, h.branchID, personID)
+	// Check the parents of every family the person is a child of (#1848)
+	parentFamilies, err := h.readStore.GetChildFamilies(ctx, h.branchID, personID)
 	if err != nil {
 		return false, err
 	}
-	if parentFamily == nil {
-		return false, nil // No parents, can't be an ancestor
-	}
-
-	// Check each parent recursively
-	if parentFamily.Partner1ID != nil {
-		if isAnc, err := h.isAncestor(ctx, potentialAncestor, *parentFamily.Partner1ID); err != nil {
-			return false, err
-		} else if isAnc {
-			return true, nil
-		}
-	}
-	if parentFamily.Partner2ID != nil {
-		if isAnc, err := h.isAncestor(ctx, potentialAncestor, *parentFamily.Partner2ID); err != nil {
-			return false, err
-		} else if isAnc {
-			return true, nil
+	for _, parentFamily := range parentFamilies {
+		for _, parentID := range []*uuid.UUID{parentFamily.Partner1ID, parentFamily.Partner2ID} {
+			if parentID == nil {
+				continue
+			}
+			if isAnc, err := h.isAncestor(ctx, potentialAncestor, *parentID); err != nil {
+				return false, err
+			} else if isAnc {
+				return true, nil
+			}
 		}
 	}
 

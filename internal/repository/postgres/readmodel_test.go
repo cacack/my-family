@@ -49,6 +49,8 @@ func TestReadModelStore_PersonCRUD(t *testing.T) {
 		BirthDateRaw: "1 JAN 1850",
 		BirthPlace:   "Springfield, IL",
 		Notes:        "Test person",
+		BirthNotes:   "Born at sea",
+		DeathNotes:   "Drowned",
 		Version:      1,
 		UpdatedAt:    now,
 	}
@@ -75,6 +77,9 @@ func TestReadModelStore_PersonCRUD(t *testing.T) {
 	}
 	if retrieved.Gender != domain.GenderMale {
 		t.Errorf("expected Gender male, got %s", retrieved.Gender)
+	}
+	if retrieved.BirthNotes != "Born at sea" || retrieved.DeathNotes != "Drowned" {
+		t.Errorf("birth, death notes = %q, %q; want the saved notes (#1718)", retrieved.BirthNotes, retrieved.DeathNotes)
 	}
 
 	// Update person
@@ -1729,5 +1734,58 @@ func TestReadModelStore_ListPersons_UnassessedFilter(t *testing.T) {
 				t.Errorf("filter %q = %v (total %d), want %v", tt.filter, got, total, tt.want)
 			}
 		})
+	}
+}
+
+// The marker on the death life event holding the record DEAT's own detail
+// is saved and read back (#1721).
+func TestReadModelStore_EventHoldsRecordDetail(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+
+	store, cleanup := setupReadModelStore(t)
+	defer cleanup()
+
+	ctx := context.Background()
+	personID := uuid.New()
+	marked := &repository.EventReadModel{ID: uuid.New(), OwnerType: "person", OwnerID: personID,
+		FactType: domain.FactPersonDeath, Cause: "Fever", HoldsRecordDetail: true, Version: 1, CreatedAt: time.Now()}
+	other := &repository.EventReadModel{ID: uuid.New(), OwnerType: "person", OwnerID: personID,
+		FactType: domain.FactPersonDeath, Cause: "Cholera", Version: 1, CreatedAt: time.Now()}
+	for _, e := range []*repository.EventReadModel{marked, other} {
+		if err := store.SaveEvent(ctx, domain.MainBranchID, e); err != nil {
+			t.Fatalf("save event: %v", err)
+		}
+	}
+
+	events, err := store.ListEventsForPerson(ctx, domain.MainBranchID, personID)
+	if err != nil {
+		t.Fatalf("list events: %v", err)
+	}
+	listed := make(map[uuid.UUID]bool)
+	for _, e := range events {
+		listed[e.ID] = true
+	}
+	if len(events) != 2 || !listed[marked.ID] || !listed[other.ID] {
+		t.Fatalf("listed events = %+v, want %s and %s", events, marked.ID, other.ID)
+	}
+	for _, e := range events {
+		if want := e.ID == marked.ID; e.HoldsRecordDetail != want {
+			t.Errorf("event %s HoldsRecordDetail = %v, want %v", e.Cause, e.HoldsRecordDetail, want)
+		}
+	}
+
+	// A save clears the marker as it sets it.
+	marked.HoldsRecordDetail, marked.Version = false, 2
+	if err := store.SaveEvent(ctx, domain.MainBranchID, marked); err != nil {
+		t.Fatalf("resave event: %v", err)
+	}
+	got, err := store.GetEvent(ctx, domain.MainBranchID, marked.ID)
+	if err != nil || got == nil {
+		t.Fatalf("get event = %v, %v", got, err)
+	}
+	if got.HoldsRecordDetail {
+		t.Error("HoldsRecordDetail = true after a save without it, want false")
 	}
 }

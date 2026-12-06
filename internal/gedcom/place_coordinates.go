@@ -29,3 +29,17 @@ func placeCoordinates(detail *gedcom.PlaceDetail, record, tag string, result *Im
 	}
 	return lat, long
 }
+
+// ldsPlaceCoordinates returns the MAP coordinates of an ordinance's PLAC. An
+// ordinance PLAC is written only from a place name (gedcom-go writes no
+// valueless ordinance PLAC), so a pair under a nameless one cannot be written
+// back; it is dropped and reported instead of kept as placeCoordinates does.
+func ldsPlaceCoordinates(ord *gedcom.LDSOrdinance, record string, result *ImportResult) (lat, long *string) {
+	if ord.Place == "" && ord.PlaceDetail != nil && ord.PlaceDetail.Coordinates != nil &&
+		(ord.PlaceDetail.Coordinates.Latitude != "" || ord.PlaceDetail.Coordinates.Longitude != "") {
+		result.Warnings = append(result.Warnings,
+			fmt.Sprintf("%s: %s coordinates have no place name; dropped", record, ord.Type))
+		return nil, nil
+	}
+	return placeCoordinates(ord.PlaceDetail, record, string(ord.Type), result)
+}

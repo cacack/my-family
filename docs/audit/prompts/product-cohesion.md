@@ -3,7 +3,7 @@ model: anthropic/claude-opus-4-6
 temperature: 0.3
 max_tokens: 8192
 docs:
-  - CLAUDE.md
+  - AGENTS.md
   - docs/ETHOS.md
   - docs/ROADMAP.md
   - docs/INTEGRATION-MATRIX.md

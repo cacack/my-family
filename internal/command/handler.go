@@ -317,67 +317,128 @@ func (h *Handler) project(ctx context.Context, event domain.Event, version int64
 	return err
 }
 
-// execute is a helper that appends events, projects them, and returns the new version.
+// execute appends one stream's events, projects them, and returns the
+// stream's new version. It is executeStreams for a single stream.
 func (h *Handler) execute(ctx context.Context, streamID string, streamType string, events []domain.Event, expectedVersion int64) (int64, error) {
-	// Parse stream ID as UUID
 	id, err := parseUUID(streamID)
 	if err != nil {
 		return 0, err
 	}
+	versions, err := h.executeStreams(ctx, streamWrite{streamID: id, streamType: streamType, events: events, expectedVersion: expectedVersion})
+	if err != nil {
+		return 0, err
+	}
+	return versions[0], nil
+}
 
+// streamWrite is one stream's share of a command's events: execute's
+// arguments for that stream.
+type streamWrite struct {
+	streamID        uuid.UUID
+	streamType      string
+	events          []domain.Event
+	expectedVersion int64
+}
+
+// executeStreams is the one write path of every command (ADR-014). It appends
+// every write in one event-store transaction, so a command's events are stored
+// all together or not at all, even across streams; then, only after that
+// commit, it projects them in order. It returns each write's new stream
+// version, in the order given. A command that writes more than one stream
+// passes all of its writes in ONE call: two calls are two transactions, and a
+// failure in the second leaves the first stored.
+//
+// The commands that write more than one stream (ADR-014 records why each is
+// handled so):
+//   - one call: UpdateMedia and RollbackMedia (the item and its media group's
+//     private marks), CreateEvidenceAnalysis and UpdateEvidenceAnalysis (the
+//     analysis and any new evidence conflict it causes).
+//   - one call per stream, by design: PromoteBranchResearchLogs (each log is
+//     an independent promotion), ImportGedcom (a bulk import that reports
+//     per-record failures as warnings), and MergeBranch/ResumeMerge (a claimed
+//     replay that ResumeMerge finishes after a failure). ImportGedcom,
+//     MergeBranch and ResumeMerge append through the event store directly,
+//     not through here, as do the single-stream branch and snapshot commands.
+func (h *Handler) executeStreams(ctx context.Context, writes ...streamWrite) ([]int64, error) {
+	appends := make([]repository.StreamAppend, len(writes))
+	for i, w := range writes {
+		a, err := h.prepareAppend(ctx, w)
+		if err != nil {
+			return nil, err
+		}
+		appends[i] = a
+	}
+
+	err := h.eventStore.AppendStreams(ctx, appends)
+	if err != nil {
+		return nil, err
+	}
+
+	// Project events to read model (synchronous for MVP)
+	versions := make([]int64, len(appends))
+	for i, a := range appends {
+		newVersion := a.ExpectedVersion
+		if newVersion < 0 {
+			newVersion = 0
+		}
+		for _, event := range a.Events {
+			newVersion++
+			// The event is already appended, so a projection failure does not fail
+			// the command: h.project has logged it and recorded a marker, and
+			// `myfamily rebuild` brings the read model back in line (#845).
+			_ = h.project(ctx, event, newVersion, h.branchID)
+		}
+		versions[i] = newVersion
+	}
+	return versions, nil
+}
+
+// prepareAppend turns one write into the event-store entry executeStreams
+// appends: it refuses events the handler's branch cannot carry, canonicalizes
+// the events, and fills in the branch scope.
+func (h *Handler) prepareAppend(ctx context.Context, w streamWrite) (repository.StreamAppend, error) {
 	// On a branch, refuse events the projector would write main-only: appending
 	// them would tag the event with the branch but land the projection on main.
 	if !h.branchID.IsMain() {
-		for _, event := range events {
+		for _, event := range w.events {
 			if _, ok := branchAwareEventTypes[event.EventType()]; !ok {
-				return 0, fmt.Errorf("%w: %s", ErrEventTypeNotBranchAware, event.EventType())
+				return repository.StreamAppend{}, fmt.Errorf("%w: %s", ErrEventTypeNotBranchAware, event.EventType())
 			}
 		}
 	}
 
 	// Give every changes map the shape it will have once decoded from the log,
-	// so the synchronous projection below sees exactly what a replay or merge
-	// will see (issue #848). A copy, so the caller's slice is left untouched.
-	canonical := make([]domain.Event, len(events))
-	for i, event := range events {
+	// so the synchronous projection sees exactly what a replay or merge will
+	// see (issue #848). A copy, so the caller's slice is left untouched.
+	canonical := make([]domain.Event, len(w.events))
+	for i, event := range w.events {
 		c, err := repository.CanonicalizeChanges(event)
 		if err != nil {
-			return 0, err
+			return repository.StreamAppend{}, err
 		}
 		canonical[i] = c
 	}
-	events = canonical
 
-	// Append events to the event store on the handler's branch scope. A branch
-	// append that checks a version also reports the branch's cross-stream shadow
-	// row version, if any, so a first branch write expects exactly the version the
-	// branch's read showed (#844; see repository.AppendScope).
+	// Append on the handler's branch scope. A branch append that checks a
+	// version also reports the branch's cross-stream shadow row version, if
+	// any, so a first branch write expects exactly the version the branch's
+	// read showed (#844; see repository.AppendScope).
 	scope := h.appendScope()
-	if !h.branchID.IsMain() && expectedVersion >= 0 {
-		overlay, err := h.branchOverlayVersion(ctx, streamType, id)
+	if !h.branchID.IsMain() && w.expectedVersion >= 0 {
+		overlay, err := h.branchOverlayVersion(ctx, w.streamType, w.streamID)
 		if err != nil {
-			return 0, err
+			return repository.StreamAppend{}, err
 		}
 		scope.OverlayVersion = overlay
 	}
-	if err := h.eventStore.Append(ctx, id, streamType, events, expectedVersion, scope); err != nil {
-		return 0, err
-	}
 
-	// Project events to read model (synchronous for MVP)
-	newVersion := expectedVersion
-	if expectedVersion < 0 {
-		newVersion = 0
-	}
-	for _, event := range events {
-		newVersion++
-		// The event is already appended, so a projection failure does not fail
-		// the command: h.project has logged it and recorded a marker, and
-		// `myfamily rebuild` brings the read model back in line (#845).
-		_ = h.project(ctx, event, newVersion, h.branchID)
-	}
-
-	return newVersion, nil
+	return repository.StreamAppend{
+		StreamID:        w.streamID,
+		StreamType:      w.streamType,
+		Events:          canonical,
+		ExpectedVersion: w.expectedVersion,
+		Scope:           scope,
+	}, nil
 }
 
 // RollbackPerson rolls back a person to a specific version.
@@ -389,7 +450,7 @@ func (h *Handler) RollbackPerson(ctx context.Context, personID uuid.UUID, target
 			return false, err
 		}
 		return person == nil, nil
-	})
+	}, nil)
 }
 
 // RollbackFamily rolls back a family to a specific version.
@@ -401,7 +462,7 @@ func (h *Handler) RollbackFamily(ctx context.Context, familyID uuid.UUID, target
 			return false, err
 		}
 		return family == nil, nil
-	})
+	}, nil)
 }
 
 // RollbackSource rolls back a source to a specific version.
@@ -413,7 +474,7 @@ func (h *Handler) RollbackSource(ctx context.Context, sourceID uuid.UUID, target
 			return false, err
 		}
 		return source == nil, nil
-	})
+	}, nil)
 }
 
 // RollbackCitation rolls back a citation to a specific version.
@@ -425,12 +486,14 @@ func (h *Handler) RollbackCitation(ctx context.Context, citationID uuid.UUID, ta
 			return false, err
 		}
 		return citation == nil, nil
-	})
+	}, nil)
 }
 
 // rollbackEntity is a generic helper that handles the rollback logic for any entity type.
 // The isDeleted function checks if the entity is currently deleted in the read model.
-func (h *Handler) rollbackEntity(ctx context.Context, entityType string, entityID uuid.UUID, targetVersion int64, isDeleted func(uuid.UUID) (bool, error)) (*RollbackResult, error) {
+// related, when non-nil, returns writes to other streams the rollback's changes
+// call for; they are appended in the same transaction as the rollback (ADR-014).
+func (h *Handler) rollbackEntity(ctx context.Context, entityType string, entityID uuid.UUID, targetVersion int64, isDeleted func(uuid.UUID) (bool, error), related func(changes map[string]any) ([]streamWrite, error)) (*RollbackResult, error) {
 	// Rollback is mainline-only (issue #670): the version and deleted checks below
 	// read main while execute would append on the handler's scope, so a
 	// branch-scoped rollback would compare a main-derived version against the
@@ -505,11 +568,20 @@ func (h *Handler) rollbackEntity(ctx context.Context, entityType string, entityI
 		return nil, errors.New("unsupported entity type for rollback: " + entityType)
 	}
 
-	// Append event with optimistic locking
-	newVersion, err := h.execute(ctx, entityID.String(), entityType, []domain.Event{event}, currentVersion)
+	// Append event with optimistic locking, with any related writes.
+	writes := []streamWrite{{streamID: entityID, streamType: entityType, events: []domain.Event{event}, expectedVersion: currentVersion}}
+	if related != nil {
+		more, err := related(changes.Changes)
+		if err != nil {
+			return nil, err
+		}
+		writes = append(writes, more...)
+	}
+	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
 		return nil, fmt.Errorf("executing rollback event: %w", err)
 	}
+	newVersion := versions[0]
 
 	return &RollbackResult{
 		EntityID:   entityID,

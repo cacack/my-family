@@ -112,18 +112,22 @@ func TestLivingReferenceDate(t *testing.T) {
 	tests := []struct {
 		name         string
 		birth        *GenDate
+		births       []*GenDate
 		christenings []*GenDate
 		want         *time.Time
 	}{
-		{"no dates", nil, nil, nil},
-		{"birth wins", gd("1900"), []*GenDate{gd("1950")}, ptr(day(1900, time.December, 31))},
-		{"baptism when no birth", nil, []*GenDate{gd("1901")}, ptr(day(1901, time.December, 31))},
-		{"open-ended birth falls back", gd("AFT 1900"), []*GenDate{gd("1905")}, ptr(day(1905, time.December, 31))},
-		{"latest christening", nil, []*GenDate{gd("1901"), gd("1903"), gd("AFT 1990")}, ptr(day(1903, time.December, 31))},
+		{"no dates", nil, nil, nil, nil},
+		{"birth wins", gd("1900"), []*GenDate{gd("1850")}, []*GenDate{gd("1950")}, ptr(day(1900, time.December, 31))},
+		{"baptism when no birth", nil, nil, []*GenDate{gd("1901")}, ptr(day(1901, time.December, 31))},
+		{"open-ended birth falls back", gd("AFT 1900"), nil, []*GenDate{gd("1905")}, ptr(day(1905, time.December, 31))},
+		{"latest christening", nil, nil, []*GenDate{gd("1901"), gd("1903"), gd("AFT 1990")}, ptr(day(1903, time.December, 31))},
+		{"birth event when no birth", nil, []*GenDate{gd("1850")}, []*GenDate{gd("1901")}, ptr(day(1850, time.December, 31))},
+		{"latest birth event", gd("AFT 1800"), []*GenDate{gd("1850"), gd("1852"), gd("AFT 1990")}, nil, ptr(day(1852, time.December, 31))},
+		{"open-ended birth events fall back", nil, []*GenDate{gd("AFT 1850")}, []*GenDate{gd("1901")}, ptr(day(1901, time.December, 31))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := LivingReferenceDate(tt.birth, tt.christenings)
+			got := LivingReferenceDate(tt.birth, tt.births, tt.christenings)
 			if (got == nil) != (tt.want == nil) || (got != nil && !got.Equal(*tt.want)) {
 				t.Errorf("LivingReferenceDate() = %v, want %v", got, tt.want)
 			}

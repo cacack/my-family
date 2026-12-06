@@ -82,6 +82,8 @@ tags:
     description: GEDCOM ASSO record management (non-family relationships)
   - name: lds-ordinances
     description: LDS temple ordinance management (BAPL, CONL, ENDL, SLGC, SLGS)
+  - name: life-events
+    description: Life event management (burial, residence, emigration and other events of a person or family)
   - name: evidence-analyses
     description: Evidence analysis management (GPS-compliant evidence evaluation)
   - name: evidence-conflicts
@@ -621,6 +623,43 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Descendancy'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /tree/{id}:
+    parameters:
+      - $ref: '#/components/parameters/personId'
+
+    get:
+      operationId: getTree
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: Get unified interactive family tree for a person
+      description: |
+        Returns the unified family tree around a focus person, including ancestors
+        above, siblings and their families laterally, and spouses and descendants below.
+      tags: [pedigree]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+        - name: generations
+          in: query
+          description: Number of ancestor and descendant generations to include
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 10
+            default: 4
+      responses:
+        '200':
+          description: Unified family tree data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FamilyTree'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -5380,7 +5419,8 @@ paths:
             `version`, or `NOTE_IN_USE` when records still point to the note.
             A `NOTE_IN_USE` body lists them in `details.references`: an array
             of `{type, id}`, where `type` is one of `person`, `name`, `family`,
-            `event`, `attribute`, `source`, `repository` or `association`.
+            `event`, `attribute`, `citation`, `source`, `repository` or
+            `association`.
             Nothing was recorded.
           content:
             application/json:
@@ -6043,6 +6083,214 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /persons/{id}/life-events:
+    parameters:
+      - $ref: '#/components/parameters/personId'
+
+    get:
+      operationId: getPersonLifeEvents
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: List a person's life events
+      description: |
+        Returns the person's life events (burial, residence, census, generic
+        EVEN, ...) ordered by date, earliest first, with undated events last.
+        The list is returned as stored, so it can hold `person_birth` or
+        `person_death` rows: imported negative assertions (`is_negated`) or a
+        death with no date or place, and a `person_birth` or `person_death`
+        row marked `holds_record_detail`, which carries only the record
+        event's own detail (age, cause, address) and has no date of its own.
+        A person the requester may not see in full has an empty list.
+      tags: [persons]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      responses:
+        '200':
+          description: The person's life events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifeEventList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+    post:
+      operationId: createPersonLifeEvent
+      x-min-role: editor
+      summary: Add a life event to a person
+      description: |
+        Creates a life event for the person. `fact_type` must be one of the
+        person event types (`person_burial`, `person_residence`, `person_generic_event`, ...), without the record fact held on the person itself
+        (`person_birth` and `person_death`), which is edited on the person
+        record; any other type is rejected with 400. With `?branch=` the
+        person must exist on that branch and the event is created on the
+        branch only.
+      tags: [persons]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifeEventCreate'
+      responses:
+        '201':
+          description: Life event created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifeEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /families/{id}/life-events:
+    parameters:
+      - $ref: '#/components/parameters/familyId'
+
+    get:
+      operationId: getFamilyLifeEvents
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: List a family's life events
+      description: |
+        Returns the family's own life events (engagement, marriage banns,
+        divorce, ...) ordered by date, earliest first, with undated events
+        last. The partners' own events are not included. The list can hold a
+        `family_marriage` row marked `holds_record_detail`, which carries only
+        the marriage's own detail (age, address) and has no date of its own.
+        A family the requester may not see is not found; a family with a
+        partner the requester may not see in full has an empty list.
+      tags: [families]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      responses:
+        '200':
+          description: The family's life events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifeEventList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+    post:
+      operationId: createFamilyLifeEvent
+      x-min-role: editor
+      summary: Add a life event to a family
+      description: |
+        Creates a life event for the family. `fact_type` must be one of the
+        family event types (`family_engagement`, `family_divorce`, `family_generic_event`, ...), without the record fact held on the family itself
+        (`family_marriage`), which is edited on the family
+        record; any other type is rejected with 400. With `?branch=` the
+        family must exist on that branch and the event is created on the
+        branch only.
+      tags: [families]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifeEventCreate'
+      responses:
+        '201':
+          description: Life event created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifeEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /life-events/{id}:
+    parameters:
+      - $ref: '#/components/parameters/lifeEventId'
+
+    put:
+      operationId: updateLifeEvent
+      x-min-role: editor
+      summary: Update a life event
+      description: |
+        Changes a life event's detail; its owner and `fact_type` stay as they
+        are. A `person_birth`, `person_death` or `family_marriage` row (one
+        holding the record's detail, or a negative assertion) is changed on
+        its person or family record instead and is rejected with 400.
+      tags: [life-events]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LifeEventUpdate'
+      responses:
+        '200':
+          description: Life event updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LifeEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+    delete:
+      operationId: deleteLifeEvent
+      x-min-role: editor
+      summary: Delete a life event
+      description: |
+        Deletes a life event. One a citation, evidence analysis, evidence
+        conflict or proof summary names (its `fact_id` is the event's id) is
+        refused with 409 until that record is removed or moved; one of the
+        fact type as a whole does not block it. A
+        `person_birth`, `person_death` or `family_marriage` row is rejected
+        with 400, as for an update.
+      tags: [life-events]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+        - $ref: '#/components/parameters/versionParam'
+      responses:
+        '204':
+          description: Life event deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '503':
           $ref: '#/components/responses/SetupRequired'
 
@@ -7738,6 +7986,15 @@ components:
         type: string
         format: uuid
 
+    lifeEventId:
+      name: id
+      in: path
+      required: true
+      description: Life event UUID
+      schema:
+        type: string
+        format: uuid
+
     ldsOrdinanceId:
       name: id
       in: path
@@ -8404,9 +8661,10 @@ components:
           items:
             type: string
           description: >-
-            Ephemeral GEDCOM XREFs (e.g. "@I1@") of the records affected by this
-            loss, assigned during export from record order. They are for display
-            and debugging only and do NOT resolve back to entity IDs in this API.
+            GEDCOM XREFs (e.g. "@I1@") of the records affected by this loss, as
+            written in the export: a record keeps the xref it was imported under,
+            and one without gets a generated xref. They are for display and
+            debugging only and do NOT resolve back to entity IDs in this API.
 
     ExportPreview:
       type: object
@@ -8808,6 +9066,24 @@ components:
             /persons and GET /persons/{id} when death_place names a place.
         notes:
           type: string
+          description: The notes as one text, each separated from the next by a blank line.
+        note_items:
+          type: array
+          description: >-
+            The person's notes, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
+        birth_notes:
+          type: string
+          description: >-
+            Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted
+            when there are none.
+        death_notes:
+          type: string
+          description: >-
+            Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted
+            when there are none.
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
         brick_wall_note:
@@ -9012,6 +9288,14 @@ components:
         notes:
           nullable: true
           type: string
+        birth_notes:
+          nullable: true
+          type: string
+          description: Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs.
+        death_notes:
+          nullable: true
+          type: string
+          description: Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs.
         research_status:
           allOf:
             - $ref: '#/components/schemas/ResearchStatus'
@@ -9058,6 +9342,34 @@ components:
                 Read-only: populated from GEDCOM import; there is no direct-write endpoint.
               items:
                 $ref: '#/components/schemas/ExternalLink'
+            reference_numbers:
+              type: array
+              description: >-
+                The record's GEDCOM user reference numbers (REFN), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                $ref: '#/components/schemas/ReferenceNumber'
+            uids:
+              type: array
+              description: >-
+                The record's GEDCOM unique identifiers (UID), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                type: string
+                example: bbcc0025-34cb-4542-8cfb-45ba201c9c2c
+
+    ReferenceNumber:
+      type: object
+      required: [value]
+      description: A user reference number (GEDCOM REFN) the record was given by the program or researcher that made the file.
+      properties:
+        value:
+          type: string
+          example: "12345"
+        type:
+          type: string
+          description: The free-text kind of number (the REFN's TYPE), when the file gives one.
+          example: Record number
 
     ExternalLink:
       type: object
@@ -9204,10 +9516,24 @@ components:
           description: The marriage event's GEDCOM TYPE (e.g. "Civil"); omitted when it has none
         marriage_notes:
           type: string
-          description: NOTEs recorded on the marriage event; omitted when it has none
+          description: NOTEs recorded on the marriage event as one text, each separated from the next by a blank line; omitted when it has none
         notes:
           type: string
-          description: The family record's own NOTEs; omitted when it has none
+          description: The family record's own NOTEs as one text, each separated from the next by a blank line; omitted when it has none
+        marriage_note_items:
+          type: array
+          description: >-
+            The NOTEs recorded on the marriage event, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
+        note_items:
+          type: array
+          description: >-
+            The family record's own NOTEs, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
         private:
           type: boolean
           description: >-
@@ -9363,6 +9689,21 @@ components:
                 Read-only: populated from GEDCOM import; there is no direct-write endpoint.
               items:
                 $ref: '#/components/schemas/ExternalLink'
+            reference_numbers:
+              type: array
+              description: >-
+                The record's GEDCOM user reference numbers (REFN), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                $ref: '#/components/schemas/ReferenceNumber'
+            uids:
+              type: array
+              description: >-
+                The record's GEDCOM unique identifiers (UID), in file order.
+                Read-only: populated from GEDCOM import and written back on export.
+              items:
+                type: string
+                example: bbcc0025-34cb-4542-8cfb-45ba201c9c2c
 
     FamilySummary:
       type: object
@@ -9711,6 +10052,108 @@ components:
           items:
             $ref: '#/components/schemas/DescendancyNode'
 
+    FamilyTree:
+      type: object
+      description: Unified family tree showing ancestors, siblings, spouses and descendants around a focus person
+      required: [root]
+      properties:
+        root:
+          $ref: '#/components/schemas/TreeNode'
+        siblings:
+          description: Siblings of the focus person (other children of the focus person's parent family), ordered by birth date.
+          type: array
+          items:
+            $ref: '#/components/schemas/TreeNode'
+        generations:
+          type: integer
+          description: Number of generations requested
+        total_ancestors:
+          type: integer
+          description: Total number of ancestors included
+        total_descendants:
+          type: integer
+          description: Total number of descendants of the focus person included
+        max_ancestor_generation:
+          type: integer
+          description: Maximum ancestor generation depth reached
+        max_descendant_generation:
+          type: integer
+          description: Maximum descendant generation depth reached
+
+    TreeNode:
+      type: object
+      description: A person node in the unified interactive family tree
+      required: [id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        given_name:
+          type: string
+        surname:
+          type: string
+        birth_date:
+          $ref: '#/components/schemas/GenDate'
+        birth_place:
+          type: string
+        death_date:
+          $ref: '#/components/schemas/GenDate'
+        death_place:
+          type: string
+        gender:
+          $ref: '#/components/schemas/Gender'
+        generation:
+          type: integer
+          description: Generation level (0 = focus person and siblings, positive for ancestors in father/mother or descendants in children)
+        living:
+          type: boolean
+          description: >-
+            Whether the person counts as living under the living rule
+            (ADR-008), evaluated when the request is served, as on Person.
+        private:
+          type: boolean
+          description: >-
+            Whether the person's record is private (ADR-008), as on Person.
+            Omitted when it is not.
+        redacted:
+          type: boolean
+          description: >-
+            Set on the placeholder shown instead of a person the caller may not
+            see (ADR-008 §3), as on Person. Omitted otherwise.
+        child_family_id:
+          type: string
+          format: uuid
+          description: The family where this person is linked as a child, if any.
+        has_father:
+          type: boolean
+          description: Whether this person has a father linked in their pedigree edge.
+        has_mother:
+          type: boolean
+          description: Whether this person has a mother linked in their pedigree edge.
+        father:
+          $ref: '#/components/schemas/TreeNode'
+        mother:
+          $ref: '#/components/schemas/TreeNode'
+        family_id:
+          type: string
+          format: uuid
+          description: |
+            The family through which this person descends from their parent
+            node. Matches the family_id of one of the parent's spouses when that
+            family has a second partner.
+        spouses:
+          description: Spouses ordered by marriage date, undated last.
+          type: array
+          items:
+            $ref: '#/components/schemas/SpouseInfo'
+        children:
+          description: |
+            Children grouped by family, in spouse order, and ordered by birth
+            date (undated last) within each family.
+          type: array
+          items:
+            $ref: '#/components/schemas/TreeNode'
+
     SpouseInfo:
       type: object
       description: Spouse information in the descendancy tree
@@ -9874,7 +10317,7 @@ components:
 
     ImportResult:
       type: object
-      required: [success, persons_imported, families_imported, media_imported]
+      required: [success, persons_imported, families_imported, media_imported, not_kept]
       properties:
         success:
           type: boolean
@@ -9885,6 +10328,16 @@ components:
         media_imported:
           type: integer
           description: Media items created. A GEDCOM OBJE record linked from several owners creates one item per owner.
+        not_kept:
+          type: array
+          description: >-
+            The structures of the file the import did not keep, one entry per
+            tag path, sorted by path: the lines an export of what the import
+            stored does not write back. Empty when every line was kept. HEAD
+            and TRLR, which describe the file, and CONT and CONC lines, which
+            continue a value, are not counted.
+          items:
+            $ref: '#/components/schemas/ImportNotKept'
         warnings:
           type: array
           items:
@@ -9893,6 +10346,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ImportError'
+
+    ImportNotKept:
+      type: object
+      required: [path, count]
+      properties:
+        path:
+          type: string
+          description: The record type and the tags under it, such as INDI.SEX.SOUR.PAGE.
+          example: INDI.SEX.SOUR.PAGE
+        count:
+          type: integer
+          description: How many of the file's lines at this path were not kept.
 
     ImportWarning:
       type: object
@@ -10939,6 +11404,14 @@ components:
           type: string
         notes:
           type: string
+          description: The notes as one text, each separated from the next by a blank line.
+        note_items:
+          type: array
+          description: >-
+            The notes on this source, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
         citation_count:
           type: integer
           description: Number of citations referencing this source
@@ -11107,7 +11580,16 @@ components:
           type: boolean
         notes:
           type: string
-          description: Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
+          description: >-
+            Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a
+            blank line. NOTE pointers are kept as their xref.
+        note_items:
+          type: array
+          description: >-
+            The notes on this name, one item per note in order, so notes a GEDCOM import read
+            as separate NOTEs stay apart. Read-only; omitted when there are none.
+          items:
+            type: string
 
     PersonNameCreate:
       description: >-
@@ -11186,6 +11668,171 @@ components:
         total:
           type: integer
 
+    LifeEvent:
+      type: object
+      description: A life event of a person or family
+      required: [id, owner_type, owner_id, fact_type, is_negated, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        owner_type:
+          type: string
+          description: Either person or family
+        owner_id:
+          type: string
+          format: uuid
+        fact_type:
+          $ref: '#/components/schemas/FactType'
+        type_detail:
+          type: string
+          description: The event's GEDCOM TYPE (e.g. "Migration"); omitted when the event has none
+        date:
+          $ref: '#/components/schemas/GenDate'
+        place:
+          type: string
+        place_latitude:
+          type: string
+          description: Latitude in GEDCOM format (e.g., "N42.3601")
+        place_longitude:
+          type: string
+          description: Longitude in GEDCOM format (e.g., "W71.0589")
+        place_resolved:
+          allOf:
+            - $ref: '#/components/schemas/ResolvedPlace'
+          description: The place `place` resolves to, with its own pair; set when `place` names a place.
+        address:
+          $ref: '#/components/schemas/Address'
+        description:
+          type: string
+        cause:
+          type: string
+          description: Cause (for death events)
+        age:
+          type: string
+          description: Age at event
+        notes:
+          type: string
+          description: The event's own notes; omitted when it has none
+        research_status:
+          $ref: '#/components/schemas/ResearchStatus'
+        is_negated:
+          type: boolean
+          description: Whether this is a negative assertion (the event did NOT occur)
+        holds_record_detail:
+          type: boolean
+          description: |
+            Whether this row holds the detail (age, cause, address) of the
+            person's own birth or death or the family's own marriage rather
+            than a separate event; omitted when false.
+        version:
+          type: integer
+          format: int64
+
+    LifeEventCreate:
+      type: object
+      description: A new life event. Fields left out are empty.
+      required: [fact_type]
+      properties:
+        fact_type:
+          $ref: '#/components/schemas/FactType'
+        type_detail:
+          type: string
+          description: The event's kind in words, exported as its GEDCOM TYPE (e.g. "Migration")
+        date:
+          $ref: '#/components/schemas/DateInput'
+        place:
+          type: string
+          maxLength: 500
+        place_latitude:
+          type: string
+          description: >-
+            Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees
+            within 90. Give it with place_longitude: one half of the pair alone,
+            the wrong axis letter, a value out of range or a pair without a place
+            is rejected with 400. Stored trimmed, with an upper-case letter.
+        place_longitude:
+          type: string
+          description: >-
+            Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees
+            within 180. Given with place_latitude.
+        description:
+          type: string
+          maxLength: 2000
+        cause:
+          type: string
+        age:
+          type: string
+          description: Age at the event, as written (e.g. "30y")
+        notes:
+          type: string
+
+    LifeEventUpdate:
+      description: >-
+        Partial update. A field left out stays unchanged; a field sent as null
+        is cleared. The owner and fact_type cannot be changed.
+      type: object
+      required: [version]
+      properties:
+        type_detail:
+          nullable: true
+          type: string
+        date:
+          allOf:
+            - $ref: '#/components/schemas/DateInput'
+          nullable: true
+        place:
+          nullable: true
+          type: string
+          maxLength: 500
+          description: >-
+            Null or "" clears the place name and with it the place_latitude and
+            place_longitude pair, so a pair does not outlive its name; a pair set
+            beside the clear is rejected with 400. Renaming the place keeps the pair.
+        place_latitude:
+          nullable: true
+          type: string
+          description: >-
+            Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees
+            within 90. Give it with place_longitude: one half of the pair alone,
+            the wrong axis letter, a value out of range or a pair without a place
+            is rejected with 400. Stored trimmed, with an upper-case letter.
+            Send both as null to clear the pair; omit both to leave it unchanged.
+        place_longitude:
+          nullable: true
+          type: string
+          description: >-
+            Longitude in GEDCOM form (e.g., "W71.0589"): E or W, then decimal degrees
+            within 180. Given with place_latitude.
+        description:
+          nullable: true
+          type: string
+          maxLength: 2000
+        cause:
+          nullable: true
+          type: string
+        age:
+          nullable: true
+          type: string
+        notes:
+          nullable: true
+          type: string
+        version:
+          type: integer
+          format: int64
+          description: Current version for optimistic locking
+
+    LifeEventList:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LifeEvent'
+        total:
+          type: integer
+
     # Citation schemas
     Citation:
       type: object
@@ -11230,9 +11877,16 @@ components:
         quoted_text:
           type: string
           description: Exact text quoted from the source
+        entry_date:
+          type: string
+          description: >-
+            When the cited entry was recorded in the source (GEDCOM DATA.DATE),
+            as written
         analysis:
           type: string
-          description: Researcher's analysis of the citation
+          description: >-
+            Researcher's analysis of the citation; GEDCOM import and export
+            carry it as the citation's NOTE
         template_id:
           type: string
           description: Evidence Explained citation template ID
@@ -11290,6 +11944,9 @@ components:
           $ref: '#/components/schemas/EvidenceType'
         quoted_text:
           type: string
+        entry_date:
+          type: string
+          description: When the cited entry was recorded in the source, as written
         analysis:
           type: string
         template_id:
@@ -11331,6 +11988,9 @@ components:
             - $ref: '#/components/schemas/EvidenceType'
           nullable: true
         quoted_text:
+          nullable: true
+          type: string
+        entry_date:
           nullable: true
           type: string
         analysis:

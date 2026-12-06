@@ -788,6 +788,9 @@ func (ss *StrictServer) CreateCitation(ctx context.Context, request CreateCitati
 	if request.Body.QuotedText != nil {
 		input.QuotedText = *request.Body.QuotedText
 	}
+	if request.Body.EntryDate != nil {
+		input.EntryDate = *request.Body.EntryDate
+	}
 	if request.Body.Analysis != nil {
 		input.Analysis = *request.Body.Analysis
 	}
@@ -850,6 +853,7 @@ func (ss *StrictServer) UpdateCitation(ctx context.Context, request UpdateCitati
 		InformantType: patchString(request.Body.InformantType),
 		EvidenceType:  patchString(request.Body.EvidenceType),
 		QuotedText:    patchOf(request.Body.QuotedText),
+		EntryDate:     patchOf(request.Body.EntryDate),
 		Analysis:      patchOf(request.Body.Analysis),
 		TemplateID:    patchOf(request.Body.TemplateId),
 		Fields:        patchOf(request.Body.Fields),
@@ -1483,6 +1487,56 @@ func convertEventToExport(e repository.EventReadModel) EventExport {
 	return event
 }
 
+// lifeEventList converts life event read models to a LifeEventList, keeping
+// their order and resolving each event's place on branchID as the export does.
+// Items is never nil, so none is sent as [].
+func (ss *StrictServer) lifeEventList(ctx context.Context, branchID domain.BranchID, events []repository.EventReadModel) (LifeEventList, error) {
+	places, err := query.NewPlaceResolver(ctx, ss.server.readStore, branchID)
+	if err != nil {
+		return LifeEventList{}, err
+	}
+	items := make([]LifeEvent, len(events))
+	for i, e := range events {
+		items[i] = convertLifeEvent(e)
+		items[i].PlaceResolved = resolvedPlaceToGenerated(places.Resolve(&e.Place))
+	}
+	return LifeEventList{Items: items, Total: len(items)}, nil
+}
+
+// convertLifeEvent converts an EventReadModel to a LifeEvent, parsing the
+// stored GEDCOM date into a GenDate.
+func convertLifeEvent(e repository.EventReadModel) LifeEvent {
+	event := LifeEvent{
+		Id:             e.ID,
+		OwnerType:      e.OwnerType,
+		OwnerId:        e.OwnerID,
+		FactType:       FactType(e.FactType),
+		TypeDetail:     nonEmptyString(&e.TypeDetail),
+		Place:          nonEmptyString(&e.Place),
+		PlaceLatitude:  nonEmptyString(e.PlaceLat),
+		PlaceLongitude: nonEmptyString(e.PlaceLong),
+		Description:    nonEmptyString(&e.Description),
+		Cause:          nonEmptyString(&e.Cause),
+		Age:            nonEmptyString(&e.Age),
+		Notes:          nonEmptyString(&e.Notes),
+		Address:        convertDomainAddressToGenerated(e.Address),
+		IsNegated:      e.IsNegated,
+		Version:        e.Version,
+	}
+	if e.HoldsRecordDetail {
+		event.HoldsRecordDetail = &e.HoldsRecordDetail
+	}
+	if e.DateRaw != "" {
+		gd := domain.ParseGenDate(e.DateRaw)
+		event.Date = convertDomainGenDateToGenerated(&gd)
+	}
+	if e.ResearchStatus != "" {
+		rs := ResearchStatus(e.ResearchStatus)
+		event.ResearchStatus = &rs
+	}
+	return event
+}
+
 // convertAttributeToExport converts an AttributeReadModel to AttributeExport.
 func convertAttributeToExport(a repository.AttributeReadModel) AttributeExport {
 	attr := AttributeExport{
@@ -2107,6 +2161,7 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 	response := ImportGedcom200JSONResponse{
 		FamiliesImported: result.FamiliesImported,
 		MediaImported:    result.MediaImported,
+		NotKept:          importNotKept(result.NotKept),
 		PersonsImported:  result.PersonsImported,
 		Success:          true,
 		Warnings:         &warnings,
@@ -2116,6 +2171,16 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 	}
 
 	return response, nil
+}
+
+// importNotKept is the structures an import did not keep, as the API returns
+// them: an empty list, not null, when it kept every line.
+func importNotKept(notKept []gedcom.NotKept) []ImportNotKept {
+	out := make([]ImportNotKept, len(notKept))
+	for i, n := range notKept {
+		out[i] = ImportNotKept{Path: n.Path, Count: n.Count}
+	}
+	return out
 }
 
 // ============================================================================
@@ -2511,6 +2576,73 @@ func (ss *StrictServer) GetDescendancy(ctx context.Context, request GetDescendan
 }
 
 // ============================================================================
+// Unified Tree endpoint
+// ============================================================================
+
+// GetTree implements StrictServerInterface.
+func (ss *StrictServer) GetTree(ctx context.Context, request GetTreeRequestObject) (GetTreeResponseObject, error) {
+	maxGen := 4
+	if request.Params.Generations != nil {
+		maxGen = *request.Params.Generations
+	}
+
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	// A private focus is not found, as on their own page; the tree keeps
+	// placeholders only for relatives of a visible focus (ADR-008 §3).
+	focus, err := ss.server.readStore.GetPerson(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if !personFound(focus) {
+		return GetTree404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Person not found",
+		}}, nil
+	}
+
+	result, err := ss.server.treeService.GetTree(ctx, query.GetTreeInput{
+		PersonID:       request.Id,
+		MaxGenerations: maxGen,
+		BranchID:       branchScopeID(branch),
+	})
+	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return GetTree404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Person not found",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	generations := maxGen
+	totalAncestors := result.TotalAncestors
+	totalDescendants := result.TotalDescendants
+	maxAncestorGen := result.MaxAncestorGeneration
+	maxDescendantGen := result.MaxDescendantGeneration
+	resp := GetTree200JSONResponse{
+		Root:                    convertQueryTreeNodeToGenerated(result.Root),
+		Generations:             &generations,
+		TotalAncestors:          &totalAncestors,
+		TotalDescendants:        &totalDescendants,
+		MaxAncestorGeneration:   &maxAncestorGen,
+		MaxDescendantGeneration: &maxDescendantGen,
+	}
+	if len(result.Siblings) > 0 {
+		siblings := make([]TreeNode, len(result.Siblings))
+		for i, sib := range result.Siblings {
+			siblings[i] = convertQueryTreeNodeToGenerated(sib)
+		}
+		resp.Siblings = &siblings
+	}
+	return resp, nil
+}
+
+// ============================================================================
 // Person endpoints
 // ============================================================================
 
@@ -2688,6 +2820,8 @@ func (ss *StrictServer) UpdatePerson(ctx context.Context, request UpdatePersonRe
 		Origin:    coordinateOriginFromGenerated(request.Body.DeathPlaceCoordinatesOrigin),
 	}
 	input.Notes = patchOf(request.Body.Notes)
+	input.BirthNotes = patchOf(request.Body.BirthNotes)
+	input.DeathNotes = patchOf(request.Body.DeathNotes)
 	input.ResearchStatus = patchString(request.Body.ResearchStatus)
 	input.LivingOverride = patchString(request.Body.LivingOverride)
 	input.Private = request.Body.Private
@@ -3154,6 +3288,173 @@ func (ss *StrictServer) GetPersonNames(ctx context.Context, request GetPersonNam
 		Items: items,
 		Total: len(items),
 	}, nil
+}
+
+// GetPersonLifeEvents implements StrictServerInterface.
+func (ss *StrictServer) GetPersonLifeEvents(ctx context.Context, request GetPersonLifeEventsRequestObject) (GetPersonLifeEventsResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	events, err := ss.server.personService.ListLifeEvents(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return GetPersonLifeEvents404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Person not found",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	list, err := ss.lifeEventList(ctx, branchScopeID(branch), events)
+	if err != nil {
+		return nil, err
+	}
+	return GetPersonLifeEvents200JSONResponse(list), nil
+}
+
+// GetFamilyLifeEvents implements StrictServerInterface.
+func (ss *StrictServer) GetFamilyLifeEvents(ctx context.Context, request GetFamilyLifeEventsRequestObject) (GetFamilyLifeEventsResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+
+	events, err := ss.server.familyService.ListLifeEvents(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		if errors.Is(err, query.ErrNotFound) {
+			return GetFamilyLifeEvents404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Family not found",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	list, err := ss.lifeEventList(ctx, branchScopeID(branch), events)
+	if err != nil {
+		return nil, err
+	}
+	return GetFamilyLifeEvents200JSONResponse(list), nil
+}
+
+// CreatePersonLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) CreatePersonLifeEvent(ctx context.Context, request CreatePersonLifeEventRequestObject) (CreatePersonLifeEventResponseObject, error) {
+	event, err := ss.createLifeEvent(ctx, request.Params.Branch, command.CreateLifeEventInput{PersonID: &request.Id}, request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return CreatePersonLifeEvent201JSONResponse(event), nil
+}
+
+// CreateFamilyLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) CreateFamilyLifeEvent(ctx context.Context, request CreateFamilyLifeEventRequestObject) (CreateFamilyLifeEventResponseObject, error) {
+	event, err := ss.createLifeEvent(ctx, request.Params.Branch, command.CreateLifeEventInput{FamilyID: &request.Id}, request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return CreateFamilyLifeEvent201JSONResponse(event), nil
+}
+
+// createLifeEvent creates the life event body describes for input's owner on
+// the requested branch scope and returns it as stored. An unknown owner
+// (command.ErrPersonNotFound, command.ErrFamilyNotFound) and invalid input
+// are left to the error handler, which answers 404 and 400 with the rejected
+// field's details.
+func (ss *StrictServer) createLifeEvent(ctx context.Context, branchParam *BranchScope, input command.CreateLifeEventInput, body *LifeEventCreate) (LifeEvent, error) {
+	branch, err := ss.resolveBranchScope(ctx, branchParam, branchScopeWrite)
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	input.FactType = domain.FactType(body.FactType)
+	input.TypeDetail = stringValue(body.TypeDetail)
+	if body.Date != nil {
+		input.Date = *body.Date
+	}
+	input.Place = stringValue(body.Place)
+	input.PlaceLatitude, input.PlaceLongitude = body.PlaceLatitude, body.PlaceLongitude
+	input.Description = stringValue(body.Description)
+	input.Cause = stringValue(body.Cause)
+	input.Age = stringValue(body.Age)
+	input.Notes = stringValue(body.Notes)
+
+	result, err := ss.branchWriter(branch).CreateLifeEvent(ctx, input)
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	return ss.storedLifeEvent(ctx, branchScopeID(branch), result.ID)
+}
+
+// UpdateLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) UpdateLifeEvent(ctx context.Context, request UpdateLifeEventRequestObject) (UpdateLifeEventResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
+	if err != nil {
+		return nil, err
+	}
+	body := request.Body
+	_, err = ss.branchWriter(branch).UpdateLifeEvent(ctx, command.UpdateLifeEventInput{
+		ID:             request.Id,
+		TypeDetail:     patchOf(body.TypeDetail),
+		Date:           patchString(body.Date),
+		Place:          patchOf(body.Place),
+		PlaceLatitude:  patchOf(body.PlaceLatitude),
+		PlaceLongitude: patchOf(body.PlaceLongitude),
+		Description:    patchOf(body.Description),
+		Cause:          patchOf(body.Cause),
+		Age:            patchOf(body.Age),
+		Notes:          patchOf(body.Notes),
+		Version:        body.Version,
+	})
+	if errors.Is(err, command.ErrLifeEventNotFound) {
+		return UpdateLifeEvent404JSONResponse{NotFoundJSONResponse{Code: CodeNotFound, Message: "Life event not found"}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	event, err := ss.storedLifeEvent(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	return UpdateLifeEvent200JSONResponse(event), nil
+}
+
+// DeleteLifeEvent implements StrictServerInterface.
+func (ss *StrictServer) DeleteLifeEvent(ctx context.Context, request DeleteLifeEventRequestObject) (DeleteLifeEventResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
+	if err != nil {
+		return nil, err
+	}
+	err = ss.branchWriter(branch).DeleteLifeEvent(ctx, request.Id, request.Params.Version, "")
+	switch {
+	case errors.Is(err, command.ErrLifeEventNotFound):
+		return DeleteLifeEvent404JSONResponse{NotFoundJSONResponse{Code: CodeNotFound, Message: "Life event not found"}}, nil
+	case errors.Is(err, command.ErrLifeEventHasCitations):
+		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has citations and cannot be deleted"}}, nil
+	case errors.Is(err, command.ErrLifeEventHasEvidence):
+		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{Code: CodeConflict, Message: "Life event has evidence analyses, conflicts or proof summaries and cannot be deleted"}}, nil
+	case err != nil:
+		return nil, err
+	}
+	return DeleteLifeEvent204Response{}, nil
+}
+
+// storedLifeEvent reads back a life event a command just wrote on branchID,
+// in the list's response form (lifeEventList).
+func (ss *StrictServer) storedLifeEvent(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (LifeEvent, error) {
+	e, err := ss.server.readStore.GetEvent(ctx, branchID, id)
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	if e == nil {
+		return LifeEvent{}, fmt.Errorf("life event %s not found after write", id)
+	}
+	list, err := ss.lifeEventList(ctx, branchID, []repository.EventReadModel{*e})
+	if err != nil {
+		return LifeEvent{}, err
+	}
+	return list.Items[0], nil
 }
 
 // AddPersonName implements StrictServerInterface.
@@ -4588,9 +4889,9 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(p.DeathPlaceOrigin)
 	resp.BirthPlaceResolved = resolvedPlaceToGenerated(p.BirthPlaceResolved)
 	resp.DeathPlaceResolved = resolvedPlaceToGenerated(p.DeathPlaceResolved)
-	if p.Notes != nil {
-		resp.Notes = p.Notes
-	}
+	resp.Notes, resp.NoteItems = notesFields(stringValue(p.Notes))
+	resp.BirthNotes = p.BirthNotes
+	resp.DeathNotes = p.DeathNotes
 	if p.ResearchStatus != nil {
 		rs := ResearchStatus(*p.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -4644,9 +4945,9 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(pd.DeathPlaceOrigin)
 	resp.BirthPlaceResolved = resolvedPlaceToGenerated(pd.BirthPlaceResolved)
 	resp.DeathPlaceResolved = resolvedPlaceToGenerated(pd.DeathPlaceResolved)
-	if pd.Notes != nil {
-		resp.Notes = pd.Notes
-	}
+	resp.Notes, resp.NoteItems = notesFields(stringValue(pd.Notes))
+	resp.BirthNotes = pd.BirthNotes
+	resp.DeathNotes = pd.DeathNotes
 	if pd.ResearchStatus != nil {
 		rs := ResearchStatus(*pd.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -4696,6 +4997,7 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	}
 
 	resp.ExternalIds = convertExternalIDsToLinks(pd.ExternalIDs)
+	resp.ReferenceNumbers, resp.Uids = convertRecordIdentifiers(pd.ReferenceNumbers, pd.UIDs)
 
 	return resp
 }
@@ -4722,6 +5024,26 @@ func convertExternalIDsToLinks(externalIDs []domain.ExternalIdentifier) *[]Exter
 	return &links
 }
 
+// convertRecordIdentifiers converts a record's REFNs and UIDs (#1856) for a
+// response, each nil when the record has none.
+func convertRecordIdentifiers(refns []domain.ReferenceNumber, uids []string) (*[]ReferenceNumber, *[]string) {
+	var refs *[]ReferenceNumber
+	if len(refns) > 0 {
+		out := make([]ReferenceNumber, len(refns))
+		for i, r := range refns {
+			out[i] = ReferenceNumber{Value: r.Value}
+			if r.Type != "" {
+				out[i].Type = &r.Type
+			}
+		}
+		refs = &out
+	}
+	if len(uids) == 0 {
+		return refs, nil
+	}
+	return refs, &uids
+}
+
 // optionalNameType returns nil for an untyped name, so name_type is omitted
 // rather than sent empty (#1121).
 func optionalNameType(t string) *NameType {
@@ -4746,7 +5068,8 @@ func convertQueryPersonNameToGenerated(n query.PersonName) PersonName {
 		Nickname:      &n.Nickname,
 		NameType:      optionalNameType(n.NameType),
 		IsPrimary:     n.IsPrimary,
-		Notes:         &n.Notes,
+		Notes:         nameNotesText(n.Notes),
+		NoteItems:     noteItems(n.Notes),
 	}
 }
 
@@ -4764,7 +5087,8 @@ func convertPersonNameReadModelToGenerated(n repository.PersonNameReadModel) Per
 		Nickname:      &n.Nickname,
 		NameType:      optionalNameType(string(n.NameType)),
 		IsPrimary:     n.IsPrimary,
-		Notes:         &n.Notes,
+		Notes:         nameNotesText(n.Notes),
+		NoteItems:     noteItems(n.Notes),
 	}
 }
 
@@ -4799,8 +5123,8 @@ func convertQueryFamilyToGenerated(f query.Family) Family {
 	resp.MarriagePlaceCoordinatesOrigin = coordinateOriginToGenerated(f.MarriagePlaceOrigin)
 	resp.MarriagePlaceResolved = resolvedPlaceToGenerated(f.MarriagePlaceResolved)
 	resp.MarriageTypeDetail = f.MarriageTypeDetail
-	resp.MarriageNotes = f.MarriageNotes
-	resp.Notes = f.Notes
+	resp.MarriageNotes, resp.MarriageNoteItems = notesFields(stringValue(f.MarriageNotes))
+	resp.Notes, resp.NoteItems = notesFields(stringValue(f.Notes))
 
 	return resp
 }
@@ -4854,8 +5178,8 @@ func convertQueryFamilyDetailToGenerated(fd query.FamilyDetail) FamilyDetail {
 	resp.MarriagePlaceCoordinatesOrigin = coordinateOriginToGenerated(fd.MarriagePlaceOrigin)
 	resp.MarriagePlaceResolved = resolvedPlaceToGenerated(fd.MarriagePlaceResolved)
 	resp.MarriageTypeDetail = fd.MarriageTypeDetail
-	resp.MarriageNotes = fd.MarriageNotes
-	resp.Notes = fd.Notes
+	resp.MarriageNotes, resp.MarriageNoteItems = notesFields(stringValue(fd.MarriageNotes))
+	resp.Notes, resp.NoteItems = notesFields(stringValue(fd.Notes))
 
 	// Emit the partner summary whenever the partner ID is set so callers can
 	// always pair partner1_id with a partner1 object. Either name part may be
@@ -4881,6 +5205,7 @@ func convertQueryFamilyDetailToGenerated(fd query.FamilyDetail) FamilyDetail {
 	}
 
 	resp.ExternalIds = convertExternalIDsToLinks(fd.ExternalIDs)
+	resp.ReferenceNumbers, resp.Uids = convertRecordIdentifiers(fd.ReferenceNumbers, fd.UIDs)
 
 	return resp
 }
@@ -4917,8 +5242,8 @@ func convertQueryFamilyToFamilyDetail(f query.Family) FamilyDetail {
 	resp.MarriagePlaceCoordinatesOrigin = coordinateOriginToGenerated(f.MarriagePlaceOrigin)
 	resp.MarriagePlaceResolved = resolvedPlaceToGenerated(f.MarriagePlaceResolved)
 	resp.MarriageTypeDetail = f.MarriageTypeDetail
-	resp.MarriageNotes = f.MarriageNotes
-	resp.Notes = f.Notes
+	resp.MarriageNotes, resp.MarriageNoteItems = notesFields(stringValue(f.MarriageNotes))
+	resp.Notes, resp.NoteItems = notesFields(stringValue(f.Notes))
 
 	if f.Partner1ID != nil {
 		resp.Partner1 = personSummary(*f.Partner1ID, stringValue(f.Partner1GivenName), stringValue(f.Partner1Surname), nil, f.Partner1Marks)
@@ -5064,7 +5389,7 @@ func convertQueryGroupSheetChildToGenerated(c *query.GroupSheetChild) GroupSheet
 
 // convertQuerySourceToGenerated converts a query.Source to the generated Source type.
 func convertQuerySourceToGenerated(s query.Source) Source {
-	return Source{
+	resp := Source{
 		Id:             s.ID,
 		SourceType:     SourceType(s.SourceType),
 		Title:          s.Title,
@@ -5075,11 +5400,12 @@ func convertQuerySourceToGenerated(s query.Source) Source {
 		RepositoryName: s.RepositoryName,
 		CollectionName: s.CollectionName,
 		CallNumber:     s.CallNumber,
-		Notes:          s.Notes,
 		Private:        privateFlag(s.Private),
 		CitationCount:  s.CitationCount,
 		Version:        s.Version,
 	}
+	resp.Notes, resp.NoteItems = notesFields(stringValue(s.Notes))
+	return resp
 }
 
 // convertQuerySourceDetailToGenerated converts a query.SourceDetail to the generated SourceDetail type.
@@ -5095,11 +5421,11 @@ func convertQuerySourceDetailToGenerated(sd query.SourceDetail) SourceDetail {
 		RepositoryName: sd.RepositoryName,
 		CollectionName: sd.CollectionName,
 		CallNumber:     sd.CallNumber,
-		Notes:          sd.Notes,
 		Private:        privateFlag(sd.Private),
 		CitationCount:  sd.CitationCount,
 		Version:        sd.Version,
 	}
+	resp.Notes, resp.NoteItems = notesFields(stringValue(sd.Notes))
 
 	if len(sd.Citations) > 0 {
 		citations := make([]Citation, len(sd.Citations))
@@ -5129,7 +5455,8 @@ func convertQueryCitationToGenerated(c query.Citation) Citation {
 		InformantType: (*InformantType)(c.InformantType),
 		EvidenceType:  (*EvidenceType)(c.EvidenceType),
 		QuotedText:    c.QuotedText,
-		Analysis:      c.Analysis,
+		EntryDate:     c.EntryDate,
+		Analysis:      notesText(stringValue(c.Analysis)),
 		TemplateId:    c.TemplateID,
 		Fields:        fieldsToPtr(c.Fields),
 		GedcomXref:    c.GedcomXref,
@@ -5249,6 +5576,87 @@ func convertQueryDescendancyNodeToGenerated(node *query.DescendancyNode) Descend
 		children := make([]DescendancyNode, len(node.Children))
 		for i, c := range node.Children {
 			children[i] = convertQueryDescendancyNodeToGenerated(c)
+		}
+		resp.Children = &children
+	}
+
+	return resp
+}
+
+// convertQueryTreeNodeToGenerated converts a query.TreeNode to the generated TreeNode type.
+func convertQueryTreeNodeToGenerated(node *query.TreeNode) TreeNode {
+	if node == nil {
+		return TreeNode{}
+	}
+	gen := node.Generation
+	resp := TreeNode{
+		Id:            node.ID,
+		Generation:    &gen,
+		ChildFamilyId: node.ChildFamilyID,
+		FamilyId:      node.FamilyID,
+		Living:        &node.Living,
+		Private:       privateFlag(node.Private),
+		Redacted:      redactedFlag(node.Redacted),
+	}
+	if node.HasFather {
+		hasFather := true
+		resp.HasFather = &hasFather
+	}
+	if node.HasMother {
+		hasMother := true
+		resp.HasMother = &hasMother
+	}
+	if node.GivenName != "" {
+		resp.GivenName = &node.GivenName
+	}
+	if node.Surname != "" {
+		resp.Surname = &node.Surname
+	}
+	if node.Gender != "" {
+		g := Gender(node.Gender)
+		resp.Gender = &g
+	}
+	if node.BirthDate != nil {
+		resp.BirthDate = convertDomainGenDateToGenerated(node.BirthDate)
+	}
+	if node.BirthPlace != nil && *node.BirthPlace != "" {
+		resp.BirthPlace = node.BirthPlace
+	}
+	if node.DeathDate != nil {
+		resp.DeathDate = convertDomainGenDateToGenerated(node.DeathDate)
+	}
+	if node.DeathPlace != nil && *node.DeathPlace != "" {
+		resp.DeathPlace = node.DeathPlace
+	}
+	if node.Father != nil {
+		f := convertQueryTreeNodeToGenerated(node.Father)
+		resp.Father = &f
+	}
+	if node.Mother != nil {
+		m := convertQueryTreeNodeToGenerated(node.Mother)
+		resp.Mother = &m
+	}
+	if len(node.Spouses) > 0 {
+		spouses := make([]SpouseInfo, len(node.Spouses))
+		for i, s := range node.Spouses {
+			spouses[i] = SpouseInfo{
+				Id:       s.ID,
+				FamilyId: s.FamilyID,
+				Name:     s.Name,
+				Living:   &s.Living,
+				Private:  privateFlag(s.Private),
+				Redacted: redactedFlag(s.Redacted),
+			}
+			if s.MarriageDate != nil {
+				spouses[i].MarriageDate = convertDomainGenDateToGenerated(s.MarriageDate)
+			}
+		}
+		resp.Spouses = &spouses
+	}
+	if len(node.Children) > 0 {
+		children := make([]TreeNode, len(node.Children))
+		for i, c := range node.Children {
+			children[i] = convertQueryTreeNodeToGenerated(c)
 		}
 		resp.Children = &children
 	}
@@ -6118,9 +6526,7 @@ func convertQueryRepositoryToGenerated(r query.Repository) Repository {
 	if r.Address != nil {
 		resp.Address = convertDomainAddressToGenerated(r.Address)
 	}
-	if r.Notes != nil {
-		resp.Notes = r.Notes
-	}
+	resp.Notes = notesText(stringValue(r.Notes))
 	if r.GedcomXref != nil {
 		resp.GedcomXref = r.GedcomXref
 	}
@@ -6745,9 +7151,9 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 	resp.DeathPlaceLongitude = omitIfNil(nonEmptyString(rm.DeathPlaceLong))
 	resp.BirthPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.BirthPlaceLat, rm.BirthPlaceLong, rm.BirthPlaceOrigin))
 	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.DeathPlaceLat, rm.DeathPlaceLong, rm.DeathPlaceOrigin))
-	if rm.Notes != "" {
-		resp.Notes = &rm.Notes
-	}
+	resp.Notes, resp.NoteItems = notesFields(rm.Notes)
+	resp.BirthNotes = nonEmptyString(&rm.BirthNotes)
+	resp.DeathNotes = nonEmptyString(&rm.DeathNotes)
 	if rm.ResearchStatus != "" {
 		rs := ResearchStatus(rm.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -6788,12 +7194,8 @@ func convertReadModelFamilyToGenerated(rm repository.FamilyReadModel) Family {
 	if rm.MarriageTypeDetail != "" {
 		resp.MarriageTypeDetail = &rm.MarriageTypeDetail
 	}
-	if rm.MarriageNotes != "" {
-		resp.MarriageNotes = &rm.MarriageNotes
-	}
-	if rm.Notes != "" {
-		resp.Notes = &rm.Notes
-	}
+	resp.MarriageNotes, resp.MarriageNoteItems = notesFields(rm.MarriageNotes)
+	resp.Notes, resp.NoteItems = notesFields(rm.Notes)
 	return resp
 }
 
@@ -6825,9 +7227,7 @@ func convertReadModelSourceToGenerated(rm repository.SourceReadModel) Source {
 	if rm.URL != "" {
 		resp.Url = &rm.URL
 	}
-	if rm.Notes != "" {
-		resp.Notes = &rm.Notes
-	}
+	resp.Notes, resp.NoteItems = notesFields(rm.Notes)
 	return resp
 }
 
@@ -6863,9 +7263,10 @@ func convertReadModelCitationToGenerated(rm repository.CitationReadModel) Citati
 	if rm.QuotedText != "" {
 		resp.QuotedText = &rm.QuotedText
 	}
-	if rm.Analysis != "" {
-		resp.Analysis = &rm.Analysis
+	if rm.EntryDate != "" {
+		resp.EntryDate = &rm.EntryDate
 	}
+	resp.Analysis = notesText(rm.Analysis)
 	if rm.TemplateID != "" {
 		resp.TemplateId = &rm.TemplateID
 	}

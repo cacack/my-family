@@ -79,6 +79,40 @@ func UnmarshalStrings(data []byte, table, column string, id uuid.UUID) []string 
 	return values
 }
 
+// MarshalJSONList serializes a list for a text/JSON column. It returns an
+// empty string for an empty list, so callers store SQL NULL.
+func MarshalJSONList[T any](values []T) string {
+	if len(values) == 0 {
+		return ""
+	}
+	data, err := json.Marshal(values)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+// UnmarshalReferenceNumbers parses a record's REFNs (#1856) from a JSON
+// column, with the same empty/malformed handling as UnmarshalAddress.
+func UnmarshalReferenceNumbers(data []byte, table string, id uuid.UUID) []domain.ReferenceNumber {
+	var values []domain.ReferenceNumber
+	if !unmarshalJSONColumn(data, &values, table, "reference_numbers", id) {
+		return nil
+	}
+	return values
+}
+
+// UnmarshalGedcomExtensions parses a record's kept extension structures
+// (#1858) from a JSON column, with the same empty/malformed handling as
+// UnmarshalAddress.
+func UnmarshalGedcomExtensions(data []byte, table string, id uuid.UUID) []domain.GedcomExtension {
+	var values []domain.GedcomExtension
+	if !unmarshalJSONColumn(data, &values, table, "gedcom_extensions", id) {
+		return nil
+	}
+	return values
+}
+
 // MarshalCoordinateOrigin serializes a coordinate pair's origin (#1563) for
 // a text/JSON column. It returns an empty string for none, so callers store
 // SQL NULL, which reads as imported.
@@ -144,8 +178,12 @@ type PersonReadModel struct {
 	BrickWallNote       string                   `json:"brick_wall_note,omitempty"`
 	BrickWallSince      *time.Time               `json:"brick_wall_since,omitempty"`
 	BrickWallResolvedAt *time.Time               `json:"brick_wall_resolved_at,omitempty"`
-	Restriction         domain.Restriction       `json:"restriction,omitempty"`     // GEDCOM RESN (ADR-008 §2)
-	LivingOverride      domain.LivingOverride    `json:"living_override,omitempty"` // editor's override of the living rule (ADR-008 §1)
+	Restriction         domain.Restriction       `json:"restriction,omitempty"`       // GEDCOM RESN (ADR-008 §2)
+	LivingOverride      domain.LivingOverride    `json:"living_override,omitempty"`   // editor's override of the living rule (ADR-008 §1)
+	GedcomXref          string                   `json:"gedcom_xref,omitempty"`       // xref the person was imported under, kept on export (#1849)
+	ReferenceNumbers    []domain.ReferenceNumber `json:"reference_numbers,omitempty"` // the record's REFNs (#1856)
+	UIDs                []string                 `json:"uids,omitempty"`              // the record's UIDs (#1856)
+	GedcomExtensions    []domain.GedcomExtension `json:"gedcom_extensions,omitempty"` // extensions kept as written (#1858)
 	// DeathEvidence and LivingRefDate are the projected inputs of the living
 	// rule (see SetLivingFacts); LivingFacts assembles them.
 	DeathEvidence bool       `json:"-"`
@@ -187,6 +225,10 @@ type FamilyReadModel struct {
 	MarriageTypeDetail  string                   `json:"marriage_type_detail,omitempty"`  // TYPE under MARR (#1284)
 	Notes               string                   `json:"notes,omitempty"`                 // the FAM record's own NOTEs (#1267)
 	Restriction         domain.Restriction       `json:"restriction,omitempty"`           // GEDCOM RESN (ADR-008 §2)
+	GedcomXref          string                   `json:"gedcom_xref,omitempty"`           // xref the family was imported under, kept on export (#1849)
+	ReferenceNumbers    []domain.ReferenceNumber `json:"reference_numbers,omitempty"`     // the record's REFNs (#1856)
+	UIDs                []string                 `json:"uids,omitempty"`                  // the record's UIDs (#1856)
+	GedcomExtensions    []domain.GedcomExtension `json:"gedcom_extensions,omitempty"`     // extensions kept as written (#1858)
 	ChildCount          int                      `json:"child_count"`
 	Version             int64                    `json:"version"`
 	UpdatedAt           time.Time                `json:"updated_at"`
@@ -201,6 +243,7 @@ type FamilyChildReadModel struct {
 	PersonSurname    string                   `json:"person_surname"`
 	RelationshipType domain.ChildRelationType `json:"relationship_type"`
 	Sequence         *int                     `json:"sequence,omitempty"`
+	GedcomExtensions []domain.GedcomExtension `json:"gedcom_extensions,omitempty"` // the CHIL's extensions kept as written (#1858)
 }
 
 // PedigreeEdge represents a parent-child relationship for pedigree traversal.
@@ -250,13 +293,17 @@ type CitationReadModel struct {
 	InformantType domain.InformantType `json:"informant_type,omitempty"`
 	EvidenceType  domain.EvidenceType  `json:"evidence_type,omitempty"`
 	QuotedText    string               `json:"quoted_text,omitempty"`
+	EntryDate     string               `json:"entry_date,omitempty"` // GEDCOM DATA.DATE, as written (#1853)
 	Analysis      string               `json:"analysis,omitempty"`
 	TemplateID    string               `json:"template_id,omitempty"`
 	FieldsJSON    string               `json:"fields_json,omitempty"` // JSON-serialized map[string]string
 	GedcomXref    string               `json:"gedcom_xref,omitempty"`
 	Restriction   domain.Restriction   `json:"restriction,omitempty"` // GEDCOM RESN (ADR-008 §2)
-	Version       int64                `json:"version"`
-	CreatedAt     time.Time            `json:"created_at"`
+	// GedcomExtensions are the citation's and its DATA's extensions kept as
+	// written (#1858).
+	GedcomExtensions []domain.GedcomExtension `json:"gedcom_extensions,omitempty"`
+	Version          int64                    `json:"version"`
+	CreatedAt        time.Time                `json:"created_at"`
 }
 
 // MediaReadModel represents a media file in the read model.
@@ -311,8 +358,13 @@ type EventReadModel struct {
 	IsNegated      bool                  `json:"is_negated,omitempty"`      // Negative assertion (GEDCOM 7.0 NO tag)
 	Notes          string                `json:"notes,omitempty"`           // The event's own NOTEs (#1250)
 	TypeDetail     string                `json:"type_detail,omitempty"`     // The event's GEDCOM TYPE (#1276)
-	Version        int64                 `json:"version"`
-	CreatedAt      time.Time             `json:"created_at"`
+	// HoldsRecordDetail marks the life event holding the detail of the BIRT,
+	// DEAT or MARR the person or family record holds, which the exporter
+	// writes back into it (#1721, #1777).
+	HoldsRecordDetail bool                     `json:"holds_record_detail,omitempty"`
+	GedcomExtensions  []domain.GedcomExtension `json:"gedcom_extensions,omitempty"` // extensions kept as written (#1858)
+	Version           int64                    `json:"version"`
+	CreatedAt         time.Time                `json:"created_at"`
 }
 
 // AttributeReadModel represents a person attribute in the read model.
@@ -327,10 +379,11 @@ type AttributeReadModel struct {
 	PlaceLat  *string         `json:"place_lat,omitempty"`
 	PlaceLong *string         `json:"place_long,omitempty"`
 	// Notes and TypeDetail are the attribute's own NOTEs and GEDCOM TYPE (#1286).
-	Notes      string    `json:"notes,omitempty"`
-	TypeDetail string    `json:"type_detail,omitempty"`
-	Version    int64     `json:"version"`
-	CreatedAt  time.Time `json:"created_at"`
+	Notes            string                   `json:"notes,omitempty"`
+	TypeDetail       string                   `json:"type_detail,omitempty"`
+	GedcomExtensions []domain.GedcomExtension `json:"gedcom_extensions,omitempty"` // extensions kept as written (#1858)
+	Version          int64                    `json:"version"`
+	CreatedAt        time.Time                `json:"created_at"`
 }
 
 // NoteReadModel represents a shared GEDCOM note in the read model.
@@ -403,13 +456,23 @@ type LDSOrdinanceReadModel struct {
 	PersonID   *uuid.UUID              `json:"person_id,omitempty"`   // For individual ordinances
 	PersonName string                  `json:"person_name,omitempty"` // Denormalized for display
 	FamilyID   *uuid.UUID              `json:"family_id,omitempty"`   // For SLGS (sealing to spouse)
-	DateRaw    string                  `json:"date_raw,omitempty"`    // Raw date string
-	DateSort   *time.Time              `json:"-"`                     // internal sort key; BC years cannot encode as JSON (#1065)
-	Place      string                  `json:"place,omitempty"`       // Location
-	Temple     string                  `json:"temple,omitempty"`      // Temple code (TEMP)
-	Status     string                  `json:"status,omitempty"`      // COMPLETED, BIC, CHILD, EXCLUDED, etc.
-	Version    int64                   `json:"version"`
-	UpdatedAt  time.Time               `json:"updated_at"`
+	// ParentFamilyID is the family an SLGC seals the child to (FAMC, #1857).
+	ParentFamilyID *uuid.UUID `json:"parent_family_id,omitempty"`
+	DateRaw        string     `json:"date_raw,omitempty"` // Raw date string
+	DateSort       *time.Time `json:"-"`                  // internal sort key; BC years cannot encode as JSON (#1065)
+	Place          string     `json:"place,omitempty"`    // Location
+	// PlaceLat and PlaceLong are the place's MAP coordinates (#1857).
+	PlaceLat  *string `json:"place_lat,omitempty"`
+	PlaceLong *string `json:"place_long,omitempty"`
+	Temple    string  `json:"temple,omitempty"` // Temple code (TEMP)
+	Status    string  `json:"status,omitempty"` // COMPLETED, BIC, CHILD, EXCLUDED, etc.
+	// StatusDate is when the status was set (STAT.DATE), as written (#1857).
+	StatusDate string `json:"status_date,omitempty"`
+	// StatusTime is the time beneath StatusDate (STAT.DATE.TIME, GEDCOM 7.0),
+	// as written (#1938).
+	StatusTime string    `json:"status_time,omitempty"`
+	Version    int64     `json:"version"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 // EvidenceAnalysisReadModel represents an evidence analysis in the read model.
@@ -621,7 +684,20 @@ type ReadModelStore interface {
 	// are NOT filtered out here — callers join against the families they list.
 	ListAllFamilyChildren(ctx context.Context, branchID domain.BranchID) ([]FamilyChildReadModel, error)
 	GetChildrenOfFamily(ctx context.Context, branchID domain.BranchID, familyID uuid.UUID) ([]PersonReadModel, error)
+	// GetChildFamilies returns every family the person is a child of, ordered
+	// by family id on every backend; a person can be a child of several
+	// (birth, adoptive, foster; #1848).
+	GetChildFamilies(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]FamilyReadModel, error)
+	// GetChildFamily returns the primary family where personID is linked as a
+	// child, ordered by CompareChildFamilies so it agrees with GetPedigreeEdge
+	// whenever multiple child links exist.
 	GetChildFamily(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*FamilyReadModel, error)
+	// GetChildFamiliesByPersonIDs is the batched GetChildFamily: ONE set-based
+	// read returning the primary child family visible on branchID for each
+	// person in personIDs, ordered per person by CompareChildFamilies. Persons
+	// with no child family are absent; an empty personIDs slice returns nil
+	// without touching the store.
+	GetChildFamiliesByPersonIDs(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) (map[uuid.UUID]FamilyReadModel, error)
 	SaveFamilyChild(ctx context.Context, branchID domain.BranchID, child *FamilyChildReadModel) error
 	DeleteFamilyChild(ctx context.Context, branchID domain.BranchID, familyID, personID uuid.UUID) error
 
@@ -996,6 +1072,17 @@ type ReadModelStore interface {
 	// ID, each place's in sequence order.
 	ListPlaceExternalIDs(ctx context.Context) (map[uuid.UUID][]PlaceExternalIDReadModel, error)
 
+	// GEDCOM schema tags (#1852): the gedcom_schema_tags table, projected
+	// from GedcomImported. MAIN-ONLY like the place facts, and not private:
+	// a tag's URI says what the tag means, nothing about a person.
+
+	// ListGedcomSchemaTags returns the URI of each extension tag an imported
+	// GEDCOM 7.0 file declared in its HEAD.SCHMA, keyed by tag.
+	ListGedcomSchemaTags(ctx context.Context) (map[string]string, error)
+	// SaveGedcomSchemaTags stores the URI of each tag in tags, replacing the
+	// URI a tag already has: the latest import's declaration wins.
+	SaveGedcomSchemaTags(ctx context.Context, tags map[string]string) error
+
 	// Map operations
 
 	// GetMapLocations aggregates person birth/death coordinates within the branch
@@ -1140,6 +1227,7 @@ type PersonNameReadModel struct {
 	NameType      domain.NameType `json:"name_type"`
 	IsPrimary     bool            `json:"is_primary"`
 	Notes         string          `json:"notes,omitempty"`
+	GedcomValue   string          `json:"gedcom_value,omitempty"` // GEDCOM NAME value it was imported with, written back on export (#1850)
 	UpdatedAt     time.Time       `json:"updated_at"`
 }
 

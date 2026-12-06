@@ -8,6 +8,7 @@
  * affect it. The pages themselves are driven through the UI.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { recordSection } from './person-page';
 import { API_BASE } from './seed';
 
 async function post<T>(request: APIRequestContext, path: string, data: unknown): Promise<T> {
@@ -72,7 +73,7 @@ test('a person and a family created on a branch open, save, and offer no rollbac
 	await page.getByLabel('Birth Place').fill('Alexandria');
 	await page.getByRole('button', { name: 'Save Changes' }).click();
 	await expect(page.getByRole('button', { name: 'Save Changes' })).toHaveCount(0);
-	await expect(page.getByText('Alexandria')).toBeVisible();
+	await expect(recordSection(page, 'Birth').getByText('Alexandria')).toBeVisible();
 	await expectBranchHistoryWithoutRollback(page);
 
 	// Family: the same.
@@ -155,7 +156,7 @@ test('a mainline person corrected after the fork saves on the branch (#844)', as
 	await page.getByRole('button', { name: 'Save Changes' }).click();
 	// This save used to fail with "Version conflict".
 	await expect(page.getByRole('button', { name: 'Save Changes' })).toHaveCount(0);
-	await expect(page.getByText('Newtown')).toBeVisible();
+	await expect(recordSection(page, 'Birth').getByText('Newtown')).toBeVisible();
 
 	// The save landed on the branch, on top of the mainline's correction.
 	const onBranch = await (await request.get(`${personURL}?branch=${branch.id}`)).json();

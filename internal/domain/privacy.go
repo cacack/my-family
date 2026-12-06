@@ -111,7 +111,8 @@ type LivingFacts struct {
 	// that is not negated, with or without a date.
 	DeathEvidence bool
 	// ReferenceDate is the latest date the birth allows, or when there is no
-	// birth date the christening or baptism date; nil when there is none.
+	// birth date a birth life event's, else the christening or baptism date;
+	// nil when there is none.
 	ReferenceDate *time.Time
 }
 
@@ -141,19 +142,23 @@ func (f LivingFacts) IsLiving(cutoff time.Time) bool {
 }
 
 // LivingReferenceDate returns the date the living rule compares (ADR-008 §1):
-// the latest date birth allows, or when birth gives none, the latest any of
-// the christening or baptism dates allows. It is nil when none gives a date.
-func LivingReferenceDate(birth *GenDate, christenings []*GenDate) *time.Time {
-	if t, ok := LatestDate(birth); ok {
-		return &t
-	}
-	var latest *time.Time
-	for _, d := range christenings {
-		if t, ok := LatestDate(d); ok && (latest == nil || t.After(*latest)) {
-			latest = &t
+// the latest date birth (the person record's) allows, or when birth gives
+// none, the latest any of births (the birth life events) allows, or when
+// those give none, the latest any of the christening or baptism dates
+// allows. It is nil when none gives a date.
+func LivingReferenceDate(birth *GenDate, births, christenings []*GenDate) *time.Time {
+	for _, dates := range [][]*GenDate{{birth}, births, christenings} {
+		var latest *time.Time
+		for _, d := range dates {
+			if t, ok := LatestDate(d); ok && (latest == nil || t.After(*latest)) {
+				latest = &t
+			}
+		}
+		if latest != nil {
+			return latest
 		}
 	}
-	return latest
+	return nil
 }
 
 // LatestDate returns the last day a date can mean, as midnight UTC on the

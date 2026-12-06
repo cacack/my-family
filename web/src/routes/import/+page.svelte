@@ -4,6 +4,7 @@
 	import { ExportButton } from '#lib/components/export/index.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ImportProgressBar from '#lib/components/import/ImportProgress.svelte';
+	import ImportNotKept from '#lib/components/import/ImportNotKept.svelte';
 	import BranchImportBlocked from '#lib/components/import/BranchImportBlocked.svelte';
 	import MainlineNotice from '#lib/components/MainlineNotice.svelte';
 	import RoleNotice from '#lib/components/auth/RoleNotice.svelte';
@@ -427,6 +428,8 @@
 							<span class="label">Media imported</span>
 						</div>
 					</div>
+
+					<ImportNotKept notKept={result.not_kept} />
 
 					{#if result.warnings && result.warnings.length > 0}
 						<div class="warnings">

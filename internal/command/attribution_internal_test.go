@@ -25,6 +25,36 @@ func (r *appendCapture) Append(_ context.Context, _ uuid.UUID, _ string, events 
 	return nil
 }
 
+func (r *appendCapture) AppendStreams(_ context.Context, appends []repository.StreamAppend) error {
+	r.appended = nil
+	for _, a := range appends {
+		r.appended = append(r.appended, a.Events...)
+	}
+	return nil
+}
+
+// AppendStreams stamps every entry's events, as Append stamps its own.
+func TestAttributingEventStore_AppendStreamsStampsEveryEntry(t *testing.T) {
+	ctx := domain.ContextWithActor(context.Background(), "user-a")
+	inner := &appendCapture{}
+	a, b := domain.NewPerson("Ada", "Lovelace"), domain.NewPerson("Charles", "Babbage")
+	err := withAttribution(inner).AppendStreams(ctx, []repository.StreamAppend{
+		{StreamID: a.ID, StreamType: "Person", Events: []domain.Event{domain.NewPersonCreated(a)}, ExpectedVersion: -1},
+		{StreamID: b.ID, StreamType: "Person", Events: []domain.Event{domain.NewPersonCreated(b)}, ExpectedVersion: -1},
+	})
+	if err != nil {
+		t.Fatalf("AppendStreams: %v", err)
+	}
+	if len(inner.appended) != 2 {
+		t.Fatalf("appended %d events, want 2", len(inner.appended))
+	}
+	for i, event := range inner.appended {
+		if _, meta, _ := domain.UnwrapEvent(event); meta == nil || meta.UserID != "user-a" {
+			t.Errorf("event %d metadata = %+v, want UserID user-a", i, meta)
+		}
+	}
+}
+
 func appendThroughAttribution(t *testing.T, ctx context.Context, events ...domain.Event) []domain.Event {
 	t.Helper()
 	inner := &appendCapture{}

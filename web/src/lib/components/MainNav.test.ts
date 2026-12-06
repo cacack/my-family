@@ -20,18 +20,30 @@ describe('MainNav', () => {
 	it('shows the top-level links and group menus on one row', () => {
 		const { container } = render(MainNav, { pathname: '/' });
 		const row = within(wideRow(container));
-		expect(row.getByRole('link', { name: 'People' }).getAttribute('href')).toBe('/persons');
-		expect(row.getByRole('link', { name: 'Families' })).toBeDefined();
+		expect(row.getByRole('link', { name: 'Families' }).getAttribute('href')).toBe('/families');
 		expect(row.getByRole('link', { name: 'Import' })).toBeDefined();
-		for (const group of ['Browse', 'Research', 'History']) {
+		for (const group of ['People', 'Browse', 'Research', 'History']) {
 			expect(row.getByRole('button', { name: group })).toBeDefined();
 		}
 	});
 
 	it('marks the current top-level link', () => {
-		const { container } = render(MainNav, { pathname: '/pedigree/abc' });
-		const people = within(wideRow(container)).getByRole('link', { name: 'People' });
-		expect(people.getAttribute('aria-current')).toBe('page');
+		const { container } = render(MainNav, { pathname: '/families/abc/group-sheet' });
+		const families = within(wideRow(container)).getByRole('link', { name: 'Families' });
+		expect(families.getAttribute('aria-current')).toBe('page');
+	});
+
+	it('offers Family Tree and People in the People menu', async () => {
+		const { container } = render(MainNav, { pathname: '/tree/abc' });
+		const trigger = within(wideRow(container)).getByRole('button', { name: 'People' });
+		expect(trigger.className).toContain('bg-[#eff6ff]');
+		const menu = await open(trigger);
+		const items = within(menu).getAllByRole('menuitem');
+		expect(items.map((i) => i.textContent?.trim())).toEqual(['Family Tree', 'People']);
+		expect(within(menu).getByRole('menuitem', { name: 'Family Tree' }).getAttribute('href')).toBe('/tree');
+		expect(within(menu).getByRole('menuitem', { name: 'Family Tree' }).getAttribute('aria-current')).toBe('page');
+		expect(within(menu).getByRole('menuitem', { name: 'People' }).getAttribute('href')).toBe('/persons');
+		expect(within(menu).getByRole('menuitem', { name: 'People' }).getAttribute('aria-current')).toBeNull();
 	});
 
 	it('highlights a group when the page is nested under one of its links', () => {
@@ -54,8 +66,8 @@ describe('MainNav', () => {
 	it('offers every destination from the narrow-screen menu, grouped', async () => {
 		render(MainNav, { pathname: '/sources/abc' });
 		const menu = await open(screen.getByRole('button', { name: 'Menu, current section: Research' }));
-		for (const heading of ['Browse', 'Research', 'History']) {
-			expect(within(menu).getByText(heading)).toBeDefined();
+		for (const heading of ['People', 'Browse', 'Research', 'History']) {
+			expect(within(menu).getByRole('group', { name: heading })).toBeDefined();
 		}
 		const labels = within(menu).getAllByRole('menuitem').map((i) => i.textContent?.trim());
 		const destinations = mainNav.flatMap((e) => (isGroup(e) ? e.links : [e])).map((l) => l.label);
@@ -64,6 +76,7 @@ describe('MainNav', () => {
 	});
 
 	it.each([
+		['/tree/abc', 'Menu, current section: People'],
 		['/persons/abc', 'Menu, current section: People'],
 		['/pedigree/abc', 'Menu, current section: People'],
 		['/', 'Menu']
@@ -77,6 +90,6 @@ describe('MainNav', () => {
 		const { container } = render(MainNav, { pathname: '/' });
 		const row = within(wideRow(container));
 		expect(row.queryByRole('link', { name: 'Import' })).toBeNull();
-		expect(row.getByRole('link', { name: 'People' })).toBeDefined();
+		expect(row.getByRole('button', { name: 'People' })).toBeDefined();
 	});
 });

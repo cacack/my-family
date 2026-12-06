@@ -1,0 +1,122 @@
+# ADR-014: One Transaction per Command, Even Across Streams
+
+**Status:** Accepted
+**Date:** 2026-12-02
+**Decision Makers:** Project maintainer
+**Related Features:** [#1956](https://github.com/cacack/my-family/issues/1956) (this decision),
+[#1957](https://github.com/cacack/my-family/issues/1957) (the failure-injection suite),
+[#1955](https://github.com/cacack/my-family/pull/1955) (the command that exposed the gap)
+
+## Context
+
+`EventStore.Append` writes one stream, and the command handler's `execute` appends and projects
+one stream per call. A command that writes several streams therefore made several appends, and a
+failure partway left the earlier ones stored. Most commands keep to one stream by putting
+everything in one event (`MergePersons` emits a single `PersonMerged`), but nothing enforced it:
+
+- `UpdateMedia` wrote the item, then each other item of its media group (#1478). `RollbackMedia`
+  did the same after its rollback.
+- `CreateEvidenceAnalysis` and `UpdateEvidenceAnalysis` wrote the analysis, then any new evidence
+  conflict it caused.
+- `AddRelative` in #1955 saves a new person, then validates and saves the family, so a refused or
+  failed family write leaves an orphan person.
+
+Reviewers miss this class of bug. The fix has to make it impossible by construction, not by care.
+
+## Decision Drivers
+
+- A command's events land all together or not at all, whoever writes the next command.
+- Optimistic concurrency stays per `(stream, branch)` (ADR-005, BR-005); no lock wider than a
+  stream.
+- Both SQL backends and the memory store behave the same (DB-001).
+- Projections stay synchronous and run only after the commit (ADR-003).
+
+## Considered Options
+
+### Option 1: A rule that a command writes one stream
+
+**Description:** Keep `Append` single-stream and require every command to fit its effects into
+one stream's events, enforced by review and a test.
+
+**Pros:**
+- No interface change.
+
+**Cons:**
+- Some effects really belong to other aggregates: a group of media items, a new evidence
+  conflict, a relative and the family that links them. Folding them into one stream means new
+  events that project onto several aggregates, which every projection, history view, rollback and
+  branch merge would have to learn.
+- A rule enforced by review is what failed in #1955.
+
+### Option 2: A multi-stream append
+
+**Description:** Add `EventStore.AppendStreams(ctx, []StreamAppend)`. Every entry is checked and
+written in one database transaction (SQLite and PostgreSQL) or under one lock (memory). Each entry
+gets exactly `Append`'s optimistic-concurrency check and branch seeding against its stream as it
+stood before the call; a conflict on any entry fails the call and stores nothing. `Append` becomes
+`AppendStreams` with one entry in every store. The handler's one write path, `executeStreams`,
+takes every write of a command, appends them with one `AppendStreams` call, then projects them in
+order; `execute` is `executeStreams` for one stream.
+
+**Pros:**
+- Each aggregate keeps its own events, so projections, history and merges are unchanged.
+- The SQL stores already wrapped `Append` in a transaction; this widens it to the batch.
+- A command that needs several streams has one obvious way to write them.
+
+**Cons:**
+- A new interface method, so every `EventStore` fake has to implement it.
+- A batch that names a stream twice has no well-defined version check. It is refused
+  (`ErrDuplicateStreamAppend`); a command puts all of a stream's events in one entry.
+
+## Decision
+
+We chose **Option 2**, a multi-stream append. It closes the bug class by construction while
+keeping one aggregate per stream, and it is a small step from the per-append transaction the SQL
+stores already had.
+
+Every domain command goes through `executeStreams`, so its appends are one `AppendStreams` call.
+The exceptions call `EventStore.Append` directly: `ImportGedcom`, `MergeBranch` and `ResumeMerge`
+(below), and the branch and snapshot commands, which each write a single stream. An audit of
+command appends must cover both `executeStreams` and the direct `Append` calls.
+A command with more than one write passes them in one call; two calls are two transactions.
+
+The commands that wrote more than one stream and how each is handled:
+
+| Command | Handling |
+|---------|----------|
+| `UpdateMedia` | Moved: the item's update and the group's private marks are one call. |
+| `RollbackMedia` | Moved: the rollback and the group's private marks are one call. |
+| `CreateEvidenceAnalysis`, `UpdateEvidenceAnalysis` | Moved: conflict detection runs before the write and its new conflict is appended with the analysis. Detection itself stays non-critical: a failed detection read writes the analysis without a conflict. A failed append now fails the command. |
+| `PromoteBranchResearchLogs` | Justified: each log is an independent promotion with its own skip reason, and the result reports the logs promoted before a failure. |
+| `ImportGedcom` | Justified: a bulk import of thousands of streams on main that reports per-record failures as warnings rather than failing the import. One transaction for a whole import is a different design (memory, lock time) and out of scope. |
+| `MergeBranch`, `ResumeMerge` | Justified for now: the claim and the replay are separate appends by design, with a recorded replay plan that `ResumeMerge` (#685) finishes from. Folding them into one `AppendStreams` call is possible now and is a follow-up. |
+
+Out of scope: projection retries and cross-command sagas.
+
+## Consequences
+
+### Positive
+
+- A failed multi-stream command leaves the log and the read model as they were.
+- The failure-injection suite (#1957) can assert "nothing new in the log" for every command.
+- The memory store no longer stores half an `Append` when an event fails to encode.
+
+### Negative
+
+- Test fakes that intercept a command's append must intercept `AppendStreams`, not `Append`.
+  - Mitigation: the store fakes that only read implement it as a no-op; the wrappers that inject
+    failures into command appends were moved to it.
+- Evidence conflict detection reads before the write, so it sees the analysis's previous state.
+  It skips that row by ID, as it did before.
+
+### Neutral
+
+- Projections still run per event after the commit; a projection failure is still recorded as a
+  marker for `myfamily rebuild` (#845).
+
+## References
+
+- `internal/repository/eventstore.go` (`StreamAppend`, `AppendStreams`, `CheckStreamAppends`)
+- `internal/command/handler.go` (`executeStreams`, `execute`)
+- `eventstoretest.RunAppendStreams` in `internal/testutil/eventstoretest`, run by each store
+- [ADR-003](./003-synchronous-projections.md), [ADR-005](./005-research-branch-data-model.md)

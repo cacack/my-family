@@ -160,7 +160,7 @@ func TestPrivacyStore_SharedNotes(t *testing.T) {
 		"@PERSON@": "by the living person", "@NAME@": "by the living name", "@EVENT@": "by the living birth",
 		"@ATTR@": "by the living occupation", "@FAMILY@": "by the family with a living partner",
 		"@SHARED@": "shared with the dead", "@SOURCE@": "by the private source", "@REPO@": "by a repository",
-		"@DEADEVENT@": "by the dead birth",
+		"@DEADEVENT@": "by the dead birth", "@CITATION@": "by the living citation",
 	} {
 		note(text, xref, "")
 	}
@@ -195,6 +195,11 @@ func TestPrivacyStore_SharedNotes(t *testing.T) {
 		e.Notes = "@DEADEVENT@"
 		return tr.raw.SaveEvent(ctx, main, e)
 	})
+	setNotes(func() (any, error) { return tr.raw.GetCitation(ctx, main, tr.livingCitation) }, func(r any) error {
+		c := r.(*repository.CitationReadModel)
+		c.Analysis = "@CITATION@"
+		return tr.raw.SaveCitation(ctx, main, c)
+	})
 	setNotes(func() (any, error) { return tr.raw.GetAttribute(ctx, main, tr.livingOccupation) }, func(r any) error {
 		a := r.(*repository.AttributeReadModel)
 		a.Notes = "@ATTR@"
@@ -215,7 +220,7 @@ func TestPrivacyStore_SharedNotes(t *testing.T) {
 
 	everyone := []string{"unreferenced", "shared with the dead", "by a repository", "by the dead birth"}
 	living := []string{"by the living person", "by the living name", "by the living birth", "by the living occupation",
-		"by the family with a living partner", "by the living association"}
+		"by the family with a living partner", "by the living association", "by the living citation"}
 	tests := []struct {
 		name string
 		ctx  context.Context

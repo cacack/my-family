@@ -13,8 +13,10 @@ export function mapHeight(width: number): number {
  * at least `margin` pixels inside the edges.
  *
  * It starts at the scale that fills the map (on narrow screens the world is then
- * wider than the map) and only shrinks when the points would not fit. It never
- * zooms in past that, so the whole family stays in its world context. Then it
+ * wider than the map), times `maxZoom`, and only shrinks when the points would
+ * not fit. With the default of 1 it never zooms in past filling the map, so the
+ * whole family stays in its world context; a larger `maxZoom` lets a few nearby
+ * points, such as one person's places, fill more of the map. Then it
  * centres on the points, panning no further than needed to keep them inside and,
  * where the points allow, without showing past the world's edge.
  */
@@ -22,7 +24,8 @@ export function fitMapProjection(
 	width: number,
 	height: number,
 	points: [number, number][],
-	margin: number
+	margin: number,
+	maxZoom = 1
 ): d3.GeoProjection {
 	const fill = Math.max(width / 5.5, height / 2.8);
 	// At translate [0, 0] a projected position is linear in the scale
@@ -32,7 +35,7 @@ export function fitMapProjection(
 	const [minY = 0, maxY = 0] = d3.extent(projected, (p) => p[1]);
 
 	const [roomX, roomY] = [width - 2 * margin, height - 2 * margin];
-	let scale = fill;
+	let scale = fill * maxZoom;
 	// A map with no room for the margins (not laid out yet) keeps the filling scale
 	if (maxX > minX && roomX > 0) scale = Math.min(scale, roomX / (maxX - minX));
 	if (maxY > minY && roomY > 0) scale = Math.min(scale, roomY / (maxY - minY));

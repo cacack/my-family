@@ -136,12 +136,15 @@ A person is **living** unless one of these holds, evaluated on the person's curr
 state in the branch being viewed:
 
 1. a death, burial or cremation event exists that is not negated, with or without a date; or
-2. the birth date, or the christening or baptism date when there is no birth date, is more than
-   **N** years before today. N defaults to **110** and is a tree setting.
+2. the reference date is more than **N** years before today. N defaults to **110** and is a tree
+   setting. The reference date is the first of these that gives one: the person's birth date; a
+   birth life event's date, as when a GEDCOM import keeps a dated `BIRT` beside a placed, undated
+   record birth (#1920); a christening or baptism date. Negated events never count.
 
 A person with no qualifying dates at all is living. For date ranges and approximations the
 comparison uses the latest date the value allows (`BET 1900 AND 1920` → 1920, `BEF 1900` → 1900);
-a value with no upper bound (`AFT 1900`) counts as no date.
+a value with no upper bound (`AFT 1900`) counts as no date. Where several events of one kind give
+a date, the latest counts.
 
 An editor can override per person: **auto** (the rule), **living** or **deceased**. The override
 is event-sourced (a field on the person's events; absent means auto) and appears in history.
@@ -354,6 +357,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listPersonMedia | GET /persons/{id}/media | Media metadata | RM | a | Protected → empty; private media dropped |
 | listAssociationsForPerson | GET /persons/{id}/associations | Associations | RM | a | Protected → empty; drop when the other end is protected |
 | listLDSOrdinancesForPerson | GET /persons/{id}/lds-ordinances | LDS ordinances | RM | a | Protected → empty |
+| getPersonLifeEvents | GET /persons/{id}/life-events | Life events | RM | a | Protected → empty |
 | getPersonQuality | GET /quality/persons/{id} | Completeness score | RM | a | Protected or private → 404 |
 | getPersonHistory | GET /persons/{id}/history | Change entries | EL | b | Protected → empty; private → hidden. Anonymous: refused (sign-in required) |
 | getPersonRestorePoints | GET /persons/{id}/restore-points | Restore points | EL (+RM existence) | b | Protected → empty; private → hidden. Anonymous: refused (sign-in required) |
@@ -367,6 +371,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | getFamilyGroupSheet | GET /families/{id}/group-sheet | Group sheet with members' events and sources | RM | a | Protected members as placeholders with no events or sources |
 | listFamilyMedia | GET /families/{id}/media | Media metadata | RM | a | Private → 404; protected partner → empty; private media dropped |
 | listLDSOrdinancesForFamily | GET /families/{id}/lds-ordinances | LDS ordinances | RM | a | Hidden when a partner is protected |
+| getFamilyLifeEvents | GET /families/{id}/life-events | Life events | RM | a | Private → 404; protected partner → empty |
 | getFamilyHistory | GET /families/{id}/history | Change entries | EL | b | Hidden when private or a partner is protected. Anonymous: refused (sign-in required) |
 | getFamilyRestorePoints | GET /families/{id}/restore-points | Restore points | EL (+RM existence) | b | As getFamilyHistory. Anonymous: refused (sign-in required) |
 
@@ -376,6 +381,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 |-----------|------|---------|--------|-------|------------------|
 | getPedigree | GET /pedigree/{id} | Ancestor tree | RM | a | Placeholders keep IDs and links and are marked redacted; a private family's parentage is a gap |
 | getDescendancy | GET /descendancy/{id} | Descendant tree | RM | a | As getPedigree |
+| getTree | GET /tree/{id} | Unified ancestor, sibling and descendant tree | RM | a | As getPedigree |
 | getAhnentafel | GET /ahnentafel/{id} | Numbered ancestor report | RM | a | Numbering kept; placeholder entries carry no facts and are marked redacted |
 | getRelationship | GET /relationship/{personId1}/{personId2} | Paths, labels, summary | RM | a | Path nodes and summary built from placeholder names; no path through a private family |
 

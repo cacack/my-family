@@ -8,6 +8,8 @@ import (
 
 	"github.com/cacack/gedcom-go/v3/encoder"
 	"github.com/cacack/gedcom-go/v3/gedcom"
+
+	"github.com/cacack/my-family/internal/repository"
 )
 
 func TestXrefAllocator_Validity(t *testing.T) {
@@ -103,10 +105,14 @@ func TestSplitNotes(t *testing.T) {
 		// pointers stays its own NOTE rather than merging into one.
 		{"interleaved", "one\n\n@N1@\n\ntwo\n\nthree\n\n@N2@\n\nfour",
 			[]string{"@N1@", "@N2@"}, []string{"one", "two\n\nthree", "four"}},
+		// Several notes are joined with noteJoin; each is a NOTE of its own,
+		// and one holding a blank line stays one (#1859).
+		{"several notes", "one\n\ntwo" + noteJoin + "@N1@" + noteJoin + "three",
+			[]string{"@N1@"}, []string{"one\n\ntwo", "three"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			xrefs, inline := splitNotes(tt.notes, noteJoin)
+			xrefs, inline := splitNotes(tt.notes)
 			if !slices.Equal(xrefs, tt.xrefs) || !slices.Equal(inline, tt.inline) {
 				t.Errorf("splitNotes(%q) = %q, %q; want %q, %q", tt.notes, xrefs, inline, tt.xrefs, tt.inline)
 			}
@@ -134,5 +140,20 @@ func TestEncodeOptions_KeepVendorTags(t *testing.T) {
 		if !strings.Contains(buf.String(), "1 _FSFTID KWCB-QZ1\n") {
 			t.Errorf("%s encode dropped the vendor tag; got:\n%s", version, buf.String())
 		}
+	}
+}
+
+// An ordinance PLAC is written only from its place name, so a pair held with
+// no name gets no PlaceDetail: it would not be written and would still make
+// the default export GEDCOM 7.0 (#1857).
+func TestToGedcomLDSOrdinance_PairWithoutPlace(t *testing.T) {
+	lat, long := "N40.7608", "W111.8910"
+	ord := toGedcomLDSOrdinance(repository.LDSOrdinanceReadModel{Type: "BAPL", PlaceLat: &lat, PlaceLong: &long}, "")
+	if ord.PlaceDetail != nil {
+		t.Errorf("PlaceDetail = %+v, want nil", ord.PlaceDetail)
+	}
+	ord = toGedcomLDSOrdinance(repository.LDSOrdinanceReadModel{Type: "BAPL", Place: "Utah", PlaceLat: &lat, PlaceLong: &long}, "")
+	if ord.PlaceDetail == nil || ord.PlaceDetail.Coordinates == nil {
+		t.Errorf("PlaceDetail = %+v, want coordinates", ord.PlaceDetail)
 	}
 }

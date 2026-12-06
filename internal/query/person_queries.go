@@ -47,6 +47,8 @@ type Person struct {
 	BirthPlaceResolved  *ResolvedPlace `json:"birth_place_resolved,omitempty"`
 	DeathPlaceResolved  *ResolvedPlace `json:"death_place_resolved,omitempty"`
 	Notes               *string        `json:"notes,omitempty"`
+	BirthNotes          *string        `json:"birth_notes,omitempty"` // NOTEs on the birth (#1718)
+	DeathNotes          *string        `json:"death_notes,omitempty"` // NOTEs on the death (#1718)
 	ResearchStatus      *string        `json:"research_status,omitempty"`
 	BrickWallNote       *string        `json:"brick_wall_note,omitempty"`
 	BrickWallSince      *time.Time     `json:"brick_wall_since,omitempty"`
@@ -58,8 +60,11 @@ type Person struct {
 	Private        bool   `json:"private,omitempty"` // restriction marks the person private (ADR-008 §2)
 	// Redacted marks the placeholder shown instead of a protected person
 	// (ADR-008 §3).
-	Redacted bool  `json:"redacted,omitempty"`
-	Version  int64 `json:"version"`
+	Redacted bool `json:"redacted,omitempty"`
+	// ReferenceNumbers and UIDs are the record's GEDCOM REFNs and UIDs (#1856).
+	ReferenceNumbers []domain.ReferenceNumber `json:"reference_numbers,omitempty"`
+	UIDs             []string                 `json:"uids,omitempty"`
+	Version          int64                    `json:"version"`
 }
 
 // PersonName represents a name variant for a person in query results.
@@ -358,6 +363,8 @@ func convertReadModelToPerson(rm repository.PersonReadModel, cutoff time.Time) P
 	if rm.Notes != "" {
 		p.Notes = &rm.Notes
 	}
+	p.BirthNotes = nonEmpty(&rm.BirthNotes)
+	p.DeathNotes = nonEmpty(&rm.DeathNotes)
 	if rm.ResearchStatus != "" {
 		rs := string(rm.ResearchStatus)
 		p.ResearchStatus = &rs
@@ -371,6 +378,7 @@ func convertReadModelToPerson(rm repository.PersonReadModel, cutoff time.Time) P
 	if rm.BrickWallResolvedAt != nil {
 		p.BrickWallResolvedAt = rm.BrickWallResolvedAt
 	}
+	p.ReferenceNumbers, p.UIDs = rm.ReferenceNumbers, rm.UIDs
 	p.Living = rm.LivingFacts().IsLiving(cutoff)
 	p.LivingOverride = string(rm.LivingOverride)
 	p.Private = rm.Restriction.IsPrivate()

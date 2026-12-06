@@ -43,7 +43,10 @@ func TestExport_MultipleNotePointers(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Stored as an import joined notes before #1859; a re-import joins the
+	// two pointers with domain.NoteSeparator.
 	const twoPointers = "@N1@\n\n@N2@"
+	const twoPointersReimported = "@N1@" + domain.NoteSeparator + "@N2@"
 	const inlineOnly = "Line one\n\nLine two"
 	if err := readStore.SavePerson(ctx, domain.MainBranchID, &repository.PersonReadModel{
 		ID: uuid.New(), GivenName: "Ann", Surname: "Smith", Notes: twoPointers,
@@ -99,14 +102,14 @@ func TestExport_MultipleNotePointers(t *testing.T) {
 			for _, p := range persons {
 				got[p.GivenName] = p.Notes
 			}
-			if got["Ann"] != twoPointers || got["Bob"] != inlineOnly {
-				t.Errorf("re-imported person notes = %q, want Ann %q and Bob %q", got, twoPointers, inlineOnly)
+			if got["Ann"] != twoPointersReimported || got["Bob"] != inlineOnly {
+				t.Errorf("re-imported person notes = %q, want Ann %q and Bob %q", got, twoPointersReimported, inlineOnly)
 			}
-			if len(sources) != 1 || sources[0].Notes != twoPointers {
-				t.Errorf("re-imported source notes = %+v, want %q", sources, twoPointers)
+			if len(sources) != 1 || sources[0].Notes != twoPointersReimported {
+				t.Errorf("re-imported source notes = %+v, want %q", sources, twoPointersReimported)
 			}
-			if len(repos) != 1 || repos[0].Notes != twoPointers {
-				t.Errorf("re-imported repository notes = %+v, want %q", repos, twoPointers)
+			if len(repos) != 1 || repos[0].Notes != twoPointersReimported {
+				t.Errorf("re-imported repository notes = %+v, want %q", repos, twoPointersReimported)
 			}
 		})
 	}
@@ -124,7 +127,9 @@ func TestExport_MixedNotePointerAndText(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// Stored as an import joined notes before #1859.
 	const mixed = "@N1@\n\nsome text"
+	const mixedReimported = "@N1@" + domain.NoteSeparator + "some text"
 	// Inline-only text, multi-line (CONT) and over one line's length (CONC),
 	// must still export exactly as before.
 	long := strings.Repeat("word ", 60) + "end"
@@ -189,14 +194,14 @@ func TestExport_MixedNotePointerAndText(t *testing.T) {
 			for _, p := range persons {
 				got[p.GivenName] = p.Notes
 			}
-			if got["Ann"] != mixed || got["Bob"] != "plain text" || got["Cy"] != inlineOnly {
-				t.Errorf("re-imported person notes = %q, want Ann %q, Bob %q and Cy %q", got, mixed, "plain text", inlineOnly)
+			if got["Ann"] != mixedReimported || got["Bob"] != "plain text" || got["Cy"] != inlineOnly {
+				t.Errorf("re-imported person notes = %q, want Ann %q, Bob %q and Cy %q", got, mixedReimported, "plain text", inlineOnly)
 			}
-			if len(sources) != 1 || sources[0].Notes != mixed {
-				t.Errorf("re-imported source notes = %+v, want %q", sources, mixed)
+			if len(sources) != 1 || sources[0].Notes != mixedReimported {
+				t.Errorf("re-imported source notes = %+v, want %q", sources, mixedReimported)
 			}
-			if len(repos) != 1 || repos[0].Notes != mixed {
-				t.Errorf("re-imported repository notes = %+v, want %q", repos, mixed)
+			if len(repos) != 1 || repos[0].Notes != mixedReimported {
+				t.Errorf("re-imported repository notes = %+v, want %q", repos, mixedReimported)
 			}
 		})
 	}
@@ -225,7 +230,7 @@ func TestExport_GeneratedXrefsAreUnique(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := readStore.SavePerson(ctx, domain.MainBranchID, &repository.PersonReadModel{
-		ID: uuid.New(), GivenName: "Ann", Surname: "Smith", Notes: "@N2@",
+		ID: uuid.MustParse("00000000-0000-0000-0000-0000000000a1"), GivenName: "Ann", Surname: "Smith", Notes: "@N2@",
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +250,7 @@ func TestExport_GeneratedXrefsAreUnique(t *testing.T) {
 			seen[fields[1]] = true
 		}
 	}
-	for _, want := range []string{"0 @N2@ NOTE Stored note\n", "0 @I1@ SOUR\n", "0 @I2@ INDI\n"} {
+	for _, want := range []string{"0 @N2@ NOTE Stored note\n", "0 @I1@ SOUR\n", "0 @I0000000000A1@ INDI\n"} {
 		if !strings.Contains(output, want) {
 			t.Errorf("export should contain %q; got:\n%s", want, output)
 		}
@@ -580,7 +585,7 @@ func TestExport_ChildPedigreeRoundTrips(t *testing.T) {
 		}
 	}
 	familyID := uuid.New()
-	if err := readStore.SaveFamily(ctx, domain.MainBranchID, &repository.FamilyReadModel{ID: familyID, Partner1ID: &father}); err != nil {
+	if err := readStore.SaveFamily(ctx, domain.MainBranchID, &repository.FamilyReadModel{ID: familyID, Partner1ID: &father, GedcomXref: "@F1@"}); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]domain.ChildRelationType{"Adopted": domain.ChildAdopted, "Foster": domain.ChildFoster, "Born": domain.ChildBiological}
@@ -613,7 +618,7 @@ func TestExport_ChildPedigreeRoundTrips(t *testing.T) {
 			if !strings.Contains(output, "1 FAMC @F1@\n2 PEDI "+tc.adoptedPedigree+"\n") {
 				t.Errorf("export lacks the adopted child's FAMC with PEDI %s; got:\n%s", tc.adoptedPedigree, output)
 			}
-			if !strings.Contains(output, "1 NAME Born /Smith/\n1 FAMC @F1@\n0 ") {
+			if !strings.Contains(output, "1 NAME Born /Smith/\n2 GIVN Born\n2 SURN Smith\n1 FAMC @F1@\n0 ") {
 				t.Errorf("export lacks the biological child's FAMC without PEDI; got:\n%s", output)
 			}
 			if got := strings.Count(output, "1 FAMC "); got != 3 {
@@ -659,8 +664,8 @@ func TestExport_SpouseFamilyLinks(t *testing.T) {
 		}
 	}
 	// Family ids are ordered so the second marriage is exported first.
-	firstMarriage := uuid.MustParse("80000000-0000-0000-0000-000000000000")
-	secondMarriage := uuid.MustParse("00000000-0000-0000-0000-000000000001")
+	firstMarriage := uuid.MustParse("80000000-0000-0000-0000-0000000000f2")
+	secondMarriage := uuid.MustParse("00000000-0000-0000-0000-0000000000f1")
 	missing := uuid.New() // a partner with no person record
 	for _, f := range []repository.FamilyReadModel{
 		{ID: firstMarriage, Partner1ID: &husband, Partner2ID: &first},
@@ -691,11 +696,12 @@ func TestExport_SpouseFamilyLinks(t *testing.T) {
 					got[indi.FullName()] = append(got[indi.FullName()], link.FamilyXRef)
 				}
 			}
-			// Families are exported in id order: @F1@ is the second marriage.
+			// Families are exported in id order, each under an xref derived
+			// from its id (#1849): the second marriage comes first.
 			want := map[string][]string{
-				"Husband /Smith/": {"@F1@", "@F2@"},
-				"Second /Smith/":  {"@F1@"},
-				"First /Smith/":   {"@F2@"},
+				"Husband /Smith/": {"@F0000000000F1@", "@F0000000000F2@"},
+				"Second /Smith/":  {"@F0000000000F1@"},
+				"First /Smith/":   {"@F0000000000F2@"},
 			}
 			if !maps.EqualFunc(got, want, slices.Equal) {
 				t.Errorf("FAMS links = %v, want %v; got:\n%s", got, want, buf.String())
