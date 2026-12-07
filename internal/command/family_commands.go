@@ -149,6 +149,14 @@ type UpdateFamilyResult struct {
 
 // UpdateFamily updates an existing family.
 func (h *Handler) UpdateFamily(ctx context.Context, input UpdateFamilyInput) (*UpdateFamilyResult, error) {
+	if _, setP1 := input.Partner1ID.Value(); setP1 {
+		unlock := h.lockBranchAncestry()
+		defer unlock()
+	} else if _, setP2 := input.Partner2ID.Value(); setP2 {
+		unlock := h.lockBranchAncestry()
+		defer unlock()
+	}
+
 	// Check family exists
 	family, err := h.readStore.GetFamily(ctx, h.branchID, input.ID)
 	if err != nil {
@@ -366,6 +374,9 @@ type LinkChildResult struct {
 
 // LinkChild adds a child to a family with circular ancestry detection.
 func (h *Handler) LinkChild(ctx context.Context, input LinkChildInput) (*LinkChildResult, error) {
+	unlock := h.lockBranchAncestry()
+	defer unlock()
+
 	// Verify family exists
 	family, err := h.readStore.GetFamily(ctx, h.branchID, input.FamilyID)
 	if err != nil {

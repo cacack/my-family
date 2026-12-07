@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -187,8 +188,42 @@ type Handler struct {
 	// Nil disables the memo.
 	mergeStates *mergeStateCache
 
+	// ancestryLocks serializes ancestry checks and writes per branch so
+	// concurrent additions targeting different people cannot pass isAncestor
+	// together and persist a cycle. Held by pointer so WithBranch copies share it.
+	ancestryLocks *branchLockMap
+
 	// Branch scope applied to every append and projection made through execute.
 	branchID domain.BranchID
+}
+
+type branchLockMap struct {
+	mu    sync.Mutex
+	locks map[domain.BranchID]*sync.Mutex
+}
+
+func newBranchLockMap() *branchLockMap {
+	return &branchLockMap{locks: make(map[domain.BranchID]*sync.Mutex)}
+}
+
+func (m *branchLockMap) lock(branchID domain.BranchID) func() {
+	if m == nil {
+		return func() {}
+	}
+	m.mu.Lock()
+	branchMu, ok := m.locks[branchID]
+	if !ok {
+		branchMu = &sync.Mutex{}
+		m.locks[branchID] = branchMu
+	}
+	m.mu.Unlock()
+
+	branchMu.Lock()
+	return branchMu.Unlock
+}
+
+func (h *Handler) lockBranchAncestry() func() {
+	return h.ancestryLocks.lock(h.branchID)
 }
 
 // NewHandler creates a new command handler. Its projector has no branch registry
@@ -224,6 +259,7 @@ func NewHandlerWithBranches(eventStore repository.EventStore, readStore reposito
 		rollbackService: query.NewRollbackService(eventStore, readStore),
 		branchService:   query.NewBranchService(branchStore, eventStore, query.NewHistoryService(eventStore, readStore)),
 		mergeStates:     newMergeStateCache(),
+		ancestryLocks:   newBranchLockMap(),
 	}
 }
 
@@ -237,6 +273,7 @@ func NewHandlerWithRollbackService(eventStore repository.EventStore, readStore r
 		projector:       repository.NewProjector(readStore, nil),
 		rollbackService: rollbackService,
 		branchService:   query.NewBranchService(nil, eventStore, query.NewHistoryService(eventStore, readStore)),
+		ancestryLocks:   newBranchLockMap(),
 	}
 }
 

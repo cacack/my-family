@@ -3,6 +3,7 @@ package command_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -617,5 +618,93 @@ func TestAddRelative_PreconditionRefusalsLeaveLogUntouched(t *testing.T) {
 	}
 	if branchPerson == nil {
 		t.Errorf("branch-created relative missing on branch")
+	}
+}
+
+func TestAddRelative_ConcurrentCyclePrevented(t *testing.T) {
+	ctx := context.Background()
+
+	runPair := func(t *testing.T, onBranch bool) {
+		t.Helper()
+		_, rs, base := newRelativeTestEnv()
+		branchID := domain.MainBranchID
+		w1, w2 := base, base
+		if onBranch {
+			branch, err := base.CreateBranch(ctx, "race-check", "")
+			if err != nil {
+				t.Fatalf("CreateBranch: %v", err)
+			}
+			branchID = domain.BranchID(branch.ID)
+			w1 = base.WithBranch(branch)
+			w2 = base.WithBranch(branch)
+		}
+
+		a := mustCreatePerson(t, w1, command.CreatePersonInput{GivenName: "Person", Surname: "Alpha"})
+		b := mustCreatePerson(t, w2, command.CreatePersonInput{GivenName: "Person", Surname: "Beta"})
+
+		// Race two handlers (separate WithBranch wrappers when onBranch) adding reciprocal parents:
+		// A gets B as parent while B gets A as parent. Serialization across the branch must let
+		// exactly one succeed and reject the other with ErrCircularAncestry.
+
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		start := make(chan struct{})
+		wg.Add(2)
+
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[0] = w1.AddRelative(ctx, command.AddRelativeInput{
+				TargetPersonID:    a.ID,
+				Relation:          command.RelativeParent,
+				ExistingPersonID:  &b.ID,
+				ChildRelationType: "biological",
+			})
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			_, errs[1] = w2.AddRelative(ctx, command.AddRelativeInput{
+				TargetPersonID:    b.ID,
+				Relation:          command.RelativeParent,
+				ExistingPersonID:  &a.ID,
+				ChildRelationType: "biological",
+			})
+		}()
+
+		close(start)
+		wg.Wait()
+
+		var successes, cycles int
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				successes++
+			case errors.Is(err, command.ErrCircularAncestry):
+				cycles++
+			default:
+				t.Fatalf("unexpected concurrent error: %v", err)
+			}
+		}
+		if successes != 1 || cycles != 1 {
+			t.Fatalf("concurrent outcomes: successes=%d cycles=%d (errs=%v), want 1 and 1", successes, cycles, errs)
+		}
+
+		famA, err := rs.GetChildFamily(ctx, branchID, a.ID)
+		if err != nil {
+			t.Fatalf("GetChildFamily(A): %v", err)
+		}
+		famB, err := rs.GetChildFamily(ctx, branchID, b.ID)
+		if err != nil {
+			t.Fatalf("GetChildFamily(B): %v", err)
+		}
+		if famA != nil && famB != nil {
+			t.Fatalf("reciprocal parent families committed: famA=%+v famB=%+v", famA, famB)
+		}
+	}
+
+	for range 10 {
+		runPair(t, false)
+		runPair(t, true)
 	}
 }

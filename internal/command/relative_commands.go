@@ -76,16 +76,28 @@ func (h *Handler) commitRelativeWrites(ctx context.Context, writes ...*streamWri
 // input.TargetPersonID after checking every precondition and validating the
 // target family up front, committing all stream writes in one transaction.
 func (h *Handler) AddRelative(ctx context.Context, input AddRelativeInput) (*AddRelativeResult, error) {
+	if input.Relation != RelativeParent && input.Relation != RelativePartner &&
+		input.Relation != RelativeChild && input.Relation != RelativeSibling {
+		return nil, fmt.Errorf("%w: unsupported relation %q", ErrInvalidInput, input.Relation)
+	}
+	if input.MarriageDate != "" && input.Relation != RelativePartner {
+		return nil, fmt.Errorf("%w: marriage_date is only valid when relation is partner", ErrInvalidFamilyInput)
+	}
+
+	// Serialize ancestry-mutating relations across the whole branch so concurrent
+	// requests targeting different people cannot both pass isAncestor and
+	// persist a cycle before either append lands.
+	if input.Relation != RelativePartner {
+		unlock := h.lockBranchAncestry()
+		defer unlock()
+	}
+
 	target, err := h.readStore.GetPerson(ctx, h.branchID, input.TargetPersonID)
 	if err != nil {
 		return nil, fmt.Errorf("getting target person: %w", err)
 	}
 	if target == nil {
 		return nil, ErrPersonNotFound
-	}
-
-	if input.MarriageDate != "" && input.Relation != RelativePartner {
-		return nil, fmt.Errorf("%w: marriage_date is only valid when relation is partner", ErrInvalidFamilyInput)
 	}
 
 	subject, err := h.prepareRelativeSubject(ctx, input)
