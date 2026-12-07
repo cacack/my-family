@@ -84,11 +84,14 @@ func (h *Handler) AddRelative(ctx context.Context, input AddRelativeInput) (*Add
 		return nil, fmt.Errorf("%w: marriage_date is only valid when relation is partner", ErrInvalidFamilyInput)
 	}
 
-	// Serialize ancestry-mutating relations across the whole branch so concurrent
-	// requests targeting different people cannot both pass isAncestor and
-	// persist a cycle before either append lands.
+	// Serialize ancestry-mutating relations across the whole branch and ensure
+	// no committed ancestry event failed to project, so concurrent or subsequent
+	// requests cannot validate against stale state and persist a cycle.
 	if input.Relation != RelativePartner {
-		unlock := h.lockBranchAncestry()
+		unlock, err := h.beginBranchAncestryWrite(ctx)
+		if err != nil {
+			return nil, err
+		}
 		defer unlock()
 	}
 

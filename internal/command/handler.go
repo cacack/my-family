@@ -200,10 +200,14 @@ type Handler struct {
 type branchLockMap struct {
 	mu    sync.Mutex
 	locks map[domain.BranchID]*sync.Mutex
+	stale map[domain.BranchID]bool
 }
 
 func newBranchLockMap() *branchLockMap {
-	return &branchLockMap{locks: make(map[domain.BranchID]*sync.Mutex)}
+	return &branchLockMap{
+		locks: make(map[domain.BranchID]*sync.Mutex),
+		stale: make(map[domain.BranchID]bool),
+	}
 }
 
 func (m *branchLockMap) lock(branchID domain.BranchID) func() {
@@ -222,8 +226,79 @@ func (m *branchLockMap) lock(branchID domain.BranchID) func() {
 	return branchMu.Unlock
 }
 
-func (h *Handler) lockBranchAncestry() func() {
-	return h.ancestryLocks.lock(h.branchID)
+func (m *branchLockMap) markStale(branchID domain.BranchID) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.stale[branchID] = true
+	m.mu.Unlock()
+}
+
+func (m *branchLockMap) isStale(branchID domain.BranchID) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.stale[branchID]
+}
+
+func (h *Handler) beginBranchAncestryWrite(ctx context.Context) (func(), error) {
+	unlock := h.ancestryLocks.lock(h.branchID)
+	if err := h.checkAncestryProjectionCurrent(ctx); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
+}
+
+func (h *Handler) checkAncestryProjectionCurrent(ctx context.Context) error {
+	if h.ancestryLocks.isStale(h.branchID) || h.ancestryLocks.isStale(domain.MainBranchID) {
+		return ErrAncestryProjectionStale
+	}
+	if h.readStore == nil {
+		return nil
+	}
+	const failureLimit = 100
+	failures, err := h.readStore.ListProjectionFailures(ctx, failureLimit)
+	if err != nil {
+		return fmt.Errorf("checking projection failures: %w", err)
+	}
+	for _, f := range failures {
+		if (f.BranchID == h.branchID || f.BranchID == domain.MainBranchID) && isAncestryAffectingEvent(f.EventType) {
+			return ErrAncestryProjectionStale
+		}
+	}
+	if len(failures) == failureLimit {
+		return ErrAncestryProjectionStale
+	}
+	return nil
+}
+
+func (h *Handler) recordAncestryProjectionStale(ctx context.Context, event domain.Event) {
+	if h.readStore != nil {
+		failures, err := h.readStore.ListProjectionFailures(context.WithoutCancel(ctx), 100)
+		if err == nil {
+			for _, f := range failures {
+				if f.BranchID == h.branchID && f.StreamID == event.AggregateID() && f.EventType == event.EventType() {
+					return
+				}
+			}
+		}
+	}
+	h.ancestryLocks.markStale(h.branchID)
+}
+
+func isAncestryAffectingEvent(eventType string) bool {
+	switch eventType {
+	case "FamilyCreated", "FamilyUpdated", "FamilyDeleted",
+		"ChildLinkedToFamily", "ChildUnlinkedFromFamily",
+		"PersonMerged", "PersonDeleted":
+		return true
+	default:
+		return false
+	}
 }
 
 // NewHandler creates a new command handler. Its projector has no branch registry
@@ -422,8 +497,14 @@ func (h *Handler) executeStreams(ctx context.Context, writes ...streamWrite) ([]
 			newVersion++
 			// The event is already appended, so a projection failure does not fail
 			// the command: h.project has logged it and recorded a marker, and
-			// `myfamily rebuild` brings the read model back in line (#845).
-			_ = h.project(ctx, event, newVersion, h.branchID)
+			// `myfamily rebuild` brings the read model back in line (#845). If an
+			// ancestry-affecting event fails to project, subsequent ancestry writes
+			// on this branch are blocked until rebuild repairs the projection.
+			if err := h.project(ctx, event, newVersion, h.branchID); err != nil {
+				if isAncestryAffectingEvent(event.EventType()) {
+					h.recordAncestryProjectionStale(ctx, event)
+				}
+			}
 		}
 		versions[i] = newVersion
 	}

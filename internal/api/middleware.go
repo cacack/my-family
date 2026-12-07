@@ -137,6 +137,8 @@ func conflictAPIError(err error) (int, APIError, bool) {
 		msg = "Both parent slots are already filled for this family"
 	case errors.Is(err, command.ErrCircularAncestry):
 		msg = "Circular ancestry detected - this would create an impossible family tree"
+	case errors.Is(err, command.ErrAncestryProjectionStale):
+		msg = "Ancestry projection is out of sync with the event log; run rebuild before modifying ancestry"
 	case errors.Is(err, command.ErrSourceHasCitations):
 		msg = "Source has citations and cannot be deleted"
 	default:

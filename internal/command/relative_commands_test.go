@@ -10,6 +10,7 @@ import (
 
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
 )
 
@@ -707,4 +708,149 @@ func TestAddRelative_ConcurrentCyclePrevented(t *testing.T) {
 		runPair(t, false)
 		runPair(t, true)
 	}
+}
+
+type failingChildReadStore struct {
+	*memory.ReadModelStore
+	failChildLink        bool
+	failProjectionMarker bool
+}
+
+func (s *failingChildReadStore) SaveFamilyChild(ctx context.Context, branchID domain.BranchID, fc *repository.FamilyChildReadModel) error {
+	if s.failChildLink {
+		return errors.New("child link projection failed")
+	}
+	return s.ReadModelStore.SaveFamilyChild(ctx, branchID, fc)
+}
+
+func (s *failingChildReadStore) RecordProjectionFailure(ctx context.Context, failure repository.ProjectionFailure) error {
+	if s.failProjectionMarker {
+		return errors.New("marker write failed")
+	}
+	return s.ReadModelStore.RecordProjectionFailure(ctx, failure)
+}
+
+func TestAddRelative_BlocksSubsequentAncestryWritesUntilProjectionRepair(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("persistent projection failure marker blocks until RebuildReadModel repairs state", func(t *testing.T) {
+		es := memory.NewEventStore()
+		rs := &failingChildReadStore{ReadModelStore: memory.NewReadModelStore(), failChildLink: true}
+		bs := memory.NewBranchStore()
+		ss := memory.NewSnapshotStore(es)
+		h := command.NewHandlerWithBranches(es, rs, bs, ss)
+
+		a := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Person", Surname: "Alpha"})
+		b := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Person", Surname: "Beta"})
+		branch, err := h.CreateBranch(ctx, "hypothesis", "")
+		if err != nil {
+			t.Fatalf("CreateBranch: %v", err)
+		}
+
+		// Commit B -> parent of A on the branch while SaveFamilyChild fails to project.
+		// The event is durable, but the read model stays stale with a projection failure marker.
+		if _, err := h.WithBranch(branch).AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID:    a.ID,
+			Relation:          command.RelativeParent,
+			ExistingPersonID:  &b.ID,
+			ChildRelationType: "biological",
+		}); err != nil {
+			t.Fatalf("AddRelative with failing projection: %v", err)
+		}
+
+		// Subsequent reciprocal parent link on the same branch must be refused instead of validating against stale state.
+		before := eventCount(t, es)
+		_, err = h.WithBranch(branch).AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID:    b.ID,
+			Relation:          command.RelativeParent,
+			ExistingPersonID:  &a.ID,
+			ChildRelationType: "biological",
+		})
+		if !errors.Is(err, command.ErrAncestryProjectionStale) {
+			t.Fatalf("subsequent AddRelative err = %v, want ErrAncestryProjectionStale", err)
+		}
+		if got := eventCount(t, es); got != before {
+			t.Fatalf("blocked AddRelative wrote %d events, want 0", got-before)
+		}
+
+		// LinkChild and partner-updating UpdateFamily on the stale branch are also blocked.
+		soloFam, err := h.WithBranch(branch).AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID: a.ID,
+			Relation:       command.RelativePartner,
+			Person:         &command.CreatePersonInput{GivenName: "Spouse", Surname: "Alpha"},
+		})
+		if err != nil {
+			t.Fatalf("AddRelative partner: %v", err)
+		}
+		c := mustCreatePerson(t, h.WithBranch(branch), command.CreatePersonInput{GivenName: "Person", Surname: "Gamma"})
+		if _, err := h.WithBranch(branch).LinkChild(ctx, command.LinkChildInput{
+			FamilyID:     soloFam.FamilyID,
+			ChildID:      c.ID,
+			RelationType: "biological",
+		}); !errors.Is(err, command.ErrAncestryProjectionStale) {
+			t.Fatalf("LinkChild on stale branch err = %v, want ErrAncestryProjectionStale", err)
+		}
+
+		// Mainline remains unaffected by a branch-only projection failure.
+		mainChild := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Main", Surname: "Child"})
+		if _, err := h.AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID:    mainChild.ID,
+			Relation:          command.RelativeParent,
+			ExistingPersonID:  &a.ID,
+			ChildRelationType: "biological",
+		}); err != nil {
+			t.Fatalf("mainline AddRelative unexpectedly blocked by branch failure: %v", err)
+		}
+
+		// Once projection is repaired via RebuildReadModel, the branch sees the committed link and rejects the cycle properly.
+		rs.failChildLink = false
+		res, err := repository.RebuildReadModel(ctx, es, rs, bs, ss)
+		if err != nil || res.Failed != 0 {
+			t.Fatalf("RebuildReadModel = %+v, %v", res, err)
+		}
+
+		_, err = h.WithBranch(branch).AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID:    b.ID,
+			Relation:          command.RelativeParent,
+			ExistingPersonID:  &a.ID,
+			ChildRelationType: "biological",
+		})
+		if !errors.Is(err, command.ErrCircularAncestry) {
+			t.Fatalf("post-rebuild cycle check err = %v, want ErrCircularAncestry", err)
+		}
+	})
+
+	t.Run("double fault when marker write also fails blocks via in-memory fallback", func(t *testing.T) {
+		es := memory.NewEventStore()
+		rs := &failingChildReadStore{
+			ReadModelStore:       memory.NewReadModelStore(),
+			failChildLink:        true,
+			failProjectionMarker: true,
+		}
+		bs := memory.NewBranchStore()
+		ss := memory.NewSnapshotStore(es)
+		h := command.NewHandlerWithBranches(es, rs, bs, ss)
+
+		a := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Person", Surname: "Alpha"})
+		b := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Person", Surname: "Beta"})
+
+		if _, err := h.AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID:    a.ID,
+			Relation:          command.RelativeParent,
+			ExistingPersonID:  &b.ID,
+			ChildRelationType: "biological",
+		}); err != nil {
+			t.Fatalf("AddRelative: %v", err)
+		}
+
+		_, err := h.AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID:    b.ID,
+			Relation:          command.RelativeParent,
+			ExistingPersonID:  &a.ID,
+			ChildRelationType: "biological",
+		})
+		if !errors.Is(err, command.ErrAncestryProjectionStale) {
+			t.Fatalf("subsequent AddRelative after double fault err = %v, want ErrAncestryProjectionStale", err)
+		}
+	})
 }

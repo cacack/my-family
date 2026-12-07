@@ -24,6 +24,7 @@ func TestCustomErrorHandler_ConflictCodes(t *testing.T) {
 		{"stale version", repository.ErrConcurrencyConflict, CodeVersionConflict},
 		{"wrapped stale version", fmt.Errorf("saving: %w", repository.ErrConcurrencyConflict), CodeVersionConflict},
 		{"circular ancestry", command.ErrCircularAncestry, CodeConflict},
+		{"ancestry projection stale", command.ErrAncestryProjectionStale, CodeConflict},
 		{"person has families", command.ErrPersonHasFamilies, CodeConflict},
 		{"association has citations", command.ErrAssociationHasCitations, CodeConflict},
 		{"child already linked", command.ErrChildAlreadyLinked, CodeConflict},
