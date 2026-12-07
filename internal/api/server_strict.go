@@ -2827,13 +2827,10 @@ func (ss *StrictServer) AddPersonRelative(ctx context.Context, request AddPerson
 		return nil, err
 	}
 
-	person, err := ss.server.personService.GetPersonCore(ctx, scope, result.PersonID)
-	if err != nil {
-		return nil, err
-	}
+	person := query.PersonFromReadModel(ctx, result.Person)
 
 	return AddPersonRelative201JSONResponse{
-		Person:         convertQueryPersonToGenerated(*person),
+		Person:         convertQueryPersonToGenerated(person),
 		FamilyId:       result.FamilyID,
 		SharedParentId: result.SharedParentID,
 	}, nil

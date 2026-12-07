@@ -2,11 +2,19 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/cacack/my-family/internal/api"
+	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/config"
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
 	"github.com/google/uuid"
 )
 
@@ -285,5 +293,97 @@ func TestAddPersonRelative_SuccessAndPreconditions(t *testing.T) {
 	})
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("missing target status = %d, want 404: %s", rec.Code, rec.Body.String())
+	}
+}
+
+type failingRelativeProjectionStore struct {
+	*memory.ReadModelStore
+	targetID             uuid.UUID
+	failUnknownGetPerson bool
+}
+
+func (s *failingRelativeProjectionStore) SavePerson(ctx context.Context, branchID domain.BranchID, p *repository.PersonReadModel) error {
+	if s.targetID != uuid.Nil && p.ID != s.targetID {
+		return errors.New("simulated SavePerson failure")
+	}
+	return s.ReadModelStore.SavePerson(ctx, branchID, p)
+}
+
+func (s *failingRelativeProjectionStore) GetPerson(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.PersonReadModel, error) {
+	if s.failUnknownGetPerson && id != s.targetID {
+		return nil, errors.New("simulated GetPersonCore failure")
+	}
+	return s.ReadModelStore.GetPerson(ctx, branchID, id)
+}
+
+func TestAddPersonRelative_Builds201WithoutPostCommitRead(t *testing.T) {
+	cfg := &config.Config{
+		AuthMode:  config.AuthModeOpen,
+		Port:      8080,
+		LogFormat: "text",
+	}
+	es := memory.NewEventStore()
+	ss := memory.NewSnapshotStore(es)
+	rs := &failingRelativeProjectionStore{ReadModelStore: memory.NewReadModelStore()}
+	server := api.NewServer(cfg, es, rs, ss, nil)
+
+	h := command.NewHandler(es, rs)
+	target, err := h.CreatePerson(context.Background(), command.CreatePersonInput{
+		GivenName: "Target",
+		Surname:   "Solo",
+	})
+	if err != nil {
+		t.Fatalf("CreatePerson: %v", err)
+	}
+	rs.targetID = target.ID
+	rs.failUnknownGetPerson = true
+
+	payload, err := json.Marshal(map[string]any{
+		"relation": "partner",
+		"person": map[string]any{
+			"given_name": "Committed",
+			"surname":    "Partner",
+			"gender":     "female",
+			"birth_date": "12 APR 1985",
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/persons/"+target.ID.String()+"/relatives", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	server.Echo().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST /relatives status = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		Person struct {
+			ID        string `json:"id"`
+			GivenName string `json:"given_name"`
+			Surname   string `json:"surname"`
+			Gender    string `json:"gender"`
+			BirthDate *struct {
+				Raw string `json:"raw"`
+			} `json:"birth_date"`
+			Living  bool  `json:"living"`
+			Version int64 `json:"version"`
+		} `json:"person"`
+		FamilyID string `json:"family_id"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal 201 response: %v", err)
+	}
+	if resp.Person.ID == "" || resp.FamilyID == "" {
+		t.Fatalf("expected non-empty person.id and family_id, got %+v", resp)
+	}
+	if resp.Person.GivenName != "Committed" || resp.Person.Surname != "Partner" || resp.Person.Gender != "female" {
+		t.Errorf("unexpected person identity in 201: %+v", resp.Person)
+	}
+	if resp.Person.BirthDate == nil || resp.Person.BirthDate.Raw != "12 APR 1985" || !resp.Person.Living || resp.Person.Version != 2 {
+		t.Errorf("unexpected person metadata in 201: %+v", resp.Person)
 	}
 }

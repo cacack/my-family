@@ -359,7 +359,9 @@ func (p *Projector) projectSnapshotDeleted(ctx context.Context, e domain.Snapsho
 	return nil
 }
 
-func (p *Projector) projectPersonCreated(ctx context.Context, e domain.PersonCreated, version int64, branchID domain.BranchID) error {
+// PersonReadModelFromCreated builds the initial read-model row for a newly
+// created person event at stream version, without setting LivingFacts.
+func PersonReadModelFromCreated(e domain.PersonCreated, version int64) *PersonReadModel {
 	var birthDateSort, deathDateSort *time.Time
 	var birthDateRaw, deathDateRaw string
 
@@ -372,7 +374,7 @@ func (p *Projector) projectPersonCreated(ctx context.Context, e domain.PersonCre
 		deathDateSort = SortTime(e.DeathDate)
 	}
 
-	person := &PersonReadModel{
+	return &PersonReadModel{
 		ID:               e.PersonID,
 		GivenName:        e.GivenName,
 		Surname:          e.Surname,
@@ -405,6 +407,10 @@ func (p *Projector) projectPersonCreated(ctx context.Context, e domain.PersonCre
 		Version:          version,
 		UpdatedAt:        e.OccurredAt(),
 	}
+}
+
+func (p *Projector) projectPersonCreated(ctx context.Context, e domain.PersonCreated, version int64, branchID domain.BranchID) error {
+	person := PersonReadModelFromCreated(e, version)
 	// A re-projected PersonCreated (a resumed merge, #685) can find the
 	// person's life events already there.
 	if err := p.setLivingFacts(ctx, branchID, person); err != nil {

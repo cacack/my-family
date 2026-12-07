@@ -48,6 +48,7 @@ type AddRelativeInput struct {
 // AddRelativeResult reports the added or linked relative and the affected family.
 type AddRelativeResult struct {
 	PersonID       uuid.UUID
+	Person         repository.PersonReadModel
 	FamilyID       uuid.UUID
 	SharedParentID *uuid.UUID
 }
@@ -56,6 +57,17 @@ type preparedRelative struct {
 	personID uuid.UUID
 	existing bool
 	write    *streamWrite
+	created  *domain.PersonCreated
+	readRow  *repository.PersonReadModel
+}
+
+func (p preparedRelative) committedPerson() repository.PersonReadModel {
+	if p.readRow != nil {
+		return *p.readRow
+	}
+	rm := repository.PersonReadModelFromCreated(*p.created, int64(len(p.write.events)))
+	repository.SetLivingFacts(rm, nil)
+	return *rm
 }
 
 // commitRelativeWrites appends every non-nil stream write in a single
@@ -112,18 +124,24 @@ func (h *Handler) AddRelative(ctx context.Context, input AddRelativeInput) (*Add
 		return nil, err
 	}
 
+	var res *AddRelativeResult
 	switch input.Relation {
 	case RelativeParent:
-		return h.addParentRelative(ctx, input, subject)
+		res, err = h.addParentRelative(ctx, input, subject)
 	case RelativePartner:
-		return h.addPartnerRelative(ctx, input, subject)
+		res, err = h.addPartnerRelative(ctx, input, subject)
 	case RelativeChild:
-		return h.addChildRelative(ctx, input, subject)
+		res, err = h.addChildRelative(ctx, input, subject)
 	case RelativeSibling:
-		return h.addSiblingRelative(ctx, input, subject)
+		res, err = h.addSiblingRelative(ctx, input, subject)
 	default:
 		return nil, fmt.Errorf("%w: unsupported relation %q", ErrInvalidInput, input.Relation)
 	}
+	if err != nil {
+		return nil, err
+	}
+	res.Person = subject.committedPerson()
+	return res, nil
 }
 
 func (h *Handler) prepareRelativeSubject(ctx context.Context, input AddRelativeInput) (preparedRelative, error) {
@@ -135,8 +153,16 @@ func (h *Handler) prepareRelativeSubject(ctx context.Context, input AddRelativeI
 		if err != nil {
 			return preparedRelative{}, err
 		}
+		var created *domain.PersonCreated
+		for _, ev := range events {
+			if c, ok := ev.(domain.PersonCreated); ok {
+				created = &c
+				break
+			}
+		}
 		return preparedRelative{
 			personID: person.ID,
+			created:  created,
 			write: &streamWrite{
 				streamID:        person.ID,
 				streamType:      "Person",
@@ -157,7 +183,7 @@ func (h *Handler) prepareRelativeSubject(ctx context.Context, input AddRelativeI
 	if existing == nil {
 		return preparedRelative{}, ErrPersonNotFound
 	}
-	return preparedRelative{personID: id, existing: true}, nil
+	return preparedRelative{personID: id, existing: true, readRow: existing}, nil
 }
 
 func (h *Handler) addParentRelative(ctx context.Context, input AddRelativeInput, subject preparedRelative) (*AddRelativeResult, error) {

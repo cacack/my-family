@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -724,8 +725,16 @@ func TestAddRelative_ConcurrentCyclePrevented(t *testing.T) {
 
 type failingChildReadStore struct {
 	*memory.ReadModelStore
+	failSavePerson       bool
 	failChildLink        bool
 	failProjectionMarker bool
+}
+
+func (s *failingChildReadStore) SavePerson(ctx context.Context, branchID domain.BranchID, p *repository.PersonReadModel) error {
+	if s.failSavePerson {
+		return errors.New("person projection failed")
+	}
+	return s.ReadModelStore.SavePerson(ctx, branchID, p)
 }
 
 func (s *failingChildReadStore) SaveFamilyChild(ctx context.Context, branchID domain.BranchID, fc *repository.FamilyChildReadModel) error {
@@ -934,6 +943,79 @@ func TestAddRelative_BlocksSubsequentAncestryWritesUntilProjectionRepair(t *test
 			ChildRelationType: "biological",
 		}); !errors.Is(err, command.ErrAncestryProjectionStale) {
 			t.Fatalf("ancestry failure beyond 100 markers err = %v, want ErrAncestryProjectionStale", err)
+		}
+	})
+}
+
+func TestAddRelative_ReturnsCommittedPerson(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("newly created relative survives SavePerson projection failure", func(t *testing.T) {
+		es := memory.NewEventStore()
+		rs := &failingChildReadStore{ReadModelStore: memory.NewReadModelStore()}
+		bs := memory.NewBranchStore()
+		ss := memory.NewSnapshotStore(es)
+		h := command.NewHandlerWithBranches(es, rs, bs, ss)
+
+		target := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Target", Surname: "Person"})
+		rs.failSavePerson = true
+
+		res, err := h.AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID: target.ID,
+			Relation:       command.RelativePartner,
+			Person: &command.CreatePersonInput{
+				GivenName:  "Alice",
+				Surname:    "Committed",
+				Gender:     "female",
+				BirthDate:  "12 APR 1985",
+				BirthPlace: "Boston, MA",
+			},
+		})
+		if err != nil {
+			t.Fatalf("AddRelative failed: %v", err)
+		}
+		if res.Person.ID != res.PersonID {
+			t.Errorf("res.Person.ID = %v, want %v", res.Person.ID, res.PersonID)
+		}
+		if res.Person.GivenName != "Alice" || res.Person.Surname != "Committed" || res.Person.Gender != domain.GenderFemale {
+			t.Errorf("unexpected res.Person identity: %+v", res.Person)
+		}
+		if res.Person.BirthDateRaw != "12 APR 1985" || res.Person.BirthPlace != "Boston, MA" {
+			t.Errorf("unexpected res.Person birth fields: raw=%q place=%q", res.Person.BirthDateRaw, res.Person.BirthPlace)
+		}
+		if res.Person.Version != 2 {
+			t.Errorf("res.Person.Version = %d, want 2", res.Person.Version)
+		}
+		if !res.Person.LivingFacts().IsLiving(time.Now().AddDate(-110, 0, 0)) || res.Person.LivingRefDate == nil {
+			t.Errorf("expected newly created 1985 person to evaluate as living")
+		}
+	})
+
+	t.Run("existing relative preserves committed read model fields", func(t *testing.T) {
+		es := memory.NewEventStore()
+		rs := memory.NewReadModelStore()
+		h := command.NewHandler(es, rs)
+
+		target := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Target", Surname: "One"})
+		existing := mustCreatePerson(t, h, command.CreatePersonInput{
+			GivenName: "Existing",
+			Surname:   "Partner",
+			DeathDate: "1990",
+		})
+
+		res, err := h.AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID:   target.ID,
+			Relation:         command.RelativePartner,
+			ExistingPersonID: &existing.ID,
+		})
+		if err != nil {
+			t.Fatalf("AddRelative failed: %v", err)
+		}
+		if res.Person.ID != existing.ID || res.Person.GivenName != "Existing" || res.Person.Version != existing.Version {
+			t.Errorf("unexpected res.Person for existing relative: %+v", res.Person)
+		}
+		if !res.Person.DeathEvidence {
+			t.Errorf("expected DeathEvidence = true for deceased existing relative")
 		}
 	})
 }
