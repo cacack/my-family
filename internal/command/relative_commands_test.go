@@ -29,14 +29,33 @@ func eventCount(t *testing.T, es *memory.EventStore) int {
 	return len(events)
 }
 
+func mustCreatePerson(t *testing.T, h *command.Handler, in command.CreatePersonInput) *command.CreatePersonResult {
+	t.Helper()
+	res, err := h.CreatePerson(context.Background(), in)
+	if err != nil {
+		t.Fatalf("CreatePerson(%q %q): %v", in.GivenName, in.Surname, err)
+	}
+	return res
+}
+
+func mustGetFamily(t *testing.T, rs *memory.ReadModelStore, branchID domain.BranchID, id uuid.UUID) *domain.RelationType {
+	t.Helper()
+	fam, err := rs.GetFamily(context.Background(), branchID, id)
+	if err != nil {
+		t.Fatalf("GetFamily(%s): %v", id, err)
+	}
+	if fam == nil {
+		t.Fatalf("GetFamily(%s): nil", id)
+	}
+	rel := fam.RelationshipType
+	return &rel
+}
+
 func TestAddRelative_ParentFlowAndSlotLimit(t *testing.T) {
 	es, rs, h := newRelativeTestEnv()
 	ctx := context.Background()
 
-	child, err := h.CreatePerson(ctx, command.CreatePersonInput{GivenName: "David", Surname: "Hooey", Gender: "male"})
-	if err != nil {
-		t.Fatalf("CreatePerson: %v", err)
-	}
+	child := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "David", Surname: "Hooey", Gender: "male"})
 
 	// First parent creates a family with relationship_type = unknown and links child with user-selected relation.
 	fatherRes, err := h.AddRelative(ctx, command.AddRelativeInput{
@@ -49,25 +68,25 @@ func TestAddRelative_ParentFlowAndSlotLimit(t *testing.T) {
 		t.Fatalf("AddRelative father: %v", err)
 	}
 
-	fam, err := rs.GetFamily(ctx, domain.MainBranchID, fatherRes.FamilyID)
-	if err != nil || fam == nil {
-		t.Fatalf("GetFamily: %v, %v", fam, err)
+	if got := *mustGetFamily(t, rs, domain.MainBranchID, fatherRes.FamilyID); got != domain.RelationUnknown {
+		t.Errorf("family RelationshipType = %q, want %q", got, domain.RelationUnknown)
 	}
-	if fam.RelationshipType != domain.RelationUnknown {
-		t.Errorf("family RelationshipType = %q, want %q", fam.RelationshipType, domain.RelationUnknown)
+	children, err := rs.GetFamilyChildren(ctx, domain.MainBranchID, fatherRes.FamilyID)
+	if err != nil {
+		t.Fatalf("GetFamilyChildren: %v", err)
 	}
-	children, err := rs.GetFamilyChildren(ctx, domain.MainBranchID, fam.ID)
-	if err != nil || len(children) != 1 {
-		t.Fatalf("GetFamilyChildren: %v, len=%d", err, len(children))
+	if len(children) != 1 {
+		t.Fatalf("GetFamilyChildren len = %d, want 1", len(children))
 	}
 	if children[0].RelationshipType != domain.ChildAdopted {
 		t.Errorf("child RelationshipType = %q, want %q", children[0].RelationshipType, domain.ChildAdopted)
 	}
 
-	// Second parent fills the remaining partner slot on the same family.
+	// Second parent with explicit FamilyID fills partner2_id on the same family.
 	motherRes, err := h.AddRelative(ctx, command.AddRelativeInput{
 		TargetPersonID: child.ID,
 		Relation:       command.RelativeParent,
+		FamilyID:       &fatherRes.FamilyID,
 		Person:         &command.CreatePersonInput{GivenName: "Elizabeth", Surname: "Cobb", Gender: "female"},
 	})
 	if err != nil {
@@ -90,16 +109,40 @@ func TestAddRelative_ParentFlowAndSlotLimit(t *testing.T) {
 	if got := eventCount(t, es); got != before {
 		t.Errorf("failed AddRelative wrote %d events, want 0", got-before)
 	}
+
+	// Also cover filling partner1_id when a family initially only had partner2_id set.
+	child2 := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Sam", Surname: "Cobb"})
+	mother2 := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Mary", Surname: "Cobb", Gender: "female"})
+	p2OnlyFam, err := h.CreateFamily(ctx, command.CreateFamilyInput{Partner2ID: &mother2.ID})
+	if err != nil {
+		t.Fatalf("CreateFamily(partner2 only): %v", err)
+	}
+	if _, err := h.LinkChild(ctx, command.LinkChildInput{FamilyID: p2OnlyFam.ID, ChildID: child2.ID, RelationType: "biological"}); err != nil {
+		t.Fatalf("LinkChild: %v", err)
+	}
+	existingFather := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Tom", Surname: "Cobb", Gender: "male"})
+	fillP1Res, err := h.AddRelative(ctx, command.AddRelativeInput{
+		TargetPersonID:   child2.ID,
+		Relation:         command.RelativeParent,
+		ExistingPersonID: &existingFather.ID,
+	})
+	if err != nil {
+		t.Fatalf("AddRelative fill partner1_id: %v", err)
+	}
+	updatedFam, err := rs.GetFamily(ctx, domain.MainBranchID, fillP1Res.FamilyID)
+	if err != nil || updatedFam == nil {
+		t.Fatalf("GetFamily updatedFam: %v, %v", updatedFam, err)
+	}
+	if updatedFam.Partner1ID == nil || *updatedFam.Partner1ID != existingFather.ID {
+		t.Errorf("Partner1ID = %v, want %s", updatedFam.Partner1ID, existingFather.ID)
+	}
 }
 
 func TestAddRelative_PartnerChildAndSibling(t *testing.T) {
 	es, rs, h := newRelativeTestEnv()
 	ctx := context.Background()
 
-	focus, err := h.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Alex", Surname: "Rivera", Gender: "male"})
-	if err != nil {
-		t.Fatalf("CreatePerson: %v", err)
-	}
+	focus := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Alex", Surname: "Rivera", Gender: "male"})
 
 	// Partner with omitted relationship_type defaults to unknown.
 	partnerRes, err := h.AddRelative(ctx, command.AddRelativeInput{
@@ -110,12 +153,31 @@ func TestAddRelative_PartnerChildAndSibling(t *testing.T) {
 	if err != nil {
 		t.Fatalf("AddRelative partner: %v", err)
 	}
-	partnerFam, _ := rs.GetFamily(ctx, domain.MainBranchID, partnerRes.FamilyID)
-	if partnerFam.RelationshipType != domain.RelationUnknown {
-		t.Errorf("partner family RelationshipType = %q, want unknown", partnerFam.RelationshipType)
+	if got := *mustGetFamily(t, rs, domain.MainBranchID, partnerRes.FamilyID); got != domain.RelationUnknown {
+		t.Errorf("partner family RelationshipType = %q, want unknown", got)
 	}
 
-	// Child attached to existing partner family.
+	// Partner with explicit marriage relationship_type, marriage_date, and existing person.
+	existingSpouse := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Jordan", Surname: "Taylor", Gender: "female"})
+	marriedRes, err := h.AddRelative(ctx, command.AddRelativeInput{
+		TargetPersonID:   focus.ID,
+		Relation:         command.RelativePartner,
+		ExistingPersonID: &existingSpouse.ID,
+		RelationshipType: "marriage",
+		MarriageDate:     "15 JUN 2000",
+	})
+	if err != nil {
+		t.Fatalf("AddRelative married existing partner: %v", err)
+	}
+	marriedFam, err := rs.GetFamily(ctx, domain.MainBranchID, marriedRes.FamilyID)
+	if err != nil || marriedFam == nil {
+		t.Fatalf("GetFamily marriedFam: %v, %v", marriedFam, err)
+	}
+	if marriedFam.RelationshipType != domain.RelationMarriage || marriedFam.MarriageDateRaw != "15 JUN 2000" {
+		t.Errorf("marriedFam = (%q, %q), want (marriage, 15 JUN 2000)", marriedFam.RelationshipType, marriedFam.MarriageDateRaw)
+	}
+
+	// Child attached to existing partner family (new person + existing person).
 	childRes, err := h.AddRelative(ctx, command.AddRelativeInput{
 		TargetPersonID:    focus.ID,
 		Relation:          command.RelativeChild,
@@ -128,6 +190,21 @@ func TestAddRelative_PartnerChildAndSibling(t *testing.T) {
 	}
 	if childRes.FamilyID != partnerRes.FamilyID {
 		t.Errorf("child FamilyID = %s, want %s", childRes.FamilyID, partnerRes.FamilyID)
+	}
+
+	existingChild := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Riley", Surname: "Rivera"})
+	existingChildRes, err := h.AddRelative(ctx, command.AddRelativeInput{
+		TargetPersonID:    focus.ID,
+		Relation:          command.RelativeChild,
+		FamilyID:          &partnerRes.FamilyID,
+		ExistingPersonID:  &existingChild.ID,
+		ChildRelationType: "adopted",
+	})
+	if err != nil {
+		t.Fatalf("AddRelative existing child: %v", err)
+	}
+	if existingChildRes.PersonID != existingChild.ID || existingChildRes.FamilyID != partnerRes.FamilyID {
+		t.Errorf("existingChildRes = %+v, want person %s in family %s", existingChildRes, existingChild.ID, partnerRes.FamilyID)
 	}
 
 	// Child without family_id creates a new single-partner family with unknown relationship_type.
@@ -159,7 +236,7 @@ func TestAddRelative_PartnerChildAndSibling(t *testing.T) {
 		t.Errorf("failed sibling AddRelative wrote %d events, want 0", got-before)
 	}
 
-	// Sibling with shared_parent creates parent + family (unknown) + links both children.
+	// Sibling with shared_parent creates parent + family (unknown) + links both children in one transaction.
 	sibRes, err := h.AddRelative(ctx, command.AddRelativeInput{
 		TargetPersonID:          focus.ID,
 		Relation:                command.RelativeSibling,
@@ -174,16 +251,17 @@ func TestAddRelative_PartnerChildAndSibling(t *testing.T) {
 	if sibRes.SharedParentID == nil {
 		t.Fatal("expected SharedParentID to be set")
 	}
-	sibFam, _ := rs.GetFamily(ctx, domain.MainBranchID, sibRes.FamilyID)
-	if sibFam.RelationshipType != domain.RelationUnknown {
-		t.Errorf("sibling family RelationshipType = %q, want unknown", sibFam.RelationshipType)
+	if got := *mustGetFamily(t, rs, domain.MainBranchID, sibRes.FamilyID); got != domain.RelationUnknown {
+		t.Errorf("sibling family RelationshipType = %q, want unknown", got)
 	}
 
-	// Adding a second sibling reuses the now-existing parent family.
+	// Adding an existing person as a second sibling with explicit FamilyID reuses the parent family.
+	existingSib := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Taylor", Surname: "Rivera"})
 	sib2Res, err := h.AddRelative(ctx, command.AddRelativeInput{
 		TargetPersonID:    focus.ID,
 		Relation:          command.RelativeSibling,
-		Person:            &command.CreatePersonInput{GivenName: "Taylor", Surname: "Rivera"},
+		FamilyID:          &sibRes.FamilyID,
+		ExistingPersonID:  &existingSib.ID,
 		ChildRelationType: "biological",
 	})
 	if err != nil {
@@ -198,21 +276,32 @@ func TestAddRelative_PreconditionRefusalsLeaveLogUntouched(t *testing.T) {
 	es, rs, h := newRelativeTestEnv()
 	ctx := context.Background()
 
-	grandparent, _ := h.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Grand", Surname: "Parent", Gender: "male"})
-	parentRes, _ := h.AddRelative(ctx, command.AddRelativeInput{
+	grandparent := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Grand", Surname: "Parent", Gender: "male"})
+	parentRes, err := h.AddRelative(ctx, command.AddRelativeInput{
 		TargetPersonID:    grandparent.ID,
 		Relation:          command.RelativeChild,
 		Person:            &command.CreatePersonInput{GivenName: "Mid", Surname: "Parent", Gender: "female"},
 		ChildRelationType: "biological",
 	})
-	childRes, _ := h.AddRelative(ctx, command.AddRelativeInput{
+	if err != nil {
+		t.Fatalf("seed parentRes: %v", err)
+	}
+	childRes, err := h.AddRelative(ctx, command.AddRelativeInput{
 		TargetPersonID:    parentRes.PersonID,
 		Relation:          command.RelativeChild,
 		Person:            &command.CreatePersonInput{GivenName: "Young", Surname: "Child", Gender: "male"},
 		ChildRelationType: "biological",
 	})
-	otherFamPerson, _ := h.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Unrelated", Surname: "Adult"})
-	otherFam, _ := h.CreateFamily(ctx, command.CreateFamilyInput{Partner1ID: &otherFamPerson.ID})
+	if err != nil {
+		t.Fatalf("seed childRes: %v", err)
+	}
+	otherFamPerson := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Unrelated", Surname: "Adult"})
+	otherFam, err := h.CreateFamily(ctx, command.CreateFamilyInput{Partner1ID: &otherFamPerson.ID})
+	if err != nil {
+		t.Fatalf("seed otherFam: %v", err)
+	}
+	orphan := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Solo", Surname: "Orphan"})
+	missingID := uuid.New()
 
 	before := eventCount(t, es)
 
@@ -229,6 +318,33 @@ func TestAddRelative_PreconditionRefusalsLeaveLogUntouched(t *testing.T) {
 				Person:         &command.CreatePersonInput{GivenName: "A", Surname: "B"},
 			},
 			want: command.ErrPersonNotFound,
+		},
+		{
+			name: "missing existing_person_id",
+			in: command.AddRelativeInput{
+				TargetPersonID:   grandparent.ID,
+				Relation:         command.RelativePartner,
+				ExistingPersonID: &missingID,
+			},
+			want: command.ErrPersonNotFound,
+		},
+		{
+			name: "unsupported relation",
+			in: command.AddRelativeInput{
+				TargetPersonID: grandparent.ID,
+				Relation:       command.RelativeRelation("cousin"),
+				Person:         &command.CreatePersonInput{GivenName: "A", Surname: "B"},
+			},
+			want: command.ErrInvalidInput,
+		},
+		{
+			name: "empty person name",
+			in: command.AddRelativeInput{
+				TargetPersonID: grandparent.ID,
+				Relation:       command.RelativePartner,
+				Person:         &command.CreatePersonInput{},
+			},
+			want: command.ErrInvalidInput,
 		},
 		{
 			name: "both person and existing_person_id supplied",
@@ -258,6 +374,96 @@ func TestAddRelative_PreconditionRefusalsLeaveLogUntouched(t *testing.T) {
 			want: command.ErrInvalidInput,
 		},
 		{
+			name: "marriage_date supplied on non-partner relation",
+			in: command.AddRelativeInput{
+				TargetPersonID:    grandparent.ID,
+				Relation:          command.RelativeChild,
+				Person:            &command.CreatePersonInput{GivenName: "A", Surname: "B"},
+				ChildRelationType: "biological",
+				MarriageDate:      "1990",
+			},
+			want: command.ErrInvalidFamilyInput,
+		},
+		{
+			name: "invalid marriage_date on partner",
+			in: command.AddRelativeInput{
+				TargetPersonID: grandparent.ID,
+				Relation:       command.RelativePartner,
+				Person:         &command.CreatePersonInput{GivenName: "A", Surname: "B"},
+				MarriageDate:   "31 FEB 1900",
+			},
+			want: command.ErrInvalidInput,
+		},
+		{
+			name: "invalid relationship_type on partner",
+			in: command.AddRelativeInput{
+				TargetPersonID:   grandparent.ID,
+				Relation:         command.RelativePartner,
+				Person:           &command.CreatePersonInput{GivenName: "A", Surname: "B"},
+				RelationshipType: "not-a-relation",
+			},
+			want: command.ErrInvalidFamilyInput,
+		},
+		{
+			name: "invalid relationship_type on new parent family",
+			in: command.AddRelativeInput{
+				TargetPersonID:    orphan.ID,
+				Relation:          command.RelativeParent,
+				Person:            &command.CreatePersonInput{GivenName: "A", Surname: "B"},
+				ChildRelationType: "biological",
+				RelationshipType:  "not-a-relation",
+			},
+			want: command.ErrInvalidFamilyInput,
+		},
+		{
+			name: "missing child_relationship_type on new parent family",
+			in: command.AddRelativeInput{
+				TargetPersonID: orphan.ID,
+				Relation:       command.RelativeParent,
+				Person:         &command.CreatePersonInput{GivenName: "A", Surname: "B"},
+			},
+			want: command.ErrInvalidInput,
+		},
+		{
+			name: "invalid child_relationship_type",
+			in: command.AddRelativeInput{
+				TargetPersonID:    grandparent.ID,
+				Relation:          command.RelativeChild,
+				Person:            &command.CreatePersonInput{GivenName: "A", Surname: "B"},
+				ChildRelationType: "stepchild",
+			},
+			want: command.ErrInvalidInput,
+		},
+		{
+			name: "already a parent in existing child family",
+			in: command.AddRelativeInput{
+				TargetPersonID:   parentRes.PersonID,
+				Relation:         command.RelativeParent,
+				ExistingPersonID: &grandparent.ID,
+			},
+			want: command.ErrInvalidFamilyInput,
+		},
+		{
+			name: "explicit parent family_id not found",
+			in: command.AddRelativeInput{
+				TargetPersonID: parentRes.PersonID,
+				Relation:       command.RelativeParent,
+				FamilyID:       &missingID,
+				Person:         &command.CreatePersonInput{GivenName: "A", Surname: "B"},
+			},
+			want: command.ErrFamilyNotFound,
+		},
+		{
+			name: "explicit parent family_id does not contain target child",
+			in: command.AddRelativeInput{
+				TargetPersonID: parentRes.PersonID,
+				Relation:       command.RelativeParent,
+				FamilyID:       &otherFam.ID,
+				Person:         &command.CreatePersonInput{GivenName: "A", Surname: "B"},
+			},
+			want: command.ErrChildNotInFamily,
+		},
+		{
 			name: "descendant linked as parent of grandparent (cycle)",
 			in: command.AddRelativeInput{
 				TargetPersonID:    grandparent.ID,
@@ -277,10 +483,31 @@ func TestAddRelative_PreconditionRefusalsLeaveLogUntouched(t *testing.T) {
 			want: command.ErrCircularAncestry,
 		},
 		{
-			name: "ancestor linked as child of descendant (cycle)",
+			name: "ancestor linked as child of descendant without family_id (cycle)",
 			in: command.AddRelativeInput{
 				TargetPersonID:    childRes.PersonID,
 				Relation:          command.RelativeChild,
+				ExistingPersonID:  &grandparent.ID,
+				ChildRelationType: "biological",
+			},
+			want: command.ErrCircularAncestry,
+		},
+		{
+			name: "ancestor linked as child on existing partner family (cycle)",
+			in: command.AddRelativeInput{
+				TargetPersonID:    parentRes.PersonID,
+				Relation:          command.RelativeChild,
+				FamilyID:          &childRes.FamilyID,
+				ExistingPersonID:  &grandparent.ID,
+				ChildRelationType: "biological",
+			},
+			want: command.ErrCircularAncestry,
+		},
+		{
+			name: "ancestor linked as sibling on existing parent family (cycle)",
+			in: command.AddRelativeInput{
+				TargetPersonID:    childRes.PersonID,
+				Relation:          command.RelativeSibling,
 				ExistingPersonID:  &grandparent.ID,
 				ChildRelationType: "biological",
 			},
@@ -295,6 +522,17 @@ func TestAddRelative_PreconditionRefusalsLeaveLogUntouched(t *testing.T) {
 				ChildRelationType: "biological",
 			},
 			want: command.ErrChildAlreadyLinked,
+		},
+		{
+			name: "child attached to missing family_id",
+			in: command.AddRelativeInput{
+				TargetPersonID:    grandparent.ID,
+				Relation:          command.RelativeChild,
+				FamilyID:          &missingID,
+				Person:            &command.CreatePersonInput{GivenName: "New", Surname: "Kid"},
+				ChildRelationType: "biological",
+			},
+			want: command.ErrFamilyNotFound,
 		},
 		{
 			name: "child attached to family where target is not a partner",
@@ -313,6 +551,29 @@ func TestAddRelative_PreconditionRefusalsLeaveLogUntouched(t *testing.T) {
 				TargetPersonID: grandparent.ID,
 				Relation:       command.RelativeChild,
 				Person:         &command.CreatePersonInput{GivenName: "New", Surname: "Kid"},
+			},
+			want: command.ErrInvalidInput,
+		},
+		{
+			name: "sibling with empty shared_parent name",
+			in: command.AddRelativeInput{
+				TargetPersonID:          orphan.ID,
+				Relation:                command.RelativeSibling,
+				Person:                  &command.CreatePersonInput{GivenName: "Sib", Surname: "Orphan"},
+				ChildRelationType:       "biological",
+				TargetChildRelationType: "biological",
+				SharedParent:            &command.CreatePersonInput{},
+			},
+			want: command.ErrInvalidInput,
+		},
+		{
+			name: "sibling with shared_parent missing target_child_relationship_type",
+			in: command.AddRelativeInput{
+				TargetPersonID:    orphan.ID,
+				Relation:          command.RelativeSibling,
+				Person:            &command.CreatePersonInput{GivenName: "Sib", Surname: "Orphan"},
+				ChildRelationType: "biological",
+				SharedParent:      &command.CreatePersonInput{GivenName: "Pat", Surname: "Orphan"},
 			},
 			want: command.ErrInvalidInput,
 		},
@@ -343,10 +604,18 @@ func TestAddRelative_PreconditionRefusalsLeaveLogUntouched(t *testing.T) {
 	if err != nil {
 		t.Fatalf("branch AddRelative: %v", err)
 	}
-	if mainPerson, _ := rs.GetPerson(ctx, domain.MainBranchID, branchRes.PersonID); mainPerson != nil {
+	mainPerson, err := rs.GetPerson(ctx, domain.MainBranchID, branchRes.PersonID)
+	if err != nil {
+		t.Fatalf("GetPerson(main): %v", err)
+	}
+	if mainPerson != nil {
 		t.Errorf("branch-created relative leaked onto mainline")
 	}
-	if branchPerson, _ := rs.GetPerson(ctx, domain.BranchID(branch.ID), branchRes.PersonID); branchPerson == nil {
+	branchPerson, err := rs.GetPerson(ctx, domain.BranchID(branch.ID), branchRes.PersonID)
+	if err != nil {
+		t.Fatalf("GetPerson(branch): %v", err)
+	}
+	if branchPerson == nil {
 		t.Errorf("branch-created relative missing on branch")
 	}
 }

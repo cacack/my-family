@@ -58,6 +58,7 @@
 	let loadingContext = $state(false);
 	let contextError: string | null = $state(null);
 	let contextSeq = 0;
+	let sessionSeq = 0;
 
 	let sharedParentGivenName = $state('');
 	let sharedParentSurname = $state('');
@@ -128,8 +129,7 @@
 	function loadContext(person: TreeTargetPerson, pick: RelativeActionPick) {
 		const needsChildFamilyLookup =
 			(pick.relation === 'parent' || pick.relation === 'sibling') && !person.child_family_id;
-		const needsPartnerFamiliesLookup =
-			pick.relation === 'child' && Boolean(person.needs_spouses_lookup);
+		const needsPartnerFamiliesLookup = pick.relation === 'child';
 
 		if (!needsChildFamilyLookup && !needsPartnerFamiliesLookup) {
 			++contextSeq;
@@ -174,6 +174,8 @@
 
 	$effect(() => {
 		if (open && targetPerson && action) {
+			++sessionSeq;
+			saving = false;
 			mode = 'create';
 			givenName = '';
 			surname = defaultSurnameFor(targetPerson, action);
@@ -195,8 +197,10 @@
 			error = null;
 
 			loadContext(targetPerson, action);
-		} else if (!open) {
+		} else {
+			++sessionSeq;
 			++contextSeq;
+			saving = false;
 			loadingContext = false;
 			contextError = null;
 		}
@@ -258,6 +262,8 @@
 			}
 		}
 
+		const saveSeq = sessionSeq;
+		const targetId = targetPerson.id;
 		saving = true;
 		try {
 			const payload: AddRelativeRequest = {
@@ -307,13 +313,17 @@
 				}
 			}
 
-			const result = await api.addPersonRelative(targetPerson.id, payload);
+			const result = await api.addPersonRelative(targetId, payload);
+			if (saveSeq !== sessionSeq) return;
 			open = false;
 			onSaved(result.person.id, `Added ${formatPersonName(result.person)}`);
 		} catch (err) {
+			if (saveSeq !== sessionSeq) return;
 			error = (err as { message?: string }).message || 'Failed to add relative.';
 		} finally {
-			saving = false;
+			if (saveSeq === sessionSeq) {
+				saving = false;
+			}
 		}
 	}
 </script>

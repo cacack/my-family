@@ -9409,9 +9409,18 @@ components:
     AddRelativeRequest:
       type: object
       description: >-
-        Adds or links a relative for the target person. Supply exactly one of
-        `person` (to create a new person) or `existing_person_id` (to link an
-        existing person).
+        Adds or links a relative for the target person in one transaction.
+        Supply exactly one of `person` (to create a new person) or
+        `existing_person_id` (to link an existing person). Relation-specific
+        fields: `partner` accepts `relationship_type` and `marriage_date`;
+        `child` requires `child_relationship_type` and accepts optional
+        `family_id` (or `relationship_type` when creating a new family);
+        `parent` uses the target's existing child family (or optional
+        `family_id`) when filling an open parent slot, or requires
+        `child_relationship_type` when creating a new parent family; `sibling`
+        requires `child_relationship_type`, and when the target person has no
+        existing parent family also requires `shared_parent` and
+        `target_child_relationship_type`.
       required: [relation]
       properties:
         relation:
@@ -9430,15 +9439,44 @@ components:
             For `parent` or `sibling`, an optional explicit child family of the
             target person.
         relationship_type:
-          $ref: '#/components/schemas/RelationType'
+          allOf:
+            - $ref: '#/components/schemas/RelationType'
+          description: >-
+            Relationship type for a newly created family (`partner`, or a newly
+            created parent, child, or sibling family). Defaults to `unknown`
+            when omitted; ignored when linking into an existing family.
         marriage_date:
-          $ref: '#/components/schemas/DateInput'
+          allOf:
+            - $ref: '#/components/schemas/DateInput'
+          description: >-
+            Marriage date for the newly created partner family. Valid only when
+            `relation` is `partner`; rejected with 400 for `parent`, `child`,
+            and `sibling`.
         child_relationship_type:
-          $ref: '#/components/schemas/ChildRelationType'
+          allOf:
+            - $ref: '#/components/schemas/ChildRelationType'
+          description: >-
+            Pedigree relationship for the newly created child link. Required
+            when `relation` is `child` or `sibling`, and when `relation` is
+            `parent` if the target person does not yet have a parent family.
+            Not used for `partner` or when `parent` fills an open partner slot
+            on an existing parent family.
         target_child_relationship_type:
-          $ref: '#/components/schemas/ChildRelationType'
+          allOf:
+            - $ref: '#/components/schemas/ChildRelationType'
+          description: >-
+            Pedigree relationship linking the target person to a newly created
+            shared-parent family. Required when `relation` is `sibling` and the
+            target person has no existing parent family (alongside
+            `shared_parent`).
         shared_parent:
-          $ref: '#/components/schemas/PersonCreate'
+          allOf:
+            - $ref: '#/components/schemas/PersonCreate'
+          description: >-
+            New parent created as the required partner (DI-005) of a shared
+            parent family when `relation` is `sibling` and the target person
+            has no existing parent family. Requires
+            `target_child_relationship_type`.
 
     AddRelativeResponse:
       type: object
@@ -10305,7 +10343,7 @@ components:
 
     SpouseInfo:
       type: object
-      description: Spouse information in the descendancy tree
+      description: Spouse information in the descendancy or unified family tree
       required: [id, family_id, name]
       properties:
         id:
@@ -10317,6 +10355,24 @@ components:
           description: The family this spouse shares with the person; children of that family carry the same family_id.
         name:
           type: string
+        given_name:
+          type: string
+          description: Structured given name when populated on unified tree responses for a visible spouse.
+        surname:
+          type: string
+          description: Structured surname when populated on unified tree responses for a visible spouse.
+        gender:
+          $ref: '#/components/schemas/Gender'
+        child_family_id:
+          type: string
+          format: uuid
+          description: The spouse's parent family ID when populated on unified tree responses for a visible spouse.
+        has_father:
+          type: boolean
+          description: Whether the spouse's father/first parent pedigree slot is occupied (unified tree responses, visible spouses only).
+        has_mother:
+          type: boolean
+          description: Whether the spouse's mother/second parent pedigree slot is occupied (unified tree responses, visible spouses only).
         marriage_date:
           $ref: '#/components/schemas/GenDate'
         living:

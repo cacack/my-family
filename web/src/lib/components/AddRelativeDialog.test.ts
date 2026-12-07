@@ -435,4 +435,113 @@ describe('AddRelativeDialog', () => {
 		]);
 		expect(otherParentSelect.value).toBe('fam-clicked');
 	});
+
+	it('loads an existing single-parent family on a normal tree node so adding a second child reuses it', async () => {
+		const onSaved = vi.fn();
+		getPerson.mockResolvedValueOnce({
+			id: 'solo-parent',
+			families_as_partner: [{ id: 'fam-solo', partner1_name: 'Alex Rivera' }]
+		});
+		addPersonRelative.mockResolvedValueOnce({
+			person: {
+				id: 'second-child-id',
+				given_name: 'Morgan',
+				surname: 'Rivera',
+				version: 1
+			},
+			family_id: 'fam-solo'
+		});
+
+		render(AddRelativeDialog, {
+			open: true,
+			targetPerson: {
+				id: 'solo-parent',
+				given_name: 'Alex',
+				surname: 'Rivera',
+				name: 'Alex Rivera',
+				spouses: []
+			},
+			action: { relation: 'child', presetGender: 'female', title: 'Add daughter' },
+			onSaved
+		});
+
+		const otherParentSelect = (await screen.findByLabelText('Other parent')) as HTMLSelectElement;
+		expect(otherParentSelect.value).toBe('fam-solo');
+		expect(Array.from(otherParentSelect.options).map((o) => o.textContent)).toEqual([
+			'Single-parent family',
+			'No second parent (new family)'
+		]);
+
+		await fireEvent.input(screen.getByLabelText('Given Name'), { target: { value: 'Morgan' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Add daughter' }));
+
+		await waitFor(() =>
+			expect(addPersonRelative).toHaveBeenCalledWith('solo-parent', {
+				relation: 'child',
+				person: {
+					given_name: 'Morgan',
+					surname: 'Rivera',
+					gender: 'female'
+				},
+				family_id: 'fam-solo',
+				child_relationship_type: 'biological'
+			})
+		);
+		expect(onSaved).toHaveBeenCalledWith('second-child-id', 'Added Morgan Rivera');
+	});
+
+	it('ignores a save that resolves or rejects after the dialog has moved on to another target', async () => {
+		const onSaved = vi.fn();
+		let resolveStaleSave!: (val: unknown) => void;
+		addPersonRelative.mockImplementationOnce(
+			() =>
+				new Promise((resolve) => {
+					resolveStaleSave = resolve;
+				})
+		);
+
+		const { rerender } = render(AddRelativeDialog, {
+			open: true,
+			targetPerson: target,
+			action: { relation: 'partner', presetGender: 'female', title: 'Add partner' },
+			onSaved
+		});
+
+		await fireEvent.input(await screen.findByLabelText('Given Name'), {
+			target: { value: 'Jordan' }
+		});
+		await fireEvent.input(screen.getByLabelText('Surname'), { target: { value: 'Lee' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Add partner' }));
+
+		// Move the dialog to a new target before the first save finishes
+		await rerender({
+			open: true,
+			targetPerson: {
+				id: 'other-target',
+				given_name: 'Clark',
+				surname: 'Hooey',
+				name: 'Clark Hooey',
+				child_family_id: 'fam-parents'
+			},
+			action: { relation: 'partner', presetGender: 'female', title: 'Add partner' },
+			onSaved
+		});
+
+		const submitBtn = screen.getByRole('button', { name: 'Add partner' }) as HTMLButtonElement;
+		expect(submitBtn.disabled).toBe(false);
+
+		resolveStaleSave({
+			person: {
+				id: 'stale-partner-id',
+				given_name: 'Jordan',
+				surname: 'Lee',
+				version: 1
+			},
+			family_id: 'stale-fam-id'
+		});
+		await new Promise((r) => setTimeout(r, 20));
+
+		expect(onSaved).not.toHaveBeenCalled();
+		expect(screen.getByRole('dialog', { name: 'Add partner' })).toBeTruthy();
+	});
 });

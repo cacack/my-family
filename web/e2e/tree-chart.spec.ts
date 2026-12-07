@@ -146,9 +146,21 @@ test('inline + radial menu adds a child and second parent in place via POST /per
 	await expect(page.locator('.tree-chart .node')).toHaveCount(2);
 
 	// Zoom in first so we can verify in-place tree reload keeps the current view transform
+	const chartGroup = page.locator('.tree-chart svg > g');
+	const initialTransform = await chartGroup.getAttribute('transform');
+	expect(initialTransform).toBeTruthy();
 	await page.getByRole('button', { name: '+', exact: true }).click();
-	await page.waitForTimeout(350);
-	const zoomedTransform = await page.locator('.tree-chart svg > g').getAttribute('transform');
+	await expect(chartGroup).not.toHaveAttribute('transform', initialTransform!);
+	// Wait for the 300ms D3 zoom transition to settle at its target scale
+	await expect
+		.poll(async () => {
+			const t1 = await chartGroup.getAttribute('transform');
+			await new Promise((r) => setTimeout(r, 80));
+			const t2 = await chartGroup.getAttribute('transform');
+			return t1 && t1 === t2 ? t1 : null;
+		})
+		.not.toBeNull();
+	const zoomedTransform = await chartGroup.getAttribute('transform');
 	expect(zoomedTransform).toBeTruthy();
 
 	// Open radial overlay from David's '+' tab and verify no serious/critical axe issues

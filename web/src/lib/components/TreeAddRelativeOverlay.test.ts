@@ -111,4 +111,44 @@ describe('TreeAddRelativeOverlay', () => {
 			svg.remove();
 		}
 	});
+
+	it('restores focus to the replacement add-relative tab when chart re-rendering disconnected the original trigger', async () => {
+		const oldSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+		const oldTrigger = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+		oldTrigger.setAttribute('tabindex', '0');
+		oldSvg.appendChild(oldTrigger);
+		document.body.appendChild(oldSvg);
+
+		const newSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+		const nodeGroup = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+		nodeGroup.setAttribute('data-person-id', 'p-1');
+		const replacementTrigger = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+		replacementTrigger.setAttribute('class', 'add-relative-tab');
+		replacementTrigger.setAttribute('tabindex', '0');
+		nodeGroup.appendChild(replacementTrigger);
+		newSvg.appendChild(nodeGroup);
+
+		try {
+			oldTrigger.focus();
+			const { rerender } = render(TreeAddRelativeOverlay, {
+				person: null,
+				onClose: vi.fn(),
+				onPickAction: vi.fn()
+			});
+
+			await rerender({ person: targetPerson, onClose: vi.fn(), onPickAction: vi.fn() });
+			flushSync();
+
+			// Simulate D3 replacing the SVG while the overlay is open
+			oldSvg.remove();
+			document.body.appendChild(newSvg);
+
+			await rerender({ person: null, onClose: vi.fn(), onPickAction: vi.fn() });
+			flushSync();
+			expect(document.activeElement).toBe(replacementTrigger);
+		} finally {
+			oldSvg.remove();
+			newSvg.remove();
+		}
+	});
 });

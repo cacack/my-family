@@ -36,6 +36,7 @@
 	let overlayRef: HTMLDivElement | undefined = $state();
 	let closeButtonRef: HTMLButtonElement | undefined = $state();
 	let returnFocusTo: FocusTarget | null = null;
+	let returnFocusPersonId: string | null = null;
 	let wasOpen = false;
 
 	const canAddFather = $derived(person ? !person.has_father : false);
@@ -65,24 +66,41 @@
 		).filter((el) => el.getAttribute('aria-hidden') !== 'true');
 	}
 
+	function findReplacementTrigger(personId: string | null): FocusTarget | null {
+		if (typeof document === 'undefined' || !personId) return null;
+		const escaped =
+			typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+				? CSS.escape(personId)
+				: personId.replace(/"/g, '\\"');
+		return (
+			document.querySelector<FocusTarget>(`[data-person-id="${escaped}"] .add-relative-tab`) ??
+			document.querySelector<HTMLElement>('.tree-chart')
+		);
+	}
+
 	function restoreFocus() {
 		const target = returnFocusTo;
+		const personId = returnFocusPersonId;
 		returnFocusTo = null;
-		if (
-			target?.isConnected &&
-			(document.activeElement === null ||
-				document.activeElement === document.body ||
-				document.activeElement === document.documentElement ||
-				!document.activeElement.isConnected)
-		) {
+		returnFocusPersonId = null;
+		const focusAlreadyMoved =
+			document.activeElement !== null &&
+			document.activeElement !== document.body &&
+			document.activeElement !== document.documentElement &&
+			document.activeElement.isConnected;
+		if (focusAlreadyMoved) return;
+		if (target?.isConnected) {
 			target.focus();
+			return;
 		}
+		findReplacementTrigger(personId)?.focus();
 	}
 
 	$effect(() => {
 		const isOpen = person !== null;
 		if (isOpen && !wasOpen) {
 			wasOpen = true;
+			returnFocusPersonId = person.id;
 			const active = getActiveFocusTarget();
 			if (active && !overlayRef?.contains(active)) {
 				returnFocusTo = active;

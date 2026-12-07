@@ -160,14 +160,22 @@
 	}
 
 	function spouseToTargetPerson(sc: PlacedSpouseCard): TreeTargetPerson {
-		const parts = (sc.spouse.name || '').trim().split(/\s+/);
-		const surname = parts.length > 1 ? parts[parts.length - 1] : '';
-		const given = parts.length > 1 ? parts.slice(0, -1).join(' ') : parts[0] || '';
+		let given = sc.spouse.given_name ?? '';
+		let surname = sc.spouse.surname ?? '';
+		if (sc.spouse.given_name === undefined && sc.spouse.surname === undefined) {
+			const parts = (sc.spouse.name || '').trim().split(/\s+/);
+			surname = parts.length > 1 ? parts[parts.length - 1] : '';
+			given = parts.length > 1 ? parts.slice(0, -1).join(' ') : parts[0] || '';
+		}
 		return {
 			id: sc.spouse.id,
 			given_name: given,
 			surname,
 			name: sc.spouse.name || 'Unknown',
+			gender: sc.spouse.gender,
+			child_family_id: sc.spouse.child_family_id,
+			has_father: Boolean(sc.spouse.has_father),
+			has_mother: Boolean(sc.spouse.has_mother),
 			spouses: [
 				{
 					id: sc.partnerId,

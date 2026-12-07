@@ -4873,7 +4873,7 @@ export interface components {
          * @enum {string}
          */
         RelativeRelation: "parent" | "partner" | "child" | "sibling";
-        /** @description Adds or links a relative for the target person. Supply exactly one of `person` (to create a new person) or `existing_person_id` (to link an existing person). */
+        /** @description Adds or links a relative for the target person in one transaction. Supply exactly one of `person` (to create a new person) or `existing_person_id` (to link an existing person). Relation-specific fields: `partner` accepts `relationship_type` and `marriage_date`; `child` requires `child_relationship_type` and accepts optional `family_id` (or `relationship_type` when creating a new family); `parent` uses the target's existing child family (or optional `family_id`) when filling an open parent slot, or requires `child_relationship_type` when creating a new parent family; `sibling` requires `child_relationship_type`, and when the target person has no existing parent family also requires `shared_parent` and `target_child_relationship_type`. */
         AddRelativeRequest: {
             relation: components["schemas"]["RelativeRelation"];
             person?: components["schemas"]["PersonCreate"];
@@ -4884,10 +4884,15 @@ export interface components {
              * @description For `child`, an existing partner family of the target person to attach the child to (omit to create a new single-partner family). For `parent` or `sibling`, an optional explicit child family of the target person.
              */
             family_id?: string;
+            /** @description Relationship type for a newly created family (`partner`, or a newly created parent, child, or sibling family). Defaults to `unknown` when omitted; ignored when linking into an existing family. */
             relationship_type?: components["schemas"]["RelationType"];
+            /** @description Marriage date for the newly created partner family. Valid only when `relation` is `partner`; rejected with 400 for `parent`, `child`, and `sibling`. */
             marriage_date?: components["schemas"]["DateInput"];
+            /** @description Pedigree relationship for the newly created child link. Required when `relation` is `child` or `sibling`, and when `relation` is `parent` if the target person does not yet have a parent family. Not used for `partner` or when `parent` fills an open partner slot on an existing parent family. */
             child_relationship_type?: components["schemas"]["ChildRelationType"];
+            /** @description Pedigree relationship linking the target person to a newly created shared-parent family. Required when `relation` is `sibling` and the target person has no existing parent family (alongside `shared_parent`). */
             target_child_relationship_type?: components["schemas"]["ChildRelationType"];
+            /** @description New parent created as the required partner (DI-005) of a shared parent family when `relation` is `sibling` and the target person has no existing parent family. Requires `target_child_relationship_type`. */
             shared_parent?: components["schemas"]["PersonCreate"];
         };
         AddRelativeResponse: {
@@ -5329,7 +5334,7 @@ export interface components {
              */
             children?: components["schemas"]["TreeNode"][];
         };
-        /** @description Spouse information in the descendancy tree */
+        /** @description Spouse information in the descendancy or unified family tree */
         SpouseInfo: {
             /** Format: uuid */
             id: string;
@@ -5339,6 +5344,20 @@ export interface components {
              */
             family_id: string;
             name: string;
+            /** @description Structured given name when populated on unified tree responses for a visible spouse. */
+            given_name?: string;
+            /** @description Structured surname when populated on unified tree responses for a visible spouse. */
+            surname?: string;
+            gender?: components["schemas"]["Gender"];
+            /**
+             * Format: uuid
+             * @description The spouse's parent family ID when populated on unified tree responses for a visible spouse.
+             */
+            child_family_id?: string;
+            /** @description Whether the spouse's father/first parent pedigree slot is occupied (unified tree responses, visible spouses only). */
+            has_father?: boolean;
+            /** @description Whether the spouse's mother/second parent pedigree slot is occupied (unified tree responses, visible spouses only). */
+            has_mother?: boolean;
             marriage_date?: components["schemas"]["GenDate"];
             /** @description Whether the spouse counts as living under the living rule (ADR-008), evaluated when the request is served, as on Person. */
             living?: boolean;

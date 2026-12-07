@@ -21,15 +21,21 @@ func NewDescendancyService(readStore repository.ReadModelStore) *DescendancyServ
 	return &DescendancyService{readStore: readStore}
 }
 
-// SpouseInfo represents spouse information in a descendancy node.
+// SpouseInfo represents spouse information in a descendancy or unified tree node.
 type SpouseInfo struct {
-	ID           uuid.UUID       `json:"id"`
-	FamilyID     uuid.UUID       `json:"family_id"`
-	Name         string          `json:"name"`
-	MarriageDate *domain.GenDate `json:"marriage_date,omitempty"`
-	Living       bool            `json:"living"`             // living rule verdict today (ADR-008 §1)
-	Private      bool            `json:"private,omitempty"`  // record marked private (ADR-008 §2)
-	Redacted     bool            `json:"redacted,omitempty"` // placeholder for a protected person (ADR-008 §3)
+	ID            uuid.UUID       `json:"id"`
+	FamilyID      uuid.UUID       `json:"family_id"`
+	Name          string          `json:"name"`
+	GivenName     string          `json:"given_name,omitempty"`
+	Surname       string          `json:"surname,omitempty"`
+	Gender        string          `json:"gender,omitempty"`
+	ChildFamilyID *uuid.UUID      `json:"child_family_id,omitempty"`
+	HasFather     bool            `json:"has_father,omitempty"`
+	HasMother     bool            `json:"has_mother,omitempty"`
+	MarriageDate  *domain.GenDate `json:"marriage_date,omitempty"`
+	Living        bool            `json:"living"`             // living rule verdict today (ADR-008 §1)
+	Private       bool            `json:"private,omitempty"`  // record marked private (ADR-008 §2)
+	Redacted      bool            `json:"redacted,omitempty"` // placeholder for a protected person (ADR-008 §3)
 }
 
 // DescendancyNode represents a person in the descendancy tree.

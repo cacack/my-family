@@ -2527,45 +2527,16 @@ type AddChild struct {
 	Sequence         *int               `json:"sequence,omitempty"`
 }
 
-// AddRelativeRequest Adds or links a relative for the target person. Supply exactly one of `person` (to create a new person) or `existing_person_id` (to link an existing person).
+// AddRelativeRequest Adds or links a relative for the target person in one transaction. Supply exactly one of `person` (to create a new person) or `existing_person_id` (to link an existing person). Relation-specific fields: `partner` accepts `relationship_type` and `marriage_date`; `child` requires `child_relationship_type` and accepts optional `family_id` (or `relationship_type` when creating a new family); `parent` uses the target's existing child family (or optional `family_id`) when filling an open parent slot, or requires `child_relationship_type` when creating a new parent family; `sibling` requires `child_relationship_type`, and when the target person has no existing parent family also requires `shared_parent` and `target_child_relationship_type`.
 type AddRelativeRequest struct {
-	// ChildRelationshipType Relationship between a child and its family
+	// ChildRelationshipType Pedigree relationship for the newly created child link. Required when `relation` is `child` or `sibling`, and when `relation` is `parent` if the target person does not yet have a parent family. Not used for `partner` or when `parent` fills an open partner slot on an existing parent family.
 	ChildRelationshipType *ChildRelationType  `json:"child_relationship_type,omitempty"`
 	ExistingPersonId      *openapi_types.UUID `json:"existing_person_id,omitempty"`
 
 	// FamilyId For `child`, an existing partner family of the target person to attach the child to (omit to create a new single-partner family). For `parent` or `sibling`, an optional explicit child family of the target person.
 	FamilyId *openapi_types.UUID `json:"family_id,omitempty"`
 
-	// MarriageDate A date as entered, stored in GEDCOM form. Accepted forms:
-	//
-	// - GEDCOM dates: `1850`, `MAR 1850`, `15 MAR 1850`, including dual
-	//   years (`1 JAN 1750/51`) and BC years (`44 BC`).
-	// - GEDCOM qualifiers: `ABT`, `CAL`, `EST`, `BEF`, `AFT`,
-	//   `BET ... AND ...`, `FROM ... TO ...`, `FROM ...`, `TO ...`, and
-	//   interpreted dates such as `INT 1850 (about eighteen fifty)`.
-	// - Calendar escapes: `@#DJULIAN@`, `@#DHEBREW@`, `@#DFRENCH R@`
-	//   (for example `@#DJULIAN@ 29 FEB 1700`).
-	// - Plain English, converted to GEDCOM before it is checked and stored:
-	//   about, circa, c., ca., before, after, `between X and Y`,
-	//   `from X to Y`, and month names in full, as three letters or as
-	//   "Sept". For example `about Sept 1850` is stored as `ABT SEP 1850`.
-	//   Era markers may carry periods (`44 B.C.` is stored as `44 BC`), and
-	//   an AD marker after a year is dropped (`500 A.D.` is stored as `500`).
-	// - A date phrase in parentheses, such as `(about the time of the war)`,
-	//   kept as text.
-	//
-	// An empty string means no date. Any other text (such as `1850-01-01`
-	// or `Sept 5, 1850`), a date without a year, a date that doesn't
-	// exist in the calendar (such as `31 FEB 1900`, `0 JAN 1850` or year
-	// `0`), or a range that ends before it starts (such as
-	// `between 1860 and 1850`) is rejected with 400;
-	// the error's `details` name the field and say whether the text can be
-	// kept as a date phrase. On update, a date identical to the stored value
-	// is not re-checked, so an imported date the parser can't read never
-	// blocks an unrelated edit.
-	//
-	//
-	// Example: 1 JAN 1850
+	// MarriageDate Marriage date for the newly created partner family. Valid only when `relation` is `partner`; rejected with 400 for `parent`, `child`, and `sibling`.
 	MarriageDate *DateInput `json:"marriage_date,omitempty"`
 
 	// Person A person needs a given name or a surname; one of them may be left out or empty. A create with neither is rejected with 400.
@@ -2574,13 +2545,13 @@ type AddRelativeRequest struct {
 	// Relation Kind of relative to add or link relative to the target person
 	Relation RelativeRelation `json:"relation"`
 
-	// RelationshipType Relationship between a family's partners
+	// RelationshipType Relationship type for a newly created family (`partner`, or a newly created parent, child, or sibling family). Defaults to `unknown` when omitted; ignored when linking into an existing family.
 	RelationshipType *RelationType `json:"relationship_type,omitempty"`
 
-	// SharedParent A person needs a given name or a surname; one of them may be left out or empty. A create with neither is rejected with 400.
+	// SharedParent New parent created as the required partner (DI-005) of a shared parent family when `relation` is `sibling` and the target person has no existing parent family. Requires `target_child_relationship_type`.
 	SharedParent *PersonCreate `json:"shared_parent,omitempty"`
 
-	// TargetChildRelationshipType Relationship between a child and its family
+	// TargetChildRelationshipType Pedigree relationship linking the target person to a newly created shared-parent family. Required when `relation` is `sibling` and the target person has no existing parent family (alongside `shared_parent`).
 	TargetChildRelationshipType *ChildRelationType `json:"target_child_relationship_type,omitempty"`
 }
 
@@ -7571,11 +7542,24 @@ type SourceUpdate struct {
 	Version int64 `json:"version"`
 }
 
-// SpouseInfo Spouse information in the descendancy tree
+// SpouseInfo Spouse information in the descendancy or unified family tree
 type SpouseInfo struct {
+	// ChildFamilyId The spouse's parent family ID when populated on unified tree responses for a visible spouse.
+	ChildFamilyId *openapi_types.UUID `json:"child_family_id,omitempty"`
+
 	// FamilyId The family this spouse shares with the person; children of that family carry the same family_id.
 	FamilyId openapi_types.UUID `json:"family_id"`
-	Id       openapi_types.UUID `json:"id"`
+	Gender   *Gender            `json:"gender,omitempty"`
+
+	// GivenName Structured given name when populated on unified tree responses for a visible spouse.
+	GivenName *string `json:"given_name,omitempty"`
+
+	// HasFather Whether the spouse's father/first parent pedigree slot is occupied (unified tree responses, visible spouses only).
+	HasFather *bool `json:"has_father,omitempty"`
+
+	// HasMother Whether the spouse's mother/second parent pedigree slot is occupied (unified tree responses, visible spouses only).
+	HasMother *bool              `json:"has_mother,omitempty"`
+	Id        openapi_types.UUID `json:"id"`
 
 	// Living Whether the spouse counts as living under the living rule (ADR-008), evaluated when the request is served, as on Person.
 	Living *bool `json:"living,omitempty"`
@@ -7589,6 +7573,9 @@ type SpouseInfo struct {
 
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
+
+	// Surname Structured surname when populated on unified tree responses for a visible spouse.
+	Surname *string `json:"surname,omitempty"`
 }
 
 // Statistics defines model for Statistics.

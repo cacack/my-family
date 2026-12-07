@@ -39,6 +39,12 @@ const sampleFamilyTree: FamilyTree = {
 				id: 'spouse-1',
 				family_id: 'fam-focus',
 				name: 'Stacie Brownlee',
+				given_name: 'Stacie',
+				surname: 'Brownlee',
+				gender: 'female',
+				child_family_id: 'fam-spouse-parents',
+				has_father: true,
+				has_mother: false,
 				marriage_date: { year: 2000 }
 			}
 		],
@@ -255,6 +261,12 @@ describe('TreeChart', () => {
 			expect.objectContaining({
 				id: 'spouse-1',
 				name: 'Stacie Brownlee',
+				given_name: 'Stacie',
+				surname: 'Brownlee',
+				gender: 'female',
+				child_family_id: 'fam-spouse-parents',
+				has_father: true,
+				has_mother: false,
 				preselected_family_id: 'fam-focus',
 				needs_spouses_lookup: true
 			})

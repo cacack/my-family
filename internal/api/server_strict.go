@@ -5642,17 +5642,7 @@ func convertQueryDescendancyNodeToGenerated(node *query.DescendancyNode) Descend
 	if len(node.Spouses) > 0 {
 		spouses := make([]SpouseInfo, len(node.Spouses))
 		for i, s := range node.Spouses {
-			spouses[i] = SpouseInfo{
-				Id:       s.ID,
-				FamilyId: s.FamilyID,
-				Name:     s.Name,
-				Living:   &s.Living,
-				Private:  privateFlag(s.Private),
-				Redacted: redactedFlag(s.Redacted),
-			}
-			if s.MarriageDate != nil {
-				spouses[i].MarriageDate = convertDomainGenDateToGenerated(s.MarriageDate)
-			}
+			spouses[i] = convertQuerySpouseInfoToGenerated(s)
 		}
 		resp.Spouses = &spouses
 	}
@@ -5665,6 +5655,43 @@ func convertQueryDescendancyNodeToGenerated(node *query.DescendancyNode) Descend
 	}
 
 	return resp
+}
+
+// convertQuerySpouseInfoToGenerated converts a query.SpouseInfo to the generated SpouseInfo type.
+func convertQuerySpouseInfoToGenerated(s query.SpouseInfo) SpouseInfo {
+	out := SpouseInfo{
+		Id:            s.ID,
+		FamilyId:      s.FamilyID,
+		Name:          s.Name,
+		ChildFamilyId: s.ChildFamilyID,
+		Living:        &s.Living,
+		Private:       privateFlag(s.Private),
+		Redacted:      redactedFlag(s.Redacted),
+	}
+	if s.GivenName != "" {
+		given := s.GivenName
+		out.GivenName = &given
+	}
+	if s.Surname != "" {
+		surname := s.Surname
+		out.Surname = &surname
+	}
+	if s.Gender != "" {
+		g := Gender(s.Gender)
+		out.Gender = &g
+	}
+	if s.HasFather {
+		hasFather := true
+		out.HasFather = &hasFather
+	}
+	if s.HasMother {
+		hasMother := true
+		out.HasMother = &hasMother
+	}
+	if s.MarriageDate != nil {
+		out.MarriageDate = convertDomainGenDateToGenerated(s.MarriageDate)
+	}
+	return out
 }
 
 // convertQueryTreeNodeToGenerated converts a query.TreeNode to the generated TreeNode type.
@@ -5723,17 +5750,7 @@ func convertQueryTreeNodeToGenerated(node *query.TreeNode) TreeNode {
 	if len(node.Spouses) > 0 {
 		spouses := make([]SpouseInfo, len(node.Spouses))
 		for i, s := range node.Spouses {
-			spouses[i] = SpouseInfo{
-				Id:       s.ID,
-				FamilyId: s.FamilyID,
-				Name:     s.Name,
-				Living:   &s.Living,
-				Private:  privateFlag(s.Private),
-				Redacted: redactedFlag(s.Redacted),
-			}
-			if s.MarriageDate != nil {
-				spouses[i].MarriageDate = convertDomainGenDateToGenerated(s.MarriageDate)
-			}
+			spouses[i] = convertQuerySpouseInfoToGenerated(s)
 		}
 		resp.Spouses = &spouses
 	}

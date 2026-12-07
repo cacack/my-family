@@ -49,23 +49,32 @@ type AddRelativeResult struct {
 }
 
 type preparedRelative struct {
-	existingID *uuid.UUID
-	newPerson  *domain.Person
-	events     []domain.Event
+	personID uuid.UUID
+	existing bool
+	write    *streamWrite
 }
 
-func (p preparedRelative) commit(ctx context.Context, h *Handler) (uuid.UUID, error) {
-	if p.existingID != nil {
-		return *p.existingID, nil
+// commitRelativeWrites appends every non-nil stream write in a single
+// event-store transaction (ADR-014), projecting them in the order given.
+func (h *Handler) commitRelativeWrites(ctx context.Context, writes ...*streamWrite) error {
+	batch := make([]streamWrite, 0, len(writes))
+	for _, w := range writes {
+		if w != nil {
+			batch = append(batch, *w)
+		}
 	}
-	if _, err := h.execute(ctx, p.newPerson.ID.String(), "Person", p.events, -1); err != nil {
-		return uuid.Nil, fmt.Errorf("executing create relative command: %w", err)
+	if _, err := h.executeStreams(ctx, batch...); err != nil {
+		if errors.Is(err, repository.ErrConcurrencyConflict) {
+			return repository.ErrConcurrencyConflict
+		}
+		return err
 	}
-	return p.newPerson.ID, nil
+	return nil
 }
 
 // AddRelative creates or links a parent, partner, child, or sibling of
-// input.TargetPersonID after checking every precondition up front.
+// input.TargetPersonID after checking every precondition and validating the
+// target family up front, committing all stream writes in one transaction.
 func (h *Handler) AddRelative(ctx context.Context, input AddRelativeInput) (*AddRelativeResult, error) {
 	target, err := h.readStore.GetPerson(ctx, h.branchID, input.TargetPersonID)
 	if err != nil {
@@ -73,6 +82,10 @@ func (h *Handler) AddRelative(ctx context.Context, input AddRelativeInput) (*Add
 	}
 	if target == nil {
 		return nil, ErrPersonNotFound
+	}
+
+	if input.MarriageDate != "" && input.Relation != RelativePartner {
+		return nil, fmt.Errorf("%w: marriage_date is only valid when relation is partner", ErrInvalidFamilyInput)
 	}
 
 	subject, err := h.prepareRelativeSubject(ctx, input)
@@ -103,7 +116,15 @@ func (h *Handler) prepareRelativeSubject(ctx context.Context, input AddRelativeI
 		if err != nil {
 			return preparedRelative{}, err
 		}
-		return preparedRelative{newPerson: person, events: events}, nil
+		return preparedRelative{
+			personID: person.ID,
+			write: &streamWrite{
+				streamID:        person.ID,
+				streamType:      "Person",
+				events:          events,
+				expectedVersion: -1,
+			},
+		}, nil
 	}
 
 	id := *input.ExistingPersonID
@@ -117,7 +138,7 @@ func (h *Handler) prepareRelativeSubject(ctx context.Context, input AddRelativeI
 	if existing == nil {
 		return preparedRelative{}, ErrPersonNotFound
 	}
-	return preparedRelative{existingID: &id}, nil
+	return preparedRelative{personID: id, existing: true}, nil
 }
 
 func (h *Handler) addParentRelative(ctx context.Context, input AddRelativeInput, subject preparedRelative) (*AddRelativeResult, error) {
@@ -137,8 +158,8 @@ func (h *Handler) addParentRelative(ctx context.Context, input AddRelativeInput,
 	if err != nil {
 		return nil, err
 	}
-	if subject.existingID != nil {
-		isAnc, err := h.isAncestor(ctx, input.TargetPersonID, *subject.existingID)
+	if subject.existing {
+		isAnc, err := h.isAncestor(ctx, input.TargetPersonID, subject.personID)
 		if err != nil {
 			return nil, fmt.Errorf("checking circular ancestry: %w", err)
 		}
@@ -147,19 +168,22 @@ func (h *Handler) addParentRelative(ctx context.Context, input AddRelativeInput,
 		}
 	}
 
-	relID, err := subject.commit(ctx, h)
-	if err != nil {
-		return nil, err
-	}
+	relID := subject.personID
 	family := domain.NewFamily()
 	family.Partner1ID = &relID
 	family.RelationshipType = famRel
 	if err := family.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidFamilyInput, err.Error())
 	}
+
 	fc := domain.NewFamilyChild(family.ID, input.TargetPersonID, childRel)
-	events := []domain.Event{domain.NewFamilyCreated(family), domain.NewChildLinkedToFamily(fc)}
-	if _, err := h.execute(ctx, family.ID.String(), familyStreamType, events, -1); err != nil {
+	famWrite := &streamWrite{
+		streamID:        family.ID,
+		streamType:      familyStreamType,
+		events:          []domain.Event{domain.NewFamilyCreated(family), domain.NewChildLinkedToFamily(fc)},
+		expectedVersion: -1,
+	}
+	if err := h.commitRelativeWrites(ctx, subject.write, famWrite); err != nil {
 		return nil, fmt.Errorf("creating parent family: %w", err)
 	}
 	return &AddRelativeResult{PersonID: relID, FamilyID: family.ID}, nil
@@ -169,26 +193,44 @@ func (h *Handler) addParentToExistingFamily(ctx context.Context, childFam *repos
 	if childFam.Partner1ID != nil && childFam.Partner2ID != nil {
 		return nil, ErrParentSlotsFull
 	}
-	if subject.existingID != nil {
-		if (childFam.Partner1ID != nil && *childFam.Partner1ID == *subject.existingID) ||
-			(childFam.Partner2ID != nil && *childFam.Partner2ID == *subject.existingID) {
+	if subject.existing {
+		if (childFam.Partner1ID != nil && *childFam.Partner1ID == subject.personID) ||
+			(childFam.Partner2ID != nil && *childFam.Partner2ID == subject.personID) {
 			return nil, fmt.Errorf("%w: person is already a parent in this family", ErrInvalidFamilyInput)
 		}
-		if err := h.checkPartnerNotDescendant(ctx, childFam.ID, *subject.existingID); err != nil {
+		if err := h.checkPartnerNotDescendant(ctx, childFam.ID, subject.personID); err != nil {
 			return nil, err
 		}
 	}
 
-	relID, err := subject.commit(ctx, h)
-	if err != nil {
-		return nil, err
-	}
+	relID := subject.personID
 	slotKey := "partner1_id"
+	p1, p2 := &relID, childFam.Partner2ID
 	if childFam.Partner1ID != nil {
 		slotKey = "partner2_id"
+		p1, p2 = childFam.Partner1ID, &relID
 	}
+	candidate := &domain.Family{
+		ID:               childFam.ID,
+		Partner1ID:       p1,
+		Partner2ID:       p2,
+		RelationshipType: childFam.RelationshipType,
+	}
+	if candidate.RelationshipType == "" {
+		candidate.RelationshipType = domain.RelationUnknown
+	}
+	if err := candidate.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %s", ErrInvalidFamilyInput, err.Error())
+	}
+
 	event := domain.NewFamilyUpdated(childFam.ID, map[string]any{slotKey: relID.String()})
-	if _, err := h.execute(ctx, childFam.ID.String(), familyStreamType, []domain.Event{event}, childFam.Version); err != nil {
+	famWrite := &streamWrite{
+		streamID:        childFam.ID,
+		streamType:      familyStreamType,
+		events:          []domain.Event{event},
+		expectedVersion: childFam.Version,
+	}
+	if err := h.commitRelativeWrites(ctx, subject.write, famWrite); err != nil {
 		if errors.Is(err, repository.ErrConcurrencyConflict) {
 			return nil, repository.ErrConcurrencyConflict
 		}
@@ -214,10 +256,7 @@ func (h *Handler) addPartnerRelative(ctx context.Context, input AddRelativeInput
 		}
 	}
 
-	relID, err := subject.commit(ctx, h)
-	if err != nil {
-		return nil, err
-	}
+	relID := subject.personID
 	family := domain.NewFamily()
 	family.Partner1ID = &input.TargetPersonID
 	family.Partner2ID = &relID
@@ -226,7 +265,14 @@ func (h *Handler) addPartnerRelative(ctx context.Context, input AddRelativeInput
 	if err := family.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidFamilyInput, err.Error())
 	}
-	if _, err := h.execute(ctx, family.ID.String(), familyStreamType, []domain.Event{domain.NewFamilyCreated(family)}, -1); err != nil {
+
+	famWrite := &streamWrite{
+		streamID:        family.ID,
+		streamType:      familyStreamType,
+		events:          []domain.Event{domain.NewFamilyCreated(family)},
+		expectedVersion: -1,
+	}
+	if err := h.commitRelativeWrites(ctx, subject.write, famWrite); err != nil {
 		return nil, fmt.Errorf("creating partner family: %w", err)
 	}
 	return &AddRelativeResult{PersonID: relID, FamilyID: family.ID}, nil
@@ -237,8 +283,10 @@ func (h *Handler) addChildRelative(ctx context.Context, input AddRelativeInput, 
 	if err != nil {
 		return nil, err
 	}
-	if err := h.checkExistingChildUnlinked(ctx, subject.existingID); err != nil {
-		return nil, err
+	if subject.existing {
+		if err := h.checkExistingChildUnlinked(ctx, subject.personID); err != nil {
+			return nil, err
+		}
 	}
 
 	if input.FamilyID != nil {
@@ -249,8 +297,8 @@ func (h *Handler) addChildRelative(ctx context.Context, input AddRelativeInput, 
 	if err != nil {
 		return nil, err
 	}
-	if subject.existingID != nil {
-		isAnc, err := h.isAncestor(ctx, *subject.existingID, input.TargetPersonID)
+	if subject.existing {
+		isAnc, err := h.isAncestor(ctx, subject.personID, input.TargetPersonID)
 		if err != nil {
 			return nil, fmt.Errorf("checking circular ancestry: %w", err)
 		}
@@ -259,19 +307,22 @@ func (h *Handler) addChildRelative(ctx context.Context, input AddRelativeInput, 
 		}
 	}
 
-	relID, err := subject.commit(ctx, h)
-	if err != nil {
-		return nil, err
-	}
+	relID := subject.personID
 	family := domain.NewFamily()
 	family.Partner1ID = &input.TargetPersonID
 	family.RelationshipType = famRel
 	if err := family.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidFamilyInput, err.Error())
 	}
+
 	fc := domain.NewFamilyChild(family.ID, relID, childRel)
-	events := []domain.Event{domain.NewFamilyCreated(family), domain.NewChildLinkedToFamily(fc)}
-	if _, err := h.execute(ctx, family.ID.String(), familyStreamType, events, -1); err != nil {
+	famWrite := &streamWrite{
+		streamID:        family.ID,
+		streamType:      familyStreamType,
+		events:          []domain.Event{domain.NewFamilyCreated(family), domain.NewChildLinkedToFamily(fc)},
+		expectedVersion: -1,
+	}
+	if err := h.commitRelativeWrites(ctx, subject.write, famWrite); err != nil {
 		return nil, fmt.Errorf("creating child family: %w", err)
 	}
 	return &AddRelativeResult{PersonID: relID, FamilyID: family.ID}, nil
@@ -296,18 +347,21 @@ func (h *Handler) addChildToExistingPartnerFamily(
 	if !isPartner {
 		return nil, fmt.Errorf("%w: target person is not a partner in family", ErrInvalidFamilyInput)
 	}
-	if subject.existingID != nil {
-		if err := h.checkChildNotAncestorOfPartners(ctx, *subject.existingID, fam.Partner1ID, fam.Partner2ID); err != nil {
+	if subject.existing {
+		if err := h.checkChildNotAncestorOfPartners(ctx, subject.personID, fam.Partner1ID, fam.Partner2ID); err != nil {
 			return nil, err
 		}
 	}
 
-	relID, err := subject.commit(ctx, h)
-	if err != nil {
-		return nil, err
-	}
+	relID := subject.personID
 	fc := domain.NewFamilyChild(fam.ID, relID, childRel)
-	if _, err := h.execute(ctx, fam.ID.String(), familyStreamType, []domain.Event{domain.NewChildLinkedToFamily(fc)}, fam.Version); err != nil {
+	famWrite := &streamWrite{
+		streamID:        fam.ID,
+		streamType:      familyStreamType,
+		events:          []domain.Event{domain.NewChildLinkedToFamily(fc)},
+		expectedVersion: fam.Version,
+	}
+	if err := h.commitRelativeWrites(ctx, subject.write, famWrite); err != nil {
 		if errors.Is(err, repository.ErrConcurrencyConflict) {
 			return nil, repository.ErrConcurrencyConflict
 		}
@@ -321,8 +375,10 @@ func (h *Handler) addSiblingRelative(ctx context.Context, input AddRelativeInput
 	if err != nil {
 		return nil, err
 	}
-	if err := h.checkExistingChildUnlinked(ctx, subject.existingID); err != nil {
-		return nil, err
+	if subject.existing {
+		if err := h.checkExistingChildUnlinked(ctx, subject.personID); err != nil {
+			return nil, err
+		}
 	}
 
 	childFam, err := h.resolveTargetChildFamily(ctx, input.TargetPersonID, input.FamilyID)
@@ -330,17 +386,20 @@ func (h *Handler) addSiblingRelative(ctx context.Context, input AddRelativeInput
 		return nil, err
 	}
 	if childFam != nil {
-		if subject.existingID != nil {
-			if err := h.checkChildNotAncestorOfPartners(ctx, *subject.existingID, childFam.Partner1ID, childFam.Partner2ID); err != nil {
+		if subject.existing {
+			if err := h.checkChildNotAncestorOfPartners(ctx, subject.personID, childFam.Partner1ID, childFam.Partner2ID); err != nil {
 				return nil, err
 			}
 		}
-		relID, err := subject.commit(ctx, h)
-		if err != nil {
-			return nil, err
-		}
+		relID := subject.personID
 		fc := domain.NewFamilyChild(childFam.ID, relID, childRel)
-		if _, err := h.execute(ctx, childFam.ID.String(), familyStreamType, []domain.Event{domain.NewChildLinkedToFamily(fc)}, childFam.Version); err != nil {
+		famWrite := &streamWrite{
+			streamID:        childFam.ID,
+			streamType:      familyStreamType,
+			events:          []domain.Event{domain.NewChildLinkedToFamily(fc)},
+			expectedVersion: childFam.Version,
+		}
+		if err := h.commitRelativeWrites(ctx, subject.write, famWrite); err != nil {
 			if errors.Is(err, repository.ErrConcurrencyConflict) {
 				return nil, repository.ErrConcurrencyConflict
 			}
@@ -365,27 +424,33 @@ func (h *Handler) addSiblingRelative(ctx context.Context, input AddRelativeInput
 		return nil, err
 	}
 
-	if _, err := h.execute(ctx, sharedParent.ID.String(), "Person", sharedParentEvents, -1); err != nil {
-		return nil, fmt.Errorf("creating shared parent: %w", err)
-	}
-	relID, err := subject.commit(ctx, h)
-	if err != nil {
-		return nil, err
-	}
+	relID := subject.personID
 	family := domain.NewFamily()
 	family.Partner1ID = &sharedParent.ID
 	family.RelationshipType = famRel
 	if err := family.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrInvalidFamilyInput, err.Error())
 	}
+
+	sharedParentWrite := &streamWrite{
+		streamID:        sharedParent.ID,
+		streamType:      "Person",
+		events:          sharedParentEvents,
+		expectedVersion: -1,
+	}
 	fcTarget := domain.NewFamilyChild(family.ID, input.TargetPersonID, targetChildRel)
 	fcSib := domain.NewFamilyChild(family.ID, relID, childRel)
-	events := []domain.Event{
-		domain.NewFamilyCreated(family),
-		domain.NewChildLinkedToFamily(fcTarget),
-		domain.NewChildLinkedToFamily(fcSib),
+	famWrite := &streamWrite{
+		streamID:   family.ID,
+		streamType: familyStreamType,
+		events: []domain.Event{
+			domain.NewFamilyCreated(family),
+			domain.NewChildLinkedToFamily(fcTarget),
+			domain.NewChildLinkedToFamily(fcSib),
+		},
+		expectedVersion: -1,
 	}
-	if _, err := h.execute(ctx, family.ID.String(), familyStreamType, events, -1); err != nil {
+	if err := h.commitRelativeWrites(ctx, sharedParentWrite, subject.write, famWrite); err != nil {
 		return nil, fmt.Errorf("creating sibling parent family: %w", err)
 	}
 	parentID := sharedParent.ID
@@ -424,11 +489,8 @@ func (h *Handler) resolveTargetChildFamily(ctx context.Context, targetPersonID u
 	return nil, ErrChildNotInFamily
 }
 
-func (h *Handler) checkExistingChildUnlinked(ctx context.Context, existingID *uuid.UUID) error {
-	if existingID == nil {
-		return nil
-	}
-	existingFamily, err := h.readStore.GetChildFamily(ctx, h.branchID, *existingID)
+func (h *Handler) checkExistingChildUnlinked(ctx context.Context, existingID uuid.UUID) error {
+	existingFamily, err := h.readStore.GetChildFamily(ctx, h.branchID, existingID)
 	if err != nil {
 		return fmt.Errorf("getting child family: %w", err)
 	}
