@@ -4932,6 +4932,9 @@ func handleRollbackErrorStrict[T any](err error, badReq func(Error) T, notFound 
 	case errors.Is(err, query.ErrInvalidVersion):
 		return badReq(Error{Code: "bad_request", Message: "Invalid version specified"}), nil
 	default:
+		if _, apiErr, ok := conflictAPIError(err); ok {
+			return conflict(Error{Code: apiErr.Code, Message: apiErr.Message}), nil
+		}
 		var zero T
 		return zero, err
 	}

@@ -596,13 +596,48 @@ func (h *Handler) RollbackPerson(ctx context.Context, personID uuid.UUID, target
 // RollbackFamily rolls back a family to a specific version.
 // It computes the changes needed and generates a compensating FamilyUpdated event.
 func (h *Handler) RollbackFamily(ctx context.Context, familyID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
+	// Refuse branch-scoped rollback before locking or reading anything so
+	// callers receive ErrRollbackNotBranchScoped regardless of branch state.
+	if !h.branchID.IsMain() {
+		return nil, ErrRollbackNotBranchScoped
+	}
+
+	unlock, err := h.beginBranchAncestryWrite(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
 	return h.rollbackEntity(ctx, "Family", familyID, targetVersion, func(id uuid.UUID) (bool, error) {
 		family, err := h.readStore.GetFamily(ctx, domain.MainBranchID, id)
 		if err != nil {
 			return false, err
 		}
 		return family == nil, nil
-	}, nil)
+	}, func(changes map[string]any) ([]streamWrite, error) {
+		return nil, h.validateFamilyRollbackPartners(ctx, familyID, changes)
+	})
+}
+
+func (h *Handler) validateFamilyRollbackPartners(ctx context.Context, familyID uuid.UUID, changes map[string]any) error {
+	for _, field := range []string{"partner1_id", "partner2_id"} {
+		raw, ok := changes[field]
+		if !ok || raw == nil {
+			continue
+		}
+		s, ok := raw.(string)
+		if !ok || s == "" {
+			continue
+		}
+		partnerID, err := uuid.Parse(s)
+		if err != nil {
+			return fmt.Errorf("%w: invalid %s in rollback changes: %w", ErrInvalidFamilyInput, field, err)
+		}
+		if err := h.checkPartnerNotDescendant(ctx, familyID, partnerID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RollbackSource rolls back a source to a specific version.

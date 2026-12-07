@@ -981,3 +981,50 @@ func TestRollbackCitation_InvalidVersion(t *testing.T) {
 		t.Errorf("Status = %d, want %d", rollbackRec.Code, http.StatusBadRequest)
 	}
 }
+
+func TestRollbackFamily_DescendantPartnerReturns409(t *testing.T) {
+	server := setupTestServer()
+
+	postJSON := func(method, path, body string) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.Echo().ServeHTTP(rec, req)
+		if rec.Code < 200 || rec.Code >= 300 {
+			t.Fatalf("%s %s status = %d: %s", method, path, rec.Code, rec.Body.String())
+		}
+		var out map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("unmarshal %s %s: %v", method, path, err)
+		}
+		return out
+	}
+
+	p1ID := postJSON(http.MethodPost, "/api/v1/persons", `{"given_name":"Partner","surname":"One"}`)["id"].(string)
+	p2ID := postJSON(http.MethodPost, "/api/v1/persons", `{"given_name":"Partner","surname":"Two"}`)["id"].(string)
+	childID := postJSON(http.MethodPost, "/api/v1/persons", `{"given_name":"Child","surname":"One"}`)["id"].(string)
+
+	famID := postJSON(http.MethodPost, "/api/v1/families", `{"partner1_id":"`+p1ID+`","partner2_id":"`+p2ID+`","relationship_type":"marriage"}`)["id"].(string)
+	postJSON(http.MethodPost, "/api/v1/families/"+famID+"/children", `{"person_id":"`+childID+`","relationship_type":"biological"}`)
+	postJSON(http.MethodPut, "/api/v1/families/"+famID, `{"partner2_id":null,"version":2}`)
+
+	childFamID := postJSON(http.MethodPost, "/api/v1/families", `{"partner1_id":"`+childID+`","relationship_type":"marriage"}`)["id"].(string)
+	postJSON(http.MethodPost, "/api/v1/families/"+childFamID+"/children", `{"person_id":"`+p2ID+`","relationship_type":"biological"}`)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/families/"+famID+"/rollback", strings.NewReader(`{"target_version":1}`))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	server.Echo().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("rollback status = %d, want 409: %s", rec.Code, rec.Body.String())
+	}
+	var errResp map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &errResp); err != nil {
+		t.Fatalf("unmarshal 409 body: %v", err)
+	}
+	if errResp["code"] != "CONFLICT" {
+		t.Errorf("409 error code = %v, want %q", errResp["code"], "CONFLICT")
+	}
+}
