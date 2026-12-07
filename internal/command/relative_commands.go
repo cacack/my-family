@@ -15,6 +15,10 @@ import (
 // partner slots are already occupied.
 var ErrParentSlotsFull = errors.New("both parent slots are already filled for this family")
 
+// ErrTargetHasParentFamily is returned when adding a sibling with shared_parent
+// for a target person who already belongs to a parent family.
+var ErrTargetHasParentFamily = errors.New("target person already has a parent family; omit shared_parent")
+
 // RelativeRelation identifies the kind of relative AddRelative links.
 type RelativeRelation string
 
@@ -401,6 +405,9 @@ func (h *Handler) addSiblingRelative(ctx context.Context, input AddRelativeInput
 		return nil, err
 	}
 	if childFam != nil {
+		if input.SharedParent != nil {
+			return nil, ErrTargetHasParentFamily
+		}
 		if subject.existing {
 			if err := h.checkChildNotAncestorOfPartners(ctx, subject.personID, childFam.Partner1ID, childFam.Partner2ID); err != nil {
 				return nil, err

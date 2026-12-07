@@ -29,6 +29,7 @@ func TestCustomErrorHandler_ConflictCodes(t *testing.T) {
 		{"association has citations", command.ErrAssociationHasCitations, CodeConflict},
 		{"child already linked", command.ErrChildAlreadyLinked, CodeConflict},
 		{"parent slots full", command.ErrParentSlotsFull, CodeConflict},
+		{"target has parent family", command.ErrTargetHasParentFamily, CodeConflict},
 		{"echo 409", echo.NewHTTPError(http.StatusConflict, "refused"), CodeConflict},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

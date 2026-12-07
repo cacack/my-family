@@ -135,6 +135,8 @@ func conflictAPIError(err error) (int, APIError, bool) {
 		msg = "Child is already linked to a family"
 	case errors.Is(err, command.ErrParentSlotsFull):
 		msg = "Both parent slots are already filled for this family"
+	case errors.Is(err, command.ErrTargetHasParentFamily):
+		msg = "Target person already has a parent family; omit shared_parent"
 	case errors.Is(err, command.ErrCircularAncestry):
 		msg = "Circular ancestry detected - this would create an impossible family tree"
 	case errors.Is(err, command.ErrAncestryProjectionStale):

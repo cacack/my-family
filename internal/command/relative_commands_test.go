@@ -557,6 +557,18 @@ func TestAddRelative_PreconditionRefusalsLeaveLogUntouched(t *testing.T) {
 			want: command.ErrInvalidInput,
 		},
 		{
+			name: "sibling with shared_parent when target already has parent family",
+			in: command.AddRelativeInput{
+				TargetPersonID:          childRes.PersonID,
+				Relation:                command.RelativeSibling,
+				Person:                  &command.CreatePersonInput{GivenName: "Sib", Surname: "Child"},
+				ChildRelationType:       "biological",
+				TargetChildRelationType: "biological",
+				SharedParent:            &command.CreatePersonInput{GivenName: "Extra", Surname: "Parent"},
+			},
+			want: command.ErrTargetHasParentFamily,
+		},
+		{
 			name: "sibling with empty shared_parent name",
 			in: command.AddRelativeInput{
 				TargetPersonID:          orphan.ID,

@@ -84,6 +84,24 @@ func TestAddPersonRelative_SuccessAndPreconditions(t *testing.T) {
 		t.Fatalf("failed add-parent left stray person in store: total=%d", *searchRes.Total)
 	}
 
+	// Adding a sibling with shared_parent when David already has a parent family returns 409 without creating stray people.
+	conflictSibRec := doJSON(http.MethodPost, "/api/v1/persons/"+davidID+"/relatives", map[string]any{
+		"relation":                       "sibling",
+		"child_relationship_type":        "biological",
+		"target_child_relationship_type": "biological",
+		"person": map[string]any{
+			"given_name": "ConflictSib",
+			"surname":    "Hooey",
+		},
+		"shared_parent": map[string]any{
+			"given_name": "ConflictSharedParent",
+			"surname":    "Hooey",
+		},
+	})
+	if conflictSibRec.Code != http.StatusConflict {
+		t.Fatalf("sibling with shared_parent on existing family status = %d, want 409: %s", conflictSibRec.Code, conflictSibRec.Body.String())
+	}
+
 	// Add a new sibling to David (must reuse David's existing parent family @F1@).
 	rec = doJSON(http.MethodPost, "/api/v1/persons/"+davidID+"/relatives", map[string]any{
 		"relation":                "sibling",
