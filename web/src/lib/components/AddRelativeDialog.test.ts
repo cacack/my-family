@@ -48,7 +48,10 @@ describe('AddRelativeDialog', () => {
 		});
 		getPerson.mockResolvedValue({
 			id: 'focus-1',
-			family_as_child: { id: 'fam-parents' }
+			family_as_child: { id: 'fam-parents' },
+			families_as_partner: [
+				{ id: 'fam-focus', partner1_name: 'David Hooey', partner2_name: 'Stacie Brownlee' }
+			]
 		});
 	});
 
@@ -488,6 +491,66 @@ describe('AddRelativeDialog', () => {
 			})
 		);
 		expect(onSaved).toHaveBeenCalledWith('second-child-id', 'Added Morgan Rivera');
+	});
+
+	it('leaves family unset and requires an explicit choice when preselected_family_id is unavailable', async () => {
+		const onSaved = vi.fn();
+		getPerson.mockResolvedValueOnce({
+			id: 'spouse-sam',
+			families_as_partner: [
+				{ id: 'fam-other', partner1_name: 'Sam Jones', partner2_name: 'Pat Taylor' }
+			]
+		});
+		addPersonRelative.mockResolvedValueOnce({
+			person: {
+				id: 'solo-child-id',
+				given_name: 'Riley',
+				surname: 'Jones',
+				version: 1
+			},
+			family_id: 'new-solo-fam'
+		});
+
+		render(AddRelativeDialog, {
+			open: true,
+			targetPerson: {
+				id: 'spouse-sam',
+				given_name: 'Sam',
+				surname: 'Jones',
+				name: 'Sam Jones',
+				spouses: [{ id: 'alex-id', family_id: 'fam-missing', name: 'Alex Smith' }],
+				preselected_family_id: 'fam-missing',
+				needs_spouses_lookup: true
+			},
+			action: { relation: 'child', presetGender: 'female', title: 'Add daughter' },
+			onSaved
+		});
+
+		const otherParentSelect = (await screen.findByLabelText('Other parent')) as HTMLSelectElement;
+		await waitFor(() => expect(otherParentSelect.value).toBe('__choose__'));
+
+		const submitBtn = screen.getByRole('button', { name: 'Add daughter' }) as HTMLButtonElement;
+		expect(submitBtn.disabled).toBe(true);
+
+		// Selecting "No second parent (new family)" satisfies the prompt and omits family_id
+		await fireEvent.change(otherParentSelect, { target: { value: '' } });
+		expect(submitBtn.disabled).toBe(false);
+
+		await fireEvent.input(screen.getByLabelText('Given Name'), { target: { value: 'Riley' } });
+		await fireEvent.click(submitBtn);
+
+		await waitFor(() =>
+			expect(addPersonRelative).toHaveBeenCalledWith('spouse-sam', {
+				relation: 'child',
+				person: {
+					given_name: 'Riley',
+					surname: 'Jones',
+					gender: 'female'
+				},
+				child_relationship_type: 'biological'
+			})
+		);
+		expect(onSaved).toHaveBeenCalledWith('solo-child-id', 'Added Riley Jones');
 	});
 
 	it('ignores a save that resolves or rejects after the dialog has moved on to another target', async () => {

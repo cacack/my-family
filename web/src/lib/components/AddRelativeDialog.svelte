@@ -48,6 +48,7 @@
 
 	let childRelationship: ChildRelationship = $state('biological');
 	let targetChildRelationship: ChildRelationship = $state('biological');
+	const UNSELECTED_FAMILY = '__choose__';
 	let partnerFamilyOptions: PartnerFamilyOption[] = $state([]);
 	let selectedFamilyId = $state('');
 	let partnerRelationType: RelationType = $state('unknown');
@@ -117,12 +118,6 @@
 			options.push({ family_id: fam.id, label });
 		}
 
-		for (const sp of person.spouses ?? []) {
-			if (!seen.has(sp.family_id)) {
-				options.push({ family_id: sp.family_id, label: sp.name || 'Unknown' });
-			}
-		}
-
 		return options;
 	}
 
@@ -153,8 +148,10 @@
 					const options = buildPartnerFamilyOptions(person, detail.families_as_partner ?? []);
 					partnerFamilyOptions = options;
 					const preselected = person.preselected_family_id;
-					if (preselected && options.some((opt) => opt.family_id === preselected)) {
-						selectedFamilyId = preselected;
+					if (preselected) {
+						selectedFamilyId = options.some((opt) => opt.family_id === preselected)
+							? preselected
+							: UNSELECTED_FAMILY;
 					} else if (!options.some((opt) => opt.family_id === selectedFamilyId)) {
 						selectedFamilyId = options[0]?.family_id ?? '';
 					}
@@ -231,11 +228,20 @@
 				!resolvedChildFamilyId)
 	);
 
+	const needsExplicitFamilyChoice = $derived(
+		action?.relation === 'child' && selectedFamilyId === UNSELECTED_FAMILY
+	);
+
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
 		if (!targetPerson || !action || saving || loadingContext || contextError) return;
 
 		error = null;
+
+		if (needsExplicitFamilyChoice) {
+			error = 'Choose another parent or select "No second parent (new family)".';
+			return;
+		}
 
 		if (mode === 'create') {
 			const nameErr = missingNameError({
@@ -480,10 +486,13 @@
 				</label>
 			{/if}
 
-			{#if action?.relation === 'child' && partnerFamilyOptions.length > 0}
+			{#if action?.relation === 'child' && (partnerFamilyOptions.length > 0 || selectedFamilyId === UNSELECTED_FAMILY)}
 				<label class="field">
 					Other parent
 					<select bind:value={selectedFamilyId} disabled={saving || loadingContext}>
+						{#if selectedFamilyId === UNSELECTED_FAMILY}
+							<option value={UNSELECTED_FAMILY}>Choose another parent or new family...</option>
+						{/if}
 						{#each partnerFamilyOptions as opt (opt.family_id)}
 							<option value={opt.family_id}>{opt.label}</option>
 						{/each}
@@ -568,6 +577,7 @@
 						saving ||
 						loadingContext ||
 						Boolean(contextError) ||
+						needsExplicitFamilyChoice ||
 						(mode === 'existing' && !existingPerson)
 					}
 				>
