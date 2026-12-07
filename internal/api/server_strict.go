@@ -2778,15 +2778,21 @@ func (ss *StrictServer) AddPersonRelative(ctx context.Context, request AddPerson
 	}
 	scope := branchScopeID(branch)
 
-	target, err := ss.server.readStore.GetPerson(ctx, scope, request.Id)
-	if err != nil {
-		return nil, err
+	checkIDs := []uuid.UUID{request.Id}
+	if request.Body.ExistingPersonId != nil {
+		checkIDs = append(checkIDs, *request.Body.ExistingPersonId)
 	}
-	if !personFound(target) {
-		return AddPersonRelative404JSONResponse{NotFoundJSONResponse{
-			Code:    "not_found",
-			Message: "Person not found",
-		}}, nil
+	for _, id := range checkIDs {
+		person, err := ss.server.readStore.GetPerson(ctx, scope, id)
+		if err != nil {
+			return nil, err
+		}
+		if !personFound(person) {
+			return AddPersonRelative404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Person not found",
+			}}, nil
+		}
 	}
 
 	input := command.AddRelativeInput{

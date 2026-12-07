@@ -387,3 +387,85 @@ func TestAddPersonRelative_Builds201WithoutPostCommitRead(t *testing.T) {
 		t.Errorf("unexpected person metadata in 201: %+v", resp.Person)
 	}
 }
+
+type hiddenPersonReadStore struct {
+	*memory.ReadModelStore
+	hiddenID uuid.UUID
+}
+
+func (s *hiddenPersonReadStore) GetPerson(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.PersonReadModel, error) {
+	p, err := s.ReadModelStore.GetPerson(ctx, branchID, id)
+	if err != nil || p == nil {
+		return p, err
+	}
+	if id == s.hiddenID {
+		copyP := *p
+		copyP.Visibility = repository.Hidden
+		return &copyP, nil
+	}
+	return p, nil
+}
+
+func TestAddPersonRelative_HiddenExistingPersonReturnsSame404AsNonexistent(t *testing.T) {
+	cfg := &config.Config{
+		AuthMode:  config.AuthModeOpen,
+		Port:      8080,
+		LogFormat: "text",
+	}
+	es := memory.NewEventStore()
+	ss := memory.NewSnapshotStore(es)
+	rs := &hiddenPersonReadStore{ReadModelStore: memory.NewReadModelStore()}
+	server := api.NewServer(cfg, es, rs, ss, nil)
+
+	h := command.NewHandler(es, rs)
+	target, err := h.CreatePerson(context.Background(), command.CreatePersonInput{
+		GivenName: "Target",
+		Surname:   "Person",
+	})
+	if err != nil {
+		t.Fatalf("CreatePerson target: %v", err)
+	}
+	hidden, err := h.CreatePerson(context.Background(), command.CreatePersonInput{
+		GivenName: "Hidden",
+		Surname:   "Person",
+	})
+	if err != nil {
+		t.Fatalf("CreatePerson hidden: %v", err)
+	}
+	rs.hiddenID = hidden.ID
+
+	eventsBefore := es.EventCount()
+
+	postExisting := func(existingID uuid.UUID) *httptest.ResponseRecorder {
+		t.Helper()
+		payload, err := json.Marshal(map[string]any{
+			"relation":           "partner",
+			"existing_person_id": existingID,
+		})
+		if err != nil {
+			t.Fatalf("marshal: %v", err)
+		}
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/persons/"+target.ID.String()+"/relatives", bytes.NewReader(payload))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		server.Echo().ServeHTTP(rec, req)
+		return rec
+	}
+
+	hiddenRec := postExisting(hidden.ID)
+	missingRec := postExisting(uuid.New())
+
+	if hiddenRec.Code != http.StatusNotFound {
+		t.Fatalf("hidden existing_person_id status = %d, want 404: %s", hiddenRec.Code, hiddenRec.Body.String())
+	}
+	if missingRec.Code != http.StatusNotFound {
+		t.Fatalf("nonexistent existing_person_id status = %d, want 404: %s", missingRec.Code, missingRec.Body.String())
+	}
+	if hiddenRec.Body.String() != missingRec.Body.String() {
+		t.Errorf("hidden 404 body = %q, want identical to missing 404 body = %q", hiddenRec.Body.String(), missingRec.Body.String())
+	}
+
+	if eventsAfter := es.EventCount(); eventsAfter != eventsBefore {
+		t.Errorf("appended %d events on rejected requests, want 0", eventsAfter-eventsBefore)
+	}
+}
