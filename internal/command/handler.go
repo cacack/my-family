@@ -8,6 +8,7 @@ import (
 	"math"
 	"sort"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -273,9 +274,13 @@ func (h *Handler) checkAncestryProjectionCurrent(ctx context.Context) error {
 	return nil
 }
 
+var ancestryFailureLookupTimeout = 5 * time.Second
+
 func (h *Handler) recordAncestryProjectionStale(ctx context.Context, event domain.Event) {
 	if h.readStore != nil {
-		failures, err := h.readStore.ListProjectionFailures(context.WithoutCancel(ctx), math.MaxInt32)
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ancestryFailureLookupTimeout)
+		failures, err := h.readStore.ListProjectionFailures(lookupCtx, math.MaxInt32)
+		cancel()
 		if err == nil {
 			for _, f := range failures {
 				if f.BranchID == h.branchID && f.StreamID == event.AggregateID() && f.EventType == event.EventType() {
