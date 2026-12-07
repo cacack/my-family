@@ -200,9 +200,10 @@ type Handler struct {
 }
 
 type branchLockMap struct {
-	mu    sync.Mutex
-	locks map[domain.BranchID]*sync.Mutex
-	stale map[domain.BranchID]bool
+	mu     sync.Mutex
+	mainRW sync.RWMutex
+	locks  map[domain.BranchID]*sync.Mutex
+	stale  map[domain.BranchID]bool
 }
 
 func newBranchLockMap() *branchLockMap {
@@ -212,20 +213,39 @@ func newBranchLockMap() *branchLockMap {
 	}
 }
 
-func (m *branchLockMap) lock(branchID domain.BranchID) func() {
-	if m == nil {
-		return func() {}
-	}
+func (m *branchLockMap) branchMutex(branchID domain.BranchID) *sync.Mutex {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	branchMu, ok := m.locks[branchID]
 	if !ok {
 		branchMu = &sync.Mutex{}
 		m.locks[branchID] = branchMu
 	}
-	m.mu.Unlock()
+	return branchMu
+}
 
+func (m *branchLockMap) lock(branchID domain.BranchID) func() {
+	if m == nil {
+		return func() {}
+	}
+	branchMu := m.branchMutex(branchID)
+	if branchID.IsMain() {
+		m.mainRW.Lock()
+		branchMu.Lock()
+		return func() {
+			branchMu.Unlock()
+			m.mainRW.Unlock()
+		}
+	}
+	// Coordinate with mainline writes via mainRW.RLock so branch ancestry
+	// validation cannot observe pre-commit state while a mainline ancestry
+	// write has committed and not yet finished projecting or marking stale.
+	m.mainRW.RLock()
 	branchMu.Lock()
-	return branchMu.Unlock
+	return func() {
+		branchMu.Unlock()
+		m.mainRW.RUnlock()
+	}
 }
 
 func (m *branchLockMap) markStale(branchID domain.BranchID) {
