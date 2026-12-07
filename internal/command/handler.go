@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"sync"
 
@@ -260,8 +261,7 @@ func (h *Handler) checkAncestryProjectionCurrent(ctx context.Context) error {
 	if h.readStore == nil {
 		return nil
 	}
-	const failureLimit = 100
-	failures, err := h.readStore.ListProjectionFailures(ctx, failureLimit)
+	failures, err := h.readStore.ListProjectionFailures(ctx, math.MaxInt32)
 	if err != nil {
 		return fmt.Errorf("checking projection failures: %w", err)
 	}
@@ -270,15 +270,12 @@ func (h *Handler) checkAncestryProjectionCurrent(ctx context.Context) error {
 			return ErrAncestryProjectionStale
 		}
 	}
-	if len(failures) == failureLimit {
-		return ErrAncestryProjectionStale
-	}
 	return nil
 }
 
 func (h *Handler) recordAncestryProjectionStale(ctx context.Context, event domain.Event) {
 	if h.readStore != nil {
-		failures, err := h.readStore.ListProjectionFailures(context.WithoutCancel(ctx), 100)
+		failures, err := h.readStore.ListProjectionFailures(context.WithoutCancel(ctx), math.MaxInt32)
 		if err == nil {
 			for _, f := range failures {
 				if f.BranchID == h.branchID && f.StreamID == event.AggregateID() && f.EventType == event.EventType() {

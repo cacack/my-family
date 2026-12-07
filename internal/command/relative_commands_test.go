@@ -853,4 +853,75 @@ func TestAddRelative_BlocksSubsequentAncestryWritesUntilProjectionRepair(t *test
 			t.Fatalf("subsequent AddRelative after double fault err = %v, want ErrAncestryProjectionStale", err)
 		}
 	})
+
+	t.Run("over 100 non-ancestry or unrelated-branch failures do not block, while ancestry failure beyond 100 does", func(t *testing.T) {
+		es := memory.NewEventStore()
+		rs := &failingChildReadStore{ReadModelStore: memory.NewReadModelStore()}
+		bs := memory.NewBranchStore()
+		ss := memory.NewSnapshotStore(es)
+		h := command.NewHandlerWithBranches(es, rs, bs, ss)
+
+		targetBranch, err := h.CreateBranch(ctx, "target-branch", "")
+		if err != nil {
+			t.Fatalf("CreateBranch target: %v", err)
+		}
+		otherBranch, err := h.CreateBranch(ctx, "other-branch", "")
+		if err != nil {
+			t.Fatalf("CreateBranch other: %v", err)
+		}
+
+		// Record >100 non-ancestry markers on targetBranch and mainline, plus >100 ancestry markers on otherBranch.
+		for i := range 105 {
+			if err := rs.RecordProjectionFailure(ctx, repository.ProjectionFailure{
+				StreamID:  uuid.New(),
+				BranchID:  domain.BranchID(targetBranch.ID),
+				Version:   int64(i + 1),
+				EventType: "NoteCreated",
+				Error:     "non-ancestry",
+			}); err != nil {
+				t.Fatalf("RecordProjectionFailure NoteCreated: %v", err)
+			}
+			if err := rs.RecordProjectionFailure(ctx, repository.ProjectionFailure{
+				StreamID:  uuid.New(),
+				BranchID:  domain.BranchID(otherBranch.ID),
+				Version:   int64(i + 1),
+				EventType: "ChildLinkedToFamily",
+				Error:     "unrelated branch ancestry",
+			}); err != nil {
+				t.Fatalf("RecordProjectionFailure other branch: %v", err)
+			}
+		}
+
+		a := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Person", Surname: "Alpha"})
+		p1 := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Person", Surname: "Parent1"})
+		if _, err := h.WithBranch(targetBranch).AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID:    a.ID,
+			Relation:          command.RelativeParent,
+			ExistingPersonID:  &p1.ID,
+			ChildRelationType: "biological",
+		}); err != nil {
+			t.Fatalf("targetBranch AddRelative unexpectedly blocked by >100 non-ancestry/unrelated markers: %v", err)
+		}
+
+		// Now inject an ancestry failure on targetBranch past entry #100 and confirm it IS detected.
+		rs.failChildLink = true
+		b := mustCreatePerson(t, h, command.CreatePersonInput{GivenName: "Person", Surname: "Beta"})
+		if _, err := h.WithBranch(targetBranch).AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID:    p1.ID,
+			Relation:          command.RelativeParent,
+			ExistingPersonID:  &b.ID,
+			ChildRelationType: "biological",
+		}); err != nil {
+			t.Fatalf("AddRelative with late projection failure: %v", err)
+		}
+
+		if _, err := h.WithBranch(targetBranch).AddRelative(ctx, command.AddRelativeInput{
+			TargetPersonID:    b.ID,
+			Relation:          command.RelativeParent,
+			ExistingPersonID:  &p1.ID,
+			ChildRelationType: "biological",
+		}); !errors.Is(err, command.ErrAncestryProjectionStale) {
+			t.Fatalf("ancestry failure beyond 100 markers err = %v, want ErrAncestryProjectionStale", err)
+		}
+	})
 }
