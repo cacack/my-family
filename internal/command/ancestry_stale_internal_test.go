@@ -35,6 +35,8 @@ func TestBeginBranchAncestryWrite_SerializesBranchAgainstMainline(t *testing.T) 
 
 	mainChildStarted := make(chan struct{})
 	releaseMainline := make(chan struct{})
+	release := sync.OnceFunc(func() { close(releaseMainline) })
+	t.Cleanup(release)
 
 	rs := &blockingMainlineStore{
 		ReadModelStore: memory.NewReadModelStore(),
@@ -62,21 +64,25 @@ func TestBeginBranchAncestryWrite_SerializesBranchAgainstMainline(t *testing.T) 
 		t.Fatalf("CreateBranch: %v", err)
 	}
 
-	var wg sync.WaitGroup
-	wg.Add(1)
-	var mainErr error
+	mainDone := make(chan error, 1)
 	go func() {
-		defer wg.Done()
-		_, mainErr = h.AddRelative(ctx, AddRelativeInput{
+		_, err := h.AddRelative(ctx, AddRelativeInput{
 			TargetPersonID:    a.ID,
 			Relation:          RelativeParent,
 			ExistingPersonID:  &b.ID,
 			ChildRelationType: "biological",
 		})
+		mainDone <- err
 	}()
 
 	// Wait until mainline has appended its event and entered projection.
-	<-mainChildStarted
+	select {
+	case <-mainChildStarted:
+	case err := <-mainDone:
+		t.Fatalf("mainline AddRelative exited before SaveFamilyChild: %v", err)
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for mainline SaveFamilyChild")
+	}
 
 	branchDone := make(chan error, 1)
 	go func() {
@@ -92,20 +98,32 @@ func TestBeginBranchAncestryWrite_SerializesBranchAgainstMainline(t *testing.T) 
 	// Branch write must stay blocked until mainline finishes projecting/marking stale.
 	select {
 	case err := <-branchDone:
-		close(releaseMainline)
-		wg.Wait()
+		release()
+		select {
+		case <-mainDone:
+		case <-time.After(time.Second):
+		}
 		t.Fatalf("branch AddRelative finished before mainline released lock: err=%v", err)
 	case <-time.After(30 * time.Millisecond):
 	}
 
-	close(releaseMainline)
-	wg.Wait()
-	if mainErr != nil {
-		t.Fatalf("mainline AddRelative returned unexpected error: %v", mainErr)
+	release()
+	select {
+	case mainErr := <-mainDone:
+		if mainErr != nil {
+			t.Fatalf("mainline AddRelative returned unexpected error: %v", mainErr)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for mainline AddRelative to finish")
 	}
 
-	if err := <-branchDone; !errors.Is(err, ErrAncestryProjectionStale) {
-		t.Fatalf("branch AddRelative err = %v, want ErrAncestryProjectionStale", err)
+	select {
+	case err := <-branchDone:
+		if !errors.Is(err, ErrAncestryProjectionStale) {
+			t.Fatalf("branch AddRelative err = %v, want ErrAncestryProjectionStale", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for branch AddRelative to finish")
 	}
 
 	// Distinct branches still run concurrently when mainline is idle.
