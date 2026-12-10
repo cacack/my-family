@@ -171,8 +171,9 @@ jobs:
     name: Go Integration Tests
     runs-on: ubuntu-latest
     # A green run takes 6-9.5 minutes, too close to Go's default 10m test timeout
-    # (#2004). The step's -timeout 20m fires first and prints the stuck test; this
-    # catches a hung runner well before the 6h default.
+    # (#2004). The step's -timeout 20m prints the stuck test; this job limit catches a
+    # hung runner well before the 6h default. Keep it above the test timeout plus
+    # setup and race build (~1.5m on PR #2013) so Go's timeout still fires first.
     timeout-minutes: 25
 
     steps:
