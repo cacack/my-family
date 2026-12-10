@@ -154,7 +154,11 @@
 		<div class="header-controls">
 			<BranchSwitcher />
 			<div class="search-wrapper">
-				<SearchBox bind:this={searchBoxRef} onSelect={handleSearchSelect} placeholder="Search people..." />
+				<!-- Its results name people the viewer may see, so a new viewer
+				     gets an empty box, like the page below (#1675). -->
+				{#key viewer}
+					<SearchBox bind:this={searchBoxRef} onSelect={handleSearchSelect} placeholder="Search people..." />
+				{/key}
 			</div>
 			<!-- The search box finds people by name; this is the one way into the
 			     full search, so it is not also a nav link. -->

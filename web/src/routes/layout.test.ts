@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
+import { render, screen, fireEvent, waitFor } from '@testing-library/svelte';
 import { createRawSnippet, flushSync } from 'svelte';
 import Layout from './+layout.svelte';
 import { auth } from '#lib/stores/auth.svelte.js';
 import { invalidateAll } from '$app/navigation';
 import { loadHomePerson, resetHomePerson } from '#lib/stores/homePerson.svelte.js';
-import type { Account } from '#lib/api/client.js';
+import { api, type Account, type SearchResult } from '#lib/api/client.js';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/'), route: { id: '/' } } }));
@@ -105,5 +105,73 @@ describe('root layout: a new viewer', () => {
 		expect(mounts).toBe(3);
 		expect(invalidateAll).toHaveBeenCalledTimes(3);
 		expect(screen.queryByText(/as a visitor who is not signed in does/)).toBeNull();
+	});
+});
+
+// The header search box sits outside the page's key block, so it is rebuilt
+// for a new viewer on its own (#1675).
+describe('root layout: header search and a new viewer', () => {
+	const living = { id: 'p-1', given_name: 'Alice', surname: 'Living' } as SearchResult;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		auth.phase = 'signed-in';
+		auth.account = account('a-1');
+		auth.visitorsWelcome = true;
+		auth.previewAs = null;
+		vi.spyOn(api, 'searchPersons').mockResolvedValue({ items: [living], total: 1 });
+	});
+
+	/** Search the header box and wait for the result to show, then leave the box. */
+	async function searchAndBlur() {
+		const input = screen.getByRole('combobox');
+		await fireEvent.input(input, { target: { value: 'Living' } });
+		await fireEvent.keyDown(input, { key: 'Enter' });
+		await waitFor(() => expect(screen.getByText('Alice Living')).toBeDefined());
+		await fireEvent.blur(input);
+		await waitFor(() => expect(screen.queryByText('Alice Living')).toBeNull());
+	}
+
+	it('drops the signed-in results when a visitor takes over', async () => {
+		render(Layout, { children });
+		flushSync();
+		await searchAndBlur();
+
+		auth.phase = 'visitor';
+		auth.account = null;
+		flushSync();
+
+		const input = screen.getByRole('combobox') as HTMLInputElement;
+		await fireEvent.focus(input);
+		expect(input.value).toBe('');
+		expect(screen.queryByText('Alice Living')).toBeNull();
+		expect(api.searchPersons).toHaveBeenCalledTimes(1);
+	});
+
+	it('drops the results when the owner starts a visitor preview', async () => {
+		render(Layout, { children });
+		flushSync();
+		await searchAndBlur();
+
+		auth.previewAs = 'visitor';
+		flushSync();
+
+		const input = screen.getByRole('combobox') as HTMLInputElement;
+		await fireEvent.focus(input);
+		expect(input.value).toBe('');
+		expect(screen.queryByText('Alice Living')).toBeNull();
+	});
+
+	it('keeps the results for the same viewer, so refocusing reopens them (#1022)', async () => {
+		render(Layout, { children });
+		flushSync();
+		await searchAndBlur();
+
+		auth.account = account('a-1'); // e.g. recheckSession or a profile edit
+		flushSync();
+
+		await fireEvent.focus(screen.getByRole('combobox'));
+		expect(screen.getByText('Alice Living')).toBeDefined();
+		expect(api.searchPersons).toHaveBeenCalledTimes(1);
 	});
 });
