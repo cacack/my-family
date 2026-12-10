@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"maps"
+	"reflect"
 	"testing"
 	"time"
 
@@ -179,6 +180,47 @@ func TestChangeRedactor_Entries(t *testing.T) {
 	}
 	if !tr.redactor.placeholderUnresolved(strictViewerCtx(false)) {
 		t.Error("viewer without living: unresolved people not named as the placeholder")
+	}
+}
+
+// A media item's files change, as eventFields decodes it from the payload,
+// shows a reader below editor each local path as its base name and a web
+// URL whole; an editor sees it as recorded (#1678). A value that is not file
+// references is dropped.
+func TestChangeRedactor_MediaFilePaths(t *testing.T) {
+	tr := newRedactorTree(t)
+	recorded := []any{
+		map[string]any{"path": "/home/jane/Genealogy/p.png", "translations": []any{map[string]any{"path": `C:\Users\jane\p.txt`, "format": "text/plain"}}},
+		map[string]any{"path": "https://example.com/p.png"},
+	}
+	entries := []ChangeEntry{
+		{EntityType: entityTypeMedia, EntityID: tr.records[entityTypeMedia],
+			Changes: map[string]FieldChange{mediaFilesField: {OldValue: "not files", NewValue: recorded}, "title": {NewValue: "Photo"}}},
+	}
+	want := []domain.MediaFile{
+		{Path: "p.png", Translations: []domain.MediaTranslation{{Path: "p.txt", Format: "text/plain"}}},
+		{Path: "https://example.com/p.png"},
+	}
+	viewer := repository.ContextWithPrincipal(context.Background(), repository.Principal{Role: repository.RoleViewer})
+	for name, ctx := range map[string]context.Context{"viewer": viewer, "visitor": strictViewerCtx(true)} {
+		got, err := tr.redactor.entries(ctx, mainScope, entries)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("%s: entries = %+v, %v", name, got, err)
+		}
+		files := got[0].Changes[mediaFilesField]
+		if !reflect.DeepEqual(files.NewValue, want) || files.OldValue != nil {
+			t.Errorf("%s: files change = %+v, want new %+v and no old", name, files, want)
+		}
+		if got[0].Changes["title"].NewValue != "Photo" {
+			t.Errorf("%s: title change = %+v", name, got[0].Changes["title"])
+		}
+	}
+	if !reflect.DeepEqual(entries[0].Changes[mediaFilesField].NewValue, recorded) {
+		t.Error("redacting changed the caller's entries")
+	}
+	editor := repository.ContextWithPrincipal(context.Background(), repository.Principal{Role: repository.RoleEditor})
+	if got, err := tr.redactor.entries(editor, mainScope, entries); err != nil || !reflect.DeepEqual(got, entries) {
+		t.Errorf("editor: entries = %+v, %v; want them as recorded", got, err)
 	}
 }
 

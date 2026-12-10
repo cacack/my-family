@@ -243,6 +243,20 @@ Two kinds of record outside the person rules:
   sign-in (#1513). They may still list branches and read their names, status and drift
   counts; a closed branch's research logs reach them once copied to the mainline. The app offers them no branch to switch to and no link that
   leads only to a sign-in wall. Viewers and up may scope reads to a branch.
+- **Media file paths** (`files[].path` and each translation's path, the GEDCOM `FILE` and `TRAN`
+  values) are shown to viewers and anonymous principals as their base name: `reunion.jpg`, not
+  `/home/jane.doe/Genealogy/Smith family/reunion.jpg` or `C:\Users\Jane Doe\reunion.jpg`.
+  An `http` or `https` URL is shown whole. Editors and owners see the value as imported, and
+  GEDCOM export, theirs alone under ADR-007, writes it back unchanged (#1678).
+  Rationale: a GEDCOM imported from desktop software records where each file sat on the
+  researcher's computer. The directories are that computer's layout, often under a home
+  directory named after the researcher, and are not part of the genealogical record; for an
+  item with no stored file the path cannot even be followed. The base name is kept because it
+  is what readers use to tell a reference-only item apart and find the file ("File not
+  stored"). A URL names a page already published, so
+  hiding it protects nothing and loses the link. Hiding the paths only from anonymous
+  principals was rejected: a viewer account does not make the importer's local layout
+  something to share, and the rule is simpler as one line between viewers and editors.
 
 - **Social Security numbers in citation text** (#1827). A citation quoting an index such as the
   Social Security Death Index can hold the number in its page, volume, quoted text, analysis or
@@ -359,6 +373,8 @@ history page's global view must page by `after` before `offset` is refused.
   birth date) and quality counts are aggregated in SQL; the decorator only sees the numbers.
 - **Media content and thumbnails.** `GetMediaWithData` and `GetMediaThumbnail` return bytes with
   no owner; the decorator must load the media row and check its owner and restriction first.
+- **Media file paths.** Every media read reduces local paths (§4), and so does the redactor on a
+  media item's `files` change in the history, which holds every past value.
 - **Relationship path labels.** Path names and the summary are strings the service builds from
   names it read; they are safe only because the service reads through the decorator.
 - **Home widgets.** The discovery feed, recent people and the quality "lowest scoring" list name
@@ -431,7 +447,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | getPerson | GET /persons/{id} | Person detail | RM | a | Protected → placeholder; private → 404 |
 | getPersonNames | GET /persons/{id}/names | Name variants | RM | a | Protected → empty |
 | getCitationsForPerson | GET /persons/{id}/citations | Citations | RM | a | Protected → empty; private citations dropped; Social Security numbers masked below editor (§4) |
-| listPersonMedia | GET /persons/{id}/media | Media metadata | RM | a | Protected → empty; private media dropped |
+| listPersonMedia | GET /persons/{id}/media | Media metadata | RM | a | Protected → empty; private media dropped; local file paths reduced to base names below editor (§4) |
 | listAssociationsForPerson | GET /persons/{id}/associations | Associations | RM | a | Protected → empty; drop when the other end is protected |
 | listLDSOrdinancesForPerson | GET /persons/{id}/lds-ordinances | LDS ordinances | RM | a | Protected → empty |
 | getPersonLifeEvents | GET /persons/{id}/life-events | Life events | RM | a | Protected → empty |
@@ -446,7 +462,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listFamilies | GET /families | Family list (also home page) | RM | a | Partners as placeholders; private families excluded in the query |
 | getFamily | GET /families/{id} | Family detail | RM | a | Protected partner → placeholder and family facts hidden; private → 404 |
 | getFamilyGroupSheet | GET /families/{id}/group-sheet | Group sheet with members' events and sources | RM | a | Protected members as placeholders with no events or sources |
-| listFamilyMedia | GET /families/{id}/media | Media metadata | RM | a | Private → 404; protected partner → empty; private media dropped |
+| listFamilyMedia | GET /families/{id}/media | Media metadata | RM | a | Private → 404; protected partner → empty; private media dropped; file paths as listPersonMedia |
 | listLDSOrdinancesForFamily | GET /families/{id}/lds-ordinances | LDS ordinances | RM | a | Hidden when a partner is protected |
 | getFamilyLifeEvents | GET /families/{id}/life-events | Life events | RM | a | Private → 404; protected partner → empty |
 | listAssociationsForFamily | GET /families/{id}/associations | Associations under the family's events | RM | a | Hidden when the family's facts are; drop when the associate is protected |
@@ -492,7 +508,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listSources | GET /sources | Sources with citation counts | RM | a | Private excluded in the query; counts exclude hidden citations |
 | searchSources | GET /sources/search | Sources | RM | a | Private never match |
 | getSource | GET /sources/{id} | Source detail | RM | a | Private → 404 |
-| listSourceMedia | GET /sources/{id}/media | Media metadata | RM | a | Private → 404; private media dropped |
+| listSourceMedia | GET /sources/{id}/media | Media metadata | RM | a | Private → 404; private media dropped; file paths as listPersonMedia |
 | getCitationsForSource | GET /sources/{id}/citations | Citations | RM | a | Drop private citations and those on a protected person's facts; Social Security numbers masked below editor (§4) |
 | getCitation | GET /citations/{id} | Citation | RM | a | 404 when private or attached to a protected person; Social Security numbers masked below editor (§4) |
 | formatCitation | GET /citations/{id}/format | Formatted citation text | RM | a | As getCitation |
@@ -507,7 +523,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
-| getMedia | GET /media/{id} | Media metadata | RM | a | 404 when private or the owner is hidden or protected |
+| getMedia | GET /media/{id} | Media metadata | RM | a | 404 when private or the owner is hidden or protected; local file paths reduced to base names below editor (§4) |
 | downloadMedia | GET /media/{id}/content | File bytes | RM blob | a | Owner and restriction checked before bytes are read |
 | getMediaThumbnail | GET /media/{id}/thumbnail | Thumbnail bytes | RM blob | a | Store method returns bytes only: load the media row and check first |
 
@@ -579,7 +595,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
-| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked; Social Security numbers in citation values masked below editor (§4). Planned (§5, not built): a restricted reader pages by `after`, read on to full pages, with no `total`. Anonymous: refused (sign-in required) (§4) |
+| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked; Social Security numbers in citation values masked and a media item's local file paths reduced to base names below editor (§4). Planned (§5, not built): a restricted reader pages by `after`, read on to full pages, with no `total`. Anonymous: refused (sign-in required) (§4) |
 | listSnapshots | GET /snapshots | Snapshot names and positions | snapshot registry | — | Editor-written free text, not redacted. Anonymous: refused (sign-in required) |
 | getSnapshot | GET /snapshots/{id} | Snapshot | snapshot registry | — | As listSnapshots. Anonymous: refused (sign-in required) |
 | compareSnapshotToCurrent | GET /snapshots/{id}/compare-current | Change entries | EL | b | Entries dropped and names blanked as listHistory (not paged). Anonymous: refused (sign-in required) |

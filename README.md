@@ -262,7 +262,9 @@ notes are hidden too, and so are the citations, associations, LDS ordinances, ev
 and conflicts, research logs, proof summaries and duplicate dismissals of a protected person or
 of a family with a protected partner; a source counts only the citations shown, and validation
 issues and duplicate suggestions leave protected people out. A shared note is hidden when every
-record that points to it is hidden. Visitors do not see submitters. The change log (history,
+record that points to it is hidden. Visitors do not see submitters. Viewers and visitors see a
+media item's file reference as its file name only (`reunion.jpg`), not the folders on the
+importer's computer that a GEDCOM recorded; a web link is shown whole. The change log (history,
 restore points, snapshot and branch comparisons, merge review, the research archive and the
 evidence-coverage warning) leaves out the changes to protected and private records and names a
 person who no longer exists as **Living**; visitors are refused it, and never see who made a

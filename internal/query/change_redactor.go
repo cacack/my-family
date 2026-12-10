@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
 
@@ -27,6 +28,8 @@ import (
 //   - masks Social Security numbers in a citation's changed values and merge
 //     conflict values for a principal below editor (#1827), as the read
 //     model does.
+//   - reduces a media item's local file paths to their base names for a
+//     reader below editor, as the decorator does (#1678).
 //
 // It applies the policy through the privacy decorator, so the two choke points
 // share one rule. A service that reads through the decorator redacts; one
@@ -255,6 +258,29 @@ func returned[T any](row *T, err error) (bool, error) {
 // merged away, who no longer resolves.
 const mergedPersonField = "merged_person"
 
+// mediaFilesField is the change of a media item that holds its file
+// references, local paths among them.
+const mediaFilesField = "files"
+
+// publicFilesValue is a media item's files change value, decoded from the
+// event payload, as v may see it (repository.Privacy.MediaFiles). A value
+// that does not decode as file references is dropped, so a path cannot slip
+// through unreduced.
+func publicFilesValue(v repository.Privacy, value any) any {
+	if value == nil {
+		return nil
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	var files []domain.MediaFile
+	if err := json.Unmarshal(data, &files); err != nil {
+		return nil
+	}
+	return v.MediaFiles(files)
+}
+
 // entries redacts change entries as scopes see them (see changeRedactor).
 func (r changeRedactor) entries(ctx context.Context, scopes []domain.BranchID, entries []ChangeEntry) ([]ChangeEntry, error) {
 	v, active := r.privacy(ctx)
@@ -288,6 +314,10 @@ func (r changeRedactor) entries(ctx context.Context, scopes []domain.BranchID, e
 		}
 		if v.MaskSSNs && entry.EntityType == entityTypeCitation {
 			entry.Changes = maskChangeSSNs(entry.Changes)
+		}
+		if change, ok := entry.Changes[mediaFilesField]; ok && v.HideLocalPaths && entry.EntityType == entityTypeMedia {
+			entry.Changes = maps.Clone(entry.Changes)
+			entry.Changes[mediaFilesField] = FieldChange{OldValue: publicFilesValue(v, change.OldValue), NewValue: publicFilesValue(v, change.NewValue)}
 		}
 		out = append(out, entry)
 	}

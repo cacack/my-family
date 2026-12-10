@@ -2,6 +2,8 @@ package repository
 
 import (
 	"context"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/cacack/my-family/internal/domain"
@@ -72,6 +74,11 @@ type Privacy struct {
 	// is unchanged; only query.PrivacyStore and the event-output redactor
 	// apply it.
 	MaskSSNs bool
+	// HideLocalPaths reduces each local file reference of a media item (a
+	// GEDCOM FILE, often a path on the importer's own computer) to its base
+	// name; a web URL stays whole (ADR-008 §4, #1678). Only query.PrivacyStore
+	// and the event-output redactor apply it (MediaFiles).
+	HideLocalPaths bool
 }
 
 // PrivacyFor returns what principal p may not see at now under settings
@@ -79,7 +86,8 @@ type Privacy struct {
 // unless the owner turned that off, and no private records; anonymous
 // visitors, and a principal with no role, see neither, nor submitters, nor
 // who made each change. Everyone below editor sees Social Security numbers in
-// citation text masked.
+// citation text masked, and neither viewers nor anonymous visitors see a media
+// file's local path.
 func PrivacyFor(p Principal, settings TreeSettings, now time.Time) Privacy {
 	role := p.Role
 	if p.Anonymous || !role.Valid() {
@@ -91,9 +99,9 @@ func PrivacyFor(p Principal, settings TreeSettings, now time.Time) Privacy {
 	case role.Includes(RoleEditor):
 		return Privacy{}
 	case role == RoleViewer && settings.ViewersSeeLiving:
-		return Privacy{HidePrivate: true, MaskSSNs: true}
+		return Privacy{HidePrivate: true, HideLocalPaths: true, MaskSSNs: true}
 	default:
-		return Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: settings.LivingCutoff(now), HideSubmitters: anonymous, HideAttribution: anonymous, MaskSSNs: true}
+		return Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: settings.LivingCutoff(now), HideSubmitters: anonymous, HideAttribution: anonymous, HideLocalPaths: true, MaskSSNs: true}
 	}
 }
 
@@ -105,7 +113,44 @@ func PrivacyFrom(ctx context.Context, now time.Time) Privacy {
 
 // SeesAll reports whether nothing is hidden.
 func (v Privacy) SeesAll() bool {
-	return !v.HidePrivate && !v.HideLiving && !v.HideSubmitters && !v.HideAttribution && !v.MaskSSNs
+	return !v.HidePrivate && !v.HideLiving && !v.HideSubmitters && !v.HideAttribution && !v.MaskSSNs && !v.HideLocalPaths
+}
+
+// MediaFiles returns a media item's file references as v may see them: files
+// itself unless v hides local paths, else a copy in which every local
+// reference, a file's and each of its translations', is its base name
+// (PublicFileRef). files is never modified.
+func (v Privacy) MediaFiles(files []domain.MediaFile) []domain.MediaFile {
+	if !v.HideLocalPaths || files == nil {
+		return files
+	}
+	out := make([]domain.MediaFile, len(files))
+	for i, f := range files {
+		f.Path = PublicFileRef(f.Path)
+		if f.Translations != nil {
+			translations := make([]domain.MediaTranslation, len(f.Translations))
+			for j, t := range f.Translations {
+				t.Path = PublicFileRef(t.Path)
+				translations[j] = t
+			}
+			f.Translations = translations
+		}
+		out[i] = f
+	}
+	return out
+}
+
+// PublicFileRef is a GEDCOM FILE reference as a reader below editor sees it
+// (ADR-008 §4): an http or https URL whole, since it names a page already
+// published, and anything else (a relative or absolute path, a Windows or
+// UNC path, a file: URI) as its last segment, so the directories of the
+// computer it was imported from are not shown.
+func PublicFileRef(ref string) string {
+	if u, err := url.Parse(ref); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
+		return ref
+	}
+	trimmed := strings.TrimRight(ref, `/\`)
+	return trimmed[strings.LastIndexAny(trimmed, `/\`)+1:]
 }
 
 // Hides reports whether a record with restriction r is hidden.

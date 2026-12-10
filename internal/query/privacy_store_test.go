@@ -39,6 +39,10 @@ type privacyTree struct {
 // on the tree's families and child link.
 var privacyExtensions = []domain.GedcomExtension{{Lines: []domain.GedcomLine{{Level: 1, Tag: "_FREL", Value: "Natural"}}}}
 
+// privacyMediaPath is the local file path of every media item of the tree; a
+// reader below editor sees only its base name (#1678).
+const privacyMediaPath = "/home/jane/photos/p.png"
+
 func newPrivacyTree(t *testing.T) *privacyTree {
 	t.Helper()
 	ctx := context.Background()
@@ -117,6 +121,7 @@ func newPrivacyTree(t *testing.T) *privacyTree {
 	media := func(entityType string, owner uuid.UUID, restriction domain.Restriction) uuid.UUID {
 		m := &repository.MediaReadModel{ID: uuid.New(), EntityType: entityType, EntityID: owner, Title: "photo", MimeType: "image/png",
 			MediaType: domain.MediaPhoto, Filename: "p.png", FileSize: 1, FileData: []byte{1}, ThumbnailData: []byte{2},
+			Files:       []domain.MediaFile{{Path: privacyMediaPath}},
 			Restriction: restriction, GroupID: &tr.mediaGroup, Version: 1, CreatedAt: now, UpdatedAt: now}
 		must(raw.SaveMedia(ctx, main, m))
 		return m.ID
@@ -648,16 +653,23 @@ func TestPrivacyStore_Media(t *testing.T) {
 	tr := newPrivacyTree(t)
 	main := domain.MainBranchID
 	tests := []struct {
-		name  string
-		ctx   context.Context
-		shown []uuid.UUID
+		name     string
+		ctx      context.Context
+		shown    []uuid.UUID
+		filePath string
 	}{
-		{"owner", ownerCtx, []uuid.UUID{tr.livingMedia, tr.deadMedia, tr.deadPrivateMedia, tr.openMedia}},
-		{"viewer", viewerCtx, []uuid.UUID{tr.livingMedia, tr.deadMedia, tr.openMedia}},
-		{"anonymous", visitorCtx, []uuid.UUID{tr.deadMedia}},
+		{"owner", ownerCtx, []uuid.UUID{tr.livingMedia, tr.deadMedia, tr.deadPrivateMedia, tr.openMedia}, privacyMediaPath},
+		{"viewer", viewerCtx, []uuid.UUID{tr.livingMedia, tr.deadMedia, tr.openMedia}, "p.png"},
+		{"anonymous", visitorCtx, []uuid.UUID{tr.deadMedia}, "p.png"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			checkPath := func(method string, m *repository.MediaReadModel) {
+				t.Helper()
+				if m != nil && (len(m.Files) != 1 || m.Files[0].Path != tt.filePath) {
+					t.Errorf("%s: media %s files = %+v, want path %q", method, m.ID, m.Files, tt.filePath)
+				}
+			}
 			for _, id := range []uuid.UUID{tr.livingMedia, tr.deadMedia, tr.deadPrivateMedia, tr.openMedia} {
 				want := slices.Contains(tt.shown, id)
 				m, err := tr.store.GetMedia(tt.ctx, main, id)
@@ -669,6 +681,8 @@ func TestPrivacyStore_Media(t *testing.T) {
 				if (m != nil) != want || (data != nil) != want || (len(thumb) > 0) != want {
 					t.Errorf("media %s: metadata %v, bytes %v, thumbnail %v; want shown %v", id, m != nil, data != nil, len(thumb) > 0, want)
 				}
+				checkPath("GetMedia", m)
+				checkPath("GetMediaWithData", data)
 			}
 			for owner, entityType := range map[uuid.UUID]string{tr.living: "person", tr.dead: "person", tr.open: "family"} {
 				items, total, err := tr.store.ListMediaForEntity(tt.ctx, entityType, owner, repository.ListOptions{Limit: 10})
@@ -679,6 +693,7 @@ func TestPrivacyStore_Media(t *testing.T) {
 					if !slices.Contains(tt.shown, m.ID) {
 						t.Errorf("ListMediaForEntity(%s) lists hidden media %s", entityType, m.ID)
 					}
+					checkPath("ListMediaForEntity", &m)
 				}
 			}
 			group, err := tr.store.ListMediaInGroup(tt.ctx, main, tr.mediaGroup)
@@ -688,6 +703,7 @@ func TestPrivacyStore_Media(t *testing.T) {
 			var listed []uuid.UUID
 			for _, m := range group {
 				listed = append(listed, m.ID)
+				checkPath("ListMediaInGroup", &m)
 			}
 			if len(listed) != len(tt.shown) || slices.ContainsFunc(listed, func(id uuid.UUID) bool { return !slices.Contains(tt.shown, id) }) {
 				t.Errorf("ListMediaInGroup = %v, want %v", listed, tt.shown)
@@ -699,6 +715,7 @@ func TestPrivacyStore_Media(t *testing.T) {
 			listed = listed[:0]
 			for _, m := range all {
 				listed = append(listed, m.ID)
+				checkPath("ListAllMedia", &m)
 			}
 			if len(listed) != len(tt.shown) || slices.ContainsFunc(listed, func(id uuid.UUID) bool { return !slices.Contains(tt.shown, id) }) {
 				t.Errorf("ListAllMedia = %v, want %v", listed, tt.shown)
