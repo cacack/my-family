@@ -281,6 +281,42 @@ the read model, so the decorator never sees the values they show. The redactor, 
 on finished entries and cannot exclude rows from a paged SQL query. Each covers what the other
 cannot.
 
+**Paging the global change log for a restricted reader (#1522).** Most event-log queries return
+a whole set, so dropping entries costs nothing. `listHistory` is paged, and for a reader who may
+not see every record it pages as follows:
+
+- The service **reads on**: it fetches store pages, redacts them, and stops once it holds
+  `limit` visible entries plus one more (or the log ends). The page is full, and `has_more` is
+  true exactly when another visible entry follows.
+- The next page is asked for with **`after`**, the `id` of the last entry received. The service
+  resolves it to that event's log position and reads on from there. The reader names only an
+  entry it was shown; an `after` naming an event the reader may not see is refused exactly as
+  an unknown one, so the cursor confirms nothing.
+- The response carries **no `total`** for such a reader. `offset` is refused for such a reader
+  (400); the app pages by `after` for everyone.
+- A reader who sees everything (editor, owner, open mode) is served as today: store paging, an
+  exact `total`, and `offset` still accepted.
+
+The other options and the cost that ruled each out:
+
+- **Filter in the store** (pass the hidden record IDs into `GlobalHistoryQuery`). Exact pages
+  and totals, but each request must first gather every hidden record and its dependents (for a
+  viewer, every living person with their names, events, citations and families), and the rule,
+  including the parent, alias and place checks the redactor makes, gains a third form in the
+  event store of three backends. It is a second copy of the policy this section exists to keep
+  single.
+- **Read on with `offset`**. Full pages, but `offset` no longer maps to store rows: serving page
+  k means reading on through every earlier page, so paging the log is quadratic, and a store
+  offset handed back to the client reveals how many entries were skipped.
+- **Keep the short page and the store's total.** No work, but the total and the gap between it
+  and the entries counted are exactly the leaked count §5(a) forbids for the read model.
+
+An exact visible total is not offered because it needs the whole log read and redacted on every
+request; the change log page shows no total, only "load more". A page's cost is bounded by the
+log's length in the worst case (a reader who sees almost nothing); #1521 keeps each store page's
+checks to a fixed number of queries. Until the implementation lands, a restricted reader still
+gets short pages and the store's total.
+
 **Leaks a naive decorator misses**, each of which #1412 must test:
 
 - **Search on a hidden name.** Post-filtering a page drops the row but leaves the total, and a
@@ -510,7 +546,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
-| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked. Anonymous: refused (sign-in required) (§4) |
+| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked. A restricted reader pages by `after`, read on to full pages, with no `total` (§5). Anonymous: refused (sign-in required) (§4) |
 | listSnapshots | GET /snapshots | Snapshot names and positions | snapshot registry | — | Editor-written free text, not redacted. Anonymous: refused (sign-in required) |
 | getSnapshot | GET /snapshots/{id} | Snapshot | snapshot registry | — | As listSnapshots. Anonymous: refused (sign-in required) |
 | compareSnapshotToCurrent | GET /snapshots/{id}/compare-current | Change entries | EL | b | As listHistory. Anonymous: refused (sign-in required) |
