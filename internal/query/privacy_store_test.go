@@ -724,6 +724,32 @@ func TestPrivacyStore_Media(t *testing.T) {
 	}
 }
 
+// Every store method that returns media file references is one
+// TestPrivacyStore_Media checks reduces local paths, so a new one cannot
+// leak them unnoticed (#1678).
+func TestPrivacyStore_MediaReadsAreChecked(t *testing.T) {
+	checked := []string{"GetMedia", "GetMediaWithData", "ListAllMedia", "ListMediaForEntity", "ListMediaInGroup"}
+	media := reflect.TypeOf(repository.MediaReadModel{})
+	iface := reflect.TypeOf((*repository.ReadModelStore)(nil)).Elem()
+	var returning []string
+	for i := range iface.NumMethod() {
+		m := iface.Method(i)
+		for j := range m.Type.NumOut() {
+			out := m.Type.Out(j)
+			if out.Kind() == reflect.Pointer || out.Kind() == reflect.Slice {
+				out = out.Elem()
+			}
+			if out == media {
+				returning = append(returning, m.Name)
+				break
+			}
+		}
+	}
+	if !slices.Equal(returning, checked) {
+		t.Errorf("store methods returning media = %v, path reduction checked for %v", returning, checked)
+	}
+}
+
 // For a principal who sees everything the decorator is the store it wraps:
 // every method returns what the wrapped store returns, or panics where it
 // panics, called with zero arguments on a seeded tree.
