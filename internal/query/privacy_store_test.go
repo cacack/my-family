@@ -604,8 +604,9 @@ func TestPrivacyStore_PrivateFamilyParentage(t *testing.T) {
 
 // A private family's link is kept when a family the reader may see records
 // the same child with the same partners, and hidden when every such family
-// is private (#1593). No command creates this state, so the rows are written
-// to the store directly.
+// is private (#1593). GEDCOM import can create this state, from two FAM
+// records of the same partners that both list the child; the rows are written
+// to the store directly to keep the test on the privacy rule.
 func TestPrivacyStore_ParentageAlsoInAnotherFamily(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -621,6 +622,7 @@ func TestPrivacyStore_ParentageAlsoInAnotherFamily(t *testing.T) {
 			main := domain.MainBranchID
 			hal := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Hal", Surname: "Smith", DeathEvidence: true, Version: 1}
 			secret := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &tr.living, Partner2ID: &tr.dead, Restriction: "privacy", Version: 1}
+			// Partners swapped to check the match ignores their order.
 			other := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &tr.dead, Partner2ID: &tr.living, Restriction: tc.restriction, Version: 1}
 			for _, err := range []error{
 				tr.raw.SavePerson(ctx, main, hal),
