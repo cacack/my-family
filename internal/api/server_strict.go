@@ -5003,7 +5003,7 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	if p.BrickWallResolvedAt != nil {
 		resp.BrickWallResolvedAt = omitIfNil(p.BrickWallResolvedAt)
 	}
-	resp.Living, resp.LivingOverride = livingFields(p.Living, domain.LivingOverride(p.LivingOverride))
+	resp.Living, resp.LivingOverride = livingFields(p.Living, domain.LivingOverride(p.LivingOverride), p.Redacted)
 	resp.Private = privateFlag(p.Private)
 	resp.Redacted = redactedFlag(p.Redacted)
 
@@ -5059,7 +5059,7 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	if pd.BrickWallResolvedAt != nil {
 		resp.BrickWallResolvedAt = omitIfNil(pd.BrickWallResolvedAt)
 	}
-	resp.Living, resp.LivingOverride = livingFields(pd.Living, domain.LivingOverride(pd.LivingOverride))
+	resp.Living, resp.LivingOverride = livingFields(pd.Living, domain.LivingOverride(pd.LivingOverride), pd.Redacted)
 	resp.Private = privateFlag(pd.Private)
 	resp.Redacted = redactedFlag(pd.Redacted)
 
@@ -5233,12 +5233,11 @@ func convertQueryFamilyToGenerated(f query.Family) Family {
 
 // personSummary builds a PersonSummary for a family partner or child.
 func personSummary(id uuid.UUID, given, surname string, gender *string, marks query.PersonMarks) *PersonSummary {
-	living := marks.Living
 	s := &PersonSummary{
 		Id:        id,
 		GivenName: given,
 		Surname:   surname,
-		Living:    &living,
+		Living:    livingFlag(marks.Living, marks.Redacted),
 		Private:   privateFlag(marks.Private),
 		Redacted:  redactedFlag(marks.Redacted),
 	}
@@ -5404,7 +5403,7 @@ func convertQueryGroupSheetPersonToGenerated(p *query.GroupSheetPerson) *GroupSh
 		Id:        p.ID,
 		GivenName: p.GivenName,
 		Surname:   p.Surname,
-		Living:    &p.Living,
+		Living:    livingFlag(p.Living, p.Redacted),
 		Private:   privateFlag(p.Private),
 		Redacted:  redactedFlag(p.Redacted),
 	}
@@ -5459,7 +5458,7 @@ func convertQueryGroupSheetChildToGenerated(c *query.GroupSheetChild) GroupSheet
 		Id:        c.ID,
 		GivenName: c.GivenName,
 		Surname:   c.Surname,
-		Living:    &c.Living,
+		Living:    livingFlag(c.Living, c.Redacted),
 		Private:   privateFlag(c.Private),
 		Redacted:  redactedFlag(c.Redacted),
 	}
@@ -5595,7 +5594,7 @@ func convertQueryPedigreeNodeToGenerated(node *query.PedigreeNode) PedigreeNode 
 	resp := PedigreeNode{
 		Id:         node.ID,
 		Generation: &gen,
-		Living:     &node.Living,
+		Living:     livingFlag(node.Living, node.Redacted),
 		Private:    privateFlag(node.Private),
 		Redacted:   redactedFlag(node.Redacted),
 	}
@@ -5638,7 +5637,7 @@ func convertQueryDescendancyNodeToGenerated(node *query.DescendancyNode) Descend
 		Id:         node.ID,
 		Generation: &gen,
 		FamilyId:   node.FamilyID,
-		Living:     &node.Living,
+		Living:     livingFlag(node.Living, node.Redacted),
 		Private:    privateFlag(node.Private),
 		Redacted:   redactedFlag(node.Redacted),
 	}
@@ -5684,7 +5683,7 @@ func convertQuerySpouseInfoToGenerated(s query.SpouseInfo) SpouseInfo {
 		FamilyId:      s.FamilyID,
 		Name:          s.Name,
 		ChildFamilyId: s.ChildFamilyID,
-		Living:        &s.Living,
+		Living:        livingFlag(s.Living, s.Redacted),
 		Private:       privateFlag(s.Private),
 		Redacted:      redactedFlag(s.Redacted),
 	}
@@ -5725,7 +5724,7 @@ func convertQueryTreeNodeToGenerated(node *query.TreeNode) TreeNode {
 		Generation:    &gen,
 		ChildFamilyId: node.ChildFamilyID,
 		FamilyId:      node.FamilyID,
-		Living:        &node.Living,
+		Living:        livingFlag(node.Living, node.Redacted),
 		Private:       privateFlag(node.Private),
 		Redacted:      redactedFlag(node.Redacted),
 	}
@@ -7364,9 +7363,10 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 		rs := ResearchStatus(rm.ResearchStatus)
 		resp.ResearchStatus = &rs
 	}
-	resp.Living, resp.LivingOverride = livingFields(rm.LivingFacts().IsLiving(cutoff), rm.LivingOverride)
+	redacted := rm.Visibility != repository.Visible
+	resp.Living, resp.LivingOverride = livingFields(rm.LivingFacts().IsLiving(cutoff), rm.LivingOverride, redacted)
 	resp.Private = privateFlag(rm.Restriction.IsPrivate())
-	resp.Redacted = redactedFlag(rm.Visibility != repository.Visible)
+	resp.Redacted = redactedFlag(redacted)
 	return resp
 }
 

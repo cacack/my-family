@@ -6217,7 +6217,7 @@ type Person struct {
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
-	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3): only its ID, sex and the given name "Living" are real, and it has nothing more to show. Omitted otherwise.
+	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
 
 	// ResearchStatus Confidence level of genealogical data per GPS standards
@@ -6401,7 +6401,7 @@ type PersonDetail struct {
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
-	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3): only its ID, sex and the given name "Living" are real, and it has nothing more to show. Omitted otherwise.
+	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
 
 	// ReferenceNumbers The record's GEDCOM user reference numbers (REFN), in file order. Read-only: populated from GEDCOM import and written back on export.
@@ -6430,8 +6430,8 @@ type PersonList struct {
 
 // PersonMarks The privacy marks (ADR-008) of a person named on another record, such as a group sheet partner's parent or a child's spouse.
 type PersonMarks struct {
-	// Living Whether the person counts as living under the living rule, evaluated when the request is served, as on Person.
-	Living bool `json:"living"`
+	// Living Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. Omitted on a placeholder (see Person.redacted).
+	Living *bool `json:"living,omitempty"`
 
 	// Private Whether the person's record is private, as on Person. Omitted when it is not.
 	Private *bool `json:"private,omitempty"`

@@ -181,7 +181,9 @@ round-trip but do not drive visibility yet.
 
 A **protected person** is shown as a placeholder: same ID, same family links, given name
 "Living", no surname, its sex (so charts lay out and relationship labels read "grandson"), and
-a `redacted` marker the UI uses to render it without links to edit or detail. Hidden: names and name variants, dates, places, events, attributes, notes, media,
+a `redacted` marker the UI uses to render it without links to edit or detail. It carries no
+`living`, `living_override` or `private` field: worked out from the placeholder's empty record
+they would describe it, not the person (#1495). Hidden: names and name variants, dates, places, events, attributes, notes, media,
 citations, associations, LDS ordinances, external IDs, quality scores and the evidence records
 whose subject is the person.
 

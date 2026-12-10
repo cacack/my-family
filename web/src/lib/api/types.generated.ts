@@ -243,7 +243,12 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Get ancestor pedigree for a person */
+        /**
+         * Get ancestor pedigree for a person
+         * @description A person the caller may not see is a placeholder (see Person.redacted).
+         *     A private family's parentage is left out: the child shows no parents
+         *     through it (ADR-008 §3).
+         */
         get: operations["getPedigree"];
         put?: never;
         post?: never;
@@ -2898,7 +2903,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Calculate relationship between two people */
+        /**
+         * Calculate relationship between two people
+         * @description A person on the path the caller may not see is a placeholder (see
+         *     Person.redacted). A private family's parentage is left out, so no path
+         *     runs through it (ADR-008 §3).
+         */
         get: operations["getRelationship"];
         put?: never;
         post?: never;
@@ -4818,7 +4828,7 @@ export interface components {
             living_override?: components["schemas"]["LivingOverride"];
             /** @description Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not. */
             private?: boolean;
-            /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3): only its ID, sex and the given name "Living" are real, and it has nothing more to show. Omitted otherwise. */
+            /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise. */
             redacted?: boolean;
             /**
              * Format: int64
@@ -4989,8 +4999,8 @@ export interface components {
         };
         /** @description The privacy marks (ADR-008) of a person named on another record, such as a group sheet partner's parent or a child's spouse. */
         PersonMarks: {
-            /** @description Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. */
-            living: boolean;
+            /** @description Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. Omitted on a placeholder (see Person.redacted). */
+            living?: boolean;
             /** @description Whether the person's record is private, as on Person. Omitted when it is not. */
             private?: boolean;
             /** @description Set when the person is shown as the placeholder for a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise. */
