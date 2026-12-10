@@ -289,13 +289,19 @@ not see every record it pages as follows:
   `limit` visible entries plus one more (or the log ends). The page is full, and `has_more` is
   true exactly when another visible entry follows.
 - The next page is asked for with **`after`**, the `id` of the last entry received. The service
-  resolves it to that event's log position and reads on from there. The reader names only an
-  entry it was shown; an `after` naming an event the reader may not see is refused exactly as
-  an unknown one, so the cursor confirms nothing.
-- The response carries **no `total`** for such a reader. `offset` is refused for such a reader
-  (400); the app pages by `after` for everyone.
-- A reader who sees everything (editor, owner, open mode) is served as today: store paging, an
-  exact `total`, and `offset` still accepted.
+  resolves it to that entry's place in the store's own order, its record timestamp and then its
+  log position (`ReadGlobalHistory` sorts by both), and reads the entries after that pair. A
+  position alone would not do: timestamp and position can disagree, so resuming on position
+  would skip or repeat entries. The reader names only an entry it was shown; an `after` naming
+  an event the reader may not see is refused exactly as an unknown one (same status and body),
+  so the cursor confirms nothing. An entry that became hidden between two pages is refused the
+  same way, and the app starts again from the top.
+- `after` is accepted from every reader and resolved the same way for each, so the app pages by
+  `after` for everyone. Sending both `after` and `offset` is refused (400) for every reader.
+- The response carries **no `total`** for such a reader, and `offset` is refused for such a
+  reader (400).
+- A reader who sees everything (editor, owner, open mode) also keeps the old paging: store
+  paging by `offset` and an exact `total`.
 
 The other options and the cost that ruled each out:
 
@@ -314,8 +320,13 @@ The other options and the cost that ruled each out:
 An exact visible total is not offered because it needs the whole log read and redacted on every
 request; the change log page shows no total, only "load more". A page's cost is bounded by the
 log's length in the worst case (a reader who sees almost nothing); #1521 keeps each store page's
-checks to a fixed number of queries. Until the implementation lands, a restricted reader still
-gets short pages and the store's total.
+checks to a fixed number of queries.
+
+**Status: decided, not built.** None of the above exists yet: `listHistory` has no `after`, and a
+restricted reader still gets short pages and the store's total. The implementation also changes
+the contract outside the service. `ChangeHistoryResponse` is shared with the per-record
+histories, so `listHistory` needs `total` optional or a response type of its own, and the
+history page's global view must page by `after` before `offset` is refused.
 
 **Leaks a naive decorator misses**, each of which #1412 must test:
 
@@ -546,11 +557,11 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
-| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked. A restricted reader pages by `after`, read on to full pages, with no `total` (§5). Anonymous: refused (sign-in required) (§4) |
+| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked. Planned (§5, not built): a restricted reader pages by `after`, read on to full pages, with no `total`. Anonymous: refused (sign-in required) (§4) |
 | listSnapshots | GET /snapshots | Snapshot names and positions | snapshot registry | — | Editor-written free text, not redacted. Anonymous: refused (sign-in required) |
 | getSnapshot | GET /snapshots/{id} | Snapshot | snapshot registry | — | As listSnapshots. Anonymous: refused (sign-in required) |
-| compareSnapshotToCurrent | GET /snapshots/{id}/compare-current | Change entries | EL | b | As listHistory. Anonymous: refused (sign-in required) |
-| compareSnapshots | GET /snapshots/{id1}/compare/{id2} | Change entries | EL | b | As listHistory. Anonymous: refused (sign-in required) |
+| compareSnapshotToCurrent | GET /snapshots/{id}/compare-current | Change entries | EL | b | Entries dropped and names blanked as listHistory (not paged). Anonymous: refused (sign-in required) |
+| compareSnapshots | GET /snapshots/{id1}/compare/{id2} | Change entries | EL | b | Entries dropped and names blanked as listHistory (not paged). Anonymous: refused (sign-in required) |
 
 ### Branches
 
