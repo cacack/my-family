@@ -295,6 +295,48 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /persons/{id}/relatives:
+    parameters:
+      - $ref: '#/components/parameters/personId'
+
+    post:
+      operationId: addPersonRelative
+      x-min-role: editor
+      summary: Add or link a relative for a person
+      description: |
+        Creates a new person or links an existing person as a parent, partner,
+        child, or sibling of `{id}` in one precondition-checked operation. All
+        invariants (open parent slot, active branch scope, circular ancestry,
+        child-already-linked, and DI-005 at-least-one-partner) are verified
+        before any event is written. Unspecified family relationship types
+        default to `unknown`.
+      tags: [persons]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddRelativeRequest'
+      responses:
+        '201':
+          description: Relative added and linked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AddRelativeResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   /families:
     get:
       operationId: listFamilies
@@ -9359,6 +9401,96 @@ components:
           format: int64
           description: Current version for optimistic locking
 
+    RelativeRelation:
+      type: string
+      description: Kind of relative to add or link relative to the target person
+      enum: [parent, partner, child, sibling]
+
+    AddRelativeRequest:
+      type: object
+      description: >-
+        Adds or links a relative for the target person in one transaction.
+        Supply exactly one of `person` (to create a new person) or
+        `existing_person_id` (to link an existing person). Relation-specific
+        fields: `partner` accepts `relationship_type` and `marriage_date`;
+        `child` requires `child_relationship_type` and accepts optional
+        `family_id` (or `relationship_type` when creating a new family);
+        `parent` uses the target's existing child family (or optional
+        `family_id`) when filling an open parent slot, or requires
+        `child_relationship_type` when creating a new parent family; `sibling`
+        requires `child_relationship_type`, and when the target person has no
+        existing parent family also requires `shared_parent` and
+        `target_child_relationship_type`.
+      required: [relation]
+      properties:
+        relation:
+          $ref: '#/components/schemas/RelativeRelation'
+        person:
+          $ref: '#/components/schemas/PersonCreate'
+        existing_person_id:
+          type: string
+          format: uuid
+        family_id:
+          type: string
+          format: uuid
+          description: >-
+            For `child`, an existing partner family of the target person to
+            attach the child to (omit to create a new single-partner family).
+            For `parent` or `sibling`, an optional explicit child family of the
+            target person.
+        relationship_type:
+          allOf:
+            - $ref: '#/components/schemas/RelationType'
+          description: >-
+            Relationship type for a newly created family (`partner`, or a newly
+            created parent, child, or sibling family). Defaults to `unknown`
+            when omitted; ignored when linking into an existing family.
+        marriage_date:
+          allOf:
+            - $ref: '#/components/schemas/DateInput'
+          description: >-
+            Marriage date for the newly created partner family. Valid only when
+            `relation` is `partner`; rejected with 400 for `parent`, `child`,
+            and `sibling`.
+        child_relationship_type:
+          allOf:
+            - $ref: '#/components/schemas/ChildRelationType'
+          description: >-
+            Pedigree relationship for the newly created child link. Required
+            when `relation` is `child` or `sibling`, and when `relation` is
+            `parent` if the target person does not yet have a parent family.
+            Not used for `partner` or when `parent` fills an open partner slot
+            on an existing parent family.
+        target_child_relationship_type:
+          allOf:
+            - $ref: '#/components/schemas/ChildRelationType'
+          description: >-
+            Pedigree relationship linking the target person to a newly created
+            shared-parent family. Required when `relation` is `sibling` and the
+            target person has no existing parent family (alongside
+            `shared_parent`).
+        shared_parent:
+          allOf:
+            - $ref: '#/components/schemas/PersonCreate'
+          description: >-
+            New parent created as the required partner (DI-005) of a shared
+            parent family when `relation` is `sibling` and the target person
+            has no existing parent family. Requires
+            `target_child_relationship_type`.
+
+    AddRelativeResponse:
+      type: object
+      required: [person, family_id]
+      properties:
+        person:
+          $ref: '#/components/schemas/Person'
+        family_id:
+          type: string
+          format: uuid
+        shared_parent_id:
+          type: string
+          format: uuid
+
     PersonDetail:
       allOf:
         - $ref: '#/components/schemas/Person'
@@ -10211,7 +10343,7 @@ components:
 
     SpouseInfo:
       type: object
-      description: Spouse information in the descendancy tree
+      description: Spouse information in the descendancy or unified family tree
       required: [id, family_id, name]
       properties:
         id:
@@ -10223,6 +10355,24 @@ components:
           description: The family this spouse shares with the person; children of that family carry the same family_id.
         name:
           type: string
+        given_name:
+          type: string
+          description: Structured given name when populated on unified tree responses for a visible spouse.
+        surname:
+          type: string
+          description: Structured surname when populated on unified tree responses for a visible spouse.
+        gender:
+          $ref: '#/components/schemas/Gender'
+        child_family_id:
+          type: string
+          format: uuid
+          description: The spouse's parent family ID when populated on unified tree responses for a visible spouse.
+        has_father:
+          type: boolean
+          description: Whether the spouse's father/first parent pedigree slot is occupied (unified tree responses, visible spouses only).
+        has_mother:
+          type: boolean
+          description: Whether the spouse's mother/second parent pedigree slot is occupied (unified tree responses, visible spouses only).
         marriage_date:
           $ref: '#/components/schemas/GenDate'
         living:

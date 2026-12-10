@@ -20,12 +20,13 @@ const familyStreamType = "family"
 
 // Family-related errors.
 var (
-	ErrFamilyNotFound     = errors.New("family not found")
-	ErrChildAlreadyLinked = errors.New("child already linked to a family")
-	ErrChildNotInFamily   = errors.New("child not in this family")
-	ErrCircularAncestry   = errors.New("circular ancestry detected")
-	ErrInvalidFamilyInput = errors.New("invalid family input")
-	ErrFamilyHasChildren  = errors.New("family has children and cannot be deleted")
+	ErrFamilyNotFound          = errors.New("family not found")
+	ErrChildAlreadyLinked      = errors.New("child already linked to a family")
+	ErrChildNotInFamily        = errors.New("child not in this family")
+	ErrCircularAncestry        = errors.New("circular ancestry detected")
+	ErrAncestryProjectionStale = errors.New("ancestry projection is out of sync with event log; run rebuild before modifying ancestry")
+	ErrInvalidFamilyInput      = errors.New("invalid family input")
+	ErrFamilyHasChildren       = errors.New("family has children and cannot be deleted")
 )
 
 // CreateFamilyInput contains the data for creating a family.
@@ -147,8 +148,23 @@ type UpdateFamilyResult struct {
 	Version int64
 }
 
+func (h *Handler) beginPartnerUpdateWrite(ctx context.Context, input UpdateFamilyInput) (func(), error) {
+	_, setP1 := input.Partner1ID.Value()
+	_, setP2 := input.Partner2ID.Value()
+	if !setP1 && !setP2 {
+		return func() {}, nil
+	}
+	return h.beginBranchAncestryWrite(ctx)
+}
+
 // UpdateFamily updates an existing family.
 func (h *Handler) UpdateFamily(ctx context.Context, input UpdateFamilyInput) (*UpdateFamilyResult, error) {
+	unlock, err := h.beginPartnerUpdateWrite(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
 	// Check family exists
 	family, err := h.readStore.GetFamily(ctx, h.branchID, input.ID)
 	if err != nil {
@@ -366,6 +382,12 @@ type LinkChildResult struct {
 
 // LinkChild adds a child to a family with circular ancestry detection.
 func (h *Handler) LinkChild(ctx context.Context, input LinkChildInput) (*LinkChildResult, error) {
+	unlock, err := h.beginBranchAncestryWrite(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
 	// Verify family exists
 	family, err := h.readStore.GetFamily(ctx, h.branchID, input.FamilyID)
 	if err != nil {

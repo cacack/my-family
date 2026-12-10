@@ -88,9 +88,12 @@ func TestTreeService_GetTree(t *testing.T) {
 	linkChild(gpFam, &gf, &gm, father)
 	parentFam := saveFamily(&father, &mother, "1970")
 
-	// Focus person + spouse + 2 children
+	// Focus person + spouse (with one parent linked) + 2 children
 	focus := savePerson("David", "Hooey", domain.GenderMale, "12 DEC 1974", "")
 	spouse := savePerson("Stacie", "Brownlee", domain.GenderFemale, "14 MAR 1979", "")
+	spouseFather := savePerson("Ronald", "Brownlee", domain.GenderMale, "1950", "")
+	spouseParentFam := saveFamily(&spouseFather, nil, "")
+	linkChild(spouseParentFam, &spouseFather, nil, spouse)
 	linkChild(parentFam, &father, &mother, focus)
 	focusFam := saveFamily(&focus, &spouse, "2000")
 	child1 := savePerson("Carter", "Hooey", domain.GenderMale, "18 JUN 2003", "")
@@ -143,6 +146,13 @@ func TestTreeService_GetTree(t *testing.T) {
 		// Focus person's spouse & children (sorted by birth date: Carter 2003 before Teagan 2007)
 		require.Len(t, res.Root.Spouses, 1)
 		assert.Equal(t, spouse, res.Root.Spouses[0].ID)
+		assert.Equal(t, "Stacie", res.Root.Spouses[0].GivenName)
+		assert.Equal(t, "Brownlee", res.Root.Spouses[0].Surname)
+		assert.Equal(t, "female", res.Root.Spouses[0].Gender)
+		require.NotNil(t, res.Root.Spouses[0].ChildFamilyID)
+		assert.Equal(t, spouseParentFam, *res.Root.Spouses[0].ChildFamilyID)
+		assert.True(t, res.Root.Spouses[0].HasFather)
+		assert.False(t, res.Root.Spouses[0].HasMother)
 		require.Len(t, res.Root.Children, 2)
 		assert.Equal(t, child1, res.Root.Children[0].ID)
 		assert.Equal(t, child2, res.Root.Children[1].ID)

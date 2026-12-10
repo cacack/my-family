@@ -41,136 +41,112 @@ func customErrorHandler(err error, c echo.Context) {
 		return
 	}
 
-	var apiErr APIError
-	code := http.StatusInternalServerError
-
-	switch {
-	case errors.Is(err, command.ErrPersonNotFound):
-		code = http.StatusNotFound
-		apiErr = APIError{
-			Code:    CodeNotFound,
-			Message: "Person not found",
-		}
-	case errors.Is(err, command.ErrNameNotFound):
-		// Also covers a name id that belongs to another person.
-		code = http.StatusNotFound
-		apiErr = APIError{
-			Code:    CodeNotFound,
-			Message: "Name not found",
-		}
-	case errors.Is(err, query.ErrNotFound):
-		code = http.StatusNotFound
-		apiErr = APIError{
-			Code:    CodeNotFound,
-			Message: "Resource not found",
-		}
-	case errors.Is(err, repository.ErrConcurrencyConflict):
-		code = http.StatusConflict
-		apiErr = APIError{
-			Code:    CodeVersionConflict,
-			Message: "Resource was modified by another request. Please reload and try again.",
-		}
-	case errors.Is(err, command.ErrPersonHasFamilies):
-		code = http.StatusConflict
-		apiErr = APIError{
-			Code:    CodeConflict,
-			Message: "Person is linked to families and cannot be deleted",
-		}
-	case errors.Is(err, command.ErrAssociationHasCitations):
-		code = http.StatusConflict
-		apiErr = APIError{
-			Code:    CodeConflict,
-			Message: "Person is named in an association that has citations and cannot be deleted",
-		}
-	case errors.Is(err, command.ErrFamilyNotFound):
-		code = http.StatusNotFound
-		apiErr = APIError{
-			Code:    CodeNotFound,
-			Message: "Family not found",
-		}
-	case errors.Is(err, command.ErrFamilyHasChildren):
-		code = http.StatusConflict
-		apiErr = APIError{
-			Code:    CodeConflict,
-			Message: "Family has children and cannot be deleted",
-		}
-	case errors.Is(err, command.ErrChildAlreadyLinked):
-		code = http.StatusConflict
-		apiErr = APIError{
-			Code:    CodeConflict,
-			Message: "Child is already linked to a family",
-		}
-	case errors.Is(err, command.ErrChildNotInFamily):
-		code = http.StatusBadRequest
-		apiErr = APIError{
-			Code:    CodeBadRequest,
-			Message: "Child is not in this family",
-		}
-	case errors.Is(err, command.ErrCircularAncestry):
-		code = http.StatusConflict
-		apiErr = APIError{
-			Code:    CodeConflict,
-			Message: "Circular ancestry detected - this would create an impossible family tree",
-		}
-	case errors.Is(err, command.ErrSourceNotFound):
-		code = http.StatusNotFound
-		apiErr = APIError{
-			Code:    CodeNotFound,
-			Message: "Source not found",
-		}
-	case errors.Is(err, command.ErrSourceHasCitations):
-		code = http.StatusConflict
-		apiErr = APIError{
-			Code:    CodeConflict,
-			Message: "Source has citations and cannot be deleted",
-		}
-	case errors.Is(err, command.ErrCitationNotFound):
-		code = http.StatusNotFound
-		apiErr = APIError{
-			Code:    CodeNotFound,
-			Message: "Citation not found",
-		}
-	case errors.Is(err, command.ErrInvalidFamilyInput):
-		code = http.StatusBadRequest
-		apiErr = APIError{
-			Code:    CodeValidation,
-			Message: err.Error(),
-		}
-	case errors.Is(err, command.ErrInvalidInput):
-		code = http.StatusBadRequest
-		apiErr = APIError{
-			Code:    CodeValidation,
-			Message: err.Error(),
-			Details: invalidInputDetails(err),
-		}
-	default:
-		// Check if it's an Echo HTTP error
+	code, apiErr, ok := mapKnownAPIError(err)
+	if !ok {
 		var he *echo.HTTPError
 		if errors.As(err, &he) {
 			code = he.Code
-			if msg, ok := he.Message.(string); ok {
-				apiErr = APIError{
-					Code:    httpStatusToCode(code),
-					Message: msg,
-				}
-			} else {
-				apiErr = APIError{
-					Code:    httpStatusToCode(code),
-					Message: http.StatusText(code),
-				}
+			msg, isStr := he.Message.(string)
+			if !isStr {
+				msg = http.StatusText(code)
+			}
+			apiErr = APIError{
+				Code:    httpStatusToCode(code),
+				Message: msg,
 			}
 		} else {
-			// Unknown error - return generic internal error
+			code = http.StatusInternalServerError
 			apiErr = APIError{
 				Code:    CodeInternalError,
 				Message: "An unexpected error occurred",
 			}
-			// Log the actual error for debugging
 			c.Logger().Error(err)
 		}
 	}
 
 	_ = c.JSON(code, apiErr)
+}
+
+func mapKnownAPIError(err error) (int, APIError, bool) {
+	if msg, ok := notFoundErrorMessage(err); ok {
+		return http.StatusNotFound, APIError{Code: CodeNotFound, Message: msg}, true
+	}
+	if code, apiErr, ok := conflictAPIError(err); ok {
+		return code, apiErr, true
+	}
+	switch {
+	case errors.Is(err, command.ErrChildNotInFamily):
+		return http.StatusBadRequest, APIError{
+			Code:    CodeBadRequest,
+			Message: "Child is not in this family",
+		}, true
+	case errors.Is(err, command.ErrInvalidFamilyInput):
+		return http.StatusBadRequest, APIError{
+			Code:    CodeValidation,
+			Message: err.Error(),
+		}, true
+	case errors.Is(err, command.ErrInvalidInput):
+		return http.StatusBadRequest, APIError{
+			Code:    CodeValidation,
+			Message: err.Error(),
+			Details: invalidInputDetails(err),
+		}, true
+	default:
+		return 0, APIError{}, false
+	}
+}
+
+func notFoundErrorMessage(err error) (string, bool) {
+	switch {
+	case errors.Is(err, command.ErrPersonNotFound):
+		return "Person not found", true
+	case errors.Is(err, command.ErrNameNotFound):
+		// Also covers a name id that belongs to another person.
+		return "Name not found", true
+	case errors.Is(err, query.ErrNotFound):
+		return "Resource not found", true
+	case errors.Is(err, command.ErrFamilyNotFound):
+		return "Family not found", true
+	case errors.Is(err, command.ErrSourceNotFound):
+		return "Source not found", true
+	case errors.Is(err, command.ErrCitationNotFound):
+		return "Citation not found", true
+	default:
+		return "", false
+	}
+}
+
+func conflictAPIError(err error) (int, APIError, bool) {
+	if errors.Is(err, repository.ErrConcurrencyConflict) {
+		return http.StatusConflict, APIError{
+			Code:    CodeVersionConflict,
+			Message: "Resource was modified by another request. Please reload and try again.",
+		}, true
+	}
+	var msg string
+	switch {
+	case errors.Is(err, command.ErrPersonHasFamilies):
+		msg = "Person is linked to families and cannot be deleted"
+	case errors.Is(err, command.ErrAssociationHasCitations):
+		msg = "Person is named in an association that has citations and cannot be deleted"
+	case errors.Is(err, command.ErrFamilyHasChildren):
+		msg = "Family has children and cannot be deleted"
+	case errors.Is(err, command.ErrChildAlreadyLinked):
+		msg = "Child is already linked to a family"
+	case errors.Is(err, command.ErrParentSlotsFull):
+		msg = "Both parent slots are already filled for this family"
+	case errors.Is(err, command.ErrTargetHasParentFamily):
+		msg = "Target person already has a parent family; omit shared_parent"
+	case errors.Is(err, command.ErrCircularAncestry):
+		msg = "Circular ancestry detected - this would create an impossible family tree"
+	case errors.Is(err, command.ErrAncestryProjectionStale):
+		msg = "Ancestry projection is out of sync with the event log; run rebuild before modifying ancestry"
+	case errors.Is(err, command.ErrSourceHasCitations):
+		msg = "Source has citations and cannot be deleted"
+	default:
+		return 0, APIError{}, false
+	}
+	return http.StatusConflict, APIError{Code: CodeConflict, Message: msg}, true
 }
 
 // invalidInputDetails names the field of a rejected date (invalidDateDetails)
