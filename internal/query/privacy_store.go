@@ -44,6 +44,9 @@ import (
 //     private source or of a fact whose owner is hidden, and a shared note
 //     every record pointing to which is hidden (ADR-008 §3); a source's
 //     citation count counts only the citations shown.
+//   - Social Security numbers in a shown citation's text (page, volume,
+//     quoted text, analysis and template fields) are masked to ***-**-NNNN
+//     (repository.Privacy.MaskSSNs, #1827).
 //   - An association, LDS ordinance, evidence record, research log, proof
 //     summary, duplicate dismissal, life event or attribute is hidden when
 //     a person or family it belongs to is.
@@ -993,12 +996,32 @@ func citationOwners(c *repository.CitationReadModel) []owner {
 }
 
 // citationsShown drops the private citations, and those of a source or a
-// fact owner the principal on ctx may not see.
+// fact owner the principal on ctx may not see, and masks Social Security
+// numbers in the text of the rest for a principal below editor.
 func (s *PrivacyStore) citationsShown(ctx context.Context, branchID domain.BranchID, citations []repository.CitationReadModel, err error) ([]repository.CitationReadModel, error) {
-	if v := s.privacy(ctx); err == nil && !v.SeesAll() {
+	v := s.privacy(ctx)
+	if err == nil && !v.SeesAll() {
 		citations = withoutPrivate(v, citations, citationRestriction)
 	}
-	return rowsShown(ctx, s, branchID, citations, err, citationOwners)
+	citations, err = rowsShown(ctx, s, branchID, citations, err, citationOwners)
+	if err != nil || !v.MaskSSNs {
+		return citations, err
+	}
+	masked := make([]repository.CitationReadModel, len(citations))
+	for i, c := range citations {
+		masked[i] = maskCitationSSNs(c)
+	}
+	return masked, nil
+}
+
+// maskCitationSSNs returns c with the Social Security numbers in its text
+// masked (domain.MaskSocialSecurityNumbers). The template fields are JSON,
+// which a mask cannot break: it only replaces digits with asterisks.
+func maskCitationSSNs(c repository.CitationReadModel) repository.CitationReadModel {
+	for _, text := range []*string{&c.Page, &c.Volume, &c.QuotedText, &c.Analysis, &c.FieldsJSON} {
+		*text = domain.MaskSocialSecurityNumbers(*text)
+	}
+	return c
 }
 
 func (s *PrivacyStore) GetCitation(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.CitationReadModel, error) {

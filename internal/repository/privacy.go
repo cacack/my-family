@@ -67,13 +67,19 @@ type Privacy struct {
 	// change entries and merge records), which is account data (ADR-008 §4).
 	// Only the event-output redactor (query) applies it.
 	HideAttribution bool
+	// MaskSSNs masks Social Security numbers in citation text to
+	// ***-**-NNNN (domain.MaskSocialSecurityNumbers, #1827). The stored text
+	// is unchanged; only query.PrivacyStore and the event-output redactor
+	// apply it.
+	MaskSSNs bool
 }
 
 // PrivacyFor returns what principal p may not see at now under settings
 // (ADR-008 §4): editors and owners see everything; viewers see living people
 // unless the owner turned that off, and no private records; anonymous
 // visitors, and a principal with no role, see neither, nor submitters, nor
-// who made each change.
+// who made each change. Everyone below editor sees Social Security numbers in
+// citation text masked.
 func PrivacyFor(p Principal, settings TreeSettings, now time.Time) Privacy {
 	role := p.Role
 	if p.Anonymous || !role.Valid() {
@@ -85,9 +91,9 @@ func PrivacyFor(p Principal, settings TreeSettings, now time.Time) Privacy {
 	case role.Includes(RoleEditor):
 		return Privacy{}
 	case role == RoleViewer && settings.ViewersSeeLiving:
-		return Privacy{HidePrivate: true}
+		return Privacy{HidePrivate: true, MaskSSNs: true}
 	default:
-		return Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: settings.LivingCutoff(now), HideSubmitters: anonymous, HideAttribution: anonymous}
+		return Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: settings.LivingCutoff(now), HideSubmitters: anonymous, HideAttribution: anonymous, MaskSSNs: true}
 	}
 }
 
@@ -99,7 +105,7 @@ func PrivacyFrom(ctx context.Context, now time.Time) Privacy {
 
 // SeesAll reports whether nothing is hidden.
 func (v Privacy) SeesAll() bool {
-	return !v.HidePrivate && !v.HideLiving && !v.HideSubmitters && !v.HideAttribution
+	return !v.HidePrivate && !v.HideLiving && !v.HideSubmitters && !v.HideAttribution && !v.MaskSSNs
 }
 
 // Hides reports whether a record with restriction r is hidden.

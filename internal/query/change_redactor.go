@@ -23,7 +23,10 @@ import (
 //     and what is about a record that no longer resolves (ADR-008 §3);
 //   - names a person who does not resolve as the placeholder, as the read
 //     model names a protected one (see historyDescription.placeholderUnresolved);
-//   - removes who made each change for an anonymous principal (ADR-008 §4).
+//   - removes who made each change for an anonymous principal (ADR-008 §4);
+//   - masks Social Security numbers in a citation's changed values and merge
+//     conflict values for a principal below editor (#1827), as the read
+//     model does.
 //
 // It applies the policy through the privacy decorator, so the two choke points
 // share one rule. A service that reads through the decorator redacts; one
@@ -283,6 +286,9 @@ func (r changeRedactor) entries(ctx context.Context, scopes []domain.BranchID, e
 				entry.Changes[mergedPersonField] = FieldChange{NewValue: repository.PlaceholderGivenName}
 			}
 		}
+		if v.MaskSSNs && entry.EntityType == entityTypeCitation {
+			entry.Changes = maskChangeSSNs(entry.Changes)
+		}
 		out = append(out, entry)
 	}
 	return out, nil
@@ -315,24 +321,93 @@ func (r changeRedactor) entityHistory(ctx context.Context, scopes []domain.Branc
 	return r.history(ctx, scopes, result)
 }
 
-// conflicts drops the merge conflicts about records the principal may not see.
+// conflicts drops the merge conflicts about records the principal may not
+// see, and masks Social Security numbers in a citation's conflict values.
 func (r changeRedactor) conflicts(ctx context.Context, scopes []domain.BranchID, conflicts []MergeConflict) ([]MergeConflict, error) {
 	v, active := r.privacy(ctx)
-	if !active || !hidesRecords(v) {
+	if !active {
 		return conflicts, nil
 	}
 	check := r.check(v, scopes)
 	out := make([]MergeConflict, 0, len(conflicts))
 	for _, c := range conflicts {
-		shown, err := check.shown(ctx, c.EntityType, c.StreamID)
-		if err != nil {
-			return nil, err
+		if hidesRecords(v) {
+			shown, err := check.shown(ctx, c.EntityType, c.StreamID)
+			if err != nil {
+				return nil, err
+			}
+			if !shown {
+				continue
+			}
 		}
-		if shown {
-			out = append(out, c)
+		if v.MaskSSNs && c.EntityType == entityTypeCitation {
+			c.FieldValues = maskConflictSSNs(c.FieldValues)
 		}
+		out = append(out, c)
 	}
 	return out, nil
+}
+
+// maskChangeSSNs returns changes with the Social Security numbers in their
+// values masked (domain.MaskSocialSecurityNumbers).
+func maskChangeSSNs(changes map[string]FieldChange) map[string]FieldChange {
+	if changes == nil {
+		return nil
+	}
+	out := make(map[string]FieldChange, len(changes))
+	for field, change := range changes {
+		out[field] = FieldChange{OldValue: maskValueSSNs(change.OldValue), NewValue: maskValueSSNs(change.NewValue)}
+	}
+	return out
+}
+
+// maskValueSSNs masks the strings in a decoded change value: a string, or
+// the strings nested in a map or list (a citation's template fields).
+func maskValueSSNs(value any) any {
+	switch v := value.(type) {
+	case string:
+		return domain.MaskSocialSecurityNumbers(v)
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[k] = maskValueSSNs(item)
+		}
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(v))
+		for k, item := range v {
+			out[k] = domain.MaskSocialSecurityNumbers(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = maskValueSSNs(item)
+		}
+		return out
+	}
+	return value
+}
+
+// maskConflictSSNs returns fields with the Social Security numbers in their
+// values masked (domain.MaskSocialSecurityNumbers).
+func maskConflictSSNs(fields []MergeConflictField) []MergeConflictField {
+	if fields == nil {
+		return nil
+	}
+	mask := func(s *string) *string {
+		if s == nil {
+			return nil
+		}
+		masked := domain.MaskSocialSecurityNumbers(*s)
+		return &masked
+	}
+	out := make([]MergeConflictField, len(fields))
+	for i, f := range fields {
+		f.BaseValue, f.BranchValue, f.MainValue = mask(f.BaseValue), mask(f.BranchValue), mask(f.MainValue)
+		out[i] = f
+	}
+	return out
 }
 
 // mergeRecord drops the decisions, exclusions and skipped streams about

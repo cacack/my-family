@@ -1,0 +1,32 @@
+package domain
+
+import "testing"
+
+func TestMaskSocialSecurityNumbers(t *testing.T) {
+	tests := []struct {
+		name, in, want string
+	}{
+		{"SSDI page", "Number: 123-45-6789; Issue State: Ohio; Issue Date: Before 1951",
+			"Number: ***-**-6789; Issue State: Ohio; Issue Date: Before 1951"},
+		{"alone", "123-45-6789", "***-**-6789"},
+		{"two numbers", "123-45-6789 and (987-65-4321).", "***-**-6789 and (***-**-4321)."},
+		{"empty", "", ""},
+		{"no number", "Page 12, line 4", "Page 12, line 4"},
+		// Counter-examples: other identifiers that resemble the pattern.
+		{"phone number", "Tel. 555-123-4567", "Tel. 555-123-4567"},
+		{"phone with area code", "1-555-12-4567", "1-555-12-4567"},
+		{"longer certificate number", "Cert. 1123-45-67890", "Cert. 1123-45-67890"},
+		{"certificate with suffix", "No. 123-45-6789-A", "No. 123-45-6789-A"},
+		{"certificate with letter prefix", "B123-45-6789", "B123-45-6789"},
+		{"unhyphenated", "SSN 123456789", "SSN 123456789"},
+		{"spaced", "123 45 6789", "123 45 6789"},
+		{"date", "1920-01-15", "1920-01-15"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := MaskSocialSecurityNumbers(tt.in); got != tt.want {
+				t.Errorf("MaskSocialSecurityNumbers(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}

@@ -315,3 +315,61 @@ func TestSkippedTypes(t *testing.T) {
 		t.Errorf("skippedTypes = %v, want %v", got, want)
 	}
 }
+
+// A citation's changed values and merge conflict values carry Social Security
+// numbers masked for a principal below editor, and in full for an editor
+// (#1827). Other records' values are left as written.
+func TestChangeRedactor_MasksCitationSSNs(t *testing.T) {
+	tr := newRedactorTree(t)
+	const page, masked = "Number: 123-45-6789; Issue State: Ohio", "Number: ***-**-6789; Issue State: Ohio"
+	citation := tr.records[entityTypeCitation]
+	entries := []ChangeEntry{
+		{EntityType: entityTypeCitation, EntityID: citation, Changes: map[string]FieldChange{
+			"page":   {OldValue: "123-45-0000", NewValue: page},
+			"fields": {NewValue: map[string]any{"number": "123-45-6789", "list": []any{"987-65-4321"}, "count": 3.0}},
+			"quoted": {NewValue: map[string]string{"text": "123-45-6789"}},
+		}},
+		{EntityType: entityTypeAttribute, EntityID: tr.records[entityTypeAttribute], Changes: map[string]FieldChange{"value": {NewValue: page}}},
+	}
+	value := page
+	conflicts := []MergeConflict{
+		{StreamID: citation, EntityType: entityTypeCitation, FieldValues: []MergeConflictField{{Field: "page", BranchValue: &value}}},
+		{StreamID: tr.records[entityTypeAttribute], EntityType: entityTypeAttribute, FieldValues: []MergeConflictField{{Field: "value", MainValue: &value}}},
+	}
+	editor := repository.ContextWithPrincipal(context.Background(), repository.Principal{Role: repository.RoleEditor})
+	viewer := repository.ContextWithPrincipal(context.Background(), repository.Principal{Role: repository.RoleViewer})
+
+	for name, ctx := range map[string]context.Context{"viewer": viewer, "visitor": strictViewerCtx(true), "editor": editor} {
+		wantPage, wantField, wantList, wantQuoted := masked, "***-**-6789", "***-**-4321", "***-**-6789"
+		if name == "editor" {
+			wantPage, wantField, wantList, wantQuoted = page, "123-45-6789", "987-65-4321", "123-45-6789"
+		}
+		got, err := tr.redactor.entries(ctx, mainScope, entries)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("%s: entries = %+v, %v", name, got, err)
+		}
+		changes := got[0].Changes
+		fields := changes["fields"].NewValue.(map[string]any)
+		if changes["page"].NewValue != wantPage || fields["number"] != wantField || fields["list"].([]any)[0] != wantList ||
+			fields["count"] != 3.0 || changes["quoted"].NewValue.(map[string]string)["text"] != wantQuoted {
+			t.Errorf("%s: citation changes = %+v", name, changes)
+		}
+		if name != "editor" && changes["page"].OldValue != "***-**-0000" {
+			t.Errorf("%s: old page = %v, want it masked", name, changes["page"].OldValue)
+		}
+		if got[1].Changes["value"].NewValue != page {
+			t.Errorf("%s: an attribute's value = %v, want it as written", name, got[1].Changes["value"].NewValue)
+		}
+
+		shown, err := tr.redactor.conflicts(ctx, mainScope, conflicts)
+		if err != nil || len(shown) != 2 {
+			t.Fatalf("%s: conflicts = %+v, %v", name, shown, err)
+		}
+		if *shown[0].FieldValues[0].BranchValue != wantPage || shown[0].FieldValues[0].MainValue != nil || *shown[1].FieldValues[0].MainValue != page {
+			t.Errorf("%s: conflict values = %+v / %+v", name, shown[0].FieldValues, shown[1].FieldValues)
+		}
+	}
+	if entries[0].Changes["page"].NewValue != page || value != page {
+		t.Error("masking changed the caller's entries")
+	}
+}

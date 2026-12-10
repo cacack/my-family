@@ -238,6 +238,18 @@ Two kinds of record outside the person rules:
   counts; a closed branch's research logs reach them once copied to the mainline. The app offers them no branch to switch to and no link that
   leads only to a sign-in wall. Viewers and up may scope reads to a branch.
 
+- **Social Security numbers in citation text** (#1827). A citation quoting an index such as the
+  Social Security Death Index can hold the number in its page, volume, quoted text, analysis or
+  template fields. Principals below editor see each number written `NNN-NN-NNNN` masked to
+  `***-**-NNNN`, keeping the last four digits; editors and owners see it in full, the same line
+  as other researcher-only detail. The citation stays visible, so the evidence keeps its source
+  and place; only the number is masked. A match that touches a letter, digit or hyphen is part of
+  another identifier (a phone number, a longer certificate number) and is left as written. The
+  mask is applied on the way out by both choke points (§5): the decorator masks every citation it
+  returns, which covers the JSON, CSV and GEDCOM exporters when they run for a reader, and the
+  event-output redactor masks a citation's changed values and merge conflict values. The event
+  log and the read model keep the text as recorded, so an owner's export round-trips it.
+
 Open mode (`AUTH_MODE=open`, ADR-007) maps to owner. A context carrying no principal is treated
 as anonymous, so a missing principal fails safe.
 
@@ -409,7 +421,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listPersons | GET /persons | Person list (also the home page's recent people) | RM | a | Protected excluded in the query; total is the filtered count |
 | getPerson | GET /persons/{id} | Person detail | RM | a | Protected → placeholder; private → 404 |
 | getPersonNames | GET /persons/{id}/names | Name variants | RM | a | Protected → empty |
-| getCitationsForPerson | GET /persons/{id}/citations | Citations | RM | a | Protected → empty; private citations dropped |
+| getCitationsForPerson | GET /persons/{id}/citations | Citations | RM | a | Protected → empty; private citations dropped; Social Security numbers masked below editor (§4) |
 | listPersonMedia | GET /persons/{id}/media | Media metadata | RM | a | Protected → empty; private media dropped |
 | listAssociationsForPerson | GET /persons/{id}/associations | Associations | RM | a | Protected → empty; drop when the other end is protected |
 | listLDSOrdinancesForPerson | GET /persons/{id}/lds-ordinances | LDS ordinances | RM | a | Protected → empty |
@@ -472,8 +484,8 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | searchSources | GET /sources/search | Sources | RM | a | Private never match |
 | getSource | GET /sources/{id} | Source detail | RM | a | Private → 404 |
 | listSourceMedia | GET /sources/{id}/media | Media metadata | RM | a | Private → 404; private media dropped |
-| getCitationsForSource | GET /sources/{id}/citations | Citations | RM | a | Drop private citations and those on a protected person's facts |
-| getCitation | GET /citations/{id} | Citation | RM | a | 404 when private or attached to a protected person |
+| getCitationsForSource | GET /sources/{id}/citations | Citations | RM | a | Drop private citations and those on a protected person's facts; Social Security numbers masked below editor (§4) |
+| getCitation | GET /citations/{id} | Citation | RM | a | 404 when private or attached to a protected person; Social Security numbers masked below editor (§4) |
 | formatCitation | GET /citations/{id}/format | Formatted citation text | RM | a | As getCitation |
 | getSourceHistory | GET /sources/{id}/history | Change entries | EL | b | Private → empty. Anonymous: refused (sign-in required) |
 | getSourceRestorePoints | GET /sources/{id}/restore-points | Restore points | EL (+RM existence) | b | Private → empty. Anonymous: refused (sign-in required) |
@@ -558,7 +570,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
-| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked. Planned (§5, not built): a restricted reader pages by `after`, read on to full pages, with no `total`. Anonymous: refused (sign-in required) (§4) |
+| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked; Social Security numbers in citation values masked below editor (§4). Planned (§5, not built): a restricted reader pages by `after`, read on to full pages, with no `total`. Anonymous: refused (sign-in required) (§4) |
 | listSnapshots | GET /snapshots | Snapshot names and positions | snapshot registry | — | Editor-written free text, not redacted. Anonymous: refused (sign-in required) |
 | getSnapshot | GET /snapshots/{id} | Snapshot | snapshot registry | — | As listSnapshots. Anonymous: refused (sign-in required) |
 | compareSnapshotToCurrent | GET /snapshots/{id}/compare-current | Change entries | EL | b | Entries dropped and names blanked as listHistory (not paged). Anonymous: refused (sign-in required) |

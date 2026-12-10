@@ -25,15 +25,15 @@ func TestPrivacyFor(t *testing.T) {
 	}{
 		{"owner", Principal{Role: RoleOwner}, hideLiving, Privacy{}},
 		{"editor", Principal{Role: RoleEditor}, hideLiving, Privacy{}},
-		{"viewer who sees living", Principal{Role: RoleViewer}, seeLiving, Privacy{HidePrivate: true}},
+		{"viewer who sees living", Principal{Role: RoleViewer}, seeLiving, Privacy{HidePrivate: true, MaskSSNs: true}},
 		{"viewer who does not", Principal{Role: RoleViewer}, hideLiving,
-			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1936, time.November, 19, 0, 0, 0, 0, time.UTC)}},
+			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1936, time.November, 19, 0, 0, 0, 0, time.UTC), MaskSSNs: true}},
 		{"anonymous visitor", Principal{Role: RoleViewer, Anonymous: true}, seeLiving,
-			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true}},
+			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true, MaskSSNs: true}},
 		{"anonymous owner role", Principal{Role: RoleOwner, Anonymous: true}, seeLiving,
-			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true}},
+			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true, MaskSSNs: true}},
 		{"no role", Principal{}, seeLiving,
-			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true}},
+			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true, MaskSSNs: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

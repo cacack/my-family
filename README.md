@@ -270,6 +270,13 @@ change. Exports leave out what the exporter may not see, and a family keeps its 
 member the exporter may not see is written as a **Living** placeholder
 ([ADR-008](./docs/adr/008-privacy-model.md)).
 
+Citation text can quote a Social Security number, as a Social Security Death Index entry's page
+does. Viewers and visitors see each number written `NNN-NN-NNNN` masked to `***-**-NNNN` (the last
+four digits kept) wherever citation text appears: citation lists, the citation and formatted
+citation, the source page, the change log and any export made for them. Editors and owners see
+the number in full, and the stored text, the GEDCOM export included, is unchanged. Other forms
+(a phone number, a longer certificate number) are left as written.
+
 The app marks a living or private person with a **Living** or **Private** badge on their page and
 person cards, in search results and the header search's results, in the person picker's results and chosen person, on the pedigree and descendancy charts,
 in the Ahnentafel report, on the relationship calculator's path, on family cards and pages, on
