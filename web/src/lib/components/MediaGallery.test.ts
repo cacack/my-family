@@ -639,6 +639,63 @@ describe('MediaGallery', () => {
 		});
 	});
 
+	// GEDCOM import fills these fields from the file, HTML notes included, so
+	// markup in them is data: it shows as text and never becomes elements (#1904).
+	describe('markup in titles, descriptions and paths (#1904)', () => {
+		const title = '<b>Grandma</b> <img src="x" onerror="alert(1)">';
+		const description = '<p>On the <script>alert(2)</script>porch</p>';
+
+		function expectNoInjectedMarkup() {
+			expect(document.body.querySelector('b, script, p > p, img[onerror]')).toBeNull();
+		}
+
+		it('shows an uploaded item title and description as text', async () => {
+			list([media({ title, description, mime_type: 'application/octet-stream', filename: '<i>scan</i>.bin', has_thumbnail: false })]);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			const card = await screen.findByRole('button', { name: `View ${title}` });
+			expect(within(card).getByText(title)).toBeDefined();
+			expect(screen.getByRole('button', { name: `Delete ${title}` })).toBeDefined();
+			await fireEvent.click(card);
+
+			const dialog = await screen.findByRole('dialog');
+			expect(within(dialog).getByRole('heading', { name: title })).toBeDefined();
+			expect(within(dialog).getByText(description).textContent).toBe(description);
+			expect(within(dialog).getAllByText('<i>scan</i>.bin')).toHaveLength(2);
+			expect(document.body.querySelector('i')).toBeNull();
+			expectNoInjectedMarkup();
+		});
+
+		it('labels an untitled reference by its path, as text', async () => {
+			const path = 'photos/<img src="x" onerror="alert(3)">.jpg';
+			list([media({ ...reference, title: '', description, files: [{ path, format: 'image/jpeg' }] })]);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			const label = '<img src="x" onerror="alert(3)">.jpg';
+			const card = await screen.findByRole('button', { name: `View ${label} ${path} File not stored` });
+			expect(within(card).getByText(label)).toBeDefined();
+			expect(within(card).getByText(path)).toBeDefined();
+			await fireEvent.click(card);
+
+			const dialog = await screen.findByRole('dialog');
+			expect(within(dialog).getByRole('heading', { name: label })).toBeDefined();
+			expect(within(dialog).getByText(path)).toBeDefined();
+			expect(within(dialog).getByText(description)).toBeDefined();
+			expectNoInjectedMarkup();
+		});
+
+		it('shows the title as text in the delete confirmation', async () => {
+			list([media({ title })]);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			await fireEvent.click(await screen.findByRole('button', { name: `Delete ${title}` }));
+
+			const confirm = await screen.findByRole('alertdialog');
+			expect(within(confirm).getByText(`Delete "${title}"?`)).toBeDefined();
+			expectNoInjectedMarkup();
+		});
+	});
+
 	describe('the owner (#1505, #1538)', () => {
 		it.each([
 			['family', 'f-1', 'listFamilyMedia'],

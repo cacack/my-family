@@ -54,6 +54,10 @@ for the bug classes that cut across them.
   unredacted read. (#1919: a redacted spouse kept their name and marriage date.)
 - **The UI doesn't offer an action privacy will refuse.** (#1919: private spouse cards offered a
   re-root that returned 404.)
+- **Stored text renders as text.** Titles, descriptions, notes and paths can carry markup from a
+  GEDCOM import, HTML notes included. Show them with `{value}` interpolation, never `{@html}`,
+  `innerHTML` or D3's `.html()`, and link only to URLs the app builds. (#1904: the media gallery,
+  lightbox and delete prompt checked; `MediaGallery.test.ts` proves markup shows as text.)
 
 ## Graph traversal
 
