@@ -378,7 +378,7 @@ go test -race -coverprofile=coverage.out $COVERAGE_PKGS   # no -short, so Postgr
 make check-coverage                                        # per-package + total thresholds
 
 # go-integration job (test-only package, so no coverage profile)
-go test -race ./internal/integration/...
+go test -race -timeout 20m ./internal/integration/...   # default 10m is too tight (#2004)
 
 # release-sqlite job
 make check-release-sqlite                                  # cgo-less binary on SQLite

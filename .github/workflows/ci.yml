@@ -170,6 +170,10 @@ jobs:
   go-integration:
     name: Go Integration Tests
     runs-on: ubuntu-latest
+    # A green run takes 6-9.5 minutes, too close to Go's default 10m test timeout
+    # (#2004). The step's -timeout 20m fires first and prints the stuck test; this
+    # catches a hung runner well before the 6h default.
+    timeout-minutes: 25
 
     steps:
       - name: Harden Runner
@@ -211,7 +215,7 @@ jobs:
           echo "placeholder" > internal/web/dist/.gitkeep
 
       - name: Run integration tests
-        run: go test -race ./internal/integration/...
+        run: go test -race -timeout 20m ./internal/integration/...
 
   # Releases are built with CGO_ENABLED=0; this builds the binary the same way,
   # serves from a fresh SQLite file, and cross-compiles every release target, so
