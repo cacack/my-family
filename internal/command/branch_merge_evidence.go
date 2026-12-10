@@ -337,7 +337,8 @@ type evidencePlan struct {
 // All are refused before the claim, like the dangling child link; every
 // breach is collected into list rather than stopping at the first (#831).
 // ResumeMerge applies the same rules through checkEvidence (see
-// danglingAutoPlannedStreams and validateResumeReferences).
+// danglingAutoPlannedStreams and validateResumeReferences), except the
+// media-group rule, which it does not apply yet (ADR-005).
 func (h *Handler) collectEvidenceBlockers(ctx context.Context, mergePlan *query.MergePlan, groups []streamGroup, resolutions map[uuid.UUID]MergeResolution, list *blockerList) error {
 	plan := evidencePlan{
 		replayed:     make(map[uuid.UUID]streamGroup, len(groups)),

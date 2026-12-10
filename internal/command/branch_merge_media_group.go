@@ -158,18 +158,25 @@ func privateMarkOf(group streamGroup) (domain.Restriction, bool, error) {
 	return lastRestriction(group, true)
 }
 
+// lastRestriction reads a media stream's replay for the restriction it leaves
+// set, reading a "restriction" change as the projector does: a string sets
+// it, null clears it, and any other value is ignored. withCreate also counts
+// the restriction a MediaCreated sets.
 func lastRestriction(group streamGroup, withCreate bool) (restriction domain.Restriction, sets bool, err error) {
 	for _, evt := range group.events {
 		switch {
 		case evt.EventType == "MediaUpdated":
-			var payload struct {
-				Changes map[string]any `json:"changes"`
-			}
+			var payload domain.MediaUpdated
 			if err := json.Unmarshal(evt.Data, &payload); err != nil {
 				return "", false, fmt.Errorf("decoding media update on stream %s: %w", evt.StreamID, err)
 			}
-			if v, ok := payload.Changes["restriction"]; ok {
-				s, _ := v.(string)
+			v, ok := payload.Changes["restriction"]
+			if !ok {
+				continue
+			}
+			if v == nil {
+				restriction, sets = "", true
+			} else if s, isText := v.(string); isText {
 				restriction, sets = domain.Restriction(s), true
 			}
 		case withCreate && evt.EventType == "MediaCreated":
