@@ -602,6 +602,46 @@ func TestPrivacyStore_PrivateFamilyParentage(t *testing.T) {
 	}
 }
 
+// A private family's link is kept when a family the reader may see records
+// the same child with the same partners, and hidden when every such family
+// is private (#1593). No command creates this state, so the rows are written
+// to the store directly.
+func TestPrivacyStore_ParentageAlsoInAnotherFamily(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		restriction domain.Restriction // the second family's
+		seesParents bool
+	}{
+		{"visible family", "", true},
+		{"private family", "privacy", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := newPrivacyTree(t)
+			ctx := context.Background()
+			main := domain.MainBranchID
+			hal := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Hal", Surname: "Smith", DeathEvidence: true, Version: 1}
+			secret := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &tr.living, Partner2ID: &tr.dead, Restriction: "privacy", Version: 1}
+			other := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &tr.dead, Partner2ID: &tr.living, Restriction: tc.restriction, Version: 1}
+			for _, err := range []error{
+				tr.raw.SavePerson(ctx, main, hal),
+				tr.raw.SaveFamily(ctx, main, secret),
+				tr.raw.SaveFamily(ctx, main, other),
+				tr.raw.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{FamilyID: secret.ID, PersonID: hal.ID}),
+				tr.raw.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{FamilyID: other.ID, PersonID: hal.ID}),
+				tr.raw.SavePedigreeEdge(ctx, main, &repository.PedigreeEdge{PersonID: hal.ID, FatherID: &tr.dead, MotherID: &tr.living, FatherName: "Dora", MotherName: "Lena"}),
+			} {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			edge, err := tr.store.GetPedigreeEdge(viewerCtx, main, hal.ID)
+			if err != nil || edge == nil || (edge.FatherID != nil) != tc.seesParents || (edge.MotherID != nil) != tc.seesParents {
+				t.Errorf("GetPedigreeEdge(hal) = %+v, %v; want parents shown %v", edge, err, tc.seesParents)
+			}
+		})
+	}
+}
+
 func TestPrivacyStore_Media(t *testing.T) {
 	tr := newPrivacyTree(t)
 	main := domain.MainBranchID

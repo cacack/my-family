@@ -206,7 +206,8 @@ is the person.
   placeholder, not a gap, so the chart keeps its shape. A **private family** is a gap: its
   child-to-parents link is hidden from pedigree and relationship walks as it is from family
   pages and descendancy, so the child shows no parents through it. A pedigree edge carries no
-  family ID, so the link is matched by the child and the family's partners.
+  family ID, so the link is matched by the child and the family's partners, and it is hidden
+  unless a family the principal may see records the same child with the same partners.
 - A record that cannot be resolved against the read model (deleted, or on a purged branch) is
   treated as protected.
 

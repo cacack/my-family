@@ -455,7 +455,8 @@ func partnerSet(a, b *uuid.UUID) [2]uuid.UUID {
 
 // privateParentage returns the child-to-parents links that a private family
 // of parentIDs records, which v may not see. A pedigree edge carries no
-// family ID, so a link is matched by the child and the family's partners.
+// family ID, so a link is matched by the child and the family's partners,
+// and a link that a family v may see also records is left out (#1593).
 func (s *PrivacyStore) privateParentage(ctx context.Context, v repository.Privacy, branchID domain.BranchID, parentIDs []uuid.UUID) (map[edgeKey]bool, error) {
 	out := make(map[edgeKey]bool)
 	if !v.HidePrivate || len(parentIDs) == 0 {
@@ -466,22 +467,40 @@ func (s *PrivacyStore) privateParentage(ctx context.Context, v repository.Privac
 		return nil, err
 	}
 	partners := make(map[uuid.UUID][2]uuid.UUID)
-	var private []uuid.UUID
+	hidden := make(map[uuid.UUID]bool)
+	privatePairs := make(map[[2]uuid.UUID]bool)
 	for _, f := range families {
+		partners[f.ID] = partnerSet(f.Partner1ID, f.Partner2ID)
 		if v.Hides(f.Restriction) {
-			partners[f.ID] = partnerSet(f.Partner1ID, f.Partner2ID)
-			private = append(private, f.ID)
+			hidden[f.ID] = true
+			privatePairs[partners[f.ID]] = true
 		}
 	}
-	if len(private) == 0 {
+	if len(hidden) == 0 {
 		return out, nil
 	}
-	children, err := s.inner.GetFamilyChildrenByFamilyIDs(ctx, branchID, private)
+	// Read the private families and the visible ones of the same partners.
+	var ids []uuid.UUID
+	for id, pair := range partners {
+		if privatePairs[pair] {
+			ids = append(ids, id)
+		}
+	}
+	children, err := s.inner.GetFamilyChildrenByFamilyIDs(ctx, branchID, ids)
 	if err != nil {
 		return nil, err
 	}
+	shown := make(map[edgeKey]bool)
 	for _, c := range children {
-		out[edgeKey{c.PersonID, partners[c.FamilyID]}] = true
+		k := edgeKey{c.PersonID, partners[c.FamilyID]}
+		if hidden[c.FamilyID] {
+			out[k] = true
+		} else {
+			shown[k] = true
+		}
+	}
+	for k := range shown {
+		delete(out, k)
 	}
 	return out, nil
 }
