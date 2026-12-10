@@ -65,10 +65,11 @@ type BranchResearchArchive struct {
 	// DeletedCount is how many GPS artifacts the branch deleted (a mainline
 	// artifact it removed, or one it created and removed again); they are not
 	// listed. Redaction counts only those about a subject the principal may
-	// see (#1590).
+	// see (#1590). It is always len(deleted): append to deleted and recount,
+	// never increment it directly.
 	DeletedCount int
-	// deleted are the subjects of the deleted artifacts, which DeletedCount
-	// counts, so redaction can recount them.
+	// deleted are the subjects of the deleted artifacts, the single source of
+	// DeletedCount, so redaction can recount them.
 	deleted []archivedSubject
 	// Truncated reports that a read hit maxComparisonEvents, so the archive
 	// may be missing artifacts.
@@ -309,7 +310,6 @@ func (s *BranchService) collectArchive(ctx context.Context, scratch *memory.Read
 	artifacts []archiveArtifact, names *archiveNames, deletedSubjects map[uuid.UUID]archivedSubject, archive *BranchResearchArchive) error {
 	deleted := func(a archiveArtifact) {
 		archive.deleted = append(archive.deleted, deletedSubjects[a.streamID])
-		archive.DeletedCount = len(archive.deleted)
 	}
 	for _, a := range artifacts {
 		switch a.streamType {
@@ -357,6 +357,7 @@ func (s *BranchService) collectArchive(ctx context.Context, scratch *memory.Read
 			})
 		}
 	}
+	archive.DeletedCount = len(archive.deleted)
 	return nil
 }
 
