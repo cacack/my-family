@@ -407,6 +407,19 @@ func failureCases() map[string]failureCase {
 				return ignoreResult(e.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Ada", Surname: "Example"}))
 			}
 		},
+		"AddRelative": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			p := seedPerson(t, e, "Ada")
+			return func(ctx context.Context) error {
+				return ignoreResult(e.handler.AddRelative(ctx, command.AddRelativeInput{
+					TargetPersonID:          p.ID,
+					Relation:                command.RelativeSibling,
+					Person:                  &command.CreatePersonInput{GivenName: "Bob", Surname: "Example"},
+					ChildRelationType:       "biological",
+					TargetChildRelationType: "biological",
+					SharedParent:            &command.CreatePersonInput{GivenName: "Pat", Surname: "Example"},
+				}))
+			}
+		},
 		"UpdatePerson": func(t *testing.T, e *failureEnv) func(context.Context) error {
 			p := seedPerson(t, e, "Ada")
 			return func(ctx context.Context) error {

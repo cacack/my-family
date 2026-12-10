@@ -5,7 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -187,8 +190,137 @@ type Handler struct {
 	// Nil disables the memo.
 	mergeStates *mergeStateCache
 
+	// ancestryLocks serializes ancestry checks and writes per branch so
+	// concurrent additions targeting different people cannot pass isAncestor
+	// together and persist a cycle. Held by pointer so WithBranch copies share it.
+	ancestryLocks *branchLockMap
+
 	// Branch scope applied to every append and projection made through execute.
 	branchID domain.BranchID
+}
+
+type branchLockMap struct {
+	mu     sync.Mutex
+	mainRW sync.RWMutex
+	locks  map[domain.BranchID]*sync.Mutex
+	stale  map[domain.BranchID]bool
+}
+
+func newBranchLockMap() *branchLockMap {
+	return &branchLockMap{
+		locks: make(map[domain.BranchID]*sync.Mutex),
+		stale: make(map[domain.BranchID]bool),
+	}
+}
+
+func (m *branchLockMap) branchMutex(branchID domain.BranchID) *sync.Mutex {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	branchMu, ok := m.locks[branchID]
+	if !ok {
+		branchMu = &sync.Mutex{}
+		m.locks[branchID] = branchMu
+	}
+	return branchMu
+}
+
+func (m *branchLockMap) lock(branchID domain.BranchID) func() {
+	if m == nil {
+		return func() {}
+	}
+	branchMu := m.branchMutex(branchID)
+	if branchID.IsMain() {
+		m.mainRW.Lock()
+		branchMu.Lock()
+		return func() {
+			branchMu.Unlock()
+			m.mainRW.Unlock()
+		}
+	}
+	// Coordinate with mainline writes via mainRW.RLock so branch ancestry
+	// validation cannot observe pre-commit state while a mainline ancestry
+	// write has committed and not yet finished projecting or marking stale.
+	m.mainRW.RLock()
+	branchMu.Lock()
+	return func() {
+		branchMu.Unlock()
+		m.mainRW.RUnlock()
+	}
+}
+
+func (m *branchLockMap) markStale(branchID domain.BranchID) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.stale[branchID] = true
+	m.mu.Unlock()
+}
+
+func (m *branchLockMap) isStale(branchID domain.BranchID) bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.stale[branchID]
+}
+
+func (h *Handler) beginBranchAncestryWrite(ctx context.Context) (func(), error) {
+	unlock := h.ancestryLocks.lock(h.branchID)
+	if err := h.checkAncestryProjectionCurrent(ctx); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
+}
+
+func (h *Handler) checkAncestryProjectionCurrent(ctx context.Context) error {
+	if h.ancestryLocks.isStale(h.branchID) || h.ancestryLocks.isStale(domain.MainBranchID) {
+		return ErrAncestryProjectionStale
+	}
+	if h.readStore == nil {
+		return nil
+	}
+	failures, err := h.readStore.ListProjectionFailures(ctx, math.MaxInt32)
+	if err != nil {
+		return fmt.Errorf("checking projection failures: %w", err)
+	}
+	for _, f := range failures {
+		if (f.BranchID == h.branchID || f.BranchID == domain.MainBranchID) && isAncestryAffectingEvent(f.EventType) {
+			return ErrAncestryProjectionStale
+		}
+	}
+	return nil
+}
+
+var ancestryFailureLookupTimeout = 5 * time.Second
+
+func (h *Handler) recordAncestryProjectionStale(ctx context.Context, event domain.Event) {
+	if h.readStore != nil {
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ancestryFailureLookupTimeout)
+		failures, err := h.readStore.ListProjectionFailures(lookupCtx, math.MaxInt32)
+		cancel()
+		if err == nil {
+			for _, f := range failures {
+				if f.BranchID == h.branchID && f.StreamID == event.AggregateID() && f.EventType == event.EventType() {
+					return
+				}
+			}
+		}
+	}
+	h.ancestryLocks.markStale(h.branchID)
+}
+
+func isAncestryAffectingEvent(eventType string) bool {
+	switch eventType {
+	case "FamilyCreated", "FamilyUpdated", "FamilyDeleted",
+		"ChildLinkedToFamily", "ChildUnlinkedFromFamily",
+		"PersonMerged", "PersonDeleted":
+		return true
+	default:
+		return false
+	}
 }
 
 // NewHandler creates a new command handler. Its projector has no branch registry
@@ -224,6 +356,7 @@ func NewHandlerWithBranches(eventStore repository.EventStore, readStore reposito
 		rollbackService: query.NewRollbackService(eventStore, readStore),
 		branchService:   query.NewBranchService(branchStore, eventStore, query.NewHistoryService(eventStore, readStore)),
 		mergeStates:     newMergeStateCache(),
+		ancestryLocks:   newBranchLockMap(),
 	}
 }
 
@@ -237,6 +370,7 @@ func NewHandlerWithRollbackService(eventStore repository.EventStore, readStore r
 		projector:       repository.NewProjector(readStore, nil),
 		rollbackService: rollbackService,
 		branchService:   query.NewBranchService(nil, eventStore, query.NewHistoryService(eventStore, readStore)),
+		ancestryLocks:   newBranchLockMap(),
 	}
 }
 
@@ -385,8 +519,14 @@ func (h *Handler) executeStreams(ctx context.Context, writes ...streamWrite) ([]
 			newVersion++
 			// The event is already appended, so a projection failure does not fail
 			// the command: h.project has logged it and recorded a marker, and
-			// `myfamily rebuild` brings the read model back in line (#845).
-			_ = h.project(ctx, event, newVersion, h.branchID)
+			// `myfamily rebuild` brings the read model back in line (#845). If an
+			// ancestry-affecting event fails to project, subsequent ancestry writes
+			// on this branch are blocked until rebuild repairs the projection.
+			if err := h.project(ctx, event, newVersion, h.branchID); err != nil {
+				if isAncestryAffectingEvent(event.EventType()) {
+					h.recordAncestryProjectionStale(ctx, event)
+				}
+			}
 		}
 		versions[i] = newVersion
 	}
@@ -456,13 +596,48 @@ func (h *Handler) RollbackPerson(ctx context.Context, personID uuid.UUID, target
 // RollbackFamily rolls back a family to a specific version.
 // It computes the changes needed and generates a compensating FamilyUpdated event.
 func (h *Handler) RollbackFamily(ctx context.Context, familyID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
+	// Refuse branch-scoped rollback before locking or reading anything so
+	// callers receive ErrRollbackNotBranchScoped regardless of branch state.
+	if !h.branchID.IsMain() {
+		return nil, ErrRollbackNotBranchScoped
+	}
+
+	unlock, err := h.beginBranchAncestryWrite(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+
 	return h.rollbackEntity(ctx, "Family", familyID, targetVersion, func(id uuid.UUID) (bool, error) {
 		family, err := h.readStore.GetFamily(ctx, domain.MainBranchID, id)
 		if err != nil {
 			return false, err
 		}
 		return family == nil, nil
-	}, nil)
+	}, func(changes map[string]any) ([]streamWrite, error) {
+		return nil, h.validateFamilyRollbackPartners(ctx, familyID, changes)
+	})
+}
+
+func (h *Handler) validateFamilyRollbackPartners(ctx context.Context, familyID uuid.UUID, changes map[string]any) error {
+	for _, field := range []string{"partner1_id", "partner2_id"} {
+		raw, ok := changes[field]
+		if !ok || raw == nil {
+			continue
+		}
+		s, ok := raw.(string)
+		if !ok || s == "" {
+			continue
+		}
+		partnerID, err := uuid.Parse(s)
+		if err != nil {
+			return fmt.Errorf("%w: invalid %s in rollback changes: %w", ErrInvalidFamilyInput, field, err)
+		}
+		if err := h.checkPartnerNotDescendant(ctx, familyID, partnerID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RollbackSource rolls back a source to a specific version.

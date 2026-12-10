@@ -192,26 +192,37 @@ func (s *TreeService) markAncestorParents(
 	return edgeByID, nil
 }
 
-func applyNodeParentMarks(
-	node *TreeNode,
+func resolveParentMarks(
+	personID uuid.UUID,
 	childFamilies map[uuid.UUID]repository.FamilyReadModel,
 	edgeByID map[uuid.UUID]repository.PedigreeEdge,
-) {
-	edge, hasEdge := edgeByID[node.ID]
-	if cf, hasCF := childFamilies[node.ID]; hasCF {
+) (*uuid.UUID, bool, bool) {
+	var childFamilyID *uuid.UUID
+	var hasFather, hasMother bool
+	edge, hasEdge := edgeByID[personID]
+	if cf, hasCF := childFamilies[personID]; hasCF {
 		var edgePtr *repository.PedigreeEdge
 		if hasEdge {
 			edgePtr = &edge
 		}
 		if edgePtr == nil || repository.ChildFamilyMatchRank(&cf, edgePtr) <= 1 {
 			id := cf.ID
-			node.ChildFamilyID = &id
+			childFamilyID = &id
 		}
 	}
 	if hasEdge {
-		node.HasFather = edge.FatherID != nil
-		node.HasMother = edge.MotherID != nil
+		hasFather = edge.FatherID != nil
+		hasMother = edge.MotherID != nil
 	}
+	return childFamilyID, hasFather, hasMother
+}
+
+func applyNodeParentMarks(
+	node *TreeNode,
+	childFamilies map[uuid.UUID]repository.FamilyReadModel,
+	edgeByID map[uuid.UUID]repository.PedigreeEdge,
+) {
+	node.ChildFamilyID, node.HasFather, node.HasMother = resolveParentMarks(node.ID, childFamilies, edgeByID)
 }
 
 // nextAncestorGeneration resolves and attaches the unvisited Father and Mother
@@ -509,8 +520,8 @@ func (s *TreeService) nextTreeGeneration(
 	return next, nil
 }
 
-// markTreeSpouses sets the living, private, and redacted marks on the spouses
-// of every level node in one batched read.
+// markTreeSpouses sets the living, private, and redacted marks—and, for visible
+// spouses, their structured name/gender and parent-slot flags—in batched reads.
 func (s *TreeService) markTreeSpouses(
 	ctx context.Context,
 	branchID domain.BranchID,
@@ -526,15 +537,47 @@ func (s *TreeService) markTreeSpouses(
 		return err
 	}
 	personByID := make(map[uuid.UUID]repository.PersonReadModel, len(persons))
+	visibleIDs := make([]uuid.UUID, 0, len(persons))
 	for _, p := range persons {
 		personByID[p.ID] = p
+		if p.Visibility == repository.Visible {
+			visibleIDs = append(visibleIDs, p.ID)
+		}
 	}
+
+	var childFamilies map[uuid.UUID]repository.FamilyReadModel
+	var edgeByID map[uuid.UUID]repository.PedigreeEdge
+	if len(visibleIDs) > 0 {
+		childFamilies, err = s.readStore.GetChildFamiliesByPersonIDs(ctx, branchID, visibleIDs)
+		if err != nil {
+			return err
+		}
+		edges, err := s.readStore.GetPedigreeEdgesByPersonIDs(ctx, branchID, visibleIDs)
+		if err != nil {
+			return err
+		}
+		edgeByID = make(map[uuid.UUID]repository.PedigreeEdge, len(edges))
+		for _, e := range edges {
+			edgeByID[e.PersonID] = e
+		}
+	}
+
 	for _, node := range level {
 		for i := range node.Spouses {
-			if p, ok := personByID[node.Spouses[i].ID]; ok {
-				node.Spouses[i].Living = p.LivingFacts().IsLiving(cutoff)
-				node.Spouses[i].Private = p.Restriction.IsPrivate()
-				node.Spouses[i].Redacted = p.Visibility != repository.Visible
+			p, ok := personByID[node.Spouses[i].ID]
+			if !ok {
+				continue
+			}
+			node.Spouses[i].Living = p.LivingFacts().IsLiving(cutoff)
+			node.Spouses[i].Private = p.Restriction.IsPrivate()
+			node.Spouses[i].Redacted = p.Visibility != repository.Visible
+			if p.Visibility == repository.Visible {
+				node.Spouses[i].GivenName = p.GivenName
+				node.Spouses[i].Surname = p.Surname
+				if p.Gender != "" {
+					node.Spouses[i].Gender = string(p.Gender)
+				}
+				node.Spouses[i].ChildFamilyID, node.Spouses[i].HasFather, node.Spouses[i].HasMother = resolveParentMarks(p.ID, childFamilies, edgeByID)
 			}
 		}
 	}
