@@ -189,8 +189,10 @@ func assertScanLinkedAtRecordLevel(t *testing.T, out string) {
 	if len(scan) == 0 {
 		t.Fatalf("no media record holds the scan:\n%s", out)
 	}
-	link := "1 OBJE " + strings.Fields(scan[0])[1]
-	if dora := recordLines(out, "Dora /Deadwood/"); !slices.Contains(dora, link) {
-		t.Errorf("Dora's record %q lacks %q at record level", dora, link)
+	ref := "OBJE " + strings.Fields(scan[0])[1]
+	dora := recordLines(out, "Dora /Deadwood/")
+	links := slices.DeleteFunc(slices.Clone(dora), func(l string) bool { return !strings.HasSuffix(l, " "+ref) })
+	if len(links) != 1 || links[0] != "1 "+ref {
+		t.Errorf("Dora's record %q links the scan as %q, want only %q at record level", dora, links, "1 "+ref)
 	}
 }
