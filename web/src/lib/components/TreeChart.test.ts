@@ -39,6 +39,12 @@ const sampleFamilyTree: FamilyTree = {
 				id: 'spouse-1',
 				family_id: 'fam-focus',
 				name: 'Stacie Brownlee',
+				given_name: 'Stacie',
+				surname: 'Brownlee',
+				gender: 'female',
+				child_family_id: 'fam-spouse-parents',
+				has_father: true,
+				has_mother: false,
 				marriage_date: { year: 2000 }
 			}
 		],
@@ -203,15 +209,87 @@ describe('TreeChart', () => {
 		).toBeTruthy();
 	});
 
-	it('renders focus-ring circles for .card-detail-btn controls', () => {
+	it('renders bottom + add-relative tabs only when canEdit is true and card is not redacted', () => {
+		const { container: viewerContainer } = render(TreeChart, {
+			data: sampleFamilyTree,
+			canEdit: false
+		});
+		expect(viewerContainer.querySelectorAll('.add-relative-tab').length).toBe(0);
+
+		cleanup();
+
+		const { container: editorContainer } = render(TreeChart, {
+			data: {
+				...sampleFamilyTree,
+				siblings: [{ id: 'sib-redacted', given_name: 'Living', redacted: true }]
+			},
+			canEdit: true
+		});
+		// 4 non-redacted nodes + 1 non-redacted spouse = 5 tabs
+		expect(editorContainer.querySelectorAll('.add-relative-tab').length).toBe(5);
+	});
+
+	it('fires onOpenAddMenu when a card + tab is clicked without triggering onPersonClick', async () => {
+		const onPersonClick = vi.fn();
+		const onOpenAddMenu = vi.fn();
 		const { container } = render(TreeChart, {
-			data: sampleFamilyTree
+			data: sampleFamilyTree,
+			canEdit: true,
+			onPersonClick,
+			onOpenAddMenu
+		});
+
+		const addTab = container.querySelector('[aria-label="Add relative to David Hooey"]')!;
+		expect(addTab).toBeTruthy();
+		await fireEvent.click(addTab);
+
+		expect(onOpenAddMenu).toHaveBeenCalledTimes(1);
+		expect(onOpenAddMenu).toHaveBeenCalledWith(
+			expect.objectContaining({
+				id: 'focus-1',
+				name: 'David Hooey'
+			})
+		);
+		expect(onPersonClick).not.toHaveBeenCalled();
+
+		const spouseAddTab = container.querySelector('[aria-label="Add relative to Stacie Brownlee"]')!;
+		expect(spouseAddTab).toBeTruthy();
+		await fireEvent.click(spouseAddTab);
+
+		expect(onOpenAddMenu).toHaveBeenCalledTimes(2);
+		expect(onOpenAddMenu).toHaveBeenLastCalledWith(
+			expect.objectContaining({
+				id: 'spouse-1',
+				name: 'Stacie Brownlee',
+				given_name: 'Stacie',
+				surname: 'Brownlee',
+				gender: 'female',
+				child_family_id: 'fam-spouse-parents',
+				has_father: true,
+				has_mother: false,
+				preselected_family_id: 'fam-focus',
+				needs_spouses_lookup: true
+			})
+		);
+		expect(onPersonClick).not.toHaveBeenCalled();
+	});
+
+	it('renders focus-ring circles for both .card-detail-btn and .add-relative-tab controls', () => {
+		const { container } = render(TreeChart, {
+			data: sampleFamilyTree,
+			canEdit: true
 		});
 
 		const detailButtons = container.querySelectorAll('.card-detail-btn');
 		expect(detailButtons.length).toBe(6); // 5 nodes + 1 spouse
 		for (const btn of detailButtons) {
 			expect(btn.querySelector('circle.detail-focus-ring')).toBeTruthy();
+		}
+
+		const addTabs = container.querySelectorAll('.add-relative-tab');
+		expect(addTabs.length).toBe(6);
+		for (const tab of addTabs) {
+			expect(tab.querySelector('circle.plus-focus-ring')).toBeTruthy();
 		}
 	});
 });

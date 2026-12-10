@@ -74,6 +74,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/persons/{id}/relatives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add or link a relative for a person
+         * @description Creates a new person or links an existing person as a parent, partner,
+         *     child, or sibling of `{id}` in one precondition-checked operation. All
+         *     invariants (open parent slot, active branch scope, circular ancestry,
+         *     child-already-linked, and DI-005 at-least-one-partner) are verified
+         *     before any event is written. Unspecified family relationship types
+         *     default to `unknown`.
+         */
+        post: operations["addPersonRelative"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/families": {
         parameters: {
             query?: never;
@@ -4841,6 +4868,40 @@ export interface components {
              */
             version: number;
         };
+        /**
+         * @description Kind of relative to add or link relative to the target person
+         * @enum {string}
+         */
+        RelativeRelation: "parent" | "partner" | "child" | "sibling";
+        /** @description Adds or links a relative for the target person in one transaction. Supply exactly one of `person` (to create a new person) or `existing_person_id` (to link an existing person). Relation-specific fields: `partner` accepts `relationship_type` and `marriage_date`; `child` requires `child_relationship_type` and accepts optional `family_id` (or `relationship_type` when creating a new family); `parent` uses the target's existing child family (or optional `family_id`) when filling an open parent slot, or requires `child_relationship_type` when creating a new parent family; `sibling` requires `child_relationship_type`, and when the target person has no existing parent family also requires `shared_parent` and `target_child_relationship_type`. */
+        AddRelativeRequest: {
+            relation: components["schemas"]["RelativeRelation"];
+            person?: components["schemas"]["PersonCreate"];
+            /** Format: uuid */
+            existing_person_id?: string;
+            /**
+             * Format: uuid
+             * @description For `child`, an existing partner family of the target person to attach the child to (omit to create a new single-partner family). For `parent` or `sibling`, an optional explicit child family of the target person.
+             */
+            family_id?: string;
+            /** @description Relationship type for a newly created family (`partner`, or a newly created parent, child, or sibling family). Defaults to `unknown` when omitted; ignored when linking into an existing family. */
+            relationship_type?: components["schemas"]["RelationType"];
+            /** @description Marriage date for the newly created partner family. Valid only when `relation` is `partner`; rejected with 400 for `parent`, `child`, and `sibling`. */
+            marriage_date?: components["schemas"]["DateInput"];
+            /** @description Pedigree relationship for the newly created child link. Required when `relation` is `child` or `sibling`, and when `relation` is `parent` if the target person does not yet have a parent family. Not used for `partner` or when `parent` fills an open partner slot on an existing parent family. */
+            child_relationship_type?: components["schemas"]["ChildRelationType"];
+            /** @description Pedigree relationship linking the target person to a newly created shared-parent family. Required when `relation` is `sibling` and the target person has no existing parent family (alongside `shared_parent`). */
+            target_child_relationship_type?: components["schemas"]["ChildRelationType"];
+            /** @description New parent created as the required partner (DI-005) of a shared parent family when `relation` is `sibling` and the target person has no existing parent family. Requires `target_child_relationship_type`. */
+            shared_parent?: components["schemas"]["PersonCreate"];
+        };
+        AddRelativeResponse: {
+            person: components["schemas"]["Person"];
+            /** Format: uuid */
+            family_id: string;
+            /** Format: uuid */
+            shared_parent_id?: string;
+        };
         PersonDetail: components["schemas"]["Person"] & {
             /** @description All name variants for the person (birth, married, aliases, etc.) */
             names?: components["schemas"]["PersonName"][];
@@ -5273,7 +5334,7 @@ export interface components {
              */
             children?: components["schemas"]["TreeNode"][];
         };
-        /** @description Spouse information in the descendancy tree */
+        /** @description Spouse information in the descendancy or unified family tree */
         SpouseInfo: {
             /** Format: uuid */
             id: string;
@@ -5283,6 +5344,20 @@ export interface components {
              */
             family_id: string;
             name: string;
+            /** @description Structured given name when populated on unified tree responses for a visible spouse. */
+            given_name?: string;
+            /** @description Structured surname when populated on unified tree responses for a visible spouse. */
+            surname?: string;
+            gender?: components["schemas"]["Gender"];
+            /**
+             * Format: uuid
+             * @description The spouse's parent family ID when populated on unified tree responses for a visible spouse.
+             */
+            child_family_id?: string;
+            /** @description Whether the spouse's father/first parent pedigree slot is occupied (unified tree responses, visible spouses only). */
+            has_father?: boolean;
+            /** @description Whether the spouse's mother/second parent pedigree slot is occupied (unified tree responses, visible spouses only). */
+            has_mother?: boolean;
             marriage_date?: components["schemas"]["GenDate"];
             /** @description Whether the spouse counts as living under the living rule (ADR-008), evaluated when the request is served, as on Person. */
             living?: boolean;
@@ -9000,6 +9075,49 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    addPersonRelative: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddRelativeRequest"];
+            };
+        };
+        responses: {
+            /** @description Relative added and linked */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AddRelativeResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["SetupRequired"];
         };
     };

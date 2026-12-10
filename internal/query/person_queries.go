@@ -247,6 +247,12 @@ func (s *PersonService) GetPerson(ctx context.Context, branchID domain.BranchID,
 	return detail, nil
 }
 
+// PersonFromReadModel converts a read-model row into a Person using the
+// tree's living cutoff on ctx, without querying the read store.
+func PersonFromReadModel(ctx context.Context, rm repository.PersonReadModel) Person {
+	return convertReadModelToPerson(rm, livingCutoff(ctx))
+}
+
 // GetPersonCore returns a person's own fields without the names, families and
 // external identifiers that GetPerson assembles. Callers that need only the
 // person (or its version) use it so new PersonDetail sub-resources don't add

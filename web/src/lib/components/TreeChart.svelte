@@ -1,5 +1,26 @@
 <script lang="ts" module>
+	import type { GenDate, SpouseInfo } from '#lib/api/client.js';
+
 	export type LayoutMode = 'compact' | 'standard' | 'wide';
+
+	export interface TreeTargetPerson {
+		id: string;
+		given_name?: string;
+		surname?: string;
+		name: string;
+		gender?: string;
+		birth_date?: GenDate;
+		death_date?: GenDate;
+		child_family_id?: string;
+		has_father?: boolean;
+		has_mother?: boolean;
+		spouses?: SpouseInfo[];
+		preselected_family_id?: string;
+		needs_spouses_lookup?: boolean;
+		living?: boolean;
+		private?: boolean;
+		redacted?: boolean;
+	}
 </script>
 
 <script lang="ts">
@@ -9,7 +30,8 @@
 		formatGenDate,
 		formatPersonName,
 		formatYear,
-		type FamilyTree
+		type FamilyTree,
+		type TreeNode
 	} from '#lib/api/client.js';
 	import { describeContextKeys } from '#lib/keyboard/shortcuts.js';
 	import { getFontScale } from '#lib/stores/accessibilitySettings.svelte.js';
@@ -74,22 +96,26 @@
 
 	const SCALE_EXTENT: ScaleExtent = [0.1, 4];
 	const HIT_RADIUS = 14;
-	const DETAIL_RING_RADIUS = 11;
+	const PLUS_TAB_RADIUS = 11;
 
 	interface Props {
 		data: FamilyTree;
 		layout?: LayoutMode;
 		selectedPersonId?: string | null;
+		canEdit?: boolean;
 		onPersonClick?: (personId: string) => void;
 		onViewPerson?: (personId: string) => void;
+		onOpenAddMenu?: (person: TreeTargetPerson) => void;
 	}
 
 	let {
 		data,
 		layout = 'standard',
 		selectedPersonId = null,
+		canEdit = false,
 		onPersonClick,
-		onViewPerson
+		onViewPerson,
+		onOpenAddMenu
 	}: Props = $props();
 
 	const canActivatePerson = $derived(Boolean(onPersonClick));
@@ -105,6 +131,7 @@
 
 	let placedNodes: PlacedTreeNode[] = [];
 	let nodeMap: Map<string, PlacedTreeNode> = new Map();
+	let targetMap: Map<string, TreeTargetPerson> = new Map();
 	let treeBounds: { x: number; y: number; width: number; height: number } | null = null;
 	let collapsedAncestors: Set<string> = new Set();
 	let collapsedDescendants: Set<string> = new Set();
@@ -112,6 +139,58 @@
 	let lastLayout: LayoutMode | null = null;
 
 	let offscreen = $state.raw<{ left: number[]; right: number[] }>({ left: [], right: [] });
+
+	function toTargetPerson(node: TreeNode): TreeTargetPerson {
+		return {
+			id: node.id,
+			given_name: node.given_name,
+			surname: node.surname,
+			name: formatPersonName(node),
+			gender: node.gender,
+			birth_date: node.birth_date,
+			death_date: node.death_date,
+			child_family_id: node.child_family_id,
+			has_father: Boolean(node.has_father || node.father),
+			has_mother: Boolean(node.has_mother || node.mother),
+			spouses: node.spouses,
+			living: node.living,
+			private: node.private,
+			redacted: node.redacted
+		};
+	}
+
+	function spouseToTargetPerson(sc: PlacedSpouseCard): TreeTargetPerson {
+		let given = sc.spouse.given_name ?? '';
+		let surname = sc.spouse.surname ?? '';
+		if (sc.spouse.given_name === undefined && sc.spouse.surname === undefined) {
+			const parts = (sc.spouse.name || '').trim().split(/\s+/);
+			surname = parts.length > 1 ? parts[parts.length - 1] : '';
+			given = parts.length > 1 ? parts.slice(0, -1).join(' ') : parts[0] || '';
+		}
+		return {
+			id: sc.spouse.id,
+			given_name: given,
+			surname,
+			name: sc.spouse.name || 'Unknown',
+			gender: sc.spouse.gender,
+			child_family_id: sc.spouse.child_family_id,
+			has_father: Boolean(sc.spouse.has_father),
+			has_mother: Boolean(sc.spouse.has_mother),
+			spouses: [
+				{
+					id: sc.partnerId,
+					family_id: sc.spouse.family_id,
+					name: formatPersonName(sc.partnerNode.data),
+					marriage_date: sc.spouse.marriage_date
+				}
+			],
+			preselected_family_id: sc.spouse.family_id,
+			needs_spouses_lookup: true,
+			living: sc.spouse.living,
+			private: sc.spouse.private,
+			redacted: sc.spouse.redacted
+		};
+	}
 
 	function renderChart() {
 		if (!container || !data?.root) return;
@@ -166,12 +245,22 @@
 		const config = LAYOUTS[layout];
 		const { cardWidth, cardHeight } = config;
 		const laidOut = layoutFamilyTree(data, config, collapsedAncestors, collapsedDescendants);
-		treeBounds = laidOut.bounds;
+		treeBounds = {
+			x: laidOut.bounds.x,
+			y: laidOut.bounds.y,
+			width: laidOut.bounds.width,
+			height: laidOut.bounds.height + PLUS_TAB_RADIUS * 2
+		};
 
 		placedNodes = laidOut.nodes;
 		nodeMap = new Map();
+		targetMap = new Map();
 		for (const n of laidOut.nodes) {
 			nodeMap.set(n.id, n);
+			targetMap.set(n.id, toTargetPerson(n.data));
+		}
+		for (const s of laidOut.spouses) {
+			targetMap.set(s.id, spouseToTargetPerson(s));
 		}
 
 		const elbowPath = d3
@@ -382,7 +471,7 @@
 		detailButtons
 			.append('circle')
 			.attr('class', 'detail-focus-ring')
-			.attr('r', DETAIL_RING_RADIUS)
+			.attr('r', PLUS_TAB_RADIUS)
 			.attr('fill', 'none');
 
 		detailButtons
@@ -394,6 +483,80 @@
 			.attr('stroke-width', 2)
 			.attr('stroke-linecap', 'round')
 			.attr('stroke-linejoin', 'round');
+
+		// Bottom-center protruding '+' tab (MyHeritage Add Relative trigger) for editors on non-redacted cards
+		if (canEdit) {
+			const editableNodes = nodeGroups.filter((d) => !d.data.redacted);
+			appendAddRelativeTab(
+				editableNodes,
+				cardHeight,
+				(d) => formatPersonName(d.data),
+				(d) => toTargetPerson(d.data)
+			);
+		}
+	}
+
+	function appendAddRelativeTab<D>(
+		selection: d3.Selection<SVGGElement, D, SVGGElement, unknown>,
+		cardHeight: number,
+		getName: (d: D) => string,
+		getTarget: (d: D) => TreeTargetPerson
+	) {
+		const plusTabs = selection
+			.append('g')
+			.attr('class', 'add-relative-tab')
+			.attr('data-testid', 'add-relative-tab')
+			.attr('transform', `translate(0, ${cardHeight / 2 + 2})`)
+			.attr('role', 'button')
+			.attr('tabindex', 0)
+			.attr('aria-label', (d) => `Add relative to ${getName(d)}`)
+			.style('cursor', 'pointer')
+			.on('click', (event, d) => {
+				event.stopPropagation();
+				onOpenAddMenu?.(getTarget(d));
+			})
+			.on('keydown', (event: KeyboardEvent, d) => {
+				if (event.key !== 'Enter' && event.key !== ' ') return;
+				event.preventDefault();
+				event.stopPropagation();
+				onOpenAddMenu?.(getTarget(d));
+			});
+
+		// Invisible touch hit circle >= 14px radius per CONVENTIONS.md
+		plusTabs
+			.append('circle')
+			.attr('class', 'plus-hit-area')
+			.attr('r', HIT_RADIUS)
+			.attr('fill', 'transparent');
+
+		// Focus ring
+		plusTabs
+			.append('circle')
+			.attr('class', 'plus-focus-ring')
+			.attr('r', HIT_RADIUS)
+			.attr('fill', 'none');
+
+		// Protruding tab pill background
+		plusTabs
+			.append('circle')
+			.attr('class', 'plus-tab-bg')
+			.attr('r', PLUS_TAB_RADIUS)
+			.attr('fill', '#ffffff')
+			.attr('stroke', '#64748b')
+			.attr('stroke-width', 1.5);
+
+		// '+' glyph
+		plusTabs
+			.append('text')
+			.attr('class', 'plus-tab-label')
+			.attr('aria-hidden', 'true')
+			.attr('text-anchor', 'middle')
+			.attr('dominant-baseline', 'central')
+			.attr('font-size', '14px')
+			.attr('font-weight', '700')
+			.attr('fill', '#1e293b')
+			.attr('pointer-events', 'none')
+			.text('+');
 	}
 
 	function renderSpouseCards(spouses: PlacedSpouseCard[]) {
@@ -527,7 +690,7 @@
 			detailBtn
 				.append('circle')
 				.attr('class', 'detail-focus-ring')
-				.attr('r', DETAIL_RING_RADIUS)
+				.attr('r', PLUS_TAB_RADIUS)
 				.attr('fill', 'none');
 			detailBtn
 				.append('path')
@@ -538,6 +701,15 @@
 				.attr('stroke-width', 2)
 				.attr('stroke-linecap', 'round')
 				.attr('stroke-linejoin', 'round');
+
+			if (canEdit && !spouse.redacted) {
+				appendAddRelativeTab(
+					spouseGroup as unknown as d3.Selection<SVGGElement, PlacedSpouseCard, SVGGElement, unknown>,
+					spouseCardHeight,
+					(d) => d.spouse.name || 'Unknown',
+					(d) => spouseToTargetPerson(d)
+				);
+			}
 		});
 	}
 
@@ -606,6 +778,10 @@
 		if (!svg || !zoom) return;
 		const fit = fitToContent();
 		if (fit) animateZoomTo(fit);
+	}
+
+	export function getTargetPerson(personId: string): TreeTargetPerson | null {
+		return targetMap.get(personId) ?? null;
 	}
 
 	export function getFatherId(): string | null {
@@ -688,7 +864,7 @@
 	});
 
 	$effect(() => {
-		if (data && layout && getFontScale()) {
+		if (data && layout && getFontScale() && canEdit !== undefined) {
 			renderChart();
 		}
 	});
@@ -744,12 +920,19 @@
 		filter: brightness(0.96);
 	}
 
+	:global(.tree-chart .add-relative-tab:hover circle.plus-tab-bg) {
+		fill: #e2e8f0;
+		stroke: #334155;
+	}
+
+	:global(.tree-chart .add-relative-tab:focus),
 	:global(.tree-chart .card-detail-btn:focus),
 	:global(.tree-chart .node-card-trigger:focus),
 	:global(.tree-chart .spouse-card-trigger:focus) {
 		outline: none;
 	}
 
+	:global(.tree-chart .add-relative-tab:focus-visible circle.plus-focus-ring),
 	:global(.tree-chart .card-detail-btn:focus-visible circle.detail-focus-ring),
 	:global(.tree-chart .node-card-trigger:focus-visible rect.node-card),
 	:global(.tree-chart .spouse-card-trigger:focus-visible rect.spouse-card) {
@@ -759,6 +942,7 @@
 
 	@media (forced-colors: active) {
 		:global(.tree-chart .selection-ring),
+		:global(.tree-chart .add-relative-tab:focus-visible circle.plus-focus-ring),
 		:global(.tree-chart .card-detail-btn:focus-visible circle.detail-focus-ring),
 		:global(.tree-chart .node-card-trigger:focus-visible rect.node-card),
 		:global(.tree-chart .spouse-card-trigger:focus-visible rect.spouse-card) {

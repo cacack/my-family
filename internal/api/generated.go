@@ -1538,6 +1538,30 @@ func (e RelationType) Valid() bool {
 	}
 }
 
+// Defines values for RelativeRelation.
+const (
+	RelativeRelationChild   RelativeRelation = "child"
+	RelativeRelationParent  RelativeRelation = "parent"
+	RelativeRelationPartner RelativeRelation = "partner"
+	RelativeRelationSibling RelativeRelation = "sibling"
+)
+
+// Valid indicates whether the value is a known member of the RelativeRelation enum.
+func (e RelativeRelation) Valid() bool {
+	switch e {
+	case RelativeRelationChild:
+		return true
+	case RelativeRelationParent:
+		return true
+	case RelativeRelationPartner:
+		return true
+	case RelativeRelationSibling:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ResearchLogSubjectType.
 const (
 	ResearchLogSubjectTypeFamily ResearchLogSubjectType = "family"
@@ -2501,6 +2525,41 @@ type AddChild struct {
 	// RelationshipType Relationship between the child and the family; biological when omitted.
 	RelationshipType *ChildRelationType `json:"relationship_type,omitempty"`
 	Sequence         *int               `json:"sequence,omitempty"`
+}
+
+// AddRelativeRequest Adds or links a relative for the target person in one transaction. Supply exactly one of `person` (to create a new person) or `existing_person_id` (to link an existing person). Relation-specific fields: `partner` accepts `relationship_type` and `marriage_date`; `child` requires `child_relationship_type` and accepts optional `family_id` (or `relationship_type` when creating a new family); `parent` uses the target's existing child family (or optional `family_id`) when filling an open parent slot, or requires `child_relationship_type` when creating a new parent family; `sibling` requires `child_relationship_type`, and when the target person has no existing parent family also requires `shared_parent` and `target_child_relationship_type`.
+type AddRelativeRequest struct {
+	// ChildRelationshipType Pedigree relationship for the newly created child link. Required when `relation` is `child` or `sibling`, and when `relation` is `parent` if the target person does not yet have a parent family. Not used for `partner` or when `parent` fills an open partner slot on an existing parent family.
+	ChildRelationshipType *ChildRelationType  `json:"child_relationship_type,omitempty"`
+	ExistingPersonId      *openapi_types.UUID `json:"existing_person_id,omitempty"`
+
+	// FamilyId For `child`, an existing partner family of the target person to attach the child to (omit to create a new single-partner family). For `parent` or `sibling`, an optional explicit child family of the target person.
+	FamilyId *openapi_types.UUID `json:"family_id,omitempty"`
+
+	// MarriageDate Marriage date for the newly created partner family. Valid only when `relation` is `partner`; rejected with 400 for `parent`, `child`, and `sibling`.
+	MarriageDate *DateInput `json:"marriage_date,omitempty"`
+
+	// Person A person needs a given name or a surname; one of them may be left out or empty. A create with neither is rejected with 400.
+	Person *PersonCreate `json:"person,omitempty"`
+
+	// Relation Kind of relative to add or link relative to the target person
+	Relation RelativeRelation `json:"relation"`
+
+	// RelationshipType Relationship type for a newly created family (`partner`, or a newly created parent, child, or sibling family). Defaults to `unknown` when omitted; ignored when linking into an existing family.
+	RelationshipType *RelationType `json:"relationship_type,omitempty"`
+
+	// SharedParent New parent created as the required partner (DI-005) of a shared parent family when `relation` is `sibling` and the target person has no existing parent family. Requires `target_child_relationship_type`.
+	SharedParent *PersonCreate `json:"shared_parent,omitempty"`
+
+	// TargetChildRelationshipType Pedigree relationship linking the target person to a newly created shared-parent family. Required when `relation` is `sibling` and the target person has no existing parent family (alongside `shared_parent`).
+	TargetChildRelationshipType *ChildRelationType `json:"target_child_relationship_type,omitempty"`
+}
+
+// AddRelativeResponse defines model for AddRelativeResponse.
+type AddRelativeResponse struct {
+	FamilyId       openapi_types.UUID  `json:"family_id"`
+	Person         Person              `json:"person"`
+	SharedParentId *openapi_types.UUID `json:"shared_parent_id,omitempty"`
 }
 
 // Address Structured GEDCOM address (embedded in other entities)
@@ -6935,6 +6994,9 @@ type RelationshipResult struct {
 	Summary *string `json:"summary,omitempty"`
 }
 
+// RelativeRelation Kind of relative to add or link relative to the target person
+type RelativeRelation string
+
 // Repository A GEDCOM REPO (repository) record describing where source documents are stored
 type Repository struct {
 	// Address Structured GEDCOM address (embedded in other entities)
@@ -7480,11 +7542,24 @@ type SourceUpdate struct {
 	Version int64 `json:"version"`
 }
 
-// SpouseInfo Spouse information in the descendancy tree
+// SpouseInfo Spouse information in the descendancy or unified family tree
 type SpouseInfo struct {
+	// ChildFamilyId The spouse's parent family ID when populated on unified tree responses for a visible spouse.
+	ChildFamilyId *openapi_types.UUID `json:"child_family_id,omitempty"`
+
 	// FamilyId The family this spouse shares with the person; children of that family carry the same family_id.
 	FamilyId openapi_types.UUID `json:"family_id"`
-	Id       openapi_types.UUID `json:"id"`
+	Gender   *Gender            `json:"gender,omitempty"`
+
+	// GivenName Structured given name when populated on unified tree responses for a visible spouse.
+	GivenName *string `json:"given_name,omitempty"`
+
+	// HasFather Whether the spouse's father/first parent pedigree slot is occupied (unified tree responses, visible spouses only).
+	HasFather *bool `json:"has_father,omitempty"`
+
+	// HasMother Whether the spouse's mother/second parent pedigree slot is occupied (unified tree responses, visible spouses only).
+	HasMother *bool              `json:"has_mother,omitempty"`
+	Id        openapi_types.UUID `json:"id"`
 
 	// Living Whether the spouse counts as living under the living rule (ADR-008), evaluated when the request is served, as on Person.
 	Living *bool `json:"living,omitempty"`
@@ -7498,6 +7573,9 @@ type SpouseInfo struct {
 
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
+
+	// Surname Structured surname when populated on unified tree responses for a visible spouse.
+	Surname *string `json:"surname,omitempty"`
 }
 
 // Statistics defines model for Statistics.
@@ -9312,6 +9390,19 @@ type UpdatePersonNameParams struct {
 	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
 }
 
+// AddPersonRelativeParams defines parameters for AddPersonRelative.
+type AddPersonRelativeParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
 // GetPersonRestorePointsParams defines parameters for GetPersonRestorePoints.
 type GetPersonRestorePointsParams struct {
 	Limit  *LimitParam  `form:"limit,omitempty" json:"limit,omitempty"`
@@ -10127,6 +10218,9 @@ type AddPersonNameJSONRequestBody = PersonNameCreate
 // UpdatePersonNameJSONRequestBody defines body for UpdatePersonName for application/json ContentType.
 type UpdatePersonNameJSONRequestBody = PersonNameUpdate
 
+// AddPersonRelativeJSONRequestBody defines body for AddPersonRelative for application/json ContentType.
+type AddPersonRelativeJSONRequestBody = AddRelativeRequest
+
 // RollbackPersonJSONRequestBody defines body for RollbackPerson for application/json ContentType.
 type RollbackPersonJSONRequestBody = RollbackRequest
 
@@ -10630,6 +10724,9 @@ type ServerInterface interface {
 	// UpdatePersonName Update a person's name
 	// (PUT /persons/{id}/names/{nameId})
 	UpdatePersonName(ctx echo.Context, id PersonId, nameId openapi_types.UUID, params UpdatePersonNameParams) error
+	// AddPersonRelative Add or link a relative for a person
+	// (POST /persons/{id}/relatives)
+	AddPersonRelative(ctx echo.Context, id PersonId, params AddPersonRelativeParams) error
 	// GetPersonRestorePoints Get restore points for a person
 	// (GET /persons/{id}/restore-points)
 	GetPersonRestorePoints(ctx echo.Context, id PersonId, params GetPersonRestorePointsParams) error
@@ -14214,6 +14311,31 @@ func (w *ServerInterfaceWrapper) UpdatePersonName(ctx echo.Context) error {
 	return err
 }
 
+// AddPersonRelative converts echo context to params.
+func (w *ServerInterfaceWrapper) AddPersonRelative(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id PersonId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AddPersonRelativeParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.AddPersonRelative(ctx, id, params)
+	return err
+}
+
 // GetPersonRestorePoints converts echo context to params.
 func (w *ServerInterfaceWrapper) GetPersonRestorePoints(ctx echo.Context) error {
 	var err error
@@ -15928,6 +16050,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.DELETE(options.BaseURL+"/persons/:id", wrapper.DeletePerson, options.OperationMiddlewares["deletePerson"]...)
 	router.GET(options.BaseURL+"/persons/:id", wrapper.GetPerson, options.OperationMiddlewares["getPerson"]...)
 	router.PUT(options.BaseURL+"/persons/:id", wrapper.UpdatePerson, options.OperationMiddlewares["updatePerson"]...)
+	router.POST(options.BaseURL+"/persons/:id/relatives", wrapper.AddPersonRelative, options.OperationMiddlewares["addPersonRelative"]...)
 	router.GET(options.BaseURL+"/families", wrapper.ListFamilies, options.OperationMiddlewares["listFamilies"]...)
 	router.POST(options.BaseURL+"/families", wrapper.CreateFamily, options.OperationMiddlewares["createFamily"]...)
 	router.DELETE(options.BaseURL+"/families/:id", wrapper.DeleteFamily, options.OperationMiddlewares["deleteFamily"]...)
@@ -26911,6 +27034,100 @@ func (response UpdatePersonName503JSONResponse) VisitUpdatePersonNameResponse(w 
 	return err
 }
 
+type AddPersonRelativeRequestObject struct {
+	Id     PersonId `json:"id"`
+	Params AddPersonRelativeParams
+	Body   *AddPersonRelativeJSONRequestBody
+}
+
+type AddPersonRelativeResponseObject interface {
+	VisitAddPersonRelativeResponse(w http.ResponseWriter) error
+}
+
+type AddPersonRelative201JSONResponse AddRelativeResponse
+
+func (response AddPersonRelative201JSONResponse) VisitAddPersonRelativeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPersonRelative400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response AddPersonRelative400JSONResponse) VisitAddPersonRelativeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPersonRelative401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response AddPersonRelative401JSONResponse) VisitAddPersonRelativeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPersonRelative404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response AddPersonRelative404JSONResponse) VisitAddPersonRelativeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPersonRelative409JSONResponse struct{ ConflictJSONResponse }
+
+func (response AddPersonRelative409JSONResponse) VisitAddPersonRelativeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddPersonRelative503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response AddPersonRelative503JSONResponse) VisitAddPersonRelativeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetPersonRestorePointsRequestObject struct {
 	Id     PersonId `json:"id"`
 	Params GetPersonRestorePointsParams
@@ -32154,6 +32371,9 @@ type StrictServerInterface interface {
 	// UpdatePersonName Update a person's name
 	// (PUT /persons/{id}/names/{nameId})
 	UpdatePersonName(ctx context.Context, request UpdatePersonNameRequestObject) (UpdatePersonNameResponseObject, error)
+	// AddPersonRelative Add or link a relative for a person
+	// (POST /persons/{id}/relatives)
+	AddPersonRelative(ctx context.Context, request AddPersonRelativeRequestObject) (AddPersonRelativeResponseObject, error)
 	// GetPersonRestorePoints Get restore points for a person
 	// (GET /persons/{id}/restore-points)
 	GetPersonRestorePoints(ctx context.Context, request GetPersonRestorePointsRequestObject) (GetPersonRestorePointsResponseObject, error)
@@ -37090,6 +37310,55 @@ func (sh *strictHandler) UpdatePersonName(ctx echo.Context, id PersonId, nameId 
 		return err
 	} else if validResponse, ok := response.(UpdatePersonNameResponseObject); ok {
 		return validResponse.VisitUpdatePersonNameResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// AddPersonRelative operation middleware
+func (sh *strictHandler) AddPersonRelative(ctx echo.Context, id PersonId, params AddPersonRelativeParams) error {
+	var request AddPersonRelativeRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body AddPersonRelativeJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.AddPersonRelative(ctx.Request().Context(), request.(AddPersonRelativeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddPersonRelative")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(AddPersonRelativeResponseObject); ok {
+		return validResponse.VisitAddPersonRelativeResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}
