@@ -157,6 +157,29 @@ describe('Settings page', () => {
 		}
 	);
 
+	it('says anonymous viewing is switched off on this server when the saved choice is inactive (#1470)', async () => {
+		api.getPrivacySettings.mockResolvedValue({
+			living_threshold_years: 110,
+			viewers_see_living: true,
+			anonymous_access: 'none',
+			anonymous_viewing_off: true
+		});
+		render(SettingsPage);
+		await waitFor(() => expect(document.getElementById('visitors-off')).not.toBeNull());
+		expect(document.getElementById('visitors-off')?.textContent).toMatch(/Anonymous viewing is switched off on this server/);
+		const visitors = screen.getByRole('group', { name: 'Visitors who are not signed in' });
+		expect(visitors.getAttribute('aria-describedby')).toBe('visitors-off visitors-hint');
+		expect((screen.getByLabelText('Must sign in to see anything') as HTMLInputElement).checked).toBe(true);
+	});
+
+	it('says nothing about anonymous viewing being off when the server lets the saved choice stand', async () => {
+		render(SettingsPage);
+		await waitFor(() => expect(threshold().value).toBe('110'));
+		expect(document.getElementById('visitors-off')).toBeNull();
+		const visitors = screen.getByRole('group', { name: 'Visitors who are not signed in' });
+		expect(visitors.getAttribute('aria-describedby')).toBe('visitors-hint');
+	});
+
 	it('only tells the owner to put the visitor choice back when that is what changed (#1542)', async () => {
 		render(SettingsPage);
 		await waitFor(() => expect(threshold().value).toBe('110'));

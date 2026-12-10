@@ -4258,6 +4258,11 @@ export interface components {
             mode: "accounts" | "open";
             /** @description True while the tree has no owner; only setup is served */
             setup_required: boolean;
+            /**
+             * @description The effective access: `viewer` only when the saved setting is
+             *     `viewer` and the server is built with anonymous viewing switched
+             *     on, else `none`. Present in `accounts` mode only.
+             */
             anonymous_access?: components["schemas"]["AnonymousAccess"];
             account?: components["schemas"]["Account"];
         };
@@ -4320,7 +4325,20 @@ export interface components {
             living_threshold_years: number;
             /** @description Whether viewers see living people in full. When false they see the placeholder anonymous visitors see. Default true. */
             viewers_see_living: boolean;
+            /**
+             * @description Read: the effective access, as `/auth/status` reports it. A saved
+             *     `viewer` reads as `none` when the server is built with anonymous
+             *     viewing switched off, and `anonymous_viewing_off` is set. Write:
+             *     the setting to save.
+             */
             anonymous_access: components["schemas"]["AnonymousAccess"];
+            /**
+             * @description True when the saved `anonymous_access` is `viewer` but the server
+             *     is built with anonymous viewing switched off, so visitors are
+             *     refused and `anonymous_access` reads `none`. Absent otherwise;
+             *     ignored on write.
+             */
+            readonly anonymous_viewing_off?: boolean;
         };
         UserList: {
             items: components["schemas"]["User"][];

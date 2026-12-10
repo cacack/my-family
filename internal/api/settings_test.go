@@ -62,6 +62,54 @@ func TestPrivacySettings_OwnerReadsAndChangesThem(t *testing.T) {
 	}
 }
 
+// GET /settings/privacy reports the effective anonymous access, as
+// /auth/status does (#1470): with the kill switch off, a saved viewer reads as
+// none and is flagged as switched off; with it on, the saved value is reported
+// unflagged.
+func TestPrivacySettings_ReportsEffectiveAnonymousAccess(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		protected bool
+		stored    repository.AnonymousAccess
+		want      map[string]any
+	}{
+		{"protected none", true, repository.AnonymousAccessNone, map[string]any{"anonymous_access": "none"}},
+		{"protected viewer", true, repository.AnonymousAccessViewer, map[string]any{"anonymous_access": "viewer"}},
+		{"unprotected none", false, repository.AnonymousAccessNone, map[string]any{"anonymous_access": "none"}},
+		{"unprotected viewer", false, repository.AnonymousAccessViewer,
+			map[string]any{"anonymous_access": "none", "anonymous_viewing_off": true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAuthFixture(t)
+			f.createOwner(t)
+			owner := f.signIn(t)
+			if !tc.protected {
+				f.server.UnprotectVisitorsForTest()
+			}
+			settings := repository.DefaultTreeSettings()
+			settings.AnonymousAccess = tc.stored
+			if err := f.accounts.SaveTreeSettings(context.Background(), repository.DefaultTreeID, settings); err != nil {
+				t.Fatalf("SaveTreeSettings: %v", err)
+			}
+
+			rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/settings/privacy", cookie: owner})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET settings: %d %s", rec.Code, rec.Body)
+			}
+			got := decode[map[string]any](t, rec)
+			for _, key := range []string{"anonymous_access", "anonymous_viewing_off"} {
+				if got[key] != tc.want[key] {
+					t.Errorf("%s = %v, want %v (body %s)", key, got[key], tc.want[key], rec.Body)
+				}
+			}
+			status := decode[api.AuthStatus](t, f.do(t, request{method: http.MethodGet, path: "/api/v1/auth/status"}))
+			if status.AnonymousAccess == nil || string(*status.AnonymousAccess) != got["anonymous_access"] {
+				t.Errorf("auth status anonymous access = %v, settings report %v", status.AnonymousAccess, got["anonymous_access"])
+			}
+		})
+	}
+}
+
 func TestPrivacySettings_OwnersOnly(t *testing.T) {
 	f := newAuthFixture(t)
 	f.createOwner(t)

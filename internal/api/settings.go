@@ -27,12 +27,21 @@ func (s *Server) treeSettings(ctx context.Context) (repository.TreeSettings, err
 	return s.settings.GetTreeSettings(ctx, repository.DefaultTreeID)
 }
 
-func privacySettingsOf(settings repository.TreeSettings) PrivacySettings {
-	return PrivacySettings{
+// privacySettingsOf reports settings with the effective anonymous access, as
+// the auth status does (#1470): a saved viewer that this server does not let
+// in reads as none, flagged as switched off.
+func (s *Server) privacySettingsOf(settings repository.TreeSettings) PrivacySettings {
+	out := PrivacySettings{
 		LivingThresholdYears: settings.LivingThresholdYears,
 		ViewersSeeLiving:     settings.ViewersSeeLiving,
 		AnonymousAccess:      AnonymousAccess(settings.AnonymousAccess),
 	}
+	if settings.AnonymousAccess == repository.AnonymousAccessViewer && !s.visitorsLetIn(settings) {
+		off := true
+		out.AnonymousAccess = AnonymousAccessNone
+		out.AnonymousViewingOff = &off
+	}
+	return out
 }
 
 // GetPrivacySettings implements StrictServerInterface.
@@ -41,7 +50,7 @@ func (ss *StrictServer) GetPrivacySettings(ctx context.Context, _ GetPrivacySett
 	if err != nil {
 		return nil, err
 	}
-	return GetPrivacySettings200JSONResponse(privacySettingsOf(settings)), nil
+	return GetPrivacySettings200JSONResponse(ss.server.privacySettingsOf(settings)), nil
 }
 
 // UpdatePrivacySettings implements StrictServerInterface.
@@ -71,5 +80,5 @@ func (ss *StrictServer) UpdatePrivacySettings(ctx context.Context, request Updat
 	if settings.AnonymousAccess != previous.AnonymousAccess && ss.server.auth != nil {
 		ss.server.auth.AuditAnonymousAccess(ctx, actorFrom(ctx), settings.AnonymousAccess)
 	}
-	return UpdatePrivacySettings200JSONResponse(privacySettingsOf(settings)), nil
+	return UpdatePrivacySettings200JSONResponse(ss.server.privacySettingsOf(settings)), nil
 }

@@ -64,6 +64,10 @@
 	// Saving a new visitor choice would let visitors in before the owner has
 	// previewed them, so that change is put back, not saved, to preview first.
 	const accessChanged = $derived(saved !== null && anonymousAccess !== saved.anonymous_access);
+	// The server reports the effective access (#1470): a saved "may browse"
+	// that this server refuses reads as "must sign in", flagged as switched off.
+	const viewingOff = $derived(saved?.anonymous_viewing_off === true);
+	const visitorsDescribedBy = $derived(viewingOff ? 'visitors-off visitors-hint' : 'visitors-hint');
 
 	function show(settings: PrivacySettings) {
 		saved = settings;
@@ -225,8 +229,14 @@
 						visitors do. Editors and the owner always see everyone.
 					</p>
 				</div>
-				<fieldset class="field visitors" aria-describedby="visitors-hint">
+				<fieldset class="field visitors" aria-describedby={visitorsDescribedBy}>
 					<legend>Visitors who are not signed in</legend>
+					{#if viewingOff}
+						<p id="visitors-off" class="hint visitors-off">
+							Anonymous viewing is switched off on this server. The saved setting lets visitors browse, but
+							this server refuses them, so everyone must sign in. Saving these settings stores "Must sign in".
+						</p>
+					{/if}
 					<label class="check">
 						<input type="radio" name="anonymous-access" value="none" bind:group={anonymousAccess} />
 						Must sign in to see anything
@@ -438,6 +448,11 @@
 
 	.preview-intro {
 		max-width: 32rem;
+	}
+
+	.hint.visitors-off {
+		margin-bottom: 0.5rem;
+		color: var(--color-text);
 	}
 
 	.hint.preview-unsaved {

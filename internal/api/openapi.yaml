@@ -8304,7 +8304,12 @@ components:
           type: boolean
           description: True while the tree has no owner; only setup is served
         anonymous_access:
-          $ref: '#/components/schemas/AnonymousAccess'
+          allOf:
+            - $ref: '#/components/schemas/AnonymousAccess'
+          description: |
+            The effective access: `viewer` only when the saved setting is
+            `viewer` and the server is built with anonymous viewing switched
+            on, else `none`. Present in `accounts` mode only.
         account:
           $ref: '#/components/schemas/Account'
 
@@ -8425,7 +8430,21 @@ components:
             Whether viewers see living people in full. When false they see the
             placeholder anonymous visitors see. Default true.
         anonymous_access:
-          $ref: '#/components/schemas/AnonymousAccess'
+          allOf:
+            - $ref: '#/components/schemas/AnonymousAccess'
+          description: |
+            Read: the effective access, as `/auth/status` reports it. A saved
+            `viewer` reads as `none` when the server is built with anonymous
+            viewing switched off, and `anonymous_viewing_off` is set. Write:
+            the setting to save.
+        anonymous_viewing_off:
+          type: boolean
+          readOnly: true
+          description: |
+            True when the saved `anonymous_access` is `viewer` but the server
+            is built with anonymous viewing switched off, so visitors are
+            refused and `anonymous_access` reads `none`. Absent otherwise;
+            ignored on write.
 
     UserList:
       type: object

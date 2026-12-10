@@ -2899,10 +2899,9 @@ type AuthAuditList struct {
 type AuthStatus struct {
 	Account *Account `json:"account,omitempty"`
 
-	// AnonymousAccess What someone who is not signed in may do (ADR-007). `none`: every
-	// tree operation needs a session. `viewer`: a visitor may call what a
-	// viewer may, and sees living people as placeholders and no private
-	// records (ADR-008 §4). Present in `accounts` mode only.
+	// AnonymousAccess The effective access: `viewer` only when the saved setting is
+	// `viewer` and the server is built with anonymous viewing switched
+	// on, else `none`. Present in `accounts` mode only.
 	AnonymousAccess *AnonymousAccess `json:"anonymous_access,omitempty"`
 
 	// Mode `accounts`: every request needs a signed-in session. `open`: every
@@ -6756,11 +6755,17 @@ type PlaceUpdate struct {
 
 // PrivacySettings defines model for PrivacySettings.
 type PrivacySettings struct {
-	// AnonymousAccess What someone who is not signed in may do (ADR-007). `none`: every
-	// tree operation needs a session. `viewer`: a visitor may call what a
-	// viewer may, and sees living people as placeholders and no private
-	// records (ADR-008 §4). Present in `accounts` mode only.
+	// AnonymousAccess Read: the effective access, as `/auth/status` reports it. A saved
+	// `viewer` reads as `none` when the server is built with anonymous
+	// viewing switched off, and `anonymous_viewing_off` is set. Write:
+	// the setting to save.
 	AnonymousAccess AnonymousAccess `json:"anonymous_access"`
+
+	// AnonymousViewingOff True when the saved `anonymous_access` is `viewer` but the server
+	// is built with anonymous viewing switched off, so visitors are
+	// refused and `anonymous_access` reads `none`. Absent otherwise;
+	// ignored on write.
+	AnonymousViewingOff *bool `json:"anonymous_viewing_off,omitempty"`
 
 	// LivingThresholdYears N in the living rule (ADR-008 §1): a person born (else christened or baptized) more than N years ago, with no evidence of death, is no longer presumed living. Default 110.
 	LivingThresholdYears int `json:"living_threshold_years"`
