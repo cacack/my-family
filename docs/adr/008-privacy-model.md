@@ -199,6 +199,12 @@ is the person.
 - An association, citation or evidence record that attaches to a protected person is hidden.
 - A shared note is hidden from a principal when every record that refers to it is protected or
   private for that principal.
+- A media item's position (the record fact, life event or citation its link sat under, #1753) is
+  placement, not a visibility mark: the item is shown or hidden by its own restriction and its
+  owner. A life event is hidden only with its owner, which is the item's owner, so media under a
+  hidden event is hidden too. Media under a private citation stays shown, and a GEDCOM export that
+  leaves the citation out links it at record level, which names neither the citation nor its
+  source or page. To hide the item itself, mark it private (#1928).
 - **Private** records other than people are omitted: absent from lists, 404 on direct fetch. A
   private person is hidden the same way, except where a chart or family needs the slot, where it
   is the placeholder.
