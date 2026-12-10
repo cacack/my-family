@@ -2940,6 +2940,9 @@ export interface paths {
          * @description Marks a mainline person as "me" for the signed-in account (the site,
          *     in open mode), replacing any earlier choice. Requires a signed-in
          *     user: an anonymous visitor has no home person and is refused with 401.
+         *     A person the caller sees only as a placeholder (`redacted`, ADR-008
+         *     §3) is refused with 409 and the choice is left unchanged; a private
+         *     person the caller cannot see is 404.
          */
         put: operations["setHomePerson"];
         post?: never;
@@ -14128,6 +14131,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["SettingsUnavailable"];
         };
     };

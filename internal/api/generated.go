@@ -29648,6 +29648,20 @@ func (response SetHomePerson404JSONResponse) VisitSetHomePersonResponse(w http.R
 	return err
 }
 
+type SetHomePerson409JSONResponse struct{ ConflictJSONResponse }
+
+func (response SetHomePerson409JSONResponse) VisitSetHomePersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetHomePerson503JSONResponse struct {
 	SettingsUnavailableJSONResponse
 }
