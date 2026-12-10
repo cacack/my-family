@@ -12,9 +12,12 @@ var ssnPattern = regexp.MustCompile(`\d{3}-\d{2}-\d{4}`)
 
 // MaskSocialSecurityNumbers returns text with every Social Security number
 // written NNN-NN-NNNN masked to ***-**-NNNN, keeping the last four digits
-// (ADR-008 §4, #1827). A match that touches a letter, digit or hyphen on
-// either side is part of another identifier (a longer certificate or phone
-// number) and is left as written, as is every other form.
+// (ADR-008 §4, #1827). A match that touches a letter or digit on either
+// side, or a hyphen joining it to another digit, is part of another
+// identifier (a longer certificate or phone number) and is left as written,
+// as is every other form. A hyphen joining a label or suffix, as in
+// SSN-123-45-6789, does not save the number: a missed mask discloses it,
+// while an extra one only hides part of another identifier.
 func MaskSocialSecurityNumbers(text string) string {
 	matches := ssnPattern.FindAllStringIndex(text, -1)
 	if matches == nil {
@@ -36,11 +39,18 @@ func MaskSocialSecurityNumbers(text string) string {
 }
 
 // standsAlone reports whether text[start:end] is bounded on both sides by
-// the text's edge or a byte that cannot continue an identifier.
+// the text's edge or a byte that cannot continue a number: neither a letter
+// or digit, nor a hyphen followed (or, before the match, preceded) by a digit.
 func standsAlone(text string, start, end int) bool {
-	return (start == 0 || !identifierByte(text[start-1])) && (end == len(text) || !identifierByte(text[end]))
+	before := start == 0 || !alphanumeric(text[start-1]) &&
+		(text[start-1] != '-' || start < 2 || !digit(text[start-2]))
+	after := end == len(text) || !alphanumeric(text[end]) &&
+		(text[end] != '-' || end+1 >= len(text) || !digit(text[end+1]))
+	return before && after
 }
 
-func identifierByte(c byte) bool {
-	return c == '-' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+func alphanumeric(c byte) bool {
+	return digit(c) || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
+
+func digit(c byte) bool { return c >= '0' && c <= '9' }

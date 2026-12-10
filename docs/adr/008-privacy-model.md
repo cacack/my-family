@@ -243,8 +243,11 @@ Two kinds of record outside the person rules:
   template fields. Principals below editor see each number written `NNN-NN-NNNN` masked to
   `***-**-NNNN`, keeping the last four digits; editors and owners see it in full, the same line
   as other researcher-only detail. The citation stays visible, so the evidence keeps its source
-  and place; only the number is masked. A match that touches a letter, digit or hyphen is part of
-  another identifier (a phone number, a longer certificate number) and is left as written. The
+  and place; only the number is masked. A match that touches a letter or digit, or is joined by a hyphen to
+  another digit, is part of another identifier (a phone number, a longer certificate number) and
+  is left as written; a hyphen joining a label or suffix (`SSN-123-45-6789`) does not exempt it,
+  since a missed mask discloses the number. Only the `NNN-NN-NNNN` form is masked: it is a
+  best-effort display control, not a guarantee. The
   mask is applied on the way out by both choke points (§5): the decorator masks every citation it
   returns, which covers the JSON, CSV and GEDCOM exporters when they run for a reader, and the
   event-output redactor masks a citation's changed values and merge conflict values. The event

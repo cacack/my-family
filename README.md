@@ -275,7 +275,8 @@ does. Viewers and visitors see each number written `NNN-NN-NNNN` masked to `***-
 four digits kept) wherever citation text appears: citation lists, the citation and formatted
 citation, the source page, the change log and any export made for them. Editors and owners see
 the number in full, and the stored text, the GEDCOM export included, is unchanged. Other forms
-(a phone number, a longer certificate number) are left as written.
+(a phone number, a longer certificate number, a number joined by a hyphen to further digits) are
+left as written; a number joined by a hyphen to a label or letter, as in `SSN-123-45-6789`, is masked.
 
 The app marks a living or private person with a **Living** or **Private** badge on their page and
 person cards, in search results and the header search's results, in the person picker's results and chosen person, on the pedigree and descendancy charts,

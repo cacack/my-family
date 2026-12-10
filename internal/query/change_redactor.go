@@ -362,7 +362,9 @@ func maskChangeSSNs(changes map[string]FieldChange) map[string]FieldChange {
 }
 
 // maskValueSSNs masks the strings in a decoded change value: a string, or
-// the strings nested in a map or list (a citation's template fields).
+// the strings nested in a map or list (a citation's template fields). Values
+// are decoded from event JSON (fieldChanges), so these cover every shape that
+// can hold text; other types (numbers, booleans) pass through.
 func maskValueSSNs(value any) any {
 	switch v := value.(type) {
 	case string:

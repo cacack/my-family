@@ -26,7 +26,7 @@ const (
 	ssnPageMasked = "Number: ***-**-6789; Issue State: Ohio; Issue Date: Before 1951"
 	// ssnLookalike holds identifiers that resemble the pattern but are not
 	// Social Security numbers, so no one sees them altered.
-	ssnLookalike = "Cert. 1123-45-67890; Tel. 555-123-4567; No. 123-45-6789-A"
+	ssnLookalike = "Cert. 1123-45-67890; Tel. 555-123-4567; No. 123-45-6789-01"
 )
 
 // ssnGedcom is a dead person whose death cites the Social Security Death
