@@ -271,7 +271,7 @@ member the exporter may not see is written as a **Living** placeholder
 ([ADR-008](./docs/adr/008-privacy-model.md)).
 
 The app marks a living or private person with a **Living** or **Private** badge on their page and
-person cards, in search results, in the person picker's results and chosen person, on the pedigree and descendancy charts,
+person cards, in search results and the header search's results, in the person picker's results and chosen person, on the pedigree and descendancy charts,
 in the Ahnentafel report, on the relationship calculator's path, on family cards and pages, on
 the family group sheet and in the map's person lists. Search results, chart nodes, Ahnentafel
 entries, relationship path nodes, family partners and children, group sheet entries and map

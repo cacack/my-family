@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api, type SearchResult, formatPersonName, formatLifespan } from '#lib/api/client.js';
+	import PrivacyBadges from './PrivacyBadges.svelte';
 
 	interface Props {
 		onSelect?: (person: SearchResult) => void;
@@ -269,7 +270,10 @@
 						role="option"
 						aria-selected={index === highlightedIndex}
 					>
-						<span class="name">{formatPersonName(person)}</span>
+						<span class="name-row">
+							<span class="name">{formatPersonName(person)}</span>
+							<PrivacyBadges living={person.living} private={person.private} redacted={person.redacted} />
+						</span>
 						<span class="lifespan">{formatLifespan(person)}</span>
 					</button>
 				{/each}
@@ -411,6 +415,7 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
+		gap: 0.5rem;
 		width: 100%;
 		padding: 0.625rem 1rem;
 		border: none;
@@ -442,12 +447,24 @@
 		border-radius: 8px;
 	}
 
+	/* Badges wrap under a long name rather than widen the dropdown (#1557) */
+	.name-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 0.375rem;
+		min-width: 0;
+	}
+
 	.name {
+		min-width: 0;
+		overflow-wrap: anywhere;
 		font-size: 0.875rem;
 		color: #1e293b;
 	}
 
 	.lifespan {
+		flex-shrink: 0;
 		font-size: 0.75rem;
 		color: var(--color-text-muted);
 	}
