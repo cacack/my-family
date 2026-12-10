@@ -120,12 +120,14 @@ func (ss *StrictServer) GetAhnentafel(ctx context.Context, request GetAhnentafel
 		fmt.Fprintf(&sb, "Subject: %s %s\n\n", subject.GivenName, subject.Surname)
 
 		for _, entry := range result.Entries {
-			relationLabel := getRelationLabel(entry.Number)
-			if relationLabel != "" {
-				fmt.Fprintf(&sb, "%d. %s %s (%s)\n", entry.Number, entry.GivenName, entry.Surname, relationLabel)
-			} else {
-				fmt.Fprintf(&sb, "%d. %s %s\n", entry.Number, entry.GivenName, entry.Surname)
+			fmt.Fprintf(&sb, "%d. %s %s", entry.Number, entry.GivenName, entry.Surname)
+			if relationLabel := getRelationLabel(entry.Number); relationLabel != "" {
+				fmt.Fprintf(&sb, " (%s)", relationLabel)
 			}
+			for _, mark := range ahnentafelTextMarks(entry) {
+				fmt.Fprintf(&sb, " (%s)", mark)
+			}
+			sb.WriteString("\n")
 
 			var birthDateStr, deathDateStr string
 			if entry.BirthDate != nil {
@@ -166,6 +168,24 @@ func (ss *StrictServer) GetAhnentafel(ctx context.Context, request GetAhnentafel
 		AncestorSlots:  totalCount - 1,
 		KnownAncestors: result.KnownAncestors,
 	}, nil
+}
+
+// ahnentafelTextMarks returns the privacy marks of an entry's name line in
+// the text report, matching the page's badges (ADR-008): a placeholder
+// carries only "details hidden", since its other marks describe nothing the
+// reader may see; otherwise "living" and "private", living first.
+func ahnentafelTextMarks(entry query.AhnentafelEntry) []string {
+	if entry.Redacted {
+		return []string{"details hidden"}
+	}
+	var marks []string
+	if entry.Living {
+		marks = append(marks, "living")
+	}
+	if entry.Private {
+		marks = append(marks, "private")
+	}
+	return marks
 }
 
 // formatEventLineStr formats a date and place for text output.

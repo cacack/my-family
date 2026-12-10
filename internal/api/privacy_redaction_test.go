@@ -621,3 +621,81 @@ func TestPrivacyRedaction_PlaceholdersOmitLiving(t *testing.T) {
 		})
 	}
 }
+
+// The Ahnentafel text export marks entries as the page does (#1533): a
+// placeholder's name line ends with "(details hidden)" and carries no
+// dates or places, and an owner sees "(living)" and "(private)".
+func TestPrivacyRedaction_AhnentafelTextMarks(t *testing.T) {
+	f, _, principals := redactionFixture(t, false)
+	owner := principals[0].cookie
+	send := func(method, path, body string) map[string]any {
+		t.Helper()
+		rec := f.do(t, request{method: method, path: path, body: body, cookie: owner})
+		if rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
+			t.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body)
+		}
+		return decode[map[string]any](t, rec)
+	}
+	// Ned (dead) has a living father, Lars, and a private mother, Pia.
+	ned := send(http.MethodPost, "/api/v1/persons", `{"given_name":"Ned","surname":"Jones","gender":"male","birth_date":"1850","death_date":"1920"}`)["id"].(string)
+	lars := send(http.MethodPost, "/api/v1/persons", `{"given_name":"Lars","surname":"Jones","gender":"male","birth_date":"1990","birth_place":"Springfield"}`)["id"].(string)
+	pia := send(http.MethodPost, "/api/v1/persons", `{"given_name":"Pia","surname":"Jones","gender":"female","birth_date":"1820","death_date":"1890","death_place":"Springfield"}`)["id"].(string)
+	version := send(http.MethodGet, "/api/v1/persons/"+pia, "")["version"]
+	send(http.MethodPut, "/api/v1/persons/"+pia, fmt.Sprintf(`{"private":true,"version":%v}`, version))
+	fam := send(http.MethodPost, "/api/v1/families", fmt.Sprintf(`{"partner1_id":%q,"partner2_id":%q}`, lars, pia))["id"].(string)
+	send(http.MethodPost, "/api/v1/families/"+fam+"/children", fmt.Sprintf(`{"person_id":%q}`, ned))
+
+	text := func(p privacyPrincipal) string {
+		t.Helper()
+		rec := p.get(t, f, "/api/v1/ahnentafel/"+ned+"?format=text")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", p.name, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	// entry returns the name line of entry n and the two event lines after it.
+	entry := func(body string, n int) (string, []string) {
+		t.Helper()
+		lines := strings.Split(body, "\n")
+		prefix := fmt.Sprintf("%d. ", n)
+		for i, line := range lines {
+			if strings.HasPrefix(line, prefix) && i+2 < len(lines) {
+				return line, lines[i+1 : i+3]
+			}
+		}
+		t.Fatalf("no entry %d in:\n%s", n, body)
+		return "", nil
+	}
+
+	owners := text(principals[0])
+	for n, want := range map[int]string{
+		1: "1. Ned Jones",
+		2: "2. Lars Jones (Father) (living)",
+		3: "3. Pia Jones (Mother) (private)",
+	} {
+		if line, _ := entry(owners, n); line != want {
+			t.Errorf("owner entry %d = %q, want %q", n, line, want)
+		}
+	}
+	if strings.Contains(owners, "details hidden") {
+		t.Errorf("owner text marks a placeholder:\n%s", owners)
+	}
+
+	viewer := principals[2]
+	viewers := text(viewer)
+	if line, _ := entry(viewers, 1); line != "1. Ned Jones" {
+		t.Errorf("viewer entry 1 = %q, want it unmarked", line)
+	}
+	for _, n := range []int{2, 3} {
+		line, events := entry(viewers, n)
+		if !strings.HasSuffix(line, " (details hidden)") || containsAny(line, "(living)", "(private)", "Lars", "Pia") {
+			t.Errorf("viewer entry %d = %q, want a placeholder marked only details hidden", n, line)
+		}
+		if events[0] != "   b. -" || events[1] != "   d. -" {
+			t.Errorf("viewer entry %d events = %q, want no dates or places", n, events)
+		}
+	}
+	if containsAny(viewers, "1990", "1820", "1890", "Springfield") {
+		t.Errorf("viewer text leaks a placeholder's facts:\n%s", viewers)
+	}
+}
