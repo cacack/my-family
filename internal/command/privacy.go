@@ -19,6 +19,13 @@ func recordPrivate(changes map[string]any, private *bool, current domain.Restric
 	}
 }
 
+// createdRestriction is the restriction a Create* command records for the
+// private flag (ADR-008 §2): confidential when the record is created private,
+// none otherwise.
+func createdRestriction(private bool) domain.Restriction {
+	return domain.Restriction("").WithPrivate(private)
+}
+
 // recordLivingOverride records a change to a person's living override, where
 // a clear means auto (ADR-008 §1). An unknown value is invalid input.
 func recordLivingOverride(changes map[string]any, input Patch[string], current domain.LivingOverride) error {
@@ -26,15 +33,25 @@ func recordLivingOverride(changes map[string]any, input Patch[string], current d
 	if !ok {
 		return nil
 	}
-	next := domain.LivingOverride(v)
-	if v == "auto" {
-		next = domain.LivingOverrideAuto
-	}
-	if !next.IsValid() {
-		return fmt.Errorf("%w: living_override: invalid value: %s", ErrInvalidInput, v)
+	next, err := parseLivingOverride(v)
+	if err != nil {
+		return err
 	}
 	if next != current {
 		changes["living_override"] = string(next)
 	}
 	return nil
+}
+
+// parseLivingOverride reads a living override as the API gives it: "auto" or
+// empty is auto, and an unknown value is invalid input (ADR-008 §1).
+func parseLivingOverride(v string) (domain.LivingOverride, error) {
+	next := domain.LivingOverride(v)
+	if v == "auto" {
+		next = domain.LivingOverrideAuto
+	}
+	if !next.IsValid() {
+		return "", fmt.Errorf("%w: living_override: invalid value: %s", ErrInvalidInput, v)
+	}
+	return next, nil
 }

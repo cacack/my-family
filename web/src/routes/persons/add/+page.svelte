@@ -2,12 +2,13 @@
 	import { can } from '#lib/stores/access.svelte.js';
 	import RoleNotice from '#lib/components/auth/RoleNotice.svelte';
 	import { goto } from '$app/navigation';
-	import { api, missingNameError, type PersonCreate } from '#lib/api/client.js';
+	import { api, missingNameError, type LivingOverride, type PersonCreate } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import FormRow from '#lib/components/FormRow.svelte';
 	import ActionError from '#lib/components/ActionError.svelte';
 	import CoordinateFields from '#lib/components/CoordinateFields.svelte';
+	import PrivacyFields from '#lib/components/PrivacyFields.svelte';
 	import { GENDER_OPTIONS } from '#lib/utils/enumOptions.js';
 	import {
 		asDatePhrase,
@@ -53,6 +54,10 @@
 		death_place: '',
 		notes: ''
 	});
+	// The privacy marks, set in the create itself so the person is never
+	// briefly public (#1437).
+	let isPrivate = $state(false);
+	let livingOverride: LivingOverride = $state('auto');
 
 	async function createPerson() {
 		dateError = null;
@@ -105,6 +110,12 @@
 			}
 			if (formData.notes) {
 				payload.notes = formData.notes;
+			}
+			if (isPrivate) {
+				payload.private = true;
+			}
+			if (livingOverride !== 'auto') {
+				payload.living_override = livingOverride;
 			}
 
 			const person = await api.createPerson(payload);
@@ -243,6 +254,8 @@
 			Notes
 			<textarea bind:value={formData.notes} rows="4"></textarea>
 		</label>
+
+		<PrivacyFields noun="person" bind:private={isPrivate} bind:livingOverride />
 
 		<div class="form-actions">
 			<Button variant="outline" onclick={cancel} disabled={saving}>Cancel</Button>

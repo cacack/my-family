@@ -40,6 +40,7 @@ type UploadMediaInput struct {
 	MediaType   string // "photo", "document", etc.
 	Filename    string
 	FileData    []byte
+	Private     bool // creates the media private
 }
 
 // UploadMediaResult contains the result of uploading media.
@@ -79,6 +80,7 @@ func (h *Handler) UploadMedia(ctx context.Context, input UploadMediaInput) (*Upl
 
 	// Create event
 	event := domain.NewMediaCreated(m)
+	event.Restriction = createdRestriction(input.Private)
 
 	// Execute command (append + project)
 	version, err := h.execute(ctx, m.ID.String(), "Media", []domain.Event{event}, -1)

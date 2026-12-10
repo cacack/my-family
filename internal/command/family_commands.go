@@ -38,6 +38,7 @@ type CreateFamilyInput struct {
 	MarriagePlace    string
 	// The marriage place coordinates, given together (#1604).
 	MarriagePlaceCoordinates CoordinatesPatch
+	Private                  bool // creates the family private
 }
 
 // CreateFamilyResult contains the result of creating a family.
@@ -110,6 +111,7 @@ func (h *Handler) CreateFamily(ctx context.Context, input CreateFamilyInput) (*C
 	// domain.Family fields, so they are set on the event directly.
 	event := domain.NewFamilyCreated(family)
 	event.MarriagePlaceLat, event.MarriagePlaceLong, event.MarriagePlaceOrigin = marriage.Lat, marriage.Long, marriage.Origin
+	event.Restriction = createdRestriction(input.Private)
 
 	// Execute command (append + project) on the handler's branch scope.
 	// expectedVersion 0 matches a fresh stream, as it always has for creates here.

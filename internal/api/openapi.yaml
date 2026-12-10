@@ -8893,6 +8893,13 @@ components:
           type: string
           format: binary
           description: The file to upload (max 10MB)
+        private:
+          type: boolean
+          description: >-
+            Create the record private: its GEDCOM restriction notice (RESN) is
+            confidential from the start, so no reader without the right to see
+            private records ever sees it (ADR-008 §2). Omitted or false, the
+            record is not private.
 
     MediaType:
       type: string
@@ -9272,6 +9279,19 @@ components:
           type: string
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
+        living_override:
+          allOf:
+            - $ref: '#/components/schemas/LivingOverride'
+          description: >-
+            Override the living rule for the new person. Omitted or auto, the
+            rule decides. An unknown value is rejected with 400.
+        private:
+          type: boolean
+          description: >-
+            Create the record private: its GEDCOM restriction notice (RESN) is
+            confidential from the start, so no reader without the right to see
+            private records ever sees it (ADR-008 §2). Omitted or false, the
+            record is not private.
 
     PersonUpdate:
       description: >-
@@ -9750,6 +9770,13 @@ components:
             (400 otherwise). Left out, a pair that changes is manual and one left as it
             is keeps its origin. geocoded without a provider or precision, or a provider
             or precision on any other source, is rejected with 400.
+        private:
+          type: boolean
+          description: >-
+            Create the record private: its GEDCOM restriction notice (RESN) is
+            confidential from the start, so no reader without the right to see
+            private records ever sees it (ADR-008 §2). Omitted or false, the
+            record is not private.
 
     FamilyUpdate:
       description: >-
@@ -11683,6 +11710,13 @@ components:
           type: string
         notes:
           type: string
+        private:
+          type: boolean
+          description: >-
+            Create the record private: its GEDCOM restriction notice (RESN) is
+            confidential from the start, so no reader without the right to see
+            private records ever sees it (ADR-008 §2). Omitted or false, the
+            record is not private.
 
     SourceUpdate:
       description: >-
@@ -12206,6 +12240,13 @@ components:
           description: Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @.
           maxLength: 64
           pattern: '^(@[^@\s]+@)?$'
+        private:
+          type: boolean
+          description: >-
+            Create the record private: its GEDCOM restriction notice (RESN) is
+            confidential from the start, so no reader without the right to see
+            private records ever sees it (ADR-008 §2). Omitted or false, the
+            record is not private.
 
     CitationUpdate:
       description: >-
@@ -14567,6 +14608,13 @@ components:
           description: Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @.
           maxLength: 64
           pattern: '^(@[^@\s]+@)?$'
+        private:
+          type: boolean
+          description: >-
+            Create the record private: its GEDCOM restriction notice (RESN) is
+            confidential from the start, so no reader without the right to see
+            private records ever sees it (ADR-008 §2). Omitted or false, the
+            record is not private.
 
     NoteUpdate:
       description: >-

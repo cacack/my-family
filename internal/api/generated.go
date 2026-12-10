@@ -3826,10 +3826,13 @@ type CitationCreate struct {
 	GedcomXref *string `json:"gedcom_xref,omitempty"`
 
 	// InformantType Informant's relation to the event per GPS standards
-	InformantType *InformantType     `json:"informant_type,omitempty"`
-	Page          *string            `json:"page,omitempty"`
-	QuotedText    *string            `json:"quoted_text,omitempty"`
-	SourceId      openapi_types.UUID `json:"source_id"`
+	InformantType *InformantType `json:"informant_type,omitempty"`
+	Page          *string        `json:"page,omitempty"`
+
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private    *bool              `json:"private,omitempty"`
+	QuotedText *string            `json:"quoted_text,omitempty"`
+	SourceId   openapi_types.UUID `json:"source_id"`
 
 	// SourceQuality Quality of a source per GPS standards
 	SourceQuality *SourceQuality `json:"source_quality,omitempty"`
@@ -4582,6 +4585,9 @@ type FamilyCreate struct {
 	MarriagePlaceLongitude *string             `json:"marriage_place_longitude,omitempty"`
 	Partner1Id             *openapi_types.UUID `json:"partner1_id,omitempty"`
 	Partner2Id             *openapi_types.UUID `json:"partner2_id,omitempty"`
+
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private *bool `json:"private,omitempty"`
 
 	// RelationshipType Relationship between a family's partners
 	RelationshipType *RelationType `json:"relationship_type,omitempty"`
@@ -5479,6 +5485,9 @@ type MediaUpload struct {
 	// MediaType Category of media
 	MediaType *MediaType `json:"media_type,omitempty"`
 
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private *bool `json:"private,omitempty"`
+
 	// Title Display title for the media
 	Title string `json:"title"`
 }
@@ -6009,6 +6018,9 @@ type NoteCreate struct {
 	// GedcomXref Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @.
 	GedcomXref *string `json:"gedcom_xref,omitempty"`
 
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private *bool `json:"private,omitempty"`
+
 	// Text Note text content
 	Text string `json:"text"`
 }
@@ -6306,7 +6318,13 @@ type PersonCreate struct {
 	DeathPlaceLongitude *string `json:"death_place_longitude,omitempty"`
 	Gender              *Gender `json:"gender,omitempty"`
 	GivenName           *string `json:"given_name,omitempty"`
-	Notes               *string `json:"notes,omitempty"`
+
+	// LivingOverride Override the living rule for the new person. Omitted or auto, the rule decides. An unknown value is rejected with 400.
+	LivingOverride *LivingOverride `json:"living_override,omitempty"`
+	Notes          *string         `json:"notes,omitempty"`
+
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private *bool `json:"private,omitempty"`
 
 	// ResearchStatus Confidence level of genealogical data per GPS standards
 	//
@@ -7423,6 +7441,9 @@ type SourceCreate struct {
 	CallNumber     *string `json:"call_number,omitempty"`
 	CollectionName *string `json:"collection_name,omitempty"`
 	Notes          *string `json:"notes,omitempty"`
+
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private *bool `json:"private,omitempty"`
 
 	// PublishDate A date as entered, stored in GEDCOM form. Accepted forms:
 	//

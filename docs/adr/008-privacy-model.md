@@ -162,7 +162,10 @@ Rejected: inferring from relatives' dates (1C), and a 100-year threshold (1A).
 its restriction contains `confidential` or `privacy`. `locked` is an edit lock, not a visibility
 mark: it does not make a record private and round-trips untouched. Old events have no
 restriction and decode to none (no upcaster, per [ADR-006](./006-schema-evolution.md)). The UI's
-"private" toggle adds or removes `confidential` and leaves other values alone.
+"private" toggle adds or removes `confidential` and leaves other values alone. A record can also
+be created private, and a person created with a living override: the create requests take
+`private` (and, for a person, `living_override`), so the `*Created` event carries the mark and
+the record is never briefly visible (#1437).
 
 GEDCOM import reads `RESN` on each of these records and export writes it back, so the flag
 survives export → re-import. Record-level `RESN` on `INDI` and `FAM` uses the typed field from

@@ -9,6 +9,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -803,6 +804,7 @@ func (ss *StrictServer) CreateCitation(ctx context.Context, request CreateCitati
 	if request.Body.GedcomXref != nil {
 		input.GedcomXref = *request.Body.GedcomXref
 	}
+	input.Private = request.Body.Private != nil && *request.Body.Private
 
 	result, err := ss.branchWriter(branch).CreateCitation(ctx, input)
 	if err != nil {
@@ -1635,6 +1637,7 @@ func (ss *StrictServer) CreateFamily(ctx context.Context, request CreateFamilyRe
 		Longitude: command.SetPtr(request.Body.MarriagePlaceLongitude),
 		Origin:    coordinateOriginFromGenerated(request.Body.MarriagePlaceCoordinatesOrigin),
 	}
+	input.Private = request.Body.Private != nil && *request.Body.Private
 
 	result, err := ss.branchWriter(branch).CreateFamily(ctx, input)
 	if err != nil {
@@ -2745,6 +2748,10 @@ func personCreateInputFromGenerated(body PersonCreate) command.CreatePersonInput
 		Longitude: command.SetPtr(body.DeathPlaceLongitude),
 		Origin:    coordinateOriginFromGenerated(body.DeathPlaceCoordinatesOrigin),
 	}
+	if body.LivingOverride != nil {
+		input.LivingOverride = string(*body.LivingOverride)
+	}
+	input.Private = body.Private != nil && *body.Private
 	return input
 }
 
@@ -3249,6 +3256,7 @@ func (ss *StrictServer) uploadOwnerMedia(ctx context.Context, branch *domain.Bra
 		MediaType:   form.mediaType,
 		Filename:    form.filename,
 		FileData:    form.fileData,
+		Private:     form.private,
 	})
 	if err != nil {
 		return Media{}, "", err
@@ -3274,6 +3282,7 @@ type mediaUploadForm struct {
 	title, description, mediaType string
 	filename                      string
 	fileData                      []byte
+	private                       bool
 }
 
 // readMediaUploadForm reads a media upload (readMediaParts) and also refuses
@@ -3333,6 +3342,10 @@ func readMediaParts(body *multipart.Reader) (form mediaUploadForm, badRequest st
 			form.description = string(data)
 		case "media_type":
 			form.mediaType = string(data)
+		case "private":
+			if form.private, err = strconv.ParseBool(strings.TrimSpace(string(data))); err != nil {
+				return form, `Field "private" must be true or false`, nil
+			}
 		}
 	}
 
@@ -4556,6 +4569,7 @@ func (ss *StrictServer) CreateSource(ctx context.Context, request CreateSourceRe
 	if request.Body.Notes != nil {
 		input.Notes = *request.Body.Notes
 	}
+	input.Private = request.Body.Private != nil && *request.Body.Private
 
 	result, err := ss.branchWriter(branch).CreateSource(ctx, input)
 	if err != nil {
@@ -6050,6 +6064,7 @@ func (ss *StrictServer) CreateNote(ctx context.Context, request CreateNoteReques
 	if request.Body.GedcomXref != nil {
 		input.GedcomXref = *request.Body.GedcomXref
 	}
+	input.Private = request.Body.Private != nil && *request.Body.Private
 
 	result, err := ss.branchWriter(branch).CreateNote(ctx, input)
 	if err != nil {

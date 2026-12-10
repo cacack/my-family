@@ -4646,6 +4646,8 @@ export interface components {
              * @description The file to upload (max 10MB)
              */
             file: string;
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /**
          * @description Category of media
@@ -4828,6 +4830,10 @@ export interface components {
             death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
             notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
+            /** @description Override the living rule for the new person. Omitted or auto, the rule decides. An unknown value is rejected with 400. */
+            living_override?: components["schemas"]["LivingOverride"];
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. An update may leave given_name and surname both empty only when the person already had neither (an imported person with no NAME stays editable); one that would make a named person nameless is rejected with 400. */
         PersonUpdate: {
@@ -5024,6 +5030,8 @@ export interface components {
             marriage_place_longitude?: string;
             /** @description How the marriage place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
             marriage_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         FamilyUpdate: {
@@ -6131,6 +6139,8 @@ export interface components {
             collection_name?: string;
             call_number?: string;
             notes?: string;
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         SourceUpdate: {
@@ -6393,6 +6403,8 @@ export interface components {
             };
             /** @description Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @. */
             gedcom_xref?: string;
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         CitationUpdate: {
@@ -7968,6 +7980,8 @@ export interface components {
             text: string;
             /** @description Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @. */
             gedcom_xref?: string;
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         NoteUpdate: {
