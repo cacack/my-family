@@ -4329,7 +4329,8 @@ export interface components {
              * @description Read: the effective access, as `/auth/status` reports it. A saved
              *     `viewer` reads as `none` when the server is built with anonymous
              *     viewing switched off, and `anonymous_viewing_off` is set. Write:
-             *     the setting to save.
+             *     the setting to save, so writing back a read `none` replaces a saved
+             *     `viewer` (a `viewer` write is refused while viewing is off).
              */
             anonymous_access: components["schemas"]["AnonymousAccess"];
             /**
