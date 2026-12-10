@@ -11,16 +11,6 @@ import (
 	"github.com/cacack/my-family/internal/repository"
 )
 
-// TreeExport represents a complete family tree export in JSON format.
-type TreeExport struct {
-	Persons    []repository.PersonReadModel   `json:"persons"`
-	Families   []repository.FamilyReadModel   `json:"families"`
-	Sources    []repository.SourceReadModel   `json:"sources,omitempty"`
-	Citations  []repository.CitationReadModel `json:"citations,omitempty"`
-	Events     []EventExport                  `json:"events,omitempty"`
-	Attributes []AttributeExport              `json:"attributes,omitempty"`
-}
-
 // EventExport is a life event as exported, with the origin of its place
 // coordinates (#1563).
 type EventExport struct {
@@ -111,8 +101,6 @@ func (e *DataExporter) exportJSON(ctx context.Context, w io.Writer, opts ExportO
 	result := &ExportResult{}
 
 	switch opts.EntityType {
-	case EntityTypeAll:
-		return e.exportJSONTree(ctx, cw, result)
 	case EntityTypePersons:
 		return e.exportJSONPersons(ctx, cw, result)
 	case EntityTypeFamilies:
@@ -128,98 +116,6 @@ func (e *DataExporter) exportJSON(ctx context.Context, w io.Writer, opts ExportO
 	default:
 		return nil, fmt.Errorf("unsupported entity type for JSON export: %s", opts.EntityType)
 	}
-}
-
-// exportJSONTree exports the complete tree (all entities) as JSON.
-func (e *DataExporter) exportJSONTree(ctx context.Context, cw *countingWriter, result *ExportResult) (*ExportResult, error) {
-	// Get all persons
-	persons, err := repository.ListAll(ctx, 1000, e.readStore.ListPersons)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list persons: %w", err)
-	}
-
-	// Get all families
-	families, err := repository.ListAll(ctx, 1000, e.readStore.ListFamilies)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list families: %w", err)
-	}
-
-	// Get all sources
-	sources, err := repository.ListAll(ctx, 1000, e.readStore.ListSources)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list sources: %w", err)
-	}
-
-	// Get all citations
-	citations, err := repository.ListAll(ctx, 1000, e.readStore.ListCitations)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list citations: %w", err)
-	}
-
-	// Get all events
-	events, err := repository.ListAll(ctx, 1000, e.readStore.ListEvents)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list events: %w", err)
-	}
-
-	// Get all attributes
-	attributes, err := repository.ListAll(ctx, 1000, e.readStore.ListAttributes)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list attributes: %w", err)
-	}
-
-	// Sort by ID for deterministic output
-	sort.Slice(persons, func(i, j int) bool {
-		return persons[i].ID.String() < persons[j].ID.String()
-	})
-	sort.Slice(families, func(i, j int) bool {
-		return families[i].ID.String() < families[j].ID.String()
-	})
-	sort.Slice(sources, func(i, j int) bool {
-		return sources[i].ID.String() < sources[j].ID.String()
-	})
-	sort.Slice(citations, func(i, j int) bool {
-		return citations[i].ID.String() < citations[j].ID.String()
-	})
-	sort.Slice(events, func(i, j int) bool {
-		return events[i].ID.String() < events[j].ID.String()
-	})
-	sort.Slice(attributes, func(i, j int) bool {
-		return attributes[i].ID.String() < attributes[j].ID.String()
-	})
-
-	// Build export structure
-	withPersonOrigins(persons)
-	withFamilyOrigins(families)
-	withPersonNotesText(persons)
-	withFamilyNotesText(families)
-	withSourceNotesText(sources)
-	withCitationNotesText(citations)
-	tree := TreeExport{
-		Persons:    persons,
-		Families:   families,
-		Sources:    sources,
-		Citations:  citations,
-		Events:     eventExports(events),
-		Attributes: attributeExports(attributes),
-	}
-
-	// Encode to JSON
-	encoder := json.NewEncoder(cw)
-	encoder.SetIndent("", "  ")
-	if err := encoder.Encode(tree); err != nil {
-		return result, fmt.Errorf("failed to encode JSON: %w", err)
-	}
-
-	result.PersonsExported = len(persons)
-	result.FamiliesExported = len(families)
-	result.SourcesExported = len(sources)
-	result.CitationsExported = len(citations)
-	result.EventsExported = len(events)
-	result.AttributesExported = len(attributes)
-	result.BytesWritten = cw.count
-
-	return result, nil
 }
 
 // exportJSONPersons exports only persons as a JSON array.

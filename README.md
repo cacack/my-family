@@ -266,7 +266,9 @@ record that points to it is hidden. Visitors do not see submitters. The change l
 restore points, snapshot and branch comparisons, merge review, the research archive and the
 evidence-coverage warning) leaves out the changes to protected and private records and names a
 person who no longer exists as **Living**; visitors are refused it, and never see who made a
-change. Exports are not redacted yet ([ADR-008](./docs/adr/008-privacy-model.md), #1412).
+change. Exports leave out what the exporter may not see, and a family keeps its shape: a family
+member the exporter may not see is written as a **Living** placeholder
+([ADR-008](./docs/adr/008-privacy-model.md)).
 
 The app marks a living or private person with a **Living** or **Private** badge on their page and
 person cards, in search results, in the person picker's results and chosen person, on the pedigree and descendancy charts,

@@ -1279,15 +1279,23 @@ func (ss *StrictServer) ExportTree(ctx context.Context, _ ExportTreeRequestObjec
 		return nil, err
 	}
 
+	familyModels, err := repository.ListAll(ctx, 1000, ss.server.readStore.ListFamilies)
+	if err != nil {
+		return nil, err
+	}
+
+	// A partner the principal may not see is left out of the person list
+	// but keeps the family's slot as a placeholder marked redacted, as in
+	// the GEDCOM export (ADR-008 §3, #1528). The file lists no children.
+	personModels, err = repository.WithFamilyMembers(ctx, ss.server.readStore, personModels, familyModels, nil)
+	if err != nil {
+		return nil, err
+	}
+
 	persons := make([]Person, len(personModels))
 	cutoff := repository.TreeSettingsFrom(ctx).LivingCutoff(time.Now())
 	for i, rm := range personModels {
 		persons[i] = convertReadModelPersonToGenerated(rm, cutoff)
-	}
-
-	familyModels, err := repository.ListAll(ctx, 1000, ss.server.readStore.ListFamilies)
-	if err != nil {
-		return nil, err
 	}
 
 	families := make([]Family, len(familyModels))

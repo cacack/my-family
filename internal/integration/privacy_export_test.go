@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/cacack/my-family/internal/api"
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/exporter"
@@ -277,6 +279,7 @@ func TestPrivacy_ExportsApplyThePrincipalsPrivacy(t *testing.T) {
 			for _, p := range exportPrincipals() {
 				t.Run(p.name, func(t *testing.T) {
 					t.Run("JSON", func(t *testing.T) { assertExportPrivacy(t, p, jsonExports(t, p.ctx, ss), notInJSONOrCSV...) })
+					t.Run("JSON tree", func(t *testing.T) { assertTreeExportShape(t, p, ss) })
 					t.Run("CSV", func(t *testing.T) { assertExportPrivacy(t, p, csvExports(t, p.ctx, ss), notInJSONOrCSV...) })
 					t.Run("GEDCOM", func(t *testing.T) {
 						out := gedcomExport(t, p.ctx, ss)
@@ -286,6 +289,71 @@ func TestPrivacy_ExportsApplyThePrincipalsPrivacy(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+// assertTreeExportShape checks the JSON tree export's families against its
+// people (#1528): every partner a family names is a person in the same
+// file, the living partner (Lena) a placeholder marked redacted for a
+// principal who may not see the living. The file lists no children, so Kit
+// is in it only for one who may. A principal who sees everyone gets the
+// export as before #1528, byte for byte: the persons and families exports
+// put together.
+func assertTreeExportShape(t *testing.T, p exportPrincipal, ss *api.StrictServer) {
+	t.Helper()
+	resp, err := ss.ExportTree(p.ctx, api.ExportTreeRequestObject{})
+	if err != nil {
+		t.Fatalf("export tree: %v", err)
+	}
+	tree := resp.(api.ExportTree200JSONResponse)
+	people := map[uuid.UUID]api.Person{}
+	redacted := 0
+	for _, person := range *tree.Persons {
+		people[person.Id] = person
+		if person.Redacted != nil && *person.Redacted {
+			redacted++
+		}
+	}
+	for _, f := range *tree.Families {
+		for _, partner := range []*uuid.UUID{f.Partner1Id, f.Partner2Id} {
+			if partner == nil {
+				continue
+			}
+			if _, ok := people[*partner]; !ok {
+				t.Errorf("%s tree export: family %s names partner %s, who is not in the file", p.name, f.Id, *partner)
+			}
+		}
+	}
+	wantPeople, wantRedacted := 2, 0 // Dora and Paul
+	if p.seesLiving {
+		wantPeople += 2 // Lena and Kit
+	} else {
+		wantPeople, wantRedacted = wantPeople+1, 1 // Lena's placeholder
+	}
+	if p.seesPrivate {
+		wantPeople++ // Petra
+	}
+	if len(people) != wantPeople || redacted != wantRedacted {
+		t.Errorf("%s tree export has %d people, %d redacted; want %d, %d", p.name, len(people), redacted, wantPeople, wantRedacted)
+	}
+
+	if !p.seesLiving || !p.seesPrivate {
+		return
+	}
+	persons, err := ss.ExportPersons(p.ctx, api.ExportPersonsRequestObject{})
+	if err != nil {
+		t.Fatalf("export persons: %v", err)
+	}
+	families, err := ss.ExportFamilies(p.ctx, api.ExportFamiliesRequestObject{})
+	if err != nil {
+		t.Fatalf("export families: %v", err)
+	}
+	before := api.ExportTree200JSONResponse{
+		Persons:  persons.(api.ExportPersons200JSONResponse).Persons,
+		Families: families.(api.ExportFamilies200JSONResponse).Families,
+	}
+	if got, want := exportBody(t, tree, nil), exportBody(t, before, nil); got != want {
+		t.Errorf("%s tree export changed:\n got %s\nwant %s", p.name, got, want)
 	}
 }
 

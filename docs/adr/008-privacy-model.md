@@ -544,14 +544,14 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 |-----------|------|---------|--------|-------|------------------|
 | exportGedcom | GET /gedcom/export | GEDCOM file | RM | a | Writes `RESN`; a protected or private person an exported family links to is written as the placeholder (an `INDI` with the name "Living", the sex and the family links); side tables follow owner protection |
 | previewGedcomExport | GET /gedcom/export/preview | GEDCOM preview | RM | a | As exportGedcom |
-| exportTree | GET /export/tree | JSON tree | RM | a | Side tables follow owner protection |
-| exportPersons | GET /export/persons | CSV/JSON people | RM | a | As exportTree |
-| exportFamilies | GET /export/families | CSV/JSON families | RM | a | As exportTree |
+| exportTree | GET /export/tree | JSON tree | RM | a | A protected or private partner an exported family names is listed as the placeholder, marked `redacted`; the file lists no children; side tables follow owner protection |
+| exportPersons | GET /export/persons | CSV/JSON people | RM | a | Side tables follow owner protection; no placeholders, as no slot needs one |
+| exportFamilies | GET /export/families | CSV/JSON families | RM | a | As exportPersons |
 | exportSources | GET /export/sources | CSV/JSON sources | RM | a | Private dropped |
 | exportCitations | GET /export/citations | CSV/JSON citations | RM | a | As getCitationsForSource |
 | exportEvents | GET /export/events | CSV/JSON events | RM | a | Events of protected owners dropped (separate store method) |
 | exportAttributes | GET /export/attributes | CSV/JSON attributes | RM | a | As exportEvents |
-| getExportEstimate | GET /export/estimate | Counts | RM agg | a | Counts match what the export would emit |
+| getExportEstimate | GET /export/estimate | Counts | RM agg | a | Person, family, source and note counts are those of the lists the principal sees, so the person count leaves out the placeholders that fill family slots; citations and events are estimated per person |
 
 ### History and snapshots
 
