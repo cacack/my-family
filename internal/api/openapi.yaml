@@ -14296,6 +14296,7 @@ components:
             - missing_gps_subject
             - subject_delete_orphans_gps
             - person_merge_conflicts_main
+            - media_group_splits_private
           description: |
             - `missing_person` - a family partner or child link, or an
               association, names a person the mainline will not have.
@@ -14317,6 +14318,10 @@ components:
               (on the survivor, `stream_id`) cannot land as made: the mainline
               has since merged the merged person (`referenced_id`) itself, or
               the two persons are children of different families there.
+            - `media_group_splits_private` - the branch changes the private
+              mark of a media item, but another copy of the same photo
+              (`referenced_id`, an item of its media group) would keep the
+              other mark on the mainline.
         suggested_resolution:
           type: string
           enum: [leave_out, include_referenced]

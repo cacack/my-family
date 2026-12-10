@@ -7793,9 +7793,13 @@ export interface components {
              *       (on the survivor, `stream_id`) cannot land as made: the mainline
              *       has since merged the merged person (`referenced_id`) itself, or
              *       the two persons are children of different families there.
+             *     - `media_group_splits_private` - the branch changes the private
+             *       mark of a media item, but another copy of the same photo
+             *       (`referenced_id`, an item of its media group) would keep the
+             *       other mark on the mainline.
              * @enum {string}
              */
-            kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main";
+            kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main" | "media_group_splits_private";
             /**
              * @description The one-step fix: `leave_out` resolves `stream_id` to `main`;
              *     `include_referenced` resolves `referenced_id` to `branch` (offered

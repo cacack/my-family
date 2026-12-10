@@ -1,0 +1,186 @@
+package command
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
+)
+
+// collectMediaGroupBlockers refuses a merge that would leave the items of one
+// media group with different private marks on main (#1676). The items of a
+// group are the copies an import made of one OBJE record linked from several
+// owners, and they share their private mark (#1478): UpdateMedia marks them
+// all, one MediaUpdated per item's own stream. Resolutions are per stream, so
+// a merge that replays the mark on one copy and resolves another to main (or
+// loses it to a conflict resolved the other way) would keep the photo visible
+// through the copy left public.
+//
+// Only groups the replay changes the private mark of are checked, so a merge
+// that edits a grouped item's title, or carries no mark at all, is never
+// refused for a group main already holds out of step. For each such group,
+// every item's mark after the merge is worked out (markAfterMerge) and each
+// replayed mark change is a blocker against every item that would end up
+// with the other mark. Its default fix leaves the changed copy out; including
+// the other copy is suggested when a "main" resolution is what excluded it.
+func (h *Handler) collectMediaGroupBlockers(ctx context.Context, plan evidencePlan, groups []streamGroup, branchID domain.BranchID, list *blockerList) error {
+	type change struct {
+		group   streamGroup
+		private bool
+	}
+	var groupOrder []uuid.UUID
+	changes := make(map[uuid.UUID][]change)
+	for _, group := range groups {
+		if _, ok := plan.replayed[group.streamID]; !ok || !isMediaStream(group.streamType) || endsInDelete(group.events) {
+			continue
+		}
+		restriction, changed, err := privateMarkChangeOf(group)
+		if err != nil {
+			return err
+		}
+		if !changed {
+			continue
+		}
+		item, err := h.readStore.GetMedia(ctx, branchID, group.streamID)
+		if err != nil {
+			return fmt.Errorf("getting media %s on the branch: %w", group.streamID, err)
+		}
+		if item == nil || item.GroupID == nil {
+			continue
+		}
+		if _, seen := changes[*item.GroupID]; !seen {
+			groupOrder = append(groupOrder, *item.GroupID)
+		}
+		changes[*item.GroupID] = append(changes[*item.GroupID], change{group: group, private: restriction.IsPrivate()})
+	}
+
+	for _, groupID := range groupOrder {
+		marks, err := h.groupMarksAfterMerge(ctx, plan, branchID, groupID)
+		if err != nil {
+			return err
+		}
+		for _, c := range changes[groupID] {
+			for _, m := range marks {
+				if m.private == c.private {
+					continue
+				}
+				list.add(streamBlocker(c.group, BlockerMediaGroupSplitsPrivate, m.id, "media",
+					"the branch's media %s changes the private mark of its media group %s, but the group's item %s "+
+						"would keep the other mark on main (excluded by a \"main\" resolution, or changed there); "+
+						"merge the mark on every item of the group or on none",
+					c.group.streamID, groupID, m.id))
+			}
+		}
+	}
+	return nil
+}
+
+// itemMark is one media item's private mark after a merge.
+type itemMark struct {
+	id      uuid.UUID
+	private bool
+}
+
+// groupMarksAfterMerge returns the private mark every item of a media group
+// will have on main after the replay, in the order the branch lists them and
+// then any item only main lists. An item that will not exist on main is left
+// out.
+func (h *Handler) groupMarksAfterMerge(ctx context.Context, plan evidencePlan, branchID domain.BranchID, groupID uuid.UUID) ([]itemMark, error) {
+	onBranch, err := h.readStore.ListMediaInGroup(ctx, branchID, groupID)
+	if err != nil {
+		return nil, fmt.Errorf("listing media group %s on the branch: %w", groupID, err)
+	}
+	onMain, err := h.readStore.ListMediaInGroup(ctx, domain.MainBranchID, groupID)
+	if err != nil {
+		return nil, fmt.Errorf("listing media group %s on main: %w", groupID, err)
+	}
+	seen := make(map[uuid.UUID]bool, len(onBranch)+len(onMain))
+	var marks []itemMark
+	for _, items := range [][]repository.MediaReadModel{onBranch, onMain} {
+		for _, item := range items {
+			if seen[item.ID] {
+				continue
+			}
+			seen[item.ID] = true
+			private, exists, err := h.markAfterMerge(ctx, plan, item.ID)
+			if err != nil {
+				return nil, err
+			}
+			if exists {
+				marks = append(marks, itemMark{id: item.ID, private: private})
+			}
+		}
+	}
+	return marks, nil
+}
+
+// markAfterMerge works out one media item's private mark on main after the
+// replay: the last mark its replayed stream sets, or else main's own. exists
+// is false when the item will not be on main (the replay deletes it, or main
+// does not have it and the replay does not create it).
+func (h *Handler) markAfterMerge(ctx context.Context, plan evidencePlan, mediaID uuid.UUID) (private, exists bool, err error) {
+	if group, replayed := plan.replayed[mediaID]; replayed {
+		if endsInDelete(group.events) {
+			return false, false, nil
+		}
+		restriction, sets, err := privateMarkOf(group)
+		if err != nil {
+			return false, false, err
+		}
+		if sets {
+			return restriction.IsPrivate(), true, nil
+		}
+	}
+	item, err := h.readStore.GetMedia(ctx, domain.MainBranchID, mediaID)
+	if err != nil {
+		return false, false, fmt.Errorf("getting media %s on main: %w", mediaID, err)
+	}
+	if item == nil {
+		return false, false, nil
+	}
+	return item.Restriction.IsPrivate(), true, nil
+}
+
+// privateMarkChangeOf returns the restriction the last private-mark change in
+// a media stream's replay sets: a MediaUpdated that changes "restriction".
+func privateMarkChangeOf(group streamGroup) (domain.Restriction, bool, error) {
+	return lastRestriction(group, false)
+}
+
+// privateMarkOf returns the restriction a media stream's replay leaves its
+// item with: the last MediaUpdated that changes it, or the MediaCreated that
+// set it.
+func privateMarkOf(group streamGroup) (domain.Restriction, bool, error) {
+	return lastRestriction(group, true)
+}
+
+func lastRestriction(group streamGroup, withCreate bool) (restriction domain.Restriction, sets bool, err error) {
+	for _, evt := range group.events {
+		switch {
+		case evt.EventType == "MediaUpdated":
+			var payload struct {
+				Changes map[string]any `json:"changes"`
+			}
+			if err := json.Unmarshal(evt.Data, &payload); err != nil {
+				return "", false, fmt.Errorf("decoding media update on stream %s: %w", evt.StreamID, err)
+			}
+			if v, ok := payload.Changes["restriction"]; ok {
+				s, _ := v.(string)
+				restriction, sets = domain.Restriction(s), true
+			}
+		case withCreate && evt.EventType == "MediaCreated":
+			var payload struct {
+				Restriction domain.Restriction `json:"restriction"`
+			}
+			if err := json.Unmarshal(evt.Data, &payload); err != nil {
+				return "", false, fmt.Errorf("decoding media create on stream %s: %w", evt.StreamID, err)
+			}
+			restriction, sets = payload.Restriction, true
+		}
+	}
+	return restriction, sets, nil
+}

@@ -45,6 +45,10 @@ const (
 	// land as made, because main has since merged the merged person itself or
 	// given the two persons different child families (#834).
 	BlockerPersonMergeConflictsMain MergeBlockerKind = "person_merge_conflicts_main"
+	// BlockerMediaGroupSplitsPrivate: the replay changes the private mark of
+	// a media group item but would leave another item of the group (the
+	// referenced one) with the other mark (#1676).
+	BlockerMediaGroupSplitsPrivate MergeBlockerKind = "media_group_splits_private"
 )
 
 // MergeBlockerFix is the one-step change to the resolutions that clears a
@@ -247,7 +251,8 @@ func (h *Handler) suggestMergeFixes(ctx context.Context, plan *query.MergePlan, 
 // excluded by a "main" resolution that "branch" could undo: the blocker is a
 // dangling reference, the referenced stream is in the replay set resolved to
 // main, replaying it leaves the entity in existence, and its conflict (if
-// any) accepts "branch".
+// any) accepts "branch". A split media group's other item qualifies on the
+// same terms, minus the existence one: it is on main already.
 func includeCandidates(blockers []MergeBlocker, groups []streamGroup, resolutions map[uuid.UUID]MergeResolution, conflicts []query.MergeConflict) []bool {
 	byID := make(map[uuid.UUID]streamGroup, len(groups))
 	for _, group := range groups {
@@ -262,11 +267,14 @@ func includeCandidates(blockers []MergeBlocker, groups []streamGroup, resolution
 	out := make([]bool, len(blockers))
 	for i := range blockers {
 		b := &blockers[i]
-		if !referenceKinds[b.Kind] || resolutions[b.ReferencedID] != ResolveMain || branchRefused[b.ReferencedID] {
+		includable := referenceKinds[b.Kind] || b.Kind == BlockerMediaGroupSplitsPrivate
+		if !includable || resolutions[b.ReferencedID] != ResolveMain || branchRefused[b.ReferencedID] {
 			continue
 		}
 		group, ok := byID[b.ReferencedID]
-		out[i] = ok && leavesEntityInExistence(group)
+		// A group item left out keeps main's mark; replaying its stream is
+		// what gives it the branch's, so it need not create the item.
+		out[i] = ok && (b.Kind == BlockerMediaGroupSplitsPrivate || leavesEntityInExistence(group))
 	}
 	return out
 }

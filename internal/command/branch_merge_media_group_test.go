@@ -1,0 +1,225 @@
+package command_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
+)
+
+// twoOwnerMediaGedcom has one OBJE record linked from two persons, so the
+// import makes a media group of two items (#1478).
+const twoOwnerMediaGedcom = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @M1@ OBJE
+1 FILE photos/wedding.jpg
+2 FORM image/jpeg
+3 MEDI PHOTO
+2 TITL Wedding
+0 @I1@ INDI
+1 NAME John /Doe/
+1 OBJE @M1@
+0 @I2@ INDI
+1 NAME Mary /Doe/
+1 OBJE @M1@
+0 TRLR
+`
+
+// mediaGroupFixture is a main with a two-item media group and a branch forked
+// after the import.
+type mediaGroupFixture struct {
+	f      *branchFixture
+	branch *domain.Branch
+	first  uuid.UUID
+	second uuid.UUID
+}
+
+func newMediaGroupFixture(t *testing.T) mediaGroupFixture {
+	t.Helper()
+	ctx := context.Background()
+	f := newBranchFixture()
+	if _, err := f.handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(twoOwnerMediaGedcom)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	persons, _, err := f.readStore.ListPersons(ctx, repository.DefaultListOptions())
+	if err != nil || len(persons) != 2 {
+		t.Fatalf("ListPersons = %d, %v; want 2", len(persons), err)
+	}
+	var ids []uuid.UUID
+	var group *uuid.UUID
+	for _, p := range persons {
+		media, _, err := f.readStore.ListMediaForEntity(ctx, "person", p.ID, repository.DefaultListOptions())
+		if err != nil || len(media) != 1 || media[0].GroupID == nil {
+			t.Fatalf("media of %s = %+v, %v; want one grouped item", p.ID, media, err)
+		}
+		if group != nil && *group != *media[0].GroupID {
+			t.Fatalf("the two copies are in different groups")
+		}
+		group = media[0].GroupID
+		ids = append(ids, media[0].ID)
+	}
+	branch, err := f.handler.CreateBranch(ctx, "privacy-theory", "")
+	if err != nil {
+		t.Fatalf("CreateBranch: %v", err)
+	}
+	return mediaGroupFixture{f: f, branch: branch, first: ids[0], second: ids[1]}
+}
+
+func (m mediaGroupFixture) media(t *testing.T, branchID domain.BranchID, id uuid.UUID) *repository.MediaReadModel {
+	t.Helper()
+	got, err := m.f.readStore.GetMedia(context.Background(), branchID, id)
+	if err != nil || got == nil {
+		t.Fatalf("GetMedia(%s) = %v, %v", id, got, err)
+	}
+	return got
+}
+
+// markFirstPrivateOnBranch marks the first copy private on the branch, which
+// marks the whole group there.
+func (m mediaGroupFixture) markFirstPrivateOnBranch(t *testing.T) {
+	t.Helper()
+	branchID := domain.BranchID(m.branch.ID)
+	private := true
+	item := m.media(t, branchID, m.first)
+	if _, err := m.f.handler.WithBranch(m.branch).UpdateMedia(context.Background(), command.UpdateMediaInput{ID: m.first, Private: &private, Version: item.Version}); err != nil {
+		t.Fatalf("UpdateMedia: %v", err)
+	}
+	if !m.media(t, branchID, m.second).Restriction.IsPrivate() {
+		t.Fatal("marking one copy on the branch did not mark the other")
+	}
+}
+
+func (m mediaGroupFixture) assertMainMarks(t *testing.T, want bool) {
+	t.Helper()
+	for _, id := range []uuid.UUID{m.first, m.second} {
+		if got := m.media(t, domain.MainBranchID, id).Restriction.IsPrivate(); got != want {
+			t.Errorf("main media %s private = %v, want %v", id, got, want)
+		}
+	}
+}
+
+// A branch marks a grouped photo private; the merge resolves the second copy
+// to main. Replaying the mark on the first copy only would leave the photo
+// public through the second, so the merge is refused, naming both copies, and
+// main is unchanged (#1676).
+func TestMergeBranch_MediaGroupPrivateMarkSplitIsRefused(t *testing.T) {
+	m := newMediaGroupFixture(t)
+	ctx := context.Background()
+	m.markFirstPrivateOnBranch(t)
+	resolutions := map[uuid.UUID]command.MergeResolution{m.second: command.ResolveMain}
+
+	_, err := m.f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: m.branch.ID, Resolutions: resolutions})
+	var blocked *command.MergeBlockedError
+	if !errors.As(err, &blocked) {
+		t.Fatalf("MergeBranch error = %v, want a MergeBlockedError", err)
+	}
+	if len(blocked.Blockers) != 1 {
+		t.Fatalf("blockers = %+v, want one", blocked.Blockers)
+	}
+	b := blocked.Blockers[0]
+	if b.Kind != command.BlockerMediaGroupSplitsPrivate || b.StreamID != m.first || b.ReferencedID != m.second {
+		t.Errorf("blocker = %+v, want %s on %s against %s", b, command.BlockerMediaGroupSplitsPrivate, m.first, m.second)
+	}
+	if b.EntityType != "media" || b.ReferencedType != "media" || b.EntityName != "Wedding" || b.ReferencedName != "Wedding" {
+		t.Errorf("blocker names = %s %q / %s %q, want both media \"Wedding\"", b.EntityType, b.EntityName, b.ReferencedType, b.ReferencedName)
+	}
+	if b.SuggestedResolution != command.FixIncludeReferenced {
+		t.Errorf("suggested fix = %s, want %s", b.SuggestedResolution, command.FixIncludeReferenced)
+	}
+	after, err := m.f.branchStore.Get(ctx, m.branch.ID)
+	if err != nil || after.Status != domain.BranchStatusActive {
+		t.Errorf("branch = %+v, %v; want still active", after, err)
+	}
+	m.assertMainMarks(t, false)
+
+	// The precheck reports the same blocker, and its fix clears it.
+	pre, err := m.f.handler.PrecheckMerge(ctx, command.PrecheckMergeInput{BranchID: m.branch.ID, Resolutions: resolutions})
+	if err != nil || len(pre) != 1 || pre[0].Kind != command.BlockerMediaGroupSplitsPrivate {
+		t.Fatalf("PrecheckMerge = %+v, %v; want the split blocker", pre, err)
+	}
+	resolutions[m.second] = command.ResolveBranch
+	if pre, err := m.f.handler.PrecheckMerge(ctx, command.PrecheckMergeInput{BranchID: m.branch.ID, Resolutions: resolutions}); err != nil || len(pre) != 0 {
+		t.Errorf("PrecheckMerge with the fix = %+v, %v; want no blockers", pre, err)
+	}
+}
+
+// Leaving out the copy that carries the mark instead is refused too: the
+// second copy's replay would still mark it alone.
+func TestMergeBranch_MediaGroupPrivateMarkSplitEitherWayIsRefused(t *testing.T) {
+	m := newMediaGroupFixture(t)
+	m.markFirstPrivateOnBranch(t)
+
+	_, err := m.f.handler.MergeBranch(context.Background(), command.MergeBranchInput{
+		BranchID: m.branch.ID, Resolutions: map[uuid.UUID]command.MergeResolution{m.first: command.ResolveMain},
+	})
+	var blocked *command.MergeBlockedError
+	if !errors.As(err, &blocked) || len(blocked.Blockers) != 1 || blocked.Blockers[0].StreamID != m.second || blocked.Blockers[0].ReferencedID != m.first {
+		t.Fatalf("MergeBranch error = %v, want the second copy blocked against the first", err)
+	}
+	m.assertMainMarks(t, false)
+}
+
+// The same branch merged with both copies replayed marks both private on main.
+func TestMergeBranch_MediaGroupPrivateMarkWholeMerges(t *testing.T) {
+	m := newMediaGroupFixture(t)
+	m.markFirstPrivateOnBranch(t)
+
+	_, err := m.f.handler.MergeBranch(context.Background(), command.MergeBranchInput{
+		BranchID: m.branch.ID,
+		Resolutions: map[uuid.UUID]command.MergeResolution{
+			m.first: command.ResolveBranch, m.second: command.ResolveBranch,
+		},
+	})
+	if err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+	m.assertMainMarks(t, true)
+}
+
+// A merge that changes no private mark of a grouped item — a title edit on
+// one copy — is not refused, even with the other copy out of the picture.
+func TestMergeBranch_MediaGroupTitleEditMerges(t *testing.T) {
+	m := newMediaGroupFixture(t)
+	ctx := context.Background()
+	branchID := domain.BranchID(m.branch.ID)
+	title := "Wedding day"
+	item := m.media(t, branchID, m.first)
+	if _, err := m.f.handler.WithBranch(m.branch).UpdateMedia(ctx, command.UpdateMediaInput{ID: m.first, Title: &title, Version: item.Version}); err != nil {
+		t.Fatalf("UpdateMedia: %v", err)
+	}
+
+	if _, err := m.f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: m.branch.ID}); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+	if got := m.media(t, domain.MainBranchID, m.first).Title; got != title {
+		t.Errorf("main title = %q, want %q", got, title)
+	}
+	m.assertMainMarks(t, false)
+}
+
+// A branch that marks a group private and deletes one copy merges: the copy
+// it deletes will not be on main to stay public.
+func TestMergeBranch_MediaGroupPrivateMarkWithDeletedCopyMerges(t *testing.T) {
+	m := newMediaGroupFixture(t)
+	ctx := context.Background()
+	m.markFirstPrivateOnBranch(t)
+	branchID := domain.BranchID(m.branch.ID)
+	second := m.media(t, branchID, m.second)
+	if err := m.f.handler.WithBranch(m.branch).DeleteMedia(ctx, m.second, second.Version, "duplicate"); err != nil {
+		t.Fatalf("DeleteMedia: %v", err)
+	}
+
+	if _, err := m.f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: m.branch.ID}); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+	if !m.media(t, domain.MainBranchID, m.first).Restriction.IsPrivate() {
+		t.Error("main's remaining copy is not private")
+	}
+}

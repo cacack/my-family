@@ -1144,6 +1144,7 @@ func (e MediaType) Valid() bool {
 
 // Defines values for MergeBlockerKind.
 const (
+	MergeBlockerKindMediaGroupSplitsPrivate     MergeBlockerKind = "media_group_splits_private"
 	MergeBlockerKindMissingGpsArtifact          MergeBlockerKind = "missing_gps_artifact"
 	MergeBlockerKindMissingGpsSubject           MergeBlockerKind = "missing_gps_subject"
 	MergeBlockerKindMissingMediaOwner           MergeBlockerKind = "missing_media_owner"
@@ -1158,6 +1159,8 @@ const (
 // Valid indicates whether the value is a known member of the MergeBlockerKind enum.
 func (e MergeBlockerKind) Valid() bool {
 	switch e {
+	case MergeBlockerKindMediaGroupSplitsPrivate:
+		return true
 	case MergeBlockerKindMissingGpsArtifact:
 		return true
 	case MergeBlockerKindMissingGpsSubject:
@@ -5523,6 +5526,10 @@ type MergeBlocker struct {
 	//   (on the survivor, `stream_id`) cannot land as made: the mainline
 	//   has since merged the merged person (`referenced_id`) itself, or
 	//   the two persons are children of different families there.
+	// - `media_group_splits_private` - the branch changes the private
+	//   mark of a media item, but another copy of the same photo
+	//   (`referenced_id`, an item of its media group) would keep the
+	//   other mark on the mainline.
 	Kind MergeBlockerKind `json:"kind"`
 
 	// Message The refusal in words (ids, not names).
@@ -5569,6 +5576,10 @@ type MergeBlocker struct {
 //	    (on the survivor, `stream_id`) cannot land as made: the mainline
 //	    has since merged the merged person (`referenced_id`) itself, or
 //	    the two persons are children of different families there.
+//	  - `media_group_splits_private` - the branch changes the private
+//	    mark of a media item, but another copy of the same photo
+//	    (`referenced_id`, an item of its media group) would keep the
+//	    other mark on the mainline.
 type MergeBlockerKind string
 
 // MergeBlockerSuggestedResolution The one-step fix: `leave_out` resolves `stream_id` to `main`;
