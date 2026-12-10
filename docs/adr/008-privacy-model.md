@@ -570,9 +570,9 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listBranches | GET /branches | Branch metadata, drift counts, linked proof summaries | branch store + RM | a | Linked proof summaries redacted by the decorator; names and descriptions are free text |
 | getBranch | GET /branches/{id} | As above | branch store + RM | a | As listBranches |
 | getBranchDrift | GET /branches/{id}/drift | Event counts | EL (counts) | — | No record content |
-| compareBranch | GET /branches/{id}/compare | Branch and main change entries, and the merge record of a merged branch | EL | b | Protected if protected on either side. Anonymous: refused (sign-in required) (§4) |
-| getBranchResearch | GET /branches/{id}/research | Research archive rebuilt from branch events | EL | b | Overlay may be purged: unresolved subjects treated as protected. Anonymous: refused (sign-in required) (§4) |
-| getBranchEvidenceCoverage | GET /branches/{id}/evidence-coverage | Changed facts without evidence | EL + RM | b | Protected if protected on either side. Anonymous: refused (sign-in required) (§4) |
+| compareBranch | GET /branches/{id}/compare | Branch and main change entries, and the merge record of a merged branch | EL | b | Protected if protected on either side; a merge's skipped streams are checked record by record, not against the capped change list (#1590). Anonymous: refused (sign-in required) (§4) |
+| getBranchResearch | GET /branches/{id}/research | Research archive rebuilt from branch events | EL | b | Overlay may be purged: unresolved subjects treated as protected. The deleted count counts only deletions about a subject shown (#1590). Anonymous: refused (sign-in required) (§4) |
+| getBranchEvidenceCoverage | GET /branches/{id}/evidence-coverage | Changed facts without evidence | EL + RM | b | Protected if protected on either side; the changed-fact count counts only facts about a subject shown (#1590). Anonymous: refused (sign-in required) (§4) |
 | getBranchHealth | GET /branches/{id}/health | Validation and quality on the branch overlay | RM | a | As getValidationIssues. Anonymous: refused (sign-in required) (§4) |
 | precheckBranchMerge | POST /branches/{id}/merge/precheck | Merge plan and conflict values | EL | b | Editor-only; redactor is identity for editors |
 | mergeBranch | POST /branches/{id}/merge | Merge result and conflicts | EL | b | As precheckBranchMerge |

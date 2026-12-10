@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"maps"
 	"testing"
 	"time"
 
@@ -277,5 +278,40 @@ func TestChangeRedactor_EntityHistory(t *testing.T) {
 		if err != nil || len(got.Entries) != want || got.TotalCount != want || got.Limit != 20 {
 			t.Errorf("history of %s = %+v, %v; want %d entries", id, got, err, want)
 		}
+	}
+}
+
+// A merge's skipped streams are checked by their own record, not by whether
+// the comparison's capped change list shows them (#1590): with no change
+// shown, the dead person's skipped stream stays and the living one's, or one
+// of unknown type, is dropped.
+func TestChangeRedactor_MergeRecordSkippedStreams(t *testing.T) {
+	tr := newRedactorTree(t)
+	unknown := uuid.New()
+	record := &MergeRecord{
+		SkippedStreamIDs: []uuid.UUID{tr.living, tr.dead, unknown},
+		skippedTypes:     map[uuid.UUID]string{tr.living: entityTypePerson, tr.dead: entityTypePerson},
+	}
+	if err := tr.redactor.mergeRecord(strictViewerCtx(false), mainScope, record); err != nil {
+		t.Fatal(err)
+	}
+	if len(record.SkippedStreamIDs) != 1 || record.SkippedStreamIDs[0] != tr.dead {
+		t.Errorf("skipped streams = %v, want the dead person's", record.SkippedStreamIDs)
+	}
+}
+
+// skippedTypes types a skipped stream as the branch's events touched it, else
+// as the merge record's decisions and exclusions name it.
+func TestSkippedTypes(t *testing.T) {
+	touched, decided, excluded, unknown := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	record := &MergeRecord{
+		SkippedStreamIDs: []uuid.UUID{touched, decided, excluded, unknown},
+		Decisions:        []MergeRecordDecision{{StreamID: decided, EntityType: entityTypeFamily}, {StreamID: touched, EntityType: entityTypeFamily}},
+		Exclusions:       []MergeRecordExclusion{{StreamID: excluded, EntityType: entityTypeSource}},
+	}
+	got := skippedTypes(record, map[uuid.UUID]string{touched: entityTypePerson})
+	want := map[uuid.UUID]string{touched: entityTypePerson, decided: entityTypeFamily, excluded: entityTypeSource}
+	if !maps.Equal(got, want) {
+		t.Errorf("skippedTypes = %v, want %v", got, want)
 	}
 }

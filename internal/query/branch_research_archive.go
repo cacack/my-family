@@ -64,11 +64,22 @@ type BranchResearchArchive struct {
 	ProofSummaries   []ArchivedProofSummary
 	// DeletedCount is how many GPS artifacts the branch deleted (a mainline
 	// artifact it removed, or one it created and removed again); they are not
-	// listed.
+	// listed. Redaction counts only those about a subject the principal may
+	// see (#1590).
 	DeletedCount int
+	// deleted are the subjects of the deleted artifacts, which DeletedCount
+	// counts, so redaction can recount them.
+	deleted []archivedSubject
 	// Truncated reports that a read hit maxComparisonEvents, so the archive
 	// may be missing artifacts.
 	Truncated bool
+}
+
+// archivedSubject is the subject of a GPS artifact: SubjectType is empty for
+// an analysis or proof summary, whose subject may be a person or a family.
+type archivedSubject struct {
+	SubjectType string
+	SubjectID   uuid.UUID
 }
 
 // archiveArtifact tracks one GPS artifact stream the branch touched.
@@ -134,9 +145,20 @@ func (s *BranchService) BranchResearchArchive(ctx context.Context, branchID uuid
 		archive.Truncated = archive.Truncated || truncated
 	}
 
+	// A deleted artifact no longer resolves, so its subject is read just
+	// before the branch deletes it.
 	scope := domain.BranchID(branch.ID)
+	deletedSubjects := map[uuid.UUID]archivedSubject{}
 	for i := range branchEvents {
-		if err := projectStored(ctx, projector, &branchEvents[i], scope); err != nil {
+		evt := &branchEvents[i]
+		if archiveStreamTypes[evt.StreamType] && strings.HasSuffix(evt.EventType, "Deleted") {
+			subject, err := archiveSubject(ctx, scratch, scope, evt.StreamType, evt.StreamID)
+			if err != nil {
+				return nil, err
+			}
+			deletedSubjects[evt.StreamID] = subject
+		}
+		if err := projectStored(ctx, projector, evt, scope); err != nil {
 			return nil, err
 		}
 	}
@@ -145,7 +167,7 @@ func (s *BranchService) BranchResearchArchive(ctx context.Context, branchID uuid
 	if err != nil {
 		return nil, err
 	}
-	if err := s.collectArchive(ctx, scratch, scope, artifacts, names, archive); err != nil {
+	if err := s.collectArchive(ctx, scratch, scope, artifacts, names, deletedSubjects, archive); err != nil {
 		return nil, err
 	}
 	if err := names.resolve(ctx, s.historyService); err != nil {
@@ -253,11 +275,42 @@ func projectStored(ctx context.Context, projector *repository.Projector, evt *re
 	return nil
 }
 
+// archiveSubject reads the subject of the GPS artifact streamID from the
+// scratch read model on scope; the zero subject when it does not resolve.
+func archiveSubject(ctx context.Context, scratch *memory.ReadModelStore, scope domain.BranchID, streamType string, streamID uuid.UUID) (archivedSubject, error) {
+	switch streamType {
+	case streamTypeResearchLog:
+		rm, err := scratch.GetResearchLog(ctx, scope, streamID)
+		if err != nil || rm == nil {
+			return archivedSubject{}, err
+		}
+		return archivedSubject{SubjectType: rm.SubjectType, SubjectID: rm.SubjectID}, nil
+	case streamTypeEvidenceAnalysis:
+		rm, err := scratch.GetEvidenceAnalysis(ctx, scope, streamID)
+		if err != nil || rm == nil {
+			return archivedSubject{}, err
+		}
+		return archivedSubject{SubjectID: rm.SubjectID}, nil
+	case streamTypeProofSummary:
+		rm, err := scratch.GetProofSummary(ctx, scope, streamID)
+		if err != nil || rm == nil {
+			return archivedSubject{}, err
+		}
+		return archivedSubject{SubjectID: rm.SubjectID}, nil
+	}
+	return archivedSubject{}, nil
+}
+
 // collectArchive reads each touched artifact back from the scratch read model
 // on the branch scope, in first-touched order. An artifact that no longer
-// resolves was deleted on the branch.
+// resolves was deleted on the branch; deletedSubjects holds its subject as it
+// stood before the deletion.
 func (s *BranchService) collectArchive(ctx context.Context, scratch *memory.ReadModelStore, scope domain.BranchID,
-	artifacts []archiveArtifact, names *archiveNames, archive *BranchResearchArchive) error {
+	artifacts []archiveArtifact, names *archiveNames, deletedSubjects map[uuid.UUID]archivedSubject, archive *BranchResearchArchive) error {
+	deleted := func(a archiveArtifact) {
+		archive.deleted = append(archive.deleted, deletedSubjects[a.streamID])
+		archive.DeletedCount = len(archive.deleted)
+	}
 	for _, a := range artifacts {
 		switch a.streamType {
 		case streamTypeResearchLog:
@@ -266,7 +319,7 @@ func (s *BranchService) collectArchive(ctx context.Context, scratch *memory.Read
 				return fmt.Errorf("read archived research log %s: %w", a.streamID, err)
 			}
 			if rm == nil {
-				archive.DeletedCount++
+				deleted(a)
 				continue
 			}
 			names.want(rm.SubjectType, rm.SubjectID)
@@ -280,7 +333,7 @@ func (s *BranchService) collectArchive(ctx context.Context, scratch *memory.Read
 				return fmt.Errorf("read archived evidence analysis %s: %w", a.streamID, err)
 			}
 			if rm == nil {
-				archive.DeletedCount++
+				deleted(a)
 				continue
 			}
 			names.want("", rm.SubjectID)
@@ -294,7 +347,7 @@ func (s *BranchService) collectArchive(ctx context.Context, scratch *memory.Read
 				return fmt.Errorf("read archived proof summary %s: %w", a.streamID, err)
 			}
 			if rm == nil {
-				archive.DeletedCount++
+				deleted(a)
 				continue
 			}
 			names.want("", rm.SubjectID)

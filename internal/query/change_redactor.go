@@ -335,8 +335,10 @@ func (r changeRedactor) conflicts(ctx context.Context, scopes []domain.BranchID,
 	return out, nil
 }
 
-// mergeRecord drops the decisions and exclusions about records the principal
-// may not see, and who merged the branch from an anonymous principal.
+// mergeRecord drops the decisions, exclusions and skipped streams about
+// records the principal may not see, and who merged the branch from an
+// anonymous principal. A skipped stream is checked by its own record, not by
+// whether the comparison's capped change list shows it (#1590).
 func (r changeRedactor) mergeRecord(ctx context.Context, scopes []domain.BranchID, record *MergeRecord) error {
 	v, active := r.privacy(ctx)
 	if !active || record == nil {
@@ -369,12 +371,22 @@ func (r changeRedactor) mergeRecord(ctx context.Context, scopes []domain.BranchI
 			exclusions = append(exclusions, e)
 		}
 	}
-	record.Decisions, record.Exclusions = decisions, exclusions
+	skipped := make([]uuid.UUID, 0, len(record.SkippedStreamIDs))
+	for _, id := range record.SkippedStreamIDs {
+		shown, err := check.shown(ctx, record.skippedTypes[id], id)
+		if err != nil {
+			return err
+		}
+		if shown {
+			skipped = append(skipped, id)
+		}
+	}
+	record.Decisions, record.Exclusions, record.SkippedStreamIDs = decisions, exclusions, skipped
 	return nil
 }
 
-// streams keeps the stream IDs (a comparison's overlap hint, a merge's
-// skipped streams) that one of shown, the redacted change entries, is about:
+// streams keeps the stream IDs (a comparison's overlap hint) that one of
+// shown, the redacted change entries, is about:
 // a bare ID still says the record changed. Nothing is dropped for a
 // principal who sees every record.
 func (r changeRedactor) streams(ctx context.Context, ids []uuid.UUID, shown ...[]ChangeEntry) []uuid.UUID {
@@ -431,8 +443,9 @@ func (r changeRedactor) changedFacts(ctx context.Context, scopes []domain.Branch
 }
 
 // archive drops the archived research whose subject the principal may not
-// see. The branch's overlay may have been purged, so a subject only it held
-// does not resolve and is treated as protected (ADR-008 read-surface table).
+// see, and counts only the deletions whose subject they may. The branch's
+// overlay may have been purged, so a subject only it held does not resolve
+// and is treated as protected (ADR-008 read-surface table).
 func (r changeRedactor) archive(ctx context.Context, scopes []domain.BranchID, archive *BranchResearchArchive) error {
 	v, active := r.privacy(ctx)
 	if !active || !hidesRecords(v) {
@@ -450,10 +463,18 @@ func (r changeRedactor) archive(ctx context.Context, scopes []domain.BranchID, a
 	}); err != nil {
 		return err
 	}
-	archive.ProofSummaries, err = keepSubjects(ctx, check, archive.ProofSummaries, func(p *ArchivedProofSummary) (string, uuid.UUID) {
+	if archive.ProofSummaries, err = keepSubjects(ctx, check, archive.ProofSummaries, func(p *ArchivedProofSummary) (string, uuid.UUID) {
 		return "", p.SubjectID
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+	if archive.deleted, err = keepSubjects(ctx, check, archive.deleted, func(d *archivedSubject) (string, uuid.UUID) {
+		return d.SubjectType, d.SubjectID
+	}); err != nil {
+		return err
+	}
+	archive.DeletedCount = len(archive.deleted)
+	return nil
 }
 
 func keepSubjects[T any](ctx context.Context, check *shownCheck, rows []T, subject func(*T) (string, uuid.UUID)) ([]T, error) {

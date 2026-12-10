@@ -167,17 +167,25 @@ func (s *BranchService) EvidenceCoverage(ctx context.Context, branchID uuid.UUID
 		scan.add(&diff.branchEvents[i])
 	}
 
-	result := &BranchEvidenceCoverage{Uncovered: []ChangedFact{}, HasMore: diff.branchTruncated}
-	var uncovered []*ChangedFact
+	var changed []ChangedFact
 	for _, fact := range scan.facts {
 		if scan.deletedOnBranch[fact.SubjectID] && fact.Kind != ChangedFactKindDeletion {
 			// Gone on the branch: nothing left to document if the branch
 			// created it too, and otherwise its deletion stands for it.
 			continue
 		}
-		result.ChangedFactCount++
-		if !scan.isDocumented(fact) {
-			uncovered = append(uncovered, fact)
+		changed = append(changed, *fact)
+	}
+	// Both the count and the list are of the facts the principal may see
+	// (ADR-008 §5b, #1590).
+	if changed, err = s.redactor().changedFacts(ctx, branchScopes(diff.branch.ID), changed); err != nil {
+		return nil, err
+	}
+	result := &BranchEvidenceCoverage{ChangedFactCount: len(changed), Uncovered: []ChangedFact{}, HasMore: diff.branchTruncated}
+	var uncovered []*ChangedFact
+	for i := range changed {
+		if !scan.isDocumented(&changed[i]) {
+			uncovered = append(uncovered, &changed[i])
 		}
 	}
 	if err := s.nameSubjects(ctx, scope, uncovered); err != nil {
@@ -195,9 +203,6 @@ func (s *BranchService) EvidenceCoverage(ctx context.Context, branchID uuid.UUID
 	})
 	for _, fact := range uncovered {
 		result.Uncovered = append(result.Uncovered, *fact)
-	}
-	if result.Uncovered, err = s.redactor().changedFacts(ctx, branchScopes(diff.branch.ID), result.Uncovered); err != nil {
-		return nil, err
 	}
 	return result, nil
 }
