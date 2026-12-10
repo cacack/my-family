@@ -4999,7 +4999,7 @@ export interface components {
         };
         /** @description The privacy marks (ADR-008) of a person named on another record, such as a group sheet partner's parent or a child's spouse. */
         PersonMarks: {
-            /** @description Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. Omitted on a placeholder (see Person.redacted). */
+            /** @description Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. Present whenever redacted is not set; omitted on a placeholder (see Person.redacted). */
             living?: boolean;
             /** @description Whether the person's record is private, as on Person. Omitted when it is not. */
             private?: boolean;

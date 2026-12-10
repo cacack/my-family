@@ -9671,8 +9671,9 @@ components:
           type: boolean
           description: >-
             Whether the person counts as living under the living rule,
-            evaluated when the request is served, as on Person. Omitted on a
-            placeholder (see Person.redacted).
+            evaluated when the request is served, as on Person. Present
+            whenever redacted is not set; omitted on a placeholder (see
+            Person.redacted).
         private:
           type: boolean
           description: Whether the person's record is private, as on Person. Omitted when it is not.

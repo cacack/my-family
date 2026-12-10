@@ -6430,7 +6430,7 @@ type PersonList struct {
 
 // PersonMarks The privacy marks (ADR-008) of a person named on another record, such as a group sheet partner's parent or a child's spouse.
 type PersonMarks struct {
-	// Living Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. Omitted on a placeholder (see Person.redacted).
+	// Living Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. Present whenever redacted is not set; omitted on a placeholder (see Person.redacted).
 	Living *bool `json:"living,omitempty"`
 
 	// Private Whether the person's record is private, as on Person. Omitted when it is not.
