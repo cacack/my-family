@@ -908,6 +908,15 @@ export interface paths {
          *
          *     Requires a signed-in user: an anonymous visitor is refused with 401,
          *     since change records name who made each change (ADR-008 §4).
+         *
+         *     Paging (ADR-008 §5): ask for the next page with `after`, the `id` of
+         *     the last entry received; every reader may. A reader who sees every
+         *     record (editor, owner, open mode) may page by `offset` instead and
+         *     gets an exact `total`. For a reader who may not see every record the
+         *     log is read on past the entries they may not see, so each page holds
+         *     `limit` entries while more exist and `has_more` is true exactly when
+         *     another follows; the response has no `total`, and `offset` is refused
+         *     (400).
          */
         get: operations["listHistory"];
         put?: never;
@@ -5646,7 +5655,12 @@ export interface components {
         };
         ChangeHistoryResponse: {
             items: components["schemas"]["ChangeEntry"][];
-            total: number;
+            /**
+             * @description How many entries the history holds. Always present, except on the
+             *     global change log (`GET /history`) for a reader who may not see
+             *     every record, which has no total (ADR-008 §5).
+             */
+            total?: number;
             limit: number;
             offset: number;
             has_more: boolean;
@@ -10493,6 +10507,13 @@ export interface operations {
     listHistory: {
         parameters: {
             query?: {
+                /**
+                 * @description The `id` of the last entry received: the page starts with the entry
+                 *     after it. An id that names no entry of the change log, or one the
+                 *     reader may not see, is refused alike with 400. Cannot be combined
+                 *     with `offset` (400).
+                 */
+                after?: string;
                 /**
                  * @description Filter by entity type - the `ChangeEntry.entity_type` vocabulary.
                  *     Applied in the store before pagination, so `total` counts only the

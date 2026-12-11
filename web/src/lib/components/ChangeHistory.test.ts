@@ -350,6 +350,23 @@ describe("ChangeHistory failed loads (#899)", () => {
     expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
   });
 
+  it("asks the change log for the entries after the last one shown, without a total", async () => {
+    vi.mocked(apiModule.api.getGlobalHistory)
+      .mockResolvedValueOnce({ items: [entry({ id: "last-shown" })], limit: 1, offset: 0, has_more: true })
+      .mockResolvedValueOnce({ items: [], limit: 1, offset: 0, has_more: false });
+    render(ChangeHistory);
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+
+    await vi.waitFor(() =>
+      expect(apiModule.api.getGlobalHistory).toHaveBeenLastCalledWith({
+        entity_type: undefined,
+        limit: 20,
+        after: "last-shown",
+      }),
+    );
+  });
+
   it("keeps the entries shown when Load more fails", async () => {
     vi.mocked(apiModule.api.getGlobalHistory)
       .mockResolvedValueOnce({ items: [entry({})], total: 2, limit: 1, offset: 0, has_more: true })
@@ -381,7 +398,6 @@ describe("ChangeHistory entity-type filter in the URL (#946)", () => {
     expect(apiModule.api.getGlobalHistory).toHaveBeenCalledWith({
       entity_type: "family",
       limit: 20,
-      offset: 0,
     });
   });
 
@@ -395,7 +411,6 @@ describe("ChangeHistory entity-type filter in the URL (#946)", () => {
       expect(apiModule.api.getGlobalHistory).toHaveBeenLastCalledWith({
         entity_type: "source",
         limit: 20,
-        offset: 0,
       }),
     );
 

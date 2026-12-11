@@ -108,8 +108,7 @@
 				// Global history
 				history = await api.getGlobalHistory({
 					entity_type: filterEntityType || undefined,
-					limit: PAGE_SIZE,
-					offset: 0
+					limit: PAGE_SIZE
 				});
 			}
 		} catch (e) {
@@ -140,10 +139,12 @@
 					return;
 				}
 			} else {
+				// The change log pages by the last entry received: a reader who
+				// may not see every record has no offsets (ADR-008 §5).
 				moreHistory = await api.getGlobalHistory({
 					entity_type: filterEntityType || undefined,
 					limit: PAGE_SIZE,
-					offset: nextOffset
+					after: history.items[history.items.length - 1]?.id
 				});
 			}
 
