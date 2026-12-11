@@ -9,7 +9,6 @@ import (
 	"io"
 	"mime/multipart"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -3371,7 +3370,14 @@ func readMediaParts(body *multipart.Reader) (form mediaUploadForm, badRequest st
 		case "media_type":
 			form.mediaType = string(data)
 		case "private":
-			if form.private, err = strconv.ParseBool(strings.TrimSpace(string(data))); err != nil {
+			// An empty value is a form's unchecked box: not private, as when
+			// the field is left out. Otherwise only true or false.
+			switch strings.TrimSpace(string(data)) {
+			case "", "false":
+				form.private = false
+			case "true":
+				form.private = true
+			default:
 				return form, `Field "private" must be true or false`, nil
 			}
 		}

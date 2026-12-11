@@ -108,9 +108,20 @@ func TestPrivacyCreate_PrivateFromTheFirstRequest(t *testing.T) {
 		t.Errorf("source created without private has restriction %v", data["restriction"])
 	}
 
-	// A media upload's private part must be a boolean.
-	if rec := upload(dead, map[string]string{"title": "Photo", "private": "maybe"}); rec.Code != http.StatusBadRequest {
-		t.Errorf("upload with private=maybe: %d, want 400. Body: %s", rec.Code, rec.Body)
+	// A media upload's private part must be true or false; an empty one is a
+	// form's unchecked box and leaves the item unmarked.
+	for _, value := range []string{"maybe", "1", "TRUE"} {
+		if rec := upload(dead, map[string]string{"title": "Photo", "private": value}); rec.Code != http.StatusBadRequest {
+			t.Errorf("upload with private=%s: %d, want 400. Body: %s", value, rec.Code, rec.Body)
+		}
+	}
+	rec = upload(dead, map[string]string{"title": "Unchecked", "media_type": "photo", "private": ""})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload with an empty private part: %d %s", rec.Code, rec.Body)
+	}
+	unchecked := decode[map[string]any](t, rec)
+	if _, ok := unchecked["private"]; ok && unchecked["private"] != false {
+		t.Errorf("upload with an empty private part = %v, want it unmarked", unchecked["private"])
 	}
 }
 
