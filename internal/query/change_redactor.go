@@ -113,6 +113,35 @@ func (c *shownCheck) shown(ctx context.Context, entityType string, id uuid.UUID)
 	return c.memo[key], nil
 }
 
+// primePersons answers shown for every person in ids with one batch read per
+// scope instead of one read per person, so a merge record naming thousands
+// of skipped people does not cost thousands of queries.
+func (c *shownCheck) primePersons(ctx context.Context, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	found := make(map[uuid.UUID]bool, len(ids))
+	shown := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		shown[id] = true
+	}
+	for _, scope := range c.scopes {
+		persons, err := c.store.inner.GetPersonsByIDs(ctx, scope, ids)
+		if err != nil {
+			return err
+		}
+		for i := range persons {
+			p := &persons[i]
+			found[p.ID] = true
+			shown[p.ID] = shown[p.ID] && c.v.Person(p) == repository.Visible
+		}
+	}
+	for _, id := range ids {
+		c.memo[shownKey{entityTypePerson, id}] = found[id] && shown[id]
+	}
+	return nil
+}
+
 // subjectShown is shown for the subject of a GPS record or changed fact: a
 // person or a family, or either when subjectType does not say.
 func (c *shownCheck) subjectShown(ctx context.Context, subjectType string, id uuid.UUID) (bool, error) {
@@ -447,6 +476,15 @@ func (r changeRedactor) mergeRecord(ctx context.Context, scopes []domain.BranchI
 		if shown {
 			exclusions = append(exclusions, e)
 		}
+	}
+	var skippedPersons []uuid.UUID
+	for _, id := range record.SkippedStreamIDs {
+		if record.skippedTypes[id] == entityTypePerson {
+			skippedPersons = append(skippedPersons, id)
+		}
+	}
+	if err := check.primePersons(ctx, skippedPersons); err != nil {
+		return err
 	}
 	skipped := make([]uuid.UUID, 0, len(record.SkippedStreamIDs))
 	for _, id := range record.SkippedStreamIDs {

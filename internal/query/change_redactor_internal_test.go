@@ -415,3 +415,36 @@ func TestChangeRedactor_MasksCitationSSNs(t *testing.T) {
 		t.Error("masking changed the caller's entries")
 	}
 }
+
+// primePersons answers shown for people with one batch read and must agree
+// with the per-record check, for a visible, a protected and an unknown
+// person.
+func TestShownCheck_PrimePersonsAgreesWithRecordShown(t *testing.T) {
+	tr := newRedactorTree(t)
+	ctx := strictViewerCtx(false)
+	v, active := tr.redactor.privacy(ctx)
+	if !active {
+		t.Fatal("a strict viewer's privacy is not active")
+	}
+	ids := []uuid.UUID{tr.dead, tr.living, uuid.New()}
+	primed := tr.redactor.check(v, mainScope)
+	if err := primed.primePersons(ctx, ids); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		want, err := tr.redactor.check(v, mainScope).shown(ctx, entityTypePerson, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := primed.shown(ctx, entityTypePerson, id)
+		if err != nil || got != want {
+			t.Errorf("primed shown(%s) = %v, %v; want %v", id, got, err, want)
+		}
+	}
+	if got, _ := primed.shown(ctx, entityTypePerson, tr.dead); !got {
+		t.Error("the dead person is not shown")
+	}
+	if got, _ := primed.shown(ctx, entityTypePerson, tr.living); got {
+		t.Error("the living person is shown to a viewer who may not see the living")
+	}
+}
