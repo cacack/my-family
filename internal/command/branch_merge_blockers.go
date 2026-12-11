@@ -272,9 +272,14 @@ func includeCandidates(blockers []MergeBlocker, groups []streamGroup, resolution
 			continue
 		}
 		group, ok := byID[b.ReferencedID]
-		// A group item left out keeps main's mark; replaying its stream is
-		// what gives it the branch's, so it need not create the item.
-		out[i] = ok && (b.Kind == BlockerMediaGroupSplitsPrivate || leavesEntityInExistence(group))
+		if b.Kind == BlockerMediaGroupSplitsPrivate {
+			// A group item left out keeps main's mark; replaying its stream
+			// gives it the branch's, so it need not create the item, but
+			// that only clears the blocker if it sets the changed copy's mark.
+			out[i] = ok && setsSameMark(byID[b.StreamID], group)
+			continue
+		}
+		out[i] = ok && leavesEntityInExistence(group)
 	}
 	return out
 }

@@ -216,3 +216,30 @@ func TestLastRestriction_ReadsChangesAsTheProjector(t *testing.T) {
 		})
 	}
 }
+
+// Including the other copy of a group is only suggested when its replay
+// sets the mark the changed copy's does; otherwise main's mark would stay
+// and the blocker with it.
+func TestSetsSameMark(t *testing.T) {
+	update := func(value string) repository.StoredEvent {
+		return repository.StoredEvent{EventType: "MediaUpdated", Data: []byte(`{"changes":{` + value + `}}`)}
+	}
+	private := streamGroup{events: []repository.StoredEvent{update(`"restriction":"confidential"`)}}
+	tests := []struct {
+		name  string
+		other streamGroup
+		want  bool
+	}{
+		{"same mark", streamGroup{events: []repository.StoredEvent{update(`"restriction":"confidential"`)}}, true},
+		{"cleared mark", streamGroup{events: []repository.StoredEvent{update(`"restriction":null`)}}, false},
+		{"title edit only", streamGroup{events: []repository.StoredEvent{update(`"title":"Wedding, 1901"`)}}, false},
+		{"unreadable", streamGroup{events: []repository.StoredEvent{{EventType: "MediaUpdated", Data: []byte(`{`)}}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := setsSameMark(private, tt.other); got != tt.want {
+				t.Errorf("setsSameMark = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

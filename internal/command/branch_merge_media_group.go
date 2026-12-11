@@ -145,6 +145,18 @@ func (h *Handler) markAfterMerge(ctx context.Context, plan evidencePlan, mediaID
 	return item.Restriction.IsPrivate(), true, nil
 }
 
+// setsSameMark reports whether replaying other leaves its item with the
+// private mark changed's replay sets, so including other keeps the group
+// whole. A stream that cannot be read is not offered.
+func setsSameMark(changed, other streamGroup) bool {
+	want, wantSets, err := privateMarkOf(changed)
+	if err != nil || !wantSets {
+		return false
+	}
+	got, sets, err := privateMarkOf(other)
+	return err == nil && sets && got.IsPrivate() == want.IsPrivate()
+}
+
 // privateMarkChangeOf returns the restriction the last private-mark change in
 // a media stream's replay sets: a MediaUpdated that changes "restriction".
 func privateMarkChangeOf(group streamGroup) (domain.Restriction, bool, error) {
@@ -159,8 +171,8 @@ func privateMarkOf(group streamGroup) (domain.Restriction, bool, error) {
 }
 
 // lastRestriction reads a media stream's replay for the restriction it leaves
-// set, reading a "restriction" change as the projector does: a string sets
-// it, null clears it, and any other value is ignored. withCreate also counts
+// set, reading a "restriction" change with the projector's own
+// repository.ChangeText. withCreate also counts
 // the restriction a MediaCreated sets.
 func lastRestriction(group streamGroup, withCreate bool) (restriction domain.Restriction, sets bool, err error) {
 	for _, evt := range group.events {
@@ -174,9 +186,7 @@ func lastRestriction(group streamGroup, withCreate bool) (restriction domain.Res
 			if !ok {
 				continue
 			}
-			if v == nil {
-				restriction, sets = "", true
-			} else if s, isText := v.(string); isText {
+			if s, ok := repository.ChangeText(v); ok {
 				restriction, sets = domain.Restriction(s), true
 			}
 		case withCreate && evt.EventType == "MediaCreated":
