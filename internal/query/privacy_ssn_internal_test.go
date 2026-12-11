@@ -68,3 +68,26 @@ func TestMaskCitationSSNs_GedcomExtensions(t *testing.T) {
 		t.Error("masking changed the stored extensions")
 	}
 }
+
+// A number split by a CONC line is joined again by the export, so it is
+// masked across the split.
+func TestMaskCitationSSNs_ExtensionValueContinuedOnConc(t *testing.T) {
+	exts := []domain.GedcomExtension{{Under: "DATA", Lines: []domain.GedcomLine{
+		{Level: 1, Tag: "_TEXT", Value: "SSN 123-45-"},
+		{Level: 2, Tag: "CONC", Value: "6789 issued Ohio"},
+		{Level: 2, Tag: "_NOTE", Value: "123-45-"},
+		{Level: 3, Tag: "CONC", Value: "6789"},
+		{Level: 1, Tag: "_TEXT", Value: "123-45-"},
+		{Level: 1, Tag: "_TEXT", Value: "6789"},
+	}}}
+	got := maskCitationSSNs(repository.CitationReadModel{GedcomExtensions: exts}).GedcomExtensions[0].Lines
+	want := []string{"SSN ***-**-", "6789 issued Ohio", "***-**-", "6789", "123-45-", "6789"}
+	for i, line := range got {
+		if line.Value != want[i] {
+			t.Errorf("line %d = %q, want %q", i, line.Value, want[i])
+		}
+	}
+	if exts[0].Lines[0].Value != "SSN 123-45-" {
+		t.Error("masking changed the stored extensions")
+	}
+}

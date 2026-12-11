@@ -1029,22 +1029,43 @@ func maskCitationSSNs(c repository.CitationReadModel) repository.CitationReadMod
 
 // maskExtensionSSNs returns a copy of a citation's kept GEDCOM extensions
 // with the numbers in their values masked, so a reader's GEDCOM export does
-// not carry one an extension holds. exts itself is not modified.
+// not carry one an extension holds. A value continued on CONC lines is one
+// value, which an export joins back together, so it is masked whole.
+// exts itself is not modified.
 func maskExtensionSSNs(exts []domain.GedcomExtension) []domain.GedcomExtension {
 	if exts == nil {
 		return nil
 	}
 	out := make([]domain.GedcomExtension, len(exts))
 	for i, ext := range exts {
-		lines := make([]domain.GedcomLine, len(ext.Lines))
-		for j, line := range ext.Lines {
-			line.Value = domain.MaskSocialSecurityNumbers(line.Value)
-			lines[j] = line
+		lines := slices.Clone(ext.Lines)
+		for j := 0; j < len(lines); {
+			end := j + 1
+			for end < len(lines) && lines[end].Tag == "CONC" && lines[end].Level == lines[j].Level+1 {
+				end++
+			}
+			maskJoinedSSNs(lines[j:end])
+			j = end
 		}
 		ext.Lines = lines
 		out[i] = ext
 	}
 	return out
+}
+
+// maskJoinedSSNs masks the numbers in the value the lines make joined, and
+// puts each line's part back. Masking keeps a value's length, so every part
+// keeps its own.
+func maskJoinedSSNs(lines []domain.GedcomLine) {
+	var joined strings.Builder
+	for _, line := range lines {
+		joined.WriteString(line.Value)
+	}
+	masked := domain.MaskSocialSecurityNumbers(joined.String())
+	for i := range lines {
+		n := len(lines[i].Value)
+		lines[i].Value, masked = masked[:n], masked[n:]
+	}
 }
 
 func (s *PrivacyStore) GetCitation(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.CitationReadModel, error) {
