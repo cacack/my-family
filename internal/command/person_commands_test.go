@@ -141,7 +141,10 @@ func TestCreatePerson_PrivacyMarks(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreatePerson(%+v): %v", tc, err)
 		}
-		person, _ := readStore.GetPerson(ctx, domain.MainBranchID, result.ID)
+		person, err := readStore.GetPerson(ctx, domain.MainBranchID, result.ID)
+		if err != nil || person == nil {
+			t.Fatalf("GetPerson(%s) = %v, %v", result.ID, person, err)
+		}
 		if person.Restriction != tc.restriction || person.LivingOverride != tc.want {
 			t.Errorf("CreatePerson(%+v): restriction %q, override %q", tc, person.Restriction, person.LivingOverride)
 		}

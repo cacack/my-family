@@ -234,7 +234,12 @@
 					{#if viewingOff}
 						<p id="visitors-off" class="hint visitors-off">
 							Anonymous viewing is switched off on this server. The saved setting lets visitors browse, but
-							this server refuses them, so everyone must sign in. Saving these settings stores "Must sign in".
+							this server refuses them, so everyone must sign in.
+							{#if anonymousAccess === 'none'}
+								Saving these settings stores "Must sign in".
+							{:else}
+								This server refuses to save "May browse the tree as viewers"; choose "Must sign in" to save.
+							{/if}
 						</p>
 					{/if}
 					<label class="check">

@@ -170,6 +170,14 @@ describe('Settings page', () => {
 		const visitors = screen.getByRole('group', { name: 'Visitors who are not signed in' });
 		expect(visitors.getAttribute('aria-describedby')).toBe('visitors-off visitors-hint');
 		expect((screen.getByLabelText('Must sign in to see anything') as HTMLInputElement).checked).toBe(true);
+		expect(document.getElementById('visitors-off')?.textContent).toMatch(/Saving these settings stores "Must sign in"/);
+
+		// Choosing to let visitors browse is refused while viewing is off, so
+		// the notice stops promising what saving stores.
+		await fireEvent.click(screen.getByLabelText('May browse the tree as viewers'));
+		const notice = document.getElementById('visitors-off')?.textContent ?? '';
+		expect(notice).not.toMatch(/Saving these settings stores/);
+		expect(notice).toMatch(/refuses to save "May browse the tree as viewers"/);
 	});
 
 	it('says nothing about anonymous viewing being off when the server lets the saved choice stand', async () => {

@@ -49,7 +49,7 @@ export function describeBlocker(blocker: MergeBlocker): string {
 		case 'person_merge_conflicts_main':
 			return `Merging ${r} into ${e} no longer fits the mainline, which has since merged or re-parented one of them.`;
 		case 'media_group_splits_private':
-			return `${e} changes the private mark of a photo whose other copy, ${r}, would keep the other mark on the mainline.`;
+			return `${e} changes the private mark of a media item whose other copy, ${r}, would keep the other mark on the mainline.`;
 		default:
 			return `${e} references ${r}, which the merge would break.`;
 	}

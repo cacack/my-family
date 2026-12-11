@@ -34,7 +34,9 @@ func homePersonRequest(t *testing.T, server *api.Server, method, body string) (i
 	server.Echo().ServeHTTP(rec, req)
 	var resp map[string]any
 	if rec.Body.Len() > 0 {
-		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("%s home-person: %d with an undecodable body %q: %v", method, rec.Code, rec.Body, err)
+		}
 	}
 	return rec.Code, resp
 }
@@ -108,7 +110,9 @@ func signedInHomePerson(t *testing.T, f *authFixture, cookie *http.Cookie, metho
 	rec := f.do(t, request{method: method, path: "/api/v1/settings/home-person", body: body, cookie: cookie})
 	var resp map[string]any
 	if rec.Body.Len() > 0 {
-		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("%s home-person: %d with an undecodable body %q: %v", method, rec.Code, rec.Body, err)
+		}
 	}
 	return rec.Code, resp
 }
