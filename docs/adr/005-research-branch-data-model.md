@@ -1033,9 +1033,9 @@ the merge — the last mark its replayed stream sets, else `main`'s — over the
 Items the merge leaves absent from `main` are skipped. A merge that changes no grouped item's mark
 (a title edit) is never refused, even for a group `main` already holds out of step; resending the
 mark on `main` repairs that. The fix is to include the other copy (offered when a `main`
-resolution excluded it) or leave the changed copy out. `MergeBranch` and the precheck apply the
-rule; `ResumeMerge` does not yet, so a stream a resume reports as pending and the caller resolves to
-`main` can still split a group.
+resolution excluded it) or leave the changed copy out. `MergeBranch`, the precheck and `ResumeMerge`
+apply the rule; a resume counts the streams already on `main` as replayed, so a pending stream the
+caller resolves to `main` cannot split a group either.
 
 **Every blocker is reported, and can be checked before merging (#831).** The reference rules above
 do not stop at the first breach: `validateNoDanglingReferences` collects every one into a

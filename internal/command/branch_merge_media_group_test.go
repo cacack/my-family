@@ -223,3 +223,65 @@ func TestMergeBranch_MediaGroupPrivateMarkWithDeletedCopyMerges(t *testing.T) {
 		t.Error("main's remaining copy is not private")
 	}
 }
+
+// A merge marking a grouped photo private is interrupted after one copy's
+// mark lands. Main then edits the other copy, so the resume reports it
+// pending; resolving it to main would leave the photo public through that
+// copy, so the resume is refused the way MergeBranch is (#1676).
+func TestResumeMerge_MediaGroupPrivateMarkSplitIsRefused(t *testing.T) {
+	e := newEvidenceResume(t)
+	ctx := context.Background()
+	if _, err := e.f.handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(twoOwnerMediaGedcom)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	all, err := e.f.readStore.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("ListMedia = %d, %v; want the group's two copies", len(all), err)
+	}
+	branch, scoped := e.branch(t, "privacy-theory")
+	scope := domain.BranchID(branch.ID)
+	private := true
+	first := e.media(t, scope, all[0].ID)
+	if _, err := scoped.UpdateMedia(ctx, command.UpdateMediaInput{ID: first.ID, Private: &private, Version: first.Version}); err != nil {
+		t.Fatalf("UpdateMedia: %v", err)
+	}
+
+	e.interrupt(t, branch, 2)
+	var landed, rest uuid.UUID
+	for _, item := range all {
+		if e.media(t, domain.MainBranchID, item.ID).Restriction.IsPrivate() {
+			landed = item.ID
+		} else {
+			rest = item.ID
+		}
+	}
+	if landed == uuid.Nil || rest == uuid.Nil {
+		t.Fatalf("after the interruption landed = %s, rest = %s; want one copy marked on main", landed, rest)
+	}
+	e.retitleMedia(t, e.f.handler, domain.MainBranchID, rest, "Wedding, 1901")
+
+	res, err := e.f.handler.ResumeMerge(ctx, command.ResumeMergeInput{BranchID: branch.ID})
+	if !errors.Is(err, command.ErrMergeResumeNeedsResolution) || res == nil || len(res.PendingStreamIDs) != 1 || res.PendingStreamIDs[0] != rest {
+		t.Fatalf("ResumeMerge = %+v, %v; want %s pending", res, err, rest)
+	}
+	_, err = e.f.handler.ResumeMerge(ctx, command.ResumeMergeInput{
+		BranchID: branch.ID, Resolutions: map[uuid.UUID]command.MergeResolution{rest: command.ResolveMain},
+	})
+	var blocked *command.MergeBlockedError
+	if !errors.As(err, &blocked) || len(blocked.Blockers) != 1 {
+		t.Fatalf("ResumeMerge with %s to main = %v, want one blocker", rest, err)
+	}
+	if b := blocked.Blockers[0]; b.Kind != command.BlockerMediaGroupSplitsPrivate || b.StreamID != landed || b.ReferencedID != rest {
+		t.Errorf("blocker = %+v, want %s on %s against %s", b, command.BlockerMediaGroupSplitsPrivate, landed, rest)
+	}
+	if e.media(t, domain.MainBranchID, rest).Restriction.IsPrivate() {
+		t.Error("the refused resume marked the other copy")
+	}
+
+	e.resume(t, branch.ID, map[uuid.UUID]command.MergeResolution{rest: command.ResolveBranch})
+	for _, id := range []uuid.UUID{landed, rest} {
+		if !e.media(t, domain.MainBranchID, id).Restriction.IsPrivate() {
+			t.Errorf("main media %s is not private after the resume", id)
+		}
+	}
+}
