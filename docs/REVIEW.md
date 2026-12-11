@@ -79,6 +79,17 @@ for the bug classes that cut across them.
 - **Clean up before replacing.** Stop transitions, timers and listeners on an element before
   removing or replacing it. (#1919, #1930)
 - **Validation failure keeps the user's input.** (#1930)
+- **An error that means the client's own state went stale must not repeat forever.** When a
+  request is refused because a cursor, version or ID the client holds no longer holds, retrying
+  it as-is fails every time: start again or refresh instead. (#2020: once the last change-log
+  entry shown became hidden, every Load more failed with 400 until the page was reloaded.)
+
+## API parameters
+
+- **A zero value a client sends is not an omitted one.** When code uses a zero value (`uuid.Nil`,
+  `0`, `""`) to mean "not given", a client that sends it explicitly must be refused or handled as
+  given, not silently read as absent. (#2020: `after` set to the nil UUID returned the first page
+  instead of the unknown-cursor 400.)
 
 ## Keyboard and accessibility
 

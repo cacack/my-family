@@ -73,6 +73,9 @@ func TestListHistory_RestrictedReaderPaging(t *testing.T) {
 	if unknown.Code != http.StatusBadRequest || hidden.Code != unknown.Code || hidden.Body.String() != unknown.Body.String() {
 		t.Errorf("a hidden cursor answers %d %s, an unknown one %d %s; want the same 400", hidden.Code, hidden.Body, unknown.Code, unknown.Body)
 	}
+	if nilCursor := owner.get(t, f, "/api/v1/history?after="+uuid.Nil.String()); nilCursor.Code != unknown.Code || nilCursor.Body.String() != unknown.Body.String() {
+		t.Errorf("the nil UUID as a cursor answers %d %s; want the unknown cursor's %d %s", nilCursor.Code, nilCursor.Body, unknown.Code, unknown.Body)
+	}
 	for name, status := range map[string]int{
 		"viewer with an offset":       viewer.get(t, f, "/api/v1/history?offset=3").Code,
 		"owner with offset and after": owner.get(t, f, "/api/v1/history?offset=0&after="+livingEntry).Code,

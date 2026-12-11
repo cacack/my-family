@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
-	import { api, type ChangeEntry, type ChangeHistoryResponse } from '#lib/api/client.js';
+	import { api, type ApiError, type ChangeEntry, type ChangeHistoryResponse } from '#lib/api/client.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DiffView from './DiffView.svelte';
@@ -153,6 +153,13 @@
 				items: [...history.items, ...moreHistory.items]
 			};
 		} catch (e) {
+			// A refused cursor means the last entry shown is no longer visible
+			// to this reader, so the change log starts again from the top
+			// (ADR-008 §5). Other failures keep the entries already shown.
+			if (!(entityType && entityId) && (e as ApiError).status === 400) {
+				await loadHistory();
+				return;
+			}
 			loadMoreError = (e as { message?: string }).message || 'Failed to load more';
 		} finally {
 			loadingMore = false;

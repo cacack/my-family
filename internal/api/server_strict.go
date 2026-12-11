@@ -2260,6 +2260,14 @@ func (ss *StrictServer) ListHistory(ctx context.Context, request ListHistoryRequ
 		offset = *request.Params.Offset
 	}
 	if request.Params.After != nil {
+		// The nil UUID names no entry; refuse it as any unknown cursor
+		// rather than letting it read as "no cursor".
+		if *request.Params.After == uuid.Nil {
+			return ListHistory400JSONResponse{BadRequestJSONResponse{
+				Code:    "invalid_parameter",
+				Message: query.ErrHistoryAfterUnknown.Error(),
+			}}, nil
+		}
 		after = *request.Params.After
 	}
 

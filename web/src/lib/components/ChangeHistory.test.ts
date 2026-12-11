@@ -367,6 +367,21 @@ describe("ChangeHistory failed loads (#899)", () => {
     );
   });
 
+  it("starts the change log again from the top when the last entry shown is refused", async () => {
+    vi.mocked(apiModule.api.getGlobalHistory)
+      .mockResolvedValueOnce({ items: [entry({ entity_name: "Now hidden" })], limit: 1, offset: 0, has_more: true })
+      .mockRejectedValueOnce({ status: 400, code: "invalid_parameter", message: "after does not name an entry in the change log" })
+      .mockResolvedValueOnce({ items: [entry({ entity_name: "Still visible" })], limit: 1, offset: 0, has_more: false });
+    render(ChangeHistory);
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+
+    expect(await screen.findByText("Still visible")).toBeTruthy();
+    expect(screen.queryByText("Now hidden")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(apiModule.api.getGlobalHistory).toHaveBeenLastCalledWith({ entity_type: undefined, limit: 20 });
+  });
+
   it("keeps the entries shown when Load more fails", async () => {
     vi.mocked(apiModule.api.getGlobalHistory)
       .mockResolvedValueOnce({ items: [entry({})], total: 2, limit: 1, offset: 0, has_more: true })
