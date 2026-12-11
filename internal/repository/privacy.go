@@ -142,12 +142,17 @@ func (v Privacy) MediaFiles(files []domain.MediaFile) []domain.MediaFile {
 
 // PublicFileRef is a GEDCOM FILE reference as a reader below editor sees it
 // (ADR-008 §4): an http or https URL whole, since it names a page already
-// published, and anything else (a relative or absolute path, a Windows or
-// UNC path, a file: URI) as its last segment, so the directories of the
-// computer it was imported from are not shown.
+// published, less any user name and password in it, and anything else (a
+// relative or absolute path, a Windows or UNC path, a file: URI) as its last
+// segment, so the directories of the computer it was imported from are not
+// shown. A URL's query stays: an image link often needs it.
 func PublicFileRef(ref string) string {
 	if u, err := url.Parse(ref); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
-		return ref
+		if u.User == nil {
+			return ref
+		}
+		u.User = nil
+		return u.String()
 	}
 	trimmed := strings.TrimRight(ref, `/\`)
 	return trimmed[strings.LastIndexAny(trimmed, `/\`)+1:]

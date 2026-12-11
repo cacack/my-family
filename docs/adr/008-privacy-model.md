@@ -246,7 +246,7 @@ Two kinds of record outside the person rules:
 - **Media file paths** (`files[].path` and each translation's path, the GEDCOM `FILE` and `TRAN`
   values) are shown to viewers and anonymous principals as their base name: `reunion.jpg`, not
   `/home/jane.doe/Genealogy/Smith family/reunion.jpg` or `C:\Users\Jane Doe\reunion.jpg`.
-  An `http` or `https` URL is shown whole. Editors and owners see the value as imported, and
+  An `http` or `https` URL is shown whole, less any user name and password in it. Editors and owners see the value as imported, and
   GEDCOM export, theirs alone under ADR-007, writes it back unchanged (#1678).
   Rationale: a GEDCOM imported from desktop software records where each file sat on the
   researcher's computer. The directories are that computer's layout, often under a home

@@ -62,6 +62,8 @@ func TestPublicFileRef(t *testing.T) {
 		{"https://example.com/a/reunion.jpg", "https://example.com/a/reunion.jpg"},
 		{"HTTP://example.com/a/reunion.jpg", "HTTP://example.com/a/reunion.jpg"},
 		{"ftp://example.com/a/reunion.jpg", "reunion.jpg"},
+		{"https://jane:secret@example.com/a/reunion.jpg?id=7", "https://example.com/a/reunion.jpg?id=7"},
+		{"https://jane@example.com/a/reunion.jpg", "https://example.com/a/reunion.jpg"},
 		{"", ""},
 	}
 	for _, tt := range tests {
