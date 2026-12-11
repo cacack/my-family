@@ -363,6 +363,58 @@ func TestMergeBranch_MediaGroupChangeOnCopyRemovedWithOwnerMerges(t *testing.T) 
 	}
 }
 
+// A branch marks a group private, merges the first copy's owner into an
+// unrelated person, and deletes that person; the merge resolves the second
+// copy to main. The replay hands the first copy to the survivor and its
+// delete removes it, so only the public second copy is left: nothing is
+// split and the merge goes through.
+func TestMergeBranch_MediaGroupCopyRemovedWithMergedOwnerMerges(t *testing.T) {
+	m := newMediaGroupFixture(t)
+	ctx := context.Background()
+	survivor, err := m.f.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Jon", Surname: "Doe"})
+	if err != nil {
+		t.Fatalf("CreatePerson: %v", err)
+	}
+	branch, err := m.f.handler.CreateBranch(ctx, "merged-owner", "")
+	if err != nil {
+		t.Fatalf("CreateBranch: %v", err)
+	}
+	m.branch = branch
+	m.markFirstPrivateOnBranch(t)
+	branchID := domain.BranchID(branch.ID)
+	onBranch := m.f.handler.WithBranch(branch)
+	owner := m.media(t, domain.MainBranchID, m.first).EntityID
+	merged, err := m.f.readStore.GetPerson(ctx, branchID, owner)
+	if err != nil || merged == nil {
+		t.Fatalf("GetPerson(%s) = %v, %v", owner, merged, err)
+	}
+	if _, err := onBranch.MergePersons(ctx, command.MergePersonsInput{
+		SurvivorID: survivor.ID, MergedID: owner, SurvivorVersion: survivor.Version, MergedVersion: merged.Version,
+	}); err != nil {
+		t.Fatalf("branch MergePersons: %v", err)
+	}
+	s, err := m.f.readStore.GetPerson(ctx, branchID, survivor.ID)
+	if err != nil || s == nil {
+		t.Fatalf("GetPerson(%s) = %v, %v", survivor.ID, s, err)
+	}
+	if err := onBranch.DeletePerson(ctx, command.DeletePersonInput{ID: survivor.ID, Version: s.Version, Reason: "duplicate"}); err != nil {
+		t.Fatalf("branch DeletePerson: %v", err)
+	}
+
+	_, err = m.f.handler.MergeBranch(ctx, command.MergeBranchInput{
+		BranchID: branch.ID, Resolutions: map[uuid.UUID]command.MergeResolution{m.second: command.ResolveMain},
+	})
+	if err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+	if got, err := m.f.readStore.GetMedia(ctx, domain.MainBranchID, m.first); err != nil || got != nil {
+		t.Errorf("main's first copy = %+v, %v; want it removed with the survivor", got, err)
+	}
+	if m.media(t, domain.MainBranchID, m.second).Restriction.IsPrivate() {
+		t.Error("main's remaining copy is private; it was resolved to main")
+	}
+}
+
 // deleteOwnerOnBranch deletes the person a media copy belongs to on the
 // branch, which removes the copy there without a MediaDeleted.
 func (m mediaGroupFixture) deleteOwnerOnBranch(t *testing.T, mediaID uuid.UUID) uuid.UUID {

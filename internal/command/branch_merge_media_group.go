@@ -153,11 +153,12 @@ func (h *Handler) groupedItem(ctx context.Context, branchID domain.BranchID, med
 // stream an interrupted merge already landed (resume only) has main's
 // current mark, read from main's log, since main may have set it again
 // after the landing. exists is false when the item will not be on main: the
-// replay deletes it or its owner (whose delete removes its media), or main
+// replay deletes it or its owner (whose delete removes its media; see
+// replayDeletesOwner), or main
 // does not have it and the replay does not create it.
 func (h *Handler) markAfterMerge(ctx context.Context, plan evidencePlan, listed repository.MediaReadModel) (private, exists bool, err error) {
 	mediaID := listed.ID
-	if owner, replayed := plan.replayed[listed.EntityID]; replayed && endsInDelete(owner.events) {
+	if replayDeletesOwner(plan, listed) {
 		return false, false, nil
 	}
 	if plan.landed[mediaID] {
@@ -183,6 +184,23 @@ func (h *Handler) markAfterMerge(ctx context.Context, plan evidencePlan, listed 
 		return false, false, nil
 	}
 	return item.Restriction.IsPrivate(), true, nil
+}
+
+// replayDeletesOwner reports whether the replay deletes a media item's
+// owner, which removes the item without a MediaDeleted. A person owner the
+// replay merges into another (#834) hands the item to the survivor, so the
+// survivor's delete removes it too.
+func replayDeletesOwner(plan evidencePlan, listed repository.MediaReadModel) bool {
+	owners := []uuid.UUID{listed.EntityID}
+	if survivor, merged := finalMergeSurvivor(listed.EntityID, plan.mergedInto); merged && listed.EntityType == "person" {
+		owners = append(owners, survivor)
+	}
+	for _, id := range owners {
+		if owner, replayed := plan.replayed[id]; replayed && endsInDelete(owner.events) {
+			return true
+		}
+	}
+	return false
 }
 
 // landedMark returns the private mark main's log leaves a landed media item
