@@ -145,7 +145,10 @@ func (v Privacy) MediaFiles(files []domain.MediaFile) []domain.MediaFile {
 // published, less any user name and password in it, and anything else (a
 // relative or absolute path, a Windows or UNC path, a file: URI) as its last
 // segment, so the directories of the computer it was imported from are not
-// shown. A URL's query stays: an image link often needs it.
+// shown. A URL's query stays: an image link often needs it. A reference that
+// does not parse as a URL still loses any user name and password before its
+// last segment is taken, and a file: URI is decoded first, so an encoded
+// separator still separates.
 func PublicFileRef(ref string) string {
 	if u, err := url.Parse(ref); err == nil && (u.Scheme == "http" || u.Scheme == "https") {
 		if u.User == nil {
@@ -154,8 +157,33 @@ func PublicFileRef(ref string) string {
 		u.User = nil
 		return u.String()
 	}
+	ref = withoutUserinfo(ref)
+	if len(ref) >= len("file:") && strings.EqualFold(ref[:len("file:")], "file:") {
+		if decoded, err := url.PathUnescape(ref); err == nil {
+			ref = decoded
+		}
+	}
 	trimmed := strings.TrimRight(ref, `/\`)
 	return trimmed[strings.LastIndexAny(trimmed, `/\`)+1:]
+}
+
+// withoutUserinfo drops the user name and password from the authority of a
+// scheme://user:password@host reference, found by text alone, for a reference
+// url.Parse refuses.
+func withoutUserinfo(ref string) string {
+	i := strings.Index(ref, "://")
+	if i < 0 {
+		return ref
+	}
+	authority := ref[i+len("://"):]
+	if end := strings.IndexAny(authority, `/\?#`); end >= 0 {
+		authority = authority[:end]
+	}
+	at := strings.LastIndex(authority, "@")
+	if at < 0 {
+		return ref
+	}
+	return ref[:i+len("://")] + ref[i+len("://")+at+1:]
 }
 
 // Hides reports whether a record with restriction r is hidden.
