@@ -222,7 +222,7 @@
 		if (isVisitor()) return;
 		try {
 			const response = await api.getFamilyHistory(id, { limit: 1, offset: 0 });
-			if (request === historyCountRequest) historyCount = response.total;
+			if (request === historyCountRequest) historyCount = response.total ?? null;
 		} catch (e) {
 			if (request === historyCountRequest) historyCount = null;
 			console.warn('Failed to load the family history count', e);

@@ -5,7 +5,7 @@ import "github.com/cacack/my-family/internal/repository"
 // GlobalHistoryPlan returns SQLite's query plan for ReadGlobalHistory's page
 // and count queries, so a test can pin that they walk an index (#739 review).
 func (s *EventStore) GlobalHistoryPlan(q repository.GlobalHistoryQuery) (page, count []string, err error) {
-	countQuery, pageQuery, args := globalHistorySQL(q)
+	countQuery, pageQuery, countArgs, pageArgs := globalHistorySQL(q)
 	explain := func(query string, args ...any) ([]string, error) {
 		rows, err := s.db.Query("EXPLAIN QUERY PLAN "+query, args...)
 		if err != nil {
@@ -23,10 +23,10 @@ func (s *EventStore) GlobalHistoryPlan(q repository.GlobalHistoryQuery) (page, c
 		}
 		return steps, rows.Err()
 	}
-	if page, err = explain(pageQuery, append(append([]any{}, args...), 20, 0)...); err != nil {
+	if page, err = explain(pageQuery, append(pageArgs, 20, 0)...); err != nil {
 		return nil, nil, err
 	}
-	count, err = explain(countQuery, args...)
+	count, err = explain(countQuery, countArgs...)
 	return page, count, err
 }
 

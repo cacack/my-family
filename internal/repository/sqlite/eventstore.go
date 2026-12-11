@@ -226,6 +226,28 @@ func (s *EventStore) ReadStream(ctx context.Context, streamID uuid.UUID) ([]repo
 	return scanEvents(rows)
 }
 
+// ReadEvent reads one event by its id (see repository.EventStore).
+func (s *EventStore) ReadEvent(ctx context.Context, id uuid.UUID) (*repository.StoredEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, stream_id, stream_type, branch_id, version, event_type, data, metadata, timestamp, position
+		FROM events
+		WHERE id = ?
+	`, id.String())
+	if err != nil {
+		return nil, fmt.Errorf("query event: %w", err)
+	}
+	defer rows.Close()
+
+	events, err := scanEvents(rows)
+	if err != nil {
+		return nil, err
+	}
+	if len(events) == 0 {
+		return nil, repository.ErrEventNotFound
+	}
+	return &events[0], nil
+}
+
 // ReadAll reads all events from a position for projection rebuilds.
 func (s *EventStore) ReadAll(ctx context.Context, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
 	rows, err := s.db.QueryContext(ctx, `
@@ -596,15 +618,20 @@ const (
 	// the union: it walks idx_events_julian_position_branch in order instead,
 	// testing both columns from the index.
 	globalHistoryBranchOr = "(+branch_id = ? OR +event_type IN (%s))"
-	globalHistoryCount    = "SELECT COUNT(*) FROM events"
-	globalHistorySelect   = "SELECT id, stream_id, stream_type, branch_id, version, event_type, data, metadata, timestamp, position FROM events"
-	globalHistoryOrder    = " ORDER BY julianday(timestamp) ASC, position ASC LIMIT ? OFFSET ?"
+	// globalHistoryAfter is the keyset cursor (GlobalHistoryQuery.After),
+	// compared as a row value in the order's own expressions. It narrows
+	// the page only, not the count.
+	globalHistoryAfter  = "(julianday(timestamp), position) > (julianday(?), ?)"
+	globalHistoryCount  = "SELECT COUNT(*) FROM events"
+	globalHistorySelect = "SELECT id, stream_id, stream_type, branch_id, version, event_type, data, metadata, timestamp, position FROM events"
+	globalHistoryOrder  = " ORDER BY julianday(timestamp) ASC, position ASC LIMIT ? OFFSET ?"
 )
 
 // globalHistorySQL builds ReadGlobalHistory's count and page queries from the
-// constants above, with the filter's bind arguments (the page query takes
-// limit and offset after them).
-func globalHistorySQL(q repository.GlobalHistoryQuery) (countQuery, pageQuery string, args []any) {
+// constants above, with each one's bind arguments (the page query takes limit
+// and offset after its own).
+func globalHistorySQL(q repository.GlobalHistoryQuery) (countQuery, pageQuery string, countArgs, pageArgs []any) {
+	var args []any
 	var where []string
 	inList := func(fragment string, values []string) {
 		placeholders := strings.TrimSuffix(strings.Repeat("?, ", len(values)), ", ")
@@ -635,11 +662,19 @@ func globalHistorySQL(q repository.GlobalHistoryQuery) (countQuery, pageQuery st
 		where = append(where, globalHistoryBranch)
 		args = append(args, q.BranchID.String())
 	}
-	whereClause := ""
-	if len(where) > 0 {
-		whereClause = " WHERE " + strings.Join(where, " AND ")
+	countWhere := where
+	pageArgs = args
+	if q.After != nil {
+		where = append(where, globalHistoryAfter)
+		pageArgs = append(args, formatTimestamp(q.After.Timestamp), q.After.Position)
 	}
-	return globalHistoryCount + whereClause, globalHistorySelect + whereClause + globalHistoryOrder, args
+	whereOf := func(conditions []string) string {
+		if len(conditions) == 0 {
+			return ""
+		}
+		return " WHERE " + strings.Join(conditions, " AND ")
+	}
+	return globalHistoryCount + whereOf(countWhere), globalHistorySelect + whereOf(where) + globalHistoryOrder, args, pageArgs
 }
 
 // ReadGlobalHistory returns one page of the global history with every filter
@@ -647,18 +682,22 @@ func globalHistorySQL(q repository.GlobalHistoryQuery) (countQuery, pageQuery st
 // counted by its own query rather than a window function, so a page past the
 // end still reports the real total instead of zero.
 func (s *EventStore) ReadGlobalHistory(ctx context.Context, q repository.GlobalHistoryQuery) (*repository.HistoryPage, error) {
-	countQuery, pageQuery, args := globalHistorySQL(q)
+	countQuery, pageQuery, countArgs, pageArgs := globalHistorySQL(q)
 
 	var total int
-	// #nosec G202 -- countQuery is joined from the package constants above, carrying only ? placeholders
-	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	if err := s.db.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
-		return nil, fmt.Errorf("count global history: %w", err)
+	if !q.SkipTotal {
+		// #nosec G202 -- countQuery is joined from the package constants above, carrying only ? placeholders
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		if err := s.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total); err != nil {
+			return nil, fmt.Errorf("count global history: %w", err)
+		}
 	}
 
+	// One row past the page tells whether more follow: with a cursor the
+	// total no longer says where the page sits.
 	limit := max(q.Limit, 0)
 	offset := max(q.Offset, 0)
-	pageArgs := append(append([]any{}, args...), limit, offset)
+	pageArgs = append(pageArgs, limit+1, offset)
 	// #nosec G202 -- pageQuery is joined from the package constants above; limit and offset are bind parameters
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	rows, err := s.db.QueryContext(ctx, pageQuery, pageArgs...)
@@ -671,13 +710,15 @@ func (s *EventStore) ReadGlobalHistory(ctx context.Context, q repository.GlobalH
 	if err != nil {
 		return nil, err
 	}
+	hasMore := len(events) > limit
+	events = events[:min(len(events), limit)]
 	if events == nil {
 		events = []repository.StoredEvent{}
 	}
 	return &repository.HistoryPage{
 		Events:     events,
 		TotalCount: total,
-		HasMore:    offset+len(events) < total,
+		HasMore:    hasMore,
 	}, nil
 }
 

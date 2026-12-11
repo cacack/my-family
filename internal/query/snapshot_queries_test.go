@@ -172,6 +172,10 @@ func (m *mockEventStoreExt) ReadStream(ctx context.Context, streamID uuid.UUID) 
 	return nil, nil
 }
 
+func (m *mockEventStoreExt) ReadEvent(ctx context.Context, id uuid.UUID) (*repository.StoredEvent, error) {
+	return nil, repository.ErrEventNotFound
+}
+
 func (m *mockEventStoreExt) ReadAll(ctx context.Context, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
 	if m.readAllFunc != nil {
 		return m.readAllFunc(ctx, fromPosition, limit)

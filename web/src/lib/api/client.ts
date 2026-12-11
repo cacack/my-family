@@ -1570,14 +1570,15 @@ class ApiClient {
 		from?: string;
 		to?: string;
 		limit?: number;
-		offset?: number;
+		/** The id of the last entry received; the change log pages by it for every reader (ADR-008 §5). */
+		after?: string;
 	}): Promise<ChangeHistoryResponse> {
 		const searchParams = new URLSearchParams();
 		if (params?.entity_type) searchParams.set('entity_type', params.entity_type);
 		if (params?.from) searchParams.set('from', params.from);
 		if (params?.to) searchParams.set('to', params.to);
 		if (params?.limit) searchParams.set('limit', params.limit.toString());
-		if (params?.offset) searchParams.set('offset', params.offset.toString());
+		if (params?.after) searchParams.set('after', params.after);
 
 		const query = searchParams.toString();
 		return this.request<ChangeHistoryResponse>('GET', `/history${query ? `?${query}` : ''}`);

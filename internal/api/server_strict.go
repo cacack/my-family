@@ -2243,22 +2243,40 @@ func (ss *StrictServer) ListHistory(ctx context.Context, request ListHistoryRequ
 		eventTypes = mapEntityTypeToEventTypes(string(*request.Params.EntityType))
 	}
 
+	if request.Params.After != nil && request.Params.Offset != nil {
+		return ListHistory400JSONResponse{BadRequestJSONResponse{
+			Code:    "invalid_parameter",
+			Message: query.ErrHistoryAfterWithOffset.Error(),
+		}}, nil
+	}
+
 	limit := 20
 	offset := 0
+	var after uuid.UUID
 	if request.Params.Limit != nil {
 		limit = *request.Params.Limit
 	}
 	if request.Params.Offset != nil {
 		offset = *request.Params.Offset
 	}
+	if request.Params.After != nil {
+		after = *request.Params.After
+	}
 
 	result, err := ss.server.historyService.GetGlobalHistory(ctx, query.GetGlobalHistoryInput{
 		FromTime:   fromTime,
 		ToTime:     toTime,
 		EventTypes: eventTypes,
+		After:      after,
 		Limit:      limit,
 		Offset:     offset,
 	})
+	if errors.Is(err, query.ErrHistoryAfterUnknown) || errors.Is(err, query.ErrHistoryOffsetRefused) || errors.Is(err, query.ErrHistoryAfterWithOffset) {
+		return ListHistory400JSONResponse{BadRequestJSONResponse{
+			Code:    "invalid_parameter",
+			Message: err.Error(),
+		}}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -5822,10 +5840,12 @@ func convertQueryTreeNodeToGenerated(node *query.TreeNode) TreeNode {
 func convertHistoryResult(result *query.ChangeHistoryResult) ChangeHistoryResponse {
 	resp := ChangeHistoryResponse{
 		Items:   make([]ChangeEntry, len(result.Entries)),
-		Total:   result.TotalCount,
 		Limit:   result.Limit,
 		Offset:  result.Offset,
 		HasMore: result.HasMore,
+	}
+	if !result.TotalWithheld {
+		resp.Total = &result.TotalCount
 	}
 
 	for i, entry := range result.Entries {
