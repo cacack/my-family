@@ -285,3 +285,65 @@ func TestResumeMerge_MediaGroupPrivateMarkSplitIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// deleteOwnerOnBranch deletes the person a media copy belongs to on the
+// branch, which removes the copy there without a MediaDeleted.
+func (m mediaGroupFixture) deleteOwnerOnBranch(t *testing.T, mediaID uuid.UUID) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	branchID := domain.BranchID(m.branch.ID)
+	owner := m.media(t, domain.MainBranchID, mediaID).EntityID
+	p, err := m.f.readStore.GetPerson(ctx, branchID, owner)
+	if err != nil || p == nil {
+		t.Fatalf("GetPerson(%s) = %v, %v", owner, p, err)
+	}
+	if err := m.f.handler.WithBranch(m.branch).DeletePerson(ctx, command.DeletePersonInput{ID: owner, Version: p.Version, Reason: "duplicate"}); err != nil {
+		t.Fatalf("branch DeletePerson: %v", err)
+	}
+	return owner
+}
+
+// The branch marks the group private, then deletes the first copy's owner,
+// which leaves the first copy with no row on the branch. Keeping that owner
+// and the second copy as main has them would still replay the mark onto
+// main's first copy alone, so the merge is refused.
+func TestMergeBranch_MediaGroupSplitWithCopyGoneOnBranchIsRefused(t *testing.T) {
+	m := newMediaGroupFixture(t)
+	m.markFirstPrivateOnBranch(t)
+	owner := m.deleteOwnerOnBranch(t, m.first)
+	resolutions := map[uuid.UUID]command.MergeResolution{owner: command.ResolveMain, m.second: command.ResolveMain}
+
+	_, err := m.f.handler.MergeBranch(context.Background(), command.MergeBranchInput{BranchID: m.branch.ID, Resolutions: resolutions})
+	var blocked *command.MergeBlockedError
+	if !errors.As(err, &blocked) {
+		t.Fatalf("MergeBranch error = %v, want a MergeBlockedError", err)
+	}
+	found := false
+	for _, b := range blocked.Blockers {
+		found = found || b.Kind == command.BlockerMediaGroupSplitsPrivate && b.StreamID == m.first && b.ReferencedID == m.second
+	}
+	if !found {
+		t.Errorf("blockers = %+v, want the split of %s against %s", blocked.Blockers, m.first, m.second)
+	}
+	m.assertMainMarks(t, false)
+}
+
+// The branch marks the group private and deletes the second copy's owner.
+// Replaying that delete removes the second copy from main, so leaving its
+// own stream out does not split the group: the merge goes through.
+func TestMergeBranch_MediaGroupCopyRemovedWithOwnerMerges(t *testing.T) {
+	m := newMediaGroupFixture(t)
+	m.markFirstPrivateOnBranch(t)
+	m.deleteOwnerOnBranch(t, m.second)
+	resolutions := map[uuid.UUID]command.MergeResolution{m.second: command.ResolveMain}
+
+	if _, err := m.f.handler.MergeBranch(context.Background(), command.MergeBranchInput{BranchID: m.branch.ID, Resolutions: resolutions}); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+	if !m.media(t, domain.MainBranchID, m.first).Restriction.IsPrivate() {
+		t.Error("main's first copy is not private")
+	}
+	if got, err := m.f.readStore.GetMedia(context.Background(), domain.MainBranchID, m.second); err != nil || got != nil {
+		t.Errorf("main's second copy = %+v, %v; want it removed with its owner", got, err)
+	}
+}

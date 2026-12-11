@@ -45,9 +45,9 @@ func (h *Handler) collectMediaGroupBlockers(ctx context.Context, plan evidencePl
 		if !changed {
 			continue
 		}
-		item, err := h.readStore.GetMedia(ctx, branchID, group.streamID)
+		item, err := h.groupedItem(ctx, branchID, group.streamID)
 		if err != nil {
-			return fmt.Errorf("getting media %s on the branch: %w", group.streamID, err)
+			return err
 		}
 		if item == nil || item.GroupID == nil {
 			continue
@@ -106,7 +106,7 @@ func (h *Handler) groupMarksAfterMerge(ctx context.Context, plan evidencePlan, b
 				continue
 			}
 			seen[item.ID] = true
-			private, exists, err := h.markAfterMerge(ctx, plan, item.ID)
+			private, exists, err := h.markAfterMerge(ctx, plan, item)
 			if err != nil {
 				return nil, err
 			}
@@ -118,11 +118,36 @@ func (h *Handler) groupMarksAfterMerge(ctx context.Context, plan evidencePlan, b
 	return marks, nil
 }
 
+// groupedItem returns the media item a stream changes, for its group: the
+// branch's row, or main's when the branch has none. A branch that deleted
+// the item's owner removed its row there without a MediaDeleted, yet the
+// stream's mark change still replays onto main's copy, so its group must
+// still be checked.
+func (h *Handler) groupedItem(ctx context.Context, branchID domain.BranchID, mediaID uuid.UUID) (*repository.MediaReadModel, error) {
+	item, err := h.readStore.GetMedia(ctx, branchID, mediaID)
+	if err != nil {
+		return nil, fmt.Errorf("getting media %s on the branch: %w", mediaID, err)
+	}
+	if item != nil {
+		return item, nil
+	}
+	item, err = h.readStore.GetMedia(ctx, domain.MainBranchID, mediaID)
+	if err != nil {
+		return nil, fmt.Errorf("getting media %s on main: %w", mediaID, err)
+	}
+	return item, nil
+}
+
 // markAfterMerge works out one media item's private mark on main after the
 // replay: the last mark its replayed stream sets, or else main's own. exists
-// is false when the item will not be on main (the replay deletes it, or main
-// does not have it and the replay does not create it).
-func (h *Handler) markAfterMerge(ctx context.Context, plan evidencePlan, mediaID uuid.UUID) (private, exists bool, err error) {
+// is false when the item will not be on main: the replay deletes it or its
+// owner (whose delete removes its media), or main does not have it and the
+// replay does not create it.
+func (h *Handler) markAfterMerge(ctx context.Context, plan evidencePlan, listed repository.MediaReadModel) (private, exists bool, err error) {
+	mediaID := listed.ID
+	if owner, replayed := plan.replayed[listed.EntityID]; replayed && endsInDelete(owner.events) {
+		return false, false, nil
+	}
 	if group, replayed := plan.replayed[mediaID]; replayed {
 		if endsInDelete(group.events) {
 			return false, false, nil
