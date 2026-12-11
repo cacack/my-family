@@ -34,3 +34,28 @@ func TestMaskSocialSecurityNumbers(t *testing.T) {
 		})
 	}
 }
+
+// Encoding escapes a newline as \n and < as <, so a number after one
+// touches a letter in the JSON text; it must still be masked (#1827).
+func TestMaskSocialSecurityNumbersInJSON(t *testing.T) {
+	tests := []struct {
+		name, in, want string
+	}{
+		{"after an escaped newline", `{"number":"Number:\n123-45-6789"}`, `{"number":"Number:\n***-**-6789"}`},
+		{"between escaped angle brackets", `{"a":"\u003c123-45-6789\u003e"}`, `{"a":"\u003c***-**-6789\u003e"}`},
+		{"nested list", `[{"n":"x\t123-45-6789"},"987-65-4321"]`, `[{"n":"x\t***-**-6789"},"***-**-4321"]`},
+		{"number values kept", `{"n":12345678901234567890,"s":"123-45-6789"}`, `{"n":12345678901234567890,"s":"***-**-6789"}`},
+		{"plain text", "Number: 123-45-6789", "Number: ***-**-6789"},
+		{"not an object", `"123-45-6789"`, `"***-**-6789"`},
+		{"trailing text", `{"a":"x"} 123-45-6789`, `{"a":"x"} ***-**-6789`},
+		{"no number", `{"a":"\n"}`, `{"a":"\n"}`},
+		{"empty", "", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := MaskSocialSecurityNumbersInJSON(tt.in); got != tt.want {
+				t.Errorf("MaskSocialSecurityNumbersInJSON(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}

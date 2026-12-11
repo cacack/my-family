@@ -1017,11 +1017,12 @@ func (s *PrivacyStore) citationsShown(ctx context.Context, branchID domain.Branc
 
 // maskCitationSSNs returns c with the Social Security numbers in its text
 // masked (domain.MaskSocialSecurityNumbers). The template fields are JSON,
-// which a mask cannot break: it only replaces digits with asterisks.
+// masked decoded so an escape before a number cannot hide it.
 func maskCitationSSNs(c repository.CitationReadModel) repository.CitationReadModel {
-	for _, text := range []*string{&c.Page, &c.Volume, &c.QuotedText, &c.Analysis, &c.FieldsJSON} {
+	for _, text := range []*string{&c.Page, &c.Volume, &c.QuotedText, &c.Analysis} {
 		*text = domain.MaskSocialSecurityNumbers(*text)
 	}
+	c.FieldsJSON = domain.MaskSocialSecurityNumbersInJSON(c.FieldsJSON)
 	return c
 }
 

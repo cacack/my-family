@@ -1,6 +1,9 @@
 package domain
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"regexp"
 	"strings"
 )
@@ -36,6 +39,61 @@ func MaskSocialSecurityNumbers(text string) string {
 	}
 	b.WriteString(text[last:])
 	return b.String()
+}
+
+// MaskSocialSecurityNumbersInValue masks the strings in a decoded value: a
+// string, or the strings nested in a map or list (a citation's template
+// fields). Other types (numbers, booleans) pass through.
+func MaskSocialSecurityNumbersInValue(value any) any {
+	switch v := value.(type) {
+	case string:
+		return MaskSocialSecurityNumbers(v)
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			out[k] = MaskSocialSecurityNumbersInValue(item)
+		}
+		return out
+	case map[string]string:
+		out := make(map[string]string, len(v))
+		for k, item := range v {
+			out[k] = MaskSocialSecurityNumbers(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = MaskSocialSecurityNumbersInValue(item)
+		}
+		return out
+	}
+	return value
+}
+
+// MaskSocialSecurityNumbersInJSON masks text that may be a JSON object or
+// array, such as a citation's stored template fields. Encoding escapes a
+// newline as \n and < as \u003c, so a number after one would touch a letter
+// and escape MaskSocialSecurityNumbers; the strings are masked decoded and
+// re-encoded instead. Text that is not a JSON object or array is masked as
+// plain text.
+func MaskSocialSecurityNumbersInJSON(text string) string {
+	if !ssnPattern.MatchString(text) {
+		return text
+	}
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.UseNumber()
+	var value any
+	if err := dec.Decode(&value); err == nil {
+		if _, err := dec.Token(); errors.Is(err, io.EOF) {
+			switch value.(type) {
+			case map[string]any, []any:
+				if out, err := json.Marshal(MaskSocialSecurityNumbersInValue(value)); err == nil {
+					return string(out)
+				}
+			}
+		}
+	}
+	return MaskSocialSecurityNumbers(text)
 }
 
 // standsAlone reports whether text[start:end] is bounded on both sides by

@@ -35,3 +35,19 @@ func TestMaskCitationSSNs_CoversEveryTextField(t *testing.T) {
 		}
 	}
 }
+
+// A template field holding a number after a line break is stored as JSON,
+// where the break is the escape \n; the number must still be masked in the
+// read model and in a merge conflict's encoded value (#1827).
+func TestMaskCitationSSNs_TemplateFieldsAfterAnEscape(t *testing.T) {
+	const stored = `{"number":"Number:\n123-45-6789"}`
+	const want = `{"number":"Number:\n***-**-6789"}`
+	if got := maskCitationSSNs(repository.CitationReadModel{FieldsJSON: stored}).FieldsJSON; got != want {
+		t.Errorf("FieldsJSON = %s, want %s", got, want)
+	}
+	value := stored
+	got := maskConflictSSNs([]MergeConflictField{{Field: "fields", BranchValue: &value}})
+	if *got[0].BranchValue != want {
+		t.Errorf("conflict value = %s, want %s", *got[0].BranchValue, want)
+	}
+}

@@ -386,39 +386,9 @@ func maskChangeSSNs(changes map[string]FieldChange) map[string]FieldChange {
 	}
 	out := make(map[string]FieldChange, len(changes))
 	for field, change := range changes {
-		out[field] = FieldChange{OldValue: maskValueSSNs(change.OldValue), NewValue: maskValueSSNs(change.NewValue)}
+		out[field] = FieldChange{OldValue: domain.MaskSocialSecurityNumbersInValue(change.OldValue), NewValue: domain.MaskSocialSecurityNumbersInValue(change.NewValue)}
 	}
 	return out
-}
-
-// maskValueSSNs masks the strings in a decoded change value: a string, or
-// the strings nested in a map or list (a citation's template fields). Values
-// are decoded from event JSON (fieldChanges), so these cover every shape that
-// can hold text; other types (numbers, booleans) pass through.
-func maskValueSSNs(value any) any {
-	switch v := value.(type) {
-	case string:
-		return domain.MaskSocialSecurityNumbers(v)
-	case map[string]any:
-		out := make(map[string]any, len(v))
-		for k, item := range v {
-			out[k] = maskValueSSNs(item)
-		}
-		return out
-	case map[string]string:
-		out := make(map[string]string, len(v))
-		for k, item := range v {
-			out[k] = domain.MaskSocialSecurityNumbers(item)
-		}
-		return out
-	case []any:
-		out := make([]any, len(v))
-		for i, item := range v {
-			out[i] = maskValueSSNs(item)
-		}
-		return out
-	}
-	return value
 }
 
 // maskConflictSSNs returns fields with the Social Security numbers in their
@@ -431,7 +401,7 @@ func maskConflictSSNs(fields []MergeConflictField) []MergeConflictField {
 		if s == nil {
 			return nil
 		}
-		masked := domain.MaskSocialSecurityNumbers(*s)
+		masked := domain.MaskSocialSecurityNumbersInJSON(*s)
 		return &masked
 	}
 	out := make([]MergeConflictField, len(fields))
