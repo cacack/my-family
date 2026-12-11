@@ -127,8 +127,10 @@ func TestMergeBranch_MediaGroupPrivateMarkSplitIsRefused(t *testing.T) {
 	if b.Kind != command.BlockerMediaGroupSplitsPrivate || b.StreamID != m.first || b.ReferencedID != m.second {
 		t.Errorf("blocker = %+v, want %s on %s against %s", b, command.BlockerMediaGroupSplitsPrivate, m.first, m.second)
 	}
-	if b.EntityType != "media" || b.ReferencedType != "media" || b.EntityName != "Wedding" || b.ReferencedName != "Wedding" {
-		t.Errorf("blocker names = %s %q / %s %q, want both media \"Wedding\"", b.EntityType, b.EntityName, b.ReferencedType, b.ReferencedName)
+	// Both copies are titled "Wedding", so each is named with its owner.
+	names := map[string]bool{b.EntityName: true, b.ReferencedName: true}
+	if b.EntityType != "media" || b.ReferencedType != "media" || !names["Wedding (John Doe)"] || !names["Wedding (Mary Doe)"] {
+		t.Errorf("blocker names = %s %q / %s %q, want both media \"Wedding\", one for each owner", b.EntityType, b.EntityName, b.ReferencedType, b.ReferencedName)
 	}
 	if b.SuggestedResolution != command.FixIncludeReferenced {
 		t.Errorf("suggested fix = %s, want %s", b.SuggestedResolution, command.FixIncludeReferenced)
@@ -283,6 +285,81 @@ func TestResumeMerge_MediaGroupPrivateMarkSplitIsRefused(t *testing.T) {
 		if !e.media(t, domain.MainBranchID, id).Restriction.IsPrivate() {
 			t.Errorf("main media %s is not private after the resume", id)
 		}
+	}
+}
+
+// A merge clearing a private group's mark is interrupted after one copy's
+// change lands, and main then marks that copy private again, which leaves
+// the other copy's stream untouched. Resuming would replay the other copy's
+// change alone and show the photo through it, so the resume is refused: the
+// landed copy is judged by main's current mark, not the branch's (#1676).
+func TestResumeMerge_MediaGroupLandedCopyMarkedAgainOnMainIsRefused(t *testing.T) {
+	e := newEvidenceResume(t)
+	ctx := context.Background()
+	if _, err := e.f.handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(twoOwnerMediaGedcom)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	all, err := e.f.readStore.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("ListMedia = %d, %v; want the group's two copies", len(all), err)
+	}
+	private, public := true, false
+	setMark := func(h *command.Handler, scope domain.BranchID, id uuid.UUID, mark *bool) {
+		t.Helper()
+		item := e.media(t, scope, id)
+		if _, err := h.UpdateMedia(ctx, command.UpdateMediaInput{ID: id, Private: mark, Version: item.Version}); err != nil {
+			t.Fatalf("UpdateMedia(%s): %v", id, err)
+		}
+	}
+	setMark(e.f.handler, domain.MainBranchID, all[0].ID, &private)
+	branch, scoped := e.branch(t, "privacy-theory")
+	setMark(scoped, domain.BranchID(branch.ID), all[0].ID, &public)
+
+	e.interrupt(t, branch, 2)
+	var landed, rest uuid.UUID
+	for _, item := range all {
+		if e.media(t, domain.MainBranchID, item.ID).Restriction.IsPrivate() {
+			rest = item.ID
+		} else {
+			landed = item.ID
+		}
+	}
+	if landed == uuid.Nil || rest == uuid.Nil {
+		t.Fatalf("after the interruption landed = %s, rest = %s; want one copy cleared on main", landed, rest)
+	}
+	setMark(e.f.handler, domain.MainBranchID, landed, &private)
+
+	_, err = e.f.handler.ResumeMerge(ctx, command.ResumeMergeInput{BranchID: branch.ID})
+	var blocked *command.MergeBlockedError
+	if !errors.As(err, &blocked) || len(blocked.Blockers) != 1 {
+		t.Fatalf("ResumeMerge = %v, want one blocker", err)
+	}
+	if b := blocked.Blockers[0]; b.Kind != command.BlockerMediaGroupSplitsPrivate || b.StreamID != rest || b.ReferencedID != landed {
+		t.Errorf("blocker = %+v, want %s on %s against %s", b, command.BlockerMediaGroupSplitsPrivate, rest, landed)
+	}
+	if !e.media(t, domain.MainBranchID, rest).Restriction.IsPrivate() {
+		t.Error("the refused resume cleared the other copy")
+	}
+}
+
+// A branch marks a group private and deletes the first copy's owner; the
+// merge resolves the second copy to main. The first copy goes with its owner,
+// so only the public second copy is left and nothing is split: the merge
+// goes through.
+func TestMergeBranch_MediaGroupChangeOnCopyRemovedWithOwnerMerges(t *testing.T) {
+	m := newMediaGroupFixture(t)
+	ctx := context.Background()
+	m.markFirstPrivateOnBranch(t)
+	m.deleteOwnerOnBranch(t, m.first)
+
+	_, err := m.f.handler.MergeBranch(ctx, command.MergeBranchInput{
+		BranchID: m.branch.ID, Resolutions: map[uuid.UUID]command.MergeResolution{m.second: command.ResolveMain},
+	})
+	if err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+	if m.media(t, domain.MainBranchID, m.second).Restriction.IsPrivate() {
+		t.Error("main's remaining copy is private; it was resolved to main")
 	}
 }
 

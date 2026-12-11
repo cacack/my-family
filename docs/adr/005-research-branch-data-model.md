@@ -1030,7 +1030,10 @@ photo visible through the copy left public. The `media_group_splits_private` rul
 that: for every group whose private mark the replay changes, it works out each item's mark after
 the merge — the last mark its replayed stream sets, else `main`'s — over the items the branch and
 `main` list, and blocks each replayed change against every item that would keep the other mark.
-Items the merge leaves absent from `main` are skipped. A merge that changes no grouped item's mark
+Items the merge leaves absent from `main`, its own or its owner's delete included, are skipped, and
+so is a change whose item will not be there. On a resume a stream already on `main` has `main`'s
+current mark, read from `main`'s log, since `main` may have set it again after the stream landed.
+The blocker names each copy with its owner, as copies usually share a title. A merge that changes no grouped item's mark
 (a title edit) is never refused, even for a group `main` already holds out of step; resending the
 mark on `main` repairs that. The fix is to include the other copy (offered when a `main`
 resolution excluded it) or leave the changed copy out. `MergeBranch`, the precheck and `ResumeMerge`

@@ -188,6 +188,56 @@ func (h *Handler) nameBlockers(ctx context.Context, branchID uuid.UUID, blockers
 		blockers[i].EntityName = names[query.EntityRef{EntityType: blockers[i].EntityType, ID: blockers[i].StreamID}]
 		blockers[i].ReferencedName = names[query.EntityRef{EntityType: blockers[i].ReferencedType, ID: blockers[i].ReferencedID}]
 	}
+	return h.nameGroupedCopies(ctx, branchID, blockers)
+}
+
+// nameGroupedCopies adds its owner's name to each media item a media-group
+// blocker names, as in "Wedding (John Doe)": the copies of a group usually
+// share a title, so the title alone does not say which copy a blocker, or
+// its fix, means.
+func (h *Handler) nameGroupedCopies(ctx context.Context, branchID uuid.UUID, blockers []MergeBlocker) error {
+	owners := make(map[uuid.UUID]query.EntityRef)
+	var refs []query.EntityRef
+	for i := range blockers {
+		if blockers[i].Kind != BlockerMediaGroupSplitsPrivate {
+			continue
+		}
+		for _, id := range []uuid.UUID{blockers[i].StreamID, blockers[i].ReferencedID} {
+			if _, seen := owners[id]; seen {
+				continue
+			}
+			item, err := h.groupedItem(ctx, domain.BranchID(branchID), id)
+			if err != nil {
+				return err
+			}
+			if item == nil {
+				continue
+			}
+			owner := query.EntityRef{EntityType: item.EntityType, ID: item.EntityID}
+			owners[id] = owner
+			refs = append(refs, owner)
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	names, err := h.branchService.NameEntities(ctx, domain.BranchID(branchID), refs)
+	if err != nil {
+		return fmt.Errorf("naming the owners of grouped media: %w", err)
+	}
+	withOwner := func(name string, id uuid.UUID) string {
+		owner, ok := owners[id]
+		if !ok || names[owner] == "" {
+			return name
+		}
+		return fmt.Sprintf("%s (%s)", name, names[owner])
+	}
+	for i := range blockers {
+		if blockers[i].Kind == BlockerMediaGroupSplitsPrivate {
+			blockers[i].EntityName = withOwner(blockers[i].EntityName, blockers[i].StreamID)
+			blockers[i].ReferencedName = withOwner(blockers[i].ReferencedName, blockers[i].ReferencedID)
+		}
+	}
 	return nil
 }
 

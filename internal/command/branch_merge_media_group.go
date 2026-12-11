@@ -24,8 +24,8 @@ import (
 // that edits a grouped item's title, or carries no mark at all, is never
 // refused for a group main already holds out of step. For each such group,
 // every item's mark after the merge is worked out (markAfterMerge) and each
-// replayed mark change is a blocker against every item that would end up
-// with the other mark. Its default fix leaves the changed copy out; including
+// replayed mark change that survives the merge is a blocker against every
+// item that would end up with the other mark. Its default fix leaves the changed copy out; including
 // the other copy is suggested when a "main" resolution is what excluded it.
 func (h *Handler) collectMediaGroupBlockers(ctx context.Context, plan evidencePlan, groups []streamGroup, branchID domain.BranchID, list *blockerList) error {
 	type change struct {
@@ -63,7 +63,17 @@ func (h *Handler) collectMediaGroupBlockers(ctx context.Context, plan evidencePl
 		if err != nil {
 			return err
 		}
+		after := make(map[uuid.UUID]bool, len(marks))
+		for _, m := range marks {
+			after[m.id] = m.private
+		}
 		for _, c := range changes[groupID] {
+			// A change splits nothing when its copy will not be on main, or
+			// when main has since set the copy's mark again (a landed
+			// stream); that copy is still compared as the group's item.
+			if private, survives := after[c.group.streamID]; !survives || private != c.private {
+				continue
+			}
 			for _, m := range marks {
 				if m.private == c.private {
 					continue
@@ -139,14 +149,19 @@ func (h *Handler) groupedItem(ctx context.Context, branchID domain.BranchID, med
 }
 
 // markAfterMerge works out one media item's private mark on main after the
-// replay: the last mark its replayed stream sets, or else main's own. exists
-// is false when the item will not be on main: the replay deletes it or its
-// owner (whose delete removes its media), or main does not have it and the
-// replay does not create it.
+// replay: the last mark its replayed stream sets, or else main's own. A
+// stream an interrupted merge already landed (resume only) has main's
+// current mark, read from main's log, since main may have set it again
+// after the landing. exists is false when the item will not be on main: the
+// replay deletes it or its owner (whose delete removes its media), or main
+// does not have it and the replay does not create it.
 func (h *Handler) markAfterMerge(ctx context.Context, plan evidencePlan, listed repository.MediaReadModel) (private, exists bool, err error) {
 	mediaID := listed.ID
 	if owner, replayed := plan.replayed[listed.EntityID]; replayed && endsInDelete(owner.events) {
 		return false, false, nil
+	}
+	if plan.landed[mediaID] {
+		return h.landedMark(ctx, mediaID)
 	}
 	if group, replayed := plan.replayed[mediaID]; replayed {
 		if endsInDelete(group.events) {
@@ -168,6 +183,37 @@ func (h *Handler) markAfterMerge(ctx context.Context, plan evidencePlan, listed 
 		return false, false, nil
 	}
 	return item.Restriction.IsPrivate(), true, nil
+}
+
+// landedMark returns the private mark main's log leaves a landed media item
+// with. Main's read model may lag the log for a landed stream (the resume
+// repairs it later), so the mark is read from the log, and the row only says
+// whether the item is still there: an owner delete removes it without a
+// MediaDeleted.
+func (h *Handler) landedMark(ctx context.Context, mediaID uuid.UUID) (private, exists bool, err error) {
+	events, err := h.readMainStreams(ctx, []uuid.UUID{mediaID})
+	if err != nil {
+		return false, false, err
+	}
+	onMain := streamGroup{streamID: mediaID, events: events[mediaID]}
+	if endsInDelete(onMain.events) {
+		return false, false, nil
+	}
+	item, err := h.readStore.GetMedia(ctx, domain.MainBranchID, mediaID)
+	if err != nil {
+		return false, false, fmt.Errorf("getting media %s on main: %w", mediaID, err)
+	}
+	if item == nil {
+		return false, false, nil
+	}
+	restriction, sets, err := privateMarkOf(onMain)
+	if err != nil {
+		return false, false, err
+	}
+	if !sets {
+		return item.Restriction.IsPrivate(), true, nil
+	}
+	return restriction.IsPrivate(), true, nil
 }
 
 // setsSameMark reports whether replaying other leaves its item with the
