@@ -204,6 +204,14 @@ func (s *BranchService) EvidenceCoverage(ctx context.Context, branchID uuid.UUID
 	for _, fact := range uncovered {
 		result.Uncovered = append(result.Uncovered, *fact)
 	}
+	// Check the named list again: naming read the subjects after the check
+	// above, and a subject marked private in between must not be named.
+	if result.Uncovered, err = s.redactor().changedFacts(ctx, branchScopes(diff.branch.ID), result.Uncovered); err != nil {
+		return nil, err
+	}
+	if result.Uncovered == nil {
+		result.Uncovered = []ChangedFact{}
+	}
 	return result, nil
 }
 
