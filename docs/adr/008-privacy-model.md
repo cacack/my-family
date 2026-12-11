@@ -260,7 +260,7 @@ Two kinds of record outside the person rules:
 
 - **Social Security numbers in citation text** (#1827). A citation quoting an index such as the
   Social Security Death Index can hold the number in its page, volume, quoted text, analysis or
-  template fields. Principals below editor see each number written `NNN-NN-NNNN` masked to
+  template fields, or in a GEDCOM extension kept on it. Principals below editor see each number written `NNN-NN-NNNN` masked to
   `***-**-NNNN`, keeping the last four digits; editors and owners see it in full, the same line
   as other researcher-only detail. The citation stays visible, so the evidence keeps its source
   and place; only the number is masked. A match that touches a letter or digit, or is joined by a hyphen to
@@ -582,7 +582,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 |-----------|------|---------|--------|-------|------------------|
 | exportGedcom | GET /gedcom/export | GEDCOM file | RM | a | Writes `RESN`; a protected or private person an exported family links to is written as the placeholder (an `INDI` with the name "Living", the sex and the family links); side tables follow owner protection |
 | previewGedcomExport | GET /gedcom/export/preview | GEDCOM preview | RM | a | As exportGedcom |
-| exportTree | GET /export/tree | JSON tree | RM | a | A protected or private partner an exported family names is listed as the placeholder, marked `redacted`; the file lists no children; side tables follow owner protection |
+| exportTree | GET /export/tree | JSON tree | RM | a | A protected or private partner an exported family names is listed as the placeholder, marked `redacted`; visible children are listed as people, but families carry no child links; side tables follow owner protection |
 | exportPersons | GET /export/persons | CSV/JSON people | RM | a | Side tables follow owner protection; no placeholders, as no slot needs one |
 | exportFamilies | GET /export/families | CSV/JSON families | RM | a | As exportPersons |
 | exportSources | GET /export/sources | CSV/JSON sources | RM | a | Private dropped |

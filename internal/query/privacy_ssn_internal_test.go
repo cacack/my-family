@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -49,5 +50,21 @@ func TestMaskCitationSSNs_TemplateFieldsAfterAnEscape(t *testing.T) {
 	got := maskConflictSSNs([]MergeConflictField{{Field: "fields", BranchValue: &value}})
 	if *got[0].BranchValue != want {
 		t.Errorf("conflict value = %s, want %s", *got[0].BranchValue, want)
+	}
+}
+
+// A citation's kept GEDCOM extensions are written back by a reader's GEDCOM
+// export, so the numbers in their values are masked too, on a copy.
+func TestMaskCitationSSNs_GedcomExtensions(t *testing.T) {
+	exts := []domain.GedcomExtension{{Under: "DATA", Lines: []domain.GedcomLine{
+		{Level: 1, Tag: "_SSN", Value: "123-45-6789"},
+		{Level: 2, Tag: "_NOTE", Value: "Issued Ohio"},
+	}}}
+	got := maskCitationSSNs(repository.CitationReadModel{GedcomExtensions: exts}).GedcomExtensions
+	if got[0].Lines[0].Value != "***-**-6789" || got[0].Lines[1].Value != "Issued Ohio" || got[0].Under != "DATA" {
+		t.Errorf("masked extensions = %+v", got)
+	}
+	if exts[0].Lines[0].Value != "123-45-6789" {
+		t.Error("masking changed the stored extensions")
 	}
 }

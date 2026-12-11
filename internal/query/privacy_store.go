@@ -1023,7 +1023,28 @@ func maskCitationSSNs(c repository.CitationReadModel) repository.CitationReadMod
 		*text = domain.MaskSocialSecurityNumbers(*text)
 	}
 	c.FieldsJSON = domain.MaskSocialSecurityNumbersInJSON(c.FieldsJSON)
+	c.GedcomExtensions = maskExtensionSSNs(c.GedcomExtensions)
 	return c
+}
+
+// maskExtensionSSNs returns a copy of a citation's kept GEDCOM extensions
+// with the numbers in their values masked, so a reader's GEDCOM export does
+// not carry one an extension holds. exts itself is not modified.
+func maskExtensionSSNs(exts []domain.GedcomExtension) []domain.GedcomExtension {
+	if exts == nil {
+		return nil
+	}
+	out := make([]domain.GedcomExtension, len(exts))
+	for i, ext := range exts {
+		lines := make([]domain.GedcomLine, len(ext.Lines))
+		for j, line := range ext.Lines {
+			line.Value = domain.MaskSocialSecurityNumbers(line.Value)
+			lines[j] = line
+		}
+		ext.Lines = lines
+		out[i] = ext
+	}
+	return out
 }
 
 func (s *PrivacyStore) GetCitation(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.CitationReadModel, error) {
