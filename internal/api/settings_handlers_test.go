@@ -34,7 +34,9 @@ func homePersonRequest(t *testing.T, server *api.Server, method, body string) (i
 	server.Echo().ServeHTTP(rec, req)
 	var resp map[string]any
 	if rec.Body.Len() > 0 {
-		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("%s home-person: %d with an undecodable body %q: %v", method, rec.Code, rec.Body, err)
+		}
 	}
 	return rec.Code, resp
 }
@@ -98,6 +100,76 @@ func TestHomePerson_SetRejected(t *testing.T) {
 				t.Errorf("rejected PUT saved %v", id)
 			}
 		})
+	}
+}
+
+// signedInHomePerson calls /settings/home-person as the holder of cookie and
+// returns the status and the decoded body.
+func signedInHomePerson(t *testing.T, f *authFixture, cookie *http.Cookie, method, body string) (int, map[string]any) {
+	t.Helper()
+	rec := f.do(t, request{method: method, path: "/api/v1/settings/home-person", body: body, cookie: cookie})
+	var resp map[string]any
+	if rec.Body.Len() > 0 {
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("%s home-person: %d with an undecodable body %q: %v", method, rec.Code, rec.Body, err)
+		}
+	}
+	return rec.Code, resp
+}
+
+// A person the caller sees only as a placeholder cannot be made their home
+// person (#1532); one who sees them in full can, and the refusal leaves the
+// earlier choice in place.
+func TestHomePerson_SetPlaceholderRefused(t *testing.T) {
+	f, tr, principals := redactionFixture(t, false)
+	owner, viewer := principals[0].cookie, principals[2].cookie
+
+	setTo := func(id string) string { return `{"person_id":"` + id + `"}` }
+	if code, resp := signedInHomePerson(t, f, viewer, http.MethodPut, setTo(tr.dead)); code != http.StatusOK {
+		t.Fatalf("viewer PUT dead = %d %v, want 200", code, resp)
+	}
+
+	code, resp := signedInHomePerson(t, f, viewer, http.MethodPut, setTo(tr.living))
+	if code != http.StatusConflict || resp["code"] != "CONFLICT" {
+		t.Fatalf("viewer PUT placeholder = %d %v, want 409 CONFLICT", code, resp)
+	}
+	if msg, _ := resp["message"].(string); !strings.Contains(msg, "hidden from you") {
+		t.Errorf("refusal message = %q, want it to say the details are hidden", msg)
+	}
+	if code, resp := signedInHomePerson(t, f, viewer, http.MethodGet, ""); code != http.StatusOK || homePersonID(resp) != tr.dead {
+		t.Errorf("viewer GET after refusal = %d %v, want the earlier choice %s", code, resp, tr.dead)
+	}
+
+	if code, resp := signedInHomePerson(t, f, owner, http.MethodPut, setTo(tr.living)); code != http.StatusOK || homePersonID(resp) != tr.living {
+		t.Errorf("owner PUT living = %d %v, want 200 naming %s", code, resp, tr.living)
+	}
+}
+
+// A home person who has since become a placeholder for the caller can still
+// be cleared.
+func TestHomePerson_ClearPlaceholder(t *testing.T) {
+	f, tr, principals := redactionFixture(t, true)
+	viewer := principals[2].cookie
+	if code, resp := signedInHomePerson(t, f, viewer, http.MethodPut, `{"person_id":"`+tr.living+`"}`); code != http.StatusOK {
+		t.Fatalf("viewer PUT living = %d %v, want 200", code, resp)
+	}
+
+	settings := repository.DefaultTreeSettings()
+	settings.AnonymousAccess = repository.AnonymousAccessViewer
+	settings.ViewersSeeLiving = false
+	if err := f.accounts.SaveTreeSettings(context.Background(), repository.DefaultTreeID, settings); err != nil {
+		t.Fatalf("SaveTreeSettings: %v", err)
+	}
+	_, resp := signedInHomePerson(t, f, viewer, http.MethodGet, "")
+	if person, _ := resp["person"].(map[string]any); person["redacted"] != true {
+		t.Fatalf("viewer GET = %v, want the home person as a placeholder", resp)
+	}
+
+	if code, resp := signedInHomePerson(t, f, viewer, http.MethodDelete, ""); code != http.StatusNoContent {
+		t.Fatalf("viewer DELETE = %d %v, want 204", code, resp)
+	}
+	if code, resp := signedInHomePerson(t, f, viewer, http.MethodGet, ""); code != http.StatusOK || resp["person"] != nil {
+		t.Errorf("viewer GET after clear = %d %v, want no person", code, resp)
 	}
 }
 

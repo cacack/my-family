@@ -189,3 +189,57 @@ func TestOwnerDeleteOf(t *testing.T) {
 		}
 	}
 }
+
+// lastRestriction reads a "restriction" change as the projector does (#1676):
+// a string sets it, null clears it, and any other value is ignored.
+func TestLastRestriction_ReadsChangesAsTheProjector(t *testing.T) {
+	update := func(value string) repository.StoredEvent {
+		return repository.StoredEvent{EventType: "MediaUpdated", Data: []byte(`{"changes":{"restriction":` + value + `}}`)}
+	}
+	tests := []struct {
+		name   string
+		events []repository.StoredEvent
+		want   domain.Restriction
+		sets   bool
+	}{
+		{"string sets", []repository.StoredEvent{update(`"privacy"`)}, "privacy", true},
+		{"null clears", []repository.StoredEvent{update(`"privacy"`), update(`null`)}, "", true},
+		{"non-string ignored", []repository.StoredEvent{update(`"privacy"`), update(`42`)}, "privacy", true},
+		{"only non-string sets nothing", []repository.StoredEvent{update(`true`)}, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, sets, err := lastRestriction(streamGroup{events: tt.events}, false)
+			if err != nil || got != tt.want || sets != tt.sets {
+				t.Errorf("lastRestriction = %q, %v, %v; want %q, %v", got, sets, err, tt.want, tt.sets)
+			}
+		})
+	}
+}
+
+// Including the other copy of a group is only suggested when its replay
+// sets the mark the changed copy's does; otherwise main's mark would stay
+// and the blocker with it.
+func TestSetsSameMark(t *testing.T) {
+	update := func(value string) repository.StoredEvent {
+		return repository.StoredEvent{EventType: "MediaUpdated", Data: []byte(`{"changes":{` + value + `}}`)}
+	}
+	private := streamGroup{events: []repository.StoredEvent{update(`"restriction":"confidential"`)}}
+	tests := []struct {
+		name  string
+		other streamGroup
+		want  bool
+	}{
+		{"same mark", streamGroup{events: []repository.StoredEvent{update(`"restriction":"confidential"`)}}, true},
+		{"cleared mark", streamGroup{events: []repository.StoredEvent{update(`"restriction":null`)}}, false},
+		{"title edit only", streamGroup{events: []repository.StoredEvent{update(`"title":"Wedding, 1901"`)}}, false},
+		{"unreadable", streamGroup{events: []repository.StoredEvent{{EventType: "MediaUpdated", Data: []byte(`{`)}}}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := setsSameMark(private, tt.other); got != tt.want {
+				t.Errorf("setsSameMark = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

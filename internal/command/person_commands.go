@@ -89,6 +89,8 @@ type CreatePersonInput struct {
 	// The birth and death place coordinates, each pair given together (#1604).
 	BirthPlaceCoordinates CoordinatesPatch
 	DeathPlaceCoordinates CoordinatesPatch
+	LivingOverride        string // auto (or empty), living or deceased
+	Private               bool   // creates the person private
 }
 
 // CreatePersonResult contains the result of creating a person.
@@ -139,6 +141,10 @@ func preparePersonCreate(input CreatePersonInput) (*domain.Person, []domain.Even
 	if err != nil {
 		return nil, nil, err
 	}
+	livingOverride, err := parseLivingOverride(input.LivingOverride)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	person := domain.NewPerson(input.GivenName, input.Surname)
 	if input.Gender != "" {
@@ -177,6 +183,8 @@ func preparePersonCreate(input CreatePersonInput) (*domain.Person, []domain.Even
 	created := domain.NewPersonCreated(person)
 	created.BirthPlaceLat, created.BirthPlaceLong, created.BirthPlaceOrigin = birth.Lat, birth.Long, birth.Origin
 	created.DeathPlaceLat, created.DeathPlaceLong, created.DeathPlaceOrigin = death.Lat, death.Long, death.Origin
+	created.Restriction = createdRestriction(input.Private)
+	created.LivingOverride = livingOverride
 	return person, []domain.Event{created, domain.NewNameAdded(primary)}, nil
 }
 

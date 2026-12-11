@@ -25,15 +25,15 @@ func TestPrivacyFor(t *testing.T) {
 	}{
 		{"owner", Principal{Role: RoleOwner}, hideLiving, Privacy{}},
 		{"editor", Principal{Role: RoleEditor}, hideLiving, Privacy{}},
-		{"viewer who sees living", Principal{Role: RoleViewer}, seeLiving, Privacy{HidePrivate: true}},
+		{"viewer who sees living", Principal{Role: RoleViewer}, seeLiving, Privacy{HidePrivate: true, HideLocalPaths: true, MaskSSNs: true}},
 		{"viewer who does not", Principal{Role: RoleViewer}, hideLiving,
-			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1936, time.November, 19, 0, 0, 0, 0, time.UTC)}},
+			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1936, time.November, 19, 0, 0, 0, 0, time.UTC), HideLocalPaths: true, MaskSSNs: true}},
 		{"anonymous visitor", Principal{Role: RoleViewer, Anonymous: true}, seeLiving,
-			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true}},
+			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true, HideLocalPaths: true, MaskSSNs: true}},
 		{"anonymous owner role", Principal{Role: RoleOwner, Anonymous: true}, seeLiving,
-			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true}},
+			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true, HideLocalPaths: true, MaskSSNs: true}},
 		{"no role", Principal{}, seeLiving,
-			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true}},
+			Privacy{HidePrivate: true, HideLiving: true, LivingCutoff: time.Date(1916, time.November, 19, 0, 0, 0, 0, time.UTC), HideSubmitters: true, HideAttribution: true, HideLocalPaths: true, MaskSSNs: true}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -45,6 +45,64 @@ func TestPrivacyFor(t *testing.T) {
 				t.Errorf("SeesAll = %v for %+v", got.SeesAll(), got)
 			}
 		})
+	}
+}
+
+// A reader below editor sees a local file reference as its base name and a
+// web URL whole (ADR-008 §4, #1678).
+func TestPublicFileRef(t *testing.T) {
+	tests := []struct{ ref, want string }{
+		{"/home/jane.doe/Genealogy/reunion.jpg", "reunion.jpg"},
+		{"photos/reunion.jpg", "reunion.jpg"},
+		{"reunion.jpg", "reunion.jpg"},
+		{`C:\Users\Jane Doe\reunion.jpg`, "reunion.jpg"},
+		{`\\server\share\reunion.jpg`, "reunion.jpg"},
+		{"file:///home/jane/reunion.jpg", "reunion.jpg"},
+		{"/home/jane/photos/", "photos"},
+		{"https://example.com/a/reunion.jpg", "https://example.com/a/reunion.jpg"},
+		{"HTTP://example.com/a/reunion.jpg", "HTTP://example.com/a/reunion.jpg"},
+		{"ftp://example.com/a/reunion.jpg", "reunion.jpg"},
+		{"https://jane:secret@example.com/a/reunion.jpg?id=7", "https://example.com/a/reunion.jpg?id=7"},
+		{"https://jane@example.com/a/reunion.jpg", "https://example.com/a/reunion.jpg"},
+		{"https://jane:pa ss@example.com", "example.com"},
+		{"https://jane:pa ss@example.com/a/reunion.jpg", "reunion.jpg"},
+		{"ftp://jane:secret@example.com", "example.com"},
+		{"file:C:%5CUsers%5CJane%5Creunion.jpg", "reunion.jpg"},
+		{"FILE:///home/jane%2Fphotos%2Freunion.jpg", "reunion.jpg"},
+		{"photo@2x.png", "photo@2x.png"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := PublicFileRef(tt.ref); got != tt.want {
+			t.Errorf("PublicFileRef(%q) = %q, want %q", tt.ref, got, tt.want)
+		}
+	}
+}
+
+// MediaFiles reduces every local reference, translations included, in a copy,
+// and passes the files through for a principal who sees local paths.
+func TestPrivacy_MediaFiles(t *testing.T) {
+	files := []domain.MediaFile{{
+		Path:         "/home/jane/reunion.jpg",
+		Title:        "Reunion",
+		Translations: []domain.MediaTranslation{{Path: "/home/jane/reunion.txt", Format: "text/plain"}},
+	}, {Path: "https://example.com/census.jpg"}}
+	if got := (Privacy{HidePrivate: true}).MediaFiles(files); !reflect.DeepEqual(got, files) {
+		t.Errorf("MediaFiles without HideLocalPaths = %+v, want unchanged", got)
+	}
+	want := []domain.MediaFile{{
+		Path:         "reunion.jpg",
+		Title:        "Reunion",
+		Translations: []domain.MediaTranslation{{Path: "reunion.txt", Format: "text/plain"}},
+	}, {Path: "https://example.com/census.jpg"}}
+	if got := (Privacy{HideLocalPaths: true}).MediaFiles(files); !reflect.DeepEqual(got, want) {
+		t.Errorf("MediaFiles = %+v, want %+v", got, want)
+	}
+	if files[0].Path != "/home/jane/reunion.jpg" || files[0].Translations[0].Path != "/home/jane/reunion.txt" {
+		t.Errorf("MediaFiles modified its argument: %+v", files)
+	}
+	if got := (Privacy{HideLocalPaths: true}).MediaFiles(nil); got != nil {
+		t.Errorf("MediaFiles(nil) = %+v, want nil", got)
 	}
 }
 

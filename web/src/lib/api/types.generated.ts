@@ -243,7 +243,12 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Get ancestor pedigree for a person */
+        /**
+         * Get ancestor pedigree for a person
+         * @description A person the caller may not see is a placeholder (see Person.redacted).
+         *     A private family's parentage is left out: the child shows no parents
+         *     through it (ADR-008 §3).
+         */
         get: operations["getPedigree"];
         put?: never;
         post?: never;
@@ -2898,7 +2903,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Calculate relationship between two people */
+        /**
+         * Calculate relationship between two people
+         * @description A person on the path the caller may not see is a placeholder (see
+         *     Person.redacted). A private family's parentage is left out, so no path
+         *     runs through it (ADR-008 §3).
+         */
         get: operations["getRelationship"];
         put?: never;
         post?: never;
@@ -2930,6 +2940,9 @@ export interface paths {
          * @description Marks a mainline person as "me" for the signed-in account (the site,
          *     in open mode), replacing any earlier choice. Requires a signed-in
          *     user: an anonymous visitor has no home person and is refused with 401.
+         *     A person the caller sees only as a placeholder (`redacted`, ADR-008
+         *     §3) is refused with 409 and the choice is left unchanged; a private
+         *     person the caller cannot see is 404.
          */
         put: operations["setHomePerson"];
         post?: never;
@@ -4104,6 +4117,10 @@ export interface paths {
          *     written to the auth audit log. Visitors let in with `viewer` never
          *     see living people or private records. `viewer` is refused with 400
          *     only if the server is built with anonymous viewing switched off.
+         *     A read reports the effective `anonymous_access`, so while
+         *     `anonymous_viewing_off` is set, writing back a read body saves `none`
+         *     over the saved `viewer`; change the other settings only when that is
+         *     meant.
          */
         put: operations["updatePrivacySettings"];
         post?: never;
@@ -4258,6 +4275,11 @@ export interface components {
             mode: "accounts" | "open";
             /** @description True while the tree has no owner; only setup is served */
             setup_required: boolean;
+            /**
+             * @description The effective access: `viewer` only when the saved setting is
+             *     `viewer` and the server is built with anonymous viewing switched
+             *     on, else `none`. Present in `accounts` mode only.
+             */
             anonymous_access?: components["schemas"]["AnonymousAccess"];
             account?: components["schemas"]["Account"];
         };
@@ -4320,7 +4342,21 @@ export interface components {
             living_threshold_years: number;
             /** @description Whether viewers see living people in full. When false they see the placeholder anonymous visitors see. Default true. */
             viewers_see_living: boolean;
+            /**
+             * @description Read: the effective access, as `/auth/status` reports it. A saved
+             *     `viewer` reads as `none` when the server is built with anonymous
+             *     viewing switched off, and `anonymous_viewing_off` is set. Write:
+             *     the setting to save, so writing back a read `none` replaces a saved
+             *     `viewer` (a `viewer` write is refused while viewing is off).
+             */
             anonymous_access: components["schemas"]["AnonymousAccess"];
+            /**
+             * @description True when the saved `anonymous_access` is `viewer` but the server
+             *     is built with anonymous viewing switched off, so visitors are
+             *     refused and `anonymous_access` reads `none`. Absent otherwise;
+             *     ignored on write.
+             */
+            readonly anonymous_viewing_off?: boolean;
         };
         UserList: {
             items: components["schemas"]["User"][];
@@ -4646,6 +4682,8 @@ export interface components {
              * @description The file to upload (max 10MB)
              */
             file: string;
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /**
          * @description Category of media
@@ -4797,7 +4835,7 @@ export interface components {
             living_override?: components["schemas"]["LivingOverride"];
             /** @description Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not. */
             private?: boolean;
-            /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3): only its ID, sex and the given name "Living" are real, and it has nothing more to show. Omitted otherwise. */
+            /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise. */
             redacted?: boolean;
             /**
              * Format: int64
@@ -4828,6 +4866,10 @@ export interface components {
             death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
             notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
+            /** @description Override the living rule for the new person. Omitted or auto, the rule decides. An unknown value is rejected with 400. */
+            living_override?: components["schemas"]["LivingOverride"];
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. An update may leave given_name and surname both empty only when the person already had neither (an imported person with no NAME stays editable); one that would make a named person nameless is rejected with 400. */
         PersonUpdate: {
@@ -4964,8 +5006,8 @@ export interface components {
         };
         /** @description The privacy marks (ADR-008) of a person named on another record, such as a group sheet partner's parent or a child's spouse. */
         PersonMarks: {
-            /** @description Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. */
-            living: boolean;
+            /** @description Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. Present whenever redacted is not set; omitted on a placeholder (see Person.redacted), where its absence means undisclosed, not false: do not read a missing value as deceased. */
+            living?: boolean;
             /** @description Whether the person's record is private, as on Person. Omitted when it is not. */
             private?: boolean;
             /** @description Set when the person is shown as the placeholder for a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise. */
@@ -5024,6 +5066,8 @@ export interface components {
             marriage_place_longitude?: string;
             /** @description How the marriage place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
             marriage_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         FamilyUpdate: {
@@ -6131,6 +6175,8 @@ export interface components {
             collection_name?: string;
             call_number?: string;
             notes?: string;
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         SourceUpdate: {
@@ -6393,6 +6439,8 @@ export interface components {
             };
             /** @description Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @. */
             gedcom_xref?: string;
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         CitationUpdate: {
@@ -7749,9 +7797,13 @@ export interface components {
              *       (on the survivor, `stream_id`) cannot land as made: the mainline
              *       has since merged the merged person (`referenced_id`) itself, or
              *       the two persons are children of different families there.
+             *     - `media_group_splits_private` - the branch changes the private
+             *       mark of a media item, but another copy of the same photo
+             *       (`referenced_id`, an item of its media group) would keep the
+             *       other mark on the mainline.
              * @enum {string}
              */
-            kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main";
+            kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main" | "media_group_splits_private";
             /**
              * @description The one-step fix: `leave_out` resolves `stream_id` to `main`;
              *     `include_referenced` resolves `referenced_id` to `branch` (offered
@@ -7968,6 +8020,8 @@ export interface components {
             text: string;
             /** @description Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @. */
             gedcom_xref?: string;
+            /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
+            private?: boolean;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         NoteUpdate: {
@@ -14085,6 +14139,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["SettingsUnavailable"];
         };
     };

@@ -28,7 +28,6 @@ const (
 	EntityTypeCitations  EntityType = "citations"
 	EntityTypeEvents     EntityType = "events"
 	EntityTypeAttributes EntityType = "attributes"
-	EntityTypeAll        EntityType = "all" // JSON only: exports complete tree
 )
 
 // ExportOptions configures an export operation.
@@ -36,9 +35,8 @@ type ExportOptions struct {
 	// Format specifies the output format (json or csv).
 	Format Format
 
-	// EntityType specifies what to export.
-	// For CSV: must be either "persons" or "families".
-	// For JSON: can also be "all" for complete tree export.
+	// EntityType specifies what to export: one record type. The whole tree
+	// is exported as JSON by the API's ExportTree handler, not here (#1528).
 	EntityType EntityType
 
 	// Fields specifies which fields to include (CSV only).

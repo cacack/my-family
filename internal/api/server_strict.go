@@ -119,12 +119,14 @@ func (ss *StrictServer) GetAhnentafel(ctx context.Context, request GetAhnentafel
 		fmt.Fprintf(&sb, "Subject: %s %s\n\n", subject.GivenName, subject.Surname)
 
 		for _, entry := range result.Entries {
-			relationLabel := getRelationLabel(entry.Number)
-			if relationLabel != "" {
-				fmt.Fprintf(&sb, "%d. %s %s (%s)\n", entry.Number, entry.GivenName, entry.Surname, relationLabel)
-			} else {
-				fmt.Fprintf(&sb, "%d. %s %s\n", entry.Number, entry.GivenName, entry.Surname)
+			fmt.Fprintf(&sb, "%d. %s %s", entry.Number, entry.GivenName, entry.Surname)
+			if relationLabel := getRelationLabel(entry.Number); relationLabel != "" {
+				fmt.Fprintf(&sb, " (%s)", relationLabel)
 			}
+			for _, mark := range ahnentafelTextMarks(entry) {
+				fmt.Fprintf(&sb, " (%s)", mark)
+			}
+			sb.WriteString("\n")
 
 			var birthDateStr, deathDateStr string
 			if entry.BirthDate != nil {
@@ -165,6 +167,24 @@ func (ss *StrictServer) GetAhnentafel(ctx context.Context, request GetAhnentafel
 		AncestorSlots:  totalCount - 1,
 		KnownAncestors: result.KnownAncestors,
 	}, nil
+}
+
+// ahnentafelTextMarks returns the privacy marks of an entry's name line in
+// the text report, matching the page's badges (ADR-008): a placeholder
+// carries only "details hidden", since its other marks describe nothing the
+// reader may see; otherwise "living" and "private", living first.
+func ahnentafelTextMarks(entry query.AhnentafelEntry) []string {
+	if entry.Redacted {
+		return []string{"details hidden"}
+	}
+	var marks []string
+	if entry.Living {
+		marks = append(marks, "living")
+	}
+	if entry.Private {
+		marks = append(marks, "private")
+	}
+	return marks
 }
 
 // formatEventLineStr formats a date and place for text output.
@@ -803,6 +823,7 @@ func (ss *StrictServer) CreateCitation(ctx context.Context, request CreateCitati
 	if request.Body.GedcomXref != nil {
 		input.GedcomXref = *request.Body.GedcomXref
 	}
+	input.Private = request.Body.Private != nil && *request.Body.Private
 
 	result, err := ss.branchWriter(branch).CreateCitation(ctx, input)
 	if err != nil {
@@ -1277,15 +1298,23 @@ func (ss *StrictServer) ExportTree(ctx context.Context, _ ExportTreeRequestObjec
 		return nil, err
 	}
 
+	familyModels, err := repository.ListAll(ctx, 1000, ss.server.readStore.ListFamilies)
+	if err != nil {
+		return nil, err
+	}
+
+	// A partner the principal may not see is left out of the person list
+	// but keeps the family's slot as a placeholder marked redacted, as in
+	// the GEDCOM export (ADR-008 §3, #1528). The file lists no children.
+	personModels, err = repository.WithFamilyMembers(ctx, ss.server.readStore, personModels, familyModels, nil)
+	if err != nil {
+		return nil, err
+	}
+
 	persons := make([]Person, len(personModels))
 	cutoff := repository.TreeSettingsFrom(ctx).LivingCutoff(time.Now())
 	for i, rm := range personModels {
 		persons[i] = convertReadModelPersonToGenerated(rm, cutoff)
-	}
-
-	familyModels, err := repository.ListAll(ctx, 1000, ss.server.readStore.ListFamilies)
-	if err != nil {
-		return nil, err
 	}
 
 	families := make([]Family, len(familyModels))
@@ -1635,6 +1664,7 @@ func (ss *StrictServer) CreateFamily(ctx context.Context, request CreateFamilyRe
 		Longitude: command.SetPtr(request.Body.MarriagePlaceLongitude),
 		Origin:    coordinateOriginFromGenerated(request.Body.MarriagePlaceCoordinatesOrigin),
 	}
+	input.Private = request.Body.Private != nil && *request.Body.Private
 
 	result, err := ss.branchWriter(branch).CreateFamily(ctx, input)
 	if err != nil {
@@ -2745,6 +2775,10 @@ func personCreateInputFromGenerated(body PersonCreate) command.CreatePersonInput
 		Longitude: command.SetPtr(body.DeathPlaceLongitude),
 		Origin:    coordinateOriginFromGenerated(body.DeathPlaceCoordinatesOrigin),
 	}
+	if body.LivingOverride != nil {
+		input.LivingOverride = string(*body.LivingOverride)
+	}
+	input.Private = body.Private != nil && *body.Private
 	return input
 }
 
@@ -3249,6 +3283,7 @@ func (ss *StrictServer) uploadOwnerMedia(ctx context.Context, branch *domain.Bra
 		MediaType:   form.mediaType,
 		Filename:    form.filename,
 		FileData:    form.fileData,
+		Private:     form.private,
 	})
 	if err != nil {
 		return Media{}, "", err
@@ -3274,6 +3309,7 @@ type mediaUploadForm struct {
 	title, description, mediaType string
 	filename                      string
 	fileData                      []byte
+	private                       bool
 }
 
 // readMediaUploadForm reads a media upload (readMediaParts) and also refuses
@@ -3333,6 +3369,17 @@ func readMediaParts(body *multipart.Reader) (form mediaUploadForm, badRequest st
 			form.description = string(data)
 		case "media_type":
 			form.mediaType = string(data)
+		case "private":
+			// An empty value is a form's unchecked box: not private, as when
+			// the field is left out. Otherwise only true or false.
+			switch strings.TrimSpace(string(data)) {
+			case "", "false":
+				form.private = false
+			case "true":
+				form.private = true
+			default:
+				return form, `Field "private" must be true or false`, nil
+			}
 		}
 	}
 
@@ -4556,6 +4603,7 @@ func (ss *StrictServer) CreateSource(ctx context.Context, request CreateSourceRe
 	if request.Body.Notes != nil {
 		input.Notes = *request.Body.Notes
 	}
+	input.Private = request.Body.Private != nil && *request.Body.Private
 
 	result, err := ss.branchWriter(branch).CreateSource(ctx, input)
 	if err != nil {
@@ -4989,7 +5037,7 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	if p.BrickWallResolvedAt != nil {
 		resp.BrickWallResolvedAt = omitIfNil(p.BrickWallResolvedAt)
 	}
-	resp.Living, resp.LivingOverride = livingFields(p.Living, domain.LivingOverride(p.LivingOverride))
+	resp.Living, resp.LivingOverride = livingFields(p.Living, domain.LivingOverride(p.LivingOverride), p.Redacted)
 	resp.Private = privateFlag(p.Private)
 	resp.Redacted = redactedFlag(p.Redacted)
 
@@ -5045,7 +5093,7 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	if pd.BrickWallResolvedAt != nil {
 		resp.BrickWallResolvedAt = omitIfNil(pd.BrickWallResolvedAt)
 	}
-	resp.Living, resp.LivingOverride = livingFields(pd.Living, domain.LivingOverride(pd.LivingOverride))
+	resp.Living, resp.LivingOverride = livingFields(pd.Living, domain.LivingOverride(pd.LivingOverride), pd.Redacted)
 	resp.Private = privateFlag(pd.Private)
 	resp.Redacted = redactedFlag(pd.Redacted)
 
@@ -5219,12 +5267,11 @@ func convertQueryFamilyToGenerated(f query.Family) Family {
 
 // personSummary builds a PersonSummary for a family partner or child.
 func personSummary(id uuid.UUID, given, surname string, gender *string, marks query.PersonMarks) *PersonSummary {
-	living := marks.Living
 	s := &PersonSummary{
 		Id:        id,
 		GivenName: given,
 		Surname:   surname,
-		Living:    &living,
+		Living:    livingFlag(marks.Living, marks.Redacted),
 		Private:   privateFlag(marks.Private),
 		Redacted:  redactedFlag(marks.Redacted),
 	}
@@ -5390,7 +5437,7 @@ func convertQueryGroupSheetPersonToGenerated(p *query.GroupSheetPerson) *GroupSh
 		Id:        p.ID,
 		GivenName: p.GivenName,
 		Surname:   p.Surname,
-		Living:    &p.Living,
+		Living:    livingFlag(p.Living, p.Redacted),
 		Private:   privateFlag(p.Private),
 		Redacted:  redactedFlag(p.Redacted),
 	}
@@ -5445,7 +5492,7 @@ func convertQueryGroupSheetChildToGenerated(c *query.GroupSheetChild) GroupSheet
 		Id:        c.ID,
 		GivenName: c.GivenName,
 		Surname:   c.Surname,
-		Living:    &c.Living,
+		Living:    livingFlag(c.Living, c.Redacted),
 		Private:   privateFlag(c.Private),
 		Redacted:  redactedFlag(c.Redacted),
 	}
@@ -5581,7 +5628,7 @@ func convertQueryPedigreeNodeToGenerated(node *query.PedigreeNode) PedigreeNode 
 	resp := PedigreeNode{
 		Id:         node.ID,
 		Generation: &gen,
-		Living:     &node.Living,
+		Living:     livingFlag(node.Living, node.Redacted),
 		Private:    privateFlag(node.Private),
 		Redacted:   redactedFlag(node.Redacted),
 	}
@@ -5624,7 +5671,7 @@ func convertQueryDescendancyNodeToGenerated(node *query.DescendancyNode) Descend
 		Id:         node.ID,
 		Generation: &gen,
 		FamilyId:   node.FamilyID,
-		Living:     &node.Living,
+		Living:     livingFlag(node.Living, node.Redacted),
 		Private:    privateFlag(node.Private),
 		Redacted:   redactedFlag(node.Redacted),
 	}
@@ -5670,7 +5717,7 @@ func convertQuerySpouseInfoToGenerated(s query.SpouseInfo) SpouseInfo {
 		FamilyId:      s.FamilyID,
 		Name:          s.Name,
 		ChildFamilyId: s.ChildFamilyID,
-		Living:        &s.Living,
+		Living:        livingFlag(s.Living, s.Redacted),
 		Private:       privateFlag(s.Private),
 		Redacted:      redactedFlag(s.Redacted),
 	}
@@ -5711,7 +5758,7 @@ func convertQueryTreeNodeToGenerated(node *query.TreeNode) TreeNode {
 		Generation:    &gen,
 		ChildFamilyId: node.ChildFamilyID,
 		FamilyId:      node.FamilyID,
-		Living:        &node.Living,
+		Living:        livingFlag(node.Living, node.Redacted),
 		Private:       privateFlag(node.Private),
 		Redacted:      redactedFlag(node.Redacted),
 	}
@@ -6050,6 +6097,7 @@ func (ss *StrictServer) CreateNote(ctx context.Context, request CreateNoteReques
 	if request.Body.GedcomXref != nil {
 		input.GedcomXref = *request.Body.GedcomXref
 	}
+	input.Private = request.Body.Private != nil && *request.Body.Private
 
 	result, err := ss.branchWriter(branch).CreateNote(ctx, input)
 	if err != nil {
@@ -7349,9 +7397,10 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 		rs := ResearchStatus(rm.ResearchStatus)
 		resp.ResearchStatus = &rs
 	}
-	resp.Living, resp.LivingOverride = livingFields(rm.LivingFacts().IsLiving(cutoff), rm.LivingOverride)
+	redacted := rm.Visibility != repository.Visible
+	resp.Living, resp.LivingOverride = livingFields(rm.LivingFacts().IsLiving(cutoff), rm.LivingOverride, redacted)
 	resp.Private = privateFlag(rm.Restriction.IsPrivate())
-	resp.Redacted = redactedFlag(rm.Visibility != repository.Visible)
+	resp.Redacted = redactedFlag(redacted)
 	return resp
 }
 

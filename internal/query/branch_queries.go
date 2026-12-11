@@ -259,9 +259,6 @@ func (s *BranchService) CompareBranch(ctx context.Context, branchID uuid.UUID) (
 	if err := redactor.mergeRecord(ctx, scopes, record); err != nil {
 		return nil, err
 	}
-	if record != nil {
-		record.SkippedStreamIDs = redactor.streams(ctx, record.SkippedStreamIDs, branchChanges)
-	}
 
 	return &BranchComparisonResult{
 		Branch:               diff.branch,

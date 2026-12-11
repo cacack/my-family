@@ -120,6 +120,42 @@ func TestCreatePerson_Validation(t *testing.T) {
 	}
 }
 
+// A person can be created private and with a living override (#1437); "auto"
+// is the rule, and an unknown override is invalid input.
+func TestCreatePerson_PrivacyMarks(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		private     bool
+		override    string
+		restriction domain.Restriction
+		want        domain.LivingOverride
+	}{
+		{true, "deceased", "confidential", domain.LivingOverrideDeceased},
+		{false, "auto", "", domain.LivingOverrideAuto},
+		{false, "", "", domain.LivingOverrideAuto},
+	} {
+		result, err := handler.CreatePerson(ctx, command.CreatePersonInput{Surname: "Tudor", Private: tc.private, LivingOverride: tc.override})
+		if err != nil {
+			t.Fatalf("CreatePerson(%+v): %v", tc, err)
+		}
+		person, err := readStore.GetPerson(ctx, domain.MainBranchID, result.ID)
+		if err != nil || person == nil {
+			t.Fatalf("GetPerson(%s) = %v, %v", result.ID, person, err)
+		}
+		if person.Restriction != tc.restriction || person.LivingOverride != tc.want {
+			t.Errorf("CreatePerson(%+v): restriction %q, override %q", tc, person.Restriction, person.LivingOverride)
+		}
+	}
+
+	_, err := handler.CreatePerson(ctx, command.CreatePersonInput{Surname: "Tudor", LivingOverride: "undead"})
+	if !errors.Is(err, command.ErrInvalidInput) {
+		t.Errorf("CreatePerson with an unknown override error = %v, want ErrInvalidInput", err)
+	}
+}
+
 // A source may record only a surname, so a person can be created without a
 // given name (#1054).
 func TestCreatePerson_SurnameOnly(t *testing.T) {

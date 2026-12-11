@@ -688,3 +688,48 @@ test.describe('a viewer shown a placeholder', () => {
 		});
 	}
 });
+
+// The header search marks living and private people (#1557). A long name with
+// both badges must wrap inside the dropdown rather than push it sideways. The
+// seed has no such person, so the search response is stubbed.
+test('the header search dropdown with privacy badges does not overflow at 375px', async ({ page }) => {
+	await page.route(
+		(url) => url.pathname === '/api/v1/search',
+		(route) =>
+			route.fulfill({
+				json: {
+					items: [
+						{
+							id: '00000000-0000-4000-8000-000000000005',
+							given_name: 'Charles Philip Arthur George',
+							surname: 'Mountbatten-Windsor',
+							birth_date: { year: 1948 },
+							living: true,
+							private: true
+						}
+					],
+					total: 1
+				}
+			})
+	);
+	await page.setViewportSize({ width: 375, height: 900 });
+	await page.goto('/');
+	await page.locator('.header-controls input').fill('Windsor');
+	const option = page.getByRole('option', { name: /Living person Private person/ });
+	await expect(option).toBeVisible();
+
+	const m = await page.evaluate(() => {
+		const dropdown = document.querySelector('.header-controls .dropdown')!;
+		const rect = dropdown.getBoundingClientRect();
+		return {
+			doc: document.documentElement.scrollWidth - window.innerWidth,
+			dropdown: dropdown.scrollWidth - dropdown.clientWidth,
+			left: rect.left,
+			right: rect.right - window.innerWidth
+		};
+	});
+	expect(m.doc, `page overflows the viewport by ${m.doc}px`).toBeLessThanOrEqual(0);
+	expect(m.dropdown, `the dropdown scrolls sideways by ${m.dropdown}px`).toBeLessThanOrEqual(0);
+	expect(m.left, 'the dropdown starts off-screen').toBeGreaterThanOrEqual(0);
+	expect(m.right, 'the dropdown runs off-screen').toBeLessThanOrEqual(0);
+});

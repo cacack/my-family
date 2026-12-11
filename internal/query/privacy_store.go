@@ -34,7 +34,8 @@ import (
 //     partner as a placeholder and hides its own facts, events, external IDs,
 //     LDS ordinances and media.
 //   - Private media are hidden, and so are media of a hidden owner, bytes and
-//     thumbnails included.
+//     thumbnails included. A shown item's local file paths are reduced to
+//     their base names (repository.Privacy.MediaFiles).
 //   - The surname, place and cemetery indexes, the place list, the map and
 //     the brick walls leave protected people out of their counts and lists,
 //     in the query; the place list also leaves out what belongs to a hidden
@@ -44,6 +45,9 @@ import (
 //     private source or of a fact whose owner is hidden, and a shared note
 //     every record pointing to which is hidden (ADR-008 §3); a source's
 //     citation count counts only the citations shown.
+//   - Social Security numbers in a shown citation's text (page, volume,
+//     quoted text, analysis and template fields) are masked to ***-**-NNNN
+//     (repository.Privacy.MaskSSNs, #1827).
 //   - An association, LDS ordinance, evidence record, research log, proof
 //     summary, duplicate dismissal, life event or attribute is hidden when
 //     a person or family it belongs to is.
@@ -455,7 +459,8 @@ func partnerSet(a, b *uuid.UUID) [2]uuid.UUID {
 
 // privateParentage returns the child-to-parents links that a private family
 // of parentIDs records, which v may not see. A pedigree edge carries no
-// family ID, so a link is matched by the child and the family's partners.
+// family ID, so a link is matched by the child and the family's partners,
+// and a link that a family v may see also records is left out (#1593).
 func (s *PrivacyStore) privateParentage(ctx context.Context, v repository.Privacy, branchID domain.BranchID, parentIDs []uuid.UUID) (map[edgeKey]bool, error) {
 	out := make(map[edgeKey]bool)
 	if !v.HidePrivate || len(parentIDs) == 0 {
@@ -466,22 +471,40 @@ func (s *PrivacyStore) privateParentage(ctx context.Context, v repository.Privac
 		return nil, err
 	}
 	partners := make(map[uuid.UUID][2]uuid.UUID)
-	var private []uuid.UUID
+	hidden := make(map[uuid.UUID]bool)
+	privatePairs := make(map[[2]uuid.UUID]bool)
 	for _, f := range families {
+		partners[f.ID] = partnerSet(f.Partner1ID, f.Partner2ID)
 		if v.Hides(f.Restriction) {
-			partners[f.ID] = partnerSet(f.Partner1ID, f.Partner2ID)
-			private = append(private, f.ID)
+			hidden[f.ID] = true
+			privatePairs[partners[f.ID]] = true
 		}
 	}
-	if len(private) == 0 {
+	if len(hidden) == 0 {
 		return out, nil
 	}
-	children, err := s.inner.GetFamilyChildrenByFamilyIDs(ctx, branchID, private)
+	// Read the private families and the visible ones of the same partners.
+	var ids []uuid.UUID
+	for id, pair := range partners {
+		if privatePairs[pair] {
+			ids = append(ids, id)
+		}
+	}
+	children, err := s.inner.GetFamilyChildrenByFamilyIDs(ctx, branchID, ids)
 	if err != nil {
 		return nil, err
 	}
+	shown := make(map[edgeKey]bool)
 	for _, c := range children {
-		out[edgeKey{c.PersonID, partners[c.FamilyID]}] = true
+		k := edgeKey{c.PersonID, partners[c.FamilyID]}
+		if hidden[c.FamilyID] {
+			out[k] = true
+		} else {
+			shown[k] = true
+		}
+	}
+	for k := range shown {
+		delete(out, k)
 	}
 	return out, nil
 }
@@ -974,12 +997,75 @@ func citationOwners(c *repository.CitationReadModel) []owner {
 }
 
 // citationsShown drops the private citations, and those of a source or a
-// fact owner the principal on ctx may not see.
+// fact owner the principal on ctx may not see, and masks Social Security
+// numbers in the text of the rest for a principal below editor.
 func (s *PrivacyStore) citationsShown(ctx context.Context, branchID domain.BranchID, citations []repository.CitationReadModel, err error) ([]repository.CitationReadModel, error) {
-	if v := s.privacy(ctx); err == nil && !v.SeesAll() {
+	v := s.privacy(ctx)
+	if err == nil && !v.SeesAll() {
 		citations = withoutPrivate(v, citations, citationRestriction)
 	}
-	return rowsShown(ctx, s, branchID, citations, err, citationOwners)
+	citations, err = rowsShown(ctx, s, branchID, citations, err, citationOwners)
+	if err != nil || !v.MaskSSNs {
+		return citations, err
+	}
+	masked := make([]repository.CitationReadModel, len(citations))
+	for i, c := range citations {
+		masked[i] = maskCitationSSNs(c)
+	}
+	return masked, nil
+}
+
+// maskCitationSSNs returns c with the Social Security numbers in its text
+// masked (domain.MaskSocialSecurityNumbers). The template fields are JSON,
+// masked decoded so an escape before a number cannot hide it.
+func maskCitationSSNs(c repository.CitationReadModel) repository.CitationReadModel {
+	for _, text := range []*string{&c.Page, &c.Volume, &c.QuotedText, &c.Analysis} {
+		*text = domain.MaskSocialSecurityNumbers(*text)
+	}
+	c.FieldsJSON = domain.MaskSocialSecurityNumbersInJSON(c.FieldsJSON)
+	c.GedcomExtensions = maskExtensionSSNs(c.GedcomExtensions)
+	return c
+}
+
+// maskExtensionSSNs returns a copy of a citation's kept GEDCOM extensions
+// with the numbers in their values masked, so a reader's GEDCOM export does
+// not carry one an extension holds. A value continued on CONC lines is one
+// value, which an export joins back together, so it is masked whole.
+// exts itself is not modified.
+func maskExtensionSSNs(exts []domain.GedcomExtension) []domain.GedcomExtension {
+	if exts == nil {
+		return nil
+	}
+	out := make([]domain.GedcomExtension, len(exts))
+	for i, ext := range exts {
+		lines := slices.Clone(ext.Lines)
+		for j := 0; j < len(lines); {
+			end := j + 1
+			for end < len(lines) && lines[end].Tag == "CONC" && lines[end].Level == lines[j].Level+1 {
+				end++
+			}
+			maskJoinedSSNs(lines[j:end])
+			j = end
+		}
+		ext.Lines = lines
+		out[i] = ext
+	}
+	return out
+}
+
+// maskJoinedSSNs masks the numbers in the value the lines make joined, and
+// puts each line's part back. Masking keeps a value's length, so every part
+// keeps its own.
+func maskJoinedSSNs(lines []domain.GedcomLine) {
+	var joined strings.Builder
+	for _, line := range lines {
+		joined.WriteString(line.Value)
+	}
+	masked := domain.MaskSocialSecurityNumbers(joined.String())
+	for i := range lines {
+		n := len(lines[i].Value)
+		lines[i].Value, masked = masked[:n], masked[n:]
+	}
 }
 
 func (s *PrivacyStore) GetCitation(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.CitationReadModel, error) {
@@ -1110,7 +1196,14 @@ func (s *PrivacyStore) GetMedia(ctx context.Context, branchID domain.BranchID, i
 	if shown, err := s.mediaShown(ctx, v, branchID, m); err != nil || !shown {
 		return nil, err
 	}
+	publicFiles(v, m)
 	return m, nil
+}
+
+// publicFiles gives m the file references v may see: a local path is its
+// base name for a reader below editor (Privacy.MediaFiles, #1678).
+func publicFiles(v repository.Privacy, m *repository.MediaReadModel) {
+	m.Files = v.MediaFiles(m.Files)
 }
 
 // GetMediaWithData checks the media row before reading its bytes.
@@ -1118,7 +1211,11 @@ func (s *PrivacyStore) GetMediaWithData(ctx context.Context, branchID domain.Bra
 	if m, err := s.GetMedia(ctx, branchID, id); err != nil || m == nil {
 		return nil, err
 	}
-	return s.inner.GetMediaWithData(ctx, branchID, id)
+	m, err := s.inner.GetMediaWithData(ctx, branchID, id)
+	if m != nil {
+		publicFiles(s.privacy(ctx), m)
+	}
+	return m, err
 }
 
 // GetMediaThumbnail returns bytes with no owner, so it checks the media row
@@ -1140,7 +1237,11 @@ func (s *PrivacyStore) ListMediaForEntity(ctx context.Context, entityType string
 		}
 	}
 	opts.Privacy = v
-	return s.inner.ListMediaForEntity(ctx, entityType, entityID, opts)
+	items, total, err := s.inner.ListMediaForEntity(ctx, entityType, entityID, opts)
+	for i := range items {
+		publicFiles(v, &items[i])
+	}
+	return items, total, err
 }
 
 // ListAllMedia drops the private items and those whose owner a viewer may not
@@ -1152,6 +1253,9 @@ func (s *PrivacyStore) ListAllMedia(ctx context.Context, branchID domain.BranchI
 		return items, err
 	}
 	items = slices.DeleteFunc(items, func(m repository.MediaReadModel) bool { return v.Hides(m.Restriction) })
+	for i := range items {
+		publicFiles(v, &items[i])
+	}
 	return keepShown(ctx, s, v, branchID, items, func(m *repository.MediaReadModel) []owner {
 		return []owner{{m.EntityType, m.EntityID}}
 	})
@@ -1171,6 +1275,7 @@ func (s *PrivacyStore) ListMediaInGroup(ctx context.Context, branchID domain.Bra
 			return nil, err
 		}
 		if ok {
+			publicFiles(v, &items[i])
 			shown = append(shown, items[i])
 		}
 	}

@@ -907,7 +907,7 @@ func (h *Handler) validateResumeReferences(
 	resolutions map[uuid.UUID]MergeResolution,
 ) error {
 	var list blockerList
-	if err := h.collectResumeBlockers(ctx, groups, steps, view, resolutions, &list); err != nil {
+	if err := h.collectResumeBlockers(ctx, branchID, groups, steps, view, resolutions, &list); err != nil {
 		return err
 	}
 	return h.refusal(ctx, branchID, &list)
@@ -917,6 +917,7 @@ func (h *Handler) validateResumeReferences(
 // list.
 func (h *Handler) collectResumeBlockers(
 	ctx context.Context,
+	branchID uuid.UUID,
 	groups []streamGroup,
 	steps []resumeStep,
 	view resumeView,
@@ -970,7 +971,7 @@ func (h *Handler) collectResumeBlockers(
 		b.SuggestedResolution = FixIncludeReferenced
 		list.add(b)
 	}
-	return h.validateResumeEvidence(ctx, groups, steps, view, resolutions, list)
+	return h.validateResumeEvidence(ctx, branchID, groups, steps, view, resolutions, list)
 }
 
 // validateResumeEvidence is validateResumeReferences' evidence half: the
@@ -980,9 +981,12 @@ func (h *Handler) collectResumeBlockers(
 // it, nor a media owner main does not have while a media upload already on
 // main is attached to it (checkLandedMediaOwners), nor a GPS subject main does
 // not have while a GPS artifact already on main is about it
-// (checkLandedGPSSubjects). Every breach is added to list.
+// (checkLandedGPSSubjects), nor leave the items of a media group with
+// different private marks (collectMediaGroupBlockers, counting the streams
+// already on main as replayed). Every breach is added to list.
 func (h *Handler) validateResumeEvidence(
 	ctx context.Context,
+	branchID uuid.UUID,
 	groups []streamGroup,
 	steps []resumeStep,
 	view resumeView,
@@ -1045,7 +1049,10 @@ func (h *Handler) validateResumeEvidence(
 	if err := h.checkLandedMediaOwners(ctx, groups, view, resolutions, list); err != nil {
 		return err
 	}
-	return h.checkLandedGPSSubjects(ctx, groups, view, resolutions, list)
+	if err := h.checkLandedGPSSubjects(ctx, groups, view, resolutions, list); err != nil {
+		return err
+	}
+	return h.collectMediaGroupBlockers(ctx, evidence, groups, domain.BranchID(branchID), list)
 }
 
 // personsCreatedByReplay returns the persons whose replay group creates them

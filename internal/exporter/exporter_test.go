@@ -78,69 +78,6 @@ func createTestFamily(t *testing.T, store *memory.ReadModelStore, partner1, part
 
 // JSON Exporter Tests
 
-func TestJSONExporter_ExportTree_Empty(t *testing.T) {
-	store := setupTestStore(t)
-	exp := exporter.NewDataExporter(store)
-
-	var buf bytes.Buffer
-	result, err := exp.Export(context.Background(), &buf, exporter.ExportOptions{
-		Format:     exporter.FormatJSON,
-		EntityType: exporter.EntityTypeAll,
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, 0, result.PersonsExported)
-	assert.Equal(t, 0, result.FamiliesExported)
-	assert.Greater(t, result.BytesWritten, int64(0))
-
-	// Verify valid JSON structure
-	var data exporter.TreeExport
-	err = json.Unmarshal(buf.Bytes(), &data)
-	require.NoError(t, err)
-	assert.Empty(t, data.Persons)
-	assert.Empty(t, data.Families)
-}
-
-func TestJSONExporter_ExportTree_WithData(t *testing.T) {
-	store := setupTestStore(t)
-
-	// Create test data
-	person1 := createTestPerson(t, store, "John", "Doe", domain.GenderMale)
-	person2 := createTestPerson(t, store, "Jane", "Smith", domain.GenderFemale)
-	family := createTestFamily(t, store, &person1, &person2)
-
-	exp := exporter.NewDataExporter(store)
-
-	var buf bytes.Buffer
-	result, err := exp.Export(context.Background(), &buf, exporter.ExportOptions{
-		Format:     exporter.FormatJSON,
-		EntityType: exporter.EntityTypeAll,
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, 2, result.PersonsExported)
-	assert.Equal(t, 1, result.FamiliesExported)
-	assert.Greater(t, result.BytesWritten, int64(0))
-
-	// Verify valid JSON with all data
-	var data exporter.TreeExport
-	err = json.Unmarshal(buf.Bytes(), &data)
-	require.NoError(t, err)
-	assert.Len(t, data.Persons, 2)
-	assert.Len(t, data.Families, 1)
-
-	// Check person data is included
-	personNames := make([]string, len(data.Persons))
-	for i, p := range data.Persons {
-		personNames[i] = p.FullName
-	}
-	assert.Contains(t, personNames, "John Doe")
-	assert.Contains(t, personNames, "Jane Smith")
-
-	// Check family data is included
-	assert.Equal(t, family.ID.String(), data.Families[0].ID.String())
-}
-
 func TestJSONExporter_ExportPersons_Empty(t *testing.T) {
 	store := setupTestStore(t)
 	exp := exporter.NewDataExporter(store)
@@ -617,20 +554,6 @@ func TestCSVExporter_ExportFamilies_InvalidField(t *testing.T) {
 	assert.Contains(t, err.Error(), "nonexistent_field")
 }
 
-func TestCSVExporter_EntityTypeAll_NotSupported(t *testing.T) {
-	store := setupTestStore(t)
-	exp := exporter.NewDataExporter(store)
-
-	var buf bytes.Buffer
-	_, err := exp.Export(context.Background(), &buf, exporter.ExportOptions{
-		Format:     exporter.FormatCSV,
-		EntityType: exporter.EntityTypeAll,
-	})
-
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "not supported for CSV export")
-}
-
 // Format Tests
 
 func TestExporter_UnsupportedFormat(t *testing.T) {
@@ -640,7 +563,7 @@ func TestExporter_UnsupportedFormat(t *testing.T) {
 	var buf bytes.Buffer
 	_, err := exp.Export(context.Background(), &buf, exporter.ExportOptions{
 		Format:     "xml",
-		EntityType: exporter.EntityTypeAll,
+		EntityType: exporter.EntityTypePersons,
 	})
 
 	require.Error(t, err)
@@ -1804,86 +1727,9 @@ func TestCSVExporter_ExportAttributes_AllFields(t *testing.T) {
 	assert.Equal(t, "Springfield, IL", row[5])
 }
 
-// Tree Export with All Entity Types Tests
-
-func TestJSONExporter_ExportTree_WithAllEntities(t *testing.T) {
-	store := setupTestStore(t)
-
-	// Create test data
-	person := createTestPerson(t, store, "John", "Doe", domain.GenderMale)
-	person2 := createTestPerson(t, store, "Jane", "Smith", domain.GenderFemale)
-	_ = createTestFamily(t, store, &person, &person2)
-	source := createTestSource(t, store, "Family History", "Author")
-	_ = createTestCitation(t, store, &source, person.ID)
-	_ = createTestEvent(t, store, "person", person.ID)
-	_ = createTestAttribute(t, store, person.ID)
-
-	exp := exporter.NewDataExporter(store)
-
-	var buf bytes.Buffer
-	result, err := exp.Export(context.Background(), &buf, exporter.ExportOptions{
-		Format:     exporter.FormatJSON,
-		EntityType: exporter.EntityTypeAll,
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, 2, result.PersonsExported)
-	assert.Equal(t, 1, result.FamiliesExported)
-	assert.Equal(t, 1, result.SourcesExported)
-	assert.Equal(t, 1, result.CitationsExported)
-	assert.Equal(t, 1, result.EventsExported)
-	assert.Equal(t, 1, result.AttributesExported)
-
-	var data exporter.TreeExport
-	err = json.Unmarshal(buf.Bytes(), &data)
-	require.NoError(t, err)
-	assert.Len(t, data.Persons, 2)
-	assert.Len(t, data.Families, 1)
-	assert.Len(t, data.Sources, 1)
-	assert.Len(t, data.Citations, 1)
-	assert.Len(t, data.Events, 1)
-	assert.Len(t, data.Attributes, 1)
-}
-
-// Multiple Entities Tests
-
-func TestExporter_MultiplePersonsAndFamilies(t *testing.T) {
-	store := setupTestStore(t)
-
-	// Create a family tree
-	grandpa := createTestPerson(t, store, "Grandpa", "Smith", domain.GenderMale)
-	grandma := createTestPerson(t, store, "Grandma", "Jones", domain.GenderFemale)
-	dad := createTestPerson(t, store, "Dad", "Smith", domain.GenderMale)
-	mom := createTestPerson(t, store, "Mom", "Brown", domain.GenderFemale)
-	child := createTestPerson(t, store, "Child", "Smith", domain.GenderMale)
-
-	grandparentsFamily := createTestFamily(t, store, &grandpa, &grandma)
-	parentsFamily := createTestFamily(t, store, &dad, &mom)
-	_, _, _ = grandparentsFamily, parentsFamily, child
-
-	exp := exporter.NewDataExporter(store)
-
-	var buf bytes.Buffer
-	result, err := exp.Export(context.Background(), &buf, exporter.ExportOptions{
-		Format:     exporter.FormatJSON,
-		EntityType: exporter.EntityTypeAll,
-	})
-
-	require.NoError(t, err)
-	assert.Equal(t, 5, result.PersonsExported)
-	assert.Equal(t, 2, result.FamiliesExported)
-
-	// Verify JSON structure
-	var data exporter.TreeExport
-	err = json.Unmarshal(buf.Bytes(), &data)
-	require.NoError(t, err)
-	assert.Len(t, data.Persons, 5)
-	assert.Len(t, data.Families, 2)
-}
-
 // A BC sort date (#1065) has a negative year, which time.Time cannot encode
 // as JSON; the export must still succeed and keep the raw date.
-func TestJSONExporter_ExportTree_BCSortDate(t *testing.T) {
+func TestJSONExporter_ExportPersons_BCSortDate(t *testing.T) {
 	store := setupTestStore(t)
 	gd := domain.ParseGenDate("15 MAR 44 BC")
 	bc := gd.SortDate()
@@ -1902,15 +1748,15 @@ func TestJSONExporter_ExportTree_BCSortDate(t *testing.T) {
 	var buf bytes.Buffer
 	result, err := exporter.NewDataExporter(store).Export(context.Background(), &buf, exporter.ExportOptions{
 		Format:     exporter.FormatJSON,
-		EntityType: exporter.EntityTypeAll,
+		EntityType: exporter.EntityTypePersons,
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 1, result.PersonsExported)
 
-	var data exporter.TreeExport
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &data))
-	require.Len(t, data.Persons, 1)
-	assert.Equal(t, "15 MAR 44 BC", data.Persons[0].BirthDateRaw)
+	var persons []repository.PersonReadModel
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &persons))
+	require.Len(t, persons, 1)
+	assert.Equal(t, "15 MAR 44 BC", persons[0].BirthDateRaw)
 }
 
 // TestJSONExport_CoordinateOrigins: the JSON export writes each coordinate
@@ -1937,23 +1783,14 @@ func TestJSONExport_CoordinateOrigins(t *testing.T) {
 	require.NoError(t, store.SaveAttribute(ctx, domain.MainBranchID, &attribute))
 
 	var buf bytes.Buffer
-	_, err := exporter.NewDataExporter(store).Export(ctx, &buf, exporter.ExportOptions{Format: exporter.FormatJSON, EntityType: exporter.EntityTypeAll})
+	_, err := exporter.NewDataExporter(store).Export(ctx, &buf, exporter.ExportOptions{Format: exporter.FormatJSON, EntityType: exporter.EntityTypePersons})
 	require.NoError(t, err)
-	var data exporter.TreeExport
-	require.NoError(t, json.Unmarshal(buf.Bytes(), &data))
+	var persons []repository.PersonReadModel
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &persons))
+	require.Len(t, persons, 1)
+	assert.Equal(t, geocoded, persons[0].DeathPlaceOrigin)
 
-	imported := &domain.CoordinateOrigin{Source: domain.CoordinateImported}
-	require.Len(t, data.Persons, 1)
-	assert.Equal(t, imported, data.Persons[0].BirthPlaceOrigin)
-	assert.Equal(t, geocoded, data.Persons[0].DeathPlaceOrigin)
-	require.Len(t, data.Families, 1)
-	assert.Equal(t, imported, data.Families[0].MarriagePlaceOrigin)
-	require.Len(t, data.Events, 1)
-	assert.Equal(t, imported, data.Events[0].PlaceOrigin)
-	require.Len(t, data.Attributes, 1)
-	assert.Equal(t, imported, data.Attributes[0].PlaceOrigin)
-
-	// The single-entity exports carry it too.
+	// Each export writes a pair stored with no origin as imported.
 	for entity, key := range map[exporter.EntityType]string{
 		exporter.EntityTypePersons: "birth_place_origin", exporter.EntityTypeFamilies: "marriage_place_origin",
 		exporter.EntityTypeEvents: "place_origin", exporter.EntityTypeAttributes: "place_origin",
@@ -1997,7 +1834,7 @@ func TestExport_NotesFieldsWithoutSeparator(t *testing.T) {
 		return buf.String()
 	}
 	for _, entity := range []exporter.EntityType{
-		exporter.EntityTypeAll, exporter.EntityTypePersons, exporter.EntityTypeFamilies, exporter.EntityTypeSources,
+		exporter.EntityTypePersons, exporter.EntityTypeFamilies, exporter.EntityTypeSources,
 		exporter.EntityTypeCitations, exporter.EntityTypeEvents, exporter.EntityTypeAttributes,
 	} {
 		out := export(exporter.ExportOptions{Format: exporter.FormatJSON, EntityType: entity})

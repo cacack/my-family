@@ -209,8 +209,6 @@ func (e *DataExporter) exportCSV(ctx context.Context, w io.Writer, opts ExportOp
 		return e.exportCSVEvents(ctx, cw, result, opts.Fields)
 	case EntityTypeAttributes:
 		return e.exportCSVAttributes(ctx, cw, result, opts.Fields)
-	case EntityTypeAll:
-		return nil, fmt.Errorf("entity type 'all' is not supported for CSV export; use a specific entity type")
 	default:
 		return nil, fmt.Errorf("unsupported entity type for CSV export: %s", opts.EntityType)
 	}

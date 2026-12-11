@@ -860,6 +860,10 @@ type ReadModelStore interface {
 	//
 	// DeletePerson, DeleteFamily and DeleteSource cascade to the media attached to
 	// the deleted entity on the same branch, under the same rule.
+	//
+	// query.PrivacyStore reduces the Files of every media item a read below
+	// returns (Privacy.MediaFiles); a new read that returns media must do the
+	// same (#1678).
 	GetMedia(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*MediaReadModel, error)
 	GetMediaWithData(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*MediaReadModel, error) // Includes FileData
 	GetMediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) ([]byte, error)

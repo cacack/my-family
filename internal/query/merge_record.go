@@ -51,6 +51,9 @@ type MergeRecord struct {
 	// SkippedStreamIDs are the entities whose branch changes were not
 	// replayed, as the plan now stands (a resume can add to them). Never nil.
 	SkippedStreamIDs []uuid.UUID `json:"skipped_stream_ids"`
+	// skippedTypes are the record types of SkippedStreamIDs, so redaction can
+	// ask about each record directly (#1590).
+	skippedTypes map[uuid.UUID]string
 
 	// Decisions are the conflict decisions — and any decision a resume took —
 	// in the order they were recorded. Exclusions are the entities left
@@ -248,6 +251,7 @@ func (s *BranchService) buildMergeRecord(ctx context.Context, branch *domain.Bra
 	} else if claim.SkippedStreamIDs != nil {
 		record.SkippedStreamIDs = append(record.SkippedStreamIDs, claim.SkippedStreamIDs...)
 	}
+	record.skippedTypes = skippedTypes(record, typeOf)
 
 	if err := s.nameMergeRecord(ctx, branch, record); err != nil {
 		return nil, err
@@ -256,6 +260,28 @@ func (s *BranchService) buildMergeRecord(ctx context.Context, branch *domain.Bra
 		record.MergedByName = s.historyService.displayNames(ctx, []string{record.MergedBy})[record.MergedBy]
 	}
 	return record, nil
+}
+
+// skippedTypes are the record types of record's skipped streams: as the
+// branch's events touched them, else as a decision or exclusion names them.
+// A stream of no known type is left out, so redaction treats it as protected.
+func skippedTypes(record *MergeRecord, typeOf map[uuid.UUID]string) map[uuid.UUID]string {
+	named := map[uuid.UUID]string{}
+	for _, d := range record.Decisions {
+		named[d.StreamID] = d.EntityType
+	}
+	for _, e := range record.Exclusions {
+		named[e.StreamID] = e.EntityType
+	}
+	types := make(map[uuid.UUID]string, len(record.SkippedStreamIDs))
+	for _, id := range record.SkippedStreamIDs {
+		if typ := typeOf[id]; typ != "" {
+			types[id] = typ
+		} else if typ := named[id]; typ != "" {
+			types[id] = typ
+		}
+	}
+	return types
 }
 
 // supersede drops the claim's entry for decision's stream, carrying over what

@@ -32,6 +32,7 @@ type CreateSourceInput struct {
 	CollectionName string
 	CallNumber     string
 	Notes          string
+	Private        bool // creates the source private
 }
 
 // CreateSourceResult contains the result of creating a source.
@@ -87,6 +88,7 @@ func (h *Handler) CreateSource(ctx context.Context, input CreateSourceInput) (*C
 
 	// Create event
 	event := domain.NewSourceCreated(source)
+	event.Restriction = createdRestriction(input.Private)
 
 	// Execute command (append + project)
 	version, err := h.execute(ctx, source.ID.String(), "Source", []domain.Event{event}, -1)
@@ -256,6 +258,7 @@ type CreateCitationInput struct {
 	TemplateID    string
 	Fields        map[string]string
 	GedcomXref    string
+	Private       bool // creates the citation private
 }
 
 // CreateCitationResult contains the result of creating a citation.
@@ -339,6 +342,7 @@ func (h *Handler) CreateCitation(ctx context.Context, input CreateCitationInput)
 
 	// Create event
 	event := domain.NewCitationCreated(citation)
+	event.Restriction = createdRestriction(input.Private)
 
 	// Execute command (append + project)
 	version, err := h.execute(ctx, citation.ID.String(), "Citation", []domain.Event{event}, -1)

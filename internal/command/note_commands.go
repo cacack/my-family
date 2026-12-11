@@ -36,6 +36,7 @@ func (e *NoteInUseError) Unwrap() error { return ErrNoteInUse }
 type CreateNoteInput struct {
 	Text       string
 	GedcomXref string
+	Private    bool // creates the note private
 }
 
 // CreateNoteResult contains the result of creating a note.
@@ -63,6 +64,7 @@ func (h *Handler) CreateNote(ctx context.Context, input CreateNoteInput) (*Creat
 
 	// Create event
 	event := domain.NewNoteCreated(note)
+	event.Restriction = createdRestriction(input.Private)
 
 	// Execute command (append + project)
 	version, err := h.execute(ctx, note.ID.String(), "Note", []domain.Event{event}, -1)
