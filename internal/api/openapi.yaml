@@ -1688,8 +1688,9 @@ paths:
         gets an exact `total`. For a reader who may not see every record the
         log is read on past the entries they may not see, so each page holds
         `limit` entries while more exist and `has_more` is true exactly when
-        another follows; the response has no `total`, and `offset` is refused
-        (400).
+        another follows; the response has no `total`, and a non-zero `offset`
+        is refused (400). Under `after`, `has_more` is authoritative and the
+        response's `offset` is 0.
       parameters:
         - name: after
           in: query

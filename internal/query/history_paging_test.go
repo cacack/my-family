@@ -150,8 +150,8 @@ func TestGetGlobalHistory_RestrictedReaderPaging(t *testing.T) {
 			if _, err := history.GetGlobalHistory(viewer, query.GetGlobalHistoryInput{Limit: 2, Offset: 2}); !errors.Is(err, query.ErrHistoryOffsetRefused) {
 				t.Errorf("viewer with an offset: error = %v, want ErrHistoryOffsetRefused", err)
 			}
-			if _, err := history.GetGlobalHistory(owner, query.GetGlobalHistoryInput{Limit: 2, Offset: 2, After: first.Entries[3].ID}); !errors.Is(err, query.ErrHistoryOffsetRefused) {
-				t.Errorf("owner with offset and after: error = %v, want ErrHistoryOffsetRefused", err)
+			if _, err := history.GetGlobalHistory(owner, query.GetGlobalHistoryInput{Limit: 2, Offset: 2, After: first.Entries[3].ID}); !errors.Is(err, query.ErrHistoryAfterWithOffset) {
+				t.Errorf("owner with offset and after: error = %v, want ErrHistoryAfterWithOffset", err)
 			}
 
 			byOffset := read(owner, query.GetGlobalHistoryInput{Limit: 6, Offset: 222})

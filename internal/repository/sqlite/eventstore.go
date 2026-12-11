@@ -685,10 +685,12 @@ func (s *EventStore) ReadGlobalHistory(ctx context.Context, q repository.GlobalH
 	countQuery, pageQuery, countArgs, pageArgs := globalHistorySQL(q)
 
 	var total int
-	// #nosec G202 -- countQuery is joined from the package constants above, carrying only ? placeholders
-	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	if err := s.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total); err != nil {
-		return nil, fmt.Errorf("count global history: %w", err)
+	if !q.SkipTotal {
+		// #nosec G202 -- countQuery is joined from the package constants above, carrying only ? placeholders
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		if err := s.db.QueryRowContext(ctx, countQuery, countArgs...).Scan(&total); err != nil {
+			return nil, fmt.Errorf("count global history: %w", err)
+		}
 	}
 
 	// One row past the page tells whether more follow: with a cursor the

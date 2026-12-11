@@ -63,6 +63,10 @@ func RunGlobalHistoryCursor(t *testing.T, store repository.EventStore) {
 		return &pos
 	}
 
+	t.Run("SkipTotal leaves the total uncounted", func(t *testing.T) {
+		checkSkipTotal(t, store, cursor(b))
+	})
+
 	t.Run("an unknown id is not found", func(t *testing.T) {
 		if _, err := store.ReadEvent(ctx, uuid.New()); !errors.Is(err, repository.ErrEventNotFound) {
 			t.Errorf("ReadEvent(unknown) error = %v, want ErrEventNotFound", err)
@@ -111,5 +115,21 @@ func RunGlobalHistoryCursor(t *testing.T, store repository.EventStore) {
 				}
 			}
 		})
+	}
+}
+
+// checkSkipTotal pages RunGlobalHistoryCursor's log after b with SkipTotal:
+// the page and HasMore are as without it, and TotalCount is left zero.
+func checkSkipTotal(t *testing.T, store repository.EventStore, after *repository.HistoryPosition) {
+	t.Helper()
+	page, err := store.ReadGlobalHistory(context.Background(), repository.GlobalHistoryQuery{
+		ExcludeEventTypes: []string{"SnapshotCreated"}, BranchID: &domain.MainBranchID,
+		After: after, Limit: 2, SkipTotal: true,
+	})
+	if err != nil {
+		t.Fatalf("ReadGlobalHistory: %v", err)
+	}
+	if page.TotalCount != 0 || !page.HasMore || len(page.Events) != 2 {
+		t.Errorf("TotalCount=%d HasMore=%v events=%d, want 0, true, 2", page.TotalCount, page.HasMore, len(page.Events))
 	}
 }

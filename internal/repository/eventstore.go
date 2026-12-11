@@ -259,6 +259,10 @@ type GlobalHistoryQuery struct {
 	// TotalCount still counts every event the other filters keep, so it is
 	// the size of the whole log being paged, not of what follows the cursor.
 	After *HistoryPosition
+	// SkipTotal leaves TotalCount zero instead of counting the log, for a
+	// caller that has no use for it (a restricted reader's read-on, which
+	// reads many pages and gives no total).
+	SkipTotal bool
 	// Limit caps the page (non-positive yields an empty page); Offset skips.
 	Limit  int
 	Offset int

@@ -2246,7 +2246,7 @@ func (ss *StrictServer) ListHistory(ctx context.Context, request ListHistoryRequ
 	if request.Params.After != nil && request.Params.Offset != nil {
 		return ListHistory400JSONResponse{BadRequestJSONResponse{
 			Code:    "invalid_parameter",
-			Message: query.ErrHistoryOffsetRefused.Error(),
+			Message: query.ErrHistoryAfterWithOffset.Error(),
 		}}, nil
 	}
 
@@ -2271,7 +2271,7 @@ func (ss *StrictServer) ListHistory(ctx context.Context, request ListHistoryRequ
 		Limit:      limit,
 		Offset:     offset,
 	})
-	if errors.Is(err, query.ErrHistoryAfterUnknown) || errors.Is(err, query.ErrHistoryOffsetRefused) {
+	if errors.Is(err, query.ErrHistoryAfterUnknown) || errors.Is(err, query.ErrHistoryOffsetRefused) || errors.Is(err, query.ErrHistoryAfterWithOffset) {
 		return ListHistory400JSONResponse{BadRequestJSONResponse{
 			Code:    "invalid_parameter",
 			Message: err.Error(),

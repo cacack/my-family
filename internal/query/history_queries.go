@@ -139,10 +139,14 @@ type GetGlobalHistoryInput struct {
 // the reader may not see are refused alike, so the cursor confirms nothing.
 var ErrHistoryAfterUnknown = errors.New("after does not name an entry in the change log")
 
-// ErrHistoryOffsetRefused is returned by GetGlobalHistory for an offset it
-// cannot honor: one sent with After, or one from a reader who may not see
-// every record, whose pages are read on and so have no fixed offset.
+// ErrHistoryOffsetRefused is returned by GetGlobalHistory for a non-zero
+// offset from a reader who may not see every record, whose pages are read on
+// and so have no fixed offset.
 var ErrHistoryOffsetRefused = errors.New("offset is not accepted here: page the change log with after")
+
+// ErrHistoryAfterWithOffset is returned by GetGlobalHistory when After and a
+// non-zero Offset are both given.
+var ErrHistoryAfterWithOffset = errors.New("after and offset cannot be combined")
 
 // historyReadOnBatch is how many events GetGlobalHistory reads from the
 // store at a time while reading on for a restricted reader.
@@ -303,7 +307,7 @@ func (s *HistoryService) GetGlobalHistory(ctx context.Context, input GetGlobalHi
 		input.Offset = 0
 	}
 	if input.After != uuid.Nil && input.Offset > 0 {
-		return nil, ErrHistoryOffsetRefused
+		return nil, ErrHistoryAfterWithOffset
 	}
 
 	// Every filter is applied in the store, before pagination, so the page
@@ -370,6 +374,7 @@ func (s *HistoryService) GetGlobalHistory(ctx context.Context, input GetGlobalHi
 func (s *HistoryService) readOnGlobalHistory(ctx context.Context, q repository.GlobalHistoryQuery) (*ChangeHistoryResult, error) {
 	limit := q.Limit
 	q.Limit = historyReadOnBatch
+	q.SkipTotal = true
 	shown := make([]ChangeEntry, 0, limit+1)
 	for {
 		page, err := s.eventStore.ReadGlobalHistory(ctx, q)

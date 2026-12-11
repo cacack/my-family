@@ -411,7 +411,10 @@ func (s *EventStore) ReadGlobalHistory(ctx context.Context, q repository.GlobalH
 		return filtered[i].Position < filtered[j].Position
 	})
 
-	total := len(filtered)
+	total := 0
+	if !q.SkipTotal {
+		total = len(filtered)
+	}
 	if q.After != nil {
 		after := *q.After
 		filtered = slices.DeleteFunc(filtered, func(e repository.StoredEvent) bool {
