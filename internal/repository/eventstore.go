@@ -159,6 +159,10 @@ type EventStore interface {
 	// branch's view must filter the result on StoredEvent.BranchID.
 	ReadStream(ctx context.Context, streamID uuid.UUID) ([]StoredEvent, error)
 
+	// ReadEvent reads one event by its id, on whatever branch it is. It returns
+	// ErrEventNotFound when no event has that id.
+	ReadEvent(ctx context.Context, id uuid.UUID) (*StoredEvent, error)
+
 	// ReadAll reads all events from a position for projection rebuilds.
 	ReadAll(ctx context.Context, fromPosition int64, limit int) ([]StoredEvent, error)
 
@@ -249,9 +253,23 @@ type GlobalHistoryQuery struct {
 	// history (#832). Ignored when BranchID is nil. The type filters above
 	// still apply to them.
 	AnyBranchEventTypes []string
+	// After, when non-nil, keeps only the events that follow this place in
+	// the order (timestamp, then position): a keyset cursor, so a page can
+	// resume after an event whatever was skipped before it (ADR-008 §5).
+	// TotalCount still counts every event the other filters keep, so it is
+	// the size of the whole log being paged, not of what follows the cursor.
+	After *HistoryPosition
 	// Limit caps the page (non-positive yields an empty page); Offset skips.
 	Limit  int
 	Offset int
+}
+
+// HistoryPosition is an event's place in ReadGlobalHistory's order: its
+// record timestamp, then its log position. Take both from the StoredEvent the
+// store returned, so the timestamp compares exactly as the store orders it.
+type HistoryPosition struct {
+	Timestamp time.Time
+	Position  int64
 }
 
 // DriftScope names one branch for EventStore.CountMainDrift: the branch whose
@@ -283,6 +301,11 @@ type StoredEvent struct {
 	Version    int64           `json:"version"`
 	Position   int64           `json:"position"`
 	Timestamp  time.Time       `json:"timestamp"`
+}
+
+// PositionOf returns e's place in ReadGlobalHistory's order.
+func (e *StoredEvent) PositionOf() HistoryPosition {
+	return HistoryPosition{Timestamp: e.Timestamp, Position: e.Position}
 }
 
 // HistoryPage represents a paginated result set of events for history queries.
