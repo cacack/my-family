@@ -4117,6 +4117,10 @@ export interface paths {
          *     written to the auth audit log. Visitors let in with `viewer` never
          *     see living people or private records. `viewer` is refused with 400
          *     only if the server is built with anonymous viewing switched off.
+         *     A read reports the effective `anonymous_access`, so while
+         *     `anonymous_viewing_off` is set, writing back a read body saves `none`
+         *     over the saved `viewer`; change the other settings only when that is
+         *     meant.
          */
         put: operations["updatePrivacySettings"];
         post?: never;
@@ -5002,7 +5006,7 @@ export interface components {
         };
         /** @description The privacy marks (ADR-008) of a person named on another record, such as a group sheet partner's parent or a child's spouse. */
         PersonMarks: {
-            /** @description Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. Present whenever redacted is not set; omitted on a placeholder (see Person.redacted). */
+            /** @description Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. Present whenever redacted is not set; omitted on a placeholder (see Person.redacted), where its absence means undisclosed, not false: do not read a missing value as deceased. */
             living?: boolean;
             /** @description Whether the person's record is private, as on Person. Omitted when it is not. */
             private?: boolean;
