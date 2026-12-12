@@ -397,19 +397,30 @@ func TestUpdateMedia_TitleAndDescriptionCoverTheGroup(t *testing.T) {
 	ctx := context.Background()
 	readStore := memory.NewReadModelStore()
 	handler := command.NewHandler(memory.NewEventStore(), readStore)
-	// The family's link gives its item its own title (#1584).
-	gedcomText := strings.Replace(mediaGedcom, "1 HUSB @I1@\n1 OBJE @M1@\n", "1 HUSB @I1@\n1 OBJE @M1@\n2 TITL Family copy\n", 1)
+	// The family's link gives its item its own title and description (#1584).
+	gedcomText := strings.Replace(mediaGedcom, "1 HUSB @I1@\n1 OBJE @M1@\n", "1 HUSB @I1@\n1 OBJE @M1@\n2 TITL Family copy\n2 NOTE Family note\n", 1)
 	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(gedcomText)}); err != nil {
 		t.Fatalf("ImportGedcom: %v", err)
 	}
 	group := groupMedia(t, ctx, readStore)
-	target := group[slices.IndexFunc(group, func(m repository.MediaReadModel) bool { return m.EntityType == "person" })]
-	if !slices.ContainsFunc(group, func(m repository.MediaReadModel) bool { return m.Title == "Family copy" }) {
-		t.Fatalf("group = %+v, want the family's item titled by its link", group)
+	i := slices.IndexFunc(group, func(m repository.MediaReadModel) bool { return m.EntityType == "person" })
+	if i < 0 {
+		t.Fatalf("group = %+v, want a person's item", group)
+	}
+	target := group[i]
+	if !slices.ContainsFunc(group, func(m repository.MediaReadModel) bool {
+		return m.EntityType == "family" && m.Title == "Family copy" && m.Description == "Family note"
+	}) {
+		t.Fatalf("group = %+v, want the family's item titled and described by its link", group)
+	}
+	type text struct{ title, description string }
+	before := make(map[uuid.UUID]text, len(group))
+	for _, m := range group {
+		before[m.ID] = text{m.Title, m.Description}
 	}
 
 	// The form sends every field: an unchanged title and description are not
-	// given to the copies.
+	// given to the copies, and every item keeps its own.
 	cropLeft := 5
 	if _, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{
 		ID: target.ID, Title: &target.Title, Description: command.Set(target.Description),
@@ -418,8 +429,8 @@ func TestUpdateMedia_TitleAndDescriptionCoverTheGroup(t *testing.T) {
 		t.Fatalf("UpdateMedia: %v", err)
 	}
 	for _, m := range groupMedia(t, ctx, readStore) {
-		if m.EntityType == "family" && m.Title != "Family copy" {
-			t.Errorf("family's item has title %q, want its own kept by an edit of another field", m.Title)
+		if got := (text{m.Title, m.Description}); got != before[m.ID] {
+			t.Errorf("item of %s = %+v, want %+v kept by an edit of another field", m.EntityType, got, before[m.ID])
 		}
 	}
 
@@ -437,8 +448,9 @@ func TestUpdateMedia_TitleAndDescriptionCoverTheGroup(t *testing.T) {
 	}
 }
 
-// Rolling a group item back to an earlier title gives it to the whole group.
-func TestRollbackMedia_TitleCoversTheGroup(t *testing.T) {
+// Rolling a group item back to an earlier title and description gives them
+// to the whole group.
+func TestRollbackMedia_TitleAndDescriptionCoverTheGroup(t *testing.T) {
 	ctx := context.Background()
 	readStore := memory.NewReadModelStore()
 	handler := command.NewHandler(memory.NewEventStore(), readStore)
@@ -449,7 +461,9 @@ func TestRollbackMedia_TitleCoversTheGroup(t *testing.T) {
 	var firstVersion int64
 	for _, title := range []string{"First", "Second"} {
 		m := groupItem(t, ctx, readStore, target.ID)
-		result, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: target.ID, Title: &title, Version: m.Version})
+		result, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{
+			ID: target.ID, Title: &title, Description: command.Set(title + " note"), Version: m.Version,
+		})
 		if err != nil {
 			t.Fatalf("UpdateMedia: %v", err)
 		}
@@ -462,8 +476,8 @@ func TestRollbackMedia_TitleCoversTheGroup(t *testing.T) {
 		t.Fatalf("RollbackMedia: %v", err)
 	}
 	for _, m := range groupMedia(t, ctx, readStore) {
-		if m.Title != "First" {
-			t.Errorf("item of %s has title %q, want %q after the rollback", m.EntityType, m.Title, "First")
+		if m.Title != "First" || m.Description != "First note" {
+			t.Errorf("item of %s = %q, %q; want %q, %q after the rollback", m.EntityType, m.Title, m.Description, "First", "First note")
 		}
 	}
 }

@@ -200,10 +200,40 @@ func TestMergeBranch_MediaGroupTitleEditMerges(t *testing.T) {
 	if _, err := m.f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: m.branch.ID}); err != nil {
 		t.Fatalf("MergeBranch: %v", err)
 	}
-	if got := m.media(t, domain.MainBranchID, m.first).Title; got != title {
-		t.Errorf("main title = %q, want %q", got, title)
+	for _, id := range []uuid.UUID{m.first, m.second} {
+		if got := m.media(t, domain.MainBranchID, id).Title; got != title {
+			t.Errorf("main media %s title = %q, want %q", id, got, title)
+		}
 	}
 	m.assertMainMarks(t, false)
+}
+
+// A branch retitles one copy of a group while main retitles the other. Each
+// edit reaches every copy (#1868), so the merge reports conflicts and does not
+// silently overwrite main's title, and main is unchanged.
+func TestMergeBranch_MediaGroupTitleEditsOnBothSidesConflict(t *testing.T) {
+	m := newMediaGroupFixture(t)
+	ctx := context.Background()
+	branchID := domain.BranchID(m.branch.ID)
+	branchTitle, mainTitle := "Wedding day", "Wedding, 1923"
+	item := m.media(t, branchID, m.first)
+	if _, err := m.f.handler.WithBranch(m.branch).UpdateMedia(ctx, command.UpdateMediaInput{ID: m.first, Title: &branchTitle, Version: item.Version}); err != nil {
+		t.Fatalf("UpdateMedia on the branch: %v", err)
+	}
+	item = m.media(t, domain.MainBranchID, m.second)
+	if _, err := m.f.handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: m.second, Title: &mainTitle, Version: item.Version}); err != nil {
+		t.Fatalf("UpdateMedia on main: %v", err)
+	}
+
+	_, err := m.f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: m.branch.ID})
+	if !errors.Is(err, command.ErrMergeConflicts) {
+		t.Fatalf("MergeBranch error = %v, want ErrMergeConflicts", err)
+	}
+	for _, id := range []uuid.UUID{m.first, m.second} {
+		if got := m.media(t, domain.MainBranchID, id).Title; got != mainTitle {
+			t.Errorf("main media %s title = %q, want main's %q kept", id, got, mainTitle)
+		}
+	}
 }
 
 // A branch that marks a group private and deletes one copy merges: the copy

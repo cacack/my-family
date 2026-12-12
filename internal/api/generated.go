@@ -5562,10 +5562,12 @@ type MediaType string
 
 // MediaUpdate Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null.
 type MediaUpdate struct {
-	CropHeight  nullable.Nullable[int]    `json:"crop_height,omitempty"`
-	CropLeft    nullable.Nullable[int]    `json:"crop_left,omitempty"`
-	CropTop     nullable.Nullable[int]    `json:"crop_top,omitempty"`
-	CropWidth   nullable.Nullable[int]    `json:"crop_width,omitempty"`
+	CropHeight nullable.Nullable[int] `json:"crop_height,omitempty"`
+	CropLeft   nullable.Nullable[int] `json:"crop_left,omitempty"`
+	CropTop    nullable.Nullable[int] `json:"crop_top,omitempty"`
+	CropWidth  nullable.Nullable[int] `json:"crop_width,omitempty"`
+
+	// Description A changed description is given to every item imported from the same GEDCOM media record (OBJE), as the title is.
 	Description nullable.Nullable[string] `json:"description,omitempty"`
 
 	// MediaType Category of media
@@ -5575,8 +5577,10 @@ type MediaUpdate struct {
 	Private *bool `json:"private,omitempty"`
 
 	// ProfilePhoto Make the item its owner's profile photo, which clears the one they had, or not. Only a person's image can be one; marking another item is refused with 400. Omit it to leave the mark unchanged.
-	ProfilePhoto *bool   `json:"profile_photo,omitempty"`
-	Title        *string `json:"title,omitempty"`
+	ProfilePhoto *bool `json:"profile_photo,omitempty"`
+
+	// Title A changed title is given to every item imported from the same GEDCOM media record (OBJE), as the private mark is; sending the item's current title changes no other item.
+	Title *string `json:"title,omitempty"`
 
 	// Version Current version for optimistic locking
 	Version int64 `json:"version"`

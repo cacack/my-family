@@ -11438,9 +11438,16 @@ components:
         title:
           type: string
           maxLength: 500
+          description: >-
+            A changed title is given to every item imported from the same
+            GEDCOM media record (OBJE), as the private mark is; sending the
+            item's current title changes no other item.
         description:
           nullable: true
           type: string
+          description: >-
+            A changed description is given to every item imported from the
+            same GEDCOM media record (OBJE), as the title is.
         media_type:
           $ref: '#/components/schemas/MediaType'
         crop_left:

@@ -5994,7 +5994,9 @@ export interface components {
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         MediaUpdate: {
+            /** @description A changed title is given to every item imported from the same GEDCOM media record (OBJE), as the private mark is; sending the item's current title changes no other item. */
             title?: string;
+            /** @description A changed description is given to every item imported from the same GEDCOM media record (OBJE), as the title is. */
             description?: string | null;
             media_type?: components["schemas"]["MediaType"];
             crop_left?: number | null;

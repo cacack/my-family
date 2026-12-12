@@ -338,6 +338,11 @@ type sharedMedia struct {
 	private     *bool
 }
 
+// empty reports whether s holds no change.
+func (s sharedMedia) empty() bool {
+	return s.title == nil && s.description == nil && s.private == nil
+}
+
 // sharedMediaChanges returns the title and description in changes, an item's
 // recorded MediaUpdated changes (a rollback's included), as the changes its
 // group shares. The private mark is read by the caller, which knows whether
@@ -359,7 +364,7 @@ func sharedMediaChanges(changes map[string]any) sharedMedia {
 // same file and so share its title, description and private mark (#1868). An
 // item that already has them gets no write. The caller writes except itself.
 func (h *Handler) mediaGroupWrites(ctx context.Context, groupID uuid.UUID, shared sharedMedia, except uuid.UUID) ([]streamWrite, error) {
-	if shared == (sharedMedia{}) {
+	if shared.empty() {
 		return nil, nil
 	}
 	items, err := h.readStore.ListMediaInGroup(ctx, h.branchID, groupID)
@@ -452,8 +457,8 @@ func (h *Handler) DeleteMedia(ctx context.Context, id uuid.UUID, version int64, 
 // RollbackMedia rolls back media to a specific version.
 // A rollback that changes the title, description or private mark of a group
 // item gives them to the whole group, as UpdateMedia does (#1478, #1868), and
-// one that restores the
-// profile photo mark clears the owner's other (#1871), in the same transaction.
+// one that restores the profile photo mark clears the owner's other (#1871),
+// in the same transaction.
 func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
 	isDeleted := func(id uuid.UUID) (bool, error) {
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, id)
@@ -466,7 +471,7 @@ func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVe
 		_, private := changes["restriction"]
 		profilePhoto, _ := changes["profile_photo"].(bool)
 		shared := sharedMediaChanges(changes)
-		if !private && !profilePhoto && shared == (sharedMedia{}) {
+		if !private && !profilePhoto && shared.empty() {
 			return nil, nil
 		}
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, mediaID)

@@ -234,8 +234,10 @@ pointer to no note record is dropped, each with a warning; export writes the des
 record's `NOTE` and the crop on the owner's link, as GEDCOM 7.0; where items of one record differ in title or
 description, each one's own is written on its link, so a re-import keeps them one record. An item keeps where its link sat: under an event or attribute, or under a citation of one of them or of a name, and export writes the link there again; a link under an association, or under a citation that is not imported, sits at record level, as does one whose event or citation was since deleted, or whose record death or marriage no longer holds anything. Where a record links one `OBJE` more than once (on the record, under an event, under each citation it supports), its one item keeps the place of every link and export writes a link at each; the first link, record-level links first, gives the item its title, notes and crop, and two links in one place are written back as one. A file's media type phrase (`PHRASE` under `MEDI`, as with `MEDI OTHER`) is kept and exported as GEDCOM 7.0. The items of one record share
 their `private` mark: marking one private marks them all (items imported by an earlier version
-are not grouped; if an update fails part way, sending the mark again marks the rest). Editing one's title or
-description changes it on them all too; an edit that leaves them as they were keeps each item's own. Imported
+are not grouped; if an update fails part way, sending the mark again marks the rest). Editing the title or
+description of one item changes it on every item of the record too; an edit that leaves them unchanged keeps each
+item's own, so items whose titles already differ keep them until one is edited, and a branch merge that takes the
+edit for only some items (a "main" resolution) leaves the rest with their own. Imported
 media are references only: they keep the file paths but not the files, so the gallery shows each as its title and path,
 and its content and thumbnail return 404 (`no_content` for the content). An editor attaches the file to the
 reference itself from its lightbox (**Attach file**, or `PUT /api/v1/media/{id}/content`, on the mainline): the
