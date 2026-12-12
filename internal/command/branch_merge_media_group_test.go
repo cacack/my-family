@@ -185,8 +185,8 @@ func TestMergeBranch_MediaGroupPrivateMarkWholeMerges(t *testing.T) {
 	m.assertMainMarks(t, true)
 }
 
-// A merge that changes no private mark of a grouped item — a title edit on
-// one copy — is not refused, even with the other copy out of the picture.
+// A merge that changes no private mark of a grouped item — a title edit,
+// which the branch gives every copy (#1868) — is not refused.
 func TestMergeBranch_MediaGroupTitleEditMerges(t *testing.T) {
 	m := newMediaGroupFixture(t)
 	ctx := context.Background()

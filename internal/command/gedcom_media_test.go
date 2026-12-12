@@ -390,6 +390,94 @@ func TestUpdateMedia_PrivateMarkCoversTheGroup(t *testing.T) {
 	}
 }
 
+// Editing the title or description of one item of a group changes it for
+// every owner, as the items show the same file (#1868); an edit of something
+// else leaves the copies' own title and description as they are.
+func TestUpdateMedia_TitleAndDescriptionCoverTheGroup(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	// The family's link gives its item its own title (#1584).
+	gedcomText := strings.Replace(mediaGedcom, "1 HUSB @I1@\n1 OBJE @M1@\n", "1 HUSB @I1@\n1 OBJE @M1@\n2 TITL Family copy\n", 1)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(gedcomText)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	group := groupMedia(t, ctx, readStore)
+	target := group[slices.IndexFunc(group, func(m repository.MediaReadModel) bool { return m.EntityType == "person" })]
+	if !slices.ContainsFunc(group, func(m repository.MediaReadModel) bool { return m.Title == "Family copy" }) {
+		t.Fatalf("group = %+v, want the family's item titled by its link", group)
+	}
+
+	// The form sends every field: an unchanged title and description are not
+	// given to the copies.
+	cropLeft := 5
+	if _, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{
+		ID: target.ID, Title: &target.Title, Description: command.Set(target.Description),
+		CropLeft: command.Set(cropLeft), Version: target.Version,
+	}); err != nil {
+		t.Fatalf("UpdateMedia: %v", err)
+	}
+	for _, m := range groupMedia(t, ctx, readStore) {
+		if m.EntityType == "family" && m.Title != "Family copy" {
+			t.Errorf("family's item has title %q, want its own kept by an edit of another field", m.Title)
+		}
+	}
+
+	target = groupItem(t, ctx, readStore, target.ID)
+	title, description := "City directory, 1923", "Lists the household."
+	if _, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{
+		ID: target.ID, Title: &title, Description: command.Set(description), Version: target.Version,
+	}); err != nil {
+		t.Fatalf("UpdateMedia: %v", err)
+	}
+	for _, m := range groupMedia(t, ctx, readStore) {
+		if m.Title != title || m.Description != description {
+			t.Errorf("item of %s = %q, %q; want %q, %q", m.EntityType, m.Title, m.Description, title, description)
+		}
+	}
+}
+
+// Rolling a group item back to an earlier title gives it to the whole group.
+func TestRollbackMedia_TitleCoversTheGroup(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(mediaGedcom)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	target := groupMedia(t, ctx, readStore)[0]
+	var firstVersion int64
+	for _, title := range []string{"First", "Second"} {
+		m := groupItem(t, ctx, readStore, target.ID)
+		result, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: target.ID, Title: &title, Version: m.Version})
+		if err != nil {
+			t.Fatalf("UpdateMedia: %v", err)
+		}
+		if title == "First" {
+			firstVersion = result.Version
+		}
+	}
+
+	if _, err := handler.RollbackMedia(ctx, target.ID, firstVersion); err != nil {
+		t.Fatalf("RollbackMedia: %v", err)
+	}
+	for _, m := range groupMedia(t, ctx, readStore) {
+		if m.Title != "First" {
+			t.Errorf("item of %s has title %q, want %q after the rollback", m.EntityType, m.Title, "First")
+		}
+	}
+}
+
+// groupItem returns the media item id, failing when it is gone.
+func groupItem(t *testing.T, ctx context.Context, readStore repository.ReadModelStore, id uuid.UUID) repository.MediaReadModel {
+	t.Helper()
+	m, err := readStore.GetMedia(ctx, domain.MainBranchID, id)
+	if err != nil || m == nil {
+		t.Fatalf("GetMedia(%s) = %v, %v", id, m, err)
+	}
+	return *m
+}
+
 // A failed append to one group item leaves the whole group as it was, the
 // item the mark was sent for included (ADR-014), and the mark can be sent
 // again.
