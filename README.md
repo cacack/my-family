@@ -246,7 +246,9 @@ item's title, description and type from its lightbox (**Edit details**, or `PUT 
 including an imported reference that has no file. An editor tags the people in a photo from its lightbox
 (**Tag people**): draw a box around a face, or add one and move it with the keyboard, then link it to a person or
 leave it as an unknown face; boxes can be moved, resized, relinked or removed (`/api/v1/media/{id}/tags`,
-[ADR-015](docs/adr/015-photo-person-tags.md)).
+[ADR-015](docs/adr/015-photo-person-tags.md)). Anyone who may see a photo sees its boxes named, each linking to
+the person's page (**Hide names** turns them off), and a person's gallery also lists the photos they are tagged
+in, marked **Tagged** and cropped to their face.
 Export writes an `OBJE` record per
 item (one record, linked from each owner, for the items of one record that are still alike), naming
 an uploaded item's file by its filename; the file content is not included.

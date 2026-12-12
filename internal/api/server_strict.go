@@ -3097,7 +3097,7 @@ func (ss *StrictServer) ListPersonMedia(ctx context.Context, request ListPersonM
 		}}, nil
 	}
 
-	list, err := ss.listOwnerMedia(ctx, branch, "person", request.Id, request.Params.Limit, request.Params.Offset)
+	list, err := ss.listPersonMedia(ctx, branch, request.Id, request.Params.Limit, request.Params.Offset)
 	if err != nil {
 		return nil, err
 	}

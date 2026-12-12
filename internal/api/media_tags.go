@@ -1,8 +1,11 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"math"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -209,4 +212,73 @@ func (ss *StrictServer) convertMediaTags(ctx context.Context, branchID domain.Br
 		items = append(items, item)
 	}
 	return items, nil
+}
+
+// listPersonMedia lists the items a person owns and the photos they are
+// tagged in (#1846), newest first, each once, as ListMediaForEntity orders
+// one owner's items. An item the person is tagged in carries their first box
+// in it. The privacy store already drops what the caller may not see: a
+// protected person's tags and the photos it hides.
+func (ss *StrictServer) listPersonMedia(ctx context.Context, branch *domain.Branch, personID uuid.UUID, limitParam, offsetParam *int) (MediaList, error) {
+	branchID := branchScopeID(branch)
+	tags, err := ss.server.readStore.ListMediaTagsForPerson(ctx, branchID, personID)
+	if err != nil {
+		return MediaList{}, err
+	}
+	if len(tags) == 0 {
+		return ss.listOwnerMedia(ctx, branch, "person", personID, limitParam, offsetParam)
+	}
+	converted, err := ss.convertMediaTags(ctx, branchID, tags)
+	if err != nil {
+		return MediaList{}, err
+	}
+	boxes := make(map[uuid.UUID]MediaTag, len(converted))
+	var taggedOnly []repository.MediaReadModel
+	for _, tag := range converted {
+		if _, seen := boxes[tag.MediaId]; seen {
+			continue
+		}
+		boxes[tag.MediaId] = tag
+		photo, err := ss.server.readStore.GetMedia(ctx, branchID, tag.MediaId)
+		if err != nil {
+			return MediaList{}, err
+		}
+		if photo != nil && (photo.EntityType != "person" || photo.EntityID != personID) {
+			taggedOnly = append(taggedOnly, *photo)
+		}
+	}
+
+	limit, offset := 20, 0
+	if limitParam != nil {
+		limit = *limitParam
+	}
+	if offsetParam != nil {
+		offset = *offsetParam
+	}
+	// No request validator enforces the spec's bounds, and these values are
+	// slice indexes here, so hold them to it (limit 1-100, offset from 0).
+	limit = min(max(limit, 1), 100)
+	offset = min(max(offset, 0), math.MaxInt-limit)
+	// The page of the merged list needs at most the owned items up to its end.
+	owned, ownedTotal, err := ss.server.readStore.ListMediaForEntity(ctx, "person", personID, repository.ListOptions{
+		Limit:    offset + limit,
+		BranchID: branchID,
+	})
+	if err != nil {
+		return MediaList{}, err
+	}
+	merged := slices.Concat(owned, taggedOnly)
+	slices.SortStableFunc(merged, func(a, b repository.MediaReadModel) int {
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID.String(), a.ID.String()))
+	})
+	page := merged[min(offset, len(merged)):min(offset+limit, len(merged))]
+
+	items := make([]Media, len(page))
+	for i, m := range page {
+		items[i] = convertMediaReadModelToGenerated(m)
+		if box, ok := boxes[m.ID]; ok {
+			items[i].Tag = &box
+		}
+	}
+	return MediaList{Items: items, Total: ownedTotal + len(taggedOnly)}, nil
 }

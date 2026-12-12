@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/svelte';
 import MediaGallery from './MediaGallery.svelte';
 import * as apiModule from '#lib/api/client.js';
-import type { Media } from '#lib/api/client.js';
+import type { Media, MediaTag } from '#lib/api/client.js';
 import { auth } from '#lib/stores/access.svelte.js';
 import { DISCARD_EDITS_PROMPT } from '#lib/utils/saveConflict.svelte.js';
 
@@ -23,6 +23,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			updateMedia: vi.fn(),
 			attachMediaContent: vi.fn(),
 			getMedia: vi.fn(),
+			listMediaTags: vi.fn(async () => []),
 			getMediaThumbnailUrl: (id: string) => `/api/v1/media/${id}/thumbnail`,
 			getMediaContentUrl: (id: string) => `/api/v1/media/${id}/content`
 		}
@@ -741,6 +742,72 @@ describe('MediaGallery', () => {
 			expect((await screen.findByText(/No media yet/)).textContent).toBe('No media yet.');
 			expect(screen.queryByRole('heading', { name: 'Upload Media' })).toBeNull();
 			expect(document.querySelector('input[type="file"]')).toBeNull();
+		});
+	});
+
+	describe('photos the person is tagged in (#1846)', () => {
+		/** Ann's box on a 1000 by 800 photo that Bob owns. */
+		const box: MediaTag = {
+			id: 't-1',
+			media_id: 'm-group',
+			person_id: 'p-1',
+			person_name: 'Ann Smith',
+			left: 400,
+			top: 300,
+			width: 100,
+			height: 50,
+			version: 1,
+			created_at: '2026-01-01T00:00:00Z',
+			updated_at: '2026-01-01T00:00:00Z'
+		};
+		const group = media({ id: 'm-group', entity_id: 'p-bob', title: 'Reunion', tag: box });
+
+		beforeEach(() => {
+			auth.phase = 'open';
+		});
+
+		it('lists them beside her own photos, each once, marked Tagged and not deletable here', async () => {
+			list([media({}), group]);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			const cards = await screen.findAllByRole('listitem');
+			expect(cards).toHaveLength(2);
+			const [own, tagged] = cards;
+			expect(within(own).getByRole('button', { name: 'View Portrait' })).toBeDefined();
+			expect(within(own).queryByText('Tagged')).toBeNull();
+			expect(within(own).getByRole('button', { name: 'Delete Portrait' })).toBeDefined();
+			expect(within(tagged).getByRole('button', { name: 'View Reunion' })).toBeDefined();
+			expect(within(tagged).getByText('Tagged')).toBeDefined();
+			expect(within(tagged).queryByRole('button', { name: 'Delete Reunion' })).toBeNull();
+		});
+
+		it('crops a tagged photo to her box, measured on the original image', async () => {
+			list([group]);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			const card = await screen.findByRole('button', { name: 'View Reunion' });
+			const img = card.querySelector('img') as HTMLImageElement;
+			expect(img.getAttribute('src')).toBe('/api/v1/media/m-group/content');
+			Object.defineProperty(img, 'naturalWidth', { value: 1000 });
+			Object.defineProperty(img, 'naturalHeight', { value: 800 });
+			await fireEvent.load(img);
+
+			// The box's longer side with a fifth each way is a 140 pixel square
+			// centered on the box: the frame shows 380..520 by 255..395.
+			await waitFor(() => expect(parseFloat(img.style.width)).toBeCloseTo((1000 / 140) * 100, 2));
+			expect(parseFloat(img.style.left)).toBeCloseTo((-380 / 140) * 100);
+			expect(parseFloat(img.style.top)).toBeCloseTo((-255 / 140) * 100);
+		});
+
+		it('shows her own photo she is tagged in once, cropped and still hers', async () => {
+			list([media({ tag: { ...box, media_id: 'm-1' } })]);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			const card = await screen.findByRole('button', { name: 'View Portrait' });
+			expect(card.querySelector('img')?.getAttribute('src')).toBe('/api/v1/media/m-1/content');
+			expect(screen.getAllByRole('listitem')).toHaveLength(1);
+			expect(screen.queryByText('Tagged')).toBeNull();
+			expect(screen.getByRole('button', { name: 'Delete Portrait' })).toBeDefined();
 		});
 	});
 });

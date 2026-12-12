@@ -5421,8 +5421,11 @@ type Media struct {
 	MorePlaces *[]MediaPlace `json:"more_places,omitempty"`
 
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
-	Private *bool  `json:"private,omitempty"`
-	Title   string `json:"title"`
+	Private *bool `json:"private,omitempty"`
+
+	// Tag Set only in a person's media list (listPersonMedia), when that person is tagged in this photo: their box in it, the first when they have several (ADR-015).
+	Tag   *MediaTag `json:"tag,omitempty"`
+	Title string    `json:"title"`
 
 	// Translations Translated titles (GEDCOM 7.0 support)
 	Translations *[]string  `json:"translations,omitempty"`
@@ -10926,7 +10929,7 @@ type ServerInterface interface {
 	// CreatePersonLifeEvent Add a life event to a person
 	// (POST /persons/{id}/life-events)
 	CreatePersonLifeEvent(ctx echo.Context, id PersonId, params CreatePersonLifeEventParams) error
-	// ListPersonMedia List media attached to a person
+	// ListPersonMedia List media attached to a person or showing them
 	// (GET /persons/{id}/media)
 	ListPersonMedia(ctx echo.Context, id PersonId, params ListPersonMediaParams) error
 	// UploadPersonMedia Upload media to a person
@@ -33061,7 +33064,7 @@ type StrictServerInterface interface {
 	// CreatePersonLifeEvent Add a life event to a person
 	// (POST /persons/{id}/life-events)
 	CreatePersonLifeEvent(ctx context.Context, request CreatePersonLifeEventRequestObject) (CreatePersonLifeEventResponseObject, error)
-	// ListPersonMedia List media attached to a person
+	// ListPersonMedia List media attached to a person or showing them
 	// (GET /persons/{id}/media)
 	ListPersonMedia(ctx context.Context, request ListPersonMediaRequestObject) (ListPersonMediaResponseObject, error)
 	// UploadPersonMedia Upload media to a person

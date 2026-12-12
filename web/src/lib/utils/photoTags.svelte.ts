@@ -62,6 +62,65 @@ export function clampBox(box: TagBox, image: ImageSize): TagBox {
 	};
 }
 
+/** Where an image sits in its container, in screen pixels. */
+export interface ImageFrame {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+}
+
+/**
+ * Follow where `img` sits in its container, and its original size once it has
+ * loaded, calling `measure` now and on each change. Returns the cleanup.
+ */
+export function trackImage(img: HTMLImageElement, measure: (frame: ImageFrame, image: ImageSize | null) => void): () => void {
+	const update = () =>
+		measure(
+			{ left: img.offsetLeft, top: img.offsetTop, width: img.offsetWidth, height: img.offsetHeight },
+			img.naturalWidth > 0 && img.naturalHeight > 0 ? { width: img.naturalWidth, height: img.naturalHeight } : null
+		);
+	update();
+	img.addEventListener('load', update);
+	window.addEventListener('resize', update);
+	const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+	observer?.observe(img);
+	return () => {
+		img.removeEventListener('load', update);
+		window.removeEventListener('resize', update);
+		observer?.disconnect();
+	};
+}
+
+/** A box's place and size as percentages of the image, for a layer laid over it. */
+export function boxPercent(box: TagBox, image: ImageSize): TagBox {
+	return {
+		left: (box.left / image.width) * 100,
+		top: (box.top / image.height) * 100,
+		width: (box.width / image.width) * 100,
+		height: (box.height / image.height) * 100
+	};
+}
+
+/** How much room a face crop leaves around the box, as a share of its longer side. */
+const FACE_MARGIN = 0.2;
+
+/**
+ * Where to put the whole image in a square frame so the frame shows the box
+ * (#1846): the image's width and its left and top offsets, as percentages of
+ * the frame's side. The square is the box's longer side plus a margin each
+ * way, centered on the box and kept inside the image where it fits.
+ */
+export function faceCrop(box: TagBox, image: ImageSize): { width: number; left: number; top: number } {
+	const side = Math.max(box.width, box.height) * (1 + 2 * FACE_MARGIN);
+	if (side <= 0) return { width: 100, left: 0, top: 0 }; // A degenerate box: show the whole photo.
+	const start = (center: number, length: number) =>
+		side >= length ? (length - side) / 2 : Math.min(Math.max(center - side / 2, 0), length - side);
+	const x = start(box.left + box.width / 2, image.width);
+	const y = start(box.top + box.height / 2, image.height);
+	return { width: (image.width / side) * 100, left: (-x / side) * 100, top: (-y / side) * 100 };
+}
+
 /**
  * Drawing, moving and relinking the boxes on one photo (#1845). Boxes are
  * kept in pixels of the original image, so the size the photo is shown at

@@ -316,7 +316,6 @@ describe('tagging people in a photo', () => {
 		expect(within(dialog).queryByRole('button', { name: 'Tag people' })).toBeNull();
 		expect(within(dialog).queryByRole('button', { name: 'Add box' })).toBeNull();
 		expect(dialog.querySelector('svg.tag-layer')).toBeNull();
-		expect(api.listMediaTags).not.toHaveBeenCalled();
 	});
 
 	it('offers no tagging on a document', async () => {

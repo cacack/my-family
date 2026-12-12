@@ -1330,9 +1330,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List media attached to a person
-         * @description Returns the person's media metadata, newest first. With `?branch=` the
-         *     person and the list are read from that branch's isolated view.
+         * List media attached to a person or showing them
+         * @description Returns the person's media metadata, newest first: the items the
+         *     person owns and the photos they are tagged in (ADR-015), each once.
+         *     An item the person is tagged in carries their box as `tag`. With
+         *     `?branch=` the person and the list are read from that branch's
+         *     isolated view.
          */
         get: operations["listPersonMedia"];
         put?: never;
@@ -5859,6 +5862,8 @@ export interface components {
             translations?: string[];
             /** @description Where else on its owner a GEDCOM import found the item's link, in file order, when the owner linked it more than once. Export writes a link at each. Set only by import. */
             readonly more_places?: components["schemas"]["MediaPlace"][];
+            /** @description Set only in a person's media list (listPersonMedia), when that person is tagged in this photo: their box in it, the first when they have several (ADR-015). */
+            readonly tag?: components["schemas"]["MediaTag"];
         };
         /** @description A place on its owner where a GEDCOM media link sat: under an event or attribute (fact_type and fact_id), under a citation (citation_id), or, with none set, on the owner's record. */
         MediaPlace: {
