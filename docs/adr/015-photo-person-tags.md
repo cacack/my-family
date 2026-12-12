@@ -99,7 +99,7 @@ group, with the box as the copy's crop.
 
 ### Sub-decision 2 — The box's units
 
-#### Option 2A: Pixels of the original image, integers (chosen)
+#### Option 2A: Pixels of the original image as displayed, integers (chosen)
 
 **Pros:**
 - The same units as GEDCOM `CROP` and as the existing media crop: import and export copy numbers.
@@ -107,6 +107,11 @@ group, with the box as the copy's crop.
 
 **Cons:**
 - Replacing the file with a different-sized image leaves boxes in the old image's pixels.
+
+**The frame (#2024):** displayed pixels, after EXIF Orientation, rather than stored pixels. The
+browser measures and draws only displayed pixels, GEDCOM 7 says only "pixels of the image" while
+people see and tag the photo upright, and the server agrees by reading one header tag. Stored
+pixels would need every browser view to undo the turn it applies.
 
 #### Option 2B: Fractions of width and height
 
@@ -128,7 +133,7 @@ We chose **Option 1A** (a tag record with its own stream) with **Option 2A** (pi
 | `id` | The tag's ID and stream |
 | `media_id` | The photo. Required; the item must be an image (below) |
 | `person_id` | The person in the box. Optional: none is an unknown face |
-| `left`, `top` | Top-left corner of the box, pixels of the original image, at least 0 |
+| `left`, `top` | Top-left corner of the box, pixels of the original image as displayed (below), at least 0 |
 | `width`, `height` | Size of the box in pixels, greater than 0; none means to the image's right or bottom edge, as GEDCOM `CROP` and the media crop already allow |
 | `version` | Optimistic concurrency, per tag |
 
@@ -138,8 +143,16 @@ any case), or, with no type, its file path ends in one of those extensions. One 
 this test, and both the tag command and the GEDCOM import use it, so a tag imported onto a 5.5.1
 photo stays editable.
 
+**The pixel frame** (#2024) is the image as displayed: its stored pixels turned and mirrored by a
+JPEG's EXIF Orientation, the frame a browser draws and reports in `naturalWidth` and
+`naturalHeight`. For a phone portrait stored as a landscape JPEG with Orientation 6, the width is
+the stored height. Tag boxes and media crops are in this frame everywhere: the browser's boxes,
+face crops and crop editor, `media.ImageSize` and `MediaTag.FitsImage`, thumbnails (turned
+upright), and GEDCOM `CROP`, whose numbers are copied as they are. Stored originals are never
+rewritten. An image with no Orientation, or one that is not a JPEG, displays as stored.
+
 The command checks that the photo and the person exist (a 4xx otherwise) and, when the app holds
-the file's bytes, that the box lies inside the image (read with `image.DecodeConfig`, a 4xx
+the file's bytes, that the box lies inside the image (`media.ImageSize`, in the frame above, a 4xx
 otherwise): `left` and `top` are less than the image's width and height, and `left + width` and
 `top + height` are at most those sizes when `width` or `height` is set. Either of `width` and
 `height` may be set without the other. For a path-only item it checks only the rules in the
