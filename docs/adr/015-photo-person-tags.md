@@ -254,8 +254,9 @@ and tag links after the person's record-level links, and an import reads record-
 those under events and citations, so the first link in file order decides it. An owner's tag on
 their own item whose first place is under an event or citation is therefore linked there, after
 that place's link, so the first link carries no tag box; when that event or citation is not
-written, both links go to the record, the place's first, and the tag is kept (#2030). So an owner
-tagged in their own uncropped photo first placed under an event round-trips, as do a cropped photo
+written, both links go to the record, the place's first unless the record already links the item
+(the shape below), and the tag is kept (#2030). So an owner tagged in their own uncropped photo
+first placed under an event or citation round-trips, as do a cropped photo
 first placed at record level and also under an event (#2025) and a photo with a record-level place
 whose owner is tagged in it. One shape still does not: an item first placed under an event or
 citation that its record also links at record level (another place) comes back with the

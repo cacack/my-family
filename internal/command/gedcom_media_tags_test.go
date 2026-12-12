@@ -363,6 +363,55 @@ func TestImportGedcom_OwnerTaggedInPhotoUnderEventRoundTrip(t *testing.T) {
 	}
 }
 
+// An owner tagged in their own uncropped photo first placed under a citation
+// keeps the tag the same way: the export links the tag after the citation's
+// link (#2030).
+func TestImportGedcom_OwnerTaggedInPhotoUnderCitationRoundTrip(t *testing.T) {
+	const ged = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @M1@ OBJE
+1 FILE photos/reunion.jpg
+2 FORM image/jpeg
+0 @S1@ SOUR
+1 TITL Family Register
+0 @I1@ INDI
+1 NAME John /Doe/
+1 BIRT
+2 DATE 1900
+2 SOUR @S1@
+3 PAGE p. 1
+3 OBJE @M1@
+0 TRLR
+`
+	ctx := context.Background()
+	readStore := importGedcom(t, ged)
+	media, err := readStore.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(media) != 1 || media[0].CitationID == nil {
+		t.Fatalf("media = %+v, %v; want one item under the citation", media, err)
+	}
+	photo := media[0]
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	if _, err := handler.CreateMediaTag(ctx, command.CreateMediaTagInput{MediaID: photo.ID, PersonID: &photo.EntityID, Left: 20, Top: 10, Width: new(80), Height: new(100)}); err != nil {
+		t.Fatalf("CreateMediaTag: %v", err)
+	}
+
+	first := exportGedcom(t, readStore)
+	again := importGedcom(t, first)
+	media, err = again.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(media) != 1 {
+		t.Fatalf("re-imported media = %+v, %v; want one item", media, err)
+	}
+	wantCrop(t, "re-imported photo", media[0], [4]*int{})
+	if media[0].CitationID == nil || media[0].FactID != nil || len(media[0].MorePlaces) != 0 {
+		t.Errorf("re-imported places = citation %v fact %v + %+v, want the citation only", media[0].CitationID, media[0].FactID, media[0].MorePlaces)
+	}
+	wantOwnerTag(t, again, media[0])
+	if second := exportGedcom(t, again); mediaLines(second) != mediaLines(first) {
+		t.Errorf("second export's media =\n%s\nwant the first's\n%s", mediaLines(second), mediaLines(first))
+	}
+}
+
 // An owner tagged in their own photo first placed under an event that is not
 // exported, as it was deleted, still keeps the tag: the event's links go to
 // the record, the place's link first (#2030).
