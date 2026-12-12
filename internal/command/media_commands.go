@@ -111,9 +111,9 @@ func (h *Handler) UploadMedia(ctx context.Context, input UploadMediaInput) (*Upl
 // inspectMediaContent checks uploaded file bytes and returns their detected
 // MIME type and, for an image, a thumbnail (nil when none could be made).
 func inspectMediaContent(data []byte) (mimeType string, thumbnail []byte, err error) {
-	// A stored size of 0 marks a reference-only (GEDCOM-imported) item with no
-	// content (#1477); the API derives has_content from it (mediaHasContent in
-	// internal/api), so an upload must never be empty.
+	// A reference-only (GEDCOM-imported) item stores no bytes (#1477), and the
+	// API's has_content reports whether bytes are stored, so an upload must
+	// never be empty.
 	if len(data) == 0 {
 		return "", nil, fmt.Errorf("%w: file data is required", ErrInvalidInput)
 	}
