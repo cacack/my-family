@@ -1879,6 +1879,21 @@ func (s *ReadModelStore) ListMediaInGroup(ctx context.Context, branchID domain.B
 	return results, nil
 }
 
+// ListProfilePhotos returns the profile photo branchID sees of each of
+// personIDs (#1871).
+func (s *ReadModelStore) ListProfilePhotos(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) ([]repository.MediaReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var results []repository.MediaReadModel
+	for _, r := range s.visibleMedia(branchID) {
+		if r.m.ProfilePhoto && r.m.EntityType == "person" && slices.Contains(personIDs, r.m.EntityID) {
+			results = append(results, *s.mediaMetadata(r))
+		}
+	}
+	return repository.OneProfilePhotoEach(results), nil
+}
+
 // ListAllMedia returns every media item branchID sees, newest first (#1480).
 func (s *ReadModelStore) ListAllMedia(ctx context.Context, branchID domain.BranchID) ([]repository.MediaReadModel, error) {
 	s.mu.RLock()

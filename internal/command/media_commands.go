@@ -127,7 +127,7 @@ type AttachMediaContentInput struct {
 // AttachMediaContent stores an uploaded file in an existing item that has
 // none, such as a GEDCOM-imported reference (#1504). Only the content fields
 // change: the item keeps its title, owner, GEDCOM link, file references and
-// private mark. It is mainline-only, like GEDCOM import: MediaContentAttached
+// private mark, and its profile photo mark unless the file is not an image. It is mainline-only, like GEDCOM import: MediaContentAttached
 // is not branch-aware, so a branch handler refuses it.
 func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaContentInput) (*UpdateMediaResult, error) {
 	current, err := h.readStore.GetMedia(ctx, h.branchID, input.ID)
@@ -146,8 +146,13 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 		return nil, err
 	}
 
-	event := domain.NewMediaContentAttached(input.ID, mimeType, input.Filename, input.FileData, thumbnail)
-	version, err := h.execute(ctx, input.ID.String(), "Media", []domain.Event{event}, current.Version)
+	events := []domain.Event{domain.NewMediaContentAttached(input.ID, mimeType, input.Filename, input.FileData, thumbnail)}
+	// Only an image can be a profile photo, so a file that is not one clears
+	// the mark (#1871).
+	if current.ProfilePhoto && !domain.MediaIsImage(mimeType, input.Filename, nil) {
+		events = append(events, domain.NewMediaUpdated(input.ID, map[string]any{"profile_photo": false}))
+	}
+	version, err := h.execute(ctx, input.ID.String(), "Media", events, current.Version)
 	if err != nil {
 		return nil, fmt.Errorf("executing attach media content command: %w", err)
 	}
@@ -165,7 +170,10 @@ type UpdateMediaInput struct {
 	CropWidth   Patch[int]
 	CropHeight  Patch[int]
 	Private     *bool // marks or unmarks the media private
-	Version     int64 // Required for optimistic locking
+	// ProfilePhoto makes the item its owner's profile photo, or clears it
+	// (#1871). Making it one clears the owner's other.
+	ProfilePhoto *bool
+	Version      int64 // Required for optimistic locking
 }
 
 // UpdateMediaResult contains the result of updating media.
@@ -199,6 +207,9 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 		Title:      current.Title,
 		MediaType:  current.MediaType,
 		FileSize:   current.FileSize,
+		MimeType:   current.MimeType,
+		Filename:   current.Filename,
+		Files:      current.Files,
 	}
 
 	if input.Title != nil && *input.Title != current.Title {
@@ -214,6 +225,10 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 	}
 	addCropChanges(changes, input, current)
 	recordPrivate(changes, input.Private, current.Restriction)
+	if input.ProfilePhoto != nil && *input.ProfilePhoto != current.ProfilePhoto {
+		changes["profile_photo"] = *input.ProfilePhoto
+		testMedia.ProfilePhoto = *input.ProfilePhoto
+	}
 
 	var writes []streamWrite
 	itemWrite := -1 // index of the item's own write in writes, if it has one
@@ -238,6 +253,16 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 			return nil, err
 		}
 		writes = append(writes, groupWrites...)
+	}
+
+	// Clear the owner's other profile photo even when this item already is
+	// one, so that resending the mark repairs an owner left with two.
+	if input.ProfilePhoto != nil && *input.ProfilePhoto {
+		otherWrites, err := h.clearProfilePhotoWrites(ctx, current.EntityID, input.ID)
+		if err != nil {
+			return nil, err
+		}
+		writes = append(writes, otherWrites...)
 	}
 
 	if len(writes) == 0 {
@@ -281,6 +306,30 @@ func (h *Handler) mediaGroupPrivateWrites(ctx context.Context, groupID uuid.UUID
 	return writes, nil
 }
 
+// clearProfilePhotoWrites returns the writes that clear the profile photo
+// mark of every item of person but except (#1871), in the same transaction as
+// the write that marks except.
+func (h *Handler) clearProfilePhotoWrites(ctx context.Context, person, except uuid.UUID) ([]streamWrite, error) {
+	items, err := repository.ListAllOn(ctx, h.branchID, 500, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+		return h.readStore.ListMediaForEntity(ctx, "person", person, opts)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing media of person %s: %w", person, err)
+	}
+	var writes []streamWrite
+	for _, item := range items {
+		if item.ID == except || !item.ProfilePhoto {
+			continue
+		}
+		writes = append(writes, streamWrite{
+			streamID: item.ID, streamType: "Media",
+			events:          []domain.Event{domain.NewMediaUpdated(item.ID, map[string]any{"profile_photo": false})},
+			expectedVersion: item.Version,
+		})
+	}
+	return writes, nil
+}
+
 // addCropChanges records each crop field in input that differs from current.
 func addCropChanges(changes map[string]any, input UpdateMediaInput, current *repository.MediaReadModel) {
 	recordOptionalChange(changes, "crop_left", input.CropLeft, current.CropLeft)
@@ -318,7 +367,8 @@ func (h *Handler) DeleteMedia(ctx context.Context, id uuid.UUID, version int64, 
 
 // RollbackMedia rolls back media to a specific version.
 // A rollback that changes the private mark of a group item gives the mark to
-// the whole group, as UpdateMedia does (#1478), in the same transaction.
+// the whole group, as UpdateMedia does (#1478), and one that restores the
+// profile photo mark clears the owner's other (#1871), in the same transaction.
 func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
 	isDeleted := func(id uuid.UUID) (bool, error) {
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, id)
@@ -328,18 +378,34 @@ func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVe
 		return m == nil, nil
 	}
 	groupWrites := func(changes map[string]any) ([]streamWrite, error) {
-		if _, ok := changes["restriction"]; !ok {
+		_, private := changes["restriction"]
+		profilePhoto, _ := changes["profile_photo"].(bool)
+		if !private && !profilePhoto {
 			return nil, nil
 		}
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, mediaID)
 		if err != nil {
 			return nil, fmt.Errorf("getting media: %w", err)
 		}
-		if m == nil || m.GroupID == nil {
+		if m == nil {
 			return nil, nil
 		}
-		restriction, _ := changes["restriction"].(string)
-		return h.mediaGroupPrivateWrites(ctx, *m.GroupID, domain.Restriction(restriction).IsPrivate(), mediaID)
+		var writes []streamWrite
+		if private && m.GroupID != nil {
+			restriction, _ := changes["restriction"].(string)
+			if writes, err = h.mediaGroupPrivateWrites(ctx, *m.GroupID, domain.Restriction(restriction).IsPrivate(), mediaID); err != nil {
+				return nil, err
+			}
+		}
+		// Restoring the profile photo mark clears the owner's other (#1871).
+		if profilePhoto && m.EntityType == "person" {
+			others, err := h.clearProfilePhotoWrites(ctx, m.EntityID, mediaID)
+			if err != nil {
+				return nil, err
+			}
+			writes = append(writes, others...)
+		}
+		return writes, nil
 	}
 	return h.rollbackEntity(ctx, "Media", mediaID, targetVersion, isDeleted, groupWrites)
 }

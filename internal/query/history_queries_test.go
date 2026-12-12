@@ -354,6 +354,9 @@ func (m *mockReadModelStore) ListMediaForEntity(ctx context.Context, entityType 
 func (m *mockReadModelStore) ListMediaInGroup(ctx context.Context, branchID domain.BranchID, groupID uuid.UUID) ([]repository.MediaReadModel, error) {
 	return nil, nil
 }
+func (m *mockReadModelStore) ListProfilePhotos(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) ([]repository.MediaReadModel, error) {
+	return nil, nil
+}
 func (m *mockReadModelStore) ListAllMedia(ctx context.Context, branchID domain.BranchID) ([]repository.MediaReadModel, error) {
 	return nil, nil
 }

@@ -1399,6 +1399,7 @@ func (p *Projector) projectMediaCreated(ctx context.Context, e domain.MediaCreat
 		FactID:        e.FactID,
 		CitationID:    e.CitationID,
 		MorePlaces:    e.MorePlaces,
+		ProfilePhoto:  e.ProfilePhoto,
 		Version:       version,
 		CreatedAt:     e.OccurredAt(),
 		UpdatedAt:     e.OccurredAt(),
@@ -1474,6 +1475,10 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 			if v, ok := ChangeText(value); ok {
 				media.Restriction = domain.Restriction(v)
 			}
+		case "profile_photo":
+			// A rollback to before the mark was set clears it with nil.
+			v, _ := value.(bool)
+			media.ProfilePhoto = v
 		default:
 			slog.Warn("projection: ignoring unknown change key", "event", "MediaUpdated", "key", key)
 		}
@@ -2579,13 +2584,20 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		}
 	}
 
-	// 7. Transfer media from merged person to survivor
+	// 7. Transfer media from merged person to survivor. The survivor keeps
+	// their own profile photo; the merged person's becomes theirs only when
+	// they have none (#1871).
 	mediaList, _, err := p.readStore.ListMediaForEntity(ctx, "person", e.MergedID, ListOptions{Limit: 10000, BranchID: branchID})
 	if err != nil {
 		return fmt.Errorf("fetch media for merged person %s: %w", e.MergedID, err)
 	}
+	survivorPhoto, err := p.readStore.ListProfilePhotos(ctx, branchID, []uuid.UUID{e.SurvivorID})
+	if err != nil {
+		return fmt.Errorf("fetch profile photo of survivor %s: %w", e.SurvivorID, err)
+	}
 	for _, media := range mediaList {
 		media.EntityID = e.SurvivorID
+		media.ProfilePhoto = media.ProfilePhoto && len(survivorPhoto) == 0
 		media.FactID = mergedOwnFact(media.FactID, e)
 		var more []domain.MediaPlace // a new slice: the store may share the old one
 		for _, place := range media.MorePlaces {
