@@ -152,9 +152,10 @@ face crops and crop editor, `media.ImageSize` and `MediaTag.FitsImage`, and GEDC
 numbers are copied as they are. Stored originals are never rewritten. Only a JPEG's Orientation is
 read: an image with none, or one that is not a JPEG, is measured as stored.
 
-Existing data needs no migration for boxes and crops: the browser always drew and saved them in
-displayed pixels, and before #2024 the server checked them against stored pixels, so any box it
-accepted was already in this frame and the new check only accepts more. Thumbnails are made once,
+Boxes and crops made in the browser need no migration: the browser always drew and saved them in
+displayed pixels, so they are already in this frame. A box sent straight to the API before #2024
+was checked against stored pixels instead, so on a rotated JPEG it may not fit the displayed frame,
+and the next update of that tag is refused until the box is corrected. Thumbnails are made once,
 at upload or attach, and kept in the event, so only thumbnails made from #2024 on are turned
 upright; a rotated photo uploaded earlier keeps its sideways thumbnail until it is regenerated,
 which needs a new event.
@@ -243,7 +244,7 @@ which link owns a photo. A record that is not an image (§1) makes items as toda
 | Several, every link a person link with `CROP` | All become tags; the first also makes the item, no crop (step 3) |
 | A family or source link with `CROP` | Not a tag: it makes an item with that crop, as today |
 | One person, several links with `CROP`, other records linking too | One tag per link |
-| One person record only, the first link with or without `CROP` | One item from the first link, its `CROP` as the item's crop, every link a place; each later link with `CROP` a tag (#2025) |
+| One person record only, the first link with or without `CROP` | One item from the first link, its `CROP` as the item's crop, every non-tag link a place; each later link with `CROP` a tag (#2025) |
 
 A 5.5.1 file has no `CROP`, so it imports as today.
 
