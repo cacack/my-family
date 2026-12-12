@@ -2683,10 +2683,10 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		}
 	}
 
-	// 12b. Move the merged person's photo tags to the survivor (ADR-015 §2).
-	// The event lists them (TransferredTagIDs) as it lists the media; like the
-	// media, they are moved as the read model has them, which a replay
-	// rebuilds in the same order.
+	// 12b. Move the merged person's photo tags to the survivor (ADR-015 §2),
+	// before step 13 deletes them. Like the media, they are moved as the read
+	// model has them, which a replay rebuilds in the same order; a branch
+	// merge replay so also moves a tag main added after the fork.
 	if err := p.relinkPersonTags(ctx, branchID, e.MergedID, &e.SurvivorID); err != nil {
 		return err
 	}

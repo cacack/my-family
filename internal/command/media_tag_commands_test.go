@@ -191,8 +191,7 @@ func TestDeleteMediaTag(t *testing.T) {
 	}
 }
 
-// Merging people moves the merged person's tags to the survivor, and the
-// event lists them (ADR-015 §2).
+// Merging people moves the merged person's tags to the survivor (ADR-015 §2).
 func TestMergePersons_MovesTags(t *testing.T) {
 	tf := newTagFixture(t)
 	ctx := context.Background()
@@ -211,18 +210,6 @@ func TestMergePersons_MovesTags(t *testing.T) {
 	tags, err := tf.f.readStore.ListMediaTagsForPerson(ctx, domain.MainBranchID, tf.ada)
 	if err != nil || len(tags) != 2 || tags[0].ID != survivorTag.ID || tags[1].ID != mergedTag.ID {
 		t.Errorf("survivor's tags = %+v, %v; want both boxes", tags, err)
-	}
-	events, err := tf.f.eventStore.ReadStream(ctx, tf.ada)
-	if err != nil {
-		t.Fatalf("ReadStream: %v", err)
-	}
-	decoded, err := events[len(events)-1].DecodeEvent()
-	if err != nil {
-		t.Fatalf("DecodeEvent: %v", err)
-	}
-	merged, ok := decoded.(domain.PersonMerged)
-	if !ok || len(merged.TransferredTagIDs) != 1 || merged.TransferredTagIDs[0] != mergedTag.ID {
-		t.Errorf("PersonMerged = %+v, want it to list the merged person's tag", decoded)
 	}
 }
 

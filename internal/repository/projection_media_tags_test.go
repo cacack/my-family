@@ -57,9 +57,7 @@ func TestProjector_MediaTagsReplay(t *testing.T) {
 			record(onBea.TagID, domain.NewMediaTagDeleted(onBea.TagID, ""))
 			// Merging Cal into Ada moves Cal's tags; then deleting Ada leaves
 			// them unknown faces and takes her photo of Cal.
-			merge := domain.NewPersonMerged(ada.ID, cal.ID, map[string]any{}, map[string]any{}, nil, nil, nil, nil, []uuid.UUID{calsPhoto.ID})
-			merge.TransferredTagIDs = []uuid.UUID{onCal.TagID, face.TagID}
-			record(ada.ID, merge)
+			record(ada.ID, domain.NewPersonMerged(ada.ID, cal.ID, map[string]any{}, map[string]any{}, nil, nil, nil, nil, []uuid.UUID{calsPhoto.ID}))
 
 			replay := func(t *testing.T) repository.ReadModelStore {
 				t.Helper()
