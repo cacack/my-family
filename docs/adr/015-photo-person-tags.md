@@ -126,15 +126,24 @@ We chose **Option 1A** (a tag record with its own stream) with **Option 2A** (pi
 | Field | Meaning |
 | --- | --- |
 | `id` | The tag's ID and stream |
-| `media_id` | The photo. Required; the item's MIME type must be `image/*` |
+| `media_id` | The photo. Required; the item must be an image (below) |
 | `person_id` | The person in the box. Optional: none is an unknown face |
 | `left`, `top` | Top-left corner of the box, pixels of the original image, at least 0 |
 | `width`, `height` | Size of the box in pixels, greater than 0; none means to the image's right or bottom edge, as GEDCOM `CROP` and the media crop already allow |
 | `version` | Optimistic concurrency, per tag |
 
-The command checks that the person exists (a 4xx otherwise) and, when the app holds the file's
-bytes, that the box lies inside the image (read with `image.DecodeConfig`, a 4xx otherwise). For a
-path-only item it checks only the rules in the table. One person may have more than one tag in a
+**An item is an image** when its MIME type is `image/*`, or its type is a bare image format as a
+GEDCOM import stores `FORM` verbatim (`jpg`, `jpeg`, `png`, `gif`, `bmp`, `tif`, `tiff`, `webp`,
+any case), or, with no type, its file path ends in one of those extensions. One function makes
+this test, and both the tag command and the GEDCOM import use it, so a tag imported onto a 5.5.1
+photo stays editable.
+
+The command checks that the photo and the person exist (a 4xx otherwise) and, when the app holds
+the file's bytes, that the box lies inside the image (read with `image.DecodeConfig`, a 4xx
+otherwise): `left` and `top` are less than the image's width and height, and `left + width` and
+`top + height` are at most those sizes when `width` or `height` is set. Either of `width` and
+`height` may be set without the other. For a path-only item it checks only the rules in the
+table. One person may have more than one tag in a
 photo; nothing merges them. The browser converts to screen coordinates with the image's natural
 size, so the window size and zoom never change a stored box (#1845).
 
@@ -143,18 +152,30 @@ size, so the window size and zoom never change a stored box (#1845).
 - **Photo deleted** (or removed with its owner): its tags are deleted in the projection, writing
   nothing to the tags' streams, as an owner delete removes its media.
 - **Person deleted:** their tags are kept as unknown faces: the projection clears `person_id`.
-  The box still marks a face that is in the photo.
+  The box still marks a face that is in the photo. The exception is a photo the person owns: it
+  is deleted with them, with every tag on it, as in the bullet above.
+- **Replay:** a rebuild reads events in the store's global order, so it meets the deletes in the
+  same order as the first run. A `MediaTagUpdated` or `MediaTagDeleted` whose tag row is gone (its
+  photo was deleted) changes nothing, and clearing `person_id` for a deleted person is
+  idempotent. On `main` the command refuses a tag event naming a missing photo or person, so such
+  events arrive only through a branch merge, below.
 - **People merged:** the merged person's tags move to the survivor. `PersonMerged` lists them
   (`TransferredTagIDs`, beside `TransferredMediaIDs`), so replay does not depend on the read
   model. A survivor tagged twice in one photo keeps both boxes.
 - **Research branches** (ADR-005): tags are ordinary branch-overlaid rows. A tag made, moved or
   removed on a branch is seen on that branch only until the merge. A replayed tag naming a photo
   or person `main` no longer has is a merge blocker, like a media upload whose owner is gone
-  (`BlockerMissingMediaOwner`), so the branch's work is never dropped silently.
+  (`BlockerMissingMediaOwner`), so the branch's work is never dropped silently. This differs on
+  purpose from a delete on `main`, which keeps the tag as an unknown face: there the person who
+  deletes sees what goes, while a branch author named that person without knowing `main` dropped
+  them. The blocker is resolved by re-pointing the tag on the branch, leaving it unknown, or
+  deleting it.
 - **Privacy** (ADR-008): a tag is shown exactly when its photo is shown (the photo's restriction
-  and owner). A tag whose person the principal may not see (protected, or private) is shown as
-  the placeholder: the box, the person's ID and `redacted`, with no name, as a chart shows a
-  protected person in the slot it needs. A tag adds no restriction of its own. A person's list of
+  and owner). A tag whose person is protected is shown as the placeholder: the box, the person's
+  ID and `redacted`, with no name, as ADR-008 §3 shows a protected person (same ID) in a chart. A
+  tag whose person is private is shown as an unknown face (the box, no `person_id`), since
+  ADR-008 omits a private person everywhere but a chart or family slot. A tag adds no restriction
+  of its own. A person's list of
   tagged photos follows `listPersonMedia`: empty for a protected person, private photos dropped.
 
 ### 3. GEDCOM
@@ -162,9 +183,10 @@ size, so the window size and zoom never change a stored box (#1845).
 **Export, 7.0.** The photo's `OBJE` record and its owner's link are written as today. Each tag
 with a person adds a link from that person's record to the photo's record carrying the tag's box
 as `CROP` (`LEFT`, `TOP`, and `WIDTH` and `HEIGHT` when set), after any link that person already
-has to it, so a photo's owner can also be tagged in it. The link sits on the person's record, so
-it is written only when that record is. A tag adds a `CROP`, so an export with tags defaults to
-7.0, as an export with a media crop does.
+has to it, so a photo's owner can also be tagged in it. A tag link is written only when both the
+person's record and the photo's `OBJE` record are written under the export's privacy rules; a tag
+left out for that reason is omitted, not placeholdered, and counted in the export report. A tag
+adds a `CROP`, so an export with tags defaults to 7.0, as an export with a media crop does.
 
 **Export, 5.5.1** (an explicit choice): the tag links are written without `CROP`, so the photo
 still appears on each tagged person, and the export report says how many boxes were left out.
@@ -181,27 +203,47 @@ still appears on each tagged person, and the export report says how many boxes w
    owned by that person, with no crop.
 4. The tags attach to the first item the record made, in file order.
 
-A record linked once keeps its `CROP` as the item's crop (#1584). A 5.5.1 file has no `CROP`, so
-it imports as today.
+"File order" is the order the links appear in the file. It decides the owner in step 3, and the
+owner decides visibility and the delete cascade; this is accepted, since GEDCOM does not mark
+which link owns a photo. A record that is not an image (§1) makes items as today and no tags.
 
-**Round trip.** Export, re-import and export again give the same records, links and crops for any
-photo whose item has no crop of its own. An item that has both its own crop and tags (a cropped
-portrait tagged later) comes back with that crop as its owner's tag; the second round
-trip is then stable. Groups imported before this change are exported as before and come back as
-one item with tags, which is how existing trees convert.
+| Links to one `OBJE` record | Result |
+| --- | --- |
+| One link, with or without `CROP` | One item, the `CROP` as its crop (#1584) |
+| Several, none with `CROP` | Grouped items as today (#1435) |
+| Several, some person links with `CROP` | Those links become tags; the rest make the items (step 2) |
+| Several, every link a person link with `CROP` | All become tags; the first also makes the item, no crop (step 3) |
+| A family or source link with `CROP` | Not a tag: it makes an item with that crop, as today |
+| One person, several links with `CROP` | One tag per link |
+
+A 5.5.1 file has no `CROP`, so it imports as today.
+
+**Round trip.** For a 7.0 export, export, re-import and export again give the same records, links
+and crops for any photo whose item has no crop of its own and whose tags all name an exported
+person. Unknown faces, tags whose person is not exported (or was deleted, which makes the tag an
+unknown face), and boxes in a 5.5.1 export do not survive, and the export report counts them.
+An item that has both its own crop and tags (a cropped portrait tagged later) comes back with
+that crop as a tag on its owner, and the item is owned by whichever tagged person comes first in
+the file, which may not be the original owner; the second round trip is then stable. Groups
+imported before this change are exported as before and come back as one item with tags, which is
+how existing trees convert.
 
 ## What this means for the milestone's cards
 
-- **#1844 (storage and API):** follows §1 and §2. Add `TransferredTagIDs` to `PersonMerged`; the
-  tag-name privacy check uses the placeholder, not omission; a branch replay naming a missing
-  photo or person is a blocker.
+- **#1844 (storage and API):** follows §1 and §2. Add `TransferredTagIDs` to `PersonMerged`; one
+  shared "is an image" test; a protected person's tag is the placeholder, a private person's an
+  unknown face; tag events for a deleted photo are no-ops in the projection; a branch replay
+  naming a missing photo or person is a blocker.
 - **#1845 (drawing):** boxes are saved in the original image's pixels, converted with the natural
   size; a box may be saved with no person ("Leave unknown").
-- **#1846 (showing):** a hidden person's box shows the placeholder with no name; the face crop on
-  the person page uses the box with the image's natural size.
+- **#1846 (showing):** a protected person's box shows the placeholder with no name, a private
+  person's box shows as unknown; the face crop on the person page uses the box with the image's
+  natural size.
 - **#1847 (GEDCOM):** follows §3, including the 5.5.1 links without `CROP` and the report counts
-  for left-out boxes and unknown faces; the round-trip test uses photos with no item crop, and a
-  separate test pins the crop-plus-tags case.
+  for left-out boxes, unknown faces and tags whose person or photo is not exported; each row of
+  the import table is a test case, imported 5.5.1 photos (`FORM` `jpg`) take tags; the round-trip
+  test uses photos with no item crop, and a separate test pins the crop-plus-tags case without
+  asserting the owner.
 - **#1871 (profile photo), #1924 (crop and rotate):** unchanged. A tag's box is a natural starting
   crop for #1924.
 
@@ -218,10 +260,10 @@ one item with tags, which is how existing trees convert.
 
 - A new entity across seven layers and both stores.
 - A photo depends on one owner: deleting that person deletes the photo and every tag on it.
-- Mitigation: the delete confirmation should name the tags it removes; changing a photo's owner is
-  a follow-up.
+  - Mitigation: the delete confirmation should name the tags it removes; changing a photo's owner
+    is a follow-up.
 - Boxes do not follow a file replaced by a different-sized image.
-- Mitigation: a follow-up can store the image's size when bytes are attached and rescale tags.
+  - Mitigation: a follow-up can store the image's size when bytes are attached and rescale tags.
 - Unknown faces and 5.5.1 boxes do not survive export; the export report says so.
 
 ### Neutral
