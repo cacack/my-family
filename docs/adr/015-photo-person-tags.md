@@ -147,9 +147,16 @@ photo stays editable.
 JPEG's EXIF Orientation, the frame a browser draws and reports in `naturalWidth` and
 `naturalHeight`. For a phone portrait stored as a landscape JPEG with Orientation 6, the width is
 the stored height. Tag boxes and media crops are in this frame everywhere: the browser's boxes,
-face crops and crop editor, `media.ImageSize` and `MediaTag.FitsImage`, thumbnails (turned
-upright), and GEDCOM `CROP`, whose numbers are copied as they are. Stored originals are never
-rewritten. An image with no Orientation, or one that is not a JPEG, displays as stored.
+face crops and crop editor, `media.ImageSize` and `MediaTag.FitsImage`, and GEDCOM `CROP`, whose
+numbers are copied as they are. Stored originals are never rewritten. Only a JPEG's Orientation is
+read: an image with none, or one that is not a JPEG, is measured as stored.
+
+Existing data needs no migration for boxes and crops: the browser always drew and saved them in
+displayed pixels, and before #2024 the server checked them against stored pixels, so any box it
+accepted was already in this frame and the new check only accepts more. Thumbnails are made once,
+at upload or attach, and kept in the event, so only thumbnails made from #2024 on are turned
+upright; a rotated photo uploaded earlier keeps its sideways thumbnail until it is regenerated,
+which needs a new event.
 
 The command checks that the photo and the person exist (a 4xx otherwise) and, when the app holds
 the file's bytes, that the box lies inside the image (`media.ImageSize`, in the frame above, a 4xx
