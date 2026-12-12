@@ -197,46 +197,14 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 		return nil, repository.ErrConcurrencyConflict
 	}
 
-	// Build changes map. A field equal to its current value is not a change
-	// (the edit form sends every field), so only differing fields are recorded.
-	changes := make(map[string]any)
-	testMedia := domain.Media{
-		ID:         current.ID,
-		EntityType: current.EntityType,
-		EntityID:   current.EntityID,
-		Title:      current.Title,
-		MediaType:  current.MediaType,
-		FileSize:   current.FileSize,
-		MimeType:   current.MimeType,
-		Filename:   current.Filename,
-		Files:      current.Files,
-	}
-
-	if input.Title != nil && *input.Title != current.Title {
-		changes["title"] = *input.Title
-		testMedia.Title = *input.Title
-	}
-	if description, ok := input.Description.Change(); ok && description != current.Description {
-		changes["description"] = description
-	}
-	if input.MediaType != nil && string(current.MediaType) != *input.MediaType {
-		changes["media_type"] = *input.MediaType
-		testMedia.MediaType = domain.MediaType(*input.MediaType)
-	}
-	addCropChanges(changes, input, current)
-	recordPrivate(changes, input.Private, current.Restriction)
-	if input.ProfilePhoto != nil && *input.ProfilePhoto != current.ProfilePhoto {
-		changes["profile_photo"] = *input.ProfilePhoto
-		testMedia.ProfilePhoto = *input.ProfilePhoto
+	changes, err := mediaChanges(input, current)
+	if err != nil {
+		return nil, err
 	}
 
 	var writes []streamWrite
 	itemWrite := -1 // index of the item's own write in writes, if it has one
 	if len(changes) > 0 {
-		// Validate updated media
-		if err := testMedia.Validate(); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
-		}
 		itemWrite = len(writes)
 		writes = append(writes, streamWrite{
 			streamID: input.ID, streamType: "Media",
@@ -277,6 +245,49 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 		version = versions[itemWrite]
 	}
 	return &UpdateMediaResult{Version: version}, nil
+}
+
+// mediaChanges returns the changes input makes to current, validated. A
+// field equal to its current value is not a change (the edit form sends every
+// field), so only differing fields are recorded.
+func mediaChanges(input UpdateMediaInput, current *repository.MediaReadModel) (map[string]any, error) {
+	changes := make(map[string]any)
+	testMedia := domain.Media{
+		ID:         current.ID,
+		EntityType: current.EntityType,
+		EntityID:   current.EntityID,
+		Title:      current.Title,
+		MediaType:  current.MediaType,
+		FileSize:   current.FileSize,
+		MimeType:   current.MimeType,
+		Filename:   current.Filename,
+		Files:      current.Files,
+	}
+
+	if input.Title != nil && *input.Title != current.Title {
+		changes["title"] = *input.Title
+		testMedia.Title = *input.Title
+	}
+	if description, ok := input.Description.Change(); ok && description != current.Description {
+		changes["description"] = description
+	}
+	if input.MediaType != nil && string(current.MediaType) != *input.MediaType {
+		changes["media_type"] = *input.MediaType
+		testMedia.MediaType = domain.MediaType(*input.MediaType)
+	}
+	addCropChanges(changes, input, current)
+	recordPrivate(changes, input.Private, current.Restriction)
+	if input.ProfilePhoto != nil && *input.ProfilePhoto != current.ProfilePhoto {
+		changes["profile_photo"] = *input.ProfilePhoto
+		testMedia.ProfilePhoto = *input.ProfilePhoto
+	}
+
+	if len(changes) > 0 {
+		if err := testMedia.Validate(); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+		}
+	}
+	return changes, nil
 }
 
 // mediaGroupPrivateWrites returns the writes that mark or unmark private every
