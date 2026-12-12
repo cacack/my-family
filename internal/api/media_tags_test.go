@@ -85,3 +85,87 @@ func TestMediaTagHandlers(t *testing.T) {
 	expect(http.MethodDelete, tags+"/"+tag+"?version=2", "", http.StatusNoContent)
 	expect(http.MethodDelete, tags+"/"+tag+"?version=2", "", http.StatusNotFound)
 }
+
+// TestListPersonMedia_Tagged lists a person's own items with the photos they
+// are tagged in (#1846): each once, with their box, paged as one list.
+func TestListPersonMedia_Tagged(t *testing.T) {
+	server := setupBranchTestServer()
+	ada := createPerson(t, server, "Ada", "Lovelace")
+	bob := createPerson(t, server, "Bob", "Byron")
+	own := uploadTestPhoto(t, server, ada)
+	group := uploadTestPhoto(t, server, bob)
+	untagged := uploadTestPhoto(t, server, bob)
+	tag := func(photo, person, query string, left int) {
+		t.Helper()
+		rec := do(t, server, http.MethodPost, "/api/v1/media/"+photo+"/tags"+query,
+			fmt.Sprintf(`{"person_id":%q,"left":%d,"top":5,"width":10,"height":10}`, person, left))
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("tag: %d %s", rec.Code, rec.Body)
+		}
+	}
+	tag(group, ada, "", 20)
+	tag(group, ada, "", 40) // A second box: the photo is still listed once, with the first.
+	tag(own, ada, "", 30)   // Owned and tagged: listed once.
+	tag(group, bob, "", 60)
+
+	list := func(path string) ([]map[string]any, float64) {
+		t.Helper()
+		rec := do(t, server, http.MethodGet, path, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, rec.Code, rec.Body)
+		}
+		body := decodeJSON(t, rec)
+		var items []map[string]any
+		for _, item := range body["items"].([]any) {
+			items = append(items, item.(map[string]any))
+		}
+		return items, body["total"].(float64)
+	}
+	byID := func(items []map[string]any) map[string]map[string]any {
+		out := make(map[string]map[string]any, len(items))
+		for _, item := range items {
+			out[item["id"].(string)] = item
+		}
+		return out
+	}
+
+	items, total := list("/api/v1/persons/" + ada + "/media")
+	got := byID(items)
+	if total != 2 || len(items) != 2 || got[own] == nil || got[group] == nil {
+		t.Fatalf("Ada's media = %v (total %v), want her photo and the group photo once each", items, total)
+	}
+	for photo, left := range map[string]float64{own: 30, group: 20} {
+		box, _ := got[photo]["tag"].(map[string]any)
+		if box == nil || box["left"] != left || box["person_id"] != ada || box["person_name"] != "Ada Lovelace" {
+			t.Errorf("tag on %s = %v, want Ada's first box at left %v", photo, got[photo]["tag"], left)
+		}
+	}
+
+	// Two pages of one make the same list, in the same order.
+	first, _ := list("/api/v1/persons/" + ada + "/media?limit=1")
+	second, total := list("/api/v1/persons/" + ada + "/media?limit=1&offset=1")
+	if len(first) != 1 || len(second) != 1 || total != 2 ||
+		first[0]["id"] != items[0]["id"] || second[0]["id"] != items[1]["id"] {
+		t.Errorf("pages = %v, %v (total %v), want %v split in two", first, second, total, items)
+	}
+	if past, total := list("/api/v1/persons/" + ada + "/media?offset=5"); len(past) != 0 || total != 2 {
+		t.Errorf("past the end = %v (total %v), want none of 2", past, total)
+	}
+
+	// Bob owns both his photos and is tagged in one; only that one has a box.
+	items, total = list("/api/v1/persons/" + bob + "/media")
+	got = byID(items)
+	if total != 2 || got[group]["tag"] == nil || got[untagged]["tag"] != nil {
+		t.Errorf("Bob's media = %v (total %v), want both photos, a box on the group photo only", items, total)
+	}
+
+	// A tag made on a branch lists the photo on that branch only.
+	branch := createBranch(t, server, "faces")
+	tag(untagged, ada, "?branch="+branch, 0)
+	if items, total := list("/api/v1/persons/" + ada + "/media?branch=" + branch); total != 3 || byID(items)[untagged] == nil {
+		t.Errorf("Ada's branch media = %v (total %v), want the branch-tagged photo too", items, total)
+	}
+	if _, total := list("/api/v1/persons/" + ada + "/media"); total != 2 {
+		t.Errorf("Ada's main media total = %v, want 2", total)
+	}
+}

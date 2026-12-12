@@ -2408,10 +2408,13 @@ paths:
       operationId: listPersonMedia
       x-min-role: viewer
       security: [{session: []}, {apiToken: []}, {}]
-      summary: List media attached to a person
+      summary: List media attached to a person or showing them
       description: |
-        Returns the person's media metadata, newest first. With `?branch=` the
-        person and the list are read from that branch's isolated view.
+        Returns the person's media metadata, newest first: the items the
+        person owns and the photos they are tagged in (ADR-015), each once.
+        An item the person is tagged in carries their box as `tag`. With
+        `?branch=` the person and the list are read from that branch's
+        isolated view.
       tags: [media]
       parameters:
         - $ref: '#/components/parameters/branchScope'
@@ -11157,6 +11160,14 @@ components:
             a link at each. Set only by import.
           items:
             $ref: '#/components/schemas/MediaPlace'
+        tag:
+          allOf:
+            - $ref: '#/components/schemas/MediaTag'
+          readOnly: true
+          description: >-
+            Set only in a person's media list (listPersonMedia), when that
+            person is tagged in this photo: their box in it, the first when
+            they have several (ADR-015).
 
     MediaPlace:
       type: object
