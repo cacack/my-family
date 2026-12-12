@@ -1196,9 +1196,13 @@ type taggedMedia struct {
 // (personXrefs) and not redacted, so it is never a placeholder. Each link
 // carries the tag's box as CROP when boxes is set. An item's tags are taken
 // by their box, so an export does not depend on the order they were made in.
+// Only an image can be tagged (ADR-015 §1), so no other item's tags are read.
 func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.MediaReadModel, itemRecords map[uuid.UUID]string, personXrefs map[uuid.UUID]string, boxes bool) (*taggedMedia, error) {
 	tagged := &taggedMedia{links: make(map[uuid.UUID][]*gedcom.MediaLink)}
 	for _, m := range media {
+		if !m.IsImage() {
+			continue
+		}
 		tags, err := exp.readStore.ListMediaTagsForMedia(ctx, domain.MainBranchID, m.ID)
 		if err != nil {
 			return nil, fmt.Errorf("failed to list the tags of media %s: %w", m.ID, err)
