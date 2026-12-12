@@ -162,4 +162,16 @@ describe('PhotoEditDialog (#1924)', () => {
 		await load();
 		expect((screen.getByRole('button', { name: 'Save as new photo' }) as HTMLButtonElement).disabled).toBe(true);
 	});
+
+	it('counts the title in characters, as the backend does (#1905)', async () => {
+		renderDialog({ title: '😀'.repeat(500) });
+		await load();
+		const save = screen.getByRole('button', { name: 'Save as new photo' }) as HTMLButtonElement;
+		expect(save.disabled).toBe(false);
+		expect(screen.queryByRole('alert')).toBeNull();
+
+		await fireEvent.input(screen.getByLabelText(/^Title/), { target: { value: '😀'.repeat(501) } });
+		expect(save.disabled).toBe(true);
+		expect(screen.getByRole('alert').textContent).toBe('Title is 501 characters; the limit is 500.');
+	});
 });

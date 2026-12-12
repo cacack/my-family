@@ -9,6 +9,7 @@
 	import ConflictError from './ConflictError.svelte';
 	import PhotoEditDialog from './PhotoEditDialog.svelte';
 	import { UPLOAD_MEDIA_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
+	import { mediaTitleTooLong } from '#lib/utils/mediaTitle.js';
 
 	interface Props {
 		ownerType: MediaOwnerType;
@@ -27,6 +28,7 @@
 
 	let file: File | null = $state(null);
 	let title = $state('');
+	let titleTooLong = $derived(mediaTitleTooLong(title));
 	let description = $state('');
 	let mediaType: MediaType = $state('photo');
 	let dragOver = $state(false);
@@ -125,7 +127,7 @@
 	}
 
 	async function uploadFile() {
-		if (!file || !title.trim()) return;
+		if (!file || !title.trim() || titleTooLong) return;
 
 		uploading = true;
 		error = null;
@@ -265,8 +267,17 @@
 		<div class="upload-form">
 			<label class="form-field">
 				<span class="field-label">Title <span class="required">*</span></span>
-				<input type="text" bind:value={title} placeholder="Enter a title for this media" required />
+				<input
+					type="text"
+					bind:value={title}
+					placeholder="Enter a title for this media"
+					required
+					aria-invalid={titleTooLong ? 'true' : undefined}
+				/>
 			</label>
+			{#if titleTooLong}
+				<div class="message error-message" role="alert">{titleTooLong}</div>
+			{/if}
 
 			<label class="form-field">
 				<span class="field-label">Description</span>
@@ -285,7 +296,7 @@
 			<div class="upload-buttons">
 				<Button
 					onclick={uploadFile}
-					disabled={uploading || !title.trim()}
+					disabled={uploading || !title.trim() || !!titleTooLong}
 				>
 					{#if uploading}
 						<span class="spinner"></span>

@@ -4,6 +4,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { clampBox, type ImageSize, type TagBox } from '#lib/utils/photoTags.svelte.js';
+	import { mediaTitleTooLong } from '#lib/utils/mediaTitle.js';
 	import {
 		editedFilename,
 		editedType,
@@ -68,6 +69,7 @@
 	/** The resize handle's side, in the turned photo's pixels. */
 	let handle = $derived(shown ? Math.max(shown.width, shown.height) / 30 : 0);
 	let titleMissing = $derived(!title.trim());
+	let titleTooLong = $derived(mediaTitleTooLong(title));
 
 	/** The crop to start from: the start box when there is one, else the whole photo. */
 	function startCrop(image: ImageSize): TagBox {
@@ -173,7 +175,7 @@
 	 */
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || titleMissing || !natural || !imageEl) return;
+		if (saving || titleMissing || titleTooLong || !natural || !imageEl) return;
 		saving = true;
 		error = null;
 		try {
@@ -307,8 +309,11 @@
 
 			<label class="field">
 				<span>Title <span class="required">*</span></span>
-				<input type="text" bind:value={title} maxlength="500" required />
+				<input type="text" bind:value={title} required aria-invalid={titleTooLong ? 'true' : undefined} />
 			</label>
+			{#if titleTooLong}
+				<p class="error" role="alert">{titleTooLong}</p>
+			{/if}
 			<label class="check">
 				<input type="checkbox" bind:checked={makeProfilePhoto} />
 				Make it this person's profile photo
@@ -324,7 +329,7 @@
 
 			<Dialog.Footer>
 				<Button type="button" variant="outline" disabled={saving} onclick={() => (open = false)}>Cancel</Button>
-				<Button type="submit" disabled={titleMissing || !natural} aria-disabled={saving}>
+				<Button type="submit" disabled={titleMissing || !!titleTooLong || !natural} aria-disabled={saving}>
 					{saving ? 'Saving…' : 'Save as new photo'}
 				</Button>
 			</Dialog.Footer>
