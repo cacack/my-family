@@ -252,7 +252,8 @@ in, marked **Tagged** and cropped to their face. GEDCOM export writes each tag a
 the photo's record with the box as `CROP` (GEDCOM 7.0; a 5.5.1 export writes the link without it and reports the
 boxes left out); unknown faces and tags of people not exported are left out, with a warning. On import, each
 person's link with a `CROP` to a photo linked more than once becomes a tag on its item, so the people other
-programs mark in a photo come in as tags.
+programs mark in a photo come in as tags; when one person is the only one linking it, their first link's `CROP`
+stays the item's crop.
 An editor makes one of a person's own images their profile photo from its lightbox (**Make profile photo**, or
 `profile_photo` on `PUT /api/v1/media/{id}`), which replaces the one they had, and can clear it. Its thumbnail
 shows beside the person in their page header, search results, a family's partners and children and the pedigree

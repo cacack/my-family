@@ -3120,18 +3120,22 @@ func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[st
 // mediaOwnersAndTags turns the links to one OBJE record, in file order, into
 // the owners of its items and the people tagged in it (ADR-015 §3). When the
 // record is an image linked more than once, each link from a person with a
-// CROP is a tag; the other links make the owners, and when there are none,
-// the first tag's person also owns the item, with no crop. Otherwise every
-// link makes an owner. An owner is each linking record once: its first link
-// gives the item its title, notes and crop (linkOwner, #1584), and each link
-// a place (#1973). recordNotes are the record's own note pointers (#1774).
+// CROP is a tag, except a lone linking record's first link; the other links
+// make the owners, and when there are none, the first tag's person also owns
+// the item, with no crop. Otherwise every link makes an owner. An owner is
+// each linking record once: its first link gives the item its title, notes
+// and crop (linkOwner, #1584), and each link a place (#1973). recordNotes are
+// the record's own note pointers (#1774).
 func mediaOwnersAndTags(uses []mediaLinkUse, image bool, recordNotes []string, noteTexts map[string]NoteData, result *ImportResult) ([]MediaOwner, []MediaTagData) {
 	var tags []MediaTagData
 	rest := uses
 	if image && len(uses) > 1 {
+		// A record that is the only one linking the image makes its item
+		// from its first link, crop and all, as before tags (#2025).
+		oneRecord := !slices.ContainsFunc(uses, func(use mediaLinkUse) bool { return use.owner.EntityID != uses[0].owner.EntityID })
 		rest = nil
-		for _, use := range uses {
-			if use.owner.EntityType == "person" && use.link.Crop != nil {
+		for i, use := range uses {
+			if use.owner.EntityType == "person" && use.link.Crop != nil && (i > 0 || !oneRecord) {
 				tags = append(tags, cropTag(use.owner.EntityID, use.link.Crop))
 			} else {
 				rest = append(rest, use)

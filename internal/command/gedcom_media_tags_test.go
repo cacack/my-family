@@ -266,3 +266,52 @@ const linkOnlyPhotoGedcom = `0 HEAD
 1 NAME Mary /Roe/
 0 TRLR
 `
+
+// A cropped photo its one owner links twice, at record level with a CROP and
+// under the birth without one, imports as one item with that crop and both
+// places and no tag; export, re-import and export again write the same media
+// records, links and crop (ADR-015 §3, #2025).
+func TestImportGedcom_OneOwnerCroppedPhotoRoundTrip(t *testing.T) {
+	const ged = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @M1@ OBJE
+1 FILE photos/reunion.jpg
+2 FORM image/jpeg
+0 @I1@ INDI
+1 NAME John /Doe/
+1 OBJE @M1@
+2 CROP
+3 TOP 10
+3 LEFT 20
+3 HEIGHT 100
+3 WIDTH 80
+1 BIRT
+2 DATE 1900
+2 OBJE @M1@
+0 TRLR
+`
+	ctx := context.Background()
+	readStore := importGedcom(t, ged)
+	media, err := readStore.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(media) != 1 {
+		t.Fatalf("media = %+v, %v; want one item", media, err)
+	}
+	photo := media[0]
+	wantCrop(t, "the photo", photo, [4]*int{new(10), new(20), new(100), new(80)})
+	if len(photo.MorePlaces) != 1 || photo.MorePlaces[0].FactType != domain.FactPersonBirth {
+		t.Errorf("more places = %+v, want the birth", photo.MorePlaces)
+	}
+	if tags, err := readStore.ListMediaTagsForMedia(ctx, domain.MainBranchID, photo.ID); err != nil || len(tags) != 0 {
+		t.Errorf("tags = %+v, %v; want none", tags, err)
+	}
+
+	first := exportGedcom(t, readStore)
+	second := exportGedcom(t, importGedcom(t, first))
+	if media := mediaLines(first); media != mediaLines(second) {
+		t.Errorf("second export's media =\n%s\nwant the first's\n%s", mediaLines(second), media)
+	}
+	if n := strings.Count(first, "2 CROP"); n != 1 {
+		t.Errorf("export writes %d CROPs, want the item's one:\n%s", n, first)
+	}
+}
