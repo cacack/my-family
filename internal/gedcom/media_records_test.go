@@ -834,7 +834,8 @@ func TestExport_MediaReadsDoNotGrowWithOwners(t *testing.T) {
 
 // An item's crop, title and description are exported, the crop on its
 // owner's first link as GEDCOM 7.0, and import back equal (#1584); the link
-// in its other place carries none (#1973).
+// in its other place carries none (#1973). The item is not an image, whose
+// crop would come back as a photo tag (ADR-015 §3).
 func TestExport_MediaCropTitleAndDescriptionRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	rs := memory.NewReadModelStore()
@@ -846,7 +847,7 @@ func TestExport_MediaCropTitleAndDescriptionRoundTrip(t *testing.T) {
 	item := &repository.MediaReadModel{
 		ID: uuid.New(), EntityType: "person", EntityID: person.ID, Title: "Ann at the reunion",
 		Description: "Taken in 1910.\n\nSecond from the left.", MediaType: domain.MediaPhoto,
-		Files:    []domain.MediaFile{{Path: "photos/reunion.jpg", Format: "image/jpeg", Title: "Reunion"}},
+		Files:    []domain.MediaFile{{Path: "scans/reunion.pdf", Format: "application/pdf", Title: "Reunion"}},
 		CropLeft: new(20), CropTop: new(10), CropWidth: new(80), CropHeight: new(100),
 		MorePlaces: []domain.MediaPlace{{FactType: domain.FactPersonBirth, FactID: &person.ID}},
 		Version:    1, CreatedAt: now, UpdatedAt: now,

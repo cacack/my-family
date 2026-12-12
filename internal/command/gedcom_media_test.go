@@ -871,13 +871,14 @@ func TestImportGedcom_MediaLinkTitleOverLimitIsShortened(t *testing.T) {
 }
 
 // linkDetailGedcom links @M1@ from John with a crop, a title and a note, and
-// from Mary with none; Will's inline link has its own (#1584).
+// from Mary with none; Will's inline link has its own (#1584). @M1@ is not an
+// image, so John's crop is his item's, not a photo tag (ADR-015 §3).
 const linkDetailGedcom = `0 HEAD
 1 GEDC
 2 VERS 7.0
 0 @M1@ OBJE
-1 FILE photos/reunion.jpg
-2 FORM image/jpeg
+1 FILE scans/reunion.pdf
+2 FORM application/pdf
 2 TITL Reunion
 1 NOTE Taken at the 1910 reunion.
 0 @I1@ INDI
