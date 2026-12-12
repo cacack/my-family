@@ -1591,9 +1591,6 @@ type PersonMerged struct {
 	TransferredNameIDs   []uuid.UUID    `json:"transferred_name_ids"`
 	TransferredEventIDs  []uuid.UUID    `json:"transferred_event_ids"`
 	TransferredMediaIDs  []uuid.UUID    `json:"transferred_media_ids"`
-	// TransferredTagIDs are the photo tags naming the merged person, which
-	// move to the survivor (ADR-015 §2). Set after NewPersonMerged.
-	TransferredTagIDs []uuid.UUID `json:"transferred_tag_ids,omitempty"`
 }
 
 func (e PersonMerged) EventType() string      { return "PersonMerged" }

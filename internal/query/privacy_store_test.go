@@ -884,6 +884,10 @@ func TestPrivacyStore_MediaTags(t *testing.T) {
 					t.Errorf("ListMediaTagsForPerson(%s) = %d tags, %v; want %d", person, len(tags), err, want)
 				}
 			}
+			// Filtering in place leaves the store's own list whole (#2028).
+			if raw, err := tr.raw.ListMediaTagsForPerson(ctx, main, tr.dead); err != nil || len(raw) != 2 || raw[0].ID != onDead || raw[1].ID != onLivingMedia {
+				t.Errorf("store's ListMediaTagsForPerson(dead) after the filtered lists = %+v, %v; want both tags", raw, err)
+			}
 		})
 	}
 }

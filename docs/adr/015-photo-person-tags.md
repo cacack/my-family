@@ -8,6 +8,7 @@
 [#1845](https://github.com/cacack/my-family/issues/1845) (drawing boxes),
 [#1846](https://github.com/cacack/my-family/issues/1846) (showing tags),
 [#1847](https://github.com/cacack/my-family/issues/1847) (GEDCOM round trip),
+[#2025](https://github.com/cacack/my-family/issues/2025) (one linking record keeps its crop),
 milestone People in Photos
 
 ## Context
@@ -99,7 +100,7 @@ group, with the box as the copy's crop.
 
 ### Sub-decision 2 — The box's units
 
-#### Option 2A: Pixels of the original image, integers (chosen)
+#### Option 2A: Pixels of the original image as displayed, integers (chosen)
 
 **Pros:**
 - The same units as GEDCOM `CROP` and as the existing media crop: import and export copy numbers.
@@ -107,6 +108,11 @@ group, with the box as the copy's crop.
 
 **Cons:**
 - Replacing the file with a different-sized image leaves boxes in the old image's pixels.
+
+**The frame (#2024):** displayed pixels, after EXIF Orientation, rather than stored pixels. The
+browser measures and draws only displayed pixels, GEDCOM 7 says only "pixels of the image" while
+people see and tag the photo upright, and the server agrees by reading one header tag. Stored
+pixels would need every browser view to undo the turn it applies.
 
 #### Option 2B: Fractions of width and height
 
@@ -128,7 +134,7 @@ We chose **Option 1A** (a tag record with its own stream) with **Option 2A** (pi
 | `id` | The tag's ID and stream |
 | `media_id` | The photo. Required; the item must be an image (below) |
 | `person_id` | The person in the box. Optional: none is an unknown face |
-| `left`, `top` | Top-left corner of the box, pixels of the original image, at least 0 |
+| `left`, `top` | Top-left corner of the box, pixels of the original image as displayed (below), at least 0 |
 | `width`, `height` | Size of the box in pixels, greater than 0; none means to the image's right or bottom edge, as GEDCOM `CROP` and the media crop already allow |
 | `version` | Optimistic concurrency, per tag |
 
@@ -138,8 +144,24 @@ any case), or, with no type, its file path ends in one of those extensions. One 
 this test, and both the tag command and the GEDCOM import use it, so a tag imported onto a 5.5.1
 photo stays editable.
 
+**The pixel frame** (#2024) is the image as displayed: its stored pixels turned and mirrored by a
+JPEG's EXIF Orientation, the frame a browser draws and reports in `naturalWidth` and
+`naturalHeight`. For a phone portrait stored as a landscape JPEG with Orientation 6, the width is
+the stored height. Tag boxes and media crops are in this frame everywhere: the browser's boxes,
+face crops and crop editor, `media.ImageSize` and `MediaTag.FitsImage`, and GEDCOM `CROP`, whose
+numbers are copied as they are. Stored originals are never rewritten. Only a JPEG's Orientation is
+read: an image with none, or one that is not a JPEG, is measured as stored.
+
+Boxes and crops made in the browser need no migration: the browser always drew and saved them in
+displayed pixels, so they are already in this frame. A box sent straight to the API before #2024
+was checked against stored pixels instead, so on a rotated JPEG it may not fit the displayed frame,
+and the next update of that tag is refused until the box is corrected. Thumbnails are made once,
+at upload or attach, and kept in the event, so only thumbnails made from #2024 on are turned
+upright; a rotated photo uploaded earlier keeps its sideways thumbnail until it is regenerated,
+which needs a new event.
+
 The command checks that the photo and the person exist (a 4xx otherwise) and, when the app holds
-the file's bytes, that the box lies inside the image (read with `image.DecodeConfig`, a 4xx
+the file's bytes, that the box lies inside the image (`media.ImageSize`, in the frame above, a 4xx
 otherwise): `left` and `top` are less than the image's width and height, and `left + width` and
 `top + height` are at most those sizes when `width` or `height` is set. Either of `width` and
 `height` may be set without the other. For a path-only item it checks only the rules in the
@@ -159,9 +181,13 @@ size, so the window size and zoom never change a stored box (#1845).
   photo was deleted) changes nothing, and clearing `person_id` for a deleted person is
   idempotent. On `main` the command refuses a tag event naming a missing photo or person, so such
   events arrive only through a branch merge, below.
-- **People merged:** the merged person's tags move to the survivor. `PersonMerged` lists them
-  (`TransferredTagIDs`, beside `TransferredMediaIDs`), so replay does not depend on the read
-  model. A survivor tagged twice in one photo keeps both boxes.
+- **People merged:** the merged person's tags move to the survivor, before the merged person is
+  deleted. The projection moves the tags the read model has, as it moves the merged person's
+  media; a replay rebuilds that read model in the same order, and a branch merge replay also
+  moves a tag `main` added after the fork. `PersonMerged` does not list the tags: an earlier
+  `TransferredTagIDs` field was written but never read, and moving only listed tags would leave
+  such a `main` tag naming a deleted person (#2028). A survivor tagged twice in one photo keeps
+  both boxes.
 - **Research branches** (ADR-005): tags are ordinary branch-overlaid rows. A tag made, moved or
   removed on a branch is seen on that branch only until the merge. A replayed tag naming a photo
   or person `main` no longer has is a merge blocker, like a media upload whose owner is gone
@@ -196,7 +222,10 @@ still appears on each tagged person, and the export report says how many boxes w
 **Import, 7.0.** For each `OBJE` record:
 
 1. When the record is linked more than once in the file (counting every link), each link from a
-   person record that carries a `CROP` becomes a tag: that person, the `CROP` as the box.
+   person record that carries a `CROP` becomes a tag: that person, the `CROP` as the box. When
+   every link comes from one record, its first link is never a tag: it makes the item with its
+   `CROP` as the item's crop, as before tags (#1584, #1973), and only its later links with `CROP`
+   become tags (#2025).
 2. The other links make items as today: one per owner, grouped when several (#1435), with their
    places (#1973).
 3. When every link became a tag in step 1, the first of them in file order also makes the item,
@@ -214,24 +243,37 @@ which link owns a photo. A record that is not an image (§1) makes items as toda
 | Several, some person links with `CROP` | Those links become tags; the rest make the items (step 2) |
 | Several, every link a person link with `CROP` | All become tags; the first also makes the item, no crop (step 3) |
 | A family or source link with `CROP` | Not a tag: it makes an item with that crop, as today |
-| One person, several links with `CROP` | One tag per link |
+| One person, several links with `CROP`, other records linking too | One tag per link |
+| One person record only, the first link with or without `CROP` | One item from the first link, its `CROP` as the item's crop, every non-tag link a place; each later link with `CROP` a tag (#2025) |
 
 A 5.5.1 file has no `CROP`, so it imports as today.
 
+A link with `CROP` from a photo's only linking record is either the item's crop or a tag of its
+owner, and GEDCOM does not say which. An export writes the item's crop on its first place's link
+and tag links after the person's record-level links, and an import reads record-level links before
+those under events and citations, so the first link in file order decides it. That reads an export
+rightly unless the item's first place is under an event or citation while the record also links it
+at record level (another place, or a tag of its owner): the record-level link then comes back as
+the item's first place or crop. So an owner tagged in their own uncropped photo first placed
+under an event, which round-tripped before #2025, now comes back with the tag's box as the item's
+crop and no tag. That is accepted, as the same links are the cropped photo #2025 keeps, and a test
+pins it; a cropped photo first placed at record level and also under an event (#2025), and a photo
+with a record-level place whose owner is tagged in it, both round-trip.
+
 **Round trip.** For a 7.0 export, export, re-import and export again give the same records, links
-and crops for any photo whose item has no crop of its own and whose tags all name an exported
-person. Unknown faces, tags whose person is not exported (or was deleted, which makes the tag an
-unknown face), and boxes in a 5.5.1 export do not survive, and the export report counts them.
-An item that has both its own crop and tags (a cropped portrait tagged later) comes back with
-that crop as a tag on its owner, and the item is owned by whichever tagged person comes first in
-the file, which may not be the original owner; the second round trip is then stable. Groups
+and crops for any photo whose tags all name an exported person and that either has no crop of its
+own or is linked by no record but its owner's (#2025), except the shape above. Unknown faces, tags
+whose person is not exported (or was deleted, which makes the tag an unknown face), and boxes in a
+5.5.1 export do not survive, and the export report counts them. An item that has both its own crop
+and tags of other people (a cropped portrait tagged later) comes back with that crop as a tag on
+its owner, and the item is owned by whichever tagged person comes first in the file, which may not
+be the original owner; the second round trip is then stable. Groups
 imported before this change are exported as before and come back as one item with tags, which is
 how existing trees convert.
 
 ## What this means for the milestone's cards
 
-- **#1844 (storage and API):** follows §1 and §2. Add `TransferredTagIDs` to `PersonMerged`; one
-  shared "is an image" test; a protected person's tag is the placeholder, a private person's an
+- **#1844 (storage and API):** follows §1 and §2. One shared "is an image" test; a protected person's tag is the placeholder, a private person's an
   unknown face; tag events for a deleted photo are no-ops in the projection; a branch replay
   naming a missing photo or person is a blocker.
 - **#1845 (drawing):** boxes are saved in the original image's pixels, converted with the natural

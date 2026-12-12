@@ -3,6 +3,7 @@ package command_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -10,6 +11,7 @@ import (
 
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/query"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -191,8 +193,7 @@ func TestDeleteMediaTag(t *testing.T) {
 	}
 }
 
-// Merging people moves the merged person's tags to the survivor, and the
-// event lists them (ADR-015 §2).
+// Merging people moves the merged person's tags to the survivor (ADR-015 §2).
 func TestMergePersons_MovesTags(t *testing.T) {
 	tf := newTagFixture(t)
 	ctx := context.Background()
@@ -211,18 +212,6 @@ func TestMergePersons_MovesTags(t *testing.T) {
 	tags, err := tf.f.readStore.ListMediaTagsForPerson(ctx, domain.MainBranchID, tf.ada)
 	if err != nil || len(tags) != 2 || tags[0].ID != survivorTag.ID || tags[1].ID != mergedTag.ID {
 		t.Errorf("survivor's tags = %+v, %v; want both boxes", tags, err)
-	}
-	events, err := tf.f.eventStore.ReadStream(ctx, tf.ada)
-	if err != nil {
-		t.Fatalf("ReadStream: %v", err)
-	}
-	decoded, err := events[len(events)-1].DecodeEvent()
-	if err != nil {
-		t.Fatalf("DecodeEvent: %v", err)
-	}
-	merged, ok := decoded.(domain.PersonMerged)
-	if !ok || len(merged.TransferredTagIDs) != 1 || merged.TransferredTagIDs[0] != mergedTag.ID {
-		t.Errorf("PersonMerged = %+v, want it to list the merged person's tag", decoded)
 	}
 }
 
@@ -315,6 +304,80 @@ func TestMergeBranch_TagBlockers(t *testing.T) {
 				t.Errorf("precheck with the tag left out = %+v, %v; want none", pre, err)
 			}
 		})
+	}
+}
+
+// A branch edit of a tag main deleted itself is a delete_edit conflict, not
+// the missing-photo blocker (#2028): only "main" is offered, "branch" is
+// refused before the blocker checks run, and "main" leaves the edit out.
+func TestMergeBranch_EditOfTagMainDeleted(t *testing.T) {
+	tf := newTagFixture(t)
+	ctx := context.Background()
+	tag := tf.tag(t, tf.f.handler, nil)
+	branch, err := tf.f.handler.CreateBranch(ctx, "faces", "")
+	if err != nil {
+		t.Fatalf("CreateBranch: %v", err)
+	}
+	left := 20
+	if _, err := tf.f.handler.WithBranch(branch).UpdateMediaTag(ctx, command.UpdateMediaTagInput{ID: tag.ID, Left: &left, Version: 1}); err != nil {
+		t.Fatalf("branch update: %v", err)
+	}
+	if err := tf.f.handler.DeleteMediaTag(ctx, tag.ID, 1, "wrong box"); err != nil {
+		t.Fatalf("DeleteMediaTag: %v", err)
+	}
+
+	res, err := tf.f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID})
+	if !errors.Is(err, command.ErrMergeConflicts) {
+		t.Fatalf("MergeBranch = %v, want ErrMergeConflicts", err)
+	}
+	if len(res.Conflicts) != 1 {
+		t.Fatalf("conflicts = %+v, want one", res.Conflicts)
+	}
+	c := res.Conflicts[0]
+	if c.StreamID != tag.ID || c.Kind != query.ConflictDeleteEdit || c.DeletedBy != "main" || !slices.Equal(c.SupportedResolutions, []string{"main"}) {
+		t.Errorf("conflict = %+v, want main's delete of the tag, resolvable to main only", c)
+	}
+
+	_, err = tf.f.handler.MergeBranch(ctx, command.MergeBranchInput{
+		BranchID: branch.ID, Resolutions: map[uuid.UUID]command.MergeResolution{tag.ID: command.ResolveBranch},
+	})
+	if !errors.Is(err, command.ErrUnsupportedResolution) {
+		t.Errorf("MergeBranch resolved branch = %v, want ErrUnsupportedResolution", err)
+	}
+
+	if _, err := tf.f.handler.MergeBranch(ctx, command.MergeBranchInput{
+		BranchID: branch.ID, Resolutions: map[uuid.UUID]command.MergeResolution{tag.ID: command.ResolveMain},
+	}); err != nil {
+		t.Fatalf("MergeBranch resolved main: %v", err)
+	}
+	if got, err := tf.f.readStore.GetMediaTag(ctx, domain.MainBranchID, tag.ID); err != nil || got != nil {
+		t.Errorf("tag after the merge = %+v, %v; want main's delete kept", got, err)
+	}
+}
+
+// On a branch, a tag's box is checked against main's image bytes, also once
+// the branch holds its own row for the photo (#2028): the branch reads the
+// shared bytes from main.
+func TestCreateMediaTag_BranchChecksBox(t *testing.T) {
+	tf := newTagFixture(t)
+	ctx := context.Background()
+	branch, err := tf.f.handler.CreateBranch(ctx, "faces", "")
+	if err != nil {
+		t.Fatalf("CreateBranch: %v", err)
+	}
+	scoped := tf.f.handler.WithBranch(branch)
+	sixty := 60
+	tooWide := command.CreateMediaTagInput{MediaID: tf.photo, Left: 50, Width: &sixty}
+
+	if _, err := scoped.CreateMediaTag(ctx, tooWide); !errors.Is(err, command.ErrInvalidInput) {
+		t.Errorf("branch tag past the edge = %v, want ErrInvalidInput", err)
+	}
+	title := "Group, retitled on the branch"
+	if _, err := scoped.UpdateMedia(ctx, command.UpdateMediaInput{ID: tf.photo, Title: &title, Version: 1}); err != nil {
+		t.Fatalf("branch UpdateMedia: %v", err)
+	}
+	if _, err := scoped.CreateMediaTag(ctx, tooWide); !errors.Is(err, command.ErrInvalidInput) {
+		t.Errorf("branch tag past the edge after a branch edit = %v, want ErrInvalidInput", err)
 	}
 }
 

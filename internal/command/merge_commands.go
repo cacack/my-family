@@ -212,14 +212,6 @@ func (h *Handler) buildMergeEvent(ctx context.Context, input MergePersonsInput, 
 		transferredEvents,
 		transferredMedia,
 	)
-	tags, err := h.readStore.ListMediaTagsForPerson(ctx, h.branchID, input.MergedID)
-	if err != nil {
-		return domain.PersonMerged{}, nil, fmt.Errorf("listing photo tags for person: %w", err)
-	}
-	for _, tag := range tags {
-		event.TransferredTagIDs = append(event.TransferredTagIDs, tag.ID)
-	}
-
 	return event, fieldsUpdated, nil
 }
 
