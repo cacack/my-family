@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { page } from '$app/state';
-	import { api, type ChangeEntry, type ChangeHistoryResponse } from '#lib/api/client.js';
+	import { api, type ApiError, type ChangeEntry, type GlobalChangeHistoryResponse } from '#lib/api/client.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DiffView from './DiffView.svelte';
@@ -25,7 +26,7 @@
 
 	let { entityType, entityId }: Props = $props();
 
-	let history: ChangeHistoryResponse | null = $state(null);
+	let history: GlobalChangeHistoryResponse | null = $state(null);
 	let loading = $state(true);
 	let loadingMore = $state(false);
 	let error: string | null = $state(null);
@@ -90,6 +91,8 @@
 		expandedEntries = newSet;
 	}
 
+	let root: HTMLDivElement | undefined = $state();
+
 	async function loadHistory() {
 		loading = true;
 		error = null;
@@ -108,8 +111,7 @@
 				// Global history
 				history = await api.getGlobalHistory({
 					entity_type: filterEntityType || undefined,
-					limit: PAGE_SIZE,
-					offset: 0
+					limit: PAGE_SIZE
 				});
 			}
 		} catch (e) {
@@ -127,7 +129,7 @@
 		loadMoreError = null;
 		try {
 			const nextOffset = history.offset + history.limit;
-			let moreHistory: ChangeHistoryResponse;
+			let moreHistory: GlobalChangeHistoryResponse;
 
 			if (entityType && entityId) {
 				if (entityType === 'person') {
@@ -140,10 +142,12 @@
 					return;
 				}
 			} else {
+				// The change log pages by the last entry received: a reader who
+				// may not see every record has no offsets (ADR-008 §5).
 				moreHistory = await api.getGlobalHistory({
 					entity_type: filterEntityType || undefined,
 					limit: PAGE_SIZE,
-					offset: nextOffset
+					after: history.items[history.items.length - 1]?.id
 				});
 			}
 
@@ -152,6 +156,17 @@
 				items: [...history.items, ...moreHistory.items]
 			};
 		} catch (e) {
+			// A refused cursor means the last entry shown is no longer visible
+			// to this reader, so the change log starts again from the top
+			// (ADR-008 §5). Other failures keep the entries already shown.
+			if (!(entityType && entityId) && (e as ApiError).code === 'unknown_cursor') {
+				await loadHistory();
+				// The Load more button the reader pressed is gone; keep keyboard
+				// focus on the restarted change log.
+				await tick();
+				root?.focus();
+				return;
+			}
 			loadMoreError = (e as { message?: string }).message || 'Failed to load more';
 		} finally {
 			loadingMore = false;
@@ -167,7 +182,7 @@
 	});
 </script>
 
-<div class="change-history">
+<div class="change-history" bind:this={root} tabindex="-1" role="region" aria-label="Change history">
 	{#if !entityType && !entityId}
 		<div class="filters">
 			<label>

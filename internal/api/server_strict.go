@@ -2256,14 +2256,29 @@ func (ss *StrictServer) ListHistory(ctx context.Context, request ListHistoryRequ
 		FromTime:   fromTime,
 		ToTime:     toTime,
 		EventTypes: eventTypes,
+		After:      request.Params.After,
 		Limit:      limit,
 		Offset:     offset,
 	})
+	// A refused cursor has its own code, so a client can tell it from other
+	// bad parameters and start the change log again (ADR-008 §5).
+	if errors.Is(err, query.ErrHistoryAfterUnknown) {
+		return ListHistory400JSONResponse{BadRequestJSONResponse{
+			Code:    "unknown_cursor",
+			Message: err.Error(),
+		}}, nil
+	}
+	if errors.Is(err, query.ErrHistoryOffsetRefused) || errors.Is(err, query.ErrHistoryAfterWithOffset) {
+		return ListHistory400JSONResponse{BadRequestJSONResponse{
+			Code:    "invalid_parameter",
+			Message: err.Error(),
+		}}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
 
-	return ListHistory200JSONResponse(convertHistoryResult(result)), nil
+	return ListHistory200JSONResponse(convertGlobalHistoryResult(result)), nil
 }
 
 // ============================================================================
@@ -5820,19 +5835,37 @@ func convertQueryTreeNodeToGenerated(node *query.TreeNode) TreeNode {
 
 // convertHistoryResult converts a query.ChangeHistoryResult to the generated ChangeHistoryResponse type.
 func convertHistoryResult(result *query.ChangeHistoryResult) ChangeHistoryResponse {
-	resp := ChangeHistoryResponse{
-		Items:   make([]ChangeEntry, len(result.Entries)),
+	return ChangeHistoryResponse{
+		Items:   convertChangeEntries(result.Entries),
 		Total:   result.TotalCount,
 		Limit:   result.Limit,
 		Offset:  result.Offset,
 		HasMore: result.HasMore,
 	}
+}
 
-	for i, entry := range result.Entries {
-		resp.Items[i] = convertQueryChangeEntryToGenerated(entry)
+// convertGlobalHistoryResult converts a page of the global change log, which
+// carries no total for a reader who may not see every record (ADR-008 §5).
+func convertGlobalHistoryResult(result *query.ChangeHistoryResult) GlobalChangeHistoryResponse {
+	resp := GlobalChangeHistoryResponse{
+		Items:   convertChangeEntries(result.Entries),
+		Limit:   result.Limit,
+		Offset:  result.Offset,
+		HasMore: result.HasMore,
 	}
-
+	if !result.TotalWithheld {
+		total := result.TotalCount
+		resp.Total = &total
+	}
 	return resp
+}
+
+func convertChangeEntries(entries []query.ChangeEntry) []ChangeEntry {
+	items := make([]ChangeEntry, len(entries))
+	for i, entry := range entries {
+		items[i] = convertQueryChangeEntryToGenerated(entry)
+	}
+	return items
 }
 
 // convertRestorePointsResult converts a query.RestorePointsResult to the generated RestorePointsResponse type.

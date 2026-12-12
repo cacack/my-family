@@ -3732,7 +3732,9 @@ type ChangeHistoryResponse struct {
 	Items   []ChangeEntry `json:"items"`
 	Limit   int           `json:"limit"`
 	Offset  int           `json:"offset"`
-	Total   int           `json:"total"`
+
+	// Total How many entries the history holds.
+	Total int `json:"total"`
 }
 
 // ChildRelationType Relationship between a child and its family. other is GEDCOM 7.0's PEDI OTHER, usually named by a pedigree phrase.
@@ -4852,6 +4854,21 @@ type GeocodeCandidateList struct {
 
 	// Total Number of candidates
 	Total int `json:"total"`
+}
+
+// GlobalChangeHistoryResponse A page of the global change log (`GET /history`). Unlike a record's
+// history it may have no `total` (ADR-008 §5).
+type GlobalChangeHistoryResponse struct {
+	HasMore bool          `json:"has_more"`
+	Items   []ChangeEntry `json:"items"`
+	Limit   int           `json:"limit"`
+	Offset  int           `json:"offset"`
+
+	// Total How many entries the filtered change log holds, for a reader who
+	// sees every record. Under `after` it still counts the whole
+	// filtered log, not the entries remaining. Absent for a reader who
+	// may not see every record (ADR-008 §5).
+	Total *int `json:"total,omitempty"`
 }
 
 // GroupSheetChild Child entry in family group sheet
@@ -8834,6 +8851,13 @@ type GeocodePlaceParams struct {
 
 // ListHistoryParams defines parameters for ListHistory.
 type ListHistoryParams struct {
+	// After The `id` of the last entry received: the page starts with the entry
+	// after it. An id that names no entry of the change log, or one the
+	// reader may not see, is refused alike with 400 and the code
+	// `unknown_cursor`; start again from the first page. Cannot be
+	// combined with a non-zero `offset` (400).
+	After *openapi_types.UUID `form:"after,omitempty" json:"after,omitempty"`
+
 	// EntityType Filter by entity type - the `ChangeEntry.entity_type` vocabulary.
 	// Applied in the store before pagination, so `total` counts only the
 	// matching entries.
@@ -13045,6 +13069,13 @@ func (w *ServerInterfaceWrapper) ListHistory(ctx echo.Context) error {
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListHistoryParams
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", ctx.QueryParams(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter after: %s", err))
+	}
+
 	// ------------- Optional query parameter "entity_type" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "entity_type", ctx.QueryParams(), &params.EntityType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -23152,7 +23183,7 @@ type ListHistoryResponseObject interface {
 	VisitListHistoryResponse(w http.ResponseWriter) error
 }
 
-type ListHistory200JSONResponse ChangeHistoryResponse
+type ListHistory200JSONResponse GlobalChangeHistoryResponse
 
 func (response ListHistory200JSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
 

@@ -34,6 +34,10 @@ func (m *rollbackMockEventStore) ReadStream(ctx context.Context, streamID uuid.U
 	return nil, repository.ErrStreamNotFound
 }
 
+func (m *rollbackMockEventStore) ReadEvent(ctx context.Context, id uuid.UUID) (*repository.StoredEvent, error) {
+	return nil, repository.ErrEventNotFound
+}
+
 func (m *rollbackMockEventStore) ReadAll(ctx context.Context, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
 	return nil, nil
 }

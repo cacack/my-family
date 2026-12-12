@@ -333,7 +333,8 @@ not see every record it pages as follows:
   so the cursor confirms nothing. An entry that became hidden between two pages is refused the
   same way, and the app starts again from the top.
 - `after` is accepted from every reader and resolved the same way for each, so the app pages by
-  `after` for everyone. Sending both `after` and `offset` is refused (400) for every reader.
+  `after` for everyone. Sending both `after` and a non-zero `offset` is refused (400) for every
+  reader. A refused cursor answers with the code `unknown_cursor`.
 - The response carries **no `total`** for such a reader, and `offset` is refused for such a
   reader (400).
 - A reader who sees everything (editor, owner, open mode) also keeps the old paging: store
@@ -358,11 +359,12 @@ request; the change log page shows no total, only "load more". A page's cost is 
 log's length in the worst case (a reader who sees almost nothing); #1521 keeps each store page's
 checks to a fixed number of queries.
 
-**Status: decided, not built.** None of the above exists yet: `listHistory` has no `after`, and a
-restricted reader still gets short pages and the store's total. The implementation also changes
-the contract outside the service. `ChangeHistoryResponse` is shared with the per-record
-histories, so `listHistory` needs `total` optional or a response type of its own, and the
-history page's global view must page by `after` before `offset` is refused.
+**Status: built (#2016).** `listHistory` takes `after` (the `id` of the last entry received), and
+the store pages the global history by that keyset. A restricted reader gets full pages, has no
+`total` (the change log answers with `GlobalChangeHistoryResponse`, whose `total` is optional;
+the per-record histories keep `ChangeHistoryResponse`, which always has one), and is refused a
+non-zero `offset`; `after` and a non-zero `offset` cannot be combined. The history page's
+global view pages by `after` for every reader.
 
 **Leaks a naive decorator misses**, each of which #1412 must test:
 
@@ -595,7 +597,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
-| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked; Social Security numbers in citation values masked and a media item's local file paths reduced to base names below editor (§4). Planned (§5, not built): a restricted reader pages by `after`, read on to full pages, with no `total`. Anonymous: refused (sign-in required) (§4) |
+| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked; Social Security numbers in citation values masked and a media item's local file paths reduced to base names below editor (§4). A restricted reader pages by `after`, read on to full pages, with no `total` (§5). Anonymous: refused (sign-in required) (§4) |
 | listSnapshots | GET /snapshots | Snapshot names and positions | snapshot registry | — | Editor-written free text, not redacted. Anonymous: refused (sign-in required) |
 | getSnapshot | GET /snapshots/{id} | Snapshot | snapshot registry | — | As listSnapshots. Anonymous: refused (sign-in required) |
 | compareSnapshotToCurrent | GET /snapshots/{id}/compare-current | Change entries | EL | b | Entries dropped and names blanked as listHistory (not paged). Anonymous: refused (sign-in required) |

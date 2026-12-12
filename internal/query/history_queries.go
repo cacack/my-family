@@ -4,8 +4,10 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"time"
 
@@ -111,9 +113,13 @@ type FieldChange struct {
 type ChangeHistoryResult struct {
 	Entries    []ChangeEntry `json:"entries"`
 	TotalCount int           `json:"total_count"`
-	HasMore    bool          `json:"has_more"`
-	Limit      int           `json:"limit"`
-	Offset     int           `json:"offset"`
+	// TotalWithheld is true when the result carries no total: the global
+	// change log for a reader who may not see every record (ADR-008 §5).
+	// TotalCount is then zero and means nothing.
+	TotalWithheld bool `json:"total_withheld,omitempty"`
+	HasMore       bool `json:"has_more"`
+	Limit         int  `json:"limit"`
+	Offset        int  `json:"offset"`
 }
 
 // GetGlobalHistoryInput contains options for global history queries.
@@ -121,9 +127,31 @@ type GetGlobalHistoryInput struct {
 	FromTime   time.Time
 	ToTime     time.Time
 	EventTypes []string
-	Limit      int
-	Offset     int
+	// After, when set, is the id of the last entry the reader received:
+	// the page starts with the entry after it (ADR-008 §5). nil means no
+	// cursor; a pointer to uuid.Nil names no entry and is refused.
+	After  *uuid.UUID
+	Limit  int
+	Offset int
 }
+
+// ErrHistoryAfterUnknown is returned by GetGlobalHistory when After does not
+// name an entry of the change log the reader may see. An unknown id and one
+// the reader may not see are refused alike, so the cursor confirms nothing.
+var ErrHistoryAfterUnknown = errors.New("after does not name an entry in the change log")
+
+// ErrHistoryOffsetRefused is returned by GetGlobalHistory for a non-zero
+// offset from a reader who may not see every record, whose pages are read on
+// and so have no fixed offset.
+var ErrHistoryOffsetRefused = errors.New("offset paging is not available to a reader who may not see every record: pass after, the id of the last entry received")
+
+// ErrHistoryAfterWithOffset is returned by GetGlobalHistory when After and a
+// non-zero Offset are both given.
+var ErrHistoryAfterWithOffset = errors.New("after and offset cannot be combined")
+
+// historyReadOnBatch is how many events GetGlobalHistory reads from the
+// store at a time while reading on for a restricted reader.
+const historyReadOnBatch = 100
 
 // GetEntityHistory retrieves the change history for a specific entity.
 func (s *HistoryService) GetEntityHistory(ctx context.Context, entityType string, entityID uuid.UUID, limit, offset int) (*ChangeHistoryResult, error) {
@@ -279,13 +307,16 @@ func (s *HistoryService) GetGlobalHistory(ctx context.Context, input GetGlobalHi
 	if input.Offset < 0 {
 		input.Offset = 0
 	}
+	if input.After != nil && input.Offset > 0 {
+		return nil, ErrHistoryAfterWithOffset
+	}
 
 	// Every filter is applied in the store, before pagination, so the page
 	// and its total describe the same set (#739): the event types no
 	// change-log view shows are excluded there rather than skipped here, and
 	// only the mainline's own events are read — a research branch's edits are
 	// not part of the mainline's history until a merge replays them (ADR-005).
-	page, err := s.eventStore.ReadGlobalHistory(ctx, repository.GlobalHistoryQuery{
+	q := repository.GlobalHistoryQuery{
 		FromTime:          input.FromTime,
 		ToTime:            input.ToTime,
 		IncludeEventTypes: input.EventTypes,
@@ -297,7 +328,26 @@ func (s *HistoryService) GetGlobalHistory(ctx context.Context, input GetGlobalHi
 		AnyBranchEventTypes: HistoryBranchLifecycleEventTypes(),
 		Limit:               input.Limit,
 		Offset:              input.Offset,
-	})
+	}
+	if input.After != nil {
+		after, err := s.historyCursor(ctx, *input.After)
+		if err != nil {
+			return nil, err
+		}
+		q.After = &after
+	}
+
+	// A reader who may not see every record would get short pages and a
+	// total that counts what they may not see, so their pages are read on
+	// instead (ADR-008 §5).
+	if v, active := s.redactor.privacy(ctx); active && hidesRecords(v) {
+		if input.Offset > 0 {
+			return nil, ErrHistoryOffsetRefused
+		}
+		return s.readOnGlobalHistory(ctx, q)
+	}
+
+	page, err := s.eventStore.ReadGlobalHistory(ctx, q)
 	if err != nil {
 		return nil, fmt.Errorf("reading global history: %w", err)
 	}
@@ -315,6 +365,80 @@ func (s *HistoryService) GetGlobalHistory(ctx context.Context, input GetGlobalHi
 		Limit:      input.Limit,
 		Offset:     input.Offset,
 	})
+}
+
+// readOnGlobalHistory serves a page of the global change log to a reader who
+// may not see every record (ADR-008 §5): it reads store pages from q's
+// cursor and redacts them until it holds q.Limit visible entries and one
+// more, or the log ends. The page is then full, HasMore is true exactly when
+// another visible entry follows, and no total is given.
+func (s *HistoryService) readOnGlobalHistory(ctx context.Context, q repository.GlobalHistoryQuery) (*ChangeHistoryResult, error) {
+	limit := q.Limit
+	q.Limit = historyReadOnBatch
+	q.SkipTotal = true
+	shown := make([]ChangeEntry, 0, limit+1)
+	for {
+		// A reader who sees little may read far into the log; stop when
+		// the request is gone.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		page, err := s.eventStore.ReadGlobalHistory(ctx, q)
+		if err != nil {
+			return nil, fmt.Errorf("reading global history: %w", err)
+		}
+		entries, err := s.transformStoredEvents(ctx, page.Events)
+		if err != nil {
+			return nil, fmt.Errorf("transforming events: %w", err)
+		}
+		if entries, err = s.redactor.entries(ctx, []domain.BranchID{domain.MainBranchID}, entries); err != nil {
+			return nil, err
+		}
+		shown = append(shown, entries...)
+		if len(shown) > limit || !page.HasMore || len(page.Events) == 0 {
+			break
+		}
+		last := page.Events[len(page.Events)-1].PositionOf()
+		q.After = &last
+	}
+	return &ChangeHistoryResult{
+		Entries:       shown[:min(len(shown), limit)],
+		TotalWithheld: true,
+		HasMore:       len(shown) > limit,
+		Limit:         limit,
+	}, nil
+}
+
+// historyCursor resolves the id of a change-log entry the reader received to
+// its place in the store's order. It refuses, with ErrHistoryAfterUnknown,
+// an id that names no event, an event the mainline change log does not list,
+// and one the reader may not see, alike (ADR-008 §5). The nil UUID names no
+// event: a cursor a client sent is never read as "no cursor".
+func (s *HistoryService) historyCursor(ctx context.Context, id uuid.UUID) (repository.HistoryPosition, error) {
+	if id == uuid.Nil {
+		return repository.HistoryPosition{}, ErrHistoryAfterUnknown
+	}
+	evt, err := s.eventStore.ReadEvent(ctx, id)
+	if errors.Is(err, repository.ErrEventNotFound) {
+		return repository.HistoryPosition{}, ErrHistoryAfterUnknown
+	}
+	if err != nil {
+		return repository.HistoryPosition{}, fmt.Errorf("reading history cursor: %w", err)
+	}
+	if !evt.BranchID.IsMain() && !slices.Contains(HistoryBranchLifecycleEventTypes(), evt.EventType) {
+		return repository.HistoryPosition{}, ErrHistoryAfterUnknown
+	}
+	entries, err := s.transformStoredEvents(ctx, []repository.StoredEvent{*evt})
+	if err != nil {
+		return repository.HistoryPosition{}, fmt.Errorf("transforming history cursor: %w", err)
+	}
+	if entries, err = s.redactor.entries(ctx, []domain.BranchID{domain.MainBranchID}, entries); err != nil {
+		return repository.HistoryPosition{}, err
+	}
+	if len(entries) == 0 {
+		return repository.HistoryPosition{}, ErrHistoryAfterUnknown
+	}
+	return evt.PositionOf(), nil
 }
 
 // transformStoredEvents converts raw StoredEvents to user-friendly ChangeEntries,

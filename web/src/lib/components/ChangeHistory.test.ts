@@ -350,6 +350,52 @@ describe("ChangeHistory failed loads (#899)", () => {
     expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
   });
 
+  it("asks the change log for the entries after the last one shown, without a total", async () => {
+    vi.mocked(apiModule.api.getGlobalHistory)
+      .mockResolvedValueOnce({ items: [entry({ id: "last-shown" })], limit: 1, offset: 0, has_more: true })
+      .mockResolvedValueOnce({ items: [], limit: 1, offset: 0, has_more: false });
+    render(ChangeHistory);
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+
+    await vi.waitFor(() =>
+      expect(apiModule.api.getGlobalHistory).toHaveBeenLastCalledWith({
+        entity_type: undefined,
+        limit: 20,
+        after: "last-shown",
+      }),
+    );
+  });
+
+  it("starts the change log again from the top when the last entry shown is refused", async () => {
+    vi.mocked(apiModule.api.getGlobalHistory)
+      .mockResolvedValueOnce({ items: [entry({ entity_name: "Now hidden" })], limit: 1, offset: 0, has_more: true })
+      .mockRejectedValueOnce({ status: 400, code: "unknown_cursor", message: "after does not name an entry in the change log" })
+      .mockResolvedValueOnce({ items: [entry({ entity_name: "Still visible" })], limit: 1, offset: 0, has_more: false });
+    render(ChangeHistory);
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+
+    expect(await screen.findByText("Still visible")).toBeTruthy();
+    expect(screen.queryByText("Now hidden")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(apiModule.api.getGlobalHistory).toHaveBeenLastCalledWith({ entity_type: undefined, limit: 20 });
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Change history" })));
+  });
+
+  it("reports any other bad request from Load more instead of starting again", async () => {
+    vi.mocked(apiModule.api.getGlobalHistory)
+      .mockResolvedValueOnce({ items: [entry({ entity_name: "Kept" })], limit: 1, offset: 0, has_more: true })
+      .mockRejectedValueOnce({ status: 400, code: "invalid_parameter", message: "Invalid entity_type parameter" });
+    render(ChangeHistory);
+
+    await fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
+
+    expect((await screen.findByRole("alert")).textContent).toContain("Invalid entity_type parameter");
+    expect(screen.getByText("Kept")).toBeTruthy();
+    expect(apiModule.api.getGlobalHistory).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps the entries shown when Load more fails", async () => {
     vi.mocked(apiModule.api.getGlobalHistory)
       .mockResolvedValueOnce({ items: [entry({})], total: 2, limit: 1, offset: 0, has_more: true })
@@ -381,7 +427,6 @@ describe("ChangeHistory entity-type filter in the URL (#946)", () => {
     expect(apiModule.api.getGlobalHistory).toHaveBeenCalledWith({
       entity_type: "family",
       limit: 20,
-      offset: 0,
     });
   });
 
@@ -395,7 +440,6 @@ describe("ChangeHistory entity-type filter in the URL (#946)", () => {
       expect(apiModule.api.getGlobalHistory).toHaveBeenLastCalledWith({
         entity_type: "source",
         limit: 20,
-        offset: 0,
       }),
     );
 
