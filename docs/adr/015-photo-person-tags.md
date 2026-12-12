@@ -249,9 +249,11 @@ and tag links after the person's record-level links, and an import reads record-
 those under events and citations, so the first link in file order decides it. That reads an export
 rightly unless the item's first place is under an event or citation while the record also links it
 at record level (another place, or a tag of its owner): the record-level link then comes back as
-the item's first place or crop. That is accepted; a cropped photo first placed at record level and
-also under an event (#2025), and a photo with a record-level place whose owner is tagged in it,
-both round-trip.
+the item's first place or crop. So an owner tagged in their own uncropped photo first placed
+under an event, which round-tripped before #2025, now comes back with the tag's box as the item's
+crop and no tag. That is accepted, as the same links are the cropped photo #2025 keeps, and a test
+pins it; a cropped photo first placed at record level and also under an event (#2025), and a photo
+with a record-level place whose owner is tagged in it, both round-trip.
 
 **Round trip.** For a 7.0 export, export, re-import and export again give the same records, links
 and crops for any photo whose tags all name an exported person and that either has no crop of its

@@ -315,3 +315,48 @@ func TestImportGedcom_OneOwnerCroppedPhotoRoundTrip(t *testing.T) {
 		t.Errorf("export writes %d CROPs, want the item's one:\n%s", n, first)
 	}
 }
+
+// Known limitation (ADR-015 §3, #2025): a photo with no crop of its own whose
+// first place is under an event and whose owner is tagged in it comes back
+// with the tag's box as the item's crop, a record-level first place and no
+// tag, since the owner's tag link is the record's first link on re-import.
+// This pins the accepted shape so a change to it is seen.
+func TestImportGedcom_OwnerTaggedInPhotoUnderEventRoundTrip(t *testing.T) {
+	const ged = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @M1@ OBJE
+1 FILE photos/reunion.jpg
+2 FORM image/jpeg
+0 @I1@ INDI
+1 NAME John /Doe/
+1 BIRT
+2 DATE 1900
+2 OBJE @M1@
+0 TRLR
+`
+	ctx := context.Background()
+	readStore := importGedcom(t, ged)
+	media, err := readStore.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(media) != 1 {
+		t.Fatalf("media = %+v, %v; want one item", media, err)
+	}
+	photo := media[0]
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	if _, err := handler.CreateMediaTag(ctx, command.CreateMediaTagInput{MediaID: photo.ID, PersonID: &photo.EntityID, Left: 20, Top: 10, Width: new(80), Height: new(100)}); err != nil {
+		t.Fatalf("CreateMediaTag: %v", err)
+	}
+
+	again := importGedcom(t, exportGedcom(t, readStore))
+	media, err = again.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(media) != 1 {
+		t.Fatalf("re-imported media = %+v, %v; want one item", media, err)
+	}
+	wantCrop(t, "re-imported photo", media[0], [4]*int{new(10), new(20), new(100), new(80)})
+	if media[0].FactID != nil || len(media[0].MorePlaces) != 1 || media[0].MorePlaces[0].FactType != domain.FactPersonBirth {
+		t.Errorf("re-imported places = %v + %+v, want record level then the birth", media[0].FactID, media[0].MorePlaces)
+	}
+	if tags, err := again.ListMediaTagsForMedia(ctx, domain.MainBranchID, media[0].ID); err != nil || len(tags) != 0 {
+		t.Errorf("re-imported tags = %+v, %v; want none", tags, err)
+	}
+}
