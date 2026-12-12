@@ -1780,11 +1780,12 @@ func (s *ReadModelStore) sharedMediaBytes(w *mediaRow, id uuid.UUID) (file, thum
 }
 
 // mediaMetadata is what the metadata-only reads return for the winning row w:
-// its metadata without bytes, with HasThumbnail set from the shared bytes
-// (#903). Callers hold s.mu.
+// its metadata without bytes, with HasContent and HasThumbnail set from the
+// shared bytes (#903, #1732). Callers hold s.mu.
 func (s *ReadModelStore) mediaMetadata(w *mediaRow) *repository.MediaReadModel {
 	result := metadataOnly(w)
-	_, thumb := s.sharedMediaBytes(w, w.m.ID)
+	file, thumb := s.sharedMediaBytes(w, w.m.ID)
+	result.HasContent = len(file) > 0
 	result.HasThumbnail = len(thumb) > 0
 	return result
 }
@@ -1801,6 +1802,7 @@ func (s *ReadModelStore) GetMediaWithData(ctx context.Context, branchID domain.B
 	}
 	result := r.m
 	result.FileData, result.ThumbnailData = s.sharedMediaBytes(r, id)
+	result.HasContent = len(result.FileData) > 0
 	result.HasThumbnail = len(result.ThumbnailData) > 0
 	return &result, nil
 }

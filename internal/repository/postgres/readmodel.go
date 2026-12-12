@@ -4498,11 +4498,15 @@ const (
 		LEFT JOIN media m ON m.id = o.id AND m.branch_id = $3 AND o.branch_id <> $3
 		WHERE NOT o.deleted`
 
-	// mediaHasThumbnail is the HasThumbnail column of the metadata reads: whether
-	// the winning row or main's row (where the shared bytes live) holds a
-	// thumbnail, tested for NULL rather than selected (#903). It correlates
-	// on the overlay alias md; %[1]d numbers the branch placeholder, %[2]d main's.
-	mediaHasThumbnail = `EXISTS (SELECT 1 FROM media t
+	// mediaHasBytes is the HasContent and HasThumbnail columns of the metadata
+	// reads: whether the winning row or main's row (where the shared bytes
+	// live) holds file bytes (#1732) and a thumbnail (#903), tested rather than
+	// selected. File bytes count only when non-empty, as GET /media/{id}/content
+	// decides. It correlates on the overlay alias md; %[1]d numbers the branch
+	// placeholder, %[2]d main's.
+	mediaHasBytes = `EXISTS (SELECT 1 FROM media c
+		WHERE c.id = md.id AND c.branch_id IN ($%[1]d, $%[2]d) AND octet_length(c.file_data) > 0),
+		EXISTS (SELECT 1 FROM media t
 		WHERE t.id = md.id AND t.branch_id IN ($%[1]d, $%[2]d) AND t.thumbnail_data IS NOT NULL)`
 
 	// Per-owner media filters. %[1]d is the placeholder number of the owner id,
@@ -4543,7 +4547,7 @@ const (
 func (s *ReadModelStore) GetMedia(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaReadModel, error) {
 	// #nosec G202 -- the query is built by overlayGetQuery from package constants; every value is a bound placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	row := s.db.QueryRowContext(ctx, "SELECT "+mediaSelectCols+", "+fmt.Sprintf(mediaHasThumbnail, 2, 3)+
+	row := s.db.QueryRowContext(ctx, "SELECT "+mediaSelectCols+", "+fmt.Sprintf(mediaHasBytes, 2, 3)+
 		" FROM ("+overlayGetQuery("media", mediaSelectCols)+") md",
 		id, branchID.UUID(), domain.MainBranchID.UUID())
 	return scanMediaRow(row, false)
@@ -4597,7 +4601,7 @@ func (s *ReadModelStore) ListMediaForEntity(ctx context.Context, entityType stri
 		return nil, 0, fmt.Errorf("count media: %w", err)
 	}
 
-	// mediaHasThumbnail binds its own (branch, main) pair after limit/offset, so
+	// mediaHasBytes binds its own (branch, main) pair after limit/offset, so
 	// it doesn't depend on where overlayArgs puts the scope and main ids.
 	// #nosec G201 G202 -- src and n are internal; limit/offset stay bound parameters
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
@@ -4607,7 +4611,7 @@ func (s *ReadModelStore) ListMediaForEntity(ctx context.Context, entityType stri
 		%s
 		ORDER BY created_at DESC, id DESC
 		LIMIT $%d OFFSET $%d
-	`, fmt.Sprintf(mediaHasThumbnail, n+4, n+5), src, where, n+2, n+3)
+	`, fmt.Sprintf(mediaHasBytes, n+4, n+5), src, where, n+2, n+3)
 
 	rows, err := s.db.QueryContext(ctx, query,
 		append(args, opts.Limit, opts.Offset, opts.BranchID.UUID(), domain.MainBranchID.UUID())...)
@@ -4636,7 +4640,7 @@ func (s *ReadModelStore) ListMediaInGroup(ctx context.Context, branchID domain.B
 	args = append(args, groupID, branchID.UUID(), domain.MainBranchID.UUID())
 	// #nosec G202 -- src is built from package constants carrying only $-placeholders
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+fmt.Sprintf(mediaHasThumbnail, n+1, n+2)+
+	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+fmt.Sprintf(mediaHasBytes, n+1, n+2)+
 		" FROM "+src+" md", args...)
 	if err != nil {
 		return nil, fmt.Errorf("query media group: %w", err)
@@ -4669,7 +4673,7 @@ func (s *ReadModelStore) ListProfilePhotos(ctx context.Context, branchID domain.
 	args = append(args, pq.Array(strs), branchID.UUID(), domain.MainBranchID.UUID())
 	// #nosec G202 -- src is built from package constants carrying only $-placeholders
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+fmt.Sprintf(mediaHasThumbnail, n+1, n+2)+
+	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+fmt.Sprintf(mediaHasBytes, n+1, n+2)+
 		" FROM "+src+" md", args...)
 	if err != nil {
 		return nil, fmt.Errorf("query profile photos: %w", err)
@@ -4698,7 +4702,7 @@ func (s *ReadModelStore) ListAllMedia(ctx context.Context, branchID domain.Branc
 	args = append(args, branchID.UUID(), domain.MainBranchID.UUID())
 	// #nosec G202 -- src is built from package constants carrying only $-placeholders
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+fmt.Sprintf(mediaHasThumbnail, n, n+1)+
+	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+fmt.Sprintf(mediaHasBytes, n, n+1)+
 		" FROM "+src+" md ORDER BY created_at DESC, id DESC", args...)
 	if err != nil {
 		return nil, fmt.Errorf("query all media: %w", err)
@@ -4964,7 +4968,7 @@ func lockMediaBlobs(ctx context.Context, db sqlExecer) error {
 }
 
 // scanMediaRow scans one mediaSelectCols row, followed by the file and
-// thumbnail bytes when withData is set, else by the mediaHasThumbnail flag. It
+// thumbnail bytes when withData is set, else by the mediaHasBytes flags. It
 // returns (nil, nil) for sql.ErrNoRows so single-row lookups report absence as
 // nil.
 func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, error) {
@@ -4990,7 +4994,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 	if withData {
 		dest = append(dest, &m.FileData, &m.ThumbnailData)
 	} else {
-		dest = append(dest, &m.HasThumbnail)
+		dest = append(dest, &m.HasContent, &m.HasThumbnail)
 	}
 
 	err := row.Scan(dest...)
@@ -5001,6 +5005,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		return nil, fmt.Errorf("scan media: %w", err)
 	}
 	if withData {
+		m.HasContent = len(m.FileData) > 0
 		m.HasThumbnail = len(m.ThumbnailData) > 0
 	}
 

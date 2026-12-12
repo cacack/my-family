@@ -694,6 +694,14 @@ func TestAttachMediaContent(t *testing.T) {
 		t.Fatalf("after the refusals: version %d, size %d; want %d and 0", unchanged.Version, unchanged.FileSize, ref.Version)
 	}
 
+	// A recorded size with no stored bytes is still reference-only, as the
+	// API's has_content reports (#1732), so the attach must not be refused.
+	sized, _ := reads.GetMedia(ctx, domain.MainBranchID, ref.ID)
+	sized.FileSize = 4096
+	if err := reads.SaveMedia(ctx, domain.MainBranchID, sized); err != nil {
+		t.Fatalf("record a size with no bytes: %v", err)
+	}
+
 	jpegData := createTestJPEG()
 	result, err := h.AttachMediaContent(ctx, command.AttachMediaContentInput{ID: ref.ID, Filename: "wedding.jpg", FileData: jpegData})
 	if err != nil {
