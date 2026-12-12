@@ -28,9 +28,11 @@
 		onClose: () => void;
 		/** Called with an item this lightbox changed, such as its private mark. */
 		onUpdate?: (media: Media) => void;
+		/** The person whose gallery this is: their own images can be made their profile photo (#1871). */
+		profileOwnerId?: string;
 	}
 
-	let { open = $bindable(), media, allMedia, onClose, onUpdate }: Props = $props();
+	let { open = $bindable(), media, allMedia, onClose, onUpdate, profileOwnerId }: Props = $props();
 
 	let marking = $state(false);
 	let markError: string | null = $state(null);
@@ -67,6 +69,38 @@
 			}
 		} finally {
 			marking = false;
+		}
+	}
+
+	let choosingProfile = $state(false);
+	let profileError: string | null = $state(null);
+
+	/**
+	 * Make the item the person's profile photo, which clears the one they
+	 * had, or clear it (#1871). A stale version loads the latest one; the
+	 * button then shows its current mark.
+	 */
+	async function setProfilePhoto(mark: boolean) {
+		// aria-disabled, not disabled, keeps the button's focus while saving.
+		if (choosingProfile) return;
+		const target = currentMedia;
+		choosingProfile = true;
+		profileError = null;
+		try {
+			onUpdate?.(await api.updateMedia(target.id, { profile_photo: mark, version: target.version }));
+		} catch (e) {
+			if (isStaleVersion(e)) {
+				profileError = 'This item was changed elsewhere and has been reloaded.';
+				try {
+					onUpdate?.(await api.getMedia(target.id));
+				} catch {
+					// Keep the notice; pressing the button again reports any failure.
+				}
+			} else {
+				profileError = (e as { message?: string }).message || 'Failed to update the profile photo';
+			}
+		} finally {
+			choosingProfile = false;
 		}
 	}
 
@@ -212,6 +246,14 @@
 	let isPdf = $derived(currentMedia.mime_type === 'application/pdf');
 	let referenceOnly = $derived(isReferenceOnly(currentMedia));
 	let canTag = $derived(can('editor') && isImage && !referenceOnly);
+	/** Only the person's own image can be their profile photo, not one they are tagged in. */
+	let canChooseProfile = $derived(
+		can('editor') &&
+			isImage &&
+			!!profileOwnerId &&
+			currentMedia.entity_type === 'person' &&
+			currentMedia.entity_id === profileOwnerId
+	);
 	// Tagging belongs to one photo in one viewing: it stops when either changes.
 	$effect(() => {
 		if (tagEditor && (!open || tagEditor.mediaId !== currentMedia.id)) tagEditor = null;
@@ -262,6 +304,7 @@
 			markError = null;
 			retryMark = null;
 			attachError = null;
+			profileError = null;
 			Object.assign(media, newMedia);
 		}
 	}
@@ -508,7 +551,20 @@
 									>{tagEditor ? 'Done tagging' : 'Tag people'}</Button
 								>
 							{/if}
+							{#if canChooseProfile && !editing && !tagEditor}
+								<Button
+									variant="outline"
+									size="sm"
+									class="border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
+									aria-disabled={choosingProfile}
+									onclick={() => setProfilePhoto(!currentMedia.profile_photo)}
+									>{currentMedia.profile_photo ? 'Clear profile photo' : 'Make profile photo'}</Button
+								>
+							{/if}
 						</div>
+						{#if profileError}
+							<p class="mark-error" role="alert">{profileError}</p>
+						{/if}
 						{#if markError}
 							<p class="mark-error" role="alert">{markError}</p>
 						{/if}

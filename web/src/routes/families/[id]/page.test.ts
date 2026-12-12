@@ -37,7 +37,8 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			listFamilyMedia: vi.fn(async () => ({ items: [], total: 0 })),
 			getFamilyAssociations: vi.fn(async () => []),
 			uploadFamilyMedia: vi.fn(),
-			geocodePlace: vi.fn()
+			geocodePlace: vi.fn(),
+			getMediaThumbnailUrl: (id: string) => `/api/v1/media/${id}/thumbnail`
 		}
 	};
 });
@@ -134,6 +135,25 @@ describe('Family Detail Page', () => {
 		await waitFor(() => {
 			expect(screen.getByText('John Smith & Jane Smith')).toBeDefined();
 		});
+	});
+
+	it('shows each partner and child with their profile photo, or a silhouette (#1871)', async () => {
+		const family = structuredClone(mockFamilyWithChildren);
+		family.partner1!.profile_photo_id = 'photo-john';
+		family.children![0].person!.profile_photo_id = 'photo-alice';
+		vi.mocked(apiModule.api.getFamily).mockResolvedValue(family);
+
+		render(FamilyPage);
+
+		await screen.findByText('Alice Smith');
+		const photos = screen.getAllByTestId('profile-photo');
+		const sources = photos.map((p) => p.querySelector('img')?.getAttribute('src') ?? null);
+		expect(sources).toEqual([
+			'/api/v1/media/photo-john/thumbnail',
+			null,
+			'/api/v1/media/photo-alice/thumbnail',
+			null
+		]);
 	});
 
 	it('renders marriage badge', async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen } from '@testing-library/svelte';
 import PersonCard from './PersonCard.svelte';
 
 describe('PersonCard', () => {
@@ -57,5 +57,26 @@ describe('PersonCard', () => {
 			href: '/persons/a'
 		});
 		expect(screen.queryByRole('img', { name: 'Living person' })).toBeNull();
+	});
+
+	it('shows the profile photo, and the silhouette when there is none or it fails to load (#1871)', async () => {
+		const { container, rerender } = render(PersonCard, {
+			person: { id: 'a', given_name: 'Ann', surname: 'Lee', gender: 'female', profile_photo_id: 'photo-1' },
+			href: '/persons/a'
+		});
+		const img = container.querySelector('.avatar img');
+		expect(img?.getAttribute('src')).toContain('/media/photo-1/thumbnail');
+		expect(img?.getAttribute('alt')).toBe('');
+
+		await fireEvent.error(img!);
+		expect(container.querySelector('.avatar img')).toBeNull();
+		expect(container.querySelector('.avatar svg')).not.toBeNull();
+
+		await rerender({ person: { id: 'b', given_name: 'Bo', surname: 'Lee', profile_photo_id: 'photo-2' }, href: '/persons/b' });
+		expect(container.querySelector('.avatar img')?.getAttribute('src')).toContain('/media/photo-2/thumbnail');
+
+		await rerender({ person: { id: 'c', given_name: 'Cy', surname: 'Lee' }, href: '/persons/c' });
+		expect(container.querySelector('.avatar img')).toBeNull();
+		expect(container.querySelector('.avatar svg')).not.toBeNull();
 	});
 });

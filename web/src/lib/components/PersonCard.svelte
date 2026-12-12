@@ -3,6 +3,7 @@
 	import { formatGenDate, formatPersonName, formatLifespan } from '#lib/api/client.js';
 	import UncertaintyBadge from './UncertaintyBadge.svelte';
 	import PrivacyBadges from './PrivacyBadges.svelte';
+	import ProfilePhoto from './ProfilePhoto.svelte';
 	import { Card, CardContent } from '#lib/components/ui/card/index.js';
 
 	interface Props {
@@ -39,27 +40,11 @@
 </script>
 
 {#snippet cardInner()}
-	<div class="avatar" class:compact={variant === 'compact'} data-gender={person.gender}>
-		{#if person.gender === 'male'}
-			<svg viewBox="0 0 24 24" fill="currentColor">
-				<path
-					d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM6 8a6 6 0 1 1 12 0A6 6 0 0 1 6 8zm2 10a3 3 0 0 0-3 3 1 1 0 1 1-2 0 5 5 0 0 1 5-5h8a5 5 0 0 1 5 5 1 1 0 1 1-2 0 3 3 0 0 0-3-3H8z"
-				/>
-			</svg>
-		{:else if person.gender === 'female'}
-			<svg viewBox="0 0 24 24" fill="currentColor">
-				<path
-					d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM6 8a6 6 0 1 1 12 0A6 6 0 0 1 6 8zm2 10a3 3 0 0 0-3 3 1 1 0 1 1-2 0 5 5 0 0 1 5-5h8a5 5 0 0 1 5 5 1 1 0 1 1-2 0 3 3 0 0 0-3-3H8z"
-				/>
-			</svg>
-		{:else}
-			<svg viewBox="0 0 24 24" fill="currentColor">
-				<path
-					d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM6 8a6 6 0 1 1 12 0A6 6 0 0 1 6 8zm2 10a3 3 0 0 0-3 3 1 1 0 1 1-2 0 5 5 0 0 1 5-5h8a5 5 0 0 1 5 5 1 1 0 1 1-2 0 3 3 0 0 0-3-3H8z"
-				/>
-			</svg>
-		{/if}
-	</div>
+	<ProfilePhoto
+		mediaId={person.profile_photo_id}
+		gender={person.gender}
+		size={variant === 'compact' ? 'sm' : 'md'}
+	/>
 	<div class="info">
 		<div class="name-row">
 			<h3 class="name" class:compact={variant === 'compact'}>{fullName}</h3>
@@ -113,47 +98,6 @@
 	.card-link.compact {
 		padding: 0.625rem 0.75rem;
 		gap: 0.5rem;
-	}
-
-	.avatar {
-		flex-shrink: 0;
-		width: 2.5rem;
-		height: 2.5rem;
-		border-radius: 50%;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.avatar.compact {
-		width: 2rem;
-		height: 2rem;
-	}
-
-	.avatar :global(svg) {
-		width: 1.25rem;
-		height: 1.25rem;
-	}
-
-	.avatar.compact :global(svg) {
-		width: 1rem;
-		height: 1rem;
-	}
-
-	.avatar[data-gender='male'] {
-		background: #dbeafe;
-		color: #3b82f6;
-	}
-
-	.avatar[data-gender='female'] {
-		background: #fce7f3;
-		color: #ec4899;
-	}
-
-	.avatar[data-gender='unknown'],
-	.avatar:not([data-gender]) {
-		background: #f1f5f9;
-		color: var(--color-text-muted);
 	}
 
 	.info {

@@ -11,7 +11,8 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		...actual,
 		api: {
 			searchPersons: vi.fn(),
-			getPlaceHierarchy: vi.fn()
+			getPlaceHierarchy: vi.fn(),
+			getMediaThumbnailUrl: (id: string) => `/api/v1/media/${id}/thumbnail`
 		},
 		formatPersonName: vi.fn((p: { given_name: string; surname: string }) => `${p.given_name} ${p.surname}`),
 		formatGenDate: vi.fn((d?: { year?: number }) => d?.year?.toString() ?? ''),
@@ -270,6 +271,25 @@ describe('Advanced Search Page', () => {
 			expect(apiModule.api.searchPersons).toHaveBeenCalledWith(
 				expect.objectContaining({ q: 'Smith' })
 			);
+		});
+
+		it('shows each result with their profile photo, or a silhouette (#1871)', async () => {
+			vi.mocked(apiModule.api.searchPersons).mockResolvedValue({
+				...mockSearchResults,
+				items: mockSearchResults.items.map((item, i) => (i === 0 ? { ...item, profile_photo_id: 'photo-1' } : item))
+			});
+			render(SearchPage);
+			await vi.advanceTimersByTimeAsync(0);
+			await fireEvent.input(screen.getByPlaceholderText('Name (e.g., Smith, John Smith)'), { target: { value: 'Smith' } });
+			await fireEvent.click(screen.getByText('Search').closest('button')!);
+			await vi.advanceTimersByTimeAsync(0);
+
+			// One photo per result in the table, and again in the phone cards.
+			const photos = screen.getAllByTestId('profile-photo');
+			expect(photos).toHaveLength(6);
+			const sources = photos.map((p) => p.querySelector('img')?.getAttribute('src') ?? null);
+			expect(sources.filter((src) => src === '/api/v1/media/photo-1/thumbnail')).toHaveLength(2);
+			expect(sources.filter((src) => src === null)).toHaveLength(4);
 		});
 
 		it('name query is passed as q parameter', async () => {

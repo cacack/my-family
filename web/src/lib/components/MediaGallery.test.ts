@@ -21,6 +21,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			uploadFamilyMedia: vi.fn(),
 			uploadSourceMedia: vi.fn(),
 			updateMedia: vi.fn(),
+			deleteMedia: vi.fn(),
 			attachMediaContent: vi.fn(),
 			getMedia: vi.fn(),
 			listMediaTags: vi.fn(async () => []),
@@ -808,6 +809,85 @@ describe('MediaGallery', () => {
 			expect(screen.getAllByRole('listitem')).toHaveLength(1);
 			expect(screen.queryByText('Tagged')).toBeNull();
 			expect(screen.getByRole('button', { name: 'Delete Portrait' })).toBeDefined();
+		});
+	});
+
+	describe('the profile photo (#1871)', () => {
+		beforeEach(() => {
+			auth.phase = 'open';
+		});
+
+		async function openItem(name: string) {
+			await fireEvent.click(await screen.findByRole('button', { name: `View ${name}` }));
+			return screen.findByRole('dialog');
+		}
+
+		it('makes a person\'s photo their profile photo, clearing the one they had', async () => {
+			const onProfilePhotoChange = vi.fn();
+			list([media({}), media({ id: 'm-old', title: 'Old', profile_photo: true })]);
+			vi.mocked(apiModule.api.updateMedia).mockResolvedValue(media({ profile_photo: true, version: 2 }));
+			vi.mocked(apiModule.api.getMedia).mockResolvedValue(media({ id: 'm-old', title: 'Old', version: 2 }));
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1', onProfilePhotoChange } });
+			expect(await screen.findAllByText('Profile photo')).toHaveLength(1);
+
+			const dialog = await openItem('Portrait');
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Make profile photo' }));
+
+			expect(apiModule.api.updateMedia).toHaveBeenCalledWith('m-1', { profile_photo: true, version: 1 });
+			expect(await within(dialog).findByRole('button', { name: 'Clear profile photo' })).toBeDefined();
+			expect(onProfilePhotoChange).toHaveBeenCalledWith('m-1');
+			await waitFor(() => expect(apiModule.api.getMedia).toHaveBeenCalledWith('m-old'));
+			const [portrait, old] = screen.getAllByRole('listitem');
+			await waitFor(() => expect(within(old).queryByText('Profile photo')).toBeNull());
+			expect(within(portrait).getByText('Profile photo')).toBeDefined();
+		});
+
+		it('clears it', async () => {
+			const onProfilePhotoChange = vi.fn();
+			list([media({ profile_photo: true })]);
+			vi.mocked(apiModule.api.updateMedia).mockResolvedValue(media({ version: 2 }));
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1', onProfilePhotoChange } });
+
+			const dialog = await openItem('Portrait');
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Clear profile photo' }));
+
+			expect(apiModule.api.updateMedia).toHaveBeenCalledWith('m-1', { profile_photo: false, version: 1 });
+			await waitFor(() => expect(onProfilePhotoChange).toHaveBeenCalledWith(null));
+		});
+
+		it('is not offered for a document, a photo the person is only tagged in, or a family photo', async () => {
+			list([
+				media({ id: 'm-doc', title: 'Will', mime_type: 'application/pdf', filename: 'will.pdf', has_thumbnail: false }),
+				media({ id: 'm-group', entity_id: 'p-bob', title: 'Reunion' })
+			]);
+			const { unmount } = render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+			for (const name of ['Will', 'Reunion']) {
+				const dialog = await openItem(name);
+				expect(within(dialog).queryByRole('button', { name: 'Make profile photo' })).toBeNull();
+				await fireEvent.click(within(dialog).getByRole('button', { name: 'Close lightbox' }));
+				await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+			}
+			unmount();
+
+			vi.mocked(apiModule.api.listFamilyMedia).mockResolvedValue({
+				items: [media({ entity_type: 'family', entity_id: 'f-1' })],
+				total: 1
+			});
+			render(MediaGallery, { props: { ownerType: 'family', ownerId: 'f-1' } });
+			const dialog = await openItem('Portrait');
+			expect(within(dialog).queryByRole('button', { name: 'Make profile photo' })).toBeNull();
+		});
+
+		it('leaves the person with none when it is deleted', async () => {
+			const onProfilePhotoChange = vi.fn();
+			list([media({ profile_photo: true })]);
+			vi.mocked(apiModule.api.deleteMedia).mockResolvedValue(undefined);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1', onProfilePhotoChange } });
+
+			await fireEvent.click(await screen.findByRole('button', { name: 'Delete Portrait' }));
+			await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+
+			await waitFor(() => expect(onProfilePhotoChange).toHaveBeenCalledWith(null));
 		});
 	});
 });
