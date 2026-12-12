@@ -1,0 +1,241 @@
+import {
+	api,
+	isStaleVersion,
+	type MediaTag,
+	type MediaTagUpdate,
+	type PersonSummary
+} from '#lib/api/client.js';
+
+/** A box on a photo, in pixels of the original image (ADR-015), every side given. */
+export interface TagBox {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+}
+
+/** The size of the original image, in pixels. */
+export interface ImageSize {
+	width: number;
+	height: number;
+}
+
+/** The box being drawn or edited: a new one (`tag` null) or a saved tag's. */
+export interface TagDraft {
+	tag: MediaTag | null;
+	box: TagBox;
+	/** The person in the box, or null for an unknown face. */
+	person: PersonSummary | null;
+}
+
+/** What a tag shows as its person: their name, a hidden person, or an unknown face. */
+export function tagLabel(tag: Pick<MediaTag, 'person_id' | 'person_name' | 'redacted'>): string {
+	if (!tag.person_id) return 'Unknown face';
+	return tag.person_name || 'Hidden person';
+}
+
+/** A tag's person as the person picker shows it, or null for an unknown face. */
+function tagPerson(tag: MediaTag): PersonSummary | null {
+	if (!tag.person_id) return null;
+	return { id: tag.person_id, given_name: tagLabel(tag), surname: '', redacted: tag.redacted };
+}
+
+/** Keep a box inside the image, at least one pixel each way. */
+export function clampBox(box: TagBox, image: ImageSize): TagBox {
+	const width = Math.round(Math.min(Math.max(box.width, 1), image.width));
+	const height = Math.round(Math.min(Math.max(box.height, 1), image.height));
+	return {
+		left: Math.round(Math.min(Math.max(box.left, 0), image.width - width)),
+		top: Math.round(Math.min(Math.max(box.top, 0), image.height - height)),
+		width,
+		height
+	};
+}
+
+/**
+ * Drawing, moving and relinking the boxes on one photo (#1845). Boxes are
+ * kept in pixels of the original image, so the size the photo is shown at
+ * never changes them. One box is edited at a time, as a draft that Save
+ * writes and Cancel drops.
+ */
+export class PhotoTagEditor {
+	tags: MediaTag[] = $state([]);
+	/** The original image's size, once it has loaded. */
+	image: ImageSize | null = $state(null);
+	draft: TagDraft | null = $state(null);
+	loading = $state(false);
+	saving = $state(false);
+	error: string | null = $state(null);
+
+	constructor(readonly mediaId: string) {}
+
+	async load() {
+		this.loading = true;
+		this.error = null;
+		try {
+			this.tags = await api.listMediaTags(this.mediaId);
+		} catch (e) {
+			this.error = (e as { message?: string }).message || 'Failed to load the tags';
+		} finally {
+			this.loading = false;
+		}
+	}
+
+	/** A tag's box with every side given: a missing size runs to the image's edge. */
+	boxOf(tag: MediaTag): TagBox {
+		const image = this.image ?? { width: tag.left + 1, height: tag.top + 1 };
+		return {
+			left: tag.left,
+			top: tag.top,
+			width: tag.width ?? image.width - tag.left,
+			height: tag.height ?? image.height - tag.top
+		};
+	}
+
+	/** Start a new box: `box` where one was drawn, else a fifth of the image in its middle. */
+	startNew(box?: TagBox) {
+		if (!this.image) return;
+		const { width, height } = this.image;
+		const size = { width: width / 5, height: height / 5 };
+		this.draft = {
+			tag: null,
+			box: clampBox(box ?? { left: (width - size.width) / 2, top: (height - size.height) / 2, ...size }, this.image),
+			person: null
+		};
+		this.error = null;
+	}
+
+	select(tag: MediaTag) {
+		this.draft = { tag, box: this.boxOf(tag), person: tagPerson(tag) };
+		this.error = null;
+	}
+
+	cancel() {
+		this.draft = null;
+		this.error = null;
+	}
+
+	setBox(box: TagBox) {
+		if (!this.draft || !this.image) return;
+		this.draft.box = clampBox(box, this.image);
+	}
+
+	/** Put the box's top-left corner at left, top, keeping its size inside the image. */
+	moveTo(left: number, top: number) {
+		if (!this.draft) return;
+		this.setBox({ ...this.draft.box, left, top });
+	}
+
+	/** Move the box by dx, dy pixels. */
+	move(dx: number, dy: number) {
+		if (!this.draft) return;
+		this.moveTo(this.draft.box.left + dx, this.draft.box.top + dy);
+	}
+
+	/** Size the box from its top-left corner, stopping at the image's edge. */
+	resizeTo(width: number, height: number) {
+		if (!this.draft || !this.image) return;
+		const { box } = this.draft;
+		this.setBox({
+			...box,
+			width: Math.min(width, this.image.width - box.left),
+			height: Math.min(height, this.image.height - box.top)
+		});
+	}
+
+	/** Grow or shrink the box by dw, dh pixels. */
+	resize(dw: number, dh: number) {
+		if (!this.draft) return;
+		this.resizeTo(this.draft.box.width + dw, this.draft.box.height + dh);
+	}
+
+	setPerson(person: PersonSummary | null) {
+		if (this.draft) this.draft.person = person;
+	}
+
+	/** The fields Save would change on a saved tag; empty when nothing changed. */
+	private changes(draft: TagDraft & { tag: MediaTag }): Omit<MediaTagUpdate, 'version'> {
+		const saved = this.boxOf(draft.tag);
+		const changes: Omit<MediaTagUpdate, 'version'> = {};
+		for (const side of ['left', 'top', 'width', 'height'] as const) {
+			if (draft.box[side] !== saved[side]) changes[side] = draft.box[side];
+		}
+		const personId = draft.person?.id ?? null;
+		if (personId !== (draft.tag.person_id ?? null)) changes.person_id = personId;
+		return changes;
+	}
+
+	/** Whether the draft holds anything not saved. */
+	get dirty(): boolean {
+		const draft = this.draft;
+		if (!draft) return false;
+		if (!draft.tag) return true;
+		return Object.keys(this.changes({ ...draft, tag: draft.tag })).length > 0;
+	}
+
+	/** Save the draft. True when it was saved, or there was nothing to save. */
+	async save(): Promise<boolean> {
+		const draft = this.draft;
+		if (!draft || this.saving) return false;
+		this.saving = true;
+		this.error = null;
+		try {
+			if (draft.tag) {
+				const changes = this.changes({ ...draft, tag: draft.tag });
+				if (Object.keys(changes).length > 0) {
+					const saved = await api.updateMediaTag(this.mediaId, draft.tag.id, {
+						...changes,
+						version: draft.tag.version
+					});
+					this.tags = this.tags.map((t) => (t.id === saved.id ? saved : t));
+				}
+			} else {
+				const saved = await api.createMediaTag(this.mediaId, {
+					...draft.box,
+					...(draft.person ? { person_id: draft.person.id } : {})
+				});
+				this.tags = [...this.tags, saved];
+			}
+			this.draft = null;
+			return true;
+		} catch (e) {
+			await this.fail(e, 'Failed to save the tag');
+			return false;
+		} finally {
+			this.saving = false;
+		}
+	}
+
+	/** Remove the saved tag being edited. */
+	async remove(): Promise<boolean> {
+		const tag = this.draft?.tag;
+		if (!tag || this.saving) return false;
+		this.saving = true;
+		this.error = null;
+		try {
+			await api.deleteMediaTag(this.mediaId, tag.id, tag.version);
+			this.tags = this.tags.filter((t) => t.id !== tag.id);
+			this.draft = null;
+			return true;
+		} catch (e) {
+			await this.fail(e, 'Failed to remove the tag');
+			return false;
+		} finally {
+			this.saving = false;
+		}
+	}
+
+	/**
+	 * Report a failed save. A tag changed elsewhere reloads the tags and drops
+	 * the draft, whose version is stale, so the box shown is the one saved.
+	 */
+	private async fail(e: unknown, fallback: string) {
+		if (isStaleVersion(e)) {
+			this.draft = null;
+			await this.load();
+			this.error = 'This tag was changed elsewhere and has been reloaded.';
+		} else {
+			this.error = (e as { message?: string }).message || fallback;
+		}
+	}
+}

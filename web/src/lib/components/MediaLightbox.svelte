@@ -5,6 +5,9 @@
 	import { api, isReferenceOnly, isStaleVersion, mediaLabel, type Media, type MediaType } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import PhotoTagOverlay from '#lib/components/PhotoTagOverlay.svelte';
+	import PhotoTagPanel from '#lib/components/PhotoTagPanel.svelte';
+	import { PhotoTagEditor } from '#lib/utils/photoTags.svelte.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { MEDIA_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
 	import { DISCARD_EDITS_PROMPT } from '#lib/utils/saveConflict.svelte.js';
@@ -80,14 +83,24 @@
 		titleInput?.focus();
 	}
 
-	/** Whether the form holds anything the saved item does not. */
+	/** Whether the form, or a box being tagged, holds anything not saved. */
 	function hasEdits() {
 		return (
-			editing &&
-			(editTitle !== currentMedia.title ||
-				editDescription !== (currentMedia.description ?? '') ||
-				editMediaType !== (currentMedia.media_type ?? ''))
+			(editing &&
+				(editTitle !== currentMedia.title ||
+					editDescription !== (currentMedia.description ?? '') ||
+					editMediaType !== (currentMedia.media_type ?? ''))) ||
+			!!tagEditor?.dirty
 		);
+	}
+
+	/** The boxes drawn on the photo while an editor tags the people in it (#1845). */
+	let tagEditor: PhotoTagEditor | null = $state(null);
+	let imageEl: HTMLImageElement | undefined = $state();
+
+	function startTagging() {
+		tagEditor = new PhotoTagEditor(currentMedia.id);
+		tagEditor.load();
 	}
 
 	let discardOpen = $state(false);
@@ -97,7 +110,7 @@
 	 * A save in flight holds it open, as it does Cancel: its edits are not lost.
 	 */
 	function requestClose() {
-		if (discardOpen || saving) return;
+		if (discardOpen || saving || tagEditor?.saving) return;
 		if (hasEdits()) discardOpen = true;
 		else onClose();
 	}
@@ -189,20 +202,25 @@
 	let isImage = $derived(currentMedia.mime_type.startsWith('image/'));
 	let isPdf = $derived(currentMedia.mime_type === 'application/pdf');
 	let referenceOnly = $derived(isReferenceOnly(currentMedia));
+	let canTag = $derived(can('editor') && isImage && !referenceOnly);
+	// Tagging belongs to one photo in one viewing: it stops when either changes.
+	$effect(() => {
+		if (tagEditor && (!open || tagEditor.mediaId !== currentMedia.id)) tagEditor = null;
+	});
 	let referencePaths = $derived(
 		(currentMedia.files ?? []).map((f) => f.path).filter((p): p is string => !!p)
 	);
 
 	function goToPrevious() {
 		// Moving on would drop the edit form, and an arrow key there moves the caret.
-		if (editing) return;
+		if (editing || tagEditor) return;
 		if (currentIndex > 0) {
 			navigateTo(currentIndex - 1);
 		}
 	}
 
 	function goToNext() {
-		if (editing) return;
+		if (editing || tagEditor) return;
 		if (currentIndex < allMedia.length - 1) {
 			navigateTo(currentIndex + 1);
 		}
@@ -270,7 +288,7 @@
 		</Button>
 
 		<!-- Navigation buttons -->
-		{#if !editing && allMedia.length > 1 && currentIndex > 0}
+		{#if !editing && !tagEditor && allMedia.length > 1 && currentIndex > 0}
 			<Button variant="ghost" size="icon" class="nav-prev absolute top-1/2 left-4 z-10 -translate-y-1/2 rounded-full text-white hover:bg-white/20 h-12 w-12" onclick={goToPrevious} aria-label="Previous media">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-6">
 					<polyline points="15 18 9 12 15 6" />
@@ -278,7 +296,7 @@
 			</Button>
 		{/if}
 
-		{#if !editing && allMedia.length > 1 && currentIndex < allMedia.length - 1}
+		{#if !editing && !tagEditor && allMedia.length > 1 && currentIndex < allMedia.length - 1}
 			<Button variant="ghost" size="icon" class="nav-next absolute top-1/2 right-4 z-10 -translate-y-1/2 rounded-full text-white hover:bg-white/20 h-12 w-12" onclick={goToNext} aria-label="Next media">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-6">
 					<polyline points="9 18 15 12 9 6" />
@@ -325,10 +343,14 @@
 					</div>
 				{:else if isImage}
 					<img
+						bind:this={imageEl}
 						src={api.getMediaContentUrl(currentMedia.id)}
 						alt={mediaLabel(currentMedia)}
 						class="media-image"
 					/>
+					{#if tagEditor && imageEl}
+						<PhotoTagOverlay img={imageEl} editor={tagEditor} />
+					{/if}
 				{:else if isPdf}
 					<div class="document-preview">
 						<svg class="document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -427,7 +449,7 @@
 					<div class="privacy-action">
 						<!-- One row, so the panel's 200px on a phone still shows Mark private (#1550). -->
 						<div class="detail-buttons">
-							{#if !editing}
+							{#if !editing && !tagEditor}
 								<Button
 									bind:ref={editButton}
 									variant="outline"
@@ -444,6 +466,16 @@
 								onclick={() => setPrivate(!currentMedia.private)}
 								>{currentMedia.private ? 'Unmark private' : 'Mark private'}</Button
 							>
+							<!-- After Mark private, which a phone keeps in view (#1550). Done waits for the box being edited to be saved or cancelled. -->
+							{#if canTag && !editing && !tagEditor?.draft}
+								<Button
+									variant="outline"
+									size="sm"
+									class="border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
+									onclick={() => (tagEditor ? (tagEditor = null) : startTagging())}
+									>{tagEditor ? 'Done tagging' : 'Tag people'}</Button
+								>
+							{/if}
 						</div>
 						{#if markError}
 							<p class="mark-error" role="alert">{markError}</p>
@@ -459,6 +491,9 @@
 							>
 						{/if}
 					</div>
+					{#if tagEditor}
+						<PhotoTagPanel editor={tagEditor} />
+					{/if}
 				{/if}
 
 				{#if currentMedia.description && !editing}
@@ -518,6 +553,8 @@
 	}
 
 	.media-container {
+		/* The tag layer is placed over the photo inside it. */
+		position: relative;
 		flex: 1;
 		display: flex;
 		align-items: center;
