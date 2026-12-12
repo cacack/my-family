@@ -183,6 +183,7 @@ type ReadModelStore struct {
 	repositories          map[uuid.UUID]*repository.RepositoryReadModel
 	repositoryExternalIDs map[uuid.UUID][]repository.RepositoryExternalIDReadModel // keyed by repository ID
 	associations          map[branchKey]*repository.AssociationReadModel           // branch-scoped (#757)
+	mediaTags             map[branchKey]*repository.MediaTagReadModel              // branch-scoped (ADR-015)
 	ldsOrdinances         map[uuid.UUID]*repository.LDSOrdinanceReadModel
 	evidenceAnalyses      map[branchKey]*repository.EvidenceAnalysisReadModel   // branch-scoped (#760)
 	evidenceConflicts     map[branchKey]*repository.EvidenceConflictReadModel   // branch-scoped (#760)
@@ -229,6 +230,7 @@ func (s *ReadModelStore) clear() {
 	s.repositories = make(map[uuid.UUID]*repository.RepositoryReadModel)
 	s.repositoryExternalIDs = make(map[uuid.UUID][]repository.RepositoryExternalIDReadModel)
 	s.associations = make(map[branchKey]*repository.AssociationReadModel)
+	s.mediaTags = make(map[branchKey]*repository.MediaTagReadModel)
 	s.ldsOrdinances = make(map[uuid.UUID]*repository.LDSOrdinanceReadModel)
 	s.evidenceAnalyses = make(map[branchKey]*repository.EvidenceAnalysisReadModel)
 	s.evidenceConflicts = make(map[branchKey]*repository.EvidenceConflictReadModel)
@@ -1312,6 +1314,7 @@ func (s *ReadModelStore) PurgeBranch(ctx context.Context, branchID domain.Branch
 	deleteBranchRows(s.events, branchID)
 	deleteBranchRows(s.attributes, branchID)
 	deleteBranchRows(s.associations, branchID)
+	deleteBranchRows(s.mediaTags, branchID)
 	deleteBranchRows(s.sources, branchID)
 	deleteBranchRows(s.sourceExternalIDs, branchID)
 	deleteBranchRows(s.citations, branchID)
@@ -3155,6 +3158,73 @@ func (s *ReadModelStore) DeleteAssociation(ctx context.Context, branchID domain.
 	defer s.mu.Unlock()
 
 	removeRow(s.associations, branchID, id)
+	return nil
+}
+
+// GetMediaTag retrieves a photo tag by ID within the branch overlay (ADR-015).
+func (s *ReadModelStore) GetMediaTag(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaTagReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	tag, _ := resolveRow(s.mediaTags, branchID, id)
+	if tag == nil {
+		return nil, nil
+	}
+	result := *tag
+	return &result, nil
+}
+
+// ListMediaTagsForMedia returns the tags visible on branchID on a photo.
+func (s *ReadModelStore) ListMediaTagsForMedia(ctx context.Context, branchID domain.BranchID, mediaID uuid.UUID) ([]repository.MediaTagReadModel, error) {
+	return s.listMediaTags(branchID, func(t *repository.MediaTagReadModel) bool { return t.MediaID == mediaID }), nil
+}
+
+// ListMediaTagsForPerson returns the tags visible on branchID naming a person.
+func (s *ReadModelStore) ListMediaTagsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.MediaTagReadModel, error) {
+	return s.listMediaTags(branchID, func(t *repository.MediaTagReadModel) bool {
+		return t.PersonID != nil && *t.PersonID == personID
+	}), nil
+}
+
+// listMediaTags returns copies of the tags visible on branchID that keep
+// selects, ordered by created_at, then id, as the SQL stores order them.
+func (s *ReadModelStore) listMediaTags(branchID domain.BranchID, keep func(*repository.MediaTagReadModel) bool) []repository.MediaTagReadModel {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var results []repository.MediaTagReadModel
+	for _, tag := range resolveAllRows(s.mediaTags, branchID) {
+		if keep(tag) {
+			results = append(results, *tag)
+		}
+	}
+	sort.Slice(results, func(i, j int) bool {
+		if c := compareTimestamps(results[i].CreatedAt, results[j].CreatedAt); c != 0 {
+			return c < 0
+		}
+		return bytes.Compare(results[i].ID[:], results[j].ID[:]) < 0
+	})
+	return results
+}
+
+// SaveMediaTag saves or updates a photo tag on the given branch (ADR-015).
+func (s *ReadModelStore) SaveMediaTag(ctx context.Context, branchID domain.BranchID, tag *repository.MediaTagReadModel) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	result := *tag
+	result.Redacted = false
+	s.mediaTags[branchKey{branchID, tag.ID}] = &result
+	return nil
+}
+
+// DeleteMediaTag removes a photo tag: a real removal on main, a tombstone on
+// a non-main branch.
+func (s *ReadModelStore) DeleteMediaTag(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	removeRow(s.mediaTags, branchID, id)
 	return nil
 }
 

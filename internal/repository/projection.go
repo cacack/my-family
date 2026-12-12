@@ -92,6 +92,12 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		return p.projectMediaContentAttached(ctx, e, version, branchID)
 	case domain.MediaDeleted:
 		return p.projectMediaDeleted(ctx, e, branchID)
+	case domain.MediaTagCreated:
+		return p.projectMediaTagCreated(ctx, e, version, branchID)
+	case domain.MediaTagUpdated:
+		return p.projectMediaTagUpdated(ctx, e, version, branchID)
+	case domain.MediaTagDeleted:
+		return p.projectMediaTagDeleted(ctx, e, branchID)
 	case domain.LifeEventCreated:
 		return p.projectLifeEventCreated(ctx, e, version, branchID)
 	case domain.LifeEventUpdated:
@@ -569,7 +575,16 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 	return nil
 }
 
+// projectPersonDeleted removes the person and, under ADR-015 §2, the tags on
+// the photos they own (deleted with them), then leaves every other tag naming
+// them an unknown face.
 func (p *Projector) projectPersonDeleted(ctx context.Context, e domain.PersonDeleted, branchID domain.BranchID) error {
+	if err := p.deleteOwnerPhotoTags(ctx, branchID, "person", e.PersonID); err != nil {
+		return err
+	}
+	if err := p.relinkPersonTags(ctx, branchID, e.PersonID, nil); err != nil {
+		return err
+	}
 	return p.readStore.DeletePerson(ctx, branchID, e.PersonID)
 }
 
@@ -1007,6 +1022,9 @@ func (p *Projector) projectFamilyDeleted(ctx context.Context, e domain.FamilyDel
 			return err
 		}
 	}
+	if err := p.deleteOwnerPhotoTags(ctx, branchID, "family", e.FamilyID); err != nil {
+		return err
+	}
 
 	return p.readStore.DeleteFamily(ctx, branchID, e.FamilyID)
 }
@@ -1125,6 +1143,9 @@ func (p *Projector) projectSourceUpdated(ctx context.Context, e domain.SourceUpd
 }
 
 func (p *Projector) projectSourceDeleted(ctx context.Context, e domain.SourceDeleted, branchID domain.BranchID) error {
+	if err := p.deleteOwnerPhotoTags(ctx, branchID, "source", e.SourceID); err != nil {
+		return err
+	}
 	return p.readStore.DeleteSource(ctx, branchID, e.SourceID)
 }
 
@@ -1541,7 +1562,11 @@ func decodeChangeValue[T any](value any, dst *T) error {
 	return nil
 }
 
+// projectMediaDeleted removes the item and the tags on it (ADR-015 §2).
 func (p *Projector) projectMediaDeleted(ctx context.Context, e domain.MediaDeleted, branchID domain.BranchID) error {
+	if err := p.deletePhotoTags(ctx, branchID, e.MediaID); err != nil {
+		return err
+	}
 	return p.readStore.DeleteMedia(ctx, branchID, e.MediaID)
 }
 
@@ -2635,6 +2660,14 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		if err := p.readStore.SaveProofSummary(ctx, branchID, &summary); err != nil {
 			return fmt.Errorf("migrate proof summary %s for merged person %s: %w", summary.ID, e.MergedID, err)
 		}
+	}
+
+	// 12b. Move the merged person's photo tags to the survivor (ADR-015 §2).
+	// The event lists them (TransferredTagIDs) as it lists the media; like the
+	// media, they are moved as the read model has them, which a replay
+	// rebuilds in the same order.
+	if err := p.relinkPersonTags(ctx, branchID, e.MergedID, &e.SurvivorID); err != nil {
+		return err
 	}
 
 	// 13. Delete merged person from read model

@@ -754,6 +754,77 @@ func NewMediaDeleted(mediaID uuid.UUID, reason string) MediaDeleted {
 	}
 }
 
+// MediaTagCreated event is emitted when a box is drawn on a photo, naming the
+// person in it or no one (an unknown face; ADR-015). A tag is its own stream.
+type MediaTagCreated struct {
+	BaseEvent
+	TagID    uuid.UUID  `json:"tag_id"`
+	MediaID  uuid.UUID  `json:"media_id"`
+	PersonID *uuid.UUID `json:"person_id,omitempty"`
+	Left     int        `json:"left"`
+	Top      int        `json:"top"`
+	Width    *int       `json:"width,omitempty"`
+	Height   *int       `json:"height,omitempty"`
+}
+
+func (e MediaTagCreated) EventType() string      { return "MediaTagCreated" }
+func (e MediaTagCreated) AggregateID() uuid.UUID { return e.TagID }
+
+// NewMediaTagCreated creates a MediaTagCreated event from a MediaTag.
+func NewMediaTagCreated(t *MediaTag) MediaTagCreated {
+	return MediaTagCreated{
+		BaseEvent: NewBaseEvent(),
+		TagID:     t.ID,
+		MediaID:   t.MediaID,
+		PersonID:  t.PersonID,
+		Left:      t.Left,
+		Top:       t.Top,
+		Width:     t.Width,
+		Height:    t.Height,
+	}
+}
+
+// MediaTagUpdated event is emitted when a tag's box is moved or resized, or
+// its person changed or cleared. Changes keys: person_id (a UUID string, or
+// nil for an unknown face), left, top, width and height (nil for to the
+// image's edge).
+type MediaTagUpdated struct {
+	BaseEvent
+	TagID   uuid.UUID      `json:"tag_id"`
+	Changes map[string]any `json:"changes"`
+}
+
+func (e MediaTagUpdated) EventType() string      { return "MediaTagUpdated" }
+func (e MediaTagUpdated) AggregateID() uuid.UUID { return e.TagID }
+
+// NewMediaTagUpdated creates a MediaTagUpdated event.
+func NewMediaTagUpdated(tagID uuid.UUID, changes map[string]any) MediaTagUpdated {
+	return MediaTagUpdated{
+		BaseEvent: NewBaseEvent(),
+		TagID:     tagID,
+		Changes:   changes,
+	}
+}
+
+// MediaTagDeleted event is emitted when a tag is removed from a photo.
+type MediaTagDeleted struct {
+	BaseEvent
+	TagID  uuid.UUID `json:"tag_id"`
+	Reason string    `json:"reason,omitempty"`
+}
+
+func (e MediaTagDeleted) EventType() string      { return "MediaTagDeleted" }
+func (e MediaTagDeleted) AggregateID() uuid.UUID { return e.TagID }
+
+// NewMediaTagDeleted creates a MediaTagDeleted event.
+func NewMediaTagDeleted(tagID uuid.UUID, reason string) MediaTagDeleted {
+	return MediaTagDeleted{
+		BaseEvent: NewBaseEvent(),
+		TagID:     tagID,
+		Reason:    reason,
+	}
+}
+
 // RepositoryCreated event is emitted when a new repository is created.
 type RepositoryCreated struct {
 	BaseEvent
@@ -1515,6 +1586,9 @@ type PersonMerged struct {
 	TransferredNameIDs   []uuid.UUID    `json:"transferred_name_ids"`
 	TransferredEventIDs  []uuid.UUID    `json:"transferred_event_ids"`
 	TransferredMediaIDs  []uuid.UUID    `json:"transferred_media_ids"`
+	// TransferredTagIDs are the photo tags naming the merged person, which
+	// move to the survivor (ADR-015 §2). Set after NewPersonMerged.
+	TransferredTagIDs []uuid.UUID `json:"transferred_tag_ids,omitempty"`
 }
 
 func (e PersonMerged) EventType() string      { return "PersonMerged" }

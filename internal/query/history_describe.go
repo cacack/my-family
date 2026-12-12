@@ -277,6 +277,10 @@ func (d *historyDescription) registerRelated(refs entityRefs, entityType string,
 				refs.add(entityTypePerson, id)
 			}
 		}
+	case entityTypeMediaTag:
+		if id, ok := state.id("person_id"); ok {
+			refs.add(entityTypePerson, id)
+		}
 	case entityTypeCitation:
 		if id, ok := state.id("source_id"); ok {
 			refs.add(entityTypeSource, id)
@@ -698,6 +702,8 @@ func (d *historyDescription) stateLabel(entityType string, entityID uuid.UUID) s
 		}
 	case entityTypeAssociation:
 		return d.associationName(state)
+	case entityTypeMediaTag:
+		return d.mediaTagName(state)
 	case entityTypeDuplicatePair:
 		return d.duplicatePairName(state)
 	default:
@@ -849,6 +855,18 @@ func (d *historyDescription) associationName(state *streamState) string {
 	return joinLabel(": ", state.str("role"), strings.Join(people, " and "))
 }
 
+// mediaTagName names a photo tag by the person in its box, or as an unknown
+// face (ADR-015).
+func (d *historyDescription) mediaTagName(state *streamState) string {
+	if state == nil {
+		return ""
+	}
+	if id, ok := state.id("person_id"); ok {
+		return "Photo tag: " + d.personLabel(id)
+	}
+	return "Photo tag: unknown face"
+}
+
 // duplicatePairName names a dismissed duplicate pair by its two people.
 func (d *historyDescription) duplicatePairName(state *streamState) string {
 	if state == nil {
@@ -890,6 +908,12 @@ func (d *historyDescription) parent(entityType string, entityID uuid.UUID) (pare
 	case entityTypeCitation:
 		if id, ok := state.id("source_id"); ok {
 			return entityTypeSource, id, true
+		}
+	case entityTypeMediaTag:
+		// The tagged person's page shows the photos they are in; an
+		// unknown face has no page to link to.
+		if id, ok := state.id("person_id"); ok {
+			return entityTypePerson, id, true
 		}
 	case entityTypeMedia:
 		owner := strings.ToLower(state.str("entity_type"))

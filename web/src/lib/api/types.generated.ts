@@ -1485,6 +1485,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/media/{id}/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List the people tagged in a photo
+         * @description Returns the boxes drawn on the photo, oldest first (ADR-015). A photo
+         *     the caller may not see is not found. A tag whose person the caller
+         *     may not see in full shows that person's ID with `redacted` and no
+         *     name; a tag whose person is private shows as an unknown face, with no
+         *     `person_id`. With `?branch=` the photo and its tags are read from that
+         *     branch's isolated view.
+         */
+        get: operations["listMediaTags"];
+        put?: never;
+        /**
+         * Tag a person in a photo
+         * @description Draws a box on the photo, in pixels of the original image, naming the
+         *     person in it, or no one (an unknown face). The item must be an image;
+         *     the person, when given, must exist; and when the app holds the file,
+         *     the box must lie inside the image (400 otherwise). With `?branch=` the
+         *     tag is made on that branch only.
+         */
+        post: operations["createMediaTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{id}/tags/{tagId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+                /** @description Tag ID */
+                tagId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a tag or change its person
+         * @description Moves or resizes the box, or changes or clears its person, under the
+         *     rules of creating a tag. With `?branch=` the edit lands on that branch
+         *     only.
+         */
+        put: operations["updateMediaTag"];
+        post?: never;
+        /**
+         * Remove a tag from a photo
+         * @description Removes the box. With `?branch=` it is removed on that branch only.
+         */
+        delete: operations["deleteMediaTag"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/media/{id}/thumbnail": {
         parameters: {
             query?: never;
@@ -5564,9 +5631,11 @@ export interface components {
              *     id is the pair's id and its name the two persons'. `place` is a
              *     fact stated about a place (ADR-009): always `updated`, since a
              *     place exists once a record names it; its id is the place's id.
+             *     `media_tag` is a box drawn on a photo, naming the person in it or
+             *     no one (ADR-015).
              * @enum {string}
              */
-            entity_type: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place";
+            entity_type: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place" | "media_tag";
             /**
              * Format: uuid
              * @description The changed entity's id (its event stream). Merge exclusions and
@@ -5831,6 +5900,68 @@ export interface components {
             items: components["schemas"]["Media"][];
             /** @description Total number of media items */
             total: number;
+        };
+        /** @description A box on a photo, in pixels of the original image, optionally naming the person in it (ADR-015). No person_id is an unknown face. */
+        MediaTag: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            media_id: string;
+            /**
+             * Format: uuid
+             * @description The tagged person; omitted for an unknown face.
+             */
+            person_id?: string;
+            /** @description The tagged person's name; omitted when redacted. */
+            person_name?: string;
+            /** @description Set when the tagged person is one the caller may not see in full (ADR-008 §3): person_id is kept and no name is given. Omitted otherwise. */
+            redacted?: boolean;
+            /** @description Left edge of the box, in pixels. */
+            left: number;
+            /** @description Top edge of the box, in pixels. */
+            top: number;
+            /** @description Width of the box in pixels; omitted means to the image's right edge. */
+            width?: number;
+            /** @description Height of the box in pixels; omitted means to the image's bottom edge. */
+            height?: number;
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        MediaTagList: {
+            items: components["schemas"]["MediaTag"][];
+            /** @description Number of tags listed */
+            total: number;
+        };
+        MediaTagCreate: {
+            /**
+             * Format: uuid
+             * @description The person in the box; omit for an unknown face.
+             */
+            person_id?: string;
+            left: number;
+            top: number;
+            /** @description Omit to run the box to the image's right edge. */
+            width?: number;
+            /** @description Omit to run the box to the image's bottom edge. */
+            height?: number;
+        };
+        /** @description Partial update. A field left out stays unchanged; person_id, width or height sent as null is cleared (an unknown face, or a box to the image's edge). */
+        MediaTagUpdate: {
+            /** Format: uuid */
+            person_id?: string | null;
+            left?: number;
+            top?: number;
+            width?: number | null;
+            height?: number | null;
+            /**
+             * Format: int64
+             * @description Current version for optimistic locking
+             */
+            version: number;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         MediaUpdate: {
@@ -7805,8 +7936,9 @@ export interface components {
             /** @description The referenced entity's display name, or `""` when nothing names it. */
             referenced_name: string;
             /**
-             * @description - `missing_person` - a family partner or child link, or an
-             *       association, names a person the mainline will not have.
+             * @description - `missing_person` - a family partner or child link, an
+             *       association, or a photo tag names a person the mainline will
+             *       not have.
              *     - `missing_source` - a citation cites a source the mainline will
              *       not have.
              *     - `source_delete_orphans_citation` - a source delete would also
@@ -7829,9 +7961,12 @@ export interface components {
              *       mark of a media item, but another copy of the same photo
              *       (`referenced_id`, an item of its media group) would keep the
              *       other mark on the mainline.
+             *     - `missing_tag_photo` - a photo tag is on a photo the mainline
+             *       will not have, or the branch edits a tag the mainline removed
+             *       with its photo (`referenced_id` is then the tag).
              * @enum {string}
              */
-            kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main" | "media_group_splits_private";
+            kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main" | "media_group_splits_private" | "missing_tag_photo";
             /**
              * @description The one-step fix: `leave_out` resolves `stream_id` to `main`;
              *     `include_referenced` resolves `referenced_id` to `branch` (offered
@@ -10534,7 +10669,7 @@ export interface operations {
                  *     Applied in the store before pagination, so `total` counts only the
                  *     matching entries.
                  */
-                entity_type?: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place";
+                entity_type?: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place" | "media_tag";
                 /** @description Start date/time for history (ISO 8601) */
                 from?: string;
                 /** @description End date/time for history (ISO 8601) */
@@ -11748,6 +11883,175 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    listMediaTags: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The photo's tags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTagList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    createMediaTag: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaTagCreate"];
+            };
+        };
+        responses: {
+            /** @description Tag created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTag"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    updateMediaTag: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+                /** @description Tag ID */
+                tagId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaTagUpdate"];
+            };
+        };
+        responses: {
+            /** @description Tag updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTag"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    deleteMediaTag: {
+        parameters: {
+            query: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+                /** @description Entity version for optimistic locking */
+                version: components["parameters"]["versionParam"];
+            };
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+                /** @description Tag ID */
+                tagId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tag removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["SetupRequired"];
         };
     };

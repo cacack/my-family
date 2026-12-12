@@ -726,6 +726,25 @@ func failureCases() map[string]failureCase {
 			m := seedMedia(t, e)
 			return func(ctx context.Context) error { return e.handler.DeleteMedia(ctx, m.ID, m.Version, "") }
 		},
+		"CreateMediaTag": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			m := seedMedia(t, e)
+			return func(ctx context.Context) error {
+				return ignoreResult(e.handler.CreateMediaTag(ctx, command.CreateMediaTagInput{MediaID: m.ID, Left: 1, Top: 1}))
+			}
+		},
+		"UpdateMediaTag": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			m := seedMedia(t, e)
+			tag := must(e.handler.CreateMediaTag(context.Background(), command.CreateMediaTagInput{MediaID: m.ID, Left: 1, Top: 1}))
+			left := 2
+			return func(ctx context.Context) error {
+				return ignoreResult(e.handler.UpdateMediaTag(ctx, command.UpdateMediaTagInput{ID: tag.ID, Left: &left, Version: tag.Version}))
+			}
+		},
+		"DeleteMediaTag": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			m := seedMedia(t, e)
+			tag := must(e.handler.CreateMediaTag(context.Background(), command.CreateMediaTagInput{MediaID: m.ID, Left: 1, Top: 1}))
+			return func(ctx context.Context) error { return e.handler.DeleteMediaTag(ctx, tag.ID, tag.Version, "") }
+		},
 		"RollbackMedia": func(t *testing.T, e *failureEnv) func(context.Context) error {
 			m := seedMedia(t, e)
 			must(e.handler.UpdateMedia(context.Background(), command.UpdateMediaInput{ID: m.ID, Title: &text, Version: m.Version}))
