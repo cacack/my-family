@@ -132,12 +132,12 @@ describe('PhotoEditDialog (#1924)', () => {
 	});
 
 	it('keeps the dialog open with the error when the save fails', async () => {
-		vi.mocked(apiModule.api.uploadPersonMedia).mockRejectedValue({ message: 'File too large (max 10MB)' });
+		vi.mocked(apiModule.api.uploadPersonMedia).mockRejectedValue({ message: 'File too large (max 10 MB)' });
 		const onSaved = renderDialog();
 		await load();
 		await fireEvent.click(screen.getByRole('button', { name: 'Save as new photo' }));
 
-		expect((await screen.findByRole('alert')).textContent).toBe('File too large (max 10MB)');
+		expect((await screen.findByRole('alert')).textContent).toBe('File too large (max 10 MB)');
 		expect(onSaved).not.toHaveBeenCalled();
 		expect(screen.getByRole('dialog')).toBeDefined();
 	});
