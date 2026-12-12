@@ -329,3 +329,50 @@ func TestMergePersons_ProfilePhotoTwoMarked(t *testing.T) {
 	}
 	f.wantMarked(t, f.person, newer)
 }
+
+// An upload can be the person's profile photo from the start, which clears
+// the one they had in the same command, and is refused where an update's
+// mark would be (#1924).
+func TestUploadMedia_ProfilePhoto(t *testing.T) {
+	f := newProfilePhotoFixture(t)
+	original := f.upload(t, "person", f.person, "original.jpg", createTestJPEG())
+	if err := f.mark(t, original, true); err != nil {
+		t.Fatalf("mark original: %v", err)
+	}
+
+	edited, err := f.handler.UploadMedia(f.ctx, command.UploadMediaInput{
+		EntityType: "person", EntityID: f.person, Title: "Edited", Filename: "edited.jpg",
+		FileData: createTestJPEG(), ProfilePhoto: true,
+	})
+	if err != nil {
+		t.Fatalf("UploadMedia: %v", err)
+	}
+	if edited.Version != 1 {
+		t.Errorf("new item version = %d, want 1", edited.Version)
+	}
+	f.wantMarked(t, f.person, edited.ID)
+
+	family, err := f.handler.CreateFamily(f.ctx, command.CreateFamilyInput{Partner1ID: &f.person})
+	if err != nil {
+		t.Fatalf("CreateFamily: %v", err)
+	}
+	for _, tt := range []struct {
+		name       string
+		entityType string
+		owner      uuid.UUID
+		file       string
+		data       []byte
+	}{
+		{"a PDF", "person", f.person, "will.pdf", testPDF},
+		{"a family photo", "family", family.ID, "wedding.jpg", createTestJPEG()},
+	} {
+		_, err := f.handler.UploadMedia(f.ctx, command.UploadMediaInput{
+			EntityType: tt.entityType, EntityID: tt.owner, Title: tt.file, Filename: tt.file,
+			FileData: tt.data, ProfilePhoto: true,
+		})
+		if !errors.Is(err, command.ErrInvalidInput) {
+			t.Errorf("uploading %s as a profile photo: err = %v, want ErrInvalidInput", tt.name, err)
+		}
+	}
+	f.wantMarked(t, f.person, edited.ID)
+}

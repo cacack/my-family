@@ -491,8 +491,10 @@ type streamWrite struct {
 // The commands that write more than one stream (ADR-014 records why each is
 // handled so):
 //   - one call: UpdateMedia and RollbackMedia (the item and its media group's
-//     private marks), CreateEvidenceAnalysis and UpdateEvidenceAnalysis (the
-//     analysis and any new evidence conflict it causes).
+//     private marks and the owner's other profile photo mark), UploadMedia
+//     (a new profile photo and the owner's other mark), CreateEvidenceAnalysis
+//     and UpdateEvidenceAnalysis (the analysis and any new evidence conflict
+//     it causes).
 //   - one call per stream, by design: PromoteBranchResearchLogs (each log is
 //     an independent promotion), ImportGedcom (a bulk import that reports
 //     per-record failures as warnings), and MergeBranch/ResumeMerge (a claimed
