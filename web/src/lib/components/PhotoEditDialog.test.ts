@@ -142,6 +142,21 @@ describe('PhotoEditDialog (#1924)', () => {
 		expect(screen.getByRole('dialog')).toBeDefined();
 	});
 
+	it('cannot be closed while saving', async () => {
+		let finish!: (media: Media) => void;
+		vi.mocked(apiModule.api.uploadPersonMedia).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+		const onSaved = renderDialog();
+		await load();
+		expect(screen.getByRole('button', { name: 'Close' })).toBeDefined();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Save as new photo' }));
+		await waitFor(() => expect(screen.queryByRole('button', { name: 'Close' })).toBeNull());
+		expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(true);
+
+		finish(saved);
+		await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved));
+	});
+
 	it('needs a title', async () => {
 		renderDialog({ title: '' });
 		await load();

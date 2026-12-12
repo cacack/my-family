@@ -1283,8 +1283,8 @@ func plural(n int, one, many string) string {
 // ownedMedia returns the media items of persons, families and sources, owner
 // by owner in the given order, from one listing of every item (#1480). Items
 // whose owner is not among them are left out. A person's profile photo comes
-// first among their items, so it is the first OBJE linked on the person, the
-// picture other apps show for them (#1924).
+// first among their items, so it is the first OBJE linked on the person (when
+// linked there, not only under an event), the picture other apps show (#1924).
 func ownedMedia(ctx context.Context, rs repository.ReadModelStore, persons []repository.PersonReadModel, families []repository.FamilyReadModel, sources []repository.SourceReadModel) ([]repository.MediaReadModel, error) {
 	all, err := rs.ListAllMedia(ctx, domain.MainBranchID)
 	if err != nil {

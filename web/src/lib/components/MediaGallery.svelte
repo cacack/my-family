@@ -48,7 +48,11 @@
 	let deletingId: string | null = $state(null);
 	let deleteTarget: Media | null = $state(null);
 	let deleteOpen = $state(false);
-	/** The photo open in the edit dialog, to save a cropped and rotated copy of (#1924). */
+	/**
+	 * The photo open in the edit dialog, to save a cropped and rotated copy of (#1924).
+	 * A copy of a photo another record owns starts private: the copy is this person's, so
+	 * it would not stay hidden with that owner.
+	 */
 	let editTarget: Media | null = $state(null);
 	let editOpen = $state(false);
 
@@ -388,7 +392,7 @@
 		filename={editTarget.filename}
 		personId={ownerId}
 		title={`${mediaLabel(editTarget)} (edited)`}
-		private={!!editTarget.private}
+		private={!!editTarget.private || editTarget.entity_id !== ownerId}
 		startBox={editTarget.tag}
 		onSaved={handleUpload}
 	/>

@@ -29,7 +29,7 @@
 		personId: string;
 		/** The saved copy's title, until the editor changes it. */
 		title: string;
-		/** Whether the copy starts marked private, as a private original's does. */
+		/** Whether the copy starts marked private: a private original's does, as does one another record owns. */
 		private?: boolean;
 		/** Where the crop starts, in the photo's own pixels: the person's face box in a group photo (#1845). */
 		startBox?: { left: number; top: number; width?: number; height?: number };
@@ -211,6 +211,7 @@
 		class="sm:max-w-3xl max-h-[95dvh] overflow-y-auto"
 		onInteractOutside={(e) => saving && e.preventDefault()}
 		onEscapeKeydown={(e) => saving && e.preventDefault()}
+		showCloseButton={!saving}
 	>
 		<Dialog.Header>
 			<Dialog.Title>Edit photo</Dialog.Title>

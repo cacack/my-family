@@ -910,11 +910,12 @@ describe('MediaGallery', () => {
 			return dialog;
 		}
 
-		it('saves a cropped copy of a group photo, from the person\'s face, as their profile photo', async () => {
+		it('saves a private, cropped copy of a group photo, from the person\'s face, as their profile photo', async () => {
 			const onProfilePhotoChange = vi.fn();
 			const tag = { left: 10, top: 20, width: 50, height: 60 } as MediaTag;
 			list([
-				media({ id: 'm-group', entity_id: 'p-bob', title: 'Reunion', private: true, tag }),
+				// Not private itself, but owned by another record, which may hide it.
+				media({ id: 'm-group', entity_id: 'p-bob', title: 'Reunion', tag }),
 				media({ id: 'm-old', title: 'Old', profile_photo: true })
 			]);
 			const edited = media({ id: 'm-new', title: 'Reunion (edited)', profile_photo: true, private: true });
