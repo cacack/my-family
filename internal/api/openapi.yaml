@@ -9423,6 +9423,14 @@ components:
             those would describe the hidden record, not the person. Every other
             schema with a redacted field follows this contract. Omitted
             otherwise.
+        profile_photo_id:
+          type: string
+          format: uuid
+          description: >-
+            The ID of the image media item that is the person's profile photo,
+            whose thumbnail shows them (/media/{id}/thumbnail). Omitted when
+            they have none, or when the caller may not see the photo or the
+            person in full. Set on a person read by ID; omitted on the person list.
         version:
           type: integer
           format: int64
@@ -9843,6 +9851,14 @@ components:
             Set on the placeholder shown instead of a person the caller may not
             see (ADR-008 §3), as on Person. Set on a family's partner and child
             summaries; omitted otherwise.
+        profile_photo_id:
+          type: string
+          format: uuid
+          description: >-
+            The ID of the image media item that is the person's profile photo,
+            whose thumbnail shows them (/media/{id}/thumbnail). Omitted when
+            they have none, or when the caller may not see the photo or the
+            person in full. Set on search results and on a family's partner and child summaries.
 
     PersonMarks:
       type: object
@@ -10405,6 +10421,14 @@ components:
           description: >-
             Set on the placeholder shown instead of a person the caller may not
             see (ADR-008 §3), as on Person. Omitted otherwise.
+        profile_photo_id:
+          type: string
+          format: uuid
+          description: >-
+            The ID of the image media item that is the person's profile photo,
+            whose thumbnail shows them (/media/{id}/thumbnail). Omitted when
+            they have none, or when the caller may not see the photo or the
+            person in full.
         father:
           $ref: '#/components/schemas/PedigreeNode'
         mother:
@@ -10463,6 +10487,14 @@ components:
           description: >-
             Set on the placeholder shown instead of a person the caller may not
             see (ADR-008 §3), as on Person. Omitted otherwise.
+        profile_photo_id:
+          type: string
+          format: uuid
+          description: >-
+            The ID of the image media item that is the person's profile photo,
+            whose thumbnail shows them (/media/{id}/thumbnail). Omitted when
+            they have none, or when the caller may not see the photo or the
+            person in full.
         family_id:
           type: string
           format: uuid
@@ -11127,6 +11159,12 @@ components:
           description: >-
             Whether the record is private: its GEDCOM restriction notice (RESN)
             holds confidential or privacy (ADR-008). Omitted when it is not.
+        profile_photo:
+          type: boolean
+          description: >-
+            Whether the item is its owner's profile photo, the image that shows
+            them (a GEDCOM _PRIM Y on the person's link). A person has at most
+            one. Omitted when it is not.
         version:
           type: integer
           format: int64
@@ -11400,6 +11438,12 @@ components:
             items imported by an earlier version are not grouped. If
             the update fails part way, some items of the group may be marked
             already; send the same mark again to mark the rest.
+        profile_photo:
+          type: boolean
+          description: >-
+            Make the item its owner's profile photo, which clears the one they
+            had, or not. Only a person's image can be one; marking another item
+            is refused with 400. Omit it to leave the mark unchanged.
         version:
           type: integer
           format: int64

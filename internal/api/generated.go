@@ -4082,6 +4082,9 @@ type DescendancyNode struct {
 	// Private Whether the person's record is private (ADR-008), as on Person. Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
+
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
 
@@ -5423,6 +5426,9 @@ type Media struct {
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
+	// ProfilePhoto Whether the item is its owner's profile photo, the image that shows them (a GEDCOM _PRIM Y on the person's link). A person has at most one. Omitted when it is not.
+	ProfilePhoto *bool `json:"profile_photo,omitempty"`
+
 	// Tag Set only in a person's media list (listPersonMedia), when that person is tagged in this photo: their box in it, the first when they have several (ADR-015).
 	Tag   *MediaTag `json:"tag,omitempty"`
 	Title string    `json:"title"`
@@ -5566,8 +5572,11 @@ type MediaUpdate struct {
 	MediaType *MediaType `json:"media_type,omitempty"`
 
 	// Private Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged. The items imported from one GEDCOM media record (OBJE) linked from several owners, one per owner, take the mark together; items imported by an earlier version are not grouped. If the update fails part way, some items of the group may be marked already; send the same mark again to mark the rest.
-	Private *bool   `json:"private,omitempty"`
-	Title   *string `json:"title,omitempty"`
+	Private *bool `json:"private,omitempty"`
+
+	// ProfilePhoto Make the item its owner's profile photo, which clears the one they had, or not. Only a person's image can be one; marking another item is refused with 400. Omit it to leave the mark unchanged.
+	ProfilePhoto *bool   `json:"profile_photo,omitempty"`
+	Title        *string `json:"title,omitempty"`
 
 	// Version Current version for optimistic locking
 	Version int64 `json:"version"`
@@ -6217,6 +6226,9 @@ type PedigreeNode struct {
 	// Private Whether the person's record is private (ADR-008), as on Person. Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
+
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise.
 	Redacted *bool   `json:"redacted,omitempty"`
 	Surname  *string `json:"surname,omitempty"`
@@ -6332,6 +6344,9 @@ type Person struct {
 
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
+
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on a person read by ID; omitted on the person list.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
 
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
@@ -6517,6 +6532,9 @@ type PersonDetail struct {
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on a person read by ID; omitted on the person list.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
+
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
 
@@ -6662,6 +6680,9 @@ type PersonSummary struct {
 
 	// Private Whether the person's record is private (ADR-008), as on Person. Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
+
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on search results and on a family's partner and child summaries.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
 
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Set on a family's partner and child summaries; omitted otherwise.
 	Redacted *bool  `json:"redacted,omitempty"`
@@ -7409,6 +7430,9 @@ type SearchResult struct {
 
 	// Private Whether the person's record is private (ADR-008), as on Person. Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
+
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on search results and on a family's partner and child summaries.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
 
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Set on a family's partner and child summaries; omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`

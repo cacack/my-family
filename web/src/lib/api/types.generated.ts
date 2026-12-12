@@ -4918,6 +4918,11 @@ export interface components {
             /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise. */
             redacted?: boolean;
             /**
+             * Format: uuid
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on a person read by ID; omitted on the person list.
+             */
+            profile_photo_id?: string;
+            /**
              * Format: int64
              * @description Optimistic locking version
              */
@@ -5083,6 +5088,11 @@ export interface components {
             private?: boolean;
             /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Set on a family's partner and child summaries; omitted otherwise. */
             redacted?: boolean;
+            /**
+             * Format: uuid
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on search results and on a family's partner and child summaries.
+             */
+            profile_photo_id?: string;
         };
         /** @description The privacy marks (ADR-008) of a person named on another record, such as a group sheet partner's parent or a child's spouse. */
         PersonMarks: {
@@ -5352,6 +5362,11 @@ export interface components {
             private?: boolean;
             /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise. */
             redacted?: boolean;
+            /**
+             * Format: uuid
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full.
+             */
+            profile_photo_id?: string;
             father?: components["schemas"]["PedigreeNode"];
             mother?: components["schemas"]["PedigreeNode"];
         };
@@ -5382,6 +5397,11 @@ export interface components {
             private?: boolean;
             /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise. */
             redacted?: boolean;
+            /**
+             * Format: uuid
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full.
+             */
+            profile_photo_id?: string;
             /**
              * Format: uuid
              * @description The family through which this person descends from their parent
@@ -5845,6 +5865,8 @@ export interface components {
             crop_height?: number;
             /** @description Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not. */
             private?: boolean;
+            /** @description Whether the item is its owner's profile photo, the image that shows them (a GEDCOM _PRIM Y on the person's link). A person has at most one. Omitted when it is not. */
+            profile_photo?: boolean;
             /** Format: int64 */
             version: number;
             /** Format: date-time */
@@ -5979,6 +6001,8 @@ export interface components {
             crop_height?: number | null;
             /** @description Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged. The items imported from one GEDCOM media record (OBJE) linked from several owners, one per owner, take the mark together; items imported by an earlier version are not grouped. If the update fails part way, some items of the group may be marked already; send the same mark again to mark the rest. */
             private?: boolean;
+            /** @description Make the item its owner's profile photo, which clears the one they had, or not. Only a person's image can be one; marking another item is refused with 400. Omit it to leave the mark unchanged. */
+            profile_photo?: boolean;
             /**
              * Format: int64
              * @description Current version for optimistic locking
