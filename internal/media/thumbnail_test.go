@@ -8,6 +8,8 @@ import (
 	"image/png"
 	"strings"
 	"testing"
+
+	"golang.org/x/image/tiff"
 )
 
 // createTestImage creates a test image of specified dimensions.
@@ -34,6 +36,29 @@ func encodeTestImagePNG(img image.Image) []byte {
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, img)
 	return buf.Bytes()
+}
+
+// encodeTestImageTIFF encodes a test image as TIFF.
+func encodeTestImageTIFF(img image.Image) []byte {
+	var buf bytes.Buffer
+	_ = tiff.Encode(&buf, img, nil)
+	return buf.Bytes()
+}
+
+// TestGenerateThumbnail_TIFF makes a JPEG thumbnail of a TIFF scan, which a
+// browser cannot show itself (#2038).
+func TestGenerateThumbnail_TIFF(t *testing.T) {
+	thumb, err := GenerateThumbnail(encodeTestImageTIFF(createTestImage(1200, 600)), DefaultThumbnailOptions())
+	if err != nil {
+		t.Fatalf("GenerateThumbnail() error = %v", err)
+	}
+	decoded, format, err := image.Decode(bytes.NewReader(thumb))
+	if err != nil || format != "jpeg" {
+		t.Fatalf("thumbnail decodes as %q (%v), want jpeg", format, err)
+	}
+	if b := decoded.Bounds(); b.Dx() != MaxThumbnailSize || b.Dy() != MaxThumbnailSize/2 {
+		t.Errorf("thumbnail = %dx%d, want %dx%d", b.Dx(), b.Dy(), MaxThumbnailSize, MaxThumbnailSize/2)
+	}
 }
 
 func TestDefaultThumbnailOptions(t *testing.T) {
@@ -272,6 +297,7 @@ func TestIsImageMimeType(t *testing.T) {
 		{"image/jpeg", true},
 		{"image/png", true},
 		{"image/gif", true},
+		{"image/tiff", true},
 		{"IMAGE/JPEG", true}, // Case insensitive
 		{"Image/PNG", true},
 		{"image/webp", false},
@@ -362,6 +388,7 @@ func TestImageSize(t *testing.T) {
 	}{
 		{"jpeg", encodeTestImageJPEG(createTestImage(40, 30)), 40, 30, true},
 		{"png", encodeTestImagePNG(createTestImage(7, 9)), 7, 9, true},
+		{"tiff", encodeTestImageTIFF(createTestImage(11, 5)), 11, 5, true},
 		{"not an image", []byte("%PDF-1.4"), 0, 0, false},
 		{"empty", nil, 0, 0, false},
 	}

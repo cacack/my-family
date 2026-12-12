@@ -2446,6 +2446,10 @@ func (ss *StrictServer) DownloadMedia(ctx context.Context, request DownloadMedia
 		return DownloadMedia200ImagepngResponse{Body: reader, ContentLength: contentLength}, nil
 	case "image/gif":
 		return DownloadMedia200ImagegifResponse{Body: reader, ContentLength: contentLength}, nil
+	case "image/webp":
+		return DownloadMedia200ImagewebpResponse{Body: reader, ContentLength: contentLength}, nil
+	case "image/tiff":
+		return DownloadMedia200ImagetiffResponse{Body: reader, ContentLength: contentLength}, nil
 	case "application/pdf":
 		return DownloadMedia200ApplicationpdfResponse{Body: reader, ContentLength: contentLength}, nil
 	default:

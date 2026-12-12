@@ -24743,6 +24743,46 @@ func (response DownloadMedia200ImagepngResponse) VisitDownloadMediaResponse(w ht
 	return err
 }
 
+type DownloadMedia200ImagetiffResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response DownloadMedia200ImagetiffResponse) VisitDownloadMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/tiff")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type DownloadMedia200ImagewebpResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response DownloadMedia200ImagewebpResponse) VisitDownloadMediaResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/webp")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
 type DownloadMedia401JSONResponse struct{ UnauthenticatedJSONResponse }
 
 func (response DownloadMedia401JSONResponse) VisitDownloadMediaResponse(w http.ResponseWriter) error {

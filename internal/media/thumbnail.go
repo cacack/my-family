@@ -12,6 +12,9 @@ import (
 	"strings"
 
 	"golang.org/x/image/draw"
+	// TIFF scans get thumbnails too (#2038): browsers cannot show the file
+	// itself, so the thumbnail is the only picture of it they can show.
+	_ "golang.org/x/image/tiff"
 )
 
 // MaxThumbnailSize is the maximum dimension (width or height) for thumbnails.
@@ -98,7 +101,7 @@ func GenerateThumbnailFromReader(r io.Reader, opts ThumbnailOptions) ([]byte, er
 func IsImageMimeType(mimeType string) bool {
 	mimeType = strings.ToLower(mimeType)
 	switch mimeType {
-	case "image/jpeg", "image/png", "image/gif":
+	case "image/jpeg", "image/png", "image/gif", "image/tiff":
 		return true
 	default:
 		return false
@@ -139,7 +142,7 @@ func decodeImage(data []byte) (image.Image, string, error) {
 }
 
 // ImageSize returns the pixel width and height of image data in a format
-// this package decodes (JPEG, PNG, GIF), reading only its header, as the
+// this package decodes (JPEG, PNG, GIF, TIFF), reading only its header, as the
 // photo is displayed: sides swapped when a JPEG's EXIF Orientation turns it a
 // quarter (ADR-015 §1). ok is false for anything else.
 func ImageSize(data []byte) (width, height int, ok bool) {
