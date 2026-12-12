@@ -412,6 +412,20 @@ describe('branch scope threading', () => {
 		expect(requestedUrl()).toBe(`/api/v1/persons/${PERSON_ID}/media?branch=${BRANCH_ID}`);
 	});
 
+	it('sends the private and profile photo marks only when set (#1924)', async () => {
+		await api.uploadPersonMedia(PERSON_ID, new File(['x'], 'x.jpg'), 'x', undefined, 'photo', {
+			private: true,
+			profilePhoto: true
+		});
+		const marked = fetchMock.mock.calls[0][1].body as FormData;
+		expect(marked.get('private')).toBe('true');
+		expect(marked.get('profile_photo')).toBe('true');
+		await api.uploadPersonMedia(PERSON_ID, new File(['x'], 'x.jpg'), 'x');
+		const plain = fetchMock.mock.calls[1][1].body as FormData;
+		expect(plain.has('private')).toBe(false);
+		expect(plain.has('profile_photo')).toBe(false);
+	});
+
 	it('uploads to a family and a source at their own media path, scoped to the branch (#1538)', async () => {
 		setClientBranch(BRANCH_ID);
 		await api.uploadFamilyMedia(NAME_ID, new File(['x'], 'x.jpg'), 'x');

@@ -890,4 +890,102 @@ describe('MediaGallery', () => {
 			await waitFor(() => expect(onProfilePhotoChange).toHaveBeenCalledWith(null));
 		});
 	});
+
+	describe('editing a photo (#1924)', () => {
+		beforeEach(() => {
+			auth.phase = 'open';
+			vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+				() => ({ translate() {}, rotate() {}, drawImage() {} }) as unknown as CanvasRenderingContext2D
+			);
+			vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb, type) => cb(new Blob(['x'], { type })));
+		});
+
+		/** Load the open edit dialog's photo at 400 by 300 pixels. */
+		async function loadPhoto() {
+			const dialog = await screen.findByRole('dialog', { name: 'Edit photo' });
+			const img = dialog.querySelector('img')!;
+			Object.defineProperty(img, 'naturalWidth', { value: 400 });
+			Object.defineProperty(img, 'naturalHeight', { value: 300 });
+			await fireEvent.load(img);
+			return dialog;
+		}
+
+		it('saves a cropped copy of a group photo, from the person\'s face, as their profile photo', async () => {
+			const onProfilePhotoChange = vi.fn();
+			const tag = { left: 10, top: 20, width: 50, height: 60 } as MediaTag;
+			list([
+				media({ id: 'm-group', entity_id: 'p-bob', title: 'Reunion', private: true, tag }),
+				media({ id: 'm-old', title: 'Old', profile_photo: true })
+			]);
+			const edited = media({ id: 'm-new', title: 'Reunion (edited)', profile_photo: true, private: true });
+			vi.mocked(apiModule.api.uploadPersonMedia).mockResolvedValue(edited);
+			vi.mocked(apiModule.api.getMedia).mockResolvedValue(media({ id: 'm-old', title: 'Old', version: 2 }));
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1', onProfilePhotoChange } });
+
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Reunion' }));
+			await fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Edit photo' }));
+			const dialog = await loadPhoto();
+			expect(within(dialog).getByText('Saved photo: 50 by 60 pixels')).toBeDefined();
+			expect((within(dialog).getByRole('textbox', { name: /^Title/ }) as HTMLInputElement).value).toBe('Reunion (edited)');
+			expect((within(dialog).getByLabelText('Mark private') as HTMLInputElement).checked).toBe(true);
+
+			await fireEvent.click(within(dialog).getByLabelText("Make it this person's profile photo"));
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Save as new photo' }));
+
+			await waitFor(() => expect(onProfilePhotoChange).toHaveBeenCalledWith('m-new'));
+			expect(vi.mocked(apiModule.api.uploadPersonMedia).mock.calls[0][5]).toEqual({ private: true, profilePhoto: true });
+			expect(apiModule.api.updateMedia).not.toHaveBeenCalled();
+			await waitFor(() => expect(apiModule.api.getMedia).toHaveBeenCalledWith('m-old'));
+			const [first] = screen.getAllByRole('listitem');
+			expect(within(first).getByRole('button', { name: 'View Reunion (edited)' })).toBeDefined();
+		});
+
+		it('is not offered for a document or on a family\'s gallery', async () => {
+			list([media({ id: 'm-doc', title: 'Will', mime_type: 'application/pdf', filename: 'will.pdf', has_thumbnail: false })]);
+			const { unmount } = render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Will' }));
+			expect(within(await screen.findByRole('dialog')).queryByRole('button', { name: 'Edit photo' })).toBeNull();
+			unmount();
+
+			vi.mocked(apiModule.api.listFamilyMedia).mockResolvedValue({
+				items: [media({ entity_type: 'family', entity_id: 'f-1' })],
+				total: 1
+			});
+			render(MediaGallery, { props: { ownerType: 'family', ownerId: 'f-1' } });
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Portrait' }));
+			expect(within(await screen.findByRole('dialog')).queryByRole('button', { name: 'Edit photo' })).toBeNull();
+		});
+
+		it('edits a newly picked photo and saves only the edited one', async () => {
+			list([]);
+			const edited = media({ id: 'm-new', title: 'Grandma' });
+			vi.mocked(apiModule.api.uploadPersonMedia).mockResolvedValue(edited);
+			const createObjectURL = vi.fn(() => 'blob:picked');
+			const revokeObjectURL = vi.fn();
+			vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }));
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			const input = (await screen.findByText('Browse Files')).querySelector('input')!;
+			await fireEvent.change(input, { target: { files: [new File(['x'], 'grandma.png', { type: 'image/png' })] } });
+			await fireEvent.click(screen.getByRole('button', { name: 'Edit photo' }));
+			const dialog = await loadPhoto();
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Save as new photo' }));
+
+			expect(await screen.findByRole('button', { name: 'View Grandma' })).toBeDefined();
+			const [, file, title] = vi.mocked(apiModule.api.uploadPersonMedia).mock.calls[0];
+			expect(apiModule.api.uploadPersonMedia).toHaveBeenCalledTimes(1);
+			expect([file.name, file.type, title]).toEqual(['grandma-edited.png', 'image/png', 'grandma']);
+			await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:picked'));
+			vi.unstubAllGlobals();
+		});
+
+		it('is not offered for a family\'s new photo', async () => {
+			vi.mocked(apiModule.api.listFamilyMedia).mockResolvedValue({ items: [], total: 0 });
+			render(MediaGallery, { props: { ownerType: 'family', ownerId: 'f-1' } });
+			const input = (await screen.findByText('Browse Files')).querySelector('input')!;
+			await fireEvent.change(input, { target: { files: [new File(['x'], 'wedding.jpg', { type: 'image/jpeg' })] } });
+			expect(screen.getByRole('button', { name: 'Upload' })).toBeDefined();
+			expect(screen.queryByRole('button', { name: 'Edit photo' })).toBeNull();
+		});
+	});
 });

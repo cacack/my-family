@@ -585,6 +585,11 @@ export type Association = Schemas['Association'];
 export type Media = Schemas['Media'];
 export type MediaListResponse = Schemas['MediaList'];
 export type MediaUpdate = Schemas['MediaUpdate'];
+/** An upload's marks (MediaUpload): create it private, or as the person's profile photo (#1924). */
+export interface MediaUploadOptions {
+	private?: boolean;
+	profilePhoto?: boolean;
+}
 /** A box on a photo naming the person in it, in pixels of the original image (ADR-015). */
 export type MediaTag = Schemas['MediaTag'];
 export type MediaTagCreate = Schemas['MediaTagCreate'];
@@ -1477,9 +1482,10 @@ class ApiClient {
 		file: File,
 		title: string,
 		description?: string,
-		mediaType?: MediaType
+		mediaType?: MediaType,
+		options?: MediaUploadOptions
 	): Promise<Media> {
-		return this.uploadOwnerMedia('persons', personId, file, title, description, mediaType);
+		return this.uploadOwnerMedia('persons', personId, file, title, description, mediaType, options);
 	}
 
 	async uploadFamilyMedia(
@@ -1487,9 +1493,10 @@ class ApiClient {
 		file: File,
 		title: string,
 		description?: string,
-		mediaType?: MediaType
+		mediaType?: MediaType,
+		options?: MediaUploadOptions
 	): Promise<Media> {
-		return this.uploadOwnerMedia('families', familyId, file, title, description, mediaType);
+		return this.uploadOwnerMedia('families', familyId, file, title, description, mediaType, options);
 	}
 
 	async uploadSourceMedia(
@@ -1497,9 +1504,10 @@ class ApiClient {
 		file: File,
 		title: string,
 		description?: string,
-		mediaType?: MediaType
+		mediaType?: MediaType,
+		options?: MediaUploadOptions
 	): Promise<Media> {
-		return this.uploadOwnerMedia('sources', sourceId, file, title, description, mediaType);
+		return this.uploadOwnerMedia('sources', sourceId, file, title, description, mediaType, options);
 	}
 
 	private async uploadOwnerMedia(
@@ -1508,13 +1516,16 @@ class ApiClient {
 		file: File,
 		title: string,
 		description?: string,
-		mediaType?: MediaType
+		mediaType?: MediaType,
+		options?: MediaUploadOptions
 	): Promise<Media> {
 		const formData = new FormData();
 		formData.append('file', file);
 		formData.append('title', title);
 		if (description) formData.append('description', description);
 		if (mediaType) formData.append('media_type', mediaType);
+		if (options?.private) formData.append('private', 'true');
+		if (options?.profilePhoto) formData.append('profile_photo', 'true');
 
 		// Raw fetch (multipart), so the branch scope is applied here rather than by
 		// request().

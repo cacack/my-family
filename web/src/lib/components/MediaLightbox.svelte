@@ -30,9 +30,11 @@
 		onUpdate?: (media: Media) => void;
 		/** The person whose gallery this is: their own images can be made their profile photo (#1871). */
 		profileOwnerId?: string;
+		/** Called to crop and rotate the photo into a new one of that person (#1924). */
+		onEditPhoto?: (media: Media) => void;
 	}
 
-	let { open = $bindable(), media, allMedia, onClose, onUpdate, profileOwnerId }: Props = $props();
+	let { open = $bindable(), media, allMedia, onClose, onUpdate, profileOwnerId, onEditPhoto }: Props = $props();
 
 	let marking = $state(false);
 	let markError: string | null = $state(null);
@@ -254,6 +256,8 @@
 			currentMedia.entity_type === 'person' &&
 			currentMedia.entity_id === profileOwnerId
 	);
+	/** Any image on the person's page, theirs or one they are tagged in, can be edited into a photo of them. */
+	let canEditPhoto = $derived(can('editor') && isImage && !referenceOnly && !!profileOwnerId && !!onEditPhoto);
 	// Tagging belongs to one photo in one viewing: it stops when either changes.
 	$effect(() => {
 		if (tagEditor && (!open || tagEditor.mediaId !== currentMedia.id)) tagEditor = null;
@@ -559,6 +563,14 @@
 									aria-disabled={choosingProfile}
 									onclick={() => setProfilePhoto(!currentMedia.profile_photo)}
 									>{currentMedia.profile_photo ? 'Clear profile photo' : 'Make profile photo'}</Button
+								>
+							{/if}
+							{#if canEditPhoto && !editing && !tagEditor}
+								<Button
+									variant="outline"
+									size="sm"
+									class="border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
+									onclick={() => onEditPhoto?.(currentMedia)}>Edit photo</Button
 								>
 							{/if}
 						</div>
