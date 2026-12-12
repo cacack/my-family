@@ -8,6 +8,7 @@
 [#1845](https://github.com/cacack/my-family/issues/1845) (drawing boxes),
 [#1846](https://github.com/cacack/my-family/issues/1846) (showing tags),
 [#1847](https://github.com/cacack/my-family/issues/1847) (GEDCOM round trip),
+[#2025](https://github.com/cacack/my-family/issues/2025) (one linking record keeps its crop),
 milestone People in Photos
 
 ## Context
@@ -216,7 +217,10 @@ still appears on each tagged person, and the export report says how many boxes w
 **Import, 7.0.** For each `OBJE` record:
 
 1. When the record is linked more than once in the file (counting every link), each link from a
-   person record that carries a `CROP` becomes a tag: that person, the `CROP` as the box.
+   person record that carries a `CROP` becomes a tag: that person, the `CROP` as the box. When
+   every link comes from one record, its first link is never a tag: it makes the item with its
+   `CROP` as the item's crop, as before tags (#1584, #1973), and only its later links with `CROP`
+   become tags (#2025).
 2. The other links make items as today: one per owner, grouped when several (#1435), with their
    places (#1973).
 3. When every link became a tag in step 1, the first of them in file order also makes the item,
@@ -234,17 +238,29 @@ which link owns a photo. A record that is not an image (§1) makes items as toda
 | Several, some person links with `CROP` | Those links become tags; the rest make the items (step 2) |
 | Several, every link a person link with `CROP` | All become tags; the first also makes the item, no crop (step 3) |
 | A family or source link with `CROP` | Not a tag: it makes an item with that crop, as today |
-| One person, several links with `CROP` | One tag per link |
+| One person, several links with `CROP`, other records linking too | One tag per link |
+| One person record only, the first link with or without `CROP` | One item from the first link, its `CROP` as the item's crop, every link a place; each later link with `CROP` a tag (#2025) |
 
 A 5.5.1 file has no `CROP`, so it imports as today.
 
+A link with `CROP` from a photo's only linking record is either the item's crop or a tag of its
+owner, and GEDCOM does not say which. An export writes the item's crop on its first place's link
+and tag links after the person's record-level links, and an import reads record-level links before
+those under events and citations, so the first link in file order decides it. That reads an export
+rightly unless the item's first place is under an event or citation while the record also links it
+at record level (another place, or a tag of its owner): the record-level link then comes back as
+the item's first place or crop. That is accepted; a cropped photo first placed at record level and
+also under an event (#2025), and a photo with a record-level place whose owner is tagged in it,
+both round-trip.
+
 **Round trip.** For a 7.0 export, export, re-import and export again give the same records, links
-and crops for any photo whose item has no crop of its own and whose tags all name an exported
-person. Unknown faces, tags whose person is not exported (or was deleted, which makes the tag an
-unknown face), and boxes in a 5.5.1 export do not survive, and the export report counts them.
-An item that has both its own crop and tags (a cropped portrait tagged later) comes back with
-that crop as a tag on its owner, and the item is owned by whichever tagged person comes first in
-the file, which may not be the original owner; the second round trip is then stable. Groups
+and crops for any photo whose tags all name an exported person and that either has no crop of its
+own or is linked by no record but its owner's (#2025), except the shape above. Unknown faces, tags
+whose person is not exported (or was deleted, which makes the tag an unknown face), and boxes in a
+5.5.1 export do not survive, and the export report counts them. An item that has both its own crop
+and tags of other people (a cropped portrait tagged later) comes back with that crop as a tag on
+its owner, and the item is owned by whichever tagged person comes first in the file, which may not
+be the original owner; the second round trip is then stable. Groups
 imported before this change are exported as before and come back as one item with tags, which is
 how existing trees convert.
 
