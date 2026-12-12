@@ -4900,11 +4900,15 @@ const (
 		LEFT JOIN media m ON m.id = o.id AND m.branch_id = ? AND o.branch_id <> ?
 		WHERE o.rn = 1 AND o.deleted = 0`
 
-	// mediaHasThumbnail is the HasThumbnail column of the metadata reads: whether
-	// the winning row or main's row (where the shared bytes live) holds a
-	// thumbnail, tested for NULL rather than selected (#903). It correlates
-	// on the overlay alias md and binds mediaHasThumbnailArgs.
-	mediaHasThumbnail = `EXISTS (SELECT 1 FROM media t
+	// mediaHasBytes is the HasContent and HasThumbnail columns of the metadata
+	// reads: whether the winning row or main's row (where the shared bytes
+	// live) holds file bytes (#1732) and a thumbnail (#903), tested rather than
+	// selected. File bytes count only when non-empty, as GET /media/{id}/content
+	// decides. It correlates on the overlay alias md and binds
+	// mediaHasBytesArgs.
+	mediaHasBytes = `EXISTS (SELECT 1 FROM media c
+		WHERE c.id = md.id AND c.branch_id IN (?, ?) AND length(c.file_data) > 0),
+		EXISTS (SELECT 1 FROM media t
 		WHERE t.id = md.id AND t.branch_id IN (?, ?) AND t.thumbnail_data IS NOT NULL)`
 
 	// Per-owner media filters; each binds the owner id once.
@@ -4949,9 +4953,10 @@ func mediaWinnerArgs(branchID domain.BranchID, id uuid.UUID) []any {
 	return []any{branch, id.String(), branch, mainBranchID, mainBranchID, mainBranchID}
 }
 
-// mediaHasThumbnailArgs are the args mediaHasThumbnail binds.
-func mediaHasThumbnailArgs(branchID domain.BranchID) []any {
-	return []any{branchID.String(), mainBranchID}
+// mediaHasBytesArgs are the args mediaHasBytes binds.
+func mediaHasBytesArgs(branchID domain.BranchID) []any {
+	branch := branchID.String()
+	return []any{branch, mainBranchID, branch, mainBranchID}
 }
 
 // GetMedia retrieves media metadata by ID within the branch overlay (ADR-005,
@@ -4960,8 +4965,8 @@ func (s *ReadModelStore) GetMedia(ctx context.Context, branchID domain.BranchID,
 	sub, args := overlayColsSubquery("media", mediaSelectCols, mediaIDFilter, []any{id.String()}, branchID)
 	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	row := s.db.QueryRowContext(ctx, "SELECT "+mediaSelectCols+", "+mediaHasThumbnail+" FROM "+sub+" md",
-		append(mediaHasThumbnailArgs(branchID), args...)...)
+	row := s.db.QueryRowContext(ctx, "SELECT "+mediaSelectCols+", "+mediaHasBytes+" FROM "+sub+" md",
+		append(mediaHasBytesArgs(branchID), args...)...)
 	return scanMediaRow(row, false)
 }
 
@@ -5011,11 +5016,11 @@ func (s *ReadModelStore) ListMediaForEntity(ctx context.Context, entityType stri
 		return nil, 0, fmt.Errorf("count media: %w", err)
 	}
 
-	queryArgs := append(mediaHasThumbnailArgs(opts.BranchID), args...)
+	queryArgs := append(mediaHasBytesArgs(opts.BranchID), args...)
 	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+mediaSelectCols+`, `+mediaHasThumbnail+`
+		SELECT `+mediaSelectCols+`, `+mediaHasBytes+`
 		FROM `+sub+` md
 		`+where+`
 		ORDER BY created_at DESC, id DESC
@@ -5044,8 +5049,8 @@ func (s *ReadModelStore) ListMediaInGroup(ctx context.Context, branchID domain.B
 	sub, args := overlayColsSubquery("media", mediaSelectCols, mediaGroupFilter, []any{groupID.String()}, branchID)
 	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+mediaHasThumbnail+" FROM "+sub+" md",
-		append(mediaHasThumbnailArgs(branchID), args...)...)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+mediaHasBytes+" FROM "+sub+" md",
+		append(mediaHasBytesArgs(branchID), args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("query media group: %w", err)
 	}
@@ -5079,8 +5084,8 @@ func (s *ReadModelStore) ListProfilePhotos(ctx context.Context, branchID domain.
 	sub, args := overlayColsSubquery("media", mediaSelectCols, profilePhotoFilter, []any{string(idsJSON)}, branchID)
 	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+mediaHasThumbnail+" FROM "+sub+" md",
-		append(mediaHasThumbnailArgs(branchID), args...)...)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+mediaHasBytes+" FROM "+sub+" md",
+		append(mediaHasBytesArgs(branchID), args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("query profile photos: %w", err)
 	}
@@ -5106,8 +5111,8 @@ func (s *ReadModelStore) ListAllMedia(ctx context.Context, branchID domain.Branc
 	sub, args := overlayColsSubquery("media", mediaSelectCols, "", nil, branchID)
 	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+mediaHasThumbnail+" FROM "+sub+
-		" md ORDER BY created_at DESC, id DESC", append(mediaHasThumbnailArgs(branchID), args...)...)
+	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+mediaHasBytes+" FROM "+sub+
+		" md ORDER BY created_at DESC, id DESC", append(mediaHasBytesArgs(branchID), args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("query all media: %w", err)
 	}
@@ -5330,7 +5335,7 @@ func gcMainMedia(ctx context.Context, db sqlExecer, stmt string, args ...any) er
 }
 
 // scanMediaRow scans one mediaSelectCols row, followed by the file and
-// thumbnail bytes when withData is set, else by the mediaHasThumbnail flag. It
+// thumbnail bytes when withData is set, else by the mediaHasBytes flags. It
 // returns (nil, nil) for sql.ErrNoRows so single-row lookups report absence as
 // nil.
 func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, error) {
@@ -5356,7 +5361,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 	if withData {
 		dest = append(dest, &m.FileData, &m.ThumbnailData)
 	} else {
-		dest = append(dest, &m.HasThumbnail)
+		dest = append(dest, &m.HasContent, &m.HasThumbnail)
 	}
 
 	err := row.Scan(dest...)
@@ -5367,6 +5372,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		return nil, fmt.Errorf("scan media: %w", err)
 	}
 	if withData {
+		m.HasContent = len(m.FileData) > 0
 		m.HasThumbnail = len(m.ThumbnailData) > 0
 	}
 

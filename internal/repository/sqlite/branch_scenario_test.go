@@ -1298,8 +1298,10 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 		return m
 	}
 	// thumbless holds the items stored without a thumbnail; every other item
-	// must report HasThumbnail (#903).
+	// must report HasThumbnail (#903). contentless likewise holds the items
+	// stored without file bytes, which must not report HasContent (#1732).
 	thumbless := make(map[uuid.UUID]bool)
+	contentless := make(map[uuid.UUID]bool)
 	listIDs := func(branchID domain.BranchID, owner uuid.UUID) map[uuid.UUID]bool {
 		t.Helper()
 		got, total, err := readStore.ListMediaForEntity(ctx, "person", owner, repository.ListOptions{Limit: 100, BranchID: branchID})
@@ -1317,6 +1319,9 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 			if m.HasThumbnail == thumbless[m.ID] {
 				t.Errorf("ListMediaForEntity HasThumbnail for %s = %v, want %v", m.ID, m.HasThumbnail, !thumbless[m.ID])
 			}
+			if m.HasContent == contentless[m.ID] {
+				t.Errorf("ListMediaForEntity HasContent for %s = %v, want %v", m.ID, m.HasContent, !contentless[m.ID])
+			}
 			ids[m.ID] = true
 		}
 		return ids
@@ -1330,11 +1335,13 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 		if string(got.FileData) != file || string(got.ThumbnailData) != thumb {
 			t.Errorf("%s: GetMediaWithData bytes = %q/%q, want %q/%q", label, got.FileData, got.ThumbnailData, file, thumb)
 		}
-		if got.HasThumbnail != (thumb != "") {
-			t.Errorf("%s: GetMediaWithData HasThumbnail = %v, want %v", label, got.HasThumbnail, thumb != "")
+		if got.HasThumbnail != (thumb != "") || got.HasContent != (file != "") {
+			t.Errorf("%s: GetMediaWithData HasThumbnail/HasContent = %v/%v, want %v/%v",
+				label, got.HasThumbnail, got.HasContent, thumb != "", file != "")
 		}
-		if meta, err := readStore.GetMedia(ctx, branchID, id); err != nil || meta == nil || meta.HasThumbnail != (thumb != "") {
-			t.Errorf("%s: GetMedia = %+v (err=%v), want HasThumbnail %v", label, meta, err, thumb != "")
+		if meta, err := readStore.GetMedia(ctx, branchID, id); err != nil || meta == nil ||
+			meta.HasThumbnail != (thumb != "") || meta.HasContent != (file != "") {
+			t.Errorf("%s: GetMedia = %+v (err=%v), want HasThumbnail %v and HasContent %v", label, meta, err, thumb != "", file != "")
 		}
 		th, err := readStore.GetMediaThumbnail(ctx, branchID, id)
 		if err != nil || string(th) != thumb {
@@ -1466,6 +1473,34 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 		wantBytes("thumbless note", b, note.ID, "NOTE-FILE", "")
 		if got := listIDs(b, casey.ID); len(got) != 1 || !got[note.ID] {
 			t.Errorf("ListMediaForEntity(casey) on %s = %v, want the note", b, got)
+		}
+	}
+
+	// --- Step 3c (#1732): HasContent follows the stored bytes, not the size. A
+	// reference with a declared size but no bytes reports none, on main and
+	// through a branch shadow; attaching a file on main gives both views
+	// content. ---
+	drew := domain.NewPerson("Drew", "Original")
+	ref := newMedia("reference", drew.ID, "", "")
+	ref.FileData, ref.ThumbnailData = nil, nil
+	ref.FileSize = 4096
+	contentless[ref.ID], thumbless[ref.ID] = true, true
+	project("seed sized reference", main, domain.NewPersonCreated(drew), domain.NewMediaCreated(ref))
+	project("branch retitle reference", branchID, domain.NewMediaUpdated(ref.ID, map[string]any{"title": "reference (branch)"}))
+	for _, b := range []domain.BranchID{main, branchID} {
+		wantBytes("sized reference", b, ref.ID, "", "")
+		if got := listIDs(b, drew.ID); len(got) != 1 || !got[ref.ID] {
+			t.Errorf("ListMediaForEntity(drew) on %s = %v, want the reference", b, got)
+		}
+	}
+	project("attach reference content", main,
+		domain.NewMediaContentAttached(ref.ID, "image/jpeg", "reference.jpg", []byte("REF-FILE"), []byte("REF-THUMB")))
+	delete(contentless, ref.ID)
+	delete(thumbless, ref.ID)
+	for _, b := range []domain.BranchID{main, branchID} {
+		wantBytes("attached reference", b, ref.ID, "REF-FILE", "REF-THUMB")
+		if got := listIDs(b, drew.ID); len(got) != 1 || !got[ref.ID] {
+			t.Errorf("ListMediaForEntity(drew) after attach on %s = %v, want the reference", b, got)
 		}
 	}
 

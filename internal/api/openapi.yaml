@@ -2465,7 +2465,10 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '413':
-          description: File too large (max 10MB)
+          description: >-
+            File too large: over the server's `MEDIA_MAX_FILE_SIZE_MB` (10 MB
+            by default), which `GET /config` reports as `media_max_file_size`.
+            Code `file_too_large`.
           content:
             application/json:
               schema:
@@ -2535,7 +2538,10 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '413':
-          description: File too large (max 10MB)
+          description: >-
+            File too large: over the server's `MEDIA_MAX_FILE_SIZE_MB` (10 MB
+            by default), which `GET /config` reports as `media_max_file_size`.
+            Code `file_too_large`.
           content:
             application/json:
               schema:
@@ -2610,7 +2616,10 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '413':
-          description: File too large (max 10MB)
+          description: >-
+            File too large: over the server's `MEDIA_MAX_FILE_SIZE_MB` (10 MB
+            by default), which `GET /config` reports as `media_max_file_size`.
+            Code `file_too_large`.
           content:
             application/json:
               schema:
@@ -2801,7 +2810,9 @@ paths:
                 file:
                   type: string
                   format: binary
-                  description: The file to attach (max 10MB)
+                  description: >-
+                    The file to attach, at most `MEDIA_MAX_FILE_SIZE_MB` (10 MB
+                    by default)
       responses:
         '200':
           description: File attached
@@ -2820,6 +2831,15 @@ paths:
             The item already has content (`has_content`), a concurrent write
             changed it (`VERSION_CONFLICT`), or a `?branch=` scope was supplied
             (`attach_mainline_only`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '413':
+          description: >-
+            File too large: over the server's `MEDIA_MAX_FILE_SIZE_MB` (10 MB
+            by default), which `GET /config` reports as `media_max_file_size`.
+            Code `file_too_large`.
           content:
             application/json:
               schema:
@@ -9103,7 +9123,9 @@ components:
         file:
           type: string
           format: binary
-          description: The file to upload (max 10MB)
+          description: >-
+            The file to upload, at most `MEDIA_MAX_FILE_SIZE_MB` (10 MB by
+            default)
         private:
           type: boolean
           description: >-
@@ -11416,9 +11438,16 @@ components:
         title:
           type: string
           maxLength: 500
+          description: >-
+            A changed title is given to every item imported from the same
+            GEDCOM media record (OBJE), as the private mark is; sending the
+            item's current title changes no other item.
         description:
           nullable: true
           type: string
+          description: >-
+            A changed description is given to every item imported from the
+            same GEDCOM media record (OBJE), as the title is.
         media_type:
           $ref: '#/components/schemas/MediaType'
         crop_left:

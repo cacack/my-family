@@ -123,6 +123,19 @@ func TestMedia_Validate(t *testing.T) {
 			errMsg:  "title",
 		},
 		{
+			// Each is two UTF-16 code units, so a browser's maxlength would
+			// count 1000; the web form counts code points, as here (#1905).
+			name:    "title of 500 emoji",
+			media:   NewMedia(strings.Repeat("😀", 500), "person", entityID),
+			wantErr: false,
+		},
+		{
+			name:    "title of 501 emoji",
+			media:   NewMedia(strings.Repeat("😀", 501), "person", entityID),
+			wantErr: true,
+			errMsg:  "title",
+		},
+		{
 			name: "invalid entity type",
 			media: &Media{
 				ID:         uuid.New(),
@@ -183,16 +196,16 @@ func TestMedia_Validate(t *testing.T) {
 			errMsg:  "mime_type",
 		},
 		{
-			name: "file size too large",
+			// The size limit is the server's upload setting (#1866): an item
+			// stored under a higher limit stays editable.
+			name: "file size over the default upload limit",
 			media: &Media{
 				ID:         uuid.New(),
 				Title:      "Test",
 				EntityType: "person",
 				EntityID:   entityID,
-				FileSize:   MaxMediaFileSize + 1,
+				FileSize:   50 << 20,
 			},
-			wantErr: true,
-			errMsg:  "file_size",
 		},
 		{
 			name: "valid with all fields",

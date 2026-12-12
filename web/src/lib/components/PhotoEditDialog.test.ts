@@ -132,12 +132,12 @@ describe('PhotoEditDialog (#1924)', () => {
 	});
 
 	it('keeps the dialog open with the error when the save fails', async () => {
-		vi.mocked(apiModule.api.uploadPersonMedia).mockRejectedValue({ message: 'File too large (max 10MB)' });
+		vi.mocked(apiModule.api.uploadPersonMedia).mockRejectedValue({ message: 'File too large (max 10 MB)' });
 		const onSaved = renderDialog();
 		await load();
 		await fireEvent.click(screen.getByRole('button', { name: 'Save as new photo' }));
 
-		expect((await screen.findByRole('alert')).textContent).toBe('File too large (max 10MB)');
+		expect((await screen.findByRole('alert')).textContent).toBe('File too large (max 10 MB)');
 		expect(onSaved).not.toHaveBeenCalled();
 		expect(screen.getByRole('dialog')).toBeDefined();
 	});
@@ -161,5 +161,17 @@ describe('PhotoEditDialog (#1924)', () => {
 		renderDialog({ title: '' });
 		await load();
 		expect((screen.getByRole('button', { name: 'Save as new photo' }) as HTMLButtonElement).disabled).toBe(true);
+	});
+
+	it('counts the title in characters, as the backend does (#1905)', async () => {
+		renderDialog({ title: '😀'.repeat(500) });
+		await load();
+		const save = screen.getByRole('button', { name: 'Save as new photo' }) as HTMLButtonElement;
+		expect(save.disabled).toBe(false);
+		expect(screen.queryByRole('alert')).toBeNull();
+
+		await fireEvent.input(screen.getByLabelText(/^Title/), { target: { value: '😀'.repeat(501) } });
+		expect(save.disabled).toBe(true);
+		expect(screen.getByRole('alert').textContent).toBe('Title is 501 characters; the limit is 500.');
 	});
 });

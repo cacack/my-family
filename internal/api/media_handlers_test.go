@@ -13,8 +13,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/cacack/my-family/internal/api"
+	"github.com/cacack/my-family/internal/config"
+	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
+	"github.com/google/uuid"
 )
 
 // createTestJPEGImage creates a small test JPEG image.
@@ -133,9 +139,10 @@ func TestUploadPersonMedia(t *testing.T) {
 	if getResp["has_content"] != true {
 		t.Errorf("get has_content = %v, want true", getResp["has_content"])
 	}
-	// has_content is derived from the stored size while the download gate
-	// reads the stored bytes; the two must agree. The reference-only half is
-	// TestReferenceOnlyMedia_ContentAndThumbnailNotFound.
+	// has_content and the download gate both read the stored bytes, so they
+	// agree (#1732). The reference-only half is
+	// TestReferenceOnlyMedia_ContentAndThumbnailNotFound; a sized item with no
+	// bytes is TestMediaHasContent_FollowsStoredBytes.
 	contentRec := httptest.NewRecorder()
 	server.Echo().ServeHTTP(contentRec, httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/media/%s/content", mediaResp["id"]), http.NoBody))
 	if contentRec.Code != http.StatusOK || contentRec.Body.Len() == 0 {
@@ -904,6 +911,96 @@ func TestReferenceOnlyMedia_ContentAndThumbnailNotFound(t *testing.T) {
 			}
 			if got := decodeJSON(t, rec)["code"]; got != tt.wantCode {
 				t.Errorf("code = %v, want %q", got, tt.wantCode)
+			}
+		})
+	}
+}
+
+// TestMediaHasContent_FollowsStoredBytes checks that has_content is derived
+// from the stored bytes, not the stored size (#1732): an item with a non-zero
+// size and no bytes reads has_content false. For every item, on main and on a
+// research branch, has_content true means GET /media/{id}/content answers 200
+// and false means 404.
+func TestMediaHasContent_FollowsStoredBytes(t *testing.T) {
+	cfg := &config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen}
+	eventStore := memory.NewEventStore()
+	readStore := memory.NewReadModelStore()
+	server := api.NewServer(cfg, eventStore, readStore, memory.NewSnapshotStore(eventStore), nil,
+		api.WithBranchStore(memory.NewBranchStore()))
+	personID := createPerson(t, server, "Ada", "Lovelace")
+
+	uploaded, version := uploadMedia(t, server, personID, "", createTestJPEGImage())
+
+	// No current writer records a size without bytes, so the item is written
+	// to the read model directly, as a later writer might.
+	sized := &repository.MediaReadModel{
+		ID:         uuid.New(),
+		EntityType: "person",
+		EntityID:   uuid.MustParse(personID),
+		Title:      "Declared size, no file",
+		MimeType:   "image/jpeg",
+		MediaType:  domain.MediaPhoto,
+		Filename:   "missing.jpg",
+		FileSize:   4096,
+		Version:    1,
+		CreatedAt:  time.Now(),
+		UpdatedAt:  time.Now(),
+	}
+	if err := readStore.SaveMedia(context.Background(), domain.MainBranchID, sized); err != nil {
+		t.Fatalf("save sized media: %v", err)
+	}
+
+	branchID := createBranch(t, server, "Research")
+	onBranch := "?branch=" + branchID
+	// A branch retitle gives the upload a metadata shadow that borrows main's
+	// bytes, and a branch upload owns its own.
+	if rec := do(t, server, http.MethodPut, "/api/v1/media/"+uploaded+onBranch,
+		fmt.Sprintf(`{"title":"Portrait (branch)","version":%d}`, version)); rec.Code != http.StatusOK {
+		t.Fatalf("branch retitle: status = %d (%s), want 200", rec.Code, rec.Body.String())
+	}
+	branchUpload, _ := uploadMedia(t, server, personID, onBranch, createTestJPEGImage())
+
+	tests := []struct {
+		name  string
+		scope string
+		id    string
+		want  bool
+	}{
+		{"upload on main", "", uploaded, true},
+		{"sized item on main", "", sized.ID.String(), false},
+		{"upload shadow on branch", onBranch, uploaded, true},
+		{"sized item on branch", onBranch, sized.ID.String(), false},
+		{"branch upload", onBranch, branchUpload, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := do(t, server, http.MethodGet, "/api/v1/media/"+tt.id+tt.scope, "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("get: status = %d (%s), want 200", rec.Code, rec.Body.String())
+			}
+			if got := decodeJSON(t, rec)["has_content"]; got != tt.want {
+				t.Errorf("get has_content = %v, want %v", got, tt.want)
+			}
+
+			var listed any
+			list := decodeJSON(t, do(t, server, http.MethodGet, "/api/v1/persons/"+personID+"/media"+tt.scope, ""))
+			items, _ := list["items"].([]any)
+			for _, it := range items {
+				if m := it.(map[string]any); m["id"] == tt.id {
+					listed = m["has_content"]
+				}
+			}
+			if listed != tt.want {
+				t.Errorf("list has_content = %v, want %v", listed, tt.want)
+			}
+
+			wantStatus := http.StatusNotFound
+			if tt.want {
+				wantStatus = http.StatusOK
+			}
+			content := do(t, server, http.MethodGet, "/api/v1/media/"+tt.id+"/content"+tt.scope, "")
+			if content.Code != wantStatus {
+				t.Errorf("content status = %d, want %d for has_content %v", content.Code, wantStatus, tt.want)
 			}
 		})
 	}

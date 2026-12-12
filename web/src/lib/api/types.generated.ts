@@ -4759,7 +4759,7 @@ export interface components {
             media_type?: components["schemas"]["MediaType"];
             /**
              * Format: binary
-             * @description The file to upload (max 10MB)
+             * @description The file to upload, at most `MEDIA_MAX_FILE_SIZE_MB` (10 MB by default)
              */
             file: string;
             /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
@@ -5994,7 +5994,9 @@ export interface components {
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         MediaUpdate: {
+            /** @description A changed title is given to every item imported from the same GEDCOM media record (OBJE), as the private mark is; sending the item's current title changes no other item. */
             title?: string;
+            /** @description A changed description is given to every item imported from the same GEDCOM media record (OBJE), as the title is. */
             description?: string | null;
             media_type?: components["schemas"]["MediaType"];
             crop_left?: number | null;
@@ -11499,7 +11501,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
-            /** @description File too large (max 10MB) */
+            /** @description File too large: over the server's `MEDIA_MAX_FILE_SIZE_MB` (10 MB by default), which `GET /config` reports as `media_max_file_size`. Code `file_too_large`. */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -11589,7 +11591,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
-            /** @description File too large (max 10MB) */
+            /** @description File too large: over the server's `MEDIA_MAX_FILE_SIZE_MB` (10 MB by default), which `GET /config` reports as `media_max_file_size`. Code `file_too_large`. */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -11679,7 +11681,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
-            /** @description File too large (max 10MB) */
+            /** @description File too large: over the server's `MEDIA_MAX_FILE_SIZE_MB` (10 MB by default), which `GET /config` reports as `media_max_file_size`. Code `file_too_large`. */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -11882,7 +11884,7 @@ export interface operations {
                 "multipart/form-data": {
                     /**
                      * Format: binary
-                     * @description The file to attach (max 10MB)
+                     * @description The file to attach, at most `MEDIA_MAX_FILE_SIZE_MB` (10 MB by default)
                      */
                     file: string;
                 };
@@ -11907,6 +11909,15 @@ export interface operations {
              *     (`attach_mainline_only`)
              */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /** @description File too large: over the server's `MEDIA_MAX_FILE_SIZE_MB` (10 MB by default), which `GET /config` reports as `media_max_file_size`. Code `file_too_large`. */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -212,7 +212,7 @@ func TestUpdateMedia(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			// An imported item may have no title (#1975), so clearing it is allowed
+			// Any item may be untitled (#1975, #2001), so clearing an uploaded item's title is allowed
 			name: "clear title",
 			input: command.UpdateMediaInput{
 				ID:      uploadResult.ID,

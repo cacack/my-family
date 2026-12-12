@@ -41,6 +41,10 @@ for the bug classes that cut across them.
 - **Replaying events gives the same result as the first run.** A projection change must hold when
   events replay in order, including merges and transfers. (#1922: a replayed merge cleared a
   transferred record-detail marker.)
+- **A rollback can remove a field, not only change it.** Rollback diffs record a field absent at
+  the target as `nil`. Each projection case and each helper that reads a change must treat `nil`
+  as cleared, not skip it. (#2039: rolling back to before a media item had a description left it,
+  and its group's copies, unchanged.)
 - **Import and export keep every field on every path.** A field a merge or a selection path drops
   is lost on round trip. (#1897, #1922: births with coordinates or detail-only records lost data on
   export; a marriage's address and descriptor were dropped.)
@@ -79,6 +83,10 @@ for the bug classes that cut across them.
 - **Clean up before replacing.** Stop transitions, timers and listeners on an element before
   removing or replacing it. (#1919, #1930)
 - **Validation failure keeps the user's input.** (#1930)
+- **Don't refuse input against a default while the real value loads.** A limit or setting fetched
+  at startup is unknown until it arrives and stays unknown if the fetch fails. Skip the client
+  check or recheck on arrival; don't reject against the fallback. (#2039: a file over the 10 MB
+  default was refused before the server's larger limit loaded.)
 - **An error that means the client's own state went stale must not repeat forever.** When a
   request is refused because a cursor, version or ID the client holds no longer holds, retrying
   it as-is fails every time: start again or refresh instead. (#2020: once the last change-log

@@ -1433,7 +1433,10 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 				media.Title = v
 			}
 		case "description":
-			if v, ok := value.(string); ok {
+			// A rollback to before the item had one records nil.
+			if value == nil {
+				media.Description = ""
+			} else if v, ok := value.(string); ok {
 				media.Description = v
 			}
 		case "media_type":

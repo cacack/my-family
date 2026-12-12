@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -111,14 +112,14 @@ func (h *Handler) UploadMedia(ctx context.Context, input UploadMediaInput) (*Upl
 // inspectMediaContent checks uploaded file bytes and returns their detected
 // MIME type and, for an image, a thumbnail (nil when none could be made).
 func inspectMediaContent(data []byte) (mimeType string, thumbnail []byte, err error) {
-	// A stored size of 0 marks a reference-only (GEDCOM-imported) item with no
-	// content (#1477); the API derives has_content from it (mediaHasContent in
-	// internal/api), so an upload must never be empty.
+	// A reference-only (GEDCOM-imported) item stores no bytes (#1477), and the
+	// API's has_content reports whether bytes are stored, so an upload must
+	// never be empty.
 	if len(data) == 0 {
 		return "", nil, fmt.Errorf("%w: file data is required", ErrInvalidInput)
 	}
 
-	mimeType = http.DetectContentType(data)
+	mimeType = detectMimeType(data)
 	if !allowedMimeTypes[mimeType] {
 		return "", nil, fmt.Errorf("%w: unsupported file type: %s", ErrInvalidInput, mimeType)
 	}
@@ -129,6 +130,16 @@ func inspectMediaContent(data []byte) (mimeType string, thumbnail []byte, err er
 		}
 	}
 	return mimeType, thumbnail, nil
+}
+
+// detectMimeType sniffs data's MIME type. http.DetectContentType has no TIFF
+// signature, so TIFF's little-endian (II*\0) and big-endian (MM\0*) headers
+// are matched here first (#1867).
+func detectMimeType(data []byte) string {
+	if bytes.HasPrefix(data, []byte("II*\x00")) || bytes.HasPrefix(data, []byte("MM\x00*")) {
+		return "image/tiff"
+	}
+	return http.DetectContentType(data)
 }
 
 // AttachMediaContentInput contains a file to store in an existing media item.
@@ -152,7 +163,9 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 	if current == nil {
 		return nil, ErrMediaNotFound
 	}
-	if current.FileSize > 0 {
+	// HasContent reports stored bytes, as the API's has_content does (#1732),
+	// so an item the API shows as reference-only can always take a file.
+	if current.HasContent {
 		return nil, ErrMediaHasContent
 	}
 
@@ -176,8 +189,11 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 
 // UpdateMediaInput contains the data for updating media metadata.
 type UpdateMediaInput struct {
-	ID          uuid.UUID
-	Title       *string // "" clears it: an imported item may be untitled (#1975)
+	ID uuid.UUID
+	// Title "" clears it. Any item may be untitled, uploaded or imported
+	// (#1975, #2001): the API may clear an uploaded item's title too, and
+	// the command layer adds no check beyond Media.Validate.
+	Title       *string
 	Description Patch[string]
 	MediaType   *string // required: cannot be cleared
 	CropLeft    Patch[int]
@@ -227,11 +243,19 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 		})
 	}
 
-	// Mark the rest of the group even when this item is unchanged, so that
-	// resending the mark repairs a group left out of step. The group's writes
-	// go in the same transaction as the item's own (ADR-014).
-	if input.Private != nil && current.GroupID != nil {
-		groupWrites, err := h.mediaGroupPrivateWrites(ctx, *current.GroupID, *input.Private, input.ID)
+	// The rest of the group shares the title, description and private mark
+	// (#1478, #1868). The mark goes to the group even when this item is
+	// unchanged, so that resending it repairs a group left out of step; the
+	// title and description go only when they change here, as the edit form
+	// sends every field and an edit of something else must not overwrite
+	// the copies' own. The group's writes go in the same transaction as the
+	// item's own (ADR-014).
+	if current.GroupID != nil {
+		shared := sharedMediaChanges(changes)
+		if input.Private != nil {
+			shared.private = input.Private
+		}
+		groupWrites, err := h.mediaGroupWrites(ctx, *current.GroupID, shared, input.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -305,11 +329,46 @@ func mediaChanges(input UpdateMediaInput, current *repository.MediaReadModel) (m
 	return changes, nil
 }
 
-// mediaGroupPrivateWrites returns the writes that mark or unmark private every
-// item of a media group but except: the copies an import made of one OBJE
-// record linked from several owners, which show the same file (#1478). An item
-// already marked so gets no write. The caller writes except itself.
-func (h *Handler) mediaGroupPrivateWrites(ctx context.Context, groupID uuid.UUID, private bool, except uuid.UUID) ([]streamWrite, error) {
+// sharedMedia holds the changes an edit of one item of a media group gives
+// the others: its title, description and private mark (#1478, #1868). A nil
+// field is no change.
+type sharedMedia struct {
+	title       *string
+	description *string
+	private     *bool
+}
+
+// empty reports whether s holds no change.
+func (s sharedMedia) empty() bool {
+	return s.title == nil && s.description == nil && s.private == nil
+}
+
+// sharedMediaChanges returns the title and description in changes, an item's
+// recorded MediaUpdated changes (a rollback's included), as the changes its
+// group shares. A rollback to before the item had a description records it
+// as nil, which clears it like an empty one. The private mark is read by the
+// caller, which knows whether it was sent.
+func sharedMediaChanges(changes map[string]any) sharedMedia {
+	var shared sharedMedia
+	if title, ok := changes["title"].(string); ok {
+		shared.title = &title
+	}
+	if value, ok := changes["description"]; ok {
+		description, _ := value.(string)
+		shared.description = &description
+	}
+	return shared
+}
+
+// mediaGroupWrites returns the writes that give every item of a media group
+// but except the shared changes: the copies of one item linked from several
+// owners, such as an import makes of one OBJE record (#1478), which show the
+// same file and so share its title, description and private mark (#1868). An
+// item that already has them gets no write. The caller writes except itself.
+func (h *Handler) mediaGroupWrites(ctx context.Context, groupID uuid.UUID, shared sharedMedia, except uuid.UUID) ([]streamWrite, error) {
+	if shared.empty() {
+		return nil, nil
+	}
 	items, err := h.readStore.ListMediaInGroup(ctx, h.branchID, groupID)
 	if err != nil {
 		return nil, fmt.Errorf("listing media group: %w", err)
@@ -320,7 +379,13 @@ func (h *Handler) mediaGroupPrivateWrites(ctx context.Context, groupID uuid.UUID
 			continue
 		}
 		changes := make(map[string]any)
-		recordPrivate(changes, &private, item.Restriction)
+		if shared.title != nil && *shared.title != item.Title {
+			changes["title"] = *shared.title
+		}
+		if shared.description != nil && *shared.description != item.Description {
+			changes["description"] = *shared.description
+		}
+		recordPrivate(changes, shared.private, item.Restriction)
 		if len(changes) == 0 {
 			continue
 		}
@@ -392,9 +457,10 @@ func (h *Handler) DeleteMedia(ctx context.Context, id uuid.UUID, version int64, 
 }
 
 // RollbackMedia rolls back media to a specific version.
-// A rollback that changes the private mark of a group item gives the mark to
-// the whole group, as UpdateMedia does (#1478), and one that restores the
-// profile photo mark clears the owner's other (#1871), in the same transaction.
+// A rollback that changes the title, description or private mark of a group
+// item gives them to the whole group, as UpdateMedia does (#1478, #1868), and
+// one that restores the profile photo mark clears the owner's other (#1871),
+// in the same transaction.
 func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
 	isDeleted := func(id uuid.UUID) (bool, error) {
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, id)
@@ -406,7 +472,8 @@ func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVe
 	groupWrites := func(changes map[string]any) ([]streamWrite, error) {
 		_, private := changes["restriction"]
 		profilePhoto, _ := changes["profile_photo"].(bool)
-		if !private && !profilePhoto {
+		shared := sharedMediaChanges(changes)
+		if !private && !profilePhoto && shared.empty() {
 			return nil, nil
 		}
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, mediaID)
@@ -424,9 +491,12 @@ func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVe
 			profilePhoto = false
 		}
 		var writes []streamWrite
-		if private && m.GroupID != nil {
-			restriction, _ := changes["restriction"].(string)
-			if writes, err = h.mediaGroupPrivateWrites(ctx, *m.GroupID, domain.Restriction(restriction).IsPrivate(), mediaID); err != nil {
+		if m.GroupID != nil {
+			if private {
+				restriction, _ := changes["restriction"].(string)
+				shared.private = new(domain.Restriction(restriction).IsPrivate())
+			}
+			if writes, err = h.mediaGroupWrites(ctx, *m.GroupID, shared, mediaID); err != nil {
 				return nil, err
 			}
 		}

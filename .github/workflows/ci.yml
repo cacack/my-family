@@ -400,6 +400,10 @@ jobs:
             azure.archive.ubuntu.com:80
             archive.ubuntu.com:80
             security.ubuntu.com:80
+            archive.ubuntu.com:443
+            security.ubuntu.com:443
+            *.ec2.archive.ubuntu.com:80
+            packages.microsoft.com:443
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
 
@@ -430,7 +434,8 @@ jobs:
 
       - name: Install Playwright browser
         # `--with-deps` installs chromium's shared libraries via apt, which is why
-        # the ubuntu archive hosts appear in the egress allowlist above.
+        # the ubuntu archive hosts appear in the egress allowlist above. The Ubuntu 26.04
+        # image fetches over HTTPS, from a regional EC2 mirror and from packages.microsoft.com.
         run: cd web && npx playwright install --with-deps chromium
 
       - name: Build binary with embedded frontend

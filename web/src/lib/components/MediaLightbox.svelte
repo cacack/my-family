@@ -19,6 +19,7 @@
 	import { PhotoTagEditor } from '#lib/utils/photoTags.svelte.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { MEDIA_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
+	import { mediaTitleTooLong } from '#lib/utils/mediaTitle.js';
 	import { DISCARD_EDITS_PROMPT } from '#lib/utils/saveConflict.svelte.js';
 
 	interface Props {
@@ -181,7 +182,7 @@
 	 */
 	async function saveEdit(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || titleMissing) return;
+		if (saving || titleMissing || titleTooLong) return;
 		const target = currentMedia;
 		saving = true;
 		editError = null;
@@ -244,6 +245,7 @@
 	/** An item imported with no title may be saved without one (#1975). */
 	let titleRequired = $derived(currentMedia.title !== '');
 	let titleMissing = $derived(titleRequired && !editTitle.trim());
+	let titleTooLong = $derived(mediaTitleTooLong(editTitle));
 	let isImage = $derived(currentMedia.mime_type.startsWith('image/'));
 	let isPdf = $derived(currentMedia.mime_type === 'application/pdf');
 	let referenceOnly = $derived(isReferenceOnly(currentMedia));
@@ -484,8 +486,11 @@
 						<form class="edit-form" onsubmit={saveEdit} aria-label="Edit details">
 							<label class="edit-field">
 								<span>Title{#if titleRequired} <span class="required">*</span>{/if}</span>
-								<input bind:this={titleInput} type="text" bind:value={editTitle} maxlength="500" required={titleRequired} />
+								<input bind:this={titleInput} type="text" bind:value={editTitle} required={titleRequired} aria-invalid={titleTooLong ? 'true' : undefined} />
 							</label>
+							{#if titleTooLong}
+								<p class="mark-error" role="alert">{titleTooLong}</p>
+							{/if}
 							<label class="edit-field">
 								<span>Description</span>
 								<textarea bind:value={editDescription} rows="3"></textarea>
@@ -511,7 +516,7 @@
 									size="sm"
 									class="bg-white text-slate-900 hover:bg-white/90"
 									aria-disabled={saving}
-									disabled={titleMissing}
+									disabled={titleMissing || !!titleTooLong}
 									>{saving ? 'Saving…' : retrySave ? 'Try again' : 'Save'}</Button
 								>
 								<Button
