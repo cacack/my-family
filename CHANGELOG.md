@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.23.0](https://github.com/cacack/my-family/compare/v0.22.0...v0.23.0) (2026-12-12)
+
+
+### Features
+
+* **api:** choose a profile photo and show it on people ([9fd9de6](https://github.com/cacack/my-family/commit/9fd9de69d899a837e1fa7759eeab785100148373)), closes [#1871](https://github.com/cacack/my-family/issues/1871)
+* **api:** take profile_photo on a media upload ([22ec9a7](https://github.com/cacack/my-family/commit/22ec9a7e3982ba7f3a7b791b22c54de24823a863)), closes [#1924](https://github.com/cacack/my-family/issues/1924)
+* **gedcom:** keep a person's primary photo (_PRIM Y) through import and export ([f13c9fc](https://github.com/cacack/my-family/commit/f13c9fc782ff52452215b47a08d104a5e8f987c6)), closes [#1871](https://github.com/cacack/my-family/issues/1871)
+* **gedcom:** link a person's profile photo first on export ([9cca00c](https://github.com/cacack/my-family/commit/9cca00cb83f4725688dd67c0b3e90dcf6c57172d)), closes [#1924](https://github.com/cacack/my-family/issues/1924)
+* **gedcom:** round-trip photo tags as cropped OBJE links ([c759739](https://github.com/cacack/my-family/commit/c759739b1ee53005d03f39e73dd5170e873ef04d)), closes [#1847](https://github.com/cacack/my-family/issues/1847)
+* **media:** draw a box on a face in a photo and link it to a person ([e3f9b27](https://github.com/cacack/my-family/commit/e3f9b27d465aa22b746a45242d127443e0b801e2)), closes [#1845](https://github.com/cacack/my-family/issues/1845)
+* **media:** list the photos a person is tagged in on their media list ([1e95d64](https://github.com/cacack/my-family/commit/1e95d64ac241a0aba8326ba833f8e5f9f3d71dec)), closes [#1846](https://github.com/cacack/my-family/issues/1846)
+* **media:** mark one image as a person's profile photo ([d786be8](https://github.com/cacack/my-family/commit/d786be84b6f2dc0aca81b0c68e7803b009bec297)), closes [#1871](https://github.com/cacack/my-family/issues/1871)
+* **media:** show who is in a photo, and a person's tagged photos cropped to their face ([53729e8](https://github.com/cacack/my-family/commit/53729e8bc96e8763c32fa83b79bae17ad7a6c1ab)), closes [#1846](https://github.com/cacack/my-family/issues/1846)
+* **media:** store, list, change and remove the people tagged in a photo ([bc04699](https://github.com/cacack/my-family/commit/bc046997f689ef866bd6657675b64bb6d951a554)), closes [#1844](https://github.com/cacack/my-family/issues/1844)
+* **media:** upload a new image as a person's profile photo ([656dd3a](https://github.com/cacack/my-family/commit/656dd3afe3fb1341a4d9c10a97d94a4e1bc87cbb)), closes [#1924](https://github.com/cacack/my-family/issues/1924)
+* **web:** choose a profile photo and show people's faces ([c510651](https://github.com/cacack/my-family/commit/c510651e8151960e808a58b73eaf71843e0ac9e3)), closes [#1871](https://github.com/cacack/my-family/issues/1871)
+* **web:** crop and rotate a photo and save it as a new photo of a person ([d92df76](https://github.com/cacack/my-family/commit/d92df763e0eada02b84420fd1fc712099f7b987f)), closes [#1924](https://github.com/cacack/my-family/issues/1924)
+
+
+### Bug Fixes
+
+* **gedcom:** keep the crop of a photo one person links twice ([a418b6e](https://github.com/cacack/my-family/commit/a418b6e99e393769964564c90db585afd57c5e00)), closes [#2025](https://github.com/cacack/my-family/issues/2025)
+* **history:** show photo tag history to restricted readers ([cb9a5d6](https://github.com/cacack/my-family/commit/cb9a5d6cbb845d82644d6802f219a1b546485c57))
+* **media:** bound photo tag boxes so a huge size cannot overflow the fit check ([b594ef7](https://github.com/cacack/my-family/commit/b594ef755ad75afa5805691e330aedd9216624b6))
+* **media:** edit photo tags only once the image and tag list are ready ([6c20fca](https://github.com/cacack/my-family/commit/6c20fca14c0fbb7d488aa9717ad866bcb8833a13))
+* **media:** hold person-media paging to the spec's bounds and guard empty face crops ([a67a1ce](https://github.com/cacack/my-family/commit/a67a1ce274979709a5d597e3cac101e90f121c4b))
+* **media:** keep a person to one profile photo after rollback and merge ([1ee4617](https://github.com/cacack/my-family/commit/1ee4617c86b16e0177bc00d3855c2d0ff32a0edc)), closes [#1871](https://github.com/cacack/my-family/issues/1871)
+* **media:** measure and thumbnail photos as their EXIF orientation displays them ([1d0a3ed](https://github.com/cacack/my-family/commit/1d0a3edbae4b17ebbd3e3c702b22c2fccc2d426d)), closes [#2024](https://github.com/cacack/my-family/issues/2024)
+* **web:** start a copy of another record's photo private ([9843fd4](https://github.com/cacack/my-family/commit/9843fd49e7aca04eaadc724daeba1e381a33f01c)), closes [#1924](https://github.com/cacack/my-family/issues/1924)
+
+
+### Performance
+
+* **gedcom:** read photo tags only for image items on export ([433daf1](https://github.com/cacack/my-family/commit/433daf18c72c742357ab6e2aa719f9f6e3df7c3a)), closes [#1847](https://github.com/cacack/my-family/issues/1847)
+
 ## [0.22.0](https://github.com/cacack/my-family/compare/v0.21.0...v0.22.0) (2026-12-12)
 
 
