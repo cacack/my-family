@@ -1080,6 +1080,7 @@ describe('isBrowserImage (#2038)', () => {
 		['image/jpeg', true],
 		['image/webp', true],
 		['image/tiff', false],
+		['image/heic', false],
 		['application/pdf', false]
 	])('%s is %s', (mimeType, want) => {
 		expect(isBrowserImage(mimeType)).toBe(want);

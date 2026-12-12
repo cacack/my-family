@@ -247,15 +247,18 @@
 	let titleRequired = $derived(currentMedia.title !== '');
 	let titleMissing = $derived(titleRequired && !editTitle.trim());
 	let titleTooLong = $derived(mediaTitleTooLong(editTitle));
-	/** Tagging, photo editing and the profile photo need an image the browser can draw. */
+	/** Tagging, photo editing and choosing a profile photo need an image the browser can draw. */
 	let isImage = $derived(isBrowserImage(currentMedia.mime_type));
 	let isPdf = $derived(currentMedia.mime_type === 'application/pdf');
 	let referenceOnly = $derived(isReferenceOnly(currentMedia));
 	let canTag = $derived(can('editor') && isImage && !referenceOnly);
-	/** Only the person's own image can be their profile photo, not one they are tagged in. */
+	/**
+	 * Only the person's own image can be their profile photo, not one they are tagged in.
+	 * A TIFF is not offered, but one already chosen (before #2038) can still be cleared.
+	 */
 	let canChooseProfile = $derived(
 		can('editor') &&
-			isImage &&
+			(isImage || !!currentMedia.profile_photo) &&
 			!!profileOwnerId &&
 			currentMedia.entity_type === 'person' &&
 			currentMedia.entity_id === profileOwnerId
@@ -459,7 +462,7 @@
 					</div>
 				{:else}
 					<div class="document-preview">
-						<!-- A TIFF scan, which a browser cannot draw, is previewed by its thumbnail (#2038). -->
+						<!-- A file the browser cannot draw, such as a TIFF scan, is previewed by its thumbnail (#2038). -->
 						{#if currentMedia.has_thumbnail}
 							<img src={api.getMediaThumbnailUrl(currentMedia.id)} alt={mediaLabel(currentMedia)} class="file-thumbnail" />
 						{:else}

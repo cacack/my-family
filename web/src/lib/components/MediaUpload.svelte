@@ -4,7 +4,7 @@
 </script>
 
 <script lang="ts">
-	import { api, isStaleVersion, type Media, type MediaType } from '#lib/api/client.js';
+	import { api, BROWSER_IMAGE_TYPES, isStaleVersion, type Media, type MediaType } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConflictError from './ConflictError.svelte';
 	import PhotoEditDialog from './PhotoEditDialog.svelte';
@@ -45,10 +45,8 @@
 	/** The server's upload limit (#1866), in bytes and as shown in megabytes. */
 	let maxFileSize = $derived(getAppConfig().media_max_file_size);
 	let maxFileSizeMB = $derived(maxFileSize === null ? null : Math.floor(maxFileSize / 1024 / 1024));
-	/** Images a browser can draw, so the photo editor can crop and rotate them. */
-	const EDITABLE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 	/** TIFF scans upload too, but a browser cannot draw them to edit (#2038). */
-	const ALLOWED_IMAGE_TYPES = [...EDITABLE_IMAGE_TYPES, 'image/tiff'];
+	const ALLOWED_IMAGE_TYPES = [...BROWSER_IMAGE_TYPES, 'image/tiff'];
 	const ALLOWED_DOCUMENT_TYPES = [
 		'application/pdf',
 		'application/msword',
@@ -64,7 +62,8 @@
 	let canEdit = $derived(ownerType === 'person' && isEditableImage(file));
 
 	function isEditableImage(f: File | null): boolean {
-		return !!f && EDITABLE_IMAGE_TYPES.includes(f.type);
+		// Only an image a browser can draw can be cropped and rotated.
+		return !!f && BROWSER_IMAGE_TYPES.includes(f.type);
 	}
 
 	function validateFile(f: File): string | null {

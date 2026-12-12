@@ -605,12 +605,15 @@ export function isReferenceOnly(media: Media): boolean {
 }
 
 /**
- * Whether a browser can show a file of this type as an image. A TIFF is
- * stored as an image, but Chrome and Firefox cannot draw one (#2038), so it
- * is shown by its thumbnail and offered as a download.
+ * The image types a browser can draw. A TIFF is stored as an image, but Chrome
+ * and Firefox cannot draw one (#2038), so it is left out: it is shown by its
+ * thumbnail and offered as a download. A type not listed here is not drawn.
  */
+export const BROWSER_IMAGE_TYPES: readonly string[] = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+
+/** Whether a browser can show a file of this type as an image. */
 export function isBrowserImage(mimeType: string): boolean {
-	return mimeType.startsWith('image/') && mimeType !== 'image/tiff';
+	return BROWSER_IMAGE_TYPES.includes(mimeType);
 }
 
 /**

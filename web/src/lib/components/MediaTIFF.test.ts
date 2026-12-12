@@ -70,6 +70,12 @@ describe('a TIFF in the viewer', () => {
 		}
 	});
 
+	it('still lets a TIFF already chosen as the profile photo be cleared', async () => {
+		const dialog = await openViewer({ ...tiff, profile_photo: true });
+		expect(within(dialog).getByRole('button', { name: 'Clear profile photo' })).toBeTruthy();
+		expect(within(dialog).queryByRole('button', { name: 'Make profile photo' })).toBeNull();
+	});
+
 	it('still offers them on a JPEG', async () => {
 		const dialog = await openViewer(jpeg);
 		for (const name of PHOTO_ACTIONS) {
