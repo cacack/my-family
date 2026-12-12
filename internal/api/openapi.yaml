@@ -11299,16 +11299,20 @@ components:
         left:
           type: integer
           minimum: 0
+          maximum: 2147483647
         top:
           type: integer
           minimum: 0
+          maximum: 2147483647
         width:
           type: integer
           minimum: 1
+          maximum: 2147483647
           description: Omit to run the box to the image's right edge.
         height:
           type: integer
           minimum: 1
+          maximum: 2147483647
           description: Omit to run the box to the image's bottom edge.
 
     MediaTagUpdate:
@@ -11326,17 +11330,21 @@ components:
         left:
           type: integer
           minimum: 0
+          maximum: 2147483647
         top:
           type: integer
           minimum: 0
+          maximum: 2147483647
         width:
           nullable: true
           type: integer
           minimum: 1
+          maximum: 2147483647
         height:
           nullable: true
           type: integer
           minimum: 1
+          maximum: 2147483647
         version:
           type: integer
           format: int64

@@ -2,7 +2,9 @@ package domain
 
 import (
 	"errors"
+	"math"
 	"path"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -38,9 +40,13 @@ func NewMediaTag(mediaID uuid.UUID, personID *uuid.UUID, left, top int, width, h
 	}
 }
 
+// MaxMediaTagPixel is the largest pixel value a tag's box takes: the read
+// model stores the box in 32-bit integer columns.
+const MaxMediaTagPixel = math.MaxInt32
+
 // Validate checks the rules a tag holds whatever its image (ADR-015 §1): a
 // photo, a corner at or right of and below the image's origin, and a size
-// greater than 0 where one is given.
+// greater than 0 where one is given, every value at most MaxMediaTagPixel.
 func (t *MediaTag) Validate() error {
 	var errs []error
 	if t.MediaID == uuid.Nil {
@@ -61,12 +67,21 @@ func (t *MediaTag) Validate() error {
 	if t.Height != nil && *t.Height <= 0 {
 		errs = append(errs, MediaValidationError{Field: "height", Message: "must be greater than 0"})
 	}
+	for _, f := range []struct {
+		name  string
+		value *int
+	}{{"left", &t.Left}, {"top", &t.Top}, {"width", t.Width}, {"height", t.Height}} {
+		if f.value != nil && *f.value > MaxMediaTagPixel {
+			errs = append(errs, MediaValidationError{Field: f.name, Message: "must be at most " + strconv.Itoa(MaxMediaTagPixel)})
+		}
+	}
 	return errors.Join(errs...)
 }
 
 // FitsImage checks the box against an image of width x height pixels: the
 // corner lies inside it, and the box ends at or before its right and bottom
-// edges where a size is given (ADR-015 §1).
+// edges where a size is given (ADR-015 §1). The edge checks subtract rather
+// than add, so a huge size cannot overflow past them.
 func (t *MediaTag) FitsImage(width, height int) error {
 	var errs []error
 	if t.Left >= width {
@@ -75,10 +90,10 @@ func (t *MediaTag) FitsImage(width, height int) error {
 	if t.Top >= height {
 		errs = append(errs, MediaValidationError{Field: "top", Message: "must be less than the image's height"})
 	}
-	if t.Width != nil && t.Left+*t.Width > width {
+	if t.Width != nil && t.Left < width && *t.Width > width-t.Left {
 		errs = append(errs, MediaValidationError{Field: "width", Message: "box ends past the image's right edge"})
 	}
-	if t.Height != nil && t.Top+*t.Height > height {
+	if t.Height != nil && t.Top < height && *t.Height > height-t.Top {
 		errs = append(errs, MediaValidationError{Field: "height", Message: "box ends past the image's bottom edge"})
 	}
 	return errors.Join(errs...)

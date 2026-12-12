@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -9,7 +10,7 @@ import (
 
 func TestMediaTag_Validate(t *testing.T) {
 	media, person, empty := uuid.New(), uuid.New(), uuid.Nil
-	zero, one := 0, 1
+	zero, one, huge := 0, 1, MaxMediaTagPixel+1
 	tests := []struct {
 		name    string
 		tag     *MediaTag
@@ -24,6 +25,11 @@ func TestMediaTag_Validate(t *testing.T) {
 		{"negative top", NewMediaTag(media, nil, 0, -1, nil, nil), "top"},
 		{"zero width", NewMediaTag(media, nil, 0, 0, &zero, nil), "width"},
 		{"zero height", NewMediaTag(media, nil, 0, 0, nil, &zero), "height"},
+		{"left too large", NewMediaTag(media, nil, MaxMediaTagPixel+1, 0, nil, nil), "left"},
+		{"top too large", NewMediaTag(media, nil, 0, MaxMediaTagPixel+1, nil, nil), "top"},
+		{"width too large", NewMediaTag(media, nil, 0, 0, &huge, nil), "width"},
+		{"height too large", NewMediaTag(media, nil, 0, 0, nil, &huge), "height"},
+		{"largest box", NewMediaTag(media, nil, MaxMediaTagPixel, MaxMediaTagPixel, nil, nil), ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -51,7 +57,7 @@ func TestNewMediaTag(t *testing.T) {
 
 func TestMediaTag_FitsImage(t *testing.T) {
 	media := uuid.New()
-	four, five := 4, 5
+	four, five, maxInt := 4, 5, math.MaxInt
 	tests := []struct {
 		name    string
 		tag     *MediaTag
@@ -63,6 +69,8 @@ func TestMediaTag_FitsImage(t *testing.T) {
 		{"top past the height", NewMediaTag(media, nil, 0, 8, nil, nil), "top"},
 		{"ends past the right edge", NewMediaTag(media, nil, 4, 0, &five, nil), "width"},
 		{"ends past the bottom edge", NewMediaTag(media, nil, 0, 4, nil, &five), "height"},
+		{"width that would overflow", NewMediaTag(media, nil, 1, 0, &maxInt, nil), "width"},
+		{"height that would overflow", NewMediaTag(media, nil, 0, 1, nil, &maxInt), "height"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
