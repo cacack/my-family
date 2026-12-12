@@ -2,9 +2,12 @@ package api_test
 
 import (
 	"bytes"
+	"image"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"golang.org/x/image/tiff"
 
 	"github.com/cacack/my-family/internal/api"
 )
@@ -79,6 +82,62 @@ func TestUploadTIFF(t *testing.T) {
 			t.Errorf("attach status = %d (%s), want 400", rec.Code, rec.Body.String())
 		}
 	})
+}
+
+// TestDownloadMediaContentType serves a stored TIFF and WebP under their own
+// types rather than application/octet-stream, and gives a decodable TIFF a
+// thumbnail, the only picture of it a browser can show (#2038).
+func TestDownloadMediaContentType(t *testing.T) {
+	var scan bytes.Buffer
+	if err := tiff.Encode(&scan, image.NewGray(image.Rect(0, 0, 640, 480)), nil); err != nil {
+		t.Fatalf("encode TIFF: %v", err)
+	}
+	webp := append([]byte("RIFF\x24\x00\x00\x00WEBPVP8 "), make([]byte, 32)...)
+
+	tests := []struct {
+		filename      string
+		file          []byte
+		wantType      string
+		wantThumbnail bool
+	}{
+		{"census-1900.tif", scan.Bytes(), "image/tiff", true},
+		{"portrait.webp", webp, "image/webp", false},
+	}
+	server := setupTestServer()
+	personID := createPerson(t, server, "Jane", "Smith")
+	for _, tt := range tests {
+		t.Run(tt.wantType, func(t *testing.T) {
+			req, err := createMultipartRequest("/api/v1/persons/"+personID+"/media", "file",
+				tt.filename, tt.file, map[string]string{"title": tt.filename})
+			if err != nil {
+				t.Fatalf("build request: %v", err)
+			}
+			rec := httptest.NewRecorder()
+			server.Echo().ServeHTTP(rec, req)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("upload status = %d: %s", rec.Code, rec.Body.String())
+			}
+			created := decodeJSON(t, rec)
+			if created["mime_type"] != tt.wantType {
+				t.Errorf("mime_type = %v, want %s", created["mime_type"], tt.wantType)
+			}
+			if created["has_thumbnail"] != tt.wantThumbnail {
+				t.Errorf("has_thumbnail = %v, want %v", created["has_thumbnail"], tt.wantThumbnail)
+			}
+			id := created["id"].(string)
+
+			rec = do(t, server, http.MethodGet, "/api/v1/media/"+id+"/content", "")
+			if got := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || got != tt.wantType {
+				t.Errorf("content = %d as %q, want 200 as %s", rec.Code, got, tt.wantType)
+			}
+			if tt.wantThumbnail {
+				rec = do(t, server, http.MethodGet, "/api/v1/media/"+id+"/thumbnail", "")
+				if got := rec.Header().Get("Content-Type"); rec.Code != http.StatusOK || got != "image/jpeg" {
+					t.Errorf("thumbnail = %d as %q, want 200 as image/jpeg", rec.Code, got)
+				}
+			}
+		})
+	}
 }
 
 // assertContent checks media id downloads exactly want.
