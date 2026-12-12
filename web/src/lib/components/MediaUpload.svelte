@@ -45,7 +45,10 @@
 	/** The server's upload limit (#1866), in bytes and as shown in megabytes. */
 	let maxFileSize = $derived(getAppConfig().media_max_file_size);
 	let maxFileSizeMB = $derived(maxFileSize === null ? null : Math.floor(maxFileSize / 1024 / 1024));
-	const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+	/** Images a browser can draw, so the photo editor can crop and rotate them. */
+	const EDITABLE_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+	/** TIFF scans upload too, but a browser cannot draw them to edit (#2038). */
+	const ALLOWED_IMAGE_TYPES = [...EDITABLE_IMAGE_TYPES, 'image/tiff'];
 	const ALLOWED_DOCUMENT_TYPES = [
 		'application/pdf',
 		'application/msword',
@@ -58,10 +61,10 @@
 	let editUrl: string | null = $state(null);
 	let editOpen = $state(false);
 	/** A person's photo can be cropped and rotated before it is saved (#1924). */
-	let canEdit = $derived(ownerType === 'person' && isImageFile(file));
+	let canEdit = $derived(ownerType === 'person' && isEditableImage(file));
 
-	function isImageFile(f: File | null): boolean {
-		return !!f && ALLOWED_IMAGE_TYPES.includes(f.type);
+	function isEditableImage(f: File | null): boolean {
+		return !!f && EDITABLE_IMAGE_TYPES.includes(f.type);
 	}
 
 	function validateFile(f: File): string | null {
@@ -70,7 +73,7 @@
 			return `File is too large. Maximum size is ${maxFileSizeMB}MB. Your file is ${(f.size / 1024 / 1024).toFixed(1)}MB.`;
 		}
 		if (!ALLOWED_TYPES.includes(f.type)) {
-			return 'File type not supported. Please upload an image (JPEG, PNG, GIF, WebP) or document (PDF, Word, TXT).';
+			return 'File type not supported. Please upload an image (JPEG, PNG, GIF, WebP, TIFF) or document (PDF, Word, TXT).';
 		}
 		return null;
 	}
@@ -257,7 +260,7 @@
 			<label class="file-label">
 				<input
 					type="file"
-					accept="image/jpeg,image/png,image/gif,image/webp,.pdf,.doc,.docx,.txt"
+					accept="image/jpeg,image/png,image/gif,image/webp,image/tiff,.tif,.tiff,.pdf,.doc,.docx,.txt"
 					onchange={handleFileSelect}
 					hidden
 				/>

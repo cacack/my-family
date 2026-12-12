@@ -1,0 +1,94 @@
+/**
+ * TIFF scans upload through the form, and the viewer shows them by their
+ * thumbnail as a download, since Chrome and Firefox cannot draw a TIFF (#2038).
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, fireEvent, within } from '@testing-library/svelte';
+import MediaLightbox from './MediaLightbox.svelte';
+import MediaUpload from './MediaUpload.svelte';
+import * as apiModule from '#lib/api/client.js';
+import type { Media } from '#lib/api/client.js';
+import { auth } from '#lib/stores/access.svelte.js';
+
+vi.mock('#lib/stores/activeBranch.svelte.js', () => ({ activeBranch: { id: null } }));
+
+vi.mock('#lib/api/client.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof apiModule>();
+	return {
+		...actual,
+		api: {
+			listMediaTags: vi.fn().mockResolvedValue([]),
+			getMediaContentUrl: (id: string) => `/api/v1/media/${id}/content`,
+			getMediaThumbnailUrl: (id: string) => `/api/v1/media/${id}/thumbnail`
+		}
+	};
+});
+
+const jpeg: Media = {
+	id: 'm-1',
+	entity_type: 'person',
+	entity_id: 'p-1',
+	title: 'Reunion',
+	mime_type: 'image/jpeg',
+	filename: 'reunion.jpg',
+	file_size: 2048,
+	has_content: true,
+	has_thumbnail: true,
+	version: 1,
+	created_at: '2026-01-01T00:00:00Z'
+};
+const tiff: Media = { ...jpeg, id: 'm-2', title: 'Census 1900', mime_type: 'image/tiff', filename: 'census-1900.tif' };
+
+const PHOTO_ACTIONS = ['Tag people', 'Make profile photo', 'Edit photo'];
+
+async function openViewer(media: Media) {
+	render(MediaLightbox, {
+		props: { open: true, media, allMedia: [media], onClose: vi.fn(), profileOwnerId: 'p-1', onEditPhoto: vi.fn() }
+	});
+	return screen.findByRole('dialog');
+}
+
+describe('a TIFF in the viewer', () => {
+	beforeEach(() => {
+		auth.phase = 'open';
+	});
+
+	it('shows its thumbnail and a download, not the file as an image', async () => {
+		const dialog = await openViewer(tiff);
+		expect(dialog.querySelector('img.media-image')).toBeNull();
+		const preview = within(dialog).getByRole('img', { name: 'Census 1900' }) as HTMLImageElement;
+		expect(preview.getAttribute('src')).toBe('/api/v1/media/m-2/thumbnail');
+		expect(within(dialog).getByRole('link', { name: /Download File/ }).getAttribute('href')).toBe(
+			'/api/v1/media/m-2/content'
+		);
+	});
+
+	it('offers no tagging, photo editing or profile photo', async () => {
+		const dialog = await openViewer(tiff);
+		for (const name of PHOTO_ACTIONS) {
+			expect(within(dialog).queryByRole('button', { name })).toBeNull();
+		}
+	});
+
+	it('still offers them on a JPEG', async () => {
+		const dialog = await openViewer(jpeg);
+		for (const name of PHOTO_ACTIONS) {
+			expect(within(dialog).getByRole('button', { name })).toBeTruthy();
+		}
+	});
+});
+
+describe('uploading a TIFF', () => {
+	it('accepts a .tif file as a photo that cannot be edited', async () => {
+		const { container } = render(MediaUpload, { ownerType: 'person', ownerId: 'p1' });
+		const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+		expect(input.accept.split(',')).toEqual(expect.arrayContaining(['image/tiff', '.tif', '.tiff']));
+
+		const file = new File(['II*\0'], 'smith-john_census_1900.tif', { type: 'image/tiff' });
+		await fireEvent.change(input, { target: { files: [file] } });
+
+		expect(await screen.findByDisplayValue('smith-john_census_1900')).toBeTruthy();
+		expect(screen.queryByRole('alert')).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Edit photo' })).toBeNull();
+	});
+});

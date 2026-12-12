@@ -4,6 +4,7 @@
 	import { tick } from 'svelte';
 	import {
 		api,
+		isBrowserImage,
 		isReferenceOnly,
 		isStaleVersion,
 		mediaLabel,
@@ -246,7 +247,8 @@
 	let titleRequired = $derived(currentMedia.title !== '');
 	let titleMissing = $derived(titleRequired && !editTitle.trim());
 	let titleTooLong = $derived(mediaTitleTooLong(editTitle));
-	let isImage = $derived(currentMedia.mime_type.startsWith('image/'));
+	/** Tagging, photo editing and the profile photo need an image the browser can draw. */
+	let isImage = $derived(isBrowserImage(currentMedia.mime_type));
 	let isPdf = $derived(currentMedia.mime_type === 'application/pdf');
 	let referenceOnly = $derived(isReferenceOnly(currentMedia));
 	let canTag = $derived(can('editor') && isImage && !referenceOnly);
@@ -457,10 +459,15 @@
 					</div>
 				{:else}
 					<div class="document-preview">
-						<svg class="document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-							<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-							<polyline points="14 2 14 8 20 8" />
-						</svg>
+						<!-- A TIFF scan, which a browser cannot draw, is previewed by its thumbnail (#2038). -->
+						{#if currentMedia.has_thumbnail}
+							<img src={api.getMediaThumbnailUrl(currentMedia.id)} alt={mediaLabel(currentMedia)} class="file-thumbnail" />
+						{:else}
+							<svg class="document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+								<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+								<polyline points="14 2 14 8 20 8" />
+							</svg>
+						{/if}
 						<p class="document-name">{currentMedia.filename}</p>
 						<Button
 							href={api.getMediaContentUrl(currentMedia.id)}
@@ -699,6 +706,13 @@
 		width: 4rem;
 		height: 4rem;
 		color: #94a3b8;
+		margin-bottom: 1rem;
+	}
+
+	.file-thumbnail {
+		max-width: 100%;
+		max-height: 60vh;
+		border-radius: 0.25rem;
 		margin-bottom: 1rem;
 	}
 

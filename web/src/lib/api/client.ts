@@ -605,6 +605,15 @@ export function isReferenceOnly(media: Media): boolean {
 }
 
 /**
+ * Whether a browser can show a file of this type as an image. A TIFF is
+ * stored as an image, but Chrome and Firefox cannot draw one (#2038), so it
+ * is shown by its thumbnail and offered as a download.
+ */
+export function isBrowserImage(mimeType: string): boolean {
+	return mimeType.startsWith('image/') && mimeType !== 'image/tiff';
+}
+
+/**
  * The label a media item is shown by: its title, else the base name of its
  * filename or first file path, else "Untitled". An item imported from GEDCOM
  * may have no title (#1975); the label is only shown, never saved as one.
