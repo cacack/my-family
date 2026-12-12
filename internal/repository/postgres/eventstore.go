@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -518,7 +519,7 @@ func (s *EventStore) ReadGlobalHistory(ctx context.Context, q repository.GlobalH
 		}
 	}
 
-	pageArgs := args
+	pageArgs := slices.Clone(args)
 	if q.After != nil {
 		pageArgs = append(pageArgs, q.After.Timestamp, q.After.Position)
 		where = append(where, fmt.Sprintf(globalHistoryAfter, len(pageArgs)-1, len(pageArgs)))

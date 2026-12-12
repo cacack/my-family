@@ -645,6 +645,7 @@ export type DiscoveryFeedResponse = Schemas['DiscoveryFeedResponse'];
 export type FieldChange = Schemas['FieldChange'];
 export type ChangeEntry = Schemas['ChangeEntry'];
 export type ChangeHistoryResponse = Schemas['ChangeHistoryResponse'];
+export type GlobalChangeHistoryResponse = Schemas['GlobalChangeHistoryResponse'];
 
 /**
  * The genealogy API.
@@ -1572,7 +1573,7 @@ class ApiClient {
 		limit?: number;
 		/** The id of the last entry received; the change log pages by it for every reader (ADR-008 §5). */
 		after?: string;
-	}): Promise<ChangeHistoryResponse> {
+	}): Promise<GlobalChangeHistoryResponse> {
 		const searchParams = new URLSearchParams();
 		if (params?.entity_type) searchParams.set('entity_type', params.entity_type);
 		if (params?.from) searchParams.set('from', params.from);
@@ -1581,7 +1582,7 @@ class ApiClient {
 		if (params?.after) searchParams.set('after', params.after);
 
 		const query = searchParams.toString();
-		return this.request<ChangeHistoryResponse>('GET', `/history${query ? `?${query}` : ''}`);
+		return this.request<GlobalChangeHistoryResponse>('GET', `/history${query ? `?${query}` : ''}`);
 	}
 
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */

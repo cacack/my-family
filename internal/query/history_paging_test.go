@@ -124,7 +124,7 @@ func TestGetGlobalHistory_RestrictedReaderPaging(t *testing.T) {
 			if !first.HasMore || !first.TotalWithheld || first.TotalCount != 0 {
 				t.Errorf("viewer's first page: has_more=%v withheld=%v total=%d, want true, true, 0", first.HasMore, first.TotalWithheld, first.TotalCount)
 			}
-			last := read(viewer, query.GetGlobalHistoryInput{Limit: 4, After: first.Entries[3].ID})
+			last := read(viewer, query.GetGlobalHistoryInput{Limit: 4, After: new(first.Entries[3].ID)})
 			equal("viewer's second page", subjects(last), twice(dead[2:]...))
 			if last.HasMore || !last.TotalWithheld {
 				t.Errorf("viewer's last page: has_more=%v withheld=%v, want false, true", last.HasMore, last.TotalWithheld)
@@ -140,8 +140,9 @@ func TestGetGlobalHistory_RestrictedReaderPaging(t *testing.T) {
 				t.Fatal("owner's second entry is not a living person's")
 			}
 			for label, in := range map[string]query.GetGlobalHistoryInput{
-				"an unknown cursor":              {Limit: 2, After: uuid.New()},
-				"a cursor the viewer cannot see": {Limit: 2, After: livingEntry.ID},
+				"an unknown cursor":              {Limit: 2, After: new(uuid.New())},
+				"a cursor the viewer cannot see": {Limit: 2, After: new(livingEntry.ID)},
+				"the nil UUID as a cursor":       {Limit: 2, After: new(uuid.Nil)},
 			} {
 				if _, err := history.GetGlobalHistory(viewer, in); !errors.Is(err, query.ErrHistoryAfterUnknown) {
 					t.Errorf("viewer with %s: error = %v, want ErrHistoryAfterUnknown", label, err)
@@ -150,8 +151,12 @@ func TestGetGlobalHistory_RestrictedReaderPaging(t *testing.T) {
 			if _, err := history.GetGlobalHistory(viewer, query.GetGlobalHistoryInput{Limit: 2, Offset: 2}); !errors.Is(err, query.ErrHistoryOffsetRefused) {
 				t.Errorf("viewer with an offset: error = %v, want ErrHistoryOffsetRefused", err)
 			}
-			if _, err := history.GetGlobalHistory(owner, query.GetGlobalHistoryInput{Limit: 2, Offset: 2, After: first.Entries[3].ID}); !errors.Is(err, query.ErrHistoryAfterWithOffset) {
+			if _, err := history.GetGlobalHistory(owner, query.GetGlobalHistoryInput{Limit: 2, Offset: 2, After: new(first.Entries[3].ID)}); !errors.Is(err, query.ErrHistoryAfterWithOffset) {
 				t.Errorf("owner with offset and after: error = %v, want ErrHistoryAfterWithOffset", err)
+			}
+			// A zero offset is no offset: it is not refused with a cursor.
+			if _, err := history.GetGlobalHistory(owner, query.GetGlobalHistoryInput{Limit: 2, Offset: 0, After: new(first.Entries[3].ID)}); err != nil {
+				t.Errorf("owner with after and a zero offset: error = %v, want none", err)
 			}
 
 			byOffset := read(owner, query.GetGlobalHistoryInput{Limit: 6, Offset: 222})
@@ -163,7 +168,7 @@ func TestGetGlobalHistory_RestrictedReaderPaging(t *testing.T) {
 			if lastLiving.EntityID != living {
 				t.Fatalf("owner's entry 221 is about %s, want the last of the first living run %s", lastLiving.EntityID, living)
 			}
-			byCursor := read(owner, query.GetGlobalHistoryInput{Limit: 6, After: lastLiving.ID})
+			byCursor := read(owner, query.GetGlobalHistoryInput{Limit: 6, After: new(lastLiving.ID)})
 			equal("owner's page by cursor", subjects(byCursor), twice(dead[1:]...))
 			if byCursor.TotalWithheld || byCursor.TotalCount != logSize || !byCursor.HasMore {
 				t.Errorf("owner's page by cursor: withheld=%v total=%d has_more=%v, want false, %d, true", byCursor.TotalWithheld, byCursor.TotalCount, byCursor.HasMore, logSize)

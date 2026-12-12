@@ -333,7 +333,8 @@ not see every record it pages as follows:
   so the cursor confirms nothing. An entry that became hidden between two pages is refused the
   same way, and the app starts again from the top.
 - `after` is accepted from every reader and resolved the same way for each, so the app pages by
-  `after` for everyone. Sending both `after` and `offset` is refused (400) for every reader.
+  `after` for everyone. Sending both `after` and a non-zero `offset` is refused (400) for every
+  reader. A refused cursor answers with the code `unknown_cursor`.
 - The response carries **no `total`** for such a reader, and `offset` is refused for such a
   reader (400).
 - A reader who sees everything (editor, owner, open mode) also keeps the old paging: store
@@ -360,8 +361,9 @@ checks to a fixed number of queries.
 
 **Status: built (#2016).** `listHistory` takes `after` (the `id` of the last entry received), and
 the store pages the global history by that keyset. A restricted reader gets full pages, has no
-`total` (`ChangeHistoryResponse.total` is optional; the per-record histories still send it), and
-is refused a non-zero `offset`; `after` and `offset` cannot be combined. The history page's
+`total` (the change log answers with `GlobalChangeHistoryResponse`, whose `total` is optional;
+the per-record histories keep `ChangeHistoryResponse`, which always has one), and is refused a
+non-zero `offset`; `after` and a non-zero `offset` cannot be combined. The history page's
 global view pages by `after` for every reader.
 
 **Leaks a naive decorator misses**, each of which #1412 must test:

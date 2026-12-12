@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -73,16 +74,23 @@ func TestListHistory_RestrictedReaderPaging(t *testing.T) {
 	if unknown.Code != http.StatusBadRequest || hidden.Code != unknown.Code || hidden.Body.String() != unknown.Body.String() {
 		t.Errorf("a hidden cursor answers %d %s, an unknown one %d %s; want the same 400", hidden.Code, hidden.Body, unknown.Code, unknown.Body)
 	}
+	if !strings.Contains(unknown.Body.String(), `"code":"unknown_cursor"`) {
+		t.Errorf("an unknown cursor answers %s, want the code unknown_cursor", unknown.Body)
+	}
 	if nilCursor := owner.get(t, f, "/api/v1/history?after="+uuid.Nil.String()); nilCursor.Code != unknown.Code || nilCursor.Body.String() != unknown.Body.String() {
 		t.Errorf("the nil UUID as a cursor answers %d %s; want the unknown cursor's %d %s", nilCursor.Code, nilCursor.Body, unknown.Code, unknown.Body)
 	}
 	for name, status := range map[string]int{
 		"viewer with an offset":       viewer.get(t, f, "/api/v1/history?offset=3").Code,
-		"owner with offset and after": owner.get(t, f, "/api/v1/history?offset=0&after="+livingEntry).Code,
+		"owner with offset and after": owner.get(t, f, "/api/v1/history?offset=3&after="+livingEntry).Code,
 	} {
 		if status != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400", name, status)
 		}
+	}
+	// A zero offset is no offset, so it may come with a cursor.
+	if rec := owner.get(t, f, "/api/v1/history?offset=0&after="+livingEntry); rec.Code != http.StatusOK {
+		t.Errorf("owner's cursor with a zero offset: status %d %s, want 200", rec.Code, rec.Body)
 	}
 	if rec := owner.get(t, f, "/api/v1/history?after="+livingEntry); rec.Code != http.StatusOK {
 		t.Errorf("owner's cursor on an entry they may see: status %d %s, want 200", rec.Code, rec.Body)

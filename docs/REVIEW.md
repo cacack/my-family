@@ -90,6 +90,13 @@ for the bug classes that cut across them.
   `0`, `""`) to mean "not given", a client that sends it explicitly must be refused or handled as
   given, not silently read as absent. (#2020: `after` set to the nil UUID returned the first page
   instead of the unknown-cursor 400.)
+- **A parameter rule has one home.** When the handler and the service both check the same
+  combination, they drift: enforce it in the service, where every caller meets it, and state
+  the same rule in the OpenAPI text. (#2020: the handler refused `after` with `offset=0`, the
+  service only a non-zero offset, and the nil-UUID cursor was refused only in the handler.)
+- **A refusal the client must act on has its own error code.** A client that recovers from one
+  400 by matching the status also swallows every other 400. (#2020: Load more restarted the
+  change log on any 400; the refused cursor now answers `unknown_cursor`.)
 
 ## Keyboard and accessibility
 

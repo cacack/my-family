@@ -2243,43 +2243,32 @@ func (ss *StrictServer) ListHistory(ctx context.Context, request ListHistoryRequ
 		eventTypes = mapEntityTypeToEventTypes(string(*request.Params.EntityType))
 	}
 
-	if request.Params.After != nil && request.Params.Offset != nil {
-		return ListHistory400JSONResponse{BadRequestJSONResponse{
-			Code:    "invalid_parameter",
-			Message: query.ErrHistoryAfterWithOffset.Error(),
-		}}, nil
-	}
-
 	limit := 20
 	offset := 0
-	var after uuid.UUID
 	if request.Params.Limit != nil {
 		limit = *request.Params.Limit
 	}
 	if request.Params.Offset != nil {
 		offset = *request.Params.Offset
 	}
-	if request.Params.After != nil {
-		// The nil UUID names no entry; refuse it as any unknown cursor
-		// rather than letting it read as "no cursor".
-		if *request.Params.After == uuid.Nil {
-			return ListHistory400JSONResponse{BadRequestJSONResponse{
-				Code:    "invalid_parameter",
-				Message: query.ErrHistoryAfterUnknown.Error(),
-			}}, nil
-		}
-		after = *request.Params.After
-	}
 
 	result, err := ss.server.historyService.GetGlobalHistory(ctx, query.GetGlobalHistoryInput{
 		FromTime:   fromTime,
 		ToTime:     toTime,
 		EventTypes: eventTypes,
-		After:      after,
+		After:      request.Params.After,
 		Limit:      limit,
 		Offset:     offset,
 	})
-	if errors.Is(err, query.ErrHistoryAfterUnknown) || errors.Is(err, query.ErrHistoryOffsetRefused) || errors.Is(err, query.ErrHistoryAfterWithOffset) {
+	// A refused cursor has its own code, so a client can tell it from other
+	// bad parameters and start the change log again (ADR-008 §5).
+	if errors.Is(err, query.ErrHistoryAfterUnknown) {
+		return ListHistory400JSONResponse{BadRequestJSONResponse{
+			Code:    "unknown_cursor",
+			Message: err.Error(),
+		}}, nil
+	}
+	if errors.Is(err, query.ErrHistoryOffsetRefused) || errors.Is(err, query.ErrHistoryAfterWithOffset) {
 		return ListHistory400JSONResponse{BadRequestJSONResponse{
 			Code:    "invalid_parameter",
 			Message: err.Error(),
@@ -2289,7 +2278,7 @@ func (ss *StrictServer) ListHistory(ctx context.Context, request ListHistoryRequ
 		return nil, err
 	}
 
-	return ListHistory200JSONResponse(convertHistoryResult(result)), nil
+	return ListHistory200JSONResponse(convertGlobalHistoryResult(result)), nil
 }
 
 // ============================================================================
@@ -5846,21 +5835,37 @@ func convertQueryTreeNodeToGenerated(node *query.TreeNode) TreeNode {
 
 // convertHistoryResult converts a query.ChangeHistoryResult to the generated ChangeHistoryResponse type.
 func convertHistoryResult(result *query.ChangeHistoryResult) ChangeHistoryResponse {
-	resp := ChangeHistoryResponse{
-		Items:   make([]ChangeEntry, len(result.Entries)),
+	return ChangeHistoryResponse{
+		Items:   convertChangeEntries(result.Entries),
+		Total:   result.TotalCount,
+		Limit:   result.Limit,
+		Offset:  result.Offset,
+		HasMore: result.HasMore,
+	}
+}
+
+// convertGlobalHistoryResult converts a page of the global change log, which
+// carries no total for a reader who may not see every record (ADR-008 §5).
+func convertGlobalHistoryResult(result *query.ChangeHistoryResult) GlobalChangeHistoryResponse {
+	resp := GlobalChangeHistoryResponse{
+		Items:   convertChangeEntries(result.Entries),
 		Limit:   result.Limit,
 		Offset:  result.Offset,
 		HasMore: result.HasMore,
 	}
 	if !result.TotalWithheld {
-		resp.Total = &result.TotalCount
+		total := result.TotalCount
+		resp.Total = &total
 	}
-
-	for i, entry := range result.Entries {
-		resp.Items[i] = convertQueryChangeEntryToGenerated(entry)
-	}
-
 	return resp
+}
+
+func convertChangeEntries(entries []query.ChangeEntry) []ChangeEntry {
+	items := make([]ChangeEntry, len(entries))
+	for i, entry := range entries {
+		items[i] = convertQueryChangeEntryToGenerated(entry)
+	}
+	return items
 }
 
 // convertRestorePointsResult converts a query.RestorePointsResult to the generated RestorePointsResponse type.

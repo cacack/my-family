@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -663,10 +664,10 @@ func globalHistorySQL(q repository.GlobalHistoryQuery) (countQuery, pageQuery st
 		args = append(args, q.BranchID.String())
 	}
 	countWhere := where
-	pageArgs = args
+	pageArgs = slices.Clone(args)
 	if q.After != nil {
 		where = append(where, globalHistoryAfter)
-		pageArgs = append(args, formatTimestamp(q.After.Timestamp), q.After.Position)
+		pageArgs = append(pageArgs, formatTimestamp(q.After.Timestamp), q.After.Position)
 	}
 	whereOf := func(conditions []string) string {
 		if len(conditions) == 0 {

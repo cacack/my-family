@@ -5656,10 +5656,23 @@ export interface components {
         };
         ChangeHistoryResponse: {
             items: components["schemas"]["ChangeEntry"][];
+            /** @description How many entries the history holds. */
+            total: number;
+            limit: number;
+            offset: number;
+            has_more: boolean;
+        };
+        /**
+         * @description A page of the global change log (`GET /history`). Unlike a record's
+         *     history it may have no `total` (ADR-008 §5).
+         */
+        GlobalChangeHistoryResponse: {
+            items: components["schemas"]["ChangeEntry"][];
             /**
-             * @description How many entries the history holds. Always present, except on the
-             *     global change log (`GET /history`) for a reader who may not see
-             *     every record, which has no total (ADR-008 §5).
+             * @description How many entries the filtered change log holds, for a reader who
+             *     sees every record. Under `after` it still counts the whole
+             *     filtered log, not the entries remaining. Absent for a reader who
+             *     may not see every record (ADR-008 §5).
              */
             total?: number;
             limit: number;
@@ -10511,8 +10524,9 @@ export interface operations {
                 /**
                  * @description The `id` of the last entry received: the page starts with the entry
                  *     after it. An id that names no entry of the change log, or one the
-                 *     reader may not see, is refused alike with 400. Cannot be combined
-                 *     with `offset` (400).
+                 *     reader may not see, is refused alike with 400 and the code
+                 *     `unknown_cursor`; start again from the first page. Cannot be
+                 *     combined with a non-zero `offset` (400).
                  */
                 after?: string;
                 /**
@@ -10540,7 +10554,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChangeHistoryResponse"];
+                    "application/json": components["schemas"]["GlobalChangeHistoryResponse"];
                 };
             };
             400: components["responses"]["BadRequest"];

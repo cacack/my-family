@@ -127,9 +127,10 @@ type GetGlobalHistoryInput struct {
 	FromTime   time.Time
 	ToTime     time.Time
 	EventTypes []string
-	// After, when not uuid.Nil, is the id of the last entry the reader
-	// received: the page starts with the entry after it (ADR-008 §5).
-	After  uuid.UUID
+	// After, when set, is the id of the last entry the reader received:
+	// the page starts with the entry after it (ADR-008 §5). nil means no
+	// cursor; a pointer to uuid.Nil names no entry and is refused.
+	After  *uuid.UUID
 	Limit  int
 	Offset int
 }
@@ -142,7 +143,7 @@ var ErrHistoryAfterUnknown = errors.New("after does not name an entry in the cha
 // ErrHistoryOffsetRefused is returned by GetGlobalHistory for a non-zero
 // offset from a reader who may not see every record, whose pages are read on
 // and so have no fixed offset.
-var ErrHistoryOffsetRefused = errors.New("offset is not accepted here: page the change log with after")
+var ErrHistoryOffsetRefused = errors.New("offset paging is not available to a reader who may not see every record: pass after, the id of the last entry received")
 
 // ErrHistoryAfterWithOffset is returned by GetGlobalHistory when After and a
 // non-zero Offset are both given.
@@ -306,7 +307,7 @@ func (s *HistoryService) GetGlobalHistory(ctx context.Context, input GetGlobalHi
 	if input.Offset < 0 {
 		input.Offset = 0
 	}
-	if input.After != uuid.Nil && input.Offset > 0 {
+	if input.After != nil && input.Offset > 0 {
 		return nil, ErrHistoryAfterWithOffset
 	}
 
@@ -328,8 +329,8 @@ func (s *HistoryService) GetGlobalHistory(ctx context.Context, input GetGlobalHi
 		Limit:               input.Limit,
 		Offset:              input.Offset,
 	}
-	if input.After != uuid.Nil {
-		after, err := s.historyCursor(ctx, input.After)
+	if input.After != nil {
+		after, err := s.historyCursor(ctx, *input.After)
 		if err != nil {
 			return nil, err
 		}
@@ -377,6 +378,11 @@ func (s *HistoryService) readOnGlobalHistory(ctx context.Context, q repository.G
 	q.SkipTotal = true
 	shown := make([]ChangeEntry, 0, limit+1)
 	for {
+		// A reader who sees little may read far into the log; stop when
+		// the request is gone.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		page, err := s.eventStore.ReadGlobalHistory(ctx, q)
 		if err != nil {
 			return nil, fmt.Errorf("reading global history: %w", err)
@@ -406,8 +412,12 @@ func (s *HistoryService) readOnGlobalHistory(ctx context.Context, q repository.G
 // historyCursor resolves the id of a change-log entry the reader received to
 // its place in the store's order. It refuses, with ErrHistoryAfterUnknown,
 // an id that names no event, an event the mainline change log does not list,
-// and one the reader may not see, alike (ADR-008 §5).
+// and one the reader may not see, alike (ADR-008 §5). The nil UUID names no
+// event: a cursor a client sent is never read as "no cursor".
 func (s *HistoryService) historyCursor(ctx context.Context, id uuid.UUID) (repository.HistoryPosition, error) {
+	if id == uuid.Nil {
+		return repository.HistoryPosition{}, ErrHistoryAfterUnknown
+	}
 	evt, err := s.eventStore.ReadEvent(ctx, id)
 	if errors.Is(err, repository.ErrEventNotFound) {
 		return repository.HistoryPosition{}, ErrHistoryAfterUnknown
