@@ -1,7 +1,10 @@
 package api_test
 
 import (
+	"bytes"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -173,5 +176,66 @@ func TestListPersonMedia_Tagged(t *testing.T) {
 	}
 	if _, total := list("/api/v1/persons/" + ada + "/media"); total != 2 {
 		t.Errorf("Ada's main media total = %v, want 2", total)
+	}
+}
+
+// sidewaysPortraitJPEG is a phone portrait as a camera stores it (#2024): a
+// 300x200 landscape JPEG whose EXIF Orientation 6 turns it a quarter clockwise
+// to display as 200x300.
+func sidewaysPortraitJPEG() []byte {
+	var buf bytes.Buffer
+	_ = jpeg.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 300, 200)), nil)
+	stored := buf.Bytes()
+	// APP1 "Exif": a big-endian TIFF header and IFD0 with one SHORT entry,
+	// Orientation (0x0112) = 6.
+	exif := []byte{
+		0xFF, 0xE1, 0x00, 0x22, 'E', 'x', 'i', 'f', 0, 0,
+		'M', 'M', 0x00, 0x2A, 0x00, 0x00, 0x00, 0x08,
+		0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00,
+		0x00, 0x00, 0x00, 0x00,
+	}
+	out := append([]byte{}, stored[:2]...)
+	out = append(out, exif...)
+	return append(out, stored[2:]...)
+}
+
+// TestMediaTag_EXIFRotatedPhoto saves a box on the lower part of a sideways-
+// stored portrait, in the displayed frame the browser measures (ADR-015 §1),
+// and reads the same box back.
+func TestMediaTag_EXIFRotatedPhoto(t *testing.T) {
+	server := setupBranchTestServer()
+	ada := createPerson(t, server, "Ada", "Lovelace")
+	req, err := createMultipartRequest("/api/v1/persons/"+ada+"/media", "file", "portrait.jpg", sidewaysPortraitJPEG(),
+		map[string]string{"title": "Portrait", "media_type": "photo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	server.Echo().ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body)
+	}
+	tags := "/api/v1/media/" + decodeJSON(t, rec)["id"].(string) + "/tags"
+
+	// Below the stored image's 200-pixel height, inside the displayed 300.
+	rec = do(t, server, http.MethodPost, tags, fmt.Sprintf(`{"person_id":%q,"left":50,"top":200,"width":100,"height":100}`, ada))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("tag in the lower part: %d %s, want 201", rec.Code, rec.Body)
+	}
+	// Past the displayed 200-pixel width, though inside the stored 300.
+	if rec := do(t, server, http.MethodPost, tags, `{"left":250,"top":0}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("tag past the displayed width: %d, want 400", rec.Code)
+	}
+
+	rec = do(t, server, http.MethodGet, tags, "")
+	items := decodeJSON(t, rec)["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("tags = %v, want one", items)
+	}
+	got := items[0].(map[string]any)
+	for field, want := range map[string]float64{"left": 50, "top": 200, "width": 100, "height": 100} {
+		if got[field] != want {
+			t.Errorf("%s = %v, want %v", field, got[field], want)
+		}
 	}
 }
