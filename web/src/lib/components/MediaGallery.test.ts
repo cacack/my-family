@@ -308,6 +308,24 @@ describe('MediaGallery', () => {
 			expect((within(dialog).getByRole('textbox', { name: /^Title/ }) as HTMLInputElement).value).toBe('Grandma');
 		});
 
+		it('counts the title in characters, as the backend does (#1905)', async () => {
+			vi.mocked(apiModule.api.updateMedia).mockResolvedValue(media({ title: '😀'.repeat(500), version: 3 }));
+			const dialog = await open(media({ version: 2 }), 'View Portrait');
+			const save = () => within(dialog).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+
+			await fill(dialog, '😀'.repeat(501), '', 'photo');
+			expect(save().disabled).toBe(true);
+			expect(within(dialog).getByRole('alert').textContent).toBe('Title is 501 characters; the limit is 500.');
+
+			// 500 emoji are 1000 UTF-16 code units, which maxlength="500" refused.
+			await fireEvent.input(within(dialog).getByRole('textbox', { name: /^Title/ }), {
+				target: { value: '😀'.repeat(500) }
+			});
+			expect(within(dialog).queryByRole('alert')).toBeNull();
+			await fireEvent.click(save());
+			expect(apiModule.api.updateMedia).toHaveBeenCalledWith('m-1', expect.objectContaining({ title: '😀'.repeat(500) }));
+		});
+
 		it('leaves the item unchanged on Cancel', async () => {
 			const dialog = await open(media({}), 'View Portrait');
 
@@ -599,6 +617,27 @@ describe('MediaGallery', () => {
 			expect(await screen.findByRole('button', { name: 'View Item 25' })).toBeDefined();
 			expect(apiModule.api.listPersonMedia).toHaveBeenLastCalledWith('p-1', { limit: 20, offset: 21 });
 			expect(screen.getAllByRole('listitem')).toHaveLength(26);
+		});
+
+		it('refuses an upload title the backend would refuse (#1905)', async () => {
+			pages('listPersonMedia', items);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+			await screen.findByText('Showing 20 of 25');
+
+			const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+			const file = new File(['x'], 'certificate.jpg', { type: 'image/jpeg' });
+			Object.defineProperty(input, 'files', { value: [file], configurable: true });
+			await fireEvent.change(input);
+			const title = screen.getByRole('textbox', { name: /^Title/ });
+			const upload = screen.getByRole('button', { name: 'Upload' }) as HTMLButtonElement;
+
+			await fireEvent.input(title, { target: { value: 'a'.repeat(501) } });
+			expect(upload.disabled).toBe(true);
+			expect(screen.getByRole('alert').textContent).toBe('Title is 501 characters; the limit is 500.');
+
+			await fireEvent.input(title, { target: { value: '😀'.repeat(500) } });
+			expect(upload.disabled).toBe(false);
+			expect(screen.queryByRole('alert')).toBeNull();
 		});
 
 		it('keeps the items shown when Show more fails, and tries again', async () => {
