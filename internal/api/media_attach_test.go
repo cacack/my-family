@@ -135,7 +135,7 @@ func TestAttachMediaContent_Refusals(t *testing.T) {
 		wantCode int
 	}{
 		{"empty file", id, nil, http.StatusBadRequest},
-		{"oversized file", id, bytes.Repeat([]byte{0xFF}, 10<<20+1), http.StatusBadRequest},
+		{"oversized file", id, bytes.Repeat([]byte{0xFF}, 10<<20+1), http.StatusRequestEntityTooLarge},
 		{"unsupported file", id, []byte("just some text"), http.StatusBadRequest},
 		{"unknown item", "00000000-0000-0000-0000-000000000001", createTestJPEGImage(), http.StatusNotFound},
 	}

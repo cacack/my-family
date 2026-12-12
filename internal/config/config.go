@@ -19,6 +19,15 @@ const DefaultAuthAuditRetentionDays = 365
 // inside what a time.Duration can hold.
 const MaxAuthAuditRetentionDays = 36500
 
+// DefaultMediaMaxFileSizeMB is the media upload size limit, in megabytes,
+// when MEDIA_MAX_FILE_SIZE_MB is unset.
+const DefaultMediaMaxFileSizeMB = 10
+
+// MaxMediaMaxFileSizeMB is the highest upload size limit Validate accepts. An
+// upload is held in memory while it is read, and its bytes are stored inside
+// a JSON event, which PostgreSQL caps at 255 MB after base64 encoding.
+const MaxMediaMaxFileSizeMB = 100
+
 // Config holds the application configuration.
 type Config struct {
 	// Database configuration
@@ -50,6 +59,12 @@ type Config struct {
 	// Validate rejects anything but a whole number from 1 to
 	// MaxAuthAuditRetentionDays.
 	AuthAuditRetentionDays string
+
+	// MediaMaxFileSizeMB is MEDIA_MAX_FILE_SIZE_MB as given: the largest file,
+	// in megabytes, a media upload or attach accepts (#1866). Empty means
+	// DefaultMediaMaxFileSizeMB. Read it through MediaMaxFileSize; Validate
+	// rejects anything but a whole number from 1 to MaxMediaMaxFileSizeMB.
+	MediaMaxFileSizeMB string
 
 	// GeocoderEnabled is GEOCODER_ENABLED: whether the server may send place
 	// names to the geocoding provider at GeocoderURL (#1562). Off by
@@ -139,6 +154,30 @@ func (c *Config) authAuditRetentionDays() (int, error) {
 	return days, nil
 }
 
+// MediaMaxFileSize is the largest media file, in bytes, an upload accepts. It
+// is the default for a value Validate rejects.
+func (c *Config) MediaMaxFileSize() int64 {
+	mb, err := c.mediaMaxFileSizeMB()
+	if err != nil {
+		mb = DefaultMediaMaxFileSizeMB
+	}
+	return int64(mb) << 20
+}
+
+// mediaMaxFileSizeMB parses MediaMaxFileSizeMB.
+func (c *Config) mediaMaxFileSizeMB() (int, error) {
+	value := strings.TrimSpace(c.MediaMaxFileSizeMB)
+	if value == "" {
+		return DefaultMediaMaxFileSizeMB, nil
+	}
+	mb, err := strconv.Atoi(value)
+	if err != nil || mb < 1 || mb > MaxMediaMaxFileSizeMB {
+		return 0, fmt.Errorf("MEDIA_MAX_FILE_SIZE_MB must be a whole number of megabytes from 1 to %d, got %q",
+			MaxMediaMaxFileSizeMB, c.MediaMaxFileSizeMB)
+	}
+	return mb, nil
+}
+
 // Validate reports a setting the server must not start with.
 func (c *Config) Validate() error {
 	switch c.AuthMode {
@@ -147,6 +186,9 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("AUTH_MODE must be %q or %q, got %q", AuthModeAccounts, AuthModeOpen, c.AuthMode)
 	}
 	if _, err := c.authAuditRetentionDays(); err != nil {
+		return err
+	}
+	if _, err := c.mediaMaxFileSizeMB(); err != nil {
 		return err
 	}
 	if err := c.validateGeocoder(); err != nil {
@@ -185,6 +227,7 @@ func Load() *Config {
 
 		TrustedProxies:         os.Getenv("TRUSTED_PROXIES"),
 		AuthAuditRetentionDays: os.Getenv("AUTH_AUDIT_RETENTION_DAYS"),
+		MediaMaxFileSizeMB:     os.Getenv("MEDIA_MAX_FILE_SIZE_MB"),
 
 		GeocoderEnabled: getEnvBoolOrDefault("GEOCODER_ENABLED", false),
 		GeocoderURL:     getEnvOrDefault("GEOCODER_URL", DefaultGeocoderURL),

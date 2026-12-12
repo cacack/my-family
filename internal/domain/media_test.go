@@ -196,16 +196,16 @@ func TestMedia_Validate(t *testing.T) {
 			errMsg:  "mime_type",
 		},
 		{
-			name: "file size too large",
+			// The size limit is the server's upload setting (#1866): an item
+			// stored under a higher limit stays editable.
+			name: "file size over the default upload limit",
 			media: &Media{
 				ID:         uuid.New(),
 				Title:      "Test",
 				EntityType: "person",
 				EntityID:   entityID,
-				FileSize:   MaxMediaFileSize + 1,
+				FileSize:   50 << 20,
 			},
-			wantErr: true,
-			errMsg:  "file_size",
 		},
 		{
 			name: "valid with all fields",

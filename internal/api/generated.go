@@ -5587,7 +5587,7 @@ type MediaUpload struct {
 	// Description Optional description
 	Description *string `json:"description,omitempty"`
 
-	// File The file to upload (max 10MB)
+	// File The file to upload, at most `MEDIA_MAX_FILE_SIZE_MB` (10 MB by default)
 	File openapi_types.File `json:"file"`
 
 	// MediaType Category of media
@@ -9109,7 +9109,7 @@ type DownloadMediaParams struct {
 
 // AttachMediaContentMultipartBody defines parameters for AttachMediaContent.
 type AttachMediaContentMultipartBody struct {
-	// File The file to attach (max 10MB)
+	// File The file to attach, at most `MEDIA_MAX_FILE_SIZE_MB` (10 MB by default)
 	File openapi_types.File `json:"file"`
 }
 
@@ -24857,6 +24857,20 @@ func (response AttachMediaContent409JSONResponse) VisitAttachMediaContentRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttachMediaContent413JSONResponse Error
+
+func (response AttachMediaContent413JSONResponse) VisitAttachMediaContentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
 	_, err := buf.WriteTo(w)
 	return err
 }
