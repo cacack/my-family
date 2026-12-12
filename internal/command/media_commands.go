@@ -345,14 +345,16 @@ func (s sharedMedia) empty() bool {
 
 // sharedMediaChanges returns the title and description in changes, an item's
 // recorded MediaUpdated changes (a rollback's included), as the changes its
-// group shares. The private mark is read by the caller, which knows whether
-// it was sent.
+// group shares. A rollback to before the item had a description records it
+// as nil, which clears it like an empty one. The private mark is read by the
+// caller, which knows whether it was sent.
 func sharedMediaChanges(changes map[string]any) sharedMedia {
 	var shared sharedMedia
 	if title, ok := changes["title"].(string); ok {
 		shared.title = &title
 	}
-	if description, ok := changes["description"].(string); ok {
+	if value, ok := changes["description"]; ok {
+		description, _ := value.(string)
 		shared.description = &description
 	}
 	return shared

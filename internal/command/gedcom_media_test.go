@@ -482,6 +482,32 @@ func TestRollbackMedia_TitleAndDescriptionCoverTheGroup(t *testing.T) {
 	}
 }
 
+// Rolling back to before the group had a description clears it on every
+// copy, the rolled-back item included.
+func TestRollbackMedia_DescriptionRemovalCoversTheGroup(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(mediaGedcom)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	target := groupMedia(t, ctx, readStore)[0]
+	if _, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{
+		ID: target.ID, Description: command.Set("note"), Version: target.Version,
+	}); err != nil {
+		t.Fatalf("UpdateMedia: %v", err)
+	}
+
+	if _, err := handler.RollbackMedia(ctx, target.ID, target.Version); err != nil {
+		t.Fatalf("RollbackMedia: %v", err)
+	}
+	for _, m := range groupMedia(t, ctx, readStore) {
+		if m.Description != "" {
+			t.Errorf("item of %s description = %q, want it cleared by the rollback", m.EntityType, m.Description)
+		}
+	}
+}
+
 // groupItem returns the media item id, failing when it is gone.
 func groupItem(t *testing.T, ctx context.Context, readStore repository.ReadModelStore, id uuid.UUID) repository.MediaReadModel {
 	t.Helper()
