@@ -3308,9 +3308,8 @@ func marksProfilePhoto(owner MediaOwner, link *gedcom.MediaLink) bool {
 
 // keepOneProfilePhoto leaves each person at most one profile photo among
 // items (#1871): the first image their links mark, OBJE records in file
-// order before inline links. A
-// mark on an item that is not an image is dropped, as only an image can be
-// one.
+// order before inline links. A mark on an item that is not an image is
+// dropped, as only an image can be one.
 func keepOneProfilePhoto(items []MediaData) {
 	marked := make(map[uuid.UUID]bool)
 	for i := range items {

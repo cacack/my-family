@@ -127,8 +127,9 @@ type AttachMediaContentInput struct {
 // AttachMediaContent stores an uploaded file in an existing item that has
 // none, such as a GEDCOM-imported reference (#1504). Only the content fields
 // change: the item keeps its title, owner, GEDCOM link, file references and
-// private mark, and its profile photo mark unless the file is not an image. It is mainline-only, like GEDCOM import: MediaContentAttached
-// is not branch-aware, so a branch handler refuses it.
+// private mark. It keeps its profile photo mark when the new file is an image,
+// and clears it otherwise. It is mainline-only, like GEDCOM import:
+// MediaContentAttached is not branch-aware, so a branch handler refuses it.
 func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaContentInput) (*UpdateMediaResult, error) {
 	current, err := h.readStore.GetMedia(ctx, h.branchID, input.ID)
 	if err != nil {
@@ -401,6 +402,13 @@ func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVe
 		if m == nil {
 			return nil, nil
 		}
+		// Only a person's image can be a profile photo, and an attached file is
+		// not rolled back, so the mark is not restored onto what is no longer
+		// one (#1871).
+		if profilePhoto && (m.EntityType != "person" || !m.IsImage()) {
+			delete(changes, "profile_photo")
+			profilePhoto = false
+		}
 		var writes []streamWrite
 		if private && m.GroupID != nil {
 			restriction, _ := changes["restriction"].(string)
@@ -409,7 +417,7 @@ func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVe
 			}
 		}
 		// Restoring the profile photo mark clears the owner's other (#1871).
-		if profilePhoto && m.EntityType == "person" {
+		if profilePhoto {
 			others, err := h.clearProfilePhotoWrites(ctx, m.EntityID, mediaID)
 			if err != nil {
 				return nil, err

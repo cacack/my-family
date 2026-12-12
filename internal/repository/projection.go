@@ -2585,19 +2585,28 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 	}
 
 	// 7. Transfer media from merged person to survivor. The survivor keeps
-	// their own profile photo; the merged person's becomes theirs only when
-	// they have none (#1871).
+	// their own profile photo; the merged person's shown one becomes theirs
+	// only when they have none, and every other mark is cleared, so the
+	// survivor has at most one (#1871). Read both before any media moves.
 	mediaList, _, err := p.readStore.ListMediaForEntity(ctx, "person", e.MergedID, ListOptions{Limit: 10000, BranchID: branchID})
 	if err != nil {
 		return fmt.Errorf("fetch media for merged person %s: %w", e.MergedID, err)
 	}
-	survivorPhoto, err := p.readStore.ListProfilePhotos(ctx, branchID, []uuid.UUID{e.SurvivorID})
+	photos, err := p.readStore.ListProfilePhotos(ctx, branchID, []uuid.UUID{e.SurvivorID, e.MergedID})
 	if err != nil {
-		return fmt.Errorf("fetch profile photo of survivor %s: %w", e.SurvivorID, err)
+		return fmt.Errorf("fetch profile photos of persons %s and %s: %w", e.SurvivorID, e.MergedID, err)
+	}
+	var keptPhoto uuid.UUID // the merged person's photo the survivor takes, if any
+	for _, photo := range photos {
+		if photo.EntityID == e.SurvivorID {
+			keptPhoto = uuid.Nil
+			break
+		}
+		keptPhoto = photo.ID
 	}
 	for _, media := range mediaList {
 		media.EntityID = e.SurvivorID
-		media.ProfilePhoto = media.ProfilePhoto && len(survivorPhoto) == 0
+		media.ProfilePhoto = media.ProfilePhoto && media.ID == keptPhoto
 		media.FactID = mergedOwnFact(media.FactID, e)
 		var more []domain.MediaPlace // a new slice: the store may share the old one
 		for _, place := range media.MorePlaces {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -263,4 +264,68 @@ func TestMergePersons_ProfilePhoto(t *testing.T) {
 			f.wantMarked(t, f.person, want)
 		})
 	}
+}
+
+// A rollback does not restore the mark onto an item whose attached file is
+// not an image, and so leaves the person's photo alone (#1871).
+func TestRollbackMedia_ProfilePhotoNotImage(t *testing.T) {
+	f := &profilePhotoFixture{ctx: context.Background(), readStore: memory.NewReadModelStore()}
+	f.handler = command.NewHandler(memory.NewEventStore(), f.readStore)
+	if _, err := f.handler.ImportGedcom(f.ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(profilePhotoGedcom)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	media, err := f.readStore.ListAllMedia(f.ctx, domain.MainBranchID)
+	if err != nil {
+		t.Fatalf("ListAllMedia: %v", err)
+	}
+	var portrait *repository.MediaReadModel
+	for i := range media {
+		if media[i].ProfilePhoto {
+			portrait = &media[i]
+		}
+	}
+	if portrait == nil {
+		t.Fatal("import marked no profile photo")
+	}
+	if _, err := f.handler.AttachMediaContent(f.ctx, command.AttachMediaContentInput{ID: portrait.ID, Filename: "john.pdf", FileData: testPDF}); err != nil {
+		t.Fatalf("AttachMediaContent: %v", err)
+	}
+	photo := f.upload(t, "person", portrait.EntityID, "photo.jpg", createTestJPEG())
+	if err := f.mark(t, photo, true); err != nil {
+		t.Fatalf("mark photo: %v", err)
+	}
+
+	if _, err := f.handler.RollbackMedia(f.ctx, portrait.ID, portrait.Version); err != nil {
+		t.Fatalf("RollbackMedia: %v", err)
+	}
+	f.wantMarked(t, portrait.EntityID, photo)
+}
+
+// A merged person left with two marked items by a branch merge gives the
+// survivor only the one shown (#1871).
+func TestMergePersons_ProfilePhotoTwoMarked(t *testing.T) {
+	f := newProfilePhotoFixture(t)
+	merged := f.createPerson(t, "Jon")
+	older := f.upload(t, "person", merged, "older.jpg", createTestJPEG())
+	newer := f.upload(t, "person", merged, "newer.jpg", createTestJPEG())
+	if err := f.mark(t, newer, true); err != nil {
+		t.Fatalf("mark newer: %v", err)
+	}
+	// What a branch merge can leave: a second mark, updated earlier.
+	m, _ := f.readStore.GetMedia(f.ctx, domain.MainBranchID, older)
+	m.ProfilePhoto = true
+	m.UpdatedAt = m.UpdatedAt.Add(-time.Hour)
+	if err := f.readStore.SaveMedia(f.ctx, domain.MainBranchID, m); err != nil {
+		t.Fatalf("SaveMedia: %v", err)
+	}
+
+	survivor, _ := f.readStore.GetPerson(f.ctx, domain.MainBranchID, f.person)
+	mergedPerson, _ := f.readStore.GetPerson(f.ctx, domain.MainBranchID, merged)
+	if _, err := f.handler.MergePersons(f.ctx, command.MergePersonsInput{
+		SurvivorID: f.person, MergedID: merged,
+		SurvivorVersion: survivor.Version, MergedVersion: mergedPerson.Version,
+	}); err != nil {
+		t.Fatalf("MergePersons: %v", err)
+	}
+	f.wantMarked(t, f.person, newer)
 }

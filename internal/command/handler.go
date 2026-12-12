@@ -674,6 +674,8 @@ func (h *Handler) RollbackCitation(ctx context.Context, citationID uuid.UUID, ta
 // The isDeleted function checks if the entity is currently deleted in the read model.
 // related, when non-nil, returns writes to other streams the rollback's changes
 // call for; they are appended in the same transaction as the rollback (ADR-014).
+// It runs before the compensating event is built and may delete a change the
+// entity cannot take; a rollback left with no changes is a no-op.
 func (h *Handler) rollbackEntity(ctx context.Context, entityType string, entityID uuid.UUID, targetVersion int64, isDeleted func(uuid.UUID) (bool, error), related func(changes map[string]any) ([]streamWrite, error)) (*RollbackResult, error) {
 	// Rollback is mainline-only (issue #670): the version and deleted checks below
 	// read main while execute would append on the handler's scope, so a
@@ -722,6 +724,13 @@ func (h *Handler) rollbackEntity(ctx context.Context, entityType string, entityI
 		return nil, fmt.Errorf("computing rollback changes: %w", err)
 	}
 
+	var more []streamWrite
+	if related != nil && len(changes.Changes) > 0 {
+		if more, err = related(changes.Changes); err != nil {
+			return nil, err
+		}
+	}
+
 	// If no changes needed, this is a no-op
 	if len(changes.Changes) == 0 {
 		return &RollbackResult{
@@ -750,14 +759,7 @@ func (h *Handler) rollbackEntity(ctx context.Context, entityType string, entityI
 	}
 
 	// Append event with optimistic locking, with any related writes.
-	writes := []streamWrite{{streamID: entityID, streamType: entityType, events: []domain.Event{event}, expectedVersion: currentVersion}}
-	if related != nil {
-		more, err := related(changes.Changes)
-		if err != nil {
-			return nil, err
-		}
-		writes = append(writes, more...)
-	}
+	writes := append([]streamWrite{{streamID: entityID, streamType: entityType, events: []domain.Event{event}, expectedVersion: currentVersion}}, more...)
 	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
 		return nil, fmt.Errorf("executing rollback event: %w", err)
