@@ -369,9 +369,11 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	}
 	// Each person tagged in a photo links its record, after the person's
 	// other links, with the tag's box as CROP (ADR-015 §3). A 5.5 or 5.5.1
-	// export, which has no CROP, writes the link without it.
+	// export, which has no CROP, writes the link without it. An owner tagged
+	// in their own item first placed under an event or citation is linked
+	// there, after that place's link (#2030).
 	boxes := opts.TargetVersion == "" || opts.TargetVersion == gedcom.Version70
-	tagged, err := exp.mediaTagLinks(ctx, media, itemRecords, personXrefs, boxes)
+	tagged, err := exp.mediaTagLinks(ctx, media, itemRecords, personXrefs, boxes, placed)
 	if err != nil {
 		return nil, err
 	}
@@ -1206,7 +1208,12 @@ type taggedMedia struct {
 // carries the tag's box as CROP when boxes is set. An item's tags are taken
 // by their box, so an export does not depend on the order they were made in.
 // Only an image can be tagged (ADR-015 §1), so no other item's tags are read.
-func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.MediaReadModel, itemRecords map[uuid.UUID]string, personXrefs map[uuid.UUID]string, boxes bool) (*taggedMedia, error) {
+//
+// The link of an owner tagged in their own item whose first place is under
+// an event or citation goes in placed, after that place's link: at record
+// level it would be the record's first link on re-import, which reads
+// record-level links first, and come back as the item's crop (#2030).
+func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.MediaReadModel, itemRecords map[uuid.UUID]string, personXrefs map[uuid.UUID]string, boxes bool, placed *placedMedia) (*taggedMedia, error) {
 	tagged := &taggedMedia{links: make(map[uuid.UUID][]*gedcom.MediaLink)}
 	for _, m := range media {
 		if !m.IsImage() {
@@ -1230,7 +1237,11 @@ func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.Media
 				} else {
 					tagged.boxesLeftOut++
 				}
-				tagged.links[*tag.PersonID] = append(tagged.links[*tag.PersonID], link)
+				if slot, below := placeSlot(m.EntityID, m.Places()[0]); below && *tag.PersonID == m.EntityID {
+					placed.addTag(slot, link)
+				} else {
+					tagged.links[*tag.PersonID] = append(tagged.links[*tag.PersonID], link)
+				}
 			}
 		}
 	}
@@ -1388,11 +1399,12 @@ func factSlot(owner uuid.UUID, factType domain.FactType, factID uuid.UUID) media
 // accept a nil *placedMedia, which holds none.
 type placedMedia struct {
 	links map[mediaSlot][]*gedcom.MediaLink
-	slots map[uuid.UUID][]mediaSlot // each owner's slots, in the order added
+	slots map[uuid.UUID][]mediaSlot  // each owner's slots, in the order added
+	tags  map[*gedcom.MediaLink]bool // the links that are tags (addTag)
 }
 
 func newPlacedMedia() *placedMedia {
-	return &placedMedia{links: make(map[mediaSlot][]*gedcom.MediaLink), slots: make(map[uuid.UUID][]mediaSlot)}
+	return &placedMedia{links: make(map[mediaSlot][]*gedcom.MediaLink), slots: make(map[uuid.UUID][]mediaSlot), tags: make(map[*gedcom.MediaLink]bool)}
 }
 
 // placeSlot is the slot of place on owner; below reports that it is under an
@@ -1414,6 +1426,12 @@ func (p *placedMedia) add(slot mediaSlot, link *gedcom.MediaLink) {
 		p.slots[slot.ownerID] = append(p.slots[slot.ownerID], slot)
 	}
 	p.links[slot] = append(p.links[slot], link)
+}
+
+// addTag places link, a tag of the slot's owner, in slot (mediaTagLinks).
+func (p *placedMedia) addTag(slot mediaSlot, link *gedcom.MediaLink) {
+	p.add(slot, link)
+	p.tags[link] = true
 }
 
 // has reports whether links are placed in slot.
@@ -1444,10 +1462,12 @@ func (p *placedMedia) leftover(owner uuid.UUID) []*gedcom.MediaLink {
 // withLeftover returns owner's record-level links followed by its leftover
 // placed links (leftover), less those to a record the owner already links at
 // record level: an item placed there and under a deleted event is linked
-// there once (#1973).
+// there once (#1973). A tag link (addTag) is always kept, so the owner's tag
+// survives the event or citation it was placed under not being written
+// (#2030).
 func (p *placedMedia) withLeftover(links []*gedcom.MediaLink, owner uuid.UUID) []*gedcom.MediaLink {
 	for _, link := range p.leftover(owner) {
-		if !slices.ContainsFunc(links, func(l *gedcom.MediaLink) bool { return l.MediaXRef == link.MediaXRef }) {
+		if p.tags[link] || !slices.ContainsFunc(links, func(l *gedcom.MediaLink) bool { return l.MediaXRef == link.MediaXRef }) {
 			links = append(links, link)
 		}
 	}
