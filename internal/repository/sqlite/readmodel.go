@@ -778,6 +778,28 @@ func (s *ReadModelStore) createTables() error {
 			PRIMARY KEY (id, branch_id)
 		);
 
+		-- Photo tags (ADR-015): a box on a photo in pixels of the original
+		-- image, optionally naming the person in it. Branch-aware, created with
+		-- its composite key. The box columns are box_* since left is a keyword.
+		CREATE TABLE IF NOT EXISTS media_tags (
+			id TEXT NOT NULL,
+			branch_id TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+			media_id TEXT NOT NULL,
+			person_id TEXT,
+			box_left INTEGER NOT NULL,
+			box_top INTEGER NOT NULL,
+			box_width INTEGER,
+			box_height INTEGER,
+			version INTEGER NOT NULL DEFAULT 1,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			deleted INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (id, branch_id)
+		);
+
+		CREATE INDEX IF NOT EXISTS idx_media_tags_media ON media_tags(media_id);
+		CREATE INDEX IF NOT EXISTS idx_media_tags_person ON media_tags(person_id);
+
 		-- Events whose projection failed after they were appended (#845).
 		CREATE TABLE IF NOT EXISTS projection_failures (
 			seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -910,6 +932,8 @@ func (s *ReadModelStore) runMigrations() {
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN citation_id TEXT`)
 	// An item's other places, as JSON (issue #1973).
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN more_places TEXT`)
+	// The owner's profile photo (issue #1871).
+	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN profile_photo INTEGER NOT NULL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN living_override TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN death_evidence INTEGER NOT NULL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN living_ref_date TEXT`)
@@ -1117,9 +1141,10 @@ var branchScopedTables = []string{
 	"sources", "source_external_ids", "citations", "notes",
 	"media",
 	"evidence_analyses", "evidence_conflicts", "research_logs", "proof_summaries",
-	// Duplicate dismissals (#1036) and citation external IDs (#1175): created
-	// with their composite key, so they need no place in branchKeyedTables.
-	"duplicate_dismissals", "citation_external_ids",
+	// Duplicate dismissals (#1036), citation external IDs (#1175) and photo
+	// tags (ADR-015): created with their composite key, so they need no place
+	// in branchKeyedTables.
+	"duplicate_dismissals", "citation_external_ids", "media_tags",
 }
 
 // branchKeyedTables are the branch-scoped tables whose row identity must include
@@ -4852,14 +4877,14 @@ const (
 	mediaSelectCols = `id, entity_type, entity_id, title, description, mime_type, media_type,
 		filename, file_size, crop_left, crop_top, crop_width, crop_height,
 		gedcom_xref, version, created_at, updated_at, files, format, translations, restriction, group_id,
-		fact_type, fact_id, citation_id, more_places`
+		fact_type, fact_id, citation_id, more_places, profile_photo`
 
 	// mediaWinnerCols is mediaSelectCols qualified by the w alias the byte reads
 	// join the winning row under.
 	mediaWinnerCols = `w.id, w.entity_type, w.entity_id, w.title, w.description, w.mime_type, w.media_type,
 		w.filename, w.file_size, w.crop_left, w.crop_top, w.crop_width, w.crop_height,
 		w.gedcom_xref, w.version, w.created_at, w.updated_at, w.files, w.format, w.translations, w.restriction, w.group_id,
-		w.fact_type, w.fact_id, w.citation_id, w.more_places`
+		w.fact_type, w.fact_id, w.citation_id, w.more_places, w.profile_photo`
 
 	// mediaWinnerJoin resolves the winning row of one media id WITHOUT reading
 	// its bytes (o ranks the rows by (id, branch_id) alone), joins it back as w,
@@ -4892,6 +4917,9 @@ const (
 	mediaIDFilter = `id = ?`
 	// mediaGroupFilter backs ListMediaInGroup; it binds the group id.
 	mediaGroupFilter = `group_id = ?`
+	// profilePhotoFilter backs ListProfilePhotos; it binds the owners' ids as
+	// one JSON array (see idSetFilter).
+	profilePhotoFilter = `entity_type = 'person' AND profile_photo = 1 AND entity_id IN (SELECT value FROM json_each(?))`
 
 	// mediaLiveShadow holds when a non-main branch still shows the main row m
 	// through a live shadow row; it binds main.
@@ -5034,6 +5062,44 @@ func (s *ReadModelStore) ListMediaInGroup(ctx context.Context, branchID domain.B
 	return items, rows.Err()
 }
 
+// ListProfilePhotos returns the profile photo branchID sees of each of
+// personIDs (#1871). No byte column is read.
+func (s *ReadModelStore) ListProfilePhotos(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) ([]repository.MediaReadModel, error) {
+	if len(personIDs) == 0 {
+		return nil, nil
+	}
+	strs := make([]string, len(personIDs))
+	for i, id := range personIDs {
+		strs[i] = id.String()
+	}
+	idsJSON, err := json.Marshal(strs)
+	if err != nil {
+		return nil, fmt.Errorf("encode person ids: %w", err)
+	}
+	sub, args := overlayColsSubquery("media", mediaSelectCols, profilePhotoFilter, []any{string(idsJSON)}, branchID)
+	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+mediaHasThumbnail+" FROM "+sub+" md",
+		append(mediaHasThumbnailArgs(branchID), args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("query profile photos: %w", err)
+	}
+	defer rows.Close()
+
+	var items []repository.MediaReadModel
+	for rows.Next() {
+		m, err := scanMediaRow(rows, false)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, *m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return repository.OneProfilePhotoEach(items), nil
+}
+
 // ListAllMedia returns every media item branchID sees, newest first, in one
 // query (#1480). No byte column is read.
 func (s *ReadModelStore) ListAllMedia(ctx context.Context, branchID domain.BranchID) ([]repository.MediaReadModel, error) {
@@ -5102,13 +5168,13 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 						  crop_left, crop_top, crop_width, crop_height,
 						  gedcom_xref, version, created_at, updated_at,
 						  files, format, translations, restriction, group_id,
-						  fact_type, fact_id, citation_id, more_places, deleted)
+						  fact_type, fact_id, citation_id, more_places, profile_photo, deleted)
 		SELECT ?1, ?2,
 			CASE WHEN ?2 <> ?3 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id = ?3) THEN NULL
 				ELSE COALESCE(?4, (SELECT file_data FROM media WHERE id = ?1 AND branch_id = ?2)) END,
 			CASE WHEN ?2 <> ?3 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id = ?3) THEN NULL
 				ELSE ?5 END,
-			?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, 0
+			?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, 0
 		WHERE NOT (?2 <> ?3 AND ?4 IS NULL
 			AND NOT EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id IN (?2, ?3)))
 		ON CONFLICT(id, branch_id) DO UPDATE SET
@@ -5138,6 +5204,7 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 			fact_id = excluded.fact_id,
 			citation_id = excluded.citation_id,
 			more_places = excluded.more_places,
+			profile_photo = excluded.profile_photo,
 			deleted = 0
 	`, media.ID.String(), branchID.String(), mainBranchID,
 		nullableBlob(media.FileData), nullableBlob(media.ThumbnailData),
@@ -5151,7 +5218,7 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 		nullableBytes(filesJSON), nullableString(media.Format), nullableBytes(translationsJSON),
 		string(media.Restriction), nullableUUID(media.GroupID),
 		nullableString(string(media.FactType)), nullableUUID(media.FactID), nullableUUID(media.CitationID),
-		nullableBytes(placesJSON))
+		nullableBytes(placesJSON), media.ProfilePhoto)
 	if err != nil {
 		return fmt.Errorf("save media: %w", err)
 	}
@@ -5285,7 +5352,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		&cropLeft, &cropTop, &cropWidth, &cropHeight,
 		&gedcomXref, &m.Version, &createdAt, &updatedAt,
 		&filesJSON, &format, &translationsJSON, &restriction, &groupID,
-		&factType, &factID, &citationID, &placesJSON}
+		&factType, &factID, &citationID, &placesJSON, &m.ProfilePhoto}
 	if withData {
 		dest = append(dest, &m.FileData, &m.ThumbnailData)
 	} else {

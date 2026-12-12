@@ -331,8 +331,9 @@ type MediaReadModel struct {
 	GroupID       *uuid.UUID          `json:"group_id,omitempty"`    // shared by the copies of one imported OBJE record (MediaCreated.GroupID)
 	FactType      domain.FactType     `json:"fact_type,omitempty"`   // with FactID, the event or attribute the GEDCOM link sat under (domain.Media.FactType, #1753)
 	FactID        *uuid.UUID          `json:"fact_id,omitempty"`
-	CitationID    *uuid.UUID          `json:"citation_id,omitempty"` // the citation the GEDCOM link sat under (#1753)
-	MorePlaces    []domain.MediaPlace `json:"more_places,omitempty"` // the item's other places (domain.Media.MorePlaces, #1973)
+	CitationID    *uuid.UUID          `json:"citation_id,omitempty"`   // the citation the GEDCOM link sat under (#1753)
+	MorePlaces    []domain.MediaPlace `json:"more_places,omitempty"`   // the item's other places (domain.Media.MorePlaces, #1973)
+	ProfilePhoto  bool                `json:"profile_photo,omitempty"` // the owner's profile photo (domain.Media.ProfilePhoto, #1871)
 	Version       int64               `json:"version"`
 	CreatedAt     time.Time           `json:"created_at"`
 	UpdatedAt     time.Time           `json:"updated_at"`
@@ -345,6 +346,31 @@ type MediaReadModel struct {
 // Places returns every place of m: its first, then MorePlaces.
 func (m MediaReadModel) Places() []domain.MediaPlace {
 	return domain.MediaPlaces(domain.MediaPlace{FactType: m.FactType, FactID: m.FactID, CitationID: m.CitationID}, m.MorePlaces)
+}
+
+// IsImage reports whether the item is an image (domain.IsImage), testing its
+// stored file name, else its first file reference's path.
+func (m MediaReadModel) IsImage() bool {
+	return domain.MediaIsImage(m.MimeType, m.Filename, m.Files)
+}
+
+// MediaTagReadModel is a box on a photo, optionally naming the person in it
+// (domain.MediaTag, ADR-015). PersonID nil is an unknown face.
+type MediaTagReadModel struct {
+	ID        uuid.UUID  `json:"id"`
+	MediaID   uuid.UUID  `json:"media_id"`
+	PersonID  *uuid.UUID `json:"person_id,omitempty"`
+	Left      int        `json:"left"`
+	Top       int        `json:"top"`
+	Width     *int       `json:"width,omitempty"`
+	Height    *int       `json:"height,omitempty"`
+	Version   int64      `json:"version"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	// Redacted is set by query.PrivacyStore on a tag whose person is
+	// protected: PersonID stays, the API names no one (ADR-015 §2). It is
+	// never stored.
+	Redacted bool `json:"-"`
 }
 
 // EventReadModel represents a life event in the read model.
@@ -871,12 +897,26 @@ type ReadModelStore interface {
 	// ListMediaInGroup returns every media item branchID sees whose GroupID is
 	// groupID (the copies of one imported OBJE record, #1478), in no set order.
 	ListMediaInGroup(ctx context.Context, branchID domain.BranchID, groupID uuid.UUID) ([]MediaReadModel, error)
+	// ListProfilePhotos returns the profile photo branchID sees of each of
+	// personIDs that has one (#1871), at most one per person: where a merge
+	// left several marked, the most recently updated. No byte column is read.
+	ListProfilePhotos(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) ([]MediaReadModel, error)
 	// ListAllMedia returns every media item branchID sees, across all owners,
 	// in ListMediaForEntity's order (newest first, then id descending), so
 	// grouping it by owner gives each owner's ListMediaForEntity (#1480).
 	ListAllMedia(ctx context.Context, branchID domain.BranchID) ([]MediaReadModel, error)
 	SaveMedia(ctx context.Context, branchID domain.BranchID, media *MediaReadModel) error
 	DeleteMedia(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error
+
+	// Photo tag operations (branch-scoped, ADR-015). A tag is an id-keyed
+	// overlay row like an association. Both lists order by created_at, then
+	// id. Deletes of a photo, its owner or a tagged person reach the tags
+	// through the projector, not through a store cascade.
+	GetMediaTag(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*MediaTagReadModel, error)
+	ListMediaTagsForMedia(ctx context.Context, branchID domain.BranchID, mediaID uuid.UUID) ([]MediaTagReadModel, error)
+	ListMediaTagsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]MediaTagReadModel, error)
+	SaveMediaTag(ctx context.Context, branchID domain.BranchID, tag *MediaTagReadModel) error
+	DeleteMediaTag(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error
 
 	// Life event operations (branch-scoped, #757)
 	//

@@ -316,6 +316,9 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	// `attach_mainline_only`): an attach stays mainline-only.
 	{ methods: ['GET', 'PUT'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/content$`) },
 	{ methods: ['GET'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/thumbnail$`) },
+	// Photo tags (ADR-015).
+	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/tags$`) },
+	{ methods: ['PUT', 'DELETE'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/tags/${UUID_SEGMENT}$`) },
 	// GPS artifacts (#760): evidence analyses, evidence conflicts, research logs
 	// and proof summaries.
 	{ methods: ['GET', 'POST'], pattern: new RegExp('^/evidence-analyses$') },
@@ -582,6 +585,15 @@ export type Association = Schemas['Association'];
 export type Media = Schemas['Media'];
 export type MediaListResponse = Schemas['MediaList'];
 export type MediaUpdate = Schemas['MediaUpdate'];
+/** An upload's marks (MediaUpload): create it private, or as the person's profile photo (#1924). */
+export interface MediaUploadOptions {
+	private?: boolean;
+	profilePhoto?: boolean;
+}
+/** A box on a photo naming the person in it, in pixels of the original image (ADR-015). */
+export type MediaTag = Schemas['MediaTag'];
+export type MediaTagCreate = Schemas['MediaTagCreate'];
+export type MediaTagUpdate = Schemas['MediaTagUpdate'];
 
 /**
  * Whether a media item is a reference only: it names files (`files`) but has
@@ -1470,9 +1482,10 @@ class ApiClient {
 		file: File,
 		title: string,
 		description?: string,
-		mediaType?: MediaType
+		mediaType?: MediaType,
+		options?: MediaUploadOptions
 	): Promise<Media> {
-		return this.uploadOwnerMedia('persons', personId, file, title, description, mediaType);
+		return this.uploadOwnerMedia('persons', personId, file, title, description, mediaType, options);
 	}
 
 	async uploadFamilyMedia(
@@ -1480,9 +1493,10 @@ class ApiClient {
 		file: File,
 		title: string,
 		description?: string,
-		mediaType?: MediaType
+		mediaType?: MediaType,
+		options?: MediaUploadOptions
 	): Promise<Media> {
-		return this.uploadOwnerMedia('families', familyId, file, title, description, mediaType);
+		return this.uploadOwnerMedia('families', familyId, file, title, description, mediaType, options);
 	}
 
 	async uploadSourceMedia(
@@ -1490,9 +1504,10 @@ class ApiClient {
 		file: File,
 		title: string,
 		description?: string,
-		mediaType?: MediaType
+		mediaType?: MediaType,
+		options?: MediaUploadOptions
 	): Promise<Media> {
-		return this.uploadOwnerMedia('sources', sourceId, file, title, description, mediaType);
+		return this.uploadOwnerMedia('sources', sourceId, file, title, description, mediaType, options);
 	}
 
 	private async uploadOwnerMedia(
@@ -1501,13 +1516,16 @@ class ApiClient {
 		file: File,
 		title: string,
 		description?: string,
-		mediaType?: MediaType
+		mediaType?: MediaType,
+		options?: MediaUploadOptions
 	): Promise<Media> {
 		const formData = new FormData();
 		formData.append('file', file);
 		formData.append('title', title);
 		if (description) formData.append('description', description);
 		if (mediaType) formData.append('media_type', mediaType);
+		if (options?.private) formData.append('private', 'true');
+		if (options?.profilePhoto) formData.append('profile_photo', 'true');
 
 		// Raw fetch (multipart), so the branch scope is applied here rather than by
 		// request().
@@ -1553,6 +1571,23 @@ class ApiClient {
 
 	async deleteMedia(id: string, version: number): Promise<void> {
 		return this.request<void>('DELETE', `/media/${id}?version=${version}`);
+	}
+
+	// Photo tags (ADR-015)
+	async listMediaTags(mediaId: string): Promise<MediaTag[]> {
+		return (await this.request<Schemas['MediaTagList']>('GET', `/media/${mediaId}/tags`)).items;
+	}
+
+	async createMediaTag(mediaId: string, data: MediaTagCreate): Promise<MediaTag> {
+		return this.request<MediaTag>('POST', `/media/${mediaId}/tags`, data);
+	}
+
+	async updateMediaTag(mediaId: string, tagId: string, data: MediaTagUpdate): Promise<MediaTag> {
+		return this.request<MediaTag>('PUT', `/media/${mediaId}/tags/${tagId}`, data);
+	}
+
+	async deleteMediaTag(mediaId: string, tagId: string, version: number): Promise<void> {
+		return this.request<void>('DELETE', `/media/${mediaId}/tags/${tagId}?version=${version}`);
 	}
 
 	// URL builders for <img src> and download links, which bypass request(): they

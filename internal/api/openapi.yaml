@@ -1711,7 +1711,7 @@ paths:
             matching entries.
           schema:
             type: string
-            enum: [person, family, source, citation, media, note, submitter, repository, association, life_event, attribute, lds_ordinance, evidence_analysis, evidence_conflict, research_log, proof_summary, branch, duplicate_pair, place]
+            enum: [person, family, source, citation, media, note, submitter, repository, association, life_event, attribute, lds_ordinance, evidence_analysis, evidence_conflict, research_log, proof_summary, branch, duplicate_pair, place, media_tag]
         - name: from
           in: query
           description: Start date/time for history (ISO 8601)
@@ -2408,10 +2408,13 @@ paths:
       operationId: listPersonMedia
       x-min-role: viewer
       security: [{session: []}, {apiToken: []}, {}]
-      summary: List media attached to a person
+      summary: List media attached to a person or showing them
       description: |
-        Returns the person's media metadata, newest first. With `?branch=` the
-        person and the list are read from that branch's isolated view.
+        Returns the person's media metadata, newest first: the items the
+        person owns and the photos they are tagged in (ADR-015), each once.
+        An item the person is tagged in carries their box as `tag`. With
+        `?branch=` the person and the list are read from that branch's
+        isolated view.
       tags: [media]
       parameters:
         - $ref: '#/components/parameters/branchScope'
@@ -2821,6 +2824,156 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /media/{id}/tags:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Media ID
+
+    get:
+      operationId: listMediaTags
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: List the people tagged in a photo
+      description: |
+        Returns the boxes drawn on the photo, oldest first (ADR-015). A photo
+        the caller may not see is not found. A tag whose person the caller
+        may not see in full shows that person's ID with `redacted` and no
+        name; a tag whose person is private shows as an unknown face, with no
+        `person_id`. With `?branch=` the photo and its tags are read from that
+        branch's isolated view.
+      tags: [media]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      responses:
+        '200':
+          description: The photo's tags
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaTagList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+    post:
+      operationId: createMediaTag
+      x-min-role: editor
+      summary: Tag a person in a photo
+      description: |
+        Draws a box on the photo, in pixels of the original image, naming the
+        person in it, or no one (an unknown face). The item must be an image;
+        the person, when given, must exist; and when the app holds the file,
+        the box must lie inside the image (400 otherwise). With `?branch=` the
+        tag is made on that branch only.
+      tags: [media]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaTagCreate'
+      responses:
+        '201':
+          description: Tag created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaTag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /media/{id}/tags/{tagId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Media ID
+      - name: tagId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Tag ID
+
+    put:
+      operationId: updateMediaTag
+      x-min-role: editor
+      summary: Move a tag or change its person
+      description: |
+        Moves or resizes the box, or changes or clears its person, under the
+        rules of creating a tag. With `?branch=` the edit lands on that branch
+        only.
+      tags: [media]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaTagUpdate'
+      responses:
+        '200':
+          description: Tag updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaTag'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+    delete:
+      operationId: deleteMediaTag
+      x-min-role: editor
+      summary: Remove a tag from a photo
+      description: |
+        Removes the box. With `?branch=` it is removed on that branch only.
+      tags: [media]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+        - $ref: '#/components/parameters/versionParam'
+      responses:
+        '204':
+          description: Tag removed
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '503':
           $ref: '#/components/responses/SetupRequired'
 
@@ -8958,6 +9111,13 @@ components:
             confidential from the start, so no reader without the right to see
             private records ever sees it (ADR-008 §2). Omitted or false, the
             record is not private.
+        profile_photo:
+          type: boolean
+          description: >-
+            Make the new item its owner's profile photo, clearing the one they
+            had, as `profile_photo` on an update does. Only a person's image
+            can be one: true on a file that is not an image, or on a family's
+            or source's upload, is refused. Omitted or false, the item is not.
 
     MediaType:
       type: string
@@ -9270,6 +9430,14 @@ components:
             those would describe the hidden record, not the person. Every other
             schema with a redacted field follows this contract. Omitted
             otherwise.
+        profile_photo_id:
+          type: string
+          format: uuid
+          description: >-
+            The ID of the image media item that is the person's profile photo,
+            whose thumbnail shows them (/media/{id}/thumbnail). Omitted when
+            they have none, or when the caller may not see the photo or the
+            person in full. Set on a person read by ID; omitted on the person list.
         version:
           type: integer
           format: int64
@@ -9690,6 +9858,14 @@ components:
             Set on the placeholder shown instead of a person the caller may not
             see (ADR-008 §3), as on Person. Set on a family's partner and child
             summaries; omitted otherwise.
+        profile_photo_id:
+          type: string
+          format: uuid
+          description: >-
+            The ID of the image media item that is the person's profile photo,
+            whose thumbnail shows them (/media/{id}/thumbnail). Omitted when
+            they have none, or when the caller may not see the photo or the
+            person in full. Set on search results and on a family's partner and child summaries.
 
     PersonMarks:
       type: object
@@ -10252,6 +10428,14 @@ components:
           description: >-
             Set on the placeholder shown instead of a person the caller may not
             see (ADR-008 §3), as on Person. Omitted otherwise.
+        profile_photo_id:
+          type: string
+          format: uuid
+          description: >-
+            The ID of the image media item that is the person's profile photo,
+            whose thumbnail shows them (/media/{id}/thumbnail). Omitted when
+            they have none, or when the caller may not see the photo or the
+            person in full.
         father:
           $ref: '#/components/schemas/PedigreeNode'
         mother:
@@ -10310,6 +10494,14 @@ components:
           description: >-
             Set on the placeholder shown instead of a person the caller may not
             see (ADR-008 §3), as on Person. Omitted otherwise.
+        profile_photo_id:
+          type: string
+          format: uuid
+          description: >-
+            The ID of the image media item that is the person's profile photo,
+            whose thumbnail shows them (/media/{id}/thumbnail). Omitted when
+            they have none, or when the caller may not see the photo or the
+            person in full.
         family_id:
           type: string
           format: uuid
@@ -10694,7 +10886,7 @@ components:
             made on the branch is `merged_from.original_timestamp`.
         entity_type:
           type: string
-          enum: [person, family, source, citation, media, note, submitter, repository, association, life_event, attribute, lds_ordinance, evidence_analysis, evidence_conflict, research_log, proof_summary, branch, duplicate_pair, place]
+          enum: [person, family, source, citation, media, note, submitter, repository, association, life_event, attribute, lds_ordinance, evidence_analysis, evidence_conflict, research_log, proof_summary, branch, duplicate_pair, place, media_tag]
           description: |
             The kind of entity the change is about. A person's name variants
             live on the person, so a name change is a `person` entry whose
@@ -10706,6 +10898,8 @@ components:
             id is the pair's id and its name the two persons'. `place` is a
             fact stated about a place (ADR-009): always `updated`, since a
             place exists once a record names it; its id is the place's id.
+            `media_tag` is a box drawn on a photo, naming the person in it or
+            no one (ADR-015).
         entity_id:
           type: string
           format: uuid
@@ -10972,6 +11166,12 @@ components:
           description: >-
             Whether the record is private: its GEDCOM restriction notice (RESN)
             holds confidential or privacy (ADR-008). Omitted when it is not.
+        profile_photo:
+          type: boolean
+          description: >-
+            Whether the item is its owner's profile photo, the image that shows
+            them (a GEDCOM _PRIM Y on the person's link). A person has at most
+            one. Omitted when it is not.
         version:
           type: integer
           format: int64
@@ -11005,6 +11205,14 @@ components:
             a link at each. Set only by import.
           items:
             $ref: '#/components/schemas/MediaPlace'
+        tag:
+          allOf:
+            - $ref: '#/components/schemas/MediaTag'
+          readOnly: true
+          description: >-
+            Set only in a person's media list (listPersonMedia), when that
+            person is tagged in this photo: their box in it, the first when
+            they have several (ADR-015).
 
     MediaPlace:
       type: object
@@ -11072,6 +11280,132 @@ components:
           type: integer
           description: Total number of media items
 
+    MediaTag:
+      type: object
+      description: >-
+        A box on a photo, in pixels of the original image, optionally naming
+        the person in it (ADR-015). No person_id is an unknown face.
+      required: [id, media_id, left, top, version, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        media_id:
+          type: string
+          format: uuid
+        person_id:
+          type: string
+          format: uuid
+          description: The tagged person; omitted for an unknown face.
+        person_name:
+          type: string
+          description: The tagged person's name; omitted when redacted.
+        redacted:
+          type: boolean
+          description: >-
+            Set when the tagged person is one the caller may not see in full
+            (ADR-008 §3): person_id is kept and no name is given. Omitted
+            otherwise.
+        left:
+          type: integer
+          minimum: 0
+          description: Left edge of the box, in pixels.
+        top:
+          type: integer
+          minimum: 0
+          description: Top edge of the box, in pixels.
+        width:
+          type: integer
+          minimum: 1
+          description: Width of the box in pixels; omitted means to the image's right edge.
+        height:
+          type: integer
+          minimum: 1
+          description: Height of the box in pixels; omitted means to the image's bottom edge.
+        version:
+          type: integer
+          format: int64
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    MediaTagList:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaTag'
+        total:
+          type: integer
+          description: Number of tags listed
+
+    MediaTagCreate:
+      type: object
+      required: [left, top]
+      properties:
+        person_id:
+          type: string
+          format: uuid
+          description: The person in the box; omit for an unknown face.
+        left:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        top:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        width:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Omit to run the box to the image's right edge.
+        height:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: Omit to run the box to the image's bottom edge.
+
+    MediaTagUpdate:
+      description: >-
+        Partial update. A field left out stays unchanged; person_id, width or
+        height sent as null is cleared (an unknown face, or a box to the
+        image's edge).
+      type: object
+      required: [version]
+      properties:
+        person_id:
+          nullable: true
+          type: string
+          format: uuid
+        left:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        top:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+        width:
+          nullable: true
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        height:
+          nullable: true
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        version:
+          type: integer
+          format: int64
+          description: Current version for optimistic locking
+
     MediaUpdate:
       description: >-
         Partial update. A field left out stays unchanged; an optional
@@ -11111,6 +11445,12 @@ components:
             items imported by an earlier version are not grouped. If
             the update fails part way, some items of the group may be marked
             already; send the same mark again to mark the rest.
+        profile_photo:
+          type: boolean
+          description: >-
+            Make the item its owner's profile photo, which clears the one they
+            had, or not. Only a person's image can be one; marking another item
+            is refused with 400. Omit it to leave the mark unchanged.
         version:
           type: integer
           format: int64
@@ -14349,9 +14689,11 @@ components:
             - subject_delete_orphans_gps
             - person_merge_conflicts_main
             - media_group_splits_private
+            - missing_tag_photo
           description: |
-            - `missing_person` - a family partner or child link, or an
-              association, names a person the mainline will not have.
+            - `missing_person` - a family partner or child link, an
+              association, or a photo tag names a person the mainline will
+              not have.
             - `missing_source` - a citation cites a source the mainline will
               not have.
             - `source_delete_orphans_citation` - a source delete would also
@@ -14374,6 +14716,9 @@ components:
               mark of a media item, but another copy of the same photo
               (`referenced_id`, an item of its media group) would keep the
               other mark on the mainline.
+            - `missing_tag_photo` - a photo tag is on a photo the mainline
+              will not have, or the branch edits a tag the mainline removed
+              with its photo (`referenced_id` is then the tag).
         suggested_resolution:
           type: string
           enum: [leave_out, include_referenced]

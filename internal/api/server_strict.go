@@ -1697,7 +1697,13 @@ func (ss *StrictServer) GetFamily(ctx context.Context, request GetFamilyRequestO
 		return nil, err
 	}
 
-	return GetFamily200JSONResponse(convertQueryFamilyDetailToGenerated(*family)), nil
+	detail := convertQueryFamilyDetailToGenerated(*family)
+	slots := photoSlots{}
+	slots.addFamily(&detail)
+	if err := ss.profilePhotoIDs(ctx, branchScopeID(branch), slots); err != nil {
+		return nil, err
+	}
+	return GetFamily200JSONResponse(detail), nil
 }
 
 // UpdateFamily implements StrictServerInterface.
@@ -2357,16 +2363,17 @@ func (ss *StrictServer) UpdateMedia(ctx context.Context, request UpdateMediaRequ
 	}
 
 	result, err := ss.branchWriter(branch).UpdateMedia(ctx, command.UpdateMediaInput{
-		ID:          request.Id,
-		Title:       request.Body.Title,
-		Description: patchOf(request.Body.Description),
-		MediaType:   mediaType,
-		CropLeft:    patchOf(request.Body.CropLeft),
-		CropTop:     patchOf(request.Body.CropTop),
-		CropWidth:   patchOf(request.Body.CropWidth),
-		CropHeight:  patchOf(request.Body.CropHeight),
-		Private:     request.Body.Private,
-		Version:     request.Body.Version,
+		ID:           request.Id,
+		Title:        request.Body.Title,
+		Description:  patchOf(request.Body.Description),
+		MediaType:    mediaType,
+		CropLeft:     patchOf(request.Body.CropLeft),
+		CropTop:      patchOf(request.Body.CropTop),
+		CropWidth:    patchOf(request.Body.CropWidth),
+		CropHeight:   patchOf(request.Body.CropHeight),
+		Private:      request.Body.Private,
+		ProfilePhoto: request.Body.ProfilePhoto,
+		Version:      request.Body.Version,
 	})
 	if err != nil {
 		if errors.Is(err, repository.ErrConcurrencyConflict) {
@@ -2567,11 +2574,18 @@ func (ss *StrictServer) GetPedigree(ctx context.Context, request GetPedigreeRequ
 		return nil, err
 	}
 
+	root := convertQueryPedigreeNodeToGenerated(result.Root)
+	slots := photoSlots{}
+	slots.addPedigree(&root)
+	if err := ss.profilePhotoIDs(ctx, branchScopeID(branch), slots); err != nil {
+		return nil, err
+	}
+
 	generations := result.MaxGeneration
 	totalAncestors := result.TotalAncestors
 	maxGeneration := result.MaxGeneration
 	return GetPedigree200JSONResponse{
-		Root:           convertQueryPedigreeNodeToGenerated(result.Root),
+		Root:           root,
 		Generations:    &generations,
 		TotalAncestors: &totalAncestors,
 		MaxGeneration:  &maxGeneration,
@@ -2609,11 +2623,18 @@ func (ss *StrictServer) GetDescendancy(ctx context.Context, request GetDescendan
 		return nil, err
 	}
 
+	root := convertQueryDescendancyNodeToGenerated(result.Root)
+	slots := photoSlots{}
+	slots.addDescendancy(&root)
+	if err := ss.profilePhotoIDs(ctx, branchScopeID(branch), slots); err != nil {
+		return nil, err
+	}
+
 	generations := result.MaxGeneration
 	totalDescendants := result.TotalDescendants
 	maxGeneration := result.MaxGeneration
 	return GetDescendancy200JSONResponse{
-		Root:             convertQueryDescendancyNodeToGenerated(result.Root),
+		Root:             root,
 		Generations:      &generations,
 		TotalDescendants: &totalDescendants,
 		MaxGeneration:    &maxGeneration,
@@ -2909,7 +2930,13 @@ func (ss *StrictServer) GetPerson(ctx context.Context, request GetPersonRequestO
 		return nil, err
 	}
 
-	return GetPerson200JSONResponse(convertQueryPersonDetailToGenerated(person)), nil
+	detail := convertQueryPersonDetailToGenerated(person)
+	slots := photoSlots{}
+	slots.add(detail.Id, detail.Redacted, &detail.ProfilePhotoId)
+	if err := ss.profilePhotoIDs(ctx, branchScopeID(branch), slots); err != nil {
+		return nil, err
+	}
+	return GetPerson200JSONResponse(detail), nil
 }
 
 // UpdatePerson implements StrictServerInterface.
@@ -3097,7 +3124,7 @@ func (ss *StrictServer) ListPersonMedia(ctx context.Context, request ListPersonM
 		}}, nil
 	}
 
-	list, err := ss.listOwnerMedia(ctx, branch, "person", request.Id, request.Params.Limit, request.Params.Offset)
+	list, err := ss.listPersonMedia(ctx, branch, request.Id, request.Params.Limit, request.Params.Offset)
 	if err != nil {
 		return nil, err
 	}
@@ -3291,14 +3318,15 @@ func (ss *StrictServer) uploadOwnerMedia(ctx context.Context, branch *domain.Bra
 	}
 
 	result, err := ss.branchWriter(branch).UploadMedia(ctx, command.UploadMediaInput{
-		EntityType:  ownerType,
-		EntityID:    id,
-		Title:       form.title,
-		Description: form.description,
-		MediaType:   form.mediaType,
-		Filename:    form.filename,
-		FileData:    form.fileData,
-		Private:     form.private,
+		EntityType:   ownerType,
+		EntityID:     id,
+		Title:        form.title,
+		Description:  form.description,
+		MediaType:    form.mediaType,
+		Filename:     form.filename,
+		FileData:     form.fileData,
+		Private:      form.private,
+		ProfilePhoto: form.profilePhoto,
 	})
 	if err != nil {
 		return Media{}, "", err
@@ -3324,7 +3352,7 @@ type mediaUploadForm struct {
 	title, description, mediaType string
 	filename                      string
 	fileData                      []byte
-	private                       bool
+	private, profilePhoto         bool
 }
 
 // readMediaUploadForm reads a media upload (readMediaParts) and also refuses
@@ -3384,16 +3412,21 @@ func readMediaParts(body *multipart.Reader) (form mediaUploadForm, badRequest st
 			form.description = string(data)
 		case "media_type":
 			form.mediaType = string(data)
-		case "private":
-			// An empty value is a form's unchecked box: not private, as when
-			// the field is left out. Otherwise only true or false.
+		case "private", "profile_photo":
+			// An empty value is a form's unchecked box: false, as when the
+			// field is left out. Otherwise only true or false.
+			var on bool
 			switch strings.TrimSpace(string(data)) {
 			case "", "false":
-				form.private = false
 			case "true":
-				form.private = true
+				on = true
 			default:
-				return form, `Field "private" must be true or false`, nil
+				return form, fmt.Sprintf("Field %q must be true or false", part.FormName()), nil
+			}
+			if part.FormName() == "private" {
+				form.private = on
+			} else {
+				form.profilePhoto = on
 			}
 		}
 	}
@@ -4509,9 +4542,18 @@ func (ss *StrictServer) SearchPersons(ctx context.Context, request SearchPersons
 		return nil, err
 	}
 
+	items := convertSearchResults(result.Items)
+	slots := photoSlots{}
+	for i := range items {
+		slots.add(items[i].Id, nil, &items[i].ProfilePhotoId)
+	}
+	if err := ss.profilePhotoIDs(ctx, input.BranchID, slots); err != nil {
+		return nil, err
+	}
+
 	resultQuery := result.Query
 	return SearchPersons200JSONResponse{
-		Items: convertSearchResults(result.Items),
+		Items: items,
 		Total: result.Total,
 		Query: &resultQuery,
 	}, nil
@@ -5925,6 +5967,9 @@ func convertMediaReadModelToGenerated(m repository.MediaReadModel) Media {
 		CreatedAt:    m.CreatedAt,
 	}
 
+	if m.ProfilePhoto {
+		resp.ProfilePhoto = &m.ProfilePhoto
+	}
 	if m.Description != "" {
 		resp.Description = &m.Description
 	}

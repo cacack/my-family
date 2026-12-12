@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"path/filepath"
 	"reflect"
@@ -304,7 +305,9 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// of its record (shareMediaText), as an import gives each item its first
 	// link's (#1584). An item is linked in each of its places: on its owner's
 	// record, or under the event, attribute or citation an import found the
-	// link under (placedMedia, #1753, #1973).
+	// link under (placedMedia, #1753, #1973). A person's profile photo is
+	// marked _PRIM Y on its first link, and no other link is (#1871), and is
+	// linked first on the person (ownedMedia, #1924).
 	media, err := ownedMedia(ctx, exp.readStore, persons, families, sources)
 	if err != nil {
 		return nil, err
@@ -319,6 +322,11 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	mediaRecords := make([]*gedcom.Record, 0, len(media))
 	groupRecords := make(map[uuid.UUID][]*gedcom.Record)
 	recordItems := make(map[*gedcom.Record][]linkedMedia)
+	itemRecords := make(map[uuid.UUID]string) // each item's OBJE xref
+	profilePhotos := make(map[uuid.UUID]bool) // the item each person's link marks _PRIM Y (#1871)
+	for _, m := range repository.OneProfilePhotoEach(media) {
+		profilePhotos[m.ID] = true
+	}
 	for _, m := range media {
 		obj := toGedcomMediaObject(m)
 		rec := matchingGroupRecord(groupRecords, m.GroupID, obj)
@@ -333,6 +341,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 				groupRecords[*m.GroupID] = append(groupRecords[*m.GroupID], rec)
 			}
 		}
+		itemRecords[m.ID] = rec.XRef
 		for i, place := range m.Places() {
 			slot, below := placeSlot(m.EntityID, place)
 			key := recordSlot{rec.XRef, slot}
@@ -343,6 +352,9 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 			link := &gedcom.MediaLink{MediaXRef: rec.XRef}
 			if i == 0 {
 				link.Crop = mediaCrop(m)
+				if profilePhotos[m.ID] {
+					link.Tags = []*gedcom.Tag{{Level: 1, Tag: profilePhotoTag, Value: "Y"}}
+				}
 				recordItems[rec] = append(recordItems[rec], linkedMedia{m, link})
 			}
 			if below {
@@ -355,6 +367,15 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	for _, rec := range mediaRecords {
 		shareMediaText(rec, recordItems[rec])
 	}
+	// Each person tagged in a photo links its record, after the person's
+	// other links, with the tag's box as CROP (ADR-015 §3). A 5.5 or 5.5.1
+	// export, which has no CROP, writes the link without it.
+	boxes := opts.TargetVersion == "" || opts.TargetVersion == gedcom.Version70
+	tagged, err := exp.mediaTagLinks(ctx, media, itemRecords, personXrefs, boxes)
+	if err != nil {
+		return nil, err
+	}
+	result.Warnings = append(result.Warnings, tagged.warnings()...)
 
 	// Build GEDCOM document. Encoding is left unset: the encoder declares
 	// CHAR UTF-8 for every 5.x output, and 7.0 has no CHAR (#1983).
@@ -452,7 +473,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		indi.ChildInFamilies = childLinks[p.ID]
 		indi.SpouseInFamilies = spouseFamilies[p.ID]
 		// After toGedcomIndividual, which takes the links it writes in place.
-		indi.Media = placed.withLeftover(mediaLinks[p.ID], p.ID)
+		indi.Media = append(placed.withLeftover(mediaLinks[p.ID], p.ID), tagged.links[p.ID]...)
 		citations := individualCitations(indi)
 		notePointers.remapCitations(citations, "INDI "+xref)
 		result.CitationsExported += len(citations)
@@ -659,6 +680,15 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		} else if err := encoder.EncodeWithOptions(cw, doc, encodeOptions(targetVersion)); err != nil {
 			return result, fmt.Errorf("failed to write GEDCOM: %w", err)
 		}
+	}
+
+	if tagged.boxesLeftOut > 0 {
+		result.SourceVersion = gedcom.Version70
+		result.DataLoss = append(result.DataLoss, DataLossDetail{
+			Feature: "Photo tag boxes (CROP)",
+			Reason: fmt.Sprintf("GEDCOM %s has no CROP: %d %s left out; each tagged person still links the photo",
+				targetVersion, tagged.boxesLeftOut, plural(tagged.boxesLeftOut, "box", "boxes")),
+		})
 	}
 
 	result.BytesWritten = cw.count
@@ -1159,9 +1189,102 @@ func toGedcomSource(s repository.SourceReadModel, repoIDToXref map[uuid.UUID]str
 	return src
 }
 
+// taggedMedia is what an export writes of the people tagged in photos: a link
+// from each tagged person to the photo's record, and the counts of the tags
+// and boxes it leaves out, for the export report (ADR-015 §3).
+type taggedMedia struct {
+	links map[uuid.UUID][]*gedcom.MediaLink // by person
+	// unknownFaces are tags naming no person, which GEDCOM has no form for;
+	// notExported are tags whose person is not written, or only as a
+	// placeholder; boxesLeftOut are boxes a 5.5.x export has no CROP for.
+	unknownFaces, notExported, boxesLeftOut int
+}
+
+// mediaTagLinks returns the links of the people tagged in media, item by
+// item, whose records are itemRecords. A tag's person must be written
+// (personXrefs) and not redacted, so it is never a placeholder. Each link
+// carries the tag's box as CROP when boxes is set. An item's tags are taken
+// by their box, so an export does not depend on the order they were made in.
+// Only an image can be tagged (ADR-015 §1), so no other item's tags are read.
+func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.MediaReadModel, itemRecords map[uuid.UUID]string, personXrefs map[uuid.UUID]string, boxes bool) (*taggedMedia, error) {
+	tagged := &taggedMedia{links: make(map[uuid.UUID][]*gedcom.MediaLink)}
+	for _, m := range media {
+		if !m.IsImage() {
+			continue
+		}
+		tags, err := exp.readStore.ListMediaTagsForMedia(ctx, domain.MainBranchID, m.ID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list the tags of media %s: %w", m.ID, err)
+		}
+		slices.SortStableFunc(tags, compareTagBoxes)
+		for _, tag := range tags {
+			switch {
+			case tag.PersonID == nil:
+				tagged.unknownFaces++
+			case tag.Redacted || personXrefs[*tag.PersonID] == "":
+				tagged.notExported++
+			default:
+				link := &gedcom.MediaLink{MediaXRef: itemRecords[m.ID]}
+				if boxes {
+					link.Crop = &gedcom.CropRegion{Left: tag.Left, Top: tag.Top, Width: derefInt(tag.Width), Height: derefInt(tag.Height)}
+				} else {
+					tagged.boxesLeftOut++
+				}
+				tagged.links[*tag.PersonID] = append(tagged.links[*tag.PersonID], link)
+			}
+		}
+	}
+	return tagged, nil
+}
+
+// warnings are the export report's lines for the tags the export leaves out.
+func (t *taggedMedia) warnings() []string {
+	var warnings []string
+	if t.unknownFaces > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d photo %s naming no one left out: GEDCOM has no form for an unknown face",
+			t.unknownFaces, plural(t.unknownFaces, "tag", "tags")))
+	}
+	if t.notExported > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d photo %s left out: the tagged person is not exported",
+			t.notExported, plural(t.notExported, "tag", "tags")))
+	}
+	return warnings
+}
+
+// compareTagBoxes orders tags by their box: left, top, width, then height,
+// an absent size after any set one.
+func compareTagBoxes(a, b repository.MediaTagReadModel) int {
+	size := func(v *int) int {
+		if v == nil {
+			return math.MaxInt
+		}
+		return *v
+	}
+	return cmp.Or(cmp.Compare(a.Left, b.Left), cmp.Compare(a.Top, b.Top),
+		cmp.Compare(size(a.Width), size(b.Width)), cmp.Compare(size(a.Height), size(b.Height)))
+}
+
+// derefInt is *v, or 0 for nil.
+func derefInt(v *int) int {
+	if v == nil {
+		return 0
+	}
+	return *v
+}
+
+// plural is one when n is 1, else many.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
 // ownedMedia returns the media items of persons, families and sources, owner
 // by owner in the given order, from one listing of every item (#1480). Items
-// whose owner is not among them are left out.
+// whose owner is not among them are left out. A person's profile photo comes
+// first among their items, so it is the first OBJE linked on the person (when
+// linked there, not only under an event), the picture other apps show (#1924).
 func ownedMedia(ctx context.Context, rs repository.ReadModelStore, persons []repository.PersonReadModel, families []repository.FamilyReadModel, sources []repository.SourceReadModel) ([]repository.MediaReadModel, error) {
 	all, err := rs.ListAllMedia(ctx, domain.MainBranchID)
 	if err != nil {
@@ -1178,9 +1301,24 @@ func ownedMedia(ctx context.Context, rs repository.ReadModelStore, persons []rep
 		o := owner{m.EntityType, m.EntityID}
 		byOwner[o] = append(byOwner[o], m)
 	}
+	profilePhotos := make(map[uuid.UUID]bool)
+	for _, m := range repository.OneProfilePhotoEach(all) {
+		profilePhotos[m.ID] = true
+	}
 	media := make([]repository.MediaReadModel, 0, len(all))
 	for _, p := range persons {
-		media = append(media, byOwner[owner{"person", p.ID}]...)
+		items := byOwner[owner{"person", p.ID}]
+		slices.SortStableFunc(items, func(a, b repository.MediaReadModel) int {
+			switch {
+			case profilePhotos[a.ID] == profilePhotos[b.ID]:
+				return 0
+			case profilePhotos[a.ID]:
+				return -1
+			default:
+				return 1
+			}
+		})
+		media = append(media, items...)
 	}
 	for _, f := range families {
 		media = append(media, byOwner[owner{"family", f.ID}]...)
@@ -1415,13 +1553,7 @@ func mediaCrop(m repository.MediaReadModel) *gedcom.CropRegion {
 	if m.CropLeft == nil && m.CropTop == nil && m.CropWidth == nil && m.CropHeight == nil {
 		return nil
 	}
-	value := func(v *int) int {
-		if v == nil {
-			return 0
-		}
-		return *v
-	}
-	return &gedcom.CropRegion{Left: value(m.CropLeft), Top: value(m.CropTop), Width: value(m.CropWidth), Height: value(m.CropHeight)}
+	return &gedcom.CropRegion{Left: derefInt(m.CropLeft), Top: derefInt(m.CropTop), Width: derefInt(m.CropWidth), Height: derefInt(m.CropHeight)}
 }
 
 // uploadFileRef is the FILE value of an item with no file references: its

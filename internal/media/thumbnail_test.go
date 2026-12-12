@@ -352,3 +352,25 @@ type testError struct {
 func (e *testError) Error() string {
 	return e.msg
 }
+
+func TestImageSize(t *testing.T) {
+	tests := []struct {
+		name         string
+		data         []byte
+		wantW, wantH int
+		wantOK       bool
+	}{
+		{"jpeg", encodeTestImageJPEG(createTestImage(40, 30)), 40, 30, true},
+		{"png", encodeTestImagePNG(createTestImage(7, 9)), 7, 9, true},
+		{"not an image", []byte("%PDF-1.4"), 0, 0, false},
+		{"empty", nil, 0, 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w, h, ok := ImageSize(tt.data)
+			if w != tt.wantW || h != tt.wantH || ok != tt.wantOK {
+				t.Errorf("ImageSize() = %d, %d, %v; want %d, %d, %v", w, h, ok, tt.wantW, tt.wantH, tt.wantOK)
+			}
+		})
+	}
+}

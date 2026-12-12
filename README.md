@@ -225,7 +225,7 @@ as GEDCOM 5.5 places them), as one item per person, family or source that links 
 them, whether at record level or under one of its events, attributes or citations; a media record nothing
 links to is skipped with a warning, and one with no `FILE` imports as a document, with a warning; an item with no `TITL` stays untitled, and the gallery shows its file name. Export names an uploaded item that has no filename by its title and writes a `FORM` under every `FILE`, taken from the file's extension (else `application/octet-stream`) when the item has none. An inline `OBJE` (one with no record) that names a file imports as one item of the record
 that contains it. A link's own title (`TITL`) becomes that owner's item title, its note text joins the record's
-in the item's description, and its `CROP` becomes the item's crop. A shared note the record or link points to
+in the item's description, and its `CROP` becomes the item's crop (except as a photo tag, below). A shared note the record or link points to
 (`NOTE @N1@`, or `SNOTE @N1@` in 7.0) has its text copied into the description, ahead of the inline text (once, even when both point to it; an HTML
 note's text without markup); the item
 keeps no link to the note, so a later edit to the note does not change it. A private note's text is left out, and a
@@ -243,7 +243,30 @@ sources show their media in the same gallery (`GET /api/v1/persons/{id}/media`, 
 `/families` and `/sources`), 20 items at a time with **Show more** for the rest, and each takes an upload: uploading a file to a person, family or source
 from its gallery (`POST` to the same path) creates a new media item it owns. An editor changes an
 item's title, description and type from its lightbox (**Edit details**, or `PUT /api/v1/media/{id}`),
-including an imported reference that has no file.
+including an imported reference that has no file. An editor tags the people in a photo from its lightbox
+(**Tag people**): draw a box around a face, or add one and move it with the keyboard, then link it to a person or
+leave it as an unknown face; boxes can be moved, resized, relinked or removed (`/api/v1/media/{id}/tags`,
+[ADR-015](docs/adr/015-photo-person-tags.md)). Anyone who may see a photo sees its boxes named, each linking to
+the person's page (**Hide names** turns them off), and a person's gallery also lists the photos they are tagged
+in, marked **Tagged** and cropped to their face. GEDCOM export writes each tag as a link from the person to
+the photo's record with the box as `CROP` (GEDCOM 7.0; a 5.5.1 export writes the link without it and reports the
+boxes left out); unknown faces and tags of people not exported are left out, with a warning. On import, each
+person's link with a `CROP` to a photo linked more than once becomes a tag on its item, so the people other
+programs mark in a photo come in as tags.
+An editor makes one of a person's own images their profile photo from its lightbox (**Make profile photo**, or
+`profile_photo` on `PUT /api/v1/media/{id}`), which replaces the one they had, and can clear it. Its thumbnail
+shows beside the person in their page header, search results, a family's partners and children and the pedigree
+and descendancy charts, with a silhouette for anyone who has none; a viewer who may not see the person in full,
+or the photo, sees the silhouette. Deleting the photo, or attaching a file that is not an image to it, leaves the
+person with none. GEDCOM import takes the image a person's link marks `_PRIM Y` (as Ancestry, RootsMagic and
+others write it) as their profile photo, and export writes `_PRIM Y` on that link only.
+An editor can crop (free or square) and rotate a photo in quarter turns before saving it as a new photo of the
+person: **Edit photo** on a newly picked image in the person's upload form, or in the lightbox of any image on
+their page, where a photo they are tagged in starts cropped to their face. The edit happens in the browser and is
+saved as a new image item (with `profile_photo`, as their profile photo in the same step); the original item and
+its file are not changed. A copy of a photo another record owns starts private, since it no longer stays hidden
+with that record. Export links a person's profile photo first among the items on their `INDI` (an edited photo is
+always there), so other programs that show a person's first picture show the finished one.
 Export writes an `OBJE` record per
 item (one record, linked from each owner, for the items of one record that are still alike), naming
 an uploaded item's file by its filename; the file content is not included.

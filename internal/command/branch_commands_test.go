@@ -1367,6 +1367,7 @@ type driftSeed struct {
 	citation    uuid.UUID
 	note        uuid.UUID
 	media       uuid.UUID
+	mediaTag    uuid.UUID
 	// GPS artifacts (#760), all about seed.person.
 	analysis     uuid.UUID
 	conflict     uuid.UUID
@@ -1470,6 +1471,12 @@ func seedDriftFixture(t *testing.T) driftSeed {
 		t.Fatalf("UploadMedia failed: %v", err)
 	}
 	seed.media = photo.ID
+	// A tag of the person on that photo (ADR-015).
+	tag, err := f.handler.CreateMediaTag(ctx, command.CreateMediaTagInput{MediaID: photo.ID, PersonID: &seed.person, Left: 1, Top: 1})
+	if err != nil {
+		t.Fatalf("CreateMediaTag failed: %v", err)
+	}
+	seed.mediaTag = tag.ID
 
 	// GPS artifacts (#760): two disagreeing analyses of the person's birth (the
 	// second records an open evidence conflict), a research log and a proof.
@@ -1630,6 +1637,16 @@ var branchAwareProbes = map[string]func(s driftSeed) domain.Event{
 	"MediaDeleted": func(s driftSeed) domain.Event {
 		return domain.NewMediaDeleted(s.media, "branch hypothesis")
 	},
+	// Photo tags (ADR-015).
+	"MediaTagCreated": func(s driftSeed) domain.Event {
+		return domain.NewMediaTagCreated(domain.NewMediaTag(s.media, &s.child, 2, 2, nil, nil))
+	},
+	"MediaTagUpdated": func(s driftSeed) domain.Event {
+		return domain.NewMediaTagUpdated(s.mediaTag, map[string]any{"person_id": nil})
+	},
+	"MediaTagDeleted": func(s driftSeed) domain.Event {
+		return domain.NewMediaTagDeleted(s.mediaTag, "branch hypothesis")
+	},
 	// GPS artifacts (#760).
 	"EvidenceAnalysisCreated": func(s driftSeed) domain.Event {
 		return domain.NewEvidenceAnalysisCreated(domain.NewEvidenceAnalysis(domain.FactPersonDeath, s.person, "Died 1852"))
@@ -1704,6 +1721,7 @@ type mainRows struct {
 	SourceCites  []repository.CitationReadModel
 	Note         *repository.NoteReadModel
 	Media        *repository.MediaReadModel
+	MediaTags    []repository.MediaTagReadModel
 	// GPS artifacts (#760).
 	Analysis      *repository.EvidenceAnalysisReadModel
 	Conflict      *repository.EvidenceConflictReadModel
@@ -1778,6 +1796,9 @@ func readMainRows(t *testing.T, s driftSeed) mainRows {
 		t.Fatalf("GetMediaWithData(main) failed: %v", err)
 	}
 	rows.Media = media
+	if rows.MediaTags, err = rs.ListMediaTagsForMedia(ctx, domain.MainBranchID, s.media); err != nil {
+		t.Fatalf("ListMediaTagsForMedia(main) failed: %v", err)
+	}
 
 	// GPS artifacts (#760).
 	if rows.Analysis, err = rs.GetEvidenceAnalysis(ctx, domain.MainBranchID, s.analysis); err != nil {
@@ -1942,6 +1963,8 @@ var conflictBlindEventTypes = map[string]string{
 	// Media (#759): each media item is its own aggregate, so MediaCreated opens a
 	// stream nothing on main can have touched.
 	"MediaCreated": "opens a branch-only stream; identity collisions are the create_create scan's job",
+	// Photo tags (ADR-015): each tag is its own aggregate.
+	"MediaTagCreated": "opens a branch-only stream; identity collisions are the create_create scan's job",
 	// GPS artifacts (#760): each analysis, evidence conflict, research log and
 	// proof summary is its own aggregate, so its create opens a stream nothing on
 	// main can have touched. (EvidenceConflictDetected is the evidence conflict's

@@ -446,7 +446,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
 | listPersons | GET /persons | Person list (also the home page's recent people) | RM | a | Protected excluded in the query; total is the filtered count |
-| getPerson | GET /persons/{id} | Person detail | RM | a | Protected → placeholder; private → 404 |
+| getPerson | GET /persons/{id} | Person detail | RM | a | Protected → placeholder; private → 404; `profile_photo_id` only when the person is shown in full and the photo is shown (as on every person a response names) |
 | getPersonNames | GET /persons/{id}/names | Name variants | RM | a | Protected → empty |
 | getCitationsForPerson | GET /persons/{id}/citations | Citations | RM | a | Protected → empty; private citations dropped; Social Security numbers masked below editor (§4) |
 | listPersonMedia | GET /persons/{id}/media | Media metadata | RM | a | Protected → empty; private media dropped; local file paths reduced to base names below editor (§4) |
@@ -528,6 +528,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | getMedia | GET /media/{id} | Media metadata | RM | a | 404 when private or the owner is hidden or protected; local file paths reduced to base names below editor (§4) |
 | downloadMedia | GET /media/{id}/content | File bytes | RM blob | a | Owner and restriction checked before bytes are read |
 | getMediaThumbnail | GET /media/{id}/thumbnail | Thumbnail bytes | RM blob | a | Store method returns bytes only: load the media row and check first |
+| listMediaTags | GET /media/{id}/tags | Photo tags (ADR-015) | RM | a | 404 as getMedia; a protected person's tag keeps its person ID, marked redacted, with no name; a private person's tag is an unknown face (no person ID) |
 
 ### Notes, submitters, repositories
 

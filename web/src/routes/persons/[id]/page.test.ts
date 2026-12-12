@@ -173,6 +173,30 @@ describe('Person detail brick-wall controls', () => {
 	});
 });
 
+describe('Person detail profile photo (#1871)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+	});
+
+	it('shows the profile photo in the header', async () => {
+		getPerson.mockResolvedValue(person({ profile_photo_id: 'photo-1' }));
+		render(Page);
+
+		const header = (await screen.findByRole('heading', { name: 'Ada Lovelace', level: 1 })).closest('.person-header')!;
+		expect(header.querySelector('[data-testid="profile-photo-image"]')).not.toBeNull();
+	});
+
+	it('shows a silhouette when there is none', async () => {
+		getPerson.mockResolvedValue(person());
+		render(Page);
+
+		const header = (await screen.findByRole('heading', { name: 'Ada Lovelace', level: 1 })).closest('.person-header')!;
+		expect(header.querySelector('[data-testid="profile-photo"] svg')).not.toBeNull();
+		expect(header.querySelector('[data-testid="profile-photo-image"]')).toBeNull();
+	});
+});
+
 describe('Person detail birth and death notes (#1718)', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();

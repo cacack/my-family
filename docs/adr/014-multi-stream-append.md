@@ -86,6 +86,7 @@ The commands that wrote more than one stream and how each is handled:
 |---------|----------|
 | `UpdateMedia` | Moved: the item's update and the group's private marks are one call. |
 | `RollbackMedia` | Moved: the rollback and the group's private marks are one call. |
+| `UploadMedia` | Added with #1924: a new profile photo and the clearing of the owner's other mark are one call. |
 | `CreateEvidenceAnalysis`, `UpdateEvidenceAnalysis` | Moved: conflict detection runs before the write and its new conflict is appended with the analysis. Detection itself stays non-critical: a failed detection read writes the analysis without a conflict. A failed append now fails the command. |
 | `PromoteBranchResearchLogs` | Justified: each log is an independent promotion with its own skip reason, and the result reports the logs promoted before a failure. |
 | `ImportGedcom` | Justified: a bulk import of thousands of streams on main that reports per-record failures as warnings rather than failing the import. One transaction for a whole import is a different design (memory, lock time) and out of scope. |

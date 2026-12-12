@@ -29,6 +29,7 @@ const (
 	entityTypeSource           = "source"
 	entityTypeCitation         = "citation"
 	entityTypeMedia            = "media"
+	entityTypeMediaTag         = "media_tag"
 	entityTypeNote             = "note"
 	entityTypeSubmitter        = "submitter"
 	entityTypeRepository       = "repository"
@@ -114,6 +115,10 @@ var historyEventCatalog = map[string]historyEventClass{
 	"MediaUpdated":            mapped(entityTypeMedia, actionUpdated),
 	"MediaContentAttached":    mapped(entityTypeMedia, actionUpdated),
 	"MediaDeleted":            mapped(entityTypeMedia, actionDeleted),
+	// A photo tag is its own stream (ADR-015).
+	"MediaTagCreated": mapped(entityTypeMediaTag, actionCreated),
+	"MediaTagUpdated": mapped(entityTypeMediaTag, actionUpdated),
+	"MediaTagDeleted": mapped(entityTypeMediaTag, actionDeleted),
 	// A person's names live on the person's stream, so a name change is an
 	// update of the person; the change map carries the name itself.
 	"NameAdded":       mapped(entityTypePerson, actionUpdated),

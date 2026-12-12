@@ -8,14 +8,18 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import ActionError from './ActionError.svelte';
 	import PrivacyBadges from './PrivacyBadges.svelte';
+	import FaceThumbnail from './FaceThumbnail.svelte';
+	import PhotoEditDialog from './PhotoEditDialog.svelte';
 
 	interface Props {
 		ownerType: MediaOwnerType;
 		ownerId: string;
 		onMediaAdded?: (media: Media) => void;
+		/** Called with the person's new profile photo, or null, when this gallery changes it (#1871). */
+		onProfilePhotoChange?: (mediaId: string | null) => void;
 	}
 
-	let { ownerType, ownerId, onMediaAdded }: Props = $props();
+	let { ownerType, ownerId, onMediaAdded, onProfilePhotoChange }: Props = $props();
 
 	type Page = { limit: number; offset: number };
 	const listers = {
@@ -44,6 +48,13 @@
 	let deletingId: string | null = $state(null);
 	let deleteTarget: Media | null = $state(null);
 	let deleteOpen = $state(false);
+	/**
+	 * The photo open in the edit dialog, to save a cropped and rotated copy of (#1924).
+	 * A copy of a photo another record owns starts private: the copy is this person's, so
+	 * it would not stay hidden with that owner.
+	 */
+	let editTarget: Media | null = $state(null);
+	let editOpen = $state(false);
 
 	// Conflict retry state
 	let conflictError = $state(false);
@@ -98,10 +109,31 @@
 		}
 	}
 
+	/** A new item, uploaded or saved from the edit dialog, may be the person's new profile photo (#1924). */
 	function handleUpload(media: Media) {
 		mediaItems = [media, ...mediaItems];
 		total += 1;
 		onMediaAdded?.(media);
+		if (media.profile_photo) {
+			onProfilePhotoChange?.(media.id);
+			refreshOtherProfilePhotos(media.id);
+		}
+	}
+
+	/** Leave the lightbox for the edit dialog, which would sit under it. */
+	function editPhoto(media: Media) {
+		closeLightbox();
+		editTarget = media;
+		editOpen = true;
+	}
+
+	/**
+	 * Whether this page's owner owns the item. Only a person's list holds
+	 * items it does not own: photos the person is tagged in (#1846), which are
+	 * deleted only from their owner's page.
+	 */
+	function owns(media: Media): boolean {
+		return ownerType !== 'person' || (media.entity_type === 'person' && media.entity_id === ownerId);
 	}
 
 	function openLightbox(media: Media) {
@@ -113,7 +145,33 @@
 	}
 
 	function handleUpdate(media: Media) {
+		const before = mediaItems.find((m) => m.id === media.id);
 		mediaItems = mediaItems.map((m) => (m.id === media.id ? media : m));
+		if (!!before?.profile_photo === !!media.profile_photo) return;
+		onProfilePhotoChange?.(media.profile_photo ? media.id : null);
+		if (media.profile_photo) refreshOtherProfilePhotos(media.id);
+	}
+
+	/**
+	 * Choosing a profile photo cleared the person's other one on the server
+	 * (#1871): read it again, so its mark and version are current here.
+	 */
+	async function refreshOtherProfilePhotos(chosen: string) {
+		for (const other of mediaItems.filter((m) => m.id !== chosen && m.profile_photo)) {
+			try {
+				const fresh = await api.getMedia(other.id);
+				mediaItems = mediaItems.map((m) => (m.id === fresh.id ? fresh : m));
+			} catch {
+				// Keep the item as shown: a save on its old version reloads it.
+			}
+		}
+	}
+
+	/** Drop a deleted item; deleting the profile photo leaves the person with none. */
+	function removeItem(media: Media) {
+		mediaItems = mediaItems.filter((m) => m.id !== media.id);
+		total -= 1;
+		if (media.profile_photo) onProfilePhotoChange?.(null);
 	}
 
 	async function handleRetry() {
@@ -150,8 +208,7 @@
 		deletingId = media.id;
 		try {
 			await api.deleteMedia(media.id, media.version);
-			mediaItems = mediaItems.filter((m) => m.id !== media.id);
-			total -= 1;
+			removeItem(media);
 			conflictError = false;
 		} catch (e) {
 			if (isStaleVersion(e)) {
@@ -161,8 +218,7 @@
 					try {
 						const fresh = await api.getMedia(media.id);
 						await api.deleteMedia(media.id, fresh.version);
-						mediaItems = mediaItems.filter((m) => m.id !== media.id);
-						total -= 1;
+						removeItem(fresh);
 						conflictError = false;
 					} finally {
 						deletingId = null;
@@ -244,6 +300,8 @@
 								{/each}
 								<span class="reference-note">File not stored</span>
 							</div>
+						{:else if media.tag && media.mime_type.startsWith('image/')}
+							<FaceThumbnail mediaId={media.id} tag={media.tag} />
 						{:else if media.has_thumbnail}
 							<img
 								src={api.getMediaThumbnailUrl(media.id)}
@@ -266,11 +324,20 @@
 						{/if}
 					</button>
 
-					{#if media.private}
-						<span class="private-mark"><PrivacyBadges private noun="media item" /></span>
+					{#if media.private || media.profile_photo}
+						<span class="card-marks">
+							{#if media.private}
+								<span class="private-mark"><PrivacyBadges private noun="media item" /></span>
+							{/if}
+							{#if media.profile_photo}
+								<span class="profile-mark">Profile photo</span>
+							{/if}
+						</span>
 					{/if}
 
-					{#if can('editor')}
+					{#if !owns(media)}
+						<span class="tagged-mark">Tagged</span>
+					{:else if can('editor')}
 					<button
 						class="delete-btn"
 						onclick={(e) => askDelete(media, e)}
@@ -310,8 +377,24 @@
 		open={!!lightboxMedia}
 		media={lightboxMedia}
 		allMedia={mediaItems}
+		profileOwnerId={ownerType === 'person' ? ownerId : undefined}
 		onClose={closeLightbox}
 		onUpdate={handleUpdate}
+		onEditPhoto={editPhoto}
+	/>
+{/if}
+
+{#if editTarget && editOpen}
+	<PhotoEditDialog
+		bind:open={editOpen}
+		src={api.getMediaContentUrl(editTarget.id)}
+		mimeType={editTarget.mime_type}
+		filename={editTarget.filename}
+		personId={ownerId}
+		title={`${mediaLabel(editTarget)} (edited)`}
+		private={!!editTarget.private || editTarget.entity_id !== ownerId}
+		startBox={editTarget.tag}
+		onSaved={handleUpload}
 	/>
 {/if}
 
@@ -452,12 +535,39 @@
 		text-overflow: ellipsis;
 	}
 
-	.private-mark {
+	.card-marks {
 		position: absolute;
 		top: 0.5rem;
 		left: 0.5rem;
+		display: flex;
+		gap: 0.25rem;
+		pointer-events: none;
+	}
+
+	.private-mark {
 		border-radius: 9999px;
 		background: white;
+	}
+
+	.profile-mark {
+		padding: 0.125rem 0.5rem;
+		border-radius: 9999px;
+		background: white;
+		color: var(--color-text);
+		font-size: 0.75rem;
+		font-weight: 500;
+	}
+
+	.tagged-mark {
+		position: absolute;
+		top: 0.5rem;
+		right: 0.5rem;
+		padding: 0.125rem 0.5rem;
+		border-radius: 9999px;
+		background: white;
+		color: var(--color-text);
+		font-size: 0.75rem;
+		font-weight: 500;
 		pointer-events: none;
 	}
 

@@ -1330,9 +1330,12 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * List media attached to a person
-         * @description Returns the person's media metadata, newest first. With `?branch=` the
-         *     person and the list are read from that branch's isolated view.
+         * List media attached to a person or showing them
+         * @description Returns the person's media metadata, newest first: the items the
+         *     person owns and the photos they are tagged in (ADR-015), each once.
+         *     An item the person is tagged in carries their box as `tag`. With
+         *     `?branch=` the person and the list are read from that branch's
+         *     isolated view.
          */
         get: operations["listPersonMedia"];
         put?: never;
@@ -1480,6 +1483,73 @@ export interface paths {
         put: operations["attachMediaContent"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{id}/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List the people tagged in a photo
+         * @description Returns the boxes drawn on the photo, oldest first (ADR-015). A photo
+         *     the caller may not see is not found. A tag whose person the caller
+         *     may not see in full shows that person's ID with `redacted` and no
+         *     name; a tag whose person is private shows as an unknown face, with no
+         *     `person_id`. With `?branch=` the photo and its tags are read from that
+         *     branch's isolated view.
+         */
+        get: operations["listMediaTags"];
+        put?: never;
+        /**
+         * Tag a person in a photo
+         * @description Draws a box on the photo, in pixels of the original image, naming the
+         *     person in it, or no one (an unknown face). The item must be an image;
+         *     the person, when given, must exist; and when the app holds the file,
+         *     the box must lie inside the image (400 otherwise). With `?branch=` the
+         *     tag is made on that branch only.
+         */
+        post: operations["createMediaTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{id}/tags/{tagId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+                /** @description Tag ID */
+                tagId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a tag or change its person
+         * @description Moves or resizes the box, or changes or clears its person, under the
+         *     rules of creating a tag. With `?branch=` the edit lands on that branch
+         *     only.
+         */
+        put: operations["updateMediaTag"];
+        post?: never;
+        /**
+         * Remove a tag from a photo
+         * @description Removes the box. With `?branch=` it is removed on that branch only.
+         */
+        delete: operations["deleteMediaTag"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4694,6 +4764,8 @@ export interface components {
             file: string;
             /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
             private?: boolean;
+            /** @description Make the new item its owner's profile photo, clearing the one they had, as `profile_photo` on an update does. Only a person's image can be one: true on a file that is not an image, or on a family's or source's upload, is refused. Omitted or false, the item is not. */
+            profile_photo?: boolean;
         };
         /**
          * @description Category of media
@@ -4847,6 +4919,11 @@ export interface components {
             private?: boolean;
             /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise. */
             redacted?: boolean;
+            /**
+             * Format: uuid
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on a person read by ID; omitted on the person list.
+             */
+            profile_photo_id?: string;
             /**
              * Format: int64
              * @description Optimistic locking version
@@ -5013,6 +5090,11 @@ export interface components {
             private?: boolean;
             /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Set on a family's partner and child summaries; omitted otherwise. */
             redacted?: boolean;
+            /**
+             * Format: uuid
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on search results and on a family's partner and child summaries.
+             */
+            profile_photo_id?: string;
         };
         /** @description The privacy marks (ADR-008) of a person named on another record, such as a group sheet partner's parent or a child's spouse. */
         PersonMarks: {
@@ -5282,6 +5364,11 @@ export interface components {
             private?: boolean;
             /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise. */
             redacted?: boolean;
+            /**
+             * Format: uuid
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full.
+             */
+            profile_photo_id?: string;
             father?: components["schemas"]["PedigreeNode"];
             mother?: components["schemas"]["PedigreeNode"];
         };
@@ -5312,6 +5399,11 @@ export interface components {
             private?: boolean;
             /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise. */
             redacted?: boolean;
+            /**
+             * Format: uuid
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full.
+             */
+            profile_photo_id?: string;
             /**
              * Format: uuid
              * @description The family through which this person descends from their parent
@@ -5564,9 +5656,11 @@ export interface components {
              *     id is the pair's id and its name the two persons'. `place` is a
              *     fact stated about a place (ADR-009): always `updated`, since a
              *     place exists once a record names it; its id is the place's id.
+             *     `media_tag` is a box drawn on a photo, naming the person in it or
+             *     no one (ADR-015).
              * @enum {string}
              */
-            entity_type: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place";
+            entity_type: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place" | "media_tag";
             /**
              * Format: uuid
              * @description The changed entity's id (its event stream). Merge exclusions and
@@ -5773,6 +5867,8 @@ export interface components {
             crop_height?: number;
             /** @description Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not. */
             private?: boolean;
+            /** @description Whether the item is its owner's profile photo, the image that shows them (a GEDCOM _PRIM Y on the person's link). A person has at most one. Omitted when it is not. */
+            profile_photo?: boolean;
             /** Format: int64 */
             version: number;
             /** Format: date-time */
@@ -5790,6 +5886,8 @@ export interface components {
             translations?: string[];
             /** @description Where else on its owner a GEDCOM import found the item's link, in file order, when the owner linked it more than once. Export writes a link at each. Set only by import. */
             readonly more_places?: components["schemas"]["MediaPlace"][];
+            /** @description Set only in a person's media list (listPersonMedia), when that person is tagged in this photo: their box in it, the first when they have several (ADR-015). */
+            readonly tag?: components["schemas"]["MediaTag"];
         };
         /** @description A place on its owner where a GEDCOM media link sat: under an event or attribute (fact_type and fact_id), under a citation (citation_id), or, with none set, on the owner's record. */
         MediaPlace: {
@@ -5832,6 +5930,68 @@ export interface components {
             /** @description Total number of media items */
             total: number;
         };
+        /** @description A box on a photo, in pixels of the original image, optionally naming the person in it (ADR-015). No person_id is an unknown face. */
+        MediaTag: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            media_id: string;
+            /**
+             * Format: uuid
+             * @description The tagged person; omitted for an unknown face.
+             */
+            person_id?: string;
+            /** @description The tagged person's name; omitted when redacted. */
+            person_name?: string;
+            /** @description Set when the tagged person is one the caller may not see in full (ADR-008 §3): person_id is kept and no name is given. Omitted otherwise. */
+            redacted?: boolean;
+            /** @description Left edge of the box, in pixels. */
+            left: number;
+            /** @description Top edge of the box, in pixels. */
+            top: number;
+            /** @description Width of the box in pixels; omitted means to the image's right edge. */
+            width?: number;
+            /** @description Height of the box in pixels; omitted means to the image's bottom edge. */
+            height?: number;
+            /** Format: int64 */
+            version: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        MediaTagList: {
+            items: components["schemas"]["MediaTag"][];
+            /** @description Number of tags listed */
+            total: number;
+        };
+        MediaTagCreate: {
+            /**
+             * Format: uuid
+             * @description The person in the box; omit for an unknown face.
+             */
+            person_id?: string;
+            left: number;
+            top: number;
+            /** @description Omit to run the box to the image's right edge. */
+            width?: number;
+            /** @description Omit to run the box to the image's bottom edge. */
+            height?: number;
+        };
+        /** @description Partial update. A field left out stays unchanged; person_id, width or height sent as null is cleared (an unknown face, or a box to the image's edge). */
+        MediaTagUpdate: {
+            /** Format: uuid */
+            person_id?: string | null;
+            left?: number;
+            top?: number;
+            width?: number | null;
+            height?: number | null;
+            /**
+             * Format: int64
+             * @description Current version for optimistic locking
+             */
+            version: number;
+        };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
         MediaUpdate: {
             title?: string;
@@ -5843,6 +6003,8 @@ export interface components {
             crop_height?: number | null;
             /** @description Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged. The items imported from one GEDCOM media record (OBJE) linked from several owners, one per owner, take the mark together; items imported by an earlier version are not grouped. If the update fails part way, some items of the group may be marked already; send the same mark again to mark the rest. */
             private?: boolean;
+            /** @description Make the item its owner's profile photo, which clears the one they had, or not. Only a person's image can be one; marking another item is refused with 400. Omit it to leave the mark unchanged. */
+            profile_photo?: boolean;
             /**
              * Format: int64
              * @description Current version for optimistic locking
@@ -7805,8 +7967,9 @@ export interface components {
             /** @description The referenced entity's display name, or `""` when nothing names it. */
             referenced_name: string;
             /**
-             * @description - `missing_person` - a family partner or child link, or an
-             *       association, names a person the mainline will not have.
+             * @description - `missing_person` - a family partner or child link, an
+             *       association, or a photo tag names a person the mainline will
+             *       not have.
              *     - `missing_source` - a citation cites a source the mainline will
              *       not have.
              *     - `source_delete_orphans_citation` - a source delete would also
@@ -7829,9 +7992,12 @@ export interface components {
              *       mark of a media item, but another copy of the same photo
              *       (`referenced_id`, an item of its media group) would keep the
              *       other mark on the mainline.
+             *     - `missing_tag_photo` - a photo tag is on a photo the mainline
+             *       will not have, or the branch edits a tag the mainline removed
+             *       with its photo (`referenced_id` is then the tag).
              * @enum {string}
              */
-            kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main" | "media_group_splits_private";
+            kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main" | "media_group_splits_private" | "missing_tag_photo";
             /**
              * @description The one-step fix: `leave_out` resolves `stream_id` to `main`;
              *     `include_referenced` resolves `referenced_id` to `branch` (offered
@@ -10534,7 +10700,7 @@ export interface operations {
                  *     Applied in the store before pagination, so `total` counts only the
                  *     matching entries.
                  */
-                entity_type?: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place";
+                entity_type?: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place" | "media_tag";
                 /** @description Start date/time for history (ISO 8601) */
                 from?: string;
                 /** @description End date/time for history (ISO 8601) */
@@ -11748,6 +11914,175 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    listMediaTags: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The photo's tags */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTagList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    createMediaTag: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaTagCreate"];
+            };
+        };
+        responses: {
+            /** @description Tag created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTag"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    updateMediaTag: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+                /** @description Tag ID */
+                tagId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaTagUpdate"];
+            };
+        };
+        responses: {
+            /** @description Tag updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaTag"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    deleteMediaTag: {
+        parameters: {
+            query: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+                /** @description Entity version for optimistic locking */
+                version: components["parameters"]["versionParam"];
+            };
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+                /** @description Tag ID */
+                tagId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Tag removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             503: components["responses"]["SetupRequired"];
         };
     };

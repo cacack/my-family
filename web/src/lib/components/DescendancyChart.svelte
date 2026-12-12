@@ -5,8 +5,11 @@
 	import { describeContextKeys } from '#lib/keyboard/shortcuts.js';
 	import { getFontScale } from '#lib/stores/accessibilitySettings.svelte.js';
 	import {
+		appendCardPhotos,
 		appendPrivacyMarkers,
 		CARD_TEXT_INSET,
+		CARD_TEXT_X,
+		cardTextWidth,
 		cardTitle,
 		centreOnX,
 		fitText,
@@ -293,6 +296,7 @@
 			.append('title')
 			.text((d) => cardTitle(d.data));
 		appendPrivacyMarkers(nodeGroups, (d) => d.data, cardWidth, cardHeight);
+		appendCardPhotos(nodeGroups, (d) => d.data, cardWidth);
 
 		// Given name (first line)
 		nodeGroups
@@ -302,9 +306,10 @@
 			.attr('font-size', '13px')
 			.attr('font-weight', '600')
 			.attr('fill', '#1e293b')
+			.attr('x', CARD_TEXT_X)
 			.text((d) => nameLines(d.data)[0])
 			.each(function () {
-				fitText(this, cardWidth - 2 * CARD_TEXT_INSET);
+				fitText(this, cardTextWidth(cardWidth));
 			});
 
 		// Surname (second line)
@@ -315,15 +320,17 @@
 			.attr('font-size', '13px')
 			.attr('font-weight', '500')
 			.attr('fill', '#475569')
+			.attr('x', CARD_TEXT_X)
 			.text((d) => nameLines(d.data)[1])
 			.each(function () {
-				fitText(this, cardWidth - 2 * CARD_TEXT_INSET);
+				fitText(this, cardTextWidth(cardWidth));
 			});
 
 		// Birth-death dates (third line)
 		nodeGroups
 			.append('text')
 			.attr('y', 18)
+			.attr('x', CARD_TEXT_X)
 			.attr('text-anchor', 'middle')
 			.attr('font-size', '11px')
 			.attr('fill', '#64748b')

@@ -38,6 +38,7 @@ See [TEMPLATE.md](./TEMPLATE.md) for the ADR structure.
 - [012-historical-events.md](./012-historical-events.md) - Historical events on timelines from a bundled CC0 Wikidata set, matched by lifetime and the country at the top of each place, read-only until user-entered events follow
 - [013-gedcom-extension-structures.md](./013-gedcom-extension-structures.md) - GEDCOM extension structures the app does not model kept as written on the row they sit under and written back in place on export
 - [014-multi-stream-append.md](./014-multi-stream-append.md) - A command's events appended in one transaction even across streams, through a multi-stream append with the same per-stream optimistic-concurrency check
+- [015-photo-person-tags.md](./015-photo-person-tags.md) - People in a photo as tag records (photo, optional person, box in pixels of the original) on their own streams, written to GEDCOM 7 as `CROP` links from each tagged person and read back from them
 
 ## Related
 

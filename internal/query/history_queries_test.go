@@ -354,6 +354,9 @@ func (m *mockReadModelStore) ListMediaForEntity(ctx context.Context, entityType 
 func (m *mockReadModelStore) ListMediaInGroup(ctx context.Context, branchID domain.BranchID, groupID uuid.UUID) ([]repository.MediaReadModel, error) {
 	return nil, nil
 }
+func (m *mockReadModelStore) ListProfilePhotos(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) ([]repository.MediaReadModel, error) {
+	return nil, nil
+}
 func (m *mockReadModelStore) ListAllMedia(ctx context.Context, branchID domain.BranchID) ([]repository.MediaReadModel, error) {
 	return nil, nil
 }
@@ -361,6 +364,26 @@ func (m *mockReadModelStore) SaveMedia(ctx context.Context, branchID domain.Bran
 	return nil
 }
 func (m *mockReadModelStore) DeleteMedia(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error {
+	return nil
+}
+
+func (m *mockReadModelStore) GetMediaTag(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaTagReadModel, error) {
+	return nil, nil
+}
+
+func (m *mockReadModelStore) ListMediaTagsForMedia(ctx context.Context, branchID domain.BranchID, mediaID uuid.UUID) ([]repository.MediaTagReadModel, error) {
+	return nil, nil
+}
+
+func (m *mockReadModelStore) ListMediaTagsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.MediaTagReadModel, error) {
+	return nil, nil
+}
+
+func (m *mockReadModelStore) SaveMediaTag(ctx context.Context, branchID domain.BranchID, tag *repository.MediaTagReadModel) error {
+	return nil
+}
+
+func (m *mockReadModelStore) DeleteMediaTag(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error {
 	return nil
 }
 

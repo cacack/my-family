@@ -289,6 +289,20 @@ type MediaData struct {
 	Files        []domain.MediaFile // Multiple file references (GEDCOM 7.0)
 	Format       string             // Primary format/MIME type (FORM)
 	Translations []string           // Translated titles (GEDCOM 7.0)
+	// Tags are the people the record's links mark in the photo, in file
+	// order (ADR-015 §3, mediaOwnersAndTags). They attach to the record's
+	// first item.
+	Tags []MediaTagData
+}
+
+// MediaTagData is a person marked in an imported photo: a link from the
+// person's record with a CROP, the CROP giving the box in pixels (ADR-015).
+type MediaTagData struct {
+	PersonID  uuid.UUID
+	Left, Top int
+	// Width and Height are nil when the CROP has none: the box runs to the
+	// image's right or bottom edge.
+	Width, Height *int
 }
 
 // MediaOwner is a record that links to an OBJE record, with what its link
@@ -311,6 +325,10 @@ type MediaOwner struct {
 	// MorePositions where the others did, in file order and each once (#1973).
 	Position      MediaPosition
 	MorePositions []MediaPosition
+	// ProfilePhoto is set when a person's link marks the item their profile
+	// photo with _PRIM Y (#1871); keepOneProfilePhoto leaves it on one image
+	// per person.
+	ProfilePhoto bool
 }
 
 // MediaPosition is where in its owner's record an OBJE link sits (#1753):
@@ -716,14 +734,15 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	// links that describe their media in place (#1479)
 	// These contain full media metadata including multiple files and translations
 	var mediaObjects []MediaData
-	owners, inline := mediaLinks(doc, positions, noteTexts, result)
+	uses, inline := mediaLinks(doc, positions, noteTexts, result)
 	for _, media := range doc.MediaObjects() {
 		mediaData := parseMediaObject(media, noteTexts, result)
-		mediaData.Owners = owners[media.XRef]
+		mediaData.Owners, mediaData.Tags = mediaOwnersAndTags(uses[media.XRef], mediaData.isImage(), mediaNotePointers(media), noteTexts, result)
 		mediaObjects = append(mediaObjects, mediaData)
 		result.MediaXrefToID[media.XRef] = mediaData.ID
 	}
 	mediaObjects = append(mediaObjects, inline...)
+	keepOneProfilePhoto(mediaObjects)
 
 	result.Places = placeFacts(doc)
 
@@ -3056,33 +3075,31 @@ func parseMediaFiles(files []*gedcom.MediaFile) MediaData {
 	return mediaData
 }
 
+// mediaLinkUse is one pointer link to an OBJE record: the record it sits in
+// (owner, naming the record and the link's position) and where, naming that
+// record in a warning.
+type mediaLinkUse struct {
+	owner MediaOwner
+	link  *gedcom.MediaLink
+	where string
+}
+
 // mediaLinks follows every OBJE link in the person, family and source records:
 // at record level and under their names, events, attributes, associations and
-// citations. It returns, per OBJE xref, the records that link to it, in file
-// order and each once, and an item for each inline link that names a file,
-// owned by the record that contains it. Each owner carries the position of
-// each of its links in positions (#1753, #1973), so the extractCitationsFrom* and
-// extractNameCitations calls that fill positions must run first.
-func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[string]NoteData, result *ImportResult) (map[string][]MediaOwner, []MediaData) {
-	owners := make(map[string][]MediaOwner)
+// citations. It returns, per OBJE xref, every link to it in file order
+// (mediaOwnersAndTags makes them owners and tags), and an item for each
+// inline link that names a file, owned by the record that contains it. Each
+// link carries its position in positions (#1753, #1973), so the
+// extractCitationsFrom* and extractNameCitations calls that fill positions
+// must run first.
+func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[string]NoteData, result *ImportResult) (map[string][]mediaLinkUse, []MediaData) {
+	uses := make(map[string][]mediaLinkUse)
 	var inline []MediaData
-	// recordNotes holds each OBJE record's note pointers, whose text its
-	// description already carries (#1774).
-	recordNotes := make(map[string][]string)
-	for _, media := range doc.MediaObjects() {
-		recordNotes[media.XRef] = mediaNotePointers(media)
-	}
 	add := func(links []*gedcom.MediaLink, owner MediaOwner, where string) {
-		item := make(map[string]int) // this record's entry in owners, by OBJE xref
 		for _, link := range importedMediaLinks(links) {
 			owner.Position = positions[link]
 			if xref := link.MediaXRef; xref != "" {
-				if i, ok := item[xref]; ok {
-					owners[xref][i].addPosition(owner.Position)
-					continue
-				}
-				item[xref] = len(owners[xref])
-				owners[xref] = append(owners[xref], linkOwner(owner, link, recordNotes[xref], noteTexts, where, result))
+				uses[xref] = append(uses[xref], mediaLinkUse{owner: owner, link: link, where: where})
 			} else {
 				inline = append(inline, parseInlineMedia(link, linkOwner(owner, link, nil, noteTexts, where, result), where, result))
 			}
@@ -3097,7 +3114,66 @@ func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[st
 	for _, src := range doc.Sources() {
 		add(src.Media, MediaOwner{EntityType: "source", EntityID: result.SourceXrefToID[src.XRef]}, "Source "+src.XRef)
 	}
-	return owners, inline
+	return uses, inline
+}
+
+// mediaOwnersAndTags turns the links to one OBJE record, in file order, into
+// the owners of its items and the people tagged in it (ADR-015 §3). When the
+// record is an image linked more than once, each link from a person with a
+// CROP is a tag; the other links make the owners, and when there are none,
+// the first tag's person also owns the item, with no crop. Otherwise every
+// link makes an owner. An owner is each linking record once: its first link
+// gives the item its title, notes and crop (linkOwner, #1584), and each link
+// a place (#1973). recordNotes are the record's own note pointers (#1774).
+func mediaOwnersAndTags(uses []mediaLinkUse, image bool, recordNotes []string, noteTexts map[string]NoteData, result *ImportResult) ([]MediaOwner, []MediaTagData) {
+	var tags []MediaTagData
+	rest := uses
+	if image && len(uses) > 1 {
+		rest = nil
+		for _, use := range uses {
+			if use.owner.EntityType == "person" && use.link.Crop != nil {
+				tags = append(tags, cropTag(use.owner.EntityID, use.link.Crop))
+			} else {
+				rest = append(rest, use)
+			}
+		}
+		if len(rest) == 0 {
+			owner := linkOwner(uses[0].owner, uses[0].link, recordNotes, noteTexts, uses[0].where, result)
+			owner.CropLeft, owner.CropTop, owner.CropWidth, owner.CropHeight = nil, nil, nil, nil
+			return []MediaOwner{owner}, tags
+		}
+	}
+	var owners []MediaOwner
+	index := make(map[uuid.UUID]int) // each owner's entry in owners
+	for _, use := range rest {
+		if i, ok := index[use.owner.EntityID]; ok {
+			owners[i].addPosition(use.owner.Position)
+			owners[i].ProfilePhoto = owners[i].ProfilePhoto || marksProfilePhoto(use.owner, use.link)
+			continue
+		}
+		index[use.owner.EntityID] = len(owners)
+		owners = append(owners, linkOwner(use.owner, use.link, recordNotes, noteTexts, use.where, result))
+	}
+	return owners, tags
+}
+
+// cropTag is the tag of person a link's CROP gives: an absent WIDTH or
+// HEIGHT, decoded as 0, runs the box to the image's edge.
+func cropTag(person uuid.UUID, crop *gedcom.CropRegion) MediaTagData {
+	tag := MediaTagData{PersonID: person, Left: crop.Left, Top: crop.Top}
+	if crop.Width != 0 {
+		tag.Width = new(crop.Width)
+	}
+	if crop.Height != 0 {
+		tag.Height = new(crop.Height)
+	}
+	return tag
+}
+
+// isImage reports whether the record's media is an image (domain.IsImage),
+// by its first file's FORM or path.
+func (m MediaData) isImage() bool {
+	return domain.IsImage(m.MimeType, m.FileRef)
 }
 
 // addPosition adds pos to o's positions, unless o has it already: two links
@@ -3198,6 +3274,7 @@ func (m MediaData) OwnerText(owner MediaOwner) (title, description string, short
 // description, so the item gives its text once (#1774).
 func linkOwner(owner MediaOwner, link *gedcom.MediaLink, recordNotes []string, noteTexts map[string]NoteData, where string, result *ImportResult) MediaOwner {
 	owner.Title = link.Title
+	owner.ProfilePhoto = marksProfilePhoto(owner, link)
 	pointers := slices.DeleteFunc(slices.Clone(link.NoteXRefs), func(ptr string) bool { return slices.Contains(recordNotes, ptr) })
 	owner.NoteText = mediaNotes(where, pointers, link.InlineNotes, noteTexts, result)
 	// TODO(#1976): keep the extension tags under CROP once gedcom-go decodes
@@ -3212,6 +3289,39 @@ func linkOwner(owner MediaOwner, link *gedcom.MediaLink, recordNotes []string, n
 		}
 	}
 	return owner
+}
+
+// profilePhotoTag is the extension under a person's OBJE link that marks the
+// linked image their primary photo (Ancestry, RootsMagic and others, #1871).
+const profilePhotoTag = "_PRIM"
+
+// marksProfilePhoto reports whether link, from owner, marks its media the
+// owner's profile photo: a person's link with _PRIM Y.
+func marksProfilePhoto(owner MediaOwner, link *gedcom.MediaLink) bool {
+	if owner.EntityType != "person" {
+		return false
+	}
+	return slices.ContainsFunc(link.Tags, func(t *gedcom.Tag) bool {
+		return t != nil && t.Level == 1 && t.Tag == profilePhotoTag && strings.EqualFold(strings.TrimSpace(t.Value), "Y")
+	})
+}
+
+// keepOneProfilePhoto leaves each person at most one profile photo among
+// items (#1871): the first image their links mark, OBJE records in file
+// order before inline links. A mark on an item that is not an image is
+// dropped, as only an image can be one.
+func keepOneProfilePhoto(items []MediaData) {
+	marked := make(map[uuid.UUID]bool)
+	for i := range items {
+		for j := range items[i].Owners {
+			owner := &items[i].Owners[j]
+			if !owner.ProfilePhoto {
+				continue
+			}
+			owner.ProfilePhoto = items[i].isImage() && !marked[owner.EntityID]
+			marked[owner.EntityID] = marked[owner.EntityID] || owner.ProfilePhoto
+		}
+	}
 }
 
 // hasFileRef reports whether file names a file. A 5.5 inline OBJE with FORM

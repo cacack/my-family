@@ -2,9 +2,21 @@
 	import { can } from '#lib/stores/access.svelte.js';
 	import { activeBranch } from '#lib/stores/activeBranch.svelte.js';
 	import { tick } from 'svelte';
-	import { api, isReferenceOnly, isStaleVersion, mediaLabel, type Media, type MediaType } from '#lib/api/client.js';
+	import {
+		api,
+		isReferenceOnly,
+		isStaleVersion,
+		mediaLabel,
+		type Media,
+		type MediaTag,
+		type MediaType
+	} from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import PhotoTagLabels from '#lib/components/PhotoTagLabels.svelte';
+	import PhotoTagOverlay from '#lib/components/PhotoTagOverlay.svelte';
+	import PhotoTagPanel from '#lib/components/PhotoTagPanel.svelte';
+	import { PhotoTagEditor } from '#lib/utils/photoTags.svelte.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { MEDIA_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
 	import { DISCARD_EDITS_PROMPT } from '#lib/utils/saveConflict.svelte.js';
@@ -16,9 +28,13 @@
 		onClose: () => void;
 		/** Called with an item this lightbox changed, such as its private mark. */
 		onUpdate?: (media: Media) => void;
+		/** The person whose gallery this is: their own images can be made their profile photo (#1871). */
+		profileOwnerId?: string;
+		/** Called to crop and rotate the photo into a new one of that person (#1924). */
+		onEditPhoto?: (media: Media) => void;
 	}
 
-	let { open = $bindable(), media, allMedia, onClose, onUpdate }: Props = $props();
+	let { open = $bindable(), media, allMedia, onClose, onUpdate, profileOwnerId, onEditPhoto }: Props = $props();
 
 	let marking = $state(false);
 	let markError: string | null = $state(null);
@@ -58,6 +74,38 @@
 		}
 	}
 
+	let choosingProfile = $state(false);
+	let profileError: string | null = $state(null);
+
+	/**
+	 * Make the item the person's profile photo, which clears the one they
+	 * had, or clear it (#1871). A stale version loads the latest one; the
+	 * button then shows its current mark.
+	 */
+	async function setProfilePhoto(mark: boolean) {
+		// aria-disabled, not disabled, keeps the button's focus while saving.
+		if (choosingProfile) return;
+		const target = currentMedia;
+		choosingProfile = true;
+		profileError = null;
+		try {
+			onUpdate?.(await api.updateMedia(target.id, { profile_photo: mark, version: target.version }));
+		} catch (e) {
+			if (isStaleVersion(e)) {
+				profileError = 'This item was changed elsewhere and has been reloaded.';
+				try {
+					onUpdate?.(await api.getMedia(target.id));
+				} catch {
+					// Keep the notice; pressing the button again reports any failure.
+				}
+			} else {
+				profileError = (e as { message?: string }).message || 'Failed to update the profile photo';
+			}
+		} finally {
+			choosingProfile = false;
+		}
+	}
+
 	let editing = $state(false);
 	let saving = $state(false);
 	let editError: string | null = $state(null);
@@ -80,14 +128,24 @@
 		titleInput?.focus();
 	}
 
-	/** Whether the form holds anything the saved item does not. */
+	/** Whether the form, or a box being tagged, holds anything not saved. */
 	function hasEdits() {
 		return (
-			editing &&
-			(editTitle !== currentMedia.title ||
-				editDescription !== (currentMedia.description ?? '') ||
-				editMediaType !== (currentMedia.media_type ?? ''))
+			(editing &&
+				(editTitle !== currentMedia.title ||
+					editDescription !== (currentMedia.description ?? '') ||
+					editMediaType !== (currentMedia.media_type ?? ''))) ||
+			!!tagEditor?.dirty
 		);
+	}
+
+	/** The boxes drawn on the photo while an editor tags the people in it (#1845). */
+	let tagEditor: PhotoTagEditor | null = $state(null);
+	let imageEl: HTMLImageElement | undefined = $state();
+
+	function startTagging() {
+		tagEditor = new PhotoTagEditor(currentMedia.id);
+		tagEditor.load();
 	}
 
 	let discardOpen = $state(false);
@@ -97,7 +155,7 @@
 	 * A save in flight holds it open, as it does Cancel: its edits are not lost.
 	 */
 	function requestClose() {
-		if (discardOpen || saving) return;
+		if (discardOpen || saving || tagEditor?.saving) return;
 		if (hasEdits()) discardOpen = true;
 		else onClose();
 	}
@@ -189,20 +247,56 @@
 	let isImage = $derived(currentMedia.mime_type.startsWith('image/'));
 	let isPdf = $derived(currentMedia.mime_type === 'application/pdf');
 	let referenceOnly = $derived(isReferenceOnly(currentMedia));
+	let canTag = $derived(can('editor') && isImage && !referenceOnly);
+	/** Only the person's own image can be their profile photo, not one they are tagged in. */
+	let canChooseProfile = $derived(
+		can('editor') &&
+			isImage &&
+			!!profileOwnerId &&
+			currentMedia.entity_type === 'person' &&
+			currentMedia.entity_id === profileOwnerId
+	);
+	/** Any image on the person's page, theirs or one they are tagged in, can be edited into a photo of them. */
+	let canEditPhoto = $derived(can('editor') && isImage && !referenceOnly && !!profileOwnerId && !!onEditPhoto);
+	// Tagging belongs to one photo in one viewing: it stops when either changes.
+	$effect(() => {
+		if (tagEditor && (!open || tagEditor.mediaId !== currentMedia.id)) tagEditor = null;
+	});
+	/** The people tagged in the photo, as anyone who may see it sees them (#1846). */
+	let shownTags: MediaTag[] = $state([]);
+	let showTags = $state(true);
+	// The photo's tags, read again when tagging stops; a reply for an earlier photo is dropped.
+	$effect(() => {
+		const id = currentMedia.id;
+		shownTags = [];
+		if (!open || !isImage || referenceOnly || tagEditor) return;
+		let current = true;
+		api.listMediaTags(id).then(
+			(tags) => {
+				if (current) shownTags = tags;
+			},
+			() => {
+				// No names on the photo; tagging reports its own load failure.
+			}
+		);
+		return () => {
+			current = false;
+		};
+	});
 	let referencePaths = $derived(
 		(currentMedia.files ?? []).map((f) => f.path).filter((p): p is string => !!p)
 	);
 
 	function goToPrevious() {
 		// Moving on would drop the edit form, and an arrow key there moves the caret.
-		if (editing) return;
+		if (editing || tagEditor) return;
 		if (currentIndex > 0) {
 			navigateTo(currentIndex - 1);
 		}
 	}
 
 	function goToNext() {
-		if (editing) return;
+		if (editing || tagEditor) return;
 		if (currentIndex < allMedia.length - 1) {
 			navigateTo(currentIndex + 1);
 		}
@@ -214,6 +308,7 @@
 			markError = null;
 			retryMark = null;
 			attachError = null;
+			profileError = null;
 			Object.assign(media, newMedia);
 		}
 	}
@@ -270,7 +365,7 @@
 		</Button>
 
 		<!-- Navigation buttons -->
-		{#if !editing && allMedia.length > 1 && currentIndex > 0}
+		{#if !editing && !tagEditor && allMedia.length > 1 && currentIndex > 0}
 			<Button variant="ghost" size="icon" class="nav-prev absolute top-1/2 left-4 z-10 -translate-y-1/2 rounded-full text-white hover:bg-white/20 h-12 w-12" onclick={goToPrevious} aria-label="Previous media">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-6">
 					<polyline points="15 18 9 12 15 6" />
@@ -278,7 +373,7 @@
 			</Button>
 		{/if}
 
-		{#if !editing && allMedia.length > 1 && currentIndex < allMedia.length - 1}
+		{#if !editing && !tagEditor && allMedia.length > 1 && currentIndex < allMedia.length - 1}
 			<Button variant="ghost" size="icon" class="nav-next absolute top-1/2 right-4 z-10 -translate-y-1/2 rounded-full text-white hover:bg-white/20 h-12 w-12" onclick={goToNext} aria-label="Next media">
 				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="size-6">
 					<polyline points="9 18 15 12 9 6" />
@@ -325,10 +420,16 @@
 					</div>
 				{:else if isImage}
 					<img
+						bind:this={imageEl}
 						src={api.getMediaContentUrl(currentMedia.id)}
 						alt={mediaLabel(currentMedia)}
 						class="media-image"
 					/>
+					{#if tagEditor && imageEl}
+						<PhotoTagOverlay img={imageEl} editor={tagEditor} />
+					{:else if showTags && imageEl && shownTags.length > 0}
+						<PhotoTagLabels img={imageEl} tags={shownTags} onNavigate={onClose} />
+					{/if}
 				{:else if isPdf}
 					<div class="document-preview">
 						<svg class="document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
@@ -427,7 +528,7 @@
 					<div class="privacy-action">
 						<!-- One row, so the panel's 200px on a phone still shows Mark private (#1550). -->
 						<div class="detail-buttons">
-							{#if !editing}
+							{#if !editing && !tagEditor}
 								<Button
 									bind:ref={editButton}
 									variant="outline"
@@ -444,7 +545,38 @@
 								onclick={() => setPrivate(!currentMedia.private)}
 								>{currentMedia.private ? 'Unmark private' : 'Mark private'}</Button
 							>
+							<!-- After Mark private, which a phone keeps in view (#1550). Done waits for the box being edited to be saved or cancelled. -->
+							{#if canTag && !editing && !tagEditor?.draft}
+								<Button
+									variant="outline"
+									size="sm"
+									class="border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
+									onclick={() => (tagEditor ? (tagEditor = null) : startTagging())}
+									>{tagEditor ? 'Done tagging' : 'Tag people'}</Button
+								>
+							{/if}
+							{#if canChooseProfile && !editing && !tagEditor}
+								<Button
+									variant="outline"
+									size="sm"
+									class="border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
+									aria-disabled={choosingProfile}
+									onclick={() => setProfilePhoto(!currentMedia.profile_photo)}
+									>{currentMedia.profile_photo ? 'Clear profile photo' : 'Make profile photo'}</Button
+								>
+							{/if}
+							{#if canEditPhoto && !editing && !tagEditor}
+								<Button
+									variant="outline"
+									size="sm"
+									class="border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
+									onclick={() => onEditPhoto?.(currentMedia)}>Edit photo</Button
+								>
+							{/if}
 						</div>
+						{#if profileError}
+							<p class="mark-error" role="alert">{profileError}</p>
+						{/if}
 						{#if markError}
 							<p class="mark-error" role="alert">{markError}</p>
 						{/if}
@@ -459,6 +591,19 @@
 							>
 						{/if}
 					</div>
+					{#if tagEditor}
+						<PhotoTagPanel editor={tagEditor} />
+					{/if}
+				{/if}
+
+				{#if !tagEditor && shownTags.length > 0}
+					<Button
+						variant="outline"
+						size="sm"
+						class="mb-4 border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
+						aria-pressed={showTags}
+						onclick={() => (showTags = !showTags)}>{showTags ? 'Hide names' : 'Show names'}</Button
+					>
 				{/if}
 
 				{#if currentMedia.description && !editing}
@@ -518,6 +663,8 @@
 	}
 
 	.media-container {
+		/* The tag layer is placed over the photo inside it. */
+		position: relative;
 		flex: 1;
 		display: flex;
 		align-items: center;

@@ -409,6 +409,9 @@ func (h *Handler) checkEvidence(ctx context.Context, group streamGroup, plan evi
 	if err := h.checkGPSSubjectSurvives(ctx, group, plan, list); err != nil {
 		return err
 	}
+	if err := h.checkTagPhotoSurvives(ctx, group, plan, list); err != nil {
+		return err
+	}
 	return h.checkSubjectDeleteOrphansNoGPS(ctx, group, plan, list)
 }
 

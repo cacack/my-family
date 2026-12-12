@@ -438,6 +438,7 @@ const (
 	ChangeEntryEntityTypeLdsOrdinance     ChangeEntryEntityType = "lds_ordinance"
 	ChangeEntryEntityTypeLifeEvent        ChangeEntryEntityType = "life_event"
 	ChangeEntryEntityTypeMedia            ChangeEntryEntityType = "media"
+	ChangeEntryEntityTypeMediaTag         ChangeEntryEntityType = "media_tag"
 	ChangeEntryEntityTypeNote             ChangeEntryEntityType = "note"
 	ChangeEntryEntityTypePerson           ChangeEntryEntityType = "person"
 	ChangeEntryEntityTypePlace            ChangeEntryEntityType = "place"
@@ -472,6 +473,8 @@ func (e ChangeEntryEntityType) Valid() bool {
 	case ChangeEntryEntityTypeLifeEvent:
 		return true
 	case ChangeEntryEntityTypeMedia:
+		return true
+	case ChangeEntryEntityTypeMediaTag:
 		return true
 	case ChangeEntryEntityTypeNote:
 		return true
@@ -1150,6 +1153,7 @@ const (
 	MergeBlockerKindMissingMediaOwner           MergeBlockerKind = "missing_media_owner"
 	MergeBlockerKindMissingPerson               MergeBlockerKind = "missing_person"
 	MergeBlockerKindMissingSource               MergeBlockerKind = "missing_source"
+	MergeBlockerKindMissingTagPhoto             MergeBlockerKind = "missing_tag_photo"
 	MergeBlockerKindOwnerDeleteOrphansMedia     MergeBlockerKind = "owner_delete_orphans_media"
 	MergeBlockerKindPersonMergeConflictsMain    MergeBlockerKind = "person_merge_conflicts_main"
 	MergeBlockerKindSourceDeleteOrphansCitation MergeBlockerKind = "source_delete_orphans_citation"
@@ -1170,6 +1174,8 @@ func (e MergeBlockerKind) Valid() bool {
 	case MergeBlockerKindMissingPerson:
 		return true
 	case MergeBlockerKindMissingSource:
+		return true
+	case MergeBlockerKindMissingTagPhoto:
 		return true
 	case MergeBlockerKindOwnerDeleteOrphansMedia:
 		return true
@@ -1998,6 +2004,7 @@ const (
 	ListHistoryParamsEntityTypeLdsOrdinance     ListHistoryParamsEntityType = "lds_ordinance"
 	ListHistoryParamsEntityTypeLifeEvent        ListHistoryParamsEntityType = "life_event"
 	ListHistoryParamsEntityTypeMedia            ListHistoryParamsEntityType = "media"
+	ListHistoryParamsEntityTypeMediaTag         ListHistoryParamsEntityType = "media_tag"
 	ListHistoryParamsEntityTypeNote             ListHistoryParamsEntityType = "note"
 	ListHistoryParamsEntityTypePerson           ListHistoryParamsEntityType = "person"
 	ListHistoryParamsEntityTypePlace            ListHistoryParamsEntityType = "place"
@@ -2032,6 +2039,8 @@ func (e ListHistoryParamsEntityType) Valid() bool {
 	case ListHistoryParamsEntityTypeLifeEvent:
 		return true
 	case ListHistoryParamsEntityTypeMedia:
+		return true
+	case ListHistoryParamsEntityTypeMediaTag:
 		return true
 	case ListHistoryParamsEntityTypeNote:
 		return true
@@ -3660,6 +3669,8 @@ type ChangeEntry struct {
 	// id is the pair's id and its name the two persons'. `place` is a
 	// fact stated about a place (ADR-009): always `updated`, since a
 	// place exists once a record names it; its id is the place's id.
+	// `media_tag` is a box drawn on a photo, naming the person in it or
+	// no one (ADR-015).
 	EntityType ChangeEntryEntityType `json:"entity_type"`
 	Id         openapi_types.UUID    `json:"id"`
 
@@ -3712,6 +3723,8 @@ type ChangeEntryAction string
 // id is the pair's id and its name the two persons'. `place` is a
 // fact stated about a place (ADR-009): always `updated`, since a
 // place exists once a record names it; its id is the place's id.
+// `media_tag` is a box drawn on a photo, naming the person in it or
+// no one (ADR-015).
 type ChangeEntryEntityType string
 
 // ChangeEntryOrigin Set only on branch-scoped entity history and branch-scoped snapshot
@@ -4068,6 +4081,9 @@ type DescendancyNode struct {
 
 	// Private Whether the person's record is private (ADR-008), as on Person. Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
+
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
 
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
@@ -5408,8 +5424,14 @@ type Media struct {
 	MorePlaces *[]MediaPlace `json:"more_places,omitempty"`
 
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
-	Private *bool  `json:"private,omitempty"`
-	Title   string `json:"title"`
+	Private *bool `json:"private,omitempty"`
+
+	// ProfilePhoto Whether the item is its owner's profile photo, the image that shows them (a GEDCOM _PRIM Y on the person's link). A person has at most one. Omitted when it is not.
+	ProfilePhoto *bool `json:"profile_photo,omitempty"`
+
+	// Tag Set only in a person's media list (listPersonMedia), when that person is tagged in this photo: their box in it, the first when they have several (ADR-015).
+	Tag   *MediaTag `json:"tag,omitempty"`
+	Title string    `json:"title"`
 
 	// Translations Translated titles (GEDCOM 7.0 support)
 	Translations *[]string  `json:"translations,omitempty"`
@@ -5462,6 +5484,70 @@ type MediaPlace struct {
 	FactType *FactType `json:"fact_type,omitempty"`
 }
 
+// MediaTag A box on a photo, in pixels of the original image, optionally naming the person in it (ADR-015). No person_id is an unknown face.
+type MediaTag struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// Height Height of the box in pixels; omitted means to the image's bottom edge.
+	Height *int               `json:"height,omitempty"`
+	Id     openapi_types.UUID `json:"id"`
+
+	// Left Left edge of the box, in pixels.
+	Left    int                `json:"left"`
+	MediaId openapi_types.UUID `json:"media_id"`
+
+	// PersonId The tagged person; omitted for an unknown face.
+	PersonId *openapi_types.UUID `json:"person_id,omitempty"`
+
+	// PersonName The tagged person's name; omitted when redacted.
+	PersonName *string `json:"person_name,omitempty"`
+
+	// Redacted Set when the tagged person is one the caller may not see in full (ADR-008 §3): person_id is kept and no name is given. Omitted otherwise.
+	Redacted *bool `json:"redacted,omitempty"`
+
+	// Top Top edge of the box, in pixels.
+	Top       int       `json:"top"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Version   int64     `json:"version"`
+
+	// Width Width of the box in pixels; omitted means to the image's right edge.
+	Width *int `json:"width,omitempty"`
+}
+
+// MediaTagCreate defines model for MediaTagCreate.
+type MediaTagCreate struct {
+	// Height Omit to run the box to the image's bottom edge.
+	Height *int `json:"height,omitempty"`
+	Left   int  `json:"left"`
+
+	// PersonId The person in the box; omit for an unknown face.
+	PersonId *openapi_types.UUID `json:"person_id,omitempty"`
+	Top      int                 `json:"top"`
+
+	// Width Omit to run the box to the image's right edge.
+	Width *int `json:"width,omitempty"`
+}
+
+// MediaTagList defines model for MediaTagList.
+type MediaTagList struct {
+	Items []MediaTag `json:"items"`
+
+	// Total Number of tags listed
+	Total int `json:"total"`
+}
+
+// MediaTagUpdate Partial update. A field left out stays unchanged; person_id, width or height sent as null is cleared (an unknown face, or a box to the image's edge).
+type MediaTagUpdate struct {
+	Height   nullable.Nullable[int]                `json:"height,omitempty"`
+	Left     *int                                  `json:"left,omitempty"`
+	PersonId nullable.Nullable[openapi_types.UUID] `json:"person_id,omitempty"`
+	Top      *int                                  `json:"top,omitempty"`
+
+	// Version Current version for optimistic locking
+	Version int64                  `json:"version"`
+	Width   nullable.Nullable[int] `json:"width,omitempty"`
+}
+
 // MediaTranslation Alternate version of a file (GEDCOM 7.0 FILE-TRAN structure)
 type MediaTranslation struct {
 	// Format MIME type of the translation file
@@ -5486,8 +5572,11 @@ type MediaUpdate struct {
 	MediaType *MediaType `json:"media_type,omitempty"`
 
 	// Private Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged. The items imported from one GEDCOM media record (OBJE) linked from several owners, one per owner, take the mark together; items imported by an earlier version are not grouped. If the update fails part way, some items of the group may be marked already; send the same mark again to mark the rest.
-	Private *bool   `json:"private,omitempty"`
-	Title   *string `json:"title,omitempty"`
+	Private *bool `json:"private,omitempty"`
+
+	// ProfilePhoto Make the item its owner's profile photo, which clears the one they had, or not. Only a person's image can be one; marking another item is refused with 400. Omit it to leave the mark unchanged.
+	ProfilePhoto *bool   `json:"profile_photo,omitempty"`
+	Title        *string `json:"title,omitempty"`
 
 	// Version Current version for optimistic locking
 	Version int64 `json:"version"`
@@ -5507,6 +5596,9 @@ type MediaUpload struct {
 	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
 	Private *bool `json:"private,omitempty"`
 
+	// ProfilePhoto Make the new item its owner's profile photo, clearing the one they had, as `profile_photo` on an update does. Only a person's image can be one: true on a file that is not an image, or on a family's or source's upload, is refused. Omitted or false, the item is not.
+	ProfilePhoto *bool `json:"profile_photo,omitempty"`
+
 	// Title Display title for the media
 	Title string `json:"title"`
 }
@@ -5523,8 +5615,9 @@ type MergeBlocker struct {
 	// Example: family
 	EntityType string `json:"entity_type"`
 
-	// Kind - `missing_person` - a family partner or child link, or an
-	//   association, names a person the mainline will not have.
+	// Kind - `missing_person` - a family partner or child link, an
+	//   association, or a photo tag names a person the mainline will
+	//   not have.
 	// - `missing_source` - a citation cites a source the mainline will
 	//   not have.
 	// - `source_delete_orphans_citation` - a source delete would also
@@ -5547,6 +5640,9 @@ type MergeBlocker struct {
 	//   mark of a media item, but another copy of the same photo
 	//   (`referenced_id`, an item of its media group) would keep the
 	//   other mark on the mainline.
+	// - `missing_tag_photo` - a photo tag is on a photo the mainline
+	//   will not have, or the branch edits a tag the mainline removed
+	//   with its photo (`referenced_id` is then the tag).
 	Kind MergeBlockerKind `json:"kind"`
 
 	// Message The refusal in words (ids, not names).
@@ -5572,9 +5668,10 @@ type MergeBlocker struct {
 	SuggestedResolution MergeBlockerSuggestedResolution `json:"suggested_resolution"`
 }
 
-// MergeBlockerKind - `missing_person` - a family partner or child link, or an
+// MergeBlockerKind - `missing_person` - a family partner or child link, an
 //
-//		association, names a person the mainline will not have.
+//		association, or a photo tag names a person the mainline will
+//		not have.
 //	  - `missing_source` - a citation cites a source the mainline will
 //	    not have.
 //	  - `source_delete_orphans_citation` - a source delete would also
@@ -5597,6 +5694,9 @@ type MergeBlocker struct {
 //	    mark of a media item, but another copy of the same photo
 //	    (`referenced_id`, an item of its media group) would keep the
 //	    other mark on the mainline.
+//	  - `missing_tag_photo` - a photo tag is on a photo the mainline
+//	    will not have, or the branch edits a tag the mainline removed
+//	    with its photo (`referenced_id` is then the tag).
 type MergeBlockerKind string
 
 // MergeBlockerSuggestedResolution The one-step fix: `leave_out` resolves `stream_id` to `main`;
@@ -6129,6 +6229,9 @@ type PedigreeNode struct {
 	// Private Whether the person's record is private (ADR-008), as on Person. Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
+
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise.
 	Redacted *bool   `json:"redacted,omitempty"`
 	Surname  *string `json:"surname,omitempty"`
@@ -6244,6 +6347,9 @@ type Person struct {
 
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
+
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on a person read by ID; omitted on the person list.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
 
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
@@ -6429,6 +6535,9 @@ type PersonDetail struct {
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on a person read by ID; omitted on the person list.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
+
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
 
@@ -6574,6 +6683,9 @@ type PersonSummary struct {
 
 	// Private Whether the person's record is private (ADR-008), as on Person. Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
+
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on search results and on a family's partner and child summaries.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
 
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Set on a family's partner and child summaries; omitted otherwise.
 	Redacted *bool  `json:"redacted,omitempty"`
@@ -7321,6 +7433,9 @@ type SearchResult struct {
 
 	// Private Whether the person's record is private (ADR-008), as on Person. Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
+
+	// ProfilePhotoId The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on search results and on a family's partner and child summaries.
+	ProfilePhotoId *openapi_types.UUID `json:"profile_photo_id,omitempty"`
 
 	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Set on a family's partner and child summaries; omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
@@ -9011,6 +9126,61 @@ type AttachMediaContentParams struct {
 	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
 }
 
+// ListMediaTagsParams defines parameters for ListMediaTags.
+type ListMediaTagsParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
+// CreateMediaTagParams defines parameters for CreateMediaTag.
+type CreateMediaTagParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
+// DeleteMediaTagParams defines parameters for DeleteMediaTag.
+type DeleteMediaTagParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+
+	// Version Entity version for optimistic locking
+	Version VersionParam `form:"version" json:"version"`
+}
+
+// UpdateMediaTagParams defines parameters for UpdateMediaTag.
+type UpdateMediaTagParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
 // GetMediaThumbnailParams defines parameters for GetMediaThumbnail.
 type GetMediaThumbnailParams struct {
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
@@ -10241,6 +10411,12 @@ type UpdateMediaJSONRequestBody = MediaUpdate
 // AttachMediaContentMultipartRequestBody defines body for AttachMediaContent for multipart/form-data ContentType.
 type AttachMediaContentMultipartRequestBody AttachMediaContentMultipartBody
 
+// CreateMediaTagJSONRequestBody defines body for CreateMediaTag for application/json ContentType.
+type CreateMediaTagJSONRequestBody = MediaTagCreate
+
+// UpdateMediaTagJSONRequestBody defines body for UpdateMediaTag for application/json ContentType.
+type UpdateMediaTagJSONRequestBody = MediaTagUpdate
+
 // CreateNoteJSONRequestBody defines body for CreateNote for application/json ContentType.
 type CreateNoteJSONRequestBody = NoteCreate
 
@@ -10681,6 +10857,18 @@ type ServerInterface interface {
 	// AttachMediaContent Attach a file to a reference-only media item
 	// (PUT /media/{id}/content)
 	AttachMediaContent(ctx echo.Context, id openapi_types.UUID, params AttachMediaContentParams) error
+	// ListMediaTags List the people tagged in a photo
+	// (GET /media/{id}/tags)
+	ListMediaTags(ctx echo.Context, id openapi_types.UUID, params ListMediaTagsParams) error
+	// CreateMediaTag Tag a person in a photo
+	// (POST /media/{id}/tags)
+	CreateMediaTag(ctx echo.Context, id openapi_types.UUID, params CreateMediaTagParams) error
+	// DeleteMediaTag Remove a tag from a photo
+	// (DELETE /media/{id}/tags/{tagId})
+	DeleteMediaTag(ctx echo.Context, id openapi_types.UUID, tagId openapi_types.UUID, params DeleteMediaTagParams) error
+	// UpdateMediaTag Move a tag or change its person
+	// (PUT /media/{id}/tags/{tagId})
+	UpdateMediaTag(ctx echo.Context, id openapi_types.UUID, tagId openapi_types.UUID, params UpdateMediaTagParams) error
 	// GetMediaThumbnail Get media thumbnail
 	// (GET /media/{id}/thumbnail)
 	GetMediaThumbnail(ctx echo.Context, id openapi_types.UUID, params GetMediaThumbnailParams) error
@@ -10768,7 +10956,7 @@ type ServerInterface interface {
 	// CreatePersonLifeEvent Add a life event to a person
 	// (POST /persons/{id}/life-events)
 	CreatePersonLifeEvent(ctx echo.Context, id PersonId, params CreatePersonLifeEventParams) error
-	// ListPersonMedia List media attached to a person
+	// ListPersonMedia List media attached to a person or showing them
 	// (GET /persons/{id}/media)
 	ListPersonMedia(ctx echo.Context, id PersonId, params ListPersonMediaParams) error
 	// UploadPersonMedia Upload media to a person
@@ -13459,6 +13647,129 @@ func (w *ServerInterfaceWrapper) AttachMediaContent(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.AttachMediaContent(ctx, id, params)
+	return err
+}
+
+// ListMediaTags converts echo context to params.
+func (w *ServerInterfaceWrapper) ListMediaTags(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMediaTagsParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListMediaTags(ctx, id, params)
+	return err
+}
+
+// CreateMediaTag converts echo context to params.
+func (w *ServerInterfaceWrapper) CreateMediaTag(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateMediaTagParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.CreateMediaTag(ctx, id, params)
+	return err
+}
+
+// DeleteMediaTag converts echo context to params.
+func (w *ServerInterfaceWrapper) DeleteMediaTag(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// ------------- Path parameter "tagId" -------------
+	var tagId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tagId", ctx.Param("tagId"), &tagId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter tagId: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteMediaTagParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// ------------- Required query parameter "version" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "version", ctx.QueryParams(), &params.Version, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter version: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.DeleteMediaTag(ctx, id, tagId, params)
+	return err
+}
+
+// UpdateMediaTag converts echo context to params.
+func (w *ServerInterfaceWrapper) UpdateMediaTag(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// ------------- Path parameter "tagId" -------------
+	var tagId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tagId", ctx.Param("tagId"), &tagId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter tagId: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateMediaTagParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.UpdateMediaTag(ctx, id, tagId, params)
 	return err
 }
 
@@ -16182,6 +16493,10 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.PUT(options.BaseURL+"/media/:id", wrapper.UpdateMedia, options.OperationMiddlewares["updateMedia"]...)
 	router.GET(options.BaseURL+"/media/:id/content", wrapper.DownloadMedia, options.OperationMiddlewares["downloadMedia"]...)
 	router.PUT(options.BaseURL+"/media/:id/content", wrapper.AttachMediaContent, options.OperationMiddlewares["attachMediaContent"]...)
+	router.GET(options.BaseURL+"/media/:id/tags", wrapper.ListMediaTags, options.OperationMiddlewares["listMediaTags"]...)
+	router.POST(options.BaseURL+"/media/:id/tags", wrapper.CreateMediaTag, options.OperationMiddlewares["createMediaTag"]...)
+	router.DELETE(options.BaseURL+"/media/:id/tags/:tagId", wrapper.DeleteMediaTag, options.OperationMiddlewares["deleteMediaTag"]...)
+	router.PUT(options.BaseURL+"/media/:id/tags/:tagId", wrapper.UpdateMediaTag, options.OperationMiddlewares["updateMediaTag"]...)
 	router.GET(options.BaseURL+"/media/:id/thumbnail", wrapper.GetMediaThumbnail, options.OperationMiddlewares["getMediaThumbnail"]...)
 	router.GET(options.BaseURL+"/sources", wrapper.ListSources, options.OperationMiddlewares["listSources"]...)
 	router.POST(options.BaseURL+"/sources", wrapper.CreateSource, options.OperationMiddlewares["createSource"]...)
@@ -24560,6 +24875,334 @@ func (response AttachMediaContent503JSONResponse) VisitAttachMediaContentRespons
 	return err
 }
 
+type ListMediaTagsRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params ListMediaTagsParams
+}
+
+type ListMediaTagsResponseObject interface {
+	VisitListMediaTagsResponse(w http.ResponseWriter) error
+}
+
+type ListMediaTags200JSONResponse MediaTagList
+
+func (response ListMediaTags200JSONResponse) VisitListMediaTagsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMediaTags401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListMediaTags401JSONResponse) VisitListMediaTagsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMediaTags404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListMediaTags404JSONResponse) VisitListMediaTagsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMediaTags503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response ListMediaTags503JSONResponse) VisitListMediaTagsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaTagRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params CreateMediaTagParams
+	Body   *CreateMediaTagJSONRequestBody
+}
+
+type CreateMediaTagResponseObject interface {
+	VisitCreateMediaTagResponse(w http.ResponseWriter) error
+}
+
+type CreateMediaTag201JSONResponse MediaTag
+
+func (response CreateMediaTag201JSONResponse) VisitCreateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaTag400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CreateMediaTag400JSONResponse) VisitCreateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaTag401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CreateMediaTag401JSONResponse) VisitCreateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaTag404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CreateMediaTag404JSONResponse) VisitCreateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMediaTag503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response CreateMediaTag503JSONResponse) VisitCreateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteMediaTagRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	TagId  openapi_types.UUID `json:"tagId"`
+	Params DeleteMediaTagParams
+}
+
+type DeleteMediaTagResponseObject interface {
+	VisitDeleteMediaTagResponse(w http.ResponseWriter) error
+}
+
+type DeleteMediaTag204Response struct {
+}
+
+func (response DeleteMediaTag204Response) VisitDeleteMediaTagResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteMediaTag400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DeleteMediaTag400JSONResponse) VisitDeleteMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteMediaTag401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response DeleteMediaTag401JSONResponse) VisitDeleteMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteMediaTag404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DeleteMediaTag404JSONResponse) VisitDeleteMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteMediaTag409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DeleteMediaTag409JSONResponse) VisitDeleteMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteMediaTag503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response DeleteMediaTag503JSONResponse) VisitDeleteMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateMediaTagRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	TagId  openapi_types.UUID `json:"tagId"`
+	Params UpdateMediaTagParams
+	Body   *UpdateMediaTagJSONRequestBody
+}
+
+type UpdateMediaTagResponseObject interface {
+	VisitUpdateMediaTagResponse(w http.ResponseWriter) error
+}
+
+type UpdateMediaTag200JSONResponse MediaTag
+
+func (response UpdateMediaTag200JSONResponse) VisitUpdateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateMediaTag400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response UpdateMediaTag400JSONResponse) VisitUpdateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateMediaTag401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response UpdateMediaTag401JSONResponse) VisitUpdateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateMediaTag404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response UpdateMediaTag404JSONResponse) VisitUpdateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateMediaTag409JSONResponse struct{ ConflictJSONResponse }
+
+func (response UpdateMediaTag409JSONResponse) VisitUpdateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateMediaTag503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response UpdateMediaTag503JSONResponse) VisitUpdateMediaTagResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMediaThumbnailRequestObject struct {
 	Id     openapi_types.UUID `json:"id"`
 	Params GetMediaThumbnailParams
@@ -32349,6 +32992,18 @@ type StrictServerInterface interface {
 	// AttachMediaContent Attach a file to a reference-only media item
 	// (PUT /media/{id}/content)
 	AttachMediaContent(ctx context.Context, request AttachMediaContentRequestObject) (AttachMediaContentResponseObject, error)
+	// ListMediaTags List the people tagged in a photo
+	// (GET /media/{id}/tags)
+	ListMediaTags(ctx context.Context, request ListMediaTagsRequestObject) (ListMediaTagsResponseObject, error)
+	// CreateMediaTag Tag a person in a photo
+	// (POST /media/{id}/tags)
+	CreateMediaTag(ctx context.Context, request CreateMediaTagRequestObject) (CreateMediaTagResponseObject, error)
+	// DeleteMediaTag Remove a tag from a photo
+	// (DELETE /media/{id}/tags/{tagId})
+	DeleteMediaTag(ctx context.Context, request DeleteMediaTagRequestObject) (DeleteMediaTagResponseObject, error)
+	// UpdateMediaTag Move a tag or change its person
+	// (PUT /media/{id}/tags/{tagId})
+	UpdateMediaTag(ctx context.Context, request UpdateMediaTagRequestObject) (UpdateMediaTagResponseObject, error)
 	// GetMediaThumbnail Get media thumbnail
 	// (GET /media/{id}/thumbnail)
 	GetMediaThumbnail(ctx context.Context, request GetMediaThumbnailRequestObject) (GetMediaThumbnailResponseObject, error)
@@ -32436,7 +33091,7 @@ type StrictServerInterface interface {
 	// CreatePersonLifeEvent Add a life event to a person
 	// (POST /persons/{id}/life-events)
 	CreatePersonLifeEvent(ctx context.Context, request CreatePersonLifeEventRequestObject) (CreatePersonLifeEventResponseObject, error)
-	// ListPersonMedia List media attached to a person
+	// ListPersonMedia List media attached to a person or showing them
 	// (GET /persons/{id}/media)
 	ListPersonMedia(ctx context.Context, request ListPersonMediaRequestObject) (ListPersonMediaResponseObject, error)
 	// UploadPersonMedia Upload media to a person
@@ -36210,6 +36865,158 @@ func (sh *strictHandler) AttachMediaContent(ctx echo.Context, id openapi_types.U
 		return err
 	} else if validResponse, ok := response.(AttachMediaContentResponseObject); ok {
 		return validResponse.VisitAttachMediaContentResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListMediaTags operation middleware
+func (sh *strictHandler) ListMediaTags(ctx echo.Context, id openapi_types.UUID, params ListMediaTagsParams) error {
+	var request ListMediaTagsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMediaTags(ctx.Request().Context(), request.(ListMediaTagsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMediaTags")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListMediaTagsResponseObject); ok {
+		return validResponse.VisitListMediaTagsResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// CreateMediaTag operation middleware
+func (sh *strictHandler) CreateMediaTag(ctx echo.Context, id openapi_types.UUID, params CreateMediaTagParams) error {
+	var request CreateMediaTagRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body CreateMediaTagJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateMediaTag(ctx.Request().Context(), request.(CreateMediaTagRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateMediaTag")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(CreateMediaTagResponseObject); ok {
+		return validResponse.VisitCreateMediaTagResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// DeleteMediaTag operation middleware
+func (sh *strictHandler) DeleteMediaTag(ctx echo.Context, id openapi_types.UUID, tagId openapi_types.UUID, params DeleteMediaTagParams) error {
+	var request DeleteMediaTagRequestObject
+
+	request.Id = id
+	request.TagId = tagId
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteMediaTag(ctx.Request().Context(), request.(DeleteMediaTagRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteMediaTag")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(DeleteMediaTagResponseObject); ok {
+		return validResponse.VisitDeleteMediaTagResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// UpdateMediaTag operation middleware
+func (sh *strictHandler) UpdateMediaTag(ctx echo.Context, id openapi_types.UUID, tagId openapi_types.UUID, params UpdateMediaTagParams) error {
+	var request UpdateMediaTagRequestObject
+
+	request.Id = id
+	request.TagId = tagId
+	request.Params = params
+
+	var body UpdateMediaTagJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateMediaTag(ctx.Request().Context(), request.(UpdateMediaTagRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateMediaTag")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(UpdateMediaTagResponseObject); ok {
+		return validResponse.VisitUpdateMediaTagResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

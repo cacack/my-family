@@ -21,6 +21,7 @@
 	import AssociationSection from '#lib/components/AssociationSection.svelte';
 	import PartnerPickers, { partnerChanges } from '#lib/components/PartnerPickers.svelte';
 	import PersonCard from '#lib/components/PersonCard.svelte';
+	import ProfilePhoto from '#lib/components/ProfilePhoto.svelte';
 	import PrivacyBadges from '#lib/components/PrivacyBadges.svelte';
 	import PrivacyFields from '#lib/components/PrivacyFields.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -669,6 +670,7 @@
 						<ul class="children-list">
 							{#each family.children as child (child.person_id)}
 								<li>
+									<ProfilePhoto mediaId={child.person?.profile_photo_id} gender={child.person?.gender} size="sm" />
 									<a href="/persons/{child.person?.id || child.person_id}">
 										{childName(child)}
 									</a>
@@ -869,7 +871,8 @@
 	}
 
 	.remove-child {
-		float: right;
+		/* At the row's end: the row is a flex line. */
+		margin-left: auto;
 		padding: 0.125rem 0.5rem;
 		border: 1px solid transparent;
 		border-radius: 6px;
@@ -896,6 +899,10 @@
 	}
 
 	.children-list li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem;
 		padding: 0.5rem 0;
 		border-bottom: 1px solid #f1f5f9;
 	}

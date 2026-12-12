@@ -179,6 +179,13 @@ func (s *PrivacyStore) recordShown(ctx context.Context, v repository.Privacy, br
 		}
 		shown, err := s.familyShown(ctx, v, branchID, id)
 		return true, shown, err
+	case entityTypeMediaTag:
+		tag, err := s.inner.GetMediaTag(ctx, branchID, id)
+		if err != nil || tag == nil {
+			return false, false, err
+		}
+		shown, err := s.mediaTagShown(ctx, v, branchID, tag)
+		return true, shown, err
 	}
 	get, ok := recordGetters[entityType]
 	if !ok {
@@ -189,6 +196,21 @@ func (s *PrivacyStore) recordShown(ctx context.Context, v repository.Privacy, br
 	}
 	shown, err = get(ctx, s, branchID, id)
 	return true, shown, err
+}
+
+// mediaTagShown reports whether v may see a photo tag's history: its photo
+// is shown and its person, if any, is shown in full. The decorator's tag
+// read keeps a placeholder's ID and clears a hidden person's, which would
+// show a hidden person's tag as an unknown face, so the person is checked
+// here instead.
+func (s *PrivacyStore) mediaTagShown(ctx context.Context, v repository.Privacy, branchID domain.BranchID, tag *repository.MediaTagReadModel) (bool, error) {
+	if m, err := s.GetMedia(ctx, branchID, tag.MediaID); err != nil || m == nil {
+		return false, err
+	}
+	if tag.PersonID == nil {
+		return true, nil
+	}
+	return s.ownerShown(ctx, v, branchID, "person", *tag.PersonID)
 }
 
 // recordGetters report whether a store returns the record of each history
@@ -279,6 +301,37 @@ func aliasTargetShown(ctx context.Context, check *shownCheck, entry ChangeEntry)
 	return true, nil
 }
 
+// mediaTagPersonField is the change of a photo tag that names its person.
+const mediaTagPersonField = "person_id"
+
+// tagPeopleShown reports whether every person a photo tag entry's person
+// change names, before and after, is shown: an entry shown through the
+// tag's current person must not name a protected earlier one. An entry of
+// another type, or with no person change, is shown.
+func tagPeopleShown(ctx context.Context, check *shownCheck, entry ChangeEntry) (bool, error) {
+	if entry.EntityType != entityTypeMediaTag {
+		return true, nil
+	}
+	change, ok := entry.Changes[mediaTagPersonField]
+	if !ok {
+		return true, nil
+	}
+	for _, value := range []any{change.OldValue, change.NewValue} {
+		text, ok := value.(string)
+		if !ok {
+			continue
+		}
+		id, err := uuid.Parse(text)
+		if err != nil {
+			return false, nil
+		}
+		if shown, err := check.shown(ctx, entityTypePerson, id); err != nil || !shown {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 func returned[T any](row *T, err error) (bool, error) {
 	return row != nil, err
 }
@@ -329,6 +382,9 @@ func (r changeRedactor) entries(ctx context.Context, scopes []domain.BranchID, e
 			}
 			if err == nil && shown {
 				shown, err = aliasTargetShown(ctx, check, entry)
+			}
+			if err == nil && shown {
+				shown, err = tagPeopleShown(ctx, check, entry)
 			}
 			if err != nil {
 				return nil, err

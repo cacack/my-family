@@ -172,6 +172,7 @@ var anonymousCheapRoutes = []string{
 	"GET /api/v1/families/:id/media",
 	"GET /api/v1/lds-ordinances/:id",
 	"GET /api/v1/media/:id",
+	"GET /api/v1/media/:id/tags",
 	"GET /api/v1/notes/:id",
 	"GET /api/v1/openapi.yaml",
 	"GET /api/v1/persons/:id",
