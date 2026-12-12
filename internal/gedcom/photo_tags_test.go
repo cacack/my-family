@@ -274,3 +274,59 @@ func TestImport_PhotoLinksAsTags(t *testing.T) {
 		})
 	}
 }
+
+// An owner tagged in their own photo first placed under an event is linked
+// there, after the place's link, so re-import does not read the tag box as
+// the photo's crop; when that event is not written, both links go to the
+// record, the place's first, and the tag is kept (#2030).
+func TestExport_OwnerTagUnderFirstPlace(t *testing.T) {
+	gone := uuid.New()
+	for name, tc := range map[string]struct {
+		place func(person uuid.UUID) (domain.FactType, *uuid.UUID)
+		want  string
+	}{
+		"birth": {
+			place: func(person uuid.UUID) (domain.FactType, *uuid.UUID) { return domain.FactPersonBirth, &person },
+			want:  "1 BIRT\n2 OBJE @O1@\n2 OBJE @O1@\n3 CROP\n4 TOP 20\n4 LEFT 10\n4 HEIGHT 70\n4 WIDTH 50\n",
+		},
+		"deleted event": {
+			place: func(uuid.UUID) (domain.FactType, *uuid.UUID) { return domain.FactPersonBurial, &gone },
+			want:  "1 OBJE @O1@\n1 OBJE @O1@\n2 CROP\n3 TOP 20\n3 LEFT 10\n3 HEIGHT 70\n3 WIDTH 50\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			rs := memory.NewReadModelStore()
+			now := time.Now()
+			ann := &repository.PersonReadModel{ID: uuid.New(), GedcomXref: "@I1@", GivenName: "Ann", Surname: "Lee", Version: 1, UpdatedAt: now}
+			if err := rs.SavePerson(ctx, domain.MainBranchID, ann); err != nil {
+				t.Fatalf("SavePerson: %v", err)
+			}
+			factType, factID := tc.place(ann.ID)
+			photo := &repository.MediaReadModel{
+				ID: uuid.New(), EntityType: "person", EntityID: ann.ID, Title: "Portrait", MediaType: domain.MediaPhoto,
+				FactType: factType, FactID: factID,
+				Files:   []domain.MediaFile{{Path: "photos/portrait.jpg", Format: "image/jpeg"}},
+				Version: 1, CreatedAt: now, UpdatedAt: now,
+			}
+			if err := rs.SaveMedia(ctx, domain.MainBranchID, photo); err != nil {
+				t.Fatalf("SaveMedia: %v", err)
+			}
+			if err := rs.SaveMediaTag(ctx, domain.MainBranchID, &repository.MediaTagReadModel{
+				ID: uuid.New(), MediaID: photo.ID, PersonID: &ann.ID, Left: 10, Top: 20, Width: new(50), Height: new(70),
+				Version: 1, CreatedAt: now, UpdatedAt: now,
+			}); err != nil {
+				t.Fatalf("SaveMediaTag: %v", err)
+			}
+
+			var buf bytes.Buffer
+			if _, err := gedcom.NewExporter(rs).Export(ctx, &buf); err != nil {
+				t.Fatalf("export: %v", err)
+			}
+			indi := strings.Join(recordOf(buf.String(), "0 @I1@ INDI"), "\n") + "\n"
+			if !strings.Contains(indi, tc.want) || strings.Count(indi, "OBJE @O1@") != 2 {
+				t.Errorf("Ann's record =\n%s\nwant exactly the links\n%s", indi, tc.want)
+			}
+		})
+	}
+}
