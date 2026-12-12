@@ -4764,6 +4764,8 @@ export interface components {
             file: string;
             /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
             private?: boolean;
+            /** @description Make the new item its owner's profile photo, clearing the one they had, as `profile_photo` on an update does. Only a person's image can be one: true on a file that is not an image, or on a family's or source's upload, is refused. Omitted or false, the item is not. */
+            profile_photo?: boolean;
         };
         /**
          * @description Category of media
