@@ -131,8 +131,23 @@ func fitImage(img image.Image, maxWidth, maxHeight int) *image.RGBA {
 	return dst
 }
 
-// decodeImage decodes image data to an image.Image.
+// MaxDecodePixels caps the width × height of an image decoded for a
+// thumbnail. Decoders allocate the whole raster from the header before reading
+// pixels, so a small, highly compressed file could otherwise demand gigabytes.
+// 50 megapixels covers phone photos and most archival scans; a larger image
+// is still stored and downloadable, just without a thumbnail.
+const MaxDecodePixels = 50_000_000
+
+// decodeImage decodes image data to an image.Image, refusing images whose
+// header declares more than MaxDecodePixels before any raster is allocated.
 func decodeImage(data []byte) (image.Image, string, error) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return nil, "", fmt.Errorf("decode image config: %w", err)
+	}
+	if int64(cfg.Width)*int64(cfg.Height) > MaxDecodePixels {
+		return nil, "", fmt.Errorf("image is %dx%d, over the %d-pixel decode limit", cfg.Width, cfg.Height, MaxDecodePixels)
+	}
 	r := bytes.NewReader(data)
 	img, format, err := image.Decode(r)
 	if err != nil {

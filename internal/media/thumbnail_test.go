@@ -2,6 +2,8 @@ package media
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -47,6 +49,35 @@ func encodeTestImageTIFF(img image.Image) []byte {
 
 // TestGenerateThumbnail_TIFF makes a JPEG thumbnail of a TIFF scan, which a
 // browser cannot show itself (#2038).
+// pngHeader returns a PNG signature and IHDR chunk declaring width × height
+// 8-bit grayscale pixels, with no image data: enough for DecodeConfig, and
+// a full decode would have to allocate the whole raster first.
+func pngHeader(width, height uint32) []byte {
+	ihdr := make([]byte, 0, 17)
+	ihdr = append(ihdr, "IHDR"...)
+	ihdr = binary.BigEndian.AppendUint32(ihdr, width)
+	ihdr = binary.BigEndian.AppendUint32(ihdr, height)
+	ihdr = append(ihdr, 8, 0, 0, 0, 0) // bit depth 8, grayscale, defaults
+	out := []byte("\x89PNG\r\n\x1a\n")
+	out = binary.BigEndian.AppendUint32(out, 13)
+	out = append(out, ihdr...)
+	return binary.BigEndian.AppendUint32(out, crc32.ChecksumIEEE(ihdr))
+}
+
+func TestGenerateThumbnail_OverDecodeLimit(t *testing.T) {
+	data := pngHeader(30000, 30000) // 900 megapixels, a few dozen bytes
+	if w, h, ok := ImageSize(data); !ok || w != 30000 || h != 30000 {
+		t.Fatalf("ImageSize() = %d, %d, %v; want the header's 30000x30000", w, h, ok)
+	}
+	thumb, err := GenerateThumbnail(data, DefaultThumbnailOptions())
+	if err != nil || thumb != nil {
+		t.Errorf("GenerateThumbnail() = %d bytes, %v; want no thumbnail and no error", len(thumb), err)
+	}
+	if _, _, err := decodeImage(data); err == nil || !strings.Contains(err.Error(), "decode limit") {
+		t.Errorf("decodeImage() error = %v, want the decode limit refusal", err)
+	}
+}
+
 func TestGenerateThumbnail_TIFF(t *testing.T) {
 	thumb, err := GenerateThumbnail(encodeTestImageTIFF(createTestImage(1200, 600)), DefaultThumbnailOptions())
 	if err != nil {
