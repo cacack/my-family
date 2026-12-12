@@ -329,7 +329,8 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 	// as a media item has one owner; one linked from none is not imported.
 	// An inline OBJE link is one item of the record that contains it.
 	// The items of one record share a group, which keeps their private mark
-	// in step (#1478).
+	// in step (#1478). The people tagged in a photo are tagged on its first
+	// item (ADR-015 §3).
 	for _, m := range media {
 		if len(m.Owners) == 0 {
 			result.Warnings = append(result.Warnings,
@@ -341,6 +342,7 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 			g := uuid.New()
 			group = &g
 		}
+		var first *uuid.UUID // the first item made
 		for i, owner := range m.Owners {
 			if notImported[owner.EntityID] {
 				result.Warnings = append(result.Warnings,
@@ -363,6 +365,24 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 						m.GedcomXref, domain.MaxMediaTitleLength))
 			}
 			result.MediaImported++
+			if first == nil {
+				first = &id
+			}
+		}
+		for _, tag := range m.Tags {
+			switch {
+			case first == nil:
+				result.Warnings = append(result.Warnings,
+					fmt.Sprintf("Media %s (%s): tag of person %s not imported, as the media was not", m.GedcomXref, m.Title, tag.PersonID))
+			case notImported[tag.PersonID]:
+				result.Warnings = append(result.Warnings,
+					fmt.Sprintf("Media %s (%s): tag of person %s not imported, as the person failed to import", m.GedcomXref, m.Title, tag.PersonID))
+			default:
+				if err := h.importMediaTag(ctx, *first, tag); err != nil {
+					result.Warnings = append(result.Warnings,
+						fmt.Sprintf("Failed to import a tag of person %s on media %s (%s): %v", tag.PersonID, m.GedcomXref, m.Title, err))
+				}
+			}
 		}
 	}
 
@@ -945,6 +965,20 @@ func (h *Handler) importLDSOrdinance(ctx context.Context, o gedcom.LDSOrdinanceD
 	}
 
 	// Project to read model
+	return h.project(ctx, event, 1, domain.MainBranchID)
+}
+
+// importMediaTag tags the person of tag in the photo mediaID, with the box of
+// the link's CROP (ADR-015 §3).
+func (h *Handler) importMediaTag(ctx context.Context, mediaID uuid.UUID, tag gedcom.MediaTagData) error {
+	t := domain.NewMediaTag(mediaID, &tag.PersonID, tag.Left, tag.Top, tag.Width, tag.Height)
+	if err := t.Validate(); err != nil {
+		return err
+	}
+	event := domain.NewMediaTagCreated(t)
+	if err := h.eventStore.Append(ctx, t.ID, mediaTagStream, []domain.Event{event}, -1, repository.MainScope); err != nil {
+		return fmt.Errorf("appending media tag created event: %w", err)
+	}
 	return h.project(ctx, event, 1, domain.MainBranchID)
 }
 
