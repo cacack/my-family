@@ -176,8 +176,11 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 
 // UpdateMediaInput contains the data for updating media metadata.
 type UpdateMediaInput struct {
-	ID          uuid.UUID
-	Title       *string // "" clears it: an imported item may be untitled (#1975)
+	ID uuid.UUID
+	// Title "" clears it. Any item may be untitled, uploaded or imported
+	// (#1975, #2001): the API may clear an uploaded item's title too, and
+	// the command layer adds no check beyond Media.Validate.
+	Title       *string
 	Description Patch[string]
 	MediaType   *string // required: cannot be cleared
 	CropLeft    Patch[int]
