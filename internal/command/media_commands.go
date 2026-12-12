@@ -152,7 +152,9 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 	if current == nil {
 		return nil, ErrMediaNotFound
 	}
-	if current.FileSize > 0 {
+	// HasContent reports stored bytes, as the API's has_content does (#1732),
+	// so an item the API shows as reference-only can always take a file.
+	if current.HasContent {
 		return nil, ErrMediaHasContent
 	}
 
