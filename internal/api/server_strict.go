@@ -2474,7 +2474,10 @@ func (ss *StrictServer) AttachMediaContent(ctx context.Context, request AttachMe
 			Message: "No file uploaded",
 		}}, nil
 	}
-	form, badRequest, err := readMediaParts(request.Body)
+	form, badRequest, err := readMediaParts(request.Body, ss.server.config.MediaMaxFileSize())
+	if body, ok := fileTooLargeBody(err); ok {
+		return AttachMediaContent413JSONResponse(body), nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -3231,6 +3234,9 @@ func (ss *StrictServer) UploadPersonMedia(ctx context.Context, request UploadPer
 	}
 
 	media, badRequest, err := ss.uploadOwnerMedia(ctx, branch, "person", request.Id, request.Body)
+	if body, ok := fileTooLargeBody(err); ok {
+		return UploadPersonMedia413JSONResponse(body), nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -3262,6 +3268,9 @@ func (ss *StrictServer) UploadFamilyMedia(ctx context.Context, request UploadFam
 	}
 
 	media, badRequest, err := ss.uploadOwnerMedia(ctx, branch, "family", request.Id, request.Body)
+	if body, ok := fileTooLargeBody(err); ok {
+		return UploadFamilyMedia413JSONResponse(body), nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -3293,6 +3302,9 @@ func (ss *StrictServer) UploadSourceMedia(ctx context.Context, request UploadSou
 	}
 
 	media, badRequest, err := ss.uploadOwnerMedia(ctx, branch, "source", request.Id, request.Body)
+	if body, ok := fileTooLargeBody(err); ok {
+		return UploadSourceMedia413JSONResponse(body), nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -3307,13 +3319,14 @@ func (ss *StrictServer) UploadSourceMedia(ctx context.Context, request UploadSou
 
 // uploadOwnerMedia creates a media item for the owner ownerType/id from an
 // upload body, in the branch's view, and returns it. The caller has found the
-// owner. It returns a non-empty badRequest message for a malformed upload.
+// owner. It returns a non-empty badRequest message for a malformed upload, and
+// a *fileTooLargeError for a file over the server's limit.
 func (ss *StrictServer) uploadOwnerMedia(ctx context.Context, branch *domain.Branch, ownerType string, id uuid.UUID, body *multipart.Reader) (Media, string, error) {
 	if body == nil {
 		return Media{}, "No file uploaded", nil
 	}
 
-	form, badRequest, err := readMediaUploadForm(body)
+	form, badRequest, err := readMediaUploadForm(body, ss.server.config.MediaMaxFileSize())
 	if err != nil || badRequest != "" {
 		return Media{}, badRequest, err
 	}
@@ -3348,6 +3361,24 @@ func (ss *StrictServer) uploadOwnerMedia(ctx context.Context, branch *domain.Bra
 // unbounded field.
 const maxMediaFormFieldSize = 64 << 10
 
+// fileTooLargeError is a media upload whose file is over the server's limit,
+// in bytes, which is a whole number of megabytes.
+type fileTooLargeError struct{ limit int64 }
+
+func (e *fileTooLargeError) Error() string {
+	return fmt.Sprintf("File too large (max %d MB)", e.limit>>20)
+}
+
+// fileTooLargeBody returns the 413 body for err when it is a
+// *fileTooLargeError.
+func fileTooLargeBody(err error) (Error, bool) {
+	var tooLarge *fileTooLargeError
+	if !errors.As(err, &tooLarge) {
+		return Error{}, false
+	}
+	return Error{Code: "file_too_large", Message: tooLarge.Error()}, true
+}
+
 // mediaUploadForm is a parsed media upload body.
 type mediaUploadForm struct {
 	title, description, mediaType string
@@ -3358,8 +3389,8 @@ type mediaUploadForm struct {
 
 // readMediaUploadForm reads a media upload (readMediaParts) and also refuses
 // one with no title, which the spec requires of a new item.
-func readMediaUploadForm(body *multipart.Reader) (form mediaUploadForm, badRequest string, err error) {
-	form, badRequest, err = readMediaParts(body)
+func readMediaUploadForm(body *multipart.Reader, maxFileSize int64) (form mediaUploadForm, badRequest string, err error) {
+	form, badRequest, err = readMediaParts(body, maxFileSize)
 	if err != nil || badRequest != "" {
 		return form, badRequest, err
 	}
@@ -3371,9 +3402,10 @@ func readMediaUploadForm(body *multipart.Reader) (form mediaUploadForm, badReque
 
 // readMediaParts reads every part of a media upload by its form name, in
 // whatever order the client sent them (#1000). It returns a non-empty
-// badRequest message when the upload is malformed: no file, or a part over its
-// size limit.
-func readMediaParts(body *multipart.Reader) (form mediaUploadForm, badRequest string, err error) {
+// badRequest message when the upload is malformed: no file, or a text part over
+// its size limit. A file over maxFileSize, the server's MEDIA_MAX_FILE_SIZE_MB
+// (#1866), is a *fileTooLargeError.
+func readMediaParts(body *multipart.Reader, maxFileSize int64) (form mediaUploadForm, badRequest string, err error) {
 	hasFile := false
 	for {
 		part, err := body.NextPart()
@@ -3388,7 +3420,7 @@ func readMediaParts(body *multipart.Reader) (form mediaUploadForm, badRequest st
 		// without first buffering all of it in memory.
 		limit := int64(maxMediaFormFieldSize)
 		if part.FormName() == "file" {
-			limit = domain.MaxMediaFileSize
+			limit = maxFileSize
 		}
 		data, err := io.ReadAll(io.LimitReader(part, limit+1))
 		_ = part.Close()
@@ -3397,7 +3429,7 @@ func readMediaParts(body *multipart.Reader) (form mediaUploadForm, badRequest st
 		}
 		if int64(len(data)) > limit {
 			if part.FormName() == "file" {
-				return form, "File too large (max 10MB)", nil
+				return form, "", &fileTooLargeError{limit: limit}
 			}
 			return form, fmt.Sprintf("Field %q is too large", part.FormName()), nil
 		}

@@ -14,6 +14,9 @@ func (s *Server) getAppConfig(c echo.Context) error {
 	return c.JSON(http.StatusOK, map[string]any{
 		"demo_mode":        s.config.DemoMode,
 		"geocoder_enabled": s.geocoder != nil,
+		// media_max_file_size is the upload limit in bytes (#1866), which
+		// the upload form shows and checks before sending.
+		"media_max_file_size": s.config.MediaMaxFileSize(),
 	})
 }
 

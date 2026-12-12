@@ -10,6 +10,7 @@
 	import PhotoEditDialog from './PhotoEditDialog.svelte';
 	import { UPLOAD_MEDIA_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
 	import { mediaTitleTooLong } from '#lib/utils/mediaTitle.js';
+	import { getAppConfig } from '#lib/stores/appConfig.svelte.js';
 
 	interface Props {
 		ownerType: MediaOwnerType;
@@ -41,7 +42,9 @@
 	let retryAction: (() => Promise<void>) | null = $state(null);
 	let retrying = $state(false);
 
-	const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB
+	/** The server's upload limit (#1866), in bytes and as shown in megabytes. */
+	let maxFileSize = $derived(getAppConfig().media_max_file_size);
+	let maxFileSizeMB = $derived(Math.floor(maxFileSize / 1024 / 1024));
 	const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 	const ALLOWED_DOCUMENT_TYPES = [
 		'application/pdf',
@@ -62,8 +65,8 @@
 	}
 
 	function validateFile(f: File): string | null {
-		if (f.size > MAX_FILE_SIZE) {
-			return `File is too large. Maximum size is 10MB. Your file is ${(f.size / 1024 / 1024).toFixed(1)}MB.`;
+		if (f.size > maxFileSize) {
+			return `File is too large. Maximum size is ${maxFileSizeMB}MB. Your file is ${(f.size / 1024 / 1024).toFixed(1)}MB.`;
 		}
 		if (!ALLOWED_TYPES.includes(f.type)) {
 			return 'File type not supported. Please upload an image (JPEG, PNG, GIF, WebP) or document (PDF, Word, TXT).';
@@ -259,7 +262,7 @@
 				/>
 				Browse Files
 			</label>
-			<p class="dropzone-hint">Images, PDFs, and documents up to 10MB</p>
+			<p class="dropzone-hint">Images, PDFs, and documents up to {maxFileSizeMB}MB</p>
 		{/if}
 	</div>
 

@@ -9,9 +9,6 @@ import (
 	"github.com/google/uuid"
 )
 
-// MaxMediaFileSize is the maximum allowed file size (10MB).
-const MaxMediaFileSize = 10 * 1024 * 1024
-
 // MaxMediaTitleLength is the maximum title length, in characters.
 const MaxMediaTitleLength = 500
 
@@ -197,10 +194,9 @@ func (m *Media) Validate() error {
 		}
 	}
 
-	// FileSize max 10MB
-	if m.FileSize > MaxMediaFileSize {
-		errs = append(errs, MediaValidationError{Field: "file_size", Message: fmt.Sprintf("cannot exceed %d bytes (10MB)", MaxMediaFileSize)})
-	}
+	// The upload size limit is the server's setting (MEDIA_MAX_FILE_SIZE_MB,
+	// #1866), enforced as the upload is read, not here: an item stored under
+	// a higher limit stays valid after the limit is lowered.
 
 	if m.ProfilePhoto {
 		errs = append(errs, m.validateProfilePhoto()...)

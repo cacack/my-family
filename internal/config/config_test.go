@@ -309,6 +309,42 @@ func TestAuthAuditRetention(t *testing.T) {
 	}
 }
 
+func TestMediaMaxFileSize(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		want    int64
+		wantErr bool
+	}{
+		{name: "unset keeps 10 MB", want: 10 << 20},
+		{name: "a number of megabytes", value: "50", want: 50 << 20},
+		{name: "spaces are trimmed", value: " 25 ", want: 25 << 20},
+		{name: "the maximum is accepted", value: "100", want: 100 << 20},
+		{name: "zero is refused", value: "0", wantErr: true},
+		{name: "a negative number is refused", value: "-5", wantErr: true},
+		{name: "a unit suffix is refused", value: "50MB", wantErr: true},
+		{name: "more than the maximum is refused", value: "101", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("MEDIA_MAX_FILE_SIZE_MB", tt.value)
+			cfg := Load()
+			if err := cfg.Validate(); (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				if got := cfg.MediaMaxFileSize(); got != DefaultMediaMaxFileSizeMB<<20 {
+					t.Errorf("MediaMaxFileSize() = %d for a refused value, want the default", got)
+				}
+				return
+			}
+			if got := cfg.MediaMaxFileSize(); got != tt.want {
+				t.Errorf("MediaMaxFileSize() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestGeocoder(t *testing.T) {
 	tests := []struct {
 		name                  string
