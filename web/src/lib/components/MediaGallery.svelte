@@ -14,9 +14,11 @@
 		ownerType: MediaOwnerType;
 		ownerId: string;
 		onMediaAdded?: (media: Media) => void;
+		/** Called with the person's new profile photo, or null, when this gallery changes it (#1871). */
+		onProfilePhotoChange?: (mediaId: string | null) => void;
 	}
 
-	let { ownerType, ownerId, onMediaAdded }: Props = $props();
+	let { ownerType, ownerId, onMediaAdded, onProfilePhotoChange }: Props = $props();
 
 	type Page = { limit: number; offset: number };
 	const listers = {
@@ -123,7 +125,33 @@
 	}
 
 	function handleUpdate(media: Media) {
+		const before = mediaItems.find((m) => m.id === media.id);
 		mediaItems = mediaItems.map((m) => (m.id === media.id ? media : m));
+		if (!!before?.profile_photo === !!media.profile_photo) return;
+		onProfilePhotoChange?.(media.profile_photo ? media.id : null);
+		if (media.profile_photo) refreshOtherProfilePhotos(media.id);
+	}
+
+	/**
+	 * Choosing a profile photo cleared the person's other one on the server
+	 * (#1871): read it again, so its mark and version are current here.
+	 */
+	async function refreshOtherProfilePhotos(chosen: string) {
+		for (const other of mediaItems.filter((m) => m.id !== chosen && m.profile_photo)) {
+			try {
+				const fresh = await api.getMedia(other.id);
+				mediaItems = mediaItems.map((m) => (m.id === fresh.id ? fresh : m));
+			} catch {
+				// Keep the item as shown: a save on its old version reloads it.
+			}
+		}
+	}
+
+	/** Drop a deleted item; deleting the profile photo leaves the person with none. */
+	function removeItem(media: Media) {
+		mediaItems = mediaItems.filter((m) => m.id !== media.id);
+		total -= 1;
+		if (media.profile_photo) onProfilePhotoChange?.(null);
 	}
 
 	async function handleRetry() {
@@ -160,8 +188,7 @@
 		deletingId = media.id;
 		try {
 			await api.deleteMedia(media.id, media.version);
-			mediaItems = mediaItems.filter((m) => m.id !== media.id);
-			total -= 1;
+			removeItem(media);
 			conflictError = false;
 		} catch (e) {
 			if (isStaleVersion(e)) {
@@ -171,8 +198,7 @@
 					try {
 						const fresh = await api.getMedia(media.id);
 						await api.deleteMedia(media.id, fresh.version);
-						mediaItems = mediaItems.filter((m) => m.id !== media.id);
-						total -= 1;
+						removeItem(fresh);
 						conflictError = false;
 					} finally {
 						deletingId = null;
@@ -278,8 +304,15 @@
 						{/if}
 					</button>
 
-					{#if media.private}
-						<span class="private-mark"><PrivacyBadges private noun="media item" /></span>
+					{#if media.private || media.profile_photo}
+						<span class="card-marks">
+							{#if media.private}
+								<span class="private-mark"><PrivacyBadges private noun="media item" /></span>
+							{/if}
+							{#if media.profile_photo}
+								<span class="profile-mark">Profile photo</span>
+							{/if}
+						</span>
 					{/if}
 
 					{#if !owns(media)}
@@ -324,6 +357,7 @@
 		open={!!lightboxMedia}
 		media={lightboxMedia}
 		allMedia={mediaItems}
+		profileOwnerId={ownerType === 'person' ? ownerId : undefined}
 		onClose={closeLightbox}
 		onUpdate={handleUpdate}
 	/>
@@ -466,13 +500,27 @@
 		text-overflow: ellipsis;
 	}
 
-	.private-mark {
+	.card-marks {
 		position: absolute;
 		top: 0.5rem;
 		left: 0.5rem;
+		display: flex;
+		gap: 0.25rem;
+		pointer-events: none;
+	}
+
+	.private-mark {
 		border-radius: 9999px;
 		background: white;
-		pointer-events: none;
+	}
+
+	.profile-mark {
+		padding: 0.125rem 0.5rem;
+		border-radius: 9999px;
+		background: white;
+		color: var(--color-text);
+		font-size: 0.75rem;
+		font-weight: 500;
 	}
 
 	.tagged-mark {

@@ -253,6 +253,13 @@ the photo's record with the box as `CROP` (GEDCOM 7.0; a 5.5.1 export writes the
 boxes left out); unknown faces and tags of people not exported are left out, with a warning. On import, each
 person's link with a `CROP` to a photo linked more than once becomes a tag on its item, so the people other
 programs mark in a photo come in as tags.
+An editor makes one of a person's own images their profile photo from its lightbox (**Make profile photo**, or
+`profile_photo` on `PUT /api/v1/media/{id}`), which replaces the one they had, and can clear it. Its thumbnail
+shows beside the person in their page header, search results, a family's partners and children and the pedigree
+and descendancy charts, with a silhouette for anyone who has none; a viewer who may not see the person in full,
+or the photo, sees the silhouette. Deleting the photo, or attaching a file that is not an image to it, leaves the
+person with none. GEDCOM import takes the image a person's link marks `_PRIM Y` (as Ancestry, RootsMagic and
+others write it) as their profile photo, and export writes `_PRIM Y` on that link only.
 Export writes an `OBJE` record per
 item (one record, linked from each owner, for the items of one record that are still alike), naming
 an uploaded item's file by its filename; the file content is not included.

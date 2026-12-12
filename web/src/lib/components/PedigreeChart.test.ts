@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, it, expect, vi, beforeEach, afterEach } 
 import { render, cleanup } from '@testing-library/svelte';
 import PedigreeChart from './PedigreeChart.svelte';
 import type { PedigreeNode } from '#lib/api/client.js';
-import { CARD_TEXT_INSET, FIT_SCALE_RANGE, MIN_CARD_FONT_PX } from '#lib/utils/chart.js';
+import { cardTextWidth, FIT_SCALE_RANGE, MIN_CARD_FONT_PX } from '#lib/utils/chart.js';
 import { setFontSize, setReducedMotion } from '#lib/stores/accessibilitySettings.svelte.js';
 import { mockTextLength } from '#lib/test/textLength.js';
 import * as d3 from 'd3';
@@ -364,9 +364,26 @@ describe('PedigreeChart', () => {
 		const lines = Array.from(container.querySelectorAll('.node text')).slice(0, 2) as SVGTextElement[];
 		for (const line of lines) {
 			expect(line.textContent).toMatch(/…$/);
-			expect(line.getComputedTextLength()).toBeLessThanOrEqual(width - 2 * CARD_TEXT_INSET);
+			expect(line.getComputedTextLength()).toBeLessThanOrEqual(cardTextWidth(width));
 		}
 		expect(container.querySelector('.node title')?.textContent).toBe('MWOLLSTONECRAFTWHEWELL MWOLLSTONECRAFTWHEWELL');
+	});
+
+	it('shows the profile photo on the card, and a silhouette when there is none (#1871)', () => {
+		const person: PedigreeNode = {
+			id: '1',
+			given_name: 'Ann',
+			surname: 'Lee',
+			profile_photo_id: 'photo-1'
+		};
+		const { container } = render(PedigreeChart, { props: { data: person } });
+		const image = container.querySelector('.node [data-testid="card-photo-image"]');
+		expect(image?.getAttribute('href')).toContain('/media/photo-1/thumbnail');
+		expect(container.querySelector('.node .card-photo path')).not.toBeNull();
+
+		const { container: none } = render(PedigreeChart, { props: { data: { id: '2', given_name: 'Bo' } } });
+		expect(none.querySelector('.node .card-photo path')).not.toBeNull();
+		expect(none.querySelector('[data-testid="card-photo-image"]')).toBeNull();
 	});
 
 	it('truncates at a word boundary and shows the full name as a tooltip', () => {
@@ -376,7 +393,7 @@ describe('PedigreeChart', () => {
 			surname: 'Saxe-Coburg'
 		};
 		const { container } = render(PedigreeChart, { props: { data: person } });
-		expect(container.querySelector('.node text.given-name')?.textContent).toBe('Beatrice Mary…');
+		expect(container.querySelector('.node text.given-name')?.textContent).toBe('Beatrice…');
 		expect(container.querySelector('.node title')?.textContent).toBe(
 			'Beatrice Mary Victoria Saxe-Coburg'
 		);

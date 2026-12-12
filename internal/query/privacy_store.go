@@ -1282,6 +1282,23 @@ func (s *PrivacyStore) ListMediaInGroup(ctx context.Context, branchID domain.Bra
 	return shown, nil
 }
 
+// ListProfilePhotos drops the private photos and those of a person a viewer
+// may not see in full (#1871), as ListAllMedia does.
+func (s *PrivacyStore) ListProfilePhotos(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) ([]repository.MediaReadModel, error) {
+	items, err := s.inner.ListProfilePhotos(ctx, branchID, personIDs)
+	v := s.privacy(ctx)
+	if err != nil || v.SeesAll() {
+		return items, err
+	}
+	items = slices.DeleteFunc(items, func(m repository.MediaReadModel) bool { return v.Hides(m.Restriction) })
+	for i := range items {
+		publicFiles(v, &items[i])
+	}
+	return keepShown(ctx, s, v, branchID, items, func(m *repository.MediaReadModel) []owner {
+		return []owner{{m.EntityType, m.EntityID}}
+	})
+}
+
 func (s *PrivacyStore) SaveMedia(ctx context.Context, branchID domain.BranchID, media *repository.MediaReadModel) error {
 	return s.inner.SaveMedia(ctx, branchID, media)
 }

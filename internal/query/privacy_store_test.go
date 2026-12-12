@@ -118,18 +118,19 @@ func newPrivacyTree(t *testing.T) *privacyTree {
 	citation(tr.open, domain.FactFamilyMarriage, "")
 
 	tr.mediaGroup = uuid.New()
-	media := func(entityType string, owner uuid.UUID, restriction domain.Restriction) uuid.UUID {
+	media := func(entityType string, owner uuid.UUID, restriction domain.Restriction, profilePhoto bool) uuid.UUID {
 		m := &repository.MediaReadModel{ID: uuid.New(), EntityType: entityType, EntityID: owner, Title: "photo", MimeType: "image/png",
 			MediaType: domain.MediaPhoto, Filename: "p.png", FileSize: 1, FileData: []byte{1}, ThumbnailData: []byte{2},
 			Files:       []domain.MediaFile{{Path: privacyMediaPath}},
-			Restriction: restriction, GroupID: &tr.mediaGroup, Version: 1, CreatedAt: now, UpdatedAt: now}
+			Restriction: restriction, GroupID: &tr.mediaGroup, ProfilePhoto: profilePhoto, Version: 1, CreatedAt: now, UpdatedAt: now}
 		must(raw.SaveMedia(ctx, main, m))
 		return m.ID
 	}
-	tr.livingMedia = media("person", tr.living, "")
-	tr.deadMedia = media("person", tr.dead, "")
-	tr.deadPrivateMedia = media("person", tr.dead, "confidential")
-	tr.openMedia = media("family", tr.open, "")
+	// Lena's photo and Dora's private one are their profile photos (#1871).
+	tr.livingMedia = media("person", tr.living, "", true)
+	tr.deadMedia = media("person", tr.dead, "", false)
+	tr.deadPrivateMedia = media("person", tr.dead, "confidential", true)
+	tr.openMedia = media("family", tr.open, "", false)
 
 	assoc := &repository.AssociationReadModel{ID: uuid.New(), PersonID: tr.dead, AssociateID: tr.living, Role: "godparent", Version: 1, UpdatedAt: now}
 	must(raw.SaveAssociation(ctx, main, assoc))
@@ -720,6 +721,20 @@ func TestPrivacyStore_Media(t *testing.T) {
 			if len(listed) != len(tt.shown) || slices.ContainsFunc(listed, func(id uuid.UUID) bool { return !slices.Contains(tt.shown, id) }) {
 				t.Errorf("ListAllMedia = %v, want %v", listed, tt.shown)
 			}
+			// A profile photo is listed only where the photo itself is shown (#1871).
+			photos, err := tr.store.ListProfilePhotos(tt.ctx, main, []uuid.UUID{tr.living, tr.dead, tr.private})
+			if err != nil {
+				t.Fatalf("ListProfilePhotos: %v", err)
+			}
+			listed = listed[:0]
+			for _, m := range photos {
+				listed = append(listed, m.ID)
+				checkPath("ListProfilePhotos", &m)
+			}
+			want := slices.DeleteFunc([]uuid.UUID{tr.livingMedia, tr.deadPrivateMedia}, func(id uuid.UUID) bool { return !slices.Contains(tt.shown, id) })
+			if len(listed) != len(want) || slices.ContainsFunc(listed, func(id uuid.UUID) bool { return !slices.Contains(want, id) }) {
+				t.Errorf("ListProfilePhotos = %v, want %v", listed, want)
+			}
 		})
 	}
 }
@@ -728,7 +743,7 @@ func TestPrivacyStore_Media(t *testing.T) {
 // TestPrivacyStore_Media checks reduces local paths, so a new one cannot
 // leak them unnoticed (#1678).
 func TestPrivacyStore_MediaReadsAreChecked(t *testing.T) {
-	checked := []string{"GetMedia", "GetMediaWithData", "ListAllMedia", "ListMediaForEntity", "ListMediaInGroup"}
+	checked := []string{"GetMedia", "GetMediaWithData", "ListAllMedia", "ListMediaForEntity", "ListMediaInGroup", "ListProfilePhotos"}
 	media := reflect.TypeOf(repository.MediaReadModel{})
 	iface := reflect.TypeOf((*repository.ReadModelStore)(nil)).Elem()
 	var returning []string

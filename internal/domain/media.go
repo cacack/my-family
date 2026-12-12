@@ -65,7 +65,10 @@ type Media struct {
 	FactID     *uuid.UUID   `json:"fact_id,omitempty"`
 	CitationID *uuid.UUID   `json:"citation_id,omitempty"`
 	MorePlaces []MediaPlace `json:"more_places,omitempty"`
-	Version    int64        `json:"version"` // Optimistic locking version
+	// ProfilePhoto marks the image that shows its owner, a person (#1871): a
+	// GEDCOM _PRIM Y on the person's link. A person has at most one.
+	ProfilePhoto bool  `json:"profile_photo,omitempty"`
+	Version      int64 `json:"version"` // Optimistic locking version
 	// GEDCOM 7.0 enhanced fields
 	Files        []MediaFile `json:"files,omitempty"`        // Multiple file references (GEDCOM 7.0)
 	Format       string      `json:"format,omitempty"`       // Primary format/MIME type (FORM)
@@ -199,10 +202,36 @@ func (m *Media) Validate() error {
 		errs = append(errs, MediaValidationError{Field: "file_size", Message: fmt.Sprintf("cannot exceed %d bytes (10MB)", MaxMediaFileSize)})
 	}
 
+	if m.ProfilePhoto {
+		errs = append(errs, m.validateProfilePhoto()...)
+	}
+
 	if len(errs) > 0 {
 		return errors.Join(errs...)
 	}
 	return nil
+}
+
+// validateProfilePhoto reports why m cannot be its owner's profile photo:
+// only a person's image can be (#1871).
+func (m *Media) validateProfilePhoto() []error {
+	var errs []error
+	if m.EntityType != "person" {
+		errs = append(errs, MediaValidationError{Field: "profile_photo", Message: "only a person's media can be a profile photo"})
+	}
+	if !MediaIsImage(m.MimeType, m.Filename, m.Files) {
+		errs = append(errs, MediaValidationError{Field: "profile_photo", Message: "only an image can be a profile photo"})
+	}
+	return errs
+}
+
+// MediaIsImage reports whether an item is an image (IsImage), testing its
+// stored file name, else its first file reference's path.
+func MediaIsImage(mimeType, filename string, files []MediaFile) bool {
+	if filename == "" && len(files) > 0 {
+		filename = files[0].Path
+	}
+	return IsImage(mimeType, filename)
 }
 
 // isValidEntityType checks if the entity type is valid.

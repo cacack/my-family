@@ -652,6 +652,10 @@ type MediaCreated struct {
 	CitationID *uuid.UUID `json:"citation_id,omitempty"`
 	// MorePlaces are the item's other places (Media.MorePlaces, #1973).
 	MorePlaces []MediaPlace `json:"more_places,omitempty"`
+	// ProfilePhoto marks the item its owner's profile photo
+	// (Media.ProfilePhoto, #1871); a MediaUpdated "profile_photo" change
+	// sets or clears it later.
+	ProfilePhoto bool `json:"profile_photo,omitempty"`
 }
 
 func (e MediaCreated) EventType() string      { return "MediaCreated" }
@@ -681,6 +685,7 @@ func NewMediaCreated(m *Media) MediaCreated {
 		FactID:        m.FactID,
 		CitationID:    m.CitationID,
 		MorePlaces:    m.MorePlaces,
+		ProfilePhoto:  m.ProfilePhoto,
 		Files:         m.Files,
 		Format:        m.Format,
 		Translations:  m.Translations,

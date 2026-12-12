@@ -9,6 +9,7 @@
 	import RollbackConfirmDialog from '#lib/components/RollbackConfirmDialog.svelte';
 	import RollbackSuccessBanner from '#lib/components/RollbackSuccessBanner.svelte';
 	import MediaGallery from '#lib/components/MediaGallery.svelte';
+	import ProfilePhoto from '#lib/components/ProfilePhoto.svelte';
 	import AssociationSection from '#lib/components/AssociationSection.svelte';
 	import CitationSection from '#lib/components/CitationSection.svelte';
 	import EvidencePanel from '#lib/components/EvidencePanel.svelte';
@@ -264,6 +265,11 @@
 		if (mediaCount !== null) {
 			mediaCount++;
 		}
+	}
+
+	/** The gallery chose, cleared or deleted the profile photo (#1871): the header shows it at once. */
+	function handleProfilePhotoChange(mediaId: string | null) {
+		if (person) person.profile_photo_id = mediaId ?? undefined;
 	}
 
 	/**
@@ -780,11 +786,7 @@
 		{:else}
 			<div class="person-detail">
 				<div class="person-header" data-gender={person.gender}>
-					<div class="avatar">
-						<svg viewBox="0 0 24 24" fill="currentColor">
-							<path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM6 8a6 6 0 1 1 12 0A6 6 0 0 1 6 8zm2 10a3 3 0 0 0-3 3 1 1 0 1 1-2 0 5 5 0 0 1 5-5h8a5 5 0 0 1 5 5 1 1 0 1 1-2 0 3 3 0 0 0-3-3H8z" />
-						</svg>
-					</div>
+					<ProfilePhoto mediaId={person.profile_photo_id} gender={person.gender} size="lg" />
 					<div class="person-title">
 						<div class="name-row">
 							<h1>{formatPersonName(person)}</h1>
@@ -1005,7 +1007,12 @@
 									<Badge variant="outline" class="ml-2">{mediaCount}</Badge>
 								{/if}
 							{/snippet}
-							<MediaGallery ownerType="person" ownerId={person.id} onMediaAdded={handleMediaAdded} />
+							<MediaGallery
+								ownerType="person"
+								ownerId={person.id}
+								onMediaAdded={handleMediaAdded}
+								onProfilePhotoChange={handleProfilePhotoChange}
+							/>
 						</InfoSection>
 					</div>
 
@@ -1116,38 +1123,6 @@
 		margin-bottom: 1.5rem;
 		padding-bottom: 1.5rem;
 		border-bottom: 1px solid #e2e8f0;
-	}
-
-	.avatar {
-		width: 4rem;
-		height: 4rem;
-		/* A long name must not squeeze the circle into an oval. */
-		flex-shrink: 0;
-		border-radius: 50%;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.avatar svg {
-		width: 2rem;
-		height: 2rem;
-	}
-
-	[data-gender="male"] .avatar {
-		background: #dbeafe;
-		color: #3b82f6;
-	}
-
-	[data-gender="female"] .avatar {
-		background: #fce7f3;
-		color: #ec4899;
-	}
-
-	[data-gender="unknown"] .avatar,
-	.person-header:not([data-gender]) .avatar {
-		background: #f1f5f9;
-		color: var(--color-text-muted);
 	}
 
 	.name-row {

@@ -23,6 +23,7 @@
 	import ErrorState from '#lib/components/ErrorState.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import PrivacyBadges from '#lib/components/PrivacyBadges.svelte';
+	import ProfilePhoto from '#lib/components/ProfilePhoto.svelte';
 
 	const SORTS = ['relevance', 'name', 'birth_date', 'death_date'] as const;
 	const PAGE_SIZE = 20;
@@ -745,10 +746,13 @@
 								{#each results as person}
 									<tr>
 										<td>
-											<a href="/persons/{person.id}" class="person-link">
-												{formatPersonName(person)}
-											</a>
-											<PrivacyBadges living={person.living} private={person.private} />
+											<span class="name-cell">
+												<ProfilePhoto mediaId={person.profile_photo_id} gender={person.gender} size="sm" />
+												<a href="/persons/{person.id}" class="person-link">
+													{formatPersonName(person)}
+												</a>
+												<PrivacyBadges living={person.living} private={person.private} />
+											</span>
 										</td>
 										<td class="date-cell">{formatGenDate(person.birth_date)}</td>
 										<td class="date-cell">{formatGenDate(person.death_date)}</td>
@@ -769,6 +773,7 @@
 							<a href="/persons/{person.id}" class="result-card" data-slot="card-link">
 								<div class="result-card-top">
 									<span class="result-card-name">
+										<ProfilePhoto mediaId={person.profile_photo_id} gender={person.gender} size="sm" />
 										{formatPersonName(person)}
 										<PrivacyBadges living={person.living} private={person.private} />
 									</span>
@@ -1196,7 +1201,16 @@
 		margin-bottom: 0.25rem;
 	}
 
+	.name-cell {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+	}
+
 	.result-card-name {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
 		font-weight: 500;
 		color: #1e293b;
 		font-size: 0.875rem;

@@ -1,9 +1,10 @@
 /**
  * Shared helpers for the D3 tree charts and the map: zoom fitting, zoom steps,
- * resize handling, motion preferences, label truncation and privacy markers.
+ * resize handling, motion preferences, label truncation, privacy markers and
+ * card photos.
  */
 import * as d3 from 'd3';
-import { formatPersonName } from '#lib/api/client.js';
+import { api, formatPersonName } from '#lib/api/client.js';
 import { getReducedMotion } from '#lib/stores/accessibilitySettings.svelte.js';
 import {
 	personBadgeNames,
@@ -218,6 +219,63 @@ export type MeasureText = (text: string) => number;
 
 /** Room kept between card text and each side edge of its card, in chart units. */
 export const CARD_TEXT_INSET = 6;
+
+/** Side of the profile photo at the left of a chart card (#1871), in chart units. */
+export const CARD_PHOTO_SIZE = 26;
+
+/** Where a card's text lines are centred, between the photo and the right edge. */
+export const CARD_TEXT_X = (CARD_PHOTO_SIZE + CARD_TEXT_INSET) / 2;
+
+/** How wide a card's text may be beside its photo, keeping the inset on each side. */
+export function cardTextWidth(cardWidth: number): number {
+	return cardWidth - 3 * CARD_TEXT_INSET - CARD_PHOTO_SIZE;
+}
+
+/** Lucide's user silhouette, on a 24-unit grid: a card with no photo shows it. */
+const PHOTO_PLACEHOLDER =
+	'M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0';
+
+/**
+ * Draws each card's profile photo (#1871), a round thumbnail at the card's
+ * left, over a silhouette that shows when the person has none or the
+ * thumbnail fails to load. A placeholder card carries no photo ID, so it
+ * shows the silhouette. Decorative: the card's title names the person.
+ */
+export function appendCardPhotos<D>(
+	nodes: d3.Selection<SVGGElement, D, d3.BaseType, unknown>,
+	person: (d: D) => { profile_photo_id?: string },
+	cardWidth: number
+): void {
+	const r = CARD_PHOTO_SIZE / 2;
+	const photo = nodes
+		.append('g')
+		.attr('class', 'card-photo')
+		.attr('aria-hidden', 'true')
+		.attr('transform', `translate(${-cardWidth / 2 + CARD_TEXT_INSET + r}, 0)`);
+	photo.append('circle').attr('r', r).attr('fill', '#ffffff').attr('fill-opacity', 0.7);
+	photo
+		.append('path')
+		.attr('d', PHOTO_PLACEHOLDER)
+		.attr('transform', `translate(${-r * 0.6}, ${-r * 0.6}) scale(${(r * 1.2) / 24})`)
+		.attr('fill', 'none')
+		.attr('stroke', '#94a3b8')
+		.attr('stroke-width', 2)
+		.attr('stroke-linecap', 'round');
+	photo
+		.filter((d) => !!person(d).profile_photo_id)
+		.append('image')
+		.attr('data-testid', 'card-photo-image')
+		.attr('href', (d) => api.getMediaThumbnailUrl(person(d).profile_photo_id!))
+		.attr('x', -r)
+		.attr('y', -r)
+		.attr('width', CARD_PHOTO_SIZE)
+		.attr('height', CARD_PHOTO_SIZE)
+		.attr('preserveAspectRatio', 'xMidYMid slice')
+		.style('clip-path', 'circle(50%)')
+		.on('error', function () {
+			d3.select(this).remove();
+		});
+}
 
 /**
  * `text` shortened with `truncateLabel` until it measures at most `maxWidth`,

@@ -995,6 +995,7 @@ func (h *Handler) importMedia(ctx context.Context, id uuid.UUID, group *uuid.UUI
 	item.CropLeft, item.CropTop, item.CropWidth, item.CropHeight = owner.CropLeft, owner.CropTop, owner.CropWidth, owner.CropHeight
 	item.FactType, item.FactID, item.CitationID = owner.Position.FactType, owner.Position.FactID, owner.Position.CitationID
 	item.MorePlaces = owner.MorePositions
+	item.ProfilePhoto = owner.ProfilePhoto
 	item.MimeType = m.MimeType
 	item.MediaType = m.MediaType
 	item.GedcomXref = m.GedcomXref

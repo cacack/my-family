@@ -690,6 +690,9 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		setCropState(state, "crop_width", e.CropWidth)
 		setCropState(state, "crop_height", e.CropHeight)
 		setRestrictionState(state, e.Restriction)
+		if e.ProfilePhoto {
+			state["profile_photo"] = true
+		}
 		return false, nil
 
 	case domain.MediaUpdated:
