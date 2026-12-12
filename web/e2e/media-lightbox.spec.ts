@@ -10,6 +10,8 @@
  * document preview fits the screen.
  *
  * Editing an item's details (#1107) is saved through the API and survives a reload.
+ *
+ * A box drawn on a face and linked to a person (#1845) is saved and survives a reload.
  */
 import { expect, test, type Page } from '@playwright/test';
 import { API_BASE } from './seed';
@@ -238,5 +240,57 @@ test.describe('at 320x800', () => {
 		);
 		expect(button.x + button.width, 'button ends inside the viewport').toBeLessThanOrEqual(320);
 		expect(button.y + button.height, 'button ends inside the viewport').toBeLessThanOrEqual(800);
+	});
+});
+
+test.describe('tagging a person in a photo (#1845)', () => {
+	test.use({ viewport: { width: 1280, height: 900 } });
+
+	test('a box drawn on the photo and linked to a person survives a reload', async ({ page, request }) => {
+		// Its own photo, so the other tests' items keep no tags.
+		const canvas = await page.context().newPage();
+		await canvas.setViewportSize({ width: 800, height: 600 });
+		await canvas.setContent('<body style="margin:0;background:#7a5c4a"></body>');
+		const group = await canvas.screenshot();
+		await canvas.close();
+		const upload = await request.post(`${API_BASE}/persons/${personId}/media`, {
+			multipart: { title: 'Family group', file: { name: 'group.png', mimeType: 'image/png', buffer: group } }
+		});
+		expect(upload.ok(), await upload.text()).toBe(true);
+		const mediaId = (await upload.json()).id as string;
+
+		const dialog = await openLightbox(page, 'Family group');
+		await dialog.getByRole('button', { name: 'Tag people' }).click();
+		const image = dialog.locator('.media-image');
+		await expect(dialog.locator('svg.tag-layer')).toBeVisible();
+		const shown = await image.boundingBox();
+		if (!shown) throw new Error('photo not laid out');
+
+		// From a quarter to a half of the way across and down the photo.
+		await page.mouse.move(shown.x + shown.width / 4, shown.y + shown.height / 4);
+		await page.mouse.down();
+		await page.mouse.move(shown.x + shown.width / 2, shown.y + shown.height / 2, { steps: 5 });
+		await page.mouse.up();
+		await expect(dialog.locator('rect.tag-draft')).toBeVisible();
+
+		await dialog.getByRole('combobox', { name: 'Person in this box' }).fill('Rosalind');
+		await dialog.getByRole('option', { name: /Rosalind Lightbox/ }).click();
+		await dialog.getByRole('button', { name: 'Save tag' }).click();
+		await expect(dialog.getByRole('button', { name: 'Edit tag: Rosalind Lightbox' })).toBeVisible();
+
+		// Saved in the original image's pixels, whatever size it was shown at.
+		const tags = await request.get(`${API_BASE}/media/${mediaId}/tags`);
+		const [tag] = (await tags.json()).items;
+		expect(tag.person_id).toBe(personId);
+		expect(tag.left).toBeCloseTo(200, -1);
+		expect(tag.top).toBeCloseTo(150, -1);
+		expect(tag.width).toBeCloseTo(200, -1);
+		expect(tag.height).toBeCloseTo(150, -1);
+
+		await page.reload();
+		const reopened = await openLightbox(page, 'Family group');
+		await reopened.getByRole('button', { name: 'Tag people' }).click();
+		await expect(reopened.getByRole('button', { name: 'Edit tag: Rosalind Lightbox' })).toBeVisible();
+		await expect(reopened.locator('rect.tag-box')).toHaveCount(1);
 	});
 });

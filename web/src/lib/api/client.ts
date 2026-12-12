@@ -585,6 +585,10 @@ export type Association = Schemas['Association'];
 export type Media = Schemas['Media'];
 export type MediaListResponse = Schemas['MediaList'];
 export type MediaUpdate = Schemas['MediaUpdate'];
+/** A box on a photo naming the person in it, in pixels of the original image (ADR-015). */
+export type MediaTag = Schemas['MediaTag'];
+export type MediaTagCreate = Schemas['MediaTagCreate'];
+export type MediaTagUpdate = Schemas['MediaTagUpdate'];
 
 /**
  * Whether a media item is a reference only: it names files (`files`) but has
@@ -1556,6 +1560,23 @@ class ApiClient {
 
 	async deleteMedia(id: string, version: number): Promise<void> {
 		return this.request<void>('DELETE', `/media/${id}?version=${version}`);
+	}
+
+	// Photo tags (ADR-015)
+	async listMediaTags(mediaId: string): Promise<MediaTag[]> {
+		return (await this.request<Schemas['MediaTagList']>('GET', `/media/${mediaId}/tags`)).items;
+	}
+
+	async createMediaTag(mediaId: string, data: MediaTagCreate): Promise<MediaTag> {
+		return this.request<MediaTag>('POST', `/media/${mediaId}/tags`, data);
+	}
+
+	async updateMediaTag(mediaId: string, tagId: string, data: MediaTagUpdate): Promise<MediaTag> {
+		return this.request<MediaTag>('PUT', `/media/${mediaId}/tags/${tagId}`, data);
+	}
+
+	async deleteMediaTag(mediaId: string, tagId: string, version: number): Promise<void> {
+		return this.request<void>('DELETE', `/media/${mediaId}/tags/${tagId}?version=${version}`);
 	}
 
 	// URL builders for <img src> and download links, which bypass request(): they
