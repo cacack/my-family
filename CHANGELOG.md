@@ -1,5 +1,78 @@
 # Changelog
 
+## [0.22.0](https://github.com/cacack/my-family/compare/v0.21.0...v0.22.0) (2026-12-12)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** GET /history (listHistory) changed for API clients.
+    - A reader who may not see every record can no longer page by offset: a non-zero offset
+      is refused with 400. Page with `after`, the id of the last entry received.
+    - The endpoint answers with GlobalChangeHistoryResponse, whose `total` is optional and is
+      absent for such a reader. Per-record histories keep ChangeHistoryResponse.
+    - A cursor that names no visible entry is refused with 400 and the code `unknown_cursor`.
+    - `after` cannot be combined with a non-zero offset (400).
+
+### Features
+
+* add relatives inline from the family tree ([10cbb90](https://github.com/cacack/my-family/commit/10cbb908f32f6d4cbd3ba47045c9092033e630a3))
+* **api:** mark placeholder, living and private entries in the Ahnentafel text export ([9f449e7](https://github.com/cacack/my-family/commit/9f449e729d57e9dd215cc1ab774414096f027a19)), closes [#1533](https://github.com/cacack/my-family/issues/1533)
+* **api:** refuse a placeholder as the home person ([529b581](https://github.com/cacack/my-family/commit/529b581626ce9663720e4e585ff139eb18d77197)), closes [#1532](https://github.com/cacack/my-family/issues/1532)
+* **api:** report the effective anonymous access in the privacy settings ([93109f8](https://github.com/cacack/my-family/commit/93109f84bab3d1cc7a9fca7258460372063f5aa7)), closes [#1470](https://github.com/cacack/my-family/issues/1470)
+* **export:** fill family slots with placeholders in the JSON tree export ([6bae0f7](https://github.com/cacack/my-family/commit/6bae0f7ee77ea1b137ebe37c5e365aa219edbf82)), closes [#1528](https://github.com/cacack/my-family/issues/1528)
+* **privacy:** accept private and living_override when creating records ([ce84c35](https://github.com/cacack/my-family/commit/ce84c35b5ac9c419e4439526150a3228db5f38c3)), closes [#1437](https://github.com/cacack/my-family/issues/1437)
+* **privacy:** mask Social Security numbers in displayed citation text ([a07f883](https://github.com/cacack/my-family/commit/a07f883ec69d525fb33270be1c77775b44fd3d86)), closes [#1827](https://github.com/cacack/my-family/issues/1827)
+* **web:** restore tree add-relative overlay and dialog UI ([0fdae37](https://github.com/cacack/my-family/commit/0fdae378850595436ebee84a3644e14064bfd095))
+* **web:** show living and private badges in the header search dropdown ([d627233](https://github.com/cacack/my-family/commit/d627233e6fcbd2063bf1d3ca08e6bd2d249336f9)), closes [#1557](https://github.com/cacack/my-family/issues/1557)
+
+
+### Bug Fixes
+
+* **api:** build AddRelative 201 response from committed command result ([4c8269d](https://github.com/cacack/my-family/commit/4c8269d5901d877a30019de2d341968009d23a2e))
+* **api:** enforce personFound visibility check on ExistingPersonId ([4756253](https://github.com/cacack/my-family/commit/47562537cfeb798220b4e01cfee0c7cb0ba1dd49))
+* **api:** omit the living verdict on privacy placeholders ([03162af](https://github.com/cacack/my-family/commit/03162af7d6436d9bfe4111c6692ef6bd15caf36b)), closes [#1495](https://github.com/cacack/my-family/issues/1495)
+* **api:** page the global change log by cursor for restricted readers ([0bf539d](https://github.com/cacack/my-family/commit/0bf539dda227c4b889eb2320c8986eb06b4b90c0)), closes [#2016](https://github.com/cacack/my-family/issues/2016)
+* **api:** read an empty private upload part as unchecked ([a195f3d](https://github.com/cacack/my-family/commit/a195f3d8eba447cc462ffb0458101fda3984bcd7)), closes [#1437](https://github.com/cacack/my-family/issues/1437)
+* **branch:** read a group item's private mark as the projector does ([3da6f8e](https://github.com/cacack/my-family/commit/3da6f8eed05900176c269d603b62898e2446abc1)), closes [#1676](https://github.com/cacack/my-family/issues/1676)
+* **branch:** refuse a merge that splits a media group's private mark ([54c9ed6](https://github.com/cacack/my-family/commit/54c9ed63f5591ec3df79530f79bbb3dd61379563)), closes [#1676](https://github.com/cacack/my-family/issues/1676)
+* **command:** block ancestry writes after failed projection ([6a888a9](https://github.com/cacack/my-family/commit/6a888a9f1f85e862387cc443bfa1f4c3cfaf87ff))
+* **command:** bound ListProjectionFailures context in recordAncestryProjectionStale ([7c2b7d9](https://github.com/cacack/my-family/commit/7c2b7d9ed05868f14b81238f8dc1db8ff700d217))
+* **command:** guard RollbackFamily with ancestry lock and descendant cycle check ([b51ba52](https://github.com/cacack/my-family/commit/b51ba52d83198e589bbce52d257db8de7fd04c36))
+* **command:** refuse shared_parent when target already has a parent family ([be4aa9b](https://github.com/cacack/my-family/commit/be4aa9b186865062fab4ecd12956e045779f54ef))
+* **command:** scan all projection failures before blocking ancestry ([c733894](https://github.com/cacack/my-family/commit/c733894ffc6ce1e3386fc384a81497d7d48ab3f3))
+* **command:** serialize branch ancestry checks across writes ([9ff27ce](https://github.com/cacack/my-family/commit/9ff27ce642fe16af102d8b5888b1c7917934c988))
+* **command:** serialize branch ancestry checks with mainline writes ([7579f12](https://github.com/cacack/my-family/commit/7579f127f5304ab474c59907c645cf4b41713a1c))
+* **history:** keep change-log paging rules in the service and give the global log its own response ([2cba5b5](https://github.com/cacack/my-family/commit/2cba5b5a2d147fffa45cc8860ccb799a5d3eb4a8))
+* **history:** keep keyboard focus on the change log after a refused cursor restarts it ([b66da2c](https://github.com/cacack/my-family/commit/b66da2c86f64794c40a77584f66decfdf77c62b5))
+* **merge:** apply the media-group private-mark rule on resume ([7277a02](https://github.com/cacack/my-family/commit/7277a02e528918c7ecd3ab886da28ced5ddf2e31)), closes [#1676](https://github.com/cacack/my-family/issues/1676)
+* **merge:** check a media group when the branch copy is gone, and count owner cascades ([2c6ba7a](https://github.com/cacack/my-family/commit/2c6ba7a08bf22aa055baff6deb97ca5695646a00)), closes [#1676](https://github.com/cacack/my-family/issues/1676)
+* **merge:** follow replayed person merges when a media owner's delete removes a copy ([4f0e8f2](https://github.com/cacack/my-family/commit/4f0e8f2eda1e83bd431d618ce398bd6a514146ca)), closes [#1676](https://github.com/cacack/my-family/issues/1676)
+* **merge:** judge landed media by main's mark and skip changes that do not survive ([586e804](https://github.com/cacack/my-family/commit/586e804e5aae6d1100b954cdff2f99189cc7d3d1)), closes [#1676](https://github.com/cacack/my-family/issues/1676)
+* **merge:** share the projector's restriction decoding with the media-group rule ([9713eae](https://github.com/cacack/my-family/commit/9713eae2c8cf79c6906f9051be5287f25be50927)), closes [#1676](https://github.com/cacack/my-family/issues/1676)
+* **privacy:** count branch review results from what the reader may see ([43fe9dd](https://github.com/cacack/my-family/commit/43fe9dda9af95502bc0c0800e15d1f3846a445e7)), closes [#1590](https://github.com/cacack/my-family/issues/1590)
+* **privacy:** drop credentials from media file URLs shown to readers ([b9ce41a](https://github.com/cacack/my-family/commit/b9ce41ac2e2b0fd6abff3b09d1f2bd54ca53291b)), closes [#1678](https://github.com/cacack/my-family/issues/1678)
+* **privacy:** give restricted readers full change-log pages and no total ([ea7add4](https://github.com/cacack/my-family/commit/ea7add40ac6dfb491f139feb95298bf02bb4753f)), closes [#2016](https://github.com/cacack/my-family/issues/2016)
+* **privacy:** keep a child's parents when a visible family records them ([5691d39](https://github.com/cacack/my-family/commit/5691d399131b82e8b7ec013372b6943e2506e680)), closes [#1593](https://github.com/cacack/my-family/issues/1593)
+* **privacy:** mask a Social Security number joined by a hyphen to a label ([d967eb8](https://github.com/cacack/my-family/commit/d967eb8bef0cd90ad49f50ec4115de14c01e1349)), closes [#1827](https://github.com/cacack/my-family/issues/1827)
+* **privacy:** mask Social Security numbers in citations' kept GEDCOM extensions ([c07d75c](https://github.com/cacack/my-family/commit/c07d75ca3a96bb5ebe8feef056711d8643070175))
+* **privacy:** mask Social Security numbers in encoded template fields ([f06f2d0](https://github.com/cacack/my-family/commit/f06f2d05d9580ccf10c6e519a078c9758eafeae0)), closes [#1827](https://github.com/cacack/my-family/issues/1827)
+* **privacy:** mask Social Security numbers split across CONC lines in extensions ([435d7a4](https://github.com/cacack/my-family/commit/435d7a4bab8fce16480053a8425a2b26659bb7aa)), closes [#1827](https://github.com/cacack/my-family/issues/1827)
+* **privacy:** refuse the nil change-log cursor and restart Load more on a refused cursor ([624ba5e](https://github.com/cacack/my-family/commit/624ba5e1e888f4fb5fc8631212e8df0289dec1ab)), closes [#2016](https://github.com/cacack/my-family/issues/2016)
+* **privacy:** show readers below editor a media file's base name only ([25a349e](https://github.com/cacack/my-family/commit/25a349ee3b063885b3237ba86629a56bb446970c)), closes [#1678](https://github.com/cacack/my-family/issues/1678)
+* **privacy:** skip the change-log count while reading on and name the after+offset refusal ([a3b6625](https://github.com/cacack/my-family/commit/a3b662581f42a808714114a74ac290d0a74b89ea)), closes [#2016](https://github.com/cacack/my-family/issues/2016)
+* **privacy:** strip credentials from unparseable references and decode file: URIs ([eb4ca83](https://github.com/cacack/my-family/commit/eb4ca8340bf18b59378d598b70981818aa0de415)), closes [#1678](https://github.com/cacack/my-family/issues/1678)
+* **query:** check changed-fact subjects again after naming them ([7324e4d](https://github.com/cacack/my-family/commit/7324e4d70b79f909a32e8c9cd567b2dee30214b3)), closes [#1590](https://github.com/cacack/my-family/issues/1590)
+* settings notice follows the visitor choice; tests stop swallowing errors ([33e6709](https://github.com/cacack/my-family/commit/33e6709f866dd5bce7a62468eefe03a1a73297d5))
+* **tree:** address PR review findings for inline add-relative ([acf9a3b](https://github.com/cacack/my-family/commit/acf9a3b800440615c2625a22609a78e4df644c76))
+* **web:** clear header search results when the viewer changes ([cdf9e16](https://github.com/cacack/my-family/commit/cdf9e167d2054fbf9e669571c6af4b05100da785)), closes [#1675](https://github.com/cacack/my-family/issues/1675)
+* **web:** require explicit family choice when preselected family is unavailable ([7dc7f35](https://github.com/cacack/my-family/commit/7dc7f354e19b2b0a0121747074a1cb69f5ff201a))
+* **web:** use safe center alignment with center fallback on TreeAddRelativeOverlay backdrop ([2ec64ce](https://github.com/cacack/my-family/commit/2ec64ceca19cc6654b29a127cce34aa4d6eefe3e))
+
+
+### Performance
+
+* **query:** batch the person checks of a merge record's skipped streams ([402e238](https://github.com/cacack/my-family/commit/402e238acd96cbcb3e1caf55cf7fa128081bf9fb)), closes [#1590](https://github.com/cacack/my-family/issues/1590)
+
 ## [0.21.0](https://github.com/cacack/my-family/compare/v0.20.0...v0.21.0) (2026-12-06)
 
 
