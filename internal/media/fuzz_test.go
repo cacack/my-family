@@ -2,6 +2,7 @@ package media
 
 import (
 	"bytes"
+	"encoding/binary"
 	"image"
 	"image/color"
 	"image/gif"
@@ -45,6 +46,8 @@ func FuzzGenerateThumbnail(f *testing.F) {
 	f.Add(makePNG(500, 500))
 	f.Add(makeGIF(1, 1))
 	f.Add(makeGIF(100, 100))
+	f.Add(withOrientation(makeJPEG(30, 20), 6, binary.BigEndian))
+	f.Add(withOrientation(makeJPEG(30, 20), 3, binary.LittleEndian))
 
 	// Edge cases
 	f.Add([]byte{})

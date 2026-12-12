@@ -43,8 +43,9 @@ func DefaultThumbnailOptions() ThumbnailOptions {
 	}
 }
 
-// GenerateThumbnail creates a thumbnail from image data.
-// Returns nil if the input is not a supported image format.
+// GenerateThumbnail creates a thumbnail from image data, turned upright by a
+// JPEG's EXIF Orientation as the photo is displayed. Returns nil if the input
+// is not a supported image format.
 func GenerateThumbnail(data []byte, opts ThumbnailOptions) ([]byte, error) {
 	if len(data) == 0 {
 		return nil, nil
@@ -57,15 +58,23 @@ func GenerateThumbnail(data []byte, opts ThumbnailOptions) ([]byte, error) {
 		return nil, nil
 	}
 
+	// Fit the stored image to the limits as they fall on it before it is
+	// turned upright, so the turn copies only the thumbnail's pixels.
+	o := orientation(data)
+	maxW, maxH := opts.MaxWidth, opts.MaxHeight
+	if swapsSides(o) {
+		maxW, maxH = maxH, maxW
+	}
+
 	// Skip if already smaller than thumbnail size
 	bounds := img.Bounds()
-	if bounds.Dx() <= opts.MaxWidth && bounds.Dy() <= opts.MaxHeight {
+	if bounds.Dx() <= maxW && bounds.Dy() <= maxH {
 		// Already small enough - return original in thumbnail format
-		return encodeImage(img, opts)
+		return encodeImage(orient(img, o), opts)
 	}
 
 	// Resize with aspect ratio preserved using CatmullRom resampling
-	thumbnail := fitImage(img, opts.MaxWidth, opts.MaxHeight)
+	thumbnail := orient(fitImage(img, maxW, maxH), o)
 
 	// Encode thumbnail
 	result, err := encodeImage(thumbnail, opts)
@@ -130,12 +139,16 @@ func decodeImage(data []byte) (image.Image, string, error) {
 }
 
 // ImageSize returns the pixel width and height of image data in a format
-// this package decodes (JPEG, PNG, GIF), reading only its header. ok is false
-// for anything else.
+// this package decodes (JPEG, PNG, GIF), reading only its header, as the
+// photo is displayed: sides swapped when a JPEG's EXIF Orientation turns it a
+// quarter (ADR-015 §1). ok is false for anything else.
 func ImageSize(data []byte) (width, height int, ok bool) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return 0, 0, false
+	}
+	if swapsSides(orientation(data)) {
+		return cfg.Height, cfg.Width, true
 	}
 	return cfg.Width, cfg.Height, true
 }
