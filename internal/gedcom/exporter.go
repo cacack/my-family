@@ -305,7 +305,8 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// of its record (shareMediaText), as an import gives each item its first
 	// link's (#1584). An item is linked in each of its places: on its owner's
 	// record, or under the event, attribute or citation an import found the
-	// link under (placedMedia, #1753, #1973).
+	// link under (placedMedia, #1753, #1973). A person's profile photo is
+	// marked _PRIM Y on its first link, and no other link is (#1871).
 	media, err := ownedMedia(ctx, exp.readStore, persons, families, sources)
 	if err != nil {
 		return nil, err
@@ -321,6 +322,10 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	groupRecords := make(map[uuid.UUID][]*gedcom.Record)
 	recordItems := make(map[*gedcom.Record][]linkedMedia)
 	itemRecords := make(map[uuid.UUID]string) // each item's OBJE xref
+	profilePhotos := make(map[uuid.UUID]bool) // the item each person's link marks _PRIM Y (#1871)
+	for _, m := range repository.OneProfilePhotoEach(media) {
+		profilePhotos[m.ID] = true
+	}
 	for _, m := range media {
 		obj := toGedcomMediaObject(m)
 		rec := matchingGroupRecord(groupRecords, m.GroupID, obj)
@@ -346,6 +351,9 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 			link := &gedcom.MediaLink{MediaXRef: rec.XRef}
 			if i == 0 {
 				link.Crop = mediaCrop(m)
+				if profilePhotos[m.ID] {
+					link.Tags = []*gedcom.Tag{{Level: 1, Tag: profilePhotoTag, Value: "Y"}}
+				}
 				recordItems[rec] = append(recordItems[rec], linkedMedia{m, link})
 			}
 			if below {

@@ -325,6 +325,10 @@ type MediaOwner struct {
 	// MorePositions where the others did, in file order and each once (#1973).
 	Position      MediaPosition
 	MorePositions []MediaPosition
+	// ProfilePhoto is set when a person's link marks the item their profile
+	// photo with _PRIM Y (#1871); keepOneProfilePhoto leaves it on one image
+	// per person.
+	ProfilePhoto bool
 }
 
 // MediaPosition is where in its owner's record an OBJE link sits (#1753):
@@ -738,6 +742,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		result.MediaXrefToID[media.XRef] = mediaData.ID
 	}
 	mediaObjects = append(mediaObjects, inline...)
+	keepOneProfilePhoto(mediaObjects)
 
 	result.Places = placeFacts(doc)
 
@@ -3143,6 +3148,7 @@ func mediaOwnersAndTags(uses []mediaLinkUse, image bool, recordNotes []string, n
 	for _, use := range rest {
 		if i, ok := index[use.owner.EntityID]; ok {
 			owners[i].addPosition(use.owner.Position)
+			owners[i].ProfilePhoto = owners[i].ProfilePhoto || marksProfilePhoto(use.owner, use.link)
 			continue
 		}
 		index[use.owner.EntityID] = len(owners)
@@ -3268,6 +3274,7 @@ func (m MediaData) OwnerText(owner MediaOwner) (title, description string, short
 // description, so the item gives its text once (#1774).
 func linkOwner(owner MediaOwner, link *gedcom.MediaLink, recordNotes []string, noteTexts map[string]NoteData, where string, result *ImportResult) MediaOwner {
 	owner.Title = link.Title
+	owner.ProfilePhoto = marksProfilePhoto(owner, link)
 	pointers := slices.DeleteFunc(slices.Clone(link.NoteXRefs), func(ptr string) bool { return slices.Contains(recordNotes, ptr) })
 	owner.NoteText = mediaNotes(where, pointers, link.InlineNotes, noteTexts, result)
 	// TODO(#1976): keep the extension tags under CROP once gedcom-go decodes
@@ -3282,6 +3289,40 @@ func linkOwner(owner MediaOwner, link *gedcom.MediaLink, recordNotes []string, n
 		}
 	}
 	return owner
+}
+
+// profilePhotoTag is the extension under a person's OBJE link that marks the
+// linked image their primary photo (Ancestry, RootsMagic and others, #1871).
+const profilePhotoTag = "_PRIM"
+
+// marksProfilePhoto reports whether link, from owner, marks its media the
+// owner's profile photo: a person's link with _PRIM Y.
+func marksProfilePhoto(owner MediaOwner, link *gedcom.MediaLink) bool {
+	if owner.EntityType != "person" {
+		return false
+	}
+	return slices.ContainsFunc(link.Tags, func(t *gedcom.Tag) bool {
+		return t != nil && t.Level == 1 && t.Tag == profilePhotoTag && strings.EqualFold(strings.TrimSpace(t.Value), "Y")
+	})
+}
+
+// keepOneProfilePhoto leaves each person at most one profile photo among
+// items (#1871): the first image their links mark, OBJE records in file
+// order before inline links. A
+// mark on an item that is not an image is dropped, as only an image can be
+// one.
+func keepOneProfilePhoto(items []MediaData) {
+	marked := make(map[uuid.UUID]bool)
+	for i := range items {
+		for j := range items[i].Owners {
+			owner := &items[i].Owners[j]
+			if !owner.ProfilePhoto {
+				continue
+			}
+			owner.ProfilePhoto = items[i].isImage() && !marked[owner.EntityID]
+			marked[owner.EntityID] = marked[owner.EntityID] || owner.ProfilePhoto
+		}
+	}
 }
 
 // hasFileRef reports whether file names a file. A 5.5 inline OBJE with FORM

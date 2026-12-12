@@ -1,0 +1,205 @@
+package command_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
+)
+
+// profilePhotoGedcom is the issue's example (#1871): John links two photos,
+// and _PRIM Y marks @O1@ his primary one.
+const profilePhotoGedcom = `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME John /Doe/
+1 OBJE @O2@
+1 OBJE @O1@
+2 _PRIM Y
+0 @O1@ OBJE
+1 FILE photos/doe-john.jpg
+2 FORM image/jpeg
+0 @O2@ OBJE
+1 FILE photos/doe-house.jpg
+2 FORM image/jpeg
+0 TRLR
+`
+
+// importGedcomResult imports ged into a new store and returns it with the
+// import's result.
+func importGedcomResult(t *testing.T, ged string) (*memory.ReadModelStore, *command.ImportGedcomResult) {
+	t.Helper()
+	readStore := memory.NewReadModelStore()
+	result, err := command.NewHandler(memory.NewEventStore(), readStore).ImportGedcom(context.Background(), command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(ged)})
+	if err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	if len(result.Errors) > 0 {
+		t.Fatalf("ImportGedcom errors: %v", result.Errors)
+	}
+	return readStore, result
+}
+
+// profilePhotoFiles returns the file path of each marked item in readStore,
+// by its owner's given name.
+func profilePhotoFiles(t *testing.T, readStore repository.ReadModelStore) map[string][]string {
+	t.Helper()
+	media, err := readStore.ListAllMedia(context.Background(), domain.MainBranchID)
+	if err != nil {
+		t.Fatalf("ListAllMedia: %v", err)
+	}
+	names := givenNames(t, readStore)
+	marked := make(map[string][]string)
+	for _, m := range media {
+		if m.ProfilePhoto {
+			if len(m.Files) == 0 {
+				t.Fatalf("marked item %s has no file", m.ID)
+			}
+			name := names[m.EntityID.String()]
+			marked[name] = append(marked[name], m.Files[0].Path)
+		}
+	}
+	return marked
+}
+
+// The example's @O1@ imports as John's profile photo; an export marks its
+// link, and only it, _PRIM Y; and a re-import keeps it (#1871).
+func TestImportGedcom_ProfilePhotoRoundTrip(t *testing.T) {
+	readStore, result := importGedcomResult(t, profilePhotoGedcom)
+	if got := profilePhotoFiles(t, readStore); len(got) != 1 || len(got["John"]) != 1 || got["John"][0] != "photos/doe-john.jpg" {
+		t.Fatalf("profile photos = %v, want John's photos/doe-john.jpg", got)
+	}
+	for _, nk := range result.NotKept {
+		if strings.Contains(nk.Path, "_PRIM") {
+			t.Errorf("not kept %+v, want _PRIM kept", nk)
+		}
+	}
+
+	exported := exportGedcom(t, readStore)
+	if n := strings.Count(exported, "_PRIM"); n != 1 {
+		t.Fatalf("export writes %d _PRIM lines, want 1:\n%s", n, exported)
+	}
+	if xref := markedRecord(t, exported); !strings.Contains(objeRecord(exported, xref), "photos/doe-john.jpg") {
+		t.Errorf("_PRIM marks the link to %s, want John's portrait:\n%s", xref, exported)
+	}
+
+	again := importGedcom(t, exported)
+	if got := profilePhotoFiles(t, again); len(got) != 1 || len(got["John"]) != 1 || got["John"][0] != "photos/doe-john.jpg" {
+		t.Errorf("re-imported profile photos = %v, want John's photos/doe-john.jpg", got)
+	}
+}
+
+// markedRecord returns the xref of the OBJE link that out marks _PRIM Y.
+func markedRecord(t *testing.T, out string) string {
+	t.Helper()
+	lines := strings.Split(out, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "2 _PRIM Y" && i > 0 {
+			if _, xref, ok := strings.Cut(lines[i-1], "1 OBJE "); ok {
+				return strings.TrimSpace(xref)
+			}
+		}
+	}
+	t.Fatalf("no link marked _PRIM Y:\n%s", out)
+	return ""
+}
+
+// objeRecord returns the lines of out's OBJE record xref.
+func objeRecord(out, xref string) string {
+	_, rest, ok := strings.Cut(out, "0 "+xref+" OBJE\n")
+	if !ok {
+		return ""
+	}
+	record, _, _ := strings.Cut(rest, "\n0 ")
+	return record
+}
+
+// Only one image a person links can be their profile photo: a second mark,
+// a mark on a file that is not an image, a mark from a family, and _PRIM N
+// are not kept as one (#1871).
+func TestImportGedcom_ProfilePhotoMarks(t *testing.T) {
+	const ged = `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME John /Doe/
+1 OBJE @O1@
+2 _PRIM Y
+1 OBJE @O2@
+2 _PRIM Y
+0 @I2@ INDI
+1 NAME Mary /Roe/
+1 OBJE @O3@
+2 _PRIM Y
+1 OBJE @O2@
+2 _PRIM y
+0 @I3@ INDI
+1 NAME Will /Doe/
+1 OBJE @O2@
+2 _PRIM N
+1 OBJE
+2 FILE photos/will.png
+2 FORM png
+2 _PRIM Y
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 OBJE @O1@
+2 _PRIM Y
+0 @O1@ OBJE
+1 FILE photos/john.jpg
+2 FORM image/jpeg
+0 @O2@ OBJE
+1 FILE photos/wedding.jpg
+2 FORM image/jpeg
+0 @O3@ OBJE
+1 FILE papers/will.pdf
+2 FORM application/pdf
+0 TRLR
+`
+	readStore := importGedcom(t, ged)
+	got := profilePhotoFiles(t, readStore)
+	want := map[string]string{"John": "photos/john.jpg", "Mary": "photos/wedding.jpg", "Will": "photos/will.png"}
+	if len(got) != len(want) {
+		t.Errorf("profile photos = %v, want %v", got, want)
+	}
+	for name, file := range want {
+		if len(got[name]) != 1 || got[name][0] != file {
+			t.Errorf("%s's profile photos = %v, want [%s]", name, got[name], file)
+		}
+	}
+}
+
+// Every link a person has to one record counts: _PRIM Y on the second marks
+// the item (#1871).
+func TestImportGedcom_ProfilePhotoOnLaterLink(t *testing.T) {
+	const ged = `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME John /Doe/
+1 OBJE @O1@
+1 BIRT
+2 DATE 1900
+2 OBJE @O1@
+3 _PRIM Y
+0 @O1@ OBJE
+1 FILE photos/john.jpg
+2 FORM image/jpeg
+0 TRLR
+`
+	if got := profilePhotoFiles(t, importGedcom(t, ged)); len(got["John"]) != 1 {
+		t.Errorf("profile photos = %v, want John's photos/john.jpg", got)
+	}
+}
