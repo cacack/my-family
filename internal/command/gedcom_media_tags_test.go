@@ -316,11 +316,11 @@ func TestImportGedcom_OneOwnerCroppedPhotoRoundTrip(t *testing.T) {
 	}
 }
 
-// Known limitation (ADR-015 §3, #2025): a photo with no crop of its own whose
-// first place is under an event and whose owner is tagged in it comes back
-// with the tag's box as the item's crop, a record-level first place and no
-// tag, since the owner's tag link is the record's first link on re-import.
-// This pins the accepted shape so a change to it is seen.
+// An owner tagged in their own uncropped photo first placed under an event
+// keeps the tag: the export links the tag after the event's link, so the
+// re-import makes the item from the event's link, with no crop, and reads the
+// tag link as a tag. Export, re-import and export again write the same media
+// records and links (ADR-015 §3, #2030).
 func TestImportGedcom_OwnerTaggedInPhotoUnderEventRoundTrip(t *testing.T) {
 	const ged = `0 HEAD
 1 GEDC
@@ -347,16 +347,87 @@ func TestImportGedcom_OwnerTaggedInPhotoUnderEventRoundTrip(t *testing.T) {
 		t.Fatalf("CreateMediaTag: %v", err)
 	}
 
-	again := importGedcom(t, exportGedcom(t, readStore))
+	first := exportGedcom(t, readStore)
+	again := importGedcom(t, first)
 	media, err = again.ListAllMedia(ctx, domain.MainBranchID)
 	if err != nil || len(media) != 1 {
 		t.Fatalf("re-imported media = %+v, %v; want one item", media, err)
 	}
-	wantCrop(t, "re-imported photo", media[0], [4]*int{new(10), new(20), new(100), new(80)})
-	if media[0].FactID != nil || len(media[0].MorePlaces) != 1 || media[0].MorePlaces[0].FactType != domain.FactPersonBirth {
-		t.Errorf("re-imported places = %v + %+v, want record level then the birth", media[0].FactID, media[0].MorePlaces)
+	wantCrop(t, "re-imported photo", media[0], [4]*int{})
+	if media[0].FactID == nil || media[0].FactType != domain.FactPersonBirth || len(media[0].MorePlaces) != 0 {
+		t.Errorf("re-imported places = %s %v + %+v, want the birth only", media[0].FactType, media[0].FactID, media[0].MorePlaces)
 	}
-	if tags, err := again.ListMediaTagsForMedia(ctx, domain.MainBranchID, media[0].ID); err != nil || len(tags) != 0 {
-		t.Errorf("re-imported tags = %+v, %v; want none", tags, err)
+	wantOwnerTag(t, again, media[0])
+	if second := exportGedcom(t, again); mediaLines(second) != mediaLines(first) {
+		t.Errorf("second export's media =\n%s\nwant the first's\n%s", mediaLines(second), mediaLines(first))
+	}
+}
+
+// An owner tagged in their own photo first placed under an event that is not
+// exported, as it was deleted, still keeps the tag: the event's links go to
+// the record, the place's link first (#2030).
+func TestImportGedcom_OwnerTaggedInPhotoUnderDeletedEventRoundTrip(t *testing.T) {
+	const ged = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @M1@ OBJE
+1 FILE photos/reunion.jpg
+2 FORM image/jpeg
+0 @I1@ INDI
+1 NAME John /Doe/
+1 RESI
+2 DATE 1900
+2 OBJE @M1@
+0 TRLR
+`
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(ged)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	media, err := readStore.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(media) != 1 || media[0].FactID == nil {
+		t.Fatalf("media = %+v, %v; want one item under the residence", media, err)
+	}
+	photo := media[0]
+	if _, err := handler.CreateMediaTag(ctx, command.CreateMediaTagInput{MediaID: photo.ID, PersonID: &photo.EntityID, Left: 20, Top: 10, Width: new(80), Height: new(100)}); err != nil {
+		t.Fatalf("CreateMediaTag: %v", err)
+	}
+	event, err := readStore.GetEvent(ctx, domain.MainBranchID, *photo.FactID)
+	if err != nil || event == nil {
+		t.Fatalf("GetEvent = %+v, %v", event, err)
+	}
+	if err := handler.DeleteLifeEvent(ctx, event.ID, event.Version, "test"); err != nil {
+		t.Fatalf("DeleteLifeEvent: %v", err)
+	}
+
+	out := exportGedcom(t, readStore)
+	if strings.Contains(out, "RESI") {
+		t.Fatalf("export writes the deleted residence:\n%s", out)
+	}
+	again := importGedcom(t, out)
+	media, err = again.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(media) != 1 {
+		t.Fatalf("re-imported media = %+v, %v; want one item", media, err)
+	}
+	wantCrop(t, "re-imported photo", media[0], [4]*int{})
+	if media[0].FactID != nil || media[0].CitationID != nil || len(media[0].MorePlaces) != 0 {
+		t.Errorf("re-imported places = %v + %+v, want record level only", media[0].FactID, media[0].MorePlaces)
+	}
+	wantOwnerTag(t, again, media[0])
+}
+
+// wantOwnerTag checks that photo has one tag, of its owner, with the box the
+// owner-tag tests give it.
+func wantOwnerTag(t *testing.T, readStore *memory.ReadModelStore, photo repository.MediaReadModel) {
+	t.Helper()
+	tags, err := readStore.ListMediaTagsForMedia(context.Background(), domain.MainBranchID, photo.ID)
+	if err != nil || len(tags) != 1 {
+		t.Fatalf("tags = %+v, %v; want the owner's one", tags, err)
+	}
+	tag := tags[0]
+	if tag.PersonID == nil || *tag.PersonID != photo.EntityID || tag.Left != 20 || tag.Top != 10 || deref(tag.Width) != 80 || deref(tag.Height) != 100 {
+		t.Errorf("tag = %+v, want the owner's at (20,10) 80x100", tag)
 	}
 }
