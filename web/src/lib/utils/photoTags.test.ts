@@ -193,6 +193,10 @@ describe('faceCrop (#1846)', () => {
 		expect(crop.left).toBeCloseTo((-want.x / want.side) * 100);
 		expect(crop.top).toBeCloseTo((-want.y / want.side) * 100);
 	});
+
+	it('shows the whole photo for a box with no size', () => {
+		expect(faceCrop({ left: 1000, top: 800, width: 0, height: 0 }, image)).toEqual({ width: 100, left: 0, top: 0 });
+	});
 });
 
 describe('boxPercent', () => {

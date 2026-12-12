@@ -113,6 +113,7 @@ const FACE_MARGIN = 0.2;
  */
 export function faceCrop(box: TagBox, image: ImageSize): { width: number; left: number; top: number } {
 	const side = Math.max(box.width, box.height) * (1 + 2 * FACE_MARGIN);
+	if (side <= 0) return { width: 100, left: 0, top: 0 }; // A degenerate box: show the whole photo.
 	const start = (center: number, length: number) =>
 		side >= length ? (length - side) / 2 : Math.min(Math.max(center - side / 2, 0), length - side);
 	const x = start(box.left + box.width / 2, image.width);

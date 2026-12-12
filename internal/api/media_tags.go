@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"math"
 	"slices"
 
 	"github.com/google/uuid"
@@ -254,6 +255,10 @@ func (ss *StrictServer) listPersonMedia(ctx context.Context, branch *domain.Bran
 	if offsetParam != nil {
 		offset = *offsetParam
 	}
+	// No request validator enforces the spec's bounds, and these values are
+	// slice indexes here, so hold them to it (limit 1-100, offset from 0).
+	limit = min(max(limit, 1), 100)
+	offset = min(max(offset, 0), math.MaxInt-limit)
 	// The page of the merged list needs at most the owned items up to its end.
 	owned, ownedTotal, err := ss.server.readStore.ListMediaForEntity(ctx, "person", personID, repository.ListOptions{
 		Limit:    offset + limit,

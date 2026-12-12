@@ -148,6 +148,12 @@ func TestListPersonMedia_Tagged(t *testing.T) {
 		first[0]["id"] != items[0]["id"] || second[0]["id"] != items[1]["id"] {
 		t.Errorf("pages = %v, %v (total %v), want %v split in two", first, second, total, items)
 	}
+	// Out-of-range paging is held to the spec's bounds rather than panicking.
+	for _, query := range []string{"?offset=-1", "?limit=-5", "?limit=0", "?offset=9223372036854775807", "?limit=1000"} {
+		if got, total := list("/api/v1/persons/" + ada + "/media" + query); total != 2 || len(got) > 2 {
+			t.Errorf("%s = %v (total %v), want a bounded page of 2", query, got, total)
+		}
+	}
 	if past, total := list("/api/v1/persons/" + ada + "/media?offset=5"); len(past) != 0 || total != 2 {
 		t.Errorf("past the end = %v (total %v), want none of 2", past, total)
 	}
