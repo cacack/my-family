@@ -180,9 +180,13 @@ size, so the window size and zoom never change a stored box (#1845).
   photo was deleted) changes nothing, and clearing `person_id` for a deleted person is
   idempotent. On `main` the command refuses a tag event naming a missing photo or person, so such
   events arrive only through a branch merge, below.
-- **People merged:** the merged person's tags move to the survivor. `PersonMerged` lists them
-  (`TransferredTagIDs`, beside `TransferredMediaIDs`), so replay does not depend on the read
-  model. A survivor tagged twice in one photo keeps both boxes.
+- **People merged:** the merged person's tags move to the survivor, before the merged person is
+  deleted. The projection moves the tags the read model has, as it moves the merged person's
+  media; a replay rebuilds that read model in the same order, and a branch merge replay also
+  moves a tag `main` added after the fork. `PersonMerged` does not list the tags: an earlier
+  `TransferredTagIDs` field was written but never read, and moving only listed tags would leave
+  such a `main` tag naming a deleted person (#2028). A survivor tagged twice in one photo keeps
+  both boxes.
 - **Research branches** (ADR-005): tags are ordinary branch-overlaid rows. A tag made, moved or
   removed on a branch is seen on that branch only until the merge. A replayed tag naming a photo
   or person `main` no longer has is a merge blocker, like a media upload whose owner is gone
@@ -268,8 +272,7 @@ how existing trees convert.
 
 ## What this means for the milestone's cards
 
-- **#1844 (storage and API):** follows §1 and §2. Add `TransferredTagIDs` to `PersonMerged`; one
-  shared "is an image" test; a protected person's tag is the placeholder, a private person's an
+- **#1844 (storage and API):** follows §1 and §2. One shared "is an image" test; a protected person's tag is the placeholder, a private person's an
   unknown face; tag events for a deleted photo are no-ops in the projection; a branch replay
   naming a missing photo or person is a blocker.
 - **#1845 (drawing):** boxes are saved in the original image's pixels, converted with the natural
