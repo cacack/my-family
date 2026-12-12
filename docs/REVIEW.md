@@ -104,7 +104,9 @@ for the bug classes that cut across them.
   the trigger on Cancel, Escape and successful submit. (#1919, #1930)
 - **Every pointer action works from the keyboard,** and focus stays visible. Declared tabs get
   arrow-key navigation. A keyboard-selected item scrolls into view. (#1919, #1930)
-- **Replacing a view keeps focus somewhere sensible.** (#1930)
+- **Replacing a view keeps focus somewhere sensible,** including when a recovery path reloads
+  the view and removes the control the reader pressed. (#1930; #2020: Load more's automatic
+  restart dropped focus with its button.)
 
 ## Tests
 

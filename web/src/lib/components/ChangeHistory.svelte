@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { page } from '$app/state';
 	import { api, type ApiError, type ChangeEntry, type GlobalChangeHistoryResponse } from '#lib/api/client.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -90,6 +91,8 @@
 		expandedEntries = newSet;
 	}
 
+	let root: HTMLDivElement | undefined = $state();
+
 	async function loadHistory() {
 		loading = true;
 		error = null;
@@ -158,6 +161,10 @@
 			// (ADR-008 §5). Other failures keep the entries already shown.
 			if (!(entityType && entityId) && (e as ApiError).code === 'unknown_cursor') {
 				await loadHistory();
+				// The Load more button the reader pressed is gone; keep keyboard
+				// focus on the restarted change log.
+				await tick();
+				root?.focus();
 				return;
 			}
 			loadMoreError = (e as { message?: string }).message || 'Failed to load more';
@@ -175,7 +182,7 @@
 	});
 </script>
 
-<div class="change-history">
+<div class="change-history" bind:this={root} tabindex="-1" role="region" aria-label="Change history">
 	{#if !entityType && !entityId}
 		<div class="filters">
 			<label>

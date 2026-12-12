@@ -380,6 +380,7 @@ describe("ChangeHistory failed loads (#899)", () => {
     expect(screen.queryByText("Now hidden")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(apiModule.api.getGlobalHistory).toHaveBeenLastCalledWith({ entity_type: undefined, limit: 20 });
+    await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("region", { name: "Change history" })));
   });
 
   it("reports any other bad request from Load more instead of starting again", async () => {
