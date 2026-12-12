@@ -306,7 +306,8 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// link's (#1584). An item is linked in each of its places: on its owner's
 	// record, or under the event, attribute or citation an import found the
 	// link under (placedMedia, #1753, #1973). A person's profile photo is
-	// marked _PRIM Y on its first link, and no other link is (#1871).
+	// marked _PRIM Y on its first link, and no other link is (#1871), and is
+	// linked first on the person (ownedMedia, #1924).
 	media, err := ownedMedia(ctx, exp.readStore, persons, families, sources)
 	if err != nil {
 		return nil, err
@@ -1281,7 +1282,9 @@ func plural(n int, one, many string) string {
 
 // ownedMedia returns the media items of persons, families and sources, owner
 // by owner in the given order, from one listing of every item (#1480). Items
-// whose owner is not among them are left out.
+// whose owner is not among them are left out. A person's profile photo comes
+// first among their items, so it is the first OBJE linked on the person (when
+// linked there, not only under an event), the picture other apps show (#1924).
 func ownedMedia(ctx context.Context, rs repository.ReadModelStore, persons []repository.PersonReadModel, families []repository.FamilyReadModel, sources []repository.SourceReadModel) ([]repository.MediaReadModel, error) {
 	all, err := rs.ListAllMedia(ctx, domain.MainBranchID)
 	if err != nil {
@@ -1298,9 +1301,24 @@ func ownedMedia(ctx context.Context, rs repository.ReadModelStore, persons []rep
 		o := owner{m.EntityType, m.EntityID}
 		byOwner[o] = append(byOwner[o], m)
 	}
+	profilePhotos := make(map[uuid.UUID]bool)
+	for _, m := range repository.OneProfilePhotoEach(all) {
+		profilePhotos[m.ID] = true
+	}
 	media := make([]repository.MediaReadModel, 0, len(all))
 	for _, p := range persons {
-		media = append(media, byOwner[owner{"person", p.ID}]...)
+		items := byOwner[owner{"person", p.ID}]
+		slices.SortStableFunc(items, func(a, b repository.MediaReadModel) int {
+			switch {
+			case profilePhotos[a.ID] == profilePhotos[b.ID]:
+				return 0
+			case profilePhotos[a.ID]:
+				return -1
+			default:
+				return 1
+			}
+		})
+		media = append(media, items...)
 	}
 	for _, f := range families {
 		media = append(media, byOwner[owner{"family", f.ID}]...)

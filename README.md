@@ -260,6 +260,13 @@ and descendancy charts, with a silhouette for anyone who has none; a viewer who 
 or the photo, sees the silhouette. Deleting the photo, or attaching a file that is not an image to it, leaves the
 person with none. GEDCOM import takes the image a person's link marks `_PRIM Y` (as Ancestry, RootsMagic and
 others write it) as their profile photo, and export writes `_PRIM Y` on that link only.
+An editor can crop (free or square) and rotate a photo in quarter turns before saving it as a new photo of the
+person: **Edit photo** on a newly picked image in the person's upload form, or in the lightbox of any image on
+their page, where a photo they are tagged in starts cropped to their face. The edit happens in the browser and is
+saved as a new image item (with `profile_photo`, as their profile photo in the same step); the original item and
+its file are not changed. A copy of a photo another record owns starts private, since it no longer stays hidden
+with that record. Export links a person's profile photo first among the items on their `INDI` (an edited photo is
+always there), so other programs that show a person's first picture show the finished one.
 Export writes an `OBJE` record per
 item (one record, linked from each owner, for the items of one record that are still alike), naming
 an uploaded item's file by its filename; the file content is not included.

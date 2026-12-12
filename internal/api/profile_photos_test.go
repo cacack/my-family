@@ -139,3 +139,72 @@ func TestPrivacyRedaction_ProfilePhotos(t *testing.T) {
 		})
 	}
 }
+
+// TestUploadMedia_ProfilePhoto uploads an edited photo as a person's profile
+// photo in one request (#1924): it replaces the one they had, leaves that
+// item as it was, and on a research branch is the photo there only.
+func TestUploadMedia_ProfilePhoto(t *testing.T) {
+	server := setupBranchTestServer()
+	ada := createPerson(t, server, "Ada", "Lovelace")
+	original := uploadTestPhoto(t, server, ada)
+	if rec := do(t, server, http.MethodPut, "/api/v1/media/"+original, `{"profile_photo":true,"version":1}`); rec.Code != http.StatusOK {
+		t.Fatalf("mark original: %d %s", rec.Code, rec.Body)
+	}
+	upload := func(path, filename string, data []byte, profilePhoto string) *httptest.ResponseRecorder {
+		t.Helper()
+		req, err := createMultipartRequest(path, "file", filename, data,
+			map[string]string{"title": "Edited", "media_type": "photo", "profile_photo": profilePhoto})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		server.Echo().ServeHTTP(rec, req)
+		return rec
+	}
+	profilePhoto := func(query string) any {
+		t.Helper()
+		rec := do(t, server, http.MethodGet, "/api/v1/persons/"+ada+query, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("get person: %d %s", rec.Code, rec.Body)
+		}
+		return decodeJSON(t, rec)["profile_photo_id"]
+	}
+
+	branch := createBranch(t, server, "edit")
+	rec := upload("/api/v1/persons/"+ada+"/media?branch="+branch, "edited.jpg", createTestJPEGImage(), "true")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("branch upload: %d %s", rec.Code, rec.Body)
+	}
+	onBranch := decodeJSON(t, rec)["id"].(string)
+	if got := profilePhoto("?branch=" + branch); got != onBranch {
+		t.Errorf("branch profile_photo_id = %v, want the branch upload %s", got, onBranch)
+	}
+	if got := profilePhoto(""); got != original {
+		t.Errorf("main profile_photo_id = %v after a branch upload, want the original %s", got, original)
+	}
+
+	rec = upload("/api/v1/persons/"+ada+"/media", "edited.jpg", createTestJPEGImage(), "true")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body)
+	}
+	edited := decodeJSON(t, rec)
+	if edited["profile_photo"] != true {
+		t.Errorf("uploaded item = %v, want profile_photo true", edited)
+	}
+	if got := profilePhoto(""); got != edited["id"] {
+		t.Errorf("profile_photo_id = %v, want the upload %v", got, edited["id"])
+	}
+	orig := decodeJSON(t, do(t, server, http.MethodGet, "/api/v1/media/"+original, ""))
+	if orig["profile_photo"] != nil || orig["version"] != float64(3) {
+		t.Errorf("original = %v, want its mark cleared and nothing else", orig)
+	}
+
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"not a boolean": upload("/api/v1/persons/"+ada+"/media", "edited.jpg", createTestJPEGImage(), "yes"),
+		"a PDF":         upload("/api/v1/persons/"+ada+"/media", "will.pdf", []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF"), "true"),
+	} {
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s, want 400", name, rec.Code, rec.Body)
+		}
+	}
+}

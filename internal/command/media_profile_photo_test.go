@@ -21,16 +21,17 @@ var testPDF = []byte("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF")
 // profilePhotoFixture is a handler with one person and the items uploaded
 // for them (#1871).
 type profilePhotoFixture struct {
-	ctx       context.Context
-	handler   *command.Handler
-	readStore *memory.ReadModelStore
-	person    uuid.UUID
+	ctx        context.Context
+	handler    *command.Handler
+	eventStore *memory.EventStore
+	readStore  *memory.ReadModelStore
+	person     uuid.UUID
 }
 
 func newProfilePhotoFixture(t *testing.T) *profilePhotoFixture {
 	t.Helper()
-	f := &profilePhotoFixture{ctx: context.Background(), readStore: memory.NewReadModelStore()}
-	f.handler = command.NewHandler(memory.NewEventStore(), f.readStore)
+	f := &profilePhotoFixture{ctx: context.Background(), eventStore: memory.NewEventStore(), readStore: memory.NewReadModelStore()}
+	f.handler = command.NewHandler(f.eventStore, f.readStore)
 	f.person = f.createPerson(t, "John")
 	return f
 }
@@ -328,4 +329,95 @@ func TestMergePersons_ProfilePhotoTwoMarked(t *testing.T) {
 		t.Fatalf("MergePersons: %v", err)
 	}
 	f.wantMarked(t, f.person, newer)
+}
+
+// An upload can be the person's profile photo from the start, which clears
+// the one they had in the same command, and is refused where an update's
+// mark would be (#1924).
+func TestUploadMedia_ProfilePhoto(t *testing.T) {
+	f := newProfilePhotoFixture(t)
+	original := f.upload(t, "person", f.person, "original.jpg", createTestJPEG())
+	if err := f.mark(t, original, true); err != nil {
+		t.Fatalf("mark original: %v", err)
+	}
+
+	edited, err := f.handler.UploadMedia(f.ctx, command.UploadMediaInput{
+		EntityType: "person", EntityID: f.person, Title: "Edited", Filename: "edited.jpg",
+		FileData: createTestJPEG(), ProfilePhoto: true,
+	})
+	if err != nil {
+		t.Fatalf("UploadMedia: %v", err)
+	}
+	if edited.Version != 1 {
+		t.Errorf("new item version = %d, want 1", edited.Version)
+	}
+	f.wantMarked(t, f.person, edited.ID)
+
+	family, err := f.handler.CreateFamily(f.ctx, command.CreateFamilyInput{Partner1ID: &f.person})
+	if err != nil {
+		t.Fatalf("CreateFamily: %v", err)
+	}
+	for _, tt := range []struct {
+		name       string
+		entityType string
+		owner      uuid.UUID
+		file       string
+		data       []byte
+	}{
+		{"a PDF", "person", f.person, "will.pdf", testPDF},
+		{"a family photo", "family", family.ID, "wedding.jpg", createTestJPEG()},
+	} {
+		_, err := f.handler.UploadMedia(f.ctx, command.UploadMediaInput{
+			EntityType: tt.entityType, EntityID: tt.owner, Title: tt.file, Filename: tt.file,
+			FileData: tt.data, ProfilePhoto: true,
+		})
+		if !errors.Is(err, command.ErrInvalidInput) {
+			t.Errorf("uploading %s as a profile photo: err = %v, want ErrInvalidInput", tt.name, err)
+		}
+	}
+	f.wantMarked(t, f.person, edited.ID)
+}
+
+// Clearing the old mark is part of the upload's one append: when the old
+// photo changed since it was read, the upload fails whole and writes no new
+// item (#1924, ADR-014).
+func TestUploadMedia_ProfilePhotoConflictWritesNothing(t *testing.T) {
+	f := newProfilePhotoFixture(t)
+	original := f.upload(t, "person", f.person, "original.jpg", createTestJPEG())
+	if err := f.mark(t, original, true); err != nil {
+		t.Fatalf("mark original: %v", err)
+	}
+	// A concurrent change to the original, appended but not yet projected,
+	// leaves the read model's version of it stale.
+	rival := domain.NewMediaUpdated(original, map[string]any{"title": "Renamed"})
+	if err := f.eventStore.Append(f.ctx, original, "Media", []domain.Event{rival}, 2, repository.MainScope); err != nil {
+		t.Fatalf("rival append: %v", err)
+	}
+	before, err := f.eventStore.ReadAll(f.ctx, 0, 1000)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+
+	_, err = f.handler.UploadMedia(f.ctx, command.UploadMediaInput{
+		EntityType: "person", EntityID: f.person, Title: "Edited", Filename: "edited.jpg",
+		FileData: createTestJPEG(), ProfilePhoto: true,
+	})
+	if !errors.Is(err, repository.ErrConcurrencyConflict) {
+		t.Fatalf("UploadMedia: err = %v, want ErrConcurrencyConflict", err)
+	}
+	after, err := f.eventStore.ReadAll(f.ctx, 0, 1000)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if len(after) != len(before) {
+		t.Errorf("events = %d after the failed upload, want %d: nothing written", len(after), len(before))
+	}
+	items, _, err := f.readStore.ListMediaForEntity(f.ctx, "person", f.person, repository.ListOptions{Limit: 10})
+	if err != nil {
+		t.Fatalf("ListMediaForEntity: %v", err)
+	}
+	if len(items) != 1 {
+		t.Errorf("person has %d items after the failed upload, want the original only", len(items))
+	}
+	f.wantMarked(t, f.person, original)
 }

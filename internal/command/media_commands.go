@@ -41,6 +41,9 @@ type UploadMediaInput struct {
 	Filename    string
 	FileData    []byte
 	Private     bool // creates the media private
+	// ProfilePhoto makes the new item its owner's profile photo (#1924),
+	// clearing the one they had, as UpdateMedia does (#1871).
+	ProfilePhoto bool
 }
 
 // UploadMediaResult contains the result of uploading media.
@@ -72,6 +75,7 @@ func (h *Handler) UploadMedia(ctx context.Context, input UploadMediaInput) (*Upl
 	m.FileSize = int64(len(input.FileData))
 	m.FileData = input.FileData
 	m.ThumbnailData = thumbnail
+	m.ProfilePhoto = input.ProfilePhoto
 
 	// Validate media
 	if err := m.Validate(); err != nil {
@@ -82,15 +86,25 @@ func (h *Handler) UploadMedia(ctx context.Context, input UploadMediaInput) (*Upl
 	event := domain.NewMediaCreated(m)
 	event.Restriction = createdRestriction(input.Private)
 
+	writes := []streamWrite{{streamID: m.ID, streamType: "Media", events: []domain.Event{event}, expectedVersion: -1}}
+	// A new profile photo clears the owner's other in the same transaction.
+	if m.ProfilePhoto {
+		otherWrites, err := h.clearProfilePhotoWrites(ctx, m.EntityID, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		writes = append(writes, otherWrites...)
+	}
+
 	// Execute command (append + project)
-	version, err := h.execute(ctx, m.ID.String(), "Media", []domain.Event{event}, -1)
+	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
 		return nil, fmt.Errorf("executing upload media command: %w", err)
 	}
 
 	return &UploadMediaResult{
 		ID:      m.ID,
-		Version: version,
+		Version: versions[0],
 	}, nil
 }
 

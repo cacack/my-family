@@ -203,3 +203,39 @@ func TestImportGedcom_ProfilePhotoOnLaterLink(t *testing.T) {
 		t.Errorf("profile photos = %v, want John's photos/john.jpg", got)
 	}
 }
+
+// An edited photo saved as a person's profile photo exports as its own OBJE
+// record, with its own file, linked first on the person and marked _PRIM Y,
+// even when newer photos follow it; the original keeps its record (#1924).
+func TestExportGedcom_EditedProfilePhotoFirst(t *testing.T) {
+	f := newProfilePhotoFixture(t)
+	f.upload(t, "person", f.person, "original.jpg", createTestJPEG())
+	_, err := f.handler.UploadMedia(f.ctx, command.UploadMediaInput{
+		EntityType: "person", EntityID: f.person, Title: "Edited", Filename: "edited.jpg",
+		FileData: createTestJPEG(), ProfilePhoto: true,
+	})
+	if err != nil {
+		t.Fatalf("UploadMedia: %v", err)
+	}
+	f.upload(t, "person", f.person, "later.jpg", createTestJPEG())
+
+	exported := exportGedcom(t, f.readStore)
+	_, indi, _ := strings.Cut(exported, " INDI\n")
+	indi, _, _ = strings.Cut(indi, "\n0 ")
+	_, first, ok := strings.Cut(indi, "1 OBJE ")
+	if !ok {
+		t.Fatalf("person links no OBJE:\n%s", exported)
+	}
+	first, _, _ = strings.Cut(first, "\n")
+	if xref := markedRecord(t, exported); xref != first {
+		t.Errorf("first link is %s, _PRIM Y marks %s; want the edited photo first:\n%s", first, xref, exported)
+	}
+	if record := objeRecord(exported, first); !strings.Contains(record, "edited.jpg") {
+		t.Errorf("first linked record = %q, want the edited photo's file", record)
+	}
+	for _, file := range []string{"original.jpg", "later.jpg"} {
+		if !strings.Contains(exported, file) {
+			t.Errorf("export lacks %s:\n%s", file, exported)
+		}
+	}
+}

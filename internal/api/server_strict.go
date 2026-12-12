@@ -3318,14 +3318,15 @@ func (ss *StrictServer) uploadOwnerMedia(ctx context.Context, branch *domain.Bra
 	}
 
 	result, err := ss.branchWriter(branch).UploadMedia(ctx, command.UploadMediaInput{
-		EntityType:  ownerType,
-		EntityID:    id,
-		Title:       form.title,
-		Description: form.description,
-		MediaType:   form.mediaType,
-		Filename:    form.filename,
-		FileData:    form.fileData,
-		Private:     form.private,
+		EntityType:   ownerType,
+		EntityID:     id,
+		Title:        form.title,
+		Description:  form.description,
+		MediaType:    form.mediaType,
+		Filename:     form.filename,
+		FileData:     form.fileData,
+		Private:      form.private,
+		ProfilePhoto: form.profilePhoto,
 	})
 	if err != nil {
 		return Media{}, "", err
@@ -3351,7 +3352,7 @@ type mediaUploadForm struct {
 	title, description, mediaType string
 	filename                      string
 	fileData                      []byte
-	private                       bool
+	private, profilePhoto         bool
 }
 
 // readMediaUploadForm reads a media upload (readMediaParts) and also refuses
@@ -3411,16 +3412,21 @@ func readMediaParts(body *multipart.Reader) (form mediaUploadForm, badRequest st
 			form.description = string(data)
 		case "media_type":
 			form.mediaType = string(data)
-		case "private":
-			// An empty value is a form's unchecked box: not private, as when
-			// the field is left out. Otherwise only true or false.
+		case "private", "profile_photo":
+			// An empty value is a form's unchecked box: false, as when the
+			// field is left out. Otherwise only true or false.
+			var on bool
 			switch strings.TrimSpace(string(data)) {
 			case "", "false":
-				form.private = false
 			case "true":
-				form.private = true
+				on = true
 			default:
-				return form, `Field "private" must be true or false`, nil
+				return form, fmt.Sprintf("Field %q must be true or false", part.FormName()), nil
+			}
+			if part.FormName() == "private" {
+				form.private = on
+			} else {
+				form.profilePhoto = on
 			}
 		}
 	}

@@ -7,6 +7,7 @@
 	import { api, isStaleVersion, type Media, type MediaType } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConflictError from './ConflictError.svelte';
+	import PhotoEditDialog from './PhotoEditDialog.svelte';
 	import { UPLOAD_MEDIA_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
 
 	interface Props {
@@ -47,6 +48,16 @@
 		'text/plain'
 	];
 	const ALLOWED_TYPES = [...ALLOWED_IMAGE_TYPES, ...ALLOWED_DOCUMENT_TYPES];
+
+	/** The picked photo's object URL while it is open in the edit dialog (#1924). */
+	let editUrl: string | null = $state(null);
+	let editOpen = $state(false);
+	/** A person's photo can be cropped and rotated before it is saved (#1924). */
+	let canEdit = $derived(ownerType === 'person' && isImageFile(file));
+
+	function isImageFile(f: File | null): boolean {
+		return !!f && ALLOWED_IMAGE_TYPES.includes(f.type);
+	}
 
 	function validateFile(f: File): string | null {
 		if (f.size > MAX_FILE_SIZE) {
@@ -146,6 +157,27 @@
 		} finally {
 			uploading = false;
 		}
+	}
+
+	function openEditor() {
+		if (!file) return;
+		editUrl = URL.createObjectURL(file);
+		editOpen = true;
+	}
+
+	// The object URL is let go once the dialog closes.
+	$effect(() => {
+		if (editOpen || !editUrl) return;
+		URL.revokeObjectURL(editUrl);
+		editUrl = null;
+	});
+
+	/** The edited photo was saved in place of the one picked, which is not uploaded. */
+	function handleEdited(media: Media) {
+		editOpen = false;
+		onUpload?.(media);
+		removeFile();
+		success = true;
 	}
 
 	async function handleRetry() {
@@ -250,19 +282,35 @@
 				</select>
 			</label>
 
-			<Button
-				onclick={uploadFile}
-				disabled={uploading || !title.trim()}
-				class="mt-2"
-			>
-				{#if uploading}
-					<span class="spinner"></span>
-					Uploading...
-				{:else}
-					Upload
+			<div class="upload-buttons">
+				<Button
+					onclick={uploadFile}
+					disabled={uploading || !title.trim()}
+				>
+					{#if uploading}
+						<span class="spinner"></span>
+						Uploading...
+					{:else}
+						Upload
+					{/if}
+				</Button>
+				{#if canEdit}
+					<Button variant="outline" onclick={openEditor} disabled={uploading}>Edit photo</Button>
 				{/if}
-			</Button>
+			</div>
 		</div>
+	{/if}
+
+	{#if editUrl && file}
+		<PhotoEditDialog
+			bind:open={editOpen}
+			src={editUrl}
+			mimeType={file.type}
+			filename={file.name}
+			personId={ownerId}
+			title={title.trim() || file.name}
+			onSaved={handleEdited}
+		/>
 	{/if}
 
 	{#if conflictError}
@@ -389,7 +437,14 @@
 		font-size: 0.75rem;
 	}
 
-.upload-form {
+.upload-buttons {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.5rem;
+		margin-top: 0.5rem;
+	}
+
+	.upload-form {
 		display: flex;
 		flex-direction: column;
 		gap: 0.75rem;

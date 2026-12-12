@@ -9,6 +9,7 @@
 	import ActionError from './ActionError.svelte';
 	import PrivacyBadges from './PrivacyBadges.svelte';
 	import FaceThumbnail from './FaceThumbnail.svelte';
+	import PhotoEditDialog from './PhotoEditDialog.svelte';
 
 	interface Props {
 		ownerType: MediaOwnerType;
@@ -47,6 +48,13 @@
 	let deletingId: string | null = $state(null);
 	let deleteTarget: Media | null = $state(null);
 	let deleteOpen = $state(false);
+	/**
+	 * The photo open in the edit dialog, to save a cropped and rotated copy of (#1924).
+	 * A copy of a photo another record owns starts private: the copy is this person's, so
+	 * it would not stay hidden with that owner.
+	 */
+	let editTarget: Media | null = $state(null);
+	let editOpen = $state(false);
 
 	// Conflict retry state
 	let conflictError = $state(false);
@@ -101,10 +109,22 @@
 		}
 	}
 
+	/** A new item, uploaded or saved from the edit dialog, may be the person's new profile photo (#1924). */
 	function handleUpload(media: Media) {
 		mediaItems = [media, ...mediaItems];
 		total += 1;
 		onMediaAdded?.(media);
+		if (media.profile_photo) {
+			onProfilePhotoChange?.(media.id);
+			refreshOtherProfilePhotos(media.id);
+		}
+	}
+
+	/** Leave the lightbox for the edit dialog, which would sit under it. */
+	function editPhoto(media: Media) {
+		closeLightbox();
+		editTarget = media;
+		editOpen = true;
 	}
 
 	/**
@@ -360,6 +380,21 @@
 		profileOwnerId={ownerType === 'person' ? ownerId : undefined}
 		onClose={closeLightbox}
 		onUpdate={handleUpdate}
+		onEditPhoto={editPhoto}
+	/>
+{/if}
+
+{#if editTarget && editOpen}
+	<PhotoEditDialog
+		bind:open={editOpen}
+		src={api.getMediaContentUrl(editTarget.id)}
+		mimeType={editTarget.mime_type}
+		filename={editTarget.filename}
+		personId={ownerId}
+		title={`${mediaLabel(editTarget)} (edited)`}
+		private={!!editTarget.private || editTarget.entity_id !== ownerId}
+		startBox={editTarget.tag}
+		onSaved={handleUpload}
 	/>
 {/if}
 
