@@ -11,17 +11,18 @@ interface AppConfig {
 	demo_mode: boolean;
 	/** Whether `GET /geocode` may be called; the lookup controls are hidden when not (#1607). */
 	geocoder_enabled: boolean;
-	/** The largest media file, in bytes, the server accepts (`MEDIA_MAX_FILE_SIZE_MB`, #1866). */
-	media_max_file_size: number;
+	/**
+	 * The largest media file, in bytes, the server accepts (`MEDIA_MAX_FILE_SIZE_MB`, #1866).
+	 * Null until the config loads, or when it fails to: the upload form then
+	 * leaves the size to the server, which refuses an oversized file with 413.
+	 */
+	media_max_file_size: number | null;
 }
-
-/** The server's default media upload limit, used until the config loads. */
-const DEFAULT_MEDIA_MAX_FILE_SIZE = 10 * 1024 * 1024;
 
 let config = $state<AppConfig>({
 	demo_mode: false,
 	geocoder_enabled: false,
-	media_max_file_size: DEFAULT_MEDIA_MAX_FILE_SIZE
+	media_max_file_size: null
 });
 
 export async function loadAppConfig(): Promise<void> {
@@ -31,7 +32,7 @@ export async function loadAppConfig(): Promise<void> {
 			const data = await res.json();
 			config.demo_mode = data.demo_mode ?? false;
 			config.geocoder_enabled = data.geocoder_enabled ?? false;
-			config.media_max_file_size = data.media_max_file_size ?? DEFAULT_MEDIA_MAX_FILE_SIZE;
+			config.media_max_file_size = data.media_max_file_size ?? null;
 		}
 	} catch {
 		// Silently fail - defaults are safe

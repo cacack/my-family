@@ -19,10 +19,20 @@ function pick(container: HTMLElement, file: File) {
 
 describe('MediaUpload size limit (#1866)', () => {
 	afterEach(() => {
-		getAppConfig().media_max_file_size = 10 * MB;
+		getAppConfig().media_max_file_size = null;
+	});
+
+	it('leaves the size to the server until its limit is known', async () => {
+		const { container } = render(MediaUpload, { ownerType: 'person', ownerId: 'p1' });
+		expect(screen.getByText('Images, PDFs, and documents')).toBeTruthy();
+
+		pick(container, pngOfSize(14 * MB));
+		expect(await screen.findByDisplayValue('smith-john_letter_1925_001')).toBeTruthy();
+		expect(screen.queryByText(/File is too large/)).toBeNull();
 	});
 
 	it('shows the 10MB default in the hint and the too-large message', async () => {
+		getAppConfig().media_max_file_size = 10 * MB;
 		const { container } = render(MediaUpload, { ownerType: 'person', ownerId: 'p1' });
 		expect(screen.getByText('Images, PDFs, and documents up to 10MB')).toBeTruthy();
 

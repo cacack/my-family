@@ -44,7 +44,7 @@
 
 	/** The server's upload limit (#1866), in bytes and as shown in megabytes. */
 	let maxFileSize = $derived(getAppConfig().media_max_file_size);
-	let maxFileSizeMB = $derived(Math.floor(maxFileSize / 1024 / 1024));
+	let maxFileSizeMB = $derived(maxFileSize === null ? null : Math.floor(maxFileSize / 1024 / 1024));
 	const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 	const ALLOWED_DOCUMENT_TYPES = [
 		'application/pdf',
@@ -65,7 +65,8 @@
 	}
 
 	function validateFile(f: File): string | null {
-		if (f.size > maxFileSize) {
+		// Until the server's limit is known, the server alone checks the size (#1866).
+		if (maxFileSize !== null && f.size > maxFileSize) {
 			return `File is too large. Maximum size is ${maxFileSizeMB}MB. Your file is ${(f.size / 1024 / 1024).toFixed(1)}MB.`;
 		}
 		if (!ALLOWED_TYPES.includes(f.type)) {
@@ -262,7 +263,9 @@
 				/>
 				Browse Files
 			</label>
-			<p class="dropzone-hint">Images, PDFs, and documents up to {maxFileSizeMB}MB</p>
+			<p class="dropzone-hint">
+				Images, PDFs, and documents{maxFileSizeMB === null ? '' : ` up to ${maxFileSizeMB}MB`}
+			</p>
 		{/if}
 	</div>
 
