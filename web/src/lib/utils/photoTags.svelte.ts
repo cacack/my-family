@@ -40,6 +40,16 @@ function tagPerson(tag: MediaTag): PersonSummary | null {
 	return { id: tag.person_id, given_name: tagLabel(tag), surname: '', redacted: tag.redacted };
 }
 
+/** A tag's box with every side given: a missing size runs to the image's edge. */
+export function tagBox(tag: MediaTag, image: ImageSize): TagBox {
+	return {
+		left: tag.left,
+		top: tag.top,
+		width: tag.width ?? image.width - tag.left,
+		height: tag.height ?? image.height - tag.top
+	};
+}
+
 /** Keep a box inside the image, at least one pixel each way. */
 export function clampBox(box: TagBox, image: ImageSize): TagBox {
 	const width = Math.round(Math.min(Math.max(box.width, 1), image.width));
@@ -64,6 +74,8 @@ export class PhotoTagEditor {
 	image: ImageSize | null = $state(null);
 	draft: TagDraft | null = $state(null);
 	loading = $state(false);
+	/** Whether the tags have been listed; until then a new box could duplicate one. */
+	loaded = $state(false);
 	saving = $state(false);
 	error: string | null = $state(null);
 
@@ -74,27 +86,23 @@ export class PhotoTagEditor {
 		this.error = null;
 		try {
 			this.tags = await api.listMediaTags(this.mediaId);
+			this.loaded = true;
 		} catch (e) {
+			this.loaded = false;
 			this.error = (e as { message?: string }).message || 'Failed to load the tags';
 		} finally {
 			this.loading = false;
 		}
 	}
 
-	/** A tag's box with every side given: a missing size runs to the image's edge. */
-	boxOf(tag: MediaTag): TagBox {
-		const image = this.image ?? { width: tag.left + 1, height: tag.top + 1 };
-		return {
-			left: tag.left,
-			top: tag.top,
-			width: tag.width ?? image.width - tag.left,
-			height: tag.height ?? image.height - tag.top
-		};
+	/** Whether boxes can be drawn and edited: the image's size is known and the tags are listed. */
+	get ready(): boolean {
+		return this.image !== null && this.loaded && !this.loading;
 	}
 
 	/** Start a new box: `box` where one was drawn, else a fifth of the image in its middle. */
 	startNew(box?: TagBox) {
-		if (!this.image) return;
+		if (!this.ready || !this.image) return;
 		const { width, height } = this.image;
 		const size = { width: width / 5, height: height / 5 };
 		this.draft = {
@@ -106,7 +114,8 @@ export class PhotoTagEditor {
 	}
 
 	select(tag: MediaTag) {
-		this.draft = { tag, box: this.boxOf(tag), person: tagPerson(tag) };
+		if (!this.ready || !this.image) return;
+		this.draft = { tag, box: tagBox(tag, this.image), person: tagPerson(tag) };
 		this.error = null;
 	}
 
@@ -153,13 +162,20 @@ export class PhotoTagEditor {
 		if (this.draft) this.draft.person = person;
 	}
 
-	/** The fields Save would change on a saved tag; empty when nothing changed. */
+	/**
+	 * The fields Save would change on a saved tag; empty when nothing changed.
+	 * A tag saved with no size keeps none while its box still reaches the image's edge.
+	 */
 	private changes(draft: TagDraft & { tag: MediaTag }): Omit<MediaTagUpdate, 'version'> {
-		const saved = this.boxOf(draft.tag);
+		const { box, tag } = draft;
 		const changes: Omit<MediaTagUpdate, 'version'> = {};
-		for (const side of ['left', 'top', 'width', 'height'] as const) {
-			if (draft.box[side] !== saved[side]) changes[side] = draft.box[side];
-		}
+		if (box.left !== tag.left) changes.left = box.left;
+		if (box.top !== tag.top) changes.top = box.top;
+		const image = this.image;
+		const width = tag.width == null && image && box.left + box.width === image.width ? null : box.width;
+		const height = tag.height == null && image && box.top + box.height === image.height ? null : box.height;
+		if (width !== (tag.width ?? null)) changes.width = width;
+		if (height !== (tag.height ?? null)) changes.height = height;
 		const personId = draft.person?.id ?? null;
 		if (personId !== (draft.tag.person_id ?? null)) changes.person_id = personId;
 		return changes;
@@ -233,7 +249,8 @@ export class PhotoTagEditor {
 		if (isStaleVersion(e)) {
 			this.draft = null;
 			await this.load();
-			this.error = 'This tag was changed elsewhere and has been reloaded.';
+			// A failed reload keeps its own error: the tags shown were not reloaded.
+			this.error ??= 'This tag was changed elsewhere and has been reloaded.';
 		} else {
 			this.error = (e as { message?: string }).message || fallback;
 		}

@@ -52,14 +52,14 @@
 		</div>
 	{:else}
 		<p class="tag-hint">Draw a box around a face on the photo, or add one and move it with the keyboard.</p>
-		<Button variant="outline" size="sm" class={lightButton} disabled={!editor.image} onclick={() => editor.startNew()}
+		<Button variant="outline" size="sm" class={lightButton} disabled={!editor.ready} onclick={() => editor.startNew()}
 			>Add box</Button
 		>
 		{#if editor.tags.length > 0}
 			<ul class="tag-list" aria-label="Tagged in this photo">
 				{#each editor.tags as tag (tag.id)}
 					<li>
-						<Button variant="outline" size="sm" class={lightButton} aria-label="Edit tag: {tagLabel(tag)}" onclick={() => editor.select(tag)}
+						<Button variant="outline" size="sm" class={lightButton} aria-label="Edit tag: {tagLabel(tag)}" disabled={!editor.ready} onclick={() => editor.select(tag)}
 							>{tagLabel(tag)}</Button
 						>
 					</li>

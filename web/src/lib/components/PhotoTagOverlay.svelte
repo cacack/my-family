@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { tagLabel, type TagBox, type PhotoTagEditor } from '#lib/utils/photoTags.svelte.js';
+	import { tagBox, tagLabel, type TagBox, type PhotoTagEditor } from '#lib/utils/photoTags.svelte.js';
 
 	interface Props {
 		/** The photo the boxes are drawn on; the layer covers it exactly. */
@@ -65,7 +65,7 @@
 	function begin(e: PointerEvent, mode: 'draw' | 'move' | 'resize') {
 		if (e.button !== 0 || !image || editor.saving) return;
 		// A drawn box would replace the one being edited; keep unsaved changes.
-		if (mode === 'draw' && editor.dirty) return;
+		if (mode === 'draw' && (editor.dirty || !editor.ready)) return;
 		e.preventDefault();
 		e.stopPropagation();
 		const { x, y } = point(e);
@@ -134,7 +134,7 @@
 		onpointercancel={end}
 	>
 		{#each others as tag (tag.id)}
-			{@const box = editor.boxOf(tag)}
+			{@const box = tagBox(tag, image)}
 			<!-- Picked with a pointer here; the panel's list of names is the keyboard's way in. -->
 			<rect
 				class="tag-box"
@@ -146,7 +146,7 @@
 				vector-effect="non-scaling-stroke"
 				aria-hidden="true"
 				onpointerdown={(e) => {
-					if (e.button !== 0 || editor.dirty) return;
+					if (e.button !== 0 || editor.dirty || !editor.ready) return;
 					e.stopPropagation();
 					editor.select(tag);
 				}}
