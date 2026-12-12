@@ -428,3 +428,79 @@ func lenOf[T any](rows []T, err error) int {
 	}
 	return len(rows)
 }
+
+// Every citation read masks Social Security numbers in the citation's text
+// for a principal below editor, and returns it as stored to an editor or
+// owner (#1827).
+func TestPrivacyStore_MasksCitationSSNs(t *testing.T) {
+	tr := newPrivacyTree(t)
+	ctx, main := context.Background(), domain.MainBranchID
+	c, err := tr.raw.GetCitation(ctx, main, tr.deadCitation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	factID := uuid.New()
+	c.FactID = &factID
+	c.Page, c.Volume, c.QuotedText, c.Analysis = "Number: 123-45-6789", "Vol. 123-45-6789", "SSN 123-45-6789", "Matches 123-45-6789; tel. 555-123-4567"
+	c.FieldsJSON = `{"certificate_num":"123-45-6789","file_num":"1123-45-67890"}`
+	if err := tr.raw.SaveCitation(ctx, main, c); err != nil {
+		t.Fatal(err)
+	}
+	stored := *c
+	masked := stored
+	masked.Page, masked.Volume, masked.QuotedText, masked.Analysis = "Number: ***-**-6789", "Vol. ***-**-6789", "SSN ***-**-6789", "Matches ***-**-6789; tel. 555-123-4567"
+	masked.FieldsJSON = `{"certificate_num":"***-**-6789","file_num":"1123-45-67890"}`
+
+	reads := map[string]func(context.Context) ([]repository.CitationReadModel, error){
+		"GetCitation": func(ctx context.Context) ([]repository.CitationReadModel, error) {
+			c, err := tr.store.GetCitation(ctx, main, tr.deadCitation)
+			if c == nil {
+				return nil, err
+			}
+			return []repository.CitationReadModel{*c}, err
+		},
+		"GetCitationsByIDs": func(ctx context.Context) ([]repository.CitationReadModel, error) {
+			return tr.store.GetCitationsByIDs(ctx, main, []uuid.UUID{tr.deadCitation})
+		},
+		"ListCitations": func(ctx context.Context) ([]repository.CitationReadModel, error) {
+			rows, _, err := tr.store.ListCitations(ctx, repository.ListOptions{Limit: 100})
+			return rows, err
+		},
+		"GetCitationsForSource": func(ctx context.Context) ([]repository.CitationReadModel, error) {
+			return tr.store.GetCitationsForSource(ctx, main, c.SourceID)
+		},
+		"GetCitationsForPerson": func(ctx context.Context) ([]repository.CitationReadModel, error) {
+			return tr.store.GetCitationsForPerson(ctx, main, tr.dead)
+		},
+		"GetCitationsForFact": func(ctx context.Context) ([]repository.CitationReadModel, error) {
+			return tr.store.GetCitationsForFact(ctx, main, domain.FactPersonBirth, tr.dead)
+		},
+		"GetCitationsForFactInstance": func(ctx context.Context) ([]repository.CitationReadModel, error) {
+			return tr.store.GetCitationsForFactInstance(ctx, main, domain.FactPersonBirth, tr.dead, factID)
+		},
+	}
+	principals := map[string]context.Context{"owner": ownerCtx, "editor": editorCtx, "viewer": viewerCtx, "viewer without living": strictViewerCtx, "visitor": visitorCtx}
+	for name, pctx := range principals {
+		want := masked
+		if name == "owner" || name == "editor" {
+			want = stored
+		}
+		for read, get := range reads {
+			rows, err := get(pctx)
+			if err != nil {
+				t.Fatalf("%s %s: %v", name, read, err)
+			}
+			i := slices.IndexFunc(rows, func(r repository.CitationReadModel) bool { return r.ID == tr.deadCitation })
+			if i < 0 {
+				t.Fatalf("%s %s: citation not returned", name, read)
+			}
+			got := rows[i]
+			if got.Page != want.Page || got.Volume != want.Volume || got.QuotedText != want.QuotedText || got.Analysis != want.Analysis || got.FieldsJSON != want.FieldsJSON {
+				t.Errorf("%s %s = %+v, want text %+v", name, read, got, want)
+			}
+		}
+	}
+	if again, _ := tr.raw.GetCitation(ctx, main, tr.deadCitation); again.Page != stored.Page {
+		t.Errorf("stored page = %q, want it unchanged", again.Page)
+	}
+}

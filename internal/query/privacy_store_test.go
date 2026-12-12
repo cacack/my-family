@@ -39,6 +39,10 @@ type privacyTree struct {
 // on the tree's families and child link.
 var privacyExtensions = []domain.GedcomExtension{{Lines: []domain.GedcomLine{{Level: 1, Tag: "_FREL", Value: "Natural"}}}}
 
+// privacyMediaPath is the local file path of every media item of the tree; a
+// reader below editor sees only its base name (#1678).
+const privacyMediaPath = "/home/jane/photos/p.png"
+
 func newPrivacyTree(t *testing.T) *privacyTree {
 	t.Helper()
 	ctx := context.Background()
@@ -117,6 +121,7 @@ func newPrivacyTree(t *testing.T) *privacyTree {
 	media := func(entityType string, owner uuid.UUID, restriction domain.Restriction) uuid.UUID {
 		m := &repository.MediaReadModel{ID: uuid.New(), EntityType: entityType, EntityID: owner, Title: "photo", MimeType: "image/png",
 			MediaType: domain.MediaPhoto, Filename: "p.png", FileSize: 1, FileData: []byte{1}, ThumbnailData: []byte{2},
+			Files:       []domain.MediaFile{{Path: privacyMediaPath}},
 			Restriction: restriction, GroupID: &tr.mediaGroup, Version: 1, CreatedAt: now, UpdatedAt: now}
 		must(raw.SaveMedia(ctx, main, m))
 		return m.ID
@@ -602,20 +607,69 @@ func TestPrivacyStore_PrivateFamilyParentage(t *testing.T) {
 	}
 }
 
+// A private family's link is kept when a family the reader may see records
+// the same child with the same partners, and hidden when every such family
+// is private (#1593). GEDCOM import can create this state, from two FAM
+// records of the same partners that both list the child; the rows are written
+// to the store directly to keep the test on the privacy rule.
+func TestPrivacyStore_ParentageAlsoInAnotherFamily(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		restriction domain.Restriction // the second family's
+		seesParents bool
+	}{
+		{"visible family", "", true},
+		{"private family", "privacy", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := newPrivacyTree(t)
+			ctx := context.Background()
+			main := domain.MainBranchID
+			hal := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Hal", Surname: "Smith", DeathEvidence: true, Version: 1}
+			secret := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &tr.living, Partner2ID: &tr.dead, Restriction: "privacy", Version: 1}
+			// Partners swapped to check the match ignores their order.
+			other := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &tr.dead, Partner2ID: &tr.living, Restriction: tc.restriction, Version: 1}
+			for _, err := range []error{
+				tr.raw.SavePerson(ctx, main, hal),
+				tr.raw.SaveFamily(ctx, main, secret),
+				tr.raw.SaveFamily(ctx, main, other),
+				tr.raw.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{FamilyID: secret.ID, PersonID: hal.ID}),
+				tr.raw.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{FamilyID: other.ID, PersonID: hal.ID}),
+				tr.raw.SavePedigreeEdge(ctx, main, &repository.PedigreeEdge{PersonID: hal.ID, FatherID: &tr.dead, MotherID: &tr.living, FatherName: "Dora", MotherName: "Lena"}),
+			} {
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			edge, err := tr.store.GetPedigreeEdge(viewerCtx, main, hal.ID)
+			if err != nil || edge == nil || (edge.FatherID != nil) != tc.seesParents || (edge.MotherID != nil) != tc.seesParents {
+				t.Errorf("GetPedigreeEdge(hal) = %+v, %v; want parents shown %v", edge, err, tc.seesParents)
+			}
+		})
+	}
+}
+
 func TestPrivacyStore_Media(t *testing.T) {
 	tr := newPrivacyTree(t)
 	main := domain.MainBranchID
 	tests := []struct {
-		name  string
-		ctx   context.Context
-		shown []uuid.UUID
+		name     string
+		ctx      context.Context
+		shown    []uuid.UUID
+		filePath string
 	}{
-		{"owner", ownerCtx, []uuid.UUID{tr.livingMedia, tr.deadMedia, tr.deadPrivateMedia, tr.openMedia}},
-		{"viewer", viewerCtx, []uuid.UUID{tr.livingMedia, tr.deadMedia, tr.openMedia}},
-		{"anonymous", visitorCtx, []uuid.UUID{tr.deadMedia}},
+		{"owner", ownerCtx, []uuid.UUID{tr.livingMedia, tr.deadMedia, tr.deadPrivateMedia, tr.openMedia}, privacyMediaPath},
+		{"viewer", viewerCtx, []uuid.UUID{tr.livingMedia, tr.deadMedia, tr.openMedia}, "p.png"},
+		{"anonymous", visitorCtx, []uuid.UUID{tr.deadMedia}, "p.png"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			checkPath := func(method string, m *repository.MediaReadModel) {
+				t.Helper()
+				if m != nil && (len(m.Files) != 1 || m.Files[0].Path != tt.filePath) {
+					t.Errorf("%s: media %s files = %+v, want path %q", method, m.ID, m.Files, tt.filePath)
+				}
+			}
 			for _, id := range []uuid.UUID{tr.livingMedia, tr.deadMedia, tr.deadPrivateMedia, tr.openMedia} {
 				want := slices.Contains(tt.shown, id)
 				m, err := tr.store.GetMedia(tt.ctx, main, id)
@@ -627,6 +681,8 @@ func TestPrivacyStore_Media(t *testing.T) {
 				if (m != nil) != want || (data != nil) != want || (len(thumb) > 0) != want {
 					t.Errorf("media %s: metadata %v, bytes %v, thumbnail %v; want shown %v", id, m != nil, data != nil, len(thumb) > 0, want)
 				}
+				checkPath("GetMedia", m)
+				checkPath("GetMediaWithData", data)
 			}
 			for owner, entityType := range map[uuid.UUID]string{tr.living: "person", tr.dead: "person", tr.open: "family"} {
 				items, total, err := tr.store.ListMediaForEntity(tt.ctx, entityType, owner, repository.ListOptions{Limit: 10})
@@ -637,6 +693,7 @@ func TestPrivacyStore_Media(t *testing.T) {
 					if !slices.Contains(tt.shown, m.ID) {
 						t.Errorf("ListMediaForEntity(%s) lists hidden media %s", entityType, m.ID)
 					}
+					checkPath("ListMediaForEntity", &m)
 				}
 			}
 			group, err := tr.store.ListMediaInGroup(tt.ctx, main, tr.mediaGroup)
@@ -646,6 +703,7 @@ func TestPrivacyStore_Media(t *testing.T) {
 			var listed []uuid.UUID
 			for _, m := range group {
 				listed = append(listed, m.ID)
+				checkPath("ListMediaInGroup", &m)
 			}
 			if len(listed) != len(tt.shown) || slices.ContainsFunc(listed, func(id uuid.UUID) bool { return !slices.Contains(tt.shown, id) }) {
 				t.Errorf("ListMediaInGroup = %v, want %v", listed, tt.shown)
@@ -657,11 +715,38 @@ func TestPrivacyStore_Media(t *testing.T) {
 			listed = listed[:0]
 			for _, m := range all {
 				listed = append(listed, m.ID)
+				checkPath("ListAllMedia", &m)
 			}
 			if len(listed) != len(tt.shown) || slices.ContainsFunc(listed, func(id uuid.UUID) bool { return !slices.Contains(tt.shown, id) }) {
 				t.Errorf("ListAllMedia = %v, want %v", listed, tt.shown)
 			}
 		})
+	}
+}
+
+// Every store method that returns media file references is one
+// TestPrivacyStore_Media checks reduces local paths, so a new one cannot
+// leak them unnoticed (#1678).
+func TestPrivacyStore_MediaReadsAreChecked(t *testing.T) {
+	checked := []string{"GetMedia", "GetMediaWithData", "ListAllMedia", "ListMediaForEntity", "ListMediaInGroup"}
+	media := reflect.TypeOf(repository.MediaReadModel{})
+	iface := reflect.TypeOf((*repository.ReadModelStore)(nil)).Elem()
+	var returning []string
+	for i := range iface.NumMethod() {
+		m := iface.Method(i)
+		for j := range m.Type.NumOut() {
+			out := m.Type.Out(j)
+			if out.Kind() == reflect.Pointer || out.Kind() == reflect.Slice {
+				out = out.Elem()
+			}
+			if out == media {
+				returning = append(returning, m.Name)
+				break
+			}
+		}
+	}
+	if !slices.Equal(returning, checked) {
+		t.Errorf("store methods returning media = %v, path reduction checked for %v", returning, checked)
 	}
 }
 

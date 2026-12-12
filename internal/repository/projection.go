@@ -521,11 +521,11 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 				person.Notes = v
 			}
 		case "birth_notes":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				person.BirthNotes = v
 			}
 		case "death_notes":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				person.DeathNotes = v
 			}
 		case "research_status":
@@ -535,11 +535,11 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 				person.ResearchStatus = domain.ParseResearchStatus(v)
 			}
 		case "restriction":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				person.Restriction = domain.Restriction(v)
 			}
 		case "living_override":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				person.LivingOverride = domain.LivingOverride(v)
 			}
 		default:
@@ -677,7 +677,7 @@ func (p *Projector) projectFamilyUpdated(ctx context.Context, e domain.FamilyUpd
 				family.MarriagePlaceOrigin = v
 			}
 		case "restriction":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				family.Restriction = domain.Restriction(v)
 			}
 		default:
@@ -1110,7 +1110,7 @@ func (p *Projector) projectSourceUpdated(ctx context.Context, e domain.SourceUpd
 				source.Notes = v
 			}
 		case "restriction":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				source.Restriction = domain.Restriction(v)
 			}
 		default:
@@ -1283,7 +1283,7 @@ func (p *Projector) projectCitationUpdated(ctx context.Context, e domain.Citatio
 			}
 			citation.FieldsJSON = string(b)
 		case "restriction":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.Restriction = domain.Restriction(v)
 			}
 		default:
@@ -1450,7 +1450,7 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
 			}
 		case "restriction":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				media.Restriction = domain.Restriction(v)
 			}
 		default:
@@ -1614,7 +1614,7 @@ func (p *Projector) projectLifeEventDeleted(ctx context.Context, e domain.LifeEv
 // changeCoordinate reads a place coordinate change (#1604): a GEDCOM value,
 // or nil (or empty text) for a clear.
 func changeCoordinate(value any) (*string, bool) {
-	v, ok := changeText(value)
+	v, ok := ChangeText(value)
 	if !ok {
 		return nil, false
 	}
@@ -1624,9 +1624,11 @@ func changeCoordinate(value any) (*string, bool) {
 	return &v, true
 }
 
-// changeText reads a text change whose clear is nil (a rollback removes a
-// field that way): nil is the empty text.
-func changeText(value any) (string, bool) {
+// ChangeText reads a text change whose clear is nil (a rollback removes a
+// field that way): nil is the empty text, a string sets it, and any other
+// value is ignored. Readers outside the projector that must agree with it,
+// such as the merge's media-group rule, call it too.
+func ChangeText(value any) (string, bool) {
 	if value == nil {
 		return "", true
 	}
@@ -1785,11 +1787,11 @@ func (p *Projector) projectLifeEventUpdated(ctx context.Context, e domain.LifeEv
 				event.IsNegated = v
 			}
 		case "type_detail":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				event.TypeDetail = v
 			}
 		case "notes":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				event.Notes = v
 			}
 		case "place_lat":
@@ -1953,7 +1955,7 @@ func (p *Projector) projectPlaceUpdated(ctx context.Context, e domain.PlaceUpdat
 	for key, value := range e.Changes {
 		switch key {
 		case "name":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				facts.Name = v
 			}
 		case "latitude":
@@ -1969,7 +1971,7 @@ func (p *Projector) projectPlaceUpdated(ctx context.Context, e domain.PlaceUpdat
 				facts.Origin = v
 			}
 		case "parent":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				closes, err := p.placeParentClosesCycle(ctx, e.Key, v)
 				if err != nil {
 					return err
@@ -2793,7 +2795,7 @@ func (p *Projector) projectNoteUpdated(ctx context.Context, e domain.NoteUpdated
 				note.Text = v
 			}
 		case "restriction":
-			if v, ok := changeText(value); ok {
+			if v, ok := ChangeText(value); ok {
 				note.Restriction = domain.Restriction(v)
 			}
 		}

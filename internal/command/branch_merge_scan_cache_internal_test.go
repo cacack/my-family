@@ -64,6 +64,12 @@ func TestForBlockerScan_AnswersRepeatsFromTheMemo(t *testing.T) {
 		if _, _, err := scan.readStore.ListMediaForEntity(ctx, "person", id, opts); err != nil {
 			return err
 		}
+		if _, err := scan.readStore.GetMedia(ctx, main, id); err != nil {
+			return err
+		}
+		if _, err := scan.readStore.ListMediaInGroup(ctx, main, id); err != nil {
+			return err
+		}
 		if _, err := scan.readStore.GetEvidenceAnalysis(ctx, main, id); err != nil {
 			return err
 		}

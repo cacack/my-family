@@ -506,3 +506,196 @@ func TestPrivacyRedaction_ChartPlaceholders(t *testing.T) {
 		})
 	}
 }
+
+// A placeholder carries no living verdict: worked out from its empty record,
+// it would call even a long-dead hidden person living. A visible person keeps
+// theirs on every surface (ADR-008 §3, #1495).
+func TestPrivacyRedaction_PlaceholdersOmitLiving(t *testing.T) {
+	f, tr, principals := redactionFixture(t, false)
+	owner := principals[0].cookie
+	send := func(path, body string) string {
+		t.Helper()
+		rec := f.do(t, request{method: http.MethodPost, path: path, body: body, cookie: owner})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("POST %s: %d %s", path, rec.Code, rec.Body)
+		}
+		return decode[map[string]any](t, rec)["id"].(string)
+	}
+	// Kit marries the living Sam, so the first sheet names a child's spouse
+	// and the second names Kit's parents.
+	sam := send("/api/v1/persons", `{"given_name":"Sam","surname":"Brown","gender":"female","birth_date":"2014"}`)
+	second := send("/api/v1/families", fmt.Sprintf(`{"partner1_id":%q,"partner2_id":%q}`, tr.kid, sam))
+
+	for _, p := range principals {
+		t.Run(p.name, func(t *testing.T) {
+			placeholders, visible := map[string]int{}, map[string]int{}
+			check := func(surface string, m map[string]any) {
+				t.Helper()
+				if m == nil {
+					return
+				}
+				if m["redacted"] == true {
+					placeholders[surface]++
+					for _, key := range []string{"living", "living_override", "private"} {
+						if v, ok := m[key]; ok {
+							t.Errorf("%s placeholder carries %s = %v: %v", surface, key, v, m)
+						}
+					}
+					return
+				}
+				visible[surface]++
+				if _, ok := m["living"].(bool); !ok {
+					t.Errorf("%s visible person has no living verdict: %v", surface, m)
+				}
+			}
+			obj := func(v any) map[string]any { m, _ := v.(map[string]any); return m }
+			list := func(v any) []any { l, _ := v.([]any); return l }
+
+			check("person", p.getJSON(t, f, "/api/v1/persons/"+tr.living))
+			check("person", p.getJSON(t, f, "/api/v1/persons/"+tr.dead))
+
+			pedigree := obj(p.getJSON(t, f, "/api/v1/pedigree/"+tr.kid)["root"])
+			for _, node := range []any{pedigree, pedigree["father"], pedigree["mother"]} {
+				check("pedigree", obj(node))
+			}
+
+			tree := obj(p.getJSON(t, f, "/api/v1/tree/"+tr.kid)["root"])
+			for _, node := range []any{tree, tree["father"], tree["mother"]} {
+				check("tree", obj(node))
+			}
+
+			descendancy := obj(p.getJSON(t, f, "/api/v1/descendancy/"+tr.dead)["root"])
+			check("descendancy", descendancy)
+			for _, c := range list(descendancy["children"]) {
+				check("descendancy", obj(c))
+			}
+			for _, s := range list(descendancy["spouses"]) {
+				check("descendancy spouse", obj(s))
+			}
+
+			for _, e := range list(p.getJSON(t, f, "/api/v1/ahnentafel/"+tr.kid)["entries"]) {
+				if entry := obj(e); entry["id"] != nil {
+					check("ahnentafel", entry)
+				}
+			}
+
+			sheet := p.getJSON(t, f, "/api/v1/families/"+tr.family+"/group-sheet")
+			check("group sheet", obj(sheet["husband"]))
+			check("group sheet", obj(sheet["wife"]))
+			for _, c := range list(sheet["children"]) {
+				check("group sheet", obj(c))
+				check("group sheet marks", obj(obj(c)["spouse_marks"]))
+			}
+			secondSheet := p.getJSON(t, f, "/api/v1/families/"+second+"/group-sheet")
+			for _, partner := range []string{"husband", "wife"} {
+				for _, key := range []string{"father_marks", "mother_marks"} {
+					check("group sheet marks", obj(obj(secondSheet[partner])[key]))
+				}
+			}
+
+			family := p.getJSON(t, f, "/api/v1/families/"+tr.family)
+			check("family", obj(family["partner1"]))
+			check("family", obj(family["partner2"]))
+			for _, c := range list(family["children"]) {
+				check("family", obj(obj(c)["person"]))
+			}
+
+			relationship := p.getJSON(t, f, "/api/v1/relationship/"+tr.dead+"/"+tr.kid)
+			for _, path := range list(relationship["paths"]) {
+				for _, key := range []string{"pathFromA", "pathFromB"} {
+					for _, node := range list(obj(path)[key]) {
+						check("relationship", obj(node))
+					}
+				}
+			}
+
+			for _, surface := range []string{"person", "pedigree", "tree", "descendancy", "descendancy spouse",
+				"ahnentafel", "group sheet", "group sheet marks", "family", "relationship"} {
+				if (placeholders[surface] > 0) == p.seesLiving {
+					t.Errorf("%s: %d placeholders, want some %v", surface, placeholders[surface], !p.seesLiving)
+				}
+				if surface != "descendancy spouse" && visible[surface] == 0 {
+					t.Errorf("%s: no visible person checked", surface)
+				}
+			}
+		})
+	}
+}
+
+// The Ahnentafel text export marks entries as the page does (#1533): a
+// placeholder's name line ends with "(details hidden)" and carries no
+// dates or places, and an owner sees "(living)" and "(private)".
+func TestPrivacyRedaction_AhnentafelTextMarks(t *testing.T) {
+	f, _, principals := redactionFixture(t, false)
+	owner := principals[0].cookie
+	send := func(method, path, body string) map[string]any {
+		t.Helper()
+		rec := f.do(t, request{method: method, path: path, body: body, cookie: owner})
+		if rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
+			t.Fatalf("%s %s: %d %s", method, path, rec.Code, rec.Body)
+		}
+		return decode[map[string]any](t, rec)
+	}
+	// Ned (dead) has a living father, Lars, and a private mother, Pia.
+	ned := send(http.MethodPost, "/api/v1/persons", `{"given_name":"Ned","surname":"Jones","gender":"male","birth_date":"1850","death_date":"1920"}`)["id"].(string)
+	lars := send(http.MethodPost, "/api/v1/persons", `{"given_name":"Lars","surname":"Jones","gender":"male","birth_date":"1990","birth_place":"Springfield"}`)["id"].(string)
+	pia := send(http.MethodPost, "/api/v1/persons", `{"given_name":"Pia","surname":"Jones","gender":"female","birth_date":"1820","death_date":"1890","death_place":"Springfield"}`)["id"].(string)
+	version := send(http.MethodGet, "/api/v1/persons/"+pia, "")["version"]
+	send(http.MethodPut, "/api/v1/persons/"+pia, fmt.Sprintf(`{"private":true,"version":%v}`, version))
+	fam := send(http.MethodPost, "/api/v1/families", fmt.Sprintf(`{"partner1_id":%q,"partner2_id":%q}`, lars, pia))["id"].(string)
+	send(http.MethodPost, "/api/v1/families/"+fam+"/children", fmt.Sprintf(`{"person_id":%q}`, ned))
+
+	text := func(p privacyPrincipal) string {
+		t.Helper()
+		rec := p.get(t, f, "/api/v1/ahnentafel/"+ned+"?format=text")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", p.name, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	// entry returns the name line of entry n and the two event lines after it.
+	entry := func(body string, n int) (string, []string) {
+		t.Helper()
+		lines := strings.Split(body, "\n")
+		prefix := fmt.Sprintf("%d. ", n)
+		for i, line := range lines {
+			if strings.HasPrefix(line, prefix) && i+2 < len(lines) {
+				return line, lines[i+1 : i+3]
+			}
+		}
+		t.Fatalf("no entry %d in:\n%s", n, body)
+		return "", nil
+	}
+
+	owners := text(principals[0])
+	for n, want := range map[int]string{
+		1: "1. Ned Jones",
+		2: "2. Lars Jones (Father) (living)",
+		3: "3. Pia Jones (Mother) (private)",
+	} {
+		if line, _ := entry(owners, n); line != want {
+			t.Errorf("owner entry %d = %q, want %q", n, line, want)
+		}
+	}
+	if strings.Contains(owners, "details hidden") {
+		t.Errorf("owner text marks a placeholder:\n%s", owners)
+	}
+
+	viewer := principals[2]
+	viewers := text(viewer)
+	if line, _ := entry(viewers, 1); line != "1. Ned Jones" {
+		t.Errorf("viewer entry 1 = %q, want it unmarked", line)
+	}
+	for _, n := range []int{2, 3} {
+		line, events := entry(viewers, n)
+		if !strings.HasSuffix(line, " (details hidden)") || containsAny(line, "(living)", "(private)", "Lars", "Pia") {
+			t.Errorf("viewer entry %d = %q, want a placeholder marked only details hidden", n, line)
+		}
+		if events[0] != "   b. -" || events[1] != "   d. -" {
+			t.Errorf("viewer entry %d events = %q, want no dates or places", n, events)
+		}
+	}
+	if containsAny(viewers, "1990", "1820", "1890", "Springfield") {
+		t.Errorf("viewer text leaks a placeholder's facts:\n%s", viewers)
+	}
+}

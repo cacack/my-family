@@ -1154,6 +1154,11 @@ func TestEventStore_ReadGlobalHistory_UsesIndex(t *testing.T) {
 			ExcludeEventTypes: []string{"SnapshotCreated", "GedcomImported"}, BranchID: &main,
 			AnyBranchEventTypes: []string{"BranchCreated", "BranchMerged", "BranchDeleted"}, Limit: 20,
 		}, "idx_events_julian_position_branch"},
+		"mainline with branch lifecycle after a cursor": {repository.GlobalHistoryQuery{
+			ExcludeEventTypes: []string{"SnapshotCreated", "GedcomImported"}, BranchID: &main,
+			AnyBranchEventTypes: []string{"BranchCreated", "BranchMerged", "BranchDeleted"}, Limit: 20,
+			After: &repository.HistoryPosition{Timestamp: time.Now().Add(-time.Hour), Position: 7},
+		}, "idx_events_julian_position_branch"},
 	}
 	for name, c := range queries {
 		page, count, err := store.GlobalHistoryPlan(c.query)

@@ -28,30 +28,43 @@ func redactedFlag(redacted bool) *bool {
 	return &redacted
 }
 
+// livingFlag is a person's living verdict as the API sends it, omitted on the
+// placeholder shown instead of a protected person: worked out from the
+// placeholder's empty record, it would say nothing true about them (ADR-008 §3).
+func livingFlag(living, redacted bool) *bool {
+	if redacted {
+		return nil
+	}
+	return &living
+}
+
 // personMarks are the privacy marks of a person named on another record as
 // the API sends them, or nil when they were not read.
 func personMarks(m *query.PersonMarks) *PersonMarks {
 	if m == nil {
 		return nil
 	}
-	return &PersonMarks{Living: m.Living, Private: privateFlag(m.Private), Redacted: redactedFlag(m.Redacted)}
+	return &PersonMarks{Living: livingFlag(m.Living, m.Redacted), Private: privateFlag(m.Private), Redacted: redactedFlag(m.Redacted)}
 }
 
 // relationshipPathNode is a person on a relationship path as the API sends it.
 func relationshipPathNode(n query.RelationshipPathNode) RelationshipPathNode {
-	living := n.Living
 	return RelationshipPathNode{
 		Id:       n.ID,
 		Name:     n.Name,
-		Living:   &living,
+		Living:   livingFlag(n.Living, n.Redacted),
 		Private:  privateFlag(n.Private),
 		Redacted: redactedFlag(n.Redacted),
 	}
 }
 
 // livingFields are a person's living verdict and override as the API sends
-// them, with the empty (auto) override spelled "auto" (ADR-008 §1).
-func livingFields(living bool, recorded domain.LivingOverride) (*bool, *LivingOverride) {
+// them, with the empty (auto) override spelled "auto" (ADR-008 §1). Both are
+// omitted on a placeholder, whose record is stripped (ADR-008 §3).
+func livingFields(living bool, recorded domain.LivingOverride, redacted bool) (*bool, *LivingOverride) {
+	if redacted {
+		return nil, nil
+	}
 	override := LivingOverrideAuto
 	if recorded != domain.LivingOverrideAuto {
 		override = LivingOverride(recorded)

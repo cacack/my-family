@@ -162,7 +162,10 @@ Rejected: inferring from relatives' dates (1C), and a 100-year threshold (1A).
 its restriction contains `confidential` or `privacy`. `locked` is an edit lock, not a visibility
 mark: it does not make a record private and round-trips untouched. Old events have no
 restriction and decode to none (no upcaster, per [ADR-006](./006-schema-evolution.md)). The UI's
-"private" toggle adds or removes `confidential` and leaves other values alone.
+"private" toggle adds or removes `confidential` and leaves other values alone. A record can also
+be created private, and a person created with a living override: the create requests take
+`private` (and, for a person, `living_override`), so the `*Created` event carries the mark and
+the record is never briefly visible (#1437).
 
 GEDCOM import reads `RESN` on each of these records and export writes it back, so the flag
 survives export → re-import. Record-level `RESN` on `INDI` and `FAM` uses the typed field from
@@ -178,9 +181,14 @@ round-trip but do not drive visibility yet.
 
 A **protected person** is shown as a placeholder: same ID, same family links, given name
 "Living", no surname, its sex (so charts lay out and relationship labels read "grandson"), and
-a `redacted` marker the UI uses to render it without links to edit or detail. Hidden: names and name variants, dates, places, events, attributes, notes, media,
-citations, associations, LDS ordinances, external IDs, quality scores and the evidence records
-whose subject is the person.
+a `redacted` marker the UI uses to render it without links to edit or detail.
+
+The placeholder carries no `living`, `living_override` or `private` field. Computed from the
+placeholder's empty record, they would describe the placeholder, not the person (#1495).
+
+Hidden: names and name variants, dates, places, events, attributes, notes, media, citations,
+associations, LDS ordinances, external IDs, quality scores and the evidence records whose subject
+is the person.
 
 - Charts, family pages, group sheets and relationship paths show the placeholder.
 - Protected people never match search and never appear in browse, surname, place, cemetery, map,
@@ -191,6 +199,12 @@ whose subject is the person.
 - An association, citation or evidence record that attaches to a protected person is hidden.
 - A shared note is hidden from a principal when every record that refers to it is protected or
   private for that principal.
+- A media item's position (the record fact, life event or citation its link sat under, #1753) is
+  placement, not a visibility mark: the item is shown or hidden by its own restriction and its
+  owner. A life event is hidden only with its owner, which is the item's owner, so media under a
+  hidden event is hidden too. Media under a private citation stays shown, and a GEDCOM export that
+  leaves the citation out links it at record level, which names neither the citation nor its
+  source or page. To hide the item itself, mark it private (#1928).
 - **Private** records other than people are omitted: absent from lists, 404 on direct fetch. A
   private person is hidden the same way, except where a chart or family needs the slot, where it
   is the placeholder.
@@ -198,7 +212,8 @@ whose subject is the person.
   placeholder, not a gap, so the chart keeps its shape. A **private family** is a gap: its
   child-to-parents link is hidden from pedigree and relationship walks as it is from family
   pages and descendancy, so the child shows no parents through it. A pedigree edge carries no
-  family ID, so the link is matched by the child and the family's partners.
+  family ID, so the link is matched by the child and the family's partners, and it is hidden
+  unless a family the principal may see records the same child with the same partners.
 - A record that cannot be resolved against the read model (deleted, or on a purged branch) is
   treated as protected.
 
@@ -228,6 +243,35 @@ Two kinds of record outside the person rules:
   sign-in (#1513). They may still list branches and read their names, status and drift
   counts; a closed branch's research logs reach them once copied to the mainline. The app offers them no branch to switch to and no link that
   leads only to a sign-in wall. Viewers and up may scope reads to a branch.
+- **Media file paths** (`files[].path` and each translation's path, the GEDCOM `FILE` and `TRAN`
+  values) are shown to viewers and anonymous principals as their base name: `reunion.jpg`, not
+  `/home/jane.doe/Genealogy/Smith family/reunion.jpg` or `C:\Users\Jane Doe\reunion.jpg`.
+  An `http` or `https` URL is shown whole, less any user name and password in it. Editors and owners see the value as imported, and
+  GEDCOM export, theirs alone under ADR-007, writes it back unchanged (#1678).
+  Rationale: a GEDCOM imported from desktop software records where each file sat on the
+  researcher's computer. The directories are that computer's layout, often under a home
+  directory named after the researcher, and are not part of the genealogical record; for an
+  item with no stored file the path cannot even be followed. The base name is kept because it
+  is what readers use to tell a reference-only item apart and find the file ("File not
+  stored"). A URL names a page already published, so
+  hiding it protects nothing and loses the link. Hiding the paths only from anonymous
+  principals was rejected: a viewer account does not make the importer's local layout
+  something to share, and the rule is simpler as one line between viewers and editors.
+
+- **Social Security numbers in citation text** (#1827). A citation quoting an index such as the
+  Social Security Death Index can hold the number in its page, volume, quoted text, analysis or
+  template fields, or in a GEDCOM extension kept on it. Principals below editor see each number written `NNN-NN-NNNN` masked to
+  `***-**-NNNN`, keeping the last four digits; editors and owners see it in full, the same line
+  as other researcher-only detail. The citation stays visible, so the evidence keeps its source
+  and place; only the number is masked. A match that touches a letter or digit, or is joined by a hyphen to
+  another digit, is part of another identifier (a phone number, a longer certificate number) and
+  is left as written; a hyphen joining a label or suffix (`SSN-123-45-6789`) does not exempt it,
+  since a missed mask discloses the number. Only the `NNN-NN-NNNN` form is masked: it is a
+  best-effort display control, not a guarantee. The
+  mask is applied on the way out by both choke points (§5): the decorator masks every citation it
+  returns, which covers the JSON, CSV and GEDCOM exporters when they run for a reader, and the
+  event-output redactor masks a citation's changed values and merge conflict values. The event
+  log and the read model keep the text as recorded, so an owner's export round-trips it.
 
 Open mode (`AUTH_MODE=open`, ADR-007) maps to owner. A context carrying no principal is treated
 as anonymous, so a missing principal fails safe.
@@ -273,6 +317,55 @@ the read model, so the decorator never sees the values they show. The redactor, 
 on finished entries and cannot exclude rows from a paged SQL query. Each covers what the other
 cannot.
 
+**Paging the global change log for a restricted reader (#1522).** Most event-log queries return
+a whole set, so dropping entries costs nothing. `listHistory` is paged, and for a reader who may
+not see every record it pages as follows:
+
+- The service **reads on**: it fetches store pages, redacts them, and stops once it holds
+  `limit` visible entries plus one more (or the log ends). The page is full, and `has_more` is
+  true exactly when another visible entry follows.
+- The next page is asked for with **`after`**, the `id` of the last entry received. The service
+  resolves it to that entry's place in the store's own order, its record timestamp and then its
+  log position (`ReadGlobalHistory` sorts by both), and reads the entries after that pair. A
+  position alone would not do: timestamp and position can disagree, so resuming on position
+  would skip or repeat entries. The reader names only an entry it was shown; an `after` naming
+  an event the reader may not see is refused exactly as an unknown one (same status and body),
+  so the cursor confirms nothing. An entry that became hidden between two pages is refused the
+  same way, and the app starts again from the top.
+- `after` is accepted from every reader and resolved the same way for each, so the app pages by
+  `after` for everyone. Sending both `after` and a non-zero `offset` is refused (400) for every
+  reader. A refused cursor answers with the code `unknown_cursor`.
+- The response carries **no `total`** for such a reader, and `offset` is refused for such a
+  reader (400).
+- A reader who sees everything (editor, owner, open mode) also keeps the old paging: store
+  paging by `offset` and an exact `total`.
+
+The other options and the cost that ruled each out:
+
+- **Filter in the store** (pass the hidden record IDs into `GlobalHistoryQuery`). Exact pages
+  and totals, but each request must first gather every hidden record and its dependents (for a
+  viewer, every living person with their names, events, citations and families), and the rule,
+  including the parent, alias and place checks the redactor makes, gains a third form in the
+  event store of three backends. It is a second copy of the policy this section exists to keep
+  single.
+- **Read on with `offset`**. Full pages, but `offset` no longer maps to store rows: serving page
+  k means reading on through every earlier page, so paging the log is quadratic, and a store
+  offset handed back to the client reveals how many entries were skipped.
+- **Keep the short page and the store's total.** No work, but the total and the gap between it
+  and the entries counted are exactly the leaked count §5(a) forbids for the read model.
+
+An exact visible total is not offered because it needs the whole log read and redacted on every
+request; the change log page shows no total, only "load more". A page's cost is bounded by the
+log's length in the worst case (a reader who sees almost nothing); #1521 keeps each store page's
+checks to a fixed number of queries.
+
+**Status: built (#2016).** `listHistory` takes `after` (the `id` of the last entry received), and
+the store pages the global history by that keyset. A restricted reader gets full pages, has no
+`total` (the change log answers with `GlobalChangeHistoryResponse`, whose `total` is optional;
+the per-record histories keep `ChangeHistoryResponse`, which always has one), and is refused a
+non-zero `offset`; `after` and a non-zero `offset` cannot be combined. The history page's
+global view pages by `after` for every reader.
+
 **Leaks a naive decorator misses**, each of which #1412 must test:
 
 - **Search on a hidden name.** Post-filtering a page drops the row but leaves the total, and a
@@ -282,6 +375,8 @@ cannot.
   birth date) and quality counts are aggregated in SQL; the decorator only sees the numbers.
 - **Media content and thumbnails.** `GetMediaWithData` and `GetMediaThumbnail` return bytes with
   no owner; the decorator must load the media row and check its owner and restriction first.
+- **Media file paths.** Every media read reduces local paths (§4), and so does the redactor on a
+  media item's `files` change in the history, which holds every past value.
 - **Relationship path labels.** Path names and the summary are strings the service builds from
   names it read; they are safe only because the service reads through the decorator.
 - **Home widgets.** The discovery feed, recent people and the quality "lowest scoring" list name
@@ -353,8 +448,8 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listPersons | GET /persons | Person list (also the home page's recent people) | RM | a | Protected excluded in the query; total is the filtered count |
 | getPerson | GET /persons/{id} | Person detail | RM | a | Protected → placeholder; private → 404 |
 | getPersonNames | GET /persons/{id}/names | Name variants | RM | a | Protected → empty |
-| getCitationsForPerson | GET /persons/{id}/citations | Citations | RM | a | Protected → empty; private citations dropped |
-| listPersonMedia | GET /persons/{id}/media | Media metadata | RM | a | Protected → empty; private media dropped |
+| getCitationsForPerson | GET /persons/{id}/citations | Citations | RM | a | Protected → empty; private citations dropped; Social Security numbers masked below editor (§4) |
+| listPersonMedia | GET /persons/{id}/media | Media metadata | RM | a | Protected → empty; private media dropped; local file paths reduced to base names below editor (§4) |
 | listAssociationsForPerson | GET /persons/{id}/associations | Associations | RM | a | Protected → empty; drop when the other end is protected |
 | listLDSOrdinancesForPerson | GET /persons/{id}/lds-ordinances | LDS ordinances | RM | a | Protected → empty |
 | getPersonLifeEvents | GET /persons/{id}/life-events | Life events | RM | a | Protected → empty |
@@ -369,7 +464,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listFamilies | GET /families | Family list (also home page) | RM | a | Partners as placeholders; private families excluded in the query |
 | getFamily | GET /families/{id} | Family detail | RM | a | Protected partner → placeholder and family facts hidden; private → 404 |
 | getFamilyGroupSheet | GET /families/{id}/group-sheet | Group sheet with members' events and sources | RM | a | Protected members as placeholders with no events or sources |
-| listFamilyMedia | GET /families/{id}/media | Media metadata | RM | a | Private → 404; protected partner → empty; private media dropped |
+| listFamilyMedia | GET /families/{id}/media | Media metadata | RM | a | Private → 404; protected partner → empty; private media dropped; file paths as listPersonMedia |
 | listLDSOrdinancesForFamily | GET /families/{id}/lds-ordinances | LDS ordinances | RM | a | Hidden when a partner is protected |
 | getFamilyLifeEvents | GET /families/{id}/life-events | Life events | RM | a | Private → 404; protected partner → empty |
 | listAssociationsForFamily | GET /families/{id}/associations | Associations under the family's events | RM | a | Hidden when the family's facts are; drop when the associate is protected |
@@ -383,7 +478,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | getPedigree | GET /pedigree/{id} | Ancestor tree | RM | a | Placeholders keep IDs and links and are marked redacted; a private family's parentage is a gap |
 | getDescendancy | GET /descendancy/{id} | Descendant tree | RM | a | As getPedigree |
 | getTree | GET /tree/{id} | Unified ancestor, sibling and descendant tree | RM | a | As getPedigree |
-| getAhnentafel | GET /ahnentafel/{id} | Numbered ancestor report | RM | a | Numbering kept; placeholder entries carry no facts and are marked redacted |
+| getAhnentafel | GET /ahnentafel/{id} | Numbered ancestor report | RM | a | Numbering kept; placeholder entries carry no facts and are marked redacted; the text format marks them "(details hidden)", and living and private entries "(living)" and "(private)" |
 | getRelationship | GET /relationship/{personId1}/{personId2} | Paths, labels, summary | RM | a | Path nodes and summary built from placeholder names; no path through a private family |
 
 ### Search, browse and map
@@ -415,9 +510,9 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listSources | GET /sources | Sources with citation counts | RM | a | Private excluded in the query; counts exclude hidden citations |
 | searchSources | GET /sources/search | Sources | RM | a | Private never match |
 | getSource | GET /sources/{id} | Source detail | RM | a | Private → 404 |
-| listSourceMedia | GET /sources/{id}/media | Media metadata | RM | a | Private → 404; private media dropped |
-| getCitationsForSource | GET /sources/{id}/citations | Citations | RM | a | Drop private citations and those on a protected person's facts |
-| getCitation | GET /citations/{id} | Citation | RM | a | 404 when private or attached to a protected person |
+| listSourceMedia | GET /sources/{id}/media | Media metadata | RM | a | Private → 404; private media dropped; file paths as listPersonMedia |
+| getCitationsForSource | GET /sources/{id}/citations | Citations | RM | a | Drop private citations and those on a protected person's facts; Social Security numbers masked below editor (§4) |
+| getCitation | GET /citations/{id} | Citation | RM | a | 404 when private or attached to a protected person; Social Security numbers masked below editor (§4) |
 | formatCitation | GET /citations/{id}/format | Formatted citation text | RM | a | As getCitation |
 | getSourceHistory | GET /sources/{id}/history | Change entries | EL | b | Private → empty. Anonymous: refused (sign-in required) |
 | getSourceRestorePoints | GET /sources/{id}/restore-points | Restore points | EL (+RM existence) | b | Private → empty. Anonymous: refused (sign-in required) |
@@ -430,7 +525,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
-| getMedia | GET /media/{id} | Media metadata | RM | a | 404 when private or the owner is hidden or protected |
+| getMedia | GET /media/{id} | Media metadata | RM | a | 404 when private or the owner is hidden or protected; local file paths reduced to base names below editor (§4) |
 | downloadMedia | GET /media/{id}/content | File bytes | RM blob | a | Owner and restriction checked before bytes are read |
 | getMediaThumbnail | GET /media/{id}/thumbnail | Thumbnail bytes | RM blob | a | Store method returns bytes only: load the media row and check first |
 
@@ -489,24 +584,24 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 |-----------|------|---------|--------|-------|------------------|
 | exportGedcom | GET /gedcom/export | GEDCOM file | RM | a | Writes `RESN`; a protected or private person an exported family links to is written as the placeholder (an `INDI` with the name "Living", the sex and the family links); side tables follow owner protection |
 | previewGedcomExport | GET /gedcom/export/preview | GEDCOM preview | RM | a | As exportGedcom |
-| exportTree | GET /export/tree | JSON tree | RM | a | Side tables follow owner protection |
-| exportPersons | GET /export/persons | CSV/JSON people | RM | a | As exportTree |
-| exportFamilies | GET /export/families | CSV/JSON families | RM | a | As exportTree |
+| exportTree | GET /export/tree | JSON tree | RM | a | A protected or private partner an exported family names is listed as the placeholder, marked `redacted`; visible children are listed as people, but families carry no child links; side tables follow owner protection |
+| exportPersons | GET /export/persons | CSV/JSON people | RM | a | Side tables follow owner protection; no placeholders, as no slot needs one |
+| exportFamilies | GET /export/families | CSV/JSON families | RM | a | As exportPersons |
 | exportSources | GET /export/sources | CSV/JSON sources | RM | a | Private dropped |
 | exportCitations | GET /export/citations | CSV/JSON citations | RM | a | As getCitationsForSource |
 | exportEvents | GET /export/events | CSV/JSON events | RM | a | Events of protected owners dropped (separate store method) |
 | exportAttributes | GET /export/attributes | CSV/JSON attributes | RM | a | As exportEvents |
-| getExportEstimate | GET /export/estimate | Counts | RM agg | a | Counts match what the export would emit |
+| getExportEstimate | GET /export/estimate | Counts | RM agg | a | Person, family, source and note counts are those of the lists the principal sees, so the person count leaves out the placeholders that fill family slots; citations and events are estimated per person |
 
 ### History and snapshots
 
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
-| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked. Anonymous: refused (sign-in required) (§4) |
+| listHistory | GET /history | Global change log | EL | b | Entries for protected or private entities dropped; names blanked; Social Security numbers in citation values masked and a media item's local file paths reduced to base names below editor (§4). A restricted reader pages by `after`, read on to full pages, with no `total` (§5). Anonymous: refused (sign-in required) (§4) |
 | listSnapshots | GET /snapshots | Snapshot names and positions | snapshot registry | — | Editor-written free text, not redacted. Anonymous: refused (sign-in required) |
 | getSnapshot | GET /snapshots/{id} | Snapshot | snapshot registry | — | As listSnapshots. Anonymous: refused (sign-in required) |
-| compareSnapshotToCurrent | GET /snapshots/{id}/compare-current | Change entries | EL | b | As listHistory. Anonymous: refused (sign-in required) |
-| compareSnapshots | GET /snapshots/{id1}/compare/{id2} | Change entries | EL | b | As listHistory. Anonymous: refused (sign-in required) |
+| compareSnapshotToCurrent | GET /snapshots/{id}/compare-current | Change entries | EL | b | Entries dropped and names blanked as listHistory (not paged). Anonymous: refused (sign-in required) |
+| compareSnapshots | GET /snapshots/{id1}/compare/{id2} | Change entries | EL | b | Entries dropped and names blanked as listHistory (not paged). Anonymous: refused (sign-in required) |
 
 ### Branches
 
@@ -515,9 +610,9 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listBranches | GET /branches | Branch metadata, drift counts, linked proof summaries | branch store + RM | a | Linked proof summaries redacted by the decorator; names and descriptions are free text |
 | getBranch | GET /branches/{id} | As above | branch store + RM | a | As listBranches |
 | getBranchDrift | GET /branches/{id}/drift | Event counts | EL (counts) | — | No record content |
-| compareBranch | GET /branches/{id}/compare | Branch and main change entries, and the merge record of a merged branch | EL | b | Protected if protected on either side. Anonymous: refused (sign-in required) (§4) |
-| getBranchResearch | GET /branches/{id}/research | Research archive rebuilt from branch events | EL | b | Overlay may be purged: unresolved subjects treated as protected. Anonymous: refused (sign-in required) (§4) |
-| getBranchEvidenceCoverage | GET /branches/{id}/evidence-coverage | Changed facts without evidence | EL + RM | b | Protected if protected on either side. Anonymous: refused (sign-in required) (§4) |
+| compareBranch | GET /branches/{id}/compare | Branch and main change entries, and the merge record of a merged branch | EL | b | Protected if protected on either side; a merge's skipped streams are checked record by record, not against the capped change list (#1590). Anonymous: refused (sign-in required) (§4) |
+| getBranchResearch | GET /branches/{id}/research | Research archive rebuilt from branch events | EL | b | Overlay may be purged: unresolved subjects treated as protected. The deleted count counts only deletions about a subject shown (#1590). Anonymous: refused (sign-in required) (§4) |
+| getBranchEvidenceCoverage | GET /branches/{id}/evidence-coverage | Changed facts without evidence | EL + RM | b | Protected if protected on either side; the changed-fact count counts only facts about a subject shown (#1590). Anonymous: refused (sign-in required) (§4) |
 | getBranchHealth | GET /branches/{id}/health | Validation and quality on the branch overlay | RM | a | As getValidationIssues. Anonymous: refused (sign-in required) (§4) |
 | precheckBranchMerge | POST /branches/{id}/merge/precheck | Merge plan and conflict values | EL | b | Editor-only; redactor is identity for editors |
 | mergeBranch | POST /branches/{id}/merge | Merge result and conflicts | EL | b | As precheckBranchMerge |
@@ -539,7 +634,7 @@ Added after this ADR's date, when #1412 made the table a test (§7).
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
 | getHomePerson | GET /settings/home-person | The account's home person (the site's in open mode) | settings + RM | a | Person read like getPerson: protected → placeholder; private or gone → none. Anonymous has no home person, so none (#1443) |
-| setHomePerson | PUT /settings/home-person | The new home person | settings + RM | a | As getHomePerson; a private person the caller cannot see is 404. Any signed-in account; anonymous refused (401) |
+| setHomePerson | PUT /settings/home-person | The new home person | settings + RM | a | As getHomePerson; a private person the caller cannot see is 404, and a person the caller sees only as a placeholder is refused (409) and the choice left unchanged. Any signed-in account; anonymous refused (401) |
 | clearHomePerson | DELETE /settings/home-person | Empty body | settings | — | No tree data. Any signed-in account; anonymous refused (401) |
 | getPrivacySettings | GET /settings/privacy | Tree privacy settings | settings | — | No tree data |
 | getHealth | GET /health | That the server is up | — | — | No tree data |

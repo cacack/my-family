@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"slices"
 
@@ -23,7 +24,12 @@ import (
 //     and what is about a record that no longer resolves (ADR-008 §3);
 //   - names a person who does not resolve as the placeholder, as the read
 //     model names a protected one (see historyDescription.placeholderUnresolved);
-//   - removes who made each change for an anonymous principal (ADR-008 §4).
+//   - removes who made each change for an anonymous principal (ADR-008 §4);
+//   - masks Social Security numbers in a citation's changed values and merge
+//     conflict values for a principal below editor (#1827), as the read
+//     model does.
+//   - reduces a media item's local file paths to their base names for a
+//     reader below editor, as the decorator does (#1678).
 //
 // It applies the policy through the privacy decorator, so the two choke points
 // share one rule. A service that reads through the decorator redacts; one
@@ -105,6 +111,35 @@ func (c *shownCheck) shown(ctx context.Context, entityType string, id uuid.UUID)
 	}
 	c.memo[key] = found && shown
 	return c.memo[key], nil
+}
+
+// primePersons answers shown for every person in ids with one batch read per
+// scope instead of one read per person, so a merge record naming thousands
+// of skipped people does not cost thousands of queries.
+func (c *shownCheck) primePersons(ctx context.Context, ids []uuid.UUID) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	found := make(map[uuid.UUID]bool, len(ids))
+	shown := make(map[uuid.UUID]bool, len(ids))
+	for _, id := range ids {
+		shown[id] = true
+	}
+	for _, scope := range c.scopes {
+		persons, err := c.store.inner.GetPersonsByIDs(ctx, scope, ids)
+		if err != nil {
+			return err
+		}
+		for i := range persons {
+			p := &persons[i]
+			found[p.ID] = true
+			shown[p.ID] = shown[p.ID] && c.v.Person(p) == repository.Visible
+		}
+	}
+	for _, id := range ids {
+		c.memo[shownKey{entityTypePerson, id}] = found[id] && shown[id]
+	}
+	return nil
 }
 
 // subjectShown is shown for the subject of a GPS record or changed fact: a
@@ -252,6 +287,29 @@ func returned[T any](row *T, err error) (bool, error) {
 // merged away, who no longer resolves.
 const mergedPersonField = "merged_person"
 
+// mediaFilesField is the change of a media item that holds its file
+// references, local paths among them.
+const mediaFilesField = "files"
+
+// publicFilesValue is a media item's files change value, decoded from the
+// event payload, as v may see it (repository.Privacy.MediaFiles). A value
+// that does not decode as file references is dropped, so a path cannot slip
+// through unreduced.
+func publicFilesValue(v repository.Privacy, value any) any {
+	if value == nil {
+		return nil
+	}
+	data, err := json.Marshal(value)
+	if err != nil {
+		return nil
+	}
+	var files []domain.MediaFile
+	if err := json.Unmarshal(data, &files); err != nil {
+		return nil
+	}
+	return v.MediaFiles(files)
+}
+
 // entries redacts change entries as scopes see them (see changeRedactor).
 func (r changeRedactor) entries(ctx context.Context, scopes []domain.BranchID, entries []ChangeEntry) ([]ChangeEntry, error) {
 	v, active := r.privacy(ctx)
@@ -282,6 +340,13 @@ func (r changeRedactor) entries(ctx context.Context, scopes []domain.BranchID, e
 				entry.Changes = maps.Clone(entry.Changes)
 				entry.Changes[mergedPersonField] = FieldChange{NewValue: repository.PlaceholderGivenName}
 			}
+		}
+		if v.MaskSSNs && entry.EntityType == entityTypeCitation {
+			entry.Changes = maskChangeSSNs(entry.Changes)
+		}
+		if change, ok := entry.Changes[mediaFilesField]; ok && v.HideLocalPaths && entry.EntityType == entityTypeMedia {
+			entry.Changes = maps.Clone(entry.Changes)
+			entry.Changes[mediaFilesField] = FieldChange{OldValue: publicFilesValue(v, change.OldValue), NewValue: publicFilesValue(v, change.NewValue)}
 		}
 		out = append(out, entry)
 	}
@@ -315,28 +380,71 @@ func (r changeRedactor) entityHistory(ctx context.Context, scopes []domain.Branc
 	return r.history(ctx, scopes, result)
 }
 
-// conflicts drops the merge conflicts about records the principal may not see.
+// conflicts drops the merge conflicts about records the principal may not
+// see, and masks Social Security numbers in a citation's conflict values.
 func (r changeRedactor) conflicts(ctx context.Context, scopes []domain.BranchID, conflicts []MergeConflict) ([]MergeConflict, error) {
 	v, active := r.privacy(ctx)
-	if !active || !hidesRecords(v) {
+	if !active {
 		return conflicts, nil
 	}
 	check := r.check(v, scopes)
 	out := make([]MergeConflict, 0, len(conflicts))
 	for _, c := range conflicts {
-		shown, err := check.shown(ctx, c.EntityType, c.StreamID)
-		if err != nil {
-			return nil, err
+		if hidesRecords(v) {
+			shown, err := check.shown(ctx, c.EntityType, c.StreamID)
+			if err != nil {
+				return nil, err
+			}
+			if !shown {
+				continue
+			}
 		}
-		if shown {
-			out = append(out, c)
+		if v.MaskSSNs && c.EntityType == entityTypeCitation {
+			c.FieldValues = maskConflictSSNs(c.FieldValues)
 		}
+		out = append(out, c)
 	}
 	return out, nil
 }
 
-// mergeRecord drops the decisions and exclusions about records the principal
-// may not see, and who merged the branch from an anonymous principal.
+// maskChangeSSNs returns changes with the Social Security numbers in their
+// values masked (domain.MaskSocialSecurityNumbers).
+func maskChangeSSNs(changes map[string]FieldChange) map[string]FieldChange {
+	if changes == nil {
+		return nil
+	}
+	out := make(map[string]FieldChange, len(changes))
+	for field, change := range changes {
+		out[field] = FieldChange{OldValue: domain.MaskSocialSecurityNumbersInValue(change.OldValue), NewValue: domain.MaskSocialSecurityNumbersInValue(change.NewValue)}
+	}
+	return out
+}
+
+// maskConflictSSNs returns fields with the Social Security numbers in their
+// values masked (domain.MaskSocialSecurityNumbers).
+func maskConflictSSNs(fields []MergeConflictField) []MergeConflictField {
+	if fields == nil {
+		return nil
+	}
+	mask := func(s *string) *string {
+		if s == nil {
+			return nil
+		}
+		masked := domain.MaskSocialSecurityNumbersInJSON(*s)
+		return &masked
+	}
+	out := make([]MergeConflictField, len(fields))
+	for i, f := range fields {
+		f.BaseValue, f.BranchValue, f.MainValue = mask(f.BaseValue), mask(f.BranchValue), mask(f.MainValue)
+		out[i] = f
+	}
+	return out
+}
+
+// mergeRecord drops the decisions, exclusions and skipped streams about
+// records the principal may not see, and who merged the branch from an
+// anonymous principal. A skipped stream is checked by its own record, not by
+// whether the comparison's capped change list shows it (#1590).
 func (r changeRedactor) mergeRecord(ctx context.Context, scopes []domain.BranchID, record *MergeRecord) error {
 	v, active := r.privacy(ctx)
 	if !active || record == nil {
@@ -369,12 +477,31 @@ func (r changeRedactor) mergeRecord(ctx context.Context, scopes []domain.BranchI
 			exclusions = append(exclusions, e)
 		}
 	}
-	record.Decisions, record.Exclusions = decisions, exclusions
+	var skippedPersons []uuid.UUID
+	for _, id := range record.SkippedStreamIDs {
+		if record.skippedTypes[id] == entityTypePerson {
+			skippedPersons = append(skippedPersons, id)
+		}
+	}
+	if err := check.primePersons(ctx, skippedPersons); err != nil {
+		return err
+	}
+	skipped := make([]uuid.UUID, 0, len(record.SkippedStreamIDs))
+	for _, id := range record.SkippedStreamIDs {
+		shown, err := check.shown(ctx, record.skippedTypes[id], id)
+		if err != nil {
+			return err
+		}
+		if shown {
+			skipped = append(skipped, id)
+		}
+	}
+	record.Decisions, record.Exclusions, record.SkippedStreamIDs = decisions, exclusions, skipped
 	return nil
 }
 
-// streams keeps the stream IDs (a comparison's overlap hint, a merge's
-// skipped streams) that one of shown, the redacted change entries, is about:
+// streams keeps the stream IDs (a comparison's overlap hint) that one of
+// shown, the redacted change entries, is about:
 // a bare ID still says the record changed. Nothing is dropped for a
 // principal who sees every record.
 func (r changeRedactor) streams(ctx context.Context, ids []uuid.UUID, shown ...[]ChangeEntry) []uuid.UUID {
@@ -431,8 +558,9 @@ func (r changeRedactor) changedFacts(ctx context.Context, scopes []domain.Branch
 }
 
 // archive drops the archived research whose subject the principal may not
-// see. The branch's overlay may have been purged, so a subject only it held
-// does not resolve and is treated as protected (ADR-008 read-surface table).
+// see, and counts only the deletions whose subject they may. The branch's
+// overlay may have been purged, so a subject only it held does not resolve
+// and is treated as protected (ADR-008 read-surface table).
 func (r changeRedactor) archive(ctx context.Context, scopes []domain.BranchID, archive *BranchResearchArchive) error {
 	v, active := r.privacy(ctx)
 	if !active || !hidesRecords(v) {
@@ -450,10 +578,18 @@ func (r changeRedactor) archive(ctx context.Context, scopes []domain.BranchID, a
 	}); err != nil {
 		return err
 	}
-	archive.ProofSummaries, err = keepSubjects(ctx, check, archive.ProofSummaries, func(p *ArchivedProofSummary) (string, uuid.UUID) {
+	if archive.ProofSummaries, err = keepSubjects(ctx, check, archive.ProofSummaries, func(p *ArchivedProofSummary) (string, uuid.UUID) {
 		return "", p.SubjectID
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+	if archive.deleted, err = keepSubjects(ctx, check, archive.deleted, func(d *archivedSubject) (string, uuid.UUID) {
+		return d.SubjectType, d.SubjectID
+	}); err != nil {
+		return err
+	}
+	archive.DeletedCount = len(archive.deleted)
+	return nil
 }
 
 func keepSubjects[T any](ctx context.Context, check *shownCheck, rows []T, subject func(*T) (string, uuid.UUID)) ([]T, error) {

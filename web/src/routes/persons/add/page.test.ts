@@ -65,6 +65,34 @@ describe('Add Person form', () => {
 		});
 	});
 
+	it('creates a person private and with a living override (#1437)', async () => {
+		render(Page);
+
+		await fireEvent.input(screen.getByLabelText('Given Name'), { target: { value: 'Petra' } });
+		await fireEvent.click(screen.getByLabelText('Private person'));
+		await fireEvent.change(screen.getByLabelText('Living status'), { target: { value: 'living' } });
+		await fireEvent.submit(form());
+
+		await waitFor(() => expect(apiModule.api.createPerson).toHaveBeenCalled());
+		expect(vi.mocked(apiModule.api.createPerson).mock.calls[0][0]).toMatchObject({
+			private: true,
+			living_override: 'living'
+		});
+		await waitFor(() => expect(goto).toHaveBeenCalledWith('/persons/p1', expect.anything()));
+	});
+
+	it('leaves the privacy marks out of a create that does not set them', async () => {
+		render(Page);
+
+		await fireEvent.input(screen.getByLabelText('Given Name'), { target: { value: 'Ada' } });
+		await fireEvent.submit(form());
+
+		await waitFor(() => expect(apiModule.api.createPerson).toHaveBeenCalled());
+		const payload = vi.mocked(apiModule.api.createPerson).mock.calls[0][0];
+		expect(payload).not.toHaveProperty('private');
+		expect(payload).not.toHaveProperty('living_override');
+	});
+
 	it('asks for a given name or a surname when both are blank', async () => {
 		render(Page);
 

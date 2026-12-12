@@ -262,14 +262,26 @@ notes are hidden too, and so are the citations, associations, LDS ordinances, ev
 and conflicts, research logs, proof summaries and duplicate dismissals of a protected person or
 of a family with a protected partner; a source counts only the citations shown, and validation
 issues and duplicate suggestions leave protected people out. A shared note is hidden when every
-record that points to it is hidden. Visitors do not see submitters. The change log (history,
+record that points to it is hidden. Visitors do not see submitters. Viewers and visitors see a
+media item's file reference as its file name only (`reunion.jpg`), not the folders on the
+importer's computer that a GEDCOM recorded; a web link is shown whole. The change log (history,
 restore points, snapshot and branch comparisons, merge review, the research archive and the
 evidence-coverage warning) leaves out the changes to protected and private records and names a
 person who no longer exists as **Living**; visitors are refused it, and never see who made a
-change. Exports are not redacted yet ([ADR-008](./docs/adr/008-privacy-model.md), #1412).
+change. Exports leave out what the exporter may not see, and a family keeps its shape: a family
+member the exporter may not see is written as a **Living** placeholder
+([ADR-008](./docs/adr/008-privacy-model.md)).
+
+Citation text can quote a Social Security number, as a Social Security Death Index entry's page
+does. Viewers and visitors see each number written `NNN-NN-NNNN` masked to `***-**-NNNN` (the last
+four digits kept) wherever citation text appears: citation lists, the citation and formatted
+citation, the source page, the change log and any export made for them. Editors and owners see
+the number in full, and the stored text, the GEDCOM export included, is unchanged. Other forms
+(a phone number, a longer certificate number, a number joined by a hyphen to further digits) are
+left as written; a number joined by a hyphen to a label or letter, as in `SSN-123-45-6789`, is masked.
 
 The app marks a living or private person with a **Living** or **Private** badge on their page and
-person cards, in search results, in the person picker's results and chosen person, on the pedigree and descendancy charts,
+person cards, in search results and the header search's results, in the person picker's results and chosen person, on the pedigree and descendancy charts,
 in the Ahnentafel report, on the relationship calculator's path, on family cards and pages, on
 the family group sheet and in the map's person lists. Search results, chart nodes, Ahnentafel
 entries, relationship path nodes, family partners and children, group sheet entries and map

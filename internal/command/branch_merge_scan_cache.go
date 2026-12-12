@@ -95,6 +95,18 @@ func (s *scanReadStore) ListMediaForEntity(ctx context.Context, entityType strin
 	return got.a, got.b, err
 }
 
+func (s *scanReadStore) GetMedia(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaReadModel, error) {
+	return memoized(s.memo, scanKey{method: "GetMedia", branch: branchID, id: id}, func() (*repository.MediaReadModel, error) {
+		return s.ReadModelStore.GetMedia(ctx, branchID, id)
+	})
+}
+
+func (s *scanReadStore) ListMediaInGroup(ctx context.Context, branchID domain.BranchID, groupID uuid.UUID) ([]repository.MediaReadModel, error) {
+	return memoized(s.memo, scanKey{method: "ListMediaInGroup", branch: branchID, id: groupID}, func() ([]repository.MediaReadModel, error) {
+		return s.ReadModelStore.ListMediaInGroup(ctx, branchID, groupID)
+	})
+}
+
 func (s *scanReadStore) GetEvidenceAnalysis(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.EvidenceAnalysisReadModel, error) {
 	return memoized(s.memo, scanKey{method: "GetEvidenceAnalysis", branch: branchID, id: id}, func() (*repository.EvidenceAnalysisReadModel, error) {
 		return s.ReadModelStore.GetEvidenceAnalysis(ctx, branchID, id)

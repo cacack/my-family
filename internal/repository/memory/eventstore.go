@@ -3,6 +3,7 @@ package memory
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 
@@ -146,6 +147,20 @@ func (s *EventStore) ReadStream(ctx context.Context, streamID uuid.UUID) ([]repo
 	result := make([]repository.StoredEvent, len(stream))
 	copy(result, stream)
 	return result, nil
+}
+
+// ReadEvent reads one event by its id (see repository.EventStore).
+func (s *EventStore) ReadEvent(ctx context.Context, id uuid.UUID) (*repository.StoredEvent, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for i := range s.events {
+		if s.events[i].ID == id {
+			event := s.events[i]
+			return &event, nil
+		}
+	}
+	return nil, repository.ErrEventNotFound
 }
 
 // ReadAll reads all events from a position for projection rebuilds.
@@ -396,13 +411,30 @@ func (s *EventStore) ReadGlobalHistory(ctx context.Context, q repository.GlobalH
 		return filtered[i].Position < filtered[j].Position
 	})
 
-	total := len(filtered)
-	start := min(max(q.Offset, 0), total)
-	end := min(start+max(q.Limit, 0), total)
+	total := 0
+	if !q.SkipTotal {
+		total = len(filtered)
+	}
+	if q.After != nil {
+		after := *q.After
+		filtered = slices.DeleteFunc(filtered, func(e repository.StoredEvent) bool {
+			return !historyAfter(e, after)
+		})
+	}
+	start := min(max(q.Offset, 0), len(filtered))
+	end := min(start+max(q.Limit, 0), len(filtered))
 
 	return &repository.HistoryPage{
 		Events:     append([]repository.StoredEvent{}, filtered[start:end]...),
 		TotalCount: total,
-		HasMore:    end < total,
+		HasMore:    end < len(filtered),
 	}, nil
+}
+
+// historyAfter reports whether e follows p in ReadGlobalHistory's order.
+func historyAfter(e repository.StoredEvent, p repository.HistoryPosition) bool {
+	if !e.Timestamp.Equal(p.Timestamp) {
+		return e.Timestamp.After(p.Timestamp)
+	}
+	return e.Position > p.Position
 }

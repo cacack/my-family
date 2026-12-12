@@ -21,8 +21,7 @@ func convertQueryAhnentafelEntryToGenerated(entry query.AhnentafelEntry) Ahnenta
 		resp.Surname = &entry.Surname
 		gender := Gender(entry.Gender)
 		resp.Gender = &gender
-		living := entry.Living
-		resp.Living = &living
+		resp.Living = livingFlag(entry.Living, entry.Redacted)
 		resp.Private = privateFlag(entry.Private)
 		resp.Redacted = redactedFlag(entry.Redacted)
 

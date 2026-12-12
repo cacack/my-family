@@ -313,6 +313,32 @@ describe('SearchBox', () => {
 		});
 	});
 
+	it('marks living and private people in the results (#1557)', async () => {
+		vi.mocked(apiModule.api.searchPersons).mockResolvedValue({
+			items: [
+				{ id: '1', given_name: 'John', surname: 'Doe', living: true },
+				{ id: '2', given_name: 'Jane', surname: 'Doe', private: true },
+				{ id: '3', given_name: 'June', surname: 'Doe', living: true, private: true },
+				{ id: '4', given_name: 'Jack', surname: 'Doe' }
+			],
+			total: 4
+		});
+		render(SearchBox);
+
+		await fireEvent.input(screen.getByRole('combobox'), { target: { value: 'Doe' } });
+		await vi.advanceTimersByTimeAsync(300);
+
+		// Each badge's accessible name is part of its option's name.
+		await screen.findByRole('option', { name: /^John Doe Living person\b/ });
+		screen.getByRole('option', { name: /^Jane Doe Private person\b/ });
+		screen.getByRole('option', { name: /^June Doe Living person Private person\b/ });
+		expect(screen.queryByRole('option', { name: /^John Doe.*Private person/ })).toBeNull();
+		expect(screen.queryByRole('option', { name: /^Jane Doe.*Living person/ })).toBeNull();
+		const jack = screen.getByRole('option', { name: /^Jack Doe/ });
+		expect(jack.querySelector('.privacy-badges')).toBeNull();
+		expect(jack.textContent).not.toMatch(/Living|Private/);
+	});
+
 	it('displays lifespan in results', async () => {
 		vi.mocked(apiModule.api.searchPersons).mockResolvedValue(mockSearchResults);
 

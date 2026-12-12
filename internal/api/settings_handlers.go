@@ -110,6 +110,15 @@ func (ss *StrictServer) SetHomePerson(ctx context.Context, request SetHomePerson
 			Message: "Person not found",
 		}}, nil
 	}
+	// A placeholder is a person whose details the caller may not see
+	// (ADR-008 §3); the UI does not offer one as "me", and neither does the
+	// API, so the rule does not rest on the client (#1532).
+	if home.Person.Redacted != nil && *home.Person.Redacted {
+		return SetHomePerson409JSONResponse{ConflictJSONResponse{
+			Code:    CodeConflict,
+			Message: "This person's details are hidden from you, so they cannot be set as your home person",
+		}}, nil
+	}
 	if err := store.SetHomePerson(ctx, account, id); err != nil {
 		return nil, err
 	}

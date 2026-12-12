@@ -1022,6 +1022,25 @@ check is one owner-media listing and one set-based scan of the listed items' `ma
 owner-deleting stream. `ResumeMerge` applies both media rules with its pending semantics (see *Media
 on resume* under the merge implementation note).
 
+The items of a media group — the copies an import made of one OBJE record linked from several
+owners — share their private mark (#1478): `UpdateMedia` marks them all, one `MediaUpdated` per
+item's own stream. Resolutions are per stream, so a merge could replay the mark on one copy and keep
+`main`'s on another (resolved to `main`, or lost to a conflict resolved the other way), leaving the
+photo visible through the copy left public. The `media_group_splits_private` rule (#1676) refuses
+that: for every group whose private mark the replay changes, it works out each item's mark after
+the merge — the last mark its replayed stream sets, else `main`'s — over the items the branch and
+`main` list, and blocks each replayed change against every item that would keep the other mark.
+Items the merge leaves absent from `main`, its own or its owner's delete included (following the
+replay's person merges to the owner that finally holds the item), are skipped, and
+so is a change whose item will not be there. On a resume a stream already on `main` has `main`'s
+current mark, read from `main`'s log, since `main` may have set it again after the stream landed.
+The blocker names each copy with its owner, as copies usually share a title. A merge that changes no grouped item's mark
+(a title edit) is never refused, even for a group `main` already holds out of step; resending the
+mark on `main` repairs that. The fix is to include the other copy (offered when a `main`
+resolution excluded it) or leave the changed copy out. `MergeBranch`, the precheck and `ResumeMerge`
+apply the rule; a resume counts the streams already on `main` as replayed, so a pending stream the
+caller resolves to `main` cannot split a group either.
+
 **Every blocker is reported, and can be checked before merging (#831).** The reference rules above
 do not stop at the first breach: `validateNoDanglingReferences` collects every one into a
 `MergeBlocker` — the stream at fault, the entity it references (or would cascade onto), both named

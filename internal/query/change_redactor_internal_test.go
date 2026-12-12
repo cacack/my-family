@@ -2,6 +2,8 @@ package query
 
 import (
 	"context"
+	"maps"
+	"reflect"
 	"testing"
 	"time"
 
@@ -181,6 +183,47 @@ func TestChangeRedactor_Entries(t *testing.T) {
 	}
 }
 
+// A media item's files change, as eventFields decodes it from the payload,
+// shows a reader below editor each local path as its base name and a web
+// URL whole; an editor sees it as recorded (#1678). A value that is not file
+// references is dropped.
+func TestChangeRedactor_MediaFilePaths(t *testing.T) {
+	tr := newRedactorTree(t)
+	recorded := []any{
+		map[string]any{"path": "/home/jane/Genealogy/p.png", "translations": []any{map[string]any{"path": `C:\Users\jane\p.txt`, "format": "text/plain"}}},
+		map[string]any{"path": "https://example.com/p.png"},
+	}
+	entries := []ChangeEntry{
+		{EntityType: entityTypeMedia, EntityID: tr.records[entityTypeMedia],
+			Changes: map[string]FieldChange{mediaFilesField: {OldValue: "not files", NewValue: recorded}, "title": {NewValue: "Photo"}}},
+	}
+	want := []domain.MediaFile{
+		{Path: "p.png", Translations: []domain.MediaTranslation{{Path: "p.txt", Format: "text/plain"}}},
+		{Path: "https://example.com/p.png"},
+	}
+	viewer := repository.ContextWithPrincipal(context.Background(), repository.Principal{Role: repository.RoleViewer})
+	for name, ctx := range map[string]context.Context{"viewer": viewer, "visitor": strictViewerCtx(true)} {
+		got, err := tr.redactor.entries(ctx, mainScope, entries)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("%s: entries = %+v, %v", name, got, err)
+		}
+		files := got[0].Changes[mediaFilesField]
+		if !reflect.DeepEqual(files.NewValue, want) || files.OldValue != nil {
+			t.Errorf("%s: files change = %+v, want new %+v and no old", name, files, want)
+		}
+		if got[0].Changes["title"].NewValue != "Photo" {
+			t.Errorf("%s: title change = %+v", name, got[0].Changes["title"])
+		}
+	}
+	if !reflect.DeepEqual(entries[0].Changes[mediaFilesField].NewValue, recorded) {
+		t.Error("redacting changed the caller's entries")
+	}
+	editor := repository.ContextWithPrincipal(context.Background(), repository.Principal{Role: repository.RoleEditor})
+	if got, err := tr.redactor.entries(editor, mainScope, entries); err != nil || !reflect.DeepEqual(got, entries) {
+		t.Errorf("editor: entries = %+v, %v; want them as recorded", got, err)
+	}
+}
+
 // The merge review, restore points, changed facts and the research archive
 // keep only what is about a shown record; a visitor does not see who merged.
 func TestChangeRedactor_OtherOutputs(t *testing.T) {
@@ -277,5 +320,131 @@ func TestChangeRedactor_EntityHistory(t *testing.T) {
 		if err != nil || len(got.Entries) != want || got.TotalCount != want || got.Limit != 20 {
 			t.Errorf("history of %s = %+v, %v; want %d entries", id, got, err, want)
 		}
+	}
+}
+
+// A merge's skipped streams are checked by their own record, not by whether
+// the comparison's capped change list shows them (#1590): with no change
+// shown, the dead person's skipped stream stays and the living one's, or one
+// of unknown type, is dropped.
+func TestChangeRedactor_MergeRecordSkippedStreams(t *testing.T) {
+	tr := newRedactorTree(t)
+	unknown := uuid.New()
+	record := &MergeRecord{
+		SkippedStreamIDs: []uuid.UUID{tr.living, tr.dead, unknown},
+		skippedTypes:     map[uuid.UUID]string{tr.living: entityTypePerson, tr.dead: entityTypePerson},
+	}
+	if err := tr.redactor.mergeRecord(strictViewerCtx(false), mainScope, record); err != nil {
+		t.Fatal(err)
+	}
+	if len(record.SkippedStreamIDs) != 1 || record.SkippedStreamIDs[0] != tr.dead {
+		t.Errorf("skipped streams = %v, want the dead person's", record.SkippedStreamIDs)
+	}
+}
+
+// skippedTypes types a skipped stream as the branch's events touched it, else
+// as the merge record's decisions and exclusions name it.
+func TestSkippedTypes(t *testing.T) {
+	touched, decided, excluded, unknown := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	record := &MergeRecord{
+		SkippedStreamIDs: []uuid.UUID{touched, decided, excluded, unknown},
+		Decisions:        []MergeRecordDecision{{StreamID: decided, EntityType: entityTypeFamily}, {StreamID: touched, EntityType: entityTypeFamily}},
+		Exclusions:       []MergeRecordExclusion{{StreamID: excluded, EntityType: entityTypeSource}},
+	}
+	got := skippedTypes(record, map[uuid.UUID]string{touched: entityTypePerson})
+	want := map[uuid.UUID]string{touched: entityTypePerson, decided: entityTypeFamily, excluded: entityTypeSource}
+	if !maps.Equal(got, want) {
+		t.Errorf("skippedTypes = %v, want %v", got, want)
+	}
+}
+
+// A citation's changed values and merge conflict values carry Social Security
+// numbers masked for a principal below editor, and in full for an editor
+// (#1827). Other records' values are left as written.
+func TestChangeRedactor_MasksCitationSSNs(t *testing.T) {
+	tr := newRedactorTree(t)
+	const page, masked = "Number: 123-45-6789; Issue State: Ohio", "Number: ***-**-6789; Issue State: Ohio"
+	citation := tr.records[entityTypeCitation]
+	entries := []ChangeEntry{
+		{EntityType: entityTypeCitation, EntityID: citation, Changes: map[string]FieldChange{
+			"page":   {OldValue: "123-45-0000", NewValue: page},
+			"fields": {NewValue: map[string]any{"number": "123-45-6789", "list": []any{"987-65-4321"}, "count": 3.0}},
+			"quoted": {NewValue: map[string]string{"text": "123-45-6789"}},
+		}},
+		{EntityType: entityTypeAttribute, EntityID: tr.records[entityTypeAttribute], Changes: map[string]FieldChange{"value": {NewValue: page}}},
+	}
+	value := page
+	conflicts := []MergeConflict{
+		{StreamID: citation, EntityType: entityTypeCitation, FieldValues: []MergeConflictField{{Field: "page", BranchValue: &value}}},
+		{StreamID: tr.records[entityTypeAttribute], EntityType: entityTypeAttribute, FieldValues: []MergeConflictField{{Field: "value", MainValue: &value}}},
+	}
+	editor := repository.ContextWithPrincipal(context.Background(), repository.Principal{Role: repository.RoleEditor})
+	viewer := repository.ContextWithPrincipal(context.Background(), repository.Principal{Role: repository.RoleViewer})
+
+	for name, ctx := range map[string]context.Context{"viewer": viewer, "visitor": strictViewerCtx(true), "editor": editor} {
+		wantPage, wantField, wantList, wantQuoted := masked, "***-**-6789", "***-**-4321", "***-**-6789"
+		if name == "editor" {
+			wantPage, wantField, wantList, wantQuoted = page, "123-45-6789", "987-65-4321", "123-45-6789"
+		}
+		got, err := tr.redactor.entries(ctx, mainScope, entries)
+		if err != nil || len(got) != 2 {
+			t.Fatalf("%s: entries = %+v, %v", name, got, err)
+		}
+		changes := got[0].Changes
+		fields := changes["fields"].NewValue.(map[string]any)
+		if changes["page"].NewValue != wantPage || fields["number"] != wantField || fields["list"].([]any)[0] != wantList ||
+			fields["count"] != 3.0 || changes["quoted"].NewValue.(map[string]string)["text"] != wantQuoted {
+			t.Errorf("%s: citation changes = %+v", name, changes)
+		}
+		if name != "editor" && changes["page"].OldValue != "***-**-0000" {
+			t.Errorf("%s: old page = %v, want it masked", name, changes["page"].OldValue)
+		}
+		if got[1].Changes["value"].NewValue != page {
+			t.Errorf("%s: an attribute's value = %v, want it as written", name, got[1].Changes["value"].NewValue)
+		}
+
+		shown, err := tr.redactor.conflicts(ctx, mainScope, conflicts)
+		if err != nil || len(shown) != 2 {
+			t.Fatalf("%s: conflicts = %+v, %v", name, shown, err)
+		}
+		if *shown[0].FieldValues[0].BranchValue != wantPage || shown[0].FieldValues[0].MainValue != nil || *shown[1].FieldValues[0].MainValue != page {
+			t.Errorf("%s: conflict values = %+v / %+v", name, shown[0].FieldValues, shown[1].FieldValues)
+		}
+	}
+	if entries[0].Changes["page"].NewValue != page || value != page {
+		t.Error("masking changed the caller's entries")
+	}
+}
+
+// primePersons answers shown for people with one batch read and must agree
+// with the per-record check, for a visible, a protected and an unknown
+// person.
+func TestShownCheck_PrimePersonsAgreesWithRecordShown(t *testing.T) {
+	tr := newRedactorTree(t)
+	ctx := strictViewerCtx(false)
+	v, active := tr.redactor.privacy(ctx)
+	if !active {
+		t.Fatal("a strict viewer's privacy is not active")
+	}
+	ids := []uuid.UUID{tr.dead, tr.living, uuid.New()}
+	primed := tr.redactor.check(v, mainScope)
+	if err := primed.primePersons(ctx, ids); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range ids {
+		want, err := tr.redactor.check(v, mainScope).shown(ctx, entityTypePerson, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := primed.shown(ctx, entityTypePerson, id)
+		if err != nil || got != want {
+			t.Errorf("primed shown(%s) = %v, %v; want %v", id, got, err, want)
+		}
+	}
+	if got, _ := primed.shown(ctx, entityTypePerson, tr.dead); !got {
+		t.Error("the dead person is not shown")
+	}
+	if got, _ := primed.shown(ctx, entityTypePerson, tr.living); got {
+		t.Error("the living person is shown to a viewer who may not see the living")
 	}
 }

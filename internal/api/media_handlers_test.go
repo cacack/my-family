@@ -1007,13 +1007,13 @@ func importOwnerMedia(t *testing.T, f *authFixture, owner *http.Cookie) map[stri
 }
 
 // TestListFamilyAndSourceMedia lists the media a family and a source own: each
-// returns its own GEDCOM reference with its path, and an unknown owner is not
-// found (#1505).
+// returns its own GEDCOM reference, whose path a viewer sees as its base name
+// (#1678), and an unknown owner is not found (#1505).
 func TestListFamilyAndSourceMedia(t *testing.T) {
 	f, cookies := rolesFixture(t)
 	paths := importOwnerMedia(t, f, cookies[repository.RoleOwner])
 
-	for title, wantPath := range map[string]string{"Wedding": "photos/wedding.jpg", "Census page": "scans/census-page.jpg"} {
+	for title, wantPath := range map[string]string{"Wedding": "wedding.jpg", "Census page": "census-page.jpg"} {
 		rec := f.do(t, request{method: http.MethodGet, path: paths[title], cookie: cookies[repository.RoleViewer]})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("viewer GET %s: %d %s", paths[title], rec.Code, rec.Body)

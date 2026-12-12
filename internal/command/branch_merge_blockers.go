@@ -45,6 +45,10 @@ const (
 	// land as made, because main has since merged the merged person itself or
 	// given the two persons different child families (#834).
 	BlockerPersonMergeConflictsMain MergeBlockerKind = "person_merge_conflicts_main"
+	// BlockerMediaGroupSplitsPrivate: the replay changes the private mark of
+	// a media group item but would leave another item of the group (the
+	// referenced one) with the other mark (#1676).
+	BlockerMediaGroupSplitsPrivate MergeBlockerKind = "media_group_splits_private"
 )
 
 // MergeBlockerFix is the one-step change to the resolutions that clears a
@@ -184,6 +188,56 @@ func (h *Handler) nameBlockers(ctx context.Context, branchID uuid.UUID, blockers
 		blockers[i].EntityName = names[query.EntityRef{EntityType: blockers[i].EntityType, ID: blockers[i].StreamID}]
 		blockers[i].ReferencedName = names[query.EntityRef{EntityType: blockers[i].ReferencedType, ID: blockers[i].ReferencedID}]
 	}
+	return h.nameGroupedCopies(ctx, branchID, blockers)
+}
+
+// nameGroupedCopies adds its owner's name to each media item a media-group
+// blocker names, as in "Wedding (John Doe)": the copies of a group usually
+// share a title, so the title alone does not say which copy a blocker, or
+// its fix, means.
+func (h *Handler) nameGroupedCopies(ctx context.Context, branchID uuid.UUID, blockers []MergeBlocker) error {
+	owners := make(map[uuid.UUID]query.EntityRef)
+	var refs []query.EntityRef
+	for i := range blockers {
+		if blockers[i].Kind != BlockerMediaGroupSplitsPrivate {
+			continue
+		}
+		for _, id := range []uuid.UUID{blockers[i].StreamID, blockers[i].ReferencedID} {
+			if _, seen := owners[id]; seen {
+				continue
+			}
+			item, err := h.groupedItem(ctx, domain.BranchID(branchID), id)
+			if err != nil {
+				return err
+			}
+			if item == nil {
+				continue
+			}
+			owner := query.EntityRef{EntityType: item.EntityType, ID: item.EntityID}
+			owners[id] = owner
+			refs = append(refs, owner)
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+	names, err := h.branchService.NameEntities(ctx, domain.BranchID(branchID), refs)
+	if err != nil {
+		return fmt.Errorf("naming the owners of grouped media: %w", err)
+	}
+	withOwner := func(name string, id uuid.UUID) string {
+		owner, ok := owners[id]
+		if !ok || names[owner] == "" {
+			return name
+		}
+		return fmt.Sprintf("%s (%s)", name, names[owner])
+	}
+	for i := range blockers {
+		if blockers[i].Kind == BlockerMediaGroupSplitsPrivate {
+			blockers[i].EntityName = withOwner(blockers[i].EntityName, blockers[i].StreamID)
+			blockers[i].ReferencedName = withOwner(blockers[i].ReferencedName, blockers[i].ReferencedID)
+		}
+	}
 	return nil
 }
 
@@ -247,7 +301,8 @@ func (h *Handler) suggestMergeFixes(ctx context.Context, plan *query.MergePlan, 
 // excluded by a "main" resolution that "branch" could undo: the blocker is a
 // dangling reference, the referenced stream is in the replay set resolved to
 // main, replaying it leaves the entity in existence, and its conflict (if
-// any) accepts "branch".
+// any) accepts "branch". A split media group's other item qualifies on the
+// same terms, minus the existence one: it is on main already.
 func includeCandidates(blockers []MergeBlocker, groups []streamGroup, resolutions map[uuid.UUID]MergeResolution, conflicts []query.MergeConflict) []bool {
 	byID := make(map[uuid.UUID]streamGroup, len(groups))
 	for _, group := range groups {
@@ -262,10 +317,18 @@ func includeCandidates(blockers []MergeBlocker, groups []streamGroup, resolution
 	out := make([]bool, len(blockers))
 	for i := range blockers {
 		b := &blockers[i]
-		if !referenceKinds[b.Kind] || resolutions[b.ReferencedID] != ResolveMain || branchRefused[b.ReferencedID] {
+		includable := referenceKinds[b.Kind] || b.Kind == BlockerMediaGroupSplitsPrivate
+		if !includable || resolutions[b.ReferencedID] != ResolveMain || branchRefused[b.ReferencedID] {
 			continue
 		}
 		group, ok := byID[b.ReferencedID]
+		if b.Kind == BlockerMediaGroupSplitsPrivate {
+			// A group item left out keeps main's mark; replaying its stream
+			// gives it the branch's, so it need not create the item, but
+			// that only clears the blocker if it sets the changed copy's mark.
+			out[i] = ok && setsSameMark(byID[b.StreamID], group)
+			continue
+		}
 		out[i] = ok && leavesEntityInExistence(group)
 	}
 	return out

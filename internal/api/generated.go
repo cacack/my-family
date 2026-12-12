@@ -1144,6 +1144,7 @@ func (e MediaType) Valid() bool {
 
 // Defines values for MergeBlockerKind.
 const (
+	MergeBlockerKindMediaGroupSplitsPrivate     MergeBlockerKind = "media_group_splits_private"
 	MergeBlockerKindMissingGpsArtifact          MergeBlockerKind = "missing_gps_artifact"
 	MergeBlockerKindMissingGpsSubject           MergeBlockerKind = "missing_gps_subject"
 	MergeBlockerKindMissingMediaOwner           MergeBlockerKind = "missing_media_owner"
@@ -1158,6 +1159,8 @@ const (
 // Valid indicates whether the value is a known member of the MergeBlockerKind enum.
 func (e MergeBlockerKind) Valid() bool {
 	switch e {
+	case MergeBlockerKindMediaGroupSplitsPrivate:
+		return true
 	case MergeBlockerKindMissingGpsArtifact:
 		return true
 	case MergeBlockerKindMissingGpsSubject:
@@ -2899,10 +2902,9 @@ type AuthAuditList struct {
 type AuthStatus struct {
 	Account *Account `json:"account,omitempty"`
 
-	// AnonymousAccess What someone who is not signed in may do (ADR-007). `none`: every
-	// tree operation needs a session. `viewer`: a visitor may call what a
-	// viewer may, and sees living people as placeholders and no private
-	// records (ADR-008 §4). Present in `accounts` mode only.
+	// AnonymousAccess The effective access: `viewer` only when the saved setting is
+	// `viewer` and the server is built with anonymous viewing switched
+	// on, else `none`. Present in `accounts` mode only.
 	AnonymousAccess *AnonymousAccess `json:"anonymous_access,omitempty"`
 
 	// Mode `accounts`: every request needs a signed-in session. `open`: every
@@ -3730,7 +3732,9 @@ type ChangeHistoryResponse struct {
 	Items   []ChangeEntry `json:"items"`
 	Limit   int           `json:"limit"`
 	Offset  int           `json:"offset"`
-	Total   int           `json:"total"`
+
+	// Total How many entries the history holds.
+	Total int `json:"total"`
 }
 
 // ChildRelationType Relationship between a child and its family. other is GEDCOM 7.0's PEDI OTHER, usually named by a pedigree phrase.
@@ -3826,10 +3830,13 @@ type CitationCreate struct {
 	GedcomXref *string `json:"gedcom_xref,omitempty"`
 
 	// InformantType Informant's relation to the event per GPS standards
-	InformantType *InformantType     `json:"informant_type,omitempty"`
-	Page          *string            `json:"page,omitempty"`
-	QuotedText    *string            `json:"quoted_text,omitempty"`
-	SourceId      openapi_types.UUID `json:"source_id"`
+	InformantType *InformantType `json:"informant_type,omitempty"`
+	Page          *string        `json:"page,omitempty"`
+
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private    *bool              `json:"private,omitempty"`
+	QuotedText *string            `json:"quoted_text,omitempty"`
+	SourceId   openapi_types.UUID `json:"source_id"`
 
 	// SourceQuality Quality of a source per GPS standards
 	SourceQuality *SourceQuality `json:"source_quality,omitempty"`
@@ -4583,6 +4590,9 @@ type FamilyCreate struct {
 	Partner1Id             *openapi_types.UUID `json:"partner1_id,omitempty"`
 	Partner2Id             *openapi_types.UUID `json:"partner2_id,omitempty"`
 
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private *bool `json:"private,omitempty"`
+
 	// RelationshipType Relationship between a family's partners
 	RelationshipType *RelationType `json:"relationship_type,omitempty"`
 }
@@ -4844,6 +4854,21 @@ type GeocodeCandidateList struct {
 
 	// Total Number of candidates
 	Total int `json:"total"`
+}
+
+// GlobalChangeHistoryResponse A page of the global change log (`GET /history`). Unlike a record's
+// history it may have no `total` (ADR-008 §5).
+type GlobalChangeHistoryResponse struct {
+	HasMore bool          `json:"has_more"`
+	Items   []ChangeEntry `json:"items"`
+	Limit   int           `json:"limit"`
+	Offset  int           `json:"offset"`
+
+	// Total How many entries the filtered change log holds, for a reader who
+	// sees every record. Under `after` it still counts the whole
+	// filtered log, not the entries remaining. Absent for a reader who
+	// may not see every record (ADR-008 §5).
+	Total *int `json:"total,omitempty"`
 }
 
 // GroupSheetChild Child entry in family group sheet
@@ -5479,6 +5504,9 @@ type MediaUpload struct {
 	// MediaType Category of media
 	MediaType *MediaType `json:"media_type,omitempty"`
 
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private *bool `json:"private,omitempty"`
+
 	// Title Display title for the media
 	Title string `json:"title"`
 }
@@ -5515,6 +5543,10 @@ type MergeBlocker struct {
 	//   (on the survivor, `stream_id`) cannot land as made: the mainline
 	//   has since merged the merged person (`referenced_id`) itself, or
 	//   the two persons are children of different families there.
+	// - `media_group_splits_private` - the branch changes the private
+	//   mark of a media item, but another copy of the same photo
+	//   (`referenced_id`, an item of its media group) would keep the
+	//   other mark on the mainline.
 	Kind MergeBlockerKind `json:"kind"`
 
 	// Message The refusal in words (ids, not names).
@@ -5561,6 +5593,10 @@ type MergeBlocker struct {
 //	    (on the survivor, `stream_id`) cannot land as made: the mainline
 //	    has since merged the merged person (`referenced_id`) itself, or
 //	    the two persons are children of different families there.
+//	  - `media_group_splits_private` - the branch changes the private
+//	    mark of a media item, but another copy of the same photo
+//	    (`referenced_id`, an item of its media group) would keep the
+//	    other mark on the mainline.
 type MergeBlockerKind string
 
 // MergeBlockerSuggestedResolution The one-step fix: `leave_out` resolves `stream_id` to `main`;
@@ -6009,6 +6045,9 @@ type NoteCreate struct {
 	// GedcomXref Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @.
 	GedcomXref *string `json:"gedcom_xref,omitempty"`
 
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private *bool `json:"private,omitempty"`
+
 	// Text Note text content
 	Text string `json:"text"`
 }
@@ -6206,7 +6245,7 @@ type Person struct {
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
-	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3): only its ID, sex and the given name "Living" are real, and it has nothing more to show. Omitted otherwise.
+	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
 
 	// ResearchStatus Confidence level of genealogical data per GPS standards
@@ -6306,7 +6345,13 @@ type PersonCreate struct {
 	DeathPlaceLongitude *string `json:"death_place_longitude,omitempty"`
 	Gender              *Gender `json:"gender,omitempty"`
 	GivenName           *string `json:"given_name,omitempty"`
-	Notes               *string `json:"notes,omitempty"`
+
+	// LivingOverride Override the living rule for the new person. Omitted or auto, the rule decides. An unknown value is rejected with 400.
+	LivingOverride *LivingOverride `json:"living_override,omitempty"`
+	Notes          *string         `json:"notes,omitempty"`
+
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private *bool `json:"private,omitempty"`
 
 	// ResearchStatus Confidence level of genealogical data per GPS standards
 	//
@@ -6384,7 +6429,7 @@ type PersonDetail struct {
 	// Private Whether the record is private: its GEDCOM restriction notice (RESN) holds confidential or privacy (ADR-008). Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
 
-	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3): only its ID, sex and the given name "Living" are real, and it has nothing more to show. Omitted otherwise.
+	// Redacted Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3). A placeholder keeps only its ID, sex, version, family links and the given name "Living", and it has nothing more to show. It carries no living, living_override or private field: those would describe the hidden record, not the person. Every other schema with a redacted field follows this contract. Omitted otherwise.
 	Redacted *bool `json:"redacted,omitempty"`
 
 	// ReferenceNumbers The record's GEDCOM user reference numbers (REFN), in file order. Read-only: populated from GEDCOM import and written back on export.
@@ -6413,8 +6458,8 @@ type PersonList struct {
 
 // PersonMarks The privacy marks (ADR-008) of a person named on another record, such as a group sheet partner's parent or a child's spouse.
 type PersonMarks struct {
-	// Living Whether the person counts as living under the living rule, evaluated when the request is served, as on Person.
-	Living bool `json:"living"`
+	// Living Whether the person counts as living under the living rule, evaluated when the request is served, as on Person. Present whenever redacted is not set; omitted on a placeholder (see Person.redacted), where its absence means undisclosed, not false: do not read a missing value as deceased.
+	Living *bool `json:"living,omitempty"`
 
 	// Private Whether the person's record is private, as on Person. Omitted when it is not.
 	Private *bool `json:"private,omitempty"`
@@ -6738,11 +6783,18 @@ type PlaceUpdate struct {
 
 // PrivacySettings defines model for PrivacySettings.
 type PrivacySettings struct {
-	// AnonymousAccess What someone who is not signed in may do (ADR-007). `none`: every
-	// tree operation needs a session. `viewer`: a visitor may call what a
-	// viewer may, and sees living people as placeholders and no private
-	// records (ADR-008 §4). Present in `accounts` mode only.
+	// AnonymousAccess Read: the effective access, as `/auth/status` reports it. A saved
+	// `viewer` reads as `none` when the server is built with anonymous
+	// viewing switched off, and `anonymous_viewing_off` is set. Write:
+	// the setting to save, so writing back a read `none` replaces a saved
+	// `viewer` (a `viewer` write is refused while viewing is off).
 	AnonymousAccess AnonymousAccess `json:"anonymous_access"`
+
+	// AnonymousViewingOff True when the saved `anonymous_access` is `viewer` but the server
+	// is built with anonymous viewing switched off, so visitors are
+	// refused and `anonymous_access` reads `none`. Absent otherwise;
+	// ignored on write.
+	AnonymousViewingOff *bool `json:"anonymous_viewing_off,omitempty"`
 
 	// LivingThresholdYears N in the living rule (ADR-008 §1): a person born (else christened or baptized) more than N years ago, with no evidence of death, is no longer presumed living. Default 110.
 	LivingThresholdYears int `json:"living_threshold_years"`
@@ -7423,6 +7475,9 @@ type SourceCreate struct {
 	CallNumber     *string `json:"call_number,omitempty"`
 	CollectionName *string `json:"collection_name,omitempty"`
 	Notes          *string `json:"notes,omitempty"`
+
+	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
+	Private *bool `json:"private,omitempty"`
 
 	// PublishDate A date as entered, stored in GEDCOM form. Accepted forms:
 	//
@@ -8796,6 +8851,13 @@ type GeocodePlaceParams struct {
 
 // ListHistoryParams defines parameters for ListHistory.
 type ListHistoryParams struct {
+	// After The `id` of the last entry received: the page starts with the entry
+	// after it. An id that names no entry of the change log, or one the
+	// reader may not see, is refused alike with 400 and the code
+	// `unknown_cursor`; start again from the first page. Cannot be
+	// combined with a non-zero `offset` (400).
+	After *openapi_types.UUID `form:"after,omitempty" json:"after,omitempty"`
+
 	// EntityType Filter by entity type - the `ChangeEntry.entity_type` vocabulary.
 	// Applied in the store before pagination, so `total` counts only the
 	// matching entries.
@@ -13007,6 +13069,13 @@ func (w *ServerInterfaceWrapper) ListHistory(ctx echo.Context) error {
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params ListHistoryParams
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", ctx.QueryParams(), &params.After, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter after: %s", err))
+	}
+
 	// ------------- Optional query parameter "entity_type" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "entity_type", ctx.QueryParams(), &params.EntityType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -23114,7 +23183,7 @@ type ListHistoryResponseObject interface {
 	VisitListHistoryResponse(w http.ResponseWriter) error
 }
 
-type ListHistory200JSONResponse ChangeHistoryResponse
+type ListHistory200JSONResponse GlobalChangeHistoryResponse
 
 func (response ListHistory200JSONResponse) VisitListHistoryResponse(w http.ResponseWriter) error {
 
@@ -29617,6 +29686,20 @@ func (response SetHomePerson404JSONResponse) VisitSetHomePersonResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetHomePerson409JSONResponse struct{ ConflictJSONResponse }
+
+func (response SetHomePerson409JSONResponse) VisitSetHomePersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
