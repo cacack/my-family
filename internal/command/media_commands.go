@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -118,7 +119,7 @@ func inspectMediaContent(data []byte) (mimeType string, thumbnail []byte, err er
 		return "", nil, fmt.Errorf("%w: file data is required", ErrInvalidInput)
 	}
 
-	mimeType = http.DetectContentType(data)
+	mimeType = detectMimeType(data)
 	if !allowedMimeTypes[mimeType] {
 		return "", nil, fmt.Errorf("%w: unsupported file type: %s", ErrInvalidInput, mimeType)
 	}
@@ -129,6 +130,16 @@ func inspectMediaContent(data []byte) (mimeType string, thumbnail []byte, err er
 		}
 	}
 	return mimeType, thumbnail, nil
+}
+
+// detectMimeType sniffs data's MIME type. http.DetectContentType has no TIFF
+// signature, so TIFF's little-endian (II*\0) and big-endian (MM\0*) headers
+// are matched here first (#1867).
+func detectMimeType(data []byte) string {
+	if bytes.HasPrefix(data, []byte("II*\x00")) || bytes.HasPrefix(data, []byte("MM\x00*")) {
+		return "image/tiff"
+	}
+	return http.DetectContentType(data)
 }
 
 // AttachMediaContentInput contains a file to store in an existing media item.
