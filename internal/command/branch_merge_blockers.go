@@ -17,8 +17,8 @@ import (
 type MergeBlockerKind string
 
 const (
-	// BlockerMissingPerson: a family partner or child link, or an
-	// association, names a person main will not have.
+	// BlockerMissingPerson: a family partner or child link, an association,
+	// or a photo tag names a person main will not have.
 	BlockerMissingPerson MergeBlockerKind = "missing_person"
 	// BlockerMissingSource: a citation ends up citing a source main will not
 	// have.
@@ -49,6 +49,9 @@ const (
 	// a media group item but would leave another item of the group (the
 	// referenced one) with the other mark (#1676).
 	BlockerMediaGroupSplitsPrivate MergeBlockerKind = "media_group_splits_private"
+	// BlockerMissingTagPhoto: a photo tag is on a photo main will not have,
+	// or the branch edits a tag main's photo delete removed (ADR-015 §2).
+	BlockerMissingTagPhoto MergeBlockerKind = "missing_tag_photo"
 )
 
 // MergeBlockerFix is the one-step change to the resolutions that clears a

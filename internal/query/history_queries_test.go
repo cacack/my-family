@@ -364,6 +364,26 @@ func (m *mockReadModelStore) DeleteMedia(ctx context.Context, branchID domain.Br
 	return nil
 }
 
+func (m *mockReadModelStore) GetMediaTag(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaTagReadModel, error) {
+	return nil, nil
+}
+
+func (m *mockReadModelStore) ListMediaTagsForMedia(ctx context.Context, branchID domain.BranchID, mediaID uuid.UUID) ([]repository.MediaTagReadModel, error) {
+	return nil, nil
+}
+
+func (m *mockReadModelStore) ListMediaTagsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.MediaTagReadModel, error) {
+	return nil, nil
+}
+
+func (m *mockReadModelStore) SaveMediaTag(ctx context.Context, branchID domain.BranchID, tag *repository.MediaTagReadModel) error {
+	return nil
+}
+
+func (m *mockReadModelStore) DeleteMediaTag(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error {
+	return nil
+}
+
 // Event stub methods
 func (m *mockReadModelStore) GetEvent(ctx context.Context, _ domain.BranchID, id uuid.UUID) (*repository.EventReadModel, error) {
 	return nil, nil

@@ -1291,6 +1291,111 @@ func (s *PrivacyStore) DeleteMedia(ctx context.Context, branchID domain.BranchID
 }
 
 // ============================================================================
+// Photo tags (ADR-015 §2)
+// ============================================================================
+
+// GetMediaTag hides a tag whose photo is hidden and redacts its person.
+func (s *PrivacyStore) GetMediaTag(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaTagReadModel, error) {
+	tag, err := s.inner.GetMediaTag(ctx, branchID, id)
+	v := s.privacy(ctx)
+	if err != nil || tag == nil || v.SeesAll() {
+		return tag, err
+	}
+	if m, err := s.GetMedia(ctx, branchID, tag.MediaID); err != nil || m == nil {
+		return nil, err
+	}
+	tags := []repository.MediaTagReadModel{*tag}
+	if err := s.redactTagPeople(ctx, v, branchID, tags); err != nil {
+		return nil, err
+	}
+	return &tags[0], nil
+}
+
+// ListMediaTagsForMedia lists nothing for a photo it hides, and redacts each
+// tag's person.
+func (s *PrivacyStore) ListMediaTagsForMedia(ctx context.Context, branchID domain.BranchID, mediaID uuid.UUID) ([]repository.MediaTagReadModel, error) {
+	v := s.privacy(ctx)
+	if !v.SeesAll() {
+		if m, err := s.GetMedia(ctx, branchID, mediaID); err != nil || m == nil {
+			return nil, err
+		}
+	}
+	tags, err := s.inner.ListMediaTagsForMedia(ctx, branchID, mediaID)
+	if err != nil || v.SeesAll() {
+		return tags, err
+	}
+	return tags, s.redactTagPeople(ctx, v, branchID, tags)
+}
+
+// ListMediaTagsForPerson follows the person's media list: nothing for a
+// protected person, and no tag on a photo it hides.
+func (s *PrivacyStore) ListMediaTagsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.MediaTagReadModel, error) {
+	v := s.privacy(ctx)
+	if !v.SeesAll() {
+		if protected, err := s.personProtected(ctx, v, branchID, personID); err != nil || protected {
+			return nil, err
+		}
+	}
+	tags, err := s.inner.ListMediaTagsForPerson(ctx, branchID, personID)
+	if err != nil || v.SeesAll() {
+		return tags, err
+	}
+	photoShown := make(map[uuid.UUID]bool)
+	shown := tags[:0]
+	for _, tag := range tags {
+		ok, seen := photoShown[tag.MediaID]
+		if !seen {
+			m, err := s.GetMedia(ctx, branchID, tag.MediaID)
+			if err != nil {
+				return nil, err
+			}
+			ok = m != nil
+			photoShown[tag.MediaID] = ok
+		}
+		if ok {
+			shown = append(shown, tag)
+		}
+	}
+	return shown, nil
+}
+
+// redactTagPeople applies ADR-015 §2 to each tag's person: a placeholder
+// person keeps its ID and is marked Redacted, a hidden one is dropped, which
+// leaves the box an unknown face.
+func (s *PrivacyStore) redactTagPeople(ctx context.Context, v repository.Privacy, branchID domain.BranchID, tags []repository.MediaTagReadModel) error {
+	var ids []uuid.UUID
+	for _, tag := range tags {
+		if tag.PersonID != nil {
+			ids = append(ids, *tag.PersonID)
+		}
+	}
+	vis, err := s.visibilities(ctx, v, branchID, ids)
+	if err != nil {
+		return err
+	}
+	for i := range tags {
+		if tags[i].PersonID == nil {
+			continue
+		}
+		switch vis[*tags[i].PersonID] {
+		case repository.Placeholder:
+			tags[i].Redacted = true
+		case repository.Hidden:
+			tags[i].PersonID = nil
+		}
+	}
+	return nil
+}
+
+func (s *PrivacyStore) SaveMediaTag(ctx context.Context, branchID domain.BranchID, tag *repository.MediaTagReadModel) error {
+	return s.inner.SaveMediaTag(ctx, branchID, tag)
+}
+
+func (s *PrivacyStore) DeleteMediaTag(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error {
+	return s.inner.DeleteMediaTag(ctx, branchID, id)
+}
+
+// ============================================================================
 // Life events and attributes
 // ============================================================================
 

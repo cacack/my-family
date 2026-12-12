@@ -316,6 +316,9 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	// `attach_mainline_only`): an attach stays mainline-only.
 	{ methods: ['GET', 'PUT'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/content$`) },
 	{ methods: ['GET'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/thumbnail$`) },
+	// Photo tags (ADR-015).
+	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/tags$`) },
+	{ methods: ['PUT', 'DELETE'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/tags/${UUID_SEGMENT}$`) },
 	// GPS artifacts (#760): evidence analyses, evidence conflicts, research logs
 	// and proof summaries.
 	{ methods: ['GET', 'POST'], pattern: new RegExp('^/evidence-analyses$') },

@@ -953,7 +953,7 @@ type danglingReference struct {
 // blocker is the reference as a merge blocker.
 func (d danglingReference) blocker() MergeBlocker {
 	return streamBlocker(d.group, BlockerMissingPerson, d.personID, "person",
-		"the branch's stream %s (a family partner or child link, or an association) references person %s, "+
+		"the branch's stream %s (a family partner or child link, an association, or a photo tag) references person %s, "+
 			"but that person will not exist on main (deleted or merged away there, or excluded by a \"main\" resolution)",
 		d.group.streamID, d.personID)
 }
@@ -1047,7 +1047,8 @@ func danglingPersonsOf(
 // partners a FamilyCreated names, a partner a FamilyUpdated sets, the child of
 // a ChildLinkedToFamily, both sides of an AssociationCreated (an
 // association's persons are fixed at creation; AssociationUpdated cannot
-// change them), and the survivor of a PersonMerged (#834) — a merge into a
+// change them), the person a MediaTagCreated names or a MediaTagUpdated sets
+// (ADR-015 §2), and the survivor of a PersonMerged (#834) — a merge into a
 // person main has removed would re-link the merged person's data to nothing
 // and delete them. A FamilyUpdated that clears a partner references no one.
 func personReferences(evt repository.StoredEvent) ([]uuid.UUID, error) {
@@ -1096,6 +1097,22 @@ func personReferences(evt repository.StoredEvent) ([]uuid.UUID, error) {
 			return []uuid.UUID{payload.AssociateID}, nil
 		}
 		return []uuid.UUID{payload.PersonID, payload.AssociateID}, nil
+	case "MediaTagCreated":
+		var payload struct {
+			PersonID *uuid.UUID `json:"person_id"`
+		}
+		if err := json.Unmarshal(evt.Data, &payload); err != nil {
+			return nil, fmt.Errorf("decoding media tag on stream %s: %w", evt.StreamID, err)
+		}
+		return nonNilPersons(payload.PersonID), nil
+	case "MediaTagUpdated":
+		var payload struct {
+			Changes map[string]json.RawMessage `json:"changes"`
+		}
+		if err := json.Unmarshal(evt.Data, &payload); err != nil {
+			return nil, fmt.Errorf("decoding media tag update on stream %s: %w", evt.StreamID, err)
+		}
+		return nonNilPersons(partnerChange(payload.Changes["person_id"])), nil
 	case "PersonMerged":
 		return personMergeSurvivor(evt)
 	}

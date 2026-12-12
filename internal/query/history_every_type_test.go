@@ -29,7 +29,7 @@ type everyTypeFixture struct {
 	branchCount      int
 
 	person, associate, family, source, citation, note, media  uuid.UUID
-	lifeEvent, attribute, association                         uuid.UUID
+	lifeEvent, attribute, association, mediaTag               uuid.UUID
 	analysis, conflict, researchLog, proofSummary, branchConf uuid.UUID
 	primaryName                                               uuid.UUID
 	// mergeSurvivor and mergedAway are two branch-only duplicates the branch
@@ -65,7 +65,7 @@ func writeEveryTypeFixture(t *testing.T, ctx context.Context, es repository.Even
 	}
 	for _, id := range []*uuid.UUID{
 		&f.person, &f.associate, &f.family, &f.source, &f.citation, &f.note, &f.media,
-		&f.lifeEvent, &f.attribute, &f.association, &f.analysis, &f.conflict,
+		&f.lifeEvent, &f.attribute, &f.association, &f.mediaTag, &f.analysis, &f.conflict,
 		&f.researchLog, &f.proofSummary, &f.branchConf, &f.primaryName,
 	} {
 		*id = uuid.New()
@@ -92,6 +92,7 @@ func writeEveryTypeFixture(t *testing.T, ctx context.Context, es repository.Even
 	main(f.lifeEvent, "LifeEvent", domain.LifeEventCreated{BaseEvent: base(), EventID: f.lifeEvent, PersonID: &f.person, FactType: domain.FactPersonBirth, Date: date("10 DEC 1815"), Place: "London"})
 	main(f.attribute, "Attribute", domain.AttributeCreated{BaseEvent: base(), AttributeID: f.attribute, PersonID: f.person, FactType: domain.FactPersonOccupation, Value: "Mathematician"})
 	main(f.association, "Association", domain.AssociationCreated{BaseEvent: base(), AssociationID: f.association, PersonID: f.person, AssociateID: f.associate, Role: "colleague"})
+	main(f.mediaTag, "MediaTag", domain.MediaTagCreated{BaseEvent: base(), TagID: f.mediaTag, MediaID: f.media, PersonID: &f.person, Left: 10, Top: 20})
 	main(f.analysis, "EvidenceAnalysis", domain.EvidenceAnalysisCreated{BaseEvent: base(), AnalysisID: f.analysis, FactType: domain.FactPersonBirth, SubjectID: f.person, Conclusion: "Born 10 Dec 1815 in London"})
 	main(f.conflict, "EvidenceConflict", domain.EvidenceConflictDetected{BaseEvent: base(), ConflictID: f.conflict, FactType: domain.FactPersonBirth, SubjectID: f.person, Description: "Two birth dates disagree", Status: domain.ConflictStatusOpen})
 	main(f.researchLog, "ResearchLog", domain.ResearchLogCreated{BaseEvent: base(), LogID: f.researchLog, SubjectID: f.person, SubjectType: "person", Repository: "National Archives", SearchDescription: "Searched baptism registers", Outcome: domain.ResearchOutcomeInconclusive, SearchDate: time.Now()})
@@ -199,6 +200,12 @@ func writeEveryTypeFixture(t *testing.T, ctx context.Context, es repository.Even
 		func(id uuid.UUID) domain.Event {
 			return domain.AssociationDeleted{BaseEvent: base(), AssociationID: id}
 		})
+	onBranch(f.mediaTag, "MediaTag", domain.MediaTagUpdated{BaseEvent: base(), TagID: f.mediaTag, Changes: map[string]any{"left": 15}})
+	createDelete("MediaTag",
+		func(id uuid.UUID) domain.Event {
+			return domain.MediaTagCreated{BaseEvent: base(), TagID: id, MediaID: f.media, Left: 1, Top: 2}
+		},
+		func(id uuid.UUID) domain.Event { return domain.MediaTagDeleted{BaseEvent: base(), TagID: id} })
 	onBranch(f.analysis, "EvidenceAnalysis", domain.EvidenceAnalysisUpdated{BaseEvent: base(), AnalysisID: f.analysis, Changes: map[string]any{"conclusion": "Born 10 Dec 1815 in Marylebone"}})
 	createDelete("EvidenceAnalysis",
 		func(id uuid.UUID) domain.Event {
@@ -236,7 +243,7 @@ var (
 		"person": true, "family": true, "source": true, "citation": true, "media": true, "note": true,
 		"submitter": true, "repository": true, "association": true, "life_event": true, "attribute": true,
 		"lds_ordinance": true, "evidence_analysis": true, "evidence_conflict": true, "research_log": true,
-		"proof_summary": true, "branch": true, "duplicate_pair": true, "place": true,
+		"proof_summary": true, "branch": true, "duplicate_pair": true, "place": true, "media_tag": true,
 	}
 	validActions = map[string]bool{"created": true, "updated": true, "deleted": true, "merged": true}
 )
@@ -305,6 +312,7 @@ func TestCompareBranch_EveryBranchWritableType(t *testing.T) {
 				f.lifeEvent:    {entityType: "life_event", name: "Birth, 10 DEC 1815, Marylebone", field: "place", oldValue: "London", newValue: "Marylebone", parentType: "person", parentID: f.person, expectedEntriesCount: 1},
 				f.attribute:    {entityType: "attribute", name: "Occupation: Analyst", field: "value", oldValue: "Mathematician", newValue: "Analyst", parentType: "person", parentID: f.person, expectedEntriesCount: 1},
 				f.association:  {entityType: "association", name: "friend: Augusta Ada Lovelace and Charles Babbage", field: "role", oldValue: "colleague", newValue: "friend", parentType: "person", parentID: f.person, expectedEntriesCount: 1},
+				f.mediaTag:     {entityType: "media_tag", name: "Photo tag: Augusta Ada Lovelace", field: "left", oldValue: float64(10), newValue: float64(15), parentType: "person", parentID: f.person, expectedEntriesCount: 1},
 				f.analysis:     {entityType: "evidence_analysis", name: "Birth: Born 10 Dec 1815 in Marylebone", field: "conclusion", oldValue: "Born 10 Dec 1815 in London", newValue: "Born 10 Dec 1815 in Marylebone", expectedEntriesCount: 1},
 				f.conflict:     {entityType: "evidence_conflict", name: "Birth: Two birth dates disagree", field: "status", oldValue: "open", newValue: "resolved", expectedEntriesCount: 1},
 				f.researchLog:  {entityType: "research_log", name: "Searched baptism registers (National Archives)", field: "outcome", oldValue: "inconclusive", newValue: "found", expectedEntriesCount: 1},
@@ -378,6 +386,7 @@ func TestCompareBranch_EveryBranchWritableType(t *testing.T) {
 				"life_event: Marriage, 8 JUL 1835", "attribute: Occupation: Writer",
 				"association: mentor: Charles Babbage and Augusta Ada Lovelace", "evidence_analysis: Death: Died 1852",
 				"research_log: Looked for burial (Parish chest)", "proof_summary: Death: Died 27 Nov 1852",
+				"media_tag: Photo tag: unknown face",
 			} {
 				assert.True(t, names[want], "missing created/deleted entry %q (have %v)", want, names)
 			}

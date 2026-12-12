@@ -129,6 +129,17 @@ func decodeImage(data []byte) (image.Image, string, error) {
 	return img, format, nil
 }
 
+// ImageSize returns the pixel width and height of image data in a format
+// this package decodes (JPEG, PNG, GIF), reading only its header. ok is false
+// for anything else.
+func ImageSize(data []byte) (width, height int, ok bool) {
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return 0, 0, false
+	}
+	return cfg.Width, cfg.Height, true
+}
+
 // encodeImage encodes an image.Image to bytes in the specified format.
 func encodeImage(img image.Image, opts ThumbnailOptions) ([]byte, error) {
 	var buf bytes.Buffer

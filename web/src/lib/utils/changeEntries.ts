@@ -25,6 +25,7 @@ export const ENTITY_TYPE_LABELS: Record<ChangeEntityType, string> = {
   association: "Association",
   note: "Note",
   media: "Media",
+  media_tag: "Photo tag",
   repository: "Repository",
   submitter: "Submitter",
   lds_ordinance: "LDS ordinance",

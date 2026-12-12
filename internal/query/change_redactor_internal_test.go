@@ -224,6 +224,67 @@ func TestChangeRedactor_MediaFilePaths(t *testing.T) {
 	}
 }
 
+// A photo tag's history is shown when its photo is shown and its person, if
+// any, is shown in full; an entry moving a tag from a protected person names
+// that person, so it is dropped even when the tag's person now is shown.
+func TestChangeRedactor_MediaTags(t *testing.T) {
+	tr := newRedactorTree(t)
+	ctx := strictViewerCtx(false)
+	raw := tr.redactor.store.inner
+	main := domain.MainBranchID
+	livingPhoto := uuid.New()
+	if err := raw.SaveMedia(context.Background(), main, &repository.MediaReadModel{ID: livingPhoto, EntityType: "person", EntityID: tr.living, Title: "Photo", Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	tag := func(mediaID uuid.UUID, personID *uuid.UUID) uuid.UUID {
+		t.Helper()
+		row := &repository.MediaTagReadModel{ID: uuid.New(), MediaID: mediaID, PersonID: personID, Version: 1}
+		if err := raw.SaveMediaTag(context.Background(), main, row); err != nil {
+			t.Fatal(err)
+		}
+		return row.ID
+	}
+	photo := tr.records[entityTypeMedia]
+	deadTag, livingTag, unknownTag := tag(photo, &tr.dead), tag(photo, &tr.living), tag(photo, nil)
+	hiddenPhotoTag := tag(livingPhoto, nil)
+
+	v, _ := tr.redactor.privacy(ctx)
+	check := tr.redactor.check(v, mainScope)
+	for name, c := range map[string]struct {
+		id   uuid.UUID
+		want bool
+	}{
+		"dead person's tag":       {deadTag, true},
+		"unknown face":            {unknownTag, true},
+		"living person's tag":     {livingTag, false},
+		"tag on a hidden photo":   {hiddenPhotoTag, false},
+		"tag that does not exist": {uuid.New(), false},
+	} {
+		if shown, err := check.shown(ctx, entityTypeMediaTag, c.id); err != nil || shown != c.want {
+			t.Errorf("%s: shown = %v, %v; want %v", name, shown, err, c.want)
+		}
+	}
+
+	dead, living := tr.dead.String(), tr.living.String()
+	parent := tr.dead
+	entries := []ChangeEntry{
+		{EntityType: entityTypeMediaTag, EntityID: deadTag, ParentEntityType: entityTypePerson, ParentEntityID: &parent,
+			Changes: map[string]FieldChange{mediaTagPersonField: {OldValue: nil, NewValue: dead}}},
+		{EntityType: entityTypeMediaTag, EntityID: deadTag, ParentEntityType: entityTypePerson, ParentEntityID: &parent,
+			Changes: map[string]FieldChange{mediaTagPersonField: {OldValue: living, NewValue: dead}}},
+		{EntityType: entityTypeMediaTag, EntityID: deadTag, ParentEntityType: entityTypePerson, ParentEntityID: &parent,
+			Changes: map[string]FieldChange{mediaTagPersonField: {OldValue: "not an id", NewValue: dead}}},
+		{EntityType: entityTypeMediaTag, EntityID: livingTag},
+	}
+	got, err := tr.redactor.entries(ctx, mainScope, entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Changes[mediaTagPersonField].OldValue != nil {
+		t.Errorf("entries = %+v, want only the tag naming the dead person alone", got)
+	}
+}
+
 // The merge review, restore points, changed facts and the research archive
 // keep only what is about a shown record; a visitor does not see who merged.
 func TestChangeRedactor_OtherOutputs(t *testing.T) {

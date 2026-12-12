@@ -103,6 +103,12 @@ var branchAwareEventTypes = map[string]struct{}{
 	"MediaCreated": {},
 	"MediaUpdated": {},
 	"MediaDeleted": {},
+	// Photo tags (ADR-015 §2): each tag is its own aggregate and its
+	// projection writes only branch-keyed media_tags rows, resolving its photo
+	// and person on the same branch.
+	"MediaTagCreated": {},
+	"MediaTagUpdated": {},
+	"MediaTagDeleted": {},
 	// GPS artifacts (#760). Each artifact is its own aggregate. An evidence
 	// conflict here is the genealogical finding (two analyses disagree), which
 	// CreateEvidenceAnalysis/UpdateEvidenceAnalysis record on the handler's

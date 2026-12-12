@@ -802,3 +802,73 @@ func call(m reflect.Value, args []reflect.Value) (out []any, panicked bool) {
 	}
 	return out, false
 }
+
+// Photo tags follow their photo and redact their person (ADR-015 §2): the
+// viewer sees the living but not the private, the visitor neither.
+func TestPrivacyStore_MediaTags(t *testing.T) {
+	tr := newPrivacyTree(t)
+	ctx := context.Background()
+	main := domain.MainBranchID
+	now := time.Now().UTC()
+	tag := func(media uuid.UUID, person uuid.UUID) uuid.UUID {
+		t.Helper()
+		now = now.Add(time.Second)
+		row := &repository.MediaTagReadModel{ID: uuid.New(), MediaID: media, PersonID: &person, Version: 1, CreatedAt: now, UpdatedAt: now}
+		if err := tr.raw.SaveMediaTag(ctx, main, row); err != nil {
+			t.Fatal(err)
+		}
+		return row.ID
+	}
+	onDead, onLiving, onPrivate := tag(tr.deadMedia, tr.dead), tag(tr.deadMedia, tr.living), tag(tr.deadMedia, tr.private)
+	onLivingMedia := tag(tr.livingMedia, tr.dead)
+
+	// shown is a tag as a principal sees it.
+	type shown struct {
+		person   *uuid.UUID
+		redacted bool
+	}
+	tests := []struct {
+		name string
+		ctx  context.Context
+		// tags is each tag as the principal sees it; a missing tag is hidden.
+		tags map[uuid.UUID]shown
+		// perPerson is how many tags each person's list holds.
+		perPerson map[uuid.UUID]int
+	}{
+		{"owner", ownerCtx,
+			map[uuid.UUID]shown{onDead: {&tr.dead, false}, onLiving: {&tr.living, false}, onPrivate: {&tr.private, false}, onLivingMedia: {&tr.dead, false}},
+			map[uuid.UUID]int{tr.dead: 2, tr.living: 1, tr.private: 1}},
+		{"viewer", viewerCtx,
+			map[uuid.UUID]shown{onDead: {&tr.dead, false}, onLiving: {&tr.living, false}, onPrivate: {nil, false}, onLivingMedia: {&tr.dead, false}},
+			map[uuid.UUID]int{tr.dead: 2, tr.living: 1, tr.private: 0}},
+		{"anonymous", visitorCtx,
+			map[uuid.UUID]shown{onDead: {&tr.dead, false}, onLiving: {&tr.living, true}, onPrivate: {nil, false}},
+			map[uuid.UUID]int{tr.dead: 1, tr.living: 0, tr.private: 0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, id := range []uuid.UUID{onDead, onLiving, onPrivate, onLivingMedia} {
+				got, err := tr.store.GetMediaTag(tt.ctx, main, id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, isShown := tt.tags[id]
+				if (got != nil) != isShown {
+					t.Fatalf("GetMediaTag(%s) = %+v, want shown %v", id, got, isShown)
+				}
+				if got != nil && (!reflect.DeepEqual(got.PersonID, want.person) || got.Redacted != want.redacted) {
+					t.Errorf("GetMediaTag(%s) person %v redacted %v, want %v %v", id, got.PersonID, got.Redacted, want.person, want.redacted)
+				}
+			}
+			_, livingPhotoShown := tt.tags[onLivingMedia]
+			if listed, err := tr.store.ListMediaTagsForMedia(tt.ctx, main, tr.livingMedia); err != nil || (len(listed) == 1) != livingPhotoShown {
+				t.Errorf("ListMediaTagsForMedia(the living person's photo) = %+v, %v; want shown %v", listed, err, livingPhotoShown)
+			}
+			for person, want := range tt.perPerson {
+				if tags, err := tr.store.ListMediaTagsForPerson(tt.ctx, main, person); err != nil || len(tags) != want {
+					t.Errorf("ListMediaTagsForPerson(%s) = %d tags, %v; want %d", person, len(tags), err, want)
+				}
+			}
+		})
+	}
+}

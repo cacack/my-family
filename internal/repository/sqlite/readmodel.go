@@ -778,6 +778,28 @@ func (s *ReadModelStore) createTables() error {
 			PRIMARY KEY (id, branch_id)
 		);
 
+		-- Photo tags (ADR-015): a box on a photo in pixels of the original
+		-- image, optionally naming the person in it. Branch-aware, created with
+		-- its composite key. The box columns are box_* since left is a keyword.
+		CREATE TABLE IF NOT EXISTS media_tags (
+			id TEXT NOT NULL,
+			branch_id TEXT NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+			media_id TEXT NOT NULL,
+			person_id TEXT,
+			box_left INTEGER NOT NULL,
+			box_top INTEGER NOT NULL,
+			box_width INTEGER,
+			box_height INTEGER,
+			version INTEGER NOT NULL DEFAULT 1,
+			created_at TEXT NOT NULL,
+			updated_at TEXT NOT NULL,
+			deleted INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (id, branch_id)
+		);
+
+		CREATE INDEX IF NOT EXISTS idx_media_tags_media ON media_tags(media_id);
+		CREATE INDEX IF NOT EXISTS idx_media_tags_person ON media_tags(person_id);
+
 		-- Events whose projection failed after they were appended (#845).
 		CREATE TABLE IF NOT EXISTS projection_failures (
 			seq INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1117,9 +1139,10 @@ var branchScopedTables = []string{
 	"sources", "source_external_ids", "citations", "notes",
 	"media",
 	"evidence_analyses", "evidence_conflicts", "research_logs", "proof_summaries",
-	// Duplicate dismissals (#1036) and citation external IDs (#1175): created
-	// with their composite key, so they need no place in branchKeyedTables.
-	"duplicate_dismissals", "citation_external_ids",
+	// Duplicate dismissals (#1036), citation external IDs (#1175) and photo
+	// tags (ADR-015): created with their composite key, so they need no place
+	// in branchKeyedTables.
+	"duplicate_dismissals", "citation_external_ids", "media_tags",
 }
 
 // branchKeyedTables are the branch-scoped tables whose row identity must include

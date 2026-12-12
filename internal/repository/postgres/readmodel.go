@@ -718,6 +718,28 @@ func (s *ReadModelStore) createTables() error {
 			PRIMARY KEY (id, branch_id)
 		);
 
+		-- Photo tags (ADR-015): a box on a photo in pixels of the original
+		-- image, optionally naming the person in it. Branch-aware, created with
+		-- its composite key. The box columns are box_* since left is a keyword.
+		CREATE TABLE IF NOT EXISTS media_tags (
+			id UUID NOT NULL,
+			branch_id UUID NOT NULL DEFAULT '00000000-0000-0000-0000-000000000000',
+			media_id UUID NOT NULL,
+			person_id UUID,
+			box_left INTEGER NOT NULL,
+			box_top INTEGER NOT NULL,
+			box_width INTEGER,
+			box_height INTEGER,
+			version BIGINT NOT NULL DEFAULT 1,
+			created_at TIMESTAMPTZ NOT NULL,
+			updated_at TIMESTAMPTZ NOT NULL,
+			deleted BOOLEAN NOT NULL DEFAULT FALSE,
+			PRIMARY KEY (id, branch_id)
+		);
+
+		CREATE INDEX IF NOT EXISTS idx_media_tags_media ON media_tags(media_id);
+		CREATE INDEX IF NOT EXISTS idx_media_tags_person ON media_tags(person_id);
+
 		-- Events whose projection failed after they were appended (#845).
 		CREATE TABLE IF NOT EXISTS projection_failures (
 			seq BIGSERIAL PRIMARY KEY,
@@ -1418,6 +1440,7 @@ var branchScopedTables = []string{
 	"evidence_analyses", "evidence_conflicts", "research_logs", "proof_summaries",
 	"duplicate_dismissals",  // #1036; created with its composite key
 	"citation_external_ids", // #1175; created with its composite key
+	"media_tags",            // ADR-015; created with its composite key
 }
 
 // mainBranchDefault is the column default that backfills existing rows to the

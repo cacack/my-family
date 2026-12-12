@@ -84,7 +84,7 @@ describe("changeEntryLink", () => {
 
 describe("entityTypeLabel", () => {
   it("labels every entity type", () => {
-    expect(CHANGE_ENTITY_TYPES).toHaveLength(19);
+    expect(CHANGE_ENTITY_TYPES).toHaveLength(20);
     for (const type of CHANGE_ENTITY_TYPES) {
       expect(entityTypeLabel(type)).not.toBe(type);
     }
