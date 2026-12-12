@@ -44,7 +44,9 @@ func tagPhotoOf(group streamGroup) (mediaID uuid.UUID, created, deleted bool, er
 //     without an event on its stream, so the edit would land on nothing.
 //
 // A tag the replay ends by deleting is fine, and a stream with an undecided
-// conflict is the conflict report's (main deleted the tag itself).
+// conflict is the conflict report's (main deleted the tag itself). Once that
+// conflict is decided it never reaches here: "branch" is refused before the
+// checks run (validateConflictResolutions) and "main" leaves the stream out.
 func (h *Handler) checkTagPhotoSurvives(ctx context.Context, group streamGroup, plan evidencePlan, list *blockerList) error {
 	if !isMediaTagStream(group.streamType) || plan.undecided[group.streamID] {
 		return nil
