@@ -2,9 +2,18 @@
 	import { can } from '#lib/stores/access.svelte.js';
 	import { activeBranch } from '#lib/stores/activeBranch.svelte.js';
 	import { tick } from 'svelte';
-	import { api, isReferenceOnly, isStaleVersion, mediaLabel, type Media, type MediaType } from '#lib/api/client.js';
+	import {
+		api,
+		isReferenceOnly,
+		isStaleVersion,
+		mediaLabel,
+		type Media,
+		type MediaTag,
+		type MediaType
+	} from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
+	import PhotoTagLabels from '#lib/components/PhotoTagLabels.svelte';
 	import PhotoTagOverlay from '#lib/components/PhotoTagOverlay.svelte';
 	import PhotoTagPanel from '#lib/components/PhotoTagPanel.svelte';
 	import { PhotoTagEditor } from '#lib/utils/photoTags.svelte.js';
@@ -207,6 +216,27 @@
 	$effect(() => {
 		if (tagEditor && (!open || tagEditor.mediaId !== currentMedia.id)) tagEditor = null;
 	});
+	/** The people tagged in the photo, as anyone who may see it sees them (#1846). */
+	let shownTags: MediaTag[] = $state([]);
+	let showTags = $state(true);
+	// The photo's tags, read again when tagging stops; a reply for an earlier photo is dropped.
+	$effect(() => {
+		const id = currentMedia.id;
+		shownTags = [];
+		if (!open || !isImage || referenceOnly || tagEditor) return;
+		let current = true;
+		api.listMediaTags(id).then(
+			(tags) => {
+				if (current) shownTags = tags;
+			},
+			() => {
+				// No names on the photo; tagging reports its own load failure.
+			}
+		);
+		return () => {
+			current = false;
+		};
+	});
 	let referencePaths = $derived(
 		(currentMedia.files ?? []).map((f) => f.path).filter((p): p is string => !!p)
 	);
@@ -350,6 +380,8 @@
 					/>
 					{#if tagEditor && imageEl}
 						<PhotoTagOverlay img={imageEl} editor={tagEditor} />
+					{:else if showTags && imageEl && shownTags.length > 0}
+						<PhotoTagLabels img={imageEl} tags={shownTags} onNavigate={onClose} />
 					{/if}
 				{:else if isPdf}
 					<div class="document-preview">
@@ -494,6 +526,16 @@
 					{#if tagEditor}
 						<PhotoTagPanel editor={tagEditor} />
 					{/if}
+				{/if}
+
+				{#if !tagEditor && shownTags.length > 0}
+					<Button
+						variant="outline"
+						size="sm"
+						class="mb-4 border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
+						aria-pressed={showTags}
+						onclick={() => (showTags = !showTags)}>{showTags ? 'Hide names' : 'Show names'}</Button
+					>
 				{/if}
 
 				{#if currentMedia.description && !editing}

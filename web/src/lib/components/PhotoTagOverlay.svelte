@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
-	import { tagBox, tagLabel, type TagBox, type PhotoTagEditor } from '#lib/utils/photoTags.svelte.js';
+	import { tagBox, tagLabel, trackImage, type TagBox, type PhotoTagEditor } from '#lib/utils/photoTags.svelte.js';
 
 	interface Props {
 		/** The photo the boxes are drawn on; the layer covers it exactly. */
@@ -20,24 +20,12 @@
 	 * has loaded. Only the layer's placement follows the screen: the boxes are
 	 * in the image's own pixels (the viewBox), so a resize leaves them alone.
 	 */
-	$effect(() => {
-		const measure = () => {
-			frame = { left: img.offsetLeft, top: img.offsetTop, width: img.offsetWidth, height: img.offsetHeight };
-			if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-				editor.image = { width: img.naturalWidth, height: img.naturalHeight };
-			}
-		};
-		measure();
-		img.addEventListener('load', measure);
-		window.addEventListener('resize', measure);
-		const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-		observer?.observe(img);
-		return () => {
-			img.removeEventListener('load', measure);
-			window.removeEventListener('resize', measure);
-			observer?.disconnect();
-		};
-	});
+	$effect(() =>
+		trackImage(img, (placed, natural) => {
+			frame = placed;
+			if (natural) editor.image = natural;
+		})
+	);
 
 	// A box just drawn, added or picked takes the focus, so the keyboard can move it.
 	$effect(() => {

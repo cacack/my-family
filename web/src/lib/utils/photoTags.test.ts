@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as apiModule from '#lib/api/client.js';
 import type { MediaTag } from '#lib/api/client.js';
-import { PhotoTagEditor, clampBox, tagLabel } from './photoTags.svelte';
+import { PhotoTagEditor, boxPercent, clampBox, faceCrop, tagLabel } from './photoTags.svelte';
 
 vi.mock('#lib/api/client.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof apiModule>();
@@ -172,5 +172,36 @@ describe('PhotoTagEditor', () => {
 		e.startNew();
 		expect(await e.remove()).toBe(false);
 		expect(api.deleteMediaTag).not.toHaveBeenCalled();
+	});
+});
+
+describe('faceCrop (#1846)', () => {
+	const image = { width: 1000, height: 800 };
+
+	it.each([
+		// A 140 pixel square (the longer side plus a fifth each way) centered on the box.
+		['a box in the middle', { left: 400, top: 300, width: 100, height: 50 }, { x: 380, y: 255, side: 140 }],
+		// Kept inside the image: the square stops at the top-left corner.
+		['a box in the corner', { left: 0, top: 0, width: 100, height: 100 }, { x: 0, y: 0, side: 140 }],
+		// And at the bottom-right one.
+		['a box at the far edge', { left: 900, top: 700, width: 100, height: 100 }, { x: 860, y: 660, side: 140 }],
+		// A square larger than the photo is centered on it, showing a margin all round.
+		['the whole photo', { left: 0, top: 0, width: 1000, height: 800 }, { x: -200, y: -300, side: 1400 }]
+	])('frames %s', (_, box, want) => {
+		const crop = faceCrop(box, image);
+		expect(crop.width).toBeCloseTo((1000 / want.side) * 100);
+		expect(crop.left).toBeCloseTo((-want.x / want.side) * 100);
+		expect(crop.top).toBeCloseTo((-want.y / want.side) * 100);
+	});
+});
+
+describe('boxPercent', () => {
+	it('places a box as percentages of the image', () => {
+		expect(boxPercent({ left: 100, top: 200, width: 150, height: 120 }, { width: 1000, height: 800 })).toEqual({
+			left: 10,
+			top: 25,
+			width: 15,
+			height: 15
+		});
 	});
 });

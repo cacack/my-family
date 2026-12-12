@@ -8,6 +8,7 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import ActionError from './ActionError.svelte';
 	import PrivacyBadges from './PrivacyBadges.svelte';
+	import FaceThumbnail from './FaceThumbnail.svelte';
 
 	interface Props {
 		ownerType: MediaOwnerType;
@@ -102,6 +103,15 @@
 		mediaItems = [media, ...mediaItems];
 		total += 1;
 		onMediaAdded?.(media);
+	}
+
+	/**
+	 * Whether this page's owner owns the item. Only a person's list holds
+	 * items it does not own: photos the person is tagged in (#1846), which are
+	 * deleted only from their owner's page.
+	 */
+	function owns(media: Media): boolean {
+		return ownerType !== 'person' || (media.entity_type === 'person' && media.entity_id === ownerId);
 	}
 
 	function openLightbox(media: Media) {
@@ -244,6 +254,8 @@
 								{/each}
 								<span class="reference-note">File not stored</span>
 							</div>
+						{:else if media.tag && media.mime_type.startsWith('image/')}
+							<FaceThumbnail mediaId={media.id} tag={media.tag} />
 						{:else if media.has_thumbnail}
 							<img
 								src={api.getMediaThumbnailUrl(media.id)}
@@ -270,7 +282,9 @@
 						<span class="private-mark"><PrivacyBadges private noun="media item" /></span>
 					{/if}
 
-					{#if can('editor')}
+					{#if !owns(media)}
+						<span class="tagged-mark">Tagged</span>
+					{:else if can('editor')}
 					<button
 						class="delete-btn"
 						onclick={(e) => askDelete(media, e)}
@@ -458,6 +472,19 @@
 		left: 0.5rem;
 		border-radius: 9999px;
 		background: white;
+		pointer-events: none;
+	}
+
+	.tagged-mark {
+		position: absolute;
+		top: 0.5rem;
+		right: 0.5rem;
+		padding: 0.125rem 0.5rem;
+		border-radius: 9999px;
+		background: white;
+		color: var(--color-text);
+		font-size: 0.75rem;
+		font-weight: 500;
 		pointer-events: none;
 	}
 
