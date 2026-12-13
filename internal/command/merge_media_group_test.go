@@ -186,3 +186,56 @@ func TestMergePersons_BranchKeepsOneItemPerMediaGroup(t *testing.T) {
 		})
 	}
 }
+
+// TestMergePersons_KeepsItemThatWouldLoseData: the merged person's item of a
+// shared group moves as before, not dropped, when dropping it would lose a
+// place the survivor's item lacks or the tags on it, both kept per item. A
+// link under the merged person's own birth counts as under the survivor's.
+func TestMergePersons_KeepsItemThatWouldLoseData(t *testing.T) {
+	otherFact := uuid.New()
+	tests := []struct {
+		name      string
+		prepare   func(t *testing.T, lf *linkFixture)
+		wantItems int
+	}{
+		{"place under another fact", func(t *testing.T, lf *linkFixture) {
+			lf.setPlace(t, lf.copied, otherFact)
+		}, 2},
+		{"place under the merged person's own birth", func(t *testing.T, lf *linkFixture) {
+			lf.setPlace(t, lf.copied, lf.jane)
+			lf.setPlace(t, lf.upload, lf.john)
+		}, 1},
+		{"tag on the item", func(t *testing.T, lf *linkFixture) {
+			if _, err := lf.f.handler.CreateMediaTag(context.Background(), command.CreateMediaTagInput{
+				MediaID: lf.copied, PersonID: &lf.jane, Left: 1, Top: 1,
+			}); err != nil {
+				t.Fatalf("CreateMediaTag: %v", err)
+			}
+		}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lf := newLinkFixture(t)
+			tt.prepare(t, lf)
+			lf.mergeLinked(t, lf.f.handler, domain.MainBranchID, lf.john, lf.jane)
+			if got := len(lf.personMedia(t, domain.MainBranchID, lf.john)); got != tt.wantItems {
+				t.Errorf("survivor's media = %d items, want %d", got, tt.wantItems)
+			}
+		})
+	}
+}
+
+// setPlace records in the read model that the GEDCOM link of item sat under
+// the birth fact factID, as an import would (#1753).
+func (lf *linkFixture) setPlace(t *testing.T, item, factID uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	m, err := lf.f.readStore.GetMediaWithData(ctx, domain.MainBranchID, item)
+	if err != nil || m == nil {
+		t.Fatalf("GetMediaWithData %s = %v, %v", item, m, err)
+	}
+	m.FactType, m.FactID = domain.FactPersonBirth, &factID
+	if err := lf.f.readStore.SaveMedia(ctx, domain.MainBranchID, m); err != nil {
+		t.Fatalf("SaveMedia: %v", err)
+	}
+}

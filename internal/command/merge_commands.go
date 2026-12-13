@@ -482,12 +482,19 @@ func (h *Handler) collectTransferredMedia(ctx context.Context, mergedID uuid.UUI
 // already has would show the survivor the same file twice. Such an item is
 // deleted (MediaDeleted) instead, the survivor's own item kept, in the merge's
 // transaction. A dropped item that stores the file hands it on to the group's
-// remaining items (mediaHandoffWrites), so the survivor's item still shows it.
+// remaining items (mediaHandoffWrites), so every copy still shows it.
 // When the dropped item is the merged person's shown profile photo and the
 // survivor has none, the survivor's item of its group takes the mark, as the
-// projection would have given them the moved item's (#1871). On a branch, an
-// item whose file main stores is moved as before, not dropped
-// (branchCannotDrop).
+// projection would have given them the moved item's (#1871). An item that
+// would take something with it is moved as before, not dropped
+// (keepMergedItem): on a branch, one whose file main stores; and one with a
+// place (fact or citation link) the survivor's item lacks, or tags on it.
+//
+// The survivor's kept item carries no write unless it takes the file or the
+// mark, so a delete of it, or a new link to either person, that lands between
+// these reads and the merge's append is not caught: an accepted narrow race,
+// whose worst case is a duplicate item, or a survivor left without the
+// group's photo.
 func (h *Handler) mergeMediaGroupWrites(ctx context.Context, survivorID, mergedID uuid.UUID) ([]streamWrite, map[uuid.UUID]bool, error) {
 	list := func(owner uuid.UUID) ([]repository.MediaReadModel, error) {
 		return repository.ListAllOn(ctx, h.branchID, mediaPageSize, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
@@ -522,10 +529,11 @@ func (h *Handler) mergeMediaGroupWrites(ctx context.Context, survivorID, mergedI
 		if m.GroupID == nil {
 			continue
 		}
-		if _, ok := kept[*m.GroupID]; !ok {
+		heir, ok := kept[*m.GroupID]
+		if !ok {
 			continue
 		}
-		keep, err := h.branchCannotDrop(ctx, m.ID)
+		keep, err := h.keepMergedItem(ctx, m, heir, survivorID, mergedID)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -553,6 +561,33 @@ func (h *Handler) mergeMediaGroupWrites(ctx context.Context, survivorID, mergedI
 		return nil, nil, err
 	}
 	return writes, dropped, nil
+}
+
+// keepMergedItem reports whether a merge must move the merged person's item m
+// rather than drop it for the survivor's item heir of its group: dropping it
+// would lose a place of m that heir lacks (a link under one of the merged
+// person's facts or citations, #1753, #1973), or the tags on it (ADR-015),
+// both kept per item, or a file a branch cannot hand on (branchCannotDrop).
+// A link under the merged person's own birth or death counts as under the
+// survivor's, as the merge's projection remaps it (mergedOwnFact).
+func (h *Handler) keepMergedItem(ctx context.Context, m, heir repository.MediaReadModel, survivorID, mergedID uuid.UUID) (bool, error) {
+	heirPlaces := heir.Places()
+	for _, place := range m.Places() {
+		if place.FactID != nil && *place.FactID == mergedID {
+			place.FactID = &survivorID
+		}
+		if !slices.ContainsFunc(heirPlaces, place.Equal) {
+			return true, nil
+		}
+	}
+	tags, err := h.readStore.ListMediaTagsForMedia(ctx, h.branchID, m.ID)
+	if err != nil {
+		return false, fmt.Errorf("listing tags of media %s: %w", m.ID, err)
+	}
+	if len(tags) > 0 {
+		return true, nil
+	}
+	return h.branchCannotDrop(ctx, m.ID)
 }
 
 // branchCannotDrop reports whether a merge on a branch must keep the item id
@@ -586,7 +621,7 @@ func (h *Handler) mergedPhotoWrites(ctx context.Context, survivorID, mergedID uu
 		if !dropped[photo.ID] {
 			continue
 		}
-		heir := kept[*photo.GroupID]
+		heir := kept[*photo.GroupID] // a dropped item has a group the survivor has an item of
 		mark := domain.NewMediaUpdated(heir.ID, map[string]any{"profile_photo": true})
 		if i := slices.IndexFunc(writes, func(w streamWrite) bool { return w.streamID == heir.ID }); i >= 0 {
 			writes[i].events = append(writes[i].events, mark)
