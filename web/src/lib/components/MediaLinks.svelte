@@ -4,7 +4,15 @@
 	 * linking it to another person without uploading it again (#1868). The file
 	 * is stored once; the title, description and private mark are shared.
 	 */
-	import { api, linkOwnerNames, mediaLabel, type Media, type MediaLink, type SearchResult } from '#lib/api/client.js';
+	import {
+		api,
+		isStaleVersion,
+		linkOwnerNames,
+		mediaLabel,
+		type Media,
+		type MediaLink,
+		type SearchResult
+	} from '#lib/api/client.js';
 	import { can } from '#lib/stores/access.svelte.js';
 	import { activeBranch } from '#lib/stores/activeBranch.svelte.js';
 	import PersonSelector from '#lib/components/PersonSelector.svelte';
@@ -73,12 +81,28 @@
 		linking = false;
 	}
 
-	/** Run from the delete dialog; a failure, such as a stale version, shows in it. */
+	/**
+	 * Run from the delete dialog; a failure shows in it. A stale version, such
+	 * as an edit in another tab or a reload after a link that failed, reloads
+	 * the item and its owners and asks again: it never deletes what the reader
+	 * has not seen.
+	 */
 	async function deleteEverywhere() {
 		// A copy, so the item reported is the one deleted.
 		const target = { ...media };
 		const deletedIds = links.map((l) => l.media_id);
-		await api.deleteMedia(target.id, target.version, { everywhere: true });
+		try {
+			await api.deleteMedia(target.id, target.version, { everywhere: true });
+		} catch (e) {
+			if (!isStaleVersion(e)) throw e;
+			try {
+				onUpdate?.(await api.getMedia(target.id));
+			} catch {
+				throw e;
+			}
+			await load(target.id);
+			throw new Error('This item was changed elsewhere and has been reloaded. Delete it again to delete it everywhere.');
+		}
 		onDeleted?.(target, deletedIds);
 	}
 

@@ -26,9 +26,11 @@
 		onMediaAdded?: (media: Media) => void;
 		/** Called with the person's new profile photo, or null, when this gallery changes it (#1871). */
 		onProfilePhotoChange?: (mediaId: string | null) => void;
+		/** The person's profile photo, which may be on a page not loaded yet. */
+		profilePhotoId?: string | null;
 	}
 
-	let { ownerType, ownerId, onMediaAdded, onProfilePhotoChange }: Props = $props();
+	let { ownerType, ownerId, onMediaAdded, onProfilePhotoChange, profilePhotoId }: Props = $props();
 
 	type Page = { limit: number; offset: number };
 	const listers = {
@@ -191,7 +193,10 @@
 	 * photo leaves them with none.
 	 */
 	function removeGroup(deletedIds: string[]) {
-		if (mediaItems.some((m) => deletedIds.includes(m.id) && m.profile_photo && owns(m))) onProfilePhotoChange?.(null);
+		const profileGone =
+			(!!profilePhotoId && deletedIds.includes(profilePhotoId)) ||
+			mediaItems.some((m) => deletedIds.includes(m.id) && m.profile_photo && owns(m));
+		if (profileGone) onProfilePhotoChange?.(null);
 		mediaItems = mediaItems.filter((m) => !deletedIds.includes(m.id));
 		loadMedia();
 	}

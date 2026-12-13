@@ -75,6 +75,31 @@ describe('MediaLinks (#1868)', () => {
 		expect(api.deleteMedia).toHaveBeenCalledWith('m-1', 1, { everywhere: true });
 	});
 
+	it('reloads a stale item and asks again instead of deleting it with the new version', async () => {
+		api.listMediaLinks.mockResolvedValue([own, jane]);
+		api.deleteMedia.mockRejectedValueOnce({ status: 409, code: 'VERSION_CONFLICT', message: 'Version conflict' });
+		api.deleteMedia.mockResolvedValue(undefined);
+		api.getMedia.mockResolvedValue({ ...item, version: 2 });
+		const onUpdate = vi.fn();
+		const onDeleted = vi.fn();
+		const { rerender } = render(MediaLinks, { media: item, onUpdate, onDeleted });
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Delete everywhere' }));
+		const confirm = await screen.findByRole('alertdialog');
+		await fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+		expect(await within(confirm).findByText(/changed elsewhere and has been reloaded/)).toBeDefined();
+		expect(onUpdate).toHaveBeenCalledWith({ ...item, version: 2 });
+		expect(api.deleteMedia).toHaveBeenCalledTimes(1);
+		expect(onDeleted).not.toHaveBeenCalled();
+
+		// Confirming again deletes the reloaded version.
+		await rerender({ media: { ...item, version: 2 }, onUpdate, onDeleted });
+		await fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+		await waitFor(() => expect(api.deleteMedia).toHaveBeenLastCalledWith('m-1', 2, { everywhere: true }));
+		await waitFor(() => expect(onDeleted).toHaveBeenCalled());
+	});
+
 	it("drops an item's owners as soon as another item is shown", async () => {
 		auth.phase = 'visitor';
 		api.listMediaLinks.mockResolvedValueOnce([own, jane]).mockReturnValue(new Promise(() => {}));

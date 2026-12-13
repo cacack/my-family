@@ -1101,6 +1101,23 @@ describe('MediaGallery', () => {
 			expect(onProfilePhotoChange).toHaveBeenCalledWith(null);
 		});
 
+		it('clears the profile photo deleted everywhere even when its item is on a page not loaded', async () => {
+			const tagged = media({ id: 'm-3', title: 'Wedding day', entity_type: 'family', entity_id: 'f-1' });
+			vi.mocked(apiModule.api.listPersonMedia).mockResolvedValue({ items: [tagged], total: 25 });
+			vi.mocked(apiModule.api.listMediaLinks).mockResolvedValue(links);
+			vi.mocked(apiModule.api.deleteMedia).mockResolvedValue(undefined);
+			const onProfilePhotoChange = vi.fn();
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1', onProfilePhotoChange, profilePhotoId: 'm-1' } });
+
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Wedding day' }));
+			const dialog = await screen.findByRole('dialog');
+			await fireEvent.click(await within(dialog).findByRole('button', { name: 'Delete everywhere' }));
+			list([]);
+			await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+
+			await waitFor(() => expect(onProfilePhotoChange).toHaveBeenCalledWith(null));
+		});
+
 		it('stays on the item while the delete confirmation is open, or on an arrow key in the person search', async () => {
 			list([media({}), media({ id: 'm-9', title: 'Wedding day' })]);
 			vi.mocked(apiModule.api.listMediaLinks).mockResolvedValue(links);

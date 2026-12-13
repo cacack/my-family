@@ -1012,6 +1012,7 @@
 								ownerId={person.id}
 								onMediaAdded={handleMediaAdded}
 								onProfilePhotoChange={handleProfilePhotoChange}
+								profilePhotoId={person.profile_photo_id}
 							/>
 						</InfoSection>
 					</div>
