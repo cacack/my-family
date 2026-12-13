@@ -86,7 +86,87 @@ func (h *Handler) collectMediaGroupBlockers(ctx context.Context, plan evidencePl
 			}
 		}
 	}
+	return h.collectMediaFileBlockers(ctx, plan, groups, list)
+}
+
+// collectMediaFileBlockers refuses a merge whose replay deletes, on main, the
+// item that stores the file of a media group while copies linked from other
+// owners stay (#1868): a MediaDeleted of the item, or its owner's delete,
+// whose cascade removes it. A mainline delete hands the file to a copy
+// (mediaHandoffWrites), but a branch delete cannot, as the bytes and
+// MediaContentAttached are mainline-only, so the replay would leave every
+// copy without its file. Each such copy is a blocker against the deleting
+// stream; deleting the item on the mainline instead hands the file on. A
+// stream already on main (resume) has removed the item already.
+func (h *Handler) collectMediaFileBlockers(ctx context.Context, plan evidencePlan, groups []streamGroup, list *blockerList) error {
+	for _, group := range groups {
+		if _, ok := plan.replayed[group.streamID]; !ok || plan.landed[group.streamID] || !endsInDelete(group.events) {
+			continue
+		}
+		var deleted []repository.MediaReadModel
+		if isMediaStream(group.streamType) {
+			item, err := h.readStore.GetMedia(ctx, domain.MainBranchID, group.streamID)
+			if err != nil {
+				return fmt.Errorf("getting media %s on main: %w", group.streamID, err)
+			}
+			if item != nil {
+				deleted = append(deleted, *item)
+			}
+		} else if entityType, _, ok := ownerDeleteOf(group); ok {
+			items, err := repository.ListAllOn(ctx, domain.MainBranchID, mediaPageSize, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+				return h.readStore.ListMediaForEntity(ctx, entityType, group.streamID, opts)
+			})
+			if err != nil {
+				return fmt.Errorf("listing media of %s %s on main: %w", entityType, group.streamID, err)
+			}
+			deleted = items
+		}
+		for i := range deleted {
+			if !deleted[i].HasContent || deleted[i].GroupID == nil {
+				continue
+			}
+			stranded, err := h.copiesLeftWithoutFile(ctx, plan, deleted[i])
+			if err != nil {
+				return err
+			}
+			for _, copyID := range stranded {
+				list.add(streamBlocker(group, BlockerDeleteStrandsMediaFile, copyID, "media",
+					"the branch's stream %s deletes media %s from main, which stores the file its media group's item %s "+
+						"shows; merging would leave that item without its file, so delete the media on the mainline instead",
+					group.streamID, deleted[i].ID, copyID))
+			}
+		}
+	}
 	return nil
+}
+
+// copiesLeftWithoutFile returns the items of holder's media group on main,
+// other than holder, that will still be on main after the replay when none of
+// them stores a file: the copies that show holder's file and would lose it.
+func (h *Handler) copiesLeftWithoutFile(ctx context.Context, plan evidencePlan, holder repository.MediaReadModel) ([]uuid.UUID, error) {
+	items, err := h.readStore.ListMediaInGroup(ctx, domain.MainBranchID, *holder.GroupID)
+	if err != nil {
+		return nil, fmt.Errorf("listing media group %s on main: %w", *holder.GroupID, err)
+	}
+	repository.SortMediaGroup(items)
+	var copies []uuid.UUID
+	for i := range items {
+		if items[i].ID == holder.ID {
+			continue
+		}
+		_, exists, err := h.markAfterMerge(ctx, plan, items[i])
+		if err != nil {
+			return nil, err
+		}
+		if !exists {
+			continue
+		}
+		if items[i].HasContent {
+			return nil, nil
+		}
+		copies = append(copies, items[i].ID)
+	}
+	return copies, nil
 }
 
 // itemMark is one media item's private mark after a merge.

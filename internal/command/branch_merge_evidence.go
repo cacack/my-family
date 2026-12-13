@@ -334,6 +334,10 @@ type evidencePlan struct {
 //   - A replayed private-mark change on some items of a media group and not
 //     the others (#1676; collectMediaGroupBlockers).
 //
+//   - A replayed delete of the item that stores a media group's file, or of
+//     its owner, while linked copies stay on main (#1868;
+//     collectMediaFileBlockers).
+//
 // All are refused before the claim, like the dangling child link; every
 // breach is collected into list rather than stopping at the first (#831).
 // ResumeMerge applies the same rules through checkEvidence (see

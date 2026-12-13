@@ -8065,9 +8065,14 @@ export interface components {
              *     - `missing_tag_photo` - a photo tag is on a photo the mainline
              *       will not have, or the branch edits a tag the mainline removed
              *       with its photo (`referenced_id` is then the tag).
+             *     - `delete_strands_media_file` - the branch deletes a media item
+             *       that stores the file of a linked photo, or its owner, while
+             *       another copy (`referenced_id`, an item of its media group) shows
+             *       that file on the mainline; delete it on the mainline instead,
+             *       which hands the file on.
              * @enum {string}
              */
-            kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main" | "media_group_splits_private" | "missing_tag_photo";
+            kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main" | "media_group_splits_private" | "missing_tag_photo" | "delete_strands_media_file";
             /**
              * @description The one-step fix: `leave_out` resolves `stream_id` to `main`;
              *     `include_referenced` resolves `referenced_id` to `branch` (offered

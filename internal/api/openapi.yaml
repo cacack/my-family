@@ -14875,6 +14875,7 @@ components:
             - person_merge_conflicts_main
             - media_group_splits_private
             - missing_tag_photo
+            - delete_strands_media_file
           description: |
             - `missing_person` - a family partner or child link, an
               association, or a photo tag names a person the mainline will
@@ -14904,6 +14905,11 @@ components:
             - `missing_tag_photo` - a photo tag is on a photo the mainline
               will not have, or the branch edits a tag the mainline removed
               with its photo (`referenced_id` is then the tag).
+            - `delete_strands_media_file` - the branch deletes a media item
+              that stores the file of a linked photo, or its owner, while
+              another copy (`referenced_id`, an item of its media group) shows
+              that file on the mainline; delete it on the mainline instead,
+              which hands the file on.
         suggested_resolution:
           type: string
           enum: [leave_out, include_referenced]

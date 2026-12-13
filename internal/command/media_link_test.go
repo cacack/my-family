@@ -3,6 +3,7 @@ package command_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -239,5 +240,111 @@ func TestDeleteSource_HandsLinkedFileOn(t *testing.T) {
 	}
 	if m := lf.get(t, linked.ID); !m.HasContent || !m.HasThumbnail {
 		t.Errorf("copy after the source's delete = %+v, want it storing the file and thumbnail", m)
+	}
+}
+
+// TestLinkMedia_RecordsTheGroupOnTheItem: a link of an item already in a
+// group still writes the item, at the version read, so two concurrent links
+// of it conflict instead of both adding a copy.
+func TestLinkMedia_RecordsTheGroupOnTheItem(t *testing.T) {
+	lf := newLinkFixture(t)
+	ctx := context.Background()
+	before := lf.get(t, lf.upload).Version
+	family, err := lf.f.handler.CreateFamily(ctx, command.CreateFamilyInput{Partner1ID: &lf.john})
+	if err != nil {
+		t.Fatalf("CreateFamily: %v", err)
+	}
+	if _, err := lf.f.handler.LinkMedia(ctx, command.LinkMediaInput{ID: lf.upload, EntityType: "family", EntityID: family.ID}); err != nil {
+		t.Fatalf("LinkMedia: %v", err)
+	}
+	if after := lf.get(t, lf.upload).Version; after != before+1 {
+		t.Errorf("upload version after a second link = %d, want %d", after, before+1)
+	}
+}
+
+// TestDeleteMedia_NoHandoffWhileAnotherItemStoresTheFile: deleting the item
+// that stores the file hands nothing on while another item of the group still
+// stores one, so the bytes are not stored twice.
+func TestDeleteMedia_NoHandoffWhileAnotherItemStoresTheFile(t *testing.T) {
+	lf := newLinkFixture(t)
+	ctx := context.Background()
+	// An imported group can have several items storing bytes (#1478).
+	other, err := lf.f.handler.UploadMedia(ctx, command.UploadMediaInput{
+		EntityType: "person", EntityID: lf.jane, Title: "Directory", Filename: "directory.jpg", FileData: createTestJPEG(),
+	})
+	if err != nil {
+		t.Fatalf("UploadMedia: %v", err)
+	}
+	stored := lf.get(t, other.ID)
+	stored.GroupID = lf.get(t, lf.upload).GroupID
+	if err := lf.f.readStore.SaveMedia(ctx, domain.MainBranchID, stored); err != nil {
+		t.Fatalf("SaveMedia: %v", err)
+	}
+	if err := lf.f.handler.DeleteMedia(ctx, lf.upload, lf.get(t, lf.upload).Version, "unlink"); err != nil {
+		t.Fatalf("DeleteMedia: %v", err)
+	}
+	if lf.get(t, lf.copied).HasContent {
+		t.Errorf("copy stores the file after the delete, want it left to the other item that stores one")
+	}
+}
+
+// TestMergeBranch_DeleteOfLinkedFileIsRefused: a branch delete of the item
+// that stores a linked file, or of its owner, cannot hand the file on, so its
+// merge is refused naming the copy that would lose it (#1868). Deleting every
+// item of the group merges.
+func TestMergeBranch_DeleteOfLinkedFileIsRefused(t *testing.T) {
+	tests := []struct {
+		name    string
+		del     func(t *testing.T, lf *linkFixture, h *command.Handler, branchID domain.BranchID)
+		blocked bool
+	}{
+		{"media delete", func(t *testing.T, lf *linkFixture, h *command.Handler, branchID domain.BranchID) {
+			m, _ := lf.f.readStore.GetMedia(context.Background(), branchID, lf.upload)
+			if err := h.DeleteMedia(context.Background(), lf.upload, m.Version, "unlink"); err != nil {
+				t.Fatalf("branch DeleteMedia: %v", err)
+			}
+		}, true},
+		{"owner delete", func(t *testing.T, lf *linkFixture, h *command.Handler, branchID domain.BranchID) {
+			p, _ := lf.f.readStore.GetPerson(context.Background(), branchID, lf.john)
+			if err := h.DeletePerson(context.Background(), command.DeletePersonInput{ID: lf.john, Version: p.Version}); err != nil {
+				t.Fatalf("branch DeletePerson: %v", err)
+			}
+		}, true},
+		{"delete everywhere", func(t *testing.T, lf *linkFixture, h *command.Handler, branchID domain.BranchID) {
+			m, _ := lf.f.readStore.GetMedia(context.Background(), branchID, lf.upload)
+			if err := h.DeleteMediaEverywhere(context.Background(), lf.upload, m.Version, ""); err != nil {
+				t.Fatalf("branch DeleteMediaEverywhere: %v", err)
+			}
+		}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			lf := newLinkFixture(t)
+			ctx := context.Background()
+			branch, err := lf.f.handler.CreateBranch(ctx, "research", "")
+			if err != nil {
+				t.Fatalf("CreateBranch: %v", err)
+			}
+			tt.del(t, lf, lf.f.handler.WithBranch(branch), domain.BranchID(branch.ID))
+
+			_, err = lf.f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID})
+			var blocked *command.MergeBlockedError
+			if !tt.blocked {
+				if err != nil {
+					t.Fatalf("MergeBranch = %v, want merged", err)
+				}
+				return
+			}
+			if !errors.As(err, &blocked) || len(blocked.Blockers) != 1 {
+				t.Fatalf("MergeBranch = %v, want one blocker", err)
+			}
+			if b := blocked.Blockers[0]; b.Kind != command.BlockerDeleteStrandsMediaFile || b.ReferencedID != lf.copied ||
+				b.SuggestedResolution != command.FixLeaveOut || !strings.Contains(b.ReferencedName, "(") {
+				t.Errorf("blocker = %+v, want %s against the copy, named with its owner", b, command.BlockerDeleteStrandsMediaFile)
+			}
+			if !lf.get(t, lf.upload).HasContent {
+				t.Errorf("main's upload lost its file after a refused merge")
+			}
+		})
 	}
 }
