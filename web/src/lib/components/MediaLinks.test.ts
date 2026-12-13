@@ -10,6 +10,8 @@ vi.mock('#lib/stores/activeBranch.svelte.js', () => ({ activeBranch: branchState
 
 const api = vi.hoisted(() => ({
 	searchPersons: vi.fn(),
+	getPerson: vi.fn(),
+	searchSources: vi.fn(),
 	listMediaLinks: vi.fn(),
 	linkMedia: vi.fn(),
 	getMedia: vi.fn(),
@@ -34,6 +36,30 @@ const item: Media = {
 };
 const own: MediaLink = { media_id: 'm-1', entity_type: 'person', entity_id: 'p-1', name: 'John Doe' };
 const jane: MediaLink = { media_id: 'm-2', entity_type: 'person', entity_id: 'p-2', name: 'Jane Roe' };
+const doeRoe: MediaLink = { media_id: 'm-3', entity_type: 'family', entity_id: 'f-1', name: 'John Doe & Jane Roe' };
+const roePoe: MediaLink = { media_id: 'm-5', entity_type: 'family', entity_id: 'f-2', name: 'Jane Roe & Sam Poe' };
+const census: MediaLink = { media_id: 'm-4', entity_type: 'source', entity_id: 's-1', name: '1920 Census' };
+const bible: MediaLink = { media_id: 'm-6', entity_type: 'source', entity_id: 's-2', name: 'Doe Family Bible' };
+const janeResult = { items: [{ id: 'p-2', given_name: 'Jane', surname: 'Roe' }], total: 1 };
+const janeDetail = {
+	id: 'p-2',
+	given_name: 'Jane',
+	surname: 'Roe',
+	version: 1,
+	families_as_partner: [
+		{ id: 'f-1', partner1_name: 'John Doe', partner2_name: 'Jane Roe' },
+		{ id: 'f-2', partner1_name: 'Jane Roe', partner2_name: 'Sam Poe' }
+	],
+	family_as_child: { id: 'f-3', partner1_name: 'Abe Roe', partner2_name: 'Ida Roe' }
+};
+
+/** Switches the control to families and picks Jane Roe as the member. */
+async function pickJaneForFamily() {
+	await fireEvent.change(await screen.findByRole('combobox', { name: 'Link to a' }), { target: { value: 'family' } });
+	const input = await screen.findByRole('combobox', { name: 'Find the family by a member' });
+	await fireEvent.input(input, { target: { value: 'Roe' } });
+	await fireEvent.click(await screen.findByRole('option', { name: /Jane Roe/ }, { timeout: 1500 }));
+}
 
 describe('MediaLinks (#1868)', () => {
 	beforeEach(() => {
@@ -60,6 +86,88 @@ describe('MediaLinks (#1868)', () => {
 		// The link changed the item's version: the reloaded item, not the copy, goes up.
 		expect(api.getMedia).toHaveBeenCalledWith('m-1');
 		expect(onUpdate).toHaveBeenCalledWith({ ...item, version: 2 });
+	});
+
+	it('links the item to a family found through a member, hiding families it shows in', async () => {
+		api.listMediaLinks.mockResolvedValueOnce([own, doeRoe]).mockResolvedValue([own, doeRoe, roePoe]);
+		api.searchPersons.mockResolvedValue(janeResult);
+		api.getPerson.mockResolvedValue(janeDetail);
+		api.linkMedia.mockResolvedValue({ ...item, id: 'm-5', entity_type: 'family', entity_id: 'f-2' });
+		api.getMedia.mockResolvedValue({ ...item, version: 2 });
+		render(MediaLinks, { media: item });
+
+		await pickJaneForFamily();
+
+		const choices = await screen.findByRole('list', { name: 'Families of Jane Roe' });
+		expect(api.getPerson).toHaveBeenCalledWith('p-2');
+		// The family the item already shows in is not offered again.
+		expect(within(choices).queryByRole('button', { name: 'John Doe & Jane Roe' })).toBeNull();
+		expect(within(choices).getByRole('button', { name: 'Abe Roe & Ida Roe' })).toBeDefined();
+		await fireEvent.click(within(choices).getByRole('button', { name: 'Jane Roe & Sam Poe' }));
+
+		await waitFor(() => expect(api.linkMedia).toHaveBeenCalledWith('m-1', { entity_type: 'family', entity_id: 'f-2' }));
+		const shown = await screen.findByRole('region', { name: 'Also shown with' });
+		const link = await within(shown).findByRole('link', { name: 'Jane Roe & Sam Poe' });
+		expect(link.getAttribute('href')).toBe('/families/f-2');
+		// The picker clears for the next link.
+		expect(screen.queryByRole('list', { name: 'Families of Jane Roe' })).toBeNull();
+	});
+
+	it('says when the item already shows with every family of the member', async () => {
+		api.listMediaLinks.mockResolvedValue([own, doeRoe]);
+		api.searchPersons.mockResolvedValue(janeResult);
+		api.getPerson.mockResolvedValue({ ...janeDetail, families_as_partner: [janeDetail.families_as_partner[0]], family_as_child: undefined });
+		render(MediaLinks, { media: item });
+
+		await pickJaneForFamily();
+
+		expect(await screen.findByText('This item already shows with each family of Jane Roe.')).toBeDefined();
+	});
+
+	it('links the item to a searched source, hiding sources it shows in', async () => {
+		api.listMediaLinks.mockResolvedValueOnce([own, census]).mockResolvedValue([own, census, bible]);
+		api.searchSources.mockResolvedValue({
+			sources: [
+				{ id: 's-1', title: '1920 Census', version: 1 },
+				{ id: 's-2', title: 'Doe Family Bible', version: 1 }
+			],
+			total: 2,
+			query: 'Doe'
+		});
+		api.linkMedia.mockResolvedValue({ ...item, id: 'm-6', entity_type: 'source', entity_id: 's-2' });
+		api.getMedia.mockResolvedValue({ ...item, version: 2 });
+		render(MediaLinks, { media: item });
+
+		await fireEvent.change(await screen.findByRole('combobox', { name: 'Link to a' }), { target: { value: 'source' } });
+		await fireEvent.input(await screen.findByRole('searchbox', { name: 'Link to a source' }), { target: { value: 'Doe' } });
+
+		const choices = await screen.findByRole('list', { name: 'Sources to link' }, { timeout: 1500 });
+		expect(api.searchSources).toHaveBeenCalledWith('Doe', 8);
+		// The source the item already shows in is not offered again.
+		expect(within(choices).queryByRole('button', { name: '1920 Census' })).toBeNull();
+		await fireEvent.click(within(choices).getByRole('button', { name: 'Doe Family Bible' }));
+
+		await waitFor(() => expect(api.linkMedia).toHaveBeenCalledWith('m-1', { entity_type: 'source', entity_id: 's-2' }));
+		const shown = await screen.findByRole('region', { name: 'Also shown with' });
+		const link = await within(shown).findByRole('link', { name: 'Doe Family Bible' });
+		expect(link.getAttribute('href')).toBe('/sources/s-2');
+		expect(screen.queryByRole('list', { name: 'Sources to link' })).toBeNull();
+	});
+
+	it('does not search sources for a query under two characters', async () => {
+		vi.useFakeTimers();
+		try {
+			api.listMediaLinks.mockResolvedValue([own]);
+			render(MediaLinks, { media: item });
+
+			await fireEvent.change(screen.getByRole('combobox', { name: 'Link to a' }), { target: { value: 'source' } });
+			await fireEvent.input(screen.getByRole('searchbox', { name: 'Link to a source' }), { target: { value: 'D' } });
+			await vi.advanceTimersByTimeAsync(400);
+
+			expect(api.searchSources).not.toHaveBeenCalled();
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it('reports the item it deleted everywhere and every item deleted', async () => {
