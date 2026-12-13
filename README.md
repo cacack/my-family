@@ -245,7 +245,15 @@ item keeps its title, owner, GEDCOM link, file paths and `private` mark, and now
 record is attached on its own, and an item that already has a file is refused. People, families and
 sources show their media in the same gallery (`GET /api/v1/persons/{id}/media`, and the same under
 `/families` and `/sources`), 20 items at a time with **Show more** for the rest, and each takes an upload: uploading a file to a person, family or source
-from its gallery (`POST` to the same path) creates a new media item it owns. An editor changes an
+from its gallery (`POST` to the same path) creates a new media item it owns. One file can show in several
+galleries without being stored twice: an editor links an item to another person from its lightbox (**Link to
+another person**, or `POST /api/v1/media/{id}/links` with a person, family or source, on the mainline), and the
+lightbox lists every owner it shows in (`GET /api/v1/media/{id}/links`). The linked items share the title,
+description and `private` mark, and a GEDCOM export writes them as one `OBJE` record. Deleting a linked item from
+a gallery unlinks it from that owner only, and the others keep the file; **Delete everywhere**
+(`DELETE /api/v1/media/{id}?everywhere=true`) removes it from all of them. A branch merge that would delete the
+item storing a linked file, or its owner, while other owners keep the item on the mainline is refused with a
+`delete_strands_media_file` blocker. An editor changes an
 item's title, description and type from its lightbox (**Edit details**, or `PUT /api/v1/media/{id}`),
 including an imported reference that has no file. An editor tags the people in a photo from its lightbox
 (**Tag people**): draw a box around a face, or add one and move it with the keyboard, then link it to a person or
