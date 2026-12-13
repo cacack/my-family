@@ -2,9 +2,12 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/cacack/my-family/internal/repository"
@@ -83,5 +86,98 @@ func TestMediaGroup_PrivateMarkHidesEveryCopyFromViewers(t *testing.T) {
 		if len(got) != 1 || got[0].(map[string]any)["private"] != true {
 			t.Errorf("owner %s = %v, want the photo marked private", path, got)
 		}
+	}
+}
+
+// TestMediaGroup_HiddenHolderFailsClosed pins the rule for a linked copy whose
+// file is stored on an item whose owner a viewer may not see (#2045, ADR-008
+// §3): the viewer sees the copy on the owner they may see as reference-only,
+// with no content or thumbnail, and nothing names the hidden owner. The owner
+// gets the file through the same copy.
+func TestMediaGroup_HiddenHolderFailsClosed(t *testing.T) {
+	tests := []struct {
+		name, holderOwner string
+	}{
+		{"living", `{"given_name":"Lena","surname":"Hidden","birth_date":"1990"}`},
+		{"private", `{"given_name":"Lena","surname":"Hidden","birth_date":"1850","death_date":"1920","private":true}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f, cookies := rolesFixture(t)
+			owner, viewer := cookies[repository.RoleOwner], cookies[repository.RoleViewer]
+			settings := repository.DefaultTreeSettings()
+			settings.ViewersSeeLiving = false
+			if err := f.accounts.SaveTreeSettings(context.Background(), repository.DefaultTreeID, settings); err != nil {
+				t.Fatalf("SaveTreeSettings: %v", err)
+			}
+			create := func(body string) string {
+				t.Helper()
+				rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/persons", body: body, cookie: owner})
+				if rec.Code != http.StatusCreated {
+					t.Fatalf("create person: %d %s", rec.Code, rec.Body)
+				}
+				return decode[map[string]any](t, rec)["id"].(string)
+			}
+			holderOwner := create(tt.holderOwner)
+			shown := create(`{"given_name":"Dora","surname":"Shown","birth_date":"1850","death_date":"1920"}`)
+
+			req, err := createMultipartRequest("/api/v1/persons/"+holderOwner+"/media", "file", "photo.jpg", createTestJPEGImage(),
+				map[string]string{"title": "Reunion", "media_type": "photo"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.AddCookie(owner)
+			rec := httptest.NewRecorder()
+			f.server.Echo().ServeHTTP(rec, req)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("upload: %d %s", rec.Code, rec.Body)
+			}
+			holder := decode[map[string]any](t, rec)["id"].(string)
+			rec = f.do(t, request{method: http.MethodPost, path: "/api/v1/media/" + holder + "/links", cookie: owner,
+				body: fmt.Sprintf(`{"entity_type":"person","entity_id":%q}`, shown)})
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("link: %d %s", rec.Code, rec.Body)
+			}
+			copyID := decode[map[string]any](t, rec)["id"].(string)
+
+			get := func(cookie *http.Cookie, path string) *httptest.ResponseRecorder {
+				t.Helper()
+				return f.do(t, request{method: http.MethodGet, path: path, cookie: cookie})
+			}
+
+			// The owner gets the file through the copy.
+			if rec := get(owner, "/api/v1/media/"+copyID+"/content"); rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+				t.Errorf("owner content = %d, want the file", rec.Code)
+			}
+
+			if rec := get(viewer, "/api/v1/media/"+holder); rec.Code != http.StatusNotFound {
+				t.Fatalf("viewer GET holder = %d, want 404: its owner is hidden", rec.Code)
+			}
+
+			// The viewer sees the copy as reference-only.
+			for _, path := range []string{"/api/v1/media/" + copyID, "/api/v1/persons/" + shown + "/media", "/api/v1/media/" + copyID + "/links"} {
+				rec := get(viewer, path)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("viewer GET %s: %d %s", path, rec.Code, rec.Body)
+				}
+				if body := rec.Body.String(); strings.Contains(body, holderOwner) || strings.Contains(body, holder) || strings.Contains(body, "Hidden") {
+					t.Errorf("viewer GET %s names the hidden holder or its owner: %s", path, body)
+				}
+			}
+			item := decode[map[string]any](t, get(viewer, "/api/v1/media/"+copyID))
+			if item["has_content"] != false || item["has_thumbnail"] != false {
+				t.Errorf("viewer copy = %v, want no content and no thumbnail", item)
+			}
+			listed := decode[map[string]any](t, get(viewer, "/api/v1/persons/"+shown+"/media"))["items"].([]any)
+			if len(listed) != 1 || listed[0].(map[string]any)["has_content"] != false {
+				t.Errorf("viewer gallery = %v, want the copy without content", listed)
+			}
+			if rec := get(viewer, "/api/v1/media/"+copyID+"/content"); rec.Code != http.StatusNotFound || errorCodeOf(rec) != "no_content" {
+				t.Errorf("viewer content = %d %s, want 404 no_content", rec.Code, rec.Body)
+			}
+			if rec := get(viewer, "/api/v1/media/"+copyID+"/thumbnail"); rec.Code != http.StatusNotFound {
+				t.Errorf("viewer thumbnail = %d, want 404", rec.Code)
+			}
+		})
 	}
 }

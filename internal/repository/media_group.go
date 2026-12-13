@@ -31,7 +31,11 @@ func SortMediaGroup(items []MediaReadModel) {
 // file is stored once (#1868). It looks in branchID's view, then in main's,
 // as a branch may not show the holder: a branch delete hides main's row,
 // whose bytes stay, and a branch shadow taken before the link has no group.
-// It returns nil when no item of the group stores a file.
+// It returns nil when no item of the group stores a file. It sees only the
+// items store lists: through the privacy decorator, a holder whose owner the
+// viewer may not see is not listed, so the copy shows no file. This fails
+// closed on purpose: do not look the holder up past the privacy filter
+// (ADR-008 §3, #2045).
 func MediaContentHolder(ctx context.Context, store MediaGroupLister, branchID domain.BranchID, m *MediaReadModel) (*MediaReadModel, error) {
 	if m.HasContent {
 		return m, nil

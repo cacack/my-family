@@ -205,6 +205,12 @@ is the person.
   hidden event is hidden too. Media under a private citation stays shown, and a GEDCOM export that
   leaves the citation out links it at record level, which names neither the citation nor its
   source or page. To hide the item itself, mark it private (#1928).
+- A linked copy stores no file; it shows the file of the group item that holds it (#1868). That
+  holder is looked up through the decorator, so when a principal may not see the holder's owner
+  the copy shows as reference-only, with no content or thumbnail, even on an owner the principal
+  may see. This fails closed on purpose (#2045): the lookup never bypasses the policy, and the
+  copy does not say that a file is hidden, which would tell the principal that a record it may
+  not see exists.
 - **Private** records other than people are omitted: absent from lists, 404 on direct fetch. A
   private person is hidden the same way, except where a chart or family needs the slot, where it
   is the placeholder.
