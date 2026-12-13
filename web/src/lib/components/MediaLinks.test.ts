@@ -154,6 +154,61 @@ describe('MediaLinks (#1868)', () => {
 		expect(screen.queryByRole('list', { name: 'Sources to link' })).toBeNull();
 	});
 
+	it('reaches every source sharing a title through More sources', async () => {
+		api.listMediaLinks.mockResolvedValue([own]);
+		const censuses = (n: number) =>
+			Array.from({ length: n }, (_, i) => ({ id: `s-${i + 1}`, title: 'Census', call_number: `C${i + 1}`, version: 1 }));
+		api.searchSources.mockImplementation(async (q: string, limit: number) => ({
+			sources: censuses(Math.min(limit, 25)),
+			total: Math.min(limit, 25),
+			query: q
+		}));
+		api.linkMedia.mockResolvedValue({ ...item, id: 'm-9', entity_type: 'source', entity_id: 's-25' });
+		api.getMedia.mockResolvedValue({ ...item, version: 2 });
+		render(MediaLinks, { media: item });
+
+		await fireEvent.change(await screen.findByRole('combobox', { name: 'Link to a' }), { target: { value: 'source' } });
+		await fireEvent.input(await screen.findByRole('searchbox', { name: 'Link to a source' }), { target: { value: 'Census' } });
+		const choices = await screen.findByRole('list', { name: 'Sources to link' }, { timeout: 1500 });
+		expect(within(choices).getAllByRole('button')).toHaveLength(8);
+
+		// The first reply holds 20 of 25; the second press shows past them, so it asks for more.
+		for (const shown of [16, 24, 25]) {
+			await fireEvent.click(screen.getByRole('button', { name: 'More sources' }));
+			await waitFor(() =>
+				expect(within(screen.getByRole('list', { name: 'Sources to link' })).getAllByRole('button')).toHaveLength(shown)
+			);
+		}
+		expect(api.searchSources).toHaveBeenLastCalledWith('Census', 40);
+		expect(screen.queryByRole('button', { name: 'More sources' })).toBeNull();
+		const list = screen.getByRole('list', { name: 'Sources to link' });
+		await fireEvent.click(within(list).getAllByRole('button', { name: 'Census' })[24]);
+		await waitFor(() => expect(api.linkMedia).toHaveBeenCalledWith('m-1', { entity_type: 'source', entity_id: 's-25' }));
+	});
+
+	it("keeps another item's owners out when a link finishes after the lightbox moves on", async () => {
+		let finish: (value: Media) => void = () => {};
+		api.listMediaLinks.mockImplementation(async (id: string) => (id === 'm-1' ? [own] : [{ ...own, media_id: 'm-9' }, jane]));
+		api.searchSources.mockResolvedValue({ sources: [{ id: 's-2', title: 'Doe Family Bible', version: 1 }], total: 1, query: 'Doe' });
+		api.linkMedia.mockReturnValue(new Promise<Media>((resolve) => (finish = resolve)));
+		api.getMedia.mockResolvedValue({ ...item, version: 2 });
+		const { rerender } = render(MediaLinks, { media: item });
+
+		await fireEvent.change(await screen.findByRole('combobox', { name: 'Link to a' }), { target: { value: 'source' } });
+		await fireEvent.input(await screen.findByRole('searchbox', { name: 'Link to a source' }), { target: { value: 'Doe' } });
+		const choices = await screen.findByRole('list', { name: 'Sources to link' }, { timeout: 1500 });
+		await fireEvent.click(within(choices).getByRole('button', { name: 'Doe Family Bible' }));
+
+		await rerender({ media: { ...item, id: 'm-9', entity_id: 'p-9' } });
+		expect(await screen.findByRole('link', { name: 'Jane Roe' })).toBeDefined();
+		api.listMediaLinks.mockClear();
+		finish({ ...item, id: 'm-6', entity_type: 'source', entity_id: 's-2' });
+
+		await waitFor(() => expect((screen.getByRole('combobox', { name: 'Link to a' }) as HTMLSelectElement).disabled).toBe(false));
+		expect(api.listMediaLinks).not.toHaveBeenCalledWith('m-1');
+		expect(screen.getByRole('link', { name: 'Jane Roe' })).toBeDefined();
+	});
+
 	it('says when a source search finds nothing', async () => {
 		api.listMediaLinks.mockResolvedValue([own]);
 		api.searchSources.mockResolvedValue({ sources: [], total: 0, query: 'Zzz' });

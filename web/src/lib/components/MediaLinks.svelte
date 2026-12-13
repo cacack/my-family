@@ -66,9 +66,18 @@
 	let lookup = 0;
 	const SOURCE_CHOICES = 8;
 	const SOURCE_SEARCH_LIMIT = 20;
+	// The server's most for one search; it takes no offset.
+	const SOURCE_SEARCH_MAX = 100;
+	// How many sources the search asks for, and how many of them show; More sources raises both.
+	let sourceLimit = $state(SOURCE_SEARCH_LIMIT);
+	let shownSources = $state(SOURCE_CHOICES);
 	let familyChoices = $derived((memberFamilies ?? []).filter((f) => !linkedFamilies.has(f.id)));
 	// Fetched past the shown count, so sources the item already shows in don't crowd out the rest.
-	let sourceChoices = $derived((sources ?? []).filter((s) => !linkedSources.has(s.id)).slice(0, SOURCE_CHOICES));
+	let sourcesLeft = $derived((sources ?? []).filter((s) => !linkedSources.has(s.id)));
+	let sourceChoices = $derived(sourcesLeft.slice(0, shownSources));
+	// A full reply may stop short of the server's matches: asking for more reaches them.
+	let moreOnServer = $derived(!!sources && sources.length >= sourceLimit && sourceLimit < SOURCE_SEARCH_MAX);
+	let moreSources = $derived(sourcesLeft.length > shownSources || moreOnServer);
 
 	function linkedIds(type: OwnerType): string[] {
 		return links.filter((l) => l.entity_type === type).map((l) => l.entity_id);
@@ -86,6 +95,8 @@
 		memberFamilies = null;
 		sourceQuery = '';
 		sources = null;
+		sourceLimit = SOURCE_SEARCH_LIMIT;
+		shownSources = SOURCE_CHOICES;
 	}
 
 	async function findFamilies(person: SearchResult | null) {
@@ -111,16 +122,32 @@
 		const current = ++lookup;
 		error = null;
 		sources = null;
+		sourceLimit = SOURCE_SEARCH_LIMIT;
+		shownSources = SOURCE_CHOICES;
 		const query = sourceQuery.trim();
 		if (query.length < 2) return;
-		sourceTimer = setTimeout(async () => {
-			try {
-				const result = await api.searchSources(query, SOURCE_SEARCH_LIMIT);
-				if (current === lookup) sources = result.sources;
-			} catch (e) {
-				if (current === lookup) error = (e as { message?: string }).message || 'Failed to search sources';
-			}
-		}, 300);
+		sourceTimer = setTimeout(() => fetchSources(query, current), 300);
+	}
+
+	async function fetchSources(query: string, current: number) {
+		try {
+			const result = await api.searchSources(query, sourceLimit);
+			if (current === lookup) sources = result.sources;
+		} catch (e) {
+			if (current === lookup) error = (e as { message?: string }).message || 'Failed to search sources';
+		}
+	}
+
+	/**
+	 * Show the next sources found, asking the server for more once every one
+	 * fetched shows: many sources can share a title, and the search matches
+	 * only titles and authors.
+	 */
+	function showMoreSources() {
+		shownSources += SOURCE_CHOICES;
+		if (sourcesLeft.length >= shownSources || !moreOnServer) return;
+		sourceLimit = Math.min(sourceLimit + SOURCE_SEARCH_LIMIT, SOURCE_SEARCH_MAX);
+		fetchSources(sourceQuery.trim(), ++lookup);
 	}
 
 	// Bumped on each load, so a reply for an earlier item is dropped.
@@ -143,21 +170,22 @@
 		error = null;
 		try {
 			await api.linkMedia(id, { entity_type: entityType, entity_id: entityId });
+			// A link records the group on the item, which changes its version.
+			try {
+				onUpdate?.(await api.getMedia(id));
+			} catch {
+				// A later save on the old version reloads it.
+			}
+			// The lightbox may have moved on; that item's own load shows its owners.
+			if (media.id !== id) return;
+			linkCount++;
+			resetPickers();
+			await load(id);
 		} catch (e) {
-			error = (e as { message?: string }).message || 'Failed to link the item';
+			if (media.id === id) error = (e as { message?: string }).message || 'Failed to link the item';
+		} finally {
 			linking = false;
-			return;
 		}
-		linkCount++;
-		resetPickers();
-		// A link records the group on the item, which changes its version.
-		try {
-			onUpdate?.(await api.getMedia(id));
-		} catch {
-			// A later save on the old version reloads it.
-		}
-		await load(id);
-		linking = false;
 	}
 
 	/**
@@ -292,6 +320,13 @@
 						{:else if sources}
 							<p class="choices-empty">No sources found.</p>
 						{/if}
+						{#if sources && moreSources}
+							<button type="button" class="more-sources" disabled={linking} onclick={showMoreSources}
+								>More sources</button
+							>
+						{:else if sources && sources.length >= SOURCE_SEARCH_MAX}
+							<p class="choices-empty">Showing the first {SOURCE_SEARCH_MAX} found; narrow the search for others.</p>
+						{/if}
 					{/if}
 				{/key}
 			</div>
@@ -398,6 +433,17 @@
 
 	.choices button:hover:not(:disabled) {
 		background: #f1f5f9;
+	}
+
+	.more-sources {
+		align-self: flex-start;
+		margin-top: 0.25rem;
+		padding: 0.25rem 0.5rem;
+		border: 1px solid #cbd5e1;
+		border-radius: 6px;
+		background: white;
+		font-size: 0.8125rem;
+		cursor: pointer;
 	}
 
 	.choices-empty {
