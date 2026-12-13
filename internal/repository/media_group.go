@@ -58,9 +58,11 @@ func MediaContentHolder(ctx context.Context, store MediaGroupLister, branchID do
 	return nil, nil
 }
 
-// ShowGroupContent sets HasContent and HasThumbnail on each item of items
-// that stores no file but whose media group does (MediaContentHolder), as it
-// shows that file. Each group is looked up once.
+// ShowGroupContent sets HasContent, HasThumbnail and the file facts
+// (MimeType, Filename, FileSize) on each item of items that stores no file
+// but whose media group does (MediaContentHolder), as it shows that file: a
+// copy linked before the group stored one keeps the facts it copied then.
+// Each group is looked up once.
 func ShowGroupContent(ctx context.Context, store MediaGroupLister, branchID domain.BranchID, items []MediaReadModel) error {
 	holders := make(map[uuid.UUID]*MediaReadModel)
 	for i := range items {
@@ -79,6 +81,7 @@ func ShowGroupContent(ctx context.Context, store MediaGroupLister, branchID doma
 		if holder != nil {
 			m.HasContent = true
 			m.HasThumbnail = holder.HasThumbnail
+			m.MimeType, m.Filename, m.FileSize = holder.MimeType, holder.Filename, holder.FileSize
 		}
 	}
 	return nil

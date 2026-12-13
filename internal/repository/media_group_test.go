@@ -70,11 +70,14 @@ func TestMediaContentHolder(t *testing.T) {
 	}
 }
 
-// TestShowGroupContent marks the copies of a group with its file's content,
-// looking the group up once.
+// TestShowGroupContent marks the copies of a group with its file's content
+// and facts, looking the group up once.
 func TestShowGroupContent(t *testing.T) {
 	group := uuid.New()
-	holder := repository.MediaReadModel{ID: uuid.New(), GroupID: &group, HasContent: true, HasThumbnail: true}
+	holder := repository.MediaReadModel{
+		ID: uuid.New(), GroupID: &group, HasContent: true, HasThumbnail: true,
+		MimeType: "image/jpeg", Filename: "page.jpg", FileSize: 1234,
+	}
 	a := repository.MediaReadModel{ID: uuid.New(), GroupID: &group}
 	b := repository.MediaReadModel{ID: uuid.New(), GroupID: &group}
 	solo := repository.MediaReadModel{ID: uuid.New()}
@@ -85,6 +88,12 @@ func TestShowGroupContent(t *testing.T) {
 	}
 	if !items[0].HasContent || !items[0].HasThumbnail || !items[2].HasContent || items[1].HasContent {
 		t.Errorf("items = %+v, want the copies showing the group's content and the solo item none", items)
+	}
+	// A copy linked before its group stored a file shows the file's facts.
+	for _, i := range []int{0, 2} {
+		if m := items[i]; m.MimeType != holder.MimeType || m.Filename != holder.Filename || m.FileSize != holder.FileSize {
+			t.Errorf("copy %d facts = %q %q %d, want the holder's", i, m.MimeType, m.Filename, m.FileSize)
+		}
 	}
 	if lister.calls != 1 {
 		t.Errorf("group looked up %d times, want once", lister.calls)

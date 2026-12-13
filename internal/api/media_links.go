@@ -31,6 +31,9 @@ func (ss *StrictServer) LinkMedia(ctx context.Context, request LinkMediaRequestO
 	if request.Body == nil {
 		return LinkMedia400JSONResponse{BadRequestJSONResponse{Code: "bad_request", Message: "Request body is required"}}, nil
 	}
+	if !request.Body.EntityType.Valid() {
+		return LinkMedia400JSONResponse{BadRequestJSONResponse{Code: "bad_request", Message: "entity_type must be person, family or source"}}, nil
+	}
 	ownerType := string(request.Body.EntityType)
 	found, err := ss.mediaOwnerFound(ctx, ownerType, request.Body.EntityId)
 	if err != nil {

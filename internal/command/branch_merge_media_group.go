@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -92,7 +94,8 @@ func (h *Handler) collectMediaGroupBlockers(ctx context.Context, plan evidencePl
 // collectMediaFileBlockers refuses a merge whose replay deletes, on main, the
 // item that stores the file of a media group while copies linked from other
 // owners stay (#1868): a MediaDeleted of the item, or its owner's delete,
-// whose cascade removes it. A mainline delete hands the file to a copy
+// whose cascade removes it, including an owner the replay merges into the
+// deleted person. A mainline delete hands the file to a copy
 // (mediaHandoffWrites), but a branch delete cannot, as the bytes and
 // MediaContentAttached are mainline-only, so the replay would leave every
 // copy without its file. Each such copy is a blocker against the deleting
@@ -113,13 +116,27 @@ func (h *Handler) collectMediaFileBlockers(ctx context.Context, plan evidencePla
 				deleted = append(deleted, *item)
 			}
 		} else if entityType, _, ok := ownerDeleteOf(group); ok {
-			items, err := repository.ListAllOn(ctx, domain.MainBranchID, mediaPageSize, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
-				return h.readStore.ListMediaForEntity(ctx, entityType, group.streamID, opts)
-			})
-			if err != nil {
-				return fmt.Errorf("listing media of %s %s on main: %w", entityType, group.streamID, err)
+			// A person the replay merges into the deleted one (#834) hands it
+			// their media first, so its delete removes theirs too.
+			owners := []uuid.UUID{group.streamID}
+			if entityType == "person" {
+				for merged := range plan.mergedInto {
+					if survivor, _ := finalMergeSurvivor(merged, plan.mergedInto); survivor == group.streamID {
+						owners = append(owners, merged)
+					}
+				}
+				// Map order is random; keep the blockers in one order.
+				slices.SortFunc(owners[1:], func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
 			}
-			deleted = items
+			for _, owner := range owners {
+				items, err := repository.ListAllOn(ctx, domain.MainBranchID, mediaPageSize, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+					return h.readStore.ListMediaForEntity(ctx, entityType, owner, opts)
+				})
+				if err != nil {
+					return fmt.Errorf("listing media of %s %s on main: %w", entityType, owner, err)
+				}
+				deleted = append(deleted, items...)
+			}
 		}
 		for i := range deleted {
 			if !deleted[i].HasContent || deleted[i].GroupID == nil {

@@ -293,6 +293,7 @@ func TestDeleteMedia_NoHandoffWhileAnotherItemStoresTheFile(t *testing.T) {
 // merge is refused naming the copy that would lose it (#1868). Deleting every
 // item of the group merges.
 func TestMergeBranch_DeleteOfLinkedFileIsRefused(t *testing.T) {
+	var bob uuid.UUID // a person on main before the branch
 	tests := []struct {
 		name    string
 		del     func(t *testing.T, lf *linkFixture, h *command.Handler, branchID domain.BranchID)
@@ -310,6 +311,21 @@ func TestMergeBranch_DeleteOfLinkedFileIsRefused(t *testing.T) {
 				t.Fatalf("branch DeletePerson: %v", err)
 			}
 		}, true},
+		{"owner merged into a deleted person", func(t *testing.T, lf *linkFixture, h *command.Handler, branchID domain.BranchID) {
+			// The replayed merge moves John's upload to Bob, whose delete removes it.
+			ctx := context.Background()
+			survivor, _ := lf.f.readStore.GetPerson(ctx, branchID, bob)
+			john, _ := lf.f.readStore.GetPerson(ctx, branchID, lf.john)
+			merged, err := h.MergePersons(ctx, command.MergePersonsInput{
+				SurvivorID: bob, MergedID: lf.john, SurvivorVersion: survivor.Version, MergedVersion: john.Version,
+			})
+			if err != nil {
+				t.Fatalf("branch MergePersons: %v", err)
+			}
+			if err := h.DeletePerson(ctx, command.DeletePersonInput{ID: bob, Version: merged.Version}); err != nil {
+				t.Fatalf("branch DeletePerson: %v", err)
+			}
+		}, true},
 		{"delete everywhere", func(t *testing.T, lf *linkFixture, h *command.Handler, branchID domain.BranchID) {
 			m, _ := lf.f.readStore.GetMedia(context.Background(), branchID, lf.upload)
 			if err := h.DeleteMediaEverywhere(context.Background(), lf.upload, m.Version, ""); err != nil {
@@ -321,6 +337,11 @@ func TestMergeBranch_DeleteOfLinkedFileIsRefused(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			lf := newLinkFixture(t)
 			ctx := context.Background()
+			created, err := lf.f.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Bob", Surname: "Doe"})
+			if err != nil {
+				t.Fatalf("CreatePerson: %v", err)
+			}
+			bob = created.ID
 			branch, err := lf.f.handler.CreateBranch(ctx, "research", "")
 			if err != nil {
 				t.Fatalf("CreateBranch: %v", err)

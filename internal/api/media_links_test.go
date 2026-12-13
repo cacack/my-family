@@ -105,7 +105,8 @@ func TestLinkMedia(t *testing.T) {
 }
 
 // TestLinkMedia_Refusals: an owner that already shows the item, an unknown
-// item or owner, a missing body and a ?branch= scope are refused.
+// item or owner, an unknown or missing owner type, a missing body and a
+// ?branch= scope are refused.
 func TestLinkMedia_Refusals(t *testing.T) {
 	server := setupBranchTestServer()
 	john := createPerson(t, server, "John", "Doe")
@@ -122,6 +123,8 @@ func TestLinkMedia_Refusals(t *testing.T) {
 		{"own owner", "/api/v1/media/" + id + "/links", `{"entity_type":"person","entity_id":"` + john + `"}`, http.StatusConflict, "already_linked"},
 		{"unknown item", "/api/v1/media/" + unknown + "/links", `{"entity_type":"person","entity_id":"` + jane + `"}`, http.StatusNotFound, "not_found"},
 		{"unknown owner", "/api/v1/media/" + id + "/links", `{"entity_type":"family","entity_id":"` + unknown + `"}`, http.StatusNotFound, "not_found"},
+		{"unknown owner type", "/api/v1/media/" + id + "/links", `{"entity_type":"place","entity_id":"` + jane + `"}`, http.StatusBadRequest, "bad_request"},
+		{"missing owner type", "/api/v1/media/" + id + "/links", `{"entity_id":"` + jane + `"}`, http.StatusBadRequest, "bad_request"},
 		{"branch", "/api/v1/media/" + id + "/links?branch=" + branchID, `{"entity_type":"person","entity_id":"` + jane + `"}`, http.StatusConflict, "link_mainline_only"},
 	}
 	for _, tt := range tests {
