@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -20,6 +21,14 @@ var (
 	// ErrMediaHasContent refuses attaching a file to an item that already
 	// stores one (#1504): replacing content is not supported.
 	ErrMediaHasContent = errors.New("media already has content")
+	// ErrMediaAlreadyLinked refuses linking an item to an owner that already
+	// shows it (#1868).
+	ErrMediaAlreadyLinked = errors.New("media already linked to that owner")
+	// ErrMediaLinkNotBranchScoped refuses linking on a branch-scoped handler:
+	// a link shares the item's stored file, which only main's rows hold
+	// (#1868), and unlinking the item that holds it hands the file on with the
+	// mainline-only MediaContentAttached.
+	ErrMediaLinkNotBranchScoped = errors.New("linking media is not supported on a branch-scoped handler")
 )
 
 // Allowed MIME types for upload.
@@ -164,8 +173,13 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 		return nil, ErrMediaNotFound
 	}
 	// HasContent reports stored bytes, as the API's has_content does (#1732),
-	// so an item the API shows as reference-only can always take a file.
-	if current.HasContent {
+	// so an item the API shows as reference-only can always take a file. An
+	// item showing its group's file (#1868) already has one.
+	holder, err := repository.MediaContentHolder(ctx, h.readStore, h.branchID, current)
+	if err != nil {
+		return nil, err
+	}
+	if holder != nil {
 		return nil, ErrMediaHasContent
 	}
 
@@ -445,15 +459,208 @@ func (h *Handler) DeleteMedia(ctx context.Context, id uuid.UUID, version int64, 
 		return repository.ErrConcurrencyConflict
 	}
 
-	// Create event
-	event := domain.NewMediaDeleted(id, reason)
-
-	// Execute command
-	_, err = h.execute(ctx, id.String(), "Media", []domain.Event{event}, version)
+	// Deleting an item linked from other owners unlinks it from its own: the
+	// others keep the file it stores, handed on in the same transaction
+	// (#1868).
+	writes := []streamWrite{{
+		streamID: id, streamType: "Media",
+		events: []domain.Event{domain.NewMediaDeleted(id, reason)}, expectedVersion: version,
+	}}
+	handoff, err := h.mediaHandoffWrites(ctx, []repository.MediaReadModel{*current})
 	if err != nil {
+		return err
+	}
+	if _, err := h.executeStreams(ctx, append(writes, handoff...)...); err != nil {
 		return fmt.Errorf("executing delete media command: %w", err)
 	}
 	return nil
+}
+
+// DeleteMediaEverywhere deletes a media item and every other item of its
+// media group, the copies linked from other owners (#1868), in one
+// transaction. version is the item's own; the copies are deleted at the
+// versions read. An item with no group is deleted alone, as DeleteMedia does.
+func (h *Handler) DeleteMediaEverywhere(ctx context.Context, id uuid.UUID, version int64, reason string) error {
+	current, err := h.readStore.GetMedia(ctx, h.branchID, id)
+	if err != nil {
+		return fmt.Errorf("getting media: %w", err)
+	}
+	if current == nil {
+		return ErrMediaNotFound
+	}
+	if current.Version != version {
+		return repository.ErrConcurrencyConflict
+	}
+
+	writes := []streamWrite{{
+		streamID: id, streamType: "Media",
+		events: []domain.Event{domain.NewMediaDeleted(id, reason)}, expectedVersion: version,
+	}}
+	if current.GroupID != nil {
+		items, err := h.readStore.ListMediaInGroup(ctx, h.branchID, *current.GroupID)
+		if err != nil {
+			return fmt.Errorf("listing media group: %w", err)
+		}
+		for _, item := range items {
+			if item.ID == id {
+				continue
+			}
+			writes = append(writes, streamWrite{
+				streamID: item.ID, streamType: "Media",
+				events: []domain.Event{domain.NewMediaDeleted(item.ID, reason)}, expectedVersion: item.Version,
+			})
+		}
+	}
+	if _, err := h.executeStreams(ctx, writes...); err != nil {
+		return fmt.Errorf("executing delete media everywhere command: %w", err)
+	}
+	return nil
+}
+
+// LinkMediaInput names a media item and the owner to link it to.
+type LinkMediaInput struct {
+	ID         uuid.UUID
+	EntityType string // "person", "family", "source"
+	EntityID   uuid.UUID
+}
+
+// LinkMedia links an existing media item to another owner without storing its
+// file again (#1868): it adds a copy of the item to the owner, in the item's
+// media group, as an import makes one item per owner of an OBJE record linked
+// from several (#1478). The copy stores no bytes and shows the group's file
+// (repository.MediaContentHolder). It shares the item's title, description
+// and private mark, which the group keeps in step (UpdateMedia), and its file
+// facts, so a GEDCOM export writes the group as one record; the crop, places
+// and profile photo mark are each owner's own and start empty. An item with no
+// group starts one, recorded on it with the copy, in one transaction. It is
+// mainline-only (ErrMediaLinkNotBranchScoped). The caller has found the owner.
+func (h *Handler) LinkMedia(ctx context.Context, input LinkMediaInput) (*UploadMediaResult, error) {
+	if h.branchID != domain.MainBranchID {
+		return nil, ErrMediaLinkNotBranchScoped
+	}
+	current, err := h.readStore.GetMedia(ctx, h.branchID, input.ID)
+	if err != nil {
+		return nil, fmt.Errorf("getting media: %w", err)
+	}
+	if current == nil {
+		return nil, ErrMediaNotFound
+	}
+
+	copied := domain.NewMedia(current.Title, input.EntityType, input.EntityID)
+	copied.Description = current.Description
+	copied.MimeType = current.MimeType
+	copied.MediaType = current.MediaType
+	copied.Filename = current.Filename
+	copied.FileSize = current.FileSize
+	copied.GedcomXref = current.GedcomXref
+	copied.Files = current.Files
+	copied.Format = current.Format
+	copied.Translations = current.Translations
+	if err := copied.Validate(); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
+	}
+
+	owners := []repository.MediaReadModel{*current}
+	var writes []streamWrite
+	group := current.GroupID
+	if group == nil {
+		group = new(uuid.New())
+		writes = append(writes, streamWrite{
+			streamID: current.ID, streamType: "Media",
+			events:          []domain.Event{domain.NewMediaUpdated(current.ID, map[string]any{"group_id": group.String()})},
+			expectedVersion: current.Version,
+		})
+	} else if owners, err = h.readStore.ListMediaInGroup(ctx, h.branchID, *group); err != nil {
+		return nil, fmt.Errorf("listing media group: %w", err)
+	}
+	for _, owner := range owners {
+		if owner.EntityType == input.EntityType && owner.EntityID == input.EntityID {
+			return nil, ErrMediaAlreadyLinked
+		}
+	}
+
+	event := domain.NewMediaCreated(copied)
+	event.Restriction = current.Restriction
+	event.GroupID = group
+	writes = append(writes, streamWrite{streamID: copied.ID, streamType: "Media", events: []domain.Event{event}, expectedVersion: -1})
+	versions, err := h.executeStreams(ctx, writes...)
+	if err != nil {
+		return nil, fmt.Errorf("executing link media command: %w", err)
+	}
+	return &UploadMediaResult{ID: copied.ID, Version: versions[len(versions)-1]}, nil
+}
+
+// ownerDeleteWrites returns the writes of a command that deletes an owner of
+// media, write, followed by those that hand on the files its media store to
+// the copies linked from other owners (mediaHandoffWrites, #1868), as the
+// owner's delete removes its media from the read model.
+func (h *Handler) ownerDeleteWrites(ctx context.Context, ownerType string, write streamWrite) ([]streamWrite, error) {
+	if h.branchID != domain.MainBranchID {
+		return []streamWrite{write}, nil
+	}
+	items, err := repository.ListAllOn(ctx, h.branchID, 500, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+		return h.readStore.ListMediaForEntity(ctx, ownerType, write.streamID, opts)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing media of %s %s: %w", ownerType, write.streamID, err)
+	}
+	handoff, err := h.mediaHandoffWrites(ctx, items)
+	if err != nil {
+		return nil, err
+	}
+	return append([]streamWrite{write}, handoff...), nil
+}
+
+// mediaHandoffWrites returns the writes that hand the file of each item of
+// removing that stores one to another item of its media group (#1868), so
+// that the copies linked from other owners keep showing it once the item is
+// gone. The file goes to the oldest item of the group not in removing, with
+// MediaContentAttached, in the same transaction as the removal. Only main's
+// rows hold the bytes and MediaContentAttached is mainline-only, so a branch
+// handler hands nothing on: a branch delete leaves main's row and its bytes,
+// which the branch's copies still show (repository.MediaContentHolder).
+func (h *Handler) mediaHandoffWrites(ctx context.Context, removing []repository.MediaReadModel) ([]streamWrite, error) {
+	if h.branchID != domain.MainBranchID {
+		return nil, nil
+	}
+	removed := make(map[uuid.UUID]bool, len(removing))
+	for _, m := range removing {
+		removed[m.ID] = true
+	}
+	var writes []streamWrite
+	for _, m := range removing {
+		if !m.HasContent || m.GroupID == nil {
+			continue
+		}
+		items, err := h.readStore.ListMediaInGroup(ctx, h.branchID, *m.GroupID)
+		if err != nil {
+			return nil, fmt.Errorf("listing media group: %w", err)
+		}
+		repository.SortMediaGroup(items)
+		i := slices.IndexFunc(items, func(item repository.MediaReadModel) bool { return !removed[item.ID] && !item.HasContent })
+		if i < 0 {
+			continue
+		}
+		heir := items[i]
+		removed[heir.ID] = true // an heir takes one file only
+		holder, err := h.readStore.GetMediaWithData(ctx, h.branchID, m.ID)
+		if err != nil {
+			return nil, fmt.Errorf("getting media content: %w", err)
+		}
+		if holder == nil {
+			continue
+		}
+		thumbnail, err := h.readStore.GetMediaThumbnail(ctx, h.branchID, m.ID)
+		if err != nil {
+			return nil, fmt.Errorf("getting media thumbnail: %w", err)
+		}
+		writes = append(writes, streamWrite{
+			streamID: heir.ID, streamType: "Media",
+			events:          []domain.Event{domain.NewMediaContentAttached(heir.ID, holder.MimeType, holder.Filename, holder.FileData, thumbnail)},
+			expectedVersion: heir.Version,
+		})
+	}
+	return writes, nil
 }
 
 // RollbackMedia rolls back media to a specific version.

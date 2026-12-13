@@ -656,7 +656,7 @@ func (s *ValidationService) gedcomViewOf(records *scopeRecords) *gedcomView {
 		family := &families[i]
 		children := childrenByFamily[family.ID]
 		add(family.ID, gedcom.RecordTypeFamily, s.familyToGedcomFamily(*family, children, records.memberXRef),
-			recordLabel{kind: entityTypeFamily, name: familyReadModelName(family)})
+			recordLabel{kind: entityTypeFamily, name: family.PartnerNames()})
 		link := gedcom.FamilyLink{FamilyXRef: familyXRef(family.ID)}
 		for _, partnerID := range []*uuid.UUID{family.Partner1ID, family.Partner2ID} {
 			if partnerID == nil {

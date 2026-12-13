@@ -234,7 +234,13 @@ func (h *Handler) DeleteSource(ctx context.Context, id uuid.UUID, version int64,
 	event := domain.NewSourceDeleted(id, reason)
 
 	// Execute command
-	_, err = h.execute(ctx, id.String(), "Source", []domain.Event{event}, version)
+	writes, err := h.ownerDeleteWrites(ctx, "source", streamWrite{
+		streamID: id, streamType: "Source", events: []domain.Event{event}, expectedVersion: version,
+	})
+	if err != nil {
+		return err
+	}
+	_, err = h.executeStreams(ctx, writes...)
 	if err != nil {
 		return fmt.Errorf("executing delete source command: %w", err)
 	}

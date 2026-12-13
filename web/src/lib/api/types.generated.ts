@@ -1438,6 +1438,11 @@ export interface paths {
          * Delete media
          * @description Deletes the media item. With `?branch=` it is deleted on that branch
          *     only; the mainline item and its file are untouched.
+         *
+         *     An item linked to other owners (`GET /media/{id}/links`, #1868) is
+         *     unlinked from its own owner only: the others keep it, and keep its
+         *     stored file. With `everywhere=true` it is deleted from every owner it
+         *     is linked to, at once.
          */
         delete: operations["deleteMedia"];
         options?: never;
@@ -1482,6 +1487,46 @@ export interface paths {
          */
         put: operations["attachMediaContent"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{id}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * List the owners a media item is linked to
+         * @description Returns every owner that shows the item (#1868): its own, then the
+         *     others it is linked to, each with the ID of the item in that owner's
+         *     gallery and the owner's name. An item linked nowhere else lists its own
+         *     owner only. With `?branch=` the links are read from that branch's
+         *     isolated view.
+         */
+        get: operations["listMediaLinks"];
+        put?: never;
+        /**
+         * Link a media item to another owner
+         * @description Links an existing item to another person, family or source without
+         *     uploading its file again (#1868). The owner's gallery gets an item that
+         *     shows the same stored file and shares the title, description and
+         *     private mark, which an edit of either changes for both; its crop and
+         *     profile photo mark are its own. Returns that item. A GEDCOM export
+         *     writes the linked items as one `OBJE` record linked from each owner.
+         *
+         *     An owner that already shows the item is refused with 409
+         *     `already_linked`. Linking is mainline-only (ADR-005): with `?branch=`
+         *     the request is refused with 409 `link_mainline_only`.
+         */
+        post: operations["linkMedia"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5929,6 +5974,29 @@ export interface components {
             items: components["schemas"]["Media"][];
             /** @description Total number of media items */
             total: number;
+        };
+        /** @description An owner that shows a media item (#1868), and the ID of the item in that owner's gallery. */
+        MediaLink: {
+            /** Format: uuid */
+            media_id: string;
+            /** @enum {string} */
+            entity_type: "person" | "family" | "source";
+            /** Format: uuid */
+            entity_id: string;
+            /**
+             * @description The owner's name: a person's full name, a family's partners, a source's title
+             * @example John Doe
+             */
+            name: string;
+        };
+        MediaLinkList: {
+            items: components["schemas"]["MediaLink"][];
+        };
+        MediaLinkCreate: {
+            /** @enum {string} */
+            entity_type: "person" | "family" | "source";
+            /** Format: uuid */
+            entity_id: string;
         };
         /** @description A box on a photo, in pixels of the original image, optionally naming the person in it (ADR-015). No person_id is an unknown face. */
         MediaTag: {
@@ -11791,6 +11859,8 @@ export interface operations {
                 branch?: components["parameters"]["branchScope"];
                 /** @description Entity version for optimistic locking */
                 version: components["parameters"]["versionParam"];
+                /** @description Delete the item from every owner it is linked to, not only its own (#1868). `version` is the item's own. */
+                everywhere?: boolean;
             };
             header?: never;
             path: {
@@ -11920,6 +11990,108 @@ export interface operations {
             };
             /** @description File too large: over the server's `MEDIA_MAX_FILE_SIZE_MB` (10 MB by default), which `GET /config` reports as `media_max_file_size`. Code `file_too_large`. */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    listMediaLinks: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The item's owners */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaLinkList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    linkMedia: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                /** @description Media ID */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MediaLinkCreate"];
+            };
+        };
+        responses: {
+            /** @description The item in the new owner's gallery */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Media"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            /** @description The media item or the owner was not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            /**
+             * @description The owner already shows the item (`already_linked`), a concurrent
+             *     write changed it (`VERSION_CONFLICT`), or a `?branch=` scope was
+             *     supplied (`link_mainline_only`)
+             */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

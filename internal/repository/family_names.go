@@ -3,6 +3,7 @@ package repository
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -202,4 +203,19 @@ func appendID(ids []uuid.UUID, id *uuid.UUID) []uuid.UUID {
 		return ids
 	}
 	return append(ids, *id)
+}
+
+// PartnerNames names a family by its partners ("A & B", or the one partner it
+// has), or "" when it has neither.
+func (f *FamilyReadModel) PartnerNames() string {
+	p1Name := domain.JoinFullName(f.Partner1GivenName, f.Partner1Surname)
+	p2Name := domain.JoinFullName(f.Partner2GivenName, f.Partner2Surname)
+	switch {
+	case p1Name != "" && p2Name != "":
+		return fmt.Sprintf("%s & %s", p1Name, p2Name)
+	case p1Name != "":
+		return p1Name
+	default:
+		return p2Name
+	}
 }

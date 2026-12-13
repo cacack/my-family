@@ -726,6 +726,17 @@ func failureCases() map[string]failureCase {
 			m := seedMedia(t, e)
 			return func(ctx context.Context) error { return e.handler.DeleteMedia(ctx, m.ID, m.Version, "") }
 		},
+		"DeleteMediaEverywhere": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			m := seedMedia(t, e)
+			return func(ctx context.Context) error { return e.handler.DeleteMediaEverywhere(ctx, m.ID, m.Version, "") }
+		},
+		"LinkMedia": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			m := seedMedia(t, e)
+			p := seedPerson(t, e, "Bea")
+			return func(ctx context.Context) error {
+				return ignoreResult(e.handler.LinkMedia(ctx, command.LinkMediaInput{ID: m.ID, EntityType: "person", EntityID: p.ID}))
+			}
+		},
 		"CreateMediaTag": func(t *testing.T, e *failureEnv) func(context.Context) error {
 			m := seedMedia(t, e)
 			return func(ctx context.Context) error {

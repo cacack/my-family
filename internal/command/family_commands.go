@@ -360,7 +360,13 @@ func (h *Handler) DeleteFamily(ctx context.Context, input DeleteFamilyInput) err
 	event := domain.NewFamilyDeleted(input.ID, "")
 
 	// Execute command (append + project) with optimistic locking.
-	if _, err := h.execute(ctx, input.ID.String(), familyStreamType, []domain.Event{event}, input.Version); err != nil {
+	writes, err := h.ownerDeleteWrites(ctx, "family", streamWrite{
+		streamID: input.ID, streamType: familyStreamType, events: []domain.Event{event}, expectedVersion: input.Version,
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := h.executeStreams(ctx, writes...); err != nil {
 		if errors.Is(err, repository.ErrConcurrencyConflict) {
 			return repository.ErrConcurrencyConflict
 		}

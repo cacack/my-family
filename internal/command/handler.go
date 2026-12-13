@@ -492,7 +492,11 @@ type streamWrite struct {
 // handled so):
 //   - one call: UpdateMedia and RollbackMedia (the item and its media group's
 //     private marks and the owner's other profile photo mark), UploadMedia
-//     (a new profile photo and the owner's other mark), CreateEvidenceAnalysis
+//     (a new profile photo and the owner's other mark), LinkMedia (the copy
+//     and the group it starts on the item), DeleteMediaEverywhere (the item
+//     and its group's copies), DeleteMedia, DeletePerson, DeleteFamily and
+//     DeleteSource (the delete and the files it hands on to the copies of the
+//     media it removes, #1868), CreateEvidenceAnalysis
 //     and UpdateEvidenceAnalysis (the analysis and any new evidence conflict
 //     it causes).
 //   - one call per stream, by design: PromoteBranchResearchLogs (each log is
