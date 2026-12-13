@@ -847,6 +847,9 @@ func (h *Handler) danglingAutoPlannedStreams(
 		return nil, err
 	}
 	evidence.mergedInto = mergedInto
+	if evidence.mediaMergedInto, err = pendingPersonMerges(evidence.replayed, nil); err != nil {
+		return nil, err
+	}
 	dangling, err := h.findDanglingReferences(ctx, auto,
 		func(personID uuid.UUID) bool { return present[personID] }, survivorLookup(mergedInto))
 	if err != nil {
@@ -1015,6 +1018,9 @@ func (h *Handler) validateResumeEvidence(
 		return err
 	}
 	evidence.mergedInto = mergedInto
+	if evidence.mediaMergedInto, err = pendingPersonMerges(evidence.replayed, nil); err != nil {
+		return err
+	}
 	for _, step := range steps {
 		if err := h.checkEvidence(ctx, step.group, evidence, list); err != nil {
 			return err

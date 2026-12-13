@@ -117,11 +117,13 @@ func (h *Handler) collectMediaFileBlockers(ctx context.Context, plan evidencePla
 			}
 		} else if entityType, _, ok := ownerDeleteOf(group); ok {
 			// A person the replay merges into the deleted one (#834) hands it
-			// their media first, so its delete removes theirs too.
+			// their media first, so its delete removes theirs too; on a
+			// resume, so does one a landed merge whose projection the repair
+			// redoes merges into it (mediaMergedInto).
 			owners := []uuid.UUID{group.streamID}
 			if entityType == "person" {
-				for merged := range plan.mergedInto {
-					if survivor, _ := finalMergeSurvivor(merged, plan.mergedInto); survivor == group.streamID {
+				for merged := range plan.mediaMergedInto {
+					if survivor, _ := finalMergeSurvivor(merged, plan.mediaMergedInto); survivor == group.streamID {
 						owners = append(owners, merged)
 					}
 				}
@@ -286,10 +288,11 @@ func (h *Handler) markAfterMerge(ctx context.Context, plan evidencePlan, listed 
 // replayDeletesOwner reports whether the replay deletes a media item's
 // owner, which removes the item without a MediaDeleted. A person owner the
 // replay merges into another (#834) hands the item to the survivor, so the
-// survivor's delete removes it too.
+// survivor's delete removes it too, and so does a merge already on main whose
+// projection a resume redoes (mediaMergedInto).
 func replayDeletesOwner(plan evidencePlan, listed repository.MediaReadModel) bool {
 	owners := []uuid.UUID{listed.EntityID}
-	if survivor, merged := finalMergeSurvivor(listed.EntityID, plan.mergedInto); merged && listed.EntityType == "person" {
+	if survivor, merged := finalMergeSurvivor(listed.EntityID, plan.mediaMergedInto); merged && listed.EntityType == "person" {
 		owners = append(owners, survivor)
 	}
 	for _, id := range owners {
