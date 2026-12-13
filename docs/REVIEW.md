@@ -44,7 +44,9 @@ for the bug classes that cut across them.
 - **A merge check that follows a person merge follows it both ways.** A replayed `PersonMerged`
   moves the merged person's records to the survivor, so a check of what a survivor's delete removes
   must include them, as a check of the merged person's records follows them to the survivor.
-  (#2046: a branch that merged A into B and deleted B stranded the linked copies of A's file.)
+  On a resume, count the merges already on main too: the read-model repair redoes a landed merge
+  whose projection failed, after the checks read the model. (#2046: a branch that merged A into B
+  and deleted B stranded the linked copies of A's file, first on a merge, then on a resume.)
 - **A rollback can remove a field, not only change it.** Rollback diffs record a field absent at
   the target as `nil`. Each projection case and each helper that reads a change must treat `nil`
   as cleared, not skip it. (#2039: rolling back to before a media item had a description left it,
@@ -97,7 +99,8 @@ for the bug classes that cut across them.
   conflicted after a link.)
 - **An error that means the client's own state went stale must not repeat forever.** When a
   request is refused because a cursor, version or ID the client holds no longer holds, retrying
-  it as-is fails every time: start again or refresh instead. (#2020: once the last change-log
+  it as-is fails every time: start again or refresh instead, and for a destructive step, ask again
+  after the refresh. (#2046: Delete everywhere resent a stale version; #2020: once the last change-log
   entry shown became hidden, every Load more failed with 400 until the page was reloaded.)
 
 ## API parameters
