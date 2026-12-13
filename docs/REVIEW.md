@@ -105,6 +105,10 @@ for the bug classes that cut across them.
 - **A refusal the client must act on has its own error code.** A client that recovers from one
   400 by matching the status also swallows every other 400. (#2020: Load more restarted the
   change log on any 400; the refused cursor now answers `unknown_cursor`.)
+- **A byte limit does not bound decoded size.** When uploaded data reaches a decoder that
+  allocates from its header (images, archives), check the declared dimensions or entry sizes
+  before decoding. (#2038: a sub-10 MB TIFF could declare 900 megapixels; thumbnails now refuse
+  images over `media.MaxDecodePixels` after reading only the header.)
 
 ## Keyboard and accessibility
 

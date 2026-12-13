@@ -19,6 +19,7 @@ import {
 	notFoundFailure,
 	isVersionConflict,
 	isStaleVersion,
+	isBrowserImage,
 	mediaLabel,
 	type BranchMergeConflictError,
 	type BranchMergeResult,
@@ -1071,6 +1072,18 @@ describe('mediaLabel (#1975)', () => {
 		['Untitled for no file', { title: '', filename: '' }, 'Untitled']
 	])('labels an item by %s', (_name, media, want) => {
 		expect(mediaLabel(media)).toBe(want);
+	});
+});
+
+describe('isBrowserImage (#2038)', () => {
+	it.each([
+		['image/jpeg', true],
+		['image/webp', true],
+		['image/tiff', false],
+		['image/heic', false],
+		['application/pdf', false]
+	])('%s is %s', (mimeType, want) => {
+		expect(isBrowserImage(mimeType)).toBe(want);
 	});
 });
 

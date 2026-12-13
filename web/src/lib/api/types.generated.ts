@@ -11849,6 +11849,8 @@ export interface operations {
                     "image/jpeg": string;
                     "image/png": string;
                     "image/gif": string;
+                    "image/webp": string;
+                    "image/tiff": string;
                     "application/pdf": string;
                 };
             };

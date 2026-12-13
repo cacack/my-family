@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { can } from '#lib/stores/access.svelte.js';
-	import { api, isReferenceOnly, isStaleVersion, mediaLabel, type Media } from '#lib/api/client.js';
+	import { api, isBrowserImage, isReferenceOnly, isStaleVersion, mediaLabel, type Media } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import MediaUpload, { type MediaOwnerType } from './MediaUpload.svelte';
 	import MediaLightbox from './MediaLightbox.svelte';
@@ -300,7 +300,7 @@
 								{/each}
 								<span class="reference-note">File not stored</span>
 							</div>
-						{:else if media.tag && media.mime_type.startsWith('image/')}
+						{:else if media.tag && isBrowserImage(media.mime_type)}
 							<FaceThumbnail mediaId={media.id} tag={media.tag} />
 						{:else if media.has_thumbnail}
 							<img
