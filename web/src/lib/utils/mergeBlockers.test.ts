@@ -36,7 +36,8 @@ describe('describeBlocker', () => {
 			'person_merge_conflicts_main',
 			'Merging evidence analysis "Birth: born 1815" into Person "Ada Lovelace" no longer fits the mainline'
 		],
-		['media_group_splits_private', 'would keep the other mark on the mainline.']
+		['media_group_splits_private', 'would keep the other mark on the mainline.'],
+		['delete_strands_media_file', 'without it; delete it on the mainline instead.']
 	];
 	it.each(cases)('%s says what breaks, by name', (kind, fragment) => {
 		expect(describeBlocker(blocker({ kind }))).toContain(fragment);

@@ -1482,6 +1482,15 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 			// A rollback to before the mark was set clears it with nil.
 			v, _ := value.(bool)
 			media.ProfilePhoto = v
+		case "group_id":
+			// Linking an item that had no group to another owner starts one
+			// (#1868).
+			v, _ := value.(string)
+			group, err := uuid.Parse(v)
+			if err != nil {
+				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
+			}
+			media.GroupID = &group
 		default:
 			slog.Warn("projection: ignoring unknown change key", "event", "MediaUpdated", "key", key)
 		}

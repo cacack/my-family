@@ -17,6 +17,7 @@
 	import PhotoTagLabels from '#lib/components/PhotoTagLabels.svelte';
 	import PhotoTagOverlay from '#lib/components/PhotoTagOverlay.svelte';
 	import PhotoTagPanel from '#lib/components/PhotoTagPanel.svelte';
+	import MediaLinks from '#lib/components/MediaLinks.svelte';
 	import { PhotoTagEditor } from '#lib/utils/photoTags.svelte.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { MEDIA_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
@@ -34,9 +35,12 @@
 		profileOwnerId?: string;
 		/** Called to crop and rotate the photo into a new one of that person (#1924). */
 		onEditPhoto?: (media: Media) => void;
+		/** Called with an item deleted from every owner it was linked to, and the IDs of every item deleted (#1868). */
+		onDelete?: (media: Media, deletedIds: string[]) => void;
 	}
 
-	let { open = $bindable(), media, allMedia, onClose, onUpdate, profileOwnerId, onEditPhoto }: Props = $props();
+	let { open = $bindable(), media, allMedia, onClose, onUpdate, profileOwnerId, onEditPhoto, onDelete }: Props =
+		$props();
 
 	let marking = $state(false);
 	let markError: string | null = $state(null);
@@ -294,16 +298,19 @@
 		(currentMedia.files ?? []).map((f) => f.path).filter((p): p is string => !!p)
 	);
 
+	// The delete-everywhere confirmation is open: it names this item's owners.
+	let confirmingDelete = $state(false);
+
 	function goToPrevious() {
 		// Moving on would drop the edit form, and an arrow key there moves the caret.
-		if (editing || tagEditor) return;
+		if (editing || tagEditor || confirmingDelete) return;
 		if (currentIndex > 0) {
 			navigateTo(currentIndex - 1);
 		}
 	}
 
 	function goToNext() {
-		if (editing || tagEditor) return;
+		if (editing || tagEditor || confirmingDelete) return;
 		if (currentIndex < allMedia.length - 1) {
 			navigateTo(currentIndex + 1);
 		}
@@ -322,6 +329,8 @@
 
 	function handleKeydown(e: KeyboardEvent) {
 		if (!open) return;
+		// An arrow key in a text field, such as the link picker, moves the caret.
+		if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
 		if (e.key === 'ArrowLeft') {
 			goToPrevious();
 		} else if (e.key === 'ArrowRight') {
@@ -609,6 +618,16 @@
 					{#if tagEditor}
 						<PhotoTagPanel editor={tagEditor} />
 					{/if}
+				{/if}
+
+				{#if !editing && !tagEditor}
+					<MediaLinks
+						media={currentMedia}
+						onNavigate={onClose}
+						{onUpdate}
+						onDeleted={onDelete}
+						bind:confirming={confirmingDelete}
+					/>
 				{/if}
 
 				{#if !tagEditor && shownTags.length > 0}

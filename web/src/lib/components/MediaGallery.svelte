@@ -1,6 +1,15 @@
 <script lang="ts">
 	import { can } from '#lib/stores/access.svelte.js';
-	import { api, isBrowserImage, isReferenceOnly, isStaleVersion, mediaLabel, type Media } from '#lib/api/client.js';
+	import {
+		api,
+		isBrowserImage,
+		isReferenceOnly,
+		isStaleVersion,
+		linkOwnerNames,
+		mediaLabel,
+		type Media,
+		type MediaLink
+	} from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import MediaUpload, { type MediaOwnerType } from './MediaUpload.svelte';
 	import MediaLightbox from './MediaLightbox.svelte';
@@ -17,9 +26,11 @@
 		onMediaAdded?: (media: Media) => void;
 		/** Called with the person's new profile photo, or null, when this gallery changes it (#1871). */
 		onProfilePhotoChange?: (mediaId: string | null) => void;
+		/** The person's profile photo, which may be on a page not loaded yet. */
+		profilePhotoId?: string | null;
 	}
 
-	let { ownerType, ownerId, onMediaAdded, onProfilePhotoChange }: Props = $props();
+	let { ownerType, ownerId, onMediaAdded, onProfilePhotoChange, profilePhotoId }: Props = $props();
 
 	type Page = { limit: number; offset: number };
 	const listers = {
@@ -48,6 +59,7 @@
 	let deletingId: string | null = $state(null);
 	let deleteTarget: Media | null = $state(null);
 	let deleteOpen = $state(false);
+	let deleteOthers: MediaLink[] = $state([]);
 	/**
 	 * The photo open in the edit dialog, to save a cropped and rotated copy of (#1924).
 	 * A copy of a photo another record owns starts private: the copy is this person's, so
@@ -174,6 +186,21 @@
 		if (media.profile_photo) onProfilePhotoChange?.(null);
 	}
 
+	/**
+	 * Delete everywhere removed every item of a media group (#1868), which a
+	 * person's list can show twice: their own and one they are tagged in
+	 * (#1846). Reload it, so the total is right; deleting their profile
+	 * photo leaves them with none.
+	 */
+	function removeGroup(deletedIds: string[]) {
+		const profileGone =
+			(!!profilePhotoId && deletedIds.includes(profilePhotoId)) ||
+			mediaItems.some((m) => deletedIds.includes(m.id) && m.profile_photo && owns(m));
+		if (profileGone) onProfilePhotoChange?.(null);
+		mediaItems = mediaItems.filter((m) => !deletedIds.includes(m.id));
+		loadMedia();
+	}
+
 	async function handleRetry() {
 		if (!retryAction) return;
 		retrying = true;
@@ -195,7 +222,22 @@
 	function askDelete(media: Media, e: MouseEvent) {
 		e.stopPropagation();
 		deleteTarget = media;
+		deleteOthers = [];
 		deleteOpen = true;
+		loadDeleteOthers(media);
+	}
+
+	/**
+	 * The other owners the item is linked to (#1868), which keep it when it is
+	 * deleted here: the dialog then unlinks it from this owner only.
+	 */
+	async function loadDeleteOthers(media: Media) {
+		try {
+			const links = await api.listMediaLinks(media.id);
+			if (deleteTarget?.id === media.id) deleteOthers = links.filter((l) => l.media_id !== media.id);
+		} catch {
+			// The dialog still deletes; it just cannot name the other owners.
+		}
 	}
 
 	/**
@@ -241,8 +283,14 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title={`Delete "${deleteTarget ? mediaLabel(deleteTarget) : ''}"?`}
-	description="This cannot be undone."
+	title={deleteOthers.length > 0
+		? `Unlink "${deleteTarget ? mediaLabel(deleteTarget) : ''}"?`
+		: `Delete "${deleteTarget ? mediaLabel(deleteTarget) : ''}"?`}
+	description={deleteOthers.length > 0
+		? `It is removed from here only: ${linkOwnerNames(deleteOthers)} keep it. To remove it from all of them, open it and choose Delete everywhere.`
+		: 'This cannot be undone.'}
+	confirmLabel={deleteOthers.length > 0 ? 'Unlink' : 'Delete'}
+	busyLabel={deleteOthers.length > 0 ? 'Unlinking...' : 'Deleting...'}
 	onconfirm={deleteMedia}
 />
 
@@ -381,6 +429,10 @@
 		onClose={closeLightbox}
 		onUpdate={handleUpdate}
 		onEditPhoto={editPhoto}
+		onDelete={(_, deletedIds) => {
+			closeLightbox();
+			removeGroup(deletedIds);
+		}}
 	/>
 {/if}
 

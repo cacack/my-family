@@ -1118,6 +1118,48 @@ func (e MediaEntityType) Valid() bool {
 	}
 }
 
+// Defines values for MediaLinkEntityType.
+const (
+	MediaLinkEntityTypeFamily MediaLinkEntityType = "family"
+	MediaLinkEntityTypePerson MediaLinkEntityType = "person"
+	MediaLinkEntityTypeSource MediaLinkEntityType = "source"
+)
+
+// Valid indicates whether the value is a known member of the MediaLinkEntityType enum.
+func (e MediaLinkEntityType) Valid() bool {
+	switch e {
+	case MediaLinkEntityTypeFamily:
+		return true
+	case MediaLinkEntityTypePerson:
+		return true
+	case MediaLinkEntityTypeSource:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MediaLinkCreateEntityType.
+const (
+	MediaLinkCreateEntityTypeFamily MediaLinkCreateEntityType = "family"
+	MediaLinkCreateEntityTypePerson MediaLinkCreateEntityType = "person"
+	MediaLinkCreateEntityTypeSource MediaLinkCreateEntityType = "source"
+)
+
+// Valid indicates whether the value is a known member of the MediaLinkCreateEntityType enum.
+func (e MediaLinkCreateEntityType) Valid() bool {
+	switch e {
+	case MediaLinkCreateEntityTypeFamily:
+		return true
+	case MediaLinkCreateEntityTypePerson:
+		return true
+	case MediaLinkCreateEntityTypeSource:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MediaType.
 const (
 	MediaTypeAudio       MediaType = "audio"
@@ -1147,6 +1189,7 @@ func (e MediaType) Valid() bool {
 
 // Defines values for MergeBlockerKind.
 const (
+	MergeBlockerKindDeleteStrandsMediaFile      MergeBlockerKind = "delete_strands_media_file"
 	MergeBlockerKindMediaGroupSplitsPrivate     MergeBlockerKind = "media_group_splits_private"
 	MergeBlockerKindMissingGpsArtifact          MergeBlockerKind = "missing_gps_artifact"
 	MergeBlockerKindMissingGpsSubject           MergeBlockerKind = "missing_gps_subject"
@@ -1163,6 +1206,8 @@ const (
 // Valid indicates whether the value is a known member of the MergeBlockerKind enum.
 func (e MergeBlockerKind) Valid() bool {
 	switch e {
+	case MergeBlockerKindDeleteStrandsMediaFile:
+		return true
 	case MergeBlockerKindMediaGroupSplitsPrivate:
 		return true
 	case MergeBlockerKindMissingGpsArtifact:
@@ -5467,6 +5512,35 @@ type MediaFile struct {
 	Translations *[]MediaTranslation `json:"translations,omitempty"`
 }
 
+// MediaLink An owner that shows a media item (#1868), and the ID of the item in that owner's gallery.
+type MediaLink struct {
+	EntityId   openapi_types.UUID  `json:"entity_id"`
+	EntityType MediaLinkEntityType `json:"entity_type"`
+	MediaId    openapi_types.UUID  `json:"media_id"`
+
+	// Name The owner's name: a person's full name, a family's partners, a source's title
+	//
+	// Example: John Doe
+	Name string `json:"name"`
+}
+
+// MediaLinkEntityType defines model for MediaLink.EntityType.
+type MediaLinkEntityType string
+
+// MediaLinkCreate defines model for MediaLinkCreate.
+type MediaLinkCreate struct {
+	EntityId   openapi_types.UUID        `json:"entity_id"`
+	EntityType MediaLinkCreateEntityType `json:"entity_type"`
+}
+
+// MediaLinkCreateEntityType defines model for MediaLinkCreate.EntityType.
+type MediaLinkCreateEntityType string
+
+// MediaLinkList defines model for MediaLinkList.
+type MediaLinkList struct {
+	Items []MediaLink `json:"items"`
+}
+
 // MediaList defines model for MediaList.
 type MediaList struct {
 	Items []Media `json:"items"`
@@ -5647,6 +5721,11 @@ type MergeBlocker struct {
 	// - `missing_tag_photo` - a photo tag is on a photo the mainline
 	//   will not have, or the branch edits a tag the mainline removed
 	//   with its photo (`referenced_id` is then the tag).
+	// - `delete_strands_media_file` - the branch deletes a media item
+	//   that stores the file of a linked photo, or its owner, while
+	//   another copy (`referenced_id`, an item of its media group) shows
+	//   that file on the mainline; delete it on the mainline instead,
+	//   which hands the file on.
 	Kind MergeBlockerKind `json:"kind"`
 
 	// Message The refusal in words (ids, not names).
@@ -5701,6 +5780,11 @@ type MergeBlocker struct {
 //	  - `missing_tag_photo` - a photo tag is on a photo the mainline
 //	    will not have, or the branch edits a tag the mainline removed
 //	    with its photo (`referenced_id` is then the tag).
+//	  - `delete_strands_media_file` - the branch deletes a media item
+//	    that stores the file of a linked photo, or its owner, while
+//	    another copy (`referenced_id`, an item of its media group) shows
+//	    that file on the mainline; delete it on the mainline instead,
+//	    which hands the file on.
 type MergeBlockerKind string
 
 // MergeBlockerSuggestedResolution The one-step fix: `leave_out` resolves `stream_id` to `main`;
@@ -9070,6 +9154,9 @@ type DeleteMediaParams struct {
 
 	// Version Entity version for optimistic locking
 	Version VersionParam `form:"version" json:"version"`
+
+	// Everywhere Delete the item from every owner it is linked to, not only its own (#1868). `version` is the item's own.
+	Everywhere *bool `form:"everywhere,omitempty" json:"everywhere,omitempty"`
 }
 
 // GetMediaParams defines parameters for GetMedia.
@@ -9119,6 +9206,32 @@ type AttachMediaContentMultipartBody struct {
 
 // AttachMediaContentParams defines parameters for AttachMediaContent.
 type AttachMediaContentParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
+// ListMediaLinksParams defines parameters for ListMediaLinks.
+type ListMediaLinksParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
+// LinkMediaParams defines parameters for LinkMedia.
+type LinkMediaParams struct {
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
 	// view and writes land on the branch only (ADR-005). A malformed branch id
 	// returns 400 at parameter binding, before the operation runs. An unknown
@@ -10415,6 +10528,9 @@ type UpdateMediaJSONRequestBody = MediaUpdate
 // AttachMediaContentMultipartRequestBody defines body for AttachMediaContent for multipart/form-data ContentType.
 type AttachMediaContentMultipartRequestBody AttachMediaContentMultipartBody
 
+// LinkMediaJSONRequestBody defines body for LinkMedia for application/json ContentType.
+type LinkMediaJSONRequestBody = MediaLinkCreate
+
 // CreateMediaTagJSONRequestBody defines body for CreateMediaTag for application/json ContentType.
 type CreateMediaTagJSONRequestBody = MediaTagCreate
 
@@ -10861,6 +10977,12 @@ type ServerInterface interface {
 	// AttachMediaContent Attach a file to a reference-only media item
 	// (PUT /media/{id}/content)
 	AttachMediaContent(ctx echo.Context, id openapi_types.UUID, params AttachMediaContentParams) error
+	// ListMediaLinks List the owners a media item is linked to
+	// (GET /media/{id}/links)
+	ListMediaLinks(ctx echo.Context, id openapi_types.UUID, params ListMediaLinksParams) error
+	// LinkMedia Link a media item to another owner
+	// (POST /media/{id}/links)
+	LinkMedia(ctx echo.Context, id openapi_types.UUID, params LinkMediaParams) error
 	// ListMediaTags List the people tagged in a photo
 	// (GET /media/{id}/tags)
 	ListMediaTags(ctx echo.Context, id openapi_types.UUID, params ListMediaTagsParams) error
@@ -13549,6 +13671,13 @@ func (w *ServerInterfaceWrapper) DeleteMedia(ctx echo.Context) error {
 		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter version: %s", err))
 	}
 
+	// ------------- Optional query parameter "everywhere" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "everywhere", ctx.QueryParams(), &params.Everywhere, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter everywhere: %s", err))
+	}
+
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.DeleteMedia(ctx, id, params)
 	return err
@@ -13651,6 +13780,56 @@ func (w *ServerInterfaceWrapper) AttachMediaContent(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.AttachMediaContent(ctx, id, params)
+	return err
+}
+
+// ListMediaLinks converts echo context to params.
+func (w *ServerInterfaceWrapper) ListMediaLinks(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMediaLinksParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListMediaLinks(ctx, id, params)
+	return err
+}
+
+// LinkMedia converts echo context to params.
+func (w *ServerInterfaceWrapper) LinkMedia(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params LinkMediaParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.LinkMedia(ctx, id, params)
 	return err
 }
 
@@ -16497,6 +16676,8 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.PUT(options.BaseURL+"/media/:id", wrapper.UpdateMedia, options.OperationMiddlewares["updateMedia"]...)
 	router.GET(options.BaseURL+"/media/:id/content", wrapper.DownloadMedia, options.OperationMiddlewares["downloadMedia"]...)
 	router.PUT(options.BaseURL+"/media/:id/content", wrapper.AttachMediaContent, options.OperationMiddlewares["attachMediaContent"]...)
+	router.GET(options.BaseURL+"/media/:id/links", wrapper.ListMediaLinks, options.OperationMiddlewares["listMediaLinks"]...)
+	router.POST(options.BaseURL+"/media/:id/links", wrapper.LinkMedia, options.OperationMiddlewares["linkMedia"]...)
 	router.GET(options.BaseURL+"/media/:id/tags", wrapper.ListMediaTags, options.OperationMiddlewares["listMediaTags"]...)
 	router.POST(options.BaseURL+"/media/:id/tags", wrapper.CreateMediaTag, options.OperationMiddlewares["createMediaTag"]...)
 	router.DELETE(options.BaseURL+"/media/:id/tags/:tagId", wrapper.DeleteMediaTag, options.OperationMiddlewares["deleteMediaTag"]...)
@@ -24933,6 +25114,165 @@ func (response AttachMediaContent503JSONResponse) VisitAttachMediaContentRespons
 	return err
 }
 
+type ListMediaLinksRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params ListMediaLinksParams
+}
+
+type ListMediaLinksResponseObject interface {
+	VisitListMediaLinksResponse(w http.ResponseWriter) error
+}
+
+type ListMediaLinks200JSONResponse MediaLinkList
+
+func (response ListMediaLinks200JSONResponse) VisitListMediaLinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMediaLinks401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListMediaLinks401JSONResponse) VisitListMediaLinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMediaLinks404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListMediaLinks404JSONResponse) VisitListMediaLinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMediaLinks503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response ListMediaLinks503JSONResponse) VisitListMediaLinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkMediaRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params LinkMediaParams
+	Body   *LinkMediaJSONRequestBody
+}
+
+type LinkMediaResponseObject interface {
+	VisitLinkMediaResponse(w http.ResponseWriter) error
+}
+
+type LinkMedia201JSONResponse Media
+
+func (response LinkMedia201JSONResponse) VisitLinkMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkMedia400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response LinkMedia400JSONResponse) VisitLinkMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkMedia401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response LinkMedia401JSONResponse) VisitLinkMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkMedia404JSONResponse Error
+
+func (response LinkMedia404JSONResponse) VisitLinkMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkMedia409JSONResponse Error
+
+func (response LinkMedia409JSONResponse) VisitLinkMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkMedia503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response LinkMedia503JSONResponse) VisitLinkMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMediaTagsRequestObject struct {
 	Id     openapi_types.UUID `json:"id"`
 	Params ListMediaTagsParams
@@ -33050,6 +33390,12 @@ type StrictServerInterface interface {
 	// AttachMediaContent Attach a file to a reference-only media item
 	// (PUT /media/{id}/content)
 	AttachMediaContent(ctx context.Context, request AttachMediaContentRequestObject) (AttachMediaContentResponseObject, error)
+	// ListMediaLinks List the owners a media item is linked to
+	// (GET /media/{id}/links)
+	ListMediaLinks(ctx context.Context, request ListMediaLinksRequestObject) (ListMediaLinksResponseObject, error)
+	// LinkMedia Link a media item to another owner
+	// (POST /media/{id}/links)
+	LinkMedia(ctx context.Context, request LinkMediaRequestObject) (LinkMediaResponseObject, error)
 	// ListMediaTags List the people tagged in a photo
 	// (GET /media/{id}/tags)
 	ListMediaTags(ctx context.Context, request ListMediaTagsRequestObject) (ListMediaTagsResponseObject, error)
@@ -36923,6 +37269,81 @@ func (sh *strictHandler) AttachMediaContent(ctx echo.Context, id openapi_types.U
 		return err
 	} else if validResponse, ok := response.(AttachMediaContentResponseObject); ok {
 		return validResponse.VisitAttachMediaContentResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListMediaLinks operation middleware
+func (sh *strictHandler) ListMediaLinks(ctx echo.Context, id openapi_types.UUID, params ListMediaLinksParams) error {
+	var request ListMediaLinksRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMediaLinks(ctx.Request().Context(), request.(ListMediaLinksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMediaLinks")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListMediaLinksResponseObject); ok {
+		return validResponse.VisitListMediaLinksResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// LinkMedia operation middleware
+func (sh *strictHandler) LinkMedia(ctx echo.Context, id openapi_types.UUID, params LinkMediaParams) error {
+	var request LinkMediaRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body LinkMediaJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.LinkMedia(ctx.Request().Context(), request.(LinkMediaRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LinkMedia")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(LinkMediaResponseObject); ok {
+		return validResponse.VisitLinkMediaResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

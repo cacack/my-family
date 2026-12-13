@@ -413,8 +413,13 @@ func (h *Handler) DeletePerson(ctx context.Context, input DeletePersonInput) err
 	event := domain.NewPersonDeleted(input.ID, input.Reason)
 
 	// Execute command
-	_, err = h.execute(ctx, input.ID.String(), "Person", []domain.Event{event}, input.Version)
+	writes, err := h.ownerDeleteWrites(ctx, "person", streamWrite{
+		streamID: input.ID, streamType: "Person", events: []domain.Event{event}, expectedVersion: input.Version,
+	})
 	if err != nil {
+		return err
+	}
+	if _, err := h.executeStreams(ctx, writes...); err != nil {
 		return fmt.Errorf("executing delete person command: %w", err)
 	}
 	return nil

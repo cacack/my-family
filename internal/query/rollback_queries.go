@@ -697,6 +697,11 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 
 	case domain.MediaUpdated:
 		for field, value := range e.Changes {
+			// The group a link starts is not rolled back (#1868): the copies
+			// in it stay linked to the item.
+			if field == "group_id" {
+				continue
+			}
 			if value == nil {
 				delete(state, field)
 			} else {

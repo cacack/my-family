@@ -802,3 +802,58 @@ func TestResumeMerge_LegacyClaimRefusesSkippingOwnerCreateDeleteUnderLandedMedia
 		})
 	}
 }
+
+// A branch merges John into Bob, merges Bob into Carl, and deletes Carl. The
+// merge is interrupted after Bob's stream lands but before its projection
+// moves John's photo to Bob, and main then links the photo to Jane. The
+// resume repairs that projection before replaying Carl's delete, so the
+// delete would remove the photo and leave Jane's copy without its file: the
+// scan follows the landed merge too and refuses the resume (#1868).
+func TestResumeMerge_LandedMergeIntoDeletedOwnerStrandsLinkedFile(t *testing.T) {
+	e := newEvidenceResume(t)
+	ctx := context.Background()
+	john, jane, bob, carl := e.mainPerson(t, "John"), e.mainPerson(t, "Jane"), e.mainPerson(t, "Bob"), e.mainPerson(t, "Carl")
+	photo := e.upload(t, e.f.handler, john, "Directory")
+	branch, scoped := e.branch(t, "same-man")
+	scope := domain.BranchID(branch.ID)
+	merge := func(survivor, merged uuid.UUID) int64 {
+		s, _ := e.f.readStore.GetPerson(ctx, scope, survivor)
+		m, _ := e.f.readStore.GetPerson(ctx, scope, merged)
+		res, err := scoped.MergePersons(ctx, command.MergePersonsInput{
+			SurvivorID: survivor, MergedID: merged, SurvivorVersion: s.Version, MergedVersion: m.Version,
+		})
+		if err != nil {
+			t.Fatalf("branch MergePersons(%s into %s): %v", merged, survivor, err)
+		}
+		return res.Version
+	}
+	merge(bob, john)
+	version := merge(carl, bob)
+	if err := scoped.DeletePerson(ctx, command.DeletePersonInput{ID: carl, Version: version}); err != nil {
+		t.Fatalf("branch DeletePerson: %v", err)
+	}
+
+	e.reads.armed, e.reads.failMedia = true, photo
+	_, err := e.f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID})
+	e.reads.armed, e.reads.failMedia = false, uuid.Nil
+	if !errors.Is(err, command.ErrMergePartiallyApplied) {
+		t.Fatalf("MergeBranch error = %v, want ErrMergePartiallyApplied", err)
+	}
+	if m := e.media(t, domain.MainBranchID, photo); m == nil || m.EntityID != john {
+		t.Fatalf("main photo after the interruption = %+v, want it still John's", m)
+	}
+	linked, err := e.f.handler.LinkMedia(ctx, command.LinkMediaInput{ID: photo, EntityType: "person", EntityID: jane})
+	if err != nil {
+		t.Fatalf("LinkMedia: %v", err)
+	}
+
+	if _, err := e.f.handler.ResumeMerge(ctx, command.ResumeMergeInput{BranchID: branch.ID}); err == nil {
+		t.Fatalf("ResumeMerge succeeded, want it refused")
+	}
+	if m := e.media(t, domain.MainBranchID, photo); m == nil || len(m.FileData) == 0 {
+		t.Errorf("main photo after the refused resume = %+v, want it with its file", m)
+	}
+	if m := e.media(t, domain.MainBranchID, linked.ID); m == nil {
+		t.Errorf("Jane's copy is gone after the refused resume")
+	}
+}

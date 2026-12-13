@@ -201,7 +201,7 @@ func lookupByIDs[T any](
 // folds the log (NameEntities), from the partners' own streams.
 func dropFamiliesWithUnnamedPartners(families map[uuid.UUID]*repository.FamilyReadModel) {
 	for id, f := range families {
-		if (f.Partner1ID != nil || f.Partner2ID != nil) && familyReadModelName(f) == "" {
+		if (f.Partner1ID != nil || f.Partner2ID != nil) && f.PartnerNames() == "" {
 			delete(families, id)
 		}
 	}
@@ -252,26 +252,11 @@ func (n *entityNames) personName(personID uuid.UUID, evt *repository.StoredEvent
 	return personID.String()
 }
 
-// familyReadModelName names a family by its partners ("A & B", or the one
-// partner it has), or "" when it has neither.
-func familyReadModelName(family *repository.FamilyReadModel) string {
-	p1Name := domain.JoinFullName(family.Partner1GivenName, family.Partner1Surname)
-	p2Name := domain.JoinFullName(family.Partner2GivenName, family.Partner2Surname)
-	switch {
-	case p1Name != "" && p2Name != "":
-		return fmt.Sprintf("%s & %s", p1Name, p2Name)
-	case p1Name != "":
-		return p1Name
-	default:
-		return p2Name
-	}
-}
-
 // familyName returns a family's partner names from the read model, else the
 // partners named by its creation event, else its id.
 func (n *entityNames) familyName(familyID uuid.UUID, evt *repository.StoredEvent) string {
 	if family := n.families[familyID]; family != nil {
-		if name := familyReadModelName(family); name != "" {
+		if name := family.PartnerNames(); name != "" {
 			return name
 		}
 	}

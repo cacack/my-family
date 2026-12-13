@@ -316,6 +316,9 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	// `attach_mainline_only`): an attach stays mainline-only.
 	{ methods: ['GET', 'PUT'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/content$`) },
 	{ methods: ['GET'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/thumbnail$`) },
+	// The owners a linked item shows in (#1868). POST declares the scope only so
+	// the server can REFUSE it (409 `link_mainline_only`): linking is mainline-only.
+	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/links$`) },
 	// Photo tags (ADR-015).
 	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/tags$`) },
 	{ methods: ['PUT', 'DELETE'], pattern: new RegExp(`^/media/${UUID_SEGMENT}/tags/${UUID_SEGMENT}$`) },
@@ -583,6 +586,7 @@ export type Association = Schemas['Association'];
 
 // Media
 export type Media = Schemas['Media'];
+export type MediaLink = Schemas['MediaLink'];
 export type MediaListResponse = Schemas['MediaList'];
 export type MediaUpdate = Schemas['MediaUpdate'];
 /** An upload's marks (MediaUpload): create it private, or as the person's profile photo (#1924). */
@@ -625,6 +629,12 @@ export function mediaLabel(media: Pick<Media, 'title' | 'filename' | 'files'>): 
 	if (media.title) return media.title;
 	const path = media.filename || media.files?.[0]?.path || '';
 	return path.split(/[\\/]/).pop() || 'Untitled';
+}
+
+/** The owners of media links named as a list, "A, B and C" (#1868). */
+export function linkOwnerNames(links: readonly MediaLink[]): string {
+	const names = links.map((l) => l.name || 'an unnamed record');
+	return new Intl.ListFormat('en', { style: 'long', type: 'conjunction' }).format(names);
 }
 
 // Relationship calculator
@@ -1581,8 +1591,23 @@ class ApiClient {
 		return this.request<Media>('PUT', `/media/${id}`, data);
 	}
 
-	async deleteMedia(id: string, version: number): Promise<void> {
-		return this.request<void>('DELETE', `/media/${id}?version=${version}`);
+	/**
+	 * Delete a media item. An item linked to other owners (#1868) is unlinked from
+	 * its own owner only, unless `everywhere` deletes it from all of them.
+	 */
+	async deleteMedia(id: string, version: number, options: { everywhere?: boolean } = {}): Promise<void> {
+		const everywhere = options.everywhere ? '&everywhere=true' : '';
+		return this.request<void>('DELETE', `/media/${id}?version=${version}${everywhere}`);
+	}
+
+	/** The owners that show a media item, its own first (#1868). */
+	async listMediaLinks(id: string): Promise<MediaLink[]> {
+		return (await this.request<Schemas['MediaLinkList']>('GET', `/media/${id}/links`)).items;
+	}
+
+	/** Link a media item to another owner without uploading it again (#1868); returns that owner's item. */
+	async linkMedia(id: string, data: Schemas['MediaLinkCreate']): Promise<Media> {
+		return this.request<Media>('POST', `/media/${id}/links`, data);
 	}
 
 	// Photo tags (ADR-015)

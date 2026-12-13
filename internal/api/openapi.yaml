@@ -2704,10 +2704,24 @@ paths:
       description: |
         Deletes the media item. With `?branch=` it is deleted on that branch
         only; the mainline item and its file are untouched.
+
+        An item linked to other owners (`GET /media/{id}/links`, #1868) is
+        unlinked from its own owner only: the others keep it, and keep its
+        stored file. With `everywhere=true` it is deleted from every owner it
+        is linked to, at once.
       tags: [media]
       parameters:
         - $ref: '#/components/parameters/branchScope'
         - $ref: '#/components/parameters/versionParam'
+        - name: everywhere
+          in: query
+          required: false
+          description: >-
+            Delete the item from every owner it is linked to, not only its
+            own (#1868). `version` is the item's own.
+          schema:
+            type: boolean
+            default: false
       responses:
         '204':
           description: Media deleted
@@ -2848,6 +2862,97 @@ paths:
             File too large: over the server's `MEDIA_MAX_FILE_SIZE_MB` (10 MB
             by default), which `GET /config` reports as `media_max_file_size`.
             Code `file_too_large`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /media/{id}/links:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+        description: Media ID
+
+    get:
+      operationId: listMediaLinks
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: List the owners a media item is linked to
+      description: |
+        Returns every owner that shows the item (#1868): its own, then the
+        others it is linked to, each with the ID of the item in that owner's
+        gallery and the owner's name. An item linked nowhere else lists its own
+        owner only. With `?branch=` the links are read from that branch's
+        isolated view.
+      tags: [media]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      responses:
+        '200':
+          description: The item's owners
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaLinkList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+    post:
+      operationId: linkMedia
+      x-min-role: editor
+      summary: Link a media item to another owner
+      description: |
+        Links an existing item to another person, family or source without
+        uploading its file again (#1868). The owner's gallery gets an item that
+        shows the same stored file and shares the title, description and
+        private mark, which an edit of either changes for both; its crop and
+        profile photo mark are its own. Returns that item. A GEDCOM export
+        writes the linked items as one `OBJE` record linked from each owner.
+
+        An owner that already shows the item is refused with 409
+        `already_linked`. Linking is mainline-only (ADR-005): with `?branch=`
+        the request is refused with 409 `link_mainline_only`.
+      tags: [media]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MediaLinkCreate'
+      responses:
+        '201':
+          description: The item in the new owner's gallery
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Media'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: The media item or the owner was not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            The owner already shows the item (`already_linked`), a concurrent
+            write changed it (`VERSION_CONFLICT`), or a `?branch=` scope was
+            supplied (`link_mainline_only`)
           content:
             application/json:
               schema:
@@ -11310,6 +11415,49 @@ components:
           type: integer
           description: Total number of media items
 
+    MediaLink:
+      type: object
+      description: >-
+        An owner that shows a media item (#1868), and the ID of the item in
+        that owner's gallery.
+      required: [media_id, entity_type, entity_id, name]
+      properties:
+        media_id:
+          type: string
+          format: uuid
+        entity_type:
+          type: string
+          enum: [person, family, source]
+        entity_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: >-
+            The owner's name: a person's full name, a family's partners, a
+            source's title
+          example: "John Doe"
+
+    MediaLinkList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaLink'
+
+    MediaLinkCreate:
+      type: object
+      required: [entity_type, entity_id]
+      properties:
+        entity_type:
+          type: string
+          enum: [person, family, source]
+        entity_id:
+          type: string
+          format: uuid
+
     MediaTag:
       type: object
       description: >-
@@ -14727,6 +14875,7 @@ components:
             - person_merge_conflicts_main
             - media_group_splits_private
             - missing_tag_photo
+            - delete_strands_media_file
           description: |
             - `missing_person` - a family partner or child link, an
               association, or a photo tag names a person the mainline will
@@ -14756,6 +14905,11 @@ components:
             - `missing_tag_photo` - a photo tag is on a photo the mainline
               will not have, or the branch edits a tag the mainline removed
               with its photo (`referenced_id` is then the tag).
+            - `delete_strands_media_file` - the branch deletes a media item
+              that stores the file of a linked photo, or its owner, while
+              another copy (`referenced_id`, an item of its media group) shows
+              that file on the mainline; delete it on the mainline instead,
+              which hands the file on.
         suggested_resolution:
           type: string
           enum: [leave_out, include_referenced]

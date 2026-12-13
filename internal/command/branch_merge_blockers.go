@@ -49,6 +49,10 @@ const (
 	// a media group item but would leave another item of the group (the
 	// referenced one) with the other mark (#1676).
 	BlockerMediaGroupSplitsPrivate MergeBlockerKind = "media_group_splits_private"
+	// BlockerDeleteStrandsMediaFile: the replay deletes the item that stores
+	// a media group's file, or its owner, while another item of the group
+	// (the referenced one) shows that file on main (#1868).
+	BlockerDeleteStrandsMediaFile MergeBlockerKind = "delete_strands_media_file"
 	// BlockerMissingTagPhoto: a photo tag is on a photo main will not have,
 	// or the branch edits a tag main's photo delete removed (ADR-015 §2).
 	BlockerMissingTagPhoto MergeBlockerKind = "missing_tag_photo"
@@ -202,7 +206,7 @@ func (h *Handler) nameGroupedCopies(ctx context.Context, branchID uuid.UUID, blo
 	owners := make(map[uuid.UUID]query.EntityRef)
 	var refs []query.EntityRef
 	for i := range blockers {
-		if blockers[i].Kind != BlockerMediaGroupSplitsPrivate {
+		if !namesGroupedCopies(blockers[i].Kind) {
 			continue
 		}
 		for _, id := range []uuid.UUID{blockers[i].StreamID, blockers[i].ReferencedID} {
@@ -236,12 +240,18 @@ func (h *Handler) nameGroupedCopies(ctx context.Context, branchID uuid.UUID, blo
 		return fmt.Sprintf("%s (%s)", name, names[owner])
 	}
 	for i := range blockers {
-		if blockers[i].Kind == BlockerMediaGroupSplitsPrivate {
+		if namesGroupedCopies(blockers[i].Kind) {
 			blockers[i].EntityName = withOwner(blockers[i].EntityName, blockers[i].StreamID)
 			blockers[i].ReferencedName = withOwner(blockers[i].ReferencedName, blockers[i].ReferencedID)
 		}
 	}
 	return nil
+}
+
+// namesGroupedCopies reports whether a blocker kind names items of a media
+// group, which nameGroupedCopies tells apart by owner.
+func namesGroupedCopies(kind MergeBlockerKind) bool {
+	return kind == BlockerMediaGroupSplitsPrivate || kind == BlockerDeleteStrandsMediaFile
 }
 
 // referenceKinds are the blocker kinds a replay of the referenced entity's

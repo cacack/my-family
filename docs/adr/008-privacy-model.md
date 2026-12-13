@@ -528,6 +528,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | getMedia | GET /media/{id} | Media metadata | RM | a | 404 when private or the owner is hidden or protected; local file paths reduced to base names below editor (§4) |
 | downloadMedia | GET /media/{id}/content | File bytes | RM blob | a | Owner and restriction checked before bytes are read |
 | getMediaThumbnail | GET /media/{id}/thumbnail | Thumbnail bytes | RM blob | a | Store method returns bytes only: load the media row and check first |
+| listMediaLinks | GET /media/{id}/links | The owners a linked item shows in (#1868) | RM | a | 404 as getMedia; lists only the group's items the principal may see, each owner named as its own read names it |
 | listMediaTags | GET /media/{id}/tags | Photo tags (ADR-015) | RM | a | 404 as getMedia; a protected person's tag keeps its person ID, marked redacted, with no name; a private person's tag is an unknown face (no person ID) |
 
 ### Notes, submitters, repositories

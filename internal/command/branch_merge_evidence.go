@@ -270,6 +270,13 @@ type evidencePlan struct {
 	// branch.
 	mergedInto map[uuid.UUID]uuid.UUID
 
+	// mediaMergedInto is mergedInto with the person merges a resume finds
+	// already on main as well (#1868). It answers who owns a media item after
+	// the merge: a resume re-projects a landed merge whose projection failed
+	// before it replays the rest, and that moves the merged person's media to
+	// the survivor then, though main's read model does not show it yet.
+	mediaMergedInto map[uuid.UUID]uuid.UUID
+
 	// undecided names the streams with a merge conflict the caller has not
 	// resolved yet (merge only). The merge will refuse with ErrMergeConflicts
 	// until they are, so the GPS edit rule (checkGPSSubjectSurvives) leaves
@@ -334,6 +341,10 @@ type evidencePlan struct {
 //   - A replayed private-mark change on some items of a media group and not
 //     the others (#1676; collectMediaGroupBlockers).
 //
+//   - A replayed delete of the item that stores a media group's file, or of
+//     its owner, while linked copies stay on main (#1868;
+//     collectMediaFileBlockers).
+//
 // All are refused before the claim, like the dangling child link; every
 // breach is collected into list rather than stopping at the first (#831).
 // ResumeMerge applies the same rules through checkEvidence (see
@@ -355,7 +366,7 @@ func (h *Handler) collectEvidenceBlockers(ctx context.Context, mergePlan *query.
 	if err != nil {
 		return err
 	}
-	plan.mergedInto = mergedInto
+	plan.mergedInto, plan.mediaMergedInto = mergedInto, mergedInto
 
 	// A stream with an undecided merge conflict is the conflict machinery's to
 	// report first: a main-side delete of a GPS artifact is an edit-vs-delete

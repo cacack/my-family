@@ -2300,7 +2300,11 @@ func (ss *StrictServer) DeleteMedia(ctx context.Context, request DeleteMediaRequ
 		return nil, err
 	}
 
-	if err := ss.branchWriter(branch).DeleteMedia(ctx, request.Id, request.Params.Version, "user request"); err != nil {
+	deleteMedia := ss.branchWriter(branch).DeleteMedia
+	if request.Params.Everywhere != nil && *request.Params.Everywhere {
+		deleteMedia = ss.branchWriter(branch).DeleteMediaEverywhere
+	}
+	if err := deleteMedia(ctx, request.Id, request.Params.Version, "user request"); err != nil {
 		if isMediaNotFound(err) {
 			return DeleteMedia404JSONResponse{NotFoundJSONResponse{
 				Code:    "not_found",
@@ -2334,7 +2338,7 @@ func (ss *StrictServer) GetMedia(ctx context.Context, request GetMediaRequestObj
 		return nil, err
 	}
 
-	media, err := ss.server.readStore.GetMedia(ctx, branchScopeID(branch), request.Id)
+	media, err := ss.mediaShown(ctx, branchScopeID(branch), request.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -2391,7 +2395,7 @@ func (ss *StrictServer) UpdateMedia(ctx context.Context, request UpdateMediaRequ
 		return nil, err
 	}
 
-	media, err := ss.server.readStore.GetMedia(ctx, branchScopeID(branch), request.Id)
+	media, err := ss.mediaShown(ctx, branchScopeID(branch), request.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -2414,7 +2418,7 @@ func (ss *StrictServer) DownloadMedia(ctx context.Context, request DownloadMedia
 		return nil, err
 	}
 
-	media, err := ss.server.readStore.GetMediaWithData(ctx, branchScopeID(branch), request.Id)
+	media, err := ss.mediaWithContent(ctx, branchScopeID(branch), request.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -2535,7 +2539,7 @@ func (ss *StrictServer) GetMediaThumbnail(ctx context.Context, request GetMediaT
 		return nil, err
 	}
 
-	thumbnail, err := ss.server.readStore.GetMediaThumbnail(ctx, branchScopeID(branch), request.Id)
+	thumbnail, err := ss.mediaThumbnail(ctx, branchScopeID(branch), request.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -3209,6 +3213,9 @@ func (ss *StrictServer) listOwnerMedia(ctx context.Context, branch *domain.Branc
 		BranchID: branchScopeID(branch),
 	})
 	if err != nil {
+		return MediaList{}, err
+	}
+	if err := repository.ShowGroupContent(ctx, ss.server.readStore, branchScopeID(branch), items); err != nil {
 		return MediaList{}, err
 	}
 
