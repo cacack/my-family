@@ -184,6 +184,18 @@
 		if (media.profile_photo) onProfilePhotoChange?.(null);
 	}
 
+	/**
+	 * Delete everywhere removed every item of a media group (#1868), which a
+	 * person's list can show twice: their own and one they are tagged in
+	 * (#1846). Reload it, so the total is right; deleting their profile
+	 * photo leaves them with none.
+	 */
+	function removeGroup(deletedIds: string[]) {
+		if (mediaItems.some((m) => deletedIds.includes(m.id) && m.profile_photo && owns(m))) onProfilePhotoChange?.(null);
+		mediaItems = mediaItems.filter((m) => !deletedIds.includes(m.id));
+		loadMedia();
+	}
+
 	async function handleRetry() {
 		if (!retryAction) return;
 		retrying = true;
@@ -412,9 +424,9 @@
 		onClose={closeLightbox}
 		onUpdate={handleUpdate}
 		onEditPhoto={editPhoto}
-		onDelete={(media) => {
+		onDelete={(_, deletedIds) => {
 			closeLightbox();
-			removeItem(media);
+			removeGroup(deletedIds);
 		}}
 	/>
 {/if}

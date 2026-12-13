@@ -1075,10 +1075,46 @@ describe('MediaGallery', () => {
 			expect(
 				within(confirm).getByText('It will be removed from John Doe, Jane Roe, and John Doe & Jane Roe. This cannot be undone.')
 			).toBeDefined();
+			list([]);
 			await fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
 
 			await waitFor(() => expect(apiModule.api.deleteMedia).toHaveBeenCalledWith('m-1', 1, { everywhere: true }));
 			await waitFor(() => expect(screen.queryByRole('button', { name: 'View Portrait' })).toBeNull());
+		});
+
+		it('drops every item of the group deleted everywhere, its own and one the person is tagged in', async () => {
+			const tagged = media({ id: 'm-3', title: 'Wedding day', entity_type: 'family', entity_id: 'f-1' });
+			list([media({ profile_photo: true }), tagged]);
+			vi.mocked(apiModule.api.listMediaLinks).mockResolvedValue(links);
+			vi.mocked(apiModule.api.deleteMedia).mockResolvedValue(undefined);
+			const onProfilePhotoChange = vi.fn();
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1', onProfilePhotoChange } });
+
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Wedding day' }));
+			const dialog = await screen.findByRole('dialog');
+			await fireEvent.click(await within(dialog).findByRole('button', { name: 'Delete everywhere' }));
+			list([]);
+			await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+
+			await waitFor(() => expect(screen.queryByRole('button', { name: 'View Wedding day' })).toBeNull());
+			expect(screen.queryByRole('button', { name: 'View Portrait' })).toBeNull();
+			expect(onProfilePhotoChange).toHaveBeenCalledWith(null);
+		});
+
+		it('stays on the item while the delete confirmation is open, or on an arrow key in the person search', async () => {
+			list([media({}), media({ id: 'm-9', title: 'Wedding day' })]);
+			vi.mocked(apiModule.api.listMediaLinks).mockResolvedValue(links);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Portrait' }));
+			const dialog = await screen.findByRole('dialog');
+
+			await fireEvent.keyDown(await within(dialog).findByLabelText('Link to another person'), { key: 'ArrowRight' });
+			expect(within(dialog).getByRole('heading', { name: 'Portrait' })).toBeDefined();
+
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete everywhere' }));
+			await screen.findByRole('alertdialog');
+			await fireEvent.keyDown(window, { key: 'ArrowRight' });
+			expect(within(dialog).getByRole('heading', { name: 'Portrait', hidden: true })).toBeDefined();
 		});
 
 		it('links it to another person from the lightbox', async () => {

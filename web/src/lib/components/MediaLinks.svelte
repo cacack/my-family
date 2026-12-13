@@ -15,11 +15,15 @@
 		media: Media;
 		/** Called when a link leaves the page, so the lightbox can close. */
 		onNavigate?: () => void;
-		/** Called once the item is deleted from every owner. */
-		onDeleted?: (media: Media) => void;
+		/** Called with the item reloaded after a link, which changes its version. */
+		onUpdate?: (media: Media) => void;
+		/** Called once the item is deleted from every owner, with the IDs of every item deleted. */
+		onDeleted?: (media: Media, deletedIds: string[]) => void;
+		/** Whether the delete confirmation is open; the lightbox stays on the item meanwhile. */
+		confirming?: boolean;
 	}
 
-	let { media, onNavigate, onDeleted }: Props = $props();
+	let { media, onNavigate, onUpdate, onDeleted, confirming = $bindable(false) }: Props = $props();
 
 	const ownerPaths = { person: 'persons', family: 'families', source: 'sources' } as const;
 
@@ -31,7 +35,6 @@
 	// Linking is mainline-only: the server refuses a branch scope.
 	let canLink = $derived(can('editor') && !activeBranch.id);
 	let others = $derived(links.filter((l) => l.media_id !== media.id));
-	let deleteOpen = $state(false);
 	let linkedPeople = $derived(links.filter((l) => l.entity_type === 'person').map((l) => l.entity_id));
 
 	// Bumped on each load, so a reply for an earlier item is dropped.
@@ -49,27 +52,40 @@
 
 	async function linkPerson(person: SearchResult | null) {
 		if (!person || linking) return;
+		const id = media.id;
 		linking = true;
 		error = null;
 		try {
-			await api.linkMedia(media.id, { entity_type: 'person', entity_id: person.id });
-			linkCount++;
-			await load(media.id);
+			await api.linkMedia(id, { entity_type: 'person', entity_id: person.id });
 		} catch (e) {
 			error = (e as { message?: string }).message || 'Failed to link the item';
-		} finally {
 			linking = false;
+			return;
 		}
+		linkCount++;
+		// A link records the group on the item, which changes its version.
+		try {
+			onUpdate?.(await api.getMedia(id));
+		} catch {
+			// A later save on the old version reloads it.
+		}
+		await load(id);
+		linking = false;
 	}
 
 	/** Run from the delete dialog; a failure, such as a stale version, shows in it. */
 	async function deleteEverywhere() {
-		await api.deleteMedia(media.id, media.version, { everywhere: true });
-		onDeleted?.(media);
+		// A copy, so the item reported is the one deleted.
+		const target = { ...media };
+		const deletedIds = links.map((l) => l.media_id);
+		await api.deleteMedia(target.id, target.version, { everywhere: true });
+		onDeleted?.(target, deletedIds);
 	}
 
 	$effect(() => {
 		error = null;
+		// Another item's owners must not show, or be named for deletion, while this one's load.
+		links = [];
 		load(media.id);
 	});
 </script>
@@ -108,7 +124,7 @@
 					variant="outline"
 					size="sm"
 					class="self-start border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
-					onclick={() => (deleteOpen = true)}>Delete everywhere</Button
+					onclick={() => (confirming = true)}>Delete everywhere</Button
 				>
 			{/if}
 		{/if}
@@ -116,7 +132,7 @@
 {/if}
 
 <ConfirmDialog
-	bind:open={deleteOpen}
+	bind:open={confirming}
 	title={`Delete "${mediaLabel(media)}" everywhere?`}
 	description={`It will be removed from ${linkOwnerNames(links)}. This cannot be undone.`}
 	onconfirm={deleteEverywhere}
