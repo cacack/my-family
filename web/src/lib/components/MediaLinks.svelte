@@ -59,12 +59,16 @@
 	// The picked member's families; null while they load.
 	let memberFamilies = $state<FamilySummary[] | null>(null);
 	let sourceQuery = $state('');
-	let sources: Source[] = $state([]);
+	// The sources found for the query; null until a search for it returns.
+	let sources = $state<Source[] | null>(null);
 	let sourceTimer: ReturnType<typeof setTimeout> | null = null;
 	// Bumped on each lookup, so a reply for an earlier query or member is dropped.
 	let lookup = 0;
+	const SOURCE_CHOICES = 8;
+	const SOURCE_SEARCH_LIMIT = 20;
 	let familyChoices = $derived((memberFamilies ?? []).filter((f) => !linkedFamilies.has(f.id)));
-	let sourceChoices = $derived(sources.filter((s) => !linkedSources.has(s.id)));
+	// Fetched past the shown count, so sources the item already shows in don't crowd out the rest.
+	let sourceChoices = $derived((sources ?? []).filter((s) => !linkedSources.has(s.id)).slice(0, SOURCE_CHOICES));
 
 	function linkedIds(type: OwnerType): string[] {
 		return links.filter((l) => l.entity_type === type).map((l) => l.entity_id);
@@ -81,11 +85,12 @@
 		member = null;
 		memberFamilies = null;
 		sourceQuery = '';
-		sources = [];
+		sources = null;
 	}
 
 	async function findFamilies(person: SearchResult | null) {
 		const current = ++lookup;
+		error = null;
 		member = person;
 		memberFamilies = null;
 		if (!person) return;
@@ -104,17 +109,16 @@
 		sourceQuery = (e.target as HTMLInputElement).value;
 		if (sourceTimer) clearTimeout(sourceTimer);
 		const current = ++lookup;
+		error = null;
+		sources = null;
 		const query = sourceQuery.trim();
-		if (query.length < 2) {
-			sources = [];
-			return;
-		}
+		if (query.length < 2) return;
 		sourceTimer = setTimeout(async () => {
 			try {
-				const result = await api.searchSources(query, 8);
+				const result = await api.searchSources(query, SOURCE_SEARCH_LIMIT);
 				if (current === lookup) sources = result.sources;
-			} catch {
-				if (current === lookup) sources = [];
+			} catch (e) {
+				if (current === lookup) error = (e as { message?: string }).message || 'Failed to search sources';
 			}
 		}, 300);
 	}
@@ -283,6 +287,10 @@
 									</li>
 								{/each}
 							</ul>
+						{:else if sources && sources.length > 0}
+							<p class="choices-empty">This item already shows with each source found.</p>
+						{:else if sources}
+							<p class="choices-empty">No sources found.</p>
 						{/if}
 					{/if}
 				{/key}

@@ -142,7 +142,7 @@ describe('MediaLinks (#1868)', () => {
 		await fireEvent.input(await screen.findByRole('searchbox', { name: 'Link to a source' }), { target: { value: 'Doe' } });
 
 		const choices = await screen.findByRole('list', { name: 'Sources to link' }, { timeout: 1500 });
-		expect(api.searchSources).toHaveBeenCalledWith('Doe', 8);
+		expect(api.searchSources).toHaveBeenCalledWith('Doe', 20);
 		// The source the item already shows in is not offered again.
 		expect(within(choices).queryByRole('button', { name: '1920 Census' })).toBeNull();
 		await fireEvent.click(within(choices).getByRole('button', { name: 'Doe Family Bible' }));
@@ -152,6 +152,46 @@ describe('MediaLinks (#1868)', () => {
 		const link = await within(shown).findByRole('link', { name: 'Doe Family Bible' });
 		expect(link.getAttribute('href')).toBe('/sources/s-2');
 		expect(screen.queryByRole('list', { name: 'Sources to link' })).toBeNull();
+	});
+
+	it('says when a source search finds nothing', async () => {
+		api.listMediaLinks.mockResolvedValue([own]);
+		api.searchSources.mockResolvedValue({ sources: [], total: 0, query: 'Zzz' });
+		render(MediaLinks, { media: item });
+
+		await fireEvent.change(await screen.findByRole('combobox', { name: 'Link to a' }), { target: { value: 'source' } });
+		await fireEvent.input(await screen.findByRole('searchbox', { name: 'Link to a source' }), { target: { value: 'Zzz' } });
+
+		expect(await screen.findByText('No sources found.', {}, { timeout: 1500 })).toBeDefined();
+	});
+
+	it('says when the item already shows with every source found', async () => {
+		api.listMediaLinks.mockResolvedValue([own, census]);
+		api.searchSources.mockResolvedValue({
+			sources: [{ id: 's-1', title: '1920 Census', version: 1 }],
+			total: 1,
+			query: 'Cen'
+		});
+		render(MediaLinks, { media: item });
+
+		await fireEvent.change(await screen.findByRole('combobox', { name: 'Link to a' }), { target: { value: 'source' } });
+		await fireEvent.input(await screen.findByRole('searchbox', { name: 'Link to a source' }), { target: { value: 'Cen' } });
+
+		expect(
+			await screen.findByText('This item already shows with each source found.', {}, { timeout: 1500 })
+		).toBeDefined();
+	});
+
+	it('shows a failed source search', async () => {
+		api.listMediaLinks.mockResolvedValue([own]);
+		api.searchSources.mockRejectedValue({ message: 'Server unavailable' });
+		render(MediaLinks, { media: item });
+
+		await fireEvent.change(await screen.findByRole('combobox', { name: 'Link to a' }), { target: { value: 'source' } });
+		await fireEvent.input(await screen.findByRole('searchbox', { name: 'Link to a source' }), { target: { value: 'Doe' } });
+
+		expect((await screen.findByRole('alert', {}, { timeout: 1500 })).textContent).toContain('Server unavailable');
+		expect(screen.queryByText('No sources found.')).toBeNull();
 	});
 
 	it('does not search sources for a query under two characters', async () => {
