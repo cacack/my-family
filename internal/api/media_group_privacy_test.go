@@ -90,8 +90,8 @@ func TestMediaGroup_PrivateMarkHidesEveryCopyFromViewers(t *testing.T) {
 }
 
 // TestMediaGroup_HiddenHolderFailsClosed pins the rule for a linked copy whose
-// file is stored on an item whose owner a viewer may not see (#2045, ADR-008
-// §3): the viewer sees the copy on the owner they may see as reference-only,
+// file is stored on an item whose owner a viewer may not see (#2045,
+// ADR-008): the viewer sees the copy on the owner they may see as reference-only,
 // with no content or thumbnail, and nothing names the hidden owner. The owner
 // gets the file through the same copy.
 func TestMediaGroup_HiddenHolderFailsClosed(t *testing.T) {
@@ -168,8 +168,13 @@ func TestMediaGroup_HiddenHolderFailsClosed(t *testing.T) {
 			if item["has_content"] != false || item["has_thumbnail"] != false {
 				t.Errorf("viewer copy = %v, want no content and no thumbnail", item)
 			}
+			// It keeps its own title, and no size it copied from the hidden holder.
+			if item["title"] != "Reunion" || item["file_size"] != float64(0) {
+				t.Errorf("viewer copy = %v, want title Reunion and no file size", item)
+			}
 			listed := decode[map[string]any](t, get(viewer, "/api/v1/persons/"+shown+"/media"))["items"].([]any)
-			if len(listed) != 1 || listed[0].(map[string]any)["has_content"] != false {
+			if len(listed) != 1 || listed[0].(map[string]any)["has_content"] != false ||
+				listed[0].(map[string]any)["file_size"] != float64(0) {
 				t.Errorf("viewer gallery = %v, want the copy without content", listed)
 			}
 			if rec := get(viewer, "/api/v1/media/"+copyID+"/content"); rec.Code != http.StatusNotFound || errorCodeOf(rec) != "no_content" {

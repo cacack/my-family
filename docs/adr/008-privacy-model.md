@@ -210,7 +210,8 @@ is the person.
   the copy shows as reference-only, with no content or thumbnail, even on an owner the principal
   may see. This fails closed on purpose (#2045): the lookup never bypasses the policy, and the
   copy does not say that a file is hidden, which would tell the principal that a record it may
-  not see exists.
+  not see exists. For the same reason it shows no file size, which a reference-only item never
+  has; it keeps its own title, filename and media type.
 - **Private** records other than people are omitted: absent from lists, 404 on direct fetch. A
   private person is hidden the same way, except where a chart or family needs the slot, where it
   is the placeholder.
