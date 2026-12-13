@@ -189,8 +189,9 @@ func TestMergePersons_BranchKeepsOneItemPerMediaGroup(t *testing.T) {
 
 // TestMergePersons_KeepsItemThatWouldLoseData: the merged person's item of a
 // shared group moves as before, not dropped, when dropping it would lose a
-// place the survivor's item lacks or the tags on it, both kept per item. A
-// link under the merged person's own birth counts as under the survivor's.
+// place the survivor's item lacks, the tags on it, or a crop or media type
+// of its own, all kept per item. A link under the merged person's own birth
+// counts as under the survivor's, and a matching crop and type drop it.
 func TestMergePersons_KeepsItemThatWouldLoseData(t *testing.T) {
 	otherFact := uuid.New()
 	tests := []struct {
@@ -204,6 +205,25 @@ func TestMergePersons_KeepsItemThatWouldLoseData(t *testing.T) {
 		{"place under the merged person's own birth", func(t *testing.T, lf *linkFixture) {
 			lf.setPlace(t, lf.copied, lf.jane)
 			lf.setPlace(t, lf.upload, lf.john)
+		}, 1},
+		{"crop of its own", func(t *testing.T, lf *linkFixture) {
+			lf.updateCopy(t, command.UpdateMediaInput{
+				CropLeft: command.Set(1), CropTop: command.Set(2), CropWidth: command.Set(30), CropHeight: command.Set(40),
+			})
+		}, 2},
+		{"media type of its own", func(t *testing.T, lf *linkFixture) {
+			lf.updateCopy(t, command.UpdateMediaInput{MediaType: new("photo")})
+		}, 2},
+		{"crop and media type the survivor's item shares", func(t *testing.T, lf *linkFixture) {
+			for _, id := range []uuid.UUID{lf.upload, lf.copied} {
+				m := lf.get(t, id)
+				if _, err := lf.f.handler.UpdateMedia(context.Background(), command.UpdateMediaInput{
+					ID: id, Version: m.Version, MediaType: new("photo"),
+					CropLeft: command.Set(1), CropTop: command.Set(2), CropWidth: command.Set(30), CropHeight: command.Set(40),
+				}); err != nil {
+					t.Fatalf("UpdateMedia %s: %v", id, err)
+				}
+			}
 		}, 1},
 		{"tag on the item", func(t *testing.T, lf *linkFixture) {
 			if _, err := lf.f.handler.CreateMediaTag(context.Background(), command.CreateMediaTagInput{
@@ -222,6 +242,15 @@ func TestMergePersons_KeepsItemThatWouldLoseData(t *testing.T) {
 				t.Errorf("survivor's media = %d items, want %d", got, tt.wantItems)
 			}
 		})
+	}
+}
+
+// updateCopy applies input to the merged person's copy.
+func (lf *linkFixture) updateCopy(t *testing.T, input command.UpdateMediaInput) {
+	t.Helper()
+	input.ID, input.Version = lf.copied, lf.get(t, lf.copied).Version
+	if _, err := lf.f.handler.UpdateMedia(context.Background(), input); err != nil {
+		t.Fatalf("UpdateMedia: %v", err)
 	}
 }
 

@@ -488,7 +488,8 @@ func (h *Handler) collectTransferredMedia(ctx context.Context, mergedID uuid.UUI
 // projection would have given them the moved item's (#1871). An item that
 // would take something with it is moved as before, not dropped
 // (keepMergedItem): on a branch, one whose file main stores; and one with a
-// place (fact or citation link) the survivor's item lacks, or tags on it.
+// place (fact or citation link) the survivor's item lacks, tags on it, or
+// its own crop or media type.
 //
 // The survivor's kept item carries no write unless it takes the file or the
 // mark, so a delete of it, or a new link to either person, that lands between
@@ -566,11 +567,17 @@ func (h *Handler) mergeMediaGroupWrites(ctx context.Context, survivorID, mergedI
 // keepMergedItem reports whether a merge must move the merged person's item m
 // rather than drop it for the survivor's item heir of its group: dropping it
 // would lose a place of m that heir lacks (a link under one of the merged
-// person's facts or citations, #1753, #1973), or the tags on it (ADR-015),
-// both kept per item, or a file a branch cannot hand on (branchCannotDrop).
+// person's facts or citations, #1753, #1973), the tags on it (ADR-015), or
+// a crop or media type that differs from heir's, all kept per item, or a
+// file a branch cannot hand on (branchCannotDrop).
 // A link under the merged person's own birth or death counts as under the
 // survivor's, as the merge's projection remaps it (mergedOwnFact).
 func (h *Handler) keepMergedItem(ctx context.Context, m, heir repository.MediaReadModel, survivorID, mergedID uuid.UUID) (bool, error) {
+	// The crop and media type are each item's own: UpdateMedia gives only
+	// the title, description and private mark to the group.
+	if m.MediaType != heir.MediaType || !sameCrop(m, heir) {
+		return true, nil
+	}
 	heirPlaces := heir.Places()
 	for _, place := range m.Places() {
 		if place.FactID != nil && *place.FactID == mergedID {
@@ -588,6 +595,13 @@ func (h *Handler) keepMergedItem(ctx context.Context, m, heir repository.MediaRe
 		return true, nil
 	}
 	return h.branchCannotDrop(ctx, m.ID)
+}
+
+// sameCrop reports whether two media items have the same crop box.
+func sameCrop(a, b repository.MediaReadModel) bool {
+	same := func(x, y *int) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+	return same(a.CropLeft, b.CropLeft) && same(a.CropTop, b.CropTop) &&
+		same(a.CropWidth, b.CropWidth) && same(a.CropHeight, b.CropHeight)
 }
 
 // branchCannotDrop reports whether a merge on a branch must keep the item id
