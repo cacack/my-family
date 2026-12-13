@@ -1,6 +1,15 @@
 <script lang="ts">
 	import { can } from '#lib/stores/access.svelte.js';
-	import { api, isBrowserImage, isReferenceOnly, isStaleVersion, mediaLabel, type Media } from '#lib/api/client.js';
+	import {
+		api,
+		isBrowserImage,
+		isReferenceOnly,
+		isStaleVersion,
+		linkOwnerNames,
+		mediaLabel,
+		type Media,
+		type MediaLink
+	} from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import MediaUpload, { type MediaOwnerType } from './MediaUpload.svelte';
 	import MediaLightbox from './MediaLightbox.svelte';
@@ -48,6 +57,7 @@
 	let deletingId: string | null = $state(null);
 	let deleteTarget: Media | null = $state(null);
 	let deleteOpen = $state(false);
+	let deleteOthers: MediaLink[] = $state([]);
 	/**
 	 * The photo open in the edit dialog, to save a cropped and rotated copy of (#1924).
 	 * A copy of a photo another record owns starts private: the copy is this person's, so
@@ -195,7 +205,22 @@
 	function askDelete(media: Media, e: MouseEvent) {
 		e.stopPropagation();
 		deleteTarget = media;
+		deleteOthers = [];
 		deleteOpen = true;
+		loadDeleteOthers(media);
+	}
+
+	/**
+	 * The other owners the item is linked to (#1868), which keep it when it is
+	 * deleted here: the dialog then unlinks it from this owner only.
+	 */
+	async function loadDeleteOthers(media: Media) {
+		try {
+			const links = await api.listMediaLinks(media.id);
+			if (deleteTarget?.id === media.id) deleteOthers = links.filter((l) => l.media_id !== media.id);
+		} catch {
+			// The dialog still deletes; it just cannot name the other owners.
+		}
 	}
 
 	/**
@@ -241,8 +266,14 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title={`Delete "${deleteTarget ? mediaLabel(deleteTarget) : ''}"?`}
-	description="This cannot be undone."
+	title={deleteOthers.length > 0
+		? `Unlink "${deleteTarget ? mediaLabel(deleteTarget) : ''}"?`
+		: `Delete "${deleteTarget ? mediaLabel(deleteTarget) : ''}"?`}
+	description={deleteOthers.length > 0
+		? `It is removed from here only: ${linkOwnerNames(deleteOthers)} keep it. To remove it from all of them, open it and choose Delete everywhere.`
+		: 'This cannot be undone.'}
+	confirmLabel={deleteOthers.length > 0 ? 'Unlink' : 'Delete'}
+	busyLabel={deleteOthers.length > 0 ? 'Unlinking...' : 'Deleting...'}
 	onconfirm={deleteMedia}
 />
 
@@ -381,6 +412,10 @@
 		onClose={closeLightbox}
 		onUpdate={handleUpdate}
 		onEditPhoto={editPhoto}
+		onDelete={(media) => {
+			closeLightbox();
+			removeItem(media);
+		}}
 	/>
 {/if}
 

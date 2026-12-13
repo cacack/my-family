@@ -25,6 +25,8 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			attachMediaContent: vi.fn(),
 			getMedia: vi.fn(),
 			listMediaTags: vi.fn(async () => []),
+			listMediaLinks: vi.fn(async () => []),
+			linkMedia: vi.fn(),
 			getMediaThumbnailUrl: (id: string) => `/api/v1/media/${id}/thumbnail`,
 			getMediaContentUrl: (id: string) => `/api/v1/media/${id}/content`
 		}
@@ -1026,6 +1028,80 @@ describe('MediaGallery', () => {
 			await fireEvent.change(input, { target: { files: [new File(['x'], 'wedding.jpg', { type: 'image/jpeg' })] } });
 			expect(screen.getByRole('button', { name: 'Upload' })).toBeDefined();
 			expect(screen.queryByRole('button', { name: 'Edit photo' })).toBeNull();
+		});
+	});
+
+	describe('an item linked to several owners (#1868)', () => {
+		beforeEach(() => {
+			auth.phase = 'open';
+		});
+
+		const links = [
+			{ media_id: 'm-1', entity_type: 'person' as const, entity_id: 'p-1', name: 'John Doe' },
+			{ media_id: 'm-2', entity_type: 'person' as const, entity_id: 'p-2', name: 'Jane Roe' },
+			{ media_id: 'm-3', entity_type: 'family' as const, entity_id: 'f-1', name: 'John Doe & Jane Roe' }
+		];
+
+		it('unlinks it from this owner only, naming the owners that keep it', async () => {
+			list([media({})]);
+			vi.mocked(apiModule.api.listMediaLinks).mockResolvedValue(links);
+			vi.mocked(apiModule.api.deleteMedia).mockResolvedValue(undefined);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			await fireEvent.click(await screen.findByRole('button', { name: 'Delete Portrait' }));
+			const confirm = await screen.findByRole('alertdialog');
+			await within(confirm).findByText('Unlink "Portrait"?');
+			expect(within(confirm).getByText(/Jane Roe and John Doe & Jane Roe keep it/)).toBeDefined();
+			await fireEvent.click(within(confirm).getByRole('button', { name: 'Unlink' }));
+
+			await waitFor(() => expect(apiModule.api.deleteMedia).toHaveBeenCalledWith('m-1', 1));
+			await waitFor(() => expect(screen.queryByRole('button', { name: 'View Portrait' })).toBeNull());
+		});
+
+		it('lists the other owners in the lightbox and deletes it everywhere after naming them all', async () => {
+			list([media({})]);
+			vi.mocked(apiModule.api.listMediaLinks).mockResolvedValue(links);
+			vi.mocked(apiModule.api.deleteMedia).mockResolvedValue(undefined);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Portrait' }));
+			const dialog = await screen.findByRole('dialog');
+			const shown = await within(dialog).findByRole('region', { name: 'Also shown with' });
+			expect(within(shown).getByRole('link', { name: 'Jane Roe' }).getAttribute('href')).toBe('/persons/p-2');
+			expect(within(shown).getByRole('link', { name: 'John Doe & Jane Roe' }).getAttribute('href')).toBe('/families/f-1');
+
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete everywhere' }));
+			const confirm = await screen.findByRole('alertdialog');
+			expect(
+				within(confirm).getByText('It will be removed from John Doe, Jane Roe, and John Doe & Jane Roe. This cannot be undone.')
+			).toBeDefined();
+			await fireEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+			await waitFor(() => expect(apiModule.api.deleteMedia).toHaveBeenCalledWith('m-1', 1, { everywhere: true }));
+			await waitFor(() => expect(screen.queryByRole('button', { name: 'View Portrait' })).toBeNull());
+		});
+
+		it('links it to another person from the lightbox', async () => {
+			list([media({})]);
+			vi.mocked(apiModule.api.listMediaLinks).mockResolvedValue([links[0]]);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Portrait' }));
+			const dialog = await screen.findByRole('dialog');
+			expect(await within(dialog).findByLabelText('Link to another person')).toBeDefined();
+			expect(within(dialog).queryByRole('button', { name: 'Delete everywhere' })).toBeNull();
+		});
+
+		it('offers no linking on a branch', async () => {
+			branchState.id = 'b-1';
+			list([media({})]);
+			vi.mocked(apiModule.api.listMediaLinks).mockResolvedValue([links[0]]);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Portrait' }));
+			const dialog = await screen.findByRole('dialog');
+			await waitFor(() => expect(apiModule.api.listMediaLinks).toHaveBeenCalled());
+			expect(within(dialog).queryByLabelText('Link to another person')).toBeNull();
 		});
 	});
 });

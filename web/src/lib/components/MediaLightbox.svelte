@@ -17,6 +17,7 @@
 	import PhotoTagLabels from '#lib/components/PhotoTagLabels.svelte';
 	import PhotoTagOverlay from '#lib/components/PhotoTagOverlay.svelte';
 	import PhotoTagPanel from '#lib/components/PhotoTagPanel.svelte';
+	import MediaLinks from '#lib/components/MediaLinks.svelte';
 	import { PhotoTagEditor } from '#lib/utils/photoTags.svelte.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { MEDIA_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
@@ -34,9 +35,12 @@
 		profileOwnerId?: string;
 		/** Called to crop and rotate the photo into a new one of that person (#1924). */
 		onEditPhoto?: (media: Media) => void;
+		/** Called with an item deleted from every owner it was linked to (#1868). */
+		onDelete?: (media: Media) => void;
 	}
 
-	let { open = $bindable(), media, allMedia, onClose, onUpdate, profileOwnerId, onEditPhoto }: Props = $props();
+	let { open = $bindable(), media, allMedia, onClose, onUpdate, profileOwnerId, onEditPhoto, onDelete }: Props =
+		$props();
 
 	let marking = $state(false);
 	let markError: string | null = $state(null);
@@ -609,6 +613,10 @@
 					{#if tagEditor}
 						<PhotoTagPanel editor={tagEditor} />
 					{/if}
+				{/if}
+
+				{#if !editing && !tagEditor}
+					<MediaLinks media={currentMedia} onNavigate={onClose} onDeleted={onDelete} />
 				{/if}
 
 				{#if !tagEditor && shownTags.length > 0}
