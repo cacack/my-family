@@ -98,4 +98,15 @@ func TestShowGroupContent(t *testing.T) {
 	if lister.calls != 1 {
 		t.Errorf("group looked up %d times, want once", lister.calls)
 	}
+
+	// A copy whose holder is not listed (hidden from the viewer) shows no
+	// file and no size it copied from that holder (#2045).
+	hidden := repository.MediaReadModel{ID: uuid.New(), GroupID: &group, MimeType: "image/jpeg", Filename: "page.jpg", FileSize: 1234}
+	items = []repository.MediaReadModel{hidden}
+	if err := repository.ShowGroupContent(context.Background(), &groupLister{}, domain.MainBranchID, items); err != nil {
+		t.Fatalf("ShowGroupContent: %v", err)
+	}
+	if m := items[0]; m.HasContent || m.HasThumbnail || m.FileSize != 0 {
+		t.Errorf("copy with a hidden holder = %+v, want no content and FileSize 0", m)
+	}
 }

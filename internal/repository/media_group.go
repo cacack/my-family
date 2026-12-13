@@ -31,7 +31,11 @@ func SortMediaGroup(items []MediaReadModel) {
 // file is stored once (#1868). It looks in branchID's view, then in main's,
 // as a branch may not show the holder: a branch delete hides main's row,
 // whose bytes stay, and a branch shadow taken before the link has no group.
-// It returns nil when no item of the group stores a file.
+// It returns nil when no item of the group stores a file. It sees only the
+// items store lists: through the privacy decorator, a holder whose owner the
+// viewer may not see is not listed, so the copy shows no file. This fails
+// closed on purpose: do not look the holder up past the privacy filter
+// (ADR-008, #2045).
 func MediaContentHolder(ctx context.Context, store MediaGroupLister, branchID domain.BranchID, m *MediaReadModel) (*MediaReadModel, error) {
 	if m.HasContent {
 		return m, nil
@@ -62,7 +66,9 @@ func MediaContentHolder(ctx context.Context, store MediaGroupLister, branchID do
 // (MimeType, Filename, FileSize) on each item of items that stores no file
 // but whose media group does (MediaContentHolder), as it shows that file: a
 // copy linked before the group stored one keeps the facts it copied then.
-// Each group is looked up once.
+// A copy that shows no file gets FileSize 0: the size it copied from a holder
+// the viewer may not see would tell that a hidden item stores the file
+// (#2045). Each group is looked up once.
 func ShowGroupContent(ctx context.Context, store MediaGroupLister, branchID domain.BranchID, items []MediaReadModel) error {
 	holders := make(map[uuid.UUID]*MediaReadModel)
 	for i := range items {
@@ -78,11 +84,13 @@ func ShowGroupContent(ctx context.Context, store MediaGroupLister, branchID doma
 			}
 			holders[*m.GroupID] = holder
 		}
-		if holder != nil {
-			m.HasContent = true
-			m.HasThumbnail = holder.HasThumbnail
-			m.MimeType, m.Filename, m.FileSize = holder.MimeType, holder.Filename, holder.FileSize
+		if holder == nil {
+			m.FileSize = 0
+			continue
 		}
+		m.HasContent = true
+		m.HasThumbnail = holder.HasThumbnail
+		m.MimeType, m.Filename, m.FileSize = holder.MimeType, holder.Filename, holder.FileSize
 	}
 	return nil
 }
