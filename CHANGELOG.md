@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.24.0](https://github.com/cacack/my-family/compare/v0.23.0...v0.24.0) (2026-12-14)
+
+
+### Features
+
+* **media:** link one stored file to several owners ([afac588](https://github.com/cacack/my-family/commit/afac588d2d5e89eb42025db6206d5f912231318c)), closes [#1868](https://github.com/cacack/my-family/issues/1868)
+* **media:** make the upload size limit configurable ([74d8c67](https://github.com/cacack/my-family/commit/74d8c676679840e4a14d207a184680ec48d4eb65)), closes [#1866](https://github.com/cacack/my-family/issues/1866)
+* **media:** share title and description edits across a media group ([a2b6777](https://github.com/cacack/my-family/commit/a2b67778574ccf8af480a8f2c7d65ef4b0301758)), closes [#1868](https://github.com/cacack/my-family/issues/1868)
+* **media:** show the server's upload limit in the upload form ([fbe5bfc](https://github.com/cacack/my-family/commit/fbe5bfc471e3a796c2f8f788344b3637c6dcbef2)), closes [#1866](https://github.com/cacack/my-family/issues/1866)
+* **web:** link a media item to a family or source from the lightbox ([987577a](https://github.com/cacack/my-family/commit/987577ab419530765e89432c3820407a397d128e)), closes [#2043](https://github.com/cacack/my-family/issues/2043)
+* **web:** link a media item to another person and delete it everywhere ([bc83122](https://github.com/cacack/my-family/commit/bc8312237fc735c32e728e3cd102884a1f29f2ba)), closes [#1868](https://github.com/cacack/my-family/issues/1868)
+
+
+### Bug Fixes
+
+* **command:** keep one item per media group when merging two people ([a60e18d](https://github.com/cacack/my-family/commit/a60e18da83627b56a39d7e73f1b0ae42e785c17e)), closes [#2044](https://github.com/cacack/my-family/issues/2044)
+* **command:** move a merged media item that would lose places or tags ([88d273f](https://github.com/cacack/my-family/commit/88d273f3b12470d266804c16ce6591c1d49c2b97)), closes [#2044](https://github.com/cacack/my-family/issues/2044)
+* **media:** check image dimensions before decoding a thumbnail ([43cd2f7](https://github.com/cacack/my-family/commit/43cd2f7286ddae81303fb592ab07c8f345163939))
+* **media:** clear a description a rollback removes, on the item and its group ([58d709b](https://github.com/cacack/my-family/commit/58d709bcb949e94ea8a2215dc746730010e1fa50)), closes [#1868](https://github.com/cacack/my-family/issues/1868)
+* **media:** close link gaps from review of linked media ([6b00aa9](https://github.com/cacack/my-family/commit/6b00aa9e715d439e014a00217238d931b682257c)), closes [#1868](https://github.com/cacack/my-family/issues/1868)
+* **media:** derive has_content from stored bytes, not file size ([0cedf6e](https://github.com/cacack/my-family/commit/0cedf6e0005a1b9af0f9e5d5866c755119ed8770)), closes [#1732](https://github.com/cacack/my-family/issues/1732)
+* **media:** detect TIFF uploads by their header ([e0f81c2](https://github.com/cacack/my-family/commit/e0f81c2688f9088543511e494c1540dc92e31dd5)), closes [#1867](https://github.com/cacack/my-family/issues/1867)
+* **media:** document and test group-wide title and description edits ([8e3ed17](https://github.com/cacack/my-family/commit/8e3ed170f82a1c0ab9263170f257468745c37bc3)), closes [#1868](https://github.com/cacack/my-family/issues/1868)
+* **media:** gate attaching content on stored bytes, not file size ([0a5c5ea](https://github.com/cacack/my-family/commit/0a5c5ea60c59288d971aab046689895cbeb50e13))
+* **media:** keep a linked file through branch merges and concurrent links ([8bc5485](https://github.com/cacack/my-family/commit/8bc54856fa27a1bfc224dae5e508af831afa2539)), closes [#1868](https://github.com/cacack/my-family/issues/1868)
+* **media:** serve TIFF and WebP under their own types and thumbnail TIFFs ([c915525](https://github.com/cacack/my-family/commit/c9155256a21892a8999263cd85582ac80695a9c8)), closes [#2038](https://github.com/cacack/my-family/issues/2038)
+* **merge:** follow landed person merges when a resume checks linked files ([14e717c](https://github.com/cacack/my-family/commit/14e717cb7c0275f3485452291f467a37bd7f4efc)), closes [#1868](https://github.com/cacack/my-family/issues/1868)
+* **merge:** keep a merged person's copy with its own crop or media type ([e0f6489](https://github.com/cacack/my-family/commit/e0f6489691c144db9abc660fa747a3be6b571ae6)), closes [#2044](https://github.com/cacack/my-family/issues/2044)
+* **repository:** show no file size on a copy whose holder is hidden ([d021d47](https://github.com/cacack/my-family/commit/d021d47694df1e48ae50260f4dfb3727e2c7e5d1)), closes [#2045](https://github.com/cacack/my-family/issues/2045)
+* **web:** count media title length in characters, as the backend does ([f530586](https://github.com/cacack/my-family/commit/f53058600768c443b2c230b8f97ec02b4ae07fc0)), closes [#1905](https://github.com/cacack/my-family/issues/1905)
+* **web:** keep a TIFF profile photo clearable and list drawable images once ([cc2a71b](https://github.com/cacack/my-family/commit/cc2a71bdb275954febb9160366b62c2e9d3d0771)), closes [#2038](https://github.com/cacack/my-family/issues/2038)
+* **web:** keep the lightbox's linked item current and in place ([b42b4a6](https://github.com/cacack/my-family/commit/b42b4a68e79072ef27fb57072b167e73ed851d80)), closes [#1868](https://github.com/cacack/my-family/issues/1868)
+* **web:** leave the upload size to the server until its limit loads ([f685437](https://github.com/cacack/my-family/commit/f6854377df9a5d3f205a35983f11338f922e4d45)), closes [#1866](https://github.com/cacack/my-family/issues/1866)
+* **web:** reach every source match and ignore links that finish late ([5c19511](https://github.com/cacack/my-family/commit/5c19511fa6a830b5ced1b6076680f70d750d0962)), closes [#2043](https://github.com/cacack/my-family/issues/2043)
+* **web:** reload a stale item before deleting it everywhere again ([91be1a1](https://github.com/cacack/my-family/commit/91be1a1ec8f519bbf02de3de510d98b1dc05c3e0)), closes [#1868](https://github.com/cacack/my-family/issues/1868)
+* **web:** show source search failures and empty results in the link picker ([5285cf7](https://github.com/cacack/my-family/commit/5285cf7811dd24d1af465aa00fd33b83ea749b04)), closes [#2043](https://github.com/cacack/my-family/issues/2043)
+* **web:** upload TIFF scans and preview them by thumbnail ([f427bd7](https://github.com/cacack/my-family/commit/f427bd73a194cf8372e548bb2c3b9258c3d03269)), closes [#2038](https://github.com/cacack/my-family/issues/2038)
+* **workflow:** redeliver partial issues and keep closing keywords out of merges ([298c231](https://github.com/cacack/my-family/commit/298c231cb20c36568ccbd5048b7122f290fb8751))
+
 ## [0.23.0](https://github.com/cacack/my-family/compare/v0.22.0...v0.23.0) (2026-12-12)
 
 
