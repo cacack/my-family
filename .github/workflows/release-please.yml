@@ -45,9 +45,12 @@ jobs:
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
           # Only what release-please uses, whatever else the App holds:
           # branches, tags and releases (contents), and the release PR and
-          # its `autorelease:` labels (pull-requests).
+          # its `autorelease:` labels (pull-requests). Workflows write lets
+          # the release tag point at a merge commit whose workflow files
+          # differ from main's, if a workflow change lands before this runs.
           permission-contents: write
           permission-pull-requests: write
+          permission-workflows: write
 
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release

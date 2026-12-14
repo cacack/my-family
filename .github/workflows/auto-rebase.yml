@@ -34,10 +34,11 @@ jobs:
         with:
           app-id: ${{ secrets.RELEASE_PLEASE_APP_ID }}
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
-          # Listing PRs and force-pushing their branches. A PR whose commits
-          # edit .github/workflows/* would also need workflows: write.
+          # Listing PRs and force-pushing their branches, including PRs
+          # whose commits edit .github/workflows/* (workflows).
           permission-contents: write
           permission-pull-requests: write
+          permission-workflows: write
 
       - name: Rebase open PRs
         uses: peter-evans/rebase@d6f70ba4beda4faa44e582a974ec3b7b40713951 # v4
