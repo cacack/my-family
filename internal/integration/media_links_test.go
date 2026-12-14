@@ -168,3 +168,86 @@ func TestLinkMedia_StoresTheFileOnce(t *testing.T) {
 		})
 	}
 }
+
+// TestMergePersons_KeepsOneLinkedItem merges two people who each show one
+// linked upload on every backend (#2044): the survivor keeps one item of the
+// group, which still shows the file the merged person's item stored, the
+// gallery lists it once, a replay of the log agrees, and a GEDCOM export
+// links the OBJE record from the survivor once.
+func TestMergePersons_KeepsOneLinkedItem(t *testing.T) {
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := backend.setup(t)
+			h := command.NewHandlerWithBranches(st.events, st.read, st.branches, st.snapshots)
+			uploaded := linkedUpload(t, ctx, h)
+			up, err := st.read.GetMedia(ctx, domain.MainBranchID, uploaded)
+			if err != nil || up == nil {
+				t.Fatalf("get upload: %v, %v", up, err)
+			}
+			persons, err := repository.ListAll(ctx, 100, st.read.ListPersons)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var jane repository.PersonReadModel
+			for _, p := range persons {
+				if p.GivenName == "Jane" {
+					jane = p
+				}
+			}
+			john, err := st.read.GetPerson(ctx, domain.MainBranchID, up.EntityID)
+			if err != nil || john == nil {
+				t.Fatalf("get John: %v, %v", john, err)
+			}
+			// John's upload stores the file; merging him into Jane drops it.
+			if _, err := h.MergePersons(ctx, command.MergePersonsInput{
+				SurvivorID: jane.ID, MergedID: john.ID, SurvivorVersion: jane.Version, MergedVersion: john.Version,
+			}); err != nil {
+				t.Fatalf("merge: %v", err)
+			}
+
+			png := parityPNG(t)
+			checkGallery := func(t *testing.T, rs repository.ReadModelStore) {
+				t.Helper()
+				items, _, err := rs.ListMediaForEntity(ctx, "person", jane.ID, repository.ListOptions{Limit: 100, BranchID: domain.MainBranchID})
+				if err != nil {
+					t.Fatalf("list Jane's media: %v", err)
+				}
+				if err := repository.ShowGroupContent(ctx, rs, domain.MainBranchID, items); err != nil {
+					t.Fatalf("show group content: %v", err)
+				}
+				if len(items) != 1 || !items[0].HasContent || !items[0].HasThumbnail {
+					t.Fatalf("Jane's gallery = %+v, want one item showing the file and thumbnail", items)
+				}
+				holder, err := repository.MediaContentHolder(ctx, rs, domain.MainBranchID, &items[0])
+				if err != nil || holder == nil {
+					t.Fatalf("content holder = %v, %v", holder, err)
+				}
+				data, err := rs.GetMediaWithData(ctx, domain.MainBranchID, holder.ID)
+				if err != nil || data == nil || !bytes.Equal(data.FileData, png) {
+					t.Errorf("file shown by Jane's item is not the upload")
+				}
+			}
+			checkGallery(t, st.read)
+			fresh := backend.setup(t)
+			replayLog(t, ctx, st.events, fresh.read)
+			checkGallery(t, fresh.read)
+
+			for _, version := range []gedcomgo.Version{gedcomgo.Version551, gedcomgo.Version70} {
+				var buf bytes.Buffer
+				if _, err := gedcom.NewExporter(st.read).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: version}); err != nil {
+					t.Fatalf("export %s: %v", version, err)
+				}
+				var janeRecord string
+				for _, record := range strings.Split(buf.String(), "\n0 ") {
+					if strings.Contains(record, " INDI\n") && strings.Contains(record, "1 NAME Jane /Doe/") {
+						janeRecord = record
+					}
+				}
+				if n := strings.Count(janeRecord, "\n1 OBJE "); n != 1 {
+					t.Errorf("%s export links Jane to %d OBJE, want 1:\n%s", version, n, janeRecord)
+				}
+			}
+		})
+	}
+}

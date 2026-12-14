@@ -246,8 +246,9 @@ record is attached on its own, and an item that already has a file is refused. P
 sources show their media in the same gallery (`GET /api/v1/persons/{id}/media`, and the same under
 `/families` and `/sources`), 20 items at a time with **Show more** for the rest, and each takes an upload: uploading a file to a person, family or source
 from its gallery (`POST` to the same path) creates a new media item it owns. One file can show in several
-galleries without being stored twice: an editor links an item to another person from its lightbox (**Link to
-another person**, or `POST /api/v1/media/{id}/links` with a person, family or source, on the mainline), and the
+galleries without being stored twice: an editor links an item to another person, family or source from its
+lightbox (**Link to a**, which finds a family through one of its members, or `POST /api/v1/media/{id}/links`, on
+the mainline), and the
 lightbox lists every owner it shows in (`GET /api/v1/media/{id}/links`). The linked items share the title,
 description and `private` mark, and a GEDCOM export writes them as one `OBJE` record. Deleting a linked item from
 a gallery unlinks it from that owner only, and the others keep the file; **Delete everywhere**

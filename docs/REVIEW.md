@@ -51,6 +51,9 @@ for the bug classes that cut across them.
   the target as `nil`. Each projection case and each helper that reads a change must treat `nil`
   as cleared, not skip it. (#2039: rolling back to before a media item had a description left it,
   and its group's copies, unchanged.)
+- **A dedupe drops only what another record already holds.** Before deleting one of two records
+  as a duplicate, compare every field kept per record, not only the ones a rule was written for.
+  (#2049: a person merge dropped a linked copy with its own crop or media type.)
 - **Import and export keep every field on every path.** A field a merge or a selection path drops
   is lost on round trip. (#1897, #1922: births with coordinates or detail-only records lost data on
   export; a marriage's address and descriptor were dropped.)
@@ -84,10 +87,14 @@ for the bug classes that cut across them.
 
 - **A stale response must not overwrite newer state.** When a request, timer or transition
   outlives the view or input that started it (the user typed again, closed the dialog, the chart
-  re-rendered), it must be cancelled or ignored. (#1919: an old family lookup overwrote a later
-  dialog session; a stale drag moved the replacement chart.)
+  re-rendered), it must be cancelled or ignored, and so must the follow-up work its completion
+  starts. (#2049: a link finished after the lightbox moved on loaded the old item's owners; #1919:
+  an old family lookup overwrote a later dialog session; a stale drag moved the replacement chart.)
 - **Clean up before replacing.** Stop transitions, timers and listeners on an element before
   removing or replacing it. (#1919, #1930)
+- **A capped list offers a way past the cap.** When a picker shows only the first matches and
+  the search cannot narrow further (shared titles), give a way to see more; never leave a match
+  unreachable. (#2049: a source picker hid every match after the eighth.)
 - **Validation failure keeps the user's input.** (#1930)
 - **Don't refuse input against a default while the real value loads.** A limit or setting fetched
   at startup is unknown until it arrives and stays unknown if the fetch fails. Skip the client

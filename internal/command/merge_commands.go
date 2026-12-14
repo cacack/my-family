@@ -77,11 +77,23 @@ func (h *Handler) MergePersons(ctx context.Context, input MergePersonsInput) (*M
 		return nil, fmt.Errorf("building merge event: %w", err)
 	}
 
+	// The merged person's items of a media group the survivor has an item of
+	// are dropped, not transferred (#2044).
+	mediaWrites, dropped, err := h.mergeMediaGroupWrites(ctx, input.SurvivorID, input.MergedID)
+	if err != nil {
+		return nil, fmt.Errorf("building merge media writes: %w", err)
+	}
+	event.TransferredMediaIDs = slices.DeleteFunc(event.TransferredMediaIDs, func(id uuid.UUID) bool { return dropped[id] })
+
 	// 5. Execute command (append + project)
-	version, err := h.execute(ctx, input.SurvivorID.String(), "Person", []domain.Event{event}, input.SurvivorVersion)
+	versions, err := h.executeStreams(ctx, append([]streamWrite{{
+		streamID: input.SurvivorID, streamType: "Person",
+		events: []domain.Event{event}, expectedVersion: input.SurvivorVersion,
+	}}, mediaWrites...)...)
 	if err != nil {
 		return nil, fmt.Errorf("executing merge persons command: %w", err)
 	}
+	version := versions[0]
 
 	// 6. Build summary
 	summary := MergeSummary{
@@ -461,4 +473,175 @@ func (h *Handler) collectTransferredMedia(ctx context.Context, mergedID uuid.UUI
 		ids[i] = m.ID
 	}
 	return ids, nil
+}
+
+// mergeMediaGroupWrites returns the writes that leave the survivor of a person
+// merge one item per media group (#2044), and the merged person's items they
+// drop. Since #1868 one file can be linked to several people, each with an
+// item of one group; moving the merged person's item of a group the survivor
+// already has would show the survivor the same file twice. Such an item is
+// deleted (MediaDeleted) instead, the survivor's own item kept, in the merge's
+// transaction. A dropped item that stores the file hands it on to the group's
+// remaining items (mediaHandoffWrites), so every copy still shows it.
+// When the dropped item is the merged person's shown profile photo and the
+// survivor has none, the survivor's item of its group takes the mark, as the
+// projection would have given them the moved item's (#1871). An item that
+// would take something with it is moved as before, not dropped
+// (keepMergedItem): on a branch, one whose file main stores; and one with a
+// place (fact or citation link) the survivor's item lacks, tags on it, or
+// its own crop or media type.
+//
+// The survivor's kept item carries no write unless it takes the file or the
+// mark, so a delete of it, or a new link to either person, that lands between
+// these reads and the merge's append is not caught: an accepted narrow race,
+// whose worst case is a duplicate item, or a survivor left without the
+// group's photo.
+func (h *Handler) mergeMediaGroupWrites(ctx context.Context, survivorID, mergedID uuid.UUID) ([]streamWrite, map[uuid.UUID]bool, error) {
+	list := func(owner uuid.UUID) ([]repository.MediaReadModel, error) {
+		return repository.ListAllOn(ctx, h.branchID, mediaPageSize, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+			return h.readStore.ListMediaForEntity(ctx, "person", owner, opts)
+		})
+	}
+	survivorItems, err := list(survivorID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("listing media of survivor %s: %w", survivorID, err)
+	}
+	kept := make(map[uuid.UUID]repository.MediaReadModel) // the survivor's item of each group
+	for _, m := range survivorItems {
+		if m.GroupID == nil {
+			continue
+		}
+		if _, seen := kept[*m.GroupID]; !seen {
+			kept[*m.GroupID] = m
+		}
+	}
+	if len(kept) == 0 {
+		return nil, nil, nil
+	}
+	mergedItems, err := list(mergedID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("listing media of merged person %s: %w", mergedID, err)
+	}
+
+	var writes []streamWrite
+	var removing []repository.MediaReadModel
+	dropped := make(map[uuid.UUID]bool)
+	for _, m := range mergedItems {
+		if m.GroupID == nil {
+			continue
+		}
+		heir, ok := kept[*m.GroupID]
+		if !ok {
+			continue
+		}
+		keep, err := h.keepMergedItem(ctx, m, heir, survivorID, mergedID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if keep {
+			continue
+		}
+		removing = append(removing, m)
+		dropped[m.ID] = true
+		writes = append(writes, streamWrite{
+			streamID: m.ID, streamType: "Media",
+			events:          []domain.Event{domain.NewMediaDeleted(m.ID, "person merge")},
+			expectedVersion: m.Version,
+		})
+	}
+	if len(removing) == 0 {
+		return nil, nil, nil
+	}
+	handoff, err := h.mediaHandoffWrites(ctx, removing)
+	if err != nil {
+		return nil, nil, err
+	}
+	writes = append(writes, handoff...)
+
+	if writes, err = h.mergedPhotoWrites(ctx, survivorID, mergedID, kept, dropped, writes); err != nil {
+		return nil, nil, err
+	}
+	return writes, dropped, nil
+}
+
+// keepMergedItem reports whether a merge must move the merged person's item m
+// rather than drop it for the survivor's item heir of its group: dropping it
+// would lose a place of m that heir lacks (a link under one of the merged
+// person's facts or citations, #1753, #1973), the tags on it (ADR-015), or
+// a crop or media type that differs from heir's, all kept per item, or a
+// file a branch cannot hand on (branchCannotDrop).
+// A link under the merged person's own birth or death counts as under the
+// survivor's, as the merge's projection remaps it (mergedOwnFact).
+func (h *Handler) keepMergedItem(ctx context.Context, m, heir repository.MediaReadModel, survivorID, mergedID uuid.UUID) (bool, error) {
+	// The crop and media type are each item's own: UpdateMedia gives only
+	// the title, description and private mark to the group.
+	if m.MediaType != heir.MediaType || !sameCrop(m, heir) {
+		return true, nil
+	}
+	heirPlaces := heir.Places()
+	for _, place := range m.Places() {
+		if place.FactID != nil && *place.FactID == mergedID {
+			place.FactID = &survivorID
+		}
+		if !slices.ContainsFunc(heirPlaces, place.Equal) {
+			return true, nil
+		}
+	}
+	tags, err := h.readStore.ListMediaTagsForMedia(ctx, h.branchID, m.ID)
+	if err != nil {
+		return false, fmt.Errorf("listing tags of media %s: %w", m.ID, err)
+	}
+	if len(tags) > 0 {
+		return true, nil
+	}
+	return h.branchCannotDrop(ctx, m.ID)
+}
+
+// sameCrop reports whether two media items have the same crop box.
+func sameCrop(a, b repository.MediaReadModel) bool {
+	same := func(x, y *int) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+	return same(a.CropLeft, b.CropLeft) && same(a.CropTop, b.CropTop) &&
+		same(a.CropWidth, b.CropWidth) && same(a.CropHeight, b.CropHeight)
+}
+
+// branchCannotDrop reports whether a merge on a branch must keep the item id
+// rather than drop it: main's item stores its file. A branch cannot hand a
+// file on, and a merge of the branch would refuse to replay the delete of
+// main's item storing it (collectMediaFileBlockers). Main can drop any item.
+func (h *Handler) branchCannotDrop(ctx context.Context, id uuid.UUID) (bool, error) {
+	if h.branchID.IsMain() {
+		return false, nil
+	}
+	onMain, err := h.readStore.GetMedia(ctx, domain.MainBranchID, id)
+	if err != nil {
+		return false, fmt.Errorf("getting media %s on main: %w", id, err)
+	}
+	return onMain != nil && onMain.HasContent, nil
+}
+
+// mergedPhotoWrites adds to writes the profile photo mark the survivor's item
+// of a group (kept) takes when the merge drops the merged person's shown
+// photo of that group and the survivor has none. A write already on the
+// item's stream (a file handoff) carries the mark, one write per stream.
+func (h *Handler) mergedPhotoWrites(ctx context.Context, survivorID, mergedID uuid.UUID, kept map[uuid.UUID]repository.MediaReadModel, dropped map[uuid.UUID]bool, writes []streamWrite) ([]streamWrite, error) {
+	photos, err := h.readStore.ListProfilePhotos(ctx, h.branchID, []uuid.UUID{survivorID, mergedID})
+	if err != nil {
+		return nil, fmt.Errorf("listing profile photos of persons %s and %s: %w", survivorID, mergedID, err)
+	}
+	if slices.ContainsFunc(photos, func(m repository.MediaReadModel) bool { return m.EntityID == survivorID }) {
+		return writes, nil
+	}
+	for _, photo := range photos {
+		if !dropped[photo.ID] {
+			continue
+		}
+		heir := kept[*photo.GroupID] // a dropped item has a group the survivor has an item of
+		mark := domain.NewMediaUpdated(heir.ID, map[string]any{"profile_photo": true})
+		if i := slices.IndexFunc(writes, func(w streamWrite) bool { return w.streamID == heir.ID }); i >= 0 {
+			writes[i].events = append(writes[i].events, mark)
+		} else {
+			writes = append(writes, streamWrite{streamID: heir.ID, streamType: "Media", events: []domain.Event{mark}, expectedVersion: heir.Version})
+		}
+	}
+	return writes, nil
 }

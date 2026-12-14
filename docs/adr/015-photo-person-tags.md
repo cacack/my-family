@@ -36,7 +36,9 @@ person. Nothing in the app records that today.
   ([ADR-008](./008-privacy-model.md) §3). Branches overlay rows by `branch_id`
   ([ADR-005](./005-research-branch-data-model.md)). Deleting an owner removes its media in the
   projection without writing to the media stream; merging people moves the merged person's media
-  to the survivor (`PersonMerged.TransferredMediaIDs`).
+  to the survivor (`PersonMerged.TransferredMediaIDs`), except an item of a media group the
+  survivor already has an item of, which is deleted instead unless it carries places or tags the
+  survivor's item lacks, or a crop or media type of its own (#2044).
 
 The mock for the milestone (`docs/mocks/people-in-photos.html`, #1930) shows boxes in fractions of
 the image, a dashed box with no person, a living person's box with no name, and a GEDCOM export

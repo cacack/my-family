@@ -704,8 +704,8 @@ func exportGedcom(t *testing.T, readStore repository.ReadModelStore) string {
 }
 
 // Merging two people who both link one OBJE record leaves the survivor with
-// two items of its group; export and re-import give the survivor the same
-// number of items for that photo on every round trip (#1507).
+// one item of its group (#2044); export and re-import give the survivor the
+// same number of items for that photo on every round trip (#1507).
 func TestImportGedcom_MergedSharedMediaRoundTripIsStable(t *testing.T) {
 	const ged = `0 HEAD
 1 GEDC
@@ -742,8 +742,8 @@ func TestImportGedcom_MergedSharedMediaRoundTripIsStable(t *testing.T) {
 		t.Fatalf("MergePersons: %v", err)
 	}
 	held, _, _ := readStore.ListMediaForEntity(ctx, "person", survivor.ID, repository.DefaultListOptions())
-	if len(held) != 2 {
-		t.Fatalf("survivor holds %d items after the merge, want 2", len(held))
+	if len(held) != 1 {
+		t.Fatalf("survivor holds %d items after the merge, want 1", len(held))
 	}
 
 	first := exportGedcom(t, readStore)
