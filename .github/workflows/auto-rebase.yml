@@ -25,12 +25,26 @@ jobs:
             *.actions.githubusercontent.com:443
             *.blob.core.windows.net:443
 
+      # Rebases push as the my-family-steward GitHub App, the same App
+      # release-please uses, so no personal token is involved. An App push
+      # also triggers CI on the rebased branch, which GITHUB_TOKEN would not.
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_PLEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          # Listing PRs and force-pushing their branches. A PR whose commits
+          # edit .github/workflows/* would also need workflows: write.
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Rebase open PRs
         uses: peter-evans/rebase@d6f70ba4beda4faa44e582a974ec3b7b40713951 # v4
         with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
           # Same-repo PRs only. A fork PR's branch belongs to its contributor,
-          # and this personal token would force-push to it while they may
+          # and this token would force-push to it while they may
           # still be working on it, so fork PRs are skipped and rebased by
           # their author (or with GitHub's "Update branch" button).
           head: ${{ github.repository_owner }}:*
