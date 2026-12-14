@@ -32,10 +32,27 @@ jobs:
             *.actions.githubusercontent.com:443
             *.blob.core.windows.net:443
 
+      # Release PRs and tags are made by the my-family-steward GitHub App
+      # rather than a personal token, so there is nothing to rotate. An App
+      # token also triggers CI on the release PR, which GITHUB_TOKEN would not.
+      # Its key is kept apart from the Dependabot App's BOT_* secrets, so a
+      # problem with one cannot take down the other.
+      - name: Generate app token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.RELEASE_PLEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
+          # Only what release-please uses, whatever else the App holds:
+          # branches, tags and releases (contents), and the release PR and
+          # its `autorelease:` labels (pull-requests).
+          permission-contents: write
+          permission-pull-requests: write
+
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         id: release
         with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
+          token: ${{ steps.app-token.outputs.token }}
           # Creates tag + release, then GoReleaser uploads assets
 
   build-release:
