@@ -5,9 +5,10 @@
 	 * (by date, undated last). An editor adds, edits and deletes them here; a
 	 * viewer sees the list only. Birth and death rows the list can hold (an
 	 * imported negative assertion, a competing death) belong to the person's
-	 * record, which the API changes only through the person, so they have no
-	 * controls; a row holding the record's own detail is left out and shown
-	 * on the record instead (`onLoaded`).
+	 * record, which the API changes only through the person, so they offer
+	 * Delete alone, to remove an assertion that proves wrong (#1951); a row
+	 * holding the record's own detail is left out and shown on the record
+	 * instead (`onLoaded`).
 	 */
 	import {
 		api,
@@ -93,6 +94,12 @@
 
 	let deleteTarget: LifeEvent | null = $state(null);
 	let deleteOpen = $state(false);
+	/** "Delete this burial?", or "Delete "No birth"?" for a negative assertion (#1951). */
+	const deleteTitle = $derived.by(() => {
+		if (!deleteTarget) return 'Delete this event?';
+		const label = lifeEventLabel(deleteTarget);
+		return deleteTarget.is_negated ? `Delete "${label}"?` : `Delete this ${label.toLowerCase()}?`;
+	});
 
 	const conflict = new SaveConflictFlow<LifeEvent, EventForm>({
 		base: () => editing,
@@ -343,7 +350,7 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title={`Delete this ${deleteTarget ? lifeEventLabel(deleteTarget).toLowerCase() : 'event'}?`}
+	title={deleteTitle}
 	description="It will be removed from this person. This cannot be undone."
 	onconfirm={() => deleteTarget && deleteEvent(deleteTarget)}
 />
@@ -505,9 +512,11 @@
 									<p class="event-description">{event.description}</p>
 								{/if}
 							</div>
-							{#if can('editor') && !isRecordFactRow(event)}
+							{#if can('editor')}
 								<div class="event-actions">
-									<Button variant="ghost" size="sm" onclick={() => startEdit(event)}>Edit</Button>
+									{#if !isRecordFactRow(event)}
+										<Button variant="ghost" size="sm" onclick={() => startEdit(event)}>Edit</Button>
+									{/if}
 									<Button
 										variant="ghost"
 										size="sm"

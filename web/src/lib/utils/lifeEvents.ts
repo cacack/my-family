@@ -13,7 +13,9 @@ const RECORD_FACT_LABELS = [
 
 /**
  * A row held on the person's own record (a birth or death): the API refuses to
- * change or delete it as a life event, so it is shown without those controls.
+ * change it as a life event, so it is shown without an Edit control. It can
+ * still be deleted (#1951); the row holding the record's own detail, which
+ * cannot, is never listed (listedLifeEvents).
  */
 export function isRecordFactRow(event: LifeEvent): boolean {
 	return RECORD_FACT_LABELS.some((fact) => fact.value === event.fact_type);
