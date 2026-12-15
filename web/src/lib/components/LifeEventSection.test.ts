@@ -163,6 +163,35 @@ describe('LifeEventSection', () => {
 
 			expect(onLoaded).not.toHaveBeenCalled();
 		});
+
+		it("keeps a save conflict's fresh list over an older read still in flight (#1954)", async () => {
+			let rejectUpdate!: (reason: unknown) => void;
+			api.updateLifeEvent.mockReturnValueOnce(new Promise((_, reject) => (rejectUpdate = reject)));
+			api.deleteLifeEvent.mockResolvedValue(undefined);
+			render(LifeEventSection, { ownerType: 'person', ownerId: PERSON_ID });
+			const form = await editRow('· Military service');
+			await fireEvent.input(within(form).getByLabelText('Place'), { target: { value: 'Baton Rouge' } });
+			await fireEvent.submit(form);
+
+			// While the save is out, a delete reads the list again, slowly.
+			let resolveOlder!: (value: ReturnType<typeof list>) => void;
+			api.getPersonLifeEvents
+				.mockReturnValueOnce(new Promise((resolve) => (resolveOlder = resolve)))
+				.mockResolvedValueOnce(list({ ...service, version: 5 }, { ...undated, place: 'Skibbereen, Cork' }));
+			await fireEvent.click(within(rowFor('Burial')).getByRole('button', { name: 'Delete' }));
+			await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+			await waitFor(() => expect(api.getPersonLifeEvents).toHaveBeenCalledTimes(2));
+
+			// The save's stale version reads the list afresh, then the older read lands.
+			rejectUpdate({ status: 409, code: 'VERSION_CONFLICT', message: 'version conflict' });
+			await waitFor(() => expect(api.getPersonLifeEvents).toHaveBeenCalledTimes(3));
+			await screen.findByText('Skibbereen, Cork');
+			resolveOlder(list(service, undated));
+			await new Promise((resolve) => setTimeout(resolve, 0));
+
+			expect(screen.getByText('Skibbereen, Cork')).toBeTruthy();
+			expect(screen.queryByText('Loading life events...')).toBeNull();
+		});
 	});
 
 	describe('add', () => {

@@ -3,6 +3,7 @@ package command_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -301,6 +302,30 @@ func TestDeleteLifeEvent(t *testing.T) {
 				_, err := f.handler.CreateProofSummary(f.ctx, command.CreateProofSummaryInput{
 					FactType: burial, SubjectID: f.personID, FactID: &factID, Conclusion: "Buried 1880", Argument: "The register says so"})
 				return err
+			}},
+			// A conflict outlives the analysis that named the event, so only
+			// the conflict check sees it (#1954).
+			{"conflict", func(factID uuid.UUID) error {
+				if _, err := f.handler.CreateEvidenceAnalysis(f.ctx, command.CreateEvidenceAnalysisInput{
+					FactType: burial, SubjectID: f.personID, Conclusion: "Buried 1880"}); err != nil {
+					return err
+				}
+				named, err := f.handler.CreateEvidenceAnalysis(f.ctx, command.CreateEvidenceAnalysisInput{
+					FactType: burial, SubjectID: f.personID, FactID: &factID, Conclusion: "Buried 1881"})
+				if err != nil {
+					return err
+				}
+				if named.ConflictID == nil {
+					return errors.New("no conflict detected")
+				}
+				if err := f.handler.DeleteEvidenceAnalysis(f.ctx, named.ID, named.Version, ""); err != nil {
+					return err
+				}
+				conflict, err := f.read.GetEvidenceConflict(f.ctx, domain.MainBranchID, *named.ConflictID)
+				if err != nil || conflict == nil || conflict.FactID == nil || *conflict.FactID != factID {
+					return fmt.Errorf("conflict = %+v, %v; want one naming the event", conflict, err)
+				}
+				return nil
 			}},
 		}
 		for _, tt := range tests {
