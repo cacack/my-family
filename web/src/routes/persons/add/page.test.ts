@@ -93,6 +93,33 @@ describe('Add Person form', () => {
 		expect(payload).not.toHaveProperty('living_override');
 	});
 
+	it('creates a person with birth and death notes (#1947)', async () => {
+		render(Page);
+
+		await fireEvent.input(screen.getByLabelText('Given Name'), { target: { value: 'Patrick' } });
+		await fireEvent.input(screen.getByLabelText('Birth Notes'), { target: { value: 'Born at sea' } });
+		await fireEvent.input(screen.getByLabelText('Death Notes'), { target: { value: 'Drowned' } });
+		await fireEvent.submit(form());
+
+		await waitFor(() => expect(apiModule.api.createPerson).toHaveBeenCalled());
+		expect(vi.mocked(apiModule.api.createPerson).mock.calls[0][0]).toMatchObject({
+			birth_notes: 'Born at sea',
+			death_notes: 'Drowned'
+		});
+	});
+
+	it('leaves empty birth and death notes out of a create', async () => {
+		render(Page);
+
+		await fireEvent.input(screen.getByLabelText('Given Name'), { target: { value: 'Ada' } });
+		await fireEvent.submit(form());
+
+		await waitFor(() => expect(apiModule.api.createPerson).toHaveBeenCalled());
+		const payload = vi.mocked(apiModule.api.createPerson).mock.calls[0][0];
+		expect(payload).not.toHaveProperty('birth_notes');
+		expect(payload).not.toHaveProperty('death_notes');
+	});
+
 	it('asks for a given name or a surname when both are blank', async () => {
 		render(Page);
 

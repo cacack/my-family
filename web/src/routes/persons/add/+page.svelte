@@ -52,7 +52,9 @@
 		birth_place: '',
 		death_date: '',
 		death_place: '',
-		notes: ''
+		notes: '',
+		birth_notes: '',
+		death_notes: ''
 	});
 	// The privacy marks, set in the create itself so the person is never
 	// briefly public (#1437).
@@ -110,6 +112,12 @@
 			}
 			if (formData.notes) {
 				payload.notes = formData.notes;
+			}
+			if (formData.birth_notes) {
+				payload.birth_notes = formData.birth_notes;
+			}
+			if (formData.death_notes) {
+				payload.death_notes = formData.death_notes;
 			}
 			if (isPrivate) {
 				payload.private = true;
@@ -226,6 +234,13 @@
 		</FormRow>
 
 		<FormRow>
+			<label>
+				Birth Notes
+				<textarea bind:value={formData.birth_notes} rows="2"></textarea>
+			</label>
+		</FormRow>
+
+		<FormRow>
 			<div class="date-field">
 				<label>
 					Death Date
@@ -248,6 +263,13 @@
 					bind:picked={picks.death_place}
 				/>
 			</div>
+		</FormRow>
+
+		<FormRow>
+			<label>
+				Death Notes
+				<textarea bind:value={formData.death_notes} rows="2"></textarea>
+			</label>
 		</FormRow>
 
 		<label>

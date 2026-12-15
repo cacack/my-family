@@ -2810,6 +2810,8 @@ func personCreateInputFromGenerated(body PersonCreate) command.CreatePersonInput
 	if body.Notes != nil {
 		input.Notes = *body.Notes
 	}
+	input.BirthNotes = stringValue(body.BirthNotes)
+	input.DeathNotes = stringValue(body.DeathNotes)
 	if body.ResearchStatus != nil {
 		input.ResearchStatus = string(*body.ResearchStatus)
 	}

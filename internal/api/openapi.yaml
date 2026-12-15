@@ -9643,6 +9643,12 @@ components:
             or precision on any other source, is rejected with 400.
         notes:
           type: string
+        birth_notes:
+          type: string
+          description: Notes on the birth. Written as the GEDCOM BIRT's NOTEs.
+        death_notes:
+          type: string
+          description: Notes on the death. Written as the GEDCOM DEAT's NOTEs.
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
         living_override:
