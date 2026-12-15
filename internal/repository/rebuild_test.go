@@ -1347,7 +1347,11 @@ func TestRebuildReadModel_KeepsBranchSetLifeEventCoordinatesOffMain(t *testing.T
 			if result.Backfilled != 0 {
 				t.Errorf("%s rebuild Backfilled = %d, want 0", run, result.Backfilled)
 			}
-			if e, _ := st.ReadModel.GetEvent(ctx, domain.MainBranchID, burial.ID); e != nil {
+			e, err := st.ReadModel.GetEvent(ctx, domain.MainBranchID, burial.ID)
+			if err != nil {
+				t.Fatalf("after the %s rebuild, read main life event: %v", run, err)
+			}
+			if e != nil {
 				t.Errorf("after the %s rebuild, main life event = %+v, want no row", run, e)
 			}
 			if e, _ := st.ReadModel.GetEvent(ctx, domain.BranchID(placing.ID), burial.ID); e == nil || ptrValue(e.PlaceLat) != "S33.8688" || ptrValue(e.PlaceLong) != "E151.2093" {
