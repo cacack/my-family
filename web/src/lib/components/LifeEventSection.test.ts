@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/svelte';
 import LifeEventSection from './LifeEventSection.svelte';
+import PersonPlaces from './PersonPlaces.svelte';
 import * as apiModule from '#lib/api/client.js';
-import type { LifeEvent } from '#lib/api/client.js';
+import type { LifeEvent, PersonDetail } from '#lib/api/client.js';
 import { signInAs } from '#lib/test/roles.js';
 import { PERSON_LIFE_EVENT_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
 
@@ -324,6 +325,151 @@ describe('LifeEventSection', () => {
 
 			const row = rowFor(await screen.findByText('Death').then((el) => el.textContent!));
 			expect(within(row).queryByRole('button')).toBeNull();
+		});
+	});
+
+	describe('coordinates (#1948)', () => {
+		const located = { ...burial, place_latitude: 'N42.6334', place_longitude: 'W71.3162' };
+
+		async function openAdd(place = 'St. Patrick Cemetery, Lowell') {
+			await fireEvent.click(await screen.findByRole('button', { name: 'Add event' }));
+			await fireEvent.change(screen.getByLabelText(/^Type/), { target: { value: 'person_burial' } });
+			await fireEvent.input(screen.getByLabelText('Place'), { target: { value: place } });
+			return screen.getByRole('form', { name: 'Add a life event' }) as HTMLFormElement;
+		}
+
+		it('offers latitude and longitude under the place on the add form, and sends the pair in GEDCOM form', async () => {
+			api.createPersonLifeEvent.mockResolvedValue(located);
+			render(LifeEventSection, { personId: PERSON_ID });
+			const form = await openAdd();
+
+			const group = within(form).getByRole('group', { name: 'Place coordinates' });
+			await fireEvent.input(within(group).getByLabelText('Latitude'), { target: { value: '42.6334' } });
+			await fireEvent.input(within(group).getByLabelText('Longitude'), { target: { value: '-71.3162' } });
+			await fireEvent.submit(form);
+
+			await waitFor(() =>
+				expect(api.createPersonLifeEvent).toHaveBeenCalledWith(PERSON_ID, {
+					fact_type: 'person_burial',
+					place: 'St. Patrick Cemetery, Lowell',
+					place_latitude: 'N42.6334',
+					place_longitude: 'W71.3162'
+				})
+			);
+		});
+
+		it('rejects a half-filled pair on the empty input, without saving', async () => {
+			render(LifeEventSection, { personId: PERSON_ID });
+			const form = await openAdd();
+			await fireEvent.input(within(form).getByLabelText('Latitude'), { target: { value: '42.6334' } });
+			await fireEvent.submit(form);
+
+			const longitude = within(form).getByLabelText('Longitude');
+			const error = await screen.findByText('Enter a longitude too, or clear the latitude.');
+			expect(error.id).toBe('event-place-longitude-error');
+			expect(longitude.getAttribute('aria-invalid')).toBe('true');
+			expect(longitude.getAttribute('aria-describedby')).toBe('event-place-longitude-error');
+			await waitFor(() => expect(document.activeElement).toBe(longitude));
+			expect(api.createPersonLifeEvent).not.toHaveBeenCalled();
+		});
+
+		it('rejects a pair out of range, or one with no place, on the field', async () => {
+			render(LifeEventSection, { personId: PERSON_ID });
+			const form = await openAdd('');
+			await fireEvent.input(within(form).getByLabelText('Latitude'), { target: { value: '42.6' } });
+			await fireEvent.input(within(form).getByLabelText('Longitude'), { target: { value: '-200' } });
+			await fireEvent.submit(form);
+			expect(await screen.findByText('Longitude must be between -180 and 180.')).toBeTruthy();
+
+			await fireEvent.input(within(form).getByLabelText('Longitude'), { target: { value: '-71.3' } });
+			await fireEvent.submit(form);
+			expect(await screen.findByText('Enter a place name for these coordinates.')).toBeTruthy();
+			expect(api.createPersonLifeEvent).not.toHaveBeenCalled();
+		});
+
+		it("shows the stored pair on the edit form, and sends only a changed pair, or both nulls when it's cleared", async () => {
+			api.getPersonLifeEvents.mockResolvedValue(list(located));
+			api.updateLifeEvent.mockResolvedValue(located);
+			render(LifeEventSection, { personId: PERSON_ID });
+			let form = await editRow('Burial');
+
+			const latitude = within(form).getByLabelText('Latitude') as HTMLInputElement;
+			const longitude = within(form).getByLabelText('Longitude') as HTMLInputElement;
+			expect([latitude.value, longitude.value]).toEqual(['42.6334', '-71.3162']);
+			// Left as stored, the pair is not sent.
+			await fireEvent.input(within(form).getByLabelText('Description'), { target: { value: 'Family plot' } });
+			await fireEvent.submit(form);
+			await waitFor(() =>
+				expect(api.updateLifeEvent).toHaveBeenLastCalledWith('burial', { version: 1, description: 'Family plot' })
+			);
+
+			form = await editRow('Burial');
+			await fireEvent.input(within(form).getByLabelText('Latitude'), { target: { value: '-33.8688' } });
+			await fireEvent.submit(form);
+			await waitFor(() =>
+				expect(api.updateLifeEvent).toHaveBeenLastCalledWith('burial', {
+					version: 1,
+					place_latitude: 'S33.8688',
+					place_longitude: 'W71.3162'
+				})
+			);
+
+			form = await editRow('Burial');
+			await fireEvent.input(within(form).getByLabelText('Latitude'), { target: { value: '' } });
+			await fireEvent.input(within(form).getByLabelText('Longitude'), { target: { value: '' } });
+			await fireEvent.submit(form);
+			await waitFor(() =>
+				expect(api.updateLifeEvent).toHaveBeenLastCalledWith('burial', {
+					version: 1,
+					place_latitude: null,
+					place_longitude: null
+				})
+			);
+		});
+
+		it('rejects a half-cleared pair on the edit form', async () => {
+			api.getPersonLifeEvents.mockResolvedValue(list(located));
+			render(LifeEventSection, { personId: PERSON_ID });
+			const form = await editRow('Burial');
+			await fireEvent.input(within(form).getByLabelText('Longitude'), { target: { value: '' } });
+			await fireEvent.submit(form);
+
+			expect((await screen.findByText('Enter a longitude too, or clear the latitude.')).id).toBe(
+				'event-place-longitude-error'
+			);
+			expect(api.updateLifeEvent).not.toHaveBeenCalled();
+		});
+
+		it("hints at the place's own pair while the event has none", async () => {
+			api.getPersonLifeEvents.mockResolvedValue(
+				list({ ...burial, place_resolved: { id: 'pl', latitude: 'N42.6334', longitude: 'W71.3162' } })
+			);
+			render(LifeEventSection, { personId: PERSON_ID });
+			const form = await editRow('Burial');
+
+			expect(within(form).getByTestId('coordinates-place-hint').textContent).toContain('42.6334, -71.3162');
+		});
+
+		it("draws a saved pair as a marker on the person's Places map", async () => {
+			const onLoaded = vi.fn();
+			api.getPersonLifeEvents.mockResolvedValue(list());
+			api.createPersonLifeEvent.mockResolvedValue(located);
+			render(LifeEventSection, { personId: PERSON_ID, onLoaded });
+			const form = await openAdd();
+			await fireEvent.input(within(form).getByLabelText('Latitude'), { target: { value: '42.6334' } });
+			await fireEvent.input(within(form).getByLabelText('Longitude'), { target: { value: '-71.3162' } });
+			// The list read after the save returns the event with the pair the API stored.
+			api.getPersonLifeEvents.mockResolvedValue(list(located));
+			await fireEvent.submit(form);
+			await waitFor(() => expect(onLoaded).toHaveBeenLastCalledWith([located]));
+
+			// The person page hands the section's rows to the map.
+			const person = { id: PERSON_ID, given_name: 'Patrick', surname: 'Clancy', version: 1 } as PersonDetail;
+			render(PersonPlaces, { person, lifeEvents: onLoaded.mock.lastCall![0] });
+			await waitFor(() => expect(document.querySelectorAll('.marker')).toHaveLength(1));
+			expect(document.querySelector('.marker')?.getAttribute('aria-label')).toBe(
+				'1. Burial, 18 MAR 1901, St. Patrick Cemetery, Lowell'
+			);
 		});
 	});
 
