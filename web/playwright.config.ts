@@ -99,8 +99,10 @@ export default defineConfig({
 		// need sign-in (sign-in.spec.ts and others) start an accounts-mode server
 		// of their own on E2E_ACCOUNTS_PORT (default E2E_PORT + 1; accounts-server.ts).
 		env: { PORT: String(E2E_PORT), SQLITE_PATH, DATABASE_URL: '', DEMO_MODE: '', AUTH_MODE: 'open' },
-		// In CI a stray listener on this port is a bug, not a convenience.
-		reuseExistingServer: !process.env.CI,
+		// Never reuse a server already on this port: it would keep its own
+		// database, so global setup and the specs would write into it. A
+		// listener here fails the run; set E2E_PORT to pick another port.
+		reuseExistingServer: false,
 		// Echo logs one line per asset request; piping them buries the test
 		// report. Failures still surface, on stderr.
 		stdout: 'ignore',
