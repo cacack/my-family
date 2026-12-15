@@ -698,8 +698,10 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 	case domain.MediaUpdated:
 		for field, value := range e.Changes {
 			// The group a link starts is not rolled back (#1868): the copies
-			// in it stay linked to the item.
-			if field == "group_id" {
+			// in it stay linked to the item. Nor are the places a life event
+			// delete moved onto the owner's record (#1945): the event they
+			// named is gone.
+			if field == "group_id" || field == "places" {
 				continue
 			}
 			if value == nil {
