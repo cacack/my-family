@@ -621,6 +621,57 @@ describe('MediaGallery', () => {
 			expect(screen.getAllByRole('listitem')).toHaveLength(26);
 		});
 
+		async function upload() {
+			const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+			const file = new File(['x'], 'certificate.jpg', { type: 'image/jpeg' });
+			Object.defineProperty(input, 'files', { value: [file], configurable: true });
+			await fireEvent.change(input);
+			await fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+		}
+
+		it('keeps an upload that finishes while an older reload is in flight (#2067)', async () => {
+			const shown = media({ id: 'm-a', title: 'Older' });
+			const uploaded = media({ id: 'm-new', title: 'certificate' });
+			list([shown]);
+			const { component } = render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+			await screen.findByRole('button', { name: 'View Older' });
+
+			// A reload read before the upload landed; its reply comes last.
+			let staleReply!: (page: { items: Media[]; total: number }) => void;
+			vi.mocked(apiModule.api.listPersonMedia).mockReturnValueOnce(new Promise((r) => (staleReply = r)));
+			component.reload();
+			vi.mocked(apiModule.api.listPersonMedia).mockResolvedValue({ items: [uploaded, shown], total: 2 });
+			vi.mocked(apiModule.api.uploadPersonMedia).mockResolvedValue(uploaded);
+			await upload();
+			await screen.findByRole('button', { name: 'View certificate' });
+			staleReply({ items: [shown], total: 1 });
+
+			await waitFor(() => expect(screen.getAllByRole('listitem')).toHaveLength(2));
+			expect(screen.getAllByRole('button', { name: 'View certificate' })).toHaveLength(1);
+			expect(screen.getByRole('button', { name: 'View Older' })).toBeDefined();
+		});
+
+		it('does not add an upload twice when a reload already brought it (#2067)', async () => {
+			const uploaded = media({ id: 'm-new', title: 'certificate' });
+			pages('listPersonMedia', items.slice(0, 20));
+			const onMediaAdded = vi.fn();
+			const { component } = render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1', onMediaAdded } });
+			await screen.findByRole('button', { name: 'View Item 20' });
+
+			let uploadReply!: (m: Media) => void;
+			vi.mocked(apiModule.api.uploadPersonMedia).mockReturnValue(new Promise((r) => (uploadReply = r)));
+			await upload();
+			pages('listPersonMedia', [uploaded, ...items.slice(0, 20)]);
+			component.reload();
+			expect(await screen.findByText('Showing 20 of 21')).toBeDefined();
+			uploadReply(uploaded);
+
+			await waitFor(() => expect(onMediaAdded).toHaveBeenCalledWith(uploaded));
+			expect(screen.getByText('Showing 20 of 21')).toBeDefined();
+			expect(screen.getAllByRole('button', { name: 'View certificate' })).toHaveLength(1);
+			expect(screen.queryByRole('alert')).toBeNull();
+		});
+
 		it('refuses an upload title the backend would refuse (#1905)', async () => {
 			pages('listPersonMedia', items);
 			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
