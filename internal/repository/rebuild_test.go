@@ -1315,3 +1315,89 @@ func TestRebuildReadModel_PlaceAliasCycle(t *testing.T) {
 		}
 	})
 }
+
+// TestRebuildReadModel_KeepsBranchSetLifeEventCoordinatesOffMain covers a life
+// event main has deleted whose coordinates a branch set by an update (#1950):
+// the log carries them, so no backfill copies them to main's stream, main's
+// read model or another branch's copy.
+func TestRebuildReadModel_KeepsBranchSetLifeEventCoordinatesOffMain(t *testing.T) {
+	forEachRebuildBackend(t, func(t *testing.T, st *storage.Stores) {
+		ctx := context.Background()
+		h := command.NewHandlerWithBranches(st.Events, st.ReadModel, st.Branches, st.Snapshots)
+		person, err := h.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Ada", Surname: "Example"})
+		mustRebuildSetup(t, err)
+		burial, err := h.CreateLifeEvent(ctx, command.CreateLifeEventInput{PersonID: &person.ID, FactType: domain.FactPersonBurial, Place: "Sydney"})
+		mustRebuildSetup(t, err)
+		placing, err := h.CreateBranch(ctx, "placing", "")
+		mustRebuildSetup(t, err)
+		other, err := h.CreateBranch(ctx, "other", "")
+		mustRebuildSetup(t, err)
+		_, err = h.WithBranch(placing).UpdateLifeEvent(ctx, command.UpdateLifeEventInput{ID: burial.ID, Version: burial.Version,
+			PlaceLatitude: command.Set("S33.8688"), PlaceLongitude: command.Set("E151.2093")})
+		mustRebuildSetup(t, err)
+		_, err = h.WithBranch(other).UpdateLifeEvent(ctx, command.UpdateLifeEventInput{ID: burial.ID, Version: burial.Version, Notes: command.Set("other copy")})
+		mustRebuildSetup(t, err)
+		mustRebuildSetup(t, h.DeleteLifeEvent(ctx, burial.ID, burial.Version, "duplicate"))
+
+		for _, run := range []string{"first", "second"} {
+			result, err := repository.RebuildReadModel(ctx, st.Events, st.ReadModel, st.Branches, st.Snapshots)
+			if err != nil {
+				t.Fatalf("%s rebuild: %v", run, err)
+			}
+			if result.Backfilled != 0 {
+				t.Errorf("%s rebuild Backfilled = %d, want 0", run, result.Backfilled)
+			}
+			if e, _ := st.ReadModel.GetEvent(ctx, domain.MainBranchID, burial.ID); e != nil {
+				t.Errorf("after the %s rebuild, main life event = %+v, want no row", run, e)
+			}
+			if e, _ := st.ReadModel.GetEvent(ctx, domain.BranchID(placing.ID), burial.ID); e == nil || ptrValue(e.PlaceLat) != "S33.8688" || ptrValue(e.PlaceLong) != "E151.2093" {
+				t.Errorf("after the %s rebuild, placing branch copy = %+v, want its own coordinates", run, e)
+			}
+			if e, _ := st.ReadModel.GetEvent(ctx, domain.BranchID(other.ID), burial.ID); e == nil || e.PlaceLat != nil || e.PlaceLong != nil {
+				t.Errorf("after the %s rebuild, other branch copy = %+v, want no coordinates", run, e)
+			}
+		}
+		if got := loggedEventTypes(t, st.Events)["ImportedValuesBackfilled"]; got != 0 {
+			t.Errorf("logged %d backfills, want none", got)
+		}
+	})
+}
+
+// TestRebuildReadModel_KeepsBranchClearedLifeEventCoordinates covers a branch
+// that cleared a life event's imported coordinates by an update (#1950): the
+// rebuild backfills the pair on main but leaves the branch's copy without it.
+func TestRebuildReadModel_KeepsBranchClearedLifeEventCoordinates(t *testing.T) {
+	forEachRebuildBackend(t, func(t *testing.T, st *storage.Stores) {
+		ctx := context.Background()
+		h := command.NewHandlerWithBranches(st.Events, st.ReadModel, st.Branches, st.Snapshots)
+		person, err := h.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Ada", Surname: "Example"})
+		mustRebuildSetup(t, err)
+		burial, err := h.CreateLifeEvent(ctx, command.CreateLifeEventInput{PersonID: &person.ID, FactType: domain.FactPersonBurial, Place: "Sydney"})
+		mustRebuildSetup(t, err)
+		// Write the pair straight to the read model, as import did before #1225.
+		lat, long := "S33.8688", "E151.2093"
+		e, err := st.ReadModel.GetEvent(ctx, domain.MainBranchID, burial.ID)
+		if err != nil || e == nil {
+			t.Fatalf("get life event: %v", err)
+		}
+		e.PlaceLat, e.PlaceLong = &lat, &long
+		mustRebuildSetup(t, st.ReadModel.SaveEvent(ctx, domain.MainBranchID, e))
+		branch, err := h.CreateBranch(ctx, "clearing", "")
+		mustRebuildSetup(t, err)
+		_, err = h.WithBranch(branch).UpdateLifeEvent(ctx, command.UpdateLifeEventInput{ID: burial.ID, Version: burial.Version,
+			PlaceLatitude: command.Clear[string](), PlaceLongitude: command.Clear[string]()})
+		mustRebuildSetup(t, err)
+
+		for _, run := range []string{"first", "second"} {
+			if _, err := repository.RebuildReadModel(ctx, st.Events, st.ReadModel, st.Branches, st.Snapshots); err != nil {
+				t.Fatalf("%s rebuild: %v", run, err)
+			}
+			if b, _ := st.ReadModel.GetEvent(ctx, domain.BranchID(branch.ID), burial.ID); b == nil || b.PlaceLat != nil || b.PlaceLong != nil {
+				t.Errorf("after the %s rebuild, branch copy = %+v, want no coordinates", run, b)
+			}
+			if m, _ := st.ReadModel.GetEvent(ctx, domain.MainBranchID, burial.ID); m == nil || ptrValue(m.PlaceLat) != lat || ptrValue(m.PlaceLong) != long {
+				t.Errorf("after the %s rebuild, main life event = %+v, want its imported pair", run, m)
+			}
+		}
+	})
+}
