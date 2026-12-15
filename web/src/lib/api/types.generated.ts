@@ -4891,7 +4891,7 @@ export interface components {
             month2?: number;
             day2?: number;
             /**
-             * @description Gregorian equivalent of year/month/day, for ordering and ages: set only for a date in another calendar (DJULIAN, DHEBREW, "DFRENCH R") that converts. A missing month or day stays missing, so Hebrew 5610 reads as 1849.
+             * @description Gregorian equivalent of year/month/day (the start of a range; year2, month2 and day2 have none), for ordering and ages: set only for a date in another calendar (DJULIAN, DHEBREW, "DFRENCH R") whose start converts. A missing month or day stays missing, so Hebrew 5610 reads as 1849, though that year runs from September 1849 to September 1850. gregorian_month and gregorian_day are set only with gregorian_year.
              * @example 1849
              */
             gregorian_year?: number;

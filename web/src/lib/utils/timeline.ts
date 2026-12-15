@@ -26,8 +26,8 @@ export interface Timeline {
 	/** Entries with a year, in date order. */
 	dated: TimelineEntry[];
 	/**
-	 * Entries with no year to place them by, or dated in another calendar the
-	 * server could not convert to Gregorian, in the order given.
+	 * Entries with no year to place them by, or a Hebrew or French Republican
+	 * date the server could not convert to Gregorian, in the order given.
 	 */
 	undated: TimelineEntry[];
 }
@@ -52,16 +52,21 @@ interface GregorianDate {
 	day?: number;
 }
 
+/** Calendars whose own year, month and day stand in when the server sent no conversion; absent means Gregorian. */
+const NATIVE_FALLBACK_CALENDARS = new Set(['DGREGORIAN', 'DJULIAN']);
+
 /**
- * A date's Gregorian year, month and day to order and age by: its own for a
- * Gregorian date, the server's conversion for one in another calendar (Julian,
- * Hebrew, French Republican). Undefined when there is no year or no conversion.
+ * A date's Gregorian year, month and day to order and age by: the server's
+ * conversion for one in another calendar (Julian, Hebrew, French Republican),
+ * otherwise its own for a Gregorian date or a Julian one, whose years line up
+ * closely enough. Undefined when there is no year, or a Hebrew or French
+ * Republican date has no conversion.
  */
 function gregorian(date: GenDate | undefined): GregorianDate | undefined {
 	if (date?.gregorian_year != null) {
 		return { year: date.gregorian_year, month: date.gregorian_month, day: date.gregorian_day };
 	}
-	if (date?.year == null || (date.calendar && date.calendar !== 'DGREGORIAN')) return undefined;
+	if (date?.year == null || (date.calendar && !NATIVE_FALLBACK_CALENDARS.has(date.calendar))) return undefined;
 	return { year: date.year, month: date.month, day: date.day };
 }
 

@@ -103,9 +103,10 @@ describe('timeline', () => {
 				entry('julian', { year: 1700, month: 2, day: 20, calendar: 'DJULIAN', gregorian_year: 1700, gregorian_month: 3, gregorian_day: 3 }),
 				entry('1700-feb-25', { year: 1700, month: 2, day: 25 }),
 				entry('1848', { year: 1848 }),
-				entry('unconverted', { year: 5610, calendar: 'DHEBREW' })
+				entry('unconverted', { year: 5610, calendar: 'DHEBREW' }),
+				entry('julian-unconverted', { year: 1750, calendar: 'DJULIAN' })
 			]);
-			expect(dated.map((e) => e.key)).toEqual(['1700-feb-25', 'julian', 'french', '1848', 'hebrew', '1851']);
+			expect(dated.map((e) => e.key)).toEqual(['1700-feb-25', 'julian', 'julian-unconverted', 'french', '1848', 'hebrew', '1851']);
 			expect(undated.map((e) => e.key)).toEqual(['unconverted']);
 		});
 
@@ -141,6 +142,7 @@ describe('timeline', () => {
 			['Gregorian years on a Hebrew date (#1946)', { year: 1820 }, { year: 5610, calendar: 'DHEBREW', gregorian_year: 1849 }, 29],
 			['none on a Hebrew date with no Gregorian equivalent', { year: 1850 }, { year: 5610, calendar: 'DHEBREW' }, undefined],
 			['from a French Republican birth', { year: 8, calendar: 'DFRENCH R', gregorian_year: 1799 }, { year: 1874 }, 75],
+			['native years on a Julian date with no Gregorian equivalent', { year: 1700, calendar: 'DJULIAN' }, { year: 1724 }, 24],
 			['the Gregorian birthday on a Julian date', { year: 1700, month: 2, day: 20, calendar: 'DJULIAN', gregorian_year: 1700, gregorian_month: 3, gregorian_day: 3 }, { year: 1724, month: 3, day: 1 }, 23]
 		] as const)('%s', (_, birth, date, age) => {
 			expect(ageAt(birth as GenDate | undefined, date as GenDate)).toBe(age);
