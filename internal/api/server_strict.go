@@ -3636,6 +3636,16 @@ func (ss *StrictServer) UpdateLifeEvent(ctx context.Context, request UpdateLifeE
 	return UpdateLifeEvent200JSONResponse(event), nil
 }
 
+// lifeEventCitedMessage is the refusal for deleting a cited life event. A
+// citation's stored source title can be empty (one projected before its
+// source), so the message then names no title.
+func lifeEventCitedMessage(sourceTitle string) string {
+	if sourceTitle == "" {
+		return "Life event is cited from a source and cannot be deleted. Remove or move that citation first."
+	}
+	return fmt.Sprintf("Life event is cited from the source %q and cannot be deleted. Remove or move that citation first.", sourceTitle)
+}
+
 // DeleteLifeEvent implements StrictServerInterface.
 func (ss *StrictServer) DeleteLifeEvent(ctx context.Context, request DeleteLifeEventRequestObject) (DeleteLifeEventResponseObject, error) {
 	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
@@ -3643,7 +3653,16 @@ func (ss *StrictServer) DeleteLifeEvent(ctx context.Context, request DeleteLifeE
 		return nil, err
 	}
 	err = ss.branchWriter(branch).DeleteLifeEvent(ctx, request.Id, request.Params.Version, "")
+	var cited *command.LifeEventCitedError
 	switch {
+	case errors.As(err, &cited):
+		// Points to the citation that blocks the delete (#1949). It must stay
+		// before the ErrLifeEventHasCitations case, which it unwraps to.
+		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{
+			Code:    CodeConflict,
+			Message: lifeEventCitedMessage(cited.SourceTitle),
+			Details: optionalDetails(map[string]any{"citation_id": cited.CitationID.String(), "source_id": cited.SourceID.String()}),
+		}}, nil
 	case errors.Is(err, command.ErrLifeEventNotFound):
 		return DeleteLifeEvent404JSONResponse{NotFoundJSONResponse{Code: CodeNotFound, Message: "Life event not found"}}, nil
 	case errors.Is(err, command.ErrLifeEventHasCitations):

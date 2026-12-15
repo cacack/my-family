@@ -244,12 +244,14 @@ func TestDeleteLifeEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cite := func(t *testing.T, factID *uuid.UUID) {
+	cite := func(t *testing.T, factID *uuid.UUID) uuid.UUID {
 		t.Helper()
-		if _, err := f.handler.CreateCitation(f.ctx, command.CreateCitationInput{SourceID: source.ID,
-			FactType: string(domain.FactPersonBurial), FactOwnerID: f.personID, FactID: factID}); err != nil {
+		citation, err := f.handler.CreateCitation(f.ctx, command.CreateCitationInput{SourceID: source.ID,
+			FactType: string(domain.FactPersonBurial), FactOwnerID: f.personID, FactID: factID})
+		if err != nil {
 			t.Fatal(err)
 		}
+		return citation.ID
 	}
 
 	t.Run("emits LifeEventDeleted despite a whole-fact citation", func(t *testing.T) {
@@ -268,9 +270,19 @@ func TestDeleteLifeEvent(t *testing.T) {
 
 	t.Run("refused when a citation names the event", func(t *testing.T) {
 		le := f.create(t, command.CreateLifeEventInput{FactType: domain.FactPersonBurial})
-		cite(t, &le.ID)
-		if err := f.handler.DeleteLifeEvent(f.ctx, le.ID, le.Version, ""); !errors.Is(err, command.ErrLifeEventHasCitations) {
+		citationID := cite(t, &le.ID)
+		err := f.handler.DeleteLifeEvent(f.ctx, le.ID, le.Version, "")
+		if !errors.Is(err, command.ErrLifeEventHasCitations) {
 			t.Errorf("DeleteLifeEvent = %v, want ErrLifeEventHasCitations", err)
+		}
+		// The refusal names the blocking citation and its source (#1949).
+		var cited *command.LifeEventCitedError
+		if !errors.As(err, &cited) {
+			t.Fatalf("DeleteLifeEvent = %v, want a LifeEventCitedError", err)
+		}
+		want := command.LifeEventCitedError{CitationID: citationID, SourceID: source.ID, SourceTitle: "Register"}
+		if *cited != want {
+			t.Errorf("LifeEventCitedError = %+v, want %+v", *cited, want)
 		}
 	})
 

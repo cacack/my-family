@@ -1,21 +1,26 @@
 <script lang="ts">
 	/**
-	 * A person's life events (#1621): burials, residences, emigrations and the
-	 * other events beside birth and death, in the order the API lists them
-	 * (by date, undated last). An editor adds, edits and deletes them here; a
-	 * viewer sees the list only. Birth and death rows the list can hold (an
-	 * imported negative assertion, a competing death) belong to the person's
-	 * record, which the API changes only through the person, so they offer
-	 * Delete alone, to remove an assertion that proves wrong (#1951); a row
-	 * holding the record's own detail is left out and shown on the record
-	 * instead (`onLoaded`).
+	 * A person's (#1621) or a family's (#1949) life events: burials,
+	 * residences, emigrations, or engagements, banns, divorces and the other
+	 * events beside the record's birth, death or marriage, in the order the
+	 * API lists them (by date, undated last). An editor adds, edits and
+	 * deletes them here; a viewer sees the list only. Birth, death and
+	 * marriage rows the list can hold (an imported negative assertion, a
+	 * competing death) belong to the owner's record, which the API changes
+	 * only through that record, so they offer Delete alone, to remove an
+	 * assertion that proves wrong (#1951); a row holding the record's own
+	 * detail is left out; the person page shows it on its timeline through
+	 * `onLoaded`, while the family page does not show it yet.
 	 */
 	import {
 		api,
 		formatGenDate,
 		isVersionConflict,
+		type ApiError,
 		type FactType,
 		type LifeEvent,
+		type LifeEventCreate,
+		type LifeEventList,
 		type LifeEventUpdate
 	} from '#lib/api/client.js';
 	import { can } from '#lib/stores/access.svelte.js';
@@ -24,11 +29,11 @@
 	import InfoSection from './InfoSection.svelte';
 	import FormRow from './FormRow.svelte';
 	import ActionError from './ActionError.svelte';
-	import ConfirmDialog from './ConfirmDialog.svelte';
+	import ConfirmDialog, { type ErrorLink } from './ConfirmDialog.svelte';
 	import EmptyState from './EmptyState.svelte';
 	import LoadingState from './LoadingState.svelte';
 	import SaveConflict from './SaveConflict.svelte';
-	import { PERSON_LIFE_EVENT_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
+	import { FAMILY_LIFE_EVENT_TYPE_OPTIONS, PERSON_LIFE_EVENT_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
 	import { SaveConflictFlow, type ConflictRow } from '#lib/utils/saveConflict.svelte.js';
 	import {
 		asDatePhrase,
@@ -48,13 +53,44 @@
 		type GedcomCoordinates
 	} from '#lib/utils/coordinates.js';
 
+	type OwnerType = 'person' | 'family';
+
 	interface Props {
-		personId: string;
+		ownerType: OwnerType;
+		ownerId: string;
 		/** Called with every row the API returned, after each load. */
 		onLoaded?: (events: LifeEvent[]) => void;
 	}
 
-	let { personId, onLoaded }: Props = $props();
+	let { ownerType, ownerId, onLoaded }: Props = $props();
+
+	/** What differs between a person's and a family's list: its endpoints, types and wording. */
+	const OWNERS: Record<
+		OwnerType,
+		{
+			list: (id: string) => Promise<LifeEventList>;
+			create: (id: string, data: LifeEventCreate) => Promise<LifeEvent>;
+			typeOptions: typeof PERSON_LIFE_EVENT_TYPE_OPTIONS;
+			typeHint: string;
+			emptyHint: string;
+		}
+	> = {
+		person: {
+			list: (id) => api.getPersonLifeEvents(id),
+			create: (id, data) => api.createPersonLifeEvent(id, data),
+			typeOptions: PERSON_LIFE_EVENT_TYPE_OPTIONS,
+			typeHint: 'Birth and death are edited on the person.',
+			emptyHint: 'Add a burial, a residence, an emigration or another event.'
+		},
+		family: {
+			list: (id) => api.getFamilyLifeEvents(id),
+			create: (id, data) => api.createFamilyLifeEvent(id, data),
+			typeOptions: FAMILY_LIFE_EVENT_TYPE_OPTIONS,
+			typeHint: 'The marriage is edited on the family.',
+			emptyHint: 'Add an engagement, a divorce, a residence or another event.'
+		}
+	};
+	const owner = $derived(OWNERS[ownerType]);
 
 	/**
 	 * The fields an add or edit form sets; the type is fixed once added. The
@@ -161,9 +197,9 @@
 	}
 
 	/**
-	 * Counts list reads, so a slower, older read (such as the last person's,
+	 * Counts list reads, so a slower, older read (such as the last owner's,
 	 * still in flight after a navigation) never overwrites a newer one or
-	 * hands the page another person's rows. Bumped when the person changes
+	 * hands the page another owner's rows. Bumped when the owner changes
 	 * or the section goes away.
 	 */
 	let loadRequest = 0;
@@ -178,7 +214,7 @@
 		loading = true;
 		loadFailed = false;
 		try {
-			const items = (await api.getPersonLifeEvents(personId)).items;
+			const items = (await owner.list(ownerId)).items;
 			if (request === loadRequest) showEvents(items);
 		} catch (e) {
 			if (request !== loadRequest) return;
@@ -237,7 +273,7 @@
 		const coordinates = coordinatesUpdate();
 		saving = true;
 		try {
-			await api.createPersonLifeEvent(personId, {
+			await owner.create(ownerId, {
 				fact_type: factType,
 				type_detail: form.type_detail.trim() || undefined,
 				date: form.date.trim() || undefined,
@@ -304,7 +340,7 @@
 	/** The event as saved now, from a fresh list, which the page shows too. */
 	async function latestVersion(id: string): Promise<LifeEvent> {
 		const request = loadRequest;
-		const items = (await api.getPersonLifeEvents(personId)).items;
+		const items = (await owner.list(ownerId)).items;
 		if (request !== loadRequest) throw new Error('The list was read again since');
 		showEvents(items);
 		const latest = items.find((event) => event.id === id);
@@ -320,23 +356,32 @@
 	}
 
 	/**
-	 * Run from the delete dialog, which shows any refusal (such as an event a
-	 * citation names). A stale version closes it and says so here instead,
-	 * with the list re-read, so the event is deleted only as now saved.
+	 * Run from the delete dialog, which shows any refusal; one for a citation
+	 * that names the event links to that citation's source, where it is
+	 * removed or moved (#1949). A stale version closes it and says so here
+	 * instead, with the list re-read, so the event is deleted only as now saved.
 	 */
 	async function deleteEvent(event: LifeEvent) {
 		actionError = null;
 		try {
 			await api.deleteLifeEvent(event.id, event.version);
 		} catch (e) {
-			if (!isVersionConflict(e)) throw e;
+			if (!isVersionConflict(e)) throw withCitationLink(e);
 			actionError = 'This event was changed elsewhere, so it was not deleted. Check it and delete it again.';
 		}
 		await load();
 	}
 
+	/** A refusal for a citation that names the event, with a link to the citation's source. */
+	function withCitationLink(e: unknown): unknown {
+		const sourceId = (e as ApiError)?.details?.source_id;
+		if (typeof sourceId !== 'string') return e;
+		const link: ErrorLink = { href: `/sources/${sourceId}`, label: 'Open the citing source' };
+		return { ...(e as ApiError), link };
+	}
+
 	$effect(() => {
-		if (personId) {
+		if (ownerId) {
 			closeForm();
 			deleteOpen = false;
 			actionError = null;
@@ -351,7 +396,7 @@
 <ConfirmDialog
 	bind:open={deleteOpen}
 	title={deleteTitle}
-	description="It will be removed from this person. This cannot be undone."
+	description={`It will be removed from this ${ownerType}. This cannot be undone.`}
 	onconfirm={() => deleteTarget && deleteEvent(deleteTarget)}
 />
 
@@ -377,11 +422,11 @@
 					<span>Type <span class="required">*</span></span>
 					<select bind:value={factType} required>
 						<option value="" disabled>Choose a type</option>
-						{#each PERSON_LIFE_EVENT_TYPE_OPTIONS as option (option.value)}
+						{#each owner.typeOptions as option (option.value)}
 							<option value={option.value}>{option.label}</option>
 						{/each}
 					</select>
-					<span class="field-hint">Birth and death are edited on the person.</span>
+					<span class="field-hint">{owner.typeHint}</span>
 				</label>
 			{/if}
 			<label>
@@ -485,7 +530,7 @@
 			{#if !adding}
 				<EmptyState
 					message="No life events yet."
-					description={can('editor') ? 'Add a burial, a residence, an emigration or another event.' : undefined}
+					description={can('editor') ? owner.emptyHint : undefined}
 				/>
 			{/if}
 		{:else}

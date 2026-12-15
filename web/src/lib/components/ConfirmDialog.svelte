@@ -1,10 +1,16 @@
+<script lang="ts" module>
+	/** A link a failed step's error can carry, to the record that blocks it. */
+	export type ErrorLink = { href: string; label: string };
+</script>
+
 <script lang="ts">
 	/**
 	 * The one confirmation for a delete, or any other step that loses data
 	 * (see docs/CONVENTIONS.md, "Confirmation and feedback").
 	 *
 	 * `onconfirm` is awaited with the dialog open. Resolving closes it;
-	 * throwing keeps it open and shows the error's message in it. A cancel
+	 * throwing keeps it open and shows the error's message in it, with the
+	 * error's `link`, if it has one, to the record that blocks the step. A cancel
 	 * returns focus to the trigger; a confirm, which may remove the trigger,
 	 * hands it to `focusAfterConfirm` once the dialog has closed. A known
 	 * `refusal` replaces the question: the dialog says why the step cannot be
@@ -52,6 +58,8 @@
 
 	let busy = $state(false);
 	let error: string | null = $state(null);
+	/** Where to fix what refused the step, such as the citation that blocks a delete. */
+	let errorLink: ErrorLink | null = $state(null);
 	let confirmed = false;
 	let typed = $state('');
 	const phraseTyped = $derived(!confirmPhrase || typed.trim().toLowerCase() === confirmPhrase.toLowerCase());
@@ -59,6 +67,7 @@
 	$effect(() => {
 		if (open) {
 			error = null;
+			errorLink = null;
 			typed = '';
 		}
 	});
@@ -69,12 +78,14 @@
 		if (!phraseTyped) return;
 		busy = true;
 		error = null;
+		errorLink = null;
 		try {
 			await onconfirm();
 			confirmed = true;
 			open = false;
 		} catch (err) {
 			error = (err as { message?: string }).message || 'Something went wrong';
+			errorLink = (err as { link?: ErrorLink }).link ?? null;
 		} finally {
 			busy = false;
 		}
@@ -109,7 +120,7 @@
 		{/if}
 
 		{#if error}
-			<div class="dialog-error" role="alert">{error}</div>
+			<div class="dialog-error" role="alert">{error}{#if errorLink}<a href={errorLink.href}>{errorLink.label}</a>{/if}</div>
 		{/if}
 
 		<AlertDialog.Footer>
@@ -129,6 +140,14 @@
 	.dialog-phrase {
 		display: grid;
 		gap: 0.375rem;
+	}
+
+	.dialog-error a {
+		display: block;
+		margin-top: 0.375rem;
+		color: inherit;
+		font-weight: 600;
+		text-decoration: underline;
 	}
 
 	.dialog-error {
