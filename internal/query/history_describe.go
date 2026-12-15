@@ -448,10 +448,21 @@ func fieldChanges(evt *repository.StoredEvent, prior *streamState, withOld bool)
 	}
 	changes := make(map[string]FieldChange, len(changesMap))
 	for key, value := range changesMap {
+		if key == domain.MediaUnplaceFactChange {
+			changes[unplacedField] = unplacedChange
+			continue
+		}
 		changes[key] = FieldChange{OldValue: oldValue(prior.fields[key], withOld), NewValue: normalizeFieldValue(value)}
 	}
 	return changes
 }
+
+// unplacedField and unplacedChange describe a life event delete's move of a
+// media item's places under the event onto its owner's record
+// (domain.MediaUnplaceFactChange) as a place change, not the event's raw id.
+const unplacedField = "places"
+
+var unplacedChange = FieldChange{OldValue: "Under a deleted life event", NewValue: "Its owner's record"}
 
 // oldValue reports value as a change's old value only when the fold that
 // produced it is complete.

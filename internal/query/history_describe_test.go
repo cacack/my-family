@@ -255,3 +255,17 @@ func TestTransform_DeletedRelatedPeopleNamedFromStreams(t *testing.T) {
 		assert.NotContains(t, entry.EntityName, bob.String(), "%s %s", entry.EntityType, entry.Action)
 	}
 }
+
+// A life event delete's move of a media item off the event reads in the
+// item's history as a place change, not as the deleted event's raw id.
+func TestFieldChanges_MediaUnplaceReadsAsPlaceChange(t *testing.T) {
+	mediaID, eventID := uuid.New(), uuid.New()
+	evt := storedEvent(t, mediaID, 2, domain.NewMediaUpdated(mediaID, map[string]any{
+		domain.MediaUnplaceFactChange: eventID.String(), "title": "Register",
+	}))
+	got := fieldChanges(&evt, newStreamState(), true)
+	assert.Equal(t, map[string]FieldChange{
+		"places": {OldValue: "Under a deleted life event", NewValue: "Its owner's record"},
+		"title":  {NewValue: "Register"},
+	}, got)
+}
