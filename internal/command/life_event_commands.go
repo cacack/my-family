@@ -227,12 +227,12 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 // record's own detail (HoldsRecordDetail) is refused with ErrInvalidInput, as
 // it is changed on the record.
 //
-// A life event a citation names by its fact_id is refused with a
-// LifeEventCitedError naming the first such citation, and one an evidence analysis, evidence conflict or
-// proof summary names by its fact_id with ErrLifeEventHasEvidence, and one an
-// association sits under with ErrLifeEventHasAssociations, so no fact_id is
-// left naming a deleted event; one of its fact type as a whole, with no
-// fact_id, does not block it. A media item placed under the event is moved
+// A life event is refused when something names it by its fact_id, so no
+// fact_id is left naming a deleted event: a citation with a
+// LifeEventCitedError naming the first such citation, an evidence analysis,
+// evidence conflict or proof summary with ErrLifeEventHasEvidence, and an
+// association sitting under it with ErrLifeEventHasAssociations. One naming
+// its fact type as a whole, with no fact_id, does not block it. A media item placed under the event is moved
 // onto its owner's record in the same write (lifeEventMediaWrites, #1945),
 // where a GEDCOM export already wrote its link.
 func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int64, reason string) error {

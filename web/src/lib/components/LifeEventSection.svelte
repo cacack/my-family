@@ -9,7 +9,8 @@
 	 * competing death) belong to the owner's record, which the API changes
 	 * only through that record, so they offer Delete alone, to remove an
 	 * assertion that proves wrong (#1951); a row holding the record's own
-	 * detail is left out and shown on the record instead (`onLoaded`).
+	 * detail is left out; the person page shows it on its timeline through
+	 * `onLoaded`, while the family page does not show it yet.
 	 */
 	import {
 		api,
