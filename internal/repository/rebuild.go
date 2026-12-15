@@ -688,7 +688,7 @@ func coordinatesMainDeleted(ctx context.Context, events EventStore, rs ReadModel
 				return nil, err
 			}
 			backfill := backfillFor(domain.BackfillPerson, p.ID)
-			takeMainCoordinates(branchSet[b.ID.String()], []coordinate{
+			fillUnsetCoordinates(branchSet[b.ID.String()], []coordinateFill{
 				{"birth_place_lat", &backfill.BirthPlaceLat, p.BirthPlaceLat},
 				{"birth_place_long", &backfill.BirthPlaceLong, p.BirthPlaceLong},
 				{"death_place_lat", &backfill.DeathPlaceLat, p.DeathPlaceLat},
@@ -716,7 +716,7 @@ func coordinatesMainDeleted(ctx context.Context, events EventStore, rs ReadModel
 				return nil, err
 			}
 			backfill := backfillFor(domain.BackfillLifeEvent, e.ID)
-			takeMainCoordinates(branchSet[b.ID.String()], []coordinate{
+			fillUnsetCoordinates(branchSet[b.ID.String()], []coordinateFill{
 				{"place_lat", &backfill.PlaceLat, e.PlaceLat},
 				{"place_long", &backfill.PlaceLong, e.PlaceLong},
 			})
@@ -730,25 +730,6 @@ func coordinatesMainDeleted(ctx context.Context, events EventStore, rs ReadModel
 		}
 	}
 	return pending, nil
-}
-
-// coordinate pairs a coordinate change key with the backfill field it fills
-// and a branch copy's value for it.
-type coordinate struct {
-	key      string
-	backfill **string
-	row      *string
-}
-
-// takeMainCoordinates fills in each coordinate the backfill lacks from a
-// branch copy, past those its branch set or cleared itself (branchSet), which
-// are not main's (#1797, #1950).
-func takeMainCoordinates(branchSet []string, coordinates []coordinate) {
-	for _, c := range coordinates {
-		if *c.backfill == nil && !slices.Contains(branchSet, c.key) {
-			*c.backfill = c.row
-		}
-	}
 }
 
 // exidsInReadModel returns a backfill for every main-branch family, source and

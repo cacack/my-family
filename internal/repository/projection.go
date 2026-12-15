@@ -3598,7 +3598,7 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 			if err != nil || row == nil {
 				return err
 			}
-			if !patchBranchCoordinates(e.BranchSetCoordinates[b.String()], []branchCoordinate{
+			if !fillUnsetCoordinates(e.BranchSetCoordinates[b.String()], []coordinateFill{
 				{"birth_place_lat", &row.BirthPlaceLat, e.BirthPlaceLat},
 				{"birth_place_long", &row.BirthPlaceLong, e.BirthPlaceLong},
 				{"death_place_lat", &row.DeathPlaceLat, e.DeathPlaceLat},
@@ -3631,7 +3631,7 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 			if err != nil || row == nil {
 				return err
 			}
-			if !patchBranchCoordinates(e.BranchSetCoordinates[b.String()], []branchCoordinate{
+			if !fillUnsetCoordinates(e.BranchSetCoordinates[b.String()], []coordinateFill{
 				{"place_lat", &row.PlaceLat, e.PlaceLat},
 				{"place_long", &row.PlaceLong, e.PlaceLong},
 			}) {
@@ -3683,25 +3683,28 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 	}
 }
 
-// branchCoordinate pairs a coordinate change key with a branch copy's field
-// for it and the backfill's value.
-type branchCoordinate struct {
-	key  string
-	row  **string
-	main *string
+// coordinateFill pairs a coordinate change key with the field to fill (dst)
+// and the value to fill it from (src).
+type coordinateFill struct {
+	key string
+	dst **string
+	src *string
 }
 
-// patchBranchCoordinates fills in each coordinate a branch copy lacks from the
-// backfill, past those its branch set or cleared itself by an update
-// (branchSet), and reports whether it filled any (#1797, #1950).
-func patchBranchCoordinates(branchSet []string, coordinates []branchCoordinate) bool {
-	patched := false
-	for _, c := range coordinates {
-		if c.main != nil && *c.row == nil && !slices.Contains(branchSet, c.key) {
-			*c.row, patched = c.main, true
+// fillUnsetCoordinates fills each unset dst from its src, past the keys a
+// branch set or cleared itself by an update (branchSet), whose values are the
+// branch's own, not main's (#1797, #1950), and reports whether it filled any.
+// A backfill's projection uses it to patch a branch copy from main's values,
+// and the rebuild to take main's values from a branch copy of a row main no
+// longer has (coordinatesMainDeleted).
+func fillUnsetCoordinates(branchSet []string, fills []coordinateFill) bool {
+	filled := false
+	for _, c := range fills {
+		if c.src != nil && *c.dst == nil && !slices.Contains(branchSet, c.key) {
+			*c.dst, filled = c.src, true
 		}
 	}
-	return patched
+	return filled
 }
 
 // backfillBranchCopies runs patch on every research branch once a backfill has
