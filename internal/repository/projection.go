@@ -1479,7 +1479,9 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 			// onto the owner's record (#1945), applied to the places as they
 			// stand now so a merge replay keeps main's other places. A merge
 			// that kept the event (its delete resolved to main) replays this
-			// change with the event still there, so the item stays under it.
+			// change with the event still there, so the item stays under it;
+			// one that replays it before the event's delete appends the move
+			// again once the delete is on main (#2067).
 			v, _ := value.(string)
 			factID, err := uuid.Parse(v)
 			if err != nil {
@@ -1665,37 +1667,8 @@ func (p *Projector) projectLifeEventDeleted(ctx context.Context, e domain.LifeEv
 	if err := p.readStore.DeleteEvent(ctx, branchID, e.EventID); err != nil {
 		return err
 	}
-	if event == nil {
-		return nil
-	}
-	if err := p.unplaceDeletedEventMedia(ctx, branchID, event, e.OccurredAt()); err != nil {
-		return err
-	}
-	if event.OwnerType == "person" && livingFactTypes[event.FactType] {
+	if event != nil && event.OwnerType == "person" && livingFactTypes[event.FactType] {
 		return p.refreshLivingFacts(ctx, branchID, event.OwnerID)
-	}
-	return nil
-}
-
-// unplaceDeletedEventMedia moves the places of the owner's media items under
-// a deleted life event onto the owner's record (unplaceFact), so no item is
-// left under an event that is gone. DeleteLifeEvent logs that move on each
-// item (domain.MediaUnplaceFactChange), but a branch merge can replay the
-// delete without it: the item's stream resolved to main, or an item main
-// placed under the event after the fork, which the branch never saw.
-func (p *Projector) unplaceDeletedEventMedia(ctx context.Context, branchID domain.BranchID, event *EventReadModel, at time.Time) error {
-	items, _, err := p.readStore.ListMediaForEntity(ctx, event.OwnerType, event.OwnerID, ListOptions{Limit: 10000, BranchID: branchID})
-	if err != nil {
-		return fmt.Errorf("fetch media of %s %s: %w", event.OwnerType, event.OwnerID, err)
-	}
-	for i := range items {
-		if !unplaceFact(&items[i], event.ID) {
-			continue
-		}
-		items[i].UpdatedAt = at
-		if err := p.readStore.SaveMedia(ctx, branchID, &items[i]); err != nil {
-			return fmt.Errorf("unplace media %s from deleted life event %s: %w", items[i].ID, event.ID, err)
-		}
 	}
 	return nil
 }

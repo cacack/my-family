@@ -218,6 +218,8 @@ type MergeBranchResult struct {
 //     main.
 //  6. Only then the replay onto main, which re-asserts the same planned
 //     versions per stream as it goes.
+//  7. Once every stream is on main, the moves of media items off the life
+//     events the replay deleted (unplaceMergedLifeEventMedia, #2067).
 //
 // Step 4 MUST precede step 5. claimMerge marks the branch terminal, so a
 // staleness refusal after it would leave the branch merged with nothing
@@ -311,6 +313,10 @@ func (h *Handler) MergeBranch(ctx context.Context, input MergeBranchInput) (*Mer
 	replayed, skipped, err := h.replayOntoMain(ctx, branch, claim, groups, plan.MainStreamVersions, input.Resolutions)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrMergePartiallyApplied, err)
+	}
+	if err := h.unplaceMergedLifeEventMedia(ctx, replayedGroups(groups, input.Resolutions), mergeProvenance(branch, claim)); err != nil {
+		return nil, fmt.Errorf("%w: merging branch %s: every stream is on main, but moving media off the life events it deleted failed; "+
+			"finish it with POST /branches/{id}/merge/resume: %w", ErrMergePartiallyApplied, branch.ID, err)
 	}
 
 	merged, err := h.branchStore.Get(ctx, branch.ID)
@@ -795,6 +801,18 @@ func replayPlan(groups []streamGroup, pinned map[uuid.UUID]int64, resolutions ma
 		plan[group.streamID] = pinned[group.streamID]
 	}
 	return plan
+}
+
+// replayedGroups returns the groups a merge replays: those not resolved to
+// main.
+func replayedGroups(groups []streamGroup, resolutions map[uuid.UUID]MergeResolution) []streamGroup {
+	var out []streamGroup
+	for _, group := range groups {
+		if resolutions[group.streamID] != ResolveMain {
+			out = append(out, group)
+		}
+	}
+	return out
 }
 
 // streamGroup is one aggregate's slice of the replay set, in position order.

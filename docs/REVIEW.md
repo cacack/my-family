@@ -52,6 +52,11 @@ for the bug classes that cut across them.
   whole list or record restores the branch's copy over main's own changes to it. (#2067: a life
   event delete stored the item's whole place list, so a merge brought back places main had moved
   or deleted.)
+- **A write to another record is that record's event.** When a change implies a change to
+  another record, the command (or merge) appends it on that record's stream, versioned like any
+  edit; a projection that saves the other row itself leaves history without it, can overwrite a
+  concurrent edit, and is skipped by a resume that finds its own row already done. (#2067: a
+  life event delete's projection moved media rows, read capped at 10,000, with no event.)
 - **A rollback can remove a field, not only change it.** Rollback diffs record a field absent at
   the target as `nil`. Each projection case and each helper that reads a change must treat `nil`
   as cleared, not skip it. (#2039: rolling back to before a media item had a description left it,

@@ -283,7 +283,8 @@ type resumeDecision struct {
 // done, sources' citation counts — which citation projections step outside
 // the version rule — are recounted from main's citations
 // (reconcileCitationCounts), and the citation streams whose sources needed it
-// are reported there too.
+// are reported there too. Then the media items main still holds under a life
+// event the replay deleted are moved off it (unplaceMergedLifeEventMedia).
 //
 // Evidence (#758): the replay runs in the evidence order MergeBranch uses
 // (orderEvidenceForReplay), and the evidence rules MergeBranch checks before
@@ -387,8 +388,14 @@ func (h *Handler) ResumeMerge(ctx context.Context, input ResumeMergeInput) (*Res
 		return nil, err
 	}
 	// Every stream the merge replays is on main now, including any an earlier
-	// attempt landed before it failed, so their person merges all count.
-	result.MergedPersons, err = finalPersonMerges(onMainGroups(groups, landed, decision.steps))
+	// attempt landed before it failed, so their person merges all count, and
+	// the media still under a life event they deleted can move.
+	onMain := onMainGroups(groups, landed, decision.steps)
+	if err := h.unplaceMergedLifeEventMedia(ctx, onMain, mergeProvenance(branch, claim)); err != nil {
+		return nil, fmt.Errorf("%w: resuming merge of branch %s: every stream is on main, but moving media off the life events it deleted failed; "+
+			"resume again to finish: %w", ErrMergePartiallyApplied, branch.ID, err)
+	}
+	result.MergedPersons, err = finalPersonMerges(onMain)
 	if err != nil {
 		return nil, err
 	}
@@ -1145,7 +1152,7 @@ func (h *Handler) streamsRemovedOnMain(ctx context.Context, groups []streamGroup
 // isReadModelStream reports whether mainReadModelState can read a stream
 // type's main row.
 func isReadModelStream(streamType string) bool {
-	return isPersonStream(streamType) || strings.EqualFold(streamType, familyStreamType) || isAssociationStream(streamType) ||
+	return isPersonStream(streamType) || strings.EqualFold(streamType, familyStreamType) || isAssociationStream(streamType) || isLifeEventStream(streamType) ||
 		isSourceStream(streamType) || isCitationStream(streamType) || isNoteStream(streamType) || isMediaStream(streamType) ||
 		isGPSStream(streamType)
 }

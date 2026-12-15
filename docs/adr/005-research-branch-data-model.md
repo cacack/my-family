@@ -1367,12 +1367,22 @@ below.)
 
 A life event delete (#1945) writes `LifeEventDeleted` on the event's stream and a
 `MediaUpdated` `unplace_fact_id` on each item placed under it, and per-stream resolutions can split
-the two (#2067). The projection keeps them in step instead of the merge refusing: the unplace
-applies only once the event is gone from the scope, and projecting `LifeEventDeleted` moves any
-item still under the event onto its owner's record. So a merge that keeps `main`'s edit of the
-event keeps its items under it, and one that replays the delete but keeps `main`'s copy of an item
-(or an item `main` placed there after the fork) leaves none under the deleted event. The second
-move has no event on the item's stream, as `PersonMerged`'s media transfer has none.
+the two (#2067). The merge keeps them in step instead of refusing. The projection applies an
+unplace only once the event is gone from the scope, so a merge that keeps `main`'s edit of the
+event (its stream resolved to `main`) keeps its items under it. Once every stream the merge replays
+is on `main`, the merge itself appends an `unplace_fact_id` `MediaUpdated`, stamped with the merge's
+provenance, for every item `main` still holds under a life event the replay deleted: one whose stream
+resolved to `main`, one `main` placed there after the fork, or one whose replay preceded the event's
+delete, when its own unplace found the event still there. It reads every media item on `main` (no
+owner lookup, so a person merge since the fork cannot hide one) and appends the moves in one
+transaction at each item's read version, so a concurrent edit is refused, not overwritten. These are
+events on the items' own streams, so history shows them and a rebuild reproduces them; `PersonMerged`'s
+media transfer, by contrast, is a projection-side move with no event on the media stream. The moves
+are not atomic with the replay (no merge is; see *KNOWN LIMITATION* on `MergeBranch`): if they fail,
+the merge reports `ErrMergePartiallyApplied`, and a resume, which runs the same step after its
+replay, works out what is still under a deleted event from `main` and appends only that. For this,
+the resume's read-model check covers life event streams: a missing row is gone for a logged reason
+when its stream ends in a delete or its owner is gone from `main`.
 
 **API and UI.** Seven operations gained `?branch=` — `getMedia`, `updateMedia`, `deleteMedia`,
 `listPersonMedia`, `uploadPersonMedia`, `downloadMedia` and `getMediaThumbnail` — bringing the total

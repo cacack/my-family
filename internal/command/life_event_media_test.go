@@ -2,6 +2,7 @@ package command_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -120,8 +121,14 @@ func TestDeleteLifeEvent_MovesItsMediaOntoTheOwner(t *testing.T) {
 // only under it.
 func lifeEventMediaBranch(t *testing.T) (*branchFixture, *domain.Branch, repository.EventReadModel, repository.MediaReadModel) {
 	t.Helper()
+	return lifeEventMediaBranchWith(t, branchFixtureDeps{})
+}
+
+// lifeEventMediaBranchWith is lifeEventMediaBranch on a fixture built with deps.
+func lifeEventMediaBranchWith(t *testing.T, deps branchFixtureDeps) (*branchFixture, *domain.Branch, repository.EventReadModel, repository.MediaReadModel) {
+	t.Helper()
 	ctx := context.Background()
-	f := newBranchFixture()
+	f := newBranchFixtureWith(deps)
 	if _, err := f.handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(lifeEventMedia)}); err != nil {
 		t.Fatalf("import: %v", err)
 	}
@@ -212,5 +219,190 @@ func TestMergeBranch_DeletedLifeEventMovesKeptMedia(t *testing.T) {
 	places := mainPlaces(t, f, register.ID)
 	if len(places) != 1 || !places[0].Equal(domain.MediaPlace{}) {
 		t.Errorf("Register places = %+v, want it moved onto the person's record", places)
+	}
+	assertMergeMovedOffEvent(t, f, register.ID, baptism.ID, branch.ID)
+	assertRebuildKeepsOnRecord(t, f, register.ID)
+}
+
+// A media item the branch edited before deleting the life event it sat under
+// replays before the event's delete, when the projection leaves its move
+// unapplied (the event is still there); the merge moves it once the delete is
+// on main, and a rebuild of the log does the same (#2067).
+func TestMergeBranch_MediaReplayedBeforeItsLifeEventDeleteMoves(t *testing.T) {
+	ctx := context.Background()
+	f, branch, baptism, register := lifeEventMediaBranch(t)
+	onBranch := f.handler.WithBranch(branch)
+	if _, err := onBranch.UpdateMedia(ctx, command.UpdateMediaInput{ID: register.ID, Title: ptr("Branch"), Version: register.Version}); err != nil {
+		t.Fatalf("branch UpdateMedia: %v", err)
+	}
+	if err := onBranch.DeleteLifeEvent(ctx, baptism.ID, baptism.Version, "theory"); err != nil {
+		t.Fatalf("branch DeleteLifeEvent: %v", err)
+	}
+
+	if _, err := f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID}); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+	places := mainPlaces(t, f, register.ID)
+	if len(places) != 1 || !places[0].Equal(domain.MediaPlace{}) {
+		t.Errorf("Register places = %+v, want it moved onto the person's record", places)
+	}
+	assertMergeMovedOffEvent(t, f, register.ID, baptism.ID, branch.ID)
+	assertRebuildKeepsOnRecord(t, f, register.ID)
+}
+
+// A merge moves every item main placed under a life event the branch deleted,
+// however many the owner has: more than the 10,000 an earlier sweep read
+// (#2067).
+func TestMergeBranch_DeletedLifeEventMovesEveryItemMainAdded(t *testing.T) {
+	if testing.Short() {
+		t.Skip("projects over 10,000 media items")
+	}
+	ctx := context.Background()
+	f, branch, baptism, _ := lifeEventMediaBranch(t)
+	if err := f.handler.WithBranch(branch).DeleteLifeEvent(ctx, baptism.ID, baptism.Version, "theory"); err != nil {
+		t.Fatalf("branch DeleteLifeEvent: %v", err)
+	}
+	// Placed on main after the branch's delete, so the branch never saw them.
+	projector := repository.NewProjector(f.readStore, nil)
+	added := make([]uuid.UUID, 10001)
+	for i := range added {
+		m := domain.NewMedia("Page", "person", baptism.OwnerID)
+		m.FactType, m.FactID = domain.FactPersonBaptism, &baptism.ID
+		created := domain.NewMediaCreated(m)
+		if err := f.eventStore.Append(ctx, m.ID, "Media", []domain.Event{created}, -1, repository.MainScope); err != nil {
+			t.Fatal(err)
+		}
+		if err := projector.Project(ctx, created, 1, domain.MainBranchID); err != nil {
+			t.Fatal(err)
+		}
+		added[i] = m.ID
+	}
+
+	if _, err := f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID}); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+	for _, id := range added {
+		if places := mainPlaces(t, f, id); len(places) != 1 || !places[0].Equal(domain.MediaPlace{}) {
+			t.Fatalf("item %s places = %+v, want it moved onto the person's record", id, places)
+		}
+	}
+}
+
+// When the merge's move of media off a life event it deleted fails, every
+// stream is already on main; a resume finds the items still under the deleted
+// event and moves them (#2067).
+func TestResumeMerge_FinishesTheMoveOffADeletedLifeEvent(t *testing.T) {
+	failing := &failingStreamsStore{}
+	f, branch, baptism, register := lifeEventMediaBranchWith(t, branchFixtureDeps{
+		wrapEvents: func(inner repository.EventStore) repository.EventStore {
+			failing.EventStore = inner
+			return failing
+		},
+	})
+	ctx := context.Background()
+	onBranch := f.handler.WithBranch(branch)
+	if err := onBranch.DeleteLifeEvent(ctx, baptism.ID, baptism.Version, "theory"); err != nil {
+		t.Fatalf("branch DeleteLifeEvent: %v", err)
+	}
+	if _, err := f.handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: register.ID, Title: ptr("Main"), Version: register.Version}); err != nil {
+		t.Fatalf("main UpdateMedia: %v", err)
+	}
+	m, err := f.readStore.GetMedia(ctx, domain.BranchID(branch.ID), register.ID)
+	if err != nil || m == nil {
+		t.Fatalf("branch GetMedia = %v, %v", m, err)
+	}
+	if _, err := onBranch.UpdateMedia(ctx, command.UpdateMediaInput{ID: register.ID, Title: ptr("Branch"), Version: m.Version}); err != nil {
+		t.Fatalf("branch UpdateMedia: %v", err)
+	}
+
+	failing.fail = true
+	_, err = f.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID,
+		Resolutions: map[uuid.UUID]command.MergeResolution{register.ID: command.ResolveMain}})
+	if !errors.Is(err, command.ErrMergePartiallyApplied) {
+		t.Fatalf("MergeBranch = %v, want ErrMergePartiallyApplied", err)
+	}
+	if places := mainPlaces(t, f, register.ID); places[0].FactID == nil {
+		t.Fatalf("Register places = %+v, want it still under the baptism after the failed move", places)
+	}
+
+	failing.fail = false
+	if _, err := f.handler.ResumeMerge(ctx, command.ResumeMergeInput{BranchID: branch.ID}); err != nil {
+		t.Fatalf("ResumeMerge: %v", err)
+	}
+	places := mainPlaces(t, f, register.ID)
+	if len(places) != 1 || !places[0].Equal(domain.MediaPlace{}) {
+		t.Errorf("Register places = %+v, want it moved onto the person's record", places)
+	}
+	assertMergeMovedOffEvent(t, f, register.ID, baptism.ID, branch.ID)
+	if _, err := f.handler.ResumeMerge(ctx, command.ResumeMergeInput{BranchID: branch.ID}); err != nil {
+		t.Fatalf("second ResumeMerge: %v", err)
+	}
+	assertMergeMovedOffEvent(t, f, register.ID, baptism.ID, branch.ID)
+}
+
+// failingStreamsStore refuses every AppendStreams while fail is set. A merge
+// replays through Append, so only its move of media off deleted life events
+// meets it.
+type failingStreamsStore struct {
+	repository.EventStore
+	fail bool
+}
+
+func (s *failingStreamsStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+	if s.fail {
+		return errors.New("injected AppendStreams failure")
+	}
+	return s.EventStore.AppendStreams(ctx, appends)
+}
+
+// assertMergeMovedOffEvent checks that main's log holds exactly one move of
+// the item off the life event, stamped with the merge of the branch.
+func assertMergeMovedOffEvent(t *testing.T, f *branchFixture, mediaID, eventID, branchID uuid.UUID) {
+	t.Helper()
+	page, err := f.eventStore.ReadByStream(context.Background(), mediaID, domain.MainBranchID, 100, 0)
+	if err != nil {
+		t.Fatalf("ReadByStream: %v", err)
+	}
+	var moves []repository.StoredEvent
+	for _, evt := range page.Events {
+		decoded, err := evt.DecodeEvent()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u, ok := decoded.(domain.MediaUpdated); ok && u.Changes[domain.MediaUnplaceFactChange] == eventID.String() {
+			moves = append(moves, evt)
+		}
+	}
+	if len(moves) == 0 {
+		t.Fatal("main's log has no move of the item off the deleted life event")
+	}
+	last := moves[len(moves)-1]
+	metadata, err := last.DecodeMetadata()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if metadata.MergedFromBranch == nil || metadata.MergedFromBranch.BranchID != branchID {
+		t.Errorf("last move's metadata = %+v, want the merge of branch %s", metadata, branchID)
+	}
+	if len(moves) > 2 {
+		t.Errorf("main's log has %d moves of the item off the event, want at most the branch's and the merge's", len(moves))
+	}
+}
+
+// assertRebuildKeepsOnRecord rebuilds a read model from the fixture's log and
+// checks the item is on its owner's record there too.
+func assertRebuildKeepsOnRecord(t *testing.T, f *branchFixture, mediaID uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	rebuilt := memory.NewReadModelStore()
+	if res, err := repository.RebuildReadModel(ctx, f.eventStore, rebuilt, memory.NewBranchStore(), memory.NewSnapshotStore(f.eventStore)); err != nil || res.Failed != 0 {
+		t.Fatalf("RebuildReadModel = %+v, %v", res, err)
+	}
+	m, err := rebuilt.GetMedia(ctx, domain.MainBranchID, mediaID)
+	if err != nil || m == nil {
+		t.Fatalf("rebuilt GetMedia = %v, %v", m, err)
+	}
+	if places := m.Places(); len(places) != 1 || !places[0].Equal(domain.MediaPlace{}) {
+		t.Errorf("rebuilt places = %+v, want the item on its owner's record", places)
 	}
 }

@@ -103,9 +103,10 @@ func MediaPlaces(first MediaPlace, more []MediaPlace) []MediaPlace {
 // places as they stand when it is projected. It is not a field of the item,
 // so each reader of MediaUpdated changes handles it on its own terms:
 //
-//   - command.lifeEventMediaWrites writes it;
-//   - the repository projector applies it only once the event is gone, and
-//     projecting LifeEventDeleted moves what it would (#2067);
+//   - command.lifeEventMediaWrites writes it, and a branch merge that
+//     replays the delete writes it for any item still under the event
+//     (command.unplaceMergedLifeEventMedia, #2067);
+//   - the repository projector applies it only once the event is gone;
 //   - query.summarizeStreams and the history fold key each one by its event,
 //     so two never conflict and a merge conflict values it as a place change;
 //   - query's rollback fold skips it, as a rollback does not reverse it;

@@ -5691,12 +5691,12 @@ func TestProjector_PersonMerged_KeepsNotesSeparate(t *testing.T) {
 	}
 }
 
-// TestProjector_LifeEventMediaStayInStep: a life event delete's move of an
-// item off the event applies only once the event is gone, and the delete
-// itself moves any item still under it, so a branch merge that replays one
-// without the other leaves no item under a deleted event and moves none off
-// a live one (#2067).
-func TestProjector_LifeEventMediaStayInStep(t *testing.T) {
+// TestProjector_LifeEventUnplaceWaitsForTheDelete: a life event delete's
+// move of an item off the event applies only once the event is gone, so a
+// branch merge that keeps the event moves none of its items off it, and the
+// delete itself writes nothing to the item, which has its own events
+// (#2067).
+func TestProjector_LifeEventUnplaceWaitsForTheDelete(t *testing.T) {
 	readStore := memory.NewReadModelStore()
 	projector := repository.NewProjector(readStore, nil)
 	ctx := context.Background()
@@ -5730,6 +5730,12 @@ func TestProjector_LifeEventMediaStayInStep(t *testing.T) {
 	}
 	if err := projector.Project(ctx, domain.NewLifeEventDeleted(baptism.ID, ""), 2, main); err != nil {
 		t.Fatalf("Project LifeEventDeleted: %v", err)
+	}
+	if !underBaptism() {
+		t.Error("projecting the delete moved the item, which has no event of its own for it")
+	}
+	if err := projector.Project(ctx, unplace, 3, main); err != nil {
+		t.Fatalf("Project unplace after the delete: %v", err)
 	}
 	if underBaptism() {
 		t.Error("the item is still under the deleted baptism")
