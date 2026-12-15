@@ -6484,8 +6484,11 @@ type PersonCreate struct {
 	//
 	//
 	// Example: 1 JAN 1850
-	BirthDate  *DateInput `json:"birth_date,omitempty"`
-	BirthPlace *string    `json:"birth_place,omitempty"`
+	BirthDate *DateInput `json:"birth_date,omitempty"`
+
+	// BirthNotes Notes on the birth. Written as the GEDCOM BIRT's NOTEs.
+	BirthNotes *string `json:"birth_notes,omitempty"`
+	BirthPlace *string `json:"birth_place,omitempty"`
 
 	// BirthPlaceCoordinatesOrigin How the birth place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400.
 	BirthPlaceCoordinatesOrigin *CoordinateOrigin `json:"birth_place_coordinates_origin,omitempty"`
@@ -6526,8 +6529,11 @@ type PersonCreate struct {
 	//
 	//
 	// Example: 1 JAN 1850
-	DeathDate  *DateInput `json:"death_date,omitempty"`
-	DeathPlace *string    `json:"death_place,omitempty"`
+	DeathDate *DateInput `json:"death_date,omitempty"`
+
+	// DeathNotes Notes on the death. Written as the GEDCOM DEAT's NOTEs.
+	DeathNotes *string `json:"death_notes,omitempty"`
+	DeathPlace *string `json:"death_place,omitempty"`
 
 	// DeathPlaceCoordinatesOrigin How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400.
 	DeathPlaceCoordinatesOrigin *CoordinateOrigin `json:"death_place_coordinates_origin,omitempty"`

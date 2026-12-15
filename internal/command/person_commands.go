@@ -85,6 +85,8 @@ type CreatePersonInput struct {
 	DeathDate      string
 	DeathPlace     string
 	Notes          string
+	BirthNotes     string // the NOTEs on the birth (#1947)
+	DeathNotes     string // the NOTEs on the death (#1947)
 	ResearchStatus string
 	// The birth and death place coordinates, each pair given together (#1604).
 	BirthPlaceCoordinates CoordinatesPatch
@@ -178,9 +180,10 @@ func preparePersonCreate(input CreatePersonInput) (*domain.Person, []domain.Even
 	// empty (#1131).
 	primary := domain.NewPersonName(person.ID, person.GivenName, person.Surname)
 	primary.IsPrimary = true
-	// Place coordinates are not domain.Person fields, so they are set on the
-	// event directly, as GEDCOM import does.
+	// Place coordinates and event notes are not domain.Person fields, so they
+	// are set on the event directly, as GEDCOM import does.
 	created := domain.NewPersonCreated(person)
+	created.BirthNotes, created.DeathNotes = input.BirthNotes, input.DeathNotes
 	created.BirthPlaceLat, created.BirthPlaceLong, created.BirthPlaceOrigin = birth.Lat, birth.Long, birth.Origin
 	created.DeathPlaceLat, created.DeathPlaceLong, created.DeathPlaceOrigin = death.Lat, death.Long, death.Origin
 	created.Restriction = createdRestriction(input.Private)

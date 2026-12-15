@@ -4998,6 +4998,10 @@ export interface components {
             /** @description How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
             death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
             notes?: string;
+            /** @description Notes on the birth. Written as the GEDCOM BIRT's NOTEs. */
+            birth_notes?: string;
+            /** @description Notes on the death. Written as the GEDCOM DEAT's NOTEs. */
+            death_notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             /** @description Override the living rule for the new person. Omitted or auto, the rule decides. An unknown value is rejected with 400. */
             living_override?: components["schemas"]["LivingOverride"];
