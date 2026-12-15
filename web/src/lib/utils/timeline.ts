@@ -26,9 +26,8 @@ export interface Timeline {
 	/** Entries with a year, in date order. */
 	dated: TimelineEntry[];
 	/**
-	 * Entries with no year to place them by, or dated in a calendar whose years
-	 * do not line up with the Gregorian ones (Hebrew, French Republican), in the
-	 * order given.
+	 * Entries with no year to place them by, or a Hebrew or French Republican
+	 * date the server could not convert to Gregorian, in the order given.
 	 */
 	undated: TimelineEntry[];
 }
@@ -39,8 +38,6 @@ const DEATH_RANK = 2;
 const AFTER_DEATH_RANK = 3;
 /** Events that follow a death, so a burial dated "1901" never reads before a death dated "1901". */
 const AFTER_DEATH_TYPES = new Set(['person_burial', 'person_cremation', 'person_probate']);
-/** Calendars whose year, month and day order and subtract like the Gregorian ones; absent means Gregorian. */
-const ALIGNED_CALENDARS = new Set(['DGREGORIAN', 'DJULIAN']);
 
 function rankFor(factType: string): number {
 	if (AFTER_DEATH_TYPES.has(factType)) return AFTER_DEATH_RANK;
@@ -49,9 +46,28 @@ function rankFor(factType: string): number {
 	return EVENT_RANK;
 }
 
-/** Whether a date has a year that orders against Gregorian years. */
-function placeable(date: GenDate | undefined): date is GenDate & { year: number } {
-	return date?.year != null && (!date.calendar || ALIGNED_CALENDARS.has(date.calendar));
+interface GregorianDate {
+	year: number;
+	month?: number;
+	day?: number;
+}
+
+/** Calendars whose own year, month and day stand in when the server sent no conversion; absent means Gregorian. */
+const NATIVE_FALLBACK_CALENDARS = new Set(['DGREGORIAN', 'DJULIAN']);
+
+/**
+ * A date's Gregorian year, month and day to order and age by: the server's
+ * conversion for one in another calendar (Julian, Hebrew, French Republican),
+ * otherwise its own for a Gregorian date or a Julian one, whose years line up
+ * closely enough. Undefined when there is no year, or a Hebrew or French
+ * Republican date has no conversion.
+ */
+function gregorian(date: GenDate | undefined): GregorianDate | undefined {
+	if (date?.gregorian_year != null) {
+		return { year: date.gregorian_year, month: date.gregorian_month, day: date.gregorian_day };
+	}
+	if (date?.year == null || (date.calendar && !NATIVE_FALLBACK_CALENDARS.has(date.calendar))) return undefined;
+	return { year: date.year, month: date.month, day: date.day };
 }
 
 /**
@@ -111,10 +127,10 @@ export function timelineEntries(
  * dates keep birth first and the events after a death last.
  */
 export function buildTimeline(entries: TimelineEntry[]): Timeline {
-	const dated = entries.filter((entry) => placeable(entry.date));
-	const undated = entries.filter((entry) => !placeable(entry.date));
+	const dated = entries.filter((entry) => gregorian(entry.date));
+	const undated = entries.filter((entry) => !gregorian(entry.date));
 	const sortKey = (entry: TimelineEntry) => {
-		const date = entry.date as GenDate & { year: number };
+		const date = gregorian(entry.date) as GregorianDate;
 		return [date.year, date.month ?? 0, date.day ?? 0, entry.rank];
 	};
 	dated.sort((a, b) => {
@@ -135,12 +151,14 @@ export function isApproximate(date: GenDate | undefined): boolean {
 
 /**
  * The person's age in whole years on `date`, counting the month and day when
- * both dates have them. Undefined when either year is unknown or in a calendar
- * that does not line up with the Gregorian one, or the date is before the
+ * both dates have them, in Gregorian terms whatever calendar either is in.
+ * Undefined when either has no Gregorian year, or the date is before the
  * birth, so an age is never negative.
  */
-export function ageAt(birth: GenDate | undefined, date: GenDate | undefined): number | undefined {
-	if (!placeable(birth) || !placeable(date)) return undefined;
+export function ageAt(birthDate: GenDate | undefined, eventDate: GenDate | undefined): number | undefined {
+	const birth = gregorian(birthDate);
+	const date = gregorian(eventDate);
+	if (!birth || !date) return undefined;
 	let age = date.year - birth.year;
 	if (birth.month != null && date.month != null) {
 		const beforeBirthday =

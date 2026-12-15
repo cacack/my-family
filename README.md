@@ -15,7 +15,7 @@ A genealogy platform designed for research rigor and data ownership.
 
 - **GEDCOM 5.5 import/export** - Full round-trip fidelity with your existing data
 - **Flexible date handling** - Supports exact, approximate, ranges, and "before/after"
-- **Historical calendars** - Parses, displays, and round-trips Julian, Hebrew, and French Republican dates, with optional Gregorian conversion for comparison
+- **Historical calendars** - Parses, displays, and round-trips Julian, Hebrew, and French Republican dates, with optional Gregorian conversion for comparison and a Gregorian sort value that places them on the life timeline
 - **Family relationships** - Biological, adopted, step, foster and other (with its description) qualifiers
 - **Research branches** - Explore an unproven hypothesis in isolation, record the question it tests and the outcome it reached, then review the diff against the mainline and merge it with a per-conflict decision. A branch covers people, families, sources, citations, notes, media, associations, facts, evidence analyses, research logs and proof summaries, and search, browse, the map, the charts and reports all follow it
 - **Snapshots, history and rollback** - Tag research milestones and compare them with each other or with the current state, browse the change history of the whole tree or of one record, and roll a person, family, source or citation back to an earlier version
