@@ -192,6 +192,29 @@ describe('LifeEventSection', () => {
 			expect(screen.getByText('Skibbereen, Cork')).toBeTruthy();
 			expect(screen.queryByText('Loading life events...')).toBeNull();
 		});
+		it("clears a failed re-read once a save conflict's own read succeeds, showing the conflict", async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			let rejectUpdate!: (reason: unknown) => void;
+			api.updateLifeEvent.mockReturnValueOnce(new Promise((_, reject) => (rejectUpdate = reject)));
+			api.deleteLifeEvent.mockResolvedValue(undefined);
+			render(LifeEventSection, { ownerType: 'person', ownerId: PERSON_ID });
+			const form = await editRow('· Military service');
+			await fireEvent.input(within(form).getByLabelText('Place'), { target: { value: 'Baton Rouge' } });
+			await fireEvent.submit(form);
+
+			// While the save is out, a delete's re-read fails.
+			api.getPersonLifeEvents
+				.mockRejectedValueOnce(new Error('boom'))
+				.mockResolvedValueOnce(list({ ...service, version: 5 }, undated));
+			await fireEvent.click(within(rowFor('Burial')).getByRole('button', { name: 'Delete' }));
+			await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+			expect(await screen.findByRole('button', { name: 'Retry' })).toBeTruthy();
+
+			rejectUpdate({ status: 409, code: 'VERSION_CONFLICT', message: 'version conflict' });
+
+			expect(await screen.findByText(/was changed elsewhere while you were editing/)).toBeTruthy();
+			expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+		});
 	});
 
 	describe('add', () => {
@@ -520,6 +543,31 @@ describe('LifeEventSection', () => {
 
 			await waitFor(() => expect(api.deleteLifeEvent).toHaveBeenCalledWith('burial', 1));
 			await waitFor(() => expect(screen.queryByText('Burial')).toBeNull());
+		});
+
+		it('tells the page after a delete, so it can re-read the media the delete moved, and focuses the heading', async () => {
+			api.deleteLifeEvent.mockResolvedValue(undefined);
+			const onDeleted = vi.fn();
+			render(LifeEventSection, { ownerType: 'person', ownerId: PERSON_ID, onDeleted });
+			await screen.findByText('Burial');
+			await fireEvent.click(within(rowFor('Burial')).getByRole('button', { name: 'Delete' }));
+			api.getPersonLifeEvents.mockResolvedValue(list(service, undated));
+			await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+
+			await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+			await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('heading', { name: /^Life events/ })));
+		});
+
+		it('does not tell the page when the delete is refused', async () => {
+			api.deleteLifeEvent.mockRejectedValue({ status: 409, code: 'VERSION_CONFLICT', message: 'version conflict' });
+			const onDeleted = vi.fn();
+			render(LifeEventSection, { ownerType: 'person', ownerId: PERSON_ID, onDeleted });
+			await screen.findByText('Burial');
+			await fireEvent.click(within(rowFor('Burial')).getByRole('button', { name: 'Delete' }));
+			await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+
+			expect(await screen.findByText(/changed elsewhere, so it was not deleted/)).toBeTruthy();
+			expect(onDeleted).not.toHaveBeenCalled();
 		});
 
 		it('deletes an imported negative assertion such as NO BIRT (#1951)', async () => {

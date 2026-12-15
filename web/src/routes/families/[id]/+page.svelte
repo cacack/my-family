@@ -131,6 +131,7 @@
 	let removeOpen = $state(false);
 	let removeTarget: FamilyChild | null = $state(null);
 	let childrenSection: InfoSection | undefined = $state();
+	let mediaGallery: MediaGallery | undefined = $state();
 
 	let deleteOpen = $state(false);
 	let discardOpen = $state(false);
@@ -697,12 +698,12 @@
 					{/if}
 				</InfoSection>
 
-				<LifeEventSection ownerType="family" ownerId={family.id} />
+				<LifeEventSection ownerType="family" ownerId={family.id} onDeleted={() => mediaGallery?.reload()} />
 
 				<AssociationSection ownerType="family" ownerId={family.id} />
 
 				<InfoSection title="Media">
-					<MediaGallery ownerType="family" ownerId={family.id} />
+					<MediaGallery bind:this={mediaGallery} ownerType="family" ownerId={family.id} />
 				</InfoSection>
 
 				<!-- Guard here (in addition to ExternalLinks' own empty check) so the

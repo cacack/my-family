@@ -60,9 +60,13 @@
 		ownerId: string;
 		/** Called with every row the API returned, after each load. */
 		onLoaded?: (events: LifeEvent[]) => void;
+		/** Called after an event is deleted, which moves media placed under it onto the owner (#1945). */
+		onDeleted?: () => void;
 	}
 
-	let { ownerType, ownerId, onLoaded }: Props = $props();
+	let { ownerType, ownerId, onLoaded, onDeleted }: Props = $props();
+
+	let section: InfoSection | undefined = $state();
 
 	/** What differs between a person's and a family's list: its endpoints, types and wording. */
 	const OWNERS: Record<
@@ -347,6 +351,7 @@
 		try {
 			const items = (await owner.list(ownerId)).items;
 			if (request !== loadRequest) throw new Error('The list was read again since');
+			loadFailed = false;
 			showEvents(items);
 			const latest = items.find((event) => event.id === id);
 			if (!latest) throw new Error('The event is no longer listed');
@@ -373,6 +378,7 @@
 		actionError = null;
 		try {
 			await api.deleteLifeEvent(event.id, event.version);
+			onDeleted?.();
 		} catch (e) {
 			if (!isVersionConflict(e)) throw withCitationLink(e);
 			actionError = 'This event was changed elsewhere, so it was not deleted. Check it and delete it again.';
@@ -406,6 +412,7 @@
 	title={deleteTitle}
 	description={`It will be removed from this ${ownerType}. This cannot be undone.`}
 	onconfirm={() => deleteTarget && deleteEvent(deleteTarget)}
+	focusAfterConfirm={() => section?.focusHeading()}
 />
 
 {#snippet eventForm(event: LifeEvent | null)}
@@ -507,7 +514,7 @@
 	</form>
 {/snippet}
 
-<InfoSection title="Life events">
+<InfoSection bind:this={section} title="Life events">
 	{#snippet badge()}
 		{#if listed.length > 0}
 			<Badge variant="outline" class="ml-2">{listed.length}</Badge>

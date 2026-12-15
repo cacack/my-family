@@ -95,6 +95,11 @@
 		}
 	}
 
+	/** Reads the list again, e.g. after a change elsewhere moved or bumped its items (#1945). */
+	export function reload() {
+		loadMedia();
+	}
+
 	/**
 	 * Load the next page. Uploads and deletes here keep `mediaItems` in step
 	 * with the newest-first list, so its length is the next offset; an item

@@ -37,6 +37,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			listFamilyMedia: vi.fn(async () => ({ items: [], total: 0 })),
 			getFamilyAssociations: vi.fn(async () => []),
 			getFamilyLifeEvents: vi.fn(async () => ({ items: [], total: 0 })),
+			deleteLifeEvent: vi.fn(async () => undefined),
 			uploadFamilyMedia: vi.fn(),
 			geocodePlace: vi.fn(),
 			getMediaThumbnailUrl: (id: string) => `/api/v1/media/${id}/thumbnail`
@@ -296,6 +297,33 @@ describe('Family Detail Page', () => {
 		expect(screen.getByRole('heading', { name: /Life events/ })).toBeDefined();
 		expect(screen.getByText('Cork, Ireland')).toBeDefined();
 		expect(apiModule.api.getFamilyLifeEvents).toHaveBeenCalledWith('test-family-id');
+	});
+
+	it("re-reads the family's media after a life event is deleted, as the delete moves media placed under it (#1945)", async () => {
+		vi.mocked(apiModule.api.getFamily).mockResolvedValue(mockFamilyWithChildren);
+		vi.mocked(apiModule.api.getFamilyLifeEvents).mockResolvedValueOnce({
+			items: [
+				{
+					id: 'e1',
+					owner_type: 'family',
+					owner_id: 'test-family-id',
+					fact_type: 'family_engagement',
+					is_negated: false,
+					version: 1
+				}
+			],
+			total: 1
+		});
+		render(FamilyPage);
+		await screen.findByText('Engagement');
+		await waitFor(() => expect(apiModule.api.listFamilyMedia).toHaveBeenCalledTimes(1));
+
+		const row = screen.getByText('Engagement').closest('li')!;
+		await fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+		await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+
+		await waitFor(() => expect(apiModule.api.deleteLifeEvent).toHaveBeenCalledWith('e1', 1));
+		await waitFor(() => expect(apiModule.api.listFamilyMedia).toHaveBeenCalledTimes(2));
 	});
 
 	it('renders partner links to person pages', async () => {
