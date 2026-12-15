@@ -1352,19 +1352,21 @@ func TestProjector_MediaUpdated_DecodedFromStore(t *testing.T) {
 	ctx := context.Background()
 
 	media := domain.NewMedia("Original", "person", uuid.New())
+	occupation, baptism := uuid.New(), uuid.New()
+	media.FactType, media.FactID = domain.FactPersonBaptism, &baptism
+	media.MorePlaces = []domain.MediaPlace{{FactType: domain.FactPersonOccupation, FactID: &occupation}}
 	if err := projector.Project(ctx, domain.NewMediaCreated(media), 1, domain.MainBranchID); err != nil {
 		t.Fatalf("Project MediaCreated: %v", err)
 	}
 
-	occupation := uuid.New()
 	changes := map[string]any{
-		"crop_left":    10,
-		"crop_top":     20,
-		"crop_width":   30,
-		"crop_height":  40,
-		"files":        []domain.MediaFile{{Path: "a.jpg", Format: "image/jpeg"}},
-		"translations": []string{"Titel"},
-		"places":       []domain.MediaPlace{{}, {FactType: domain.FactPersonOccupation, FactID: &occupation}},
+		"crop_left":                   10,
+		"crop_top":                    20,
+		"crop_width":                  30,
+		"crop_height":                 40,
+		"files":                       []domain.MediaFile{{Path: "a.jpg", Format: "image/jpeg"}},
+		"translations":                []string{"Titel"},
+		domain.MediaUnplaceFactChange: baptism.String(),
 	}
 	stored, err := repository.EncodeEvent(media.ID, "Media", domain.NewMediaUpdated(media.ID, changes), 2, 2)
 	if err != nil {
@@ -1402,6 +1404,41 @@ func TestProjector_MediaUpdated_DecodedFromStore(t *testing.T) {
 	if got.FactID != nil || got.FactType != "" || got.CitationID != nil ||
 		len(got.MorePlaces) != 1 || got.MorePlaces[0].FactID == nil || *got.MorePlaces[0].FactID != occupation {
 		t.Errorf("places = %+v, want the owner's record then the occupation", got.Places())
+	}
+}
+
+// TestProjector_MediaUpdated_UnplaceKeepsPlacesAsTheyStand: a life event
+// delete's move names only the event, so a replay of it (as a branch merge
+// does) keeps every other place as it stands then, such as one a person merge
+// moved meanwhile, and a malformed id is refused (#1945).
+func TestProjector_MediaUpdated_UnplaceKeepsPlacesAsTheyStand(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+
+	baptism, birth := uuid.New(), uuid.New()
+	media := domain.NewMedia("Original", "person", uuid.New())
+	media.FactType, media.FactID = domain.FactPersonBaptism, &baptism
+	media.MorePlaces = []domain.MediaPlace{{FactType: domain.FactPersonBirth, FactID: &birth}}
+	if err := projector.Project(ctx, domain.NewMediaCreated(media), 1, domain.MainBranchID); err != nil {
+		t.Fatalf("Project MediaCreated: %v", err)
+	}
+	unplace := domain.NewMediaUpdated(media.ID, map[string]any{domain.MediaUnplaceFactChange: baptism.String()})
+	if err := projector.Project(ctx, unplace, 2, domain.MainBranchID); err != nil {
+		t.Fatalf("Project unplace: %v", err)
+	}
+	got, err := readStore.GetMedia(ctx, domain.MainBranchID, media.ID)
+	if err != nil || got == nil {
+		t.Fatalf("GetMedia: %v, %v", got, err)
+	}
+	want := []domain.MediaPlace{{}, {FactType: domain.FactPersonBirth, FactID: &birth}}
+	if places := got.Places(); len(places) != 2 || !places[0].Equal(want[0]) || !places[1].Equal(want[1]) {
+		t.Errorf("places = %+v, want the owner's record then the birth", places)
+	}
+
+	bad := domain.NewMediaUpdated(media.ID, map[string]any{domain.MediaUnplaceFactChange: "not-a-uuid"})
+	if err := projector.Project(ctx, bad, 3, domain.MainBranchID); err == nil {
+		t.Error("Project with a malformed unplace id: want an error")
 	}
 }
 

@@ -276,9 +276,11 @@ func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int
 
 // lifeEventMediaWrites returns the writes that move each of the life event's
 // owner's media items placed under the event id onto the owner's record
-// (#1945): a MediaUpdated "places" change replacing each such place with the
-// owner's record, kept once. The item is kept; only the event it sat under
-// goes.
+// (#1945): a MediaUpdated domain.MediaUnplaceFactChange naming the event, which
+// the projection applies to the item's places as they stand then
+// (domain.WithoutFactPlace), so a branch merge replays it onto main's places
+// rather than restoring the branch's copy of them. The item is kept; only the
+// event it sat under goes.
 func (h *Handler) lifeEventMediaWrites(ctx context.Context, current *repository.EventReadModel, id uuid.UUID) ([]streamWrite, error) {
 	items, err := repository.ListAllOn(ctx, h.branchID, 500, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
 		return h.readStore.ListMediaForEntity(ctx, current.OwnerType, current.OwnerID, opts)
@@ -288,33 +290,16 @@ func (h *Handler) lifeEventMediaWrites(ctx context.Context, current *repository.
 	}
 	var writes []streamWrite
 	for _, item := range items {
-		places, moved := withoutFactPlace(item.Places(), id)
-		if !moved {
+		if _, moved := domain.WithoutFactPlace(item.Places(), id); !moved {
 			continue
 		}
 		writes = append(writes, streamWrite{
 			streamID: item.ID, streamType: "Media",
-			events:          []domain.Event{domain.NewMediaUpdated(item.ID, map[string]any{"places": places})},
+			events:          []domain.Event{domain.NewMediaUpdated(item.ID, map[string]any{domain.MediaUnplaceFactChange: id.String()})},
 			expectedVersion: item.Version,
 		})
 	}
 	return writes, nil
-}
-
-// withoutFactPlace returns places with each place under the fact id replaced
-// by the owner's record, kept once, and whether any was.
-func withoutFactPlace(places []domain.MediaPlace, id uuid.UUID) ([]domain.MediaPlace, bool) {
-	var out []domain.MediaPlace
-	moved := false
-	for _, p := range places {
-		if p.FactID != nil && *p.FactID == id {
-			p, moved = domain.MediaPlace{}, true
-		}
-		if !slices.ContainsFunc(out, p.Equal) {
-			out = append(out, p)
-		}
-	}
-	return out, moved
 }
 
 // checkNoLifeEventAssociations refuses a life event one of its owner's

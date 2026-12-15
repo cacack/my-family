@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -94,6 +95,28 @@ func equalUUIDPtr(a, b *uuid.UUID) bool {
 // MediaPlaces returns every place of an item: first, then more.
 func MediaPlaces(first MediaPlace, more []MediaPlace) []MediaPlace {
 	return append([]MediaPlace{first}, more...)
+}
+
+// MediaUnplaceFactChange is the MediaUpdated change a life event delete
+// writes (#1945): its value is the deleted event's id, and the item's places
+// under it move onto the owner's record (WithoutFactPlace), applied to the
+// places as they stand when it is projected.
+const MediaUnplaceFactChange = "unplace_fact_id"
+
+// WithoutFactPlace returns places with each place under the fact id replaced
+// by the owner's record, kept once, and whether any was (#1945).
+func WithoutFactPlace(places []MediaPlace, id uuid.UUID) ([]MediaPlace, bool) {
+	var out []MediaPlace
+	moved := false
+	for _, p := range places {
+		if p.FactID != nil && *p.FactID == id {
+			p, moved = MediaPlace{}, true
+		}
+		if !slices.ContainsFunc(out, p.Equal) {
+			out = append(out, p)
+		}
+	}
+	return out, moved
 }
 
 // Places returns every place of m (MediaPlaces).

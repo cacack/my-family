@@ -184,6 +184,21 @@ func TestClassifyConflicts_DisjointFieldsAreClean(t *testing.T) {
 	assert.Empty(t, classifyConflicts(branch.events, main.events, nil))
 }
 
+// Two life event deletes that each moved an item's places under them onto
+// the owner are not a disagreement: each applies to the places as they stand
+// (#1945).
+func TestClassifyConflicts_DifferentMediaUnplacesAreClean(t *testing.T) {
+	media := uuid.New()
+	unplace := func(fact uuid.UUID) domain.Event {
+		return domain.NewMediaUpdated(media, map[string]any{domain.MediaUnplaceFactChange: fact.String()})
+	}
+
+	branch := newEventLog(t).add(media, "Media", unplace(uuid.New()))
+	main := newEventLog(t).add(media, "Media", unplace(uuid.New()))
+
+	assert.Empty(t, classifyConflicts(branch.events, main.events, nil))
+}
+
 // Only the intersection is reported, and it comes back sorted.
 func TestClassifyConflicts_EditEditReportsOnlyDivergentFieldsSorted(t *testing.T) {
 	person := uuid.New()

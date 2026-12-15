@@ -701,7 +701,7 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 			// in it stay linked to the item. Nor are the places a life event
 			// delete moved onto the owner's record (#1945): the event they
 			// named is gone.
-			if field == "group_id" || field == "places" {
+			if field == "group_id" || field == domain.MediaUnplaceFactChange {
 				continue
 			}
 			if value == nil {

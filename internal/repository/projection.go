@@ -1474,22 +1474,21 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 			if err := decodeChangeValue(value, &media.Translations); err != nil {
 				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
 			}
-		case "places":
-			// Every place of the item, its first then MorePlaces, as a
-			// life event delete moves those under it onto the owner's
-			// record (#1945).
-			var places []domain.MediaPlace
-			if err := decodeChangeValue(value, &places); err != nil {
+		case domain.MediaUnplaceFactChange:
+			// A life event delete moves the item's places under the event
+			// onto the owner's record (#1945), applied to the places as they
+			// stand now so a merge replay keeps main's other places.
+			v, _ := value.(string)
+			factID, err := uuid.Parse(v)
+			if err != nil {
 				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
 			}
-			var first domain.MediaPlace
-			if len(places) > 0 {
-				first, places = places[0], places[1:]
-			}
+			places, _ := domain.WithoutFactPlace(media.Places(), factID)
+			first := places[0]
 			media.FactType, media.FactID, media.CitationID = first.FactType, first.FactID, first.CitationID
 			media.MorePlaces = nil
-			if len(places) > 0 {
-				media.MorePlaces = places
+			if len(places) > 1 {
+				media.MorePlaces = places[1:]
 			}
 		case "restriction":
 			if v, ok := ChangeText(value); ok {
