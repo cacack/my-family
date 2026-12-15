@@ -4897,13 +4897,13 @@ export interface components {
             month2?: number;
             day2?: number;
             /**
-             * @description Gregorian equivalent of year/month/day (the start of a range; year2, month2 and day2 have none), for ordering and ages: set only for a date in another calendar (DJULIAN, DHEBREW, "DFRENCH R") whose start converts. A missing month or day stays missing, so Hebrew 5610 reads as 1849, though that year runs from September 1849 to September 1850. gregorian_month and gregorian_day are set only with gregorian_year.
+             * @description Gregorian equivalent of year/month/day (the start of a range; year2, month2 and day2 have none), for ordering and ages: set only for a date in another calendar (DJULIAN, DHEBREW, "DFRENCH R") whose start converts. A missing month or day stays missing, so Hebrew 5610 reads as 1849, though that year runs from September 1849 to September 1850. gregorian_month and gregorian_day are set only with gregorian_year. A Gregorian date carries none of the three: use year, month and day.
              * @example 1849
              */
             gregorian_year?: number;
-            /** @description Gregorian month of the converted date; see gregorian_year. */
+            /** @description Gregorian month of the converted date; see gregorian_year. Not set for a Gregorian date, whose month is month. */
             gregorian_month?: number;
-            /** @description Gregorian day of the converted date; see gregorian_year. */
+            /** @description Gregorian day of the converted date; see gregorian_year. Not set for a Gregorian date, whose day is day. */
             gregorian_day?: number;
             /**
              * @description Original phrase the date was read from, preserved for research transparency: the phrase of an interpreted (INT) date (e.g. "about eighteen fifty"), or a GEDCOM 7.0 PHRASE kept beside any other date form (e.g. "Est. 1890-1950" on "BET 1890 AND 1950")

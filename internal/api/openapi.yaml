@@ -9419,17 +9419,22 @@ components:
             converts. A missing month or day stays missing, so Hebrew 5610 reads
             as 1849, though that year runs from September 1849 to September 1850.
             gregorian_month and gregorian_day are set only with gregorian_year.
+            A Gregorian date carries none of the three: use year, month and day.
           example: 1849
         gregorian_month:
           type: integer
           minimum: 1
           maximum: 12
-          description: Gregorian month of the converted date; see gregorian_year.
+          description: >-
+            Gregorian month of the converted date; see gregorian_year. Not set
+            for a Gregorian date, whose month is month.
         gregorian_day:
           type: integer
           minimum: 1
           maximum: 31
-          description: Gregorian day of the converted date; see gregorian_year.
+          description: >-
+            Gregorian day of the converted date; see gregorian_year. Not set
+            for a Gregorian date, whose day is day.
         interpreted_from:
           type: string
           description: >-
