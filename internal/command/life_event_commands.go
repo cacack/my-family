@@ -283,8 +283,9 @@ func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int
 // (#1945): a MediaUpdated domain.MediaUnplaceFactChange naming the event, which
 // the projection applies to the item's places as they stand then
 // (domain.WithoutFactPlace), so a branch merge replays it onto main's places
-// rather than restoring the branch's copy of them. The item is kept; only the
-// event it sat under goes.
+// rather than restoring the branch's copy of them, and only once the event is
+// gone there; projecting LifeEventDeleted moves any item a merge leaves under
+// the event (#2067). The item is kept; only the event it sat under goes.
 func (h *Handler) lifeEventMediaWrites(ctx context.Context, current *repository.EventReadModel, id uuid.UUID) ([]streamWrite, error) {
 	items, err := repository.ListAllOn(ctx, h.branchID, 500, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
 		return h.readStore.ListMediaForEntity(ctx, current.OwnerType, current.OwnerID, opts)

@@ -1365,6 +1365,15 @@ rewrites evidence-analysis and research rows that are main-only until #760. (Sin
 write it makes is branch-keyed; it stays off for a merge-replay reason instead — see the GPS note
 below.)
 
+A life event delete (#1945) writes `LifeEventDeleted` on the event's stream and a
+`MediaUpdated` `unplace_fact_id` on each item placed under it, and per-stream resolutions can split
+the two (#2067). The projection keeps them in step instead of the merge refusing: the unplace
+applies only once the event is gone from the scope, and projecting `LifeEventDeleted` moves any
+item still under the event onto its owner's record. So a merge that keeps `main`'s edit of the
+event keeps its items under it, and one that replays the delete but keeps `main`'s copy of an item
+(or an item `main` placed there after the fork) leaves none under the deleted event. The second
+move has no event on the item's stream, as `PersonMerged`'s media transfer has none.
+
 **API and UI.** Seven operations gained `?branch=` — `getMedia`, `updateMedia`, `deleteMedia`,
 `listPersonMedia`, `uploadPersonMedia`, `downloadMedia` and `getMediaThumbnail` — bringing the total
 to 54. The content and thumbnail reads take the scope although the bytes are shared, because a

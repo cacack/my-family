@@ -1477,18 +1477,20 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 		case domain.MediaUnplaceFactChange:
 			// A life event delete moves the item's places under the event
 			// onto the owner's record (#1945), applied to the places as they
-			// stand now so a merge replay keeps main's other places.
+			// stand now so a merge replay keeps main's other places. A merge
+			// that kept the event (its delete resolved to main) replays this
+			// change with the event still there, so the item stays under it.
 			v, _ := value.(string)
 			factID, err := uuid.Parse(v)
 			if err != nil {
 				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
 			}
-			places, _ := domain.WithoutFactPlace(media.Places(), factID)
-			first := places[0]
-			media.FactType, media.FactID, media.CitationID = first.FactType, first.FactID, first.CitationID
-			media.MorePlaces = nil
-			if len(places) > 1 {
-				media.MorePlaces = places[1:]
+			live, err := p.readStore.GetEvent(ctx, branchID, factID)
+			if err != nil {
+				return fmt.Errorf("media %s change %q: reading life event %s: %w", e.MediaID, key, factID, err)
+			}
+			if live == nil {
+				unplaceFact(media, factID)
 			}
 		case "restriction":
 			if v, ok := ChangeText(value); ok {
@@ -1663,10 +1665,54 @@ func (p *Projector) projectLifeEventDeleted(ctx context.Context, e domain.LifeEv
 	if err := p.readStore.DeleteEvent(ctx, branchID, e.EventID); err != nil {
 		return err
 	}
-	if event != nil && event.OwnerType == "person" && livingFactTypes[event.FactType] {
+	if event == nil {
+		return nil
+	}
+	if err := p.unplaceDeletedEventMedia(ctx, branchID, event, e.OccurredAt()); err != nil {
+		return err
+	}
+	if event.OwnerType == "person" && livingFactTypes[event.FactType] {
 		return p.refreshLivingFacts(ctx, branchID, event.OwnerID)
 	}
 	return nil
+}
+
+// unplaceDeletedEventMedia moves the places of the owner's media items under
+// a deleted life event onto the owner's record (unplaceFact), so no item is
+// left under an event that is gone. DeleteLifeEvent logs that move on each
+// item (domain.MediaUnplaceFactChange), but a branch merge can replay the
+// delete without it: the item's stream resolved to main, or an item main
+// placed under the event after the fork, which the branch never saw.
+func (p *Projector) unplaceDeletedEventMedia(ctx context.Context, branchID domain.BranchID, event *EventReadModel, at time.Time) error {
+	items, _, err := p.readStore.ListMediaForEntity(ctx, event.OwnerType, event.OwnerID, ListOptions{Limit: 10000, BranchID: branchID})
+	if err != nil {
+		return fmt.Errorf("fetch media of %s %s: %w", event.OwnerType, event.OwnerID, err)
+	}
+	for i := range items {
+		if !unplaceFact(&items[i], event.ID) {
+			continue
+		}
+		items[i].UpdatedAt = at
+		if err := p.readStore.SaveMedia(ctx, branchID, &items[i]); err != nil {
+			return fmt.Errorf("unplace media %s from deleted life event %s: %w", items[i].ID, event.ID, err)
+		}
+	}
+	return nil
+}
+
+// unplaceFact moves media's places under the life event factID onto its
+// owner's record (domain.WithoutFactPlace) and reports whether any was.
+func unplaceFact(media *MediaReadModel, factID uuid.UUID) bool {
+	places, moved := domain.WithoutFactPlace(media.Places(), factID)
+	if !moved {
+		return false
+	}
+	media.FactType, media.FactID, media.CitationID = places[0].FactType, places[0].FactID, places[0].CitationID
+	media.MorePlaces = nil
+	if len(places) > 1 {
+		media.MorePlaces = places[1:]
+	}
+	return true
 }
 
 // changeCoordinate reads a place coordinate change (#1604): a GEDCOM value,

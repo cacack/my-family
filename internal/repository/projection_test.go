@@ -5690,3 +5690,48 @@ func TestProjector_PersonMerged_KeepsNotesSeparate(t *testing.T) {
 		})
 	}
 }
+
+// TestProjector_LifeEventMediaStayInStep: a life event delete's move of an
+// item off the event applies only once the event is gone, and the delete
+// itself moves any item still under it, so a branch merge that replays one
+// without the other leaves no item under a deleted event and moves none off
+// a live one (#2067).
+func TestProjector_LifeEventMediaStayInStep(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+	main := domain.MainBranchID
+
+	personID := uuid.New()
+	baptism := domain.NewLifeEvent(personID, domain.FactPersonBaptism)
+	if err := projector.Project(ctx, domain.NewLifeEventCreatedFromModel(baptism), 1, main); err != nil {
+		t.Fatalf("Project LifeEventCreated: %v", err)
+	}
+	media := domain.NewMedia("Register", "person", personID)
+	media.FactType, media.FactID = domain.FactPersonBaptism, &baptism.ID
+	if err := projector.Project(ctx, domain.NewMediaCreated(media), 1, main); err != nil {
+		t.Fatalf("Project MediaCreated: %v", err)
+	}
+	underBaptism := func() bool {
+		t.Helper()
+		got, err := readStore.GetMedia(ctx, main, media.ID)
+		if err != nil || got == nil {
+			t.Fatalf("GetMedia: %v, %v", got, err)
+		}
+		return got.FactID != nil && *got.FactID == baptism.ID
+	}
+
+	unplace := domain.NewMediaUpdated(media.ID, map[string]any{domain.MediaUnplaceFactChange: baptism.ID.String()})
+	if err := projector.Project(ctx, unplace, 2, main); err != nil {
+		t.Fatalf("Project unplace: %v", err)
+	}
+	if !underBaptism() {
+		t.Error("unplace moved the item off a baptism that still exists")
+	}
+	if err := projector.Project(ctx, domain.NewLifeEventDeleted(baptism.ID, ""), 2, main); err != nil {
+		t.Fatalf("Project LifeEventDeleted: %v", err)
+	}
+	if underBaptism() {
+		t.Error("the item is still under the deleted baptism")
+	}
+}
