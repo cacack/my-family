@@ -38,6 +38,14 @@
 		type DateFieldError
 	} from '#lib/utils/dateInput.js';
 	import { isRecordFactRow, lifeEventLabel, listedLifeEvents } from '#lib/utils/lifeEvents.js';
+	import CoordinateFields from './CoordinateFields.svelte';
+	import {
+		coordinateChange,
+		coordinatePairError,
+		toDecimalDegrees,
+		type CoordinateError,
+		type GedcomCoordinates
+	} from '#lib/utils/coordinates.js';
 
 	interface Props {
 		personId: string;
@@ -47,8 +55,19 @@
 
 	let { personId, onLoaded }: Props = $props();
 
-	/** The fields an add or edit form sets; the type is fixed once added. */
-	type EventForm = { type_detail: string; date: string; place: string; description: string };
+	/**
+	 * The fields an add or edit form sets; the type is fixed once added. The
+	 * place's pair is typed in signed decimal degrees (#1948).
+	 */
+	type EventForm = {
+		type_detail: string;
+		date: string;
+		place: string;
+		place_latitude: string;
+		place_longitude: string;
+		description: string;
+	};
+	/** The text fields, sent as typed; the pair is sent with `coordinateChange`. */
 	const FORM_FIELDS = ['type_detail', 'date', 'place', 'description'] as const;
 	/** The API names a refused date `date` (`details.field`). */
 	const DATE_FIELDS = ['date'] as const;
@@ -67,6 +86,8 @@
 	let saving = $state(false);
 	let formError: string | null = $state(null);
 	let dateError: DateFieldError<'date'> | null = $state(null);
+	/** The coordinate input a save was stopped for (#1948). */
+	let coordinateError: CoordinateError | null = $state(null);
 	/** A refusal outside a form, such as a delete of a version changed since. */
 	let actionError: string | null = $state(null);
 
@@ -81,17 +102,21 @@
 			editing = latest;
 			form = values;
 		},
-		save: () => saveEdit()
+		save: () => saveEdit(),
+		// A coordinate pair is one location (#1033).
+		together: [['place_latitude', 'place_longitude']]
 	});
 	const conflictRows: ConflictRow<EventForm>[] = [
 		{ key: 'type_detail', label: 'Detail' },
 		{ key: 'date', label: 'Date' },
 		{ key: 'place', label: 'Place' },
+		{ key: 'place_latitude', label: 'Place latitude' },
+		{ key: 'place_longitude', label: 'Place longitude' },
 		{ key: 'description', label: 'Description' }
 	];
 
 	function emptyForm(): EventForm {
-		return { type_detail: '', date: '', place: '', description: '' };
+		return { type_detail: '', date: '', place: '', place_latitude: '', place_longitude: '', description: '' };
 	}
 
 	function formFrom(event: LifeEvent): EventForm {
@@ -99,8 +124,33 @@
 			type_detail: event.type_detail ?? '',
 			date: event.date?.raw ?? '',
 			place: event.place ?? '',
+			place_latitude: toDecimalDegrees(event.place_latitude, 'latitude'),
+			place_longitude: toDecimalDegrees(event.place_longitude, 'longitude'),
 			description: event.description ?? ''
 		};
+	}
+
+	/** The pair as typed. */
+	function typedPair() {
+		return { latitude: form.place_latitude, longitude: form.place_longitude };
+	}
+
+	/** The event's stored pair; none on an add form. */
+	function savedPair(event: LifeEvent | null): GedcomCoordinates | undefined {
+		return event ? { latitude: event.place_latitude, longitude: event.place_longitude } : undefined;
+	}
+
+	/** Stop a save for a pair that can't be sent, shown on its input; true when stopped. */
+	function refuseCoordinates(saved?: GedcomCoordinates): boolean {
+		coordinateError = coordinatePairError(typedPair(), form.place, saved);
+		if (coordinateError) focusFirstInvalid(formEl);
+		return coordinateError !== null;
+	}
+
+	/** The pair to send, in GEDCOM form, when it differs from `saved`. */
+	function coordinatesUpdate(saved?: GedcomCoordinates) {
+		const change = coordinateChange(typedPair(), saved);
+		return change && { place_latitude: change.latitude, place_longitude: change.longitude };
 	}
 
 	/**
@@ -135,6 +185,7 @@
 	function clearFormState() {
 		formError = null;
 		dateError = null;
+		coordinateError = null;
 		conflict.clear();
 	}
 
@@ -173,15 +224,20 @@
 			formError = 'Choose a type.';
 			return;
 		}
-		saving = true;
 		formError = null;
 		dateError = null;
+		if (refuseCoordinates()) return;
+		const coordinates = coordinatesUpdate();
+		saving = true;
 		try {
 			await api.createPersonLifeEvent(personId, {
 				fact_type: factType,
 				type_detail: form.type_detail.trim() || undefined,
 				date: form.date.trim() || undefined,
 				place: form.place.trim() || undefined,
+				// A new pair is never a clear, so both halves are strings here.
+				place_latitude: coordinates?.place_latitude ?? undefined,
+				place_longitude: coordinates?.place_longitude ?? undefined,
 				description: form.description.trim() || undefined
 			});
 			closeForm();
@@ -205,12 +261,18 @@
 				changed = true;
 			}
 		}
+		const coordinates = coordinatesUpdate(savedPair(base));
+		if (coordinates) {
+			Object.assign(update, coordinates);
+			changed = true;
+		}
 		return changed ? update : null;
 	}
 
 	async function saveEdit() {
 		const base = editing;
 		if (!base) return;
+		if (refuseCoordinates(savedPair(base))) return;
 		const update = changes(base);
 		if (!update) {
 			closeForm();
@@ -342,10 +404,21 @@
 					/>
 				{/if}
 			</div>
-			<label>
-				Place
-				<input type="text" bind:value={form.place} maxlength="500" />
-			</label>
+			<div class="place-field">
+				<label>
+					Place
+					<input type="text" bind:value={form.place} maxlength="500" />
+				</label>
+				<CoordinateFields
+					id="event-place"
+					place="Place"
+					bind:latitude={form.place_latitude}
+					bind:longitude={form.place_longitude}
+					error={coordinateError}
+					saved={savedPair(event)}
+					placePair={event && form.place === (event.place ?? '') ? event.place_resolved : undefined}
+				/>
+			</div>
 		</FormRow>
 
 		<label>
@@ -542,7 +615,8 @@
 
 	.event-form label,
 	.fixed-type,
-	.date-field {
+	.date-field,
+	.place-field {
 		display: flex;
 		flex-direction: column;
 		gap: 0.375rem;
