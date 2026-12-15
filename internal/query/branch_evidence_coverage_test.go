@@ -54,8 +54,10 @@ func TestEvidenceCoverage_ClassifiesChangesAndDocumentation(t *testing.T) {
 	on(census, "LifeEvent", domain.NewLifeEventUpdated(census, map[string]any{"place": "Springfield"}))
 	on(occupation, "Attribute", domain.NewAttributeDeleted(occupation, "wrong person"))
 	on(family, "Family", domain.NewFamilyUpdated(family, map[string]any{"partner2_id": robin.String()}))
-	// Not claims: bookkeeping fields.
-	on(pat, "Person", domain.NewPersonUpdated(pat, map[string]any{"notes": "check the register", "research_status": "probable"}))
+	// Not claims: bookkeeping fields, the birth's and death's notes among them
+	// (#1718, #1954).
+	on(pat, "Person", domain.NewPersonUpdated(pat, map[string]any{"notes": "check the register", "research_status": "probable",
+		"birth_notes": "per the family bible", "death_notes": "per the sexton"}))
 	// Nothing left to document: a fact created and deleted again, and a person
 	// the branch created and deleted.
 	on(divorce, "LifeEvent",
