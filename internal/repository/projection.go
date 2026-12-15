@@ -3553,23 +3553,12 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 			if err != nil || row == nil {
 				return err
 			}
-			branchSet := e.BranchSetCoordinates[b.String()]
-			patched := false
-			for _, c := range []struct {
-				key  string
-				row  **string
-				main *string
-			}{
+			if !patchBranchCoordinates(e.BranchSetCoordinates[b.String()], []branchCoordinate{
 				{"birth_place_lat", &row.BirthPlaceLat, e.BirthPlaceLat},
 				{"birth_place_long", &row.BirthPlaceLong, e.BirthPlaceLong},
 				{"death_place_lat", &row.DeathPlaceLat, e.DeathPlaceLat},
 				{"death_place_long", &row.DeathPlaceLong, e.DeathPlaceLong},
-			} {
-				if c.main != nil && *c.row == nil && !slices.Contains(branchSet, c.key) {
-					*c.row, patched = c.main, true
-				}
-			}
-			if !patched {
+			}) {
 				return nil
 			}
 			return p.readStore.SavePerson(ctx, b, row)
@@ -3594,10 +3583,15 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 		}
 		return p.backfillBranchCopies(ctx, branchID, countSet(e.PlaceLat, e.PlaceLong) > 0, func(ctx context.Context, b domain.BranchID) error {
 			row, err := p.readStore.GetEvent(ctx, b, e.EntityID)
-			if err != nil || row == nil || countSet(row.PlaceLat, row.PlaceLong) > 0 {
+			if err != nil || row == nil {
 				return err
 			}
-			row.PlaceLat, row.PlaceLong = e.PlaceLat, e.PlaceLong
+			if !patchBranchCoordinates(e.BranchSetCoordinates[b.String()], []branchCoordinate{
+				{"place_lat", &row.PlaceLat, e.PlaceLat},
+				{"place_long", &row.PlaceLong, e.PlaceLong},
+			}) {
+				return nil
+			}
 			return p.readStore.SaveEvent(ctx, b, row)
 		})
 	case domain.BackfillFamily:
@@ -3644,6 +3638,27 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 	}
 }
 
+// branchCoordinate pairs a coordinate change key with a branch copy's field
+// for it and the backfill's value.
+type branchCoordinate struct {
+	key  string
+	row  **string
+	main *string
+}
+
+// patchBranchCoordinates fills in each coordinate a branch copy lacks from the
+// backfill, past those its branch set or cleared itself by an update
+// (branchSet), and reports whether it filled any (#1797, #1950).
+func patchBranchCoordinates(branchSet []string, coordinates []branchCoordinate) bool {
+	patched := false
+	for _, c := range coordinates {
+		if c.main != nil && *c.row == nil && !slices.Contains(branchSet, c.key) {
+			*c.row, patched = c.main, true
+		}
+	}
+	return patched
+}
+
 // backfillBranchCopies runs patch on every research branch once a backfill has
 // set main's row (#1254). A branch's first edit of a person or life event
 // copies main's row into a branch row of its own. If that copy was made by a
@@ -3651,7 +3666,7 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 // the branch never changed them (no event but the backfill does). With main's
 // row already set, a branch whose row lacks a coordinate main's has must have
 // such a copy, since a branch without one reads main's row; patch fills those
-// in and leaves every other branch alone. A person's copy is patched one
+// in and leaves every other branch alone. A copy is patched one
 // coordinate at a time, past those its branch set or cleared itself by an
 // update (#1604), which the backfill names (#1797). The rule only holds when the backfill set
 // coordinates (hasCoordinates): for an EXID-only backfill main's row still has

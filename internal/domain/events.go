@@ -2349,7 +2349,7 @@ const (
 // and EXIDs for a person, place coordinates for a life event, EXIDs for a
 // family, source or repository.
 //
-// For a person, BranchSetCoordinates names, by branch id, the coordinate
+// For a person or life event (#1950), BranchSetCoordinates names, by branch id, the coordinate
 // change keys (birth_place_lat and so on) that each research branch's own
 // updates had set or cleared when the backfill was logged (#1797). Such a
 // branch's copy keeps its own values for those keys, as its log carries them;
