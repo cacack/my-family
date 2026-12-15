@@ -3643,7 +3643,15 @@ func (ss *StrictServer) DeleteLifeEvent(ctx context.Context, request DeleteLifeE
 		return nil, err
 	}
 	err = ss.branchWriter(branch).DeleteLifeEvent(ctx, request.Id, request.Params.Version, "")
+	var cited *command.LifeEventCitedError
 	switch {
+	case errors.As(err, &cited):
+		// Points to the citation that blocks the delete (#1949).
+		return DeleteLifeEvent409JSONResponse{ConflictJSONResponse{
+			Code:    CodeConflict,
+			Message: fmt.Sprintf("Life event is cited from the source %q and cannot be deleted. Remove or move that citation first.", cited.SourceTitle),
+			Details: optionalDetails(map[string]any{"citation_id": cited.CitationID.String(), "source_id": cited.SourceID.String()}),
+		}}, nil
 	case errors.Is(err, command.ErrLifeEventNotFound):
 		return DeleteLifeEvent404JSONResponse{NotFoundJSONResponse{Code: CodeNotFound, Message: "Life event not found"}}, nil
 	case errors.Is(err, command.ErrLifeEventHasCitations):

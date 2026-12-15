@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -113,11 +114,20 @@ func TestLifeEventWrites(t *testing.T) {
 	t.Run("delete of a cited event is refused", func(t *testing.T) {
 		created := decodeLifeEvent(t, sendStatus(t, server, http.MethodPost, personPath, `{"fact_type":"person_burial"}`, http.StatusCreated))
 		sourceID := createSource(t, server, "Register")
-		sendStatus(t, server, http.MethodPost, "/api/v1/citations", fmt.Sprintf(`{"source_id":%q,"fact_type":"person_burial","fact_owner_id":%q,"fact_id":%q}`,
-			sourceID, personID, created.Id), http.StatusCreated)
+		citation := decodeBody(t, sendStatus(t, server, http.MethodPost, "/api/v1/citations", fmt.Sprintf(`{"source_id":%q,"fact_type":"person_burial","fact_owner_id":%q,"fact_id":%q}`,
+			sourceID, personID, created.Id), http.StatusCreated))
 		rec := sendStatus(t, server, http.MethodDelete, fmt.Sprintf("/api/v1/life-events/%s?version=%d", created.Id, created.Version), "", http.StatusConflict)
-		if body := decodeBody(t, rec); body["code"] != api.CodeConflict {
+		body := decodeBody(t, rec)
+		if body["code"] != api.CodeConflict {
 			t.Errorf("code = %v, want %s", body["code"], api.CodeConflict)
+		}
+		// The refusal points to the citation that blocks it (#1949).
+		if msg, _ := body["message"].(string); !strings.Contains(msg, `"Register"`) {
+			t.Errorf("message = %q, want it to name the source", msg)
+		}
+		details, _ := body["details"].(map[string]any)
+		if details["citation_id"] != citation["id"] || details["source_id"] != sourceID {
+			t.Errorf("details = %v, want citation_id %v and source_id %s", details, citation["id"], sourceID)
 		}
 	})
 

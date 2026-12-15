@@ -3516,7 +3516,9 @@ export interface paths {
          * @description Deletes a life event. One a citation, evidence analysis, evidence
          *     conflict or proof summary names (its `fact_id` is the event's id) is
          *     refused with 409 until that record is removed or moved; one of the
-         *     fact type as a whole does not block it. A media item placed under
+         *     fact type as a whole does not block it. A refusal for a citation
+         *     names its source in the message and carries `citation_id` and
+         *     `source_id` in `details`. A media item placed under
          *     the event is kept and moved onto its owner's record. A
          *     `person_birth`, `person_death` or `family_marriage` row, such as an
          *     imported negative assertion (`NO BIRT`) or a competing death, can be
