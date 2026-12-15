@@ -81,3 +81,40 @@ func TestListLifeEvents_DateOrder(t *testing.T) {
 		t.Errorf("unknown family: err = %v, want ErrNotFound", err)
 	}
 }
+
+// The person's life event list marks the death row an import made before
+// #1721 left unmarked as holding the record DEAT's cause, so the page shows it
+// on the record and offers no Delete; a competing death stays listed (#2063).
+func TestListLifeEvents_MarksLegacyDeathDetail(t *testing.T) {
+	ctx := context.Background()
+	main := domain.MainBranchID
+	store := memory.NewReadModelStore()
+	personID := uuid.New()
+	if err := store.SavePerson(ctx, main, &repository.PersonReadModel{ID: personID, GivenName: "Ada", DeathDateRaw: "1890", Version: 1, UpdatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	imported := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	save := func(cause string, at time.Time) uuid.UUID {
+		t.Helper()
+		e := &repository.EventReadModel{ID: uuid.New(), OwnerType: "person", OwnerID: personID, FactType: domain.FactPersonDeath,
+			Cause: cause, Version: 1, CreatedAt: at}
+		if err := store.SaveEvent(ctx, main, e); err != nil {
+			t.Fatal(err)
+		}
+		return e.ID
+	}
+	merged := save("Fever", imported)
+	competing := save("Drowning", imported.Add(time.Second))
+
+	got, err := query.NewPersonService(store).ListLifeEvents(ctx, main, personID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	marked := map[uuid.UUID]bool{}
+	for _, e := range got {
+		marked[e.ID] = e.HoldsRecordDetail
+	}
+	if !marked[merged] || marked[competing] || len(marked) != 2 {
+		t.Errorf("holds_record_detail = %v, want only the merged row %s", marked, merged)
+	}
+}

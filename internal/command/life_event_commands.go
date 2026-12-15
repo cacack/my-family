@@ -32,6 +32,9 @@ type LifeEventCitedError struct {
 }
 
 func (e *LifeEventCitedError) Error() string {
+	if e.SourceTitle == "" {
+		return fmt.Sprintf("%v: cited (citation %s)", ErrLifeEventHasCitations, e.CitationID)
+	}
 	return fmt.Sprintf("%v: cited from source %q (citation %s)", ErrLifeEventHasCitations, e.SourceTitle, e.CitationID)
 }
 
@@ -164,9 +167,6 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 	if err != nil {
 		return nil, err
 	}
-	if err := checkLifeEventFactType(current.OwnerType == "person", current.FactType); err != nil {
-		return nil, fmt.Errorf("%w: a %s row is changed on its %s's record, not as a life event", ErrInvalidInput, current.FactType, current.OwnerType)
-	}
 
 	changes := make(map[string]any)
 	// test holds only the fields this update changes, so a stored value that
@@ -224,7 +224,7 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 // A birth, death or marriage row (a negative assertion such as NO BIRT, or a
 // competing birth or death) can be deleted too, so an editor can remove an
 // imported assertion that turns out to be wrong (#1951); the row holding the
-// record's own detail (HoldsRecordDetail) is refused with ErrInvalidInput, as
+// record's own detail (holdsRecordDetail) is refused with ErrInvalidInput, as
 // it is changed on the record.
 //
 // A life event is refused when something names it by its fact_id, so no
@@ -232,15 +232,19 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 // LifeEventCitedError naming the first such citation, an evidence analysis,
 // evidence conflict or proof summary with ErrLifeEventHasEvidence, and an
 // association sitting under it with ErrLifeEventHasAssociations. One naming
-// its fact type as a whole, with no fact_id, does not block it. A media item placed under the event is moved
-// onto its owner's record in the same write (lifeEventMediaWrites, #1945),
-// where a GEDCOM export already wrote its link.
+// its fact type as a whole, with no fact_id, does not block it. A media item
+// placed under the event is moved onto its owner's record in the same write
+// (lifeEventMediaWrites, #1945), where a GEDCOM export already wrote its link.
 func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int64, reason string) error {
-	current, err := h.editableLifeEvent(ctx, id, version)
+	current, err := h.lifeEventAt(ctx, id, version)
 	if err != nil {
 		return err
 	}
-	if current.HoldsRecordDetail {
+	holds, err := h.holdsRecordDetail(ctx, current)
+	if err != nil {
+		return err
+	}
+	if holds {
 		return fmt.Errorf("%w: the %s row holding its %s's record detail is changed on that record, not deleted as a life event", ErrInvalidInput, current.FactType, current.OwnerType)
 	}
 
@@ -358,11 +362,11 @@ func (h *Handler) checkNoLifeEventEvidence(ctx context.Context, current *reposit
 	return nil
 }
 
-// editableLifeEvent returns the life event id on the handler's branch scope
-// at version: ErrLifeEventNotFound if there is none and a concurrency
-// conflict at another version. Its caller decides which fact types it may
-// change.
-func (h *Handler) editableLifeEvent(ctx context.Context, id uuid.UUID, version int64) (*repository.EventReadModel, error) {
+// lifeEventAt returns the life event id on the handler's branch scope at
+// version, or ErrLifeEventNotFound or repository.ErrConcurrencyConflict. It
+// does not check that the event can be changed as a life event; a write that
+// changes it reads it through editableLifeEvent, which does.
+func (h *Handler) lifeEventAt(ctx context.Context, id uuid.UUID, version int64) (*repository.EventReadModel, error) {
 	current, err := h.readStore.GetEvent(ctx, h.branchID, id)
 	if err != nil {
 		return nil, fmt.Errorf("getting life event: %w", err)
@@ -374,6 +378,51 @@ func (h *Handler) editableLifeEvent(ctx context.Context, id uuid.UUID, version i
 		return nil, repository.ErrConcurrencyConflict
 	}
 	return current, nil
+}
+
+// editableLifeEvent returns the life event id at version (lifeEventAt) when
+// it can be changed as a life event. A birth, death or marriage row cannot
+// (checkLifeEventFactType's ErrInvalidInput, wrapped): the one holding its
+// record's own detail is changed on that record, and any other can only be
+// deleted (DeleteLifeEvent).
+func (h *Handler) editableLifeEvent(ctx context.Context, id uuid.UUID, version int64) (*repository.EventReadModel, error) {
+	current, err := h.lifeEventAt(ctx, id, version)
+	if err != nil {
+		return nil, err
+	}
+	checkErr := checkLifeEventFactType(current.OwnerType == "person", current.FactType)
+	if checkErr == nil {
+		return current, nil
+	}
+	holds, err := h.holdsRecordDetail(ctx, current)
+	if err != nil {
+		return nil, err
+	}
+	if holds {
+		return nil, fmt.Errorf("%w: the %s row holding its %s's record detail is changed on that record, not as a life event", checkErr, current.FactType, current.OwnerType)
+	}
+	return nil, fmt.Errorf("%w: a %s row cannot be edited as a life event, only deleted", checkErr, current.FactType)
+}
+
+// holdsRecordDetail reports whether current holds the detail of its owner's
+// record birth, death or marriage: it is marked so, or it is the death row an
+// import made before #1721 left unmarked (repository.MarkLegacyDeathDetail,
+// #2063), which is found among the person's life events.
+func (h *Handler) holdsRecordDetail(ctx context.Context, current *repository.EventReadModel) (bool, error) {
+	if current.HoldsRecordDetail || current.OwnerType != "person" || current.FactType != domain.FactPersonDeath {
+		return current.HoldsRecordDetail, nil
+	}
+	person, err := h.readStore.GetPerson(ctx, h.branchID, current.OwnerID)
+	if err != nil {
+		return false, fmt.Errorf("getting person of life event: %w", err)
+	}
+	events, err := h.readStore.ListEventsForPerson(ctx, h.branchID, current.OwnerID)
+	if err != nil {
+		return false, fmt.Errorf("listing life events of person: %w", err)
+	}
+	repository.MarkLegacyDeathDetail(person, events)
+	i := slices.IndexFunc(events, func(e repository.EventReadModel) bool { return e.ID == current.ID })
+	return i >= 0 && events[i].HoldsRecordDetail, nil
 }
 
 // checkLifeEventFactType refuses a fact type a person's (or else a family's)

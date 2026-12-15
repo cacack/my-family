@@ -6585,7 +6585,8 @@ export interface components {
             /**
              * @description Whether this row holds the detail (age, cause, address) of the
              *     person's own birth or death or the family's own marriage rather
-             *     than a separate event; omitted when false.
+             *     than a separate event; omitted when false. A person's list also
+             *     marks the death row an import made before v0.20 left unmarked.
              */
             holds_record_detail?: boolean;
             /** Format: int64 */

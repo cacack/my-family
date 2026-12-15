@@ -117,6 +117,17 @@ describe('LifeEventSection', () => {
 			expect(onLoaded).toHaveBeenCalledWith([burial, deathDetail]);
 		});
 
+		it('offers Delete on a competing death but not on the row holding the record death\'s detail, which the API refuses (#2063)', async () => {
+			const competing = lifeEvent({ id: 'competing', fact_type: 'person_death', cause: 'Fever' });
+			api.getPersonLifeEvents.mockResolvedValue(list(deathDetail, competing));
+			render(LifeEventSection, { ownerType: 'person', ownerId: PERSON_ID });
+
+			await screen.findByText('Death');
+			const rows = screen.getAllByRole('listitem');
+			expect(rows).toHaveLength(1);
+			expect(within(rows[0]).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Delete']);
+		});
+
 		it('shows an empty state for a person with none', async () => {
 			api.getPersonLifeEvents.mockResolvedValue(list());
 			render(LifeEventSection, { ownerType: 'person', ownerId: PERSON_ID });
