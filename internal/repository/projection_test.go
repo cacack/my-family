@@ -1356,6 +1356,7 @@ func TestProjector_MediaUpdated_DecodedFromStore(t *testing.T) {
 		t.Fatalf("Project MediaCreated: %v", err)
 	}
 
+	occupation := uuid.New()
 	changes := map[string]any{
 		"crop_left":    10,
 		"crop_top":     20,
@@ -1363,6 +1364,7 @@ func TestProjector_MediaUpdated_DecodedFromStore(t *testing.T) {
 		"crop_height":  40,
 		"files":        []domain.MediaFile{{Path: "a.jpg", Format: "image/jpeg"}},
 		"translations": []string{"Titel"},
+		"places":       []domain.MediaPlace{{}, {FactType: domain.FactPersonOccupation, FactID: &occupation}},
 	}
 	stored, err := repository.EncodeEvent(media.ID, "Media", domain.NewMediaUpdated(media.ID, changes), 2, 2)
 	if err != nil {
@@ -1396,6 +1398,10 @@ func TestProjector_MediaUpdated_DecodedFromStore(t *testing.T) {
 	}
 	if len(got.Translations) != 1 || got.Translations[0] != "Titel" {
 		t.Errorf("Translations = %v, want [Titel]", got.Translations)
+	}
+	if got.FactID != nil || got.FactType != "" || got.CitationID != nil ||
+		len(got.MorePlaces) != 1 || got.MorePlaces[0].FactID == nil || *got.MorePlaces[0].FactID != occupation {
+		t.Errorf("places = %+v, want the owner's record then the occupation", got.Places())
 	}
 }
 

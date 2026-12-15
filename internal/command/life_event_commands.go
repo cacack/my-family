@@ -207,7 +207,9 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 // proof summary names by its fact_id with ErrLifeEventHasEvidence, and one an
 // association sits under with ErrLifeEventHasAssociations, so no
 // fact_id is left naming a deleted event; one of its fact type as a whole,
-// with no fact_id, does not block it.
+// with no fact_id, does not block it. A media item placed under the event is
+// moved onto its owner's record in the same write (lifeEventMediaWrites,
+// #1945), where a GEDCOM export already wrote its link.
 func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int64, reason string) error {
 	current, err := h.editableLifeEvent(ctx, id, version)
 	if err != nil {
@@ -230,11 +232,61 @@ func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int
 		return err
 	}
 
-	event := domain.NewLifeEventDeleted(id, reason)
-	if _, err := h.execute(ctx, id.String(), lifeEventStreamType, []domain.Event{event}, version); err != nil {
+	mediaWrites, err := h.lifeEventMediaWrites(ctx, current, id)
+	if err != nil {
+		return err
+	}
+	write := streamWrite{
+		streamID: id, streamType: lifeEventStreamType,
+		events: []domain.Event{domain.NewLifeEventDeleted(id, reason)}, expectedVersion: version,
+	}
+	if _, err := h.executeStreams(ctx, append([]streamWrite{write}, mediaWrites...)...); err != nil {
 		return fmt.Errorf("executing delete life event command: %w", err)
 	}
 	return nil
+}
+
+// lifeEventMediaWrites returns the writes that move each of the life event's
+// owner's media items placed under the event id onto the owner's record
+// (#1945): a MediaUpdated "places" change replacing each such place with the
+// owner's record, kept once. The item is kept; only the event it sat under
+// goes.
+func (h *Handler) lifeEventMediaWrites(ctx context.Context, current *repository.EventReadModel, id uuid.UUID) ([]streamWrite, error) {
+	items, err := repository.ListAllOn(ctx, h.branchID, 500, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+		return h.readStore.ListMediaForEntity(ctx, current.OwnerType, current.OwnerID, opts)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing media of %s %s: %w", current.OwnerType, current.OwnerID, err)
+	}
+	var writes []streamWrite
+	for _, item := range items {
+		places, moved := withoutFactPlace(item.Places(), id)
+		if !moved {
+			continue
+		}
+		writes = append(writes, streamWrite{
+			streamID: item.ID, streamType: "Media",
+			events:          []domain.Event{domain.NewMediaUpdated(item.ID, map[string]any{"places": places})},
+			expectedVersion: item.Version,
+		})
+	}
+	return writes, nil
+}
+
+// withoutFactPlace returns places with each place under the fact id replaced
+// by the owner's record, kept once, and whether any was.
+func withoutFactPlace(places []domain.MediaPlace, id uuid.UUID) ([]domain.MediaPlace, bool) {
+	var out []domain.MediaPlace
+	moved := false
+	for _, p := range places {
+		if p.FactID != nil && *p.FactID == id {
+			p, moved = domain.MediaPlace{}, true
+		}
+		if !slices.ContainsFunc(out, p.Equal) {
+			out = append(out, p)
+		}
+	}
+	return out, moved
 }
 
 // checkNoLifeEventAssociations refuses a life event one of its owner's

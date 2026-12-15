@@ -1474,6 +1474,23 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 			if err := decodeChangeValue(value, &media.Translations); err != nil {
 				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
 			}
+		case "places":
+			// Every place of the item, its first then MorePlaces, as a
+			// life event delete moves those under it onto the owner's
+			// record (#1945).
+			var places []domain.MediaPlace
+			if err := decodeChangeValue(value, &places); err != nil {
+				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
+			}
+			var first domain.MediaPlace
+			if len(places) > 0 {
+				first, places = places[0], places[1:]
+			}
+			media.FactType, media.FactID, media.CitationID = first.FactType, first.FactID, first.CitationID
+			media.MorePlaces = nil
+			if len(places) > 0 {
+				media.MorePlaces = places
+			}
 		case "restriction":
 			if v, ok := ChangeText(value); ok {
 				media.Restriction = domain.Restriction(v)
