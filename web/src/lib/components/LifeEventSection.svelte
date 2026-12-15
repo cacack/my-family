@@ -337,15 +337,23 @@
 		}
 	}
 
-	/** The event as saved now, from a fresh list, which the page shows too. */
+	/**
+	 * The event as saved now, from a fresh list, which the page shows too. It
+	 * is a list read of its own, so an older load() still in flight cannot
+	 * overwrite it (#1954), and it ends that load's spinner in its place.
+	 */
 	async function latestVersion(id: string): Promise<LifeEvent> {
-		const request = loadRequest;
-		const items = (await owner.list(ownerId)).items;
-		if (request !== loadRequest) throw new Error('The list was read again since');
-		showEvents(items);
-		const latest = items.find((event) => event.id === id);
-		if (!latest) throw new Error('The event is no longer listed');
-		return latest;
+		const request = ++loadRequest;
+		try {
+			const items = (await owner.list(ownerId)).items;
+			if (request !== loadRequest) throw new Error('The list was read again since');
+			showEvents(items);
+			const latest = items.find((event) => event.id === id);
+			if (!latest) throw new Error('The event is no longer listed');
+			return latest;
+		} finally {
+			if (request === loadRequest) loading = false;
+		}
 	}
 
 	/** Save an unreadable date as a date phrase, so it is kept as text (#978). */
