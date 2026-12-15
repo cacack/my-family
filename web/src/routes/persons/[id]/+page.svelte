@@ -838,7 +838,7 @@
 						/>
 					</div>
 
-					<LifeEventSection personId={person.id} onLoaded={(events) => (lifeEvents = events)} />
+					<LifeEventSection ownerType="person" ownerId={person.id} onLoaded={(events) => (lifeEvents = events)} />
 
 					<PersonTimeline {person} {lifeEvents} />
 

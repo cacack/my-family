@@ -36,6 +36,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			searchPersons: vi.fn(),
 			listFamilyMedia: vi.fn(async () => ({ items: [], total: 0 })),
 			getFamilyAssociations: vi.fn(async () => []),
+			getFamilyLifeEvents: vi.fn(async () => ({ items: [], total: 0 })),
 			uploadFamilyMedia: vi.fn(),
 			geocodePlace: vi.fn(),
 			getMediaThumbnailUrl: (id: string) => `/api/v1/media/${id}/thumbnail`
@@ -270,6 +271,31 @@ describe('Family Detail Page', () => {
 		expect(screen.getByText('Witness')).toBeDefined();
 		expect(screen.getByText('The officiant')).toBeDefined();
 		expect(apiModule.api.getFamilyAssociations).toHaveBeenCalledWith('test-family-id');
+	});
+
+	it("lists the family's life events (#1949)", async () => {
+		vi.mocked(apiModule.api.getFamily).mockResolvedValue(mockFamilyWithChildren);
+		vi.mocked(apiModule.api.getFamilyLifeEvents).mockResolvedValueOnce({
+			items: [
+				{
+					id: 'e1',
+					owner_type: 'family',
+					owner_id: 'test-family-id',
+					fact_type: 'family_engagement',
+					place: 'Cork, Ireland',
+					is_negated: false,
+					version: 1
+				}
+			],
+			total: 1
+		});
+
+		render(FamilyPage);
+
+		expect(await screen.findByText('Engagement')).toBeDefined();
+		expect(screen.getByRole('heading', { name: /Life events/ })).toBeDefined();
+		expect(screen.getByText('Cork, Ireland')).toBeDefined();
+		expect(apiModule.api.getFamilyLifeEvents).toHaveBeenCalledWith('test-family-id');
 	});
 
 	it('renders partner links to person pages', async () => {

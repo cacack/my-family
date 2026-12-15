@@ -19,6 +19,7 @@
 	} from '#lib/api/client.js';
 	import AddChildDialog from '#lib/components/AddChildDialog.svelte';
 	import AssociationSection from '#lib/components/AssociationSection.svelte';
+	import LifeEventSection from '#lib/components/LifeEventSection.svelte';
 	import PartnerPickers, { partnerChanges } from '#lib/components/PartnerPickers.svelte';
 	import PersonCard from '#lib/components/PersonCard.svelte';
 	import ProfilePhoto from '#lib/components/ProfilePhoto.svelte';
@@ -695,6 +696,8 @@
 						<p class="empty-message">No children recorded</p>
 					{/if}
 				</InfoSection>
+
+				<LifeEventSection ownerType="family" ownerId={family.id} />
 
 				<AssociationSection ownerType="family" ownerId={family.id} />
 
