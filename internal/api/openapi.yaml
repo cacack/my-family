@@ -6633,7 +6633,8 @@ paths:
         Changes a life event's detail; its owner and `fact_type` stay as they
         are. A `person_birth`, `person_death` or `family_marriage` row (one
         holding the record's detail, or a negative assertion) is changed on
-        its person or family record instead and is rejected with 400.
+        its person or family record instead and is rejected with 400; such a
+        row other than the one holding the record's detail can be deleted.
       tags: [life-events]
       parameters:
         - $ref: '#/components/parameters/branchScope'
@@ -6669,9 +6670,15 @@ paths:
         Deletes a life event. One a citation, evidence analysis, evidence
         conflict or proof summary names (its `fact_id` is the event's id) is
         refused with 409 until that record is removed or moved; one of the
-        fact type as a whole does not block it. A
-        `person_birth`, `person_death` or `family_marriage` row is rejected
-        with 400, as for an update.
+        fact type as a whole does not block it. A refusal for a citation
+        names its source in the message and carries `citation_id` and
+        `source_id` in `details`. A media item placed under
+        the event is kept and moved onto its owner's record. A
+        `person_birth`, `person_death` or `family_marriage` row, such as an
+        imported negative assertion (`NO BIRT`) or a competing death, can be
+        deleted too, so an editor can remove an assertion that proves wrong;
+        the row marked `holds_record_detail` is changed on its person or
+        family record instead and is rejected with 400.
       tags: [life-events]
       parameters:
         - $ref: '#/components/parameters/branchScope'
@@ -9403,6 +9410,31 @@ components:
           type: integer
         day2:
           type: integer
+        gregorian_year:
+          type: integer
+          description: >-
+            Gregorian equivalent of year/month/day (the start of a range; year2,
+            month2 and day2 have none), for ordering and ages: set only for a date
+            in another calendar (DJULIAN, DHEBREW, "DFRENCH R") whose start
+            converts. A missing month or day stays missing, so Hebrew 5610 reads
+            as 1849, though that year runs from September 1849 to September 1850.
+            gregorian_month and gregorian_day are set only with gregorian_year.
+            A Gregorian date carries none of the three: use year, month and day.
+          example: 1849
+        gregorian_month:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: >-
+            Gregorian month of the converted date; see gregorian_year. Not set
+            for a Gregorian date, whose month is month.
+        gregorian_day:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: >-
+            Gregorian day of the converted date; see gregorian_year. Not set
+            for a Gregorian date, whose day is day.
         interpreted_from:
           type: string
           description: >-
@@ -9642,6 +9674,12 @@ components:
             or precision on any other source, is rejected with 400.
         notes:
           type: string
+        birth_notes:
+          type: string
+          description: Notes on the birth. Written as the GEDCOM BIRT's NOTEs.
+        death_notes:
+          type: string
+          description: Notes on the death. Written as the GEDCOM DEAT's NOTEs.
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
         living_override:
@@ -12618,7 +12656,8 @@ components:
           description: |
             Whether this row holds the detail (age, cause, address) of the
             person's own birth or death or the family's own marriage rather
-            than a separate event; omitted when false.
+            than a separate event; omitted when false. A person's list also
+            marks the death row an import made before v0.20 left unmarked.
         version:
           type: integer
           format: int64

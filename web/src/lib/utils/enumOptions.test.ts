@@ -4,6 +4,7 @@ import spec from '../../../../internal/api/openapi.yaml?raw';
 import domainEnums from '../../../../internal/domain/enums.go?raw';
 import {
 	EVIDENCE_TYPE_OPTIONS,
+	FAMILY_LIFE_EVENT_TYPE_OPTIONS,
 	GENDER_OPTIONS,
 	INFORMANT_TYPE_OPTIONS,
 	MEDIA_TYPE_OPTIONS,
@@ -56,14 +57,18 @@ describe('enum option lists', () => {
 	});
 
 	// The add form offers exactly the types the server accepts for a person's
-	// life event (#1621), so it neither offers birth or death nor misses one.
-	it('offers every person life event type the API accepts, in its order', () => {
+	// (#1621) or a family's (#1949) life event, so it neither offers a record
+	// fact (birth, death, marriage) nor misses one.
+	it.each([
+		['PersonLifeEventFactTypes', PERSON_LIFE_EVENT_TYPE_OPTIONS],
+		['FamilyLifeEventFactTypes', FAMILY_LIFE_EVENT_TYPE_OPTIONS]
+	])('offers every type domain.%s accepts, in its order', (func, options) => {
 		const constants = new Map(
 			[...domainEnums.matchAll(/^\s*(Fact\w+)\s+FactType = "(\w+)"/gm)].map((m) => [m[1], m[2]])
 		);
-		const body = /func PersonLifeEventFactTypes\(\) \[\]FactType \{([\s\S]*?)\n\}/.exec(domainEnums)?.[1] ?? '';
-		const accepted = [...body.matchAll(/\bFactPerson\w+/g)].map((m) => constants.get(m[0]));
+		const body = new RegExp(`func ${func}\\(\\) \\[\\]FactType \\{([\\s\\S]*?)\\n\\}`).exec(domainEnums)?.[1] ?? '';
+		const accepted = [...body.matchAll(/\bFact(?:Person|Family)\w+/g)].map((m) => constants.get(m[0]));
 		expect(accepted.length).toBeGreaterThan(0);
-		expect(values(PERSON_LIFE_EVENT_TYPE_OPTIONS)).toEqual(accepted);
+		expect(values(options)).toEqual(accepted);
 	});
 });

@@ -35,6 +35,14 @@ describe('InfoSection', () => {
 		]);
 	});
 
+	it('renders a value as text, not markup (#1954)', () => {
+		const { container } = render(InfoSection, {
+			props: { title: 'Birth', fields: [{ label: 'Notes', value: '<img src=x onerror="alert(1)"> & <b>bold</b>' }] }
+		});
+		expect(container.querySelector('dd img, dd b')).toBeNull();
+		expect(rows(container)).toEqual([['Notes', '<img src=x onerror="alert(1)"> & <b>bold</b>']]);
+	});
+
 	it('links a field with an href, but not an empty one', () => {
 		const { container } = render(InfoSection, {
 			props: {

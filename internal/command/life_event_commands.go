@@ -22,6 +22,24 @@ var (
 	ErrLifeEventHasAssociations = errors.New("life event has associations and cannot be deleted")
 )
 
+// LifeEventCitedError names the citation that blocks deleting a life event,
+// so the refusal can point to it (#1949). It unwraps to
+// ErrLifeEventHasCitations.
+type LifeEventCitedError struct {
+	CitationID  uuid.UUID
+	SourceID    uuid.UUID
+	SourceTitle string
+}
+
+func (e *LifeEventCitedError) Error() string {
+	if e.SourceTitle == "" {
+		return fmt.Sprintf("%v: cited (citation %s)", ErrLifeEventHasCitations, e.CitationID)
+	}
+	return fmt.Sprintf("%v: cited from source %q (citation %s)", ErrLifeEventHasCitations, e.SourceTitle, e.CitationID)
+}
+
+func (e *LifeEventCitedError) Unwrap() error { return ErrLifeEventHasCitations }
+
 // lifeEventStreamType is the stream type of a life event, as GEDCOM import
 // gives it.
 const lifeEventStreamType = "event"
@@ -201,17 +219,33 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 	return &UpdateLifeEventResult{Version: version}, nil
 }
 
-// DeleteLifeEvent deletes a life event on the handler's branch scope. A life
-// event a citation names by its fact_id is refused with
-// ErrLifeEventHasCitations, and one an evidence analysis, evidence conflict or
-// proof summary names by its fact_id with ErrLifeEventHasEvidence, and one an
-// association sits under with ErrLifeEventHasAssociations, so no
-// fact_id is left naming a deleted event; one of its fact type as a whole,
-// with no fact_id, does not block it.
+// DeleteLifeEvent deletes a life event on the handler's branch scope.
+//
+// A birth, death or marriage row (a negative assertion such as NO BIRT, or a
+// competing birth or death) can be deleted too, so an editor can remove an
+// imported assertion that turns out to be wrong (#1951); the row holding the
+// record's own detail (holdsRecordDetail) is refused with ErrInvalidInput, as
+// it is changed on the record.
+//
+// A life event is refused when something names it by its fact_id, so no
+// fact_id is left naming a deleted event: a citation with a
+// LifeEventCitedError naming the first such citation, an evidence analysis,
+// evidence conflict or proof summary with ErrLifeEventHasEvidence, and an
+// association sitting under it with ErrLifeEventHasAssociations. One naming
+// its fact type as a whole, with no fact_id, does not block it. A media item
+// placed under the event is moved onto its owner's record in the same write
+// (lifeEventMediaWrites, #1945), where a GEDCOM export already wrote its link.
 func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int64, reason string) error {
-	current, err := h.editableLifeEvent(ctx, id, version)
+	current, err := h.lifeEventAt(ctx, id, version)
 	if err != nil {
 		return err
+	}
+	holds, err := h.holdsRecordDetail(ctx, current)
+	if err != nil {
+		return err
+	}
+	if holds {
+		return fmt.Errorf("%w: the %s row holding its %s's record detail is changed on that record, not deleted as a life event", ErrInvalidInput, current.FactType, current.OwnerType)
 	}
 
 	citations, err := h.readStore.GetCitationsForFactInstance(ctx, h.branchID, current.FactType, current.OwnerID, id)
@@ -220,7 +254,7 @@ func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int
 	}
 	for _, c := range citations {
 		if c.FactID != nil && *c.FactID == id {
-			return ErrLifeEventHasCitations
+			return &LifeEventCitedError{CitationID: c.ID, SourceID: c.SourceID, SourceTitle: c.SourceTitle}
 		}
 	}
 	if err := h.checkNoLifeEventEvidence(ctx, current, id); err != nil {
@@ -230,11 +264,48 @@ func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int
 		return err
 	}
 
-	event := domain.NewLifeEventDeleted(id, reason)
-	if _, err := h.execute(ctx, id.String(), lifeEventStreamType, []domain.Event{event}, version); err != nil {
+	mediaWrites, err := h.lifeEventMediaWrites(ctx, current, id)
+	if err != nil {
+		return err
+	}
+	write := streamWrite{
+		streamID: id, streamType: lifeEventStreamType,
+		events: []domain.Event{domain.NewLifeEventDeleted(id, reason)}, expectedVersion: version,
+	}
+	if _, err := h.executeStreams(ctx, append([]streamWrite{write}, mediaWrites...)...); err != nil {
 		return fmt.Errorf("executing delete life event command: %w", err)
 	}
 	return nil
+}
+
+// lifeEventMediaWrites returns the writes that move each of the life event's
+// owner's media items placed under the event id onto the owner's record
+// (#1945): a MediaUpdated domain.MediaUnplaceFactChange naming the event, which
+// the projection applies to the item's places as they stand then
+// (domain.WithoutFactPlace), so a branch merge replays it onto main's places
+// rather than restoring the branch's copy of them, and only once the event is
+// gone there; a merge moves any item it leaves under the event
+// (unplaceMergedLifeEventMedia, #2067). The item is kept; only the event it
+// sat under goes.
+func (h *Handler) lifeEventMediaWrites(ctx context.Context, current *repository.EventReadModel, id uuid.UUID) ([]streamWrite, error) {
+	items, err := repository.ListAllOn(ctx, h.branchID, 500, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+		return h.readStore.ListMediaForEntity(ctx, current.OwnerType, current.OwnerID, opts)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("listing media of %s %s: %w", current.OwnerType, current.OwnerID, err)
+	}
+	var writes []streamWrite
+	for _, item := range items {
+		if _, moved := domain.WithoutFactPlace(item.Places(), id); !moved {
+			continue
+		}
+		writes = append(writes, streamWrite{
+			streamID: item.ID, streamType: "Media",
+			events:          []domain.Event{domain.NewMediaUpdated(item.ID, map[string]any{domain.MediaUnplaceFactChange: id.String()})},
+			expectedVersion: item.Version,
+		})
+	}
+	return writes, nil
 }
 
 // checkNoLifeEventAssociations refuses a life event one of its owner's
@@ -293,12 +364,11 @@ func (h *Handler) checkNoLifeEventEvidence(ctx context.Context, current *reposit
 	return nil
 }
 
-// editableLifeEvent returns the life event id on the handler's branch scope
-// at version: ErrLifeEventNotFound if there is none, a concurrency conflict
-// at another version, and ErrInvalidInput for a row whose fact type is held on
-// its owner's record (a birth, death or marriage row, such as one holding the
-// record's detail or a negative assertion), which is changed there instead.
-func (h *Handler) editableLifeEvent(ctx context.Context, id uuid.UUID, version int64) (*repository.EventReadModel, error) {
+// lifeEventAt returns the life event id on the handler's branch scope at
+// version, or ErrLifeEventNotFound or repository.ErrConcurrencyConflict. It
+// does not check that the event can be changed as a life event; a write that
+// changes it reads it through editableLifeEvent, which does.
+func (h *Handler) lifeEventAt(ctx context.Context, id uuid.UUID, version int64) (*repository.EventReadModel, error) {
 	current, err := h.readStore.GetEvent(ctx, h.branchID, id)
 	if err != nil {
 		return nil, fmt.Errorf("getting life event: %w", err)
@@ -309,10 +379,52 @@ func (h *Handler) editableLifeEvent(ctx context.Context, id uuid.UUID, version i
 	if current.Version != version {
 		return nil, repository.ErrConcurrencyConflict
 	}
-	if checkLifeEventFactType(current.OwnerType == "person", current.FactType) != nil {
-		return nil, fmt.Errorf("%w: a %s row is changed on its %s's record, not as a life event", ErrInvalidInput, current.FactType, current.OwnerType)
-	}
 	return current, nil
+}
+
+// editableLifeEvent returns the life event id at version (lifeEventAt) when
+// it can be changed as a life event. A birth, death or marriage row cannot
+// (checkLifeEventFactType's ErrInvalidInput, wrapped): the one holding its
+// record's own detail is changed on that record, and any other can only be
+// deleted (DeleteLifeEvent).
+func (h *Handler) editableLifeEvent(ctx context.Context, id uuid.UUID, version int64) (*repository.EventReadModel, error) {
+	current, err := h.lifeEventAt(ctx, id, version)
+	if err != nil {
+		return nil, err
+	}
+	checkErr := checkLifeEventFactType(current.OwnerType == "person", current.FactType)
+	if checkErr == nil {
+		return current, nil
+	}
+	holds, err := h.holdsRecordDetail(ctx, current)
+	if err != nil {
+		return nil, err
+	}
+	if holds {
+		return nil, fmt.Errorf("%w: the %s row holding its %s's record detail is changed on that record, not as a life event", checkErr, current.FactType, current.OwnerType)
+	}
+	return nil, fmt.Errorf("%w: a %s row cannot be edited as a life event, only deleted", checkErr, current.FactType)
+}
+
+// holdsRecordDetail reports whether current holds the detail of its owner's
+// record birth, death or marriage: it is marked so, or it is the death row an
+// import made before #1721 left unmarked (repository.MarkLegacyDeathDetail,
+// #2063), which is found among the person's life events.
+func (h *Handler) holdsRecordDetail(ctx context.Context, current *repository.EventReadModel) (bool, error) {
+	if current.HoldsRecordDetail || current.OwnerType != "person" || current.FactType != domain.FactPersonDeath {
+		return current.HoldsRecordDetail, nil
+	}
+	person, err := h.readStore.GetPerson(ctx, h.branchID, current.OwnerID)
+	if err != nil {
+		return false, fmt.Errorf("getting person of life event: %w", err)
+	}
+	events, err := h.readStore.ListEventsForPerson(ctx, h.branchID, current.OwnerID)
+	if err != nil {
+		return false, fmt.Errorf("listing life events of person: %w", err)
+	}
+	repository.MarkLegacyDeathDetail(person, events)
+	i := slices.IndexFunc(events, func(e repository.EventReadModel) bool { return e.ID == current.ID })
+	return i >= 0 && events[i].HoldsRecordDetail, nil
 }
 
 // checkLifeEventFactType refuses a fact type a person's (or else a family's)

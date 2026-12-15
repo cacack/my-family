@@ -47,6 +47,16 @@ for the bug classes that cut across them.
   On a resume, count the merges already on main too: the read-model repair redoes a landed merge
   whose projection failed, after the checks read the model. (#2046: a branch that merged A into B
   and deleted B stranded the linked copies of A's file, first on a merge, then on a resume.)
+- **A change a branch merge can replay records what changed, not a copy of the result.** A
+  merge replays the branch's events onto main as main stands, so an event holding the branch's
+  whole list or record restores the branch's copy over main's own changes to it. (#2067: a life
+  event delete stored the item's whole place list, so a merge brought back places main had moved
+  or deleted.)
+- **A write to another record is that record's event.** When a change implies a change to
+  another record, the command (or merge) appends it on that record's stream, versioned like any
+  edit; a projection that saves the other row itself leaves history without it, can overwrite a
+  concurrent edit, and is skipped by a resume that finds its own row already done. (#2067: a
+  life event delete's projection moved media rows, read capped at 10,000, with no event.)
 - **A rollback can remove a field, not only change it.** Rollback diffs record a field absent at
   the target as `nil`. Each projection case and each helper that reads a change must treat `nil`
   as cleared, not skip it. (#2039: rolling back to before a media item had a description left it,
@@ -102,8 +112,12 @@ for the bug classes that cut across them.
   default was refused before the server's larger limit loaded.)
 - **A write that bumps another record's version hands the new one back.** When an action
   changes a record the view holds (linking a media item records its group on it), reload that
-  record, or the next save on it conflicts every time. (#2046: Delete everywhere always
-  conflicted after a link.)
+  record, or the next save on it conflicts every time. When the write starts in one section of a
+  page and the record shows in another, the section tells the page. (#2046: Delete everywhere always
+  conflicted after a link; #2067: a life event delete moved media the page's gallery still held.)
+- **A successful read clears the failure it replaces.** When a second path reads the same list
+  (a save conflict's fresh read), it resets the failed-load state too, or the error keeps hiding
+  what the read brought. (#2067)
 - **An error that means the client's own state went stale must not repeat forever.** When a
   request is refused because a cursor, version or ID the client holds no longer holds, retrying
   it as-is fails every time: start again or refresh instead, and for a destructive step, ask again
@@ -138,13 +152,15 @@ for the bug classes that cut across them.
   select or contenteditable move the caret; they must not also page a lightbox or move a chart,
   and nothing pages away while a confirmation about the current item is open. (#2046)
 - **Replacing a view keeps focus somewhere sensible,** including when a recovery path reloads
-  the view and removes the control the reader pressed. (#1930; #2020: Load more's automatic
-  restart dropped focus with its button.)
+  the view and removes the control the reader pressed, or a confirmed delete removes the row
+  that held it. (#1930; #2020: Load more's automatic restart dropped focus with its button;
+  #2067: a deleted life event's dialog returned focus to nothing.)
 
 ## Tests
 
 - **Check before you dereference.** Assert a pointer, slice length or response status before
-  using it, so a failure reports the cause instead of a panic. (#1919)
+  using it, so a failure reports the cause instead of a panic. Check a read's error before
+  asserting that it found nothing, or a failed read passes as absent. (#1919, #2067)
 - **Assert all of it.** When a call returns several items, assert each one, not just the count or
   the first. (#1922)
 - **Each subtest sets up what it needs.** Don't rely on state left by an earlier subtest. (#1963)
@@ -153,6 +169,8 @@ for the bug classes that cut across them.
 ## Docs and messages
 
 - **A doc claims only what the code guarantees.** Qualify any guarantee that has exceptions, and
-  check a claim about what a tool or config does against the config itself. (#1963, #1995)
+  check a claim about what a tool or config does against the config itself. A fix that covers
+  only data written from now on says so. (#1963, #1995; #2067: an ADR said rebuild kept
+  branch-set life-event coordinates, which older backfills still undo.)
 - **An error message's suggested fix must work.** If it recommends a syntax or step, the code must
   accept it. (#1930)

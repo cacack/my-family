@@ -3506,7 +3506,8 @@ export interface paths {
          * @description Changes a life event's detail; its owner and `fact_type` stay as they
          *     are. A `person_birth`, `person_death` or `family_marriage` row (one
          *     holding the record's detail, or a negative assertion) is changed on
-         *     its person or family record instead and is rejected with 400.
+         *     its person or family record instead and is rejected with 400; such a
+         *     row other than the one holding the record's detail can be deleted.
          */
         put: operations["updateLifeEvent"];
         post?: never;
@@ -3515,9 +3516,15 @@ export interface paths {
          * @description Deletes a life event. One a citation, evidence analysis, evidence
          *     conflict or proof summary names (its `fact_id` is the event's id) is
          *     refused with 409 until that record is removed or moved; one of the
-         *     fact type as a whole does not block it. A
-         *     `person_birth`, `person_death` or `family_marriage` row is rejected
-         *     with 400, as for an update.
+         *     fact type as a whole does not block it. A refusal for a citation
+         *     names its source in the message and carries `citation_id` and
+         *     `source_id` in `details`. A media item placed under
+         *     the event is kept and moved onto its owner's record. A
+         *     `person_birth`, `person_death` or `family_marriage` row, such as an
+         *     imported negative assertion (`NO BIRT`) or a competing death, can be
+         *     deleted too, so an editor can remove an assertion that proves wrong;
+         *     the row marked `holds_record_detail` is changed on its person or
+         *     family record instead and is rejected with 400.
          */
         delete: operations["deleteLifeEvent"];
         options?: never;
@@ -4890,6 +4897,15 @@ export interface components {
             month2?: number;
             day2?: number;
             /**
+             * @description Gregorian equivalent of year/month/day (the start of a range; year2, month2 and day2 have none), for ordering and ages: set only for a date in another calendar (DJULIAN, DHEBREW, "DFRENCH R") whose start converts. A missing month or day stays missing, so Hebrew 5610 reads as 1849, though that year runs from September 1849 to September 1850. gregorian_month and gregorian_day are set only with gregorian_year. A Gregorian date carries none of the three: use year, month and day.
+             * @example 1849
+             */
+            gregorian_year?: number;
+            /** @description Gregorian month of the converted date; see gregorian_year. Not set for a Gregorian date, whose month is month. */
+            gregorian_month?: number;
+            /** @description Gregorian day of the converted date; see gregorian_year. Not set for a Gregorian date, whose day is day. */
+            gregorian_day?: number;
+            /**
              * @description Original phrase the date was read from, preserved for research transparency: the phrase of an interpreted (INT) date (e.g. "about eighteen fifty"), or a GEDCOM 7.0 PHRASE kept beside any other date form (e.g. "Est. 1890-1950" on "BET 1890 AND 1950")
              * @example about eighteen fifty
              */
@@ -4997,6 +5013,10 @@ export interface components {
             /** @description How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
             death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
             notes?: string;
+            /** @description Notes on the birth. Written as the GEDCOM BIRT's NOTEs. */
+            birth_notes?: string;
+            /** @description Notes on the death. Written as the GEDCOM DEAT's NOTEs. */
+            death_notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             /** @description Override the living rule for the new person. Omitted or auto, the rule decides. An unknown value is rejected with 400. */
             living_override?: components["schemas"]["LivingOverride"];
@@ -6565,7 +6585,8 @@ export interface components {
             /**
              * @description Whether this row holds the detail (age, cause, address) of the
              *     person's own birth or death or the family's own marriage rather
-             *     than a separate event; omitted when false.
+             *     than a separate event; omitted when false. A person's list also
+             *     marks the death row an import made before v0.20 left unmarked.
              */
             holds_record_detail?: boolean;
             /** Format: int64 */

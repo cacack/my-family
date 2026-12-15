@@ -1,19 +1,24 @@
 /**
- * How a person's life events read on the person page (#1621).
+ * How life events read on the person (#1621) and family (#1949) pages.
  */
 
 import type { Address, LifeEvent } from '#lib/api/client.js';
-import { PERSON_LIFE_EVENT_TYPE_OPTIONS, optionLabel } from './enumOptions';
+import { FAMILY_LIFE_EVENT_TYPE_OPTIONS, PERSON_LIFE_EVENT_TYPE_OPTIONS, optionLabel } from './enumOptions';
 
 /** Labels for the record facts a life event list can also hold (imported negations, competing deaths). */
 const RECORD_FACT_LABELS = [
 	{ value: 'person_birth', label: 'Birth' },
-	{ value: 'person_death', label: 'Death' }
+	{ value: 'person_death', label: 'Death' },
+	{ value: 'family_marriage', label: 'Marriage' }
 ] as const;
 
+const LIFE_EVENT_LABELS = [...PERSON_LIFE_EVENT_TYPE_OPTIONS, ...FAMILY_LIFE_EVENT_TYPE_OPTIONS, ...RECORD_FACT_LABELS];
+
 /**
- * A row held on the person's own record (a birth or death): the API refuses to
- * change or delete it as a life event, so it is shown without those controls.
+ * A row held on its owner's own record (a birth, death or marriage): the API
+ * refuses to change it as a life event, so it is shown without an Edit control. It can
+ * still be deleted (#1951); the row holding the record's own detail, which
+ * cannot, is never listed (listedLifeEvents).
  */
 export function isRecordFactRow(event: LifeEvent): boolean {
 	return RECORD_FACT_LABELS.some((fact) => fact.value === event.fact_type);
@@ -24,11 +29,11 @@ export function isRecordFactRow(event: LifeEvent): boolean {
  * not happen ("No death"), never as an event that did.
  */
 export function lifeEventLabel(event: LifeEvent): string {
-	const label = optionLabel([...PERSON_LIFE_EVENT_TYPE_OPTIONS, ...RECORD_FACT_LABELS], event.fact_type);
+	const label = optionLabel(LIFE_EVENT_LABELS, event.fact_type);
 	return event.is_negated ? `No ${label.toLowerCase()}` : label;
 }
 
-/** The events a person's life event list shows: all but the rows holding the record birth's or death's detail. */
+/** The events a life event list shows: all but the rows holding the record birth's, death's or marriage's detail. */
 export function listedLifeEvents(events: LifeEvent[]): LifeEvent[] {
 	return events.filter((event) => !event.holds_record_detail);
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -94,6 +95,42 @@ func equalUUIDPtr(a, b *uuid.UUID) bool {
 // MediaPlaces returns every place of an item: first, then more.
 func MediaPlaces(first MediaPlace, more []MediaPlace) []MediaPlace {
 	return append([]MediaPlace{first}, more...)
+}
+
+// MediaUnplaceFactChange is the MediaUpdated change a life event delete
+// writes (#1945): its value is the deleted event's id, and the item's places
+// under it move onto the owner's record (WithoutFactPlace), applied to the
+// places as they stand when it is projected. It is not a field of the item,
+// so each reader of MediaUpdated changes handles it on its own terms:
+//
+//   - command.lifeEventMediaWrites writes it, and a branch merge that
+//     replays the delete writes it for any item still under the event
+//     (command.unplaceMergedLifeEventMedia, #2067);
+//   - the repository projector applies it only once the event is gone;
+//   - query.summarizeStreams and the history fold key each one by its event,
+//     so two never conflict and a merge conflict values it as a place change;
+//   - query's rollback fold skips it, as a rollback does not reverse it;
+//   - query.fieldChanges shows it in change history as a place change.
+//
+// A new reader of MediaUpdated changes must handle it too.
+const MediaUnplaceFactChange = "unplace_fact_id"
+
+// WithoutFactPlace returns places with each place under the fact id replaced
+// by the owner's record, kept once, and whether any was (#1945). For a
+// non-empty places it never returns an empty slice, so the result's first
+// place can stand as the item's own (the projector reads places[0]).
+func WithoutFactPlace(places []MediaPlace, id uuid.UUID) ([]MediaPlace, bool) {
+	var out []MediaPlace
+	moved := false
+	for _, p := range places {
+		if p.FactID != nil && *p.FactID == id {
+			p, moved = MediaPlace{}, true
+		}
+		if !slices.ContainsFunc(out, p.Equal) {
+			out = append(out, p)
+		}
+	}
+	return out, moved
 }
 
 // Places returns every place of m (MediaPlaces).

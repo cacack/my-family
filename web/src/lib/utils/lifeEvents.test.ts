@@ -13,15 +13,20 @@ describe('lifeEvents', () => {
 		['person_bar_mitzvah', false, 'Bar mitzvah'],
 		['person_death', false, 'Death'],
 		['person_death', true, 'No death'],
-		['person_baptism', true, 'No baptism']
+		['person_baptism', true, 'No baptism'],
+		['family_engagement', false, 'Engagement'],
+		['family_marriage_bann', false, 'Marriage bann'],
+		['family_marriage', true, 'No marriage']
 	] as const)('labels %s (negated: %s) as %s', (fact_type, is_negated, label) => {
 		expect(lifeEventLabel(lifeEvent({ fact_type, is_negated }))).toBe(label);
 	});
 
-	it('marks birth and death rows as held on the person record', () => {
+	it('marks birth, death and marriage rows as held on the owner record', () => {
 		expect(isRecordFactRow(lifeEvent({ fact_type: 'person_birth' }))).toBe(true);
 		expect(isRecordFactRow(lifeEvent({ fact_type: 'person_death', is_negated: true }))).toBe(true);
+		expect(isRecordFactRow(lifeEvent({ fact_type: 'family_marriage', is_negated: true }))).toBe(true);
 		expect(isRecordFactRow(lifeEvent({ fact_type: 'person_burial' }))).toBe(false);
+		expect(isRecordFactRow(lifeEvent({ fact_type: 'family_divorce' }))).toBe(false);
 	});
 
 	it("lists every row but those holding the record's detail, which it finds by fact", () => {

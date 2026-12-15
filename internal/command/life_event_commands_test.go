@@ -3,9 +3,12 @@ package command_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -243,12 +246,14 @@ func TestDeleteLifeEvent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cite := func(t *testing.T, factID *uuid.UUID) {
+	cite := func(t *testing.T, factID *uuid.UUID) uuid.UUID {
 		t.Helper()
-		if _, err := f.handler.CreateCitation(f.ctx, command.CreateCitationInput{SourceID: source.ID,
-			FactType: string(domain.FactPersonBurial), FactOwnerID: f.personID, FactID: factID}); err != nil {
+		citation, err := f.handler.CreateCitation(f.ctx, command.CreateCitationInput{SourceID: source.ID,
+			FactType: string(domain.FactPersonBurial), FactOwnerID: f.personID, FactID: factID})
+		if err != nil {
 			t.Fatal(err)
 		}
+		return citation.ID
 	}
 
 	t.Run("emits LifeEventDeleted despite a whole-fact citation", func(t *testing.T) {
@@ -267,9 +272,19 @@ func TestDeleteLifeEvent(t *testing.T) {
 
 	t.Run("refused when a citation names the event", func(t *testing.T) {
 		le := f.create(t, command.CreateLifeEventInput{FactType: domain.FactPersonBurial})
-		cite(t, &le.ID)
-		if err := f.handler.DeleteLifeEvent(f.ctx, le.ID, le.Version, ""); !errors.Is(err, command.ErrLifeEventHasCitations) {
+		citationID := cite(t, &le.ID)
+		err := f.handler.DeleteLifeEvent(f.ctx, le.ID, le.Version, "")
+		if !errors.Is(err, command.ErrLifeEventHasCitations) {
 			t.Errorf("DeleteLifeEvent = %v, want ErrLifeEventHasCitations", err)
+		}
+		// The refusal names the blocking citation and its source (#1949).
+		var cited *command.LifeEventCitedError
+		if !errors.As(err, &cited) {
+			t.Fatalf("DeleteLifeEvent = %v, want a LifeEventCitedError", err)
+		}
+		want := command.LifeEventCitedError{CitationID: citationID, SourceID: source.ID, SourceTitle: "Register"}
+		if *cited != want {
+			t.Errorf("LifeEventCitedError = %+v, want %+v", *cited, want)
 		}
 	})
 
@@ -288,6 +303,30 @@ func TestDeleteLifeEvent(t *testing.T) {
 				_, err := f.handler.CreateProofSummary(f.ctx, command.CreateProofSummaryInput{
 					FactType: burial, SubjectID: f.personID, FactID: &factID, Conclusion: "Buried 1880", Argument: "The register says so"})
 				return err
+			}},
+			// A conflict outlives the analysis that named the event, so only
+			// the conflict check sees it (#1954).
+			{"conflict", func(factID uuid.UUID) error {
+				if _, err := f.handler.CreateEvidenceAnalysis(f.ctx, command.CreateEvidenceAnalysisInput{
+					FactType: burial, SubjectID: f.personID, Conclusion: "Buried 1880"}); err != nil {
+					return err
+				}
+				named, err := f.handler.CreateEvidenceAnalysis(f.ctx, command.CreateEvidenceAnalysisInput{
+					FactType: burial, SubjectID: f.personID, FactID: &factID, Conclusion: "Buried 1881"})
+				if err != nil {
+					return err
+				}
+				if named.ConflictID == nil {
+					return errors.New("no conflict detected")
+				}
+				if err := f.handler.DeleteEvidenceAnalysis(f.ctx, named.ID, named.Version, ""); err != nil {
+					return err
+				}
+				conflict, err := f.read.GetEvidenceConflict(f.ctx, domain.MainBranchID, *named.ConflictID)
+				if err != nil || conflict == nil || conflict.FactID == nil || *conflict.FactID != factID {
+					return fmt.Errorf("conflict = %+v, %v; want one naming the event", conflict, err)
+				}
+				return nil
 			}},
 		}
 		for _, tt := range tests {
@@ -312,4 +351,169 @@ func TestDeleteLifeEvent(t *testing.T) {
 			t.Errorf("unknown DeleteLifeEvent = %v", err)
 		}
 	})
+}
+
+// An imported negative assertion or competing death can be deleted as a life
+// event; the row holding the record's own detail cannot (#1951).
+func TestDeleteLifeEvent_RecordFactRows(t *testing.T) {
+	f := newLifeEventFixture(t)
+	const ged = "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME Ann /Negated/\n1 NO BIRT\n" +
+		"1 DEAT\n2 DATE 1890\n2 CAUS Fever\n1 DEAT\n2 DATE 1891\n" +
+		"0 @F1@ FAM\n1 HUSB @I1@\n1 MARR\n2 DATE 1880\n2 AGE 25y\n1 NO MARR\n0 TRLR\n"
+	if _, err := f.handler.ImportGedcom(f.ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(ged)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	events, err := repository.ListAll(f.ctx, 100, f.read.ListEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var negated, competing, detail, negatedMarriage, marriageDetail *repository.EventReadModel
+	for i, e := range events {
+		switch {
+		case e.FactType == domain.FactFamilyMarriage && e.IsNegated:
+			negatedMarriage = &events[i]
+		case e.FactType == domain.FactFamilyMarriage && e.HoldsRecordDetail:
+			marriageDetail = &events[i]
+		case e.IsNegated:
+			negated = &events[i]
+		case e.HoldsRecordDetail:
+			detail = &events[i]
+		case e.FactType == domain.FactPersonDeath:
+			competing = &events[i]
+		}
+	}
+	if negated == nil || competing == nil || detail == nil || negatedMarriage == nil || marriageDetail == nil {
+		t.Fatalf("imported rows: negated %v, competing %v, detail %v, negated marriage %v, marriage detail %v",
+			negated, competing, detail, negatedMarriage, marriageDetail)
+	}
+
+	tests := []struct {
+		name string
+		row  *repository.EventReadModel
+		want error
+	}{
+		{"record detail row refused", detail, command.ErrInvalidInput},
+		{"marriage record detail row refused", marriageDetail, command.ErrInvalidInput},
+		{"negative assertion deleted", negated, nil},
+		{"competing death deleted", competing, nil},
+		{"negated marriage deleted", negatedMarriage, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := f.handler.DeleteLifeEvent(f.ctx, tt.row.ID, tt.row.Version, ""); !errors.Is(err, tt.want) {
+				t.Fatalf("DeleteLifeEvent = %v, want %v", err, tt.want)
+			}
+			if gone := f.stored(t, tt.row.ID) == nil; gone != (tt.want == nil) {
+				t.Errorf("row deleted = %v, want %v", gone, tt.want == nil)
+			}
+		})
+	}
+}
+
+// A PUT on a birth, death or marriage row says why it is refused: the row
+// holding the record's detail is changed on the record, any other can only be
+// deleted.
+func TestUpdateLifeEvent_RecordFactRowMessages(t *testing.T) {
+	f := newLifeEventFixture(t)
+	const ged = "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME Ann /Negated/\n1 NO BIRT\n" +
+		"1 DEAT\n2 DATE 1890\n2 CAUS Fever\n0 TRLR\n"
+	if _, err := f.handler.ImportGedcom(f.ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(ged)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	events, err := repository.ListAll(f.ctx, 100, f.read.ListEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range events {
+		want := "cannot be edited as a life event, only deleted"
+		if e.HoldsRecordDetail {
+			want = "record detail is changed on that record"
+		}
+		_, err := f.handler.UpdateLifeEvent(f.ctx, command.UpdateLifeEventInput{ID: e.ID, Version: e.Version, Age: command.Set("1")})
+		if !errors.Is(err, command.ErrInvalidInput) || !strings.Contains(err.Error(), want) {
+			t.Errorf("UpdateLifeEvent(%s, detail %v) = %v, want ErrInvalidInput saying %q", e.FactType, e.HoldsRecordDetail, err, want)
+		}
+	}
+}
+
+// A citation from a source with no title is named by its ID alone.
+func TestLifeEventCitedError_NoTitle(t *testing.T) {
+	id := uuid.New()
+	err := &command.LifeEventCitedError{CitationID: id}
+	if got, want := err.Error(), fmt.Sprintf("%v: cited (citation %s)", command.ErrLifeEventHasCitations, id); got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
+// A log replayed from a v0.16 to v0.19 import holds the merged death row
+// with the record DEAT's cause but no holds_record_detail mark; it is refused
+// as the record detail row, while the competing bare death the same import
+// kept apart can still be deleted (#2063).
+func TestDeleteLifeEvent_LegacyDeathDetail(t *testing.T) {
+	f := newLifeEventFixture(t)
+	person, err := f.handler.CreatePerson(f.ctx, command.CreatePersonInput{GivenName: "Old", Surname: "Import", DeathDate: "1890"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay := func(cause string, at time.Time) uuid.UUID {
+		le := domain.NewLifeEvent(person.ID, domain.FactPersonDeath)
+		le.Cause = cause
+		created := domain.NewLifeEventCreatedFromModel(le)
+		created.Timestamp = at
+		if err := f.events.Append(f.ctx, le.ID, "event", []domain.Event{created}, -1, repository.MainScope); err != nil {
+			t.Fatal(err)
+		}
+		if err := repository.NewProjector(f.read, nil).Project(f.ctx, created, 1, domain.MainBranchID); err != nil {
+			t.Fatal(err)
+		}
+		return le.ID
+	}
+	imported := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	competing := replay("Drowning", imported.Add(time.Millisecond))
+	merged := replay("Fever", imported)
+
+	err = f.handler.DeleteLifeEvent(f.ctx, merged, 1, "")
+	if !errors.Is(err, command.ErrInvalidInput) || !strings.Contains(err.Error(), "record detail") {
+		t.Errorf("DeleteLifeEvent(merged) = %v, want the record detail refusal", err)
+	}
+	if f.stored(t, merged) == nil {
+		t.Error("merged row deleted")
+	}
+	if _, err := f.handler.UpdateLifeEvent(f.ctx, command.UpdateLifeEventInput{ID: merged, Version: 1, Age: command.Set("1")}); err == nil ||
+		!strings.Contains(err.Error(), "record detail") {
+		t.Errorf("UpdateLifeEvent(merged) = %v, want the record detail refusal", err)
+	}
+	if err := f.handler.DeleteLifeEvent(f.ctx, competing, 1, ""); err != nil {
+		t.Fatalf("DeleteLifeEvent(competing) = %v", err)
+	}
+	if f.stored(t, competing) != nil {
+		t.Error("competing row kept")
+	}
+}
+
+// A dated DEAT beside "1 DEAT Drowned" with a CAUS imports as the record's
+// death and a competing death with a descriptor and a cause, which no import
+// marks (the merged row has nothing to hold, so it is dropped). That row is
+// not taken for an older import's unmarked record detail row: it can be
+// deleted (#2063).
+func TestDeleteLifeEvent_DescriptorDeathIsNotRecordDetail(t *testing.T) {
+	f := newLifeEventFixture(t)
+	const ged = "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME Ann /Drowned/\n" +
+		"1 DEAT\n2 DATE 1890\n1 DEAT Drowned\n2 CAUS Drowning\n0 TRLR\n"
+	if _, err := f.handler.ImportGedcom(f.ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(ged)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	events, err := repository.ListAll(f.ctx, 100, f.read.ListEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Description != "Drowned" || events[0].Cause != "Drowning" || events[0].HoldsRecordDetail {
+		t.Fatalf("events = %+v, want one unmarked death described Drowned with its cause", events)
+	}
+	if err := f.handler.DeleteLifeEvent(f.ctx, events[0].ID, events[0].Version, ""); err != nil {
+		t.Fatalf("DeleteLifeEvent = %v, want the competing death deleted", err)
+	}
+	if f.stored(t, events[0].ID) != nil {
+		t.Error("competing death kept")
+	}
 }

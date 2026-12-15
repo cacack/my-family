@@ -13,6 +13,8 @@ import (
 // ListLifeEvents returns a person's life events on branchID in date order
 // (see sortLifeEventsByDate), or ErrNotFound when the person does not exist
 // there. A person the requester may not see in full has none (PrivacyStore).
+// The death row an older import left unmarked as holding the record DEAT's
+// detail is marked (repository.MarkLegacyDeathDetail, #2063).
 func (s *PersonService) ListLifeEvents(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.EventReadModel, error) {
 	person, err := s.readStore.GetPerson(ctx, branchID, personID)
 	if err != nil {
@@ -25,6 +27,7 @@ func (s *PersonService) ListLifeEvents(ctx context.Context, branchID domain.Bran
 	if err != nil {
 		return nil, err
 	}
+	repository.MarkLegacyDeathDetail(person, events)
 	sortLifeEventsByDate(events)
 	return events, nil
 }

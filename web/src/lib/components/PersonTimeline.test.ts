@@ -76,6 +76,28 @@ describe('PersonTimeline', () => {
 		expect(api.getFamily).toHaveBeenCalledWith('fam1');
 	});
 
+	it('places and ages Hebrew and French Republican dates by their Gregorian equivalent (#1946)', async () => {
+		const hebrew = lifeEvent({
+			id: 'heb',
+			fact_type: 'person_residence',
+			date: { raw: '@#DHEBREW@ 5630', calendar: 'DHEBREW', year: 5630, gregorian_year: 1869 },
+			place: 'Cork'
+		});
+		const french = lifeEvent({
+			id: 'fr',
+			fact_type: 'person_naturalization',
+			date: { raw: '@#DFRENCH R@ 1 VEND 0086', calendar: 'DFRENCH R', year: 86, month: 1, day: 1, gregorian_year: 1877, gregorian_month: 9, gregorian_day: 23 }
+		});
+		render(PersonTimeline, { person: person(), lifeEvents: [french, census, hebrew, emigration] });
+
+		await waitFor(() => expect(timelineItems()).toHaveLength(7));
+		const rows = timelineItems().map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
+		expect(rows[2]).toMatch(/^Residence .*age 19 Cork$/);
+		expect(rows[4]).toMatch(/^Naturalization .*age 27$/);
+		expect(rows.map((row) => row?.split(' ')[0])).toEqual(['Birth', 'Emigration', 'Residence', 'Marriage', 'Naturalization', 'Census', 'Death']);
+		expect(screen.queryByRole('list', { name: 'Undated' })).toBeNull();
+	});
+
 	it('marks a date that is not exact in text', async () => {
 		const service = lifeEvent({ id: 'svc', fact_type: 'person_generic_event', date: { raw: 'BET 1862 AND 1865', qualifier: 'bet', year: 1862, year2: 1865 } });
 		const estimated = lifeEvent({ id: 'est', fact_type: 'person_census', date: { raw: 'EST 1870', qualifier: 'est', year: 1870 } });

@@ -579,7 +579,7 @@ func pendingImportedValues(ctx context.Context, events EventStore, rs ReadModelS
 		if carried || version == 0 {
 			continue
 		}
-		if backfill.EntityType == domain.BackfillPerson {
+		if backfill.EntityType == domain.BackfillPerson || backfill.EntityType == domain.BackfillLifeEvent {
 			if backfill.BranchSetCoordinates, err = branchSetCoordinates(ctx, events, backfill.EntityID); err != nil {
 				return nil, err
 			}
@@ -642,8 +642,8 @@ func coordinatesInReadModel(ctx context.Context, rs ReadModelStore) ([]domain.Im
 // with the coordinates of that copy (#1255). A copy's coordinates came from
 // main's row except those its branch set or cleared with an update (#1604),
 // which its log carries, so the backfill takes each coordinate from a copy
-// whose branch did not (#1797). Every such copy holds main's, and the first
-// one found stands for all.
+// whose branch did not (#1797), for a person and a life event alike (#1950).
+// Every such copy holds main's, and the first one found stands for all.
 // The backfill goes on main's stream, after its delete; its projection finds
 // no main row and fills in the branch copies alone.
 func coordinatesMainDeleted(ctx context.Context, events EventStore, rs ReadModelStore, branches BranchStore) ([]domain.ImportedValuesBackfilled, error) {
@@ -654,10 +654,17 @@ func coordinatesMainDeleted(ctx context.Context, events EventStore, rs ReadModel
 	if err != nil {
 		return nil, fmt.Errorf("list branches: %w", err)
 	}
-	var pending []domain.ImportedValuesBackfilled
-	persons := map[uuid.UUID]*domain.ImportedValuesBackfilled{}
-	var personOrder []uuid.UUID
-	seen := map[uuid.UUID]bool{}
+	backfills := map[uuid.UUID]*domain.ImportedValuesBackfilled{}
+	var order []uuid.UUID
+	backfillFor := func(entityType string, id uuid.UUID) *domain.ImportedValuesBackfilled {
+		backfill, ok := backfills[id]
+		if !ok {
+			backfill = &domain.ImportedValuesBackfilled{EntityType: entityType, EntityID: id}
+			backfills[id] = backfill
+			order = append(order, id)
+		}
+		return backfill
+	}
 	for _, b := range all {
 		branchID := domain.BranchID(b.ID)
 		copies, err := ListAllOn(ctx, branchID, rebuildPageSize, rs.ListPersons)
@@ -680,13 +687,13 @@ func coordinatesMainDeleted(ctx context.Context, events EventStore, rs ReadModel
 			if err != nil {
 				return nil, err
 			}
-			backfill, ok := persons[p.ID]
-			if !ok {
-				backfill = &domain.ImportedValuesBackfilled{EntityType: domain.BackfillPerson, EntityID: p.ID}
-				persons[p.ID] = backfill
-				personOrder = append(personOrder, p.ID)
-			}
-			takeMainCoordinates(backfill, p, branchSet[b.ID.String()])
+			backfill := backfillFor(domain.BackfillPerson, p.ID)
+			fillUnsetCoordinates(branchSet[b.ID.String()], []coordinateFill{
+				{"birth_place_lat", &backfill.BirthPlaceLat, p.BirthPlaceLat},
+				{"birth_place_long", &backfill.BirthPlaceLong, p.BirthPlaceLong},
+				{"death_place_lat", &backfill.DeathPlaceLat, p.DeathPlaceLat},
+				{"death_place_long", &backfill.DeathPlaceLong, p.DeathPlaceLong},
+			})
 		}
 		lifeEvents, err := ListAllOn(ctx, branchID, rebuildPageSize, rs.ListEvents)
 		if err != nil {
@@ -694,7 +701,7 @@ func coordinatesMainDeleted(ctx context.Context, events EventStore, rs ReadModel
 		}
 		for i := range lifeEvents {
 			e := &lifeEvents[i]
-			if seen[e.ID] || countSet(e.PlaceLat, e.PlaceLong) == 0 {
+			if countSet(e.PlaceLat, e.PlaceLong) == 0 {
 				continue
 			}
 			onMain, err := rs.GetEvent(ctx, domain.MainBranchID, e.ID)
@@ -704,38 +711,25 @@ func coordinatesMainDeleted(ctx context.Context, events EventStore, rs ReadModel
 			if onMain != nil {
 				continue
 			}
-			seen[e.ID] = true
-			pending = append(pending, domain.ImportedValuesBackfilled{
-				EntityType: domain.BackfillLifeEvent, EntityID: e.ID, PlaceLat: e.PlaceLat, PlaceLong: e.PlaceLong,
+			branchSet, err := branchSetCoordinates(ctx, events, e.ID)
+			if err != nil {
+				return nil, err
+			}
+			backfill := backfillFor(domain.BackfillLifeEvent, e.ID)
+			fillUnsetCoordinates(branchSet[b.ID.String()], []coordinateFill{
+				{"place_lat", &backfill.PlaceLat, e.PlaceLat},
+				{"place_long", &backfill.PlaceLong, e.PlaceLong},
 			})
 		}
 	}
-	for _, id := range personOrder {
-		if b := persons[id]; countSet(b.BirthPlaceLat, b.BirthPlaceLong, b.DeathPlaceLat, b.DeathPlaceLong) > 0 {
+	var pending []domain.ImportedValuesBackfilled
+	for _, id := range order {
+		b := backfills[id]
+		if countSet(b.BirthPlaceLat, b.BirthPlaceLong, b.DeathPlaceLat, b.DeathPlaceLong, b.PlaceLat, b.PlaceLong) > 0 {
 			pending = append(pending, *b)
 		}
 	}
 	return pending, nil
-}
-
-// takeMainCoordinates fills in each coordinate the backfill lacks from a
-// branch copy of the person, past those its branch set or cleared itself
-// (branchSet), which are not main's (#1797).
-func takeMainCoordinates(backfill *domain.ImportedValuesBackfilled, row *PersonReadModel, branchSet []string) {
-	for _, c := range []struct {
-		key      string
-		backfill **string
-		row      *string
-	}{
-		{"birth_place_lat", &backfill.BirthPlaceLat, row.BirthPlaceLat},
-		{"birth_place_long", &backfill.BirthPlaceLong, row.BirthPlaceLong},
-		{"death_place_lat", &backfill.DeathPlaceLat, row.DeathPlaceLat},
-		{"death_place_long", &backfill.DeathPlaceLong, row.DeathPlaceLong},
-	} {
-		if *c.backfill == nil && !slices.Contains(branchSet, c.key) {
-			*c.backfill = c.row
-		}
-	}
 }
 
 // exidsInReadModel returns a backfill for every main-branch family, source and
@@ -849,8 +843,8 @@ func updatesCarry(backfill domain.ImportedValuesBackfilled, updated map[string]b
 }
 
 // branchSetCoordinates returns, by branch id, the coordinate change keys that
-// updates on each research branch set or cleared on the person (#1604), or nil
-// if none did.
+// updates on each research branch set or cleared on the person (#1604) or
+// life event (#1950), or nil if none did.
 func branchSetCoordinates(ctx context.Context, events EventStore, id uuid.UUID) (map[string][]string, error) {
 	stored, err := events.ReadStream(ctx, id)
 	if err != nil {

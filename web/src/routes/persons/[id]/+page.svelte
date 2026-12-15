@@ -116,6 +116,7 @@
 	// holding the record birth's and death's own detail (cause, age, address),
 	// shown on that record rather than as events (#1455).
 	let lifeEvents: LifeEvent[] = $state([]);
+	let mediaGallery: MediaGallery | undefined = $state();
 	function detailFields(factType: 'person_birth' | 'person_death'): InfoField[] {
 		const detail = recordDetail(lifeEvents, factType);
 		if (!detail) return [];
@@ -838,7 +839,12 @@
 						/>
 					</div>
 
-					<LifeEventSection personId={person.id} onLoaded={(events) => (lifeEvents = events)} />
+					<LifeEventSection
+						ownerType="person"
+						ownerId={person.id}
+						onLoaded={(events) => (lifeEvents = events)}
+						onDeleted={() => mediaGallery?.reload()}
+					/>
 
 					<PersonTimeline {person} {lifeEvents} />
 
@@ -1008,6 +1014,7 @@
 								{/if}
 							{/snippet}
 							<MediaGallery
+								bind:this={mediaGallery}
 								ownerType="person"
 								ownerId={person.id}
 								onMediaAdded={handleMediaAdded}

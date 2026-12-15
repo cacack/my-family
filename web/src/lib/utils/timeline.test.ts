@@ -95,15 +95,19 @@ describe('timeline', () => {
 			expect(undated.map((e) => e.key)).toEqual(['phrase', 'none']);
 		});
 
-		it('puts a Hebrew or French Republican date under undated and orders a Julian one by its year', () => {
+		it('orders a date in another calendar by its Gregorian equivalent and leaves one without it undated', () => {
 			const { dated, undated } = buildTimeline([
-				entry('hebrew', { year: 5610, calendar: 'DHEBREW' }),
-				entry('french', { year: 8, calendar: 'DFRENCH R' }),
-				entry('julian', { year: 1700, calendar: 'DJULIAN' }),
-				entry('gregorian', { year: 1650, calendar: 'DGREGORIAN' })
+				entry('1851', { year: 1851 }),
+				entry('hebrew', { year: 5610, calendar: 'DHEBREW', gregorian_year: 1849 }),
+				entry('french', { year: 2, month: 1, day: 1, calendar: 'DFRENCH R', gregorian_year: 1793, gregorian_month: 9, gregorian_day: 22 }),
+				entry('julian', { year: 1700, month: 2, day: 20, calendar: 'DJULIAN', gregorian_year: 1700, gregorian_month: 3, gregorian_day: 3 }),
+				entry('1700-feb-25', { year: 1700, month: 2, day: 25 }),
+				entry('1848', { year: 1848 }),
+				entry('unconverted', { year: 5610, calendar: 'DHEBREW' }),
+				entry('julian-unconverted', { year: 1750, calendar: 'DJULIAN' })
 			]);
-			expect(dated.map((e) => e.key)).toEqual(['gregorian', 'julian']);
-			expect(undated.map((e) => e.key)).toEqual(['hebrew', 'french']);
+			expect(dated.map((e) => e.key)).toEqual(['1700-feb-25', 'julian', 'julian-unconverted', 'french', '1848', 'hebrew', '1851']);
+			expect(undated.map((e) => e.key)).toEqual(['unconverted']);
 		});
 
 		it('keeps birth first and events after a death last on the same date', () => {
@@ -135,9 +139,11 @@ describe('timeline', () => {
 			['none with no birth', undefined, { year: 1874 }, undefined],
 			['none before the birth year', { year: 1850 }, { year: 1849 }, undefined],
 			['none, never negative, before the birthday in the birth year', { year: 1850, month: 6 }, { year: 1850, month: 2 }, undefined],
-			['none on a Hebrew date', { year: 1850 }, { year: 5610, calendar: 'DHEBREW' }, undefined],
-			['none from a French Republican birth', { year: 8, calendar: 'DFRENCH R' }, { year: 1874 }, undefined],
-			['whole years on a Julian date', { year: 1700, calendar: 'DJULIAN' }, { year: 1724 }, 24]
+			['Gregorian years on a Hebrew date (#1946)', { year: 1820 }, { year: 5610, calendar: 'DHEBREW', gregorian_year: 1849 }, 29],
+			['none on a Hebrew date with no Gregorian equivalent', { year: 1850 }, { year: 5610, calendar: 'DHEBREW' }, undefined],
+			['from a French Republican birth', { year: 8, calendar: 'DFRENCH R', gregorian_year: 1799 }, { year: 1874 }, 75],
+			['native years on a Julian date with no Gregorian equivalent', { year: 1700, calendar: 'DJULIAN' }, { year: 1724 }, 24],
+			['the Gregorian birthday on a Julian date', { year: 1700, month: 2, day: 20, calendar: 'DJULIAN', gregorian_year: 1700, gregorian_month: 3, gregorian_day: 3 }, { year: 1724, month: 3, day: 1 }, 23]
 		] as const)('%s', (_, birth, date, age) => {
 			expect(ageAt(birth as GenDate | undefined, date as GenDate)).toBe(age);
 		});

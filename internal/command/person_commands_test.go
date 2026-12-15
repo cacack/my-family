@@ -542,6 +542,8 @@ func TestCreatePerson_WithOptionalFields(t *testing.T) {
 		DeathDate:  "BEF 1920",
 		DeathPlace: "Chicago, IL",
 		Notes:      "Test person with all fields",
+		BirthNotes: "Born at sea",
+		DeathNotes: "Drowned",
 	}
 
 	result, err := handler.CreatePerson(ctx, input)
@@ -559,6 +561,9 @@ func TestCreatePerson_WithOptionalFields(t *testing.T) {
 	}
 	if person.DeathPlace != "Chicago, IL" {
 		t.Errorf("DeathPlace = %s, want Chicago, IL", person.DeathPlace)
+	}
+	if person.BirthNotes != "Born at sea" || person.DeathNotes != "Drowned" {
+		t.Errorf("BirthNotes, DeathNotes = %q, %q; want the created notes (#1947)", person.BirthNotes, person.DeathNotes)
 	}
 }
 

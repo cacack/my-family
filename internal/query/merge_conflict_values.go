@@ -463,6 +463,9 @@ func (d *historyDescription) conflictFieldLabel(field string) string {
 	if _, ok := bracketID(field, nameFieldPrefix); ok {
 		return "Name"
 	}
+	if strings.HasPrefix(field, unplaceFieldPrefix) {
+		return humanizeField(unplacedField)
+	}
 	if ref, ok := referenceFields[field]; ok && ref.label != "" {
 		return ref.label
 	}
@@ -536,6 +539,9 @@ func (d *historyDescription) conflictValue(state *conflictState, field string) *
 	value, ok := state.st.fields[field]
 	if !ok {
 		return nil
+	}
+	if strings.HasPrefix(field, unplaceFieldPrefix) {
+		return strPtr(unplacedChange.NewValue.(string))
 	}
 	if ref, isRef := referenceFields[field]; isRef {
 		if label, ok := d.referenceValue(ref, state, value); ok {

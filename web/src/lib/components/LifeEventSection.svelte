@@ -1,20 +1,27 @@
 <script lang="ts">
 	/**
-	 * A person's life events (#1621): burials, residences, emigrations and the
-	 * other events beside birth and death, in the order the API lists them
-	 * (by date, undated last). An editor adds, edits and deletes them here; a
-	 * viewer sees the list only. Birth and death rows the list can hold (an
-	 * imported negative assertion, a competing death) belong to the person's
-	 * record, which the API changes only through the person, so they have no
-	 * controls; a row holding the record's own detail is left out and shown
-	 * on the record instead (`onLoaded`).
+	 * A person's (#1621) or a family's (#1949) life events: burials,
+	 * residences, emigrations, or engagements, banns, divorces and the other
+	 * events beside the record's birth, death or marriage, in the order the
+	 * API lists them (by date, undated last). An editor adds, edits and
+	 * deletes them here; a viewer sees the list only. Birth, death and
+	 * marriage rows the list can hold (an imported negative assertion, a
+	 * competing death) belong to the owner's record, which the API changes
+	 * only through that record, so they offer Delete alone, to remove an
+	 * assertion that proves wrong (#1951); a row holding the record's own
+	 * detail is left out: the person page shows it on its timeline through
+	 * `onLoaded`; the family page passes no `onLoaded`, so the detail of a
+	 * family's record marriage is not shown there.
 	 */
 	import {
 		api,
 		formatGenDate,
 		isVersionConflict,
+		type ApiError,
 		type FactType,
 		type LifeEvent,
+		type LifeEventCreate,
+		type LifeEventList,
 		type LifeEventUpdate
 	} from '#lib/api/client.js';
 	import { can } from '#lib/stores/access.svelte.js';
@@ -23,11 +30,11 @@
 	import InfoSection from './InfoSection.svelte';
 	import FormRow from './FormRow.svelte';
 	import ActionError from './ActionError.svelte';
-	import ConfirmDialog from './ConfirmDialog.svelte';
+	import ConfirmDialog, { type ErrorLink } from './ConfirmDialog.svelte';
 	import EmptyState from './EmptyState.svelte';
 	import LoadingState from './LoadingState.svelte';
 	import SaveConflict from './SaveConflict.svelte';
-	import { PERSON_LIFE_EVENT_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
+	import { FAMILY_LIFE_EVENT_TYPE_OPTIONS, PERSON_LIFE_EVENT_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
 	import { SaveConflictFlow, type ConflictRow } from '#lib/utils/saveConflict.svelte.js';
 	import {
 		asDatePhrase,
@@ -38,17 +45,71 @@
 		type DateFieldError
 	} from '#lib/utils/dateInput.js';
 	import { isRecordFactRow, lifeEventLabel, listedLifeEvents } from '#lib/utils/lifeEvents.js';
+	import CoordinateFields from './CoordinateFields.svelte';
+	import {
+		coordinateChange,
+		coordinatePairError,
+		toDecimalDegrees,
+		type CoordinateError,
+		type GedcomCoordinates
+	} from '#lib/utils/coordinates.js';
+
+	type OwnerType = 'person' | 'family';
 
 	interface Props {
-		personId: string;
+		ownerType: OwnerType;
+		ownerId: string;
 		/** Called with every row the API returned, after each load. */
 		onLoaded?: (events: LifeEvent[]) => void;
+		/** Called after an event is deleted, which moves media placed under it onto the owner (#1945). */
+		onDeleted?: () => void;
 	}
 
-	let { personId, onLoaded }: Props = $props();
+	let { ownerType, ownerId, onLoaded, onDeleted }: Props = $props();
 
-	/** The fields an add or edit form sets; the type is fixed once added. */
-	type EventForm = { type_detail: string; date: string; place: string; description: string };
+	let section: InfoSection | undefined = $state();
+
+	/** What differs between a person's and a family's list: its endpoints, types and wording. */
+	const OWNERS: Record<
+		OwnerType,
+		{
+			list: (id: string) => Promise<LifeEventList>;
+			create: (id: string, data: LifeEventCreate) => Promise<LifeEvent>;
+			typeOptions: typeof PERSON_LIFE_EVENT_TYPE_OPTIONS;
+			typeHint: string;
+			emptyHint: string;
+		}
+	> = {
+		person: {
+			list: (id) => api.getPersonLifeEvents(id),
+			create: (id, data) => api.createPersonLifeEvent(id, data),
+			typeOptions: PERSON_LIFE_EVENT_TYPE_OPTIONS,
+			typeHint: 'Birth and death are edited on the person.',
+			emptyHint: 'Add a burial, a residence, an emigration or another event.'
+		},
+		family: {
+			list: (id) => api.getFamilyLifeEvents(id),
+			create: (id, data) => api.createFamilyLifeEvent(id, data),
+			typeOptions: FAMILY_LIFE_EVENT_TYPE_OPTIONS,
+			typeHint: 'The marriage is edited on the family.',
+			emptyHint: 'Add an engagement, a divorce, a residence or another event.'
+		}
+	};
+	const owner = $derived(OWNERS[ownerType]);
+
+	/**
+	 * The fields an add or edit form sets; the type is fixed once added. The
+	 * place's pair is typed in signed decimal degrees (#1948).
+	 */
+	type EventForm = {
+		type_detail: string;
+		date: string;
+		place: string;
+		place_latitude: string;
+		place_longitude: string;
+		description: string;
+	};
+	/** The text fields, sent as typed; the pair is sent with `coordinateChange`. */
 	const FORM_FIELDS = ['type_detail', 'date', 'place', 'description'] as const;
 	/** The API names a refused date `date` (`details.field`). */
 	const DATE_FIELDS = ['date'] as const;
@@ -67,11 +128,19 @@
 	let saving = $state(false);
 	let formError: string | null = $state(null);
 	let dateError: DateFieldError<'date'> | null = $state(null);
+	/** The coordinate input a save was stopped for (#1948). */
+	let coordinateError: CoordinateError | null = $state(null);
 	/** A refusal outside a form, such as a delete of a version changed since. */
 	let actionError: string | null = $state(null);
 
 	let deleteTarget: LifeEvent | null = $state(null);
 	let deleteOpen = $state(false);
+	/** "Delete this burial?", or "Delete "No birth"?" for a negative assertion (#1951). */
+	const deleteTitle = $derived.by(() => {
+		if (!deleteTarget) return 'Delete this event?';
+		const label = lifeEventLabel(deleteTarget);
+		return deleteTarget.is_negated ? `Delete "${label}"?` : `Delete this ${label.toLowerCase()}?`;
+	});
 
 	const conflict = new SaveConflictFlow<LifeEvent, EventForm>({
 		base: () => editing,
@@ -81,17 +150,21 @@
 			editing = latest;
 			form = values;
 		},
-		save: () => saveEdit()
+		save: () => saveEdit(),
+		// A coordinate pair is one location (#1033).
+		together: [['place_latitude', 'place_longitude']]
 	});
 	const conflictRows: ConflictRow<EventForm>[] = [
 		{ key: 'type_detail', label: 'Detail' },
 		{ key: 'date', label: 'Date' },
 		{ key: 'place', label: 'Place' },
+		{ key: 'place_latitude', label: 'Place latitude' },
+		{ key: 'place_longitude', label: 'Place longitude' },
 		{ key: 'description', label: 'Description' }
 	];
 
 	function emptyForm(): EventForm {
-		return { type_detail: '', date: '', place: '', description: '' };
+		return { type_detail: '', date: '', place: '', place_latitude: '', place_longitude: '', description: '' };
 	}
 
 	function formFrom(event: LifeEvent): EventForm {
@@ -99,14 +172,39 @@
 			type_detail: event.type_detail ?? '',
 			date: event.date?.raw ?? '',
 			place: event.place ?? '',
+			place_latitude: toDecimalDegrees(event.place_latitude, 'latitude'),
+			place_longitude: toDecimalDegrees(event.place_longitude, 'longitude'),
 			description: event.description ?? ''
 		};
 	}
 
+	/** The pair as typed. */
+	function typedPair() {
+		return { latitude: form.place_latitude, longitude: form.place_longitude };
+	}
+
+	/** The event's stored pair; none on an add form. */
+	function savedPair(event: LifeEvent | null): GedcomCoordinates | undefined {
+		return event ? { latitude: event.place_latitude, longitude: event.place_longitude } : undefined;
+	}
+
+	/** Stop a save for a pair that can't be sent, shown on its input; true when stopped. */
+	function refuseCoordinates(saved?: GedcomCoordinates): boolean {
+		coordinateError = coordinatePairError(typedPair(), form.place, saved);
+		if (coordinateError) focusFirstInvalid(formEl);
+		return coordinateError !== null;
+	}
+
+	/** The pair to send, in GEDCOM form, when it differs from `saved`. */
+	function coordinatesUpdate(saved?: GedcomCoordinates) {
+		const change = coordinateChange(typedPair(), saved);
+		return change && { place_latitude: change.latitude, place_longitude: change.longitude };
+	}
+
 	/**
-	 * Counts list reads, so a slower, older read (such as the last person's,
+	 * Counts list reads, so a slower, older read (such as the last owner's,
 	 * still in flight after a navigation) never overwrites a newer one or
-	 * hands the page another person's rows. Bumped when the person changes
+	 * hands the page another owner's rows. Bumped when the owner changes
 	 * or the section goes away.
 	 */
 	let loadRequest = 0;
@@ -121,7 +219,7 @@
 		loading = true;
 		loadFailed = false;
 		try {
-			const items = (await api.getPersonLifeEvents(personId)).items;
+			const items = (await owner.list(ownerId)).items;
 			if (request === loadRequest) showEvents(items);
 		} catch (e) {
 			if (request !== loadRequest) return;
@@ -135,6 +233,7 @@
 	function clearFormState() {
 		formError = null;
 		dateError = null;
+		coordinateError = null;
 		conflict.clear();
 	}
 
@@ -173,15 +272,20 @@
 			formError = 'Choose a type.';
 			return;
 		}
-		saving = true;
 		formError = null;
 		dateError = null;
+		if (refuseCoordinates()) return;
+		const coordinates = coordinatesUpdate();
+		saving = true;
 		try {
-			await api.createPersonLifeEvent(personId, {
+			await owner.create(ownerId, {
 				fact_type: factType,
 				type_detail: form.type_detail.trim() || undefined,
 				date: form.date.trim() || undefined,
 				place: form.place.trim() || undefined,
+				// A new pair is never a clear, so both halves are strings here.
+				place_latitude: coordinates?.place_latitude ?? undefined,
+				place_longitude: coordinates?.place_longitude ?? undefined,
 				description: form.description.trim() || undefined
 			});
 			closeForm();
@@ -205,12 +309,18 @@
 				changed = true;
 			}
 		}
+		const coordinates = coordinatesUpdate(savedPair(base));
+		if (coordinates) {
+			Object.assign(update, coordinates);
+			changed = true;
+		}
 		return changed ? update : null;
 	}
 
 	async function saveEdit() {
 		const base = editing;
 		if (!base) return;
+		if (refuseCoordinates(savedPair(base))) return;
 		const update = changes(base);
 		if (!update) {
 			closeForm();
@@ -232,15 +342,24 @@
 		}
 	}
 
-	/** The event as saved now, from a fresh list, which the page shows too. */
+	/**
+	 * The event as saved now, from a fresh list, which the page shows too. It
+	 * is a list read of its own, so an older load() still in flight cannot
+	 * overwrite it (#1954), and it ends that load's spinner in its place.
+	 */
 	async function latestVersion(id: string): Promise<LifeEvent> {
-		const request = loadRequest;
-		const items = (await api.getPersonLifeEvents(personId)).items;
-		if (request !== loadRequest) throw new Error('The list was read again since');
-		showEvents(items);
-		const latest = items.find((event) => event.id === id);
-		if (!latest) throw new Error('The event is no longer listed');
-		return latest;
+		const request = ++loadRequest;
+		try {
+			const items = (await owner.list(ownerId)).items;
+			if (request !== loadRequest) throw new Error('The list was read again since');
+			loadFailed = false;
+			showEvents(items);
+			const latest = items.find((event) => event.id === id);
+			if (!latest) throw new Error('The event is no longer listed');
+			return latest;
+		} finally {
+			if (request === loadRequest) loading = false;
+		}
 	}
 
 	/** Save an unreadable date as a date phrase, so it is kept as text (#978). */
@@ -251,23 +370,33 @@
 	}
 
 	/**
-	 * Run from the delete dialog, which shows any refusal (such as an event a
-	 * citation names). A stale version closes it and says so here instead,
-	 * with the list re-read, so the event is deleted only as now saved.
+	 * Run from the delete dialog, which shows any refusal; one for a citation
+	 * that names the event links to that citation's source, where it is
+	 * removed or moved (#1949). A stale version closes it and says so here
+	 * instead, with the list re-read, so the event is deleted only as now saved.
 	 */
 	async function deleteEvent(event: LifeEvent) {
 		actionError = null;
 		try {
 			await api.deleteLifeEvent(event.id, event.version);
+			onDeleted?.();
 		} catch (e) {
-			if (!isVersionConflict(e)) throw e;
+			if (!isVersionConflict(e)) throw withCitationLink(e);
 			actionError = 'This event was changed elsewhere, so it was not deleted. Check it and delete it again.';
 		}
 		await load();
 	}
 
+	/** A refusal for a citation that names the event, with a link to the citation's source. */
+	function withCitationLink(e: unknown): unknown {
+		const sourceId = (e as ApiError)?.details?.source_id;
+		if (typeof sourceId !== 'string') return e;
+		const link: ErrorLink = { href: `/sources/${sourceId}`, label: 'Open the citing source' };
+		return { ...(e as ApiError), link };
+	}
+
 	$effect(() => {
-		if (personId) {
+		if (ownerId) {
 			closeForm();
 			deleteOpen = false;
 			actionError = null;
@@ -281,9 +410,10 @@
 
 <ConfirmDialog
 	bind:open={deleteOpen}
-	title={`Delete this ${deleteTarget ? lifeEventLabel(deleteTarget).toLowerCase() : 'event'}?`}
-	description="It will be removed from this person. This cannot be undone."
+	title={deleteTitle}
+	description={`It will be removed from this ${ownerType}. This cannot be undone.`}
 	onconfirm={() => deleteTarget && deleteEvent(deleteTarget)}
+	focusAfterConfirm={() => section?.focusHeading()}
 />
 
 {#snippet eventForm(event: LifeEvent | null)}
@@ -308,11 +438,11 @@
 					<span>Type <span class="required">*</span></span>
 					<select bind:value={factType} required>
 						<option value="" disabled>Choose a type</option>
-						{#each PERSON_LIFE_EVENT_TYPE_OPTIONS as option (option.value)}
+						{#each owner.typeOptions as option (option.value)}
 							<option value={option.value}>{option.label}</option>
 						{/each}
 					</select>
-					<span class="field-hint">Birth and death are edited on the person.</span>
+					<span class="field-hint">{owner.typeHint}</span>
 				</label>
 			{/if}
 			<label>
@@ -342,10 +472,21 @@
 					/>
 				{/if}
 			</div>
-			<label>
-				Place
-				<input type="text" bind:value={form.place} maxlength="500" />
-			</label>
+			<div class="place-field">
+				<label>
+					Place
+					<input type="text" bind:value={form.place} maxlength="500" />
+				</label>
+				<CoordinateFields
+					id="event-place"
+					place="Place"
+					bind:latitude={form.place_latitude}
+					bind:longitude={form.place_longitude}
+					error={coordinateError}
+					saved={savedPair(event)}
+					placePair={event && form.place === (event.place ?? '') ? event.place_resolved : undefined}
+				/>
+			</div>
 		</FormRow>
 
 		<label>
@@ -374,7 +515,7 @@
 	</form>
 {/snippet}
 
-<InfoSection title="Life events">
+<InfoSection bind:this={section} title="Life events">
 	{#snippet badge()}
 		{#if listed.length > 0}
 			<Badge variant="outline" class="ml-2">{listed.length}</Badge>
@@ -405,7 +546,7 @@
 			{#if !adding}
 				<EmptyState
 					message="No life events yet."
-					description={can('editor') ? 'Add a burial, a residence, an emigration or another event.' : undefined}
+					description={can('editor') ? owner.emptyHint : undefined}
 				/>
 			{/if}
 		{:else}
@@ -432,9 +573,11 @@
 									<p class="event-description">{event.description}</p>
 								{/if}
 							</div>
-							{#if can('editor') && !isRecordFactRow(event)}
+							{#if can('editor')}
 								<div class="event-actions">
-									<Button variant="ghost" size="sm" onclick={() => startEdit(event)}>Edit</Button>
+									{#if !isRecordFactRow(event)}
+										<Button variant="ghost" size="sm" onclick={() => startEdit(event)}>Edit</Button>
+									{/if}
 									<Button
 										variant="ghost"
 										size="sm"
@@ -542,7 +685,8 @@
 
 	.event-form label,
 	.fixed-type,
-	.date-field {
+	.date-field,
+	.place-field {
 		display: flex;
 		flex-direction: column;
 		gap: 0.375rem;

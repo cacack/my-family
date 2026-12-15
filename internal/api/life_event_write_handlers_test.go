@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -82,7 +83,11 @@ func TestLifeEventWrites(t *testing.T) {
 			{"one coordinate", personPath, `{"fact_type":"person_burial","place":"Boston","place_latitude":"N42"}`, http.StatusBadRequest},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				sendStatus(t, server, http.MethodPost, tc.path, tc.body, tc.status)
+				body := decodeBody(t, sendStatus(t, server, http.MethodPost, tc.path, tc.body, tc.status))
+				// The error handler maps command.ErrInvalidInput to a validation error (#1954).
+				if tc.status == http.StatusBadRequest && body["code"] != api.CodeValidation {
+					t.Errorf("code = %v, want %s", body["code"], api.CodeValidation)
+				}
 			})
 		}
 	})
@@ -98,14 +103,20 @@ func TestLifeEventWrites(t *testing.T) {
 			t.Errorf("updated = %s", rec.Body)
 		}
 
-		sendStatus(t, server, http.MethodPut, path, fmt.Sprintf(`{"version":%d,"age":"1"}`, created.Version), http.StatusConflict)
+		// The error handler maps repository.ErrConcurrencyConflict to a version conflict (#1954).
+		stale := decodeBody(t, sendStatus(t, server, http.MethodPut, path, fmt.Sprintf(`{"version":%d,"age":"1"}`, created.Version), http.StatusConflict))
+		if stale["code"] != api.CodeVersionConflict {
+			t.Errorf("stale update code = %v, want %s", stale["code"], api.CodeVersionConflict)
+		}
 		sendStatus(t, server, http.MethodPut, "/api/v1/life-events/"+uuid.NewString(), `{"version":1}`, http.StatusNotFound)
 	})
 
 	t.Run("delete", func(t *testing.T) {
 		created := decodeLifeEvent(t, sendStatus(t, server, http.MethodPost, personPath, `{"fact_type":"person_burial"}`, http.StatusCreated))
 		path := "/api/v1/life-events/" + created.Id.String()
-		sendStatus(t, server, http.MethodDelete, path+"?version=9", "", http.StatusConflict)
+		if stale := decodeBody(t, sendStatus(t, server, http.MethodDelete, path+"?version=9", "", http.StatusConflict)); stale["code"] != api.CodeVersionConflict {
+			t.Errorf("stale delete code = %v, want %s", stale["code"], api.CodeVersionConflict)
+		}
 		sendStatus(t, server, http.MethodDelete, fmt.Sprintf("%s?version=%d", path, created.Version), "", http.StatusNoContent)
 		sendStatus(t, server, http.MethodDelete, path+"?version=1", "", http.StatusNotFound)
 	})
@@ -113,11 +124,20 @@ func TestLifeEventWrites(t *testing.T) {
 	t.Run("delete of a cited event is refused", func(t *testing.T) {
 		created := decodeLifeEvent(t, sendStatus(t, server, http.MethodPost, personPath, `{"fact_type":"person_burial"}`, http.StatusCreated))
 		sourceID := createSource(t, server, "Register")
-		sendStatus(t, server, http.MethodPost, "/api/v1/citations", fmt.Sprintf(`{"source_id":%q,"fact_type":"person_burial","fact_owner_id":%q,"fact_id":%q}`,
-			sourceID, personID, created.Id), http.StatusCreated)
+		citation := decodeBody(t, sendStatus(t, server, http.MethodPost, "/api/v1/citations", fmt.Sprintf(`{"source_id":%q,"fact_type":"person_burial","fact_owner_id":%q,"fact_id":%q}`,
+			sourceID, personID, created.Id), http.StatusCreated))
 		rec := sendStatus(t, server, http.MethodDelete, fmt.Sprintf("/api/v1/life-events/%s?version=%d", created.Id, created.Version), "", http.StatusConflict)
-		if body := decodeBody(t, rec); body["code"] != api.CodeConflict {
+		body := decodeBody(t, rec)
+		if body["code"] != api.CodeConflict {
 			t.Errorf("code = %v, want %s", body["code"], api.CodeConflict)
+		}
+		// The refusal points to the citation that blocks it (#1949).
+		if msg, _ := body["message"].(string); !strings.Contains(msg, `"Register"`) {
+			t.Errorf("message = %q, want it to name the source", msg)
+		}
+		details, _ := body["details"].(map[string]any)
+		if details["citation_id"] != citation["id"] || details["source_id"] != sourceID {
+			t.Errorf("details = %v, want citation_id %v and source_id %s", details, citation["id"], sourceID)
 		}
 	})
 
@@ -165,5 +185,48 @@ func TestLifeEventWrites_DateInput(t *testing.T) {
 		fmt.Sprintf(`{"version":%d,"date":"about 1851"}`, created.Version), http.StatusOK)
 	if e := decodeLifeEvent(t, rec); *e.Date.Raw != "ABT 1851" {
 		t.Errorf("updated date = %v, want ABT 1851", *e.Date.Raw)
+	}
+}
+
+// A life event created on main and changed on a research branch reads as
+// changed on that branch and unchanged on main, in the write's response and in
+// the owner's list, and the branch copy's version is what the next branch
+// write expects (#1954).
+func TestLifeEventWrites_BranchOverlay(t *testing.T) {
+	server := setupBranchTestServer()
+	personID := createPerson(t, server, "John", "Doe")
+	listPath := "/api/v1/persons/" + personID + "/life-events"
+	created := decodeLifeEvent(t, sendStatus(t, server, http.MethodPost, listPath, `{"fact_type":"person_residence","place":"Cambridge"}`, http.StatusCreated))
+	branchID := createBranch(t, server, "Boston theory")
+	eventPath := "/api/v1/life-events/" + created.Id.String()
+
+	onBranch := decodeLifeEvent(t, sendStatus(t, server, http.MethodPut, eventPath+"?branch="+branchID,
+		fmt.Sprintf(`{"version":%d,"place":"Boston"}`, created.Version), http.StatusOK))
+	if onBranch.Place == nil || *onBranch.Place != "Boston" || onBranch.PlaceResolved == nil {
+		t.Errorf("branch update response place = %v, resolved %v, want Boston resolved", onBranch.Place, onBranch.PlaceResolved)
+	}
+
+	place := func(path string) string {
+		t.Helper()
+		var list api.LifeEventList
+		if err := json.Unmarshal(sendStatus(t, server, http.MethodGet, path, "", http.StatusOK).Body.Bytes(), &list); err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Items) != 1 || list.Items[0].Place == nil {
+			t.Fatalf("GET %s = %+v, want one placed event", path, list.Items)
+		}
+		return *list.Items[0].Place
+	}
+	if got := place(listPath + "?branch=" + branchID); got != "Boston" {
+		t.Errorf("branch list place = %q, want Boston", got)
+	}
+	if got := place(listPath); got != "Cambridge" {
+		t.Errorf("main list place = %q, want Cambridge", got)
+	}
+
+	again := decodeLifeEvent(t, sendStatus(t, server, http.MethodPut, eventPath+"?branch="+branchID,
+		fmt.Sprintf(`{"version":%d,"age":"30y"}`, onBranch.Version), http.StatusOK))
+	if again.Place == nil || *again.Place != "Boston" || again.Age == nil || *again.Age != "30y" {
+		t.Errorf("second branch update = %+v, want Boston and age 30y", again)
 	}
 }

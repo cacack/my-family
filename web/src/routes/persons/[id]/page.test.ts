@@ -1418,6 +1418,37 @@ describe('Person detail life events (#1621)', () => {
 	});
 });
 
+describe('Person detail life event delete (#1945)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+		signInAs('editor');
+		getPerson.mockResolvedValue(person());
+	});
+
+	// The delete moves media placed under the event onto the person, bumping
+	// their versions, so the gallery reads them again.
+	it("re-reads the person's media after a life event is deleted", async () => {
+		const event = { owner_type: 'person', owner_id: PERSON_ID, is_negated: false, version: 1 } as const;
+		getPersonLifeEvents.mockResolvedValue({
+			items: [{ ...event, id: 'burial', fact_type: 'person_burial', place: 'St. Patrick Cemetery' }],
+			total: 1
+		});
+		render(Page);
+		await screen.findByText('St. Patrick Cemetery');
+		await waitFor(() => expect(listPersonMedia).toHaveBeenCalled());
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		const before = listPersonMedia.mock.calls.length;
+
+		const row = screen.getByText('St. Patrick Cemetery').closest('li')!;
+		await fireEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+		getPersonLifeEvents.mockResolvedValue({ items: [], total: 0 });
+		await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+
+		await waitFor(() => expect(listPersonMedia).toHaveBeenCalledTimes(before + 1));
+	});
+});
+
 describe('Person detail life timeline (#1031)', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();

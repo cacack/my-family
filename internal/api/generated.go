@@ -4848,6 +4848,17 @@ type GenDate struct {
 	Day      *int    `json:"day,omitempty"`
 	Day2     *int    `json:"day2,omitempty"`
 
+	// GregorianDay Gregorian day of the converted date; see gregorian_year. Not set for a Gregorian date, whose day is day.
+	GregorianDay *int `json:"gregorian_day,omitempty"`
+
+	// GregorianMonth Gregorian month of the converted date; see gregorian_year. Not set for a Gregorian date, whose month is month.
+	GregorianMonth *int `json:"gregorian_month,omitempty"`
+
+	// GregorianYear Gregorian equivalent of year/month/day (the start of a range; year2, month2 and day2 have none), for ordering and ages: set only for a date in another calendar (DJULIAN, DHEBREW, "DFRENCH R") whose start converts. A missing month or day stays missing, so Hebrew 5610 reads as 1849, though that year runs from September 1849 to September 1850. gregorian_month and gregorian_day are set only with gregorian_year. A Gregorian date carries none of the three: use year, month and day.
+	//
+	// Example: 1849
+	GregorianYear *int `json:"gregorian_year,omitempty"`
+
 	// InterpretedFrom Original phrase the date was read from, preserved for research transparency: the phrase of an interpreted (INT) date (e.g. "about eighteen fifty"), or a GEDCOM 7.0 PHRASE kept beside any other date form (e.g. "Est. 1890-1950" on "BET 1890 AND 1950")
 	//
 	// Example: about eighteen fifty
@@ -5265,7 +5276,8 @@ type LifeEvent struct {
 
 	// HoldsRecordDetail Whether this row holds the detail (age, cause, address) of the
 	// person's own birth or death or the family's own marriage rather
-	// than a separate event; omitted when false.
+	// than a separate event; omitted when false. A person's list also
+	// marks the death row an import made before v0.20 left unmarked.
 	HoldsRecordDetail *bool              `json:"holds_record_detail,omitempty"`
 	Id                openapi_types.UUID `json:"id"`
 
@@ -6484,8 +6496,11 @@ type PersonCreate struct {
 	//
 	//
 	// Example: 1 JAN 1850
-	BirthDate  *DateInput `json:"birth_date,omitempty"`
-	BirthPlace *string    `json:"birth_place,omitempty"`
+	BirthDate *DateInput `json:"birth_date,omitempty"`
+
+	// BirthNotes Notes on the birth. Written as the GEDCOM BIRT's NOTEs.
+	BirthNotes *string `json:"birth_notes,omitempty"`
+	BirthPlace *string `json:"birth_place,omitempty"`
 
 	// BirthPlaceCoordinatesOrigin How the birth place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400.
 	BirthPlaceCoordinatesOrigin *CoordinateOrigin `json:"birth_place_coordinates_origin,omitempty"`
@@ -6526,8 +6541,11 @@ type PersonCreate struct {
 	//
 	//
 	// Example: 1 JAN 1850
-	DeathDate  *DateInput `json:"death_date,omitempty"`
-	DeathPlace *string    `json:"death_place,omitempty"`
+	DeathDate *DateInput `json:"death_date,omitempty"`
+
+	// DeathNotes Notes on the death. Written as the GEDCOM DEAT's NOTEs.
+	DeathNotes *string `json:"death_notes,omitempty"`
+	DeathPlace *string `json:"death_place,omitempty"`
 
 	// DeathPlaceCoordinatesOrigin How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400.
 	DeathPlaceCoordinatesOrigin *CoordinateOrigin `json:"death_place_coordinates_origin,omitempty"`

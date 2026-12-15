@@ -171,6 +171,18 @@ describe('PersonPlaces', () => {
 		expect(screen.queryByText(/world outline could not be loaded/)).toBeNull();
 	});
 
+	it('draws the outline once, on the map now shown, when the map is redrawn before it arrives (#1954)', async () => {
+		const { rerender } = render(PersonPlaces, { person: person(), lifeEvents: [] });
+		// The first map's outline is still loading when the events change and the map is drawn again.
+		await rerender({ person: person(), lifeEvents: [service] });
+
+		await waitFor(() => expect(document.querySelectorAll('.country').length).toBeGreaterThan(100));
+		const maps = document.querySelectorAll('[data-testid="person-places-map"] svg');
+		expect(maps).toHaveLength(1);
+		expect(maps[0].querySelectorAll('.country')).toHaveLength(document.querySelectorAll('.country').length);
+		expect(markers()).toHaveLength(3);
+	});
+
 	it('keeps the markers and says so when the world outline fails to load', async () => {
 		atlas.fail = true;
 		render(PersonPlaces, { person: person(), lifeEvents: [] });

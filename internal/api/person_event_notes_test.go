@@ -119,3 +119,59 @@ func TestUpdatePerson_EventNotesSurviveGedcomRoundTrip(t *testing.T) {
 			person["birth_notes"], person["death_notes"], rec.Body.String())
 	}
 }
+
+// TestCreatePerson_EventNotes: a create carries the birth and death notes,
+// returned by the create and by a later read (#1947).
+func TestCreatePerson_EventNotes(t *testing.T) {
+	tests := []struct {
+		name      string
+		members   string
+		wantBirth any // nil: omitted
+		wantDeath any
+	}{
+		{"both", `"birth_notes":"Born at sea","death_notes":"Drowned off Cork",`, "Born at sea", "Drowned off Cork"},
+		{"birth only", `"birth_notes":"No baptism found.",`, "No baptism found.", nil},
+		{"empty is none", `"birth_notes":"","death_notes":"",`, nil, nil},
+		{"omitted", ``, nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := setupBranchTestServer()
+			rec := do(t, server, http.MethodPost, "/api/v1/persons", `{`+tt.members+`"given_name":"Patrick"}`)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("POST status = %d: %s", rec.Code, rec.Body.String())
+			}
+			created := decodeJSON(t, rec)
+			for _, got := range []map[string]any{created, readRecord(t, server, "/api/v1/persons/"+created["id"].(string))} {
+				if got["birth_notes"] != tt.wantBirth || got["death_notes"] != tt.wantDeath {
+					t.Errorf("birth_notes, death_notes = %v, %v; want %v, %v",
+						got["birth_notes"], got["death_notes"], tt.wantBirth, tt.wantDeath)
+				}
+			}
+		})
+	}
+}
+
+// TestCreatePerson_EventNotesSurviveGedcomRoundTrip: notes given at create,
+// even with no birth or death date or place, are exported as the BIRT and DEAT
+// NOTEs and read back on re-import (#1947).
+func TestCreatePerson_EventNotesSurviveGedcomRoundTrip(t *testing.T) {
+	server := setupBranchTestServer()
+	rec := do(t, server, http.MethodPost, "/api/v1/persons",
+		`{"given_name":"Patrick","birth_notes":"Born at sea\nper family Bible","death_notes":"Drowned off Cork"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST status = %d: %s", rec.Code, rec.Body.String())
+	}
+
+	export := do(t, server, http.MethodGet, "/api/v1/gedcom/export", "")
+	if export.Code != http.StatusOK {
+		t.Fatalf("export status = %d: %s", export.Code, export.Body.String())
+	}
+
+	reimported := setupBranchTestServer()
+	person := readRecord(t, reimported, onlyPersonPath(t, reimported, export.Body.String()))
+	if person["birth_notes"] != "Born at sea\nper family Bible" || person["death_notes"] != "Drowned off Cork" {
+		t.Errorf("after round trip birth_notes, death_notes = %q, %q; want the created notes\nexport:\n%s",
+			person["birth_notes"], person["death_notes"], export.Body.String())
+	}
+}

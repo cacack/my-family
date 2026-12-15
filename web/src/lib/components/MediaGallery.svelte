@@ -95,6 +95,11 @@
 		}
 	}
 
+	/** Reads the list again, e.g. after a change elsewhere moved or bumped its items (#1945). */
+	export function reload() {
+		loadMedia();
+	}
+
 	/**
 	 * Load the next page. Uploads and deletes here keep `mediaItems` in step
 	 * with the newest-first list, so its length is the next offset; an item
@@ -121,10 +126,19 @@
 		}
 	}
 
-	/** A new item, uploaded or saved from the edit dialog, may be the person's new profile photo (#1924). */
+	/**
+	 * A new item, uploaded or saved from the edit dialog, may be the person's new profile photo (#1924).
+	 * A read of the list still in flight (a reload, #1945) may have started before the item existed and
+	 * would drop it, so it starts again; one that finished first may hold it already, so it is not added twice.
+	 */
 	function handleUpload(media: Media) {
-		mediaItems = [media, ...mediaItems];
-		total += 1;
+		if (loading) loadMedia();
+		if (mediaItems.some((m) => m.id === media.id)) {
+			mediaItems = mediaItems.map((m) => (m.id === media.id ? media : m));
+		} else {
+			mediaItems = [media, ...mediaItems];
+			total += 1;
+		}
 		onMediaAdded?.(media);
 		if (media.profile_photo) {
 			onProfilePhotoChange?.(media.id);

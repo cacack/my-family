@@ -1474,6 +1474,26 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 			if err := decodeChangeValue(value, &media.Translations); err != nil {
 				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
 			}
+		case domain.MediaUnplaceFactChange:
+			// A life event delete moves the item's places under the event
+			// onto the owner's record (#1945), applied to the places as they
+			// stand now so a merge replay keeps main's other places. A merge
+			// that kept the event (its delete resolved to main) replays this
+			// change with the event still there, so the item stays under it;
+			// one that replays it before the event's delete appends the move
+			// again once the delete is on main (#2067).
+			v, _ := value.(string)
+			factID, err := uuid.Parse(v)
+			if err != nil {
+				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
+			}
+			live, err := p.readStore.GetEvent(ctx, branchID, factID)
+			if err != nil {
+				return fmt.Errorf("media %s change %q: reading life event %s: %w", e.MediaID, key, factID, err)
+			}
+			if live == nil {
+				unplaceFact(media, factID)
+			}
 		case "restriction":
 			if v, ok := ChangeText(value); ok {
 				media.Restriction = domain.Restriction(v)
@@ -1651,6 +1671,21 @@ func (p *Projector) projectLifeEventDeleted(ctx context.Context, e domain.LifeEv
 		return p.refreshLivingFacts(ctx, branchID, event.OwnerID)
 	}
 	return nil
+}
+
+// unplaceFact moves media's places under the life event factID onto its
+// owner's record (domain.WithoutFactPlace) and reports whether any was.
+func unplaceFact(media *MediaReadModel, factID uuid.UUID) bool {
+	places, moved := domain.WithoutFactPlace(media.Places(), factID)
+	if !moved {
+		return false
+	}
+	media.FactType, media.FactID, media.CitationID = places[0].FactType, places[0].FactID, places[0].CitationID
+	media.MorePlaces = nil
+	if len(places) > 1 {
+		media.MorePlaces = places[1:]
+	}
+	return true
 }
 
 // changeCoordinate reads a place coordinate change (#1604): a GEDCOM value,
@@ -3536,23 +3571,12 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 			if err != nil || row == nil {
 				return err
 			}
-			branchSet := e.BranchSetCoordinates[b.String()]
-			patched := false
-			for _, c := range []struct {
-				key  string
-				row  **string
-				main *string
-			}{
+			if !fillUnsetCoordinates(e.BranchSetCoordinates[b.String()], []coordinateFill{
 				{"birth_place_lat", &row.BirthPlaceLat, e.BirthPlaceLat},
 				{"birth_place_long", &row.BirthPlaceLong, e.BirthPlaceLong},
 				{"death_place_lat", &row.DeathPlaceLat, e.DeathPlaceLat},
 				{"death_place_long", &row.DeathPlaceLong, e.DeathPlaceLong},
-			} {
-				if c.main != nil && *c.row == nil && !slices.Contains(branchSet, c.key) {
-					*c.row, patched = c.main, true
-				}
-			}
-			if !patched {
+			}) {
 				return nil
 			}
 			return p.readStore.SavePerson(ctx, b, row)
@@ -3577,10 +3601,15 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 		}
 		return p.backfillBranchCopies(ctx, branchID, countSet(e.PlaceLat, e.PlaceLong) > 0, func(ctx context.Context, b domain.BranchID) error {
 			row, err := p.readStore.GetEvent(ctx, b, e.EntityID)
-			if err != nil || row == nil || countSet(row.PlaceLat, row.PlaceLong) > 0 {
+			if err != nil || row == nil {
 				return err
 			}
-			row.PlaceLat, row.PlaceLong = e.PlaceLat, e.PlaceLong
+			if !fillUnsetCoordinates(e.BranchSetCoordinates[b.String()], []coordinateFill{
+				{"place_lat", &row.PlaceLat, e.PlaceLat},
+				{"place_long", &row.PlaceLong, e.PlaceLong},
+			}) {
+				return nil
+			}
 			return p.readStore.SaveEvent(ctx, b, row)
 		})
 	case domain.BackfillFamily:
@@ -3627,6 +3656,30 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 	}
 }
 
+// coordinateFill pairs a coordinate change key with the field to fill (dst)
+// and the value to fill it from (src).
+type coordinateFill struct {
+	key string
+	dst **string
+	src *string
+}
+
+// fillUnsetCoordinates fills each unset dst from its src, past the keys a
+// branch set or cleared itself by an update (branchSet), whose values are the
+// branch's own, not main's (#1797, #1950), and reports whether it filled any.
+// A backfill's projection uses it to patch a branch copy from main's values,
+// and the rebuild to take main's values from a branch copy of a row main no
+// longer has (coordinatesMainDeleted).
+func fillUnsetCoordinates(branchSet []string, fills []coordinateFill) bool {
+	filled := false
+	for _, c := range fills {
+		if c.src != nil && *c.dst == nil && !slices.Contains(branchSet, c.key) {
+			*c.dst, filled = c.src, true
+		}
+	}
+	return filled
+}
+
 // backfillBranchCopies runs patch on every research branch once a backfill has
 // set main's row (#1254). A branch's first edit of a person or life event
 // copies main's row into a branch row of its own. If that copy was made by a
@@ -3634,7 +3687,7 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 // the branch never changed them (no event but the backfill does). With main's
 // row already set, a branch whose row lacks a coordinate main's has must have
 // such a copy, since a branch without one reads main's row; patch fills those
-// in and leaves every other branch alone. A person's copy is patched one
+// in and leaves every other branch alone. A copy is patched one
 // coordinate at a time, past those its branch set or cleared itself by an
 // update (#1604), which the backfill names (#1797). The rule only holds when the backfill set
 // coordinates (hasCoordinates): for an EXID-only backfill main's row still has

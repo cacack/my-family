@@ -87,6 +87,25 @@ export const PERSON_LIFE_EVENT_TYPE_OPTIONS: readonly EnumOption<FactType>[] = [
 	{ value: 'person_generic_event', label: 'Event' }
 ];
 
+/**
+ * The types a family's life event can be added as, in the order and set the
+ * API accepts (domain.FamilyLifeEventFactTypes, #1360). The marriage is not
+ * among them: it is edited on the family itself.
+ */
+export const FAMILY_LIFE_EVENT_TYPE_OPTIONS: readonly EnumOption<FactType>[] = [
+	{ value: 'family_divorce', label: 'Divorce' },
+	{ value: 'family_marriage_bann', label: 'Marriage bann' },
+	{ value: 'family_marriage_contract', label: 'Marriage contract' },
+	{ value: 'family_marriage_license', label: 'Marriage license' },
+	{ value: 'family_marriage_settlement', label: 'Marriage settlement' },
+	{ value: 'family_annulment', label: 'Annulment' },
+	{ value: 'family_engagement', label: 'Engagement' },
+	{ value: 'family_divorce_filing', label: 'Divorce filing' },
+	{ value: 'family_census', label: 'Census' },
+	{ value: 'family_residence', label: 'Residence' },
+	{ value: 'family_generic_event', label: 'Event' }
+];
+
 export const RESEARCH_STATUS_OPTIONS: readonly (EnumOption<ResearchStatus> & { readonly description: string })[] = [
 	{ value: 'certain', label: 'Certain', description: 'Confirmed with strong evidence' },
 	{ value: 'probable', label: 'Probable', description: 'Good supporting evidence' },

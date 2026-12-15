@@ -60,6 +60,21 @@ describe('ConfirmDialog', () => {
 		expect(screen.getByRole('alertdialog')).toBeTruthy();
 	});
 
+	it("links to what blocks the step when the error carries a link (#1949)", async () => {
+		const { dialog } = open({
+			onconfirm: vi.fn().mockRejectedValue({
+				status: 409,
+				message: 'Life event is cited from the source "Register"',
+				link: { href: '/sources/s1', label: 'Open the source' }
+			})
+		});
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+		const alert = await within(dialog).findByRole('alert');
+		expect(alert.textContent).toContain('"Register"');
+		expect(within(alert).getByRole('link', { name: 'Open the source' }).getAttribute('href')).toBe('/sources/s1');
+	});
+
 	it('shows a known refusal instead of the question, with nothing to confirm', async () => {
 		const { onconfirm, dialog } = open({ refusal: 'This family still has children.' });
 		expect(dialog.textContent).toContain('This family still has children.');

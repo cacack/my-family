@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -164,6 +165,9 @@ func (h *Handler) goneForLoggedReason(ctx context.Context, group streamGroup, ev
 	if endsInDelete(events) || removedElsewhere {
 		return true, nil
 	}
+	if isLifeEventStream(group.streamType) {
+		return h.lifeEventOwnerGone(ctx, events, group.streamID)
+	}
 	if !isAssociationStream(group.streamType) {
 		return false, nil
 	}
@@ -185,6 +189,40 @@ func (h *Handler) goneForLoggedReason(ctx context.Context, group streamGroup, ev
 			}
 		}
 		return h.associationFamilyGone(ctx, events[i], group.streamID)
+	}
+	return false, nil
+}
+
+// lifeEventOwnerGone reports whether the person or family that owns the life
+// event a LifeEventCreated in events records is gone from main: an owner's
+// delete cascade removes its life events' rows without writing to their
+// streams (#757). A person merge moves them to the survivor, so their rows
+// stay.
+func (h *Handler) lifeEventOwnerGone(ctx context.Context, events []repository.StoredEvent, streamID uuid.UUID) (bool, error) {
+	i := slices.IndexFunc(events, func(e repository.StoredEvent) bool { return e.EventType == "LifeEventCreated" })
+	if i < 0 {
+		return false, nil
+	}
+	var payload struct {
+		PersonID *uuid.UUID `json:"person_id"`
+		FamilyID *uuid.UUID `json:"family_id"`
+	}
+	if err := json.Unmarshal(events[i].Data, &payload); err != nil {
+		return false, fmt.Errorf("decoding life event on stream %s: %w", streamID, err)
+	}
+	switch {
+	case payload.FamilyID != nil:
+		family, err := h.readStore.GetFamily(ctx, domain.MainBranchID, *payload.FamilyID)
+		if err != nil {
+			return false, fmt.Errorf("reading main family %s for life event %s: %w", *payload.FamilyID, streamID, err)
+		}
+		return family == nil, nil
+	case payload.PersonID != nil:
+		person, err := h.readStore.GetPerson(ctx, domain.MainBranchID, *payload.PersonID)
+		if err != nil {
+			return false, fmt.Errorf("reading main person %s for life event %s: %w", *payload.PersonID, streamID, err)
+		}
+		return person == nil, nil
 	}
 	return false, nil
 }
@@ -452,12 +490,12 @@ func endsInDelete(events []repository.StoredEvent) bool {
 
 // mainReadModelState reads main's read-model row for a replayed aggregate. The
 // replay set holds only BR-006's branch-aware events. Those a branch can
-// actually carry live on person, family, association, source, citation, note,
-// media and GPS artifact (evidence analysis, evidence conflict, research log,
-// proof summary; #760) streams (#757 made life events and attributes branch-aware too, but
-// nothing writes one on a branch yet); any other stream type means a branch
-// write path grew without this check, so it is refused rather than reported
-// as in sync.
+// actually carry live on person, family, association, life event, source,
+// citation, note, media and GPS artifact (evidence analysis, evidence
+// conflict, research log, proof summary; #760) streams (#757 made attributes
+// branch-aware too, but nothing writes one on a branch yet); any other stream
+// type means a branch write path grew without this check, so it is refused
+// rather than reported as in sync.
 func (h *Handler) mainReadModelState(ctx context.Context, group streamGroup) (readModelState, error) {
 	switch {
 	case isPersonStream(group.streamType):
@@ -487,6 +525,15 @@ func (h *Handler) mainReadModelState(ctx context.Context, group streamGroup) (re
 			return readModelState{}, nil
 		}
 		return readModelState{present: true, version: association.Version}, nil
+	case isLifeEventStream(group.streamType):
+		event, err := h.readStore.GetEvent(ctx, domain.MainBranchID, group.streamID)
+		if err != nil {
+			return readModelState{}, fmt.Errorf("reading main life event %s: %w", group.streamID, err)
+		}
+		if event == nil {
+			return readModelState{}, nil
+		}
+		return readModelState{present: true, version: event.Version}, nil
 	}
 	return h.mainEvidenceState(ctx, group)
 }
@@ -534,6 +581,11 @@ func (h *Handler) mainEvidenceState(ctx context.Context, group streamGroup) (rea
 // are written as both "Person" (commands) and "person" (GEDCOM import).
 func isPersonStream(streamType string) bool {
 	return strings.EqualFold(streamType, "person")
+}
+
+// isLifeEventStream reports whether a stream type is a life event's.
+func isLifeEventStream(streamType string) bool {
+	return strings.EqualFold(streamType, lifeEventStreamType)
 }
 
 // isAssociationStream reports whether a stream type is an association's.
