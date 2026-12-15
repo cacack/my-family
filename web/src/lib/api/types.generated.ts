@@ -4891,6 +4891,15 @@ export interface components {
             month2?: number;
             day2?: number;
             /**
+             * @description Gregorian equivalent of year/month/day, for ordering and ages: set only for a date in another calendar (DJULIAN, DHEBREW, "DFRENCH R") that converts. A missing month or day stays missing, so Hebrew 5610 reads as 1849.
+             * @example 1849
+             */
+            gregorian_year?: number;
+            /** @description Gregorian month of the converted date; see gregorian_year. */
+            gregorian_month?: number;
+            /** @description Gregorian day of the converted date; see gregorian_year. */
+            gregorian_day?: number;
+            /**
              * @description Original phrase the date was read from, preserved for research transparency: the phrase of an interpreted (INT) date (e.g. "about eighteen fifty"), or a GEDCOM 7.0 PHRASE kept beside any other date form (e.g. "Est. 1890-1950" on "BET 1890 AND 1950")
              * @example about eighteen fifty
              */

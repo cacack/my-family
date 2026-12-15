@@ -9404,6 +9404,24 @@ components:
           type: integer
         day2:
           type: integer
+        gregorian_year:
+          type: integer
+          description: >-
+            Gregorian equivalent of year/month/day, for ordering and ages: set only
+            for a date in another calendar (DJULIAN, DHEBREW, "DFRENCH R") that
+            converts. A missing month or day stays missing, so Hebrew 5610 reads
+            as 1849.
+          example: 1849
+        gregorian_month:
+          type: integer
+          minimum: 1
+          maximum: 12
+          description: Gregorian month of the converted date; see gregorian_year.
+        gregorian_day:
+          type: integer
+          minimum: 1
+          maximum: 31
+          description: Gregorian day of the converted date; see gregorian_year.
         interpreted_from:
           type: string
           description: >-

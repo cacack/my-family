@@ -66,6 +66,11 @@ func convertDomainGenDateToGenerated(qd *domain.GenDate) *GenDate {
 	if qd.Calendar != "" && qd.Calendar != domain.CalendarGregorian {
 		cal := qd.Calendar
 		gd.Calendar = &cal
+		// Give clients the Gregorian equivalent to order and age by (#1946). A
+		// date that won't convert carries none and stays unplaced.
+		if greg, err := qd.ToGregorian(); err == nil {
+			gd.GregorianYear, gd.GregorianMonth, gd.GregorianDay = greg.Year, greg.Month, greg.Day
+		}
 	}
 	if qd.Raw != "" {
 		gd.Raw = &qd.Raw
