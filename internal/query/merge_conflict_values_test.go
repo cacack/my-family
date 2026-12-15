@@ -119,6 +119,28 @@ func TestConflictValues_DeleteEditValuesTheEditor(t *testing.T) {
 	}, conflict.FieldValues[1])
 }
 
+// A media item the branch moved off a life event it deleted, and main
+// deleted, values the move as the place change it is, not "Not set": the
+// fold keys it by the event, as the edited fields do (#2067).
+func TestConflictValues_DeleteEditValuesAMediaUnplace(t *testing.T) {
+	f := newBranchTestFixture(t)
+	ownerID, eventID := uuid.New(), uuid.New()
+	media := domain.NewMedia("Register", "person", ownerID)
+	media.FactType, media.FactID = domain.FactPersonBaptism, &eventID
+	f.appendMain(t, media.ID, domain.NewMediaCreated(media))
+
+	branch := f.forkBranch(t, "unplace")
+	f.appendBranch(t, branch, media.ID, "Media", domain.NewMediaUpdated(media.ID, map[string]any{domain.MediaUnplaceFactChange: eventID.String()}))
+	f.appendMain(t, media.ID, domain.NewMediaDeleted(media.ID, "duplicate"))
+
+	conflict := f.onlyConflict(t, branch)
+	assert.Equal(t, ConflictDeleteEdit, conflict.Kind)
+	require.Len(t, conflict.FieldValues, 1)
+	assert.Equal(t, MergeConflictField{
+		Field: domain.MediaUnplaceFactChange + ":" + eventID.String(), Label: "Places", BranchValue: ptr("Its owner's record"),
+	}, conflict.FieldValues[0])
+}
+
 func TestConflictValues_MainDeleterNamed(t *testing.T) {
 	f := newBranchTestFixture(t)
 	personID := f.person(t, "Jordan", "Doomed")

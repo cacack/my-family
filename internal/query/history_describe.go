@@ -351,6 +351,9 @@ func (st *streamState) apply(evt *repository.StoredEvent) {
 func (st *streamState) applyChanges(fields map[string]any) {
 	if changes, ok := fields["changes"].(map[string]any); ok {
 		for key, value := range changes {
+			if key == domain.MediaUnplaceFactChange {
+				key = unplaceFieldKey(value)
+			}
 			st.fields[key] = normalizeFieldValue(value)
 		}
 	}
@@ -463,6 +466,17 @@ func fieldChanges(evt *repository.StoredEvent, prior *streamState, withOld bool)
 const unplacedField = "places"
 
 var unplacedChange = FieldChange{OldValue: "Under a deleted life event", NewValue: "Its owner's record"}
+
+// unplaceFieldKey keys a life event delete's move of a media item's places
+// (domain.MediaUnplaceFactChange) by the event it names, so each one is a
+// field of its own in a folded state and in a merge's edited fields: two
+// moves off different events apply to the places as they stand, so they
+// never disagree (#1945).
+func unplaceFieldKey(value any) string {
+	return unplaceFieldPrefix + fmt.Sprint(value)
+}
+
+const unplaceFieldPrefix = domain.MediaUnplaceFactChange + ":"
 
 // oldValue reports value as a change's old value only when the fold that
 // produced it is complete.

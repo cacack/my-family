@@ -106,7 +106,8 @@ func MediaPlaces(first MediaPlace, more []MediaPlace) []MediaPlace {
 //   - command.lifeEventMediaWrites writes it;
 //   - the repository projector applies it only once the event is gone, and
 //     projecting LifeEventDeleted moves what it would (#2067);
-//   - query.summarizeStreams keys each one by its event, so two never conflict;
+//   - query.summarizeStreams and the history fold key each one by its event,
+//     so two never conflict and a merge conflict values it as a place change;
 //   - query's rollback fold skips it, as a rollback does not reverse it;
 //   - query.fieldChanges shows it in change history as a place change.
 //

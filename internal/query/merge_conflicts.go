@@ -615,10 +615,7 @@ func summarizeStreams(events []repository.StoredEvent) map[uuid.UUID]*streamSide
 		case foldChangesMap:
 			for field, value := range updatedChanges(evt) {
 				if field == domain.MediaUnplaceFactChange {
-					// Each life event delete's move of media places is its
-					// own field, so two different ones never disagree: both
-					// apply to the places as they stand (#1945).
-					field += ":" + fmt.Sprint(value)
+					field = unplaceFieldKey(value)
 				}
 				side.fields[field] = value
 			}
