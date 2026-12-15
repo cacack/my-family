@@ -2353,9 +2353,13 @@ const (
 // change keys (birth_place_lat and so on) that each research branch's own
 // updates had set or cleared when the backfill was logged (#1797). Such a
 // branch's copy keeps its own values for those keys, as its log carries them;
-// the backfill fills in only the rest. A backfill logged before #1797 has no
-// map and replays as if no branch had: before #1604 no branch update could
-// set or clear coordinates, so its copies hold only main's.
+// the backfill fills in only the rest. A backfill without the map replays as
+// if no branch had. For a person that is right: one logged before #1797
+// predates any branch coordinate update (#1604). For a life event it is not:
+// branch updates could set or clear its coordinates from #1360 (v0.20), but
+// its backfills carried no map until #1950. Such an already-logged backfill
+// is never logged again, so it keeps any branch values it copied and refills
+// a branch copy whose branch cleared the pair.
 type ImportedValuesBackfilled struct {
 	BaseEvent
 	EntityType           string               `json:"entity_type"`
