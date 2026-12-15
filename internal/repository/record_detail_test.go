@@ -45,8 +45,9 @@ func TestMarkLegacyDeathDetail(t *testing.T) {
 			death(repository.EventReadModel{Cause: "Fever", TypeDetail: "t"}),
 			death(repository.EventReadModel{Cause: "Fever", IsNegated: true}),
 			death(repository.EventReadModel{Description: "Drowned"}),
+			death(repository.EventReadModel{Description: "Drowned", Cause: "Drowning"}),
 			{ID: uuid.New(), OwnerType: "person", FactType: domain.FactPersonBurial, Cause: "Fever"},
-		}, []bool{false, false, false, false, false, false, false}},
+		}, []bool{false, false, false, false, false, false, false, false}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

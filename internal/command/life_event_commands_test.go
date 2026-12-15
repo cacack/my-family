@@ -490,3 +490,30 @@ func TestDeleteLifeEvent_LegacyDeathDetail(t *testing.T) {
 		t.Error("competing row kept")
 	}
 }
+
+// A dated DEAT beside "1 DEAT Drowned" with a CAUS imports as the record's
+// death and a competing death with a descriptor and a cause, which no import
+// marks (the merged row has nothing to hold, so it is dropped). That row is
+// not taken for an older import's unmarked record detail row: it can be
+// deleted (#2063).
+func TestDeleteLifeEvent_DescriptorDeathIsNotRecordDetail(t *testing.T) {
+	f := newLifeEventFixture(t)
+	const ged = "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME Ann /Drowned/\n" +
+		"1 DEAT\n2 DATE 1890\n1 DEAT Drowned\n2 CAUS Drowning\n0 TRLR\n"
+	if _, err := f.handler.ImportGedcom(f.ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(ged)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	events, err := repository.ListAll(f.ctx, 100, f.read.ListEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Description != "Drowned" || events[0].Cause != "Drowning" || events[0].HoldsRecordDetail {
+		t.Fatalf("events = %+v, want one unmarked death described Drowned with its cause", events)
+	}
+	if err := f.handler.DeleteLifeEvent(f.ctx, events[0].ID, events[0].Version, ""); err != nil {
+		t.Fatalf("DeleteLifeEvent = %v, want the competing death deleted", err)
+	}
+	if f.stored(t, events[0].ID) != nil {
+		t.Error("competing death kept")
+	}
+}
