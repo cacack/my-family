@@ -149,6 +149,9 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 	if err != nil {
 		return nil, err
 	}
+	if err := checkLifeEventFactType(current.OwnerType == "person", current.FactType); err != nil {
+		return nil, fmt.Errorf("%w: a %s row is changed on its %s's record, not as a life event", ErrInvalidInput, current.FactType, current.OwnerType)
+	}
 
 	changes := make(map[string]any)
 	// test holds only the fields this update changes, so a stored value that
@@ -201,19 +204,29 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 	return &UpdateLifeEventResult{Version: version}, nil
 }
 
-// DeleteLifeEvent deletes a life event on the handler's branch scope. A life
-// event a citation names by its fact_id is refused with
+// DeleteLifeEvent deletes a life event on the handler's branch scope.
+//
+// A birth, death or marriage row (a negative assertion such as NO BIRT, or a
+// competing birth or death) can be deleted too, so an editor can remove an
+// imported assertion that turns out to be wrong (#1951); the row holding the
+// record's own detail (HoldsRecordDetail) is refused with ErrInvalidInput, as
+// it is changed on the record.
+//
+// A life event a citation names by its fact_id is refused with
 // ErrLifeEventHasCitations, and one an evidence analysis, evidence conflict or
 // proof summary names by its fact_id with ErrLifeEventHasEvidence, and one an
-// association sits under with ErrLifeEventHasAssociations, so no
-// fact_id is left naming a deleted event; one of its fact type as a whole,
-// with no fact_id, does not block it. A media item placed under the event is
-// moved onto its owner's record in the same write (lifeEventMediaWrites,
-// #1945), where a GEDCOM export already wrote its link.
+// association sits under with ErrLifeEventHasAssociations, so no fact_id is
+// left naming a deleted event; one of its fact type as a whole, with no
+// fact_id, does not block it. A media item placed under the event is moved
+// onto its owner's record in the same write (lifeEventMediaWrites, #1945),
+// where a GEDCOM export already wrote its link.
 func (h *Handler) DeleteLifeEvent(ctx context.Context, id uuid.UUID, version int64, reason string) error {
 	current, err := h.editableLifeEvent(ctx, id, version)
 	if err != nil {
 		return err
+	}
+	if current.HoldsRecordDetail {
+		return fmt.Errorf("%w: the %s row holding its %s's record detail is changed on that record, not deleted as a life event", ErrInvalidInput, current.FactType, current.OwnerType)
 	}
 
 	citations, err := h.readStore.GetCitationsForFactInstance(ctx, h.branchID, current.FactType, current.OwnerID, id)
@@ -346,10 +359,9 @@ func (h *Handler) checkNoLifeEventEvidence(ctx context.Context, current *reposit
 }
 
 // editableLifeEvent returns the life event id on the handler's branch scope
-// at version: ErrLifeEventNotFound if there is none, a concurrency conflict
-// at another version, and ErrInvalidInput for a row whose fact type is held on
-// its owner's record (a birth, death or marriage row, such as one holding the
-// record's detail or a negative assertion), which is changed there instead.
+// at version: ErrLifeEventNotFound if there is none and a concurrency
+// conflict at another version. Its caller decides which fact types it may
+// change.
 func (h *Handler) editableLifeEvent(ctx context.Context, id uuid.UUID, version int64) (*repository.EventReadModel, error) {
 	current, err := h.readStore.GetEvent(ctx, h.branchID, id)
 	if err != nil {
@@ -360,9 +372,6 @@ func (h *Handler) editableLifeEvent(ctx context.Context, id uuid.UUID, version i
 	}
 	if current.Version != version {
 		return nil, repository.ErrConcurrencyConflict
-	}
-	if checkLifeEventFactType(current.OwnerType == "person", current.FactType) != nil {
-		return nil, fmt.Errorf("%w: a %s row is changed on its %s's record, not as a life event", ErrInvalidInput, current.FactType, current.OwnerType)
 	}
 	return current, nil
 }

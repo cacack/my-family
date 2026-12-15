@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -312,4 +313,61 @@ func TestDeleteLifeEvent(t *testing.T) {
 			t.Errorf("unknown DeleteLifeEvent = %v", err)
 		}
 	})
+}
+
+// An imported negative assertion or competing death can be deleted as a life
+// event; the row holding the record's own detail cannot (#1951).
+func TestDeleteLifeEvent_RecordFactRows(t *testing.T) {
+	f := newLifeEventFixture(t)
+	const ged = "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n1 NAME Ann /Negated/\n1 NO BIRT\n" +
+		"1 DEAT\n2 DATE 1890\n2 CAUS Fever\n1 DEAT\n2 DATE 1891\n" +
+		"0 @F1@ FAM\n1 HUSB @I1@\n1 MARR\n2 DATE 1880\n2 AGE 25y\n1 NO MARR\n0 TRLR\n"
+	if _, err := f.handler.ImportGedcom(f.ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(ged)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	events, err := repository.ListAll(f.ctx, 100, f.read.ListEvents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var negated, competing, detail, negatedMarriage, marriageDetail *repository.EventReadModel
+	for i, e := range events {
+		switch {
+		case e.FactType == domain.FactFamilyMarriage && e.IsNegated:
+			negatedMarriage = &events[i]
+		case e.FactType == domain.FactFamilyMarriage && e.HoldsRecordDetail:
+			marriageDetail = &events[i]
+		case e.IsNegated:
+			negated = &events[i]
+		case e.HoldsRecordDetail:
+			detail = &events[i]
+		case e.FactType == domain.FactPersonDeath:
+			competing = &events[i]
+		}
+	}
+	if negated == nil || competing == nil || detail == nil || negatedMarriage == nil || marriageDetail == nil {
+		t.Fatalf("imported rows: negated %v, competing %v, detail %v, negated marriage %v, marriage detail %v",
+			negated, competing, detail, negatedMarriage, marriageDetail)
+	}
+
+	tests := []struct {
+		name string
+		row  *repository.EventReadModel
+		want error
+	}{
+		{"record detail row refused", detail, command.ErrInvalidInput},
+		{"marriage record detail row refused", marriageDetail, command.ErrInvalidInput},
+		{"negative assertion deleted", negated, nil},
+		{"competing death deleted", competing, nil},
+		{"negated marriage deleted", negatedMarriage, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := f.handler.DeleteLifeEvent(f.ctx, tt.row.ID, tt.row.Version, ""); !errors.Is(err, tt.want) {
+				t.Fatalf("DeleteLifeEvent = %v, want %v", err, tt.want)
+			}
+			if gone := f.stored(t, tt.row.ID) == nil; gone != (tt.want == nil) {
+				t.Errorf("row deleted = %v, want %v", gone, tt.want == nil)
+			}
+		})
+	}
 }

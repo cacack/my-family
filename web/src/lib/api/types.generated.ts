@@ -3506,7 +3506,8 @@ export interface paths {
          * @description Changes a life event's detail; its owner and `fact_type` stay as they
          *     are. A `person_birth`, `person_death` or `family_marriage` row (one
          *     holding the record's detail, or a negative assertion) is changed on
-         *     its person or family record instead and is rejected with 400.
+         *     its person or family record instead and is rejected with 400; such a
+         *     row other than the one holding the record's detail can be deleted.
          */
         put: operations["updateLifeEvent"];
         post?: never;
@@ -3517,8 +3518,11 @@ export interface paths {
          *     refused with 409 until that record is removed or moved; one of the
          *     fact type as a whole does not block it. A media item placed under
          *     the event is kept and moved onto its owner's record. A
-         *     `person_birth`, `person_death` or `family_marriage` row is rejected
-         *     with 400, as for an update.
+         *     `person_birth`, `person_death` or `family_marriage` row, such as an
+         *     imported negative assertion (`NO BIRT`) or a competing death, can be
+         *     deleted too, so an editor can remove an assertion that proves wrong;
+         *     the row marked `holds_record_detail` is changed on its person or
+         *     family record instead and is rejected with 400.
          */
         delete: operations["deleteLifeEvent"];
         options?: never;

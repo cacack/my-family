@@ -96,13 +96,13 @@ describe('LifeEventSection', () => {
 			expect(api.getPersonLifeEvents).toHaveBeenCalledWith(PERSON_ID);
 		});
 
-		it('labels a negative assertion as what did not happen, with no controls', async () => {
+		it('labels a negative assertion as what did not happen, with Delete as its only control', async () => {
 			api.getPersonLifeEvents.mockResolvedValue(list(noDeath));
 			render(LifeEventSection, { personId: PERSON_ID });
 
 			const row = rowFor(await screen.findByText('No death').then((el) => el.textContent!));
 			expect(within(row).queryByText('Death')).toBeNull();
-			expect(within(row).queryByRole('button')).toBeNull();
+			expect(within(row).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Delete']);
 		});
 
 		it("leaves out a row holding the record death's detail and hands it to the page", async () => {
@@ -317,14 +317,15 @@ describe('LifeEventSection', () => {
 			expect(api.createPersonLifeEvent.mock.calls[1][1].date).toBe('(Sept 5, 1850)');
 		});
 
-		it('offers no edit or delete on a birth or death row the person record holds', async () => {
+		it('offers delete but no edit on a birth or death row the person record holds (#1951)', async () => {
 			api.getPersonLifeEvents.mockResolvedValue(
 				list(lifeEvent({ id: 'other-death', fact_type: 'person_death', date: { raw: '1902', year: 1902 } }))
 			);
 			render(LifeEventSection, { personId: PERSON_ID });
 
 			const row = rowFor(await screen.findByText('Death').then((el) => el.textContent!));
-			expect(within(row).queryByRole('button')).toBeNull();
+			expect(within(row).queryByRole('button', { name: 'Edit' })).toBeNull();
+			expect(within(row).getByRole('button', { name: 'Delete' })).toBeTruthy();
 		});
 	});
 
@@ -488,6 +489,23 @@ describe('LifeEventSection', () => {
 
 			await waitFor(() => expect(api.deleteLifeEvent).toHaveBeenCalledWith('burial', 1));
 			await waitFor(() => expect(screen.queryByText('Burial')).toBeNull());
+		});
+
+		it('deletes an imported negative assertion such as NO BIRT (#1951)', async () => {
+			const noBirth = lifeEvent({ id: 'no-birth', fact_type: 'person_birth', is_negated: true, version: 3 });
+			api.getPersonLifeEvents.mockResolvedValue(list(noBirth, burial));
+			api.deleteLifeEvent.mockResolvedValue(undefined);
+			render(LifeEventSection, { personId: PERSON_ID });
+			await screen.findByText('No birth');
+			await fireEvent.click(within(rowFor('No birth')).getByRole('button', { name: 'Delete' }));
+
+			const dialog = await screen.findByRole('alertdialog');
+			expect(within(dialog).getByText('Delete "No birth"?')).toBeTruthy();
+			api.getPersonLifeEvents.mockResolvedValue(list(burial));
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+			await waitFor(() => expect(api.deleteLifeEvent).toHaveBeenCalledWith('no-birth', 3));
+			await waitFor(() => expect(screen.queryByText('No birth')).toBeNull());
 		});
 
 		it('shows a refusal, such as an event a citation names, in the dialog', async () => {
