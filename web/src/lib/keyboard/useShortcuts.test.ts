@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach, type Mock } from 'vitest';
 import { useShortcuts } from './useShortcuts.svelte';
 import { DEFAULT_SHORTCUTS, type ShortcutContext } from './shortcuts';
 import { auth } from '#lib/stores/access.svelte.js';
+import { signInAs } from '#lib/test/roles.js';
 
 function press(handleKeydown: (event: KeyboardEvent) => void, key: string, init: KeyboardEventInit = {}) {
 	const event = new KeyboardEvent('keydown', { key, cancelable: true, ...init });
@@ -238,6 +239,31 @@ describe('useShortcuts', () => {
 			auth.phase = 'open';
 			auth.previewAs = 'visitor';
 			expect(pressGoSnapshots().handler).not.toHaveBeenCalled();
+		});
+	});
+
+	// A viewer cannot edit, so the detail pages' edit keys are not theirs (#1684).
+	describe.each<ShortcutContext>(['person-detail', 'family-detail'])('%s edit key', (context) => {
+		function pressEdit() {
+			const handlers = spiesFor(context);
+			const { handleKeydown, cleanup } = useShortcuts(context, handlers);
+			const event = press(handleKeydown, 'e');
+			cleanup();
+			return { handler: handlers.edit, event };
+		}
+
+		it('fires for an editor', () => {
+			signInAs('editor');
+			const { handler, event } = pressEdit();
+			expect(handler).toHaveBeenCalledTimes(1);
+			expect(event.defaultPrevented).toBe(true);
+		});
+
+		it('is left alone for a viewer', () => {
+			signInAs('viewer');
+			const { handler, event } = pressEdit();
+			expect(handler).not.toHaveBeenCalled();
+			expect(event.defaultPrevented).toBe(false);
 		});
 	});
 });
