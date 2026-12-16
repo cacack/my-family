@@ -316,23 +316,31 @@ func (s *AccountStore) lastActiveOwner(m membership) bool {
 	return true
 }
 
-// UpdateUser stores user's display name, password hash and disabled flag.
-func (s *AccountStore) UpdateUser(_ context.Context, user *repository.User) error {
+// UpdateUser writes the fields change sets on user id.
+func (s *AccountStore) UpdateUser(_ context.Context, id uuid.UUID, change repository.UserChange) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	existing, ok := s.users[user.ID]
+	existing, ok := s.users[id]
 	if !ok {
 		return repository.ErrUserNotFound
 	}
-	if user.Disabled {
+	if change.Disabled != nil && *change.Disabled {
 		for _, m := range s.memberships {
-			if m.userID == user.ID && s.lastActiveOwner(m) {
+			if m.userID == id && s.lastActiveOwner(m) {
 				return repository.ErrLastOwner
 			}
 		}
 	}
-	existing.DisplayName, existing.PasswordHash, existing.Disabled = user.DisplayName, user.PasswordHash, user.Disabled
-	s.users[user.ID] = existing
+	if change.DisplayName != nil {
+		existing.DisplayName = *change.DisplayName
+	}
+	if change.PasswordHash != nil {
+		existing.PasswordHash = *change.PasswordHash
+	}
+	if change.Disabled != nil {
+		existing.Disabled = *change.Disabled
+	}
+	s.users[id] = existing
 	return nil
 }
 

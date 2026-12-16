@@ -433,19 +433,20 @@ func (s *AccountStore) SetMemberRole(ctx context.Context, treeID, userID uuid.UU
 		`SELECT 1 FROM tree_memberships WHERE tree_id = ? AND user_id = ?`, treeID.String(), userID.String())
 }
 
-// UpdateUser stores user's display name, password hash and disabled flag,
-// unless that disables the last active owner of a tree.
-func (s *AccountStore) UpdateUser(ctx context.Context, user *repository.User) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE users SET display_name = ?2, password_hash = ?3, disabled = ?4 WHERE id = ?1
-		AND (NOT ?4 OR disabled OR NOT EXISTS (SELECT 1 FROM tree_memberships m
+// UpdateUser writes the fields change sets on user id (a NULL keeps the
+// column), unless that disables the last active owner of a tree.
+func (s *AccountStore) UpdateUser(ctx context.Context, id uuid.UUID, change repository.UserChange) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE users SET display_name = COALESCE(?2, display_name),
+		password_hash = COALESCE(?3, password_hash), disabled = COALESCE(?4, disabled) WHERE id = ?1
+		AND (NOT COALESCE(?4, FALSE) OR disabled OR NOT EXISTS (SELECT 1 FROM tree_memberships m
 			WHERE m.user_id = ?1 AND m.role = 'owner'
 			AND NOT EXISTS (SELECT 1 FROM tree_memberships o JOIN users u ON u.id = o.user_id
 				WHERE o.tree_id = m.tree_id AND o.user_id <> ?1 AND o.role = 'owner' AND NOT u.disabled)))`,
-		user.ID.String(), user.DisplayName, user.PasswordHash, user.Disabled)
+		id.String(), change.DisplayName, change.PasswordHash, change.Disabled)
 	if err != nil {
 		return fmt.Errorf("update user: %w", err)
 	}
-	return s.refusedOr(ctx, result, repository.ErrUserNotFound, `SELECT 1 FROM users WHERE id = ?`, user.ID.String())
+	return s.refusedOr(ctx, result, repository.ErrUserNotFound, `SELECT 1 FROM users WHERE id = ?`, id.String())
 }
 
 // refusedOr explains a guarded UPDATE's result: nil when it changed a row,

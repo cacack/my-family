@@ -258,19 +258,31 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 	if err := store.SetMemberRole(ctx, repository.DefaultTreeID, uuid.New(), repository.RoleViewer); !errors.Is(err, repository.ErrNotMember) {
 		t.Errorf("SetMemberRole of a non-member: err = %v, want ErrNotMember", err)
 	}
-	changed := *grace
-	changed.DisplayName, changed.PasswordHash, changed.Disabled = "Grace H", "h2", true
-	if err := store.UpdateUser(ctx, &changed); err != nil {
-		t.Fatalf("UpdateUser: %v", err)
-	}
-	if u, err := store.GetUser(ctx, grace.ID); err != nil || u.DisplayName != "Grace H" || u.PasswordHash != "h2" || !u.Disabled || u.Username != "grace" {
-		t.Errorf("after UpdateUser, GetUser = %+v, %v", u, err)
+	// UpdateUser writes only the fields it is given (#1661).
+	name, hash, disabled := "Grace H", "h2", true
+	for _, step := range []struct {
+		change       repository.UserChange
+		name, hash   string
+		wantDisabled bool
+	}{
+		{repository.UserChange{DisplayName: &name}, "Grace H", grace.PasswordHash, false},
+		{repository.UserChange{PasswordHash: &hash}, "Grace H", "h2", false},
+		{repository.UserChange{Disabled: &disabled}, "Grace H", "h2", true},
+		{repository.UserChange{}, "Grace H", "h2", true},
+	} {
+		if err := store.UpdateUser(ctx, grace.ID, step.change); err != nil {
+			t.Fatalf("UpdateUser(%+v): %v", step.change, err)
+		}
+		u, err := store.GetUser(ctx, grace.ID)
+		if err != nil || u.DisplayName != step.name || u.PasswordHash != step.hash || u.Disabled != step.wantDisabled || u.Username != "grace" {
+			t.Errorf("after UpdateUser(%+v), GetUser = %+v, %v; want %q, %q, disabled %v", step.change, u, err, step.name, step.hash, step.wantDisabled)
+		}
 	}
 	if members, _ := store.ListMembers(ctx, repository.DefaultTreeID); len(members) != 2 || !members[1].User.Disabled {
 		t.Errorf("ListMembers after disabling = %+v, want grace disabled", members)
 	}
 	missing := newUser("nobody")
-	if err := store.UpdateUser(ctx, missing); !errors.Is(err, repository.ErrUserNotFound) {
+	if err := store.UpdateUser(ctx, missing.ID, repository.UserChange{DisplayName: &name}); !errors.Is(err, repository.ErrUserNotFound) {
 		t.Errorf("UpdateUser of an unknown user: err = %v, want ErrUserNotFound", err)
 	}
 
