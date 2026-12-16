@@ -18,7 +18,9 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			listInvites: vi.fn(),
 			listPasswordResets: vi.fn(),
 			revokeInvite: vi.fn(),
-			revokePasswordReset: vi.fn()
+			revokePasswordReset: vi.fn(),
+			listUserAPITokens: vi.fn(),
+			revokeUserAPIToken: vi.fn()
 		}
 	};
 });
@@ -69,6 +71,7 @@ describe('Users page', () => {
 		api.listUsers.mockResolvedValue([owner, grace]);
 		api.listInvites.mockResolvedValue([]);
 		api.listPasswordResets.mockResolvedValue([]);
+		api.listUserAPITokens.mockResolvedValue([]);
 	});
 
 	it('lists the users with their roles, marking the signed-in one', async () => {
@@ -262,6 +265,26 @@ describe('Users page', () => {
 		await fireEvent.change(within(row('Ada')).getByLabelText('Role'), { target: { value: 'viewer' } });
 		await within(row('Ada')).findByRole('alert');
 		expect(api.listInvites).toHaveBeenCalledTimes(1);
+	});
+
+	it("shows each user's API tokens and revokes one", async () => {
+		api.listUserAPITokens.mockImplementation(async (id: string) =>
+			id === grace.id
+				? [{ id: 'token-grace', name: 'Nightly backup', created_at: '2026-01-01T00:00:00Z' }]
+				: []
+		);
+		api.revokeUserAPIToken.mockResolvedValue(undefined);
+		render(UsersPage);
+		const revoke = await within(await waitFor(() => row('Grace'))).findByRole('button', {
+			name: 'Revoke API token Nightly backup of Grace'
+		});
+		expect(api.listUserAPITokens).toHaveBeenCalledWith(owner.id);
+		expect(row('Grace').textContent).toContain('Never used.');
+		expect(row('Ada').textContent).toContain('No API tokens.');
+
+		await fireEvent.click(revoke);
+		expect(api.revokeUserAPIToken).toHaveBeenCalledWith(grace.id, 'token-grace');
+		await waitFor(() => expect(row('Grace').textContent).toContain('No API tokens.'));
 	});
 
 	it('is for owners only', () => {
