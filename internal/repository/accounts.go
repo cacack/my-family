@@ -267,9 +267,10 @@ type AccountStore interface {
 	// UpdateUser writes the fields change sets on user id and leaves the
 	// others as they are in the database, so writers changing different
 	// fields, even in other processes, do not overwrite each other. It returns
-	// ErrUserNotFound when there is no such user. It returns ErrLastOwner,
-	// changing nothing, when it would disable the last active owner of a
-	// tree, atomically as SetMemberRole does.
+	// ErrUserNotFound when there is no such user; an empty change writes
+	// nothing but still reports it. It returns ErrLastOwner, changing
+	// nothing, when it would disable the last active owner of a tree,
+	// atomically as SetMemberRole does.
 	UpdateUser(ctx context.Context, id uuid.UUID, change UserChange) error
 
 	// CreateInvite stores invite.

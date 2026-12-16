@@ -232,6 +232,9 @@ func (s *Service) useLink(clientIP string, use func() error) error {
 }
 
 // SetRole changes the role userID holds. The last active owner keeps theirs.
+// The store enforces that rule atomically; the no-change check, the audit's
+// previous role and the owner-link revocation use the role read first, so
+// under a concurrent role change they are best effort.
 func (s *Service) SetRole(ctx context.Context, by Actor, userID uuid.UUID, role repository.Role) (*repository.Member, error) {
 	if !role.Valid() {
 		return nil, invalid("role must be viewer, editor or owner")
@@ -444,8 +447,9 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 		}
 	}
 
-	// Only the changed fields are written, so a disable (or reset) made since
-	// the read above, even by another process, stands (#1661).
+	// Only the changed fields are written, so a disable, or a name change,
+	// made since the read above, even by another process, stands (#1661). A
+	// new password still replaces one a concurrent reset set: last writer wins.
 	var update repository.UserChange
 	if change.DisplayName != nil {
 		update.DisplayName = &name
@@ -456,8 +460,11 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 	if err := s.store.UpdateUser(ctx, user.ID, update); err != nil {
 		return nil, fmt.Errorf("update account: %w", err)
 	}
-	if user, err = s.store.GetUser(ctx, user.ID); err != nil {
-		return nil, fmt.Errorf("get user: %w", err)
+	if change.DisplayName != nil {
+		user.DisplayName = name
+	}
+	if change.NewPassword != nil {
+		user.PasswordHash = hash
 	}
 	if change.NewPassword != nil {
 		// Record the change once it stands, before a cleanup step can fail.
