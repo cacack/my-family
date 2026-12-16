@@ -56,6 +56,14 @@ type User struct {
 	Disabled bool
 }
 
+// UserChange is a change to a user's account. A nil field is left as it is,
+// so a change of one field never writes back a stale value of another.
+type UserChange struct {
+	DisplayName  *string
+	PasswordHash *string
+	Disabled     *bool
+}
+
 // Member is a user and the role they hold in a tree.
 type Member struct {
 	User User
@@ -256,11 +264,13 @@ type AccountStore interface {
 	// processes, cannot together remove the last owner.
 	SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role Role) error
 
-	// UpdateUser stores user's display name, password hash and disabled flag,
-	// or returns ErrUserNotFound. Its username and creation time are fixed.
-	// It returns ErrLastOwner, changing nothing, when it would disable the
-	// last active owner of a tree, atomically as SetMemberRole does.
-	UpdateUser(ctx context.Context, user *User) error
+	// UpdateUser writes the fields change sets on user id and leaves the
+	// others as they are in the database, so writers changing different
+	// fields, even in other processes, do not overwrite each other. It returns
+	// ErrUserNotFound when there is no such user. It returns ErrLastOwner,
+	// changing nothing, when it would disable the last active owner of a
+	// tree, atomically as SetMemberRole does.
+	UpdateUser(ctx context.Context, id uuid.UUID, change UserChange) error
 
 	// CreateInvite stores invite.
 	CreateInvite(ctx context.Context, invite *Invite) error

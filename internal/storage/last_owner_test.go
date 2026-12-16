@@ -44,9 +44,7 @@ func runLastOwnerContract(t *testing.T, store repository.AccountStore) {
 	bob := create("bob", repository.RoleOwner)
 	eve := create("eve", repository.RoleEditor)
 	update := func(u *repository.User, name string, disabled bool) error {
-		changed := *u
-		changed.DisplayName, changed.Disabled = name, disabled
-		return store.UpdateUser(ctx, &changed)
+		return store.UpdateUser(ctx, u.ID, repository.UserChange{DisplayName: &name, Disabled: &disabled})
 	}
 	setRole := func(u *repository.User, role repository.Role) error {
 		return store.SetMemberRole(ctx, repository.DefaultTreeID, u.ID, role)
@@ -189,7 +187,7 @@ func TestLastOwner_TwoServicesRace(t *testing.T) {
 						if err := storesA.Accounts.SetMemberRole(ctx, repository.DefaultTreeID, u.ID, repository.RoleOwner); err != nil {
 							t.Fatalf("%s: reset role: %v", name, err)
 						}
-						if err := storesA.Accounts.UpdateUser(ctx, u); err != nil {
+						if err := storesA.Accounts.UpdateUser(ctx, u.ID, repository.UserChange{Disabled: new(bool)}); err != nil {
 							t.Fatalf("%s: re-enable: %v", name, err)
 						}
 					}
