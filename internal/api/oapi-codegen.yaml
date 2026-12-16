@@ -12,5 +12,13 @@ output-options:
   # absent field from an explicit null: update requests clear a field with
   # null (#1359).
   nullable-type: true
+  # Described in openapi.yaml but served by handlers registered by hand
+  # (#1666): raw files, a demo-only route and a Server-Sent Events stream.
+  exclude-operation-ids:
+    - getAppConfig
+    - getOpenAPISpec
+    - getAPIDocs
+    - resetDemo
+    - importGedcomStream
 compatibility:
   always-prefix-enum-values: true
