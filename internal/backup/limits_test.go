@@ -167,6 +167,22 @@ func TestLoad_EntryTooLarge(t *testing.T) {
 	assertEmpty(t, target)
 }
 
+// TestLoad_RowTooLong: restore holds no more than maxEventLine of one row of
+// any entry, not only of the event log Verify checks line by line.
+func TestLoad_RowTooLong(t *testing.T) {
+	source := openSQLite(t)
+	seed(t, source)
+	archive, _ := writeBackup(t, source)
+	a := saveArchive(t, archive)
+	lower(t, &maxEventLine, 16)
+	target := openSQLite(t)
+	err := a.Load(context.Background(), target.db, target.dialect)
+	if err == nil || !strings.Contains(err.Error(), "read "+StreamsEntry+" row 1: a row is longer than the 16-byte limit") {
+		t.Fatalf("Load = %v, want a refusal naming %s and the limit", err, StreamsEntry)
+	}
+	assertEmpty(t, target)
+}
+
 // rezipRaw rewrites archive with entry's content replaced by data, deflated,
 // under a header that declares it size bytes long.
 func rezipRaw(t *testing.T, archive []byte, entry string, data []byte, size uint64) []byte {

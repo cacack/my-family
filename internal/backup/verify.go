@@ -21,8 +21,8 @@ const maxManifestSize = 1 << 20
 // variable so tests can lower it.
 var maxEntrySize uint64 = 64 << 30
 
-// maxEventLine bounds one line of events.ndjson (#1823), so Verify never holds
-// more than this of a line. The largest event is a media upload: its file and
+// maxEventLine bounds one line of events.ndjson in Verify and one row of any
+// entry in restore (#1823), so neither holds much more than this of one. The largest event is a media upload: its file and
 // thumbnail, base64-encoded, each at most config.MaxMediaMaxFileSizeMB
 // (TestMaxEventLineFitsTheLargestMedia). It is a variable so tests can lower
 // it.
