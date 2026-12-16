@@ -221,7 +221,9 @@ other form would sort wrongly in the expiry and audit-retention sweeps.
 **Integrity.** Verification reads every entry and checks its SHA-256 against the manifest, that
 the manifest lists every entry and the zip holds every listed one, and that `events.ndjson` holds
 `event_count` lines ending at `last_position`. A failure names the entry. The zip's own CRC-32 is
-not relied on.
+not relied on. Verification and restore refuse an entry over 64 GiB uncompressed and an
+`events.ndjson` line over 512 MiB, which fits the largest media upload event, so a crafted archive
+cannot make them read or hold without bound (#1823).
 
 **Versioning.** A reader refuses a `format_version` newer than it knows and reads every older one.
 An archive from an older release restores into a newer one:

@@ -155,7 +155,7 @@ func (a *Archive) loadTable(ctx context.Context, tx *sql.Tx, dialect Dialect, t 
 	if zf == nil {
 		return fmt.Errorf("entry %s is missing", t.entry)
 	}
-	rc, err := zf.Open()
+	rc, err := openEntry(zf)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", t.entry, err)
 	}

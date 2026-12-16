@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,18 @@ import (
 // maxManifestSize bounds the manifest a reader decodes; a real one is a few
 // hundred bytes.
 const maxManifestSize = 1 << 20
+
+// maxEntrySize bounds an entry's decompressed size (#1823), far above any
+// instance's event log, so that only a crafted archive passes it. It is a
+// variable so tests can lower it.
+var maxEntrySize uint64 = 64 << 30
+
+// maxEventLine bounds one line of events.ndjson (#1823), so Verify never holds
+// more than this of a line. The largest event is a media upload: its file and
+// thumbnail, base64-encoded, each at most config.MaxMediaMaxFileSizeMB
+// (TestMaxEventLineFitsTheLargestMedia). It is a variable so tests can lower
+// it.
+var maxEventLine = 512 << 20
 
 // VerifyFile verifies the archive at path; see Verify.
 func VerifyFile(path string) (*Manifest, error) {
@@ -87,7 +100,7 @@ func readManifest(f *zip.File) (*Manifest, error) {
 	if f == nil {
 		return nil, fmt.Errorf("entry %s is missing", ManifestName)
 	}
-	rc, err := f.Open()
+	rc, err := openEntry(f)
 	if err != nil {
 		return nil, fmt.Errorf("entry %s is damaged: %w", ManifestName, err)
 	}
@@ -112,7 +125,7 @@ func readManifest(f *zip.File) (*Manifest, error) {
 // entrySum returns the SHA-256 of f's content. For the event log it also
 // checks the lines against the manifest's event_count and last_position.
 func entrySum(f *zip.File, events bool, m *Manifest) (string, error) {
-	rc, err := f.Open()
+	rc, err := openEntry(f)
 	if err != nil {
 		return "", err
 	}
@@ -129,7 +142,10 @@ func entrySum(f *zip.File, events bool, m *Manifest) (string, error) {
 	lines := bufio.NewReader(io.TeeReader(rc, h))
 	var count, last int64
 	for {
-		line, err := lines.ReadBytes('\n')
+		line, err := readLine(lines, maxEventLine)
+		if errors.Is(err, errLineTooLong) {
+			return "", fmt.Errorf("line %d is longer than the %d-byte limit", count+1, maxEventLine)
+		}
 		if len(bytes.TrimSpace(line)) > 0 {
 			var event struct {
 				Position *int64 `json:"position"`
@@ -156,4 +172,35 @@ func entrySum(f *zip.File, events bool, m *Manifest) (string, error) {
 		return "", fmt.Errorf("it ends at position %d, the manifest says %d", last, m.LastPosition)
 	}
 	return hexSum(h), nil
+}
+
+// openEntry opens f, refusing it when its decompressed size passes
+// maxEntrySize. The size is the zip's declared one, which archive/zip holds
+// the content to: it fails a read past it, so no entry yields more than the
+// cap however it is compressed.
+func openEntry(f *zip.File) (io.ReadCloser, error) {
+	if f.UncompressedSize64 > maxEntrySize {
+		return nil, fmt.Errorf("it is %d bytes uncompressed, over the %d-byte limit", f.UncompressedSize64, maxEntrySize)
+	}
+	return f.Open()
+}
+
+// errLineTooLong is readLine's refusal of a line longer than its limit.
+var errLineTooLong = errors.New("line too long")
+
+// readLine reads up to and including the next newline, as ReadBytes does, but
+// fails with errLineTooLong once the line passes limit bytes, holding no more
+// than that of it.
+func readLine(r *bufio.Reader, limit int) ([]byte, error) {
+	var line []byte
+	for {
+		chunk, err := r.ReadSlice('\n')
+		if len(line)+len(chunk) > limit {
+			return nil, errLineTooLong
+		}
+		line = append(line, chunk...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return line, err
+		}
+	}
 }
