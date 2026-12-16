@@ -123,7 +123,9 @@ type failingTokenInsert struct {
 	repository.AccountStore
 }
 
-func (failingTokenInsert) CreateAPIToken(context.Context, *repository.APIToken) error { return errDiskFull }
+func (failingTokenInsert) CreateAPIToken(context.Context, *repository.APIToken) error {
+	return errDiskFull
+}
 
 func TestAPIToken_InsertFailure(t *testing.T) {
 	svc := NewService(failingTokenInsert{memory.NewAccountStore()})
