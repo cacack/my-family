@@ -723,3 +723,47 @@ func TestUpdateAccount_KeepsADisableMadeMeanwhile(t *testing.T) {
 		t.Errorf("after UpdateAccount, grace = %+v, %v; want still disabled", u, err)
 	}
 }
+
+// promoteFirst is a store in which, just before a role is written, another
+// process promotes the member to owner and they issue an invite: the read
+// SetRole made is stale by the time it writes.
+type promoteFirst struct {
+	repository.AccountStore
+	svc    *Service
+	invite *Link
+}
+
+func (p *promoteFirst) SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role repository.Role, revoke repository.Revocation) error {
+	if p.invite == nil {
+		if err := p.AccountStore.SetMemberRole(ctx, treeID, userID, repository.RoleOwner, repository.Revocation{}); err != nil {
+			return err
+		}
+		link, err := p.svc.CreateInvite(ctx, Actor{UserID: userID}, repository.RoleOwner)
+		if err != nil {
+			return err
+		}
+		p.invite = link
+	}
+	return p.AccountStore.SetMemberRole(ctx, treeID, userID, role, revoke)
+}
+
+// Link revocation follows the role written, not the role read, so a member
+// promoted between SetRole's read and its write loses the links they issued
+// as owner when the change makes them an editor.
+func TestSetRole_RevokesLinksIssuedAfterAStaleRead(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	grace, _ := m.invite(t, "grace", repository.RoleViewer)
+	store := &promoteFirst{AccountStore: m.svc.store, svc: m.svc}
+	m.svc.store = store
+
+	if _, err := m.svc.SetRole(ctx, m.by, grace.ID, repository.RoleEditor); err != nil {
+		t.Fatalf("SetRole: %v", err)
+	}
+	if store.invite == nil {
+		t.Fatal("the concurrent promotion did not run")
+	}
+	if _, _, _, err := m.svc.AcceptInvite(ctx, store.invite.Token, "eve", "Eve", testPassword, ""); !errors.Is(err, ErrInvalidLink) {
+		t.Errorf("an invite issued while briefly an owner: err = %v, want ErrInvalidLink", err)
+	}
+}

@@ -233,9 +233,10 @@ func (s *Service) useLink(clientIP string, use func() error) error {
 }
 
 // SetRole changes the role userID holds. The last active owner keeps theirs.
-// The store enforces that rule atomically; the no-change check, the audit's
-// previous role and the owner-link revocation use the role read first, so
-// under a concurrent role change they are best effort.
+// The store enforces that rule atomically; the no-change check and the
+// audit's previous role use the role read first, so under a concurrent role
+// change they are best effort. Link revocation does not depend on that read:
+// any change to a role other than owner revokes the member's links.
 func (s *Service) SetRole(ctx context.Context, by Actor, userID uuid.UUID, role repository.Role) (*repository.Member, error) {
 	if !role.Valid() {
 		return nil, invalid("role must be viewer, editor or owner")
@@ -248,7 +249,9 @@ func (s *Service) SetRole(ctx context.Context, by Actor, userID uuid.UUID, role 
 		return m, nil
 	}
 	// Only owners issue links; a former owner's stop working with the change.
-	revoke := repository.Revocation{RevokeLinks: m.Role == repository.RoleOwner}
+	// Decided from the role being written, not the one read, so a concurrent
+	// promotion between the read and the write cannot leave links alive.
+	revoke := repository.Revocation{RevokeLinks: role != repository.RoleOwner}
 	err = s.store.SetMemberRole(ctx, repository.DefaultTreeID, userID, role, revoke)
 	if errors.Is(err, repository.ErrLastOwner) {
 		return nil, ErrLastOwner

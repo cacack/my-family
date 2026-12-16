@@ -283,3 +283,21 @@ func TestVerifyPassword_RejectsSettingsAboveBounds(t *testing.T) {
 		t.Errorf("VerifyPassword(HashPassword hash) = %v, %v; want true", ok, err)
 	}
 }
+
+// A call whose request has already ended does not hash even when a slot is
+// free: select picks at random between a free slot and a done context, so
+// cappedKey checks again once it holds the slot.
+func TestHashCap_CancelledRequestWithAFreeSlot(t *testing.T) {
+	gate := capHashing(t, 1)
+	gate.release()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 200 {
+		if _, err := HashPassword(ctx, testPassword); !errors.Is(err, ErrBusy) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("HashPassword with an ended request: err = %v, want ErrBusy wrapping context.Canceled", err)
+		}
+	}
+	if got := gate.runs.Load(); got != 0 {
+		t.Errorf("argon2id ran %d times, want 0", got)
+	}
+}

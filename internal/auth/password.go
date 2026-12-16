@@ -76,6 +76,11 @@ func cappedKey(ctx context.Context, password, salt []byte, passes, memory uint32
 		return nil, fmt.Errorf("%w: %w", ErrBusy, context.Cause(ctx))
 	}
 	defer func() { <-hashSlots }()
+	// select picks at random when a slot is free and ctx has already ended,
+	// so check again before spending a run on a client that has gone away.
+	if ctx.Err() != nil {
+		return nil, fmt.Errorf("%w: %w", ErrBusy, context.Cause(ctx))
+	}
 	return argon2id(password, salt, passes, memory, threads, keyLen), nil
 }
 
