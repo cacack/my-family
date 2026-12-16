@@ -6,7 +6,7 @@
  */
 
 import { keyboardState } from '#lib/stores/keyboardSettings.svelte.js';
-import { isVisitor } from '#lib/stores/access.svelte.js';
+import { can, isVisitor } from '#lib/stores/access.svelte.js';
 import {
 	availableTo,
 	getShortcutsForContext,
@@ -143,7 +143,7 @@ export function useShortcuts(
 	function handleKeydown(event: KeyboardEvent): void {
 		// Who is viewing can change at any time, so it is asked per key.
 		const visitor = isVisitor();
-		const shortcuts = contextShortcuts.filter((shortcut) => availableTo(shortcut, visitor));
+		const shortcuts = contextShortcuts.filter((shortcut) => availableTo(shortcut, can, visitor));
 
 		// Skip if shortcuts are disabled globally, or another listener (a
 		// dropdown or dialog) already consumed the key

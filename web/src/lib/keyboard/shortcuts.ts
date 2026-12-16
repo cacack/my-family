@@ -5,6 +5,8 @@
  * sequences (e.g., `g h` for "go home") to avoid conflicts with browser defaults.
  */
 
+import type { Role } from '#lib/stores/access.svelte.js';
+
 /**
  * Represents a keyboard shortcut definition
  */
@@ -24,6 +26,11 @@ export interface Shortcut {
 	 * `availableTo`.
 	 */
 	signedIn?: boolean;
+	/**
+	 * Changes data, so a role below it (ADR-007) can neither use it nor see it
+	 * listed, like a `minRole` NavLink. Filtered by `availableTo`, as above.
+	 */
+	minRole?: Role;
 }
 
 /**
@@ -302,19 +309,22 @@ export const DEFAULT_SHORTCUTS: Shortcut[] = [
 		keys: ['e'],
 		action: 'edit',
 		description: 'Enter edit mode',
-		context: 'person-detail'
+		context: 'person-detail',
+		minRole: 'editor'
 	},
 	{
 		keys: ['s'],
 		action: 'save',
 		description: 'Save changes',
-		context: 'person-detail'
+		context: 'person-detail',
+		minRole: 'editor'
 	},
 	{
 		keys: ['Escape'],
 		action: 'cancel',
 		description: 'Cancel edit / exit edit mode',
-		context: 'person-detail'
+		context: 'person-detail',
+		minRole: 'editor'
 	},
 
 	// Family detail page shortcuts
@@ -322,19 +332,22 @@ export const DEFAULT_SHORTCUTS: Shortcut[] = [
 		keys: ['e'],
 		action: 'edit',
 		description: 'Enter edit mode',
-		context: 'family-detail'
+		context: 'family-detail',
+		minRole: 'editor'
 	},
 	{
 		keys: ['s'],
 		action: 'save',
 		description: 'Save changes',
-		context: 'family-detail'
+		context: 'family-detail',
+		minRole: 'editor'
 	},
 	{
 		keys: ['Escape'],
 		action: 'cancel',
 		description: 'Cancel edit / exit edit mode',
-		context: 'family-detail'
+		context: 'family-detail',
+		minRole: 'editor'
 	}
 ];
 
@@ -361,11 +374,15 @@ export function getGlobalShortcuts(): Shortcut[] {
 }
 
 /**
- * Whether a shortcut is offered to the viewer: a visitor is not offered one
- * marked `signedIn`.
+ * Whether a shortcut is offered to the viewer: not one whose `minRole` `can`
+ * refuses, nor one marked `signedIn` when `visitor`. The same rule as `navFor`.
  */
-export function availableTo(shortcut: Shortcut, visitor: boolean): boolean {
-	return !(visitor && shortcut.signedIn);
+export function availableTo(
+	shortcut: Shortcut,
+	can: (role: Role) => boolean,
+	visitor = false
+): boolean {
+	return (!shortcut.minRole || can(shortcut.minRole)) && !(visitor && shortcut.signedIn);
 }
 
 /**
