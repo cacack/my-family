@@ -110,6 +110,12 @@ jobs:
           fi
           go test -race -coverprofile=coverage.out $COVERAGE_PKGS
 
+      - name: Show PostgreSQL cleanup plans
+        # "Run tests" above already runs these, but without -v their EXPLAIN plans
+        # and PostgreSQL PASS lines stay out of the log. Rerun them verbose so every
+        # run records that sign-in cleanup is index-served on PostgreSQL (#1433, #1726).
+        run: go test -v -count=1 -run 'TestAccountStore_(CleanupUsesIndexes|AuditRetentionContract)$' ./internal/repository/postgres/ ./internal/storage/
+
       - name: Check coverage threshold
         run: |
           # Exclude generated files to match .testcoverage.yml so this coarse
