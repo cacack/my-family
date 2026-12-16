@@ -46,7 +46,7 @@ func linkOf(link *auth.Link) AccountLink {
 // AcceptInvite implements StrictServerInterface.
 func (ss *StrictServer) AcceptInvite(ctx context.Context, request AcceptInviteRequestObject) (AcceptInviteResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return AcceptInvite409JSONResponse(authError(CodeConflict, openModeMessage)), nil
+		return AcceptInvite409JSONResponse(accountsOnly), nil
 	}
 	body := request.Body
 	info := requestInfoFrom(ctx)
@@ -69,7 +69,7 @@ func (ss *StrictServer) AcceptInvite(ctx context.Context, request AcceptInviteRe
 // ResetPassword implements StrictServerInterface.
 func (ss *StrictServer) ResetPassword(ctx context.Context, request ResetPasswordRequestObject) (ResetPasswordResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return ResetPassword409JSONResponse(authError(CodeConflict, openModeMessage)), nil
+		return ResetPassword409JSONResponse(accountsOnly), nil
 	}
 	err := ss.server.auth.ResetPassword(ctx, request.Body.Token, request.Body.Password, requestInfoFrom(ctx).clientIP)
 	switch {
@@ -131,7 +131,7 @@ func (ss *StrictServer) ListUsers(ctx context.Context, _ ListUsersRequestObject)
 // then the disabled flag.
 func (ss *StrictServer) UpdateUser(ctx context.Context, request UpdateUserRequestObject) (UpdateUserResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return UpdateUser409JSONResponse(authError(CodeConflict, openModeMessage)), nil
+		return UpdateUser409JSONResponse(accountsOnly), nil
 	}
 	svc, by, id, body := ss.server.auth, actorFrom(ctx), request.Id, request.Body
 	var (

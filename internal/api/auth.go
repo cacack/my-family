@@ -433,7 +433,7 @@ func (ss *StrictServer) GetAuthStatus(ctx context.Context, _ GetAuthStatusReques
 // SetupOwner implements StrictServerInterface.
 func (ss *StrictServer) SetupOwner(ctx context.Context, request SetupOwnerRequestObject) (SetupOwnerResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return SetupOwner409JSONResponse(authError(CodeConflict, openModeMessage)), nil
+		return SetupOwner409JSONResponse(accountsOnly), nil
 	}
 	body := request.Body
 	info := requestInfoFrom(ctx)
@@ -458,7 +458,7 @@ func (ss *StrictServer) SetupOwner(ctx context.Context, request SetupOwnerReques
 // SignIn implements StrictServerInterface.
 func (ss *StrictServer) SignIn(ctx context.Context, request SignInRequestObject) (SignInResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return SignIn409JSONResponse(authError(CodeConflict, openModeMessage)), nil
+		return SignIn409JSONResponse(accountsOnly), nil
 	}
 	info := requestInfoFrom(ctx)
 	user, token, err := ss.server.auth.SignIn(ctx, request.Body.Username, request.Body.Password, info.clientIP)
