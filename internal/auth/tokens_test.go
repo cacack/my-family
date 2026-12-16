@@ -3,8 +3,10 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -81,6 +83,52 @@ func TestAPIToken_Lifecycle(t *testing.T) {
 	actions := m.actions(t)
 	if !slices.Contains(actions, repository.AuthActionAPITokenCreated) || !slices.Contains(actions, repository.AuthActionAPITokenRevoked) {
 		t.Errorf("audit actions = %v, want token created and revoked", actions)
+	}
+}
+
+func TestAPIToken_LimitPerUser(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	for i := range MaxAPITokensPerUser {
+		if _, err := m.svc.CreateAPIToken(ctx, m.by, fmt.Sprintf("script %d", i)); err != nil {
+			t.Fatalf("CreateAPIToken %d: %v", i, err)
+		}
+	}
+	if _, err := m.svc.CreateAPIToken(ctx, m.by, "one too many"); !errors.Is(err, ErrAPITokenLimit) {
+		t.Fatalf("CreateAPIToken past the limit: err = %v, want ErrAPITokenLimit", err)
+	}
+	if tokens, err := m.svc.APITokens(ctx, m.owner.ID); err != nil || len(tokens) != MaxAPITokensPerUser {
+		t.Errorf("after the refusal, APITokens = %d tokens, %v; want %d", len(tokens), err, MaxAPITokensPerUser)
+	}
+}
+
+// Creates at once cannot pass the limit together.
+func TestAPIToken_LimitHoldsUnderConcurrentCreates(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for i := range MaxAPITokensPerUser * 2 {
+		wg.Go(func() {
+			_, _ = m.svc.CreateAPIToken(ctx, m.by, fmt.Sprintf("script %d", i))
+		})
+	}
+	wg.Wait()
+	if tokens, _ := m.svc.APITokens(ctx, m.owner.ID); len(tokens) != MaxAPITokensPerUser {
+		t.Errorf("after concurrent creates, %d tokens; want %d", len(tokens), MaxAPITokensPerUser)
+	}
+}
+
+// failingTokenInsert is a store whose API token inserts fail.
+type failingTokenInsert struct {
+	repository.AccountStore
+}
+
+func (failingTokenInsert) CreateAPIToken(context.Context, *repository.APIToken) error { return errDiskFull }
+
+func TestAPIToken_InsertFailure(t *testing.T) {
+	svc := NewService(failingTokenInsert{memory.NewAccountStore()})
+	if _, err := svc.CreateAPIToken(context.Background(), Actor{UserID: uuid.New()}, "x"); !errors.Is(err, errDiskFull) {
+		t.Errorf("CreateAPIToken: err = %v, want the store's error", err)
 	}
 }
 

@@ -4096,6 +4096,9 @@ export interface paths {
          *     signed-in user, with the role they hold at each request, until it is
          *     revoked. Written to the auth audit log.
          *
+         *     A user holds at most 25 tokens. Past that, a create is refused
+         *     (409 `API_TOKEN_LIMIT`) until one is revoked.
+         *
          *     Requires a signed-in user, by session: an API token cannot manage API
          *     tokens (403).
          */
@@ -17341,7 +17344,18 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["SessionRequired"];
-            409: components["responses"]["AccountsOnly"];
+            /**
+             * @description The user already holds the most tokens allowed
+             *     (`API_TOKEN_LIMIT`), or the server is in open mode (`CONFLICT`)
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["SetupRequired"];
         };
     };

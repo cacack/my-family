@@ -17844,7 +17844,7 @@ func (response CreateAPIToken403JSONResponse) VisitCreateAPITokenResponse(w http
 	return err
 }
 
-type CreateAPIToken409JSONResponse struct{ AccountsOnlyJSONResponse }
+type CreateAPIToken409JSONResponse Error
 
 func (response CreateAPIToken409JSONResponse) VisitCreateAPITokenResponse(w http.ResponseWriter) error {
 

@@ -7815,6 +7815,9 @@ paths:
         signed-in user, with the role they hold at each request, until it is
         revoked. Written to the auth audit log.
 
+        A user holds at most 25 tokens. Past that, a create is refused
+        (409 `API_TOKEN_LIMIT`) until one is revoked.
+
         Requires a signed-in user, by session: an API token cannot manage API
         tokens (403).
       tags: [auth]
@@ -7838,7 +7841,13 @@ paths:
         '403':
           $ref: '#/components/responses/SessionRequired'
         '409':
-          $ref: '#/components/responses/AccountsOnly'
+          description: |
+            The user already holds the most tokens allowed
+            (`API_TOKEN_LIMIT`), or the server is in open mode (`CONFLICT`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '503':
           $ref: '#/components/responses/SetupRequired'
 
