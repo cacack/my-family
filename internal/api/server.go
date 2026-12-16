@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -371,10 +372,12 @@ func (p trustedProxies) sent(req *http.Request) bool {
 	if err != nil {
 		host = req.RemoteAddr
 	}
-	ip := net.ParseIP(host)
-	if ip == nil {
+	// A link-local peer can carry a zone (fe80::1%eth0), which ParseIP refuses.
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
 		return false
 	}
+	ip := net.IP(addr.WithZone("").AsSlice())
 	for _, r := range p {
 		if r.Contains(ip) {
 			return true

@@ -14,7 +14,7 @@ import (
 // proxy is the reverse proxy the trusted-proxy fixtures trust; 192.168.1.1
 // is a private address outside TRUSTED_PROXIES, which must not be trusted.
 const (
-	trustedProxies = "10.0.0.0/8, 2001:db8::1"
+	trustedProxies = "10.0.0.0/8, 2001:db8::1, fe80::/10"
 	proxy          = "10.0.0.1:443"
 )
 
@@ -158,6 +158,7 @@ func TestTrustedProxy_ForwardedProtoSetsSecure(t *testing.T) {
 	}{
 		{proxy, true},
 		{"[2001:db8::1]:443", true},
+		{"[fe80::1%eth0]:443", true}, // a link-local peer carries its zone
 		{"198.51.100.1:1000", false},
 		{"192.168.1.1:1000", false},
 	}
@@ -186,6 +187,7 @@ func TestTrustedProxy_ForwardedHostOrigin(t *testing.T) {
 		want int
 	}{
 		{proxy, http.StatusCreated},
+		{"[fe80::1%eth0]:443", http.StatusCreated},
 		{"198.51.100.1:1000", http.StatusForbidden},
 		{"192.168.1.1:1000", http.StatusForbidden},
 	}
