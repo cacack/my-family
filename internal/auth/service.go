@@ -106,7 +106,7 @@ type Service struct {
 	limiter  *limiter
 
 	// auditRetention, when positive, is how long the auth audit log keeps an
-	// entry; sign-in prunes older ones.
+	// entry; Prune removes older ones.
 	auditRetention time.Duration
 
 	// hasOwner caches a true CountMembers: the last owner can be neither
@@ -135,8 +135,8 @@ func WithSettings(settings repository.SettingsStore) Option {
 	}
 }
 
-// WithAuditRetention has each sign-in remove the auth audit entries older
-// than retention (#1433). Without it the log is kept in full.
+// WithAuditRetention has Prune remove the auth audit entries older than
+// retention (#1433). Without it the log is kept in full.
 func WithAuditRetention(retention time.Duration) Option {
 	return func(s *Service) {
 		s.auditRetention = retention
@@ -420,6 +420,22 @@ func (s *Service) SignIn(ctx context.Context, username, password, clientKey stri
 		return nil, "", ErrAccountDisabled
 	}
 
+	s.Prune(ctx)
+	token, err := s.startSession(ctx, user.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	by.UserID = user.ID
+	s.audit(ctx, by, repository.AuthActionSignIn, user, "")
+	return user, token, nil
+}
+
+// Prune removes expired sessions, expired invites and resets, and audit
+// entries older than the retention. Sign-in and server start run it (#1672),
+// so an instance nobody signs in to, open mode included, is pruned too. A
+// failed delete is logged, not returned: pruning never blocks either.
+func (s *Service) Prune(ctx context.Context) {
+	now := s.now()
 	if _, err := s.store.DeleteExpiredSessions(ctx, now.Add(-IdleTimeout), now.Add(-AbsoluteTimeout)); err != nil {
 		slog.Warn("auth: could not delete expired sessions", "error", err)
 	}
@@ -431,13 +447,6 @@ func (s *Service) SignIn(ctx context.Context, username, password, clientKey stri
 			slog.Warn("auth: could not delete old audit entries", "error", err)
 		}
 	}
-	token, err := s.startSession(ctx, user.ID)
-	if err != nil {
-		return nil, "", err
-	}
-	by.UserID = user.ID
-	s.audit(ctx, by, repository.AuthActionSignIn, user, "")
-	return user, token, nil
 }
 
 // dummyPasswordHash is a hash no password is checked against for real. It is

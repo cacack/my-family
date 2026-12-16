@@ -571,6 +571,41 @@ func TestSignIn_AuditPruneFailureIsLoggedNotFatal(t *testing.T) {
 	}
 }
 
+// TestPrune_WithoutSignIn checks that Prune, which server start runs, applies
+// the retention and drops expired sessions with no sign-in (#1672).
+func TestPrune_WithoutSignIn(t *testing.T) {
+	const retention = 30 * 24 * time.Hour
+	svc, store, c := newTestService(t)
+	WithAuditRetention(retention)(svc)
+	ctx := context.Background()
+	now := c.Now()
+	for name, recorded := range map[string]time.Time{"old": now.Add(-retention - time.Hour), "recent": now.Add(-retention + time.Hour)} {
+		if err := store.AppendAuthAudit(ctx, &repository.AuthAuditEntry{At: recorded,
+			Action: repository.AuthActionSignInFailed, Username: name}); err != nil {
+			t.Fatalf("AppendAuthAudit: %v", err)
+		}
+	}
+	stale := now.Add(-AbsoluteTimeout - time.Hour)
+	if err := store.CreateSession(ctx, &repository.Session{
+		TokenHash: hashToken("stale"), UserID: uuid.New(), CreatedAt: stale, LastSeenAt: stale,
+	}); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+
+	svc.Prune(ctx)
+
+	entries, err := store.ListAuthAudit(ctx, 100, 0)
+	if err != nil {
+		t.Fatalf("ListAuthAudit: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Username != "recent" {
+		t.Errorf("audit entries = %+v, want only the recent one", entries)
+	}
+	if _, err := store.GetSession(ctx, hashToken("stale")); !errors.Is(err, repository.ErrSessionNotFound) {
+		t.Errorf("GetSession(stale) err = %v, want ErrSessionNotFound", err)
+	}
+}
+
 func TestAuthenticate_DeletedUser(t *testing.T) {
 	svc, store, _ := newTestService(t)
 	ctx := context.Background()
