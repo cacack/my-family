@@ -168,7 +168,7 @@ func (s *Service) AcceptInvite(ctx context.Context, token, username, displayName
 	var invite *repository.Invite
 	err := s.useLink(clientIP, func() error {
 		var err error
-		if user, err = s.newUser(username, displayName, password); err != nil {
+		if user, err = s.newUser(ctx, username, displayName, password); err != nil {
 			return err
 		}
 		invite, err = s.store.AcceptInvite(ctx, hashToken(strings.TrimSpace(token)), s.now().UTC(), user)
@@ -349,7 +349,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password, clientIP s
 		if err := validatePassword(password); err != nil {
 			return err
 		}
-		hash, err := HashPassword(password)
+		hash, err := HashPassword(ctx, password)
 		if err != nil {
 			return err
 		}
@@ -435,7 +435,7 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 		if !s.limiter.acquire(now, limit{key, maxFailuresPerName}) {
 			return nil, ErrRateLimited
 		}
-		ok, verifyErr := VerifyPassword(change.CurrentPassword, user.PasswordHash)
+		ok, verifyErr := VerifyPassword(ctx, change.CurrentPassword, user.PasswordHash)
 		if errors.Is(verifyErr, ErrBusy) {
 			s.limiter.release(now, key)
 			return nil, ErrBusy
@@ -444,7 +444,7 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 			return nil, ErrInvalidCredentials // stays counted as a failure
 		}
 		s.limiter.reset(key)
-		if hash, err = HashPassword(*change.NewPassword); err != nil {
+		if hash, err = HashPassword(ctx, *change.NewPassword); err != nil {
 			return nil, err
 		}
 	}

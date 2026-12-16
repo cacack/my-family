@@ -116,7 +116,7 @@ func expectedRole(key string) repository.Role {
 // addMember creates a user named after role holding it, and signs them in.
 func (f *authFixture) addMember(t *testing.T, role repository.Role) *http.Cookie {
 	t.Helper()
-	hash, err := auth.HashPassword(ownerPassword)
+	hash, err := auth.HashPassword(context.Background(), ownerPassword)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -281,7 +281,7 @@ func TestRoles_ForbiddenSaysWhy(t *testing.T) {
 	}
 
 	// A user with no membership of the tree may do nothing that needs a role.
-	hash, err := auth.HashPassword(ownerPassword)
+	hash, err := auth.HashPassword(context.Background(), ownerPassword)
 	if err != nil {
 		t.Fatal(err)
 	}
