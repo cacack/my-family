@@ -1,12 +1,14 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/argon2"
@@ -28,7 +30,8 @@ const (
 // Each holds argonMemoryKiB, and sign-in, setup, invite accept and password
 // reset run one for callers who are not signed in, so per-client limits alone
 // leave the total unbounded. A run that waits longer than hashSlotWait for a
-// slot is refused with ErrBusy without hashing (ADR-007).
+// slot, or whose request ends while it waits, is refused with ErrBusy without
+// hashing (ADR-007).
 const (
 	maxConcurrentHashes = 4
 	hashSlotWait        = time.Second
@@ -56,44 +59,63 @@ var (
 )
 
 // cappedKey runs argon2id within the process-wide cap, or returns ErrBusy
-// when no slot frees up within slotWait.
-func cappedKey(password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) ([]byte, error) {
+// when no slot frees up within slotWait. It also stops waiting when ctx ends,
+// so a client that has gone away gives up its place; that error wraps both
+// ErrBusy and the context's cause, so callers treat it like a busy refusal.
+func cappedKey(ctx context.Context, password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) ([]byte, error) {
 	timer := time.NewTimer(slotWait)
 	defer timer.Stop()
 	select {
 	case hashSlots <- struct{}{}:
 	case <-timer.C:
 		return nil, ErrBusy
+	case <-ctx.Done():
+		return nil, fmt.Errorf("%w: %w", ErrBusy, context.Cause(ctx))
 	}
 	defer func() { <-hashSlots }()
 	return argon2id(password, salt, passes, memory, threads, keyLen), nil
 }
 
+// HoldHashSlots takes every password-hashing slot, waiting for any in use,
+// and returns a func that gives them back. It is for tests, including those
+// outside this package, to see a busy server refuse a password check.
+func HoldHashSlots() (release func()) {
+	slots := hashSlots
+	for range cap(slots) {
+		slots <- struct{}{}
+	}
+	return sync.OnceFunc(func() {
+		for range cap(slots) {
+			<-slots
+		}
+	})
+}
+
 // uncappedKey runs argon2id outside the cap, for the one dummy hash a
 // Service makes for itself.
-func uncappedKey(password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) ([]byte, error) {
+func uncappedKey(_ context.Context, password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) ([]byte, error) {
 	return argon2id(password, salt, passes, memory, threads, keyLen), nil
 }
 
 // keyFunc derives an argon2id key: cappedKey or uncappedKey.
-type keyFunc func(password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) ([]byte, error)
+type keyFunc func(ctx context.Context, password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) ([]byte, error)
 
 // b64 is the unpadded standard base64 the PHC string format uses.
 var b64 = base64.RawStdEncoding
 
 // HashPassword returns an argon2id hash of password in PHC string form:
 // $argon2id$v=19$m=...,t=...,p=...$salt$key. It is ErrBusy when the
-// process-wide cap has no slot free.
-func HashPassword(password string) (string, error) {
-	return hashPassword(password, cappedKey)
+// process-wide cap has no slot free before ctx ends.
+func HashPassword(ctx context.Context, password string) (string, error) {
+	return hashPassword(ctx, password, cappedKey)
 }
 
-func hashPassword(password string, derive keyFunc) (string, error) {
+func hashPassword(ctx context.Context, password string, derive keyFunc) (string, error) {
 	salt := make([]byte, argonSaltLen)
 	if _, err := rand.Read(salt); err != nil {
 		return "", fmt.Errorf("generate salt: %w", err)
 	}
-	key, err := derive([]byte(password), salt, argonTime, argonMemoryKiB, argonThreads, argonKeyLen)
+	key, err := derive(ctx, []byte(password), salt, argonTime, argonMemoryKiB, argonThreads, argonKeyLen)
 	if err != nil {
 		return "", err
 	}
@@ -104,8 +126,8 @@ func hashPassword(password string, derive keyFunc) (string, error) {
 // VerifyPassword reports whether password matches hash, a PHC string from
 // HashPassword. A hash that does not parse, or names argon2id settings above
 // the max bounds, is an error, never a match, and so is ErrBusy when the
-// process-wide cap has no slot free.
-func VerifyPassword(password, hash string) (bool, error) {
+// process-wide cap has no slot free before ctx ends.
+func VerifyPassword(ctx context.Context, password, hash string) (bool, error) {
 	parts := strings.Split(hash, "$")
 	// "", "argon2id", "v=19", "m=..,t=..,p=..", salt, key
 	if len(parts) != 6 || parts[0] != "" || parts[1] != "argon2id" {
@@ -130,7 +152,7 @@ func VerifyPassword(password, hash string) (bool, error) {
 	if err != nil || len(want) == 0 {
 		return false, errMalformedHash
 	}
-	got, err := cappedKey([]byte(password), salt, passes, memory, threads, uint32(len(want))) // #nosec G115 -- len(want) is a decoded key length, far below 2^32.
+	got, err := cappedKey(ctx, []byte(password), salt, passes, memory, threads, uint32(len(want))) // #nosec G115 -- len(want) is a decoded key length, far below 2^32.
 	if err != nil {
 		return false, err
 	}

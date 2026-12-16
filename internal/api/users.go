@@ -60,7 +60,7 @@ func (ss *StrictServer) AcceptInvite(ctx context.Context, request AcceptInviteRe
 	case errors.Is(err, auth.ErrInvalidLink):
 		return AcceptInvite400JSONResponse(authError(CodeInvalidLink, "This invite link is wrong, expired or already used. Ask the owner for a new one.")), nil
 	case throttled(err):
-		return AcceptInvite429JSONResponse{RateLimitedJSONResponse(authError(CodeRateLimited, err.Error()))}, nil
+		return AcceptInvite429JSONResponse{rateLimited(err)}, nil
 	default:
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (ss *StrictServer) ResetPassword(ctx context.Context, request ResetPassword
 	case errors.Is(err, auth.ErrInvalidLink):
 		return ResetPassword400JSONResponse(authError(CodeInvalidLink, "This reset link is wrong, expired or already used. Ask the owner for a new one.")), nil
 	case throttled(err):
-		return ResetPassword429JSONResponse{RateLimitedJSONResponse(authError(CodeRateLimited, err.Error()))}, nil
+		return ResetPassword429JSONResponse{rateLimited(err)}, nil
 	default:
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func (ss *StrictServer) UpdateCurrentAccount(ctx context.Context, request Update
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return UpdateCurrentAccount400JSONResponse(authError(CodeInvalidCredentials, "The current password is wrong")), nil
 	case throttled(err):
-		return UpdateCurrentAccount429JSONResponse{RateLimitedJSONResponse(authError(CodeRateLimited, err.Error()))}, nil
+		return UpdateCurrentAccount429JSONResponse{rateLimited(err)}, nil
 	default:
 		return nil, err
 	}

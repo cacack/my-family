@@ -48,7 +48,7 @@ func newTestService(t *testing.T) (*Service, *memory.AccountStore, *clock) {
 }
 
 func TestHashPassword_RoundTrip(t *testing.T) {
-	hash, err := HashPassword(testPassword)
+	hash, err := HashPassword(context.Background(), testPassword)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -58,13 +58,13 @@ func TestHashPassword_RoundTrip(t *testing.T) {
 	if strings.Contains(hash, testPassword) {
 		t.Error("hash contains the password")
 	}
-	if ok, err := VerifyPassword(testPassword, hash); err != nil || !ok {
+	if ok, err := VerifyPassword(context.Background(), testPassword, hash); err != nil || !ok {
 		t.Errorf("VerifyPassword(right) = %v, %v; want true", ok, err)
 	}
-	if ok, err := VerifyPassword("wrong password", hash); err != nil || ok {
+	if ok, err := VerifyPassword(context.Background(), "wrong password", hash); err != nil || ok {
 		t.Errorf("VerifyPassword(wrong) = %v, %v; want false", ok, err)
 	}
-	other, _ := HashPassword(testPassword)
+	other, _ := HashPassword(context.Background(), testPassword)
 	if other == hash {
 		t.Error("two hashes of one password are equal: the salt is not random")
 	}
@@ -79,7 +79,7 @@ func TestVerifyPassword_MalformedHash(t *testing.T) {
 		"$argon2id$v=19$m=1,t=1,p=1$!!$a2V5",
 		"$argon2id$v=19$m=1,t=1,p=1$c2FsdA$",
 	} {
-		if ok, err := VerifyPassword("x", hash); err == nil || ok {
+		if ok, err := VerifyPassword(context.Background(), "x", hash); err == nil || ok {
 			t.Errorf("VerifyPassword(%q) = %v, %v; want an error", hash, ok, err)
 		}
 	}
@@ -700,7 +700,7 @@ func TestCarryOverHomePerson(t *testing.T) {
 				owners = append(owners, u.ID)
 			}
 			if tt.editor {
-				u, err := bare.newUser("ed", "Ed", testPassword)
+				u, err := bare.newUser(ctx, "ed", "Ed", testPassword)
 				if err != nil {
 					t.Fatal(err)
 				}

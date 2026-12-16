@@ -8527,6 +8527,16 @@ components:
       description: >-
         Too many failed attempts, or too many password checks running on the
         server at once (`RATE_LIMITED`); try again later
+      headers:
+        Retry-After:
+          description: >-
+            Seconds to wait before trying again: 1 when the server is busy, or
+            the failure window when there were too many failed attempts,
+            the longest a failure can still block
+          required: true
+          schema:
+            type: integer
+            minimum: 1
       content:
         application/json:
           schema:
