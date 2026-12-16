@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -62,8 +63,9 @@ func WithBranchStore(branchStore repository.BranchStore) ServerOption {
 
 // Server wraps the Echo server with application dependencies.
 type Server struct {
-	echo   *echo.Echo
-	config *config.Config
+	echo    *echo.Echo
+	config  *config.Config
+	proxies trustedProxies
 	// readStore is the store every read goes through: the privacy
 	// decorator over rawReadStore (ADR-008 §5). rawReadStore is for the
 	// command handler and the demo seeder, which write.
@@ -127,9 +129,13 @@ func NewServer(
 	frontendFS fs.FS,
 	opts ...ServerOption,
 ) *Server {
+	proxies, err := cfg.TrustedProxyRanges()
+	if err != nil {
+		panic(err)
+	}
 	e := echo.New()
 	e.HideBanner = true
-	e.IPExtractor = clientIPExtractor(cfg)
+	e.IPExtractor = clientIPExtractor(proxies)
 
 	// Setup middleware stack (order matters)
 	e.Use(middleware.Recover())
@@ -147,7 +153,7 @@ func NewServer(
 	// No CORS: the web UI is served from this origin, and no other origin may
 	// read the API (ADR-007). A state-changing request from another origin is
 	// refused outright.
-	e.Use(refuseCrossOrigin)
+	e.Use(refuseCrossOrigin(proxies))
 
 	// Custom error handler
 	e.HTTPErrorHandler = customErrorHandler
@@ -158,6 +164,7 @@ func NewServer(
 	server := &Server{
 		echo:              e,
 		config:            cfg,
+		proxies:           proxies,
 		rawReadStore:      readStore,
 		frontendFS:        frontendFS,
 		visitorsProtected: repository.AnonymousViewingProtected,
@@ -353,26 +360,44 @@ func (s *Server) CommandHandler() *command.Handler {
 	return s.commandHandler
 }
 
+// trustedProxies are the TRUSTED_PROXIES ranges: the only peers whose
+// forwarded headers (X-Forwarded-For, X-Forwarded-Proto, X-Forwarded-Host)
+// are believed, since any client can send them (#1664, ADR-007).
+type trustedProxies []*net.IPNet
+
+// sent reports whether req came straight from a trusted proxy.
+func (p trustedProxies) sent(req *http.Request) bool {
+	host, _, err := net.SplitHostPort(req.RemoteAddr)
+	if err != nil {
+		host = req.RemoteAddr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	for _, r := range p {
+		if r.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 // clientIPExtractor says where c.RealIP(), the key of the per-client rate
-// limits and the audit log's address, comes from. With no TRUSTED_PROXIES it
+// limits and the audit log's address, comes from. With no trusted proxies it
 // is the TCP peer, never X-Forwarded-For or X-Real-IP, since those headers
 // are client-controlled (GO-2026-6872, GO-2026-6875). With them it is the
 // nearest X-Forwarded-For address that is not a trusted proxy, read only when
 // the peer is one; Echo's default trust of loopback and private addresses is
-// turned off, so only the listed ranges are believed. NewServer panics on an
-// invalid list, which Config.Validate refuses at startup.
-func clientIPExtractor(cfg *config.Config) echo.IPExtractor {
-	ranges, err := cfg.TrustedProxyRanges()
-	if err != nil {
-		panic(err)
-	}
-	if len(ranges) == 0 {
+// turned off, so only the listed ranges are believed.
+func clientIPExtractor(proxies trustedProxies) echo.IPExtractor {
+	if len(proxies) == 0 {
 		return echo.ExtractIPDirect()
 	}
 	options := []echo.TrustOption{
 		echo.TrustLoopback(false), echo.TrustLinkLocal(false), echo.TrustPrivateNet(false),
 	}
-	for _, r := range ranges {
+	for _, r := range proxies {
 		options = append(options, echo.TrustIPRange(r))
 	}
 	return echo.ExtractIPFromXFFHeader(options...)

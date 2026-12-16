@@ -48,9 +48,10 @@ type Config struct {
 	AuthMode AuthMode
 
 	// TrustedProxies is TRUSTED_PROXIES as given: comma-separated addresses
-	// or CIDR ranges of the reverse proxies whose X-Forwarded-For is
-	// believed. Read it through TrustedProxyRanges; Validate rejects an entry
-	// that is neither. Empty trusts no one.
+	// or CIDR ranges of the reverse proxies whose X-Forwarded-For,
+	// X-Forwarded-Proto and X-Forwarded-Host are believed. Read it through
+	// TrustedProxyRanges; Validate rejects an entry that is neither. Empty
+	// trusts no one.
 	TrustedProxies string
 
 	// AuthAuditRetentionDays is AUTH_AUDIT_RETENTION_DAYS as given: how many
