@@ -45,6 +45,8 @@ var (
 		"GET /api/v1/users",
 		"PATCH /api/v1/users/:id",
 		"POST /api/v1/users/:id/password-reset",
+		"GET /api/v1/users/:id/tokens",
+		"DELETE /api/v1/users/:id/tokens/:tokenId",
 		"POST /api/v1/invites",
 		"GET /api/v1/invites",
 		"DELETE /api/v1/invites/:linkId",

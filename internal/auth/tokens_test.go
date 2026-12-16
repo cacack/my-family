@@ -71,10 +71,10 @@ func TestAPIToken_Lifecycle(t *testing.T) {
 	}
 
 	other := Actor{UserID: uuid.New()}
-	if err := m.svc.RevokeAPIToken(ctx, other, created.ID); !errors.Is(err, ErrAPITokenNotFound) {
+	if err := m.svc.RevokeAPIToken(ctx, other, other.UserID, created.ID); !errors.Is(err, ErrAPITokenNotFound) {
 		t.Errorf("RevokeAPIToken by another user: err = %v, want ErrAPITokenNotFound", err)
 	}
-	if err := m.svc.RevokeAPIToken(ctx, m.by, created.ID); err != nil {
+	if err := m.svc.RevokeAPIToken(ctx, m.by, m.owner.ID, created.ID); err != nil {
 		t.Fatalf("RevokeAPIToken: %v", err)
 	}
 	if _, err := m.svc.AuthenticateAPIToken(ctx, created.Token); !errors.Is(err, ErrNoAPIToken) {
@@ -129,6 +129,41 @@ func TestAPIToken_InsertFailure(t *testing.T) {
 	svc := NewService(failingTokenInsert{memory.NewAccountStore()})
 	if _, err := svc.CreateAPIToken(context.Background(), Actor{UserID: uuid.New()}, "x"); !errors.Is(err, errDiskFull) {
 		t.Errorf("CreateAPIToken: err = %v, want the store's error", err)
+	}
+}
+
+// An owner lists and revokes another user's tokens; the audit entry names
+// the owner as actor and the token's user as subject.
+func TestAPIToken_OwnerManagesAnotherUsersTokens(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	grace, _ := m.invite(t, "grace", repository.RoleEditor)
+	created, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, "script")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := m.svc.MemberAPITokens(ctx, grace.ID)
+	if err != nil || len(tokens) != 1 || tokens[0].ID != created.ID {
+		t.Fatalf("MemberAPITokens = %+v, %v; want grace's token", tokens, err)
+	}
+	if _, err := m.svc.MemberAPITokens(ctx, uuid.New()); !errors.Is(err, ErrUserNotFound) {
+		t.Errorf("MemberAPITokens of an unknown user: err = %v, want ErrUserNotFound", err)
+	}
+	if err := m.svc.RevokeAPIToken(ctx, m.by, m.owner.ID, created.ID); !errors.Is(err, ErrAPITokenNotFound) {
+		t.Errorf("revoke under the wrong user: err = %v, want ErrAPITokenNotFound", err)
+	}
+	if err := m.svc.RevokeAPIToken(ctx, m.by, grace.ID, created.ID); err != nil {
+		t.Fatalf("RevokeAPIToken: %v", err)
+	}
+	if _, err := m.svc.AuthenticateAPIToken(ctx, created.Token); !errors.Is(err, ErrNoAPIToken) {
+		t.Errorf("AuthenticateAPIToken after the owner's revoke: err = %v, want ErrNoAPIToken", err)
+	}
+	entries, _, err := m.svc.AuthAudit(ctx, 1, "")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("AuthAudit = %+v, %v", entries, err)
+	}
+	if e := entries[0]; e.Action != repository.AuthActionAPITokenRevoked || e.ActorID != m.owner.ID || e.SubjectID != grace.ID || e.Detail != "script" {
+		t.Errorf("audit entry = %+v, want api_token_revoked by the owner of grace's token", e)
 	}
 }
 
@@ -188,7 +223,7 @@ func TestAPIToken_StoreFailures(t *testing.T) {
 	if _, err := svc.AuthenticateAPIToken(ctx, APITokenPrefix+"x"); !errors.Is(err, errDiskFull) || errors.Is(err, ErrNoAPIToken) {
 		t.Errorf("AuthenticateAPIToken: err = %v, want the store's error", err)
 	}
-	if err := svc.RevokeAPIToken(ctx, Actor{UserID: uuid.New()}, uuid.New()); !errors.Is(err, errDiskFull) || errors.Is(err, ErrAPITokenNotFound) {
+	if err := svc.RevokeAPIToken(ctx, Actor{UserID: uuid.New()}, uuid.New(), uuid.New()); !errors.Is(err, errDiskFull) || errors.Is(err, ErrAPITokenNotFound) {
 		t.Errorf("RevokeAPIToken: err = %v, want the store's error", err)
 	}
 	if err := svc.revokeAllAPITokens(ctx, Actor{}, &repository.User{ID: uuid.New()}); !errors.Is(err, errDiskFull) {

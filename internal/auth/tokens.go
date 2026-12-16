@@ -87,17 +87,27 @@ func (s *Service) APITokens(ctx context.Context, userID uuid.UUID) ([]repository
 	return s.store.ListAPITokens(ctx, userID)
 }
 
-// RevokeAPIToken removes by.UserID's API token with id, so its next request
-// is refused. It returns ErrAPITokenNotFound when they have no such token.
-func (s *Service) RevokeAPIToken(ctx context.Context, by Actor, id uuid.UUID) error {
-	token, err := s.store.DeleteAPIToken(ctx, by.UserID, id)
+// MemberAPITokens returns the API tokens of the user with userID, for an
+// owner, or ErrUserNotFound when there is no such user.
+func (s *Service) MemberAPITokens(ctx context.Context, userID uuid.UUID) ([]repository.APIToken, error) {
+	if _, err := s.Member(ctx, userID); err != nil {
+		return nil, err
+	}
+	return s.APITokens(ctx, userID)
+}
+
+// RevokeAPIToken removes userID's API token with id, as by, so its next
+// request is refused. by is userID revoking their own, or an owner. It
+// returns ErrAPITokenNotFound when userID has no such token.
+func (s *Service) RevokeAPIToken(ctx context.Context, by Actor, userID, id uuid.UUID) error {
+	token, err := s.store.DeleteAPIToken(ctx, userID, id)
 	if errors.Is(err, repository.ErrAPITokenNotFound) {
 		return ErrAPITokenNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("revoke API token: %w", err)
 	}
-	s.audit(ctx, by, repository.AuthActionAPITokenRevoked, s.userOrID(ctx, by.UserID), token.Name)
+	s.audit(ctx, by, repository.AuthActionAPITokenRevoked, s.userOrID(ctx, userID), token.Name)
 	return nil
 }
 

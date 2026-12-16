@@ -282,6 +282,73 @@ func TestAPITokens_AttributedAndAudited(t *testing.T) {
 	}
 }
 
+// An owner lists and revokes another user's tokens, by session only; an
+// editor cannot.
+func TestAPITokens_OwnerManagesUsersTokens(t *testing.T) {
+	f := newAuthFixture(t)
+	f.createOwner(t)
+	owner := f.signIn(t)
+	graceCookie := f.inviteAs(t, owner, "editor", "grace")
+	created := f.createToken(t, graceCookie, "grace's script")
+	ownerToken := f.createToken(t, owner, "owner script")
+	grace := f.users(t, owner)["grace"]
+	me := decode[api.Account](t, f.do(t, request{method: http.MethodGet, path: "/api/v1/auth/me", cookie: owner}))
+	list := "/api/v1/users/" + grace.Id.String() + "/tokens"
+	revoke := list + "/" + created.Id.String()
+
+	rec := f.do(t, request{method: http.MethodGet, path: list, cookie: owner})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list grace's tokens: status %d, body %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), created.Token) {
+		t.Errorf("the token list carries the token's secret: %s", rec.Body)
+	}
+	if items := decode[api.APITokenList](t, rec).Items; len(items) != 1 || items[0].Id != created.Id || items[0].Name != "grace's script" {
+		t.Fatalf("grace's tokens = %+v, want her one token", items)
+	}
+
+	for name, r := range map[string]request{
+		"editor list":        {method: http.MethodGet, path: list, cookie: graceCookie},
+		"editor revoke":      {method: http.MethodDelete, path: revoke, cookie: graceCookie},
+		"owner token list":   {method: http.MethodGet, path: list, header: bearer(ownerToken.Token)},
+		"owner token revoke": {method: http.MethodDelete, path: revoke, header: bearer(ownerToken.Token)},
+	} {
+		if rec := f.do(t, r); !forbidden(rec) {
+			t.Errorf("%s: status %d, body %s; want 403 FORBIDDEN", name, rec.Code, rec.Body)
+		}
+	}
+	for name, path := range map[string]string{
+		"unknown user's list":  "/api/v1/users/" + created.Id.String() + "/tokens",
+		"another user's token": "/api/v1/users/" + me.Id.String() + "/tokens/" + created.Id.String(),
+	} {
+		method := http.MethodGet
+		if strings.Contains(path, "/tokens/") {
+			method = http.MethodDelete
+		}
+		if rec := f.do(t, request{method: method, path: path, cookie: owner}); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d, body %s; want 404", name, rec.Code, rec.Body)
+		}
+	}
+
+	if rec := f.do(t, request{method: http.MethodDelete, path: revoke, cookie: owner}); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke grace's token: status %d, body %s", rec.Code, rec.Body)
+	}
+	if rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/persons", header: bearer(created.Token)}); !unauthenticated(rec) {
+		t.Errorf("revoked token: status %d; want 401", rec.Code)
+	}
+	if items := decode[api.APITokenList](t, f.do(t, request{method: http.MethodGet, path: list, cookie: owner})).Items; len(items) != 0 {
+		t.Errorf("after revoking, grace's tokens = %+v, want none", items)
+	}
+
+	entries, err := f.accounts.ListAuthAudit(context.Background(), 1, 0)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("audit = %+v, %v", entries, err)
+	}
+	if e := entries[0]; e.Action != repository.AuthActionAPITokenRevoked || e.ActorID != me.Id || e.SubjectID != grace.Id || e.Detail != "grace's script" {
+		t.Errorf("audit entry = %+v, want api_token_revoked by the owner of grace's token", e)
+	}
+}
+
 // A token cannot manage tokens or issue invites or password resets, so a
 // leaked one cannot outlive its own revocation, and never previews the tree
 // as someone else.
@@ -298,6 +365,8 @@ func TestAPITokens_SessionOnlyAndNoPreview(t *testing.T) {
 		{method: http.MethodDelete, path: "/api/v1/auth/me/tokens/" + created.Id.String()},
 		{method: http.MethodPost, path: "/api/v1/invites", body: `{"role":"owner"}`},
 		{method: http.MethodPost, path: "/api/v1/users/" + created.Id.String() + "/password-reset"},
+		{method: http.MethodGet, path: "/api/v1/users/" + created.Id.String() + "/tokens"},
+		{method: http.MethodDelete, path: "/api/v1/users/" + created.Id.String() + "/tokens/" + created.Id.String()},
 	} {
 		r.header = header
 		if rec := f.do(t, r); !forbidden(rec) {

@@ -31,6 +31,14 @@ func apiTokenOf(token *repository.APIToken) APIToken {
 	return APIToken{Id: token.ID, Name: token.Name, CreatedAt: token.CreatedAt, LastUsedAt: token.LastUsedAt}
 }
 
+func apiTokenListOf(tokens []repository.APIToken) APITokenList {
+	items := make([]APIToken, len(tokens))
+	for i := range tokens {
+		items[i] = apiTokenOf(&tokens[i])
+	}
+	return APITokenList{Items: items}
+}
+
 // ListAPITokens implements StrictServerInterface.
 func (ss *StrictServer) ListAPITokens(ctx context.Context, _ ListAPITokensRequestObject) (ListAPITokensResponseObject, error) {
 	if ss.server.config.OpenMode() {
@@ -44,11 +52,7 @@ func (ss *StrictServer) ListAPITokens(ctx context.Context, _ ListAPITokensReques
 	if err != nil {
 		return nil, err
 	}
-	items := make([]APIToken, len(tokens))
-	for i := range tokens {
-		items[i] = apiTokenOf(&tokens[i])
-	}
-	return ListAPITokens200JSONResponse{Items: items}, nil
+	return ListAPITokens200JSONResponse(apiTokenListOf(tokens)), nil
 }
 
 // CreateAPIToken implements StrictServerInterface.
@@ -80,15 +84,48 @@ func (ss *StrictServer) RevokeAPIToken(ctx context.Context, request RevokeAPITok
 	if ss.server.config.OpenMode() {
 		return RevokeAPIToken409JSONResponse{accountsOnly}, nil
 	}
-	if _, err := signedInUser(ctx); err != nil {
+	user, err := signedInUser(ctx)
+	if err != nil {
 		return nil, err
 	}
-	err := ss.server.auth.RevokeAPIToken(ctx, actorFrom(ctx), request.TokenId)
+	err = ss.server.auth.RevokeAPIToken(ctx, actorFrom(ctx), user.ID, request.TokenId)
 	switch {
 	case err == nil:
 		return RevokeAPIToken204Response{}, nil
 	case errors.Is(err, auth.ErrAPITokenNotFound):
 		return RevokeAPIToken404JSONResponse{NotFoundJSONResponse(authError(CodeNotFound, "You have no such API token"))}, nil
+	default:
+		return nil, err
+	}
+}
+
+// ListUserAPITokens implements StrictServerInterface.
+func (ss *StrictServer) ListUserAPITokens(ctx context.Context, request ListUserAPITokensRequestObject) (ListUserAPITokensResponseObject, error) {
+	if ss.server.config.OpenMode() {
+		return ListUserAPITokens409JSONResponse{accountsOnly}, nil
+	}
+	tokens, err := ss.server.auth.MemberAPITokens(ctx, request.Id)
+	switch {
+	case err == nil:
+		return ListUserAPITokens200JSONResponse(apiTokenListOf(tokens)), nil
+	case errors.Is(err, auth.ErrUserNotFound):
+		return ListUserAPITokens404JSONResponse{NotFoundJSONResponse(authError(CodeNotFound, "User not found"))}, nil
+	default:
+		return nil, err
+	}
+}
+
+// RevokeUserAPIToken implements StrictServerInterface.
+func (ss *StrictServer) RevokeUserAPIToken(ctx context.Context, request RevokeUserAPITokenRequestObject) (RevokeUserAPITokenResponseObject, error) {
+	if ss.server.config.OpenMode() {
+		return RevokeUserAPIToken409JSONResponse{accountsOnly}, nil
+	}
+	err := ss.server.auth.RevokeAPIToken(ctx, actorFrom(ctx), request.Id, request.TokenId)
+	switch {
+	case err == nil:
+		return RevokeUserAPIToken204Response{}, nil
+	case errors.Is(err, auth.ErrAPITokenNotFound):
+		return RevokeUserAPIToken404JSONResponse{NotFoundJSONResponse(authError(CodeNotFound, "The user has no such API token"))}, nil
 	default:
 		return nil, err
 	}

@@ -8062,6 +8062,76 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /users/{id}/tokens:
+    get:
+      operationId: listUserAPITokens
+      x-min-role: owner
+      security: [{session: []}]
+      summary: List a user's API tokens
+      description: |
+        Newest first, as `GET /auth/me/tokens` lists one's own. A token itself
+        is never shown; each is named by an `id` that can revoke it but not
+        authenticate.
+
+        Requires a signed-in session: an API token cannot manage API tokens
+        (403).
+      tags: [users]
+      parameters:
+        - $ref: '#/components/parameters/userId'
+      responses:
+        '200':
+          description: The user's API tokens
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/APITokenList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SessionRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/AccountsOnly'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /users/{id}/tokens/{tokenId}:
+    delete:
+      operationId: revokeUserAPIToken
+      x-min-role: owner
+      security: [{session: []}]
+      summary: Revoke one of a user's API tokens
+      description: |
+        The token's next request gets 401. Written to the auth audit log, with
+        the owner as actor and the token's user as subject.
+
+        Requires a signed-in session: an API token cannot manage API tokens
+        (403).
+      tags: [users]
+      parameters:
+        - $ref: '#/components/parameters/userId'
+        - name: tokenId
+          in: path
+          required: true
+          description: The token's `id`
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '204':
+          description: Token revoked
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/SessionRequired'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/AccountsOnly'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   /invites:
     get:
       operationId: listInvites
