@@ -88,7 +88,8 @@ func (s *Service) APITokens(ctx context.Context, userID uuid.UUID) ([]repository
 }
 
 // MemberAPITokens returns the API tokens of the user with userID, for an
-// owner, or ErrUserNotFound when there is no such user.
+// owner, or ErrUserNotFound when there is no such user. It does not check
+// the caller's role: the caller must have authorized the request.
 func (s *Service) MemberAPITokens(ctx context.Context, userID uuid.UUID) ([]repository.APIToken, error) {
 	if _, err := s.Member(ctx, userID); err != nil {
 		return nil, err
@@ -97,8 +98,9 @@ func (s *Service) MemberAPITokens(ctx context.Context, userID uuid.UUID) ([]repo
 }
 
 // RevokeAPIToken removes userID's API token with id, as by, so its next
-// request is refused. by is userID revoking their own, or an owner. It
-// returns ErrAPITokenNotFound when userID has no such token.
+// request is refused. by should be userID revoking their own, or an owner;
+// this is not checked here, so the caller must have authorized the request.
+// It returns ErrAPITokenNotFound when userID has no such token.
 func (s *Service) RevokeAPIToken(ctx context.Context, by Actor, userID, id uuid.UUID) error {
 	token, err := s.store.DeleteAPIToken(ctx, userID, id)
 	if errors.Is(err, repository.ErrAPITokenNotFound) {

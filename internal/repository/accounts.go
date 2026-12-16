@@ -120,7 +120,9 @@ const (
 	// anonymous access; the detail is the new value.
 	AuthActionAnonymousAccessChanged AuthAction = "anonymous_access_changed"
 	// AuthActionAPITokenCreated and AuthActionAPITokenRevoked are a user
-	// creating or revoking one of their API tokens; the detail is its name.
+	// creating or revoking one of their API tokens, or an owner revoking
+	// another user's (#1681), with the token's user as subject; the detail
+	// is its name.
 	AuthActionAPITokenCreated AuthAction = "api_token_created"
 	AuthActionAPITokenRevoked AuthAction = "api_token_revoked"
 	// AuthActionTreeEmptied is an owner emptying the tree (#1869); the detail
