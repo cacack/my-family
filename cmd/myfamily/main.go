@@ -186,6 +186,9 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 		return nil, err
 	}
 	carryOverHomePerson(cfg, authService, logger)
+	// Prune here as well as at sign-in, so an instance nobody signs in to,
+	// open mode included, still drops what has expired (#1672).
+	authService.Prune(context.Background())
 
 	// Build server options
 	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),
