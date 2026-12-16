@@ -37,15 +37,18 @@ const (
 	hashSlotWait        = time.Second
 )
 
-// Upper bounds on the argon2id parameters a stored hash may name, so the cap
-// above bounds memory per run: VerifyPassword refuses a hash that asks for
-// more rather than running it. They are set apart from the argon* settings on
-// purpose: raise them when raising a setting, but never lower them below a
-// setting that has shipped, or every hash written with it stops verifying.
+// Upper bounds on the argon2id parameters, salt and key a stored hash may
+// carry, so the cap above bounds the work per run: VerifyPassword refuses a
+// hash that asks for more rather than running it. They are set apart from the
+// argon* settings on purpose: raise them when raising a setting, but never
+// lower them below a setting that has shipped, or every hash written with it
+// stops verifying.
 const (
 	maxArgonMemoryKiB = 19 * 1024
 	maxArgonTime      = 2
 	maxArgonThreads   = 1
+	maxArgonKeyLen    = 32
+	maxArgonSaltLen   = 16
 )
 
 var errMalformedHash = errors.New("malformed password hash")
@@ -124,9 +127,9 @@ func hashPassword(ctx context.Context, password string, derive keyFunc) (string,
 }
 
 // VerifyPassword reports whether password matches hash, a PHC string from
-// HashPassword. A hash that does not parse, or names argon2id settings above
-// the max bounds, is an error, never a match, and so is ErrBusy when the
-// process-wide cap has no slot free before ctx ends.
+// HashPassword. A hash that does not parse, or names argon2id settings or
+// carries a salt or key above the max bounds, is an error, never a match, and
+// so is ErrBusy when the process-wide cap has no slot free before ctx ends.
 func VerifyPassword(ctx context.Context, password, hash string) (bool, error) {
 	parts := strings.Split(hash, "$")
 	// "", "argon2id", "v=19", "m=..,t=..,p=..", salt, key
@@ -145,11 +148,11 @@ func VerifyPassword(ctx context.Context, password, hash string) (bool, error) {
 		return false, errMalformedHash
 	}
 	salt, err := b64.DecodeString(parts[4])
-	if err != nil {
+	if err != nil || len(salt) > maxArgonSaltLen {
 		return false, errMalformedHash
 	}
 	want, err := b64.DecodeString(parts[5])
-	if err != nil || len(want) == 0 {
+	if err != nil || len(want) == 0 || len(want) > maxArgonKeyLen {
 		return false, errMalformedHash
 	}
 	got, err := cappedKey(ctx, []byte(password), salt, passes, memory, threads, uint32(len(want))) // #nosec G115 -- len(want) is a decoded key length, far below 2^32.
