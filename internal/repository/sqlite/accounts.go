@@ -752,7 +752,9 @@ func (s *AccountStore) RevokePasswordReset(ctx context.Context, tokenHash string
 	return reset, nil
 }
 
-// AppendAuthAudit adds entry to the auth audit log.
+// AppendAuthAudit adds entry to the auth audit log. SQLite has one writer at a
+// time, which draws the ID and commits before the next begins, so IDs become
+// visible in order (#1674).
 func (s *AccountStore) AppendAuthAudit(ctx context.Context, entry *repository.AuthAuditEntry) error {
 	if _, err := s.db.ExecContext(ctx,
 		`INSERT INTO auth_audit (at, action, actor_id, subject_id, username, detail, client_ip) VALUES (?, ?, ?, ?, ?, ?, ?)`,
