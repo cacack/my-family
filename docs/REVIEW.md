@@ -165,6 +165,11 @@ for the bug classes that cut across them.
   the first. (#1922)
 - **Each subtest sets up what it needs.** Don't rely on state left by an earlier subtest. (#1963)
 - **Pin the input the test depends on,** such as the GEDCOM version. (#1965)
+- **A flow that crosses components gets an e2e spec.** When an action in one part of a page
+  changes another part, or a write is followed by a re-read or a later edit, add or extend a spec in
+  `web/e2e/`. Component tests mock the other side, so they miss how the pieces meet. (#2067: after a
+  life event delete, the media gallery reload raced an upload, and an edit to a moved photo hit a
+  stale version; both were caught only in review.)
 
 ## Docs and messages
 
