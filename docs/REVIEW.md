@@ -33,11 +33,23 @@ for the bug classes that cut across them.
   status and the outcome fields it documents, not only that it stopped. (#1995: the CodeRabbit CLI can
   emit `complete` for a review that skipped files.)
 
+## Concurrency
+
+- **A check and the write it guards are one step, in the store.** A count, role or state read
+  before a write can be stale by the time it writes, and an in-process mutex does not reach
+  another server sharing the database. Put the check in the write's statement or transaction, or
+  decide from the value being written. (#2074: the API token limit was held only by a per-process
+  mutex; demoting a member decided link revocation from a role read before the write.)
+- **`select` picks at random among ready cases.** When one case acquires work and another is
+  `ctx.Done()`, both can be ready: check the context again once the work is acquired. (#2074: a
+  cancelled password check could still run argon2id when a slot was free.)
+
 ## Upgrades and replay
 
 - **Existing data, not just new data.** When a rule, default or derived value changes, check rows
-  written before the change: does an upgrade or replay recompute them? (#1922: people imported
-  earlier kept the old living reference date.)
+  written before the change: does an upgrade or replay recompute them, and do the docs say what
+  happens to them? (#1922: people imported earlier kept the old living reference date; #2074: the
+  new token limit's docs did not say what a user already over it must do.)
 - **Replaying events gives the same result as the first run.** A projection change must hold when
   events replay in order, including merges and transfers. (#1922: a replayed merge cleared a
   transferred record-detail marker.)
@@ -141,6 +153,13 @@ for the bug classes that cut across them.
   allocates from its header (images, archives), check the declared dimensions or entry sizes
   before decoding. (#2038: a sub-10 MB TIFF could declare 900 megapixels; thumbnails now refuse
   images over `media.MaxDecodePixels` after reading only the header.)
+- **A limit counts exactly what it names, and fits what the app itself writes.** A per-row limit
+  must not count read-ahead or separators, and a size cap on a reader must sit above anything the
+  writer can produce. (#2074: restore's row limit counted the decoder's read-ahead, refusing valid
+  rows; the 64 GiB backup entry cap was below a media-heavy event log.)
+- **A peer address can carry an IPv6 zone.** `net.ParseIP` refuses `fe80::1%eth0`; parse with
+  `netip.ParseAddr` and drop the zone before matching ranges. (#2074: a link-local trusted proxy
+  was not trusted.)
 
 ## Keyboard and accessibility
 
@@ -163,6 +182,9 @@ for the bug classes that cut across them.
   asserting that it found nothing, or a failed read passes as absent. (#1919, #2067)
 - **Assert all of it.** When a call returns several items, assert each one, not just the count or
   the first. (#1922)
+- **A refusal test asserts its cause.** Match the error with `errors.Is` on the cause the test is
+  about, not only text every failure on that path shares. (#2074: the understated-zip-size test
+  passed on any read error of the entry.)
 - **Each subtest sets up what it needs.** Don't rely on state left by an earlier subtest. (#1963)
 - **Pin the input the test depends on,** such as the GEDCOM version. (#1965)
 - **A flow that crosses components gets an e2e spec.** When an action in one part of a page
