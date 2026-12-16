@@ -662,6 +662,7 @@ Added after this ADR's date, when #1412 made the table a test (§7).
 | acceptInvite | POST /auth/invites/accept | The new account | accounts | — | No tree data |
 | resetPassword | POST /auth/password-reset | The caller's account | accounts | — | No tree data |
 | listUsers | GET /users | Accounts and roles | accounts | — | Owner-only; no tree data |
+| listUserAPITokens | GET /users/{id}/tokens | A user's API tokens, without their secrets | accounts | — | Owner-only; no tree data; session only (#1681) |
 | listAuthAudit | GET /auth-audit | Sign-in and account events | accounts | — | Owner-only; no tree data |
 | listInvites | GET /invites | Pending invite links | accounts | — | Owner-only; no tree data |
 | listPasswordResets | GET /password-resets | Pending password reset links | accounts | — | Owner-only; no tree data |

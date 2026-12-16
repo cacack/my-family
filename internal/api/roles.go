@@ -66,11 +66,13 @@ var signedInRoutes = map[string]bool{
 // Other account routes stay open to a token: changing one's password needs
 // the current one.
 var sessionOnlyRoutes = map[string]bool{
-	routeKey(http.MethodGet, apiBase+"/auth/me/tokens"):             true,
-	routeKey(http.MethodPost, apiBase+"/auth/me/tokens"):            true,
-	routeKey(http.MethodDelete, apiBase+"/auth/me/tokens/:tokenId"): true,
-	routeKey(http.MethodPost, apiBase+"/invites"):                   true,
-	routeKey(http.MethodPost, apiBase+"/users/:id/password-reset"):  true,
+	routeKey(http.MethodGet, apiBase+"/auth/me/tokens"):               true,
+	routeKey(http.MethodPost, apiBase+"/auth/me/tokens"):              true,
+	routeKey(http.MethodDelete, apiBase+"/auth/me/tokens/:tokenId"):   true,
+	routeKey(http.MethodPost, apiBase+"/invites"):                     true,
+	routeKey(http.MethodPost, apiBase+"/users/:id/password-reset"):    true,
+	routeKey(http.MethodGet, apiBase+"/users/:id/tokens"):             true,
+	routeKey(http.MethodDelete, apiBase+"/users/:id/tokens/:tokenId"): true,
 }
 
 // routeRoles is the minimum role of every API route (ADR-007): each

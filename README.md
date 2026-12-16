@@ -379,10 +379,11 @@ curl -sf -H "Authorization: Bearer $MYFAMILY_TOKEN" -o tree.ged http://localhost
 A token acts as the user who created it, with the role they hold at each request: an editor's
 token can change the tree, a viewer's gets 403 `FORBIDDEN` on a change, and changes made with it
 appear in history under that user. A token does not expire. Revoke it on the Account page when
-the script is retired or the token may have leaked; a revoked token, or one whose user is
-disabled, gets 401 `UNAUTHENTICATED`. Creating and revoking a token are written to the auth audit
-log. A user holds at most 25 tokens; creating one more gets 409 `API_TOKEN_LIMIT` until one is
-revoked. A token cannot list, create or revoke tokens, or issue invites or password resets (403), so
+the script is retired or the token may have leaked; an owner can also revoke any user's token on
+the **Users** page. A revoked token, or one whose user is disabled, gets 401 `UNAUTHENTICATED`.
+Creating and revoking a token are written to the auth audit log. A user holds at most 25 tokens;
+creating one more gets 409 `API_TOKEN_LIMIT` until one is revoked. A token cannot list, create or
+revoke tokens, or issue invites or password resets (403), so
 a leaked one cannot mint a credential that outlives it, and it never previews the tree as someone
 else. Using a password reset link revokes the user's tokens; changing a password keeps them, so
 revoke a leaked one on the Account page. A request with an `Authorization: Bearer` header is

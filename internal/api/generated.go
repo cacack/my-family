@@ -11324,6 +11324,12 @@ type ServerInterface interface {
 	// CreatePasswordReset Issue a password reset link for a user
 	// (POST /users/{id}/password-reset)
 	CreatePasswordReset(ctx echo.Context, id UserId) error
+	// ListUserAPITokens List a user's API tokens
+	// (GET /users/{id}/tokens)
+	ListUserAPITokens(ctx echo.Context, id UserId) error
+	// RevokeUserAPIToken Revoke one of a user's API tokens
+	// (DELETE /users/{id}/tokens/{tokenId})
+	RevokeUserAPIToken(ctx echo.Context, id UserId, tokenId openapi_types.UUID) error
 }
 
 // ServerInterfaceWrapper converts echo contexts to parameters.
@@ -16580,6 +16586,46 @@ func (w *ServerInterfaceWrapper) CreatePasswordReset(ctx echo.Context) error {
 	return err
 }
 
+// ListUserAPITokens converts echo context to params.
+func (w *ServerInterfaceWrapper) ListUserAPITokens(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListUserAPITokens(ctx, id)
+	return err
+}
+
+// RevokeUserAPIToken converts echo context to params.
+func (w *ServerInterfaceWrapper) RevokeUserAPIToken(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id UserId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// ------------- Path parameter "tokenId" -------------
+	var tokenId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "tokenId", ctx.Param("tokenId"), &tokenId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter tokenId: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.RevokeUserAPIToken(ctx, id, tokenId)
+	return err
+}
+
 // This is a simple interface which specifies echo.Route addition functions which
 // are present on both echo.Echo and echo.Group, since we want to allow using
 // either of them for path registration
@@ -16836,6 +16882,8 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/users", wrapper.ListUsers, options.OperationMiddlewares["listUsers"]...)
 	router.PATCH(options.BaseURL+"/users/:id", wrapper.UpdateUser, options.OperationMiddlewares["updateUser"]...)
 	router.POST(options.BaseURL+"/users/:id/password-reset", wrapper.CreatePasswordReset, options.OperationMiddlewares["createPasswordReset"]...)
+	router.GET(options.BaseURL+"/users/:id/tokens", wrapper.ListUserAPITokens, options.OperationMiddlewares["listUserAPITokens"]...)
+	router.DELETE(options.BaseURL+"/users/:id/tokens/:tokenId", wrapper.RevokeUserAPIToken, options.OperationMiddlewares["revokeUserAPIToken"]...)
 	router.GET(options.BaseURL+"/invites", wrapper.ListInvites, options.OperationMiddlewares["listInvites"]...)
 	router.POST(options.BaseURL+"/invites", wrapper.CreateInvite, options.OperationMiddlewares["createInvite"]...)
 	router.DELETE(options.BaseURL+"/invites/:linkId", wrapper.RevokeInvite, options.OperationMiddlewares["revokeInvite"]...)
@@ -33087,6 +33135,185 @@ func (response CreatePasswordReset503JSONResponse) VisitCreatePasswordResetRespo
 	return err
 }
 
+type ListUserAPITokensRequestObject struct {
+	Id UserId `json:"id"`
+}
+
+type ListUserAPITokensResponseObject interface {
+	VisitListUserAPITokensResponse(w http.ResponseWriter) error
+}
+
+type ListUserAPITokens200JSONResponse APITokenList
+
+func (response ListUserAPITokens200JSONResponse) VisitListUserAPITokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUserAPITokens401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListUserAPITokens401JSONResponse) VisitListUserAPITokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUserAPITokens403JSONResponse struct{ SessionRequiredJSONResponse }
+
+func (response ListUserAPITokens403JSONResponse) VisitListUserAPITokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUserAPITokens404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response ListUserAPITokens404JSONResponse) VisitListUserAPITokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUserAPITokens409JSONResponse struct{ AccountsOnlyJSONResponse }
+
+func (response ListUserAPITokens409JSONResponse) VisitListUserAPITokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListUserAPITokens503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response ListUserAPITokens503JSONResponse) VisitListUserAPITokensResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUserAPITokenRequestObject struct {
+	Id      UserId             `json:"id"`
+	TokenId openapi_types.UUID `json:"tokenId"`
+}
+
+type RevokeUserAPITokenResponseObject interface {
+	VisitRevokeUserAPITokenResponse(w http.ResponseWriter) error
+}
+
+type RevokeUserAPIToken204Response struct {
+}
+
+func (response RevokeUserAPIToken204Response) VisitRevokeUserAPITokenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokeUserAPIToken401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RevokeUserAPIToken401JSONResponse) VisitRevokeUserAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUserAPIToken403JSONResponse struct{ SessionRequiredJSONResponse }
+
+func (response RevokeUserAPIToken403JSONResponse) VisitRevokeUserAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUserAPIToken404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RevokeUserAPIToken404JSONResponse) VisitRevokeUserAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUserAPIToken409JSONResponse struct{ AccountsOnlyJSONResponse }
+
+func (response RevokeUserAPIToken409JSONResponse) VisitRevokeUserAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeUserAPIToken503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response RevokeUserAPIToken503JSONResponse) VisitRevokeUserAPITokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetAhnentafel Get Ahnentafel (ancestor table) report for a person
@@ -33749,6 +33976,12 @@ type StrictServerInterface interface {
 	// CreatePasswordReset Issue a password reset link for a user
 	// (POST /users/{id}/password-reset)
 	CreatePasswordReset(ctx context.Context, request CreatePasswordResetRequestObject) (CreatePasswordResetResponseObject, error)
+	// ListUserAPITokens List a user's API tokens
+	// (GET /users/{id}/tokens)
+	ListUserAPITokens(ctx context.Context, request ListUserAPITokensRequestObject) (ListUserAPITokensResponseObject, error)
+	// RevokeUserAPIToken Revoke one of a user's API tokens
+	// (DELETE /users/{id}/tokens/{tokenId})
+	RevokeUserAPIToken(ctx context.Context, request RevokeUserAPITokenRequestObject) (RevokeUserAPITokenResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx echo.Context, request any) (any, error)
@@ -40907,6 +41140,57 @@ func (sh *strictHandler) CreatePasswordReset(ctx echo.Context, id UserId) error 
 		return err
 	} else if validResponse, ok := response.(CreatePasswordResetResponseObject); ok {
 		return validResponse.VisitCreatePasswordResetResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListUserAPITokens operation middleware
+func (sh *strictHandler) ListUserAPITokens(ctx echo.Context, id UserId) error {
+	var request ListUserAPITokensRequestObject
+
+	request.Id = id
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListUserAPITokens(ctx.Request().Context(), request.(ListUserAPITokensRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListUserAPITokens")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListUserAPITokensResponseObject); ok {
+		return validResponse.VisitListUserAPITokensResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// RevokeUserAPIToken operation middleware
+func (sh *strictHandler) RevokeUserAPIToken(ctx echo.Context, id UserId, tokenId openapi_types.UUID) error {
+	var request RevokeUserAPITokenRequestObject
+
+	request.Id = id
+	request.TokenId = tokenId
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.RevokeUserAPIToken(ctx.Request().Context(), request.(RevokeUserAPITokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeUserAPIToken")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(RevokeUserAPITokenResponseObject); ok {
+		return validResponse.VisitRevokeUserAPITokenResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

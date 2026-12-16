@@ -207,7 +207,8 @@ ignored. Tokens do not expire and carry no narrower scope. A token never preview
 and cannot call a route that issues a credential (token management, invites, password resets), so
 a leaked one cannot outlive its revocation. Disabling a user refuses their tokens without deleting
 them; using a password reset link revokes them, so recovering an account evicts whoever held it. A
-password change keeps them: its user manages them on the same page.
+password change keeps them: its user manages them on the same page, and an owner can list and
+revoke any user's tokens from user management (#1681).
 
 **Deferred.** OIDC and proxy-header sign-in (#1565), a suggest-only contributor role (#1035),
 permissions scoped to a family line, email delivery, and multi-tree itself.

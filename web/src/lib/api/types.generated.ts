@@ -4238,6 +4238,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/users/{id}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a user's API tokens
+         * @description Newest first, as `GET /auth/me/tokens` lists one's own. A token itself
+         *     is never shown; each is named by an `id` that can revoke it but not
+         *     authenticate.
+         *
+         *     Requires a signed-in session: an API token cannot manage API tokens
+         *     (403).
+         */
+        get: operations["listUserAPITokens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/tokens/{tokenId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke one of a user's API tokens
+         * @description The token's next request gets 401. Written to the auth audit log, with
+         *     the owner as actor and the token's user as subject.
+         *
+         *     Requires a signed-in session: an API token cannot manage API tokens
+         *     (403).
+         */
+        delete: operations["revokeUserAPIToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/invites": {
         parameters: {
             query?: never;
@@ -17561,6 +17610,60 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AccountLink"];
                 };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["SessionRequired"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AccountsOnly"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    listUserAPITokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["userId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's API tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APITokenList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["SessionRequired"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AccountsOnly"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    revokeUserAPIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["userId"];
+                /** @description The token's `id` */
+                tokenId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["SessionRequired"];
