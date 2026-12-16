@@ -647,6 +647,9 @@ Added after this ADR's date, when #1412 made the table a test (§7).
 | clearHomePerson | DELETE /settings/home-person | Empty body | settings | — | No tree data. Any signed-in account; anonymous refused (401) |
 | getPrivacySettings | GET /settings/privacy | Tree privacy settings | settings | — | No tree data |
 | getHealth | GET /health | That the server is up | — | — | No tree data |
+| getAppConfig | GET /config | Demo mode, geocoding, the upload limit | — | — | No tree data |
+| getOpenAPISpec | GET /openapi.yaml | This API's OpenAPI document | — | — | No tree data |
+| getAPIDocs | GET /docs | Swagger UI page | — | — | No tree data |
 | getAuthStatus | GET /auth/status | Mode, setup state, the caller's account | accounts | — | No tree data |
 | setupOwner | POST /auth/setup | The new owner's account | accounts | — | No tree data |
 | signIn | POST /auth/sign-in | The caller's account | accounts | — | No tree data |
