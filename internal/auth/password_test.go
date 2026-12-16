@@ -234,6 +234,10 @@ func TestArgonBounds_CoverCurrentSettings(t *testing.T) {
 		t.Errorf("argon2id settings m=%d,t=%d,p=%d exceed bounds m=%d,t=%d,p=%d; hashes written now would not verify",
 			argonMemoryKiB, argonTime, argonThreads, maxArgonMemoryKiB, maxArgonTime, maxArgonThreads)
 	}
+	if argonKeyLen > maxArgonKeyLen || argonSaltLen > maxArgonSaltLen {
+		t.Errorf("argon2id key %d and salt %d bytes exceed bounds %d and %d; hashes written now would not verify",
+			argonKeyLen, argonSaltLen, maxArgonKeyLen, maxArgonSaltLen)
+	}
 }
 
 func TestVerifyPassword_RejectsSettingsAboveBounds(t *testing.T) {
@@ -245,17 +249,22 @@ func TestVerifyPassword_RejectsSettingsAboveBounds(t *testing.T) {
 	}
 	t.Cleanup(func() { argon2id = oldArgon2id })
 
+	salt := b64.EncodeToString(make([]byte, argonSaltLen))
+	key := b64.EncodeToString(make([]byte, argonKeyLen))
 	tests := []struct {
 		name                    string
 		memory, passes, threads int
+		salt, key               string
 	}{
-		{"memory", maxArgonMemoryKiB + 1, argonTime, argonThreads},
-		{"time", argonMemoryKiB, maxArgonTime + 1, argonThreads},
-		{"threads", argonMemoryKiB, argonTime, maxArgonThreads + 1},
+		{"memory", maxArgonMemoryKiB + 1, argonTime, argonThreads, salt, key},
+		{"time", argonMemoryKiB, maxArgonTime + 1, argonThreads, salt, key},
+		{"threads", argonMemoryKiB, argonTime, maxArgonThreads + 1, salt, key},
+		{"salt", argonMemoryKiB, argonTime, argonThreads, b64.EncodeToString(make([]byte, maxArgonSaltLen+1)), key},
+		{"key", argonMemoryKiB, argonTime, argonThreads, salt, b64.EncodeToString(make([]byte, maxArgonKeyLen+1))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			hash := fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$c2FsdA$a2V5", tt.memory, tt.passes, tt.threads)
+			hash := fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s", tt.memory, tt.passes, tt.threads, tt.salt, tt.key)
 			before := runs.Load()
 			if ok, err := VerifyPassword(context.Background(), "x", hash); !errors.Is(err, errMalformedHash) || ok {
 				t.Errorf("VerifyPassword(%q) = %v, %v; want errMalformedHash", hash, ok, err)
