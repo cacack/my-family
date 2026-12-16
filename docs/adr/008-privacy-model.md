@@ -666,7 +666,7 @@ Added after this ADR's date, when #1412 made the table a test (§7).
 | listInvites | GET /invites | Pending invite links | accounts | — | Owner-only; no tree data |
 | listPasswordResets | GET /password-resets | Pending password reset links | accounts | — | Owner-only; no tree data |
 
-### Writes and operations outside the spec
+### Writes and operations
 
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
@@ -674,9 +674,8 @@ Added after this ADR's date, when #1412 made the table a test (§7).
 | importGedcom | POST /gedcom/import | Import counts and warnings | — | — | Owner-only |
 | downloadBackup | GET /backup | Backup archive: the raw event log and the tables outside it | EL + accounts | — | Owner-only; unredacted by design, as the whole instance (ADR-010 §7) |
 | checkBackup | GET /backup/check | Whether a backup can be made, and the refusal's fix | — | — | Owner-only; returns no tree data |
-| (not in spec) | POST /gedcom/import/stream | Import progress | — | — | Owner-only; must get a role declaration under ADR-007 |
-| (not in spec) | GET /config, GET /openapi.yaml, GET /docs | Config flags, API description | none | — | No tree data |
-| (not in spec) | POST /demo/reset | Re-seeds demo data | — | — | Demo mode is open mode |
+| importGedcomStream | POST /gedcom/import/stream | Import progress, then counts and warnings | — | — | Owner-only |
+| resetDemo | POST /demo/reset | Re-seeds demo data | — | — | Owner-only; registered only in demo mode, which is open mode |
 
 ## References
 
