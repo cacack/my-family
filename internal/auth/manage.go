@@ -97,7 +97,8 @@ const (
 // starting after cursor (the newest, for ""), and the cursor of the next
 // page, or "" on the last. A limit below 1 means DefaultAuthAuditLimit and
 // one above MaxAuthAuditLimit is cut to it, so no request reads the whole log
-// at once. A cursor AuthAudit did not return is ErrInvalidInput.
+// at once. A cursor is the ID of the last entry of the page before, as a
+// decimal; one that is not a whole number from 1 up is ErrInvalidInput.
 func (s *Service) AuthAudit(ctx context.Context, limit int, cursor string) ([]repository.AuthAuditEntry, string, error) {
 	if limit < 1 {
 		limit = DefaultAuthAuditLimit

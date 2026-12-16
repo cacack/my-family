@@ -8377,7 +8377,9 @@ type ListAuthAuditParams struct {
 	Limit *LimitParam `form:"limit,omitempty" json:"limit,omitempty"`
 
 	// Cursor Where the page starts: a `next_cursor` from an earlier page.
-	// Omit it for the newest entries. The value is opaque.
+	// Omit it for the newest entries. Pass back a `next_cursor` as
+	// given rather than building one; a value that is not a cursor is
+	// refused with 400.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
