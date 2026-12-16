@@ -214,7 +214,8 @@ Each user changes their own display name and password on **Account**; a new pass
 current one and signs them out everywhere else. Sign-ins, failed sign-ins, invites, revoked
 links, role changes, disables, re-enables, password resets and changes, and changes to visitor
 access are written to
-an append-only audit log, which owners read under **Users > Audit log**.
+an audit log, which owners read under **Users > Audit log**. No entry is ever changed; entries
+older than `AUTH_AUDIT_RETENTION_DAYS` are removed.
 
 #### Living people and private records
 

@@ -659,13 +659,34 @@ func (s *AccountStore) RevokePasswordReset(ctx context.Context, tokenHash string
 	return reset, nil
 }
 
-// AppendAuthAudit adds entry to the auth audit log.
+// auditLockKey is the transaction-scoped advisory lock (pg_advisory_xact_lock)
+// every audit append takes before it draws its ID. A BIGSERIAL ID is drawn
+// when the INSERT runs, not when it commits, so two appends racing could
+// commit out of ID order: a reader could see ID n+1 while ID n is still
+// uncommitted, and a keyset page ending below n+1 would then skip n for good
+// (#1674). Under the lock appends draw and commit one at a time, so IDs
+// become visible in order. Appends are few and short, so the queue is too.
+// The value is arbitrary ("audit" in ASCII).
+const auditLockKey int64 = 0x6175646974
+
+// AppendAuthAudit adds entry to the auth audit log, under auditLockKey.
 func (s *AccountStore) AppendAuthAudit(ctx context.Context, entry *repository.AuthAuditEntry) error {
-	if _, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin auth audit append: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, auditLockKey); err != nil {
+		return fmt.Errorf("lock auth audit: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO auth_audit (at, action, actor_id, subject_id, username, detail, client_ip) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		entry.At, string(entry.Action), nullableID(entry.ActorID), nullableID(entry.SubjectID),
 		entry.Username, entry.Detail, entry.ClientIP); err != nil {
 		return fmt.Errorf("append auth audit: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit auth audit append: %w", err)
 	}
 	return nil
 }

@@ -128,12 +128,13 @@ const (
 	AuthActionTreeEmptied AuthAction = "tree_emptied"
 )
 
-// AuthAuditEntry is one row of the append-only auth audit log. The log is
-// only ever appended to and read: the store has no way to change or remove a
-// row.
+// AuthAuditEntry is one row of the append-only auth audit log. The store has
+// no way to change a row; it removes only rows older than the retention
+// (DeleteAuthAuditBefore).
 type AuthAuditEntry struct {
 	// ID orders the log: a later entry has a larger ID. The store assigns it
-	// on append; ListAuthAudit pages by it.
+	// on append but does not set it on the entry passed to AppendAuthAudit;
+	// ListAuthAudit pages by it.
 	ID     int64
 	At     time.Time
 	Action AuthAction
@@ -326,7 +327,9 @@ type AccountStore interface {
 
 	// AppendAuthAudit adds entry to the auth audit log. Callers append after
 	// the action succeeds, outside its transaction: the log is best-effort
-	// (AC-005).
+	// (AC-005). Entries become visible in ID order: an entry that commits
+	// after a ListAuthAudit page was read has a larger ID than any entry on
+	// it, so paging on to older entries never skips one (#1674).
 	AppendAuthAudit(ctx context.Context, entry *AuthAuditEntry) error
 
 	// ListAuthAudit returns up to limit entries with an ID below before,

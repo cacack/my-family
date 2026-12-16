@@ -4372,8 +4372,9 @@ export interface paths {
          *     disables, enables, password resets (issued, revoked and used) and
          *     changes, changes to anonymous access, API tokens created and
          *     revoked, and the tree emptied, newest
-         *     first. The log is append-only. It pages by cursor: pass a page's
-         *     `next_cursor` as `cursor` to read the page after it.
+         *     first. No entry is ever changed, but entries older than
+         *     `AUTH_AUDIT_RETENTION_DAYS` are removed. It pages by cursor: pass a
+         *     page's `next_cursor` as `cursor` to read the page after it.
          */
         get: operations["listAuthAudit"];
         put?: never;
@@ -17734,7 +17735,9 @@ export interface operations {
                 limit?: components["parameters"]["limitParam"];
                 /**
                  * @description Where the page starts: a `next_cursor` from an earlier page.
-                 *     Omit it for the newest entries. The value is opaque.
+                 *     Omit it for the newest entries. Pass back a `next_cursor` as
+                 *     given rather than building one; a value that is not a cursor is
+                 *     refused with 400.
                  */
                 cursor?: string;
             };

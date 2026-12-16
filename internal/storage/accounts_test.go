@@ -558,6 +558,83 @@ func runAuthAuditPagingContract(t *testing.T, store repository.AccountStore) {
 	}
 }
 
+func TestAccountStore_AuthAuditVisibleInOrderContract(t *testing.T) {
+	for backend, open := range accountBackends() {
+		t.Run(string(backend), func(t *testing.T) {
+			stores := open(t)
+			t.Cleanup(func() { _ = stores.Close() })
+			runAuthAuditVisibleInOrderContract(t, stores.Accounts)
+		})
+	}
+}
+
+// runAuthAuditVisibleInOrderContract appends from several writers at once
+// while a reader lists the log, and checks that every list it reads holds
+// every entry with an ID below its newest. An entry that became visible after
+// a larger ID would be skipped by a keyset pager that had already read past
+// it (#1674).
+func runAuthAuditVisibleInOrderContract(t *testing.T, store repository.AccountStore) {
+	ctx := context.Background()
+	const writers, perWriter = 8, 25
+	var wg sync.WaitGroup
+	errs := make(chan error, writers)
+	for w := range writers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range perWriter {
+				if err := store.AppendAuthAudit(ctx, &repository.AuthAuditEntry{
+					At: time.Now().UTC(), Action: repository.AuthActionSignInFailed,
+					Username: fmt.Sprintf("w%d-%d", w, i), ClientIP: "192.0.2.1",
+				}); err != nil {
+					errs <- err
+					return
+				}
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+
+	var seen [][]int64
+	for reading := true; reading; {
+		select {
+		case <-done:
+			reading = false
+		default:
+		}
+		entries, err := store.ListAuthAudit(ctx, writers*perWriter, 0)
+		if err != nil {
+			t.Fatalf("ListAuthAudit: %v", err)
+		}
+		ids := make([]int64, len(entries))
+		for i, e := range entries {
+			ids[i] = e.ID
+		}
+		seen = append(seen, ids)
+	}
+	close(errs)
+	for err := range errs {
+		t.Fatalf("AppendAuthAudit: %v", err)
+	}
+
+	all := seen[len(seen)-1] // read after every writer finished
+	if len(all) != writers*perWriter {
+		t.Fatalf("log holds %d entries, want %d", len(all), writers*perWriter)
+	}
+	for n, ids := range seen {
+		if len(ids) == 0 {
+			continue
+		}
+		// Newest first: every final ID up to this read's newest, in order.
+		want := all[slices.Index(all, ids[0]):]
+		if !slices.Equal(ids, want) {
+			t.Fatalf("read %d of %d saw %d entries up to ID %d, but %d had IDs up to it: one became visible after a larger ID",
+				n+1, len(seen), len(ids), ids[0], len(want))
+		}
+	}
+}
+
 // runPendingLinksContract covers listing and revoking pending invites and
 // password resets (#1430). It starts with every link of the store used up.
 func runPendingLinksContract(t *testing.T, store repository.AccountStore, ownerID, userID uuid.UUID, now time.Time) {
