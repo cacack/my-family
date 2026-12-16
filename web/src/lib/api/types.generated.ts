@@ -9089,6 +9089,8 @@ export interface components {
         /** @description Too many failed attempts, or too many password checks running on the server at once (`RATE_LIMITED`); try again later */
         RateLimited: {
             headers: {
+                /** @description Seconds to wait before trying again: 1 when the server is busy, or the failure window when there were too many failed attempts, the longest a failure can still block */
+                "Retry-After": number;
                 [name: string]: unknown;
             };
             content: {

@@ -392,6 +392,14 @@ func throttled(err error) bool {
 	return errors.Is(err, auth.ErrRateLimited) || errors.Is(err, auth.ErrBusy)
 }
 
+// rateLimited is the 429 body and Retry-After header for a throttled err.
+func rateLimited(err error) RateLimitedJSONResponse {
+	return RateLimitedJSONResponse{
+		Body:    authError(CodeRateLimited, err.Error()),
+		Headers: RateLimitedResponseHeaders{RetryAfter: int(auth.RetryAfter(err).Seconds())},
+	}
+}
+
 const openModeMessage = "This server runs with AUTH_MODE=open: no one signs in"
 
 // GetAuthStatus implements StrictServerInterface.
@@ -438,7 +446,7 @@ func (ss *StrictServer) SetupOwner(ctx context.Context, request SetupOwnerReques
 	case errors.Is(err, auth.ErrSetupDone):
 		return SetupOwner409JSONResponse(authError(CodeConflict, "Setup is already complete. Sign in instead.")), nil
 	case throttled(err):
-		return SetupOwner429JSONResponse{RateLimitedJSONResponse(authError(CodeRateLimited, err.Error()))}, nil
+		return SetupOwner429JSONResponse{rateLimited(err)}, nil
 	default:
 		return nil, err
 	}
@@ -464,7 +472,7 @@ func (ss *StrictServer) SignIn(ctx context.Context, request SignInRequestObject)
 	case errors.Is(err, auth.ErrAccountDisabled):
 		return SignIn403JSONResponse(authError(CodeAccountDisabled, "This account is disabled. Ask the tree's owner to re-enable it.")), nil
 	case throttled(err):
-		return SignIn429JSONResponse{RateLimitedJSONResponse(authError(CodeRateLimited, err.Error()))}, nil
+		return SignIn429JSONResponse{rateLimited(err)}, nil
 	default:
 		return nil, err
 	}
