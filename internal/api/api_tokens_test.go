@@ -2,11 +2,14 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/cacack/my-family/internal/api"
+	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/config"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
@@ -90,6 +93,62 @@ func TestAPITokens_CreateListRevoke(t *testing.T) {
 		rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/auth/me/tokens", cookie: owner, body: `{"name":"` + name + `"}`})
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("create token named %q: status %d, want 400", name, rec.Code)
+		}
+	}
+}
+
+// A user holding the most tokens allowed is refused another, with nothing
+// written, until they revoke one. The limit is per user.
+func TestAPITokens_LimitPerUser(t *testing.T) {
+	f := newAuthFixture(t)
+	f.createOwner(t)
+	owner := f.signIn(t)
+	var first api.CreatedAPIToken
+	for i := range auth.MaxAPITokensPerUser {
+		created := f.createToken(t, owner, fmt.Sprintf("script %d", i))
+		if i == 0 {
+			first = created
+		}
+	}
+
+	rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/auth/me/tokens", cookie: owner, body: `{"name":"one too many"}`})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("create past the limit: status %d, body %s; want 409", rec.Code, rec.Body)
+	}
+	if got := decode[api.Error](t, rec); got.Code != api.CodeAPITokenLimit || got.Message == "" {
+		t.Errorf("create past the limit: error %+v, want %s with a message", got, api.CodeAPITokenLimit)
+	}
+	list := decode[api.APITokenList](t, f.do(t, request{method: http.MethodGet, path: "/api/v1/auth/me/tokens", cookie: owner})).Items
+	if len(list) != auth.MaxAPITokensPerUser {
+		t.Errorf("after the refusal, %d tokens; want %d", len(list), auth.MaxAPITokensPerUser)
+	}
+	for _, token := range list {
+		if token.Name == "one too many" {
+			t.Error("the refused token was stored")
+		}
+	}
+
+	// Another user has their own limit.
+	grace := f.inviteAs(t, owner, "editor", "grace")
+	f.createToken(t, grace, "grace's script")
+
+	// Revoking one makes room for one.
+	if rec := f.do(t, request{method: http.MethodDelete, path: "/api/v1/auth/me/tokens/" + first.Id.String(), cookie: owner}); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke token: status %d, body %s", rec.Code, rec.Body)
+	}
+	f.createToken(t, owner, "replacement")
+}
+
+// The spec and the README state the limit the server enforces.
+func TestAPITokens_LimitDocumented(t *testing.T) {
+	want := fmt.Sprintf("holds at most %d tokens", auth.MaxAPITokensPerUser)
+	for _, path := range []string{"openapi.yaml", "../../README.md"} {
+		doc, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := strings.Join(strings.Fields(string(doc)), " "); !strings.Contains(text, want) || !strings.Contains(text, api.CodeAPITokenLimit) {
+			t.Errorf("%s does not say %q with %s", path, want, api.CodeAPITokenLimit)
 		}
 	}
 }
@@ -223,6 +282,73 @@ func TestAPITokens_AttributedAndAudited(t *testing.T) {
 	}
 }
 
+// An owner lists and revokes another user's tokens, by session only; an
+// editor cannot.
+func TestAPITokens_OwnerManagesUsersTokens(t *testing.T) {
+	f := newAuthFixture(t)
+	f.createOwner(t)
+	owner := f.signIn(t)
+	graceCookie := f.inviteAs(t, owner, "editor", "grace")
+	created := f.createToken(t, graceCookie, "grace's script")
+	ownerToken := f.createToken(t, owner, "owner script")
+	grace := f.users(t, owner)["grace"]
+	me := decode[api.Account](t, f.do(t, request{method: http.MethodGet, path: "/api/v1/auth/me", cookie: owner}))
+	list := "/api/v1/users/" + grace.Id.String() + "/tokens"
+	revoke := list + "/" + created.Id.String()
+
+	rec := f.do(t, request{method: http.MethodGet, path: list, cookie: owner})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list grace's tokens: status %d, body %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), created.Token) {
+		t.Errorf("the token list carries the token's secret: %s", rec.Body)
+	}
+	if items := decode[api.APITokenList](t, rec).Items; len(items) != 1 || items[0].Id != created.Id || items[0].Name != "grace's script" {
+		t.Fatalf("grace's tokens = %+v, want her one token", items)
+	}
+
+	for name, r := range map[string]request{
+		"editor list":        {method: http.MethodGet, path: list, cookie: graceCookie},
+		"editor revoke":      {method: http.MethodDelete, path: revoke, cookie: graceCookie},
+		"owner token list":   {method: http.MethodGet, path: list, header: bearer(ownerToken.Token)},
+		"owner token revoke": {method: http.MethodDelete, path: revoke, header: bearer(ownerToken.Token)},
+	} {
+		if rec := f.do(t, r); !forbidden(rec) {
+			t.Errorf("%s: status %d, body %s; want 403 FORBIDDEN", name, rec.Code, rec.Body)
+		}
+	}
+	for name, path := range map[string]string{
+		"unknown user's list":  "/api/v1/users/" + created.Id.String() + "/tokens",
+		"another user's token": "/api/v1/users/" + me.Id.String() + "/tokens/" + created.Id.String(),
+	} {
+		method := http.MethodGet
+		if strings.Contains(path, "/tokens/") {
+			method = http.MethodDelete
+		}
+		if rec := f.do(t, request{method: method, path: path, cookie: owner}); rec.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d, body %s; want 404", name, rec.Code, rec.Body)
+		}
+	}
+
+	if rec := f.do(t, request{method: http.MethodDelete, path: revoke, cookie: owner}); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke grace's token: status %d, body %s", rec.Code, rec.Body)
+	}
+	if rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/persons", header: bearer(created.Token)}); !unauthenticated(rec) {
+		t.Errorf("revoked token: status %d; want 401", rec.Code)
+	}
+	if items := decode[api.APITokenList](t, f.do(t, request{method: http.MethodGet, path: list, cookie: owner})).Items; len(items) != 0 {
+		t.Errorf("after revoking, grace's tokens = %+v, want none", items)
+	}
+
+	entries, err := f.accounts.ListAuthAudit(context.Background(), 1, 0)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("audit = %+v, %v", entries, err)
+	}
+	if e := entries[0]; e.Action != repository.AuthActionAPITokenRevoked || e.ActorID != me.Id || e.SubjectID != grace.Id || e.Detail != "grace's script" {
+		t.Errorf("audit entry = %+v, want api_token_revoked by the owner of grace's token", e)
+	}
+}
+
 // A token cannot manage tokens or issue invites or password resets, so a
 // leaked one cannot outlive its own revocation, and never previews the tree
 // as someone else.
@@ -239,6 +365,8 @@ func TestAPITokens_SessionOnlyAndNoPreview(t *testing.T) {
 		{method: http.MethodDelete, path: "/api/v1/auth/me/tokens/" + created.Id.String()},
 		{method: http.MethodPost, path: "/api/v1/invites", body: `{"role":"owner"}`},
 		{method: http.MethodPost, path: "/api/v1/users/" + created.Id.String() + "/password-reset"},
+		{method: http.MethodGet, path: "/api/v1/users/" + created.Id.String() + "/tokens"},
+		{method: http.MethodDelete, path: "/api/v1/users/" + created.Id.String() + "/tokens/" + created.Id.String()},
 	} {
 		r.header = header
 		if rec := f.do(t, r); !forbidden(rec) {
@@ -266,6 +394,10 @@ func TestAPITokens_OpenMode(t *testing.T) {
 	f := &authFixture{server: server, events: events}
 	if rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/auth/me/tokens"}); rec.Code != http.StatusConflict {
 		t.Errorf("list tokens in open mode: status %d, want 409", rec.Code)
+	}
+	rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/auth/me/tokens", body: `{"name":"x"}`})
+	if rec.Code != http.StatusConflict || decode[api.Error](t, rec).Code != api.CodeConflict {
+		t.Errorf("create token in open mode: status %d, body %s; want 409 CONFLICT", rec.Code, rec.Body)
 	}
 	if rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/persons", header: bearer("mf_anything")}); rec.Code != http.StatusOK {
 		t.Errorf("read with a bearer header in open mode: status %d, want 200", rec.Code)

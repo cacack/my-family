@@ -1,9 +1,10 @@
 <script lang="ts">
 	/**
 	 * The auth audit log (owner only, ADR-007): sign-ins, failed sign-ins,
-	 * invites, role changes, disables and password resets, newest first. The
-	 * log is append-only; this page only reads it, a page at a time, paging by
-	 * cursor (#1577).
+	 * invites, role changes, disables and password resets, newest first. No
+	 * entry is ever changed, but entries older than AUTH_AUDIT_RETENTION_DAYS
+	 * are removed (#1433); this page only reads the log, a page at a time,
+	 * paging by cursor (#1577).
 	 */
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ActionError from '#lib/components/ActionError.svelte';
@@ -85,7 +86,7 @@
 <div class="audit-page">
 	<PageHeader
 		title="Audit Log"
-		description="Sign-ins and every change to who can use the tree, newest first. Entries are never changed or removed."
+		description="Sign-ins and every change to who can use the tree, newest first. Entries are never changed; those older than the retention period (AUTH_AUDIT_RETENTION_DAYS) are removed."
 		back={{ href: '/users', label: 'Users' }}
 	/>
 
@@ -99,25 +100,30 @@
 		<LoadingState label="Loading the audit log..." />
 	{:else if loadError}
 		<ErrorState message={loadError} onRetry={load} />
-	{:else if entries.length === 0}
+	{:else if entries.length === 0 && pageNumber === 1}
 		<EmptyState message="Nothing recorded yet" />
 	{:else}
-		<ol class="entries" aria-label="Audit log, newest first">
-			{#each entries as entry, i (i)}
-				<li class="entry" class:failed={entry.action === 'sign_in_failed'} data-testid="audit-entry">
-					<div class="entry-head">
-						<span class="action">{AUTH_ACTION_LABELS[entry.action]}</span>
-						<time datetime={entry.at}>{when(entry.at)}</time>
-					</div>
-					<dl class="entry-fields">
-						<div><dt>By</dt><dd>{auditActor(entry)}</dd></div>
-						{#if entry.username}<div><dt>Account</dt><dd>{entry.username}</dd></div>{/if}
-						{#if entry.detail}<div><dt>Detail</dt><dd>{entry.detail}</dd></div>{/if}
-						{#if entry.client_ip}<div><dt>From</dt><dd>{entry.client_ip}</dd></div>{/if}
-					</dl>
-				</li>
-			{/each}
-		</ol>
+		{#if entries.length === 0}
+			<!-- Retention removed this page's entries after the newer page was read. -->
+			<p class="notice">No older entries. They may have passed the retention period.</p>
+		{:else}
+			<ol class="entries" aria-label="Audit log, newest first">
+				{#each entries as entry, i (i)}
+					<li class="entry" class:failed={entry.action === 'sign_in_failed'} data-testid="audit-entry">
+						<div class="entry-head">
+							<span class="action">{AUTH_ACTION_LABELS[entry.action]}</span>
+							<time datetime={entry.at}>{when(entry.at)}</time>
+						</div>
+						<dl class="entry-fields">
+							<div><dt>By</dt><dd>{auditActor(entry)}</dd></div>
+							{#if entry.username}<div><dt>Account</dt><dd>{entry.username}</dd></div>{/if}
+							{#if entry.detail}<div><dt>Detail</dt><dd>{entry.detail}</dd></div>{/if}
+							{#if entry.client_ip}<div><dt>From</dt><dd>{entry.client_ip}</dd></div>{/if}
+						</dl>
+					</li>
+				{/each}
+			</ol>
+		{/if}
 		{#if pageNumber > 1 || nextCursor !== undefined}
 			<nav class="pager" aria-label="Audit log pages">
 				<Button variant="outline" disabled={paging || pageNumber === 1} onclick={newer}>Newer</Button>

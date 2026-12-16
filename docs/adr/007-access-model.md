@@ -149,14 +149,25 @@ CLI for an owner. No email is sent.
 **Credentials and sessions.** Passwords are hashed with argon2id. A session is an opaque random
 token, stored hashed server-side with idle and absolute expiry, in an `HttpOnly`, `SameSite=Lax`
 cookie that is `Secure` over TLS. State-changing requests whose `Origin` does not match the host
-are refused, and CORS no longer allows `*`. Sign-in attempts are rate-limited.
+are refused, and CORS no longer allows `*`. Every forwarded header is believed only from a peer in
+`TRUSTED_PROXIES` (#1664): `X-Forwarded-For` for the client address (#1422), `X-Forwarded-Proto:
+https` for `Secure`, and `X-Forwarded-Host` as an allowed `Origin` host. One rule for all three is
+simpler to state and configure than three, and the Origin check should not rest on the CORS policy
+staying strict: a browser cannot send `X-Forwarded-Host` cross-site only while preflights fail. The
+cost falls on a deployment behind a TLS-terminating proxy that leaves `TRUSTED_PROXIES` unset: its
+cookie loses `Secure` and its proxy must pass `Host` through. Rejected: trusting
+`X-Forwarded-Proto` from anyone (a spoofed `https` only adds `Secure`, which hurts only the client
+that lies, but it would be the one forwarded header with its own rule). Sign-in attempts are
+rate-limited.
 Every argon2id hash and check also takes one of a fixed number of process-wide slots
 (`maxConcurrentHashes` in `internal/auth/password.go`, four), so many clients at once cannot
 exhaust memory through sign-in, setup, invite accept or password reset. One that cannot get a
-slot within a second is refused with `429 RATE_LIMITED` without hashing. A stored hash that names
-argon2id settings above fixed bounds (`maxArgon*`, today equal to the settings) is refused as
-malformed without hashing, so each slot holds at most that much memory. The bounds never drop below
-a shipped setting, so lowering a setting later still verifies older hashes.
+slot within a second, or whose client disconnects while it waits, is refused with
+`429 RATE_LIMITED` without hashing. Every such 429 carries `Retry-After`. A stored hash that names
+argon2id settings, or carries a salt or key, above fixed bounds (`maxArgon*`, today equal to the
+settings) is refused as malformed without hashing, so each slot holds at most that much memory and
+work. The bounds never drop below a shipped setting, so lowering a setting later still verifies
+older hashes.
 
 **Sign-in limits.** Failed sign-ins are limited per username (5 in 15 minutes, from anyone) and
 per client address (20). A correct password is refused while either limit is reached, so anyone
@@ -171,8 +182,8 @@ signed in before (a second stored credential to issue, expire and revoke), and l
 lockouts (they make the denial worse, not better).
 
 **Storage.** `users`, `tree_memberships`, `sessions`, `api_tokens`, `invites` and an append-only `auth_audit`
-table, in PostgreSQL, SQLite and memory. Each successful sign-in prunes audit entries older than
-`AUTH_AUDIT_RETENTION_DAYS` (default 365), beside its cleanup of expired sessions and links (#1433). They are not in the event log and are not read model:
+table, in PostgreSQL, SQLite and memory. Each successful sign-in and each server start prune audit entries older than
+`AUTH_AUDIT_RETENTION_DAYS` (default 365), beside the cleanup of expired sessions and links (#1433, #1672). They are not in the event log and are not read model:
 `myfamily rebuild` leaves them alone.
 
 **Attribution.** A command carries the acting principal, and the handler writes its user ID to
@@ -197,7 +208,8 @@ ignored. Tokens do not expire and carry no narrower scope. A token never preview
 and cannot call a route that issues a credential (token management, invites, password resets), so
 a leaked one cannot outlive its revocation. Disabling a user refuses their tokens without deleting
 them; using a password reset link revokes them, so recovering an account evicts whoever held it. A
-password change keeps them: its user manages them on the same page.
+password change keeps them: its user manages them on the same page, and an owner can list and
+revoke any user's tokens from user management (#1681).
 
 **Deferred.** OIDC and proxy-header sign-in (#1565), a suggest-only contributor role (#1035),
 permissions scoped to a family line, email delivery, and multi-tree itself.

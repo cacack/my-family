@@ -44,12 +44,10 @@ func runLastOwnerContract(t *testing.T, store repository.AccountStore) {
 	bob := create("bob", repository.RoleOwner)
 	eve := create("eve", repository.RoleEditor)
 	update := func(u *repository.User, name string, disabled bool) error {
-		changed := *u
-		changed.DisplayName, changed.Disabled = name, disabled
-		return store.UpdateUser(ctx, &changed)
+		return store.UpdateUser(ctx, u.ID, repository.UserChange{DisplayName: &name, Disabled: &disabled}, repository.Revocation{})
 	}
 	setRole := func(u *repository.User, role repository.Role) error {
-		return store.SetMemberRole(ctx, repository.DefaultTreeID, u.ID, role)
+		return store.SetMemberRole(ctx, repository.DefaultTreeID, u.ID, role, repository.Revocation{})
 	}
 	mustOK := func(what string, err error) {
 		t.Helper()
@@ -75,6 +73,22 @@ func runLastOwnerContract(t *testing.T, store repository.AccountStore) {
 		t.Errorf("a refused SetMemberRole changed the role: %q, %v", role, err)
 	}
 
+	// A refused write takes nothing with it: the owner keeps their sessions
+	// and the links they issued (#1669).
+	mustOK("CreateSession(ada)", store.CreateSession(ctx, &repository.Session{TokenHash: "ada-s", UserID: ada.ID, CreatedAt: now, LastSeenAt: now}))
+	mustOK("CreateInvite(ada)", store.CreateInvite(ctx, &repository.Invite{TokenHash: "ada-i", TreeID: repository.DefaultTreeID,
+		Role: repository.RoleViewer, CreatedBy: ada.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}))
+	all := repository.Revocation{EndSessions: true, RevokeLinks: true}
+	disable := true
+	wantLastOwner("disabling the last active owner, revoking", store.UpdateUser(ctx, ada.ID, repository.UserChange{Disabled: &disable}, all))
+	wantLastOwner("demoting the last active owner, revoking", store.SetMemberRole(ctx, repository.DefaultTreeID, ada.ID, repository.RoleEditor, all))
+	if _, err := store.GetSession(ctx, "ada-s"); err != nil {
+		t.Errorf("a refused write ended a session: %v", err)
+	}
+	if invites, err := store.ListInvites(ctx, repository.DefaultTreeID, now); err != nil || len(invites) != 1 {
+		t.Errorf("after a refused write, invites = %v, %v; want ada's", invites, err)
+	}
+
 	// The last active owner may still be renamed, keep their role, and be
 	// written as already enabled; a disabled owner may change in any way.
 	mustOK("renaming the last active owner", update(ada, "Ada", false))
@@ -96,7 +110,7 @@ func runLastOwnerContract(t *testing.T, store repository.AccountStore) {
 	other := uuid.New()
 	carl := &repository.User{ID: uuid.New(), Username: "carl", DisplayName: "carl", PasswordHash: "h", CreatedAt: now}
 	mustOK("CreateUser(carl)", store.CreateUser(ctx, carl, other, repository.RoleOwner))
-	wantLastOwner("demoting another tree's last owner", store.SetMemberRole(ctx, other, carl.ID, repository.RoleEditor))
+	wantLastOwner("demoting another tree's last owner", store.SetMemberRole(ctx, other, carl.ID, repository.RoleEditor, repository.Revocation{}))
 	wantLastOwner("disabling another tree's last owner", update(carl, "carl", true))
 	dan := &repository.User{ID: uuid.New(), Username: "dan", DisplayName: "dan", PasswordHash: "h", CreatedAt: now}
 	mustOK("CreateUser(dan)", store.CreateUser(ctx, dan, other, repository.RoleOwner))
@@ -104,10 +118,10 @@ func runLastOwnerContract(t *testing.T, store repository.AccountStore) {
 	wantLastOwner("disabling bob, still the default tree's last owner", update(bob, "Bob", true))
 
 	// Missing rows still report as missing, not as the last owner.
-	if err := store.SetMemberRole(ctx, repository.DefaultTreeID, uuid.New(), repository.RoleViewer); !errors.Is(err, repository.ErrNotMember) {
+	if err := store.SetMemberRole(ctx, repository.DefaultTreeID, uuid.New(), repository.RoleViewer, repository.Revocation{}); !errors.Is(err, repository.ErrNotMember) {
 		t.Errorf("SetMemberRole of a non-member: err = %v, want ErrNotMember", err)
 	}
-	if err := store.SetMemberRole(ctx, uuid.New(), bob.ID, repository.RoleViewer); !errors.Is(err, repository.ErrNotMember) {
+	if err := store.SetMemberRole(ctx, uuid.New(), bob.ID, repository.RoleViewer, repository.Revocation{}); !errors.Is(err, repository.ErrNotMember) {
 		t.Errorf("SetMemberRole in another tree: err = %v, want ErrNotMember", err)
 	}
 	if err := update(&repository.User{ID: uuid.New()}, "nobody", true); !errors.Is(err, repository.ErrUserNotFound) {
@@ -186,10 +200,10 @@ func TestLastOwner_TwoServicesRace(t *testing.T) {
 					name := fmt.Sprintf("%s round %d", mode.name, round)
 					// Both owners active again before each round.
 					for _, u := range owners {
-						if err := storesA.Accounts.SetMemberRole(ctx, repository.DefaultTreeID, u.ID, repository.RoleOwner); err != nil {
+						if err := storesA.Accounts.SetMemberRole(ctx, repository.DefaultTreeID, u.ID, repository.RoleOwner, repository.Revocation{}); err != nil {
 							t.Fatalf("%s: reset role: %v", name, err)
 						}
-						if err := storesA.Accounts.UpdateUser(ctx, u); err != nil {
+						if err := storesA.Accounts.UpdateUser(ctx, u.ID, repository.UserChange{Disabled: new(bool)}, repository.Revocation{}); err != nil {
 							t.Fatalf("%s: re-enable: %v", name, err)
 						}
 					}

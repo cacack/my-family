@@ -75,10 +75,11 @@ func userFrom(ctx context.Context) *repository.User {
 }
 
 // isSecure reports whether the client reached the server over TLS, directly
-// or through a proxy that says so. Trusting X-Forwarded-Proto here only ever
-// adds Secure to a cookie, which a client lying about it denies itself.
-func isSecure(req *http.Request) bool {
-	return req.TLS != nil || strings.EqualFold(req.Header.Get("X-Forwarded-Proto"), "https")
+// or through a trusted proxy that says so in X-Forwarded-Proto. From any
+// other peer the header is ignored, like every forwarded header (#1664).
+func isSecure(req *http.Request, proxies trustedProxies) bool {
+	return req.TLS != nil ||
+		(proxies.sent(req) && strings.EqualFold(req.Header.Get("X-Forwarded-Proto"), "https"))
 }
 
 func refuse(c echo.Context, status int, code, message string) error {
@@ -104,7 +105,7 @@ func refuse(c echo.Context, status int, code, message string) error {
 func (s *Server) authenticate(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		req := c.Request()
-		info := requestInfo{clientIP: c.RealIP(), secure: isSecure(req)}
+		info := requestInfo{clientIP: c.RealIP(), secure: isSecure(req, s.proxies)}
 		ctx := context.WithValue(req.Context(), requestInfoKey{}, info)
 		if !strings.HasPrefix(echo.GetPath(req), "/api/") {
 			c.SetRequest(req.WithContext(ctx))
@@ -323,32 +324,34 @@ func forbiddenMessage(role, required repository.Role) string {
 }
 
 // refuseCrossOrigin refuses a state-changing request a browser sent from
-// another site: its Origin header must name this server's host (or the host a
-// proxy forwarded, which a cross-site page cannot set). A request without an
-// Origin is not from a cross-site page and passes. Together with
-// SameSite=Lax cookies this is the CSRF defense; there is no CORS, so no
-// other origin can read a response either.
-func refuseCrossOrigin(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c echo.Context) error {
-		req := c.Request()
-		switch req.Method {
-		case http.MethodGet, http.MethodHead, http.MethodOptions:
-			return next(c)
-		}
-		origin := req.Header.Get(echo.HeaderOrigin)
-		if origin == "" {
-			return next(c)
-		}
-		u, err := url.Parse(origin)
-		if err == nil && u.Host != "" {
-			if strings.EqualFold(u.Host, req.Host) {
+// another site: its Origin header must name this server's host, or the
+// X-Forwarded-Host a trusted proxy sent (from any other peer that header is
+// ignored, #1664). A request without an Origin is not from a cross-site page
+// and passes. Together with SameSite=Lax cookies this is the CSRF defense;
+// there is no CORS, so no other origin can read a response either.
+func refuseCrossOrigin(proxies trustedProxies) echo.MiddlewareFunc {
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return func(c echo.Context) error {
+			req := c.Request()
+			switch req.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
 				return next(c)
 			}
-			if forwarded := req.Header.Get("X-Forwarded-Host"); forwarded != "" && strings.EqualFold(u.Host, forwarded) {
+			origin := req.Header.Get(echo.HeaderOrigin)
+			if origin == "" {
 				return next(c)
 			}
+			u, err := url.Parse(origin)
+			if err == nil && u.Host != "" {
+				if strings.EqualFold(u.Host, req.Host) {
+					return next(c)
+				}
+				if forwarded := req.Header.Get("X-Forwarded-Host"); forwarded != "" && proxies.sent(req) && strings.EqualFold(u.Host, forwarded) {
+					return next(c)
+				}
+			}
+			return refuse(c, http.StatusForbidden, CodeForbidden, "Cross-origin request refused")
 		}
-		return refuse(c, http.StatusForbidden, CodeForbidden, "Cross-origin request refused")
 	}
 }
 
@@ -392,6 +395,14 @@ func throttled(err error) bool {
 	return errors.Is(err, auth.ErrRateLimited) || errors.Is(err, auth.ErrBusy)
 }
 
+// rateLimited is the 429 body and Retry-After header for a throttled err.
+func rateLimited(err error) RateLimitedJSONResponse {
+	return RateLimitedJSONResponse{
+		Body:    authError(CodeRateLimited, err.Error()),
+		Headers: RateLimitedResponseHeaders{RetryAfter: int(auth.RetryAfter(err).Seconds())},
+	}
+}
+
 const openModeMessage = "This server runs with AUTH_MODE=open: no one signs in"
 
 // GetAuthStatus implements StrictServerInterface.
@@ -422,7 +433,7 @@ func (ss *StrictServer) GetAuthStatus(ctx context.Context, _ GetAuthStatusReques
 // SetupOwner implements StrictServerInterface.
 func (ss *StrictServer) SetupOwner(ctx context.Context, request SetupOwnerRequestObject) (SetupOwnerResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return SetupOwner409JSONResponse(authError(CodeConflict, openModeMessage)), nil
+		return SetupOwner409JSONResponse(accountsOnly), nil
 	}
 	body := request.Body
 	info := requestInfoFrom(ctx)
@@ -438,7 +449,7 @@ func (ss *StrictServer) SetupOwner(ctx context.Context, request SetupOwnerReques
 	case errors.Is(err, auth.ErrSetupDone):
 		return SetupOwner409JSONResponse(authError(CodeConflict, "Setup is already complete. Sign in instead.")), nil
 	case throttled(err):
-		return SetupOwner429JSONResponse{RateLimitedJSONResponse(authError(CodeRateLimited, err.Error()))}, nil
+		return SetupOwner429JSONResponse{rateLimited(err)}, nil
 	default:
 		return nil, err
 	}
@@ -447,7 +458,7 @@ func (ss *StrictServer) SetupOwner(ctx context.Context, request SetupOwnerReques
 // SignIn implements StrictServerInterface.
 func (ss *StrictServer) SignIn(ctx context.Context, request SignInRequestObject) (SignInResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return SignIn409JSONResponse(authError(CodeConflict, openModeMessage)), nil
+		return SignIn409JSONResponse(accountsOnly), nil
 	}
 	info := requestInfoFrom(ctx)
 	user, token, err := ss.server.auth.SignIn(ctx, request.Body.Username, request.Body.Password, info.clientIP)
@@ -464,7 +475,7 @@ func (ss *StrictServer) SignIn(ctx context.Context, request SignInRequestObject)
 	case errors.Is(err, auth.ErrAccountDisabled):
 		return SignIn403JSONResponse(authError(CodeAccountDisabled, "This account is disabled. Ask the tree's owner to re-enable it.")), nil
 	case throttled(err):
-		return SignIn429JSONResponse{RateLimitedJSONResponse(authError(CodeRateLimited, err.Error()))}, nil
+		return SignIn429JSONResponse{rateLimited(err)}, nil
 	default:
 		return nil, err
 	}

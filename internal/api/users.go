@@ -46,7 +46,7 @@ func linkOf(link *auth.Link) AccountLink {
 // AcceptInvite implements StrictServerInterface.
 func (ss *StrictServer) AcceptInvite(ctx context.Context, request AcceptInviteRequestObject) (AcceptInviteResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return AcceptInvite409JSONResponse(authError(CodeConflict, openModeMessage)), nil
+		return AcceptInvite409JSONResponse(accountsOnly), nil
 	}
 	body := request.Body
 	info := requestInfoFrom(ctx)
@@ -60,7 +60,7 @@ func (ss *StrictServer) AcceptInvite(ctx context.Context, request AcceptInviteRe
 	case errors.Is(err, auth.ErrInvalidLink):
 		return AcceptInvite400JSONResponse(authError(CodeInvalidLink, "This invite link is wrong, expired or already used. Ask the owner for a new one.")), nil
 	case throttled(err):
-		return AcceptInvite429JSONResponse{RateLimitedJSONResponse(authError(CodeRateLimited, err.Error()))}, nil
+		return AcceptInvite429JSONResponse{rateLimited(err)}, nil
 	default:
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (ss *StrictServer) AcceptInvite(ctx context.Context, request AcceptInviteRe
 // ResetPassword implements StrictServerInterface.
 func (ss *StrictServer) ResetPassword(ctx context.Context, request ResetPasswordRequestObject) (ResetPasswordResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return ResetPassword409JSONResponse(authError(CodeConflict, openModeMessage)), nil
+		return ResetPassword409JSONResponse(accountsOnly), nil
 	}
 	err := ss.server.auth.ResetPassword(ctx, request.Body.Token, request.Body.Password, requestInfoFrom(ctx).clientIP)
 	switch {
@@ -80,7 +80,7 @@ func (ss *StrictServer) ResetPassword(ctx context.Context, request ResetPassword
 	case errors.Is(err, auth.ErrInvalidLink):
 		return ResetPassword400JSONResponse(authError(CodeInvalidLink, "This reset link is wrong, expired or already used. Ask the owner for a new one.")), nil
 	case throttled(err):
-		return ResetPassword429JSONResponse{RateLimitedJSONResponse(authError(CodeRateLimited, err.Error()))}, nil
+		return ResetPassword429JSONResponse{rateLimited(err)}, nil
 	default:
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func (ss *StrictServer) UpdateCurrentAccount(ctx context.Context, request Update
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return UpdateCurrentAccount400JSONResponse(authError(CodeInvalidCredentials, "The current password is wrong")), nil
 	case throttled(err):
-		return UpdateCurrentAccount429JSONResponse{RateLimitedJSONResponse(authError(CodeRateLimited, err.Error()))}, nil
+		return UpdateCurrentAccount429JSONResponse{rateLimited(err)}, nil
 	default:
 		return nil, err
 	}
@@ -131,7 +131,7 @@ func (ss *StrictServer) ListUsers(ctx context.Context, _ ListUsersRequestObject)
 // then the disabled flag.
 func (ss *StrictServer) UpdateUser(ctx context.Context, request UpdateUserRequestObject) (UpdateUserResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return UpdateUser409JSONResponse(authError(CodeConflict, openModeMessage)), nil
+		return UpdateUser409JSONResponse(accountsOnly), nil
 	}
 	svc, by, id, body := ss.server.auth, actorFrom(ctx), request.Id, request.Body
 	var (

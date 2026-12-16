@@ -82,6 +82,20 @@ var (
 	ErrAccountDisabled = errors.New("this account is disabled")
 )
 
+// RetryAfter is how long a client refused with err should wait before trying
+// again: hashSlotWait for ErrBusy, and limitWindow for ErrRateLimited, the
+// longest a counted failure can still block. It is zero for any other error.
+func RetryAfter(err error) time.Duration {
+	switch {
+	case errors.Is(err, ErrBusy):
+		return hashSlotWait
+	case errors.Is(err, ErrRateLimited):
+		return limitWindow
+	default:
+		return 0
+	}
+}
+
 // Service signs people in. It is safe for concurrent use.
 type Service struct {
 	store repository.AccountStore
@@ -92,7 +106,7 @@ type Service struct {
 	limiter  *limiter
 
 	// auditRetention, when positive, is how long the auth audit log keeps an
-	// entry; sign-in prunes older ones.
+	// entry; Prune removes older ones.
 	auditRetention time.Duration
 
 	// hasOwner caches a true CountMembers: the last owner can be neither
@@ -104,12 +118,6 @@ type Service struct {
 	// setupMu serializes setup, so the one-time token admits one owner.
 	setupMu    sync.Mutex
 	setupToken string
-
-	// manageMu serializes role changes, disabling and other writes of a user
-	// row, so two at once cannot overwrite each other. It is per process; the
-	// last-owner rule does not rely on it, as the account store enforces that
-	// in the write itself.
-	manageMu sync.Mutex
 
 	dummyOnce sync.Once
 	dummyHash string
@@ -127,8 +135,8 @@ func WithSettings(settings repository.SettingsStore) Option {
 	}
 }
 
-// WithAuditRetention has each sign-in remove the auth audit entries older
-// than retention (#1433). Without it the log is kept in full.
+// WithAuditRetention has Prune remove the auth audit entries older than
+// retention (#1433). Without it the log is kept in full.
 func WithAuditRetention(retention time.Duration) Option {
 	return func(s *Service) {
 		s.auditRetention = retention
@@ -207,7 +215,7 @@ func (s *Service) CreateOwner(ctx context.Context, by Actor, username, displayNa
 // createOwner creates an owner account, unaudited. It is what CreateOwner
 // and setup share. The tree's first owner starts with the site's home person.
 func (s *Service) createOwner(ctx context.Context, username, displayName, password string) (*repository.User, error) {
-	user, err := s.newUser(username, displayName, password)
+	user, err := s.newUser(ctx, username, displayName, password)
 	if err != nil {
 		return nil, err
 	}
@@ -272,13 +280,13 @@ func (s *Service) CarryOverHomePerson(ctx context.Context) error {
 
 // newUser validates the details of a new account and builds it, with its
 // password hashed.
-func (s *Service) newUser(username, displayName, password string) (*repository.User, error) {
+func (s *Service) newUser(ctx context.Context, username, displayName, password string) (*repository.User, error) {
 	username = NormalizeUsername(username)
 	displayName = strings.TrimSpace(displayName)
 	if err := validateAccount(username, displayName, password); err != nil {
 		return nil, err
 	}
-	hash, err := HashPassword(password)
+	hash, err := HashPassword(ctx, password)
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +400,7 @@ func (s *Service) SignIn(ctx context.Context, username, password, clientKey stri
 	}
 	// An unknown username is checked against a dummy hash, so its answer takes
 	// as long as a wrong password's and does not reveal which names exist.
-	ok, verifyErr := VerifyPassword(password, hash)
+	ok, verifyErr := VerifyPassword(ctx, password, hash)
 	if errors.Is(verifyErr, ErrBusy) {
 		s.limiter.release(now, nameKey, clientLimitKey)
 		return nil, "", ErrBusy
@@ -412,6 +420,22 @@ func (s *Service) SignIn(ctx context.Context, username, password, clientKey stri
 		return nil, "", ErrAccountDisabled
 	}
 
+	s.Prune(ctx)
+	token, err := s.startSession(ctx, user.ID)
+	if err != nil {
+		return nil, "", err
+	}
+	by.UserID = user.ID
+	s.audit(ctx, by, repository.AuthActionSignIn, user, "")
+	return user, token, nil
+}
+
+// Prune removes expired sessions, expired invites and resets, and audit
+// entries older than the retention. Sign-in and server start run it (#1672),
+// so an instance nobody signs in to, open mode included, is pruned too. A
+// failed delete is logged, not returned: pruning never blocks either.
+func (s *Service) Prune(ctx context.Context) {
+	now := s.now()
 	if _, err := s.store.DeleteExpiredSessions(ctx, now.Add(-IdleTimeout), now.Add(-AbsoluteTimeout)); err != nil {
 		slog.Warn("auth: could not delete expired sessions", "error", err)
 	}
@@ -423,13 +447,6 @@ func (s *Service) SignIn(ctx context.Context, username, password, clientKey stri
 			slog.Warn("auth: could not delete old audit entries", "error", err)
 		}
 	}
-	token, err := s.startSession(ctx, user.ID)
-	if err != nil {
-		return nil, "", err
-	}
-	by.UserID = user.ID
-	s.audit(ctx, by, repository.AuthActionSignIn, user, "")
-	return user, token, nil
 }
 
 // dummyPasswordHash is a hash no password is checked against for real. It is
@@ -437,7 +454,7 @@ func (s *Service) SignIn(ctx context.Context, username, password, clientKey stri
 // malformed; checking against it is capped like any other.
 func (s *Service) dummyPasswordHash() string {
 	s.dummyOnce.Do(func() {
-		hash, err := hashPassword("not a real password", uncappedKey)
+		hash, err := hashPassword(context.Background(), "not a real password", uncappedKey)
 		if err != nil {
 			// rand.Read does not fail on supported platforms; a malformed
 			// hash still fails every check.

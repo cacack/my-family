@@ -6,7 +6,7 @@
 		type ShortcutContext
 	} from '#lib/keyboard/shortcuts.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { isVisitor } from '#lib/stores/access.svelte.js';
+	import { can, isVisitor } from '#lib/stores/access.svelte.js';
 
 	interface Props {
 		open: boolean;
@@ -48,7 +48,7 @@
 		const groups = new Map<ShortcutContext, Shortcut[]>();
 
 		for (const context of contextOrder) {
-			const shortcuts = DEFAULT_SHORTCUTS.filter((s) => s.context === context && availableTo(s, visitor));
+			const shortcuts = DEFAULT_SHORTCUTS.filter((s) => s.context === context && availableTo(s, can, visitor));
 			if (shortcuts.length > 0) {
 				groups.set(context, shortcuts);
 			}

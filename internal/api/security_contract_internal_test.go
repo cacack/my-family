@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 
@@ -255,5 +256,99 @@ paths:
 	}
 	if got := len(authContractViolations(doc)); got != 3 {
 		t.Errorf("a spec with no security scheme: %d violations, want 3 (two schemes and top-level security)", got)
+	}
+}
+
+// accountPaths are the paths, with everything under them, of the account
+// operations: each refuses in open mode with accountsOnly (#1667).
+var accountPaths = []string{
+	"/auth/setup", "/auth/sign-in", "/auth/me", "/auth/invites/accept", "/auth/password-reset",
+	"/users", "/invites", "/password-resets", "/auth-audit",
+}
+
+// isAccountPath reports whether path is an account path or under one.
+func isAccountPath(path string) bool {
+	for _, prefix := range accountPaths {
+		if path == prefix || strings.HasPrefix(path, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// openModeContractViolations lists the account operations whose OpenAPI
+// description has no 409 response for the open-mode refusal.
+func openModeContractViolations(doc *openapi3.T) []string {
+	var problems []string
+	for path, item := range doc.Paths.Map() {
+		if !isAccountPath(path) {
+			continue
+		}
+		for method, op := range item.Operations() {
+			if op.Responses.Value("409") == nil {
+				problems = append(problems, fmt.Sprintf("%s %s (%s) is an account operation but does not document its open-mode 409", method, path, op.OperationID))
+			}
+		}
+	}
+	return problems
+}
+
+func TestOpenAPI_AccountOperationsDocumentOpenMode(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromData(openapiSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, problem := range openModeContractViolations(doc) {
+		t.Error(problem)
+	}
+	// A renamed path would silently drop out of the check.
+	for _, prefix := range accountPaths {
+		if doc.Paths.Find(prefix) == nil {
+			t.Errorf("account path %s is not in the spec", prefix)
+		}
+	}
+}
+
+func TestOpenModeContractViolations(t *testing.T) {
+	const spec = `openapi: 3.0.3
+info: {title: t, version: "1"}
+paths:
+  /users/{id}:
+    patch:
+      operationId: updateUser
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses:
+        '200': {description: ok}
+        '409': {description: CONFLICT}
+  /users/{id}/password-reset:
+    post:
+      operationId: createPasswordReset
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses: {'201': {description: ok}}
+  /auth/me:
+    get:
+      operationId: getCurrentAccount
+      responses: {'200': {description: ok}}
+  /auth/sign-out:
+    post:
+      operationId: signOut
+      responses: {'204': {description: ok}}
+  /usersettings:
+    get:
+      operationId: getUserSettings
+      responses: {'200': {description: ok}}
+`
+	doc, err := openapi3.NewLoader().LoadFromData([]byte(spec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := openModeContractViolations(doc)
+	sort.Strings(got)
+	want := []string{
+		"GET /auth/me (getCurrentAccount) is an account operation but does not document its open-mode 409",
+		"POST /users/{id}/password-reset (createPasswordReset) is an account operation but does not document its open-mode 409",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("violations:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

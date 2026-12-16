@@ -1,10 +1,11 @@
 <script lang="ts">
 	/**
 	 * Users (owner only, ADR-007): invite someone with a role, change a role,
-	 * disable or re-enable an account, issue a password reset link, and revoke
-	 * a pending link. No email is sent: an invite or reset link is shown once,
-	 * to copy and pass on. The server keeps the tree's last active owner from
-	 * being demoted or disabled, and says so here.
+	 * disable or re-enable an account, issue a password reset link, revoke a
+	 * pending link, and revoke a user's API token (#1681). No email is sent:
+	 * an invite or reset link is shown once, to copy and pass on. The server
+	 * keeps the tree's last active owner from being demoted or disabled, and
+	 * says so here.
 	 */
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ActionError from '#lib/components/ActionError.svelte';
@@ -15,6 +16,7 @@
 	import RoleNotice from '#lib/components/auth/RoleNotice.svelte';
 	import AccountLinkBox from '#lib/components/auth/AccountLinkBox.svelte';
 	import PendingLinks from '#lib/components/auth/PendingLinks.svelte';
+	import UserAPITokens from '#lib/components/auth/UserAPITokens.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -284,6 +286,7 @@
 								expiresAt={resets[user.id].expires_at}
 							/>
 						{/if}
+						<UserAPITokens {user} announce={(message) => liveRegion?.announce(message)} />
 					</li>
 				{/each}
 			</ul>

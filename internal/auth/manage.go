@@ -97,7 +97,8 @@ const (
 // starting after cursor (the newest, for ""), and the cursor of the next
 // page, or "" on the last. A limit below 1 means DefaultAuthAuditLimit and
 // one above MaxAuthAuditLimit is cut to it, so no request reads the whole log
-// at once. A cursor AuthAudit did not return is ErrInvalidInput.
+// at once. A cursor is the ID of the last entry of the page before, as a
+// decimal; one that is not a whole number from 1 up is ErrInvalidInput.
 func (s *Service) AuthAudit(ctx context.Context, limit int, cursor string) ([]repository.AuthAuditEntry, string, error) {
 	if limit < 1 {
 		limit = DefaultAuthAuditLimit
@@ -168,7 +169,7 @@ func (s *Service) AcceptInvite(ctx context.Context, token, username, displayName
 	var invite *repository.Invite
 	err := s.useLink(clientIP, func() error {
 		var err error
-		if user, err = s.newUser(username, displayName, password); err != nil {
+		if user, err = s.newUser(ctx, username, displayName, password); err != nil {
 			return err
 		}
 		invite, err = s.store.AcceptInvite(ctx, hashToken(strings.TrimSpace(token)), s.now().UTC(), user)
@@ -232,12 +233,14 @@ func (s *Service) useLink(clientIP string, use func() error) error {
 }
 
 // SetRole changes the role userID holds. The last active owner keeps theirs.
+// The store enforces that rule atomically; the no-change check and the
+// audit's previous role use the role read first, so under a concurrent role
+// change they are best effort. Link revocation does not depend on that read:
+// any change to a role other than owner revokes the member's links.
 func (s *Service) SetRole(ctx context.Context, by Actor, userID uuid.UUID, role repository.Role) (*repository.Member, error) {
 	if !role.Valid() {
 		return nil, invalid("role must be viewer, editor or owner")
 	}
-	s.manageMu.Lock()
-	defer s.manageMu.Unlock()
 	m, err := s.Member(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -245,21 +248,18 @@ func (s *Service) SetRole(ctx context.Context, by Actor, userID uuid.UUID, role 
 	if m.Role == role {
 		return m, nil
 	}
-	err = s.store.SetMemberRole(ctx, repository.DefaultTreeID, userID, role)
+	// Only owners issue links; a former owner's stop working with the change.
+	// Decided from the role being written, not the one read, so a concurrent
+	// promotion between the read and the write cannot leave links alive.
+	revoke := repository.Revocation{RevokeLinks: role != repository.RoleOwner}
+	err = s.store.SetMemberRole(ctx, repository.DefaultTreeID, userID, role, revoke)
 	if errors.Is(err, repository.ErrLastOwner) {
 		return nil, ErrLastOwner
 	}
 	if err != nil {
 		return nil, fmt.Errorf("set role: %w", err)
 	}
-	// Record the change once it stands, before a cleanup step can fail.
 	s.audit(ctx, by, repository.AuthActionRoleChanged, &m.User, fmt.Sprintf("%s -> %s", m.Role, role))
-	if m.Role == repository.RoleOwner {
-		// Only owners issue links; a former owner's stop working.
-		if err := s.store.DeleteLinksIssuedBy(ctx, userID); err != nil {
-			return nil, fmt.Errorf("revoke links: %w", err)
-		}
-	}
 	m.Role = role
 	return m, nil
 }
@@ -268,8 +268,6 @@ func (s *Service) SetRole(ctx context.Context, by Actor, userID uuid.UUID, role 
 // their sessions and revokes the invite and reset links they issued. The
 // last active owner cannot be disabled.
 func (s *Service) SetDisabled(ctx context.Context, by Actor, userID uuid.UUID, disabled bool) (*repository.Member, error) {
-	s.manageMu.Lock()
-	defer s.manageMu.Unlock()
 	m, err := s.Member(ctx, userID)
 	if err != nil {
 		return nil, err
@@ -277,28 +275,23 @@ func (s *Service) SetDisabled(ctx context.Context, by Actor, userID uuid.UUID, d
 	if m.User.Disabled == disabled {
 		return m, nil
 	}
-	m.User.Disabled = disabled
-	err = s.store.UpdateUser(ctx, &m.User)
+	// Only the flag is written, so a password or name another process set
+	// since the read above stands (#1661). Disabling takes their sessions and
+	// links with it, all or nothing.
+	revoke := repository.Revocation{EndSessions: disabled, RevokeLinks: disabled}
+	err = s.store.UpdateUser(ctx, userID, repository.UserChange{Disabled: &disabled}, revoke)
 	if errors.Is(err, repository.ErrLastOwner) {
 		return nil, ErrLastOwner
 	}
 	if err != nil {
 		return nil, fmt.Errorf("update user: %w", err)
 	}
+	m.User.Disabled = disabled
 	action := repository.AuthActionUserEnabled
 	if disabled {
 		action = repository.AuthActionUserDisabled
 	}
-	// Record the change once it stands, before a cleanup step can fail.
 	s.audit(ctx, by, action, &m.User, "")
-	if disabled {
-		if err := s.store.DeleteUserSessions(ctx, userID, ""); err != nil {
-			return nil, fmt.Errorf("end sessions: %w", err)
-		}
-		if err := s.store.DeleteLinksIssuedBy(ctx, userID); err != nil {
-			return nil, fmt.Errorf("revoke links: %w", err)
-		}
-	}
 	return m, nil
 }
 
@@ -349,13 +342,10 @@ func (s *Service) ResetPassword(ctx context.Context, token, password, clientIP s
 		if err := validatePassword(password); err != nil {
 			return err
 		}
-		hash, err := HashPassword(password)
+		hash, err := HashPassword(ctx, password)
 		if err != nil {
 			return err
 		}
-		// Under manageMu, so SetDisabled cannot write back the old hash.
-		s.manageMu.Lock()
-		defer s.manageMu.Unlock()
 		userID, err = s.store.UsePasswordReset(ctx, hashToken(strings.TrimSpace(token)), s.now().UTC(), hash)
 		if errors.Is(err, repository.ErrLinkNotFound) {
 			return ErrInvalidLink
@@ -435,7 +425,7 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 		if !s.limiter.acquire(now, limit{key, maxFailuresPerName}) {
 			return nil, ErrRateLimited
 		}
-		ok, verifyErr := VerifyPassword(change.CurrentPassword, user.PasswordHash)
+		ok, verifyErr := VerifyPassword(ctx, change.CurrentPassword, user.PasswordHash)
 		if errors.Is(verifyErr, ErrBusy) {
 			s.limiter.release(now, key)
 			return nil, ErrBusy
@@ -444,17 +434,26 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 			return nil, ErrInvalidCredentials // stays counted as a failure
 		}
 		s.limiter.reset(key)
-		if hash, err = HashPassword(*change.NewPassword); err != nil {
+		if hash, err = HashPassword(ctx, *change.NewPassword); err != nil {
 			return nil, err
 		}
 	}
 
-	// Re-read and write under manageMu, so a disable (or reset) made while the
-	// password was checked is not overwritten with the row read above.
-	s.manageMu.Lock()
-	defer s.manageMu.Unlock()
-	if user, err = s.store.GetUser(ctx, by.UserID); err != nil {
-		return nil, fmt.Errorf("get user: %w", err)
+	// Only the changed fields are written, so a disable, or a name change,
+	// made since the read above, even by another process, stands (#1661). A
+	// new password still replaces one a concurrent reset set: last writer wins.
+	var update repository.UserChange
+	var revoke repository.Revocation
+	if change.DisplayName != nil {
+		update.DisplayName = &name
+	}
+	if change.NewPassword != nil {
+		update.PasswordHash = &hash
+		// A new password ends their other sessions with it, all or nothing.
+		revoke = repository.Revocation{EndSessions: true, KeepSession: hashToken(sessionToken)}
+	}
+	if err := s.store.UpdateUser(ctx, user.ID, update, revoke); err != nil {
+		return nil, fmt.Errorf("update account: %w", err)
 	}
 	if change.DisplayName != nil {
 		user.DisplayName = name
@@ -462,15 +461,8 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 	if change.NewPassword != nil {
 		user.PasswordHash = hash
 	}
-	if err := s.store.UpdateUser(ctx, user); err != nil {
-		return nil, fmt.Errorf("update account: %w", err)
-	}
 	if change.NewPassword != nil {
-		// Record the change once it stands, before a cleanup step can fail.
 		s.audit(ctx, by, repository.AuthActionPasswordChanged, user, "")
-		if err := s.store.DeleteUserSessions(ctx, user.ID, hashToken(sessionToken)); err != nil {
-			return nil, fmt.Errorf("end other sessions: %w", err)
-		}
 	}
 	return user, nil
 }

@@ -56,6 +56,14 @@ type User struct {
 	Disabled bool
 }
 
+// UserChange is a change to a user's account. A nil field is left as it is,
+// so a change of one field never writes back a stale value of another.
+type UserChange struct {
+	DisplayName  *string
+	PasswordHash *string
+	Disabled     *bool
+}
+
 // Member is a user and the role they hold in a tree.
 type Member struct {
 	User User
@@ -112,7 +120,9 @@ const (
 	// anonymous access; the detail is the new value.
 	AuthActionAnonymousAccessChanged AuthAction = "anonymous_access_changed"
 	// AuthActionAPITokenCreated and AuthActionAPITokenRevoked are a user
-	// creating or revoking one of their API tokens; the detail is its name.
+	// creating or revoking one of their API tokens, or an owner revoking
+	// another user's (#1681), with the token's user as subject; the detail
+	// is its name.
 	AuthActionAPITokenCreated AuthAction = "api_token_created"
 	AuthActionAPITokenRevoked AuthAction = "api_token_revoked"
 	// AuthActionTreeEmptied is an owner emptying the tree (#1869); the detail
@@ -120,12 +130,13 @@ const (
 	AuthActionTreeEmptied AuthAction = "tree_emptied"
 )
 
-// AuthAuditEntry is one row of the append-only auth audit log. The log is
-// only ever appended to and read: the store has no way to change or remove a
-// row.
+// AuthAuditEntry is one row of the append-only auth audit log. The store has
+// no way to change a row; it removes only rows older than the retention
+// (DeleteAuthAuditBefore).
 type AuthAuditEntry struct {
 	// ID orders the log: a later entry has a larger ID. The store assigns it
-	// on append; ListAuthAudit pages by it.
+	// on append but does not set it on the entry passed to AppendAuthAudit;
+	// ListAuthAudit pages by it.
 	ID     int64
 	At     time.Time
 	Action AuthAction
@@ -176,7 +187,25 @@ var (
 	// ErrLastOwner refuses a change that would leave a tree with no active
 	// owner: one who holds RoleOwner and is not disabled.
 	ErrLastOwner = errors.New("the tree's last active owner cannot be demoted or disabled")
+	// ErrAPITokenLimit refuses a token for a user who already holds the
+	// limit CreateAPIToken was given.
+	ErrAPITokenLimit = errors.New("API token limit reached")
 )
+
+// Revocation is what an account write (SetMemberRole, UpdateUser) takes
+// from its user in the same transaction, so the change and its cleanup
+// happen together or not at all (AC-005). The store applies exactly what it
+// is given and infers nothing from the change; the zero value takes nothing.
+type Revocation struct {
+	// EndSessions removes every session of the user but KeepSession.
+	EndSessions bool
+	// KeepSession is the token hash of the session EndSessions keeps, or ""
+	// to keep none.
+	KeepSession string
+	// RevokeLinks removes every invite and password reset the user issued,
+	// so links from an owner who is disabled or demoted stop working.
+	RevokeLinks bool
+}
 
 // AccountStore keeps users, their tree memberships, sessions and API tokens, invites,
 // password resets, the auth audit log (ADR-007) and the tree settings
@@ -223,12 +252,10 @@ type AccountStore interface {
 	// or created before createdBefore, returning how many it removed.
 	DeleteExpiredSessions(ctx context.Context, idleBefore, createdBefore time.Time) (int, error)
 
-	// DeleteUserSessions removes every session of userID except the one with
-	// keepTokenHash ("" keeps none).
-	DeleteUserSessions(ctx context.Context, userID uuid.UUID, keepTokenHash string) error
-
-	// CreateAPIToken stores token.
-	CreateAPIToken(ctx context.Context, token *APIToken) error
+	// CreateAPIToken stores token, or returns ErrAPITokenLimit and stores
+	// nothing when its user already holds limit tokens. The count and the
+	// insert are one step, across processes sharing the database.
+	CreateAPIToken(ctx context.Context, token *APIToken, limit int) error
 
 	// GetAPIToken returns the API token with tokenHash, or
 	// ErrAPITokenNotFound.
@@ -249,18 +276,24 @@ type AccountStore interface {
 	// for byte.
 	ListMembers(ctx context.Context, treeID uuid.UUID) ([]Member, error)
 
-	// SetMemberRole changes the role userID holds in treeID, or returns
-	// ErrNotMember. It returns ErrLastOwner, changing nothing, when userID is
-	// treeID's last active owner and role is not RoleOwner. The check and the
-	// write are one atomic step, so concurrent writers, even in other
-	// processes, cannot together remove the last owner.
-	SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role Role) error
+	// SetMemberRole changes the role userID holds in treeID and applies
+	// revoke to userID, all or nothing: on any error nothing is written and
+	// nothing is revoked. It returns ErrNotMember when userID is not a member,
+	// and ErrLastOwner when userID is treeID's last active owner and role is
+	// not RoleOwner. The check and the write are one atomic step, so
+	// concurrent writers, even in other processes, cannot together remove the
+	// last owner.
+	SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role Role, revoke Revocation) error
 
-	// UpdateUser stores user's display name, password hash and disabled flag,
-	// or returns ErrUserNotFound. Its username and creation time are fixed.
-	// It returns ErrLastOwner, changing nothing, when it would disable the
-	// last active owner of a tree, atomically as SetMemberRole does.
-	UpdateUser(ctx context.Context, user *User) error
+	// UpdateUser writes the fields change sets on user id and applies revoke
+	// to id, all or nothing. It leaves the other fields as they are in the
+	// database, so writers changing different fields, even in other
+	// processes, do not overwrite each other. It returns
+	// ErrUserNotFound when there is no such user; an empty change writes
+	// nothing but still reports it. It returns ErrLastOwner, changing
+	// nothing, when it would disable the last active owner of a tree,
+	// atomically as SetMemberRole does.
+	UpdateUser(ctx context.Context, id uuid.UUID, change UserChange, revoke Revocation) error
 
 	// CreateInvite stores invite.
 	CreateInvite(ctx context.Context, invite *Invite) error
@@ -278,10 +311,6 @@ type AccountStore interface {
 	// RevokeInvite removes the invite with tokenHash, if it expires after now,
 	// and returns it, or ErrLinkNotFound.
 	RevokeInvite(ctx context.Context, tokenHash string, now time.Time) (*Invite, error)
-
-	// DeleteLinksIssuedBy removes every invite and password reset userID
-	// issued, so links from an owner who is disabled or demoted stop working.
-	DeleteLinksIssuedBy(ctx context.Context, userID uuid.UUID) error
 
 	// DeleteExpiredLinks removes every invite and password reset that expires
 	// at or before now, returning how many it removed.
@@ -305,7 +334,9 @@ type AccountStore interface {
 
 	// AppendAuthAudit adds entry to the auth audit log. Callers append after
 	// the action succeeds, outside its transaction: the log is best-effort
-	// (AC-005).
+	// (AC-005). Entries become visible in ID order: an entry that commits
+	// after a ListAuthAudit page was read has a larger ID than any entry on
+	// it, so paging on to older entries never skips one (#1674).
 	AppendAuthAudit(ctx context.Context, entry *AuthAuditEntry) error
 
 	// ListAuthAudit returns up to limit entries with an ID below before,

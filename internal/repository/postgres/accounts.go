@@ -223,15 +223,6 @@ func (s *AccountStore) DeleteExpiredSessions(ctx context.Context, idleBefore, cr
 	return int(n), nil
 }
 
-// DeleteUserSessions removes every session of userID but keepTokenHash.
-func (s *AccountStore) DeleteUserSessions(ctx context.Context, userID uuid.UUID, keepTokenHash string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`,
-		userID, keepTokenHash); err != nil {
-		return fmt.Errorf("delete user sessions: %w", err)
-	}
-	return nil
-}
-
 // ListMembers returns every member of treeID, by username. COLLATE "C" sorts
 // byte for byte, as SQLite does, rather than by the database locale.
 func (s *AccountStore) ListMembers(ctx context.Context, treeID uuid.UUID) ([]repository.Member, error) {
@@ -271,10 +262,10 @@ func (s *AccountStore) ListMembers(ctx context.Context, treeID uuid.UUID) ([]rep
 // arbitrary ("owners" in ASCII).
 const ownersLockKey int64 = 0x6f776e657273
 
-// SetMemberRole changes the role userID holds in treeID, unless that demotes
-// the tree's last active owner.
-func (s *AccountStore) SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role repository.Role) error {
-	return s.guardedUpdate(ctx, repository.ErrNotMember,
+// SetMemberRole changes userID's role in treeID and applies revoke, unless
+// that demotes the last active owner.
+func (s *AccountStore) SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role repository.Role, revoke repository.Revocation) error {
+	return s.guardedUpdate(ctx, userID, revoke, repository.ErrNotMember,
 		`UPDATE tree_memberships SET role = $3 WHERE tree_id = $1 AND user_id = $2
 		AND (role <> 'owner' OR $3 = 'owner' OR (SELECT disabled FROM users WHERE id = $2)
 			OR EXISTS (SELECT 1 FROM tree_memberships o JOIN users u ON u.id = o.user_id
@@ -283,24 +274,28 @@ func (s *AccountStore) SetMemberRole(ctx context.Context, treeID, userID uuid.UU
 		`SELECT 1 FROM tree_memberships WHERE tree_id = $1 AND user_id = $2`, treeID, userID)
 }
 
-// UpdateUser stores user's display name, password hash and disabled flag,
-// unless that disables the last active owner of a tree.
-func (s *AccountStore) UpdateUser(ctx context.Context, user *repository.User) error {
-	return s.guardedUpdate(ctx, repository.ErrUserNotFound,
-		`UPDATE users SET display_name = $2, password_hash = $3, disabled = $4 WHERE id = $1
-		AND (NOT $4 OR disabled OR NOT EXISTS (SELECT 1 FROM tree_memberships m
+// UpdateUser writes the fields change sets on user id (a NULL keeps the
+// column) and applies revoke, unless that disables the last active owner of a
+// tree.
+func (s *AccountStore) UpdateUser(ctx context.Context, id uuid.UUID, change repository.UserChange, revoke repository.Revocation) error {
+	return s.guardedUpdate(ctx, id, revoke, repository.ErrUserNotFound,
+		`UPDATE users SET display_name = COALESCE($2::text, display_name),
+		password_hash = COALESCE($3::text, password_hash), disabled = COALESCE($4::boolean, disabled) WHERE id = $1
+		AND (NOT COALESCE($4::boolean, FALSE) OR disabled OR NOT EXISTS (SELECT 1 FROM tree_memberships m
 			WHERE m.user_id = $1 AND m.role = 'owner'
 			AND NOT EXISTS (SELECT 1 FROM tree_memberships o JOIN users u ON u.id = o.user_id
 				WHERE o.tree_id = m.tree_id AND o.user_id <> $1 AND o.role = 'owner' AND NOT u.disabled)))`,
-		[]any{user.ID, user.DisplayName, user.PasswordHash, user.Disabled},
-		`SELECT 1 FROM users WHERE id = $1`, user.ID)
+		[]any{id, change.DisplayName, change.PasswordHash, change.Disabled},
+		`SELECT 1 FROM users WHERE id = $1`, id)
 }
 
 // guardedUpdate runs update, an UPDATE of one row whose WHERE clause carries
-// a last-owner guard, under ownersLockKey. When it changes no row it returns
-// ErrLastOwner if the row the exists query looks for is there (so the guard
-// refused it), else notFound.
-func (s *AccountStore) guardedUpdate(ctx context.Context, notFound error, update string, args []any, exists string, existsArgs ...any) error {
+// a last-owner guard, under ownersLockKey, then applies revoke to userID, in
+// one transaction. When update changes no row it returns ErrLastOwner if the
+// row the exists query looks for is there (so the guard refused it), else
+// notFound.
+func (s *AccountStore) guardedUpdate(ctx context.Context, userID uuid.UUID, revoke repository.Revocation,
+	notFound error, update string, args []any, exists string, existsArgs ...any) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin owner change: %w", err)
@@ -324,6 +319,22 @@ func (s *AccountStore) guardedUpdate(ctx context.Context, notFound error, update
 		return repository.ErrLastOwner
 	} else if err != nil {
 		return err
+	}
+	if revoke.EndSessions {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`,
+			userID, revoke.KeepSession); err != nil {
+			return fmt.Errorf("end sessions: %w", err)
+		}
+	}
+	if revoke.RevokeLinks {
+		for _, query := range []string{
+			`DELETE FROM invites WHERE created_by = $1`,
+			`DELETE FROM password_resets WHERE created_by = $1`,
+		} {
+			if _, err := tx.ExecContext(ctx, query, userID); err != nil {
+				return fmt.Errorf("revoke links: %w", err)
+			}
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit owner change: %w", err)
@@ -395,12 +406,32 @@ func scanAPIToken(row interface{ Scan(...any) error }) (*repository.APIToken, er
 	return &token, nil
 }
 
-// CreateAPIToken stores token.
-func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.APIToken) error {
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO api_tokens (`+apiTokenColumns+`) VALUES ($1, $2, $3, $4, $5, $6)`,
-		token.ID, token.TokenHash, token.UserID, token.Name, token.CreatedAt, token.LastUsedAt); err != nil {
+// CreateAPIToken stores token, unless its user already holds limit tokens.
+// It locks the user's row first, so creates for one user count and insert
+// one at a time, whichever process runs them.
+func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.APIToken, limit int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin API token insert: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, token.UserID); err != nil {
+		return fmt.Errorf("lock API token user: %w", err)
+	}
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO api_tokens (`+apiTokenColumns+`) SELECT $1::uuid, $2::text, $3::uuid, $4::text, $5::timestamptz, $6::timestamptz
+		 WHERE (SELECT COUNT(*) FROM api_tokens WHERE user_id = $3::uuid) < $7::int`,
+		token.ID, token.TokenHash, token.UserID, token.Name, token.CreatedAt, token.LastUsedAt, limit)
+	if err != nil {
 		return fmt.Errorf("insert API token: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("insert API token: %w", err)
+	} else if n == 0 {
+		return repository.ErrAPITokenLimit
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit API token insert: %w", err)
 	}
 	return nil
 }
@@ -563,27 +594,6 @@ func (s *AccountStore) CreatePasswordReset(ctx context.Context, reset *repositor
 	return nil
 }
 
-// DeleteLinksIssuedBy removes every invite and password reset userID issued.
-func (s *AccountStore) DeleteLinksIssuedBy(ctx context.Context, userID uuid.UUID) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin delete links: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	for _, query := range []string{
-		`DELETE FROM invites WHERE created_by = $1`,
-		`DELETE FROM password_resets WHERE created_by = $1`,
-	} {
-		if _, err := tx.ExecContext(ctx, query, userID); err != nil {
-			return fmt.Errorf("delete links: %w", err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit delete links: %w", err)
-	}
-	return nil
-}
-
 // UsePasswordReset uses up the reset with tokenHash and sets the password.
 func (s *AccountStore) UsePasswordReset(ctx context.Context, tokenHash string, now time.Time, passwordHash string) (uuid.UUID, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -669,13 +679,34 @@ func (s *AccountStore) RevokePasswordReset(ctx context.Context, tokenHash string
 	return reset, nil
 }
 
-// AppendAuthAudit adds entry to the auth audit log.
+// auditLockKey is the transaction-scoped advisory lock (pg_advisory_xact_lock)
+// every audit append takes before it draws its ID. A BIGSERIAL ID is drawn
+// when the INSERT runs, not when it commits, so two appends racing could
+// commit out of ID order: a reader could see ID n+1 while ID n is still
+// uncommitted, and a keyset page ending below n+1 would then skip n for good
+// (#1674). Under the lock appends draw and commit one at a time, so IDs
+// become visible in order. Appends are few and short, so the queue is too.
+// The value is arbitrary ("audit" in ASCII).
+const auditLockKey int64 = 0x6175646974
+
+// AppendAuthAudit adds entry to the auth audit log, under auditLockKey.
 func (s *AccountStore) AppendAuthAudit(ctx context.Context, entry *repository.AuthAuditEntry) error {
-	if _, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin auth audit append: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, auditLockKey); err != nil {
+		return fmt.Errorf("lock auth audit: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO auth_audit (at, action, actor_id, subject_id, username, detail, client_ip) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 		entry.At, string(entry.Action), nullableID(entry.ActorID), nullableID(entry.SubjectID),
 		entry.Username, entry.Detail, entry.ClientIP); err != nil {
 		return fmt.Errorf("append auth audit: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit auth audit append: %w", err)
 	}
 	return nil
 }

@@ -181,14 +181,8 @@ func (s *AccountStore) DeleteExpiredSessions(_ context.Context, idleBefore, crea
 	return removed, nil
 }
 
-// DeleteUserSessions removes every session of userID but keepTokenHash.
-func (s *AccountStore) DeleteUserSessions(_ context.Context, userID uuid.UUID, keepTokenHash string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.deleteUserSessions(userID, keepTokenHash)
-	return nil
-}
-
+// deleteUserSessions removes every session of userID but keepTokenHash. The
+// caller holds s.mu.
 func (s *AccountStore) deleteUserSessions(userID uuid.UUID, keepTokenHash string) {
 	for hash, session := range s.sessions {
 		if session.UserID == userID && hash != keepTokenHash {
@@ -207,10 +201,19 @@ func copyAPIToken(token repository.APIToken) repository.APIToken {
 	return token
 }
 
-// CreateAPIToken stores token.
-func (s *AccountStore) CreateAPIToken(_ context.Context, token *repository.APIToken) error {
+// CreateAPIToken stores token, unless its user already holds limit tokens.
+func (s *AccountStore) CreateAPIToken(_ context.Context, token *repository.APIToken, limit int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	held := 0
+	for _, t := range s.apiTokens {
+		if t.UserID == token.UserID {
+			held++
+		}
+	}
+	if held >= limit {
+		return repository.ErrAPITokenLimit
+	}
 	s.apiTokens[token.TokenHash] = copyAPIToken(*token)
 	return nil
 }
@@ -287,7 +290,7 @@ func (s *AccountStore) ListMembers(_ context.Context, treeID uuid.UUID) ([]repos
 }
 
 // SetMemberRole changes the role userID holds in treeID.
-func (s *AccountStore) SetMemberRole(_ context.Context, treeID, userID uuid.UUID, role repository.Role) error {
+func (s *AccountStore) SetMemberRole(_ context.Context, treeID, userID uuid.UUID, role repository.Role, revoke repository.Revocation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, m := range s.memberships {
@@ -296,6 +299,7 @@ func (s *AccountStore) SetMemberRole(_ context.Context, treeID, userID uuid.UUID
 				return repository.ErrLastOwner
 			}
 			s.memberships[i].role = role
+			s.revoke(userID, revoke)
 			return nil
 		}
 	}
@@ -316,24 +320,44 @@ func (s *AccountStore) lastActiveOwner(m membership) bool {
 	return true
 }
 
-// UpdateUser stores user's display name, password hash and disabled flag.
-func (s *AccountStore) UpdateUser(_ context.Context, user *repository.User) error {
+// UpdateUser writes the fields change sets on user id and applies revoke.
+func (s *AccountStore) UpdateUser(_ context.Context, id uuid.UUID, change repository.UserChange, revoke repository.Revocation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	existing, ok := s.users[user.ID]
+	existing, ok := s.users[id]
 	if !ok {
 		return repository.ErrUserNotFound
 	}
-	if user.Disabled {
+	if change.Disabled != nil && *change.Disabled {
 		for _, m := range s.memberships {
-			if m.userID == user.ID && s.lastActiveOwner(m) {
+			if m.userID == id && s.lastActiveOwner(m) {
 				return repository.ErrLastOwner
 			}
 		}
 	}
-	existing.DisplayName, existing.PasswordHash, existing.Disabled = user.DisplayName, user.PasswordHash, user.Disabled
-	s.users[user.ID] = existing
+	if change.DisplayName != nil {
+		existing.DisplayName = *change.DisplayName
+	}
+	if change.PasswordHash != nil {
+		existing.PasswordHash = *change.PasswordHash
+	}
+	if change.Disabled != nil {
+		existing.Disabled = *change.Disabled
+	}
+	s.users[id] = existing
+	s.revoke(id, revoke)
 	return nil
+}
+
+// revoke applies r to userID. The caller holds s.mu, so the write it follows
+// and r happen together.
+func (s *AccountStore) revoke(userID uuid.UUID, r repository.Revocation) {
+	if r.EndSessions {
+		s.deleteUserSessions(userID, r.KeepSession)
+	}
+	if r.RevokeLinks {
+		s.deleteLinksIssuedBy(userID)
+	}
 }
 
 // CreateInvite stores invite.
@@ -397,10 +421,9 @@ func newerLink(aCreated time.Time, aHash string, bCreated time.Time, bHash strin
 	return aHash < bHash
 }
 
-// DeleteLinksIssuedBy removes every invite and password reset userID issued.
-func (s *AccountStore) DeleteLinksIssuedBy(_ context.Context, userID uuid.UUID) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// deleteLinksIssuedBy removes every invite and password reset userID issued.
+// The caller holds s.mu.
+func (s *AccountStore) deleteLinksIssuedBy(userID uuid.UUID) {
 	for hash, invite := range s.invites {
 		if invite.CreatedBy == userID {
 			delete(s.invites, hash)
@@ -411,7 +434,6 @@ func (s *AccountStore) DeleteLinksIssuedBy(_ context.Context, userID uuid.UUID) 
 			delete(s.resets, hash)
 		}
 	}
-	return nil
 }
 
 // DeleteExpiredLinks removes every invite and password reset that expires at

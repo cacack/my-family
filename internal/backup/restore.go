@@ -155,35 +155,27 @@ func (a *Archive) loadTable(ctx context.Context, tx *sql.Tx, dialect Dialect, t 
 	if zf == nil {
 		return fmt.Errorf("entry %s is missing", t.entry)
 	}
-	rc, err := zf.Open()
+	rc, err := openEntry(zf)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", t.entry, err)
 	}
 	defer rc.Close()
 	h := sha256.New()
 	content := io.TeeReader(rc, h)
-	dec := json.NewDecoder(content)
-
-	if t.format == jsonArray {
-		if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
-			return fmt.Errorf("read %s: not a JSON array", t.entry)
-		}
-	}
 	ins := inserter{tx: tx, table: t}
 	defer ins.close()
-	for n := 1; dec.More(); n++ {
-		var row map[string]json.RawMessage
-		if err := dec.Decode(&row); err != nil {
-			return fmt.Errorf("read %s row %d: %w", t.entry, n, err)
-		}
+	var insertErr error
+	err = eachRow(content, t.format, func(n int, row map[string]json.RawMessage) error {
 		if err := ins.insert(ctx, dialect, row); err != nil {
-			return fmt.Errorf("restore %s row %d: %w", t.entry, n, err)
+			insertErr = fmt.Errorf("restore %s row %d: %w", t.entry, n, err)
 		}
+		return insertErr
+	})
+	if insertErr != nil {
+		return insertErr
 	}
-	if t.format == jsonArray {
-		if _, err := dec.Token(); err != nil {
-			return fmt.Errorf("read %s: %w", t.entry, err)
-		}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", t.entry, err)
 	}
 	// #nosec G110 -- the rest of an entry already verified; it is hashed, not held.
 	if _, err := io.Copy(io.Discard, content); err != nil {
@@ -193,6 +185,78 @@ func (a *Archive) loadTable(ctx context.Context, tx *sql.Tx, dialect Dialect, t 
 		return fmt.Errorf("entry %s changed after it was verified", t.entry)
 	}
 	return nil
+}
+
+// eachRow decodes the rows of an entry in format and calls fn with each, in
+// order, numbering them from 1. A row longer than maxEventLine is refused,
+// and the decoder never reads much past one (see rowLimiter).
+func eachRow(r io.Reader, format rowFormat, fn func(n int, row map[string]json.RawMessage) error) error {
+	rows := &rowLimiter{r: r, limit: maxEventLine}
+	dec := json.NewDecoder(rows)
+	if format == jsonArray {
+		if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
+			return errors.New("not a JSON array")
+		}
+	}
+	rows.next(dec)
+	for n := 1; dec.More(); n++ {
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return fmt.Errorf("row %d: %w", n, err)
+		}
+		rows.next(dec)
+		if len(raw) > maxEventLine {
+			return fmt.Errorf("row %d: a row is longer than the %d-byte limit", n, maxEventLine)
+		}
+		var row map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &row); err != nil {
+			return fmt.Errorf("row %d: %w", n, err)
+		}
+		if err := fn(n, row); err != nil {
+			return err
+		}
+	}
+	if format == jsonArray {
+		if _, err := dec.Token(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// rowLimiter bounds how far the decoder reads past the last row it
+// returned, so it never holds much more than one row of the limit (#1823):
+// a read fails once more than limit bytes, plus rowSlack for the separators
+// and whitespace between rows, have been read since that row ended. Each
+// row's own length is checked exactly against the limit once decoded. Verify
+// bounds only event lines; this bounds every row restore reads.
+type rowLimiter struct {
+	r        io.Reader
+	n, total int64
+	limit    int
+}
+
+// rowSlack is the room rowLimiter leaves for the bytes between two rows.
+const rowSlack = 64 << 10
+
+// next starts the budget of the row after the one dec last returned. Bytes
+// dec has already read past it count against that budget.
+func (l *rowLimiter) next(dec *json.Decoder) {
+	l.n = l.total - dec.InputOffset()
+}
+
+func (l *rowLimiter) Read(p []byte) (int, error) {
+	budget := int64(l.limit) + rowSlack - l.n
+	if budget <= 0 {
+		return 0, fmt.Errorf("a row is longer than the %d-byte limit", l.limit)
+	}
+	if int64(len(p)) > budget {
+		p = p[:budget]
+	}
+	got, err := l.r.Read(p)
+	l.n += int64(got)
+	l.total += int64(got)
+	return got, err
 }
 
 // inserter inserts rows into one table, preparing one statement per set of

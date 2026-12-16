@@ -20,6 +20,11 @@ const APITokenPrefix = "mf_"
 // maxAPITokenNameLen bounds an API token's name.
 const maxAPITokenNameLen = 100
 
+// MaxAPITokensPerUser bounds how many API tokens one user can hold, so a
+// user, or a stolen session, cannot grow the token table and the token list
+// without limit.
+const MaxAPITokensPerUser = 25
+
 // Errors returned by the API token methods.
 var (
 	// ErrNoAPIToken is an unknown or revoked API token, or one whose user is
@@ -27,6 +32,9 @@ var (
 	ErrNoAPIToken = errors.New("API token is unknown or revoked")
 	// ErrAPITokenNotFound is a revoke of a token the user does not have.
 	ErrAPITokenNotFound = errors.New("API token not found")
+	// ErrAPITokenLimit is a create by a user who already holds
+	// MaxAPITokensPerUser tokens.
+	ErrAPITokenLimit = errors.New("API token limit reached")
 )
 
 // NewAPIToken is an API token as created: its stored record and the token
@@ -37,7 +45,8 @@ type NewAPIToken struct {
 }
 
 // CreateAPIToken issues a new API token for by.UserID, named name. A token
-// acts as its user, with the role they hold at each request.
+// acts as its user, with the role they hold at each request. A user who
+// already holds MaxAPITokensPerUser tokens gets ErrAPITokenLimit.
 func (s *Service) CreateAPIToken(ctx context.Context, by Actor, name string) (*NewAPIToken, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > maxAPITokenNameLen {
@@ -54,7 +63,13 @@ func (s *Service) CreateAPIToken(ctx context.Context, by Actor, name string) (*N
 		},
 		Token: token,
 	}
-	if err := s.store.CreateAPIToken(ctx, &created.APIToken); err != nil {
+	// The store counts and inserts in one step, so creates at once, in this
+	// process or another sharing the database, cannot pass the limit together.
+	err = s.store.CreateAPIToken(ctx, &created.APIToken, MaxAPITokensPerUser)
+	if errors.Is(err, repository.ErrAPITokenLimit) {
+		return nil, ErrAPITokenLimit
+	}
+	if err != nil {
 		return nil, fmt.Errorf("create API token: %w", err)
 	}
 	s.audit(ctx, by, repository.AuthActionAPITokenCreated, s.userOrID(ctx, by.UserID), name)
@@ -67,17 +82,34 @@ func (s *Service) APITokens(ctx context.Context, userID uuid.UUID) ([]repository
 	return s.store.ListAPITokens(ctx, userID)
 }
 
-// RevokeAPIToken removes by.UserID's API token with id, so its next request
-// is refused. It returns ErrAPITokenNotFound when they have no such token.
-func (s *Service) RevokeAPIToken(ctx context.Context, by Actor, id uuid.UUID) error {
-	token, err := s.store.DeleteAPIToken(ctx, by.UserID, id)
+// MemberAPITokens returns the API tokens of the user with userID, for an
+// owner, or ErrUserNotFound when there is no such user. It does not check
+// the caller's role: the caller must have authorized the request.
+func (s *Service) MemberAPITokens(ctx context.Context, userID uuid.UUID) ([]repository.APIToken, error) {
+	// MemberRole is one indexed lookup; Member would load every membership.
+	_, err := s.store.MemberRole(ctx, repository.DefaultTreeID, userID)
+	if errors.Is(err, repository.ErrNotMember) {
+		return nil, ErrUserNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("member role: %w", err)
+	}
+	return s.APITokens(ctx, userID)
+}
+
+// RevokeAPIToken removes userID's API token with id, as by, so its next
+// request is refused. by should be userID revoking their own, or an owner;
+// this is not checked here, so the caller must have authorized the request.
+// It returns ErrAPITokenNotFound when userID has no such token.
+func (s *Service) RevokeAPIToken(ctx context.Context, by Actor, userID, id uuid.UUID) error {
+	token, err := s.store.DeleteAPIToken(ctx, userID, id)
 	if errors.Is(err, repository.ErrAPITokenNotFound) {
 		return ErrAPITokenNotFound
 	}
 	if err != nil {
 		return fmt.Errorf("revoke API token: %w", err)
 	}
-	s.audit(ctx, by, repository.AuthActionAPITokenRevoked, s.userOrID(ctx, by.UserID), token.Name)
+	s.audit(ctx, by, repository.AuthActionAPITokenRevoked, s.userOrID(ctx, userID), token.Name)
 	return nil
 }
 

@@ -104,8 +104,8 @@ Environment variables:
 | `LOG_FORMAT` | `text` | Log format (text, json) |
 | `DEMO_MODE` | `false` | Run in memory with a sample family tree and a reset button. Nothing is persisted; overrides `DATABASE_URL` and `SQLITE_PATH`, and implies `AUTH_MODE=open` |
 | `AUTH_MODE` | `accounts` | `accounts`: everyone signs in. `open`: every request is treated as the owner, with no sign-in; only for a trusted network. See [Accounts and sign-in](#accounts-and-sign-in) |
-| `TRUSTED_PROXIES` | (none) | Comma-separated addresses or CIDR ranges of your reverse proxies, e.g. `10.0.0.2,fd00::/64`. A request from one of them is attributed to the client its `X-Forwarded-For` names, for the per-client rate limits and the audit log. Unset, forwarded headers are ignored. See [Accounts and sign-in](#accounts-and-sign-in) |
-| `AUTH_AUDIT_RETENTION_DAYS` | `365` | Days the account audit log (**Users > Audit log**) keeps an entry. Older entries are removed at each successful sign-in, so with `AUTH_MODE=open` nothing is removed. A whole number from 1 to 36500 |
+| `TRUSTED_PROXIES` | (none) | Comma-separated addresses or CIDR ranges of your reverse proxies, e.g. `10.0.0.2,fd00::/64`. A request from one of them is attributed to the client its `X-Forwarded-For` names, for the per-client rate limits and the audit log, and its `X-Forwarded-Proto` and `X-Forwarded-Host` are believed. Unset, forwarded headers are ignored, so behind a proxy that terminates TLS or rewrites `Host` it must be set. See [Accounts and sign-in](#accounts-and-sign-in) |
+| `AUTH_AUDIT_RETENTION_DAYS` | `365` | Days the account audit log (**Users > Audit log**) keeps an entry. Older entries are removed at server start and at each successful sign-in, whatever the `AUTH_MODE`. A whole number from 1 to 36500 |
 | `MEDIA_MAX_FILE_SIZE_MB` | `10` | Largest file, in megabytes, a media upload accepts; a larger one is refused with 413. A whole number from 1 to 100. Raise it to keep high-resolution archival scans at full size. **A larger value costs storage**: each file is stored twice in the database, once in the event log (base64, about 4/3 its size) and once in the media table, so a file takes roughly 2.3 times its size there, and every backup archive carries the event log copy. The server also holds each upload in memory while it is read |
 | `GEOCODER_ENABLED` | `false` | Turn on the place-name lookup (`GET /api/v1/geocode`). **Enabling it sends the tree's place names to the provider at `GEOCODER_URL`**, one name per lookup an editor makes, and nothing else from the tree. Off, the server makes no geocoding request. Needs `GEOCODER_CONTACT` |
 | `GEOCODER_URL` | `https://nominatim.openstreetmap.org` | Base URL of a Nominatim server. The public one allows one request a second and asks for results to be cached, which the server does: each answer is kept in the database for 90 days, across restarts (in memory for the run, in demo mode); run your own for heavy use ([usage policy](https://operations.osmfoundation.org/policies/nominatim/)) |
@@ -131,8 +131,9 @@ echo "$PASSWORD" | myfamily user create --username ada                # or reads
 
 Sessions last 7 days without use and 30 days at most; signing out ends the session on the server.
 The session cookie is `HttpOnly` and `SameSite=Lax`, and `Secure` when the request arrived over
-TLS (directly, or through a proxy that sets `X-Forwarded-Proto: https`). Repeated failed sign-ins
-are refused for 15 minutes: 5 per username, from anyone, and 20 per client address. So anyone who
+TLS (directly, or through a proxy listed in `TRUSTED_PROXIES` that sets `X-Forwarded-Proto:
+https`). Repeated failed sign-ins are refused for 15 minutes: 5 per username, from anyone, and 20
+per client address. So anyone who
 can reach the server can keep a known username locked out. A correct password does not get past
 either limit (see [ADR-007](./docs/adr/007-access-model.md)). A locked-out owner regains access by:
 
@@ -153,7 +154,13 @@ any client address, and have the proxy append to `X-Forwarded-For` (nginx
 
 The API accepts no cross-origin browser
 requests: a write whose `Origin` is not the server's host is refused, so a proxy must pass the
-original `Host` through or set `X-Forwarded-Host`.
+original `Host` through, or be listed in `TRUSTED_PROXIES` and set `X-Forwarded-Host`.
+
+`X-Forwarded-Proto` and `X-Forwarded-Host` are believed only from a peer in `TRUSTED_PROXIES`,
+like `X-Forwarded-For`; from anyone else they are ignored. So with `TRUSTED_PROXIES` unset, behind
+a proxy that terminates TLS the session cookie is sent without `Secure` (the server sees plain
+HTTP), and writes are refused unless the proxy passes the browser's `Host` through. Deployments
+behind such a proxy must set `TRUSTED_PROXIES` to it.
 
 `AUTH_MODE=open` skips sign-in and treats every request as the owner, for a trusted home network,
 demo mode and end-to-end tests. It can only be set in the environment, never from the UI, the
@@ -207,7 +214,8 @@ Each user changes their own display name and password on **Account**; a new pass
 current one and signs them out everywhere else. Sign-ins, failed sign-ins, invites, revoked
 links, role changes, disables, re-enables, password resets and changes, and changes to visitor
 access are written to
-an append-only audit log, which owners read under **Users > Audit log**.
+an audit log, which owners read under **Users > Audit log**. No entry is ever changed; entries
+older than `AUTH_AUDIT_RETENTION_DAYS` are removed.
 
 #### Living people and private records
 
@@ -371,9 +379,12 @@ curl -sf -H "Authorization: Bearer $MYFAMILY_TOKEN" -o tree.ged http://localhost
 A token acts as the user who created it, with the role they hold at each request: an editor's
 token can change the tree, a viewer's gets 403 `FORBIDDEN` on a change, and changes made with it
 appear in history under that user. A token does not expire. Revoke it on the Account page when
-the script is retired or the token may have leaked; a revoked token, or one whose user is
-disabled, gets 401 `UNAUTHENTICATED`. Creating and revoking a token are written to the auth audit
-log. A token cannot list, create or revoke tokens, or issue invites or password resets (403), so
+the script is retired or the token may have leaked; an owner can also revoke any user's token on
+the **Users** page. A revoked token, or one whose user is disabled, gets 401 `UNAUTHENTICATED`.
+Creating and revoking a token are written to the auth audit log. A user holds at most 25 tokens;
+creating one gets 409 `API_TOKEN_LIMIT` unless they hold fewer than 25. Tokens created before the
+limit existed keep working, so a user above it revokes down below 25 before creating another. A token cannot list, create or
+revoke tokens, or issue invites or password resets (403), so
 a leaked one cannot mint a credential that outlives it, and it never previews the tree as someone
 else. Using a password reset link revokes the user's tokens; changing a password keeps them, so
 revoke a leaked one on the Account page. A request with an `Authorization: Bearer` header is

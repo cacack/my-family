@@ -106,7 +106,8 @@ Environment Variables:
                  treated as the owner, with no sign-in; only for a trusted network
   TRUSTED_PROXIES
                  Comma-separated addresses or CIDR ranges of reverse proxies whose
-                 X-Forwarded-For is believed; unset, it is ignored (default: none)
+                 X-Forwarded-For, -Proto and -Host are believed; unset, they are
+                 ignored (default: none)
   AUTH_AUDIT_RETENTION_DAYS
                  Days the account audit log keeps an entry; a whole number
                  from 1 to 36500 (default: 365)`)
@@ -185,6 +186,9 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 		return nil, err
 	}
 	carryOverHomePerson(cfg, authService, logger)
+	// Prune here as well as at sign-in, so an instance nobody signs in to,
+	// open mode included, still drops what has expired (#1672).
+	authService.Prune(context.Background())
 
 	// Build server options
 	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),

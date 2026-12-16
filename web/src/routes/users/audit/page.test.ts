@@ -100,6 +100,31 @@ describe('Audit log page', () => {
 		expect((older as HTMLButtonElement).disabled).toBe(false);
 	});
 
+	it('keeps the pager when retention empties an older page (#1674)', async () => {
+		api.listAuthAudit
+			.mockResolvedValueOnce({ items: [entry('role_changed')], next_cursor: 'c1' })
+			.mockResolvedValueOnce({ items: [] })
+			.mockResolvedValueOnce({ items: [entry('role_changed')], next_cursor: 'c1' });
+		render(AuditPage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Older' }));
+		await waitFor(() => expect(screen.getByText('Page 2')).toBeDefined());
+		expect(screen.queryByText('Nothing recorded yet')).toBeNull();
+		expect(screen.getByText(/^No older entries/)).toBeDefined();
+		const newer = screen.getByRole('button', { name: 'Newer' }) as HTMLButtonElement;
+		expect(newer.disabled).toBe(false);
+
+		await fireEvent.click(newer);
+		await waitFor(() => expect(screen.getByText('Page 1')).toBeDefined());
+		expect(screen.getByTestId('audit-entry').textContent).toContain('Role changed');
+	});
+
+	it('says nothing is recorded when the first page is empty', async () => {
+		api.listAuthAudit.mockResolvedValueOnce({ items: [] });
+		render(AuditPage);
+		expect(await screen.findByText('Nothing recorded yet')).toBeDefined();
+		expect(screen.queryByRole('navigation', { name: 'Audit log pages' })).toBeNull();
+	});
+
 	it('keeps the page on screen when another fails to load', async () => {
 		api.listAuthAudit
 			.mockResolvedValueOnce({

@@ -78,12 +78,7 @@ func TestRouteRoles_CoverEveryRoute(t *testing.T) {
 			continue
 		}
 		if _, ok := routeRoles[routeKey(route.Method, route.Path)]; !ok {
-			t.Errorf("%s %s declares no role: add x-min-role to openapi.yaml or an entry to handRouteRoles", route.Method, route.Path)
-		}
-	}
-	for key := range handRouteRoles {
-		if _, ok := routeRoles[key]; !ok {
-			t.Errorf("handRouteRoles entry %s missing from routeRoles", key)
+			t.Errorf("%s %s declares no role: describe it in openapi.yaml with an x-min-role", route.Method, route.Path)
 		}
 	}
 }

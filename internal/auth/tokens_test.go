@@ -3,8 +3,10 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,10 +71,10 @@ func TestAPIToken_Lifecycle(t *testing.T) {
 	}
 
 	other := Actor{UserID: uuid.New()}
-	if err := m.svc.RevokeAPIToken(ctx, other, created.ID); !errors.Is(err, ErrAPITokenNotFound) {
+	if err := m.svc.RevokeAPIToken(ctx, other, other.UserID, created.ID); !errors.Is(err, ErrAPITokenNotFound) {
 		t.Errorf("RevokeAPIToken by another user: err = %v, want ErrAPITokenNotFound", err)
 	}
-	if err := m.svc.RevokeAPIToken(ctx, m.by, created.ID); err != nil {
+	if err := m.svc.RevokeAPIToken(ctx, m.by, m.owner.ID, created.ID); err != nil {
 		t.Fatalf("RevokeAPIToken: %v", err)
 	}
 	if _, err := m.svc.AuthenticateAPIToken(ctx, created.Token); !errors.Is(err, ErrNoAPIToken) {
@@ -81,6 +83,89 @@ func TestAPIToken_Lifecycle(t *testing.T) {
 	actions := m.actions(t)
 	if !slices.Contains(actions, repository.AuthActionAPITokenCreated) || !slices.Contains(actions, repository.AuthActionAPITokenRevoked) {
 		t.Errorf("audit actions = %v, want token created and revoked", actions)
+	}
+}
+
+func TestAPIToken_LimitPerUser(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	for i := range MaxAPITokensPerUser {
+		if _, err := m.svc.CreateAPIToken(ctx, m.by, fmt.Sprintf("script %d", i)); err != nil {
+			t.Fatalf("CreateAPIToken %d: %v", i, err)
+		}
+	}
+	if _, err := m.svc.CreateAPIToken(ctx, m.by, "one too many"); !errors.Is(err, ErrAPITokenLimit) {
+		t.Fatalf("CreateAPIToken past the limit: err = %v, want ErrAPITokenLimit", err)
+	}
+	if tokens, err := m.svc.APITokens(ctx, m.owner.ID); err != nil || len(tokens) != MaxAPITokensPerUser {
+		t.Errorf("after the refusal, APITokens = %d tokens, %v; want %d", len(tokens), err, MaxAPITokensPerUser)
+	}
+}
+
+// Creates at once cannot pass the limit together.
+func TestAPIToken_LimitHoldsUnderConcurrentCreates(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for i := range MaxAPITokensPerUser * 2 {
+		wg.Go(func() {
+			_, _ = m.svc.CreateAPIToken(ctx, m.by, fmt.Sprintf("script %d", i))
+		})
+	}
+	wg.Wait()
+	if tokens, _ := m.svc.APITokens(ctx, m.owner.ID); len(tokens) != MaxAPITokensPerUser {
+		t.Errorf("after concurrent creates, %d tokens; want %d", len(tokens), MaxAPITokensPerUser)
+	}
+}
+
+// failingTokenInsert is a store whose API token inserts fail.
+type failingTokenInsert struct {
+	repository.AccountStore
+}
+
+func (failingTokenInsert) CreateAPIToken(context.Context, *repository.APIToken, int) error {
+	return errDiskFull
+}
+
+func TestAPIToken_InsertFailure(t *testing.T) {
+	svc := NewService(failingTokenInsert{memory.NewAccountStore()})
+	if _, err := svc.CreateAPIToken(context.Background(), Actor{UserID: uuid.New()}, "x"); !errors.Is(err, errDiskFull) {
+		t.Errorf("CreateAPIToken: err = %v, want the store's error", err)
+	}
+}
+
+// An owner lists and revokes another user's tokens; the audit entry names
+// the owner as actor and the token's user as subject.
+func TestAPIToken_OwnerManagesAnotherUsersTokens(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	grace, _ := m.invite(t, "grace", repository.RoleEditor)
+	created, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, "script")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokens, err := m.svc.MemberAPITokens(ctx, grace.ID)
+	if err != nil || len(tokens) != 1 || tokens[0].ID != created.ID {
+		t.Fatalf("MemberAPITokens = %+v, %v; want grace's token", tokens, err)
+	}
+	if _, err := m.svc.MemberAPITokens(ctx, uuid.New()); !errors.Is(err, ErrUserNotFound) {
+		t.Errorf("MemberAPITokens of an unknown user: err = %v, want ErrUserNotFound", err)
+	}
+	if err := m.svc.RevokeAPIToken(ctx, m.by, m.owner.ID, created.ID); !errors.Is(err, ErrAPITokenNotFound) {
+		t.Errorf("revoke under the wrong user: err = %v, want ErrAPITokenNotFound", err)
+	}
+	if err := m.svc.RevokeAPIToken(ctx, m.by, grace.ID, created.ID); err != nil {
+		t.Fatalf("RevokeAPIToken: %v", err)
+	}
+	if _, err := m.svc.AuthenticateAPIToken(ctx, created.Token); !errors.Is(err, ErrNoAPIToken) {
+		t.Errorf("AuthenticateAPIToken after the owner's revoke: err = %v, want ErrNoAPIToken", err)
+	}
+	entries, _, err := m.svc.AuthAudit(ctx, 1, "")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("AuthAudit = %+v, %v", entries, err)
+	}
+	if e := entries[0]; e.Action != repository.AuthActionAPITokenRevoked || e.ActorID != m.owner.ID || e.SubjectID != grace.ID || e.Detail != "script" {
+		t.Errorf("audit entry = %+v, want api_token_revoked by the owner of grace's token", e)
 	}
 }
 
@@ -104,7 +189,7 @@ func TestAPIToken_RefusedForADisabledOrMissingUser(t *testing.T) {
 	svc := NewService(store)
 	if err := store.CreateAPIToken(ctx, &repository.APIToken{
 		ID: uuid.New(), TokenHash: hashToken(APITokenPrefix + "orphan"), UserID: uuid.New(), Name: "orphan", CreatedAt: time.Now(),
-	}); err != nil {
+	}, MaxAPITokensPerUser); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.AuthenticateAPIToken(ctx, APITokenPrefix+"orphan"); !errors.Is(err, ErrNoAPIToken) {
@@ -119,7 +204,9 @@ type failingTokens struct {
 
 var errDiskFull = errors.New("disk full")
 
-func (failingTokens) CreateAPIToken(context.Context, *repository.APIToken) error { return errDiskFull }
+func (failingTokens) CreateAPIToken(context.Context, *repository.APIToken, int) error {
+	return errDiskFull
+}
 func (failingTokens) GetAPIToken(context.Context, string) (*repository.APIToken, error) {
 	return nil, errDiskFull
 }
@@ -140,7 +227,7 @@ func TestAPIToken_StoreFailures(t *testing.T) {
 	if _, err := svc.AuthenticateAPIToken(ctx, APITokenPrefix+"x"); !errors.Is(err, errDiskFull) || errors.Is(err, ErrNoAPIToken) {
 		t.Errorf("AuthenticateAPIToken: err = %v, want the store's error", err)
 	}
-	if err := svc.RevokeAPIToken(ctx, Actor{UserID: uuid.New()}, uuid.New()); !errors.Is(err, errDiskFull) || errors.Is(err, ErrAPITokenNotFound) {
+	if err := svc.RevokeAPIToken(ctx, Actor{UserID: uuid.New()}, uuid.New(), uuid.New()); !errors.Is(err, errDiskFull) || errors.Is(err, ErrAPITokenNotFound) {
 		t.Errorf("RevokeAPIToken: err = %v, want the store's error", err)
 	}
 	if err := svc.revokeAllAPITokens(ctx, Actor{}, &repository.User{ID: uuid.New()}); !errors.Is(err, errDiskFull) {
@@ -163,7 +250,7 @@ func TestRevokeAllAPITokens_DeleteFailure(t *testing.T) {
 	userID := uuid.New()
 	if err := store.CreateAPIToken(ctx, &repository.APIToken{
 		ID: uuid.New(), TokenHash: hashToken(APITokenPrefix + "x"), UserID: userID, Name: "x", CreatedAt: time.Now(),
-	}); err != nil {
+	}, MaxAPITokensPerUser); err != nil {
 		t.Fatal(err)
 	}
 	svc := NewService(failingTokenDelete{store})

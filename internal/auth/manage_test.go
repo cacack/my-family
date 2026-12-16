@@ -431,53 +431,87 @@ func TestAudit_FailureDoesNotFailTheAction(t *testing.T) {
 	}
 }
 
-// failingCleanup is a store whose session and link cleanup cannot be written.
-type failingCleanup struct {
+// failingRevocation is a store whose sessions and links cannot be removed. A
+// write that would remove them fails whole, as the SQL stores roll it back
+// (TestAccountStore_FailedRevocationChangesNothing in internal/storage). It
+// records the revocation each write asks for.
+type failingRevocation struct {
 	repository.AccountStore
+	asked *[]repository.Revocation
 }
 
-func (failingCleanup) DeleteUserSessions(context.Context, uuid.UUID, string) error {
-	return errors.New("disk full")
+func (f failingRevocation) SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role repository.Role, revoke repository.Revocation) error {
+	*f.asked = append(*f.asked, revoke)
+	if revoke != (repository.Revocation{}) {
+		return errors.New("disk full")
+	}
+	return f.AccountStore.SetMemberRole(ctx, treeID, userID, role, revoke)
 }
 
-func (failingCleanup) DeleteLinksIssuedBy(context.Context, uuid.UUID) error {
-	return errors.New("disk full")
+func (f failingRevocation) UpdateUser(ctx context.Context, id uuid.UUID, change repository.UserChange, revoke repository.Revocation) error {
+	*f.asked = append(*f.asked, revoke)
+	if revoke != (repository.Revocation{}) {
+		return errors.New("disk full")
+	}
+	return f.AccountStore.UpdateUser(ctx, id, change, revoke)
 }
 
-// A change that stands is audited even when a cleanup step after it fails
-// (AC-005: the log can miss an entry only through a failed append).
-func TestAudit_RecordsAChangeWhoseCleanupFails(t *testing.T) {
+// Demoting an owner, disabling a user and changing a password are all or
+// nothing (#1669): when their sessions or links cannot be removed, the action
+// fails and nothing of it happens, so nothing of it is audited either.
+func TestAccountActions_FailedCleanupChangesNothing(t *testing.T) {
 	m := newManaged(t)
 	ctx := context.Background()
 	grace, graceToken := m.invite(t, "grace", repository.RoleOwner)
-	m.svc.store = failingCleanup{m.svc.store}
+	_, otherToken, err := m.svc.SignIn(ctx, "grace", testPassword, "192.0.2.9")
+	if err != nil {
+		t.Fatalf("SignIn: %v", err)
+	}
+	var asked []repository.Revocation
+	m.svc.store = failingRevocation{m.svc.store, &asked}
 
 	if _, err := m.svc.SetRole(ctx, m.by, grace.ID, repository.RoleEditor); err == nil {
-		t.Error("SetRole with failing link cleanup: want an error")
+		t.Error("demoting an owner with failing link cleanup: want an error")
 	}
 	if _, err := m.svc.SetDisabled(ctx, m.by, grace.ID, true); err == nil {
-		t.Error("SetDisabled with failing session cleanup: want an error")
+		t.Error("disabling with failing session cleanup: want an error")
 	}
 	pw := testPassword + "2"
 	graceBy := Actor{UserID: grace.ID}
-	if _, err := m.svc.SetDisabled(ctx, m.by, grace.ID, false); err != nil {
-		t.Fatalf("re-enable: %v", err)
-	}
 	if _, err := m.svc.UpdateAccount(ctx, graceBy, graceToken, AccountChange{CurrentPassword: testPassword, NewPassword: &pw}); err == nil {
-		t.Error("UpdateAccount with failing session cleanup: want an error")
+		t.Error("changing the password with failing session cleanup: want an error")
 	}
 
-	got := m.actions(t)
-	for _, want := range []repository.AuthAction{repository.AuthActionRoleChanged, repository.AuthActionUserDisabled, repository.AuthActionPasswordChanged} {
-		found := false
-		for _, a := range got {
-			if a == want {
-				found = true
-			}
+	if member, err := m.svc.Member(ctx, grace.ID); err != nil || member.Role != repository.RoleOwner || member.User.Disabled {
+		t.Errorf("after failed actions, member = %+v, %v; want an enabled owner", member, err)
+	}
+	if _, err := m.svc.Authenticate(ctx, otherToken); err != nil {
+		t.Errorf("after failed actions, grace's other session: %v", err)
+	}
+	if _, _, err := m.svc.SignIn(ctx, "grace", testPassword, "192.0.2.9"); err != nil {
+		t.Errorf("after a failed password change, the old password: %v", err)
+	}
+	for _, a := range m.actions(t) {
+		switch a {
+		case repository.AuthActionRoleChanged, repository.AuthActionUserDisabled, repository.AuthActionPasswordChanged:
+			t.Errorf("audit records %s, an action that did not happen", a)
 		}
-		if !found {
-			t.Errorf("audit actions = %v, want %s", got, want)
-		}
+	}
+
+	// A change that removes nothing still goes through.
+	name := "Grace H"
+	if _, err := m.svc.UpdateAccount(ctx, graceBy, graceToken, AccountChange{DisplayName: &name}); err != nil {
+		t.Errorf("renaming: %v", err)
+	}
+
+	want := []repository.Revocation{
+		{RevokeLinks: true},                                     // demoting an owner
+		{EndSessions: true, RevokeLinks: true},                  // disabling
+		{EndSessions: true, KeepSession: hashToken(graceToken)}, // changing the password
+		{}, // renaming
+	}
+	if !slices.Equal(asked, want) {
+		t.Errorf("revocations asked = %+v, want %+v", asked, want)
 	}
 }
 
@@ -687,5 +721,49 @@ func TestUpdateAccount_KeepsADisableMadeMeanwhile(t *testing.T) {
 	}
 	if u, err := store.GetUser(ctx, grace.ID); err != nil || !u.Disabled {
 		t.Errorf("after UpdateAccount, grace = %+v, %v; want still disabled", u, err)
+	}
+}
+
+// promoteFirst is a store in which, just before a role is written, another
+// process promotes the member to owner and they issue an invite: the read
+// SetRole made is stale by the time it writes.
+type promoteFirst struct {
+	repository.AccountStore
+	svc    *Service
+	invite *Link
+}
+
+func (p *promoteFirst) SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role repository.Role, revoke repository.Revocation) error {
+	if p.invite == nil {
+		if err := p.AccountStore.SetMemberRole(ctx, treeID, userID, repository.RoleOwner, repository.Revocation{}); err != nil {
+			return err
+		}
+		link, err := p.svc.CreateInvite(ctx, Actor{UserID: userID}, repository.RoleOwner)
+		if err != nil {
+			return err
+		}
+		p.invite = link
+	}
+	return p.AccountStore.SetMemberRole(ctx, treeID, userID, role, revoke)
+}
+
+// Link revocation follows the role written, not the role read, so a member
+// promoted between SetRole's read and its write loses the links they issued
+// as owner when the change makes them an editor.
+func TestSetRole_RevokesLinksIssuedAfterAStaleRead(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	grace, _ := m.invite(t, "grace", repository.RoleViewer)
+	store := &promoteFirst{AccountStore: m.svc.store, svc: m.svc}
+	m.svc.store = store
+
+	if _, err := m.svc.SetRole(ctx, m.by, grace.ID, repository.RoleEditor); err != nil {
+		t.Fatalf("SetRole: %v", err)
+	}
+	if store.invite == nil {
+		t.Fatal("the concurrent promotion did not run")
+	}
+	if _, _, _, err := m.svc.AcceptInvite(ctx, store.invite.Token, "eve", "Eve", testPassword, ""); !errors.Is(err, ErrInvalidLink) {
+		t.Errorf("an invite issued while briefly an owner: err = %v, want ErrInvalidLink", err)
 	}
 }

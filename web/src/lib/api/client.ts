@@ -864,6 +864,18 @@ class ApiClient {
 		return this.request<AccountLink>('POST', '/invites', { role });
 	}
 
+	/** A user's API tokens, for an owner (#1681). */
+	async listUserAPITokens(userId: string): Promise<APIToken[]> {
+		return (await this.request<Schemas['APITokenList']>('GET', `/users/${encodeURIComponent(userId)}/tokens`)).items;
+	}
+
+	async revokeUserAPIToken(userId: string, tokenId: string): Promise<void> {
+		return this.request<void>(
+			'DELETE',
+			`/users/${encodeURIComponent(userId)}/tokens/${encodeURIComponent(tokenId)}`
+		);
+	}
+
 	async createPasswordReset(id: string): Promise<AccountLink> {
 		return this.request<AccountLink>('POST', `/users/${encodeURIComponent(id)}/password-reset`);
 	}

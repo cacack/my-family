@@ -24,6 +24,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the settings the web app adapts to */
+        get: operations["getAppConfig"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/openapi.yaml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Download this OpenAPI document */
+        get: operations["getOpenAPISpec"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/docs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Browse this API in Swagger UI */
+        get: operations["getAPIDocs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/demo/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Empty the tree and seed the demo family again
+         * @description Registered only when the server runs with `DEMO_MODE`; otherwise the
+         *     route does not exist and answers 404.
+         */
+        post: operations["resetDemo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gedcom/import/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import a GEDCOM file, streaming its progress
+         * @description Like `POST /gedcom/import`, but the response is a Server-Sent Events
+         *     stream: zero or more `progress` events
+         *     (`{bytes_read, total_bytes, percent}`, `percent` -1 when the size is
+         *     unknown) and then one `result` event, shaped like `ImportResult`, or
+         *     one `error` event (`{message}`). Like `/gedcom/import`, it always
+         *     writes the mainline: a `?branch=` scope is refused with 400.
+         */
+        post: operations["importGedcomStream"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/persons": {
         parameters: {
             query?: never;
@@ -3999,6 +4096,11 @@ export interface paths {
          *     signed-in user, with the role they hold at each request, until it is
          *     revoked. Written to the auth audit log.
          *
+         *     A user holds at most 25 tokens. A create is refused
+         *     (409 `API_TOKEN_LIMIT`) unless the user holds fewer than 25; tokens
+         *     created before the limit existed keep working, so a user above it
+         *     revokes down below 25 before creating another.
+         *
          *     Requires a signed-in user, by session: an API token cannot manage API
          *     tokens (403).
          */
@@ -4133,6 +4235,55 @@ export interface paths {
          */
         post: operations["createPasswordReset"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a user's API tokens
+         * @description Newest first, as `GET /auth/me/tokens` lists one's own. A token itself
+         *     is never shown; each is named by an `id` that can revoke it but not
+         *     authenticate.
+         *
+         *     Requires a signed-in session: an API token cannot manage API tokens
+         *     (403).
+         */
+        get: operations["listUserAPITokens"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{id}/tokens/{tokenId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke one of a user's API tokens
+         * @description The token's next request gets 401. Written to the auth audit log, with
+         *     the owner as actor and the token's user as subject.
+         *
+         *     Requires a signed-in session: an API token cannot manage API tokens
+         *     (403).
+         */
+        delete: operations["revokeUserAPIToken"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4275,8 +4426,9 @@ export interface paths {
          *     disables, enables, password resets (issued, revoked and used) and
          *     changes, changes to anonymous access, API tokens created and
          *     revoked, and the tree emptied, newest
-         *     first. The log is append-only. It pages by cursor: pass a page's
-         *     `next_cursor` as `cursor` to read the page after it.
+         *     first. No entry is ever changed, but entries older than
+         *     `AUTH_AUDIT_RETENTION_DAYS` are removed. It pages by cursor: pass a
+         *     page's `next_cursor` as `cursor` to read the page after it.
          */
         get: operations["listAuthAudit"];
         put?: never;
@@ -4303,6 +4455,8 @@ export interface paths {
          *     it is written. The archive is not encrypted: it holds the whole tree,
          *     living people and private records included, and every account's
          *     password hash. `myfamily verify-backup` checks a downloaded file.
+         *     Sent with `Cache-Control: no-store`, so no browser or proxy keeps a
+         *     copy ([#1823](https://github.com/cacack/my-family/issues/1823)).
          */
         get: operations["downloadBackup"];
         put?: never;
@@ -4372,6 +4526,17 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AppConfig: {
+            /** @description Whether the server runs with `DEMO_MODE` */
+            demo_mode: boolean;
+            /** @description Whether places can be geocoded */
+            geocoder_enabled: boolean;
+            /**
+             * Format: int64
+             * @description The media upload limit in bytes
+             */
+            media_max_file_size: number;
+        };
         Health: {
             /**
              * @description Always `ok`
@@ -9089,6 +9254,8 @@ export interface components {
         /** @description Too many failed attempts, or too many password checks running on the server at once (`RATE_LIMITED`); try again later */
         RateLimited: {
             headers: {
+                /** @description Seconds to wait before trying again: 1 when the server is busy, or the failure window when there were too many failed attempts, the longest a failure can still block */
+                "Retry-After": number;
                 [name: string]: unknown;
             };
             content: {
@@ -9213,6 +9380,150 @@ export interface operations {
                     "application/json": components["schemas"]["Health"];
                 };
             };
+        };
+    };
+    getAppConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The server's settings the web app needs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppConfig"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getOpenAPISpec: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The OpenAPI document */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-yaml": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getAPIDocs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A Swagger UI page that loads `/openapi.yaml` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    resetDemo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The demo tree was reset */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /**
+                         * @description Always `reset`
+                         * @example reset
+                         */
+                        status: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            /** @description The demo data could not be seeded again (`seed_failed`) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    importGedcomStream: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description GEDCOM file to import
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The import's progress and result, as Server-Sent Events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description No file was uploaded, or the import was scoped to a branch */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
         };
     };
     listPersons: {
@@ -17086,7 +17397,18 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["SessionRequired"];
-            409: components["responses"]["AccountsOnly"];
+            /**
+             * @description The user already holds the most tokens allowed
+             *     (`API_TOKEN_LIMIT`), or the server is in open mode (`CONFLICT`)
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["SetupRequired"];
         };
     };
@@ -17300,6 +17622,60 @@ export interface operations {
             503: components["responses"]["SetupRequired"];
         };
     };
+    listUserAPITokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["userId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user's API tokens */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APITokenList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["SessionRequired"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AccountsOnly"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    revokeUserAPIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["userId"];
+                /** @description The token's `id` */
+                tokenId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Token revoked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["SessionRequired"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["AccountsOnly"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
     listInvites: {
         parameters: {
             query?: never;
@@ -17480,7 +17856,9 @@ export interface operations {
                 limit?: components["parameters"]["limitParam"];
                 /**
                  * @description Where the page starts: a `next_cursor` from an earlier page.
-                 *     Omit it for the newest entries. The value is opaque.
+                 *     Omit it for the newest entries. Pass back a `next_cursor` as
+                 *     given rather than building one; a value that is not a cursor is
+                 *     refused with 400.
                  */
                 cursor?: string;
             };
@@ -17517,6 +17895,7 @@ export interface operations {
             /** @description The backup archive */
             200: {
                 headers: {
+                    "Cache-Control": "no-store";
                     "Content-Disposition"?: string;
                     [name: string]: unknown;
                 };

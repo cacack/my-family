@@ -207,7 +207,7 @@ func TestAuth_SessionCookieAttributes(t *testing.T) {
 	}{
 		{name: "plain HTTP", wantSecure: false},
 		{name: "TLS", tls: true, wantSecure: true},
-		{name: "TLS at a proxy", header: map[string]string{"X-Forwarded-Proto": "https"}, wantSecure: true},
+		{name: "X-Forwarded-Proto without TRUSTED_PROXIES", header: map[string]string{"X-Forwarded-Proto": "https"}, wantSecure: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -290,6 +290,29 @@ func TestAuth_SignInRateLimited(t *testing.T) {
 	if rec.Code != http.StatusTooManyRequests || errorCode(t, rec) != api.CodeRateLimited {
 		t.Errorf("sixth failed sign-in: %d %s, want 429 RATE_LIMITED", rec.Code, rec.Body)
 	}
+	if got := rec.Header().Get("Retry-After"); got != "900" {
+		t.Errorf("sixth failed sign-in: Retry-After = %q, want the failure window, 900", got)
+	}
+}
+
+// A sign-in that finds every password-hashing slot busy is refused, and
+// told to retry shortly (#1659).
+func TestAuth_SignInBusy(t *testing.T) {
+	f := newAuthFixture(t)
+	f.createOwner(t)
+	release := auth.HoldHashSlots()
+	defer release()
+	rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/auth/sign-in", body: `{"username":"ada","password":"` + ownerPassword + `"}`})
+	if rec.Code != http.StatusTooManyRequests || errorCode(t, rec) != api.CodeRateLimited {
+		t.Errorf("sign-in with every slot busy: %d %s, want 429 RATE_LIMITED", rec.Code, rec.Body)
+	}
+	if got := rec.Header().Get("Retry-After"); got != "1" {
+		t.Errorf("sign-in with every slot busy: Retry-After = %q, want 1", got)
+	}
+
+	// Busy is not a failed attempt: once a slot frees up, the same sign-in works.
+	release()
+	f.signIn(t)
 }
 
 // A signed-in change is attributed to the session's user, and history names
@@ -386,7 +409,7 @@ func TestAuth_RefusesCrossOriginWrites(t *testing.T) {
 	}{
 		{"same origin", http.MethodPost, map[string]string{"Origin": "http://example.com"}, http.StatusCreated},
 		{"no Origin (not a browser)", http.MethodPost, nil, http.StatusCreated},
-		{"proxy-forwarded host", http.MethodPost, map[string]string{"Origin": "https://tree.example", "X-Forwarded-Host": "tree.example"}, http.StatusCreated},
+		{"X-Forwarded-Host without TRUSTED_PROXIES", http.MethodPost, map[string]string{"Origin": "https://tree.example", "X-Forwarded-Host": "tree.example"}, http.StatusForbidden},
 		{"another site", http.MethodPost, map[string]string{"Origin": "https://evil.example"}, http.StatusForbidden},
 		{"another port", http.MethodPost, map[string]string{"Origin": "http://example.com:8081"}, http.StatusForbidden},
 		{"opaque origin", http.MethodPost, map[string]string{"Origin": "null"}, http.StatusForbidden},

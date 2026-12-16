@@ -53,7 +53,7 @@ func capHashing(t *testing.T, slots int) *hashGate {
 func TestHashCap_RefusesSignInsBeyondTheCap(t *testing.T) {
 	svc, store, _ := newTestService(t)
 	ctx := context.Background()
-	hash, err := HashPassword(testPassword)
+	hash, err := HashPassword(context.Background(), testPassword)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
@@ -170,10 +170,73 @@ func TestHashCap_SetupRefusedWhenBusy(t *testing.T) {
 	}
 }
 
+func TestHashCap_CancelledRequestStopsWaiting(t *testing.T) {
+	hash, err := HashPassword(context.Background(), testPassword)
+	if err != nil {
+		t.Fatalf("HashPassword: %v", err)
+	}
+	gate := capHashing(t, 2)
+	slotWait = time.Minute // only the cancellation can end the wait
+	release := HoldHashSlots()
+	defer release()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	results := make(chan error, 2)
+	go func() {
+		_, err := VerifyPassword(ctx, testPassword, hash)
+		results <- err
+	}()
+	go func() {
+		_, err := HashPassword(ctx, testPassword)
+		results <- err
+	}()
+	cancel()
+	for range 2 {
+		select {
+		case err := <-results:
+			if !errors.Is(err, ErrBusy) || !errors.Is(err, context.Canceled) {
+				t.Errorf("a hashing call whose request ended: err = %v, want ErrBusy wrapping context.Canceled", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("a hashing call kept waiting for a slot after its request ended")
+		}
+	}
+	if got := gate.runs.Load(); got != 0 {
+		t.Errorf("argon2id ran %d times, want 0: a cancelled call must not hash", got)
+	}
+
+	release()
+	gate.release()
+	if _, err := VerifyPassword(context.Background(), testPassword, hash); err != nil {
+		t.Errorf("VerifyPassword once the slots are given back: err = %v, want nil", err)
+	}
+}
+
+func TestRetryAfter(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want time.Duration
+	}{
+		{ErrBusy, hashSlotWait},
+		{fmt.Errorf("%w: %w", ErrBusy, context.Canceled), hashSlotWait},
+		{ErrRateLimited, limitWindow},
+		{ErrInvalidCredentials, 0},
+		{nil, 0},
+	} {
+		if got := RetryAfter(tc.err); got != tc.want {
+			t.Errorf("RetryAfter(%v) = %v, want %v", tc.err, got, tc.want)
+		}
+	}
+}
+
 func TestArgonBounds_CoverCurrentSettings(t *testing.T) {
 	if argonMemoryKiB > maxArgonMemoryKiB || argonTime > maxArgonTime || argonThreads > maxArgonThreads {
 		t.Errorf("argon2id settings m=%d,t=%d,p=%d exceed bounds m=%d,t=%d,p=%d; hashes written now would not verify",
 			argonMemoryKiB, argonTime, argonThreads, maxArgonMemoryKiB, maxArgonTime, maxArgonThreads)
+	}
+	if argonKeyLen > maxArgonKeyLen || argonSaltLen > maxArgonSaltLen {
+		t.Errorf("argon2id key %d and salt %d bytes exceed bounds %d and %d; hashes written now would not verify",
+			argonKeyLen, argonSaltLen, maxArgonKeyLen, maxArgonSaltLen)
 	}
 }
 
@@ -186,19 +249,24 @@ func TestVerifyPassword_RejectsSettingsAboveBounds(t *testing.T) {
 	}
 	t.Cleanup(func() { argon2id = oldArgon2id })
 
+	salt := b64.EncodeToString(make([]byte, argonSaltLen))
+	key := b64.EncodeToString(make([]byte, argonKeyLen))
 	tests := []struct {
 		name                    string
 		memory, passes, threads int
+		salt, key               string
 	}{
-		{"memory", maxArgonMemoryKiB + 1, argonTime, argonThreads},
-		{"time", argonMemoryKiB, maxArgonTime + 1, argonThreads},
-		{"threads", argonMemoryKiB, argonTime, maxArgonThreads + 1},
+		{"memory", maxArgonMemoryKiB + 1, argonTime, argonThreads, salt, key},
+		{"time", argonMemoryKiB, maxArgonTime + 1, argonThreads, salt, key},
+		{"threads", argonMemoryKiB, argonTime, maxArgonThreads + 1, salt, key},
+		{"salt", argonMemoryKiB, argonTime, argonThreads, b64.EncodeToString(make([]byte, maxArgonSaltLen+1)), key},
+		{"key", argonMemoryKiB, argonTime, argonThreads, salt, b64.EncodeToString(make([]byte, maxArgonKeyLen+1))},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			hash := fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$c2FsdA$a2V5", tt.memory, tt.passes, tt.threads)
+			hash := fmt.Sprintf("$argon2id$v=19$m=%d,t=%d,p=%d$%s$%s", tt.memory, tt.passes, tt.threads, tt.salt, tt.key)
 			before := runs.Load()
-			if ok, err := VerifyPassword("x", hash); !errors.Is(err, errMalformedHash) || ok {
+			if ok, err := VerifyPassword(context.Background(), "x", hash); !errors.Is(err, errMalformedHash) || ok {
 				t.Errorf("VerifyPassword(%q) = %v, %v; want errMalformedHash", hash, ok, err)
 			}
 			if runs.Load() != before {
@@ -207,11 +275,29 @@ func TestVerifyPassword_RejectsSettingsAboveBounds(t *testing.T) {
 		})
 	}
 
-	hash, err := HashPassword(testPassword)
+	hash, err := HashPassword(context.Background(), testPassword)
 	if err != nil {
 		t.Fatalf("HashPassword: %v", err)
 	}
-	if ok, err := VerifyPassword(testPassword, hash); err != nil || !ok {
+	if ok, err := VerifyPassword(context.Background(), testPassword, hash); err != nil || !ok {
 		t.Errorf("VerifyPassword(HashPassword hash) = %v, %v; want true", ok, err)
+	}
+}
+
+// A call whose request has already ended does not hash even when a slot is
+// free: select picks at random between a free slot and a done context, so
+// cappedKey checks again once it holds the slot.
+func TestHashCap_CancelledRequestWithAFreeSlot(t *testing.T) {
+	gate := capHashing(t, 1)
+	gate.release()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for range 200 {
+		if _, err := HashPassword(ctx, testPassword); !errors.Is(err, ErrBusy) || !errors.Is(err, context.Canceled) {
+			t.Fatalf("HashPassword with an ended request: err = %v, want ErrBusy wrapping context.Canceled", err)
+		}
+	}
+	if got := gate.runs.Load(); got != 0 {
+		t.Errorf("argon2id ran %d times, want 0", got)
 	}
 }

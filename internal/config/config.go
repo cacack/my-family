@@ -48,16 +48,17 @@ type Config struct {
 	AuthMode AuthMode
 
 	// TrustedProxies is TRUSTED_PROXIES as given: comma-separated addresses
-	// or CIDR ranges of the reverse proxies whose X-Forwarded-For is
-	// believed. Read it through TrustedProxyRanges; Validate rejects an entry
-	// that is neither. Empty trusts no one.
+	// or CIDR ranges of the reverse proxies whose X-Forwarded-For,
+	// X-Forwarded-Proto and X-Forwarded-Host are believed. Read it through
+	// TrustedProxyRanges; Validate rejects an entry that is neither. Empty
+	// trusts no one.
 	TrustedProxies string
 
 	// AuthAuditRetentionDays is AUTH_AUDIT_RETENTION_DAYS as given: how many
-	// days an auth audit entry is kept before sign-in prunes it. Empty means
-	// DefaultAuthAuditRetentionDays. Read it through AuthAuditRetention;
-	// Validate rejects anything but a whole number from 1 to
-	// MaxAuthAuditRetentionDays.
+	// days an auth audit entry is kept before a prune at sign-in or server
+	// start removes it. Empty means DefaultAuthAuditRetentionDays. Read it
+	// through AuthAuditRetention; Validate rejects anything but a whole
+	// number from 1 to MaxAuthAuditRetentionDays.
 	AuthAuditRetentionDays string
 
 	// MediaMaxFileSizeMB is MEDIA_MAX_FILE_SIZE_MB as given: the largest file,
