@@ -433,12 +433,15 @@ func TestAudit_FailureDoesNotFailTheAction(t *testing.T) {
 
 // failingRevocation is a store whose sessions and links cannot be removed. A
 // write that would remove them fails whole, as the SQL stores roll it back
-// (TestAccountStore_FailedRevocationChangesNothing in internal/storage).
+// (TestAccountStore_FailedRevocationChangesNothing in internal/storage). It
+// records the revocation each write asks for.
 type failingRevocation struct {
 	repository.AccountStore
+	asked *[]repository.Revocation
 }
 
 func (f failingRevocation) SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role repository.Role, revoke repository.Revocation) error {
+	*f.asked = append(*f.asked, revoke)
 	if revoke != (repository.Revocation{}) {
 		return errors.New("disk full")
 	}
@@ -446,6 +449,7 @@ func (f failingRevocation) SetMemberRole(ctx context.Context, treeID, userID uui
 }
 
 func (f failingRevocation) UpdateUser(ctx context.Context, id uuid.UUID, change repository.UserChange, revoke repository.Revocation) error {
+	*f.asked = append(*f.asked, revoke)
 	if revoke != (repository.Revocation{}) {
 		return errors.New("disk full")
 	}
@@ -463,7 +467,8 @@ func TestAccountActions_FailedCleanupChangesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SignIn: %v", err)
 	}
-	m.svc.store = failingRevocation{m.svc.store}
+	var asked []repository.Revocation
+	m.svc.store = failingRevocation{m.svc.store, &asked}
 
 	if _, err := m.svc.SetRole(ctx, m.by, grace.ID, repository.RoleEditor); err == nil {
 		t.Error("demoting an owner with failing link cleanup: want an error")
@@ -497,6 +502,16 @@ func TestAccountActions_FailedCleanupChangesNothing(t *testing.T) {
 	name := "Grace H"
 	if _, err := m.svc.UpdateAccount(ctx, graceBy, graceToken, AccountChange{DisplayName: &name}); err != nil {
 		t.Errorf("renaming: %v", err)
+	}
+
+	want := []repository.Revocation{
+		{RevokeLinks: true},                                     // demoting an owner
+		{EndSessions: true, RevokeLinks: true},                  // disabling
+		{EndSessions: true, KeepSession: hashToken(graceToken)}, // changing the password
+		{}, // renaming
+	}
+	if !slices.Equal(asked, want) {
+		t.Errorf("revocations asked = %+v, want %+v", asked, want)
 	}
 }
 

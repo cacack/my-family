@@ -188,7 +188,8 @@ var (
 
 // Revocation is what an account write (SetMemberRole, UpdateUser) takes
 // from its user in the same transaction, so the change and its cleanup
-// happen together or not at all (AC-005). The zero value takes nothing.
+// happen together or not at all (AC-005). The store applies exactly what it
+// is given and infers nothing from the change; the zero value takes nothing.
 type Revocation struct {
 	// EndSessions removes every session of the user but KeepSession.
 	EndSessions bool
@@ -268,10 +269,12 @@ type AccountStore interface {
 	ListMembers(ctx context.Context, treeID uuid.UUID) ([]Member, error)
 
 	// SetMemberRole changes the role userID holds in treeID and applies
-	// revoke to userID, all or nothing, or returns ErrNotMember. It returns ErrLastOwner, changing nothing, when userID is
-	// treeID's last active owner and role is not RoleOwner. The check and the
-	// write are one atomic step, so concurrent writers, even in other
-	// processes, cannot together remove the last owner.
+	// revoke to userID, all or nothing: on any error nothing is written and
+	// nothing is revoked. It returns ErrNotMember when userID is not a member,
+	// and ErrLastOwner when userID is treeID's last active owner and role is
+	// not RoleOwner. The check and the write are one atomic step, so
+	// concurrent writers, even in other processes, cannot together remove the
+	// last owner.
 	SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role Role, revoke Revocation) error
 
 	// UpdateUser writes the fields change sets on user id and applies revoke

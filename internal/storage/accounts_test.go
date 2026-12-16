@@ -7,6 +7,7 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -113,8 +114,8 @@ func TestAccountStore_FailedRevocationChangesNothing(t *testing.T) {
 				{"changing the password", store.UpdateUser(ctx, grace.ID, repository.UserChange{PasswordHash: &newHash},
 					repository.Revocation{EndSessions: true, KeepSession: "g1"})},
 			} {
-				if step.err == nil {
-					t.Errorf("%s with failing cleanup: want an error", step.what)
+				if step.err == nil || !strings.Contains(step.err.Error(), "cleanup refused") {
+					t.Errorf("%s with failing cleanup: err = %v, want the cleanup refused", step.what, step.err)
 				}
 			}
 
