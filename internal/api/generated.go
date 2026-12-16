@@ -18295,6 +18295,7 @@ type DownloadBackupResponseObject interface {
 }
 
 type DownloadBackup200ResponseHeaders struct {
+	CacheControl       string
 	ContentDisposition *string
 }
 
@@ -18310,6 +18311,7 @@ func (response DownloadBackup200ApplicationzipResponse) VisitDownloadBackupRespo
 	if response.ContentLength != 0 {
 		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
 	}
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	if response.Headers.ContentDisposition != nil {
 		w.Header().Set("Content-Disposition", fmt.Sprint(*response.Headers.ContentDisposition))
 	}

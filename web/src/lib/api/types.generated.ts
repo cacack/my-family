@@ -4453,6 +4453,8 @@ export interface paths {
          *     it is written. The archive is not encrypted: it holds the whole tree,
          *     living people and private records included, and every account's
          *     password hash. `myfamily verify-backup` checks a downloaded file.
+         *     Sent with `Cache-Control: no-store`, so no browser or proxy keeps a
+         *     copy ([#1823](https://github.com/cacack/my-family/issues/1823)).
          */
         get: operations["downloadBackup"];
         put?: never;
@@ -17891,6 +17893,7 @@ export interface operations {
             /** @description The backup archive */
             200: {
                 headers: {
+                    "Cache-Control": "no-store";
                     "Content-Disposition"?: string;
                     [name: string]: unknown;
                 };
