@@ -18,12 +18,12 @@ type interleavedStore struct {
 	between func()
 }
 
-func (s *interleavedStore) UpdateUser(ctx context.Context, id uuid.UUID, change repository.UserChange) error {
+func (s *interleavedStore) UpdateUser(ctx context.Context, id uuid.UUID, change repository.UserChange, revoke repository.Revocation) error {
 	if between := s.between; between != nil {
 		s.between = nil
 		between()
 	}
-	return s.AccountStore.UpdateUser(ctx, id, change)
+	return s.AccountStore.UpdateUser(ctx, id, change, revoke)
 }
 
 // TestAccountEdits_TwoServicesInterleave has two auth services, each with its

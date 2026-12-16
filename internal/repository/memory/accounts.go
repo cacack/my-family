@@ -181,14 +181,8 @@ func (s *AccountStore) DeleteExpiredSessions(_ context.Context, idleBefore, crea
 	return removed, nil
 }
 
-// DeleteUserSessions removes every session of userID but keepTokenHash.
-func (s *AccountStore) DeleteUserSessions(_ context.Context, userID uuid.UUID, keepTokenHash string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.deleteUserSessions(userID, keepTokenHash)
-	return nil
-}
-
+// deleteUserSessions removes every session of userID but keepTokenHash. The
+// caller holds s.mu.
 func (s *AccountStore) deleteUserSessions(userID uuid.UUID, keepTokenHash string) {
 	for hash, session := range s.sessions {
 		if session.UserID == userID && hash != keepTokenHash {
@@ -287,7 +281,7 @@ func (s *AccountStore) ListMembers(_ context.Context, treeID uuid.UUID) ([]repos
 }
 
 // SetMemberRole changes the role userID holds in treeID.
-func (s *AccountStore) SetMemberRole(_ context.Context, treeID, userID uuid.UUID, role repository.Role) error {
+func (s *AccountStore) SetMemberRole(_ context.Context, treeID, userID uuid.UUID, role repository.Role, revoke repository.Revocation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i, m := range s.memberships {
@@ -296,6 +290,7 @@ func (s *AccountStore) SetMemberRole(_ context.Context, treeID, userID uuid.UUID
 				return repository.ErrLastOwner
 			}
 			s.memberships[i].role = role
+			s.revoke(userID, revoke)
 			return nil
 		}
 	}
@@ -316,8 +311,8 @@ func (s *AccountStore) lastActiveOwner(m membership) bool {
 	return true
 }
 
-// UpdateUser writes the fields change sets on user id.
-func (s *AccountStore) UpdateUser(_ context.Context, id uuid.UUID, change repository.UserChange) error {
+// UpdateUser writes the fields change sets on user id and applies revoke.
+func (s *AccountStore) UpdateUser(_ context.Context, id uuid.UUID, change repository.UserChange, revoke repository.Revocation) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	existing, ok := s.users[id]
@@ -341,7 +336,19 @@ func (s *AccountStore) UpdateUser(_ context.Context, id uuid.UUID, change reposi
 		existing.Disabled = *change.Disabled
 	}
 	s.users[id] = existing
+	s.revoke(id, revoke)
 	return nil
+}
+
+// revoke applies r to userID. The caller holds s.mu, so the write it follows
+// and r happen together.
+func (s *AccountStore) revoke(userID uuid.UUID, r repository.Revocation) {
+	if r.EndSessions {
+		s.deleteUserSessions(userID, r.KeepSession)
+	}
+	if r.RevokeLinks {
+		s.deleteLinksIssuedBy(userID)
+	}
 }
 
 // CreateInvite stores invite.
@@ -405,10 +412,9 @@ func newerLink(aCreated time.Time, aHash string, bCreated time.Time, bHash strin
 	return aHash < bHash
 }
 
-// DeleteLinksIssuedBy removes every invite and password reset userID issued.
-func (s *AccountStore) DeleteLinksIssuedBy(_ context.Context, userID uuid.UUID) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// deleteLinksIssuedBy removes every invite and password reset userID issued.
+// The caller holds s.mu.
+func (s *AccountStore) deleteLinksIssuedBy(userID uuid.UUID) {
 	for hash, invite := range s.invites {
 		if invite.CreatedBy == userID {
 			delete(s.invites, hash)
@@ -419,7 +425,6 @@ func (s *AccountStore) DeleteLinksIssuedBy(_ context.Context, userID uuid.UUID) 
 			delete(s.resets, hash)
 		}
 	}
-	return nil
 }
 
 // DeleteExpiredLinks removes every invite and password reset that expires at

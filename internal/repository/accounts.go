@@ -186,6 +186,20 @@ var (
 	ErrLastOwner = errors.New("the tree's last active owner cannot be demoted or disabled")
 )
 
+// Revocation is what an account write (SetMemberRole, UpdateUser) takes
+// from its user in the same transaction, so the change and its cleanup
+// happen together or not at all (AC-005). The zero value takes nothing.
+type Revocation struct {
+	// EndSessions removes every session of the user but KeepSession.
+	EndSessions bool
+	// KeepSession is the token hash of the session EndSessions keeps, or ""
+	// to keep none.
+	KeepSession string
+	// RevokeLinks removes every invite and password reset the user issued,
+	// so links from an owner who is disabled or demoted stop working.
+	RevokeLinks bool
+}
+
 // AccountStore keeps users, their tree memberships, sessions and API tokens, invites,
 // password resets, the auth audit log (ADR-007) and the tree settings
 // (ADR-008). Every backend implements it over plain tables beside the event
@@ -231,10 +245,6 @@ type AccountStore interface {
 	// or created before createdBefore, returning how many it removed.
 	DeleteExpiredSessions(ctx context.Context, idleBefore, createdBefore time.Time) (int, error)
 
-	// DeleteUserSessions removes every session of userID except the one with
-	// keepTokenHash ("" keeps none).
-	DeleteUserSessions(ctx context.Context, userID uuid.UUID, keepTokenHash string) error
-
 	// CreateAPIToken stores token.
 	CreateAPIToken(ctx context.Context, token *APIToken) error
 
@@ -257,21 +267,22 @@ type AccountStore interface {
 	// for byte.
 	ListMembers(ctx context.Context, treeID uuid.UUID) ([]Member, error)
 
-	// SetMemberRole changes the role userID holds in treeID, or returns
-	// ErrNotMember. It returns ErrLastOwner, changing nothing, when userID is
+	// SetMemberRole changes the role userID holds in treeID and applies
+	// revoke to userID, all or nothing, or returns ErrNotMember. It returns ErrLastOwner, changing nothing, when userID is
 	// treeID's last active owner and role is not RoleOwner. The check and the
 	// write are one atomic step, so concurrent writers, even in other
 	// processes, cannot together remove the last owner.
-	SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role Role) error
+	SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role Role, revoke Revocation) error
 
-	// UpdateUser writes the fields change sets on user id and leaves the
-	// others as they are in the database, so writers changing different
-	// fields, even in other processes, do not overwrite each other. It returns
+	// UpdateUser writes the fields change sets on user id and applies revoke
+	// to id, all or nothing. It leaves the other fields as they are in the
+	// database, so writers changing different fields, even in other
+	// processes, do not overwrite each other. It returns
 	// ErrUserNotFound when there is no such user; an empty change writes
 	// nothing but still reports it. It returns ErrLastOwner, changing
 	// nothing, when it would disable the last active owner of a tree,
 	// atomically as SetMemberRole does.
-	UpdateUser(ctx context.Context, id uuid.UUID, change UserChange) error
+	UpdateUser(ctx context.Context, id uuid.UUID, change UserChange, revoke Revocation) error
 
 	// CreateInvite stores invite.
 	CreateInvite(ctx context.Context, invite *Invite) error
@@ -289,10 +300,6 @@ type AccountStore interface {
 	// RevokeInvite removes the invite with tokenHash, if it expires after now,
 	// and returns it, or ErrLinkNotFound.
 	RevokeInvite(ctx context.Context, tokenHash string, now time.Time) (*Invite, error)
-
-	// DeleteLinksIssuedBy removes every invite and password reset userID
-	// issued, so links from an owner who is disabled or demoted stop working.
-	DeleteLinksIssuedBy(ctx context.Context, userID uuid.UUID) error
 
 	// DeleteExpiredLinks removes every invite and password reset that expires
 	// at or before now, returning how many it removed.

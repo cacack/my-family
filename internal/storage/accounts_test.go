@@ -49,6 +49,93 @@ func TestAccountStore_Contract(t *testing.T) {
 	}
 }
 
+// refuseDeletesSQL makes every delete of a session or an invite fail, per SQL
+// backend, as a locked or failing database would.
+var refuseDeletesSQL = map[Backend][]string{
+	BackendSQLite: {
+		`CREATE TRIGGER refuse_session_delete BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'cleanup refused'); END`,
+		`CREATE TRIGGER refuse_invite_delete BEFORE DELETE ON invites BEGIN SELECT RAISE(ABORT, 'cleanup refused'); END`,
+	},
+	BackendPostgres: {
+		`CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cleanup refused'; END $$`,
+		`CREATE TRIGGER refuse_session_delete BEFORE DELETE ON sessions FOR EACH STATEMENT EXECUTE FUNCTION refuse_delete()`,
+		`CREATE TRIGGER refuse_invite_delete BEFORE DELETE ON invites FOR EACH STATEMENT EXECUTE FUNCTION refuse_delete()`,
+	},
+}
+
+// A write whose revocation fails changes nothing (#1669): disabling a user,
+// demoting an owner and changing a password each end the sessions and revoke
+// the links with the change, or leave all of it as it was. Only the SQL
+// backends can fail mid-write; memory applies both under one lock.
+func TestAccountStore_FailedRevocationChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	now := at(time.Now())
+	for backend, open := range accountBackends() {
+		if backend == BackendMemory {
+			continue
+		}
+		t.Run(string(backend), func(t *testing.T) {
+			stores := open(t)
+			t.Cleanup(func() { _ = stores.Close() })
+			store := stores.Accounts
+			var grace *repository.User
+			for _, name := range []string{"ada", "grace"} {
+				u := &repository.User{ID: uuid.New(), Username: name, DisplayName: name, PasswordHash: "h", CreatedAt: now}
+				if err := store.CreateUser(ctx, u, repository.DefaultTreeID, repository.RoleOwner); err != nil {
+					t.Fatalf("CreateUser(%s): %v", name, err)
+				}
+				grace = u
+			}
+			for _, hash := range []string{"g1", "g2"} {
+				if err := store.CreateSession(ctx, &repository.Session{TokenHash: hash, UserID: grace.ID, CreatedAt: now, LastSeenAt: now}); err != nil {
+					t.Fatalf("CreateSession: %v", err)
+				}
+			}
+			if err := store.CreateInvite(ctx, &repository.Invite{TokenHash: "inv", TreeID: repository.DefaultTreeID,
+				Role: repository.RoleViewer, CreatedBy: grace.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+				t.Fatalf("CreateInvite: %v", err)
+			}
+			for _, stmt := range refuseDeletesSQL[backend] {
+				if _, err := stores.db.ExecContext(ctx, stmt); err != nil {
+					t.Fatalf("install failing cleanup: %v", err)
+				}
+			}
+
+			disabled, newHash := true, "h2"
+			for _, step := range []struct {
+				what string
+				err  error
+			}{
+				{"disabling", store.UpdateUser(ctx, grace.ID, repository.UserChange{Disabled: &disabled},
+					repository.Revocation{EndSessions: true, RevokeLinks: true})},
+				{"demoting", store.SetMemberRole(ctx, repository.DefaultTreeID, grace.ID, repository.RoleEditor,
+					repository.Revocation{RevokeLinks: true})},
+				{"changing the password", store.UpdateUser(ctx, grace.ID, repository.UserChange{PasswordHash: &newHash},
+					repository.Revocation{EndSessions: true, KeepSession: "g1"})},
+			} {
+				if step.err == nil {
+					t.Errorf("%s with failing cleanup: want an error", step.what)
+				}
+			}
+
+			if u, err := store.GetUser(ctx, grace.ID); err != nil || u.Disabled || u.PasswordHash != "h" {
+				t.Errorf("after failed writes, user = %+v, %v; want unchanged", u, err)
+			}
+			if role, err := store.MemberRole(ctx, repository.DefaultTreeID, grace.ID); err != nil || role != repository.RoleOwner {
+				t.Errorf("after a failed demotion, role = %q, %v; want owner", role, err)
+			}
+			for _, hash := range []string{"g1", "g2"} {
+				if _, err := store.GetSession(ctx, hash); err != nil {
+					t.Errorf("after failed writes, session %s: %v", hash, err)
+				}
+			}
+			if invites, err := store.ListInvites(ctx, repository.DefaultTreeID, now); err != nil || len(invites) != 1 {
+				t.Errorf("after failed writes, invites = %v, %v; want grace's", invites, err)
+			}
+		})
+	}
+}
+
 func TestAccountStore_ManagementContract(t *testing.T) {
 	for backend, open := range accountBackends() {
 		t.Run(string(backend), func(t *testing.T) {
@@ -249,13 +336,13 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 	if members, err := store.ListMembers(ctx, uuid.New()); err != nil || len(members) != 0 {
 		t.Errorf("ListMembers of another tree = %v, %v; want none", members, err)
 	}
-	if err := store.SetMemberRole(ctx, repository.DefaultTreeID, grace.ID, repository.RoleViewer); err != nil {
+	if err := store.SetMemberRole(ctx, repository.DefaultTreeID, grace.ID, repository.RoleViewer, repository.Revocation{}); err != nil {
 		t.Fatalf("SetMemberRole: %v", err)
 	}
 	if role, _ := store.MemberRole(ctx, repository.DefaultTreeID, grace.ID); role != repository.RoleViewer {
 		t.Errorf("role after SetMemberRole = %q, want viewer", role)
 	}
-	if err := store.SetMemberRole(ctx, repository.DefaultTreeID, uuid.New(), repository.RoleViewer); !errors.Is(err, repository.ErrNotMember) {
+	if err := store.SetMemberRole(ctx, repository.DefaultTreeID, uuid.New(), repository.RoleViewer, repository.Revocation{}); !errors.Is(err, repository.ErrNotMember) {
 		t.Errorf("SetMemberRole of a non-member: err = %v, want ErrNotMember", err)
 	}
 	// UpdateUser writes only the fields it is given (#1661).
@@ -270,7 +357,7 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 		{repository.UserChange{Disabled: &disabled}, "Grace H", "h2", true},
 		{repository.UserChange{}, "Grace H", "h2", true},
 	} {
-		if err := store.UpdateUser(ctx, grace.ID, step.change); err != nil {
+		if err := store.UpdateUser(ctx, grace.ID, step.change, repository.Revocation{}); err != nil {
 			t.Fatalf("UpdateUser(%+v): %v", step.change, err)
 		}
 		u, err := store.GetUser(ctx, grace.ID)
@@ -282,11 +369,11 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 		t.Errorf("ListMembers after disabling = %+v, want grace disabled", members)
 	}
 	missing := newUser("nobody")
-	if err := store.UpdateUser(ctx, missing.ID, repository.UserChange{DisplayName: &name}); !errors.Is(err, repository.ErrUserNotFound) {
+	if err := store.UpdateUser(ctx, missing.ID, repository.UserChange{DisplayName: &name}, repository.Revocation{}); !errors.Is(err, repository.ErrUserNotFound) {
 		t.Errorf("UpdateUser of an unknown user: err = %v, want ErrUserNotFound", err)
 	}
 
-	// Sessions of one user, keeping one.
+	// A write that ends a user's sessions, keeping one.
 	for _, hash := range []string{"g1", "g2", "g3"} {
 		if err := store.CreateSession(ctx, &repository.Session{TokenHash: hash, UserID: grace.ID, CreatedAt: now, LastSeenAt: now}); err != nil {
 			t.Fatalf("CreateSession: %v", err)
@@ -295,12 +382,12 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 	if err := store.CreateSession(ctx, &repository.Session{TokenHash: "a1", UserID: owner.ID, CreatedAt: now, LastSeenAt: now}); err != nil {
 		t.Fatalf("CreateSession: %v", err)
 	}
-	if err := store.DeleteUserSessions(ctx, grace.ID, "g2"); err != nil {
-		t.Fatalf("DeleteUserSessions: %v", err)
+	if err := store.UpdateUser(ctx, grace.ID, repository.UserChange{}, repository.Revocation{EndSessions: true, KeepSession: "g2"}); err != nil {
+		t.Fatalf("UpdateUser ending sessions: %v", err)
 	}
 	for hash, want := range map[string]bool{"g1": false, "g2": true, "g3": false, "a1": true} {
 		if _, err := store.GetSession(ctx, hash); (err == nil) != want {
-			t.Errorf("after DeleteUserSessions, session %s exists = %v, want %v", hash, err == nil, want)
+			t.Errorf("after UpdateUser ending sessions, session %s exists = %v, want %v", hash, err == nil, want)
 		}
 	}
 
@@ -337,7 +424,7 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 		t.Errorf("a second reset of the same user: err = %v, want ErrLinkNotFound", err)
 	}
 
-	// Revoking the links one user issued leaves everyone else's.
+	// A write that revokes the links one user issued leaves everyone else's.
 	other := uuid.New()
 	for _, inv := range []*repository.Invite{
 		{TokenHash: "rev-inv", TreeID: repository.DefaultTreeID, Role: repository.RoleOwner, CreatedBy: owner.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
@@ -355,8 +442,8 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 			t.Fatalf("CreatePasswordReset(%s): %v", r.TokenHash, err)
 		}
 	}
-	if err := store.DeleteLinksIssuedBy(ctx, owner.ID); err != nil {
-		t.Fatalf("DeleteLinksIssuedBy: %v", err)
+	if err := store.SetMemberRole(ctx, repository.DefaultTreeID, owner.ID, repository.RoleOwner, repository.Revocation{RevokeLinks: true}); err != nil {
+		t.Fatalf("SetMemberRole revoking links: %v", err)
 	}
 	if _, err := store.AcceptInvite(ctx, "rev-inv", now, newUser("rev")); !errors.Is(err, repository.ErrLinkNotFound) {
 		t.Errorf("a revoked invite: err = %v, want ErrLinkNotFound", err)
