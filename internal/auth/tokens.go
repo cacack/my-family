@@ -20,6 +20,11 @@ const APITokenPrefix = "mf_"
 // maxAPITokenNameLen bounds an API token's name.
 const maxAPITokenNameLen = 100
 
+// MaxAPITokensPerUser bounds how many API tokens one user can hold, so a
+// user, or a stolen session, cannot grow the token table and the token list
+// without limit.
+const MaxAPITokensPerUser = 25
+
 // Errors returned by the API token methods.
 var (
 	// ErrNoAPIToken is an unknown or revoked API token, or one whose user is
@@ -27,6 +32,9 @@ var (
 	ErrNoAPIToken = errors.New("API token is unknown or revoked")
 	// ErrAPITokenNotFound is a revoke of a token the user does not have.
 	ErrAPITokenNotFound = errors.New("API token not found")
+	// ErrAPITokenLimit is a create by a user who already holds
+	// MaxAPITokensPerUser tokens.
+	ErrAPITokenLimit = errors.New("API token limit reached")
 )
 
 // NewAPIToken is an API token as created: its stored record and the token
@@ -37,11 +45,23 @@ type NewAPIToken struct {
 }
 
 // CreateAPIToken issues a new API token for by.UserID, named name. A token
-// acts as its user, with the role they hold at each request.
+// acts as its user, with the role they hold at each request. A user who
+// already holds MaxAPITokensPerUser tokens gets ErrAPITokenLimit.
 func (s *Service) CreateAPIToken(ctx context.Context, by Actor, name string) (*NewAPIToken, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > maxAPITokenNameLen {
 		return nil, invalid("token name must be 1 to %d characters", maxAPITokenNameLen)
+	}
+	// tokenMu makes the count and the insert one step, so creates at once
+	// cannot pass the limit together.
+	s.tokenMu.Lock()
+	defer s.tokenMu.Unlock()
+	held, err := s.store.ListAPITokens(ctx, by.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("list API tokens: %w", err)
+	}
+	if len(held) >= MaxAPITokensPerUser {
+		return nil, ErrAPITokenLimit
 	}
 	random, err := newToken()
 	if err != nil {

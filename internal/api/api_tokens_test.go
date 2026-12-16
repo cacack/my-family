@@ -2,11 +2,14 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/cacack/my-family/internal/api"
+	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/config"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
@@ -90,6 +93,62 @@ func TestAPITokens_CreateListRevoke(t *testing.T) {
 		rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/auth/me/tokens", cookie: owner, body: `{"name":"` + name + `"}`})
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("create token named %q: status %d, want 400", name, rec.Code)
+		}
+	}
+}
+
+// A user holding the most tokens allowed is refused another, with nothing
+// written, until they revoke one. The limit is per user.
+func TestAPITokens_LimitPerUser(t *testing.T) {
+	f := newAuthFixture(t)
+	f.createOwner(t)
+	owner := f.signIn(t)
+	var first api.CreatedAPIToken
+	for i := range auth.MaxAPITokensPerUser {
+		created := f.createToken(t, owner, fmt.Sprintf("script %d", i))
+		if i == 0 {
+			first = created
+		}
+	}
+
+	rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/auth/me/tokens", cookie: owner, body: `{"name":"one too many"}`})
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("create past the limit: status %d, body %s; want 409", rec.Code, rec.Body)
+	}
+	if got := decode[api.Error](t, rec); got.Code != api.CodeAPITokenLimit || got.Message == "" {
+		t.Errorf("create past the limit: error %+v, want %s with a message", got, api.CodeAPITokenLimit)
+	}
+	list := decode[api.APITokenList](t, f.do(t, request{method: http.MethodGet, path: "/api/v1/auth/me/tokens", cookie: owner})).Items
+	if len(list) != auth.MaxAPITokensPerUser {
+		t.Errorf("after the refusal, %d tokens; want %d", len(list), auth.MaxAPITokensPerUser)
+	}
+	for _, token := range list {
+		if token.Name == "one too many" {
+			t.Error("the refused token was stored")
+		}
+	}
+
+	// Another user has their own limit.
+	grace := f.inviteAs(t, owner, "editor", "grace")
+	f.createToken(t, grace, "grace's script")
+
+	// Revoking one makes room for one.
+	if rec := f.do(t, request{method: http.MethodDelete, path: "/api/v1/auth/me/tokens/" + first.Id.String(), cookie: owner}); rec.Code != http.StatusNoContent {
+		t.Fatalf("revoke token: status %d, body %s", rec.Code, rec.Body)
+	}
+	f.createToken(t, owner, "replacement")
+}
+
+// The spec and the README state the limit the server enforces.
+func TestAPITokens_LimitDocumented(t *testing.T) {
+	want := fmt.Sprintf("holds at most %d tokens", auth.MaxAPITokensPerUser)
+	for _, path := range []string{"openapi.yaml", "../../README.md"} {
+		doc, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := strings.Join(strings.Fields(string(doc)), " "); !strings.Contains(text, want) || !strings.Contains(text, api.CodeAPITokenLimit) {
+			t.Errorf("%s does not say %q with %s", path, want, api.CodeAPITokenLimit)
 		}
 	}
 }
@@ -266,6 +325,10 @@ func TestAPITokens_OpenMode(t *testing.T) {
 	f := &authFixture{server: server, events: events}
 	if rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/auth/me/tokens"}); rec.Code != http.StatusConflict {
 		t.Errorf("list tokens in open mode: status %d, want 409", rec.Code)
+	}
+	rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/auth/me/tokens", body: `{"name":"x"}`})
+	if rec.Code != http.StatusConflict || decode[api.Error](t, rec).Code != api.CodeConflict {
+		t.Errorf("create token in open mode: status %d, body %s; want 409 CONFLICT", rec.Code, rec.Body)
 	}
 	if rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/persons", header: bearer("mf_anything")}); rec.Code != http.StatusOK {
 		t.Errorf("read with a bearer header in open mode: status %d, want 200", rec.Code)

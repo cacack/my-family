@@ -74,6 +74,18 @@ describe('APITokens', () => {
 		expect((await screen.findByRole('alert')).textContent).toContain('1 to 100 characters');
 	});
 
+	it('shows the refusal when the token limit is reached', async () => {
+		const message = 'You already have 25 API tokens, the most allowed. Revoke one you no longer use first.';
+		api.createAPIToken.mockRejectedValue({ status: 409, code: 'API_TOKEN_LIMIT', message });
+		render(APITokens);
+		await waitFor(() => expect(screen.getAllByTestId('api-token')).toHaveLength(2));
+		await fireEvent.input(screen.getByLabelText('Token name'), { target: { value: 'One more' } });
+		await fireEvent.click(screen.getByRole('button', { name: 'Create token' }));
+		expect((await screen.findByRole('alert')).textContent).toContain(message);
+		expect(screen.queryByLabelText(/New token/)).toBeNull();
+		expect((screen.getByLabelText('Token name') as HTMLInputElement).value).toBe('One more');
+	});
+
 	it('revokes a token, and drops one already revoked elsewhere', async () => {
 		const announce = vi.fn();
 		api.revokeAPIToken.mockResolvedValueOnce(undefined).mockRejectedValueOnce({ status: 404, message: 'gone' });

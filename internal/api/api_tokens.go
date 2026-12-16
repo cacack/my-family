@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
@@ -10,6 +11,10 @@ import (
 	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/repository"
 )
+
+// CodeAPITokenLimit refuses a create by a user who already holds
+// auth.MaxAPITokensPerUser API tokens.
+const CodeAPITokenLimit = "API_TOKEN_LIMIT" // #nosec G101 -- an error code, not a credential.
 
 // signedInUser is the user making a request to one of their own account's
 // operations. authenticate refuses such a request without one before the
@@ -49,7 +54,7 @@ func (ss *StrictServer) ListAPITokens(ctx context.Context, _ ListAPITokensReques
 // CreateAPIToken implements StrictServerInterface.
 func (ss *StrictServer) CreateAPIToken(ctx context.Context, request CreateAPITokenRequestObject) (CreateAPITokenResponseObject, error) {
 	if ss.server.config.OpenMode() {
-		return CreateAPIToken409JSONResponse{accountsOnly}, nil
+		return CreateAPIToken409JSONResponse(authError(CodeConflict, openModeMessage)), nil
 	}
 	if _, err := signedInUser(ctx); err != nil {
 		return nil, err
@@ -62,6 +67,9 @@ func (ss *StrictServer) CreateAPIToken(ctx context.Context, request CreateAPITok
 		}, nil
 	case errors.Is(err, auth.ErrInvalidInput):
 		return CreateAPIToken400JSONResponse{BadRequestJSONResponse(authError(CodeValidation, err.Error()))}, nil
+	case errors.Is(err, auth.ErrAPITokenLimit):
+		return CreateAPIToken409JSONResponse(authError(CodeAPITokenLimit, fmt.Sprintf(
+			"You already have %d API tokens, the most allowed. Revoke one you no longer use first.", auth.MaxAPITokensPerUser))), nil
 	default:
 		return nil, err
 	}
