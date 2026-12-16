@@ -148,3 +148,58 @@ func TestNewServer_PanicsOnInvalidTrustedProxies(t *testing.T) {
 	api.NewServer(&config.Config{AuthMode: config.AuthModeOpen, TrustedProxies: "proxy.local"},
 		events, memory.NewReadModelStore(), memory.NewSnapshotStore(events), nil)
 }
+
+// X-Forwarded-Proto: https sets Secure on the session cookie only when a
+// trusted proxy sends it (#1664).
+func TestTrustedProxy_ForwardedProtoSetsSecure(t *testing.T) {
+	tests := []struct {
+		peer       string
+		wantSecure bool
+	}{
+		{proxy, true},
+		{"[2001:db8::1]:443", true},
+		{"198.51.100.1:1000", false},
+		{"192.168.1.1:1000", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.peer, func(t *testing.T) {
+			f := newProxiedAuthFixture(t)
+			f.createOwner(t)
+			rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/auth/sign-in", remoteAddr: tt.peer,
+				header: map[string]string{"X-Forwarded-Proto": "https"},
+				body:   `{"username":"ada","password":"` + ownerPassword + `"}`})
+			if rec.Code != http.StatusOK {
+				t.Fatalf("sign-in: %d %s", rec.Code, rec.Body)
+			}
+			if got := sessionCookieOf(t, rec).Secure; got != tt.wantSecure {
+				t.Errorf("cookie Secure = %v, want %v", got, tt.wantSecure)
+			}
+		})
+	}
+}
+
+// A write whose Origin matches only X-Forwarded-Host is accepted when a
+// trusted proxy sent the header, and refused from any other peer (#1664).
+func TestTrustedProxy_ForwardedHostOrigin(t *testing.T) {
+	tests := []struct {
+		peer string
+		want int
+	}{
+		{proxy, http.StatusCreated},
+		{"198.51.100.1:1000", http.StatusForbidden},
+		{"192.168.1.1:1000", http.StatusForbidden},
+	}
+	for _, tt := range tests {
+		t.Run(tt.peer, func(t *testing.T) {
+			f := newProxiedAuthFixture(t)
+			f.createOwner(t)
+			cookie := f.signIn(t)
+			rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/persons", remoteAddr: tt.peer, cookie: cookie,
+				header: map[string]string{"Origin": "https://tree.example", "X-Forwarded-Host": "tree.example"},
+				body:   `{"given_name":"Ada"}`})
+			if rec.Code != tt.want {
+				t.Errorf("status = %d, want %d (%s)", rec.Code, tt.want, rec.Body)
+			}
+		})
+	}
+}

@@ -207,7 +207,7 @@ func TestAuth_SessionCookieAttributes(t *testing.T) {
 	}{
 		{name: "plain HTTP", wantSecure: false},
 		{name: "TLS", tls: true, wantSecure: true},
-		{name: "TLS at a proxy", header: map[string]string{"X-Forwarded-Proto": "https"}, wantSecure: true},
+		{name: "X-Forwarded-Proto without TRUSTED_PROXIES", header: map[string]string{"X-Forwarded-Proto": "https"}, wantSecure: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -409,7 +409,7 @@ func TestAuth_RefusesCrossOriginWrites(t *testing.T) {
 	}{
 		{"same origin", http.MethodPost, map[string]string{"Origin": "http://example.com"}, http.StatusCreated},
 		{"no Origin (not a browser)", http.MethodPost, nil, http.StatusCreated},
-		{"proxy-forwarded host", http.MethodPost, map[string]string{"Origin": "https://tree.example", "X-Forwarded-Host": "tree.example"}, http.StatusCreated},
+		{"X-Forwarded-Host without TRUSTED_PROXIES", http.MethodPost, map[string]string{"Origin": "https://tree.example", "X-Forwarded-Host": "tree.example"}, http.StatusForbidden},
 		{"another site", http.MethodPost, map[string]string{"Origin": "https://evil.example"}, http.StatusForbidden},
 		{"another port", http.MethodPost, map[string]string{"Origin": "http://example.com:8081"}, http.StatusForbidden},
 		{"opaque origin", http.MethodPost, map[string]string{"Origin": "null"}, http.StatusForbidden},

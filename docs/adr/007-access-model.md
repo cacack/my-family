@@ -149,7 +149,16 @@ CLI for an owner. No email is sent.
 **Credentials and sessions.** Passwords are hashed with argon2id. A session is an opaque random
 token, stored hashed server-side with idle and absolute expiry, in an `HttpOnly`, `SameSite=Lax`
 cookie that is `Secure` over TLS. State-changing requests whose `Origin` does not match the host
-are refused, and CORS no longer allows `*`. Sign-in attempts are rate-limited.
+are refused, and CORS no longer allows `*`. Every forwarded header is believed only from a peer in
+`TRUSTED_PROXIES` (#1664): `X-Forwarded-For` for the client address (#1422), `X-Forwarded-Proto:
+https` for `Secure`, and `X-Forwarded-Host` as an allowed `Origin` host. One rule for all three is
+simpler to state and configure than three, and the Origin check should not rest on the CORS policy
+staying strict: a browser cannot send `X-Forwarded-Host` cross-site only while preflights fail. The
+cost falls on a deployment behind a TLS-terminating proxy that leaves `TRUSTED_PROXIES` unset: its
+cookie loses `Secure` and its proxy must pass `Host` through. Rejected: trusting
+`X-Forwarded-Proto` from anyone (a spoofed `https` only adds `Secure`, which hurts only the client
+that lies, but it would be the one forwarded header with its own rule). Sign-in attempts are
+rate-limited.
 Every argon2id hash and check also takes one of a fixed number of process-wide slots
 (`maxConcurrentHashes` in `internal/auth/password.go`, four), so many clients at once cannot
 exhaust memory through sign-in, setup, invite accept or password reset. One that cannot get a
