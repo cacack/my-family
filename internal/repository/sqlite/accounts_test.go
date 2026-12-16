@@ -1,10 +1,18 @@
 package sqlite_test
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/sqlite"
 )
 
@@ -55,6 +63,62 @@ func TestAccountStore_CleanupUsesIndexes(t *testing.T) {
 			if !strings.Contains(plan, "USING INDEX "+index) {
 				t.Errorf("%s: plan %q, want a search of %s", table, plan, index)
 			}
+		}
+	}
+}
+
+// TestAccountStore_CreateUserRacesAcrossConnections pins that concurrent
+// creates of one username through two database handles on the same file,
+// which do overlap (each handle has its own connection), leave exactly one
+// winner and give every loser ErrUsernameTaken, never a raw constraint or
+// SQLITE_BUSY error (#1451, #1654). The account contract's racing case cannot
+// show this: one store's single connection runs its creates one at a time.
+func TestAccountStore_CreateUserRacesAcrossConnections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "myfamily.db")
+	stores := make([]*sqlite.AccountStore, 2)
+	for i := range stores {
+		db, err := sqlite.OpenDB(path)
+		if err != nil {
+			t.Fatalf("open database handle %d: %v", i, err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		if stores[i], err = sqlite.NewAccountStore(db); err != nil {
+			t.Fatalf("NewAccountStore on handle %d: %v", i, err)
+		}
+	}
+
+	ctx := context.Background()
+	const rounds, racers = 10, 8
+	for round := range rounds {
+		username := fmt.Sprintf("racer%d", round)
+		start := make(chan struct{})
+		errs := make(chan error, racers)
+		var wg sync.WaitGroup
+		for i := range racers {
+			store := stores[i%len(stores)]
+			wg.Go(func() {
+				user := &repository.User{
+					ID: uuid.New(), Username: username, DisplayName: "Racer",
+					PasswordHash: "$argon2id$hash", CreatedAt: time.Now().UTC(),
+				}
+				<-start
+				errs <- store.CreateUser(ctx, user, repository.DefaultTreeID, repository.RoleViewer)
+			})
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		var won int
+		for err := range errs {
+			switch {
+			case err == nil:
+				won++
+			case !errors.Is(err, repository.ErrUsernameTaken):
+				t.Errorf("round %d: racing CreateUser: err = %v, want nil or ErrUsernameTaken", round, err)
+			}
+		}
+		if won != 1 {
+			t.Errorf("round %d: racing CreateUser: %d creates succeeded, want 1", round, won)
 		}
 	}
 }

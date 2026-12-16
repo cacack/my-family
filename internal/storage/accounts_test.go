@@ -638,8 +638,11 @@ func runAccountStoreContract(t *testing.T, store repository.AccountStore) {
 		t.Errorf("a refused CreateUser left a membership: CountMembers = %d, want 1", n)
 	}
 
-	// Racing creates of one new username: exactly one wins and every loser
-	// sees ErrUsernameTaken, never a raw constraint error (#1451).
+	// Concurrent creates of one new username: exactly one wins and every loser
+	// sees ErrUsernameTaken, never a raw constraint error (#1451). On SQLite
+	// the store's single connection runs these one at a time, so they never
+	// overlap there; sqlite.TestAccountStore_CreateUserRacesAcrossConnections
+	// races them across two handles instead.
 	const racers = 8
 	errs := make(chan error, racers)
 	var wg sync.WaitGroup
