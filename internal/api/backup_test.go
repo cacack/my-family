@@ -51,6 +51,9 @@ func TestDownloadBackup_Owner(t *testing.T) {
 	if cd := rec.Header().Get("Content-Disposition"); !strings.HasPrefix(cd, `attachment; filename="myfamily-backup-`) || !strings.HasSuffix(cd, `.zip"`) {
 		t.Errorf("Content-Disposition = %q", cd)
 	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
 	if rec.Header().Get("Content-Length") != "15" {
 		t.Errorf("Content-Length = %q, want 15", rec.Header().Get("Content-Length"))
 	}

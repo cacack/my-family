@@ -87,7 +87,11 @@ func (ss *StrictServer) DownloadBackup(ctx context.Context, _ DownloadBackupRequ
 	return DownloadBackup200ApplicationzipResponse{
 		Body:          &removeOnClose{f},
 		ContentLength: size,
-		Headers:       DownloadBackup200ResponseHeaders{ContentDisposition: strPtr(`attachment; filename="` + name + `"`)},
+		// no-store: the archive holds every password hash, so no cache may keep it (#1823).
+		Headers: DownloadBackup200ResponseHeaders{
+			CacheControl:       "no-store",
+			ContentDisposition: strPtr(`attachment; filename="` + name + `"`),
+		},
 	}, nil
 }
 

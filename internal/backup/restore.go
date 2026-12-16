@@ -155,14 +155,15 @@ func (a *Archive) loadTable(ctx context.Context, tx *sql.Tx, dialect Dialect, t 
 	if zf == nil {
 		return fmt.Errorf("entry %s is missing", t.entry)
 	}
-	rc, err := zf.Open()
+	rc, err := openEntry(zf)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", t.entry, err)
 	}
 	defer rc.Close()
 	h := sha256.New()
 	content := io.TeeReader(rc, h)
-	dec := json.NewDecoder(content)
+	rows := &rowLimiter{r: content, limit: maxEventLine}
+	dec := json.NewDecoder(rows)
 
 	if t.format == jsonArray {
 		if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
@@ -176,6 +177,7 @@ func (a *Archive) loadTable(ctx context.Context, tx *sql.Tx, dialect Dialect, t 
 		if err := dec.Decode(&row); err != nil {
 			return fmt.Errorf("read %s row %d: %w", t.entry, n, err)
 		}
+		rows.n = 0
 		if err := ins.insert(ctx, dialect, row); err != nil {
 			return fmt.Errorf("restore %s row %d: %w", t.entry, n, err)
 		}
@@ -193,6 +195,26 @@ func (a *Archive) loadTable(ctx context.Context, tx *sql.Tx, dialect Dialect, t 
 		return fmt.Errorf("entry %s changed after it was verified", t.entry)
 	}
 	return nil
+}
+
+// rowLimiter fails a read once more than limit bytes have passed since n was
+// last reset, so the decoder never holds much more than limit of one row
+// (#1823). Verify bounds only event lines; this bounds every row restore reads.
+type rowLimiter struct {
+	r        io.Reader
+	n, limit int
+}
+
+func (l *rowLimiter) Read(p []byte) (int, error) {
+	if l.n >= l.limit {
+		return 0, fmt.Errorf("a row is longer than the %d-byte limit", l.limit)
+	}
+	if len(p) > l.limit-l.n {
+		p = p[:l.limit-l.n]
+	}
+	got, err := l.r.Read(p)
+	l.n += got
+	return got, err
 }
 
 // inserter inserts rows into one table, preparing one statement per set of
