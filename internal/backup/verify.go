@@ -16,10 +16,11 @@ import (
 // hundred bytes.
 const maxManifestSize = 1 << 20
 
-// maxEntrySize bounds an entry's decompressed size (#1823), far above any
-// instance's event log, so that only a crafted archive passes it. It is a
-// variable so tests can lower it.
-var maxEntrySize uint64 = 64 << 30
+// maxEntrySize bounds an entry's decompressed size (#1823), so a crafted
+// archive cannot make a reader work without end. Media uploads live in the
+// event log as base64, so a media-heavy tree's log can pass tens of GiB; the
+// cap sits far above that. It is a variable so tests can lower it.
+var maxEntrySize uint64 = 1 << 40
 
 // maxEventLine bounds one line of events.ndjson in Verify and one row of any
 // entry in restore (#1823), so neither holds much more than this of one. The largest event is a media upload: its file and

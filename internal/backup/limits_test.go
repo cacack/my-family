@@ -7,6 +7,7 @@ import (
 	"compress/flate"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -145,8 +146,8 @@ func TestVerify_EntryTooLarge(t *testing.T) {
 	t.Run("declared size understated", func(t *testing.T) {
 		lying := rezipRaw(t, archive, users, bomb, 10)
 		_, err := Verify(bytes.NewReader(lying), int64(len(lying)))
-		if err == nil || !strings.Contains(err.Error(), "entry "+users+" is damaged") {
-			t.Errorf("Verify = %v, want a refusal naming %s", err, users)
+		if err == nil || !strings.Contains(err.Error(), "entry "+users+" is damaged") || !errors.Is(err, zip.ErrFormat) {
+			t.Errorf("Verify = %v, want a refusal naming %s caused by archive/zip's overread check", err, users)
 		}
 	})
 }
@@ -177,7 +178,7 @@ func TestLoad_RowTooLong(t *testing.T) {
 	lower(t, &maxEventLine, 16)
 	target := openSQLite(t)
 	err := a.Load(context.Background(), target.db, target.dialect)
-	if err == nil || !strings.Contains(err.Error(), "read "+StreamsEntry+" row 1: a row is longer than the 16-byte limit") {
+	if err == nil || !strings.Contains(err.Error(), "read "+StreamsEntry+": row 1: a row is longer than the 16-byte limit") {
 		t.Fatalf("Load = %v, want a refusal naming %s and the limit", err, StreamsEntry)
 	}
 	assertEmpty(t, target)
@@ -228,4 +229,67 @@ func rezipRaw(t *testing.T, archive []byte, entry string, data []byte, size uint
 		t.Fatal(err)
 	}
 	return out.Bytes()
+}
+
+// eachRow holds each row to maxEventLine exactly: rows of the limit pass
+// however many follow, in either format, and a row one byte over is refused.
+// A row that never ends is cut off near the limit, not read whole.
+func TestEachRow_LimitIsPerRow(t *testing.T) {
+	lower(t, &maxEventLine, 16)
+	row := `{"a":"0123456"}`    // 15 bytes
+	full := `{"a":"01234567"}`  // 16 bytes, the limit
+	over := `{"a":"012345678"}` // 17 bytes
+	count := func(format rowFormat, data string) (int, error) {
+		n := 0
+		err := eachRow(strings.NewReader(data), format, func(int, map[string]json.RawMessage) error {
+			n++
+			return nil
+		})
+		return n, err
+	}
+	tests := []struct {
+		name    string
+		format  rowFormat
+		data    string
+		want    int
+		wantErr string
+	}{
+		{"ndjson rows at the limit", ndjson, full + "\n" + full + "\n" + full + "\n", 3, ""},
+		{"array rows at the limit", jsonArray, "[" + full + "," + full + "," + row + "]", 3, ""},
+		{"ndjson row over the limit", ndjson, row + "\n" + over + "\n", 1, "row 2: a row is longer than the 16-byte limit"},
+		{"array row over the limit", jsonArray, "[" + row + "," + over + "]", 1, "row 2: a row is longer than the 16-byte limit"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := count(tt.format, tt.data)
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Errorf("err = %v, want %q", err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("rows = %d, want %d", got, tt.want)
+			}
+		})
+	}
+
+	t.Run("a row that never ends", func(t *testing.T) {
+		endless := io.MultiReader(strings.NewReader(`{"a":"`), &endlessReader{})
+		rows := &rowLimiter{r: endless, limit: maxEventLine}
+		err := json.NewDecoder(rows).Decode(new(json.RawMessage))
+		if err == nil || !strings.Contains(err.Error(), "a row is longer than the 16-byte limit") {
+			t.Errorf("err = %v, want the row limit", err)
+		}
+		if rows.total > int64(maxEventLine)+rowSlack {
+			t.Errorf("read %d bytes, want at most %d", rows.total, int64(maxEventLine)+rowSlack)
+		}
+	})
+}
+
+// endlessReader yields 'x' forever.
+type endlessReader struct{}
+
+func (endlessReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 'x'
+	}
+	return len(p), nil
 }
