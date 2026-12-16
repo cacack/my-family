@@ -22,16 +22,6 @@ const rolePublic repository.Role = "public"
 // apiBase is where the API routes are mounted.
 const apiBase = "/api/v1"
 
-// handRouteRoles declares the minimum role of the API routes registered by
-// hand rather than generated from openapi.yaml, keyed like routeRoles.
-var handRouteRoles = map[string]repository.Role{
-	routeKey(http.MethodGet, apiBase+"/config"):                repository.RoleViewer,
-	routeKey(http.MethodGet, apiBase+"/openapi.yaml"):          repository.RoleViewer,
-	routeKey(http.MethodGet, apiBase+"/docs"):                  repository.RoleViewer,
-	routeKey(http.MethodPost, apiBase+"/demo/reset"):           repository.RoleOwner,
-	routeKey(http.MethodPost, apiBase+"/gedcom/import/stream"): repository.RoleOwner,
-}
-
 // signedInRoutes need a viewer who is signed in, so serveVisitor refuses
 // them to a visitor (ADR-008 §4):
 //   - the operations on one's own account (including its home person), which
@@ -84,8 +74,9 @@ var sessionOnlyRoutes = map[string]bool{
 }
 
 // routeRoles is the minimum role of every API route (ADR-007): each
-// operation's x-min-role in openapi.yaml, plus handRouteRoles. A route absent
-// from it is refused for everyone (AC-004).
+// operation's x-min-role in openapi.yaml, including the routes registered by
+// hand, which the spec describes too (#1666). A route absent from it is
+// refused for everyone (AC-004).
 var routeRoles = mustLoadRouteRoles(openapiSpec)
 
 // routeKey identifies a route as the router matched it: the method and the
@@ -127,9 +118,6 @@ func mustLoadRouteRoles(spec []byte) map[string]repository.Role {
 	roles, err := specRoles(spec)
 	if err != nil {
 		panic(err)
-	}
-	for key, role := range handRouteRoles {
-		roles[key] = role
 	}
 	return roles
 }

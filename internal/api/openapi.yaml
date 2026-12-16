@@ -98,6 +98,12 @@ tags:
       reset links and the auth audit log. Owners only.
   - name: health
     description: Server liveness
+  - name: config
+    description: Settings the web app adapts to
+  - name: docs
+    description: This API's own documentation
+  - name: demo
+    description: Demo mode (`DEMO_MODE`)
   - name: auth
     description: |
       Accounts and sign-in (ADR-007). Every operation needs a signed-in
@@ -127,6 +133,144 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Health'
+
+  # The five operations below are served by handlers registered by hand
+  # (oapi-codegen.yaml's exclude-operation-ids): a raw spec, an HTML page, a
+  # route that exists only in demo mode and a Server-Sent Events stream, which
+  # the strict server cannot express. They are described here for their
+  # roles, security and refusals (#1666).
+  /config:
+    get:
+      operationId: getAppConfig
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: Read the settings the web app adapts to
+      tags: [config]
+      responses:
+        '200':
+          description: The server's settings the web app needs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AppConfig'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /openapi.yaml:
+    get:
+      operationId: getOpenAPISpec
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: Download this OpenAPI document
+      tags: [docs]
+      responses:
+        '200':
+          description: The OpenAPI document
+          content:
+            application/x-yaml:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /docs:
+    get:
+      operationId: getAPIDocs
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: Browse this API in Swagger UI
+      tags: [docs]
+      responses:
+        '200':
+          description: A Swagger UI page that loads `/openapi.yaml`
+          content:
+            text/html:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /demo/reset:
+    post:
+      operationId: resetDemo
+      x-min-role: owner
+      summary: Empty the tree and seed the demo family again
+      description: |
+        Registered only when the server runs with `DEMO_MODE`; otherwise the
+        route does not exist and answers 404.
+      tags: [demo]
+      responses:
+        '200':
+          description: The demo tree was reset
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    description: Always `reset`
+                    example: reset
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '500':
+          description: The demo data could not be seeded again (`seed_failed`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /gedcom/import/stream:
+    post:
+      operationId: importGedcomStream
+      x-min-role: owner
+      summary: Import a GEDCOM file, streaming its progress
+      description: |
+        Like `POST /gedcom/import`, but the response is a Server-Sent Events
+        stream: zero or more `progress` events
+        (`{bytes_read, total_bytes, percent}`, `percent` -1 when the size is
+        unknown) and then one `result` event, shaped like `ImportResult`, or
+        one `error` event (`{message}`). Like `/gedcom/import`, it always
+        writes the mainline: a `?branch=` scope is refused with 400.
+      tags: [gedcom]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: GEDCOM file to import
+      responses:
+        '200':
+          description: The import's progress and result, as Server-Sent Events
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          description: No file was uploaded, or the import was scoped to a branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
 
   /persons:
     get:
@@ -8599,6 +8743,21 @@ components:
         Not needed with `AUTH_MODE=open`.
 
   schemas:
+    AppConfig:
+      type: object
+      required: [demo_mode, geocoder_enabled, media_max_file_size]
+      properties:
+        demo_mode:
+          type: boolean
+          description: Whether the server runs with `DEMO_MODE`
+        geocoder_enabled:
+          type: boolean
+          description: Whether places can be geocoded
+        media_max_file_size:
+          type: integer
+          format: int64
+          description: The media upload limit in bytes
+
     Health:
       type: object
       required: [status]

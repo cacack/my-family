@@ -22,8 +22,8 @@ import (
 // spec is checked against it: a GET reads the tree and needs a viewer, any
 // other method changes it and needs an editor, except for the routes below.
 // A new route outside those defaults needs an entry here as well as its
-// x-min-role in openapi.yaml (or handRouteRoles in roles.go for a route
-// registered by hand).
+// x-min-role in openapi.yaml, which describes the routes registered by hand
+// too.
 var (
 	publicRoutes = routeSet(
 		"GET /api/v1/health",
@@ -207,13 +207,14 @@ func TestRoles_EveryRouteForEveryRole(t *testing.T) {
 		}
 	}
 	// Every operation in openapi.yaml must have been called above, or the loop
-	// would prove nothing about it.
+	// would prove nothing about it. The demo reset is registered only in demo
+	// mode, where every request is the owner's, so it has no role to check.
 	operations := 0
 	for path, item := range apiSpec.Paths.Map() {
 		echoPath := "/api/v1" + specPathParam.ReplaceAllString(path, ":$1")
 		for method := range item.Operations() {
 			operations++
-			if key := method + " " + echoPath; !visited[key] {
+			if key := method + " " + echoPath; !visited[key] && key != "POST /api/v1/demo/reset" {
 				t.Errorf("%s is in openapi.yaml but was not called as a registered route", key)
 			}
 		}
