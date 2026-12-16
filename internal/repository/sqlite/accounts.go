@@ -261,15 +261,6 @@ func (s *AccountStore) DeleteExpiredSessions(ctx context.Context, idleBefore, cr
 	return int(n), nil
 }
 
-// DeleteUserSessions removes every session of userID but keepTokenHash.
-func (s *AccountStore) DeleteUserSessions(ctx context.Context, userID uuid.UUID, keepTokenHash string) error {
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`,
-		userID.String(), keepTokenHash); err != nil {
-		return fmt.Errorf("delete user sessions: %w", err)
-	}
-	return nil
-}
-
 // apiTokenColumns are the columns scanAPIToken reads, in order.
 const apiTokenColumns = `id, token_hash, user_id, name, created_at, last_used_at` // #nosec G101 -- column names, not a credential.
 
@@ -418,53 +409,80 @@ func (s *AccountStore) ListMembers(ctx context.Context, treeID uuid.UUID) ([]rep
 // this process or another, can change the owners between the check and the
 // write. Each guard's EXISTS asks whether the tree has another active owner.
 
-// SetMemberRole changes the role userID holds in treeID, unless that demotes
-// the tree's last active owner.
-func (s *AccountStore) SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role repository.Role) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE tree_memberships SET role = ?3 WHERE tree_id = ?1 AND user_id = ?2
+// SetMemberRole changes userID's role in treeID and applies revoke, unless
+// that demotes the last active owner.
+func (s *AccountStore) SetMemberRole(ctx context.Context, treeID, userID uuid.UUID, role repository.Role, revoke repository.Revocation) error {
+	return s.guardedUpdate(ctx, userID, revoke, repository.ErrNotMember,
+		`UPDATE tree_memberships SET role = ?3 WHERE tree_id = ?1 AND user_id = ?2
 		AND (role <> 'owner' OR ?3 = 'owner' OR (SELECT disabled FROM users WHERE id = ?2)
 			OR EXISTS (SELECT 1 FROM tree_memberships o JOIN users u ON u.id = o.user_id
 				WHERE o.tree_id = ?1 AND o.user_id <> ?2 AND o.role = 'owner' AND NOT u.disabled))`,
-		treeID.String(), userID.String(), string(role))
-	if err != nil {
-		return fmt.Errorf("set member role: %w", err)
-	}
-	return s.refusedOr(ctx, result, repository.ErrNotMember,
+		[]any{treeID.String(), userID.String(), string(role)},
 		`SELECT 1 FROM tree_memberships WHERE tree_id = ? AND user_id = ?`, treeID.String(), userID.String())
 }
 
 // UpdateUser writes the fields change sets on user id (a NULL keeps the
-// column), unless that disables the last active owner of a tree.
-func (s *AccountStore) UpdateUser(ctx context.Context, id uuid.UUID, change repository.UserChange) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE users SET display_name = COALESCE(?2, display_name),
+// column) and applies revoke, unless that disables the last active owner of a
+// tree.
+func (s *AccountStore) UpdateUser(ctx context.Context, id uuid.UUID, change repository.UserChange, revoke repository.Revocation) error {
+	return s.guardedUpdate(ctx, id, revoke, repository.ErrUserNotFound,
+		`UPDATE users SET display_name = COALESCE(?2, display_name),
 		password_hash = COALESCE(?3, password_hash), disabled = COALESCE(?4, disabled) WHERE id = ?1
 		AND (NOT COALESCE(?4, FALSE) OR disabled OR NOT EXISTS (SELECT 1 FROM tree_memberships m
 			WHERE m.user_id = ?1 AND m.role = 'owner'
 			AND NOT EXISTS (SELECT 1 FROM tree_memberships o JOIN users u ON u.id = o.user_id
 				WHERE o.tree_id = m.tree_id AND o.user_id <> ?1 AND o.role = 'owner' AND NOT u.disabled)))`,
-		id.String(), change.DisplayName, change.PasswordHash, change.Disabled)
-	if err != nil {
-		return fmt.Errorf("update user: %w", err)
-	}
-	return s.refusedOr(ctx, result, repository.ErrUserNotFound, `SELECT 1 FROM users WHERE id = ?`, id.String())
+		[]any{id.String(), change.DisplayName, change.PasswordHash, change.Disabled},
+		`SELECT 1 FROM users WHERE id = ?`, id.String())
 }
 
-// refusedOr explains a guarded UPDATE's result: nil when it changed a row,
-// ErrLastOwner when the row the exists query looks for is there (so the
-// last-owner guard refused it), else notFound.
-func (s *AccountStore) refusedOr(ctx context.Context, result sql.Result, notFound error, exists string, args ...any) error {
-	err := requireRow(result, notFound)
-	if !errors.Is(err, notFound) {
+// guardedUpdate runs update, an UPDATE of one row whose WHERE clause carries
+// a last-owner guard, then applies revoke to userID, in one transaction.
+// When update changes no row it returns ErrLastOwner if the row the exists
+// query looks for is there (so the guard refused it), else notFound.
+func (s *AccountStore) guardedUpdate(ctx context.Context, userID uuid.UUID, revoke repository.Revocation,
+	notFound error, update string, args []any, exists string, existsArgs ...any) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin account change: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	result, err := tx.ExecContext(ctx, update, args...)
+	if err != nil {
+		return fmt.Errorf("update: %w", err)
+	}
+	if err := requireRow(result, notFound); errors.Is(err, notFound) {
+		var one int
+		switch err := tx.QueryRowContext(ctx, exists, existsArgs...).Scan(&one); {
+		case errors.Is(err, sql.ErrNoRows):
+			return notFound
+		case err != nil:
+			return fmt.Errorf("check row: %w", err)
+		}
+		return repository.ErrLastOwner
+	} else if err != nil {
 		return err
 	}
-	var one int
-	switch err := s.db.QueryRowContext(ctx, exists, args...).Scan(&one); {
-	case errors.Is(err, sql.ErrNoRows):
-		return notFound
-	case err != nil:
-		return fmt.Errorf("check row: %w", err)
+	if revoke.EndSessions {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?`,
+			userID.String(), revoke.KeepSession); err != nil {
+			return fmt.Errorf("end sessions: %w", err)
+		}
 	}
-	return repository.ErrLastOwner
+	if revoke.RevokeLinks {
+		for _, query := range []string{
+			`DELETE FROM invites WHERE created_by = ?`,
+			`DELETE FROM password_resets WHERE created_by = ?`,
+		} {
+			if _, err := tx.ExecContext(ctx, query, userID.String()); err != nil {
+				return fmt.Errorf("revoke links: %w", err)
+			}
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit account change: %w", err)
+	}
+	return nil
 }
 
 // requireRow returns notFound when result changed no row.
@@ -579,27 +597,6 @@ func (s *AccountStore) RevokeInvite(ctx context.Context, tokenHash string, now t
 		return nil, fmt.Errorf("revoke invite: %w", err)
 	}
 	return invite, nil
-}
-
-// DeleteLinksIssuedBy removes every invite and password reset userID issued.
-func (s *AccountStore) DeleteLinksIssuedBy(ctx context.Context, userID uuid.UUID) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin delete links: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	for _, query := range []string{
-		`DELETE FROM invites WHERE created_by = ?`,
-		`DELETE FROM password_resets WHERE created_by = ?`,
-	} {
-		if _, err := tx.ExecContext(ctx, query, userID.String()); err != nil {
-			return fmt.Errorf("delete links: %w", err)
-		}
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit delete links: %w", err)
-	}
-	return nil
 }
 
 // nullableID stores uuid.Nil as NULL.

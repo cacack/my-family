@@ -246,21 +246,16 @@ func (s *Service) SetRole(ctx context.Context, by Actor, userID uuid.UUID, role 
 	if m.Role == role {
 		return m, nil
 	}
-	err = s.store.SetMemberRole(ctx, repository.DefaultTreeID, userID, role)
+	// Only owners issue links; a former owner's stop working with the change.
+	revoke := repository.Revocation{RevokeLinks: m.Role == repository.RoleOwner}
+	err = s.store.SetMemberRole(ctx, repository.DefaultTreeID, userID, role, revoke)
 	if errors.Is(err, repository.ErrLastOwner) {
 		return nil, ErrLastOwner
 	}
 	if err != nil {
 		return nil, fmt.Errorf("set role: %w", err)
 	}
-	// Record the change once it stands, before a cleanup step can fail.
 	s.audit(ctx, by, repository.AuthActionRoleChanged, &m.User, fmt.Sprintf("%s -> %s", m.Role, role))
-	if m.Role == repository.RoleOwner {
-		// Only owners issue links; a former owner's stop working.
-		if err := s.store.DeleteLinksIssuedBy(ctx, userID); err != nil {
-			return nil, fmt.Errorf("revoke links: %w", err)
-		}
-	}
 	m.Role = role
 	return m, nil
 }
@@ -277,8 +272,10 @@ func (s *Service) SetDisabled(ctx context.Context, by Actor, userID uuid.UUID, d
 		return m, nil
 	}
 	// Only the flag is written, so a password or name another process set
-	// since the read above stands (#1661).
-	err = s.store.UpdateUser(ctx, userID, repository.UserChange{Disabled: &disabled})
+	// since the read above stands (#1661). Disabling takes their sessions and
+	// links with it, all or nothing.
+	revoke := repository.Revocation{EndSessions: disabled, RevokeLinks: disabled}
+	err = s.store.UpdateUser(ctx, userID, repository.UserChange{Disabled: &disabled}, revoke)
 	if errors.Is(err, repository.ErrLastOwner) {
 		return nil, ErrLastOwner
 	}
@@ -290,16 +287,7 @@ func (s *Service) SetDisabled(ctx context.Context, by Actor, userID uuid.UUID, d
 	if disabled {
 		action = repository.AuthActionUserDisabled
 	}
-	// Record the change once it stands, before a cleanup step can fail.
 	s.audit(ctx, by, action, &m.User, "")
-	if disabled {
-		if err := s.store.DeleteUserSessions(ctx, userID, ""); err != nil {
-			return nil, fmt.Errorf("end sessions: %w", err)
-		}
-		if err := s.store.DeleteLinksIssuedBy(ctx, userID); err != nil {
-			return nil, fmt.Errorf("revoke links: %w", err)
-		}
-	}
 	return m, nil
 }
 
@@ -451,13 +439,16 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 	// made since the read above, even by another process, stands (#1661). A
 	// new password still replaces one a concurrent reset set: last writer wins.
 	var update repository.UserChange
+	var revoke repository.Revocation
 	if change.DisplayName != nil {
 		update.DisplayName = &name
 	}
 	if change.NewPassword != nil {
 		update.PasswordHash = &hash
+		// A new password ends their other sessions with it, all or nothing.
+		revoke = repository.Revocation{EndSessions: true, KeepSession: hashToken(sessionToken)}
 	}
-	if err := s.store.UpdateUser(ctx, user.ID, update); err != nil {
+	if err := s.store.UpdateUser(ctx, user.ID, update, revoke); err != nil {
 		return nil, fmt.Errorf("update account: %w", err)
 	}
 	if change.DisplayName != nil {
@@ -467,11 +458,7 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 		user.PasswordHash = hash
 	}
 	if change.NewPassword != nil {
-		// Record the change once it stands, before a cleanup step can fail.
 		s.audit(ctx, by, repository.AuthActionPasswordChanged, user, "")
-		if err := s.store.DeleteUserSessions(ctx, user.ID, hashToken(sessionToken)); err != nil {
-			return nil, fmt.Errorf("end other sessions: %w", err)
-		}
 	}
 	return user, nil
 }
