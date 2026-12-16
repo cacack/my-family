@@ -406,12 +406,32 @@ func scanAPIToken(row interface{ Scan(...any) error }) (*repository.APIToken, er
 	return &token, nil
 }
 
-// CreateAPIToken stores token.
-func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.APIToken) error {
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO api_tokens (`+apiTokenColumns+`) VALUES ($1, $2, $3, $4, $5, $6)`,
-		token.ID, token.TokenHash, token.UserID, token.Name, token.CreatedAt, token.LastUsedAt); err != nil {
+// CreateAPIToken stores token, unless its user already holds limit tokens.
+// It locks the user's row first, so creates for one user count and insert
+// one at a time, whichever process runs them.
+func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.APIToken, limit int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin API token insert: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, token.UserID); err != nil {
+		return fmt.Errorf("lock API token user: %w", err)
+	}
+	res, err := tx.ExecContext(ctx,
+		`INSERT INTO api_tokens (`+apiTokenColumns+`) SELECT $1::uuid, $2::text, $3::uuid, $4::text, $5::timestamptz, $6::timestamptz
+		 WHERE (SELECT COUNT(*) FROM api_tokens WHERE user_id = $3::uuid) < $7::int`,
+		token.ID, token.TokenHash, token.UserID, token.Name, token.CreatedAt, token.LastUsedAt, limit)
+	if err != nil {
 		return fmt.Errorf("insert API token: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("insert API token: %w", err)
+	} else if n == 0 {
+		return repository.ErrAPITokenLimit
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit API token insert: %w", err)
 	}
 	return nil
 }

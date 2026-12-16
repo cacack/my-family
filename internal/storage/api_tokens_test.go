@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -88,9 +89,18 @@ func runAPITokenContract(t *testing.T, store repository.AccountStore, rawRows fu
 	newer := &repository.APIToken{ID: uuid.New(), TokenHash: "hash-newer", UserID: ada.ID, Name: "newer", CreatedAt: now}
 	theirs := &repository.APIToken{ID: uuid.New(), TokenHash: "hash-theirs", UserID: grace.ID, Name: "theirs", CreatedAt: now}
 	for _, token := range []*repository.APIToken{older, newer, theirs} {
-		if err := store.CreateAPIToken(ctx, token); err != nil {
+		if err := store.CreateAPIToken(ctx, token, 2); err != nil {
 			t.Fatalf("CreateAPIToken(%s): %v", token.Name, err)
 		}
+	}
+	// A user at the limit gets ErrAPITokenLimit and nothing is stored; the
+	// limit is per user.
+	extra := &repository.APIToken{ID: uuid.New(), TokenHash: "hash-extra", UserID: ada.ID, Name: "extra", CreatedAt: now}
+	if err := store.CreateAPIToken(ctx, extra, 2); !errors.Is(err, repository.ErrAPITokenLimit) {
+		t.Errorf("CreateAPIToken past the limit: err = %v, want ErrAPITokenLimit", err)
+	}
+	if _, err := store.GetAPIToken(ctx, "hash-extra"); !errors.Is(err, repository.ErrAPITokenNotFound) {
+		t.Errorf("a refused token was stored: GetAPIToken err = %v", err)
 	}
 
 	got, err := store.GetAPIToken(ctx, "hash-older")
@@ -153,5 +163,59 @@ func runAPITokenContract(t *testing.T, store repository.AccountStore, rawRows fu
 	secret := strings.TrimPrefix(created.Token, auth.APITokenPrefix)
 	if strings.Contains(raw, secret) {
 		t.Errorf("the stored rows hold the token's secret: %q", raw)
+	}
+}
+
+// Two services sharing one database, as two server processes do, cannot
+// pass a user's token limit together: the store counts and inserts in one
+// step (#1680).
+func TestAPITokenLimit_TwoServicesRace(t *testing.T) {
+	const rounds = 5
+	for backend, open := range sharedDatabaseBackends() {
+		t.Run(string(backend), func(t *testing.T) {
+			ctx := context.Background()
+			storesA, storesB := open(t)
+			services := []*auth.Service{auth.NewService(storesA.Accounts), auth.NewService(storesB.Accounts)}
+			for round := range rounds {
+				user := &repository.User{ID: uuid.New(), Username: fmt.Sprintf("ada%d", round), DisplayName: "Ada",
+					PasswordHash: "h", CreatedAt: at(time.Now())}
+				if err := storesA.Accounts.CreateUser(ctx, user, repository.DefaultTreeID, repository.RoleEditor); err != nil {
+					t.Fatalf("CreateUser: %v", err)
+				}
+				by := auth.Actor{UserID: user.ID}
+				for i := range auth.MaxAPITokensPerUser - 1 {
+					if _, err := services[0].CreateAPIToken(ctx, by, fmt.Sprintf("t%d", i)); err != nil {
+						t.Fatalf("CreateAPIToken: %v", err)
+					}
+				}
+				start := make(chan struct{})
+				errs := make([]error, len(services))
+				var wg sync.WaitGroup
+				for i, svc := range services {
+					wg.Go(func() { <-start; _, errs[i] = svc.CreateAPIToken(ctx, by, "last") })
+				}
+				close(start)
+				wg.Wait()
+				refused := 0
+				for _, err := range errs {
+					switch {
+					case errors.Is(err, auth.ErrAPITokenLimit):
+						refused++
+					case err != nil:
+						t.Fatalf("round %d: CreateAPIToken: %v", round, err)
+					}
+				}
+				held, err := storesA.Accounts.ListAPITokens(ctx, user.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(held) > auth.MaxAPITokensPerUser {
+					t.Fatalf("round %d: user holds %d tokens, over the limit of %d", round, len(held), auth.MaxAPITokensPerUser)
+				}
+				if refused == 0 {
+					t.Errorf("round %d: both last creates succeeded", round)
+				}
+			}
+		})
 	}
 }

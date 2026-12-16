@@ -7815,8 +7815,10 @@ paths:
         signed-in user, with the role they hold at each request, until it is
         revoked. Written to the auth audit log.
 
-        A user holds at most 25 tokens. Past that, a create is refused
-        (409 `API_TOKEN_LIMIT`) until one is revoked.
+        A user holds at most 25 tokens. A create is refused
+        (409 `API_TOKEN_LIMIT`) unless the user holds fewer than 25; tokens
+        created before the limit existed keep working, so a user above it
+        revokes down below 25 before creating another.
 
         Requires a signed-in user, by session: an API token cannot manage API
         tokens (403).

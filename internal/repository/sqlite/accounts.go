@@ -294,16 +294,26 @@ func scanAPIToken(row interface{ Scan(...any) error }) (*repository.APIToken, er
 	return &token, nil
 }
 
-// CreateAPIToken stores token.
-func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.APIToken) error {
+// CreateAPIToken stores token, unless its user already holds limit tokens.
+// The count is part of the INSERT, and SQLite runs one writer at a time, so
+// no other create can come between them.
+func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.APIToken, limit int) error {
 	var lastUsed sql.NullString
 	if token.LastUsedAt != nil {
 		lastUsed = sql.NullString{String: sessionTime(*token.LastUsedAt), Valid: true}
 	}
-	if _, err := s.db.ExecContext(ctx,
-		`INSERT INTO api_tokens (`+apiTokenColumns+`) VALUES (?, ?, ?, ?, ?, ?)`,
-		token.ID.String(), token.TokenHash, token.UserID.String(), token.Name, sessionTime(token.CreatedAt), lastUsed); err != nil {
+	res, err := s.db.ExecContext(ctx,
+		`INSERT INTO api_tokens (`+apiTokenColumns+`) SELECT ?, ?, ?, ?, ?, ?
+		 WHERE (SELECT COUNT(*) FROM api_tokens WHERE user_id = ?) < ?`,
+		token.ID.String(), token.TokenHash, token.UserID.String(), token.Name, sessionTime(token.CreatedAt), lastUsed,
+		token.UserID.String(), limit)
+	if err != nil {
 		return fmt.Errorf("insert API token: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("insert API token: %w", err)
+	} else if n == 0 {
+		return repository.ErrAPITokenLimit
 	}
 	return nil
 }

@@ -132,7 +132,7 @@ func seed(t *testing.T, f fixture) {
 		return f.accounts.CreateSession(ctx, &repository.Session{TokenHash: "session-hash", UserID: owner.ID, CreatedAt: now, LastSeenAt: now})
 	})
 	must(t, func() error {
-		return f.accounts.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: "token-hash", UserID: owner.ID, Name: "script", CreatedAt: now})
+		return f.accounts.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: "token-hash", UserID: owner.ID, Name: "script", CreatedAt: now}, 1)
 	})
 	must(t, func() error {
 		return f.accounts.CreateInvite(ctx, &repository.Invite{TokenHash: "invite-hash", TreeID: repository.DefaultTreeID, Role: repository.RoleViewer,

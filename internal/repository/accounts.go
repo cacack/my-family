@@ -187,6 +187,9 @@ var (
 	// ErrLastOwner refuses a change that would leave a tree with no active
 	// owner: one who holds RoleOwner and is not disabled.
 	ErrLastOwner = errors.New("the tree's last active owner cannot be demoted or disabled")
+	// ErrAPITokenLimit refuses a token for a user who already holds the
+	// limit CreateAPIToken was given.
+	ErrAPITokenLimit = errors.New("API token limit reached")
 )
 
 // Revocation is what an account write (SetMemberRole, UpdateUser) takes
@@ -249,8 +252,10 @@ type AccountStore interface {
 	// or created before createdBefore, returning how many it removed.
 	DeleteExpiredSessions(ctx context.Context, idleBefore, createdBefore time.Time) (int, error)
 
-	// CreateAPIToken stores token.
-	CreateAPIToken(ctx context.Context, token *APIToken) error
+	// CreateAPIToken stores token, or returns ErrAPITokenLimit and stores
+	// nothing when its user already holds limit tokens. The count and the
+	// insert are one step, across processes sharing the database.
+	CreateAPIToken(ctx context.Context, token *APIToken, limit int) error
 
 	// GetAPIToken returns the API token with tokenHash, or
 	// ErrAPITokenNotFound.

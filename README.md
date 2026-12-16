@@ -382,7 +382,8 @@ appear in history under that user. A token does not expire. Revoke it on the Acc
 the script is retired or the token may have leaked; an owner can also revoke any user's token on
 the **Users** page. A revoked token, or one whose user is disabled, gets 401 `UNAUTHENTICATED`.
 Creating and revoking a token are written to the auth audit log. A user holds at most 25 tokens;
-creating one more gets 409 `API_TOKEN_LIMIT` until one is revoked. A token cannot list, create or
+creating one gets 409 `API_TOKEN_LIMIT` unless they hold fewer than 25. Tokens created before the
+limit existed keep working, so a user above it revokes down below 25 before creating another. A token cannot list, create or
 revoke tokens, or issue invites or password resets (403), so
 a leaked one cannot mint a credential that outlives it, and it never previews the tree as someone
 else. Using a password reset link revokes the user's tokens; changing a password keeps them, so

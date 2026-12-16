@@ -123,7 +123,7 @@ type failingTokenInsert struct {
 	repository.AccountStore
 }
 
-func (failingTokenInsert) CreateAPIToken(context.Context, *repository.APIToken) error {
+func (failingTokenInsert) CreateAPIToken(context.Context, *repository.APIToken, int) error {
 	return errDiskFull
 }
 
@@ -189,7 +189,7 @@ func TestAPIToken_RefusedForADisabledOrMissingUser(t *testing.T) {
 	svc := NewService(store)
 	if err := store.CreateAPIToken(ctx, &repository.APIToken{
 		ID: uuid.New(), TokenHash: hashToken(APITokenPrefix + "orphan"), UserID: uuid.New(), Name: "orphan", CreatedAt: time.Now(),
-	}); err != nil {
+	}, MaxAPITokensPerUser); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.AuthenticateAPIToken(ctx, APITokenPrefix+"orphan"); !errors.Is(err, ErrNoAPIToken) {
@@ -204,7 +204,9 @@ type failingTokens struct {
 
 var errDiskFull = errors.New("disk full")
 
-func (failingTokens) CreateAPIToken(context.Context, *repository.APIToken) error { return errDiskFull }
+func (failingTokens) CreateAPIToken(context.Context, *repository.APIToken, int) error {
+	return errDiskFull
+}
 func (failingTokens) GetAPIToken(context.Context, string) (*repository.APIToken, error) {
 	return nil, errDiskFull
 }
@@ -248,7 +250,7 @@ func TestRevokeAllAPITokens_DeleteFailure(t *testing.T) {
 	userID := uuid.New()
 	if err := store.CreateAPIToken(ctx, &repository.APIToken{
 		ID: uuid.New(), TokenHash: hashToken(APITokenPrefix + "x"), UserID: userID, Name: "x", CreatedAt: time.Now(),
-	}); err != nil {
+	}, MaxAPITokensPerUser); err != nil {
 		t.Fatal(err)
 	}
 	svc := NewService(failingTokenDelete{store})

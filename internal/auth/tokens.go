@@ -52,17 +52,6 @@ func (s *Service) CreateAPIToken(ctx context.Context, by Actor, name string) (*N
 	if name == "" || utf8.RuneCountInString(name) > maxAPITokenNameLen {
 		return nil, invalid("token name must be 1 to %d characters", maxAPITokenNameLen)
 	}
-	// tokenMu makes the count and the insert one step, so creates at once
-	// cannot pass the limit together.
-	s.tokenMu.Lock()
-	defer s.tokenMu.Unlock()
-	held, err := s.store.ListAPITokens(ctx, by.UserID)
-	if err != nil {
-		return nil, fmt.Errorf("list API tokens: %w", err)
-	}
-	if len(held) >= MaxAPITokensPerUser {
-		return nil, ErrAPITokenLimit
-	}
 	random, err := newToken()
 	if err != nil {
 		return nil, err
@@ -74,7 +63,13 @@ func (s *Service) CreateAPIToken(ctx context.Context, by Actor, name string) (*N
 		},
 		Token: token,
 	}
-	if err := s.store.CreateAPIToken(ctx, &created.APIToken); err != nil {
+	// The store counts and inserts in one step, so creates at once, in this
+	// process or another sharing the database, cannot pass the limit together.
+	err = s.store.CreateAPIToken(ctx, &created.APIToken, MaxAPITokensPerUser)
+	if errors.Is(err, repository.ErrAPITokenLimit) {
+		return nil, ErrAPITokenLimit
+	}
+	if err != nil {
 		return nil, fmt.Errorf("create API token: %w", err)
 	}
 	s.audit(ctx, by, repository.AuthActionAPITokenCreated, s.userOrID(ctx, by.UserID), name)
@@ -91,8 +86,13 @@ func (s *Service) APITokens(ctx context.Context, userID uuid.UUID) ([]repository
 // owner, or ErrUserNotFound when there is no such user. It does not check
 // the caller's role: the caller must have authorized the request.
 func (s *Service) MemberAPITokens(ctx context.Context, userID uuid.UUID) ([]repository.APIToken, error) {
-	if _, err := s.Member(ctx, userID); err != nil {
-		return nil, err
+	// MemberRole is one indexed lookup; Member would load every membership.
+	_, err := s.store.MemberRole(ctx, repository.DefaultTreeID, userID)
+	if errors.Is(err, repository.ErrNotMember) {
+		return nil, ErrUserNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("member role: %w", err)
 	}
 	return s.APITokens(ctx, userID)
 }

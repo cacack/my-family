@@ -119,10 +119,6 @@ type Service struct {
 	setupMu    sync.Mutex
 	setupToken string
 
-	// tokenMu serializes API token creation, so the per-user limit holds.
-	// It is per process: only the server creates tokens.
-	tokenMu sync.Mutex
-
 	dummyOnce sync.Once
 	dummyHash string
 }
