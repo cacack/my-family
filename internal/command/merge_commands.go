@@ -709,10 +709,13 @@ func (h *Handler) branchCannotDrop(ctx context.Context, id uuid.UUID) (bool, err
 	return onMain != nil && onMain.HasContent, nil
 }
 
-// mergedPhotoWrites adds to writes the profile photo mark the survivor's item
-// of a group (kept) takes when the merge drops the merged person's shown
-// photo of that group and the survivor has none. A write already on the
-// item's stream (a file handoff) carries the mark, one write per stream.
+// mergedPhotoWrites adds to writes the profile photo mark the item kept of a
+// group takes when the merge drops the merged person's shown photo of that
+// group and the survivor has none. A write already on the item's stream (a
+// file handoff) carries the mark, one write per stream. Only the merged
+// person's item can be a dropped photo here: a dropped survivor's item
+// (mergedGroupPair's branch swap) is never their profile photo, and when the
+// survivor has one no mark moves at all.
 func (h *Handler) mergedPhotoWrites(ctx context.Context, survivorID, mergedID uuid.UUID, kept map[uuid.UUID]repository.MediaReadModel, dropped map[uuid.UUID]bool, writes []streamWrite) ([]streamWrite, error) {
 	photos, err := h.readStore.ListProfilePhotos(ctx, h.branchID, []uuid.UUID{survivorID, mergedID})
 	if err != nil {
@@ -725,7 +728,7 @@ func (h *Handler) mergedPhotoWrites(ctx context.Context, survivorID, mergedID uu
 		if !dropped[photo.ID] {
 			continue
 		}
-		heir := kept[*photo.GroupID] // a dropped item has a group the survivor has an item of
+		heir := kept[*photo.GroupID] // a dropped item's group has a kept item
 		mark := domain.NewMediaUpdated(heir.ID, map[string]any{"profile_photo": true})
 		writes = addStreamEvents(writes, streamWrite{streamID: heir.ID, streamType: "Media", events: []domain.Event{mark}, expectedVersion: heir.Version})
 	}

@@ -40,8 +40,9 @@ func NewMediaTag(mediaID uuid.UUID, personID *uuid.UUID, left, top int, width, h
 	}
 }
 
-// SameAs reports whether t and u tag the same face: they name one person, or
-// both name no one with the same box.
+// SameAs reports whether t and u tag the same face: they name one person,
+// whatever their boxes (a photo tags a person once, ADR-015), or both name no
+// one with the same box. It is not field equality.
 func (t MediaTag) SameAs(u MediaTag) bool {
 	if t.PersonID != nil || u.PersonID != nil {
 		return equalUUIDPtr(t.PersonID, u.PersonID)

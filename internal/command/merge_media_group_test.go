@@ -166,7 +166,7 @@ func TestMergePersons_BranchKeepsOneItemPerMediaGroup(t *testing.T) {
 			}
 			lf.mergeLinked(t, lf.f.handler.WithBranch(branch), branchID, survivor, merged)
 			items := lf.personMedia(t, branchID, survivor)
-			if len(items) != 1 || items[0].ID != lf.upload && tt.janeWins {
+			if len(items) != 1 || (tt.janeWins && items[0].ID != lf.upload) {
 				t.Fatalf("survivor's branch media = %+v, want one item (main's upload when Jane wins)", items)
 			}
 			for i := range items {
@@ -181,8 +181,11 @@ func TestMergePersons_BranchKeepsOneItemPerMediaGroup(t *testing.T) {
 				t.Fatalf("MergeBranch: %v", err)
 			}
 			items = lf.personMedia(t, domain.MainBranchID, survivor)
-			if len(items) != 1 || !items[0].HasContent && !lf.get(t, lf.upload).HasContent {
-				t.Errorf("survivor's media on main after the branch merge = %+v, want one item, the file kept", items)
+			if len(items) != 1 {
+				t.Fatalf("survivor's media on main after the branch merge = %+v, want one item", items)
+			}
+			if holder, err := repository.MediaContentHolder(ctx, lf.f.readStore, domain.MainBranchID, &items[0]); err != nil || holder == nil || !holder.HasContent {
+				t.Errorf("survivor's item on main after the branch merge shows no file: holder %v, %v", holder, err)
 			}
 		})
 	}
@@ -239,6 +242,11 @@ func TestMergePersons_CarriesPlacesAndTags(t *testing.T) {
 	ctx := context.Background()
 	otherFact := uuid.New()
 	lf := newLinkFixture(t)
+	if err := lf.f.readStore.SaveAttribute(ctx, domain.MainBranchID, &repository.AttributeReadModel{
+		ID: otherFact, PersonID: lf.jane, FactType: domain.FactPersonOccupation, Value: "Clerk",
+	}); err != nil {
+		t.Fatalf("SaveAttribute: %v", err)
+	}
 	lf.setPlace(t, lf.upload, lf.john)
 	lf.setPlace(t, lf.copied, lf.jane) // the same place once merged
 	lf.addMorePlace(t, lf.copied, domain.MediaPlace{FactType: domain.FactPersonOccupation, FactID: &otherFact})
@@ -342,6 +350,52 @@ func TestMergePersons_BranchCarriesPlacesAndTags(t *testing.T) {
 		if !lf.get(t, lf.upload).HasContent {
 			t.Errorf("janeWins=%v: main's upload lost its file", janeWins)
 		}
+	}
+}
+
+// TestMergePersons_BranchCarriedPlaceUnderEventMainDeleted: a merge on a
+// branch carries the dropped item's place under a life event, which main
+// deletes after the fork; when the branch merges with the delete of the
+// dropped item winning, the kept item does not land under the deleted event
+// but on its owner's record, as the delete would have moved it (#2048, #2067).
+func TestMergePersons_BranchCarriedPlaceUnderEventMainDeleted(t *testing.T) {
+	ctx := context.Background()
+	lf := newLinkFixture(t)
+	census, err := lf.f.handler.CreateLifeEvent(ctx, command.CreateLifeEventInput{
+		PersonID: &lf.jane, FactType: domain.FactPersonCensus, Date: "1910",
+	})
+	if err != nil {
+		t.Fatalf("CreateLifeEvent: %v", err)
+	}
+	m, err := lf.f.readStore.GetMediaWithData(ctx, domain.MainBranchID, lf.copied)
+	if err != nil || m == nil {
+		t.Fatalf("GetMediaWithData = %v, %v", m, err)
+	}
+	m.FactType, m.FactID = domain.FactPersonCensus, &census.ID
+	if err := lf.f.readStore.SaveMedia(ctx, domain.MainBranchID, m); err != nil {
+		t.Fatalf("SaveMedia: %v", err)
+	}
+
+	branch, err := lf.f.handler.CreateBranch(ctx, "research", "")
+	if err != nil {
+		t.Fatalf("CreateBranch: %v", err)
+	}
+	lf.mergeLinked(t, lf.f.handler.WithBranch(branch), domain.BranchID(branch.ID), lf.john, lf.jane)
+	if err := lf.f.handler.DeleteLifeEvent(ctx, census.ID, census.Version, "not a census"); err != nil {
+		t.Fatalf("DeleteLifeEvent on main: %v", err)
+	}
+	if _, err := lf.f.handler.MergeBranch(ctx, command.MergeBranchInput{
+		BranchID: branch.ID, Resolutions: map[uuid.UUID]command.MergeResolution{lf.copied: command.ResolveBranch},
+	}); err != nil {
+		t.Fatalf("MergeBranch: %v", err)
+	}
+
+	items := lf.personMedia(t, domain.MainBranchID, lf.john)
+	if len(items) != 1 || items[0].ID != lf.upload {
+		t.Fatalf("survivor's media on main = %+v, want only their upload", items)
+	}
+	if got := items[0].Places(); !slices.EqualFunc(got, []domain.MediaPlace{{}}, domain.MediaPlace.Equal) {
+		t.Errorf("kept item places = %+v, want only the owner's record", got)
 	}
 }
 
