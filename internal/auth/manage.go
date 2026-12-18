@@ -334,10 +334,13 @@ func (s *Service) IssuePasswordResetFor(ctx context.Context, by Actor, username 
 }
 
 // ResetPassword sets a password from a reset link and ends every session and
-// revokes every API token of its user, so recovering an account evicts
-// whoever held it. It signs no one in.
+// revokes every API token of its user, all or nothing, so recovering an
+// account evicts whoever held it. It signs no one in.
 func (s *Service) ResetPassword(ctx context.Context, token, password, clientIP string) error {
-	var userID uuid.UUID
+	var (
+		userID  uuid.UUID
+		revoked []repository.APIToken
+	)
 	err := s.useLink(clientIP, func() error {
 		if err := validatePassword(password); err != nil {
 			return err
@@ -346,7 +349,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password, clientIP s
 		if err != nil {
 			return err
 		}
-		userID, err = s.store.UsePasswordReset(ctx, hashToken(strings.TrimSpace(token)), s.now().UTC(), hash)
+		userID, revoked, err = s.store.UsePasswordReset(ctx, hashToken(strings.TrimSpace(token)), s.now().UTC(), hash)
 		if errors.Is(err, repository.ErrLinkNotFound) {
 			return ErrInvalidLink
 		}
@@ -365,7 +368,10 @@ func (s *Service) ResetPassword(ctx context.Context, token, password, clientIP s
 	// Whoever holds the link acts as its user.
 	by := Actor{UserID: userID, ClientIP: clientIP}
 	s.audit(ctx, by, repository.AuthActionPasswordReset, user, "")
-	return s.revokeAllAPITokens(ctx, by, user)
+	for _, token := range revoked {
+		s.audit(ctx, by, repository.AuthActionAPITokenRevoked, user, token.Name)
+	}
+	return nil
 }
 
 // PendingPasswordResets returns the password resets that have not expired,
