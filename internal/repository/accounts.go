@@ -320,9 +320,10 @@ type AccountStore interface {
 	CreatePasswordReset(ctx context.Context, reset *PasswordReset) error
 
 	// UsePasswordReset uses up the reset with tokenHash, if it expires after
-	// now: it sets the user's password hash and removes all their sessions
-	// and resets, all or nothing. It returns the user's ID or ErrLinkNotFound.
-	UsePasswordReset(ctx context.Context, tokenHash string, now time.Time, passwordHash string) (uuid.UUID, error)
+	// now: it sets the user's password hash and removes all their sessions,
+	// resets and API tokens, all or nothing. It returns the user's ID and the
+	// API tokens it removed, or ErrLinkNotFound.
+	UsePasswordReset(ctx context.Context, tokenHash string, now time.Time, passwordHash string) (uuid.UUID, []APIToken, error)
 
 	// ListPasswordResets returns the password resets that expire after now,
 	// newest first.
