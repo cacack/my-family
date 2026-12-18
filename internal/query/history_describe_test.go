@@ -269,3 +269,21 @@ func TestFieldChanges_MediaUnplaceReadsAsPlaceChange(t *testing.T) {
 		"title":  {NewValue: "Register"},
 	}, got)
 }
+
+// A person merge's carrying of a dropped item's places reads in the kept
+// item's history as a place change (#2048).
+func TestFieldChanges_MediaAddPlacesReadsAsPlaceChange(t *testing.T) {
+	mediaID, eventID := uuid.New(), uuid.New()
+	evt := storedEvent(t, mediaID, 2, domain.NewMediaUpdated(mediaID, map[string]any{
+		domain.MediaAddPlacesChange: []domain.MediaPlace{{FactType: domain.FactPersonCensus, FactID: &eventID}},
+	}))
+	got := fieldChanges(&evt, newStreamState(), true)
+	assert.Equal(t, map[string]FieldChange{
+		"places": {OldValue: "Its own places", NewValue: "Also a merged copy's places"},
+	}, got)
+	label, ok := placeChangeOf(placeChangeKey(domain.MediaAddPlacesChange, "x"))
+	assert.True(t, ok)
+	assert.Equal(t, "Also a merged copy's places", label.NewValue)
+	_, ok = placeChangeOf("title")
+	assert.False(t, ok)
+}

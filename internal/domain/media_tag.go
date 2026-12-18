@@ -40,6 +40,17 @@ func NewMediaTag(mediaID uuid.UUID, personID *uuid.UUID, left, top int, width, h
 	}
 }
 
+// SameAs reports whether t and u tag the same face: they name one person,
+// whatever their boxes (a photo tags a person once, ADR-015), or both name no
+// one with the same box. It is not field equality.
+func (t MediaTag) SameAs(u MediaTag) bool {
+	if t.PersonID != nil || u.PersonID != nil {
+		return equalUUIDPtr(t.PersonID, u.PersonID)
+	}
+	same := func(x, y *int) bool { return (x == nil) == (y == nil) && (x == nil || *x == *y) }
+	return t.Left == u.Left && t.Top == u.Top && same(t.Width, u.Width) && same(t.Height, u.Height)
+}
+
 // MaxMediaTagPixel is the largest pixel value a tag's box takes: the read
 // model stores the box in 32-bit integer columns.
 const MaxMediaTagPixel = math.MaxInt32
