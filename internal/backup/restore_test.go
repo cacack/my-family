@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -215,7 +216,9 @@ func TestLoad_ArchiveSwappedAfterOpen(t *testing.T) {
 	written, _ := writeBackup(t, source)
 	// events.ndjson stored uncompressed, so the in-place swap below changes
 	// its rows and nothing else: every other entry, and the zip's layout,
-	// stays as verified.
+	// stays as verified. It is stored with no CRC, which archive/zip then
+	// does not check, standing in for a swap that keeps the CRC: only the
+	// manifest's sum stands between the changed rows and the database.
 	archive := storeEntry(t, written, EventsEntry)
 	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
 	if err != nil {
@@ -274,8 +277,8 @@ func TestLoad_ArchiveSwappedAfterOpen(t *testing.T) {
 			target := openSQLite(t)
 			err = a.Load(context.Background(), target.db, target.dialect)
 			if !tt.wantLoad {
-				if err == nil || !strings.Contains(err.Error(), EventsEntry) {
-					t.Fatalf("Load = %v, want a refusal of %s", err, EventsEntry)
+				if err == nil || !strings.Contains(err.Error(), "entry "+EventsEntry+" changed after it was verified") {
+					t.Fatalf("Load = %v, want %s refused as changed after it was verified", err, EventsEntry)
 				}
 				assertEmpty(t, target)
 				return
@@ -296,8 +299,9 @@ func TestLoad_ArchiveSwappedAfterOpen(t *testing.T) {
 	}
 }
 
-// storeEntry rewrites archive with entry stored uncompressed, its bytes and
-// every other entry unchanged, so the manifest's sums still hold.
+// storeEntry rewrites archive with entry stored uncompressed and with no CRC
+// (zero, and no data descriptor), its bytes and every other entry unchanged,
+// so the manifest's sums still hold.
 func storeEntry(t *testing.T, archive []byte, entry string) []byte {
 	t.Helper()
 	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
@@ -307,15 +311,19 @@ func storeEntry(t *testing.T, archive []byte, entry string) []byte {
 	var out bytes.Buffer
 	zw := zip.NewWriter(&out)
 	for _, file := range zr.File {
-		method := file.Method
+		data := readEntry(t, archive, file.Name)
+		var w io.Writer
 		if file.Name == entry {
-			method = zip.Store
+			size := uint64(len(data))
+			w, err = zw.CreateRaw(&zip.FileHeader{Name: file.Name, Method: zip.Store,
+				CompressedSize64: size, UncompressedSize64: size})
+		} else {
+			w, err = zw.CreateHeader(&zip.FileHeader{Name: file.Name, Method: file.Method})
 		}
-		w, err := zw.CreateHeader(&zip.FileHeader{Name: file.Name, Method: method})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := w.Write(readEntry(t, archive, file.Name)); err != nil {
+		if _, err := w.Write(data); err != nil {
 			t.Fatal(err)
 		}
 	}
