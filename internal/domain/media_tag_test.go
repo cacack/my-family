@@ -129,3 +129,26 @@ func TestMediaTagEvents(t *testing.T) {
 		t.Errorf("NewMediaTagDeleted = %+v", deleted)
 	}
 }
+
+func TestMediaTag_SameAs(t *testing.T) {
+	ann, bob := uuid.New(), uuid.New()
+	w := 10
+	tests := []struct {
+		name string
+		a, b MediaTag
+		want bool
+	}{
+		{"same person, other box", MediaTag{PersonID: &ann, Left: 1}, MediaTag{PersonID: &ann, Left: 9}, true},
+		{"other person", MediaTag{PersonID: &ann}, MediaTag{PersonID: &bob}, false},
+		{"person and unknown face", MediaTag{PersonID: &ann}, MediaTag{}, false},
+		{"unknown faces, same box", MediaTag{Left: 1, Top: 2, Width: &w}, MediaTag{Left: 1, Top: 2, Width: &w}, true},
+		{"unknown faces, other box", MediaTag{Left: 1, Top: 2, Width: &w}, MediaTag{Left: 1, Top: 2}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.a.SameAs(tt.b); got != tt.want {
+				t.Errorf("SameAs = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

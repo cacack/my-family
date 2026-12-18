@@ -701,8 +701,10 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 			// in it stay linked to the item. Nor is a life event delete's move
 			// of the item's places onto the owner's record (#1945): it follows
 			// the delete of an event on another stream, which rolling the item
-			// back does not undo, so it is not the item's to reverse.
-			if field == "group_id" || field == domain.MediaUnplaceFactChange {
+			// back does not undo, so it is not the item's to reverse. Nor are
+			// the places a person merge gave it from the copy it dropped
+			// (#2048): that copy is gone, so taking them off would lose them.
+			if field == "group_id" || field == domain.MediaUnplaceFactChange || field == domain.MediaAddPlacesChange {
 				continue
 			}
 			if value == nil {

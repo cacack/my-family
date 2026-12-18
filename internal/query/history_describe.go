@@ -351,10 +351,7 @@ func (st *streamState) apply(evt *repository.StoredEvent) {
 func (st *streamState) applyChanges(fields map[string]any) {
 	if changes, ok := fields["changes"].(map[string]any); ok {
 		for key, value := range changes {
-			if key == domain.MediaUnplaceFactChange {
-				key = unplaceFieldKey(value)
-			}
-			st.fields[key] = normalizeFieldValue(value)
+			st.fields[placeChangeKey(key, value)] = normalizeFieldValue(value)
 		}
 	}
 }
@@ -451,8 +448,8 @@ func fieldChanges(evt *repository.StoredEvent, prior *streamState, withOld bool)
 	}
 	changes := make(map[string]FieldChange, len(changesMap))
 	for key, value := range changesMap {
-		if key == domain.MediaUnplaceFactChange {
-			changes[unplacedField] = unplacedChange
+		if change, ok := placeChanges[key]; ok {
+			changes[placesField] = change
 			continue
 		}
 		changes[key] = FieldChange{OldValue: oldValue(prior.fields[key], withOld), NewValue: normalizeFieldValue(value)}
@@ -460,23 +457,40 @@ func fieldChanges(evt *repository.StoredEvent, prior *streamState, withOld bool)
 	return changes
 }
 
-// unplacedField and unplacedChange describe a life event delete's move of a
-// media item's places under the event onto its owner's record
-// (domain.MediaUnplaceFactChange) as a place change, not the event's raw id.
-const unplacedField = "places"
-
-var unplacedChange = FieldChange{OldValue: "Under a deleted life event", NewValue: "Its owner's record"}
-
-// unplaceFieldKey keys a life event delete's move of a media item's places
-// (domain.MediaUnplaceFactChange) by the event it names, so each one is a
-// field of its own in a folded state and in a merge's edited fields: two
-// moves off different events apply to the places as they stand, so they
-// never disagree (#1945).
-func unplaceFieldKey(value any) string {
-	return unplaceFieldPrefix + fmt.Sprint(value)
+// placeChanges describes each MediaUpdated change that moves or adds a
+// media item's places rather than setting a field of it as a place change,
+// not its raw value: a life event delete's move of the places under the event
+// onto the owner's record (domain.MediaUnplaceFactChange, #1945), and a person
+// merge's carrying of a dropped item's places to the item it keeps
+// (domain.MediaAddPlacesChange, #2048).
+var placeChanges = map[string]FieldChange{
+	domain.MediaUnplaceFactChange: {OldValue: "Under a deleted life event", NewValue: "Its owner's record"},
+	domain.MediaAddPlacesChange:   {OldValue: "Its own places", NewValue: "Also a merged copy's places"},
 }
 
-const unplaceFieldPrefix = domain.MediaUnplaceFactChange + ":"
+// placesField is the field a place change (placeChanges) shows as.
+const placesField = "places"
+
+// placeChangeKey keys a place change (placeChanges) by its value, so each one
+// is a field of its own in a folded state and in a merge's edited fields:
+// each applies to the places as they stand, so two never disagree. Any other
+// key is returned as it is.
+func placeChangeKey(key string, value any) string {
+	if _, ok := placeChanges[key]; !ok {
+		return key
+	}
+	return key + ":" + fmt.Sprint(value)
+}
+
+// placeChangeOf returns the place change a key from placeChangeKey names.
+func placeChangeOf(field string) (FieldChange, bool) {
+	key, _, found := strings.Cut(field, ":")
+	if !found {
+		return FieldChange{}, false
+	}
+	change, ok := placeChanges[key]
+	return change, ok
+}
 
 // oldValue reports value as a change's old value only when the fold that
 // produced it is complete.

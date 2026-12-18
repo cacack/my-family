@@ -1494,6 +1494,20 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 			if live == nil {
 				unplaceFact(media, factID)
 			}
+		case domain.MediaAddPlacesChange:
+			// A person merge that drops the other item of the group gives
+			// this one its places (#2048).
+			var places []domain.MediaPlace
+			if err := decodeChangeValue(value, &places); err != nil {
+				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
+			}
+			places, err := p.unplaceGoneFacts(ctx, branchID, media.EntityID, places)
+			if err != nil {
+				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
+			}
+			if all, added := domain.WithPlaces(media.Places(), places); added {
+				media.MorePlaces = all[1:]
+			}
 		case "restriction":
 			if v, ok := ChangeText(value); ok {
 				media.Restriction = domain.Restriction(v)
@@ -1686,6 +1700,38 @@ func unplaceFact(media *MediaReadModel, factID uuid.UUID) bool {
 		media.MorePlaces = places[1:]
 	}
 	return true
+}
+
+// unplaceGoneFacts returns places, in a new slice, with each one under a fact
+// branchID no longer has put onto the owner's record, as a life event delete
+// moves it (#1945). A person
+// merge carries the places as its branch read them (domain.MediaAddPlacesChange),
+// so a merge of that branch can replay one under a life event main deleted
+// after the fork, which no delete's move reaches (#2048, #2067). A record
+// fact (IsRecordFact) under owner's own id names owner's record, which stays;
+// one under another id is a life event, such as a death row an import made
+// before #1721, and is checked like any other.
+func (p *Projector) unplaceGoneFacts(ctx context.Context, branchID domain.BranchID, owner uuid.UUID, places []domain.MediaPlace) ([]domain.MediaPlace, error) {
+	out := make([]domain.MediaPlace, 0, len(places))
+	for _, place := range places {
+		if place.FactID != nil && (!place.FactType.IsRecordFact() || *place.FactID != owner) {
+			event, err := p.readStore.GetEvent(ctx, branchID, *place.FactID)
+			if err != nil {
+				return nil, fmt.Errorf("reading life event %s: %w", *place.FactID, err)
+			}
+			if event == nil {
+				attribute, err := p.readStore.GetAttribute(ctx, branchID, *place.FactID)
+				if err != nil {
+					return nil, fmt.Errorf("reading attribute %s: %w", *place.FactID, err)
+				}
+				if attribute == nil {
+					place = domain.MediaPlace{}
+				}
+			}
+		}
+		out = append(out, place)
+	}
+	return out, nil
 }
 
 // changeCoordinate reads a place coordinate change (#1604): a GEDCOM value,

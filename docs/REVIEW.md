@@ -55,7 +55,9 @@ for the bug classes that cut across them.
 - **Existing data, not just new data.** When a rule, default or derived value changes, check rows
   written before the change: does an upgrade or replay recompute them, and do the docs say what
   happens to them? (#1922: people imported earlier kept the old living reference date; #2074: the
-  new token limit's docs did not say what a user already over it must do.)
+  new token limit's docs did not say what a user already over it must do; #2078: a death row an
+  old import left as a life event has a record fact type, so a check keyed on the type alone
+  took it for the person's record.)
 - **Replaying events gives the same result as the first run.** A projection change must hold when
   events replay in order, including merges and transfers. (#1922: a replayed merge cleared a
   transferred record-detail marker.)
@@ -81,7 +83,11 @@ for the bug classes that cut across them.
   and its group's copies, unchanged.)
 - **A dedupe drops only what another record already holds.** Before deleting one of two records
   as a duplicate, compare every field kept per record, not only the ones a rule was written for.
-  (#2049: a person merge dropped a linked copy with its own crop or media type.)
+  (#2049: a person merge dropped a linked copy with its own crop or media type.) When one
+  command drops several records into one, compare each against what the earlier drops already
+  gave it, and don't drop a record an earlier drop gave something to. (#2078: a person with two
+  items of one group carried the same tag twice, or dropped the item that had taken the other's
+  tags.)
 - **Import and export keep every field on every path.** A field a merge or a selection path drops
   is lost on round trip. (#1897, #1922: births with coordinates or detail-only records lost data on
   export; a marriage's address and descriptor were dropped.)

@@ -115,6 +115,28 @@ func MediaPlaces(first MediaPlace, more []MediaPlace) []MediaPlace {
 // A new reader of MediaUpdated changes must handle it too.
 const MediaUnplaceFactChange = "unplace_fact_id"
 
+// MediaAddPlacesChange is the MediaUpdated change a person merge writes on
+// the item it keeps of a media group when it drops the other (#2048): its
+// value is a []MediaPlace, and each place the item lacks is added to its
+// MorePlaces (WithPlaces), applied to the places as they stand when it is
+// projected. Like MediaUnplaceFactChange it is not a field of the item, and
+// every reader listed there handles it as it does that one: a rollback skips
+// it, as the dropped item that held the places is gone, so taking them off
+// would lose them.
+const MediaAddPlacesChange = "add_places"
+
+// WithPlaces returns places with each of more it lacks appended, and whether
+// any was.
+func WithPlaces(places, more []MediaPlace) ([]MediaPlace, bool) {
+	added := false
+	for _, p := range more {
+		if !slices.ContainsFunc(places, p.Equal) {
+			places, added = append(places, p), true
+		}
+	}
+	return places, added
+}
+
 // WithoutFactPlace returns places with each place under the fact id replaced
 // by the owner's record, kept once, and whether any was (#1945). For a
 // non-empty places it never returns an empty slice, so the result's first

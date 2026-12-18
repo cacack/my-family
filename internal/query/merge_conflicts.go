@@ -614,10 +614,7 @@ func summarizeStreams(events []repository.StoredEvent) map[uuid.UUID]*streamSide
 			applyNameEvent(side, evt)
 		case foldChangesMap:
 			for field, value := range updatedChanges(evt) {
-				if field == domain.MediaUnplaceFactChange {
-					field = unplaceFieldKey(value)
-				}
-				side.fields[field] = value
+				side.fields[placeChangeKey(field, value)] = value
 			}
 		case foldEvidenceConflictResolved:
 			applyEvidenceConflictResolved(side, evt)
