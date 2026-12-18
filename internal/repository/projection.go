@@ -1501,7 +1501,7 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 			if err := decodeChangeValue(value, &places); err != nil {
 				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
 			}
-			places, err := p.unplaceGoneFacts(ctx, branchID, places)
+			places, err := p.unplaceGoneFacts(ctx, branchID, media.EntityID, places)
 			if err != nil {
 				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
 			}
@@ -1708,11 +1708,13 @@ func unplaceFact(media *MediaReadModel, factID uuid.UUID) bool {
 // merge carries the places as its branch read them (domain.MediaAddPlacesChange),
 // so a merge of that branch can replay one under a life event main deleted
 // after the fork, which no delete's move reaches (#2048, #2067). A record
-// fact (IsRecordFact) names its owner's record, which stays.
-func (p *Projector) unplaceGoneFacts(ctx context.Context, branchID domain.BranchID, places []domain.MediaPlace) ([]domain.MediaPlace, error) {
+// fact (IsRecordFact) under owner's own id names owner's record, which stays;
+// one under another id is a life event, such as a death row an import made
+// before #1721, and is checked like any other.
+func (p *Projector) unplaceGoneFacts(ctx context.Context, branchID domain.BranchID, owner uuid.UUID, places []domain.MediaPlace) ([]domain.MediaPlace, error) {
 	out := make([]domain.MediaPlace, 0, len(places))
 	for _, place := range places {
-		if place.FactID != nil && !place.FactType.IsRecordFact() {
+		if place.FactID != nil && (!place.FactType.IsRecordFact() || *place.FactID != owner) {
 			event, err := p.readStore.GetEvent(ctx, branchID, *place.FactID)
 			if err != nil {
 				return nil, fmt.Errorf("reading life event %s: %w", *place.FactID, err)

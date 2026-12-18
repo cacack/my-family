@@ -497,8 +497,10 @@ func (h *Handler) collectTransferredMedia(ctx context.Context, mergedID uuid.UUI
 //
 // The kept item carries no write unless it takes something, so a delete of
 // it, or a new link to either person, that lands between these reads and the
-// merge's append is not caught: an accepted narrow race, whose worst case is
-// a duplicate item, or a survivor left without the group's photo.
+// merge's append is not caught; nor is an edit of a dropped item's tag, which
+// is on the tag's own stream. An accepted narrow race, whose worst case is a
+// duplicate item, a survivor left without the group's photo, or a carried tag
+// without that edit.
 func (h *Handler) mergeMediaGroupWrites(ctx context.Context, survivorID, mergedID uuid.UUID) ([]streamWrite, map[uuid.UUID]bool, error) {
 	list := func(owner uuid.UUID) ([]repository.MediaReadModel, error) {
 		return repository.ListAllOn(ctx, h.branchID, mediaPageSize, func(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
@@ -527,6 +529,7 @@ func (h *Handler) mergeMediaGroupWrites(ctx context.Context, survivorID, mergedI
 	}
 
 	merge := personMergeIDs{survivor: survivorID, merged: mergedID}
+	carried := make(map[uuid.UUID]*mergeCarry) // what each kept item takes in this merge
 	var writes []streamWrite
 	var removing []repository.MediaReadModel
 	dropped := make(map[uuid.UUID]bool)
@@ -542,11 +545,17 @@ func (h *Handler) mergeMediaGroupWrites(ctx context.Context, survivorID, mergedI
 		if err != nil {
 			return nil, nil, err
 		}
-		if !ok {
+		// A merged person can have two items of a group (an earlier merge
+		// kept both for their crops). An item that already takes the other's
+		// places and tags is kept, or they would go with it.
+		if !ok || carried[drop.ID] != nil {
 			continue
 		}
 		kept[*m.GroupID] = keep
-		carry, err := h.carryWrites(ctx, drop, keep, merge)
+		if carried[keep.ID] == nil {
+			carried[keep.ID] = &mergeCarry{}
+		}
+		carry, err := h.carryWrites(ctx, drop, keep, merge, carried[keep.ID])
 		if err != nil {
 			return nil, nil, err
 		}
@@ -624,18 +633,28 @@ func (p personMergeIDs) place(place domain.MediaPlace) domain.MediaPlace {
 	return place
 }
 
+// mergeCarry is what a person merge already gives one kept item, so a second
+// item dropped into it is compared against that as well as what it holds.
+type mergeCarry struct {
+	places []domain.MediaPlace
+	tags   []domain.MediaTag
+}
+
 // carryWrites returns the writes that give keep, the item a person merge
 // keeps of a media group, what drop, the one it deletes, held that keep lacks
 // (#2048), compared as the merge's projection leaves them: drop's places, as
 // more places (domain.MediaAddPlacesChange), and the tags on drop, created
 // anew on keep, except one naming a person keep has a tag of, or an unknown
 // face whose box keep has. Drop's own tags go with it (projectMediaDeleted).
-func (h *Handler) carryWrites(ctx context.Context, drop, keep repository.MediaReadModel, merge personMergeIDs) ([]streamWrite, error) {
+// What keep takes from earlier drops in this merge (pending) counts as held,
+// and what it takes from drop is added to pending.
+func (h *Handler) carryWrites(ctx context.Context, drop, keep repository.MediaReadModel, merge personMergeIDs, pending *mergeCarry) ([]streamWrite, error) {
 	var writes []streamWrite
-	keepPlaces := make([]domain.MediaPlace, 0, len(keep.MorePlaces)+1)
+	keepPlaces := make([]domain.MediaPlace, 0, len(keep.MorePlaces)+1+len(pending.places))
 	for _, place := range keep.Places() {
 		keepPlaces = append(keepPlaces, merge.place(place))
 	}
+	keepPlaces = append(keepPlaces, pending.places...)
 	var places []domain.MediaPlace
 	for _, place := range drop.Places() {
 		place = merge.place(place)
@@ -643,6 +662,7 @@ func (h *Handler) carryWrites(ctx context.Context, drop, keep repository.MediaRe
 			places = append(places, place)
 		}
 	}
+	pending.places = append(pending.places, places...)
 	if len(places) > 0 {
 		writes = append(writes, streamWrite{
 			streamID: keep.ID, streamType: "Media",
@@ -659,7 +679,8 @@ func (h *Handler) carryWrites(ctx context.Context, drop, keep repository.MediaRe
 	if err != nil {
 		return nil, fmt.Errorf("listing tags of media %s: %w", drop.ID, err)
 	}
-	have := make([]domain.MediaTag, 0, len(keepTags)+len(dropTags))
+	have := make([]domain.MediaTag, 0, len(keepTags)+len(pending.tags)+len(dropTags))
+	have = append(have, pending.tags...)
 	for _, t := range keepTags {
 		have = append(have, domain.MediaTag{PersonID: merge.person(t.PersonID), Left: t.Left, Top: t.Top, Width: t.Width, Height: t.Height})
 	}
@@ -669,6 +690,7 @@ func (h *Handler) carryWrites(ctx context.Context, drop, keep repository.MediaRe
 			continue
 		}
 		have = append(have, *tag)
+		pending.tags = append(pending.tags, *tag)
 		writes = append(writes, streamWrite{
 			streamID: tag.ID, streamType: mediaTagStream,
 			events: []domain.Event{domain.NewMediaTagCreated(tag)}, expectedVersion: -1,

@@ -325,6 +325,12 @@ func TestMergePersons_BranchCarriesPlacesAndTags(t *testing.T) {
 		if janeWins { // John's item stores the file, so Jane's copy is dropped
 			survivor, merged = lf.jane, lf.john
 		}
+		// A birth life event of its own, not the one on the owner's record.
+		if err := lf.f.readStore.SaveEvent(ctx, domain.MainBranchID, &repository.EventReadModel{
+			ID: otherFact, OwnerType: "person", OwnerID: merged, FactType: domain.FactPersonBirth,
+		}); err != nil {
+			t.Fatalf("SaveEvent: %v", err)
+		}
 		lf.setPlace(t, droppedID, otherFact)
 		lf.tag(t, droppedID, &survivor, 1)
 		branch, err := lf.f.handler.CreateBranch(ctx, "research", "")
@@ -445,5 +451,83 @@ func (lf *linkFixture) setPlace(t *testing.T, item, factID uuid.UUID) {
 	m.FactType, m.FactID = domain.FactPersonBirth, &factID
 	if err := lf.f.readStore.SaveMedia(ctx, domain.MainBranchID, m); err != nil {
 		t.Fatalf("SaveMedia: %v", err)
+	}
+}
+
+// twoItemsOfAGroup gives a third person, Bob, a copy of the group, then
+// merges Jane into Bob (intoBob) or John while her copy's media type differs,
+// so that person keeps both items, and sets her copy back to the group's
+// type: an earlier merge can leave a person two items of one group (#2078).
+func (lf *linkFixture) twoItemsOfAGroup(t *testing.T, intoBob bool) (bob, bobCopy uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	res, err := lf.f.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Bob", Surname: "Doe"})
+	if err != nil {
+		t.Fatalf("CreatePerson: %v", err)
+	}
+	linked, err := lf.f.handler.LinkMedia(ctx, command.LinkMediaInput{ID: lf.upload, EntityType: "person", EntityID: res.ID})
+	if err != nil {
+		t.Fatalf("LinkMedia: %v", err)
+	}
+	into := lf.john
+	if intoBob {
+		into = res.ID
+	}
+	lf.updateCopy(t, command.UpdateMediaInput{MediaType: new("photo")})
+	lf.mergeLinked(t, lf.f.handler, domain.MainBranchID, into, lf.jane)
+	lf.updateCopy(t, command.UpdateMediaInput{MediaType: new("document")})
+	return res.ID, linked.ID
+}
+
+// TestMergePersons_TwoDroppedItemsCarryOnce: when the merged person has two
+// items of a group, both dropped into the survivor's, a tag both carry is
+// created on the kept item once (#2078).
+func TestMergePersons_TwoDroppedItemsCarryOnce(t *testing.T) {
+	lf := newLinkFixture(t)
+	ctx := context.Background()
+	bob, bobCopy := lf.twoItemsOfAGroup(t, true)
+	lf.tag(t, bobCopy, &bob, 1)
+	lf.tag(t, lf.copied, &bob, 2)
+
+	lf.mergeLinked(t, lf.f.handler, domain.MainBranchID, lf.john, bob)
+	if items := lf.personMedia(t, domain.MainBranchID, lf.john); len(items) != 1 || items[0].ID != lf.upload {
+		t.Fatalf("John's media = %+v, want only %s", items, lf.upload)
+	}
+	tags, err := lf.f.readStore.ListMediaTagsForMedia(ctx, domain.MainBranchID, lf.upload)
+	if err != nil || len(tags) != 1 || tags[0].PersonID == nil || *tags[0].PersonID != lf.john {
+		t.Errorf("kept item tags = %+v, %v; want one naming John", tags, err)
+	}
+}
+
+// TestMergePersons_BranchKeepsItemThatTookTags: on a branch, the merged
+// person's two items of a group are main's upload and a copy; once the copy
+// is dropped into the survivor's item, that item is not then dropped for the
+// upload, which would take the copy's tags with it (#2078).
+func TestMergePersons_BranchKeepsItemThatTookTags(t *testing.T) {
+	lf := newLinkFixture(t)
+	ctx := context.Background()
+	bob, _ := lf.twoItemsOfAGroup(t, false) // John has the upload and Jane's copy
+	lf.tag(t, lf.copied, &lf.john, 1)
+	branch, err := lf.f.handler.CreateBranch(ctx, "research", "")
+	if err != nil {
+		t.Fatalf("CreateBranch: %v", err)
+	}
+	branchID := domain.BranchID(branch.ID)
+
+	lf.mergeLinked(t, lf.f.handler.WithBranch(branch), branchID, bob, lf.john)
+	var tagged int
+	for _, m := range lf.personMedia(t, branchID, bob) {
+		tags, err := lf.f.readStore.ListMediaTagsForMedia(ctx, branchID, m.ID)
+		if err != nil {
+			t.Fatalf("ListMediaTagsForMedia: %v", err)
+		}
+		for _, tag := range tags {
+			if tag.PersonID != nil && *tag.PersonID == bob {
+				tagged++
+			}
+		}
+	}
+	if tagged != 1 {
+		t.Errorf("Bob's items on the branch have %d tags naming him, want 1 (the copy's, carried)", tagged)
 	}
 }

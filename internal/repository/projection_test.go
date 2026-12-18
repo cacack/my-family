@@ -1446,14 +1446,15 @@ func TestProjector_MediaUpdated_UnplaceKeepsPlacesAsTheyStand(t *testing.T) {
 // dropped item's places adds each one the item lacks, after its own, read
 // from the stored JSON a replay decodes as well as from the event itself; a
 // place under a life event gone by then lands on the owner's record, as a
-// branch merge can replay one main deleted (#2067); and a malformed value is
-// refused (#2048).
+// branch merge can replay one main deleted (#2067), even a death row of a
+// record fact type; and a malformed value is refused (#2048).
 func TestProjector_MediaUpdated_AddPlaces(t *testing.T) {
 	readStore := memory.NewReadModelStore()
 	projector := repository.NewProjector(readStore, nil)
 	ctx := context.Background()
 
-	owner, birth, census, baptism := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	owner, census, baptism, legacyDeath := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	birth := owner // the birth on the owner's record
 	if err := readStore.SaveEvent(ctx, domain.MainBranchID, &repository.EventReadModel{
 		ID: census, OwnerType: "person", OwnerID: owner, FactType: domain.FactPersonCensus,
 	}); err != nil {
@@ -1466,7 +1467,7 @@ func TestProjector_MediaUpdated_AddPlaces(t *testing.T) {
 	}
 	add := domain.NewMediaUpdated(media.ID, map[string]any{domain.MediaAddPlacesChange: []domain.MediaPlace{
 		{FactType: domain.FactPersonBirth, FactID: &birth}, {FactType: domain.FactPersonBaptism, FactID: &baptism},
-		{FactType: domain.FactPersonCensus, FactID: &census},
+		{FactType: domain.FactPersonCensus, FactID: &census}, {FactType: domain.FactPersonDeath, FactID: &legacyDeath},
 	}})
 	stored, err := repository.CanonicalizeChanges(add)
 	if err != nil {
