@@ -51,6 +51,12 @@ const (
 	maxArgonSaltLen   = 16
 )
 
+// minArgonMemoryKiBPerThread is RFC 9106's least memory per lane. argon2.IDKey
+// silently raises a lower setting to it, so VerifyPassword refuses a stored
+// hash that asks for less (m=0 included) rather than running one that never
+// was what HashPassword writes.
+const minArgonMemoryKiBPerThread = 8
+
 var errMalformedHash = errors.New("malformed password hash")
 
 // hashSlots holds one token per argon2id run in flight. It, slotWait and
@@ -132,8 +138,9 @@ func hashPassword(ctx context.Context, password string, derive keyFunc) (string,
 }
 
 // VerifyPassword reports whether password matches hash, a PHC string from
-// HashPassword. A hash that does not parse, or names argon2id settings or
-// carries a salt or key above the max bounds, is an error, never a match, and
+// HashPassword. A hash that does not parse, names less memory than RFC 9106
+// allows, or names argon2id settings or carries a salt or key above the max
+// bounds, is an error, never a match, and
 // so is ErrBusy when the process-wide cap has no slot free before ctx ends.
 func VerifyPassword(ctx context.Context, password, hash string) (bool, error) {
 	parts := strings.Split(hash, "$")
@@ -148,7 +155,7 @@ func VerifyPassword(ctx context.Context, password, hash string) (bool, error) {
 	var memory, passes uint32
 	var threads uint8
 	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &memory, &passes, &threads); err != nil ||
-		passes == 0 || threads == 0 ||
+		passes == 0 || threads == 0 || memory < minArgonMemoryKiBPerThread*uint32(threads) ||
 		memory > maxArgonMemoryKiB || passes > maxArgonTime || threads > maxArgonThreads {
 		return false, errMalformedHash
 	}
