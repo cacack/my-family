@@ -44,10 +44,13 @@ type NewAPIToken struct {
 	Token string
 }
 
-// CreateAPIToken issues a new API token for by.UserID, named name. A token
-// acts as its user, with the role they hold at each request. A user who
-// already holds MaxAPITokensPerUser tokens gets ErrAPITokenLimit.
-func (s *Service) CreateAPIToken(ctx context.Context, by Actor, name string) (*NewAPIToken, error) {
+// CreateAPIToken issues a new API token for by.UserID, named name, through
+// by's session token, session. A token acts as its user, with the role they
+// hold at each request. A user who already holds MaxAPITokensPerUser tokens
+// gets ErrAPITokenLimit. When session has ended, as a password reset ends it,
+// nothing is issued and the error is ErrNoSession: the store checks it in the
+// insert, so a reset never leaves behind a token issued while it ran.
+func (s *Service) CreateAPIToken(ctx context.Context, by Actor, session, name string) (*NewAPIToken, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > maxAPITokenNameLen {
 		return nil, invalid("token name must be 1 to %d characters", maxAPITokenNameLen)
@@ -65,9 +68,12 @@ func (s *Service) CreateAPIToken(ctx context.Context, by Actor, name string) (*N
 	}
 	// The store counts and inserts in one step, so creates at once, in this
 	// process or another sharing the database, cannot pass the limit together.
-	err = s.store.CreateAPIToken(ctx, &created.APIToken, MaxAPITokensPerUser)
+	err = s.store.CreateAPIToken(ctx, &created.APIToken, hashToken(session), MaxAPITokensPerUser)
 	if errors.Is(err, repository.ErrAPITokenLimit) {
 		return nil, ErrAPITokenLimit
+	}
+	if errors.Is(err, repository.ErrSessionNotFound) {
+		return nil, ErrNoSession
 	}
 	if err != nil {
 		return nil, fmt.Errorf("create API token: %w", err)

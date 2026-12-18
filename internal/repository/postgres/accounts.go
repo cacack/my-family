@@ -406,10 +406,11 @@ func scanAPIToken(row interface{ Scan(...any) error }) (*repository.APIToken, er
 	return &token, nil
 }
 
-// CreateAPIToken stores token, unless its user already holds limit tokens.
-// It locks the user's row first, so creates for one user count and insert
-// one at a time, whichever process runs them.
-func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.APIToken, limit int) error {
+// CreateAPIToken stores token, unless the session with sessionHash is gone
+// or is another user's, or its user already holds limit tokens.
+// It locks the user's row first, so creates for one user, and a password
+// reset ending their sessions, run one at a time, whichever process runs them.
+func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.APIToken, sessionHash string, limit int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin API token insert: %w", err)
@@ -417,6 +418,17 @@ func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.API
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, token.UserID); err != nil {
 		return fmt.Errorf("lock API token user: %w", err)
+	}
+	// A password reset updates the user row before it ends the sessions, so
+	// under the lock this read sees the reset committed or not yet begun.
+	var held int
+	err = tx.QueryRowContext(ctx,
+		`SELECT 1 FROM sessions WHERE token_hash = $1 AND user_id = $2`, sessionHash, token.UserID).Scan(&held)
+	if errors.Is(err, sql.ErrNoRows) {
+		return repository.ErrSessionNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("check API token session: %w", err)
 	}
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO api_tokens (`+apiTokenColumns+`) SELECT $1::uuid, $2::text, $3::uuid, $4::text, $5::timestamptz, $6::timestamptz

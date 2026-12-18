@@ -170,7 +170,7 @@ func TestAccountStore_FailedResetTokenRevocationChangesNothing(t *testing.T) {
 			if err := store.CreateSession(ctx, &repository.Session{TokenHash: "g1", UserID: grace.ID, CreatedAt: now, LastSeenAt: now}); err != nil {
 				t.Fatalf("CreateSession: %v", err)
 			}
-			if err := store.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: "tok", UserID: grace.ID, Name: "script", CreatedAt: now}, 10); err != nil {
+			if err := store.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: "tok", UserID: grace.ID, Name: "script", CreatedAt: now}, "g1", 10); err != nil {
 				t.Fatalf("CreateAPIToken: %v", err)
 			}
 			if err := store.CreatePasswordReset(ctx, &repository.PasswordReset{TokenHash: "r1", UserID: grace.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
@@ -460,8 +460,9 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 	// password, ends every session, removes every API token and uses up
 	// every reset of the user.
 	tokenUsers := map[string]uuid.UUID{"tok-g1": grace.ID, "tok-g2": grace.ID, "tok-a1": owner.ID}
+	sessions := map[uuid.UUID]string{grace.ID: "g2", owner.ID: "a1"}
 	for hash, userID := range tokenUsers {
-		if err := store.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: hash, UserID: userID, Name: hash, CreatedAt: now}, 10); err != nil {
+		if err := store.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: hash, UserID: userID, Name: hash, CreatedAt: now}, sessions[userID], 10); err != nil {
 			t.Fatalf("CreateAPIToken(%s): %v", hash, err)
 		}
 	}
@@ -1069,7 +1070,7 @@ func TestRebuild_KeepsAccounts(t *testing.T) {
 			if err := stores.Accounts.CreateSession(ctx, &repository.Session{TokenHash: "s", UserID: user.ID, CreatedAt: now, LastSeenAt: now}); err != nil {
 				t.Fatalf("CreateSession: %v", err)
 			}
-			if err := stores.Accounts.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: "t", UserID: user.ID, Name: "script", CreatedAt: now}, 1); err != nil {
+			if err := stores.Accounts.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: "t", UserID: user.ID, Name: "script", CreatedAt: now}, "s", 1); err != nil {
 				t.Fatalf("CreateAPIToken: %v", err)
 			}
 			settings := repository.TreeSettings{LivingThresholdYears: 95, ViewersSeeLiving: false, AnonymousAccess: repository.AnonymousAccessViewer}

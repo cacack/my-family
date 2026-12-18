@@ -201,10 +201,14 @@ func copyAPIToken(token repository.APIToken) repository.APIToken {
 	return token
 }
 
-// CreateAPIToken stores token, unless its user already holds limit tokens.
-func (s *AccountStore) CreateAPIToken(_ context.Context, token *repository.APIToken, limit int) error {
+// CreateAPIToken stores token, unless the session with sessionHash is gone
+// or is another user's, or its user already holds limit tokens.
+func (s *AccountStore) CreateAPIToken(_ context.Context, token *repository.APIToken, sessionHash string, limit int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if session, ok := s.sessions[sessionHash]; !ok || session.UserID != token.UserID {
+		return repository.ErrSessionNotFound
+	}
 	held := 0
 	for _, t := range s.apiTokens {
 		if t.UserID == token.UserID {

@@ -252,10 +252,13 @@ type AccountStore interface {
 	// or created before createdBefore, returning how many it removed.
 	DeleteExpiredSessions(ctx context.Context, idleBefore, createdBefore time.Time) (int, error)
 
-	// CreateAPIToken stores token, or returns ErrAPITokenLimit and stores
-	// nothing when its user already holds limit tokens. The count and the
-	// insert are one step, across processes sharing the database.
-	CreateAPIToken(ctx context.Context, token *APIToken, limit int) error
+	// CreateAPIToken stores token, issued through the session with
+	// sessionHash. It stores nothing and returns ErrSessionNotFound when that
+	// session is gone or is not the token user's, and ErrAPITokenLimit when
+	// the user already holds limit tokens. The checks and the insert are one
+	// step, across processes sharing the database, so a token issued as a
+	// password reset ends the session is either refused or removed by it.
+	CreateAPIToken(ctx context.Context, token *APIToken, sessionHash string, limit int) error
 
 	// GetAPIToken returns the API token with tokenHash, or
 	// ErrAPITokenNotFound.

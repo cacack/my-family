@@ -63,7 +63,7 @@ func (ss *StrictServer) CreateAPIToken(ctx context.Context, request CreateAPITok
 	if _, err := signedInUser(ctx); err != nil {
 		return nil, err
 	}
-	created, err := ss.server.auth.CreateAPIToken(ctx, actorFrom(ctx), request.Body.Name)
+	created, err := ss.server.auth.CreateAPIToken(ctx, actorFrom(ctx), requestInfoFrom(ctx).sessionToken, request.Body.Name)
 	switch {
 	case err == nil:
 		return CreateAPIToken201JSONResponse{
@@ -71,6 +71,8 @@ func (ss *StrictServer) CreateAPIToken(ctx context.Context, request CreateAPITok
 		}, nil
 	case errors.Is(err, auth.ErrInvalidInput):
 		return CreateAPIToken400JSONResponse{BadRequestJSONResponse(authError(CodeValidation, err.Error()))}, nil
+	case errors.Is(err, auth.ErrNoSession):
+		return CreateAPIToken401JSONResponse{UnauthenticatedJSONResponse(authError(CodeUnauthenticated, "Sign in to continue"))}, nil
 	case errors.Is(err, auth.ErrAPITokenLimit):
 		return CreateAPIToken409JSONResponse(authError(CodeAPITokenLimit, fmt.Sprintf(
 			"You already have %d API tokens, the most allowed. Revoke one you no longer use first.", auth.MaxAPITokensPerUser))), nil

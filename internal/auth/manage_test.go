@@ -21,6 +21,8 @@ type managed struct {
 	clock *clock
 	owner *repository.User
 	by    Actor
+	// session is a session token of the owner's.
+	session string
 }
 
 func newManaged(t *testing.T) *managed {
@@ -30,7 +32,11 @@ func newManaged(t *testing.T) *managed {
 	if err != nil {
 		t.Fatalf("CreateOwner: %v", err)
 	}
-	return &managed{svc: svc, clock: c, owner: owner, by: Actor{UserID: owner.ID, ClientIP: "192.0.2.1"}}
+	session, err := svc.startSession(context.Background(), owner.ID)
+	if err != nil {
+		t.Fatalf("startSession: %v", err)
+	}
+	return &managed{svc: svc, clock: c, owner: owner, by: Actor{UserID: owner.ID, ClientIP: "192.0.2.1"}, session: session}
 }
 
 // invite creates an account with role through an invite and returns it with
@@ -200,7 +206,7 @@ func TestPasswordReset(t *testing.T) {
 	m := newManaged(t)
 	ctx := context.Background()
 	grace, token := m.invite(t, "grace", repository.RoleViewer)
-	apiToken, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, "script")
+	apiToken, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, token, "script")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -536,7 +542,7 @@ func TestResetPassword_FailedTokenRevocationChangesNothing(t *testing.T) {
 	grace, session := m.invite(t, "grace", repository.RoleViewer)
 	var apiTokens []string
 	for _, name := range []string{"script", "backup"} {
-		created, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, name)
+		created, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, session, name)
 		if err != nil {
 			t.Fatalf("CreateAPIToken: %v", err)
 		}

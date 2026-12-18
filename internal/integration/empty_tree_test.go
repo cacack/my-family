@@ -201,7 +201,11 @@ func TestEmptyTree_ThenImportMatchesANewInstance(t *testing.T) {
 			if _, _, _, err := in.auth.AcceptInvite(ctx, invite.Token, "eve", "Eve", emptyTreePassword, "test"); err != nil {
 				t.Fatalf("accept invite: %v", err)
 			}
-			token, err := in.auth.CreateAPIToken(ctx, byOwner, "nightly import")
+			_, session, err := in.auth.SignIn(ctx, "owner", emptyTreePassword, "test")
+			if err != nil {
+				t.Fatalf("sign in: %v", err)
+			}
+			token, err := in.auth.CreateAPIToken(ctx, byOwner, session, "nightly import")
 			if err != nil {
 				t.Fatalf("create API token: %v", err)
 			}

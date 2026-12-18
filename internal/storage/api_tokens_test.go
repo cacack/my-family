@@ -2,7 +2,9 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -84,23 +86,40 @@ func runAPITokenContract(t *testing.T, store repository.AccountStore, rawRows fu
 		}
 	}
 	ada, grace := users[0], users[1]
+	adaSession, graceSession := startSession(t, store, ada.ID), startSession(t, store, grace.ID)
 
 	older := &repository.APIToken{ID: uuid.New(), TokenHash: "hash-older", UserID: ada.ID, Name: "older", CreatedAt: now.Add(-time.Hour)}
 	newer := &repository.APIToken{ID: uuid.New(), TokenHash: "hash-newer", UserID: ada.ID, Name: "newer", CreatedAt: now}
 	theirs := &repository.APIToken{ID: uuid.New(), TokenHash: "hash-theirs", UserID: grace.ID, Name: "theirs", CreatedAt: now}
 	for _, token := range []*repository.APIToken{older, newer, theirs} {
-		if err := store.CreateAPIToken(ctx, token, 2); err != nil {
+		session := adaSession
+		if token.UserID == grace.ID {
+			session = graceSession
+		}
+		if err := store.CreateAPIToken(ctx, token, hashSession(session), 2); err != nil {
 			t.Fatalf("CreateAPIToken(%s): %v", token.Name, err)
 		}
 	}
 	// A user at the limit gets ErrAPITokenLimit and nothing is stored; the
 	// limit is per user.
 	extra := &repository.APIToken{ID: uuid.New(), TokenHash: "hash-extra", UserID: ada.ID, Name: "extra", CreatedAt: now}
-	if err := store.CreateAPIToken(ctx, extra, 2); !errors.Is(err, repository.ErrAPITokenLimit) {
+	if err := store.CreateAPIToken(ctx, extra, hashSession(adaSession), 2); !errors.Is(err, repository.ErrAPITokenLimit) {
 		t.Errorf("CreateAPIToken past the limit: err = %v, want ErrAPITokenLimit", err)
 	}
 	if _, err := store.GetAPIToken(ctx, "hash-extra"); !errors.Is(err, repository.ErrAPITokenNotFound) {
 		t.Errorf("a refused token was stored: GetAPIToken err = %v", err)
+	}
+	// A token is issued only through a session its user holds (#2076): an
+	// unknown session, or another user's, gets ErrSessionNotFound and
+	// nothing is stored.
+	stray := &repository.APIToken{ID: uuid.New(), TokenHash: "hash-stray", UserID: grace.ID, Name: "stray", CreatedAt: now}
+	for _, session := range []string{"unknown", hashSession(adaSession)} {
+		if err := store.CreateAPIToken(ctx, stray, session, 10); !errors.Is(err, repository.ErrSessionNotFound) {
+			t.Errorf("CreateAPIToken through session %q: err = %v, want ErrSessionNotFound", session, err)
+		}
+	}
+	if _, err := store.GetAPIToken(ctx, "hash-stray"); !errors.Is(err, repository.ErrAPITokenNotFound) {
+		t.Errorf("a token refused for its session was stored: GetAPIToken err = %v", err)
 	}
 
 	got, err := store.GetAPIToken(ctx, "hash-older")
@@ -152,7 +171,7 @@ func runAPITokenContract(t *testing.T, store repository.AccountStore, rawRows fu
 
 	// Through the auth service, as the server issues them: the stored row
 	// holds the token's hash and not the token.
-	created, err := auth.NewService(store).CreateAPIToken(ctx, auth.Actor{UserID: ada.ID}, "issued")
+	created, err := auth.NewService(store).CreateAPIToken(ctx, auth.Actor{UserID: ada.ID}, adaSession, "issued")
 	if err != nil {
 		t.Fatalf("CreateAPIToken through auth: %v", err)
 	}
@@ -182,9 +201,9 @@ func TestAPITokenLimit_TwoServicesRace(t *testing.T) {
 				if err := storesA.Accounts.CreateUser(ctx, user, repository.DefaultTreeID, repository.RoleEditor); err != nil {
 					t.Fatalf("CreateUser: %v", err)
 				}
-				by := auth.Actor{UserID: user.ID}
+				by, session := auth.Actor{UserID: user.ID}, startSession(t, storesA.Accounts, user.ID)
 				for i := range auth.MaxAPITokensPerUser - 1 {
-					if _, err := services[0].CreateAPIToken(ctx, by, fmt.Sprintf("t%d", i)); err != nil {
+					if _, err := services[0].CreateAPIToken(ctx, by, session, fmt.Sprintf("t%d", i)); err != nil {
 						t.Fatalf("CreateAPIToken: %v", err)
 					}
 				}
@@ -192,7 +211,7 @@ func TestAPITokenLimit_TwoServicesRace(t *testing.T) {
 				errs := make([]error, len(services))
 				var wg sync.WaitGroup
 				for i, svc := range services {
-					wg.Go(func() { <-start; _, errs[i] = svc.CreateAPIToken(ctx, by, "last") })
+					wg.Go(func() { <-start; _, errs[i] = svc.CreateAPIToken(ctx, by, session, "last") })
 				}
 				close(start)
 				wg.Wait()
@@ -218,4 +237,24 @@ func TestAPITokenLimit_TwoServicesRace(t *testing.T) {
 			}
 		})
 	}
+}
+
+// startSession stores a session for userID, as signing in does, and returns
+// its token.
+func startSession(t *testing.T, store repository.AccountStore, userID uuid.UUID) string {
+	t.Helper()
+	token := "session-" + uuid.NewString()
+	now := at(time.Now())
+	if err := store.CreateSession(context.Background(), &repository.Session{
+		TokenHash: hashSession(token), UserID: userID, CreatedAt: now, LastSeenAt: now,
+	}); err != nil {
+		t.Fatalf("CreateSession: %v", err)
+	}
+	return token
+}
+
+// hashSession is the stored form auth gives a session token.
+func hashSession(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
 }

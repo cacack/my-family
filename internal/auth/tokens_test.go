@@ -21,11 +21,11 @@ func TestAPIToken_Lifecycle(t *testing.T) {
 	ctx := context.Background()
 
 	for _, name := range []string{"", "  ", strings.Repeat("é", maxAPITokenNameLen+1)} {
-		if _, err := m.svc.CreateAPIToken(ctx, m.by, name); !errors.Is(err, ErrInvalidInput) {
+		if _, err := m.svc.CreateAPIToken(ctx, m.by, m.session, name); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("CreateAPIToken(%q): err = %v, want ErrInvalidInput", name, err)
 		}
 	}
-	created, err := m.svc.CreateAPIToken(ctx, m.by, " backup ")
+	created, err := m.svc.CreateAPIToken(ctx, m.by, m.session, " backup ")
 	if err != nil {
 		t.Fatalf("CreateAPIToken: %v", err)
 	}
@@ -90,11 +90,11 @@ func TestAPIToken_LimitPerUser(t *testing.T) {
 	m := newManaged(t)
 	ctx := context.Background()
 	for i := range MaxAPITokensPerUser {
-		if _, err := m.svc.CreateAPIToken(ctx, m.by, fmt.Sprintf("script %d", i)); err != nil {
+		if _, err := m.svc.CreateAPIToken(ctx, m.by, m.session, fmt.Sprintf("script %d", i)); err != nil {
 			t.Fatalf("CreateAPIToken %d: %v", i, err)
 		}
 	}
-	if _, err := m.svc.CreateAPIToken(ctx, m.by, "one too many"); !errors.Is(err, ErrAPITokenLimit) {
+	if _, err := m.svc.CreateAPIToken(ctx, m.by, m.session, "one too many"); !errors.Is(err, ErrAPITokenLimit) {
 		t.Fatalf("CreateAPIToken past the limit: err = %v, want ErrAPITokenLimit", err)
 	}
 	if tokens, err := m.svc.APITokens(ctx, m.owner.ID); err != nil || len(tokens) != MaxAPITokensPerUser {
@@ -109,7 +109,7 @@ func TestAPIToken_LimitHoldsUnderConcurrentCreates(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range MaxAPITokensPerUser * 2 {
 		wg.Go(func() {
-			_, _ = m.svc.CreateAPIToken(ctx, m.by, fmt.Sprintf("script %d", i))
+			_, _ = m.svc.CreateAPIToken(ctx, m.by, m.session, fmt.Sprintf("script %d", i))
 		})
 	}
 	wg.Wait()
@@ -118,18 +118,46 @@ func TestAPIToken_LimitHoldsUnderConcurrentCreates(t *testing.T) {
 	}
 }
 
+// A token is issued only through a session its user still holds: once a
+// password reset ends the session, a create through it is refused and
+// stores nothing, so the reset leaves no token behind.
+func TestAPIToken_RefusedOnceTheSessionEnds(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	grace, session := m.invite(t, "grace", repository.RoleEditor)
+	if _, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, m.session, "borrowed"); !errors.Is(err, ErrNoSession) {
+		t.Errorf("create through another user's session: err = %v, want ErrNoSession", err)
+	}
+	link, err := m.svc.IssuePasswordReset(ctx, m.by, grace.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.svc.ResetPassword(ctx, link.Token, "a brand new password", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, session, "late"); !errors.Is(err, ErrNoSession) {
+		t.Errorf("create through a session the reset ended: err = %v, want ErrNoSession", err)
+	}
+	if tokens, err := m.svc.APITokens(ctx, grace.ID); err != nil || len(tokens) != 0 {
+		t.Errorf("APITokens = %+v, %v; want none", tokens, err)
+	}
+	if slices.Contains(m.actions(t), repository.AuthActionAPITokenCreated) {
+		t.Error("audit records a token that was not created")
+	}
+}
+
 // failingTokenInsert is a store whose API token inserts fail.
 type failingTokenInsert struct {
 	repository.AccountStore
 }
 
-func (failingTokenInsert) CreateAPIToken(context.Context, *repository.APIToken, int) error {
+func (failingTokenInsert) CreateAPIToken(context.Context, *repository.APIToken, string, int) error {
 	return errDiskFull
 }
 
 func TestAPIToken_InsertFailure(t *testing.T) {
 	svc := NewService(failingTokenInsert{memory.NewAccountStore()})
-	if _, err := svc.CreateAPIToken(context.Background(), Actor{UserID: uuid.New()}, "x"); !errors.Is(err, errDiskFull) {
+	if _, err := svc.CreateAPIToken(context.Background(), Actor{UserID: uuid.New()}, "", "x"); !errors.Is(err, errDiskFull) {
 		t.Errorf("CreateAPIToken: err = %v, want the store's error", err)
 	}
 }
@@ -139,8 +167,8 @@ func TestAPIToken_InsertFailure(t *testing.T) {
 func TestAPIToken_OwnerManagesAnotherUsersTokens(t *testing.T) {
 	m := newManaged(t)
 	ctx := context.Background()
-	grace, _ := m.invite(t, "grace", repository.RoleEditor)
-	created, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, "script")
+	grace, session := m.invite(t, "grace", repository.RoleEditor)
+	created, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, session, "script")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,8 +200,8 @@ func TestAPIToken_OwnerManagesAnotherUsersTokens(t *testing.T) {
 func TestAPIToken_RefusedForADisabledOrMissingUser(t *testing.T) {
 	m := newManaged(t)
 	ctx := context.Background()
-	grace, _ := m.invite(t, "grace", repository.RoleEditor)
-	created, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, "script")
+	grace, session := m.invite(t, "grace", repository.RoleEditor)
+	created, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, session, "script")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,9 +215,13 @@ func TestAPIToken_RefusedForADisabledOrMissingUser(t *testing.T) {
 	// A token whose user row is gone authenticates no one.
 	store := memory.NewAccountStore()
 	svc := NewService(store)
+	orphan := uuid.New()
+	if err := store.CreateSession(ctx, &repository.Session{TokenHash: "session", UserID: orphan}); err != nil {
+		t.Fatal(err)
+	}
 	if err := store.CreateAPIToken(ctx, &repository.APIToken{
-		ID: uuid.New(), TokenHash: hashToken(APITokenPrefix + "orphan"), UserID: uuid.New(), Name: "orphan", CreatedAt: time.Now(),
-	}, MaxAPITokensPerUser); err != nil {
+		ID: uuid.New(), TokenHash: hashToken(APITokenPrefix + "orphan"), UserID: orphan, Name: "orphan", CreatedAt: time.Now(),
+	}, "session", MaxAPITokensPerUser); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.AuthenticateAPIToken(ctx, APITokenPrefix+"orphan"); !errors.Is(err, ErrNoAPIToken) {
@@ -204,7 +236,7 @@ type failingTokens struct {
 
 var errDiskFull = errors.New("disk full")
 
-func (failingTokens) CreateAPIToken(context.Context, *repository.APIToken, int) error {
+func (failingTokens) CreateAPIToken(context.Context, *repository.APIToken, string, int) error {
 	return errDiskFull
 }
 func (failingTokens) GetAPIToken(context.Context, string) (*repository.APIToken, error) {
@@ -221,7 +253,7 @@ func (failingTokens) ListAPITokens(context.Context, uuid.UUID) ([]repository.API
 func TestAPIToken_StoreFailures(t *testing.T) {
 	svc := NewService(failingTokens{memory.NewAccountStore()})
 	ctx := context.Background()
-	if _, err := svc.CreateAPIToken(ctx, Actor{UserID: uuid.New()}, "x"); !errors.Is(err, errDiskFull) {
+	if _, err := svc.CreateAPIToken(ctx, Actor{UserID: uuid.New()}, "", "x"); !errors.Is(err, errDiskFull) {
 		t.Errorf("CreateAPIToken: err = %v, want the store's error", err)
 	}
 	if _, err := svc.AuthenticateAPIToken(ctx, APITokenPrefix+"x"); !errors.Is(err, errDiskFull) || errors.Is(err, ErrNoAPIToken) {
