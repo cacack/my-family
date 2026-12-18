@@ -406,10 +406,11 @@ func scanAPIToken(row interface{ Scan(...any) error }) (*repository.APIToken, er
 	return &token, nil
 }
 
-// CreateAPIToken stores token, unless its user already holds limit tokens.
-// It locks the user's row first, so creates for one user count and insert
-// one at a time, whichever process runs them.
-func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.APIToken, limit int) error {
+// CreateAPIToken stores token, unless the session with sessionHash is gone
+// or is another user's, or its user already holds limit tokens.
+// It locks the user's row first, so creates for one user, and a password
+// reset ending their sessions, run one at a time, whichever process runs them.
+func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.APIToken, sessionHash string, limit int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin API token insert: %w", err)
@@ -417,6 +418,17 @@ func (s *AccountStore) CreateAPIToken(ctx context.Context, token *repository.API
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, token.UserID); err != nil {
 		return fmt.Errorf("lock API token user: %w", err)
+	}
+	// A password reset updates the user row before it ends the sessions, so
+	// under the lock this read sees the reset committed or not yet begun.
+	var held int
+	err = tx.QueryRowContext(ctx,
+		`SELECT 1 FROM sessions WHERE token_hash = $1 AND user_id = $2`, sessionHash, token.UserID).Scan(&held)
+	if errors.Is(err, sql.ErrNoRows) {
+		return repository.ErrSessionNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("check API token session: %w", err)
 	}
 	res, err := tx.ExecContext(ctx,
 		`INSERT INTO api_tokens (`+apiTokenColumns+`) SELECT $1::uuid, $2::text, $3::uuid, $4::text, $5::timestamptz, $6::timestamptz
@@ -594,11 +606,12 @@ func (s *AccountStore) CreatePasswordReset(ctx context.Context, reset *repositor
 	return nil
 }
 
-// UsePasswordReset uses up the reset with tokenHash and sets the password.
-func (s *AccountStore) UsePasswordReset(ctx context.Context, tokenHash string, now time.Time, passwordHash string) (uuid.UUID, error) {
+// UsePasswordReset uses up the reset with tokenHash, sets the password and
+// removes the user's sessions, resets and API tokens in one transaction.
+func (s *AccountStore) UsePasswordReset(ctx context.Context, tokenHash string, now time.Time, passwordHash string) (uuid.UUID, []repository.APIToken, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("begin password reset: %w", err)
+		return uuid.Nil, nil, fmt.Errorf("begin password reset: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -607,24 +620,50 @@ func (s *AccountStore) UsePasswordReset(ctx context.Context, tokenHash string, n
 		`DELETE FROM password_resets WHERE token_hash = $1 AND expires_at > $2 RETURNING user_id`,
 		tokenHash, now).Scan(&userID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return uuid.Nil, repository.ErrLinkNotFound
+		return uuid.Nil, nil, repository.ErrLinkNotFound
 	}
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("use password reset: %w", err)
+		return uuid.Nil, nil, fmt.Errorf("use password reset: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE users SET password_hash = $1 WHERE id = $2`, passwordHash, userID); err != nil {
-		return uuid.Nil, fmt.Errorf("set password: %w", err)
+		return uuid.Nil, nil, fmt.Errorf("set password: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM password_resets WHERE user_id = $1`, userID); err != nil {
-		return uuid.Nil, fmt.Errorf("delete password resets: %w", err)
+		return uuid.Nil, nil, fmt.Errorf("delete password resets: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = $1`, userID); err != nil {
-		return uuid.Nil, fmt.Errorf("delete sessions: %w", err)
+		return uuid.Nil, nil, fmt.Errorf("delete sessions: %w", err)
+	}
+	revoked, err := deleteUserAPITokens(ctx, tx, userID)
+	if err != nil {
+		return uuid.Nil, nil, err
 	}
 	if err := tx.Commit(); err != nil {
-		return uuid.Nil, fmt.Errorf("commit password reset: %w", err)
+		return uuid.Nil, nil, fmt.Errorf("commit password reset: %w", err)
 	}
-	return userID, nil
+	return userID, revoked, nil
+}
+
+// deleteUserAPITokens removes every API token of userID in tx and returns
+// them.
+func deleteUserAPITokens(ctx context.Context, tx *sql.Tx, userID uuid.UUID) ([]repository.APIToken, error) {
+	rows, err := tx.QueryContext(ctx, `DELETE FROM api_tokens WHERE user_id = $1 RETURNING `+apiTokenColumns, userID)
+	if err != nil {
+		return nil, fmt.Errorf("delete API tokens: %w", err)
+	}
+	defer rows.Close()
+	var tokens []repository.APIToken
+	for rows.Next() {
+		token, err := scanAPIToken(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan API token: %w", err)
+		}
+		tokens = append(tokens, *token)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("delete API tokens: %w", err)
+	}
+	return tokens, nil
 }
 
 // resetColumns are the columns scanPasswordReset reads, in its order.

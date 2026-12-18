@@ -137,6 +137,70 @@ func TestAccountStore_FailedRevocationChangesNothing(t *testing.T) {
 	}
 }
 
+// refuseTokenDeletesSQL makes every delete of an API token fail, per SQL
+// backend.
+var refuseTokenDeletesSQL = map[Backend][]string{
+	BackendSQLite: {
+		`CREATE TRIGGER refuse_token_delete BEFORE DELETE ON api_tokens BEGIN SELECT RAISE(ABORT, 'cleanup refused'); END`,
+	},
+	BackendPostgres: {
+		`CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'cleanup refused'; END $$`,
+		`CREATE TRIGGER refuse_token_delete BEFORE DELETE ON api_tokens FOR EACH STATEMENT EXECUTE FUNCTION refuse_delete()`,
+	},
+}
+
+// A password reset whose API token removal fails changes nothing (#2072): the
+// password, the sessions, the tokens and the reset itself stay as they were,
+// so the reset can be used again once the removal works.
+func TestAccountStore_FailedResetTokenRevocationChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	now := at(time.Now())
+	for backend, open := range accountBackends() {
+		if backend == BackendMemory {
+			continue
+		}
+		t.Run(string(backend), func(t *testing.T) {
+			stores := open(t)
+			t.Cleanup(func() { _ = stores.Close() })
+			store := stores.Accounts
+			grace := &repository.User{ID: uuid.New(), Username: "grace", DisplayName: "grace", PasswordHash: "h", CreatedAt: now}
+			if err := store.CreateUser(ctx, grace, repository.DefaultTreeID, repository.RoleOwner); err != nil {
+				t.Fatalf("CreateUser: %v", err)
+			}
+			if err := store.CreateSession(ctx, &repository.Session{TokenHash: "g1", UserID: grace.ID, CreatedAt: now, LastSeenAt: now}); err != nil {
+				t.Fatalf("CreateSession: %v", err)
+			}
+			if err := store.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: "tok", UserID: grace.ID, Name: "script", CreatedAt: now}, "g1", 10); err != nil {
+				t.Fatalf("CreateAPIToken: %v", err)
+			}
+			if err := store.CreatePasswordReset(ctx, &repository.PasswordReset{TokenHash: "r1", UserID: grace.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
+				t.Fatalf("CreatePasswordReset: %v", err)
+			}
+			for _, stmt := range refuseTokenDeletesSQL[backend] {
+				if _, err := stores.db.ExecContext(ctx, stmt); err != nil {
+					t.Fatalf("install failing cleanup: %v", err)
+				}
+			}
+
+			if _, _, err := store.UsePasswordReset(ctx, "r1", now, "h2"); err == nil || !strings.Contains(err.Error(), "cleanup refused") {
+				t.Errorf("a reset with failing token cleanup: err = %v, want the cleanup refused", err)
+			}
+			if u, err := store.GetUser(ctx, grace.ID); err != nil || u.PasswordHash != "h" {
+				t.Errorf("after a failed reset, user = %+v, %v; want the old password", u, err)
+			}
+			if _, err := store.GetSession(ctx, "g1"); err != nil {
+				t.Errorf("after a failed reset, session: %v", err)
+			}
+			if _, err := store.GetAPIToken(ctx, "tok"); err != nil {
+				t.Errorf("after a failed reset, API token: %v", err)
+			}
+			if resets, err := store.ListPasswordResets(ctx, now); err != nil || len(resets) != 1 {
+				t.Errorf("after a failed reset, resets = %v, %v; want it still pending", resets, err)
+			}
+		})
+	}
+}
+
 func TestAccountStore_ManagementContract(t *testing.T) {
 	for backend, open := range accountBackends() {
 		t.Run(string(backend), func(t *testing.T) {
@@ -393,7 +457,15 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 	}
 
 	// Password resets: expired and unknown refused; a valid one sets the
-	// password, ends every session and uses up every reset of the user.
+	// password, ends every session, removes every API token and uses up
+	// every reset of the user.
+	tokenUsers := map[string]uuid.UUID{"tok-g1": grace.ID, "tok-g2": grace.ID, "tok-a1": owner.ID}
+	sessions := map[uuid.UUID]string{grace.ID: "g2", owner.ID: "a1"}
+	for hash, userID := range tokenUsers {
+		if err := store.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: hash, UserID: userID, Name: hash, CreatedAt: now}, sessions[userID], 10); err != nil {
+			t.Fatalf("CreateAPIToken(%s): %v", hash, err)
+		}
+	}
 	for _, r := range []*repository.PasswordReset{
 		{TokenHash: "r1", UserID: grace.ID, CreatedBy: owner.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
 		{TokenHash: "r2", UserID: grace.ID, CreatedAt: now, ExpiresAt: now.Add(time.Hour)},
@@ -404,13 +476,27 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 		}
 	}
 	for _, hash := range []string{"r-old", "missing"} {
-		if _, err := store.UsePasswordReset(ctx, hash, now, "bad"); !errors.Is(err, repository.ErrLinkNotFound) {
+		if _, _, err := store.UsePasswordReset(ctx, hash, now, "bad"); !errors.Is(err, repository.ErrLinkNotFound) {
 			t.Errorf("UsePasswordReset(%s): err = %v, want ErrLinkNotFound", hash, err)
 		}
 	}
-	userID, err := store.UsePasswordReset(ctx, "r1", now, "h3")
+	userID, revoked, err := store.UsePasswordReset(ctx, "r1", now, "h3")
 	if err != nil || userID != grace.ID {
 		t.Fatalf("UsePasswordReset = %v, %v; want %v", userID, err, grace.ID)
+	}
+	var revokedNames []string
+	for _, token := range revoked {
+		revokedNames = append(revokedNames, token.Name)
+	}
+	slices.Sort(revokedNames)
+	if want := []string{"tok-g1", "tok-g2"}; !slices.Equal(revokedNames, want) {
+		t.Errorf("UsePasswordReset revoked %v, want %v", revokedNames, want)
+	}
+	for hash, userID := range tokenUsers {
+		_, err := store.GetAPIToken(ctx, hash)
+		if want := userID != grace.ID; (err == nil) != want {
+			t.Errorf("after a reset, API token %s exists = %v, want %v", hash, err == nil, want)
+		}
 	}
 	if u, _ := store.GetUser(ctx, grace.ID); u == nil || u.PasswordHash != "h3" {
 		t.Errorf("password hash after reset = %+v, want h3", u)
@@ -421,7 +507,7 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 	if _, err := store.GetSession(ctx, "a1"); err != nil {
 		t.Errorf("a reset ended another user's session: %v", err)
 	}
-	if _, err := store.UsePasswordReset(ctx, "r2", now, "h4"); !errors.Is(err, repository.ErrLinkNotFound) {
+	if _, _, err := store.UsePasswordReset(ctx, "r2", now, "h4"); !errors.Is(err, repository.ErrLinkNotFound) {
 		t.Errorf("a second reset of the same user: err = %v, want ErrLinkNotFound", err)
 	}
 
@@ -449,13 +535,13 @@ func runAccountManagementContract(t *testing.T, store repository.AccountStore) {
 	if _, err := store.AcceptInvite(ctx, "rev-inv", now, newUser("rev")); !errors.Is(err, repository.ErrLinkNotFound) {
 		t.Errorf("a revoked invite: err = %v, want ErrLinkNotFound", err)
 	}
-	if _, err := store.UsePasswordReset(ctx, "rev-r", now, "h5"); !errors.Is(err, repository.ErrLinkNotFound) {
+	if _, _, err := store.UsePasswordReset(ctx, "rev-r", now, "h5"); !errors.Is(err, repository.ErrLinkNotFound) {
 		t.Errorf("a revoked reset: err = %v, want ErrLinkNotFound", err)
 	}
 	if _, err := store.AcceptInvite(ctx, "keep-inv", now, newUser("kept")); err != nil {
 		t.Errorf("another issuer's invite was revoked: %v", err)
 	}
-	if _, err := store.UsePasswordReset(ctx, "keep-r", now, "h6"); err != nil {
+	if _, _, err := store.UsePasswordReset(ctx, "keep-r", now, "h6"); err != nil {
 		t.Errorf("a reset issued by no one was revoked: %v", err)
 	}
 
@@ -726,7 +812,7 @@ func runPendingLinksContract(t *testing.T, store repository.AccountStore, ownerI
 	if err != nil || gotReset.UserID != ownerID || gotReset.CreatedBy != uuid.Nil {
 		t.Fatalf("RevokePasswordReset = %+v, %v; want the CLI-issued reset", gotReset, err)
 	}
-	if _, err := store.UsePasswordReset(ctx, fromCLI.TokenHash, now, "h-revoked"); !errors.Is(err, repository.ErrLinkNotFound) {
+	if _, _, err := store.UsePasswordReset(ctx, fromCLI.TokenHash, now, "h-revoked"); !errors.Is(err, repository.ErrLinkNotFound) {
 		t.Errorf("UsePasswordReset of a revoked reset: err = %v, want ErrLinkNotFound", err)
 	}
 	if resets, _ := store.ListPasswordResets(ctx, now); len(resets) != 1 || resets[0].TokenHash != fromOwner.TokenHash {
@@ -984,7 +1070,7 @@ func TestRebuild_KeepsAccounts(t *testing.T) {
 			if err := stores.Accounts.CreateSession(ctx, &repository.Session{TokenHash: "s", UserID: user.ID, CreatedAt: now, LastSeenAt: now}); err != nil {
 				t.Fatalf("CreateSession: %v", err)
 			}
-			if err := stores.Accounts.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: "t", UserID: user.ID, Name: "script", CreatedAt: now}, 1); err != nil {
+			if err := stores.Accounts.CreateAPIToken(ctx, &repository.APIToken{ID: uuid.New(), TokenHash: "t", UserID: user.ID, Name: "script", CreatedAt: now}, "s", 1); err != nil {
 				t.Fatalf("CreateAPIToken: %v", err)
 			}
 			settings := repository.TreeSettings{LivingThresholdYears: 95, ViewersSeeLiving: false, AnonymousAccess: repository.AnonymousAccessViewer}

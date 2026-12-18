@@ -240,7 +240,7 @@ func TestArgonBounds_CoverCurrentSettings(t *testing.T) {
 	}
 }
 
-func TestVerifyPassword_RejectsSettingsAboveBounds(t *testing.T) {
+func TestVerifyPassword_RejectsSettingsOutsideBounds(t *testing.T) {
 	var runs atomic.Int32
 	oldArgon2id := argon2id
 	argon2id = func(password, salt []byte, passes, memory uint32, threads uint8, keyLen uint32) []byte {
@@ -257,6 +257,8 @@ func TestVerifyPassword_RejectsSettingsAboveBounds(t *testing.T) {
 		salt, key               string
 	}{
 		{"memory", maxArgonMemoryKiB + 1, argonTime, argonThreads, salt, key},
+		{"no memory", 0, argonTime, argonThreads, salt, key},
+		{"memory below RFC 9106's least", minArgonMemoryKiBPerThread*argonThreads - 1, argonTime, argonThreads, salt, key},
 		{"time", argonMemoryKiB, maxArgonTime + 1, argonThreads, salt, key},
 		{"threads", argonMemoryKiB, argonTime, maxArgonThreads + 1, salt, key},
 		{"salt", argonMemoryKiB, argonTime, argonThreads, b64.EncodeToString(make([]byte, maxArgonSaltLen+1)), key},
@@ -270,7 +272,7 @@ func TestVerifyPassword_RejectsSettingsAboveBounds(t *testing.T) {
 				t.Errorf("VerifyPassword(%q) = %v, %v; want errMalformedHash", hash, ok, err)
 			}
 			if runs.Load() != before {
-				t.Error("argon2id ran for a hash above the bounds")
+				t.Error("argon2id ran for a hash outside the bounds")
 			}
 		})
 	}

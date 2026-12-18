@@ -201,10 +201,14 @@ func copyAPIToken(token repository.APIToken) repository.APIToken {
 	return token
 }
 
-// CreateAPIToken stores token, unless its user already holds limit tokens.
-func (s *AccountStore) CreateAPIToken(_ context.Context, token *repository.APIToken, limit int) error {
+// CreateAPIToken stores token, unless the session with sessionHash is gone
+// or is another user's, or its user already holds limit tokens.
+func (s *AccountStore) CreateAPIToken(_ context.Context, token *repository.APIToken, sessionHash string, limit int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if session, ok := s.sessions[sessionHash]; !ok || session.UserID != token.UserID {
+		return repository.ErrSessionNotFound
+	}
 	held := 0
 	for _, t := range s.apiTokens {
 		if t.UserID == token.UserID {
@@ -465,17 +469,18 @@ func (s *AccountStore) CreatePasswordReset(_ context.Context, reset *repository.
 	return nil
 }
 
-// UsePasswordReset uses up the reset with tokenHash and sets the password.
-func (s *AccountStore) UsePasswordReset(_ context.Context, tokenHash string, now time.Time, passwordHash string) (uuid.UUID, error) {
+// UsePasswordReset uses up the reset with tokenHash, sets the password and
+// removes the user's sessions, resets and API tokens.
+func (s *AccountStore) UsePasswordReset(_ context.Context, tokenHash string, now time.Time, passwordHash string) (uuid.UUID, []repository.APIToken, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	reset, ok := s.resets[tokenHash]
 	if !ok || !reset.ExpiresAt.After(now) {
-		return uuid.Nil, repository.ErrLinkNotFound
+		return uuid.Nil, nil, repository.ErrLinkNotFound
 	}
 	user, ok := s.users[reset.UserID]
 	if !ok {
-		return uuid.Nil, repository.ErrLinkNotFound
+		return uuid.Nil, nil, repository.ErrLinkNotFound
 	}
 	user.PasswordHash = passwordHash
 	s.users[user.ID] = user
@@ -485,7 +490,14 @@ func (s *AccountStore) UsePasswordReset(_ context.Context, tokenHash string, now
 		}
 	}
 	s.deleteUserSessions(user.ID, "")
-	return user.ID, nil
+	var revoked []repository.APIToken
+	for hash, token := range s.apiTokens {
+		if token.UserID == user.ID {
+			delete(s.apiTokens, hash)
+			revoked = append(revoked, copyAPIToken(token))
+		}
+	}
+	return user.ID, revoked, nil
 }
 
 // ListPasswordResets returns the password resets that expire after now,

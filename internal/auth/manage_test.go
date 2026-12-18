@@ -21,6 +21,8 @@ type managed struct {
 	clock *clock
 	owner *repository.User
 	by    Actor
+	// session is a session token of the owner's.
+	session string
 }
 
 func newManaged(t *testing.T) *managed {
@@ -30,7 +32,11 @@ func newManaged(t *testing.T) *managed {
 	if err != nil {
 		t.Fatalf("CreateOwner: %v", err)
 	}
-	return &managed{svc: svc, clock: c, owner: owner, by: Actor{UserID: owner.ID, ClientIP: "192.0.2.1"}}
+	session, err := svc.startSession(context.Background(), owner.ID)
+	if err != nil {
+		t.Fatalf("startSession: %v", err)
+	}
+	return &managed{svc: svc, clock: c, owner: owner, by: Actor{UserID: owner.ID, ClientIP: "192.0.2.1"}, session: session}
 }
 
 // invite creates an account with role through an invite and returns it with
@@ -200,7 +206,7 @@ func TestPasswordReset(t *testing.T) {
 	m := newManaged(t)
 	ctx := context.Background()
 	grace, token := m.invite(t, "grace", repository.RoleViewer)
-	apiToken, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, "script")
+	apiToken, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, token, "script")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,6 +518,81 @@ func TestAccountActions_FailedCleanupChangesNothing(t *testing.T) {
 	}
 	if !slices.Equal(asked, want) {
 		t.Errorf("revocations asked = %+v, want %+v", asked, want)
+	}
+}
+
+// failingResetTokens is a store whose API tokens cannot be removed by a
+// password reset. The reset fails whole, as the SQL stores roll it back
+// (TestAccountStore_FailedResetTokenRevocationChangesNothing in
+// internal/storage).
+type failingResetTokens struct {
+	repository.AccountStore
+}
+
+func (failingResetTokens) UsePasswordReset(context.Context, string, time.Time, string) (uuid.UUID, []repository.APIToken, error) {
+	return uuid.Nil, nil, errDiskFull
+}
+
+// A password reset is all or nothing (#2072): when the user's API tokens
+// cannot be removed, the reset fails, the old password still signs in, the
+// link still works and every token still authenticates.
+func TestResetPassword_FailedTokenRevocationChangesNothing(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	grace, session := m.invite(t, "grace", repository.RoleViewer)
+	var apiTokens []string
+	for _, name := range []string{"script", "backup"} {
+		created, err := m.svc.CreateAPIToken(ctx, Actor{UserID: grace.ID}, session, name)
+		if err != nil {
+			t.Fatalf("CreateAPIToken: %v", err)
+		}
+		apiTokens = append(apiTokens, created.Token)
+	}
+	link, err := m.svc.IssuePasswordReset(ctx, m.by, grace.ID)
+	if err != nil {
+		t.Fatalf("IssuePasswordReset: %v", err)
+	}
+	store := m.svc.store
+	m.svc.store = failingResetTokens{store}
+
+	const newPassword = "a brand new password"
+	if err := m.svc.ResetPassword(ctx, link.Token, newPassword, ""); !errors.Is(err, errDiskFull) {
+		t.Errorf("ResetPassword with failing token cleanup: err = %v, want the store's error", err)
+	}
+	if _, _, err := m.svc.SignIn(ctx, "grace", testPassword, "192.0.2.9"); err != nil {
+		t.Errorf("after a failed reset, the old password: %v", err)
+	}
+	if _, err := m.svc.Authenticate(ctx, session); err != nil {
+		t.Errorf("after a failed reset, grace's session: %v", err)
+	}
+	for _, token := range apiTokens {
+		if _, err := m.svc.AuthenticateAPIToken(ctx, token); err != nil {
+			t.Errorf("after a failed reset, an API token: %v", err)
+		}
+	}
+	for _, a := range m.actions(t) {
+		if a == repository.AuthActionPasswordReset || a == repository.AuthActionAPITokenRevoked {
+			t.Errorf("audit records %s, an action that did not happen", a)
+		}
+	}
+
+	m.svc.store = store
+	if err := m.svc.ResetPassword(ctx, link.Token, newPassword, ""); err != nil {
+		t.Fatalf("ResetPassword with the same link once cleanup works: %v", err)
+	}
+	for _, token := range apiTokens {
+		if _, err := m.svc.AuthenticateAPIToken(ctx, token); !errors.Is(err, ErrNoAPIToken) {
+			t.Errorf("after the reset, an API token: err = %v, want ErrNoAPIToken", err)
+		}
+	}
+	revoked := 0
+	for _, a := range m.actions(t) {
+		if a == repository.AuthActionAPITokenRevoked {
+			revoked++
+		}
+	}
+	if revoked != len(apiTokens) {
+		t.Errorf("audit records %d API token revocations, want %d", revoked, len(apiTokens))
 	}
 }
 

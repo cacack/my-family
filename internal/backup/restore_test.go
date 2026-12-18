@@ -1,14 +1,17 @@
 package backup
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -201,6 +204,138 @@ func TestLoad_ChangedAfterVerify(t *testing.T) {
 		t.Fatalf("Load = %v, want a refusal", err)
 	}
 	assertEmpty(t, target)
+}
+
+// TestLoad_ArchiveSwappedAfterOpen: an archive file replaced on disk between
+// OpenArchive and Load, its events.ndjson changed (#1823). Rewritten in place,
+// the open file reads the changed events, which no longer match what was
+// verified, so nothing loads; replaced by a rename, the open file is still
+// the archive that was verified, and that is what loads.
+func TestLoad_ArchiveSwappedAfterOpen(t *testing.T) {
+	source := openSQLite(t)
+	seed(t, source)
+	written, _ := writeBackup(t, source)
+	// events.ndjson stored uncompressed, so the in-place swap below changes
+	// its rows and nothing else: every other entry, and the zip's layout,
+	// stays as verified. It is stored with no CRC, which archive/zip then
+	// does not check, standing in for a swap that keeps the CRC: only the
+	// manifest's sum stands between the changed rows and the database.
+	archive := storeEntry(t, written, EventsEntry)
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	swapped := bytes.Clone(archive)
+	for _, zf := range zr.File {
+		if zf.Name != EventsEntry {
+			continue
+		}
+		start, err := zf.DataOffset()
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := swapped[start : start+int64(zf.CompressedSize64)]
+		edited := bytes.ReplaceAll(events, []byte("Ada"), []byte("Eve"))
+		if bytes.Equal(edited, events) {
+			t.Fatal("events.ndjson does not name Ada; the swap would change nothing")
+		}
+		copy(events, edited)
+	}
+
+	tests := []struct {
+		name     string
+		swap     func(t *testing.T, path string)
+		wantLoad bool
+	}{
+		{"rewritten in place", func(t *testing.T, path string) {
+			if err := os.WriteFile(path, swapped, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, false},
+		{"replaced by rename", func(t *testing.T, path string) {
+			if runtime.GOOS == "windows" {
+				// Windows refuses to replace a file that is held open.
+				t.Skip("renaming over an open file is POSIX behavior")
+			}
+			other := filepath.Join(filepath.Dir(path), "other.zip")
+			if err := os.WriteFile(other, swapped, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(other, path); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "backup.zip")
+			if err := os.WriteFile(path, archive, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			a, err := OpenArchive(path)
+			if err != nil {
+				t.Fatalf("OpenArchive: %v", err)
+			}
+			t.Cleanup(func() { _ = a.Close() })
+			tt.swap(t, path)
+
+			target := openSQLite(t)
+			err = a.Load(context.Background(), target.db, target.dialect)
+			if !tt.wantLoad {
+				if err == nil || !strings.Contains(err.Error(), "entry "+EventsEntry+" changed after it was verified") {
+					t.Fatalf("Load = %v, want %s refused as changed after it was verified", err, EventsEntry)
+				}
+				assertEmpty(t, target)
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			for name, want := range map[string]int{"Ada": 1, "Eve": 0} {
+				var n int
+				if err := target.db.QueryRow("SELECT COUNT(*) FROM events WHERE CAST(data AS TEXT) LIKE ?", "%"+name+"%").Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				if n != want {
+					t.Errorf("events naming %s = %d, want %d: the verified archive should load", name, n, want)
+				}
+			}
+		})
+	}
+}
+
+// storeEntry rewrites archive with entry stored uncompressed and with no CRC
+// (zero, and no data descriptor), its bytes and every other entry unchanged,
+// so the manifest's sums still hold.
+func storeEntry(t *testing.T, archive []byte, entry string) []byte {
+	t.Helper()
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	zw := zip.NewWriter(&out)
+	for _, file := range zr.File {
+		data := readEntry(t, archive, file.Name)
+		var w io.Writer
+		if file.Name == entry {
+			size := uint64(len(data))
+			w, err = zw.CreateRaw(&zip.FileHeader{Name: file.Name, Method: zip.Store,
+				CompressedSize64: size, UncompressedSize64: size})
+		} else {
+			w, err = zw.CreateHeader(&zip.FileHeader{Name: file.Name, Method: file.Method})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
 }
 
 func TestOpenArchive_Refusals(t *testing.T) {

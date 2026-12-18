@@ -252,10 +252,13 @@ type AccountStore interface {
 	// or created before createdBefore, returning how many it removed.
 	DeleteExpiredSessions(ctx context.Context, idleBefore, createdBefore time.Time) (int, error)
 
-	// CreateAPIToken stores token, or returns ErrAPITokenLimit and stores
-	// nothing when its user already holds limit tokens. The count and the
-	// insert are one step, across processes sharing the database.
-	CreateAPIToken(ctx context.Context, token *APIToken, limit int) error
+	// CreateAPIToken stores token, issued through the session with
+	// sessionHash. It stores nothing and returns ErrSessionNotFound when that
+	// session is gone or is not the token user's, and ErrAPITokenLimit when
+	// the user already holds limit tokens. The checks and the insert are one
+	// step, across processes sharing the database, so a token issued as a
+	// password reset ends the session is either refused or removed by it.
+	CreateAPIToken(ctx context.Context, token *APIToken, sessionHash string, limit int) error
 
 	// GetAPIToken returns the API token with tokenHash, or
 	// ErrAPITokenNotFound.
@@ -320,9 +323,10 @@ type AccountStore interface {
 	CreatePasswordReset(ctx context.Context, reset *PasswordReset) error
 
 	// UsePasswordReset uses up the reset with tokenHash, if it expires after
-	// now: it sets the user's password hash and removes all their sessions
-	// and resets, all or nothing. It returns the user's ID or ErrLinkNotFound.
-	UsePasswordReset(ctx context.Context, tokenHash string, now time.Time, passwordHash string) (uuid.UUID, error)
+	// now: it sets the user's password hash and removes all their sessions,
+	// resets and API tokens, all or nothing. It returns the user's ID and the
+	// API tokens it removed, or ErrLinkNotFound.
+	UsePasswordReset(ctx context.Context, tokenHash string, now time.Time, passwordHash string) (uuid.UUID, []APIToken, error)
 
 	// ListPasswordResets returns the password resets that expire after now,
 	// newest first.

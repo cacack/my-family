@@ -40,6 +40,12 @@ for the bug classes that cut across them.
   another server sharing the database. Put the check in the write's statement or transaction, or
   decide from the value being written. (#2074: the API token limit was held only by a per-process
   mutex; demoting a member decided link revocation from a role read before the write.)
+- **A credential is issued only while the authority behind it still holds, checked in its
+  insert.** When a revocation ends a session or role, a credential minted through that authority
+  concurrently must be refused by the store or removed by the revocation, never land just after
+  it. Check the issuing session (or role) in the insert's statement or transaction, serialized with
+  the revocation. (#2076: an API token created through a session a password reset was ending
+  survived the reset.)
 - **`select` picks at random among ready cases.** When one case acquires work and another is
   `ctx.Done()`, both can be ready: check the context again once the work is acquired. (#2074: a
   cancelled password check could still run argon2id when a slot was free.)
@@ -187,6 +193,9 @@ for the bug classes that cut across them.
   passed on any read error of the entry.)
 - **Each subtest sets up what it needs.** Don't rely on state left by an earlier subtest. (#1963)
 - **Pin the input the test depends on,** such as the GEDCOM version. (#1965)
+- **A test that relies on OS behavior skips where it does not hold.** Windows is a release target:
+  renaming over, or deleting, a file held open fails there, so such a case skips on
+  `runtime.GOOS == "windows"` and the cases that hold everywhere stay. (#2076)
 - **A flow that crosses components gets an e2e spec.** When an action in one part of a page
   changes another part, or a write is followed by a re-read or a later edit, add or extend a spec in
   `web/e2e/`. Component tests mock the other side, so they miss how the pieces meet. (#2067: after a
