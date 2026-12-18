@@ -171,8 +171,9 @@ func TestLinkMedia_StoresTheFileOnce(t *testing.T) {
 
 // TestMergePersons_KeepsOneLinkedItem merges two people who each show one
 // linked upload on every backend (#2044): the survivor keeps one item of the
-// group, which still shows the file the merged person's item stored, the
-// gallery lists it once, a replay of the log agrees, and a GEDCOM export
+// group, which still shows the file the merged person's item stored and
+// holds the tag drawn on it (#2048), the gallery lists it once, a replay of
+// the log agrees, and a GEDCOM export
 // links the OBJE record from the survivor once.
 func TestMergePersons_KeepsOneLinkedItem(t *testing.T) {
 	for _, backend := range backends {
@@ -189,15 +190,22 @@ func TestMergePersons_KeepsOneLinkedItem(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			var jane repository.PersonReadModel
+			var jane, jim repository.PersonReadModel
 			for _, p := range persons {
-				if p.GivenName == "Jane" {
+				switch p.GivenName {
+				case "Jane":
 					jane = p
+				case "Jim":
+					jim = p
 				}
 			}
 			john, err := st.read.GetPerson(ctx, domain.MainBranchID, up.EntityID)
 			if err != nil || john == nil {
 				t.Fatalf("get John: %v, %v", john, err)
+			}
+			// A tag on John's upload goes to Jane's item (#2048).
+			if _, err := h.CreateMediaTag(ctx, command.CreateMediaTagInput{MediaID: uploaded, PersonID: &jim.ID, Left: 1, Top: 1}); err != nil {
+				t.Fatalf("tag: %v", err)
 			}
 			// John's upload stores the file; merging him into Jane drops it.
 			if _, err := h.MergePersons(ctx, command.MergePersonsInput{
@@ -227,6 +235,10 @@ func TestMergePersons_KeepsOneLinkedItem(t *testing.T) {
 				if err != nil || data == nil || !bytes.Equal(data.FileData, png) {
 					t.Errorf("file shown by Jane's item is not the upload")
 				}
+				tags, err := rs.ListMediaTagsForMedia(ctx, domain.MainBranchID, items[0].ID)
+				if err != nil || len(tags) != 1 || tags[0].PersonID == nil || *tags[0].PersonID != jim.ID {
+					t.Errorf("Jane's item tags = %+v, %v; want John's upload's, naming Jim", tags, err)
+				}
 			}
 			checkGallery(t, st.read)
 			fresh := backend.setup(t)
@@ -246,6 +258,138 @@ func TestMergePersons_KeepsOneLinkedItem(t *testing.T) {
 				}
 				if n := strings.Count(janeRecord, "\n1 OBJE "); n != 1 {
 					t.Errorf("%s export links Jane to %d OBJE, want 1:\n%s", version, n, janeRecord)
+				}
+			}
+		})
+	}
+}
+
+// mergePlacesGedcom links one OBJE record from two people, each under
+// facts of their own.
+const mergePlacesGedcom = `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+1 CHAR UTF-8
+0 @O1@ OBJE
+1 FILE census.jpg
+2 FORM jpg
+2 TITL Census page
+0 @I1@ INDI
+1 NAME John /Doe/
+1 SEX M
+1 BIRT
+2 DATE 1900
+2 OBJE @O1@
+1 CENS
+2 DATE 1910
+2 OBJE @O1@
+0 @I2@ INDI
+1 NAME Jane /Doe/
+1 SEX F
+1 RESI
+2 PLAC Springfield
+2 OBJE @O1@
+0 TRLR
+`
+
+// TestMergePersons_CarriesPlaces merges two people whose items of one media
+// group sit under facts of their own on every backend (#2048): the survivor
+// keeps one item, holding the places of both, a replay of the log agrees, a
+// rollback of the kept item keeps them, and a GEDCOM export links the OBJE
+// record once under each of the survivor's facts and nowhere else.
+func TestMergePersons_CarriesPlaces(t *testing.T) {
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := backend.setup(t)
+			h := command.NewHandlerWithBranches(st.events, st.read, st.branches, st.snapshots)
+			if _, err := h.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(mergePlacesGedcom)}); err != nil {
+				t.Fatalf("import: %v", err)
+			}
+			persons, err := repository.ListAll(ctx, 100, st.read.ListPersons)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var john, jane repository.PersonReadModel
+			for _, p := range persons {
+				switch p.GivenName {
+				case "John":
+					john = p
+				case "Jane":
+					jane = p
+				}
+			}
+			if _, err := h.MergePersons(ctx, command.MergePersonsInput{
+				SurvivorID: john.ID, MergedID: jane.ID, SurvivorVersion: john.Version, MergedVersion: jane.Version,
+			}); err != nil {
+				t.Fatalf("merge: %v", err)
+			}
+			events, err := st.read.ListEventsForPerson(ctx, domain.MainBranchID, john.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []domain.MediaPlace{{FactType: domain.FactPersonBirth, FactID: &john.ID}}
+			for _, e := range events {
+				if e.FactType == domain.FactPersonCensus || e.FactType == domain.FactPersonResidence {
+					want = append(want, domain.MediaPlace{FactType: e.FactType, FactID: &e.ID})
+				}
+			}
+			if len(want) != 3 {
+				t.Fatalf("John's places to expect = %+v, want birth, census and residence", want)
+			}
+
+			checkPlaces := func(t *testing.T, rs repository.ReadModelStore) {
+				t.Helper()
+				items, _, err := rs.ListMediaForEntity(ctx, "person", john.ID, repository.ListOptions{Limit: 100, BranchID: domain.MainBranchID})
+				if err != nil {
+					t.Fatalf("list John's media: %v", err)
+				}
+				if len(items) != 1 {
+					t.Fatalf("John's media = %+v, want one item", items)
+				}
+				got := items[0].Places()
+				if len(got) != len(want) {
+					t.Fatalf("places = %+v, want %+v", got, want)
+				}
+				for _, p := range want {
+					if !slices.ContainsFunc(got, p.Equal) {
+						t.Errorf("places = %+v, missing %+v", got, p)
+					}
+				}
+			}
+			checkPlaces(t, st.read)
+			fresh := backend.setup(t)
+			replayLog(t, ctx, st.events, fresh.read)
+			checkPlaces(t, fresh.read)
+
+			items, _, err := st.read.ListMediaForEntity(ctx, "person", john.ID, repository.ListOptions{Limit: 100, BranchID: domain.MainBranchID})
+			if err != nil || len(items) != 1 {
+				t.Fatalf("list John's media: %v, %v", items, err)
+			}
+			if _, err := h.RollbackMedia(ctx, items[0].ID, 1); err != nil {
+				t.Fatalf("rollback: %v", err)
+			}
+			checkPlaces(t, st.read)
+
+			for _, version := range []gedcomgo.Version{gedcomgo.Version551, gedcomgo.Version70} {
+				var buf bytes.Buffer
+				if _, err := gedcom.NewExporter(st.read).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: version}); err != nil {
+					t.Fatalf("export %s: %v", version, err)
+				}
+				var johnRecord string
+				for _, record := range strings.Split(buf.String(), "\n0 ") {
+					if strings.Contains(record, " INDI\n") && strings.Contains(record, "1 NAME John /Doe/") {
+						johnRecord = record
+					}
+				}
+				if n := strings.Count(johnRecord, "\n2 OBJE "); n != 3 {
+					t.Errorf("%s export links John's facts to %d OBJE, want 3:\n%s", version, n, johnRecord)
+				}
+				if n := strings.Count(johnRecord, "\n1 OBJE "); n != 0 {
+					t.Errorf("%s export links John's record to %d OBJE, want 0:\n%s", version, n, johnRecord)
+				}
+				if n := strings.Count(buf.String(), " OBJE\n"); n != 1 {
+					t.Errorf("%s export has %d OBJE records, want 1", version, n)
 				}
 			}
 		})
