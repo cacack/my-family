@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -252,6 +253,10 @@ func TestLoad_ArchiveSwappedAfterOpen(t *testing.T) {
 			}
 		}, false},
 		{"replaced by rename", func(t *testing.T, path string) {
+			if runtime.GOOS == "windows" {
+				// Windows refuses to replace a file that is held open.
+				t.Skip("renaming over an open file is POSIX behavior")
+			}
 			other := filepath.Join(filepath.Dir(path), "other.zip")
 			if err := os.WriteFile(other, swapped, 0o600); err != nil {
 				t.Fatal(err)
