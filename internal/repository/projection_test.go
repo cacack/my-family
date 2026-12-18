@@ -1442,6 +1442,48 @@ func TestProjector_MediaUpdated_UnplaceKeepsPlacesAsTheyStand(t *testing.T) {
 	}
 }
 
+// TestProjector_MediaUpdated_AddPlaces: a person merge's carrying of a
+// dropped item's places adds each one the item lacks, after its own, read
+// from the stored JSON a replay decodes as well as from the event itself, and
+// a malformed value is refused (#2048).
+func TestProjector_MediaUpdated_AddPlaces(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+
+	birth, census := uuid.New(), uuid.New()
+	media := domain.NewMedia("Original", "person", uuid.New())
+	media.FactType, media.FactID = domain.FactPersonBirth, &birth
+	if err := projector.Project(ctx, domain.NewMediaCreated(media), 1, domain.MainBranchID); err != nil {
+		t.Fatalf("Project MediaCreated: %v", err)
+	}
+	add := domain.NewMediaUpdated(media.ID, map[string]any{domain.MediaAddPlacesChange: []domain.MediaPlace{
+		{FactType: domain.FactPersonBirth, FactID: &birth}, {}, {FactType: domain.FactPersonCensus, FactID: &census},
+	}})
+	stored, err := repository.CanonicalizeChanges(add)
+	if err != nil {
+		t.Fatalf("CanonicalizeChanges: %v", err)
+	}
+	for version, event := range map[int64]domain.Event{2: add, 3: stored} {
+		if err := projector.Project(ctx, event, version, domain.MainBranchID); err != nil {
+			t.Fatalf("Project add places (version %d): %v", version, err)
+		}
+	}
+	got, err := readStore.GetMedia(ctx, domain.MainBranchID, media.ID)
+	if err != nil || got == nil {
+		t.Fatalf("GetMedia: %v, %v", got, err)
+	}
+	want := []domain.MediaPlace{{FactType: domain.FactPersonBirth, FactID: &birth}, {}, {FactType: domain.FactPersonCensus, FactID: &census}}
+	if places := got.Places(); !slices.EqualFunc(places, want, domain.MediaPlace.Equal) {
+		t.Errorf("places = %+v, want %+v", places, want)
+	}
+
+	bad := domain.NewMediaUpdated(media.ID, map[string]any{domain.MediaAddPlacesChange: "not places"})
+	if err := projector.Project(ctx, bad, 4, domain.MainBranchID); err == nil {
+		t.Error("Project with malformed places: want an error")
+	}
+}
+
 // TestProjector_MediaUpdated_CropValues covers the accepted and rejected
 // shapes of a crop change value.
 func TestProjector_MediaUpdated_CropValues(t *testing.T) {

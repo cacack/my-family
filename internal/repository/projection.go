@@ -1494,6 +1494,16 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 			if live == nil {
 				unplaceFact(media, factID)
 			}
+		case domain.MediaAddPlacesChange:
+			// A person merge that drops the other item of the group gives
+			// this one its places (#2048).
+			var places []domain.MediaPlace
+			if err := decodeChangeValue(value, &places); err != nil {
+				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
+			}
+			if all, added := domain.WithPlaces(media.Places(), places); added {
+				media.MorePlaces = all[1:]
+			}
 		case "restriction":
 			if v, ok := ChangeText(value); ok {
 				media.Restriction = domain.Restriction(v)

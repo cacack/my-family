@@ -603,3 +603,16 @@ func TestMediaPlacesJSON(t *testing.T) {
 		t.Errorf("round trip = %+v, %v; want %+v", got, err, places)
 	}
 }
+
+func TestWithPlaces(t *testing.T) {
+	birth, census := uuid.New(), uuid.New()
+	places := []MediaPlace{{FactType: FactPersonBirth, FactID: &birth}}
+	got, added := WithPlaces(places, []MediaPlace{{FactType: FactPersonBirth, FactID: &birth}})
+	if added || len(got) != 1 {
+		t.Errorf("WithPlaces of a place it has = %+v, %v; want unchanged", got, added)
+	}
+	got, added = WithPlaces(places, []MediaPlace{{}, {FactType: FactPersonCensus, FactID: &census}, {}})
+	if !added || len(got) != 3 || !got[1].Equal(MediaPlace{}) || !got[2].Equal(MediaPlace{FactType: FactPersonCensus, FactID: &census}) {
+		t.Errorf("WithPlaces = %+v, %v; want the record and the census added once each", got, added)
+	}
+}
