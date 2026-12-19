@@ -219,8 +219,12 @@ size, so the window size and zoom never change a stored box (#1845).
   the branch instead (`include_referenced`); a kept item `main` no longer has raises nothing, and
   the drop can then be restored (#2077). Keeping the dropped item without asking
   was rejected: it silently changes what the branch did. Carried tags need no rule of their own:
-  a tag created on an item `main` will not have is already `BlockerMissingTagPhoto`. A dropped
-  item the branch itself uploaded is not checked, since leaving its stream out would not keep it.
+  a tag created on an item `main` will not have is already `BlockerMissingTagPhoto`. Every item
+  a branch's person merge drops is one `main` had at the fork (#2080): a merge drops only an item
+  of a media group, and only `main` puts an item in one (`LinkMedia` is main-only, an import
+  writes `main`), so an item the branch uploads has no group and the merge moves it to the
+  survivor instead. A dropped item `main` no longer has is one `main` deleted itself, and raises
+  nothing.
 - **Research branches** (ADR-005): tags are ordinary branch-overlaid rows. A tag made, moved or
   removed on a branch is seen on that branch only until the merge. A replayed tag naming a photo
   or person `main` no longer has is a merge blocker, like a media upload whose owner is gone

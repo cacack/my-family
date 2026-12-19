@@ -481,3 +481,97 @@ func TestMergeBranch_DroppedItemKeepsItsPlaces(t *testing.T) {
 		})
 	}
 }
+
+// TestMergeBranch_BranchUploadIsNeverDropped runs the scenario of #2080 on
+// every backend: on a branch, an item uploaded to Jane, then Jane merged into
+// John, then John's item of the census group deleted on main and the branch
+// merged with main's side for it. A branch cannot put an item in a media
+// group (LinkMedia is main-only and an import writes main), so the person
+// merge moves the upload to John instead of dropping it: no place is carried
+// off it, and it lands on main on John. Only the census item main had is
+// dropped, and #2079's blocker covers it.
+func TestMergeBranch_BranchUploadIsNeverDropped(t *testing.T) {
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := backend.setup(t)
+			h := command.NewHandlerWithBranches(st.events, st.read, st.branches, st.snapshots)
+			if _, err := h.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(mergePlacesGedcom)}); err != nil {
+				t.Fatalf("import: %v", err)
+			}
+			persons, err := repository.ListAll(ctx, 100, st.read.ListPersons)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var john, jane repository.PersonReadModel
+			for _, p := range persons {
+				switch p.GivenName {
+				case "John":
+					john = p
+				case "Jane":
+					jane = p
+				}
+			}
+			mediaOf := func(person uuid.UUID, branchID domain.BranchID) []repository.MediaReadModel {
+				t.Helper()
+				items, _, err := st.read.ListMediaForEntity(ctx, "person", person, repository.ListOptions{Limit: 100, BranchID: branchID})
+				if err != nil {
+					t.Fatalf("media of %s: %v", person, err)
+				}
+				return items
+			}
+			kept, dropped := mediaOf(john.ID, domain.MainBranchID)[0], mediaOf(jane.ID, domain.MainBranchID)[0]
+
+			branch, err := h.CreateBranch(ctx, "research", "")
+			if err != nil {
+				t.Fatalf("CreateBranch: %v", err)
+			}
+			bh := h.WithBranch(branch)
+			upload, err := bh.UploadMedia(ctx, command.UploadMediaInput{
+				EntityType: "person", EntityID: jane.ID, Title: "Portrait", MediaType: "photo",
+				Filename: "jane.png", FileData: parityPNG(t),
+			})
+			if err != nil {
+				t.Fatalf("upload on the branch: %v", err)
+			}
+			if _, err := bh.LinkMedia(ctx, command.LinkMediaInput{ID: kept.ID, EntityType: "person", EntityID: jane.ID}); !errors.Is(err, command.ErrMediaLinkNotBranchScoped) {
+				t.Fatalf("LinkMedia on the branch = %v, want ErrMediaLinkNotBranchScoped", err)
+			}
+			if _, err := bh.MergePersons(ctx, command.MergePersonsInput{
+				SurvivorID: john.ID, MergedID: jane.ID, SurvivorVersion: john.Version, MergedVersion: jane.Version,
+			}); err != nil {
+				t.Fatalf("merge on the branch: %v", err)
+			}
+			onBranch, err := st.read.GetMedia(ctx, domain.BranchID(branch.ID), upload.ID)
+			if err != nil || onBranch == nil || onBranch.EntityID != john.ID || onBranch.GroupID != nil {
+				t.Fatalf("upload on the branch after the merge = %+v, %v; want it moved to John, in no group", onBranch, err)
+			}
+			if err := h.DeleteMedia(ctx, kept.ID, kept.Version, "duplicate"); err != nil {
+				t.Fatalf("delete John's item on main: %v", err)
+			}
+
+			resolutions := map[uuid.UUID]command.MergeResolution{kept.ID: command.ResolveMain}
+			_, err = h.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID, Resolutions: resolutions})
+			var blocked *command.MergeBlockedError
+			if !errors.As(err, &blocked) {
+				t.Fatalf("MergeBranch error = %v, want *MergeBlockedError", err)
+			}
+			for _, b := range blocked.Blockers {
+				if b.StreamID != dropped.ID {
+					t.Errorf("blocker = %+v, want only the drop of the census item main had, %s", b, dropped.ID)
+				}
+			}
+			resolutions[dropped.ID] = command.ResolveMain
+			if _, err := h.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID, Resolutions: resolutions}); err != nil {
+				t.Fatalf("MergeBranch leaving the drop out: %v", err)
+			}
+			got, err := st.read.GetMedia(ctx, domain.MainBranchID, upload.ID)
+			if err != nil || got == nil || got.EntityID != john.ID {
+				t.Errorf("upload on main = %+v, %v; want it on John", got, err)
+			}
+			if n := len(mediaOf(john.ID, domain.MainBranchID)); n != 2 {
+				t.Errorf("John's media on main = %d items, want the upload and Jane's census item", n)
+			}
+		})
+	}
+}
