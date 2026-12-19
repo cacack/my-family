@@ -56,6 +56,10 @@ const (
 	// BlockerMissingTagPhoto: a photo tag is on a photo main will not have,
 	// or the branch edits a tag main's photo delete removed (ADR-015 §2).
 	BlockerMissingTagPhoto MergeBlockerKind = "missing_tag_photo"
+	// BlockerDroppedMediaLosesPlaces: the replay deletes an item a person
+	// merge dropped while the places that merge carried to the group's kept
+	// item (the referenced one) will not land on main (#2079).
+	BlockerDroppedMediaLosesPlaces MergeBlockerKind = "dropped_media_loses_places"
 )
 
 // MergeBlockerFix is the one-step change to the resolutions that clears a
@@ -251,7 +255,8 @@ func (h *Handler) nameGroupedCopies(ctx context.Context, branchID uuid.UUID, blo
 // namesGroupedCopies reports whether a blocker kind names items of a media
 // group, which nameGroupedCopies tells apart by owner.
 func namesGroupedCopies(kind MergeBlockerKind) bool {
-	return kind == BlockerMediaGroupSplitsPrivate || kind == BlockerDeleteStrandsMediaFile
+	return kind == BlockerMediaGroupSplitsPrivate || kind == BlockerDeleteStrandsMediaFile ||
+		kind == BlockerDroppedMediaLosesPlaces
 }
 
 // referenceKinds are the blocker kinds a replay of the referenced entity's

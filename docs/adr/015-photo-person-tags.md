@@ -207,6 +207,17 @@ size, so the window size and zoom never change a stored box (#1845).
   and nothing records which of its places or tags came from the drop. Nor does the restored item
   take back its owner's profile photo mark, which the kept item may have taken. Any other deleted
   item is still refused (`ErrRollbackDeletedEntity`; #1613 covers restoring other deletes).
+- **A branch merge that would lose a dropped item's places** (#2079): a person merge on a branch
+  writes the drop (`MediaDeleted`, reason `person merge`) on the dropped item's stream and the
+  carried places (`add_places`) on the kept item's, so a branch merge can split them. When the
+  kept item's carry will not land on `main` (main deleted or edited that item since the fork and
+  the conflict is resolved to `main`), the merge is refused with
+  `BlockerDroppedMediaLosesPlaces` against the drop of each item of that group, naming the kept
+  item. Its fix leaves the drop out, so the dropped item stays on `main` with its places, moved
+  to the survivor with the merged person's other media. Keeping the dropped item without asking
+  was rejected: it silently changes what the branch did. Carried tags need no rule of their own:
+  a tag created on an item `main` will not have is already `BlockerMissingTagPhoto`. A dropped
+  item the branch itself uploaded is not checked, since leaving its stream out would not keep it.
 - **Research branches** (ADR-005): tags are ordinary branch-overlaid rows. A tag made, moved or
   removed on a branch is seen on that branch only until the merge. A replayed tag naming a photo
   or person `main` no longer has is a merge blocker, like a media upload whose owner is gone
