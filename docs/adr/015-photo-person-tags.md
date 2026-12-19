@@ -196,9 +196,12 @@ size, so the window size and zoom never change a stored box (#1845).
   only. The item comes back as it stood before the drop (`MediaRestored`, no bytes: its group's
   item storing the file shows it), owned by the person the merge left (followed through later
   merges; refused with `ErrRestoreOwnerMissing` when that person is gone), with a place on the
-  merged person's record moved to the survivor's, then takes the target version's fields as any
-  rollback does. The tags the drop removed come back as new tags on it, each person merged away
-  named by their survivor and each person deleted since an unknown face. The item the merge kept
+  merged person's record moved to the survivor's, and with its group's current title, description
+  and private mark (edits since the drop reached only the items left), then takes the target
+  version's fields as any rollback does. It is refused with `ErrRestoreGroupGone` when no item of
+  its group is left to hold the file. The tags the drop removed come back as new tags on it, each person merged away
+  named by their survivor and each person deleted since an unknown face; only tags made since the
+  item's previous drop, so a second restore does not bring back those the first already did. The item the merge kept
   **keeps** the places and tags it took: the restore does not take them back, so a box can then
   show on both items. Taking them back was rejected: the kept item may have been edited since,
   and nothing records which of its places or tags came from the drop. Nor does the restored item

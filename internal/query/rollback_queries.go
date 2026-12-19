@@ -285,8 +285,10 @@ func (s *RollbackService) ComputeRollbackChanges(ctx context.Context, entityType
 	changes := s.computeStateDiff(currentState.State, targetState.State)
 	// A media item's owner is not rolled back: a restore gives it to the
 	// person its merge left (#2077), and no update changes it.
-	delete(changes, "entity_type")
-	delete(changes, "entity_id")
+	if entityType == "Media" {
+		delete(changes, "entity_type")
+		delete(changes, "entity_id")
+	}
 	if err := keepBackfilledCoordinates(events, targetVersion, changes); err != nil {
 		return nil, err
 	}

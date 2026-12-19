@@ -19,6 +19,10 @@ import (
 // and was not merged into anyone (#2077).
 var ErrRestoreOwnerMissing = errors.New("cannot restore media: its owner no longer exists")
 
+// ErrRestoreGroupGone refuses restoring a media item none of whose group is
+// left: the group's file and shared fields went with it (#2077).
+var ErrRestoreGroupGone = errors.New("cannot restore media: no item of its group remains")
+
 // restorePageSize is the page size restoreMedia reads the log in.
 const restorePageSize = 500
 
@@ -29,7 +33,9 @@ const restorePageSize = 500
 // owner's record go to the person the merge left, and the tags the delete
 // removed come back on it as new tags, each person merged away named by the
 // survivor and each person deleted since an unknown face (ADR-015 §2). It
-// does not take back the owner's profile photo mark, and the item the merge
+// takes its group's current title, description and private mark, which
+// edits since the merge gave only the items left (#1868), and is refused
+// when no item of its group is left to hold its file. It does not take back the owner's profile photo mark, and the item the merge
 // kept keeps the places and tags it took. Any other deleted item is refused,
 // as before.
 func (h *Handler) restoreMedia(ctx context.Context, mediaID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
@@ -77,6 +83,9 @@ func (h *Handler) restoreMedia(ctx context.Context, mediaID uuid.UUID, targetVer
 	if item.EntityType != "person" || owner == nil {
 		return nil, fmt.Errorf("%w: %s %s", ErrRestoreOwnerMissing, item.EntityType, item.EntityID)
 	}
+	if err := h.takeGroupFields(ctx, item); err != nil {
+		return nil, err
+	}
 	restored := restoredItem(item, *owner)
 
 	changes, err := h.rollbackService.ComputeRollbackChanges(ctx, "Media", mediaID, targetVersion)
@@ -94,7 +103,7 @@ func (h *Handler) restoreMedia(ctx context.Context, mediaID uuid.UUID, targetVer
 		}
 	}
 
-	tagWrites, err := h.restoredTagWrites(ctx, scratch, merges, mediaID)
+	tagWrites, err := h.restoredTagWrites(ctx, scratch, merges, mediaID, previousDelete(events[:len(events)-1]))
 	if err != nil {
 		return nil, err
 	}
@@ -121,6 +130,36 @@ func (h *Handler) mainStream(ctx context.Context, streamID uuid.UUID) ([]reposit
 	return events, nil
 }
 
+// previousDelete returns the log position of the last delete in events, or 0.
+// The tags an earlier delete removed (with no tag event, ADR-015 §2) are not
+// the item's since: a restore after it put them back as new tags.
+func previousDelete(events []repository.StoredEvent) int64 {
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].EventType == "MediaDeleted" {
+			return events[i].Position
+		}
+	}
+	return 0
+}
+
+// takeGroupFields gives item its group's current title, description and
+// private mark, read from an item of the group left on main, or refuses with
+// ErrRestoreGroupGone when none is left.
+func (h *Handler) takeGroupFields(ctx context.Context, item *repository.MediaReadModel) error {
+	if item.GroupID == nil {
+		return fmt.Errorf("%w: media %s has no group", ErrRestoreGroupGone, item.ID)
+	}
+	items, err := h.readStore.ListMediaInGroup(ctx, domain.MainBranchID, *item.GroupID)
+	if err != nil {
+		return fmt.Errorf("listing media group: %w", err)
+	}
+	if len(items) == 0 {
+		return fmt.Errorf("%w: group %s", ErrRestoreGroupGone, *item.GroupID)
+	}
+	item.Title, item.Description, item.Restriction = items[0].Title, items[0].Description, items[0].Restriction
+	return nil
+}
+
 // restoredItem returns the MediaRestored that brings item back owned by
 // owner: a place on the record of the person merged away is on owner's.
 func restoredItem(item *repository.MediaReadModel, owner uuid.UUID) domain.MediaRestored {
@@ -144,12 +183,16 @@ func restoredItem(item *repository.MediaReadModel, owner uuid.UUID) domain.Media
 }
 
 // restoredTagWrites returns the writes that put back on mediaID the tags its
-// delete removed, rebuilt in scratch from their own streams, each as a new
-// tag naming the person as livePerson resolves them.
-func (h *Handler) restoredTagWrites(ctx context.Context, scratch *restoreScratch, merges map[uuid.UUID]uuid.UUID, mediaID uuid.UUID) ([]streamWrite, error) {
+// delete removed, rebuilt in scratch from their own streams written after
+// position since (previousDelete), each as a new tag naming the person as
+// livePerson resolves them. It scans main's tag events in full: the update
+// and delete of a tag do not name its item.
+func (h *Handler) restoredTagWrites(ctx context.Context, scratch *restoreScratch, merges map[uuid.UUID]uuid.UUID, mediaID uuid.UUID, since int64) ([]streamWrite, error) {
 	var tagEvents []repository.StoredEvent
 	err := h.eachMainEvent(ctx, []string{"MediaTagCreated", "MediaTagUpdated", "MediaTagDeleted"}, func(e repository.StoredEvent) error {
-		tagEvents = append(tagEvents, e)
+		if e.Position > since {
+			tagEvents = append(tagEvents, e)
+		}
 		return nil
 	})
 	if err != nil {

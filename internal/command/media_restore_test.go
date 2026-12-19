@@ -92,7 +92,7 @@ func TestRollbackMedia_RestoresDroppedCopy(t *testing.T) {
 
 // TestRollbackMedia_RestoreRefused: a deleted item is restored only from a
 // person merge's drop, to a version before it, on main, and only while the
-// person the merge left still exists.
+// person the merge left and an item of its group still exist.
 func TestRollbackMedia_RestoreRefused(t *testing.T) {
 	ctx := context.Background()
 	tests := []struct {
@@ -129,6 +129,13 @@ func TestRollbackMedia_RestoreRefused(t *testing.T) {
 			}
 			return lf.f.handler, before
 		}, command.ErrRestoreOwnerMissing},
+		{"group gone since", func(t *testing.T, lf *linkFixture) (*command.Handler, int64) {
+			before := lf.droppedCopy(t)
+			if err := lf.f.handler.DeleteMedia(ctx, lf.upload, lf.get(t, lf.upload).Version, "unlink"); err != nil {
+				t.Fatalf("DeleteMedia: %v", err)
+			}
+			return lf.f.handler, before
+		}, command.ErrRestoreGroupGone},
 		{"never existed", func(t *testing.T, lf *linkFixture) (*command.Handler, int64) {
 			lf.copied = uuid.New()
 			return lf.f.handler, 1
@@ -165,5 +172,60 @@ func TestRollbackMedia_RestoreFollowsMerges(t *testing.T) {
 	}
 	if m := lf.get(t, lf.copied); m.EntityID != bob.ID {
 		t.Errorf("restored copy owner = %s, want Bob %s", m.EntityID, bob.ID)
+	}
+}
+
+// TestRollbackMedia_RestoreTakesGroupFields: the copy comes back with the
+// title, description and private mark its group was given after the merge,
+// not those it had when dropped (#1868).
+func TestRollbackMedia_RestoreTakesGroupFields(t *testing.T) {
+	ctx := context.Background()
+	lf := newLinkFixture(t)
+	before := lf.droppedCopy(t)
+	if _, err := lf.f.handler.UpdateMedia(ctx, command.UpdateMediaInput{
+		ID: lf.upload, Title: new("Renamed"), Description: command.Set("Later"), Private: new(false),
+		Version: lf.get(t, lf.upload).Version,
+	}); err != nil {
+		t.Fatalf("UpdateMedia: %v", err)
+	}
+	if _, err := lf.f.handler.RollbackMedia(ctx, lf.copied, before); err != nil {
+		t.Fatalf("RollbackMedia: %v", err)
+	}
+	if m := lf.get(t, lf.copied); m.Title != "Renamed" || m.Description != "Later" || m.Restriction.IsPrivate() {
+		t.Errorf("restored copy = %+v, want the group's title, description and public mark", m)
+	}
+	if m := lf.get(t, lf.upload); m.Title != "Renamed" || m.Description != "Later" || m.Restriction.IsPrivate() {
+		t.Errorf("upload = %+v, want its fields unchanged", m)
+	}
+}
+
+// TestRollbackMedia_RestoreTwiceKeepsTags: an item restored, dropped by
+// another merge and restored again comes back with its tags once, not with
+// those its first delete removed as well.
+func TestRollbackMedia_RestoreTwiceKeepsTags(t *testing.T) {
+	ctx := context.Background()
+	lf := newLinkFixture(t)
+	lf.tag(t, lf.copied, &lf.jane, 5)
+	if _, err := lf.f.handler.RollbackMedia(ctx, lf.copied, lf.droppedCopy(t)); err != nil {
+		t.Fatalf("RollbackMedia: %v", err)
+	}
+	alice, err := lf.f.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Alice", Surname: "Doe"})
+	if err != nil {
+		t.Fatalf("CreatePerson: %v", err)
+	}
+	if _, err := lf.f.handler.LinkMedia(ctx, command.LinkMediaInput{ID: lf.upload, EntityType: "person", EntityID: alice.ID}); err != nil {
+		t.Fatalf("LinkMedia: %v", err)
+	}
+	before := lf.get(t, lf.copied).Version
+	lf.mergeLinked(t, lf.f.handler, domain.MainBranchID, alice.ID, lf.john)
+	if m, _ := lf.f.readStore.GetMedia(ctx, domain.MainBranchID, lf.copied); m != nil {
+		t.Fatalf("the copy survived the second merge: %+v", m)
+	}
+	if _, err := lf.f.handler.RollbackMedia(ctx, lf.copied, before); err != nil {
+		t.Fatalf("second RollbackMedia: %v", err)
+	}
+	tags, err := lf.f.readStore.ListMediaTagsForMedia(ctx, domain.MainBranchID, lf.copied)
+	if err != nil || len(tags) != 1 || tags[0].PersonID == nil || *tags[0].PersonID != alice.ID {
+		t.Errorf("tags after the second restore = %+v, %v; want one naming Alice", tags, err)
 	}
 }
