@@ -1415,8 +1415,10 @@ func TestRebuildReadModel_RepairsLifeEventBackfillsLoggedBefore1950(t *testing.T
 	imported := [2]string{"N42.3601", "W71.0589"}
 	branchSet := [2]string{"S33.8688", "E151.2093"}
 	for _, tc := range []struct {
-		name       string
-		mainDelete bool
+		name string
+		// mainDelete deletes on main the life event ("event") or its
+		// person ("person"), whose delete cascades to it (#757).
+		mainDelete string
 		// backfill is the pair the pre-#1950 rebuild logged: the first
 		// branch copy's after a main delete, main's read model's otherwise.
 		backfill [2]string
@@ -1424,7 +1426,8 @@ func TestRebuildReadModel_RepairsLifeEventBackfillsLoggedBefore1950(t *testing.T
 		// touched the coordinates hold after the rebuild; nil is no row.
 		wantMain, wantOther *[2]string
 	}{
-		{name: "main deleted", mainDelete: true, backfill: branchSet, wantMain: nil, wantOther: &[2]string{}},
+		{name: "main deleted", mainDelete: "event", backfill: branchSet, wantMain: nil, wantOther: &[2]string{}},
+		{name: "main deleted its person", mainDelete: "person", backfill: branchSet, wantMain: nil, wantOther: &[2]string{}},
 		{name: "main kept", backfill: imported, wantMain: &imported, wantOther: &imported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1457,9 +1460,12 @@ func TestRebuildReadModel_RepairsLifeEventBackfillsLoggedBefore1950(t *testing.T
 				_, err = h.WithBranch(other).UpdateLifeEvent(ctx, command.UpdateLifeEventInput{ID: burial.ID, Version: burial.Version, Notes: command.Set("other copy")})
 				mustRebuildSetup(t, err)
 				mainVersion := burial.Version
-				if tc.mainDelete {
+				switch tc.mainDelete {
+				case "event":
 					mustRebuildSetup(t, h.DeleteLifeEvent(ctx, burial.ID, burial.Version, "duplicate"))
 					mainVersion++
+				case "person":
+					mustRebuildSetup(t, h.DeletePerson(ctx, command.DeletePersonInput{ID: person.ID, Version: person.Version, Reason: "duplicate"}))
 				}
 				// Log and project the backfill as a rebuild before #1950 did: no map.
 				backfill := domain.ImportedValuesBackfilled{BaseEvent: domain.NewBaseEvent(), EntityType: domain.BackfillLifeEvent,
@@ -1469,7 +1475,9 @@ func TestRebuildReadModel_RepairsLifeEventBackfillsLoggedBefore1950(t *testing.T
 				logged, err := st.Events.ReadAll(ctx, 0, 1000)
 				mustRebuildSetup(t, err)
 
-				pair := func(e *repository.EventReadModel) [2]string { return [2]string{ptrValue(e.PlaceLat), ptrValue(e.PlaceLong)} }
+				pair := func(e *repository.EventReadModel) [2]string {
+					return [2]string{ptrValue(e.PlaceLat), ptrValue(e.PlaceLong)}
+				}
 				for _, run := range []string{"first", "second"} {
 					if _, err := repository.RebuildReadModel(ctx, st.Events, st.ReadModel, st.Branches, st.Snapshots); err != nil {
 						t.Fatalf("%s rebuild: %v", run, err)
