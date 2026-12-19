@@ -220,7 +220,7 @@ size, so the window size and zoom never change a stored box (#1845).
   the drop can then be restored (#2077). Keeping the dropped item without asking
   was rejected: it silently changes what the branch did. Carried tags need no rule of their own:
   a tag created on an item `main` will not have is already `BlockerMissingTagPhoto`. Every item
-  a branch's person merge drops is one `main` had at the fork (#2080): a merge drops only an item
+  a branch's person merge drops is one `main` made (#2080): a merge drops only an item
   of a media group, and only `main` puts an item in one (`LinkMedia` is main-only, an import
   writes `main`), so an item the branch uploads has no group and the merge moves it to the
   survivor instead. A dropped item `main` no longer has is one `main` deleted itself, and raises

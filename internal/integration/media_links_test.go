@@ -520,7 +520,11 @@ func TestMergeBranch_BranchUploadIsNeverDropped(t *testing.T) {
 				}
 				return items
 			}
-			kept, dropped := mediaOf(john.ID, domain.MainBranchID)[0], mediaOf(jane.ID, domain.MainBranchID)[0]
+			johnMedia, janeMedia := mediaOf(john.ID, domain.MainBranchID), mediaOf(jane.ID, domain.MainBranchID)
+			if len(johnMedia) != 1 || len(janeMedia) != 1 {
+				t.Fatalf("fixture media = John %d, Jane %d items; want one each", len(johnMedia), len(janeMedia))
+			}
+			kept, dropped := johnMedia[0], janeMedia[0]
 
 			branch, err := h.CreateBranch(ctx, "research", "")
 			if err != nil {
@@ -555,6 +559,9 @@ func TestMergeBranch_BranchUploadIsNeverDropped(t *testing.T) {
 			var blocked *command.MergeBlockedError
 			if !errors.As(err, &blocked) {
 				t.Fatalf("MergeBranch error = %v, want *MergeBlockedError", err)
+			}
+			if len(blocked.Blockers) == 0 {
+				t.Fatalf("MergeBranch blockers = none, want the drop of the census item main had, %s", dropped.ID)
 			}
 			for _, b := range blocked.Blockers {
 				if b.StreamID != dropped.ID {
