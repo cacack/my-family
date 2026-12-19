@@ -211,6 +211,9 @@ func replayLog(ctx context.Context, events EventStore, rs ReadModelStore, projec
 			if err != nil {
 				return errors.Join(firstFailure, fmt.Errorf("decode %s at position %d: %w", stored.EventType, stored.Position, err))
 			}
+			if decoded, err = repairedLifeEventBackfill(ctx, events, decoded, stored.Position); err != nil {
+				return errors.Join(firstFailure, err)
+			}
 			result.Events++
 			result.LastPosition = stored.Position
 			if err := projector.Project(ctx, decoded, stored.Version, stored.BranchID); err != nil {
@@ -223,6 +226,54 @@ func replayLog(ctx context.Context, events EventStore, rs ReadModelStore, projec
 			}
 		}
 	}
+}
+
+// repairedLifeEventBackfill returns a life event backfill that has no
+// BranchSetCoordinates as it should replay (#2064); any other event is
+// returned as it is. Branch updates could set or clear a life event's
+// coordinates from #1360, but its backfills recorded which until #1950, and
+// one already logged is never logged again. So the replay gives such a
+// backfill the map the branch updates logged before it imply, which is what a
+// backfill logged now records: a branch copy keeps the coordinates its own
+// branch set or cleared. A backfill logged after main deleted the event took
+// its coordinates from whichever branch copy came first, which may be values
+// that copy's branch set itself; it keeps only the coordinates no branch had
+// set or cleared, as every copy took those from main. A copy that needed one
+// of the others from main then goes without it: the log no longer holds main's
+// value. A backfill logged since #1950 with no map had no branch updates
+// before it, so the repair leaves it as it is.
+func repairedLifeEventBackfill(ctx context.Context, events EventStore, decoded domain.Event, position int64) (domain.Event, error) {
+	backfill, ok := decoded.(domain.ImportedValuesBackfilled)
+	if !ok || backfill.EntityType != domain.BackfillLifeEvent || backfill.BranchSetCoordinates != nil {
+		return decoded, nil
+	}
+	stored, err := events.ReadStream(ctx, backfill.EntityID)
+	if err != nil {
+		return nil, fmt.Errorf("read stream %s: %w", backfill.EntityID, err)
+	}
+	var earlier []StoredEvent
+	mainDeleted := false
+	for i := range stored {
+		if stored[i].Position >= position {
+			continue
+		}
+		earlier = append(earlier, stored[i])
+		mainDeleted = mainDeleted || (stored[i].BranchID.IsMain() && stored[i].EventType == "LifeEventDeleted")
+	}
+	if backfill.BranchSetCoordinates, err = branchSetKeys(earlier); err != nil {
+		return nil, err
+	}
+	if mainDeleted {
+		for _, keys := range backfill.BranchSetCoordinates {
+			if slices.Contains(keys, "place_lat") {
+				backfill.PlaceLat = nil
+			}
+			if slices.Contains(keys, "place_long") {
+				backfill.PlaceLong = nil
+			}
+		}
+	}
+	return backfill, nil
 }
 
 // rebuildState is what a rebuild saves before its reset: the brick walls the
@@ -850,6 +901,12 @@ func branchSetCoordinates(ctx context.Context, events EventStore, id uuid.UUID) 
 	if err != nil {
 		return nil, fmt.Errorf("read stream %s: %w", id, err)
 	}
+	return branchSetKeys(stored)
+}
+
+// branchSetKeys returns, by branch id, the coordinate change keys that the
+// research-branch updates among stored set or cleared, or nil if none did.
+func branchSetKeys(stored []StoredEvent) (map[string][]string, error) {
 	var set map[string][]string
 	for i := range stored {
 		s := &stored[i]

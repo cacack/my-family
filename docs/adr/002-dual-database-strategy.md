@@ -177,10 +177,11 @@ Implemented in `internal/storage` (`storage.Open`), which `serve` calls at start
   left alone: only the branch copy's other coordinates are filled in
   ([#1797](https://github.com/cacack/my-family/issues/1797)), for a life
   event as for a person
-  ([#1950](https://github.com/cacack/my-family/issues/1950)). That holds for
-  life-event backfills logged since #1950; ones logged before it carry no
-  such record and still refill a branch-cleared pair on replay, until the
-  repair in [#2064](https://github.com/cacack/my-family/issues/2064). The
+  ([#1950](https://github.com/cacack/my-family/issues/1950)). Life-event
+  backfills logged before #1950 carry no such record, so the replay works it
+  out from the branch updates logged before each one, and for an event main
+  had deleted keeps only the coordinates no branch set or cleared
+  ([#2064](https://github.com/cacack/my-family/issues/2064)). The
   brick walls are also saved in the `rebuild_state` table, which the
   reset keeps, and every event is decoded before the reset. A rebuild that
   stops after the reset (an error, Ctrl-C, a crash) therefore leaves that row
