@@ -465,6 +465,9 @@ func TestMergeBranch_DroppedItemKeepsItsPlaces(t *testing.T) {
 				t.Errorf("blocker = %+v, want the drop of Jane's item %s, referencing John's %s, fixed by leaving it out",
 					b, dropped.ID, kept.ID)
 			}
+			if b.EntityName == b.ReferencedName {
+				t.Errorf("blocker names the dropped and kept items both %q, want each told apart by its owner", b.EntityName)
+			}
 
 			resolutions[dropped.ID] = command.ResolveMain
 			if _, err := h.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID, Resolutions: resolutions}); err != nil {

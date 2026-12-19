@@ -255,7 +255,8 @@ func (h *Handler) nameGroupedCopies(ctx context.Context, branchID uuid.UUID, blo
 // namesGroupedCopies reports whether a blocker kind names items of a media
 // group, which nameGroupedCopies tells apart by owner.
 func namesGroupedCopies(kind MergeBlockerKind) bool {
-	return kind == BlockerMediaGroupSplitsPrivate || kind == BlockerDeleteStrandsMediaFile
+	return kind == BlockerMediaGroupSplitsPrivate || kind == BlockerDeleteStrandsMediaFile ||
+		kind == BlockerDroppedMediaLosesPlaces
 }
 
 // referenceKinds are the blocker kinds a replay of the referenced entity's
