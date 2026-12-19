@@ -471,6 +471,12 @@ func (e *StoredEvent) DecodeEvent() (domain.Event, error) {
 			return nil, err
 		}
 		return event, nil
+	case "MediaRestored":
+		var event domain.MediaRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
 	case "MediaTagCreated":
 		var event domain.MediaTagCreated
 		if err := json.Unmarshal(data, &event); err != nil {

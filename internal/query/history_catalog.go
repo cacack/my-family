@@ -115,6 +115,8 @@ var historyEventCatalog = map[string]historyEventClass{
 	"MediaUpdated":            mapped(entityTypeMedia, actionUpdated),
 	"MediaContentAttached":    mapped(entityTypeMedia, actionUpdated),
 	"MediaDeleted":            mapped(entityTypeMedia, actionDeleted),
+	// A restore brings the item back as it was (#2077).
+	"MediaRestored": mapped(entityTypeMedia, actionCreated),
 	// A photo tag is its own stream (ADR-015).
 	"MediaTagCreated": mapped(entityTypeMediaTag, actionCreated),
 	"MediaTagUpdated": mapped(entityTypeMediaTag, actionUpdated),

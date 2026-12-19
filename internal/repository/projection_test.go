@@ -5792,3 +5792,39 @@ func TestProjector_LifeEventUnplaceWaitsForTheDelete(t *testing.T) {
 		t.Error("the item is still under the deleted baptism")
 	}
 }
+
+// TestProjector_MediaRestored: a restore writes the item back, with no bytes,
+// at its version, and a place under a life event gone since lands on the
+// owner's record (#2077).
+func TestProjector_MediaRestored(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+
+	owner, census, gone, group := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	if err := readStore.SaveEvent(ctx, domain.MainBranchID, &repository.EventReadModel{
+		ID: census, OwnerType: "person", OwnerID: owner, FactType: domain.FactPersonCensus,
+	}); err != nil {
+		t.Fatalf("SaveEvent: %v", err)
+	}
+	mediaID := uuid.New()
+	restored := domain.NewMediaRestored(domain.MediaCreated{
+		MediaID: mediaID, EntityType: "person", EntityID: owner, Title: "Census page", GroupID: &group,
+		FactType: domain.FactPersonBirth, FactID: &owner, FileData: []byte{1},
+		MorePlaces: []domain.MediaPlace{{FactType: domain.FactPersonCensus, FactID: &census}, {FactType: domain.FactPersonResidence, FactID: &gone}},
+	})
+	if err := projector.Project(ctx, restored, 4, domain.MainBranchID); err != nil {
+		t.Fatalf("Project MediaRestored: %v", err)
+	}
+	got, err := readStore.GetMediaWithData(ctx, domain.MainBranchID, mediaID)
+	if err != nil || got == nil {
+		t.Fatalf("GetMediaWithData: %v, %v", got, err)
+	}
+	if got.Version != 4 || got.Title != "Census page" || got.GroupID == nil || *got.GroupID != group || len(got.FileData) != 0 {
+		t.Errorf("restored = %+v, want Census page in its group at version 4 with no bytes", got)
+	}
+	want := []domain.MediaPlace{{FactType: domain.FactPersonBirth, FactID: &owner}, {FactType: domain.FactPersonCensus, FactID: &census}, {}}
+	if places := got.Places(); !slices.EqualFunc(places, want, domain.MediaPlace.Equal) {
+		t.Errorf("places = %+v, want %+v", places, want)
+	}
+}

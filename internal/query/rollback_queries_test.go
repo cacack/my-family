@@ -2121,3 +2121,63 @@ func TestComputeRollbackChanges_AcrossAMergeKeepsTheMoreProtectiveMarks(t *testi
 		})
 	}
 }
+
+// TestGetRestorePoints_MergeDroppedMedia: the versions of a media item before
+// a person merge's delete are restorable (#2077); any other delete leaves
+// none, and a restored item's state is what it carries.
+func TestGetRestorePoints_MergeDroppedMedia(t *testing.T) {
+	mediaID := uuid.New()
+	stored := func(version int64, e domain.Event) repository.StoredEvent {
+		data, err := json.Marshal(e)
+		require.NoError(t, err)
+		return repository.StoredEvent{
+			ID: uuid.New(), StreamID: mediaID, StreamType: "Media", EventType: e.EventType(),
+			Data: data, Version: version, Position: version, Timestamp: time.Now(),
+		}
+	}
+	created := domain.MediaCreated{BaseEvent: domain.NewBaseEvent(), MediaID: mediaID, EntityType: "person", EntityID: uuid.New(), Title: "Portrait"}
+	updated := domain.NewMediaUpdated(mediaID, map[string]any{"title": "Wedding"})
+	tests := []struct {
+		name           string
+		reason         string
+		wantRestorable bool
+	}{
+		{"dropped by a person merge", domain.MediaMergeDeleteReason, true},
+		{"deleted by hand", "unlink", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			events := []repository.StoredEvent{stored(1, created), stored(2, updated), stored(3, domain.NewMediaDeleted(mediaID, tt.reason))}
+			service := NewRollbackService(&rollbackMockEventStore{
+				readStreamFunc: func(context.Context, uuid.UUID) ([]repository.StoredEvent, error) { return events, nil },
+			}, &mockReadModelStore{})
+			result, err := service.GetRestorePoints(context.Background(), "Media", mediaID, 20, 0)
+			require.NoError(t, err)
+			require.Len(t, result.RestorePoints, 3)
+			for _, p := range result.RestorePoints {
+				assert.Equal(t, p.Version < 3 && tt.wantRestorable, p.IsRestorable, "version %d", p.Version)
+			}
+			assert.Equal(t, []string{"deleted", "updated", "created"},
+				[]string{result.RestorePoints[0].Action, result.RestorePoints[1].Action, result.RestorePoints[2].Action})
+		})
+	}
+
+	// A restore sets the state anew: a field the item had before is gone
+	// unless the restore carries it.
+	restored := domain.NewMediaRestored(domain.MediaCreated{MediaID: mediaID, EntityType: "person", EntityID: uuid.New(), Title: "Portrait"})
+	events := []repository.StoredEvent{
+		stored(1, created), stored(2, domain.NewMediaUpdated(mediaID, map[string]any{"description": "Page 4"})),
+		stored(3, domain.NewMediaDeleted(mediaID, domain.MediaMergeDeleteReason)), stored(4, restored),
+	}
+	service := NewRollbackService(&rollbackMockEventStore{
+		readStreamFunc: func(context.Context, uuid.UUID) ([]repository.StoredEvent, error) { return events, nil },
+	}, &mockReadModelStore{})
+	state, err := service.GetStateAtVersion(context.Background(), "Media", mediaID, 4)
+	require.NoError(t, err)
+	assert.False(t, state.IsDeleted)
+	assert.Equal(t, restored.EntityID.String(), state.State["entity_id"])
+	assert.NotContains(t, state.State, "description")
+	changes, err := service.ComputeRollbackChanges(context.Background(), "Media", mediaID, 2)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"description": "Page 4"}, changes.Changes, "the owner is not rolled back")
+}
