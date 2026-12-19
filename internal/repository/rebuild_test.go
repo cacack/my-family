@@ -1405,3 +1405,114 @@ func TestRebuildReadModel_KeepsBranchClearedLifeEventCoordinates(t *testing.T) {
 		}
 	})
 }
+
+// TestRebuildReadModel_RepairsLifeEventBackfillsLoggedBefore1950 seeds the
+// map-less life event backfills a rebuild logged before #1950 and shows the
+// replay repairs them (#2064): main never gets the coordinates a branch set,
+// and a branch that cleared the pair keeps it cleared. The log is left as it
+// was: no event is appended, updated or deleted.
+func TestRebuildReadModel_RepairsLifeEventBackfillsLoggedBefore1950(t *testing.T) {
+	imported := [2]string{"N42.3601", "W71.0589"}
+	branchSet := [2]string{"S33.8688", "E151.2093"}
+	for _, tc := range []struct {
+		name string
+		// mainDelete deletes on main the life event ("event") or its
+		// person ("person"), whose delete cascades to it (#757).
+		mainDelete string
+		// backfill is the pair the pre-#1950 rebuild logged: the first
+		// branch copy's after a main delete, main's read model's otherwise.
+		backfill [2]string
+		// wantMain and wantOther are the pairs main and a branch that never
+		// touched the coordinates hold after the rebuild; nil is no row.
+		wantMain, wantOther *[2]string
+	}{
+		{name: "main deleted", mainDelete: "event", backfill: branchSet, wantMain: nil, wantOther: &[2]string{}},
+		{name: "main deleted its person", mainDelete: "person", backfill: branchSet, wantMain: nil, wantOther: &[2]string{}},
+		{name: "main kept", backfill: imported, wantMain: &imported, wantOther: &imported},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forEachRebuildBackend(t, func(t *testing.T, st *storage.Stores) {
+				ctx := context.Background()
+				h := command.NewHandlerWithBranches(st.Events, st.ReadModel, st.Branches, st.Snapshots)
+				person, err := h.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Ada", Surname: "Example"})
+				mustRebuildSetup(t, err)
+				burial, err := h.CreateLifeEvent(ctx, command.CreateLifeEventInput{PersonID: &person.ID, FactType: domain.FactPersonBurial, Place: "Sydney"})
+				mustRebuildSetup(t, err)
+				// Write the pair straight to the read model, as import did before #1225.
+				e, err := st.ReadModel.GetEvent(ctx, domain.MainBranchID, burial.ID)
+				if err != nil || e == nil {
+					t.Fatalf("get life event: %v", err)
+				}
+				e.PlaceLat, e.PlaceLong = &imported[0], &imported[1]
+				mustRebuildSetup(t, st.ReadModel.SaveEvent(ctx, domain.MainBranchID, e))
+				placing, err := h.CreateBranch(ctx, "placing", "")
+				mustRebuildSetup(t, err)
+				clearing, err := h.CreateBranch(ctx, "clearing", "")
+				mustRebuildSetup(t, err)
+				other, err := h.CreateBranch(ctx, "other", "")
+				mustRebuildSetup(t, err)
+				_, err = h.WithBranch(placing).UpdateLifeEvent(ctx, command.UpdateLifeEventInput{ID: burial.ID, Version: burial.Version,
+					PlaceLatitude: command.Set(branchSet[0]), PlaceLongitude: command.Set(branchSet[1])})
+				mustRebuildSetup(t, err)
+				_, err = h.WithBranch(clearing).UpdateLifeEvent(ctx, command.UpdateLifeEventInput{ID: burial.ID, Version: burial.Version,
+					PlaceLatitude: command.Clear[string](), PlaceLongitude: command.Clear[string]()})
+				mustRebuildSetup(t, err)
+				_, err = h.WithBranch(other).UpdateLifeEvent(ctx, command.UpdateLifeEventInput{ID: burial.ID, Version: burial.Version, Notes: command.Set("other copy")})
+				mustRebuildSetup(t, err)
+				mainVersion := burial.Version
+				switch tc.mainDelete {
+				case "event":
+					mustRebuildSetup(t, h.DeleteLifeEvent(ctx, burial.ID, burial.Version, "duplicate"))
+					mainVersion++
+				case "person":
+					mustRebuildSetup(t, h.DeletePerson(ctx, command.DeletePersonInput{ID: person.ID, Version: person.Version, Reason: "duplicate"}))
+				}
+				// Log and project the backfill as a rebuild before #1950 did: no map.
+				backfill := domain.ImportedValuesBackfilled{BaseEvent: domain.NewBaseEvent(), EntityType: domain.BackfillLifeEvent,
+					EntityID: burial.ID, PlaceLat: &tc.backfill[0], PlaceLong: &tc.backfill[1]}
+				mustRebuildSetup(t, st.Events.Append(ctx, burial.ID, "event", []domain.Event{backfill}, mainVersion, repository.MainScope))
+				mustRebuildSetup(t, repository.NewProjector(st.ReadModel, st.Branches).Project(ctx, backfill, mainVersion+1, domain.MainBranchID))
+				logged, err := st.Events.ReadAll(ctx, 0, 1000)
+				mustRebuildSetup(t, err)
+
+				pair := func(e *repository.EventReadModel) [2]string {
+					return [2]string{ptrValue(e.PlaceLat), ptrValue(e.PlaceLong)}
+				}
+				for _, run := range []string{"first", "second"} {
+					if _, err := repository.RebuildReadModel(ctx, st.Events, st.ReadModel, st.Branches, st.Snapshots); err != nil {
+						t.Fatalf("%s rebuild: %v", run, err)
+					}
+					m, err := st.ReadModel.GetEvent(ctx, domain.MainBranchID, burial.ID)
+					if err != nil {
+						t.Fatalf("after the %s rebuild, read main life event: %v", run, err)
+					}
+					if (m == nil) != (tc.wantMain == nil) || m != nil && pair(m) != *tc.wantMain {
+						t.Errorf("after the %s rebuild, main life event = %+v, want pair %v", run, m, tc.wantMain)
+					}
+					for _, c := range []struct {
+						name   string
+						branch uuid.UUID
+						want   [2]string
+					}{
+						{"placing", placing.ID, branchSet},
+						{"clearing", clearing.ID, [2]string{}},
+						{"other", other.ID, *tc.wantOther},
+					} {
+						b, err := st.ReadModel.GetEvent(ctx, domain.BranchID(c.branch), burial.ID)
+						if err != nil || b == nil {
+							t.Fatalf("after the %s rebuild, read %s branch copy: %+v, %v", run, c.name, b, err)
+						}
+						if got := pair(b); got != c.want {
+							t.Errorf("after the %s rebuild, %s branch copy pair = %v, want %v", run, c.name, got, c.want)
+						}
+					}
+				}
+				after, err := st.Events.ReadAll(ctx, 0, 1000)
+				mustRebuildSetup(t, err)
+				if !reflect.DeepEqual(after, logged) {
+					t.Errorf("rebuild changed the log: %d events, was %d", len(after), len(logged))
+				}
+			})
+		})
+	}
+}
