@@ -563,7 +563,7 @@ func (h *Handler) mergeMediaGroupWrites(ctx context.Context, survivorID, mergedI
 		dropped[drop.ID] = true
 		writes = append(writes, streamWrite{
 			streamID: drop.ID, streamType: "Media",
-			events:          []domain.Event{domain.NewMediaDeleted(drop.ID, "person merge")},
+			events:          []domain.Event{domain.NewMediaDeleted(drop.ID, domain.MediaMergeDeleteReason)},
 			expectedVersion: drop.Version,
 		})
 		for _, w := range carry {

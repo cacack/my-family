@@ -113,7 +113,14 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 
 	totalCount := len(events)
 	currentVersion := events[len(events)-1].Version
-	isDeleted := s.isDeletedEvent(events[len(events)-1].EventType)
+	// A deleted entity has no restore point, except an item a person merge
+	// dropped, which a rollback restores (#2077).
+	restorable := !s.isDeletedEvent(events[len(events)-1].EventType)
+	if !restorable {
+		if restorable, err = IsRestorableDelete(events[len(events)-1]); err != nil {
+			return nil, err
+		}
+	}
 
 	// Build restore points (newest first for display)
 	allPoints := make([]RestorePoint, 0, len(events))
@@ -128,7 +135,7 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 			Action:       action,
 			Summary:      summary,
 			IsCurrent:    evt.Version == currentVersion,
-			IsRestorable: evt.Version != currentVersion && !isDeleted,
+			IsRestorable: evt.Version != currentVersion && restorable,
 		}
 		allPoints = append(allPoints, point)
 	}
@@ -276,6 +283,12 @@ func (s *RollbackService) ComputeRollbackChanges(ctx context.Context, entityType
 
 	// Compute diff: what values from target state differ from current state
 	changes := s.computeStateDiff(currentState.State, targetState.State)
+	// A media item's owner is not rolled back: a restore gives it to the
+	// person its merge left (#2077), and no update changes it.
+	if entityType == "Media" {
+		delete(changes, "entity_type")
+		delete(changes, "entity_id")
+	}
 	if err := keepBackfilledCoordinates(events, targetVersion, changes); err != nil {
 		return nil, err
 	}
@@ -663,36 +676,13 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 
 	// Media events
 	case domain.MediaCreated:
-		state["id"] = e.MediaID.String()
-		state["entity_type"] = e.EntityType
-		state["entity_id"] = e.EntityID.String()
-		state["title"] = e.Title
-		if e.Description != "" {
-			state["description"] = e.Description
-		}
-		if e.MimeType != "" {
-			state["mime_type"] = e.MimeType
-		}
-		if e.MediaType != "" {
-			state["media_type"] = string(e.MediaType)
-		}
-		if e.Filename != "" {
-			state["filename"] = e.Filename
-		}
-		if e.FileSize > 0 {
-			state["file_size"] = e.FileSize
-		}
-		if e.GedcomXref != "" {
-			state["gedcom_xref"] = e.GedcomXref
-		}
-		setCropState(state, "crop_left", e.CropLeft)
-		setCropState(state, "crop_top", e.CropTop)
-		setCropState(state, "crop_width", e.CropWidth)
-		setCropState(state, "crop_height", e.CropHeight)
-		setRestrictionState(state, e.Restriction)
-		if e.ProfilePhoto {
-			state["profile_photo"] = true
-		}
+		setMediaCreatedState(state, e)
+		return false, nil
+
+	// A restore brings the item back as it stood before its delete (#2077).
+	case domain.MediaRestored:
+		clear(state)
+		setMediaCreatedState(state, e.MediaCreated)
 		return false, nil
 
 	case domain.MediaUpdated:
@@ -734,6 +724,40 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 	default:
 		// Unknown event type, skip
 		return false, nil
+	}
+}
+
+// setMediaCreatedState records the fields an item was created with.
+func setMediaCreatedState(state map[string]any, e domain.MediaCreated) {
+	state["id"] = e.MediaID.String()
+	state["entity_type"] = e.EntityType
+	state["entity_id"] = e.EntityID.String()
+	state["title"] = e.Title
+	if e.Description != "" {
+		state["description"] = e.Description
+	}
+	if e.MimeType != "" {
+		state["mime_type"] = e.MimeType
+	}
+	if e.MediaType != "" {
+		state["media_type"] = string(e.MediaType)
+	}
+	if e.Filename != "" {
+		state["filename"] = e.Filename
+	}
+	if e.FileSize > 0 {
+		state["file_size"] = e.FileSize
+	}
+	if e.GedcomXref != "" {
+		state["gedcom_xref"] = e.GedcomXref
+	}
+	setCropState(state, "crop_left", e.CropLeft)
+	setCropState(state, "crop_top", e.CropTop)
+	setCropState(state, "crop_width", e.CropWidth)
+	setCropState(state, "crop_height", e.CropHeight)
+	setRestrictionState(state, e.Restriction)
+	if e.ProfilePhoto {
+		state["profile_photo"] = true
 	}
 }
 
@@ -831,11 +855,11 @@ func valuesEqual(a, b any) bool {
 // eventTypeToAction maps event types to user-friendly action names.
 func (s *RollbackService) eventTypeToAction(eventType string) string {
 	switch eventType {
-	case "PersonCreated", "FamilyCreated", "SourceCreated", "CitationCreated":
+	case "PersonCreated", "FamilyCreated", "SourceCreated", "CitationCreated", "MediaCreated", "MediaRestored":
 		return "created"
-	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated":
+	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated", "MediaUpdated", "MediaContentAttached":
 		return "updated"
-	case "PersonDeleted", "FamilyDeleted", "SourceDeleted", "CitationDeleted":
+	case "PersonDeleted", "FamilyDeleted", "SourceDeleted", "CitationDeleted", "MediaDeleted":
 		return "deleted"
 	case "ChildLinkedToFamily":
 		return "linked"
@@ -844,6 +868,20 @@ func (s *RollbackService) eventTypeToAction(eventType string) string {
 	default:
 		return "unknown"
 	}
+}
+
+// IsRestorableDelete reports whether evt is a delete a rollback can undo: the
+// MediaDeleted of an item a person merge dropped (#2077).
+func IsRestorableDelete(evt repository.StoredEvent) (bool, error) {
+	if evt.EventType != "MediaDeleted" {
+		return false, nil
+	}
+	decoded, err := evt.DecodeEvent()
+	if err != nil {
+		return false, fmt.Errorf("decoding delete: %w", err)
+	}
+	deleted, ok := decoded.(domain.MediaDeleted)
+	return ok && deleted.Reason == domain.MediaMergeDeleteReason, nil
 }
 
 // isDeletedEvent checks if an event type represents deletion.

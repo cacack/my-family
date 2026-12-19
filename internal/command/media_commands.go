@@ -675,7 +675,8 @@ func (h *Handler) mediaHandoffWrites(ctx context.Context, removing []repository.
 // A rollback that changes the title, description or private mark of a group
 // item gives them to the whole group, as UpdateMedia does (#1478, #1868), and
 // one that restores the profile photo mark clears the owner's other (#1871),
-// in the same transaction.
+// in the same transaction. An item a person merge dropped is restored
+// (restoreMedia, #2077).
 func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
 	isDeleted := func(id uuid.UUID) (bool, error) {
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, id)
@@ -684,11 +685,13 @@ func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVe
 		}
 		return m == nil, nil
 	}
+	if deleted, err := isDeleted(mediaID); err != nil {
+		return nil, fmt.Errorf("checking if entity is deleted: %w", err)
+	} else if deleted {
+		return h.restoreMedia(ctx, mediaID, targetVersion)
+	}
 	groupWrites := func(changes map[string]any) ([]streamWrite, error) {
-		_, private := changes["restriction"]
-		profilePhoto, _ := changes["profile_photo"].(bool)
-		shared := sharedMediaChanges(changes)
-		if !private && !profilePhoto && shared.empty() {
+		if !mediaRollbackRelated(changes) {
 			return nil, nil
 		}
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, mediaID)
@@ -698,32 +701,52 @@ func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVe
 		if m == nil {
 			return nil, nil
 		}
-		// Only a person's image can be a profile photo, and an attached file is
-		// not rolled back, so the mark is not restored onto what is no longer
-		// one (#1871).
-		if profilePhoto && (m.EntityType != "person" || !m.IsImage()) {
-			delete(changes, "profile_photo")
-			profilePhoto = false
-		}
-		var writes []streamWrite
-		if m.GroupID != nil {
-			if private {
-				restriction, _ := changes["restriction"].(string)
-				shared.private = new(domain.Restriction(restriction).IsPrivate())
-			}
-			if writes, err = h.mediaGroupWrites(ctx, *m.GroupID, shared, mediaID); err != nil {
-				return nil, err
-			}
-		}
-		// Restoring the profile photo mark clears the owner's other (#1871).
-		if profilePhoto {
-			others, err := h.clearProfilePhotoWrites(ctx, m.EntityID, mediaID)
-			if err != nil {
-				return nil, err
-			}
-			writes = append(writes, others...)
-		}
-		return writes, nil
+		return h.mediaRollbackWrites(ctx, m, changes)
 	}
 	return h.rollbackEntity(ctx, "Media", mediaID, targetVersion, isDeleted, groupWrites)
+}
+
+// mediaRollbackRelated reports whether a media rollback's changes call for
+// writes to other streams (mediaRollbackWrites).
+func mediaRollbackRelated(changes map[string]any) bool {
+	_, private := changes["restriction"]
+	profilePhoto, _ := changes["profile_photo"].(bool)
+	return private || profilePhoto || !sharedMediaChanges(changes).empty()
+}
+
+// mediaRollbackWrites returns the writes to other streams a rollback of m
+// with changes calls for: its group takes the shared fields, and a restored
+// profile photo mark clears the owner's other. It deletes a profile photo
+// mark m cannot take from changes.
+func (h *Handler) mediaRollbackWrites(ctx context.Context, m *repository.MediaReadModel, changes map[string]any) ([]streamWrite, error) {
+	_, private := changes["restriction"]
+	profilePhoto, _ := changes["profile_photo"].(bool)
+	shared := sharedMediaChanges(changes)
+	// Only a person's image can be a profile photo, and an attached file is
+	// not rolled back, so the mark is not restored onto what is no longer
+	// one (#1871).
+	if profilePhoto && (m.EntityType != "person" || !m.IsImage()) {
+		delete(changes, "profile_photo")
+		profilePhoto = false
+	}
+	var writes []streamWrite
+	if m.GroupID != nil {
+		if private {
+			restriction, _ := changes["restriction"].(string)
+			shared.private = new(domain.Restriction(restriction).IsPrivate())
+		}
+		var err error
+		if writes, err = h.mediaGroupWrites(ctx, *m.GroupID, shared, m.ID); err != nil {
+			return nil, err
+		}
+	}
+	// Restoring the profile photo mark clears the owner's other (#1871).
+	if profilePhoto {
+		others, err := h.clearProfilePhotoWrites(ctx, m.EntityID, m.ID)
+		if err != nil {
+			return nil, err
+		}
+		writes = append(writes, others...)
+	}
+	return writes, nil
 }
