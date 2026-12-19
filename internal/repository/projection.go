@@ -1725,7 +1725,7 @@ func unplaceFact(media *MediaReadModel, factID uuid.UUID) bool {
 
 // unplaceGoneFacts returns places, in a new slice, with each one under a fact
 // branchID no longer has put onto the owner's record, as a life event delete
-// moves it (#1945). A person
+// moves it (#1945), and each place kept once (WithoutFactPlace). A person
 // merge carries the places as its branch read them (domain.MediaAddPlacesChange),
 // so a merge of that branch can replay one under a life event main deleted
 // after the fork, which no delete's move reaches (#2048, #2067). A record
@@ -1750,7 +1750,9 @@ func (p *Projector) unplaceGoneFacts(ctx context.Context, branchID domain.Branch
 				}
 			}
 		}
-		out = append(out, place)
+		if !slices.ContainsFunc(out, place.Equal) {
+			out = append(out, place)
+		}
 	}
 	return out, nil
 }

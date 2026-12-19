@@ -2,9 +2,11 @@
 package query
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -135,7 +137,7 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 			Action:       action,
 			Summary:      summary,
 			IsCurrent:    evt.Version == currentVersion,
-			IsRestorable: evt.Version != currentVersion && restorable,
+			IsRestorable: evt.Version != currentVersion && restorable && !s.isDeletedEvent(evt.EventType),
 		}
 		allPoints = append(allPoints, point)
 	}
@@ -168,29 +170,37 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 	})
 }
 
+// ReadMainStream returns a stream's main events in version order, or
+// ErrNoEvents when main has none. ReadStream interleaves every branch's.
+func ReadMainStream(ctx context.Context, store repository.EventStore, streamID uuid.UUID) ([]repository.StoredEvent, error) {
+	events, err := store.ReadStream(ctx, streamID)
+	if err != nil && !errors.Is(err, repository.ErrStreamNotFound) {
+		return nil, fmt.Errorf("reading event stream: %w", err)
+	}
+	var main []repository.StoredEvent
+	for _, e := range events {
+		if e.BranchID.IsMain() {
+			main = append(main, e)
+		}
+	}
+	if len(main) == 0 {
+		return nil, ErrNoEvents
+	}
+	slices.SortFunc(main, func(a, b repository.StoredEvent) int { return cmp.Compare(a.Version, b.Version) })
+	return main, nil
+}
+
 // GetStateAtVersion reconstructs the entity state at a specific version.
 func (s *RollbackService) GetStateAtVersion(ctx context.Context, entityType string, entityID uuid.UUID, version int64) (*EntityState, error) {
 	if version < 1 {
 		return nil, ErrInvalidVersion
 	}
 
-	// Read all events for this entity
-	events, err := s.eventStore.ReadStream(ctx, entityID)
+	// A rollback is mainline-only, so only main's events count.
+	events, err := ReadMainStream(ctx, s.eventStore, entityID)
 	if err != nil {
-		if errors.Is(err, repository.ErrStreamNotFound) {
-			return nil, ErrNoEvents
-		}
-		return nil, fmt.Errorf("reading event stream: %w", err)
+		return nil, err
 	}
-
-	if len(events) == 0 {
-		return nil, ErrNoEvents
-	}
-
-	// Sort events by version (ascending)
-	sort.Slice(events, func(i, j int) bool {
-		return events[i].Version < events[j].Version
-	})
 
 	// Validate version
 	maxVersion := events[len(events)-1].Version
@@ -228,23 +238,11 @@ func (s *RollbackService) ComputeRollbackChanges(ctx context.Context, entityType
 		return nil, ErrInvalidVersion
 	}
 
-	// Read all events for this entity
-	events, err := s.eventStore.ReadStream(ctx, entityID)
+	// A rollback is mainline-only, so only main's events count.
+	events, err := ReadMainStream(ctx, s.eventStore, entityID)
 	if err != nil {
-		if errors.Is(err, repository.ErrStreamNotFound) {
-			return nil, ErrNoEvents
-		}
-		return nil, fmt.Errorf("reading event stream: %w", err)
+		return nil, err
 	}
-
-	if len(events) == 0 {
-		return nil, ErrNoEvents
-	}
-
-	// Sort events by version (ascending)
-	sort.Slice(events, func(i, j int) bool {
-		return events[i].Version < events[j].Version
-	})
 
 	// Validate target version
 	currentVersion := events[len(events)-1].Version

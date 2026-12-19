@@ -5828,3 +5828,29 @@ func TestProjector_MediaRestored(t *testing.T) {
 		t.Errorf("places = %+v, want %+v", places, want)
 	}
 }
+
+// TestProjector_MediaRestored_GoneFactsKeepRecordOnce: places under life
+// events gone since the drop all move to the owner's record, which the item
+// already has, and the record is kept once (WithoutFactPlace).
+func TestProjector_MediaRestored_GoneFactsKeepRecordOnce(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx := context.Background()
+
+	owner, gone, goneToo := uuid.New(), uuid.New(), uuid.New()
+	mediaID := uuid.New()
+	restored := domain.NewMediaRestored(domain.MediaCreated{
+		MediaID: mediaID, EntityType: "person", EntityID: owner, Title: "Census page", FileData: []byte{1},
+		MorePlaces: []domain.MediaPlace{{FactType: domain.FactPersonResidence, FactID: &gone}, {FactType: domain.FactPersonCensus, FactID: &goneToo}},
+	})
+	if err := projector.Project(ctx, restored, 4, domain.MainBranchID); err != nil {
+		t.Fatalf("Project MediaRestored: %v", err)
+	}
+	got, err := readStore.GetMedia(ctx, domain.MainBranchID, mediaID)
+	if err != nil || got == nil {
+		t.Fatalf("GetMedia: %v, %v", got, err)
+	}
+	if places := got.Places(); len(places) != 1 || !places[0].Equal(domain.MediaPlace{}) {
+		t.Errorf("places = %+v, want the owner's record once", places)
+	}
+}

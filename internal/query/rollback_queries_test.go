@@ -2180,4 +2180,21 @@ func TestGetRestorePoints_MergeDroppedMedia(t *testing.T) {
 	changes, err := service.ComputeRollbackChanges(context.Background(), "Media", mediaID, 2)
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"description": "Page 4"}, changes.Changes, "the owner is not rolled back")
+
+	// After the restore, the drop's version is no restore point.
+	points, err := service.GetRestorePoints(context.Background(), "Media", mediaID, 20, 0)
+	require.NoError(t, err)
+	for _, p := range points.RestorePoints {
+		assert.Equal(t, p.Version == 1 || p.Version == 2, p.IsRestorable, "version %d", p.Version)
+	}
+
+	// A branch's edit of the stream is not main's state: a rollback, which
+	// is mainline-only, neither restores nor diffs against it.
+	branchEdit := stored(5, domain.NewMediaUpdated(mediaID, map[string]any{"title": "Branch title"}))
+	branchEdit.BranchID = domain.BranchID(uuid.New())
+	events = append(events, branchEdit)
+	changes, err = service.ComputeRollbackChanges(context.Background(), "Media", mediaID, 2)
+	require.NoError(t, err)
+	assert.Equal(t, int64(4), changes.CurrentVersion)
+	assert.Equal(t, map[string]any{"description": "Page 4"}, changes.Changes, "the branch's title is not rolled back")
 }

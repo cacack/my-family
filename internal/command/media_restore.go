@@ -1,11 +1,9 @@
 package command
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/google/uuid"
 
@@ -118,16 +116,7 @@ func (h *Handler) restoreMedia(ctx context.Context, mediaID uuid.UUID, targetVer
 
 // mainStream returns the stream's main events in version order.
 func (h *Handler) mainStream(ctx context.Context, streamID uuid.UUID) ([]repository.StoredEvent, error) {
-	events, err := h.eventStore.ReadStream(ctx, streamID)
-	if err != nil && !errors.Is(err, repository.ErrStreamNotFound) {
-		return nil, fmt.Errorf("reading event stream: %w", err)
-	}
-	events = slices.DeleteFunc(events, func(e repository.StoredEvent) bool { return !e.BranchID.IsMain() })
-	if len(events) == 0 {
-		return nil, query.ErrNoEvents
-	}
-	slices.SortFunc(events, func(a, b repository.StoredEvent) int { return cmp.Compare(a.Version, b.Version) })
-	return events, nil
+	return query.ReadMainStream(ctx, h.eventStore, streamID)
 }
 
 // previousDelete returns the log position of the last delete in events, or 0.
