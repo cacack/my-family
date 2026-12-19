@@ -345,6 +345,10 @@ type evidencePlan struct {
 //     its owner, while linked copies stay on main (#1868;
 //     collectMediaFileBlockers).
 //
+//   - A replayed person-merge drop of a media item while the places that merge
+//     carried to the group's kept item will not land on main (#2079;
+//     collectCarriedPlaceBlockers).
+//
 // All are refused before the claim, like the dangling child link; every
 // breach is collected into list rather than stopping at the first (#831).
 // ResumeMerge applies the same rules through checkEvidence (see

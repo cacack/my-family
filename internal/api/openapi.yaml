@@ -15175,6 +15175,7 @@ components:
             - media_group_splits_private
             - missing_tag_photo
             - delete_strands_media_file
+            - dropped_media_loses_places
           description: |
             - `missing_person` - a family partner or child link, an
               association, or a photo tag names a person the mainline will
@@ -15209,6 +15210,11 @@ components:
               another copy (`referenced_id`, an item of its media group) shows
               that file on the mainline; delete it on the mainline instead,
               which hands the file on.
+            - `dropped_media_loses_places` - the branch's person merge deletes
+              a media item and carries its places to the item it kept of the
+              photo (`referenced_id`), but those places will not land on the
+              mainline (that item was deleted there, or left out); leaving the
+              delete out keeps the deleted item with its places.
         suggested_resolution:
           type: string
           enum: [leave_out, include_referenced]

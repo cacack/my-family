@@ -52,6 +52,8 @@ export function describeBlocker(blocker: MergeBlocker): string {
 			return `${e} changes the private mark of a media item whose other copy, ${r}, would keep the other mark on the mainline.`;
 		case 'delete_strands_media_file':
 			return `${e} deletes the stored file of a linked photo, which would leave its copy ${r} without it; delete it on the mainline instead.`;
+		case 'dropped_media_loses_places':
+			return `${e} is deleted by a person merge that moved its places to ${r}, which the mainline will not keep; leave the delete out to keep them.`;
 		default:
 			return `${e} references ${r}, which the merge would break.`;
 	}

@@ -1190,6 +1190,7 @@ func (e MediaType) Valid() bool {
 // Defines values for MergeBlockerKind.
 const (
 	MergeBlockerKindDeleteStrandsMediaFile      MergeBlockerKind = "delete_strands_media_file"
+	MergeBlockerKindDroppedMediaLosesPlaces     MergeBlockerKind = "dropped_media_loses_places"
 	MergeBlockerKindMediaGroupSplitsPrivate     MergeBlockerKind = "media_group_splits_private"
 	MergeBlockerKindMissingGpsArtifact          MergeBlockerKind = "missing_gps_artifact"
 	MergeBlockerKindMissingGpsSubject           MergeBlockerKind = "missing_gps_subject"
@@ -1207,6 +1208,8 @@ const (
 func (e MergeBlockerKind) Valid() bool {
 	switch e {
 	case MergeBlockerKindDeleteStrandsMediaFile:
+		return true
+	case MergeBlockerKindDroppedMediaLosesPlaces:
 		return true
 	case MergeBlockerKindMediaGroupSplitsPrivate:
 		return true
@@ -5738,6 +5741,11 @@ type MergeBlocker struct {
 	//   another copy (`referenced_id`, an item of its media group) shows
 	//   that file on the mainline; delete it on the mainline instead,
 	//   which hands the file on.
+	// - `dropped_media_loses_places` - the branch's person merge deletes
+	//   a media item and carries its places to the item it kept of the
+	//   photo (`referenced_id`), but those places will not land on the
+	//   mainline (that item was deleted there, or left out); leaving the
+	//   delete out keeps the deleted item with its places.
 	Kind MergeBlockerKind `json:"kind"`
 
 	// Message The refusal in words (ids, not names).
@@ -5797,6 +5805,11 @@ type MergeBlocker struct {
 //	    another copy (`referenced_id`, an item of its media group) shows
 //	    that file on the mainline; delete it on the mainline instead,
 //	    which hands the file on.
+//	  - `dropped_media_loses_places` - the branch's person merge deletes
+//	    a media item and carries its places to the item it kept of the
+//	    photo (`referenced_id`), but those places will not land on the
+//	    mainline (that item was deleted there, or left out); leaving the
+//	    delete out keeps the deleted item with its places.
 type MergeBlockerKind string
 
 // MergeBlockerSuggestedResolution The one-step fix: `leave_out` resolves `stream_id` to `main`;

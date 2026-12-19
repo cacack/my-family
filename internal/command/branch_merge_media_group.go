@@ -88,7 +88,10 @@ func (h *Handler) collectMediaGroupBlockers(ctx context.Context, plan evidencePl
 			}
 		}
 	}
-	return h.collectMediaFileBlockers(ctx, plan, groups, list)
+	if err := h.collectMediaFileBlockers(ctx, plan, groups, list); err != nil {
+		return err
+	}
+	return h.collectCarriedPlaceBlockers(ctx, plan, groups, branchID, list)
 }
 
 // collectMediaFileBlockers refuses a merge whose replay deletes, on main, the

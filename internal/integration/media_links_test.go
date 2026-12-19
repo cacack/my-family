@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -391,6 +392,88 @@ func TestMergePersons_CarriesPlaces(t *testing.T) {
 				if n := strings.Count(buf.String(), " OBJE\n"); n != 1 {
 					t.Errorf("%s export has %d OBJE records, want 1", version, n)
 				}
+			}
+		})
+	}
+}
+
+// TestMergeBranch_DroppedItemKeepsItsPlaces merges two people on a branch, so
+// the merge drops Jane's item of the census group and carries its residence
+// place to John's item, then deletes John's item on main and merges the
+// branch with main's side for it, on every backend (#2079). Main's delete
+// wins over the carry, so the merge refuses to replay the drop of Jane's
+// item, naming it; leaving that drop out too keeps her item on main, on
+// John now, with its place.
+func TestMergeBranch_DroppedItemKeepsItsPlaces(t *testing.T) {
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := backend.setup(t)
+			h := command.NewHandlerWithBranches(st.events, st.read, st.branches, st.snapshots)
+			if _, err := h.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(mergePlacesGedcom)}); err != nil {
+				t.Fatalf("import: %v", err)
+			}
+			persons, err := repository.ListAll(ctx, 100, st.read.ListPersons)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var john, jane repository.PersonReadModel
+			for _, p := range persons {
+				switch p.GivenName {
+				case "John":
+					john = p
+				case "Jane":
+					jane = p
+				}
+			}
+			mediaOf := func(person uuid.UUID) []repository.MediaReadModel {
+				t.Helper()
+				items, _, err := st.read.ListMediaForEntity(ctx, "person", person, repository.ListOptions{Limit: 100, BranchID: domain.MainBranchID})
+				if err != nil || len(items) != 1 {
+					t.Fatalf("media of %s = %+v, %v; want one item", person, items, err)
+				}
+				return items
+			}
+			kept, dropped := mediaOf(john.ID)[0], mediaOf(jane.ID)[0]
+			residence := dropped.Places()[0]
+
+			branch, err := h.CreateBranch(ctx, "research", "")
+			if err != nil {
+				t.Fatalf("CreateBranch: %v", err)
+			}
+			if _, err := h.WithBranch(branch).MergePersons(ctx, command.MergePersonsInput{
+				SurvivorID: john.ID, MergedID: jane.ID, SurvivorVersion: john.Version, MergedVersion: jane.Version,
+			}); err != nil {
+				t.Fatalf("merge on the branch: %v", err)
+			}
+			if err := h.DeleteMedia(ctx, kept.ID, kept.Version, "duplicate"); err != nil {
+				t.Fatalf("delete John's item on main: %v", err)
+			}
+
+			resolutions := map[uuid.UUID]command.MergeResolution{kept.ID: command.ResolveMain}
+			_, err = h.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID, Resolutions: resolutions})
+			var blocked *command.MergeBlockedError
+			if !errors.As(err, &blocked) {
+				t.Fatalf("MergeBranch error = %v, want *MergeBlockedError", err)
+			}
+			if len(blocked.Blockers) != 1 {
+				t.Fatalf("blockers = %+v, want one", blocked.Blockers)
+			}
+			b := blocked.Blockers[0]
+			if b.Kind != command.BlockerDroppedMediaLosesPlaces || b.StreamID != dropped.ID || b.ReferencedID != kept.ID ||
+				b.SuggestedResolution != command.FixLeaveOut {
+				t.Errorf("blocker = %+v, want the drop of Jane's item %s, referencing John's %s, fixed by leaving it out",
+					b, dropped.ID, kept.ID)
+			}
+
+			resolutions[dropped.ID] = command.ResolveMain
+			if _, err := h.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID, Resolutions: resolutions}); err != nil {
+				t.Fatalf("MergeBranch leaving the drop out: %v", err)
+			}
+			item := mediaOf(john.ID)[0]
+			if item.ID != dropped.ID || !slices.ContainsFunc(item.Places(), residence.Equal) {
+				t.Errorf("John's item on main = %s with places %+v, want Jane's %s holding %+v",
+					item.ID, item.Places(), dropped.ID, residence)
 			}
 		})
 	}
