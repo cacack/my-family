@@ -191,6 +191,19 @@ size, so the window size and zoom never change a stored box (#1845).
   `TransferredTagIDs` field was written but never read, and moving only listed tags would leave
   such a `main` tag naming a deleted person (#2028). A survivor tagged twice in one photo keeps
   both boxes.
+- **A merge's dropped item restored** (#2077): a rollback of the item a person merge dropped
+  (`MediaDeleted` with reason `person merge`) to a version before the drop restores it, on `main`
+  only. The item comes back as it stood before the drop (`MediaRestored`, no bytes: its group's
+  item storing the file shows it), owned by the person the merge left (followed through later
+  merges; refused with `ErrRestoreOwnerMissing` when that person is gone), with a place on the
+  merged person's record moved to the survivor's, then takes the target version's fields as any
+  rollback does. The tags the drop removed come back as new tags on it, each person merged away
+  named by their survivor and each person deleted since an unknown face. The item the merge kept
+  **keeps** the places and tags it took: the restore does not take them back, so a box can then
+  show on both items. Taking them back was rejected: the kept item may have been edited since,
+  and nothing records which of its places or tags came from the drop. Nor does the restored item
+  take back its owner's profile photo mark, which the kept item may have taken. Any other deleted
+  item is still refused (`ErrRollbackDeletedEntity`; #1613 covers restoring other deletes).
 - **Research branches** (ADR-005): tags are ordinary branch-overlaid rows. A tag made, moved or
   removed on a branch is seen on that branch only until the merge. A replayed tag naming a photo
   or person `main` no longer has is a merge blocker, like a media upload whose owner is gone
