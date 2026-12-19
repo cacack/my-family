@@ -23,7 +23,9 @@ for the bug classes that cut across them.
 - **Resume and rerun keep earlier results.** Code or instructions that can run again after an
   interruption must recognize finished work and keep what it recorded. (#1970: resuming a delivery
   forgot already-landed issues and their review notes; #1995: an incremental CLI rerun dropped
-  earlier findings.)
+  earlier findings.) A refusal on a resume must not suggest leaving out a stream that already
+  landed; ask for the other side of the pair instead. (#2082: a resume's "main" resolution of a
+  kept media item lost the places that a drop already on main had carried to it.)
 - **Every state reaches an outcome.** Walk each branch of a gate or state machine, including the
   ones the author didn't plan for (a CI fix after approval, a rebase, a rate limit), and check that
   each one can finish or stop with a stated reason. (#1972: the merge gate could never pass after a
@@ -80,14 +82,19 @@ for the bug classes that cut across them.
 - **A rollback can remove a field, not only change it.** Rollback diffs record a field absent at
   the target as `nil`. Each projection case and each helper that reads a change must treat `nil`
   as cleared, not skip it. (#2039: rolling back to before a media item had a description left it,
-  and its group's copies, unchanged.)
+  and its group's copies, unchanged.) A delete's version is never a restore point, even once the
+  record is back. (#2082: after a restore, the drop's version was offered as restorable.)
+- **A mainline-only read drops branch events.** `ReadStream` interleaves every branch's events for
+  a stream, so state rebuilt for a mainline command (rollback, restore) filters to main first.
+  (#2082: a media restore diffed against a branch's later edit and wrote it to main's group.)
 - **A dedupe drops only what another record already holds.** Before deleting one of two records
   as a duplicate, compare every field kept per record, not only the ones a rule was written for.
   (#2049: a person merge dropped a linked copy with its own crop or media type.) When one
   command drops several records into one, compare each against what the earlier drops already
   gave it, and don't drop a record an earlier drop gave something to. (#2078: a person with two
   items of one group carried the same tag twice, or dropped the item that had taken the other's
-  tags.)
+  tags.) A normalization that maps several values onto one keeps it once. (#2082: two places under
+  deleted life events both moved to the owner's record, which a restored item then held twice.)
 - **Import and export keep every field on every path.** A field a merge or a selection path drops
   is lost on round trip. (#1897, #1922: births with coordinates or detail-only records lost data on
   export; a marriage's address and descriptor were dropped.)
