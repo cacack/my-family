@@ -262,7 +262,8 @@ description and `private` mark, and a GEDCOM export writes them as one `OBJE` re
 a gallery unlinks it from that owner only, and the others keep the file; **Delete everywhere**
 (`DELETE /api/v1/media/{id}?everywhere=true`) removes it from all of them. A branch merge that would delete the
 item storing a linked file, or its owner, while other owners keep the item on the mainline is refused with a
-`delete_strands_media_file` blocker. An editor changes an
+`delete_strands_media_file` blocker, and one whose person merge drops a copy of a photo while its places
+would not reach the copy kept on the mainline is refused with a `dropped_media_loses_places` blocker. An editor changes an
 item's title, description and type from its lightbox (**Edit details**, or `PUT /api/v1/media/{id}`),
 including an imported reference that has no file. An editor tags the people in a photo from its lightbox
 (**Tag people**): draw a box around a face, or add one and move it with the keyboard, then link it to a person or

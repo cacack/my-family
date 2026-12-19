@@ -92,6 +92,8 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		return p.projectMediaContentAttached(ctx, e, version, branchID)
 	case domain.MediaDeleted:
 		return p.projectMediaDeleted(ctx, e, branchID)
+	case domain.MediaRestored:
+		return p.projectMediaRestored(ctx, e, version, branchID)
 	case domain.MediaTagCreated:
 		return p.projectMediaTagCreated(ctx, e, version, branchID)
 	case domain.MediaTagUpdated:
@@ -1621,6 +1623,25 @@ func (p *Projector) projectMediaDeleted(ctx context.Context, e domain.MediaDelet
 	return p.readStore.DeleteMedia(ctx, branchID, e.MediaID)
 }
 
+// projectMediaRestored writes back the row of an item a person merge dropped
+// (#2077), with no bytes: its media group's item storing the file shows it. A
+// place under a life event gone since the drop is put on the owner's record,
+// as a life event delete moves it (#1945).
+func (p *Projector) projectMediaRestored(ctx context.Context, e domain.MediaRestored, version int64, branchID domain.BranchID) error {
+	first := domain.MediaPlace{FactType: e.FactType, FactID: e.FactID, CitationID: e.CitationID}
+	places, err := p.unplaceGoneFacts(ctx, branchID, e.EntityID, domain.MediaPlaces(first, e.MorePlaces))
+	if err != nil {
+		return fmt.Errorf("media %s restore: %w", e.MediaID, err)
+	}
+	item := e.MediaCreated
+	item.FactType, item.FactID, item.CitationID = places[0].FactType, places[0].FactID, places[0].CitationID
+	item.MorePlaces = nil
+	if len(places) > 1 {
+		item.MorePlaces = places[1:]
+	}
+	return p.projectMediaCreated(ctx, item, version, branchID)
+}
+
 func (p *Projector) projectLifeEventCreated(ctx context.Context, e domain.LifeEventCreated, version int64, branchID domain.BranchID) error {
 	var dateSort *time.Time
 	var dateRaw string
@@ -1704,7 +1725,7 @@ func unplaceFact(media *MediaReadModel, factID uuid.UUID) bool {
 
 // unplaceGoneFacts returns places, in a new slice, with each one under a fact
 // branchID no longer has put onto the owner's record, as a life event delete
-// moves it (#1945). A person
+// moves it (#1945), and each place kept once (WithoutFactPlace). A person
 // merge carries the places as its branch read them (domain.MediaAddPlacesChange),
 // so a merge of that branch can replay one under a life event main deleted
 // after the fork, which no delete's move reaches (#2048, #2067). A record
@@ -1729,7 +1750,9 @@ func (p *Projector) unplaceGoneFacts(ctx context.Context, branchID domain.Branch
 				}
 			}
 		}
-		out = append(out, place)
+		if !slices.ContainsFunc(out, place.Equal) {
+			out = append(out, place)
+		}
 	}
 	return out, nil
 }

@@ -529,6 +529,20 @@ func TestStoredEvent_DecodeEvent_AllTypes(t *testing.T) {
 			},
 		},
 		{
+			name:      "MediaRestored",
+			event:     domain.NewMediaRestored(domain.MediaCreated{MediaID: uuid.New(), Title: "Portrait", FileData: []byte{1}}),
+			eventType: "MediaRestored",
+			validate: func(t *testing.T, decoded domain.Event) {
+				e, ok := decoded.(domain.MediaRestored)
+				if !ok {
+					t.Fatalf("Expected MediaRestored, got %T", decoded)
+				}
+				if e.Title != "Portrait" || e.FileData != nil {
+					t.Errorf("decoded = %+v, want Portrait with no bytes", e)
+				}
+			},
+		},
+		{
 			name:      "NameAdded",
 			event:     domain.NewNameAdded(domain.NewPersonName(uuid.New(), "John", "Doe")),
 			eventType: "NameAdded",
@@ -1170,7 +1184,7 @@ func TestStoredEvent_DecodeEvent_InvalidJSON_AllTypes(t *testing.T) {
 		"GedcomImported",
 		"SourceCreated", "SourceUpdated", "SourceDeleted",
 		"CitationCreated", "CitationUpdated", "CitationDeleted",
-		"MediaCreated", "MediaUpdated", "MediaContentAttached", "MediaDeleted",
+		"MediaCreated", "MediaUpdated", "MediaContentAttached", "MediaDeleted", "MediaRestored",
 		"NameAdded", "NameUpdated", "NameRemoved",
 		"SnapshotCreated", "SnapshotDeleted", "PersonMerged",
 		"BranchCreated", "BranchUpdated", "BranchDeleted", "BranchMerged", "BranchMergeResumed",

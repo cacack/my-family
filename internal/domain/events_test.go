@@ -934,6 +934,33 @@ func TestMediaContentAttached_RoundTrip(t *testing.T) {
 	}
 }
 
+func TestMediaRestored_RoundTrip(t *testing.T) {
+	mediaID, groupID := uuid.New(), uuid.New()
+	event := NewMediaRestored(MediaCreated{
+		MediaID: mediaID, Title: "Portrait", GroupID: &groupID, Restriction: RestrictionPrivacy,
+		FileData: []byte{1, 2}, ThumbnailData: []byte{3},
+	})
+	if event.EventType() != "MediaRestored" || event.AggregateID() != mediaID {
+		t.Errorf("EventType() = %v, AggregateID() = %v; want MediaRestored, %v", event.EventType(), event.AggregateID(), mediaID)
+	}
+	if event.ID == uuid.Nil || event.FileData != nil || event.ThumbnailData != nil {
+		t.Errorf("event = %+v, want a new event id and no bytes", event)
+	}
+
+	data, err := json.Marshal(event)
+	if err != nil {
+		t.Fatalf("Marshal error: %v", err)
+	}
+	var decoded MediaRestored
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatalf("Unmarshal error: %v", err)
+	}
+	if decoded.MediaID != mediaID || decoded.Title != "Portrait" || decoded.GroupID == nil || *decoded.GroupID != groupID ||
+		decoded.Restriction != RestrictionPrivacy {
+		t.Errorf("decoded = %+v, want the event as sent", decoded)
+	}
+}
+
 func TestMediaDeleted_RoundTrip(t *testing.T) {
 	mediaID := uuid.New()
 	event := NewMediaDeleted(mediaID, "Duplicate file")
