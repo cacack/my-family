@@ -40,8 +40,11 @@ async function importGedcom(request: APIRequestContext, lines: string[]) {
 }
 
 async function personBySurname(request: APIRequestContext, surname: string): Promise<string> {
-	const search = await (await request.get(`${API_BASE}/search?q=${surname}`)).json();
-	return search.items[0].id as string;
+	const response = await request.get(`${API_BASE}/search?q=${surname}`);
+	expect(response.ok(), await response.text()).toBe(true);
+	const { items } = await response.json();
+	expect(items, `a person named ${surname} is found`).not.toHaveLength(0);
+	return items[0].id as string;
 }
 
 async function listedEvents(request: APIRequestContext, owner: Owner, id: string) {
@@ -116,12 +119,18 @@ test('a competing death on the person page offers Delete but no Edit', async ({ 
 		'2 PLAC Kiel'
 	]);
 	const personId = await personBySurname(request, surname);
+	// The first DEAT is the record death; the second is the competing fact the section lists.
+	const deaths = (await listedEvents(request, 'person', personId)).filter(
+		(event) => event.fact_type === 'person_death' && !event.holds_record_detail
+	);
+	expect(deaths.map((event) => event.place)).toEqual(['Lübeck']);
 
 	await page.goto(`/persons/${personId}`);
 	const events = eventsSection(page);
 	const death = events.getByRole('listitem').filter({ hasText: 'Death' });
 	const residence = events.getByRole('listitem').filter({ hasText: 'Residence' });
 	await expect(death).toHaveCount(1);
+	await expect(death).toContainText('Lübeck');
 	await expect(death.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
 	await expect(death.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
 	await expect(residence.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
