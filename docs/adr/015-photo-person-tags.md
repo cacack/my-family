@@ -214,7 +214,10 @@ size, so the window size and zoom never change a stored box (#1845).
   the conflict is resolved to `main`), the merge is refused with
   `BlockerDroppedMediaLosesPlaces` against the drop of each item of that group, naming the kept
   item. Its fix leaves the drop out, so the dropped item stays on `main` with its places, moved
-  to the survivor with the merged person's other media. Keeping the dropped item without asking
+  to the survivor with the merged person's other media. A resume whose drop an interrupted merge
+  already put on `main` cannot leave it out, so there the blocker asks to resolve the kept item to
+  the branch instead (`include_referenced`); a kept item `main` no longer has raises nothing, and
+  the drop can then be restored (#2077). Keeping the dropped item without asking
   was rejected: it silently changes what the branch did. Carried tags need no rule of their own:
   a tag created on an item `main` will not have is already `BlockerMissingTagPhoto`. A dropped
   item the branch itself uploaded is not checked, since leaving its stream out would not keep it.

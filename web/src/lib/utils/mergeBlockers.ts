@@ -53,7 +53,7 @@ export function describeBlocker(blocker: MergeBlocker): string {
 		case 'delete_strands_media_file':
 			return `${e} deletes the stored file of a linked photo, which would leave its copy ${r} without it; delete it on the mainline instead.`;
 		case 'dropped_media_loses_places':
-			return `${e} is deleted by a person merge that moved its places to ${r}, which the mainline will not keep; leave the delete out to keep them.`;
+			return `${e} is deleted by a person merge that moved its places to ${r}, but those places will not reach the mainline.`;
 		default:
 			return `${e} references ${r}, which the merge would break.`;
 	}

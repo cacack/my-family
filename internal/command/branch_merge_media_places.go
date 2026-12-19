@@ -3,11 +3,13 @@ package command
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/query"
 )
 
 // collectCarriedPlaceBlockers refuses a merge that would replay a person
@@ -20,16 +22,17 @@ import (
 // neither item holding those places. Each kept item whose carry is lost is a
 // blocker against the drop of every item of its group; leaving the drop out
 // keeps the dropped item, places and all, on main. A carry whose stream has
-// an undecided conflict is the conflict report's, and a drop already on main
-// (resume) is past refusing. A dropped item main never had (the branch
-// uploaded it) is not checked: leaving its stream out would not keep it.
+// an undecided conflict is the conflict report's. A drop already on main
+// (resume) cannot be left out, so landedDropBlockers asks for the kept item
+// instead. A dropped item main never had (the branch uploaded it) is not
+// checked: leaving its stream out would not keep it.
 func (h *Handler) collectCarriedPlaceBlockers(ctx context.Context, plan evidencePlan, groups []streamGroup, branchID domain.BranchID, list *blockerList) error {
 	lost, err := h.lostCarries(ctx, plan, groups, branchID)
 	if err != nil || len(lost) == 0 {
 		return err
 	}
 	for _, group := range groups {
-		if _, ok := plan.replayed[group.streamID]; !ok || plan.landed[group.streamID] || !isMediaStream(group.streamType) {
+		if _, ok := plan.replayed[group.streamID]; !ok || !isMediaStream(group.streamType) {
 			continue
 		}
 		drops, err := mergeDrops(group)
@@ -37,6 +40,12 @@ func (h *Handler) collectCarriedPlaceBlockers(ctx context.Context, plan evidence
 			return err
 		}
 		if !drops {
+			continue
+		}
+		if plan.landed[group.streamID] {
+			if err := h.landedDropBlockers(ctx, group, lost, list); err != nil {
+				return err
+			}
 			continue
 		}
 		item, err := h.readStore.GetMedia(ctx, domain.MainBranchID, group.streamID)
@@ -55,6 +64,67 @@ func (h *Handler) collectCarriedPlaceBlockers(ctx context.Context, plan evidence
 		}
 	}
 	return nil
+}
+
+// landedDropBlockers refuses a resume whose "main" resolution of a kept item
+// loses the places an interrupted merge's drop, already on main, carried to
+// it (#2079). The drop cannot be left out any more, so the fix is to bring
+// the kept item along: its blocker suggests resolving it to branch. A kept
+// item main no longer has cannot take the places either way, so it raises
+// nothing; the drop can still be restored (#2077).
+func (h *Handler) landedDropBlockers(ctx context.Context, group streamGroup, lost map[uuid.UUID][]uuid.UUID, list *blockerList) error {
+	groupID, err := h.droppedGroupID(ctx, group.streamID)
+	if err != nil || groupID == nil {
+		return err
+	}
+	for _, keptID := range lost[*groupID] {
+		kept, err := h.readStore.GetMedia(ctx, domain.MainBranchID, keptID)
+		if err != nil {
+			return fmt.Errorf("getting media %s on main: %w", keptID, err)
+		}
+		if kept == nil {
+			continue
+		}
+		b := streamBlocker(group, BlockerDroppedMediaLosesPlaces, keptID, "media",
+			"the branch's person merge already deleted media %s on main and carries its places to the item it kept, media %s, "+
+				"but a \"main\" resolution of that item leaves them out; resolve media %s to branch to keep them",
+			group.streamID, keptID, keptID)
+		b.SuggestedResolution = FixIncludeReferenced
+		list.add(b)
+	}
+	return nil
+}
+
+// droppedGroupID returns the media group of an item main's log has deleted,
+// rebuilt from its main events before the delete, or nil when main had no
+// such item.
+func (h *Handler) droppedGroupID(ctx context.Context, mediaID uuid.UUID) (*uuid.UUID, error) {
+	events, err := h.mainStream(ctx, mediaID)
+	if errors.Is(err, query.ErrNoEvents) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	last := -1
+	for i := len(events) - 1; i >= 0; i-- {
+		if events[i].EventType == "MediaDeleted" {
+			last = i
+			break
+		}
+	}
+	if last <= 0 {
+		return nil, nil
+	}
+	scratch := newRestoreScratch(h.readStore)
+	if err := scratch.replay(ctx, events[:last]); err != nil {
+		return nil, err
+	}
+	item, err := scratch.GetMedia(ctx, domain.MainBranchID, mediaID)
+	if err != nil || item == nil {
+		return nil, err
+	}
+	return item.GroupID, nil
 }
 
 // lostCarries maps each media group to the kept items whose carry of places

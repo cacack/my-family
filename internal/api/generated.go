@@ -5745,7 +5745,9 @@ type MergeBlocker struct {
 	//   a media item and carries its places to the item it kept of the
 	//   photo (`referenced_id`), but those places will not land on the
 	//   mainline (that item was deleted there, or left out); leaving the
-	//   delete out keeps the deleted item with its places.
+	//   delete out keeps the deleted item with its places. On a resume
+	//   whose delete is already on the mainline, bringing the kept item
+	//   along keeps them instead.
 	Kind MergeBlockerKind `json:"kind"`
 
 	// Message The refusal in words (ids, not names).
@@ -5809,7 +5811,9 @@ type MergeBlocker struct {
 //	    a media item and carries its places to the item it kept of the
 //	    photo (`referenced_id`), but those places will not land on the
 //	    mainline (that item was deleted there, or left out); leaving the
-//	    delete out keeps the deleted item with its places.
+//	    delete out keeps the deleted item with its places. On a resume
+//	    whose delete is already on the mainline, bringing the kept item
+//	    along keeps them instead.
 type MergeBlockerKind string
 
 // MergeBlockerSuggestedResolution The one-step fix: `leave_out` resolves `stream_id` to `main`;

@@ -38,7 +38,7 @@ describe('describeBlocker', () => {
 		],
 		['media_group_splits_private', 'would keep the other mark on the mainline.'],
 		['delete_strands_media_file', 'without it; delete it on the mainline instead.'],
-		['dropped_media_loses_places', 'which the mainline will not keep; leave the delete out to keep them.']
+		['dropped_media_loses_places', 'but those places will not reach the mainline.']
 	];
 	it.each(cases)('%s says what breaks, by name', (kind, fragment) => {
 		expect(describeBlocker(blocker({ kind }))).toContain(fragment);

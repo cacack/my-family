@@ -8260,7 +8260,9 @@ export interface components {
              *       a media item and carries its places to the item it kept of the
              *       photo (`referenced_id`), but those places will not land on the
              *       mainline (that item was deleted there, or left out); leaving the
-             *       delete out keeps the deleted item with its places.
+             *       delete out keeps the deleted item with its places. On a resume
+             *       whose delete is already on the mainline, bringing the kept item
+             *       along keeps them instead.
              * @enum {string}
              */
             kind: "missing_person" | "missing_source" | "source_delete_orphans_citation" | "missing_media_owner" | "owner_delete_orphans_media" | "missing_gps_artifact" | "missing_gps_subject" | "subject_delete_orphans_gps" | "person_merge_conflicts_main" | "media_group_splits_private" | "missing_tag_photo" | "delete_strands_media_file" | "dropped_media_loses_places";
