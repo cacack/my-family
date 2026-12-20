@@ -16,6 +16,7 @@
 		ageText,
 		buildTimeline,
 		historicalEntries,
+		historicalScope,
 		historicalYears,
 		isApproximate,
 		timelineEntries
@@ -151,6 +152,7 @@
 										<a href="/historical-events">{entry.label}</a>
 									{/if}
 									<span class="muted">· {entry.detail}</span>
+									<span class="muted scope">· {historicalScope(entry.historical)}</span>
 									<span class="entry-date">{historicalYears(entry.historical)}</span>
 									{#if age}
 										<span class="age">{age}</span>

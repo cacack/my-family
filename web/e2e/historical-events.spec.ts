@@ -58,6 +58,28 @@ test('historical events follow the life events added and can be turned off', asy
 	await expect(timeline(page).getByText('Franco-Prussian War')).toHaveCount(0);
 });
 
+/**
+ * Each historical entry says where it applied (#2102): its countries, or
+ * Worldwide, and a long list of countries wraps at phone width.
+ */
+test('each historical event shows its countries or Worldwide, without overflow at 390px', async ({ page, request }) => {
+	const created = await request.post(`${API_BASE}/persons`, {
+		data: { given_name: 'Thomas', surname: `Scope${Date.now().toString(36)}`, gender: 'male', birth_date: '1800', birth_place: 'Bristol, England', death_date: '1920' }
+	});
+	expect(created.status(), await created.text()).toBe(201);
+	const { id } = await created.json();
+
+	for (const width of [1280, 390]) {
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto(`/persons/${id}`);
+		const entry = (name: string) => timeline(page).getByRole('listitem').filter({ has: page.getByRole('link', { name }) });
+		await expect(entry('Napoleonic Wars')).toContainText('England');
+		await expect(entry('1918–1920 flu pandemic')).toContainText('Worldwide');
+		const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+		expect(overflow, `${width}px: page overflows the viewport by ${overflow}px`).toBeLessThanOrEqual(0);
+	}
+});
+
 test('a person with no birth year is told why no historical events show', async ({ page, request }) => {
 	const created = await request.post(`${API_BASE}/persons`, {
 		data: { given_name: 'Jean', surname: `Sansdate${Date.now().toString(36)}`, gender: 'male', death_date: '1900', death_place: 'France' }

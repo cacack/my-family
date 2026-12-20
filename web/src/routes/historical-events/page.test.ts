@@ -38,7 +38,8 @@ const civilWar: apiModule.HistoricalEvent = {
 	start_year: 1861,
 	end_year: 1865,
 	category: 'war',
-	source_url: 'https://www.wikidata.org/wiki/Q8676'
+	source_url: 'https://www.wikidata.org/wiki/Q8676',
+	countries: ['United States of America', 'Confederate States of America']
 };
 const flu: apiModule.HistoricalEvent = {
 	id: 'wikidata:Q10658304',
@@ -83,6 +84,15 @@ describe('Historical events page (#1893)', () => {
 		const war = within(bundled()).getByRole('link', { name: 'American Civil War' });
 		expect(war.getAttribute('href')).toBe('https://www.wikidata.org/wiki/Q8676');
 		expect(within(bundled()).getByText('Hidden')).toBeTruthy();
+	});
+
+	it('shows where each bundled event applied, or Worldwide (#2102)', async () => {
+		render(HistoricalEventsPage);
+		const war = await screen.findByRole('link', { name: 'American Civil War' });
+		expect(war.closest('li')?.textContent).toContain('United States of America, Confederate States of America');
+		const pandemic = within(bundled()).getByRole('link', { name: '1889–1892 flu pandemic' });
+		expect(war.closest('section')).toBe(bundled());
+		expect(pandemic.closest('li')?.textContent).toContain('Worldwide');
 	});
 
 	it('filters the bundled events by name', async () => {

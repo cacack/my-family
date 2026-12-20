@@ -140,6 +140,11 @@ export function historicalYears(event: HistoricalEvent): string {
 	return event.end_year != null ? `${event.start_year}–${event.end_year}` : `${event.start_year}`;
 }
 
+/** Where a historical event applied: its countries, or "Worldwide" when it lists none (#2102). */
+export function historicalScope(event: HistoricalEvent): string {
+	return event.countries?.length ? event.countries.join(', ') : 'Worldwide';
+}
+
 /**
  * Timeline entries for historical events (#1032, ADR-012), each dated by its
  * start year, which is when the person's age is given.

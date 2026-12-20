@@ -212,7 +212,8 @@ describe('PersonTimeline', () => {
 			start_year: 1861,
 			end_year: 1865,
 			category: 'war',
-			source_url: 'https://www.wikidata.org/wiki/Q8676'
+			source_url: 'https://www.wikidata.org/wiki/Q8676',
+			countries: ['United States of America', 'Confederate States of America']
 		};
 		const fire: HistoricalEvent = {
 			id: 'wikidata:Q70520',
@@ -234,9 +235,9 @@ describe('PersonTimeline', () => {
 			const rows = timelineItems().map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
 			expect(rows).toEqual([
 				'Birth 12 MAY 1850 Skibbereen, County Cork',
-				'Historical American Civil War · War 1861–1865 age about 11',
+				'Historical American Civil War · War · United States of America, Confederate States of America 1861–1865 age about 11',
 				'Census 1880 age 30 Lowell',
-				'Historical Great Chicago Fire · Disaster 1880 age about 30',
+				'Historical Great Chicago Fire · Disaster · Worldwide 1880 age about 30',
 				'Death 14 MAR 1901 age 50 Lowell, Massachusetts'
 			]);
 			const link = screen.getByRole('link', { name: 'American Civil War' });
@@ -277,7 +278,7 @@ describe('PersonTimeline', () => {
 			render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
 
 			const link = await screen.findByRole('link', { name: 'Mill strike' });
-			expect(link.closest('li')?.textContent).toContain('Mill strike · Other');
+			expect(link.closest('li')?.textContent?.replace(/\s+/g, ' ')).toContain('Mill strike · Other · USA');
 		});
 
 		it('hides them when turned off and remembers the choice', async () => {

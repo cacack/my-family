@@ -16,7 +16,7 @@
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import FormRow from '#lib/components/FormRow.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { HISTORICAL_CATEGORY_LABELS, historicalYears } from '#lib/utils/timeline.js';
+	import { HISTORICAL_CATEGORY_LABELS, historicalScope, historicalYears } from '#lib/utils/timeline.js';
 
 	const CATEGORIES = Object.keys(HISTORICAL_CATEGORY_LABELS) as HistoricalEventCategory[];
 
@@ -290,7 +290,7 @@
 			<label>
 				Countries
 				<textarea bind:value={form.countries} rows="2" aria-describedby="countries-hint"></textarea>
-				<span id="countries-hint" class="hint">One per line, written as the last part of a place, such as Scotland. Empty for everywhere.</span>
+				<span id="countries-hint" class="hint">One per line, written as the last part of a place, such as Scotland. Empty for worldwide.</span>
 			</label>
 			<label>
 				Citations
@@ -320,7 +320,7 @@
 							<div class="event-main">
 								<strong>{event.name}</strong>
 								<span class="muted">{historicalYears(event)} · {HISTORICAL_CATEGORY_LABELS[event.category]}</span>
-								<span class="muted">{event.countries?.length ? event.countries.join(', ') : 'Everywhere'}</span>
+								<span class="muted">{historicalScope(event)}</span>
 								{#if event.citations?.length}
 									<ul class="citations" aria-label="Citations">
 										{#each event.citations as citation, i (i)}
@@ -357,6 +357,7 @@
 						<div class="event-main">
 							<a href={event.source_url} target="_blank" rel="noopener noreferrer">{event.name}</a>
 							<span class="muted">{historicalYears(event)} · {HISTORICAL_CATEGORY_LABELS[event.category]}</span>
+							<span class="muted">{historicalScope(event)}</span>
 							{#if event.hidden}<span class="badge">Hidden</span>{/if}
 						</div>
 						{#if can('editor')}
