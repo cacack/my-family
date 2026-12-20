@@ -111,6 +111,8 @@ type Server struct {
 	// writes keeps the tree's writes out while it is emptied (#1869).
 	writes   writeGate
 	geocoder Geocoder        // nil unless WithGeocoder supplied
+	build    buildInfo       // WithBuildInfo; zero for a server built without one
+	updates  UpdateChecker   // nil unless WithUpdateCheck supplied
 	routes   map[string]bool // every registered route, by routeKey
 	// visitorsProtected is repository.AnonymousViewingProtected; a test of
 	// that kill switch clears it (export_test.go).

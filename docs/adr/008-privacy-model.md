@@ -651,6 +651,7 @@ Added after this ADR's date, when #1412 made the table a test (§7).
 | listHistoricalEvents | GET /historical-events | Historical events of a span of years, bundled and user-entered, and which bundled ones are hidden | bundled set + RM | — | No record of a person: the bundled set ships with the app (ADR-012), and a user-entered event or hidden mark is local history, public as the set is (#1893) |
 | getHistoricalEventRestorePoints | GET /historical-events/{id}/restore-points | Restore points of a user-entered historical event | EL | — | No record of a person (#1893). Anonymous: refused (sign-in required) |
 | getAppConfig | GET /config | Demo mode, geocoding, the upload limit | — | — | No tree data |
+| getAbout | GET /about | The running release; for the owner the commit, build date, database and update status | — | — | No tree data. The version is withheld from visitors, an owner previewing as one included, and the build block is owner-only (everyone, in open mode) (#2112, #2113) |
 | getOpenAPISpec | GET /openapi.yaml | This API's OpenAPI document | — | — | No tree data |
 | getAPIDocs | GET /docs | Swagger UI page | — | — | No tree data |
 | getAuthStatus | GET /auth/status | Mode, setup state, the caller's account | accounts | — | No tree data |

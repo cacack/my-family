@@ -20,6 +20,7 @@ import (
 	"github.com/cacack/my-family/internal/demo"
 	"github.com/cacack/my-family/internal/geocode"
 	"github.com/cacack/my-family/internal/storage"
+	"github.com/cacack/my-family/internal/updatecheck"
 	"github.com/cacack/my-family/internal/web"
 )
 
@@ -192,7 +193,7 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 
 	// Build server options
 	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),
-		api.WithEmptyTree(stores.EmptyTree)}
+		api.WithEmptyTree(stores.EmptyTree), api.WithBuildInfo(version, commit, date)}
 	if cfg.DemoMode {
 		mem := stores.Memory
 		serverOpts = append(serverOpts, api.WithDemoReset(mem.Events, mem.ReadModel, mem.Snapshots, mem.Branches, mem.Settings))
@@ -213,6 +214,11 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 		logger.Printf("Geocoder enabled: place names looked up are sent to %s", cfg.GeocoderURL)
 	}
 
+	if checker := updateCheckerFor(cfg, version, nil); checker != nil {
+		serverOpts = append(serverOpts, api.WithUpdateCheck(checker))
+		logger.Printf("Update check enabled: the release list is fetched from GitHub at most once a day")
+	}
+
 	// Create server
 	server := api.NewServer(cfg, stores.Events, stores.ReadModel, stores.Snapshots, frontendFS, serverOpts...)
 
@@ -224,6 +230,20 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 		logger.Printf("Demo data loaded: sample family tree ready")
 	}
 	return server, nil
+}
+
+// updateCheckerFor returns the update check (#2113) for the running version,
+// or nil when UPDATE_CHECK_ENABLED is off, so that nothing is ever asked. A nil
+// client means updatecheck's hardened default.
+func updateCheckerFor(cfg *config.Config, version string, client *http.Client) *updatecheck.Checker {
+	if !cfg.UpdateCheckEnabled {
+		return nil
+	}
+	var opts []updatecheck.Option
+	if client != nil {
+		opts = append(opts, updatecheck.WithClient(client))
+	}
+	return updatecheck.New(version, opts...)
 }
 
 // runRebuild opens the configured store, empties its read model and replays the

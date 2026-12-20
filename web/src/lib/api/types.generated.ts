@@ -24,6 +24,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/about": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read which release is running
+         * @description What the About page shows about this server
+         *     ([#2112](https://github.com/cacack/my-family/issues/2112)). The
+         *     answer depends on who asks: a visitor (an owner previewing as one
+         *     included) gets an empty object, any signed-in account and open mode
+         *     get the `version`, and only the owner (everyone, in open mode) gets
+         *     the `build` block with the update check's result
+         *     ([#2113](https://github.com/cacack/my-family/issues/2113)). Reads no
+         *     tree data and makes no outside request beyond the update check's,
+         *     at most once a day when `UPDATE_CHECK_ENABLED` is set.
+         */
+        get: operations["getAbout"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/config": {
         parameters: {
             query?: never;
@@ -4715,6 +4743,57 @@ export interface components {
              * @description The media upload limit in bytes
              */
             media_max_file_size: number;
+        };
+        /** @description This server's release, shaped by the caller's role: empty for a visitor, `version` for a signed-in account, and `version` with `build` for the owner and in open mode. */
+        About: {
+            /**
+             * @description The running release as the build stamped it, such as `0.26.0` (no leading `v`), or `dev` for a build from source. Absent for a visitor.
+             * @example 0.26.0
+             */
+            version?: string;
+            build?: components["schemas"]["AboutBuild"];
+        };
+        /** @description Details of the build an owner reports in a bug or checks an upgrade against. Owner only, so present in open mode. */
+        AboutBuild: {
+            /**
+             * @description The commit the build was made from, or `none` for a build from source
+             * @example 639eccbe
+             */
+            commit: string;
+            /**
+             * @description When the build was made, as the build stamped it (RFC 3339 for a release), or `unknown` for a build from source
+             * @example 2026-12-20T12:00:00Z
+             */
+            build_date: string;
+            /**
+             * @description The database the server stores the tree in; `memory` in `DEMO_MODE`
+             * @enum {string}
+             */
+            database: "postgresql" | "sqlite" | "memory";
+            update: components["schemas"]["UpdateStatus"];
+        };
+        /** @description The result of the daily update check (`UPDATE_CHECK_ENABLED`). It compares the newest stable release on GitHub with the running version; drafts and prereleases are ignored, and a `dev` build is never behind. */
+        UpdateStatus: {
+            /**
+             * @description `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: the last attempt could not read the release list; it is tried again a day after that attempt.
+             * @enum {string}
+             */
+            state: "off" | "up_to_date" | "available" | "failed";
+            /**
+             * @description The newer release's tag, when `state` is `available`
+             * @example v0.27.0
+             */
+            latest_version?: string;
+            /**
+             * Format: uri
+             * @description The newer release's page, when `state` is `available`
+             */
+            url?: string;
+            /**
+             * Format: date-time
+             * @description When the last attempt was made; absent when `state` is `off`
+             */
+            checked_at?: string;
         };
         Health: {
             /**
@@ -9696,6 +9775,28 @@ export interface operations {
                     "application/json": components["schemas"]["Health"];
                 };
             };
+        };
+    };
+    getAbout: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the caller may see of this server's release */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["About"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
         };
     };
     getAppConfig: {

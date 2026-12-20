@@ -20,6 +20,27 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AboutBuildDatabase.
+const (
+	AboutBuildDatabaseMemory     AboutBuildDatabase = "memory"
+	AboutBuildDatabasePostgresql AboutBuildDatabase = "postgresql"
+	AboutBuildDatabaseSqlite     AboutBuildDatabase = "sqlite"
+)
+
+// Valid indicates whether the value is a known member of the AboutBuildDatabase enum.
+func (e AboutBuildDatabase) Valid() bool {
+	switch e {
+	case AboutBuildDatabaseMemory:
+		return true
+	case AboutBuildDatabasePostgresql:
+		return true
+	case AboutBuildDatabaseSqlite:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AccountRole.
 const (
 	AccountRoleEditor AccountRole = "editor"
@@ -1874,6 +1895,30 @@ func (e SourceType) Valid() bool {
 	}
 }
 
+// Defines values for UpdateStatusState.
+const (
+	UpdateStatusStateAvailable UpdateStatusState = "available"
+	UpdateStatusStateFailed    UpdateStatusState = "failed"
+	UpdateStatusStateOff       UpdateStatusState = "off"
+	UpdateStatusStateUpToDate  UpdateStatusState = "up_to_date"
+)
+
+// Valid indicates whether the value is a known member of the UpdateStatusState enum.
+func (e UpdateStatusState) Valid() bool {
+	switch e {
+	case UpdateStatusStateAvailable:
+		return true
+	case UpdateStatusStateFailed:
+		return true
+	case UpdateStatusStateOff:
+		return true
+	case UpdateStatusStateUpToDate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserRole.
 const (
 	UserRoleEditor UserRole = "editor"
@@ -2598,6 +2643,39 @@ type APITokenRequest struct {
 	// Example: nightly backup
 	Name string `json:"name"`
 }
+
+// About This server's release, shaped by the caller's role: empty for a visitor, `version` for a signed-in account, and `version` with `build` for the owner and in open mode.
+type About struct {
+	// Build Details of the build an owner reports in a bug or checks an upgrade against. Owner only, so present in open mode.
+	Build *AboutBuild `json:"build,omitempty"`
+
+	// Version The running release as the build stamped it, such as `0.26.0` (no leading `v`), or `dev` for a build from source. Absent for a visitor.
+	//
+	// Example: 0.26.0
+	Version *string `json:"version,omitempty"`
+}
+
+// AboutBuild Details of the build an owner reports in a bug or checks an upgrade against. Owner only, so present in open mode.
+type AboutBuild struct {
+	// BuildDate When the build was made, as the build stamped it (RFC 3339 for a release), or `unknown` for a build from source
+	//
+	// Example: 2026-12-20T12:00:00Z
+	BuildDate string `json:"build_date"`
+
+	// Commit The commit the build was made from, or `none` for a build from source
+	//
+	// Example: 639eccbe
+	Commit string `json:"commit"`
+
+	// Database The database the server stores the tree in; `memory` in `DEMO_MODE`
+	Database AboutBuildDatabase `json:"database"`
+
+	// Update The result of the daily update check (`UPDATE_CHECK_ENABLED`). It compares the newest stable release on GitHub with the running version; drafts and prereleases are ignored, and a `dev` build is never behind.
+	Update UpdateStatus `json:"update"`
+}
+
+// AboutBuildDatabase The database the server stores the tree in; `memory` in `DEMO_MODE`
+type AboutBuildDatabase string
 
 // AcceptInviteRequest defines model for AcceptInviteRequest.
 type AcceptInviteRequest struct {
@@ -8320,6 +8398,26 @@ type UnmappedPlaceList struct {
 	Total int `json:"total"`
 }
 
+// UpdateStatus The result of the daily update check (`UPDATE_CHECK_ENABLED`). It compares the newest stable release on GitHub with the running version; drafts and prereleases are ignored, and a `dev` build is never behind.
+type UpdateStatus struct {
+	// CheckedAt When the last attempt was made; absent when `state` is `off`
+	CheckedAt *time.Time `json:"checked_at,omitempty"`
+
+	// LatestVersion The newer release's tag, when `state` is `available`
+	//
+	// Example: v0.27.0
+	LatestVersion *string `json:"latest_version,omitempty"`
+
+	// State `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: the last attempt could not read the release list; it is tried again a day after that attempt.
+	State UpdateStatusState `json:"state"`
+
+	// Url The newer release's page, when `state` is `available`
+	Url *string `json:"url,omitempty"`
+}
+
+// UpdateStatusState `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: the last attempt could not read the release list; it is tried again a day after that attempt.
+type UpdateStatusState string
+
 // User defines model for User.
 type User struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -10951,6 +11049,9 @@ type UpdateUserJSONRequestBody = UserUpdate
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetAbout Read which release is running
+	// (GET /about)
+	GetAbout(ctx echo.Context) error
 	// GetAhnentafel Get Ahnentafel (ancestor table) report for a person
 	// (GET /ahnentafel/{id})
 	GetAhnentafel(ctx echo.Context, id PersonId, params GetAhnentafelParams) error
@@ -11649,6 +11750,15 @@ type ServerInterface interface {
 // ServerInterfaceWrapper converts echo contexts to parameters.
 type ServerInterfaceWrapper struct {
 	Handler ServerInterface
+}
+
+// GetAbout converts echo context to params.
+func (w *ServerInterfaceWrapper) GetAbout(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetAbout(ctx)
+	return err
 }
 
 // GetAhnentafel converts echo context to params.
@@ -17168,6 +17278,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	}
 
 	router.GET(options.BaseURL+"/health", wrapper.GetHealth, options.OperationMiddlewares["getHealth"]...)
+	router.GET(options.BaseURL+"/about", wrapper.GetAbout, options.OperationMiddlewares["getAbout"]...)
 	router.GET(options.BaseURL+"/persons", wrapper.ListPersons, options.OperationMiddlewares["listPersons"]...)
 	router.POST(options.BaseURL+"/persons", wrapper.CreatePerson, options.OperationMiddlewares["createPerson"]...)
 	router.DELETE(options.BaseURL+"/persons/:id", wrapper.DeletePerson, options.OperationMiddlewares["deletePerson"]...)
@@ -17429,6 +17540,55 @@ type SettingsUnavailableJSONResponse Error
 type SetupRequiredJSONResponse Error
 
 type UnauthenticatedJSONResponse Error
+
+type GetAboutRequestObject struct {
+}
+
+type GetAboutResponseObject interface {
+	VisitGetAboutResponse(w http.ResponseWriter) error
+}
+
+type GetAbout200JSONResponse About
+
+func (response GetAbout200JSONResponse) VisitGetAboutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAbout401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetAbout401JSONResponse) VisitGetAboutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAbout503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response GetAbout503JSONResponse) VisitGetAboutResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type GetAhnentafelRequestObject struct {
 	Id     PersonId `json:"id"`
@@ -34502,6 +34662,9 @@ func (response RevokeUserAPIToken503JSONResponse) VisitRevokeUserAPITokenRespons
 
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetAbout Read which release is running
+	// (GET /about)
+	GetAbout(ctx context.Context, request GetAboutRequestObject) (GetAboutResponseObject, error)
 	// GetAhnentafel Get Ahnentafel (ancestor table) report for a person
 	// (GET /ahnentafel/{id})
 	GetAhnentafel(ctx context.Context, request GetAhnentafelRequestObject) (GetAhnentafelResponseObject, error)
@@ -35207,6 +35370,29 @@ func NewStrictHandler(ssi StrictServerInterface, middlewares []StrictMiddlewareF
 type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
+}
+
+// GetAbout operation middleware
+func (sh *strictHandler) GetAbout(ctx echo.Context) error {
+	var request GetAboutRequestObject
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAbout(ctx.Request().Context(), request.(GetAboutRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAbout")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetAboutResponseObject); ok {
+		return validResponse.VisitGetAboutResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
 }
 
 // GetAhnentafel operation middleware

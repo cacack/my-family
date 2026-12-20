@@ -78,6 +78,12 @@ type Config struct {
 	// identifies this install in the User-Agent, as the Nominatim usage
 	// policy requires. Validate requires it when GeocoderEnabled.
 	GeocoderContact string
+
+	// UpdateCheckEnabled is UPDATE_CHECK_ENABLED: whether the server asks
+	// GitHub's API for the public release list once a day, to tell the owner
+	// of a newer release (#2113). Off by default, since it reveals the
+	// server's IP address to an outside service.
+	UpdateCheckEnabled bool
 }
 
 // DefaultGeocoderURL is the public Nominatim endpoint, used when GEOCODER_URL
@@ -233,6 +239,8 @@ func Load() *Config {
 		GeocoderEnabled: getEnvBoolOrDefault("GEOCODER_ENABLED", false),
 		GeocoderURL:     getEnvOrDefault("GEOCODER_URL", DefaultGeocoderURL),
 		GeocoderContact: strings.TrimSpace(os.Getenv("GEOCODER_CONTACT")),
+
+		UpdateCheckEnabled: getEnvBoolOrDefault("UPDATE_CHECK_ENABLED", false),
 	}
 	return cfg
 }

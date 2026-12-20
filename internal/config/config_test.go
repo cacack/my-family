@@ -379,3 +379,26 @@ func TestGeocoder(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateCheck(t *testing.T) {
+	tests := []struct {
+		value string
+		want  bool
+	}{
+		{value: "", want: false},
+		{value: "true", want: true},
+		{value: "1", want: true},
+		{value: "yes", want: true},
+		{value: "false", want: false},
+		{value: "0", want: false},
+		{value: "maybe", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.value, func(t *testing.T) {
+			t.Setenv("UPDATE_CHECK_ENABLED", tt.value)
+			if got := Load().UpdateCheckEnabled; got != tt.want {
+				t.Errorf("UPDATE_CHECK_ENABLED=%q: UpdateCheckEnabled = %v, want %v", tt.value, got, tt.want)
+			}
+		})
+	}
+}
