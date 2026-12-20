@@ -43,9 +43,11 @@ places whose location is among the first five candidates, the list the app shows
 
 [`testdata/historical-places/measure`](../../testdata/historical-places/measure/main.go) runs it:
 `go run ./testdata/historical-places/measure -geonames cities500.txt`. Nominatim is asked through
-the app's own provider with the whole name, as the app sends it. The other sources look up a name,
-not an address, so they are asked for the leftmost part. Run on 2026-12-20; a repeat run moved
-Wikidata by one place, since the live services change.
+the app's own provider with the whole name, its non-empty parts joined (so `Tunis,,,Africa` is
+asked as `Tunis, Africa`). The other sources look up a name, not an address, so they are asked for
+the leftmost part. A lookup that failed (a timeout or an HTTP error) counts as a miss; the harness
+prints the number of failed lookups per source. The numbers are a snapshot of live services run on
+2026-12-20, not a reproducible baseline: a repeat run moved Wikidata by one place.
 
 ## Results
 
@@ -184,7 +186,15 @@ provider the app already has.
 ## Follow-up issues
 
 - Add an opt-in Wikidata provider for historical place names (behind `geocode.Provider`, its own
-  enable setting, candidates with Wikidata's description, tests with a fake server).
+  enable setting, candidates with Wikidata's description, tests with a fake server). Two points
+  it must settle:
+  - **Cache key.** The geocode cache is keyed by the place name alone (`geocode.Lookup.Search`,
+    the `geocode_cache` table), so a second provider sharing it would serve the other provider's
+    answers. The key must include the provider, and each provider keeps its own pacing.
+  - **Match precision.** `Candidate.Query` is the text that matched, and `partial` today means a
+    broader part of the name (#1563). A leftmost-part match is the narrowest part with the context
+    unchecked, so the provider must state what `Query` holds and which precision such a pick is
+    saved with, updating the `MatchPrecision` doc comment if `partial` is widened.
 - Update #52's children and its "Where the original scope went" table: the "historical place name
   database" row now points at the Wikidata provider; boundaries stay with map work.
 

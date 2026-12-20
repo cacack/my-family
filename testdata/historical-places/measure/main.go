@@ -7,7 +7,7 @@
 //
 // Usage, from the repository root:
 //
-//	go run ./testdata/historical-places/measure [-geonames cities500.txt] [-v]
+//	go run ./testdata/historical-places/measure [-geonames cities500.txt] [-only Wikidata] [-v]
 //
 // cities500.txt is the unzipped GeoNames dump
 // https://download.geonames.org/export/dump/cities500.zip; without it the
@@ -15,12 +15,14 @@
 //
 // A result is a hit when the top candidate lies within the place's tolerance
 // of its known location, a wrong match when it lies outside it, and a miss
-// when there is no candidate. "In first 5" counts the places whose location
-// is among the first five candidates, the list the app offers to pick from. Each source is asked for the leftmost non-empty
-// part of the name, except Nominatim, which is asked for the whole name as the
-// app sends it. "+fallback" retries a miss with the leading part dropped, down
-// to the last part. "+date" prefers a candidate that existed in the event's
-// year.
+// when there is no candidate. A lookup that failed also counts as a miss; the
+// number that failed is printed to stderr for each source. "In first 5" counts
+// the places whose location is among the first five candidates, the list the
+// app offers to pick from. Each source is asked for the leftmost non-empty part
+// of the name, except Nominatim, which is asked for the whole name with its
+// non-empty parts joined. "+fallback" retries a miss with the leading part
+// dropped, down to the last part. "+date" prefers a candidate that existed in
+// the event's year.
 package main
 
 import (
@@ -57,7 +59,6 @@ type place struct {
 	year      int // 0 when unknown
 	lat, lon  float64
 	tolerance float64
-	isNow     string
 }
 
 type point struct {
@@ -121,6 +122,7 @@ func main() {
 			continue
 		}
 		var plain, fallback, dated tally
+		failed := 0
 		for _, p := range places {
 			parts := nameParts(p.name)
 			first := parts
@@ -129,6 +131,7 @@ func main() {
 			}
 			cands, err := s.search(ctx, strings.Join(first, ", "))
 			if err != nil {
+				failed++
 				fmt.Fprintf(os.Stderr, "%s %q: %v\n", s.name, p.name, err)
 			}
 			plain.add(p, cands, 0)
@@ -140,7 +143,10 @@ func main() {
 				if !s.whole {
 					q = rest[:1]
 				}
-				fb, _ = s.search(ctx, strings.Join(q, ", "))
+				if fb, err = s.search(ctx, strings.Join(q, ", ")); err != nil {
+					failed++
+					fmt.Fprintf(os.Stderr, "%s %q fallback %q: %v\n", s.name, p.name, strings.Join(q, ", "), err)
+				}
 			}
 			fallback.add(p, fb, 0)
 			if *verbose {
@@ -151,6 +157,9 @@ func main() {
 		fmt.Println(fallback.row(s.name + " +fallback"))
 		if s.name == "Wikidata" || s.name == "WHG" {
 			fmt.Println(dated.row(s.name + " +date"))
+		}
+		if failed > 0 {
+			fmt.Fprintf(os.Stderr, "%s: %d lookups failed and count as misses\n", s.name, failed)
 		}
 	}
 }
@@ -591,7 +600,7 @@ func readPlaces(path string) ([]place, error) {
 		if len(c) != 6 {
 			return nil, fmt.Errorf("%s:%d: want 6 columns, got %d", path, i+1, len(c))
 		}
-		p := place{name: c[0], isNow: c[5]}
+		p := place{name: c[0]} // column 6, where the place is today, is for readers only
 		if c[1] != "" {
 			if p.year, err = strconv.Atoi(c[1]); err != nil {
 				return nil, fmt.Errorf("%s:%d: %w", path, i+1, err)
