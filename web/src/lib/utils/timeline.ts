@@ -131,12 +131,18 @@ export const HISTORICAL_CATEGORY_LABELS: Record<HistoricalEvent['category'], str
 	disaster: 'Disaster',
 	migration: 'Migration',
 	political: 'Political',
-	law: 'Law'
+	law: 'Law',
+	other: 'Other'
 };
 
 /** "1861–1865", or "1871" for an event of a single year. */
 export function historicalYears(event: HistoricalEvent): string {
 	return event.end_year != null ? `${event.start_year}–${event.end_year}` : `${event.start_year}`;
+}
+
+/** Where a historical event applied: its countries, or "Worldwide" when it lists none (#2102). */
+export function historicalScope(event: HistoricalEvent): string {
+	return event.countries?.length ? event.countries.join(', ') : 'Worldwide';
 }
 
 /**

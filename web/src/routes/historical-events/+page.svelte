@@ -5,6 +5,7 @@
 	 * editor can hide from every timeline and show again. Both are shown on
 	 * person timelines by ADR-012's lifetime and country rule.
 	 */
+	import { tick } from 'svelte';
 	import { can } from '#lib/stores/access.svelte.js';
 	import { api, isVersionConflict, type HistoricalEvent, type HistoricalEventCategory } from '#lib/api/client.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
@@ -16,7 +17,7 @@
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import FormRow from '#lib/components/FormRow.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { HISTORICAL_CATEGORY_LABELS, historicalYears } from '#lib/utils/timeline.js';
+	import { HISTORICAL_CATEGORY_LABELS, historicalScope, historicalYears } from '#lib/utils/timeline.js';
 
 	const CATEGORIES = Object.keys(HISTORICAL_CATEGORY_LABELS) as HistoricalEventCategory[];
 
@@ -64,19 +65,34 @@
 	});
 
 	// The add and edit form: one per page, editing `editing` or adding when null.
-	type Form = { name: string; start_year: string; end_year: string; category: HistoricalEventCategory; countries: string; citations: string };
-	const emptyForm = (): Form => ({ name: '', start_year: '', end_year: '', category: 'disaster', countries: '', citations: '' });
+	// A new event starts with no category, so a hurried entry is not filed under one it never chose.
+	type Form = { name: string; start_year: string; end_year: string; category: HistoricalEventCategory | ''; countries: string; citations: string };
+	const emptyForm = (): Form => ({ name: '', start_year: '', end_year: '', category: '', countries: '', citations: '' });
 	let formOpen = $state(false);
 	let editing: HistoricalEvent | null = $state(null);
 	let form: Form = $state(emptyForm());
 	let saving = $state(false);
 	let formError: string | null = $state(null);
 
+	let nameInput: HTMLInputElement | null = $state(null);
+	let categorySelect: HTMLSelectElement | null = $state(null);
+	/** Set when a save was refused for want of a category, until one is chosen. */
+	let categoryMissing = $state(false);
+	const categoryInvalid = $derived(categoryMissing && form.category === '');
+
+	// The pressed Add Event leaves with the form open, so focus goes to the form's first field.
+	async function focusForm() {
+		await tick();
+		nameInput?.focus();
+	}
+
 	function openAdd() {
 		editing = null;
 		form = emptyForm();
 		formError = null;
+		categoryMissing = false;
 		formOpen = true;
+		focusForm();
 	}
 
 	function openEdit(event: HistoricalEvent) {
@@ -90,12 +106,23 @@
 			citations: (event.citations ?? []).join('\n')
 		};
 		formError = null;
+		categoryMissing = false;
 		formOpen = true;
+		focusForm();
 	}
 
-	function closeForm() {
+	// The header's Add Event is hidden while the form is open (one primary Add per view),
+	// so closing an add form returns focus to it.
+	let addButton: HTMLElement | null = $state(null);
+
+	async function closeForm() {
+		const wasAdding = editing === null;
 		formOpen = false;
 		editing = null;
+		if (wasAdding) {
+			await tick();
+			addButton?.focus();
+		}
 	}
 
 	/** One entry per non-blank line. */
@@ -117,6 +144,13 @@
 			formError = 'End year must be after the start year; leave it empty for a single year.';
 			return;
 		}
+		const category = form.category;
+		if (!category) {
+			formError = 'Choose a category; Other is for an event none of them fits.';
+			categoryMissing = true;
+			categorySelect?.focus();
+			return;
+		}
 		saving = true;
 		formError = null;
 		const countries = lines(form.countries);
@@ -128,7 +162,7 @@
 					name,
 					start_year: start,
 					end_year: end,
-					category: form.category,
+					category,
 					countries: countries.length ? countries : null,
 					citations: citations.length ? citations : null
 				});
@@ -138,7 +172,7 @@
 					name,
 					start_year: start,
 					end_year: end ?? undefined,
-					category: form.category,
+					category,
 					countries: countries.length ? countries : undefined,
 					citations: citations.length ? citations : undefined
 				});
@@ -243,7 +277,7 @@
 		description="Events shown on a person's timeline when they fall in the person's lifetime and in a country of their places, or apply everywhere."
 	>
 		{#snippet actions()}
-			{#if can('editor')}<Button onclick={openAdd} disabled={saving}>Add Event</Button>{/if}
+			{#if can('editor') && !formOpen}<Button bind:ref={addButton} onclick={openAdd} disabled={saving}>Add Event</Button>{/if}
 		{/snippet}
 	</PageHeader>
 
@@ -255,11 +289,11 @@
 		<form class="entity-form" aria-label={editing ? 'Edit historical event' : 'Add historical event'} onsubmit={(e) => { e.preventDefault(); save(); }}>
 			<h2>{editing ? `Edit ${editing.name}` : 'Add a historical event'}</h2>
 			{#if formError}
-				<div class="form-error" role="alert">{formError}</div>
+				<div id="historical-event-form-error" class="form-error" role="alert">{formError}</div>
 			{/if}
 			<label>
 				<span>Name <span class="required">*</span></span>
-				<input type="text" bind:value={form.name} maxlength="200" required />
+				<input type="text" bind:this={nameInput} bind:value={form.name} maxlength="200" required />
 			</label>
 			<FormRow>
 				<label>
@@ -272,8 +306,15 @@
 					<span id="end-year-hint" class="hint">Empty for a single year</span>
 				</label>
 				<label>
-					Category
-					<select bind:value={form.category}>
+					<span>Category <span class="required">*</span></span>
+					<select
+						bind:this={categorySelect}
+						bind:value={form.category}
+						aria-required="true"
+						aria-invalid={categoryInvalid ? 'true' : undefined}
+						aria-describedby={categoryInvalid ? 'historical-event-form-error' : undefined}
+					>
+						<option value="" disabled>Choose…</option>
 						{#each CATEGORIES as category (category)}
 							<option value={category}>{HISTORICAL_CATEGORY_LABELS[category]}</option>
 						{/each}
@@ -283,7 +324,7 @@
 			<label>
 				Countries
 				<textarea bind:value={form.countries} rows="2" aria-describedby="countries-hint"></textarea>
-				<span id="countries-hint" class="hint">One per line, written as the last part of a place, such as Scotland. Empty for everywhere.</span>
+				<span id="countries-hint" class="hint">One per line, written as the last part of a place, such as Scotland. Empty for worldwide.</span>
 			</label>
 			<label>
 				Citations
@@ -313,7 +354,7 @@
 							<div class="event-main">
 								<strong>{event.name}</strong>
 								<span class="muted">{historicalYears(event)} · {HISTORICAL_CATEGORY_LABELS[event.category]}</span>
-								<span class="muted">{event.countries?.length ? event.countries.join(', ') : 'Everywhere'}</span>
+								<span class="muted">{historicalScope(event)}</span>
 								{#if event.citations?.length}
 									<ul class="citations" aria-label="Citations">
 										{#each event.citations as citation, i (i)}
@@ -350,6 +391,7 @@
 						<div class="event-main">
 							<a href={event.source_url} target="_blank" rel="noopener noreferrer">{event.name}</a>
 							<span class="muted">{historicalYears(event)} · {HISTORICAL_CATEGORY_LABELS[event.category]}</span>
+							<span class="muted">{historicalScope(event)}</span>
 							{#if event.hidden}<span class="badge">Hidden</span>{/if}
 						</div>
 						{#if can('editor')}

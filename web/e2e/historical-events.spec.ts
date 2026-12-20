@@ -58,6 +58,28 @@ test('historical events follow the life events added and can be turned off', asy
 	await expect(timeline(page).getByText('Franco-Prussian War')).toHaveCount(0);
 });
 
+/**
+ * Each historical entry says where it applied (#2102): its countries, or
+ * Worldwide, and a long list of countries wraps at phone width.
+ */
+test('each historical event shows its countries or Worldwide, without overflow at 390px', async ({ page, request }) => {
+	const created = await request.post(`${API_BASE}/persons`, {
+		data: { given_name: 'Thomas', surname: `Scope${Date.now().toString(36)}`, gender: 'male', birth_date: '1800', birth_place: 'Bristol, England', death_date: '1920' }
+	});
+	expect(created.status(), await created.text()).toBe(201);
+	const { id } = await created.json();
+
+	for (const width of [1280, 390]) {
+		await page.setViewportSize({ width, height: 900 });
+		await page.goto(`/persons/${id}`);
+		const entry = (name: string) => timeline(page).getByRole('listitem').filter({ has: page.getByRole('link', { name }) });
+		await expect(entry('Napoleonic Wars')).toContainText('England');
+		await expect(entry('1918–1920 flu pandemic')).toContainText('Worldwide');
+		const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+		expect(overflow, `${width}px: page overflows the viewport by ${overflow}px`).toBeLessThanOrEqual(0);
+	}
+});
+
 test('a person with no birth year is told why no historical events show', async ({ page, request }) => {
 	const created = await request.post(`${API_BASE}/persons`, {
 		data: { given_name: 'Jean', surname: `Sansdate${Date.now().toString(36)}`, gender: 'male', death_date: '1900', death_place: 'France' }
@@ -89,10 +111,11 @@ test('an event entered for the tree shows on the timeline, and a hidden one leav
 	// assertion fails, or later specs would miss the bundled flu pandemic.
 	try {
 		await page.goto('/historical-events');
-		await page.getByRole('button', { name: 'Add Event' }).first().click();
+		await page.getByRole('button', { name: 'Add Event' }).click();
 		const form = page.getByRole('form', { name: 'Add historical event' });
 		await form.getByLabel(/^Name/).fill(fire);
 		await form.getByLabel(/^Start year/).fill('1889');
+		await form.getByLabel(/^Category/).selectOption({ label: 'Other' });
 		await form.getByLabel(/^Countries/).fill('Scotland');
 		await form.getByLabel(/^Citations/).fill('Dundee Courier, 3 Mar 1889');
 		await form.getByRole('button', { name: 'Add Event' }).click();
@@ -105,6 +128,7 @@ test('an event entered for the tree shows on the timeline, and a hidden one leav
 		const entered = timeline(page).getByRole('link', { name: fire });
 		await expect(entered).toBeVisible();
 		await expect(entered).toHaveAttribute('href', '/historical-events');
+		await expect(timeline(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: fire }) })).toContainText(`${fire} · Other`);
 		await expect(timeline(page).getByText(flu)).toHaveCount(0);
 
 		// Shown again and the event deleted, the timeline is as it was.
@@ -123,6 +147,75 @@ test('an event entered for the tree shows on the timeline, and a hidden one leav
 		const list = await request.get(`${API_BASE}/historical-events`);
 		const { items } = (await list.json()) as { items: { id: string; name: string; version?: number }[] };
 		for (const event of items.filter((e) => e.name === fire)) {
+			await request.delete(`${API_BASE}/historical-events/${event.id}?version=${event.version}`);
+		}
+	}
+});
+
+/**
+ * Hiding a bundled event from the person timeline (#2103): it leaves the
+ * timeline at once, the confirmation links to the Historical events page, and
+ * shown again there it is back on the timeline.
+ */
+test('a bundled event hidden from the timeline is shown again from the Historical events page', async ({ page, request }) => {
+	const created = await request.post(`${API_BASE}/persons`, {
+		data: { given_name: 'Lucie', surname: `Cachee${Date.now().toString(36)}`, gender: 'female', birth_date: '1850', birth_place: 'Lyon, Rhône, France', death_date: '1900' }
+	});
+	expect(created.status(), await created.text()).toBe(201);
+	const { id } = await created.json();
+	const war = 'Franco-Prussian War';
+
+	// The hide is tree-wide: undo it even when an assertion fails.
+	try {
+		await page.goto(`/persons/${id}`);
+		await expect(page.getByRole('link', { name: 'Manage historical events' })).toHaveAttribute('href', '/historical-events');
+		await expect(timeline(page).getByRole('link', { name: war })).toBeVisible();
+
+		await timeline(page).getByRole('button', { name: `Hide ${war}` }).click();
+		await expect(timeline(page).getByText(war)).toHaveCount(0);
+		const notice = page.getByRole('status').filter({ hasText: 'is hidden for the whole tree' });
+		await expect(notice).toContainText(`${war} is hidden for the whole tree.`);
+
+		await notice.getByRole('link', { name: 'Manage hidden events' }).click();
+		await expect(page).toHaveURL(/\/historical-events$/);
+		await page.getByRole('button', { name: `Show ${war}` }).click();
+		await expect(page.getByRole('button', { name: `Hide ${war}` })).toBeVisible();
+
+		await page.goto(`/persons/${id}`);
+		await expect(timeline(page).getByRole('link', { name: war })).toBeVisible();
+	} finally {
+		await request.delete(`${API_BASE}/historical-events/bundled/wikidata:Q46083/hidden`);
+	}
+});
+
+/**
+ * GEDCOM has no place for the tree's historical events (#2105): an event
+ * entered for the tree and a hidden bundled event are named on the Import &
+ * Export page before the GEDCOM download, with where they are kept instead.
+ */
+test('the GEDCOM export says the historical events entered and hidden are not included', async ({ page, request }) => {
+	const name = `Mill flood ${Date.now().toString(36)}`;
+	const war = 'wikidata:Q46083';
+	const notice = page.getByRole('note', { name: 'Not included in GEDCOM' });
+
+	try {
+		const created = await request.post(`${API_BASE}/historical-events`, {
+			data: { name, start_year: 1889, category: 'other' }
+		});
+		expect(created.status(), await created.text()).toBe(201);
+		const hidden = await request.put(`${API_BASE}/historical-events/bundled/${war}/hidden`);
+		expect(hidden.ok(), await hidden.text()).toBe(true);
+
+		await page.goto('/import');
+		await expect(notice).toContainText('Historical events are not included in GEDCOM');
+		await expect(notice).toContainText(/\d+ historical events? you entered/);
+		await expect(notice).toContainText(/\d+ hidden marks? on (a )?built-in events?/);
+		await expect(notice).toContainText('A backup or the JSON Complete Tree export keeps them.');
+	} finally {
+		await request.delete(`${API_BASE}/historical-events/bundled/${war}/hidden`);
+		const list = await request.get(`${API_BASE}/historical-events`);
+		const { items } = (await list.json()) as { items: { id: string; name: string; version?: number }[] };
+		for (const event of items.filter((e) => e.name === name)) {
 			await request.delete(`${API_BASE}/historical-events/${event.id}?version=${event.version}`);
 		}
 	}

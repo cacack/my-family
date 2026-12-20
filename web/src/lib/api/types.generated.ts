@@ -1104,7 +1104,7 @@ export interface paths {
         };
         /**
          * Preview a GEDCOM export conversion and report data loss
-         * @description Reports what would change if the data were exported at the given GEDCOM version, without producing a file. Use it to warn about data loss before downloading a downgraded export. This builds the full export document server-side (the same cost as a real export), so call it on demand — e.g. when the user changes the target version — rather than reactively on every keystroke.
+         * @description Reports what would change if the data were exported at the given GEDCOM version, without producing a file. Use it to warn about data loss before downloading a downgraded export. This builds the full export document server-side (the same cost as a real export), so call it on demand — e.g. when the user changes the target version — rather than reactively on every keystroke. It also reports the tree's historical events (user-entered events and hidden marks on bundled events), which no GEDCOM version can hold (ADR-012) and so are never exported; a native backup or GET /export/tree keeps them.
          */
         get: operations["previewGedcomExport"];
         put?: never;
@@ -2243,7 +2243,10 @@ export interface paths {
          * Get export size estimation
          * @description Returns an estimate of the export file size and record counts.
          *     Useful for showing users expected download size and determining
-         *     whether to use streaming progress for large exports.
+         *     whether to use streaming progress for large exports. It also reports
+         *     the tree's historical events, which no GEDCOM export holds (ADR-012);
+         *     unlike GET /gedcom/export/preview it builds no GEDCOM document, so it
+         *     suits a call on page load.
          */
         get: operations["getExportEstimate"];
         put?: never;
@@ -5049,6 +5052,21 @@ export interface components {
             dataLoss: components["schemas"]["DataLossItem"][];
             /** @description Problems the export could not repair, such as a NOTE or REPO pointer whose stored xref several records of that type share. Each warning names the duplicated xref. Omitted when there are none. */
             warnings?: string[];
+            /** @description The same counts as on GET /export/estimate, for API clients that preview a version; the web UI shows the estimate's. */
+            historicalEventsNotExported?: components["schemas"]["HistoricalEventsNotExported"];
+        };
+        /** @description The tree's historical events, which GEDCOM has no place for (ADR-012) and so are left out of every GEDCOM export, at any version. A native backup (`myfamily backup`) or GET /export/tree keeps them. Omitted when the tree has no user-entered historical event and no hidden bundled event. Independent of hasDataLoss, which covers only version downgrades. */
+        HistoricalEventsNotExported: {
+            /**
+             * @description User-entered historical events left out of the export.
+             * @example 2
+             */
+            userEntered: number;
+            /**
+             * @description Bundled historical events hidden for the tree, whose hidden marks are left out of the export.
+             * @example 1
+             */
+            hiddenBundled: number;
         };
         /**
          * @description Output format for an entity export.
@@ -5103,6 +5121,7 @@ export interface components {
              * @example false
              */
             is_large_export: boolean;
+            historicalEventsNotExported?: components["schemas"]["HistoricalEventsNotExported"];
         };
         /**
          * @description Confidence level of genealogical data per GPS standards
@@ -6629,8 +6648,8 @@ export interface components {
          * @description A historical event (ADR-012 §2): one of the set that comes with the
          *     app (`origin: bundled`), drawn from a Wikidata item that `source_url`
          *     links to, or one a user entered for this tree (`origin: user`,
-         *     #1893), with a UUID `id`, its `countries`, its `citations` and a
-         *     `version` for updates.
+         *     #1893), with a UUID `id`, its `citations` and a `version` for
+         *     updates. Either kind may list the `countries` it applied to.
          */
         HistoricalEvent: {
             /**
@@ -6660,7 +6679,7 @@ export interface components {
              */
             source_url?: string;
             /**
-             * @description A user event's countries, as a place's top level is written; empty or absent means everywhere
+             * @description The countries it applied to: a bundled event's by their readable names (such as `United States of America`), for display rather than as match keys (a place reading `USA` matches it too); a user event's as a place's top level is written. Absent means worldwide.
              * @example [
              *       "Scotland"
              *     ]
@@ -6681,8 +6700,11 @@ export interface components {
             /** @description A bundled event hidden for this tree; set only in the list of all events */
             hidden?: boolean;
         };
-        /** @enum {string} */
-        HistoricalEventCategory: "war" | "epidemic" | "famine" | "disaster" | "migration" | "political" | "law";
+        /**
+         * @description What kind of event it was. `other` is only on events users entered (`origin: user`); no bundled event has it. The set may grow, so a client should show an unknown category as `other`.
+         * @enum {string}
+         */
+        HistoricalEventCategory: "war" | "epidemic" | "famine" | "disaster" | "migration" | "political" | "law" | "other";
         HistoricalEventCreate: {
             /** @example Baxter's mill fire */
             name: string;
@@ -6691,7 +6713,7 @@ export interface components {
             /** @description The last year, after `start_year`; leave it out for a single year */
             end_year?: number;
             category: components["schemas"]["HistoricalEventCategory"];
-            /** @description The countries it applied to, each one place part (no comma); leave it out for everywhere */
+            /** @description The countries it applied to, each one place part (no comma); leave it out for worldwide */
             countries?: string[];
             /** @description Where it is documented, one citation each */
             citations?: string[];

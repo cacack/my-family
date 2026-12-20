@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
@@ -64,9 +65,17 @@ func TestListHistoricalEvents(t *testing.T) {
 	if got.SourceUrl == nil || *got.SourceUrl != "https://www.wikidata.org/wiki/Q8676" {
 		t.Errorf("source_url = %v, want the Wikidata item", got.SourceUrl)
 	}
-	got.EndYear, got.SourceUrl = nil, nil
+	if got.Countries == nil || !slices.Equal(*got.Countries, []string{"United States of America", "Confederate States of America"}) {
+		t.Errorf("countries = %v, want the readable names of the Union and the Confederacy", got.Countries)
+	}
+	got.EndYear, got.SourceUrl, got.Countries = nil, nil, nil
 	if got != want {
 		t.Errorf("event = %+v, want %+v", got, want)
+	}
+
+	// A worldwide event lists no countries (#2102).
+	if pandemic := historicalEvent(t, send(server, http.MethodGet, "/api/v1/historical-events?from=1918&to=1918", ""), "wikidata:Q178275"); pandemic.Countries != nil {
+		t.Errorf("worldwide countries = %v, want none", *pandemic.Countries)
 	}
 
 	// A bound left out leaves that side open.
@@ -138,6 +147,16 @@ func TestGetPersonHistoricalEvents(t *testing.T) {
 		t.Errorf("no birth: GET = %d %+v, want no_birth_year and no items", code, body)
 	}
 
+	// Each event says where it applied (#2102): a country-scoped one by
+	// its countries' readable names, a worldwide one by none.
+	rec := send(server, http.MethodGet, "/api/v1/persons/"+person("1855", "1925", "Columbus, Ohio, USA").String()+"/historical-events", "")
+	if civilWar := historicalEvent(t, rec, "wikidata:Q8676"); civilWar.Countries == nil || !slices.Equal(*civilWar.Countries, []string{"United States of America", "Confederate States of America"}) {
+		t.Errorf("country-scoped countries = %v, want the Union and the Confederacy", civilWar.Countries)
+	}
+	if pandemic := historicalEvent(t, rec, "wikidata:Q178275"); pandemic.Countries != nil {
+		t.Errorf("worldwide countries = %v, want none", *pandemic.Countries)
+	}
+
 	if code, _ := get(uuid.NewString()); code != http.StatusNotFound {
 		t.Errorf("unknown person: GET = %d, want 404", code)
 	}
@@ -145,6 +164,21 @@ func TestGetPersonHistoricalEvents(t *testing.T) {
 	if rec := send(server, http.MethodGet, "/api/v1/persons/"+id+"/historical-events?branch="+uuid.NewString(), ""); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown branch: GET = %d, want 404", rec.Code)
 	}
+}
+
+// historicalEvent returns the event with id in rec, a 200 list of events,
+// failing the test if it is not there.
+func historicalEvent(t *testing.T, rec *httptest.ResponseRecorder, id string) api.HistoricalEvent {
+	t.Helper()
+	var body struct{ Items []api.HistoricalEvent }
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil {
+		t.Fatalf("GET = %d, want a list of events: %s", rec.Code, rec.Body)
+	}
+	i := slices.IndexFunc(body.Items, func(e api.HistoricalEvent) bool { return e.Id == id })
+	if i < 0 {
+		t.Fatalf("events lack %s", id)
+	}
+	return body.Items[i]
 }
 
 // The write endpoints of user-entered historical events refuse what they
@@ -210,5 +244,22 @@ func TestHistoricalEventWrites_Refusals(t *testing.T) {
 		if rec := send(server, tc.method, tc.path, tc.body); rec.Code != tc.want {
 			t.Errorf("%s %s %s = %d, want %d: %s", tc.method, tc.path, tc.body, rec.Code, tc.want, rec.Body)
 		}
+	}
+}
+
+// An event none of the specific categories fits is entered as "other"
+// (#2101); a category not in the list is refused.
+func TestCreateHistoricalEvent_OtherCategory(t *testing.T) {
+	server, _ := historicalServer(t)
+	rec := send(server, http.MethodPost, "/api/v1/historical-events", `{"name":"Mill strike","start_year":1911,"category":"other"}`)
+	var created api.HistoricalEvent
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &created) != nil {
+		t.Fatalf("POST = %d, want 201: %s", rec.Code, rec.Body)
+	}
+	if created.Category != api.HistoricalEventCategoryOther {
+		t.Errorf("category = %q, want other", created.Category)
+	}
+	if rec := send(server, http.MethodPost, "/api/v1/historical-events", `{"name":"Mill strike","start_year":1911,"category":"strike"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown category = %d, want 400: %s", rec.Code, rec.Body)
 	}
 }

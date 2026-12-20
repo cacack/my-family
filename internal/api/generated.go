@@ -951,6 +951,7 @@ const (
 	HistoricalEventCategoryFamine    HistoricalEventCategory = "famine"
 	HistoricalEventCategoryLaw       HistoricalEventCategory = "law"
 	HistoricalEventCategoryMigration HistoricalEventCategory = "migration"
+	HistoricalEventCategoryOther     HistoricalEventCategory = "other"
 	HistoricalEventCategoryPolitical HistoricalEventCategory = "political"
 	HistoricalEventCategoryWar       HistoricalEventCategory = "war"
 )
@@ -967,6 +968,8 @@ func (e HistoricalEventCategory) Valid() bool {
 	case HistoricalEventCategoryLaw:
 		return true
 	case HistoricalEventCategoryMigration:
+		return true
+	case HistoricalEventCategoryOther:
 		return true
 	case HistoricalEventCategoryPolitical:
 		return true
@@ -4552,6 +4555,9 @@ type ExportEstimate struct {
 	// Example: 50
 	FamilyCount int `json:"family_count"`
 
+	// HistoricalEventsNotExported The tree's historical events, which GEDCOM has no place for (ADR-012) and so are left out of every GEDCOM export, at any version. A native backup (`myfamily backup`) or GET /export/tree keeps them. Omitted when the tree has no user-entered historical event and no hidden bundled event. Independent of hasDataLoss, which covers only version downgrades.
+	HistoricalEventsNotExported *HistoricalEventsNotExported `json:"historicalEventsNotExported,omitempty"`
+
 	// IsLargeExport True if export exceeds large threshold (>1000 records or >1MB)
 	//
 	// Example: false
@@ -4588,6 +4594,9 @@ type ExportPreview struct {
 
 	// HasDataLoss True when downgrading to targetVersion drops one or more features.
 	HasDataLoss bool `json:"hasDataLoss"`
+
+	// HistoricalEventsNotExported The same counts as on GET /export/estimate, for API clients that preview a version; the web UI shows the estimate's.
+	HistoricalEventsNotExported *HistoricalEventsNotExported `json:"historicalEventsNotExported,omitempty"`
 
 	// SourceVersion The GEDCOM version the data naturally requires before any downgrade.
 	//
@@ -5131,9 +5140,10 @@ type Health struct {
 // HistoricalEvent A historical event (ADR-012 §2): one of the set that comes with the
 // app (`origin: bundled`), drawn from a Wikidata item that `source_url`
 // links to, or one a user entered for this tree (`origin: user`,
-// #1893), with a UUID `id`, its `countries`, its `citations` and a
-// `version` for updates.
+// #1893), with a UUID `id`, its `citations` and a `version` for
+// updates. Either kind may list the `countries` it applied to.
 type HistoricalEvent struct {
+	// Category What kind of event it was. `other` is only on events users entered (`origin: user`); no bundled event has it. The set may grow, so a client should show an unknown category as `other`.
 	Category HistoricalEventCategory `json:"category"`
 
 	// Citations Where a user event is documented, one citation each
@@ -5141,7 +5151,7 @@ type HistoricalEvent struct {
 	// Example: ["Dundee Courier, 3 Mar 1889, p. 4"]
 	Citations *[]string `json:"citations,omitempty"`
 
-	// Countries A user event's countries, as a place's top level is written; empty or absent means everywhere
+	// Countries The countries it applied to: a bundled event's by their readable names (such as `United States of America`), for display rather than as match keys (a place reading `USA` matches it too); a user event's as a place's top level is written. Absent means worldwide.
 	//
 	// Example: ["Scotland"]
 	Countries *[]string `json:"countries,omitempty"`
@@ -5180,17 +5190,18 @@ type HistoricalEvent struct {
 // HistoricalEventOrigin Where the event comes from; `bundled` is the set that ships with the app, `user` an event entered for this tree
 type HistoricalEventOrigin string
 
-// HistoricalEventCategory defines model for HistoricalEventCategory.
+// HistoricalEventCategory What kind of event it was. `other` is only on events users entered (`origin: user`); no bundled event has it. The set may grow, so a client should show an unknown category as `other`.
 type HistoricalEventCategory string
 
 // HistoricalEventCreate defines model for HistoricalEventCreate.
 type HistoricalEventCreate struct {
+	// Category What kind of event it was. `other` is only on events users entered (`origin: user`); no bundled event has it. The set may grow, so a client should show an unknown category as `other`.
 	Category HistoricalEventCategory `json:"category"`
 
 	// Citations Where it is documented, one citation each
 	Citations *[]string `json:"citations,omitempty"`
 
-	// Countries The countries it applied to, each one place part (no comma); leave it out for everywhere
+	// Countries The countries it applied to, each one place part (no comma); leave it out for worldwide
 	Countries *[]string `json:"countries,omitempty"`
 
 	// EndYear The last year, after `start_year`; leave it out for a single year
@@ -5211,6 +5222,7 @@ type HistoricalEventList struct {
 
 // HistoricalEventUpdate Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null.
 type HistoricalEventUpdate struct {
+	// Category What kind of event it was. `other` is only on events users entered (`origin: user`); no bundled event has it. The set may grow, so a client should show an unknown category as `other`.
 	Category  *HistoricalEventCategory    `json:"category,omitempty"`
 	Citations nullable.Nullable[[]string] `json:"citations,omitempty"`
 	Countries nullable.Nullable[[]string] `json:"countries,omitempty"`
@@ -5220,6 +5232,19 @@ type HistoricalEventUpdate struct {
 
 	// Version Current version for optimistic locking
 	Version int64 `json:"version"`
+}
+
+// HistoricalEventsNotExported The tree's historical events, which GEDCOM has no place for (ADR-012) and so are left out of every GEDCOM export, at any version. A native backup (`myfamily backup`) or GET /export/tree keeps them. Omitted when the tree has no user-entered historical event and no hidden bundled event. Independent of hasDataLoss, which covers only version downgrades.
+type HistoricalEventsNotExported struct {
+	// HiddenBundled Bundled historical events hidden for the tree, whose hidden marks are left out of the export.
+	//
+	// Example: 1
+	HiddenBundled int `json:"hiddenBundled"`
+
+	// UserEntered User-entered historical events left out of the export.
+	//
+	// Example: 2
+	UserEntered int `json:"userEntered"`
 }
 
 // HistoricalLifetime The years a person's historical events are matched against, both ends inclusive

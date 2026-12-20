@@ -39,6 +39,10 @@
 	// when the data needs it); an explicit version may force a lossy downgrade.
 	let selectedVersion = $state<'auto' | GedcomVersion>('auto');
 	let exporting = $state(false);
+	// With an estimate shown, export waits for it, so the notice of what GEDCOM
+	// leaves out (#2105) is on screen before any download starts. Every mount of
+	// ExportEstimateDisplay settles it: on load, on failure, or after its timeout.
+	let estimateSettled = $state(false);
 	let showConfirmDialog = $state(false);
 	let progress: ExportProgress | null = $state(null);
 	let error: string | null = $state(null);
@@ -81,6 +85,8 @@
 
 	async function startExport() {
 		exporting = true;
+		// The estimate unmounts during the export and reads again after it; wait for that read too.
+		estimateSettled = false;
 		error = null;
 		onExportStart?.();
 
@@ -177,7 +183,7 @@
 
 <div class="export-button-container">
 	{#if showEstimate && !exporting}
-		<ExportEstimateDisplay onEstimateLoaded={handleEstimateLoaded} />
+		<ExportEstimateDisplay onEstimateLoaded={handleEstimateLoaded} onEstimateSettled={() => (estimateSettled = true)} />
 	{/if}
 
 	<!-- Always mounted (disabled during export) so switching to export and back
@@ -203,7 +209,8 @@
 		variant="outline"
 		class="h-auto min-h-9 whitespace-normal"
 		onclick={handleExportClick}
-		disabled={exporting}
+		disabled={exporting || (showEstimate && !estimateSettled)}
+		title={showEstimate && !estimateSettled ? 'Waiting for the export check' : undefined}
 		aria-busy={exporting}
 	>
 		{#if exporting}

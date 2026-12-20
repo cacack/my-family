@@ -825,6 +825,81 @@ func TestGedcomExport_SurfacesAmbiguousPointerWarning(t *testing.T) {
 	}
 }
 
+func TestGedcomExport_ReportsHistoricalEventsNotExported(t *testing.T) {
+	// GEDCOM has no place for the tree's historical events (ADR-012), so the
+	// preview counts them at every version, as does the export estimate, and
+	// both say nothing when there are none (#2105).
+	tests := []struct {
+		name        string
+		userEntered int
+		hidden      []string
+		want        *api.HistoricalEventsNotExported
+	}{
+		{name: "none", want: nil},
+		{name: "user-entered only", userEntered: 2, want: &api.HistoricalEventsNotExported{UserEntered: 2}},
+		{name: "hidden only", hidden: []string{"wikidata:Q8676"}, want: &api.HistoricalEventsNotExported{HiddenBundled: 1}},
+		{name: "both", userEntered: 1, hidden: []string{"wikidata:Q8676", "wikidata:Q1"}, want: &api.HistoricalEventsNotExported{UserEntered: 1, HiddenBundled: 2}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			eventStore := memory.NewEventStore()
+			readStore := memory.NewReadModelStore()
+			for i := range tt.userEntered {
+				event := &repository.HistoricalEventReadModel{ID: uuid.New(), Name: fmt.Sprintf("Flood %d", i), StartYear: 1900 + i, Category: domain.HistoricalEventWar}
+				if err := readStore.SaveHistoricalEvent(ctx, event); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, id := range tt.hidden {
+				if err := readStore.SetHistoricalEventHidden(ctx, id, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			server := api.NewServer(&config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen}, eventStore, readStore, memory.NewSnapshotStore(eventStore), nil)
+
+			for _, path := range []string{"/api/v1/gedcom/export/preview", "/api/v1/gedcom/export/preview?version=5.5.1"} {
+				rec := httptest.NewRecorder()
+				server.Echo().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%s: %d: %s", path, rec.Code, rec.Body.String())
+				}
+				if tt.want == nil && strings.Contains(rec.Body.String(), "historicalEventsNotExported") {
+					t.Errorf("%s: body = %s, want no historicalEventsNotExported", path, rec.Body.String())
+				}
+				var preview api.ExportPreview
+				if err := json.Unmarshal(rec.Body.Bytes(), &preview); err != nil {
+					t.Fatalf("decode: %v; body=%s", err, rec.Body.String())
+				}
+				got := preview.HistoricalEventsNotExported
+				if (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
+					t.Errorf("%s: historicalEventsNotExported = %+v, want %+v", path, got, tt.want)
+				}
+				if preview.HasDataLoss {
+					t.Errorf("%s: hasDataLoss = true, want false: historical events are not a version downgrade", path)
+				}
+			}
+
+			// The estimate carries the same counts cheaply, for the export page's notice.
+			rec := httptest.NewRecorder()
+			server.Echo().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/export/estimate", http.NoBody))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("estimate: %d: %s", rec.Code, rec.Body.String())
+			}
+			if tt.want == nil && strings.Contains(rec.Body.String(), "historicalEventsNotExported") {
+				t.Errorf("estimate: body = %s, want no historicalEventsNotExported", rec.Body.String())
+			}
+			var estimate api.ExportEstimate
+			if err := json.Unmarshal(rec.Body.Bytes(), &estimate); err != nil {
+				t.Fatalf("decode estimate: %v; body=%s", err, rec.Body.String())
+			}
+			if got := estimate.HistoricalEventsNotExported; (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
+				t.Errorf("estimate: historicalEventsNotExported = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestGedcomExport_BoundsWarningsHeader(t *testing.T) {
 	// A tree that holds two copies of a 1000-note file (imported before
 	// #1228) yields one warning per shared xref. The header must stay small

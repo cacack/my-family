@@ -215,7 +215,7 @@ func convertHistoricalEvents(bundled []historicalevent.Event, user []repository.
 	out := make([]HistoricalEvent, 0, len(bundled)+len(user))
 	for _, e := range bundled {
 		sourceURL := e.SourceURL()
-		out = append(out, HistoricalEvent{
+		event := HistoricalEvent{
 			Id:        e.ID,
 			Origin:    HistoricalEventOriginBundled,
 			Name:      e.Name,
@@ -223,7 +223,11 @@ func convertHistoricalEvents(bundled []historicalevent.Event, user []repository.
 			EndYear:   e.EndYear,
 			Category:  HistoricalEventCategory(e.Category),
 			SourceUrl: &sourceURL,
-		})
+		}
+		if names := e.CountryNames(); len(names) > 0 {
+			event.Countries = &names
+		}
+		out = append(out, event)
 	}
 	for _, e := range user {
 		out = append(out, convertUserHistoricalEvent(e))

@@ -4,16 +4,30 @@
 
 	interface Props {
 		onEstimateLoaded?: (estimate: ExportEstimate) => void;
+		/** Called once the estimate has loaded or failed, so the export can wait for its notices. */
+		onEstimateSettled?: () => void;
 	}
 
-	let { onEstimateLoaded }: Props = $props();
+	let { onEstimateLoaded, onEstimateSettled }: Props = $props();
 
 	let estimate: ExportEstimate | null = $state(null);
 	let loading = $state(true);
 	let error: string | null = $state(null);
+	/** Set when the estimate is slow, so export is no longer held back for it. */
+	let slow = $state(false);
 
-	onMount(async () => {
-		await loadEstimate();
+	/** How long export waits for the estimate before it is let go regardless. */
+	const SETTLE_AFTER_MS = 10_000;
+
+	onMount(() => {
+		// A request that never settles must not hold the export back for good.
+		const timer = setTimeout(() => {
+			if (!loading) return;
+			slow = true;
+			onEstimateSettled?.();
+		}, SETTLE_AFTER_MS);
+		loadEstimate();
+		return () => clearTimeout(timer);
 	});
 
 	async function loadEstimate() {
@@ -23,10 +37,15 @@
 			estimate = await api.getExportEstimate();
 			onEstimateLoaded?.(estimate);
 		} catch {
-			error = 'Unable to estimate export size';
+			error = 'Unable to estimate the export size or check what GEDCOM leaves out.';
 		} finally {
 			loading = false;
+			onEstimateSettled?.();
 		}
+	}
+
+	function plural(n: number, one: string, many: string): string {
+		return `${n} ${n === 1 ? one : many}`;
 	}
 
 	function formatBytes(bytes: number): string {
@@ -49,7 +68,11 @@
 	{#if loading}
 		<div class="estimate-loading">
 			<span class="spinner" aria-hidden="true"></span>
-			<span class="text-muted-foreground">Calculating export size...</span>
+			<span class="text-muted-foreground">
+				{slow
+					? 'Still checking the export size and what GEDCOM leaves out. You can export without waiting.'
+					: 'Checking the export size and what GEDCOM leaves out...'}
+			</span>
 		</div>
 	{:else if error}
 		<span class="estimate-error text-muted-foreground">{error}</span>
@@ -97,6 +120,25 @@
 				</div>
 			{/if}
 		</div>
+		<!-- No GEDCOM version holds the tree's historical events (ADR-012, #2105).
+		     The estimate carries their counts so the notice costs no export build. -->
+		{#if estimate.historicalEventsNotExported}
+			{@const notExported = estimate.historicalEventsNotExported}
+			<div class="not-exported" role="note" aria-label="Not included in GEDCOM">
+				<p class="not-exported-title">Historical events are not included in GEDCOM</p>
+				<ul>
+					{#if notExported.userEntered > 0}
+						<li>{plural(notExported.userEntered, 'historical event you entered', 'historical events you entered')}</li>
+					{/if}
+					{#if notExported.hiddenBundled > 0}
+						<li>{plural(notExported.hiddenBundled, 'hidden mark on a built-in event', 'hidden marks on built-in events')}</li>
+					{/if}
+				</ul>
+				<p class="not-exported-note">
+					GEDCOM has no place for them. A backup or the JSON Complete Tree export keeps them.
+				</p>
+			</div>
+		{/if}
 	{/if}
 </div>
 
@@ -190,6 +232,32 @@
 		width: 1rem;
 		height: 1rem;
 		flex-shrink: 0;
+	}
+
+	.not-exported {
+		margin-top: 0.5rem;
+		background: var(--muted);
+		border: 1px solid var(--border);
+		border-left: 3px solid var(--warning);
+		border-radius: 8px;
+		padding: 0.75rem 1rem;
+		font-size: 0.8125rem;
+	}
+
+	.not-exported-title {
+		font-weight: 500;
+		color: var(--foreground);
+	}
+
+	.not-exported ul {
+		margin: 0.5rem 0;
+		padding-left: 1.1rem;
+		list-style: disc;
+		color: var(--muted-foreground);
+	}
+
+	.not-exported-note {
+		color: var(--muted-foreground);
 	}
 
 	/* Responsive adjustments */

@@ -271,7 +271,7 @@ Consequences of the rule, all deliberate:
 
 Delivered in [#1893](https://github.com/cacack/my-family/issues/1893): a main-only entity
 (`HistoricalEventCreated`, `Updated` and `Deleted`) with a name, start and optional end year,
-category, countries and free-text citations, returned beside the bundled set by the same requests
+category (any of section 2's, or `other` for an event none of them fits, [#2101](https://github.com/cacack/my-family/issues/2101); no bundled event has it), countries and free-text citations, returned beside the bundled set by the same requests
 in the section 2 shape (`origin: user`, a UUID `id`). A user event's countries are written as a
 place's top level is; one that is a name of a bundled country stands for every name of that
 country, and otherwise it is matched by section 3's rule as written. A bundled event can be hidden

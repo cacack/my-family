@@ -22,13 +22,17 @@ const (
 	HistoricalEventMigration HistoricalEventCategory = "migration"
 	HistoricalEventPolitical HistoricalEventCategory = "political"
 	HistoricalEventLaw       HistoricalEventCategory = "law"
+	// HistoricalEventOther is for a user-entered event none of the others
+	// fit, such as a strike or a church founding (#2101). No bundled event
+	// has it.
+	HistoricalEventOther HistoricalEventCategory = "other"
 )
 
 // Valid reports whether c is one of the categories.
 func (c HistoricalEventCategory) Valid() bool {
 	switch c {
 	case HistoricalEventWar, HistoricalEventEpidemic, HistoricalEventFamine, HistoricalEventDisaster,
-		HistoricalEventMigration, HistoricalEventPolitical, HistoricalEventLaw:
+		HistoricalEventMigration, HistoricalEventPolitical, HistoricalEventLaw, HistoricalEventOther:
 		return true
 	}
 	return false

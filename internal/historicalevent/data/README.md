@@ -8,7 +8,8 @@ The historical events the person timeline shows beside a person's own events
   a `category` (`war`, `epidemic`, `famine`, `disaster`, `migration`, `political`, `law`) and the
   `countries` it applied to (empty means worldwide).
 - `countries.json`: the countries the events name. Each is a Wikidata item `id` and the `names`
-  it is recorded under in genealogy data. A historical state is a country of its own. A name never
+  it is recorded under in genealogy data, the first shown as where an event applied. A historical
+  state is a country of its own. A name never
   contains a comma and no two countries share a name (under `PlaceKey`).
 
 `go test ./internal/historicalevent` checks that both files are well formed.

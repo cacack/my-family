@@ -34,6 +34,7 @@ const (
 	CategoryMigration = domain.HistoricalEventMigration
 	CategoryPolitical = domain.HistoricalEventPolitical
 	CategoryLaw       = domain.HistoricalEventLaw
+	CategoryOther     = domain.HistoricalEventOther
 )
 
 // Event is one historical event of the bundled set.
@@ -49,6 +50,17 @@ type Event struct {
 	// Countries are the IDs of the countries it applied to; empty means
 	// worldwide.
 	Countries []string `json:"countries"`
+	// countryNames are the readable names of Countries, in order: each
+	// country's first name. Parse sets them.
+	countryNames []string
+}
+
+// CountryNames are the readable names of the countries the event applied to,
+// such as "United States of America", in the order it lists them; empty means
+// worldwide (#2102). The slice is shared with the set; callers must not
+// modify it.
+func (e Event) CountryNames() []string {
+	return e.countryNames
 }
 
 // LastYear is the event's end year, or its start year when it is a point in
@@ -74,7 +86,9 @@ func (e Event) SourceURL() string {
 // Country is a Wikidata country item and the names it is recorded under in
 // genealogy data. A historical state is a country of its own.
 type Country struct {
-	ID    string   `json:"id"`
+	ID string `json:"id"`
+	// Names are the names a place may give the country. Order matters: the
+	// first is the readable name shown for it (see Event.CountryNames).
 	Names []string `json:"names"`
 }
 
@@ -129,7 +143,7 @@ func Parse(eventsJSON, countriesJSON []byte) (*Set, error) {
 	}
 
 	ids := map[string]bool{}
-	for _, e := range events {
+	for i, e := range s.events {
 		if err := s.checkEvent(e); err != nil {
 			return nil, fmt.Errorf("event %q: %w", e.ID, err)
 		}
@@ -137,6 +151,10 @@ func Parse(eventsJSON, countriesJSON []byte) (*Set, error) {
 			return nil, fmt.Errorf("event %s: listed twice", e.ID)
 		}
 		ids[e.ID] = true
+		s.events[i].countryNames = make([]string, len(e.Countries))
+		for j, id := range e.Countries {
+			s.events[i].countryNames[j] = s.countries[id].Names[0]
+		}
 	}
 	slices.SortStableFunc(s.events, func(a, b Event) int {
 		if a.StartYear != b.StartYear {
@@ -165,6 +183,8 @@ func (s *Set) checkEvent(e Event) error {
 		return fmt.Errorf("end year %d is not after start year %d", *e.EndYear, e.StartYear)
 	case !e.Category.Valid():
 		return fmt.Errorf("category %q is not one of the categories", e.Category)
+	case e.Category == CategoryOther:
+		return fmt.Errorf("category %q is only for events entered for a tree", e.Category)
 	case e.Countries == nil:
 		return fmt.Errorf("no countries list (an empty one means worldwide)")
 	}

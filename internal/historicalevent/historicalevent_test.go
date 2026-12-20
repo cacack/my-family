@@ -1,6 +1,7 @@
 package historicalevent_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -28,6 +29,13 @@ func TestBundled(t *testing.T) {
 	if !containsID(civilWar, "wikidata:Q8676") {
 		t.Errorf("Between(1863, 1863) = %v, want the American Civil War", ids(civilWar))
 	}
+	// A country's first name is its display name, so reordering names in
+	// countries.json changes what users see.
+	e, ok := set.Event("wikidata:Q8676")
+	want := []string{"United States of America", "Confederate States of America"}
+	if !ok || !slices.Equal(e.CountryNames(), want) {
+		t.Errorf("Civil War CountryNames = %q, want %q", e.CountryNames(), want)
+	}
 }
 
 func TestParseRejects(t *testing.T) {
@@ -45,6 +53,7 @@ func TestParseRejects(t *testing.T) {
 		{"end before start", strings.Replace(event, `"end_year":1865`, `"end_year":1860`, 1), country, "not after start"},
 		{"end is start", strings.Replace(event, `"end_year":1865`, `"end_year":1861`, 1), country, "not after start"},
 		{"bad category", strings.Replace(event, `"war"`, `"battle"`, 1), country, "category"},
+		{"other category", strings.Replace(event, `"war"`, `"other"`, 1), country, "only for events entered"},
 		{"no countries list", strings.Replace(event, `,"countries":["Q30"]`, ``, 1), country, "no countries list"},
 		{"unknown country", strings.Replace(event, `["Q30"]`, `["Q183"]`, 1), country, "not in the countries list"},
 		{"country twice in event", strings.Replace(event, `["Q30"]`, `["Q30","Q30"]`, 1), country, "listed twice"},
@@ -100,6 +109,25 @@ func TestEvent(t *testing.T) {
 	}
 	if got := fire[1].SourceURL(); got != "https://www.wikidata.org/wiki/Q70520" {
 		t.Errorf("SourceURL = %q", got)
+	}
+}
+
+// CountryNames are each listed country's first name, in the event's order,
+// and none for a worldwide event (#2102).
+func TestCountryNames(t *testing.T) {
+	set := testSet(t)
+	for id, want := range map[string][]string{
+		"wikidata:Q46083":  {"France", "Prussia"},
+		"wikidata:Q70520":  {"United States"},
+		"wikidata:Q178275": {},
+	} {
+		e, ok := set.Event(id)
+		if !ok {
+			t.Fatalf("Event(%s) not found", id)
+		}
+		if got := e.CountryNames(); !slices.Equal(got, want) {
+			t.Errorf("%s: CountryNames = %q, want %q", id, got, want)
+		}
 	}
 }
 
