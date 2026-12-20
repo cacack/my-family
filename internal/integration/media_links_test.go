@@ -487,9 +487,9 @@ func TestMergeBranch_DroppedItemKeepsItsPlaces(t *testing.T) {
 // John, then John's item of the census group deleted on main and the branch
 // merged with main's side for it. A branch cannot put an item in a media
 // group (LinkMedia is main-only and an import writes main), so the person
-// merge moves the upload to John instead of dropping it: no place is carried
-// off it, and it lands on main on John. Only the census item main had is
-// dropped, and #2079's blocker covers it.
+// merge moves the upload to John instead of dropping it, and it lands on main
+// on John. Only the census item main had is dropped, and #2079's
+// BlockerDroppedMediaLosesPlaces covers it.
 func TestMergeBranch_BranchUploadIsNeverDropped(t *testing.T) {
 	for _, backend := range backends {
 		t.Run(backend.name, func(t *testing.T) {
@@ -560,12 +560,12 @@ func TestMergeBranch_BranchUploadIsNeverDropped(t *testing.T) {
 			if !errors.As(err, &blocked) {
 				t.Fatalf("MergeBranch error = %v, want *MergeBlockedError", err)
 			}
-			if len(blocked.Blockers) == 0 {
-				t.Fatalf("MergeBranch blockers = none, want the drop of the census item main had, %s", dropped.ID)
+			if len(blocked.Blockers) != 1 {
+				t.Fatalf("MergeBranch blockers = %+v, want one, on the drop of the census item main had, %s", blocked.Blockers, dropped.ID)
 			}
 			for _, b := range blocked.Blockers {
-				if b.StreamID != dropped.ID {
-					t.Errorf("blocker = %+v, want only the drop of the census item main had, %s", b, dropped.ID)
+				if b.Kind != command.BlockerDroppedMediaLosesPlaces || b.StreamID != dropped.ID {
+					t.Errorf("blocker = %+v, want only %s on the drop of the census item main had, %s", b, command.BlockerDroppedMediaLosesPlaces, dropped.ID)
 				}
 			}
 			resolutions[dropped.ID] = command.ResolveMain
