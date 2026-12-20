@@ -50,6 +50,16 @@ type Event struct {
 	// Countries are the IDs of the countries it applied to; empty means
 	// worldwide.
 	Countries []string `json:"countries"`
+	// countryNames are the readable names of Countries, in order: each
+	// country's first name. Parse sets them.
+	countryNames []string
+}
+
+// CountryNames are the readable names of the countries the event applied to,
+// such as "United States of America", in the order it lists them; empty means
+// worldwide (#2102).
+func (e Event) CountryNames() []string {
+	return e.countryNames
 }
 
 // LastYear is the event's end year, or its start year when it is a point in
@@ -130,7 +140,7 @@ func Parse(eventsJSON, countriesJSON []byte) (*Set, error) {
 	}
 
 	ids := map[string]bool{}
-	for _, e := range events {
+	for i, e := range s.events {
 		if err := s.checkEvent(e); err != nil {
 			return nil, fmt.Errorf("event %q: %w", e.ID, err)
 		}
@@ -138,6 +148,10 @@ func Parse(eventsJSON, countriesJSON []byte) (*Set, error) {
 			return nil, fmt.Errorf("event %s: listed twice", e.ID)
 		}
 		ids[e.ID] = true
+		s.events[i].countryNames = make([]string, len(e.Countries))
+		for j, id := range e.Countries {
+			s.events[i].countryNames[j] = s.countries[id].Names[0]
+		}
 	}
 	slices.SortStableFunc(s.events, func(a, b Event) int {
 		if a.StartYear != b.StartYear {

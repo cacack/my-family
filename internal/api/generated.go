@@ -5134,8 +5134,8 @@ type Health struct {
 // HistoricalEvent A historical event (ADR-012 §2): one of the set that comes with the
 // app (`origin: bundled`), drawn from a Wikidata item that `source_url`
 // links to, or one a user entered for this tree (`origin: user`,
-// #1893), with a UUID `id`, its `countries`, its `citations` and a
-// `version` for updates.
+// #1893), with a UUID `id`, its `citations` and a `version` for
+// updates. Either kind may list the `countries` it applied to.
 type HistoricalEvent struct {
 	Category HistoricalEventCategory `json:"category"`
 
@@ -5144,7 +5144,7 @@ type HistoricalEvent struct {
 	// Example: ["Dundee Courier, 3 Mar 1889, p. 4"]
 	Citations *[]string `json:"citations,omitempty"`
 
-	// Countries A user event's countries, as a place's top level is written; empty or absent means everywhere
+	// Countries The countries it applied to: a bundled event's by their readable names (such as `United States of America`), a user event's as a place's top level is written. Absent means worldwide.
 	//
 	// Example: ["Scotland"]
 	Countries *[]string `json:"countries,omitempty"`

@@ -1,6 +1,7 @@
 package historicalevent_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -101,6 +102,25 @@ func TestEvent(t *testing.T) {
 	}
 	if got := fire[1].SourceURL(); got != "https://www.wikidata.org/wiki/Q70520" {
 		t.Errorf("SourceURL = %q", got)
+	}
+}
+
+// CountryNames are each listed country's first name, in the event's order,
+// and none for a worldwide event (#2102).
+func TestCountryNames(t *testing.T) {
+	set := testSet(t)
+	for id, want := range map[string][]string{
+		"wikidata:Q46083":  {"France", "Prussia"},
+		"wikidata:Q70520":  {"United States"},
+		"wikidata:Q178275": {},
+	} {
+		e, ok := set.Event(id)
+		if !ok {
+			t.Fatalf("Event(%s) not found", id)
+		}
+		if got := e.CountryNames(); !slices.Equal(got, want) {
+			t.Errorf("%s: CountryNames = %q, want %q", id, got, want)
+		}
 	}
 }
 
