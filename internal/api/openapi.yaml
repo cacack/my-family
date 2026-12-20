@@ -9706,7 +9706,11 @@ components:
             pointer whose stored xref several records of that type share. Each
             warning names the duplicated xref. Omitted when there are none.
         historicalEventsNotExported:
-          $ref: '#/components/schemas/HistoricalEventsNotExported'
+          description: >-
+            The same counts as on GET /export/estimate, for API clients that
+            preview a version; the web UI shows the estimate's.
+          allOf:
+            - $ref: '#/components/schemas/HistoricalEventsNotExported'
 
     HistoricalEventsNotExported:
       type: object
@@ -12701,8 +12705,9 @@ components:
             type: string
           description: >-
             The countries it applied to: a bundled event's by their readable names
-            (such as `United States of America`), a user event's as a place's top
-            level is written. Absent means worldwide.
+            (such as `United States of America`), for display rather than as match
+            keys (a place reading `USA` matches it too); a user event's as a place's
+            top level is written. Absent means worldwide.
           example: [Scotland]
         citations:
           type: array
@@ -12720,6 +12725,10 @@ components:
 
     HistoricalEventCategory:
       type: string
+      description: >-
+        What kind of event it was. `other` is only on events users entered
+        (`origin: user`); no bundled event has it. The set may grow, so a
+        client should show an unknown category as `other`.
       enum: [war, epidemic, famine, disaster, migration, political, law, other]
 
     HistoricalEventCreate:
@@ -12747,7 +12756,7 @@ components:
           type: array
           items:
             type: string
-          description: The countries it applied to, each one place part (no comma); leave it out for everywhere
+          description: The countries it applied to, each one place part (no comma); leave it out for worldwide
         citations:
           type: array
           items:
