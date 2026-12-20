@@ -24,8 +24,10 @@ import (
 // keeps the dropped item, places and all, on main. A carry whose stream has
 // an undecided conflict is the conflict report's. A drop already on main
 // (resume) cannot be left out, so landedDropBlockers asks for the kept item
-// instead. A dropped item main never had (the branch uploaded it) is not
-// checked: leaving its stream out would not keep it.
+// instead. Otherwise a dropped item main does not have raises nothing: main
+// deleted it itself, and a branch cannot make one, since only main can put an
+// item in a media group (LinkMedia, an import) and a person merge drops only
+// grouped items (#2080).
 func (h *Handler) collectCarriedPlaceBlockers(ctx context.Context, plan evidencePlan, groups []streamGroup, branchID domain.BranchID, list *blockerList) error {
 	lost, err := h.lostCarries(ctx, plan, groups, branchID)
 	if err != nil || len(lost) == 0 {

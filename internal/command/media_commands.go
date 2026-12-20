@@ -27,7 +27,9 @@ var (
 	// ErrMediaLinkNotBranchScoped refuses linking on a branch-scoped handler:
 	// a link shares the item's stored file, which only main's rows hold
 	// (#1868), and unlinking the item that holds it hands the file on with the
-	// mainline-only MediaContentAttached.
+	// mainline-only MediaContentAttached. Branch merges rely on it: a branch
+	// cannot group an item, so its person merge never drops its own upload
+	// (collectCarriedPlaceBlockers, #2080).
 	ErrMediaLinkNotBranchScoped = errors.New("linking media is not supported on a branch-scoped handler")
 )
 

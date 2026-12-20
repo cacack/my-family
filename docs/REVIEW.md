@@ -220,6 +220,8 @@ for the bug classes that cut across them.
 - **A doc claims only what the code guarantees.** Qualify any guarantee that has exceptions, and
   check a claim about what a tool or config does against the config itself. A fix that covers
   only data written from now on says so. (#1963, #1995; #2067: an ADR said rebuild kept
-  branch-set life-event coordinates, which older backfills still undo.)
+  branch-set life-event coordinates, which older backfills still undo; #2083: a comment said every
+  missing dropped item raised nothing, but a resume's landed drop still raises a blocker. When a
+  doc states a rule, check it against every path the code takes, resume included.)
 - **An error message's suggested fix must work.** If it recommends a syntax or step, the code must
   accept it. (#1930)
