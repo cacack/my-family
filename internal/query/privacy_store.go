@@ -180,11 +180,18 @@ func (s *PrivacyStore) familiesShown(ctx context.Context, v repository.Privacy, 
 		return nil, err
 	}
 	for _, f := range families {
-		if _, factsHidden := redactFamily(f, vis); !factsHidden && !v.Hides(f.Restriction) {
+		if familyFactsShown(v, f, vis) {
 			shown[f.ID] = true
 		}
 	}
 	return shown, nil
+}
+
+// familyFactsShown reports whether v may see family f's own facts: it is not
+// private and has no protected partner. vis must hold both partners.
+func familyFactsShown(v repository.Privacy, f repository.FamilyReadModel, vis map[uuid.UUID]repository.Visibility) bool {
+	_, factsHidden := redactFamily(f, vis)
+	return !factsHidden && !v.Hides(f.Restriction)
 }
 
 // familyShown reports whether v may see the family id's own facts.
