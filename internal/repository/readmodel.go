@@ -681,6 +681,11 @@ type ReadModelStore interface {
 	SavePersonName(ctx context.Context, branchID domain.BranchID, name *PersonNameReadModel) error
 	GetPersonName(ctx context.Context, branchID domain.BranchID, nameID uuid.UUID) (*PersonNameReadModel, error)
 	GetPersonNames(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]PersonNameReadModel, error)
+	// ListPersonNames is GetPersonNames for every person at once: ONE read of
+	// the names visible on branchID, keyed by person ID, each person's names
+	// ordered as GetPersonNames orders them (#1519). Persons with no names are
+	// absent from the map.
+	ListPersonNames(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]PersonNameReadModel, error)
 	DeletePersonName(ctx context.Context, branchID domain.BranchID, nameID uuid.UUID) error
 
 	// Person external identifier operations (GEDCOM 7.0 EXID; branch-scoped slice entity)

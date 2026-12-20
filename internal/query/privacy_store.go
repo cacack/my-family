@@ -607,9 +607,28 @@ func (s *PrivacyStore) GetPersonExternalIDs(ctx context.Context, branchID domain
 
 func (s *PrivacyStore) ListPersonExternalIDs(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]repository.PersonExternalIDReadModel, error) {
 	all, err := s.inner.ListPersonExternalIDs(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	return byVisiblePerson(ctx, s, branchID, all)
+}
+
+// ListPersonNames drops the names of the persons the principal may not see,
+// as GetPersonNames does for one person.
+func (s *PrivacyStore) ListPersonNames(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]repository.PersonNameReadModel, error) {
+	all, err := s.inner.ListPersonNames(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	return byVisiblePerson(ctx, s, branchID, all)
+}
+
+// byVisiblePerson drops from all, keyed by person ID, the persons the
+// principal may not see.
+func byVisiblePerson[T any](ctx context.Context, s *PrivacyStore, branchID domain.BranchID, all map[uuid.UUID][]T) (map[uuid.UUID][]T, error) {
 	v := s.privacy(ctx)
-	if err != nil || v.SeesAll() {
-		return all, err
+	if v.SeesAll() {
+		return all, nil
 	}
 	ids := make([]uuid.UUID, 0, len(all))
 	for id := range all {

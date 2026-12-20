@@ -755,15 +755,35 @@ func (s *ReadModelStore) GetPersonNames(ctx context.Context, branchID domain.Bra
 	result := make([]repository.PersonNameReadModel, len(names))
 	copy(result, names)
 
-	// Sort by is_primary DESC, then name_type
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].IsPrimary != result[j].IsPrimary {
-			return result[i].IsPrimary // true comes before false
-		}
-		return result[i].NameType < result[j].NameType
-	})
-
+	sortPersonNames(result)
 	return result, nil
+}
+
+// ListPersonNames returns every person's names visible on the branch, keyed
+// by person ID, each ordered as GetPersonNames orders them.
+func (s *ReadModelStore) ListPersonNames(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]repository.PersonNameReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	out := make(map[uuid.UUID][]repository.PersonNameReadModel)
+	for personID, names := range resolveAllBuckets(s.personNames, branchID) {
+		if len(names) > 0 {
+			result := slices.Clone(names)
+			sortPersonNames(result)
+			out[personID] = result
+		}
+	}
+	return out, nil
+}
+
+// sortPersonNames orders names by is_primary DESC, then name_type.
+func sortPersonNames(names []repository.PersonNameReadModel) {
+	sort.Slice(names, func(i, j int) bool {
+		if names[i].IsPrimary != names[j].IsPrimary {
+			return names[i].IsPrimary // true comes before false
+		}
+		return names[i].NameType < names[j].NameType
+	})
 }
 
 // DeletePersonName removes a person name within the branch overlay. On a

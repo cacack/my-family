@@ -2535,6 +2535,36 @@ func (s *ReadModelStore) GetPersonNames(ctx context.Context, branchID domain.Bra
 	return names, rows.Err()
 }
 
+// ListPersonNames returns every person's names visible on the branch overlay,
+// keyed by person ID, in one query; each person's names are ordered as
+// GetPersonNames orders them.
+func (s *ReadModelStore) ListPersonNames(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]repository.PersonNameReadModel, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, person_id, given_name, surname, full_name, name_prefix, name_suffix,
+			   surname_prefix, nickname, name_type, name_type_phrase, is_primary, notes, gedcom_value, updated_at
+		FROM (
+			SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY (branch_id = ?) DESC) AS rn
+			FROM person_names WHERE branch_id IN (?, ?)
+		)
+		WHERE rn = 1 AND deleted = 0
+		ORDER BY person_id, is_primary DESC, name_type
+	`, branchID.String(), branchID.String(), mainBranchID)
+	if err != nil {
+		return nil, fmt.Errorf("query person names: %w", err)
+	}
+	defer rows.Close()
+
+	byPerson := make(map[uuid.UUID][]repository.PersonNameReadModel)
+	for rows.Next() {
+		n, err := scanPersonNameRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		byPerson[n.PersonID] = append(byPerson[n.PersonID], *n)
+	}
+	return byPerson, rows.Err()
+}
+
 // DeletePersonName removes a person name. On the mainline this is a real DELETE;
 // on a non-main branch it writes a deleted=1 tombstone for the name id (seeded
 // from the resolved row so the required person_id is populated) so the overlay
