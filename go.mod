@@ -6,7 +6,7 @@ toolchain go1.26.10
 
 require (
 	github.com/cacack/gedcom-go/v3 v3.27.0
-	github.com/getkin/kin-openapi v0.153.0
+	github.com/getkin/kin-openapi v0.154.0
 	github.com/google/uuid v1.6.0
 	github.com/labstack/echo/v4 v4.16.6
 	github.com/lib/pq v1.12.3
