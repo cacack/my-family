@@ -20,6 +20,7 @@
 	];
 
 	let preview = $state<ExportPreview | null>(null);
+	let notExported = $derived(preview?.historicalEventsNotExported);
 	let loading = $state(false);
 	let error = $state<string | null>(null);
 
@@ -27,9 +28,14 @@
 		return OPTIONS.find((o) => o.value === v)?.label ?? v;
 	}
 
+	function plural(n: number, one: string, many: string): string {
+		return `${n} ${n === 1 ? one : many}`;
+	}
+
 	// Whenever the selected version changes, fetch a fresh data-loss preview.
-	// 'auto' never downgrades (it upgrades to 7.0 when the data needs it), so
-	// there is nothing to warn about and no need to hit the preview endpoint.
+	// 'auto' never downgrades (it upgrades to 7.0 when the data needs it), but
+	// it is still previewed: no GEDCOM version holds the tree's historical
+	// events, and the preview says so (#2105).
 	// The previous request is aborted when the selection changes (the preview
 	// endpoint is as expensive as a full export server-side), so a superseded
 	// request neither runs to completion nor overwrites a newer selection.
@@ -37,14 +43,10 @@
 		const v = value;
 		preview = null;
 		error = null;
-		if (v === 'auto') {
-			loading = false;
-			return;
-		}
 		const controller = new AbortController();
 		loading = true;
 		api
-			.previewGedcomExport(v as GedcomVersion, controller.signal)
+			.previewGedcomExport(v === 'auto' ? undefined : v, controller.signal)
 			.then((p) => {
 				// Guard state writes too, so a superseded response can't overwrite a
 				// newer selection even if the underlying call ignored the abort signal.
@@ -86,26 +88,44 @@
 		<p class="hint" aria-live="polite">Checking for data loss…</p>
 	{:else if error}
 		<p class="error" role="alert">{error}</p>
-	{:else if preview?.hasDataLoss}
-		<div class="warning" role="alert">
-			<p class="warning-title">
-				Exporting as {labelFor(value)} affects {preview.dataLoss.length} feature{preview
-					.dataLoss.length === 1
-					? ''
-					: 's'} not standard in that version:
-			</p>
-			<!-- item.affectedRecords is intentionally not shown: per the API it holds
-			     ephemeral export XREFs that don't resolve to entities the UI can link. -->
-			<ul>
-				{#each preview.dataLoss as item}
-					<li><strong>{item.feature}</strong> — {item.reason}</li>
-				{/each}
-			</ul>
-			<p class="warning-note">
-				These are written using non-standard tags so the data is preserved, but older software
-				may not read them.
-			</p>
-		</div>
+	{:else}
+		{#if notExported}
+			<div class="warning" role="note" aria-label="Not included in GEDCOM">
+				<p class="warning-title">Historical events are not included in GEDCOM</p>
+				<ul>
+					{#if notExported.userEntered > 0}
+						<li>{plural(notExported.userEntered, 'historical event you entered', 'historical events you entered')}</li>
+					{/if}
+					{#if notExported.hiddenBundled > 0}
+						<li>{plural(notExported.hiddenBundled, 'hidden mark on a built-in event', 'hidden marks on built-in events')}</li>
+					{/if}
+				</ul>
+				<p class="warning-note">
+					GEDCOM has no place for them. A backup or the JSON Complete Tree export keeps them.
+				</p>
+			</div>
+		{/if}
+		{#if preview?.hasDataLoss}
+			<div class="warning" role="alert">
+				<p class="warning-title">
+					Exporting as {labelFor(value)} affects {preview.dataLoss.length} feature{preview
+						.dataLoss.length === 1
+						? ''
+						: 's'} not standard in that version:
+				</p>
+				<!-- item.affectedRecords is intentionally not shown: per the API it holds
+				     ephemeral export XREFs that don't resolve to entities the UI can link. -->
+				<ul>
+					{#each preview.dataLoss as item}
+						<li><strong>{item.feature}</strong> — {item.reason}</li>
+					{/each}
+				</ul>
+				<p class="warning-note">
+					These are written using non-standard tags so the data is preserved, but older software
+					may not read them.
+				</p>
+			</div>
+		{/if}
 	{/if}
 </div>
 

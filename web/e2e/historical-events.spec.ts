@@ -187,3 +187,36 @@ test('a bundled event hidden from the timeline is shown again from the Historica
 		await request.delete(`${API_BASE}/historical-events/bundled/wikidata:Q46083/hidden`);
 	}
 });
+
+/**
+ * GEDCOM has no place for the tree's historical events (#2105): an event
+ * entered for the tree and a hidden bundled event are named on the Import &
+ * Export page before the GEDCOM download, with where they are kept instead.
+ */
+test('the GEDCOM export says the historical events entered and hidden are not included', async ({ page, request }) => {
+	const name = `Mill flood ${Date.now().toString(36)}`;
+	const war = 'wikidata:Q46083';
+	const notice = page.getByRole('note', { name: 'Not included in GEDCOM' });
+
+	try {
+		const created = await request.post(`${API_BASE}/historical-events`, {
+			data: { name, start_year: 1889, category: 'other' }
+		});
+		expect(created.status(), await created.text()).toBe(201);
+		const hidden = await request.put(`${API_BASE}/historical-events/bundled/${war}/hidden`);
+		expect(hidden.ok(), await hidden.text()).toBe(true);
+
+		await page.goto('/import');
+		await expect(notice).toContainText('Historical events are not included in GEDCOM');
+		await expect(notice).toContainText(/\d+ historical events? you entered/);
+		await expect(notice).toContainText(/\d+ hidden marks? on (a )?built-in events?/);
+		await expect(notice).toContainText('A backup or the JSON Complete Tree export keeps them.');
+	} finally {
+		await request.delete(`${API_BASE}/historical-events/bundled/${war}/hidden`);
+		const list = await request.get(`${API_BASE}/historical-events`);
+		const { items } = (await list.json()) as { items: { id: string; name: string; version?: number }[] };
+		for (const event of items.filter((e) => e.name === name)) {
+			await request.delete(`${API_BASE}/historical-events/${event.id}?version=${event.version}`);
+		}
+	}
+});
