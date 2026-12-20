@@ -1,0 +1,61 @@
+# Historical place names for the #1564 lookup spike. Each name is copied as written from
+# testdata/gedcom-5.5/royal92.ged; the year is the year of the event it appears on there.
+# lat, lon and tolerance_km say where the place is: a candidate within the tolerance is a hit.
+# Place names only, no person data.
+name	year	lat	lon	tolerance_km	is_now
+Konigsberg,Prussia	1657	54.71	20.51	25	Kaliningrad, Russia
+Stettin	1840	53.43	14.55	25	Szczecin, Poland
+Strassburg	1786	48.58	7.75	25	Strasbourg, France
+Leghorn	1902	43.55	10.31	25	Livorno, Italy
+Tiflis	1914	41.72	44.79	25	Tbilisi, Georgia
+Salonika	1913	40.64	22.94	25	Thessaloniki, Greece
+Jassy	1895	47.16	27.59	25	Iași, Romania
+Brunn	1849	49.19	16.61	25	Brno, Czechia
+Jakobstadt,Latvia	1683	56.50	25.87	25	Jēkabpils, Latvia
+Olesko,Now:,Ukraine,SSR	1624	49.96	24.90	25	Olesko, Ukraine
+Abbas Tuman,Caucasus,Russia	1899	41.75	42.83	25	Abastumani, Georgia
+Ekaterinburg,,,Russia	1918	56.84	60.61	25	Yekaterinburg, Russia
+Tsarskoye Selo,Pushkin,,Russia	1868	59.72	30.40	25	Pushkin, Russia
+Livadia,Crimea,Near Yalta,Russia	1894	44.47	34.14	25	Livadiia, Crimea
+Odessa	1918	46.48	30.73	25	Odesa, Ukraine
+Near Borga,Finland,Finland	1917	60.39	25.66	40	Porvoo, Finland
+Flensborg	1646	54.78	9.43	25	Flensburg, Germany
+Rendsborg	1808	54.30	9.66	25	Rendsburg, Germany
+Sonderburg	1571	54.91	9.79	25	Sønderborg, Denmark
+Coldingen	1559	55.49	9.47	25	Kolding, Denmark
+Gottorp	1503	54.51	9.54	25	Gottorf, Schleswig, Germany
+Klausholm	1743	56.42	10.20	25	Clausholm, Denmark
+Antvorslev,Castle	1588	55.39	11.35	25	Antvorskov, Slagelse, Denmark
+Cassel	1650	51.31	9.48	25	Kassel, Germany
+Coln au Der,Spree	1683	52.52	13.40	25	Cölln, Berlin, Germany
+Minden,Saxony,Germany	1168	52.29	8.92	25	Minden, Germany
+Ni jmegen	1332	51.84	5.86	25	Nijmegen, Netherlands
+Louvain,Belgium	1105	50.88	4.70	25	Leuven, Belgium
+Ostende	1850	51.22	2.93	25	Oostende, Belgium
+Afflighem,Flanders		50.91	4.11	25	Affligem, Belgium
+Bruges,Flanders	1478	51.21	3.22	25	Brugge, Belgium
+Lyons,France	1294	45.76	4.84	25	Lyon, France
+Marseilles,France	1777	43.30	5.37	25	Marseille, France
+Pau,Bearn,France	1763	43.30	-0.37	25	Pau, France
+Nancy,Lorraine	1708	48.69	6.18	25	Nancy, France
+Chalus,Limousin	1199	45.65	0.98	25	Châlus, France
+Bolongne	1308	50.73	1.61	25	Boulogne-sur-Mer, France
+Therouenne	1433	50.64	2.26	25	Thérouanne, France
+Marlebridge	1189	51.42	-1.73	25	Marlborough, England
+Berwick-on-Tweed	1328	55.77	-2.00	25	Berwick-upon-Tweed, England
+Bishops Hatfield,Herts,England	1500	51.76	-0.22	25	Hatfield, England
+Herdeby,Near Grantham,Lincolnshire	1290	53.23	-0.69	40	Harby, England
+Tunis,,,Africa	1270	36.80	10.18	25	Tunis, Tunisia
+Acre,Palestine	1272	32.93	35.08	25	Akko, Israel
+Monte Fiascone	1719	42.54	12.03	25	Montefiascone, Italy
+Wilanow,Nr.,Warsaw,Poland	1696	52.17	21.09	25	Wilanów, Warsaw, Poland
+Haus Doorn,Netherlands	1921	52.03	5.35	25	Doorn, Netherlands
+Isle of Kerkira,Mon Repos,Corfu,Greece	1921	39.60	19.92	25	Corfu, Greece
+Tyrol	1922	47.25	11.40	150	Tyrol, Austria and Italy
+Thuringia	1800	50.90	11.00	150	Thuringia, Germany
+Holy Land	1271	31.50	35.00	300	Palestine region
+Castile	1244	41.60	-4.70	300	Castile, Spain
+Aquitaine	1286	44.80	-0.60	250	Aquitaine, France
+Brittany,France	1090	48.20	-3.00	200	Brittany, France
+,,Yugoslavia	1929	44.00	20.00	500	former Yugoslavia
+Czechoslovakia	1945	49.50	17.00	500	Czechia and Slovakia
