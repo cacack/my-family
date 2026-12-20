@@ -64,7 +64,7 @@ func TestNewHistoricalEvent(t *testing.T) {
 }
 
 func TestHistoricalEventCategory_Valid(t *testing.T) {
-	for _, c := range []domain.HistoricalEventCategory{"war", "epidemic", "famine", "disaster", "migration", "political", "law"} {
+	for _, c := range []domain.HistoricalEventCategory{"war", "epidemic", "famine", "disaster", "migration", "political", "law", "other"} {
 		assert.True(t, c.Valid(), c)
 	}
 	assert.False(t, domain.HistoricalEventCategory("flood").Valid())

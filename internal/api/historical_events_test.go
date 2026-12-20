@@ -212,3 +212,20 @@ func TestHistoricalEventWrites_Refusals(t *testing.T) {
 		}
 	}
 }
+
+// An event none of the specific categories fits is entered as "other"
+// (#2101); a category not in the list is refused.
+func TestCreateHistoricalEvent_OtherCategory(t *testing.T) {
+	server, _ := historicalServer(t)
+	rec := send(server, http.MethodPost, "/api/v1/historical-events", `{"name":"Mill strike","start_year":1911,"category":"other"}`)
+	var created api.HistoricalEvent
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &created) != nil {
+		t.Fatalf("POST = %d, want 201: %s", rec.Code, rec.Body)
+	}
+	if created.Category != api.HistoricalEventCategoryOther {
+		t.Errorf("category = %q, want other", created.Category)
+	}
+	if rec := send(server, http.MethodPost, "/api/v1/historical-events", `{"name":"Mill strike","start_year":1911,"category":"strike"}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown category = %d, want 400: %s", rec.Code, rec.Body)
+	}
+}

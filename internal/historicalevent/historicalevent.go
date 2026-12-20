@@ -34,6 +34,7 @@ const (
 	CategoryMigration = domain.HistoricalEventMigration
 	CategoryPolitical = domain.HistoricalEventPolitical
 	CategoryLaw       = domain.HistoricalEventLaw
+	CategoryOther     = domain.HistoricalEventOther
 )
 
 // Event is one historical event of the bundled set.
@@ -165,6 +166,8 @@ func (s *Set) checkEvent(e Event) error {
 		return fmt.Errorf("end year %d is not after start year %d", *e.EndYear, e.StartYear)
 	case !e.Category.Valid():
 		return fmt.Errorf("category %q is not one of the categories", e.Category)
+	case e.Category == CategoryOther:
+		return fmt.Errorf("category %q is only for events entered for a tree", e.Category)
 	case e.Countries == nil:
 		return fmt.Errorf("no countries list (an empty one means worldwide)")
 	}

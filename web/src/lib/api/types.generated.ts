@@ -6682,7 +6682,7 @@ export interface components {
             hidden?: boolean;
         };
         /** @enum {string} */
-        HistoricalEventCategory: "war" | "epidemic" | "famine" | "disaster" | "migration" | "political" | "law";
+        HistoricalEventCategory: "war" | "epidemic" | "famine" | "disaster" | "migration" | "political" | "law" | "other";
         HistoricalEventCreate: {
             /** @example Baxter's mill fire */
             name: string;

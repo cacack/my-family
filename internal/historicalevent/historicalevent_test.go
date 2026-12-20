@@ -45,6 +45,7 @@ func TestParseRejects(t *testing.T) {
 		{"end before start", strings.Replace(event, `"end_year":1865`, `"end_year":1860`, 1), country, "not after start"},
 		{"end is start", strings.Replace(event, `"end_year":1865`, `"end_year":1861`, 1), country, "not after start"},
 		{"bad category", strings.Replace(event, `"war"`, `"battle"`, 1), country, "category"},
+		{"other category", strings.Replace(event, `"war"`, `"other"`, 1), country, "only for events entered"},
 		{"no countries list", strings.Replace(event, `,"countries":["Q30"]`, ``, 1), country, "no countries list"},
 		{"unknown country", strings.Replace(event, `["Q30"]`, `["Q183"]`, 1), country, "not in the countries list"},
 		{"country twice in event", strings.Replace(event, `["Q30"]`, `["Q30","Q30"]`, 1), country, "listed twice"},

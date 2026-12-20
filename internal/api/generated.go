@@ -951,6 +951,7 @@ const (
 	HistoricalEventCategoryFamine    HistoricalEventCategory = "famine"
 	HistoricalEventCategoryLaw       HistoricalEventCategory = "law"
 	HistoricalEventCategoryMigration HistoricalEventCategory = "migration"
+	HistoricalEventCategoryOther     HistoricalEventCategory = "other"
 	HistoricalEventCategoryPolitical HistoricalEventCategory = "political"
 	HistoricalEventCategoryWar       HistoricalEventCategory = "war"
 )
@@ -967,6 +968,8 @@ func (e HistoricalEventCategory) Valid() bool {
 	case HistoricalEventCategoryLaw:
 		return true
 	case HistoricalEventCategoryMigration:
+		return true
+	case HistoricalEventCategoryOther:
 		return true
 	case HistoricalEventCategoryPolitical:
 		return true

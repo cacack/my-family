@@ -12687,7 +12687,7 @@ components:
 
     HistoricalEventCategory:
       type: string
-      enum: [war, epidemic, famine, disaster, migration, political, law]
+      enum: [war, epidemic, famine, disaster, migration, political, law, other]
 
     HistoricalEventCreate:
       type: object
