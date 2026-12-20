@@ -42,7 +42,7 @@ the account slot) are in [CONVENTIONS § Main Navigation](./CONVENTIONS.md#main-
 | **Research** (menu) | Record, weigh and improve the evidence | Sources and what supports them, research aids, reference data the tree draws on, and data-quality work | Sources, Evidence, Historical Events, Quality |
 | **History** (menu) | See what changed, try a change safely, or go back | The change log and everything built on it | Change History, Branches, Snapshots |
 | **Import** (link) | Move data in or out | Import and export | Import |
-| *Account slot* | Manage their account or the site | Account and site administration, never the nav | Account, Users, Settings |
+| *Account slot* | Manage their account or the site | Account and site administration, never the nav | Account, Users, Settings, About |
 
 Families and Import are single links, not menus: a new page goes in one of the four menus, or is
 reached from a record. Search is the header's search box, not a nav entry. The dashboard (`/`) is

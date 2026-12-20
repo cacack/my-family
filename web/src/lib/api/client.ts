@@ -535,6 +535,8 @@ export type PasswordResetRequest = Schemas['PasswordResetRequest'];
 export type User = Schemas['User'];
 export type UserUpdate = Schemas['UserUpdate'];
 export type PrivacySettings = Schemas['PrivacySettings'];
+export type About = Schemas['About'];
+export type UpdateStatus = Schemas['UpdateStatus'];
 export type EmptyTreeResult = Schemas['EmptyTreeResult'];
 export type LivingOverride = Schemas['LivingOverride'];
 export type AccountLink = Schemas['AccountLink'];
@@ -831,6 +833,11 @@ class ApiClient {
 
 	async updateUser(id: string, input: UserUpdate): Promise<User> {
 		return this.request<User>('PATCH', `/users/${encodeURIComponent(id)}`, input);
+	}
+
+	/** This server's release, shaped by the caller's role (#2112). */
+	async getAbout(): Promise<About> {
+		return this.request<About>('GET', '/about');
 	}
 
 	async getPrivacySettings(): Promise<PrivacySettings> {

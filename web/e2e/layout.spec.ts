@@ -553,7 +553,7 @@ test('every nav destination is two taps away on a phone', async ({ page }) => {
 	await page.goto('/');
 	await page.waitForLoadState('networkidle');
 
-	await page.getByRole('button', { name: 'Menu' }).click();
+	await page.getByRole('button', { name: 'Menu', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Citation Templates' }).click();
 	await expect(page).toHaveURL(/\/browse\/citation-templates$/);
 });

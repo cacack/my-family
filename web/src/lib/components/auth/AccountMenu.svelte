@@ -1,9 +1,10 @@
 <script lang="ts">
 	/**
 	 * The signed-in user's menu in the header (ADR-007): who, their account
-	 * page, the users and settings pages for an owner, and sign out. A
-	 * visitor gets a sign-in button in its place. Open mode has no account
-	 * and everyone is the owner, so it gets a link to the settings page.
+	 * page, the users and settings pages for an owner, the About page, and
+	 * sign out. A visitor gets a sign-in button in its place, with a link to
+	 * the About page. Open mode has no account and everyone is the owner, so
+	 * it gets a site menu with the settings and About pages.
 	 */
 	import { goto } from '$app/navigation';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
@@ -13,16 +14,31 @@
 </script>
 
 {#if auth.phase === 'visitor'}
-	<button type="button" class="sign-in-btn" onclick={() => showSignIn()}>Sign in</button>
+	<!-- One group, so a narrow header wraps the pair together rather than
+	     splitting About from Sign in. -->
+	<div class="visitor-actions">
+		<a href="/about" class="text-btn" data-slot="action-link">About</a>
+		<button type="button" class="text-btn" onclick={() => showSignIn()}>Sign in</button>
+	</div>
 {:else if auth.phase === 'open'}
-	<a href="/settings" class="account-btn" data-slot="action-link" aria-label="Settings" title="Settings">
-		<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-			<circle cx="12" cy="12" r="3" />
-			<path
-				d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-			/>
-		</svg>
-	</a>
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<button {...props} class="account-btn" aria-label="Site menu" title="Site menu">
+					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+						<circle cx="12" cy="12" r="3" />
+						<path
+							d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
+						/>
+					</svg>
+				</button>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content class="w-56" align="end">
+			<DropdownMenu.Item onSelect={() => goto('/settings')}>Settings</DropdownMenu.Item>
+			<DropdownMenu.Item onSelect={() => goto('/about')}>About</DropdownMenu.Item>
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
 {:else if auth.account}
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger>
@@ -46,6 +62,7 @@
 				<DropdownMenu.Item onSelect={() => goto('/users')}>Users</DropdownMenu.Item>
 				<DropdownMenu.Item onSelect={() => goto('/settings')}>Settings</DropdownMenu.Item>
 			{/if}
+			<DropdownMenu.Item onSelect={() => goto('/about')}>About</DropdownMenu.Item>
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item onSelect={() => signOut()}>Sign out</DropdownMenu.Item>
 		</DropdownMenu.Content>
@@ -84,7 +101,16 @@
 		color: var(--color-text);
 	}
 
-	.sign-in-btn {
+	.visitor-actions {
+		display: flex;
+		flex-shrink: 0;
+		/* The header's own spacing, which narrows between 1024 and 1279px. */
+		gap: inherit;
+	}
+
+	.text-btn {
+		display: flex;
+		align-items: center;
 		flex-shrink: 0;
 		height: 2.25rem;
 		padding: 0 0.75rem;
@@ -98,16 +124,16 @@
 		cursor: pointer;
 	}
 
-	.sign-in-btn:hover {
+	.text-btn:hover {
 		background: #f1f5f9;
 	}
 
-	.sign-in-btn:focus-visible {
+	.text-btn:focus-visible {
 		outline: 2px solid var(--color-focus-ring);
 		outline-offset: 2px;
 	}
 
-	:global(body.high-contrast) .sign-in-btn {
+	:global(body.high-contrast) .text-btn {
 		background: var(--color-bg);
 		border-color: var(--a11y-color-border);
 		color: var(--color-text);

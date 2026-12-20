@@ -40,6 +40,13 @@ describe('AccountMenu', () => {
 		expect(showSignIn).toHaveBeenCalledOnce();
 	});
 
+	it('links a visitor to the About page beside the sign-in button', () => {
+		state.phase = 'visitor';
+		state.account = null;
+		render(AccountMenu);
+		expect(screen.getByRole('link', { name: 'About' }).getAttribute('href')).toBe('/about');
+	});
+
 	it('names the signed-in user and signs out', async () => {
 		render(AccountMenu);
 		await open();
@@ -71,19 +78,34 @@ describe('AccountMenu', () => {
 		expect(screen.queryByRole('menuitem', { name: 'Settings' })).toBeNull();
 	});
 
-	it('links to the settings page in open mode, where everyone is the owner', () => {
+	it.each(['owner', 'editor', 'viewer'])('opens the About page for an %s, just before sign out', async (role) => {
+		state.account = { id: '1', username: 'ada', display_name: 'Ada Lovelace', role };
+		render(AccountMenu);
+		await open();
+		const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent?.trim());
+		expect(items.slice(-2)).toEqual(['About', 'Sign out']);
+		await fireEvent.click(screen.getByRole('menuitem', { name: 'About' }));
+		expect(goto).toHaveBeenCalledWith('/about');
+	});
+
+	it('offers the settings and About pages from a site menu in open mode, where everyone is the owner', async () => {
 		state.phase = 'open';
 		state.account = null;
 		render(AccountMenu);
-		const link = screen.getByRole('link', { name: 'Settings' });
-		expect(link.getAttribute('href')).toBe('/settings');
-		expect(screen.queryByRole('button')).toBeNull();
+		const trigger = screen.getByRole('button', { name: 'Site menu' });
+		expect(screen.queryByRole('button', { name: /^Account/ })).toBeNull();
+		await fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' });
+		await fireEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }));
+		expect(goto).toHaveBeenCalledWith('/settings');
+		await fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' });
+		await fireEvent.click(await screen.findByRole('menuitem', { name: 'About' }));
+		expect(goto).toHaveBeenCalledWith('/about');
 	});
 
-	it.each(['signed-out', 'visitor', 'loading'])('offers no settings link when %s', (phase) => {
+	it.each(['signed-out', 'visitor', 'loading'])('offers no site menu when %s', (phase) => {
 		state.phase = phase;
 		state.account = null;
 		render(AccountMenu);
-		expect(screen.queryByRole('link', { name: 'Settings' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Site menu' })).toBeNull();
 	});
 });
