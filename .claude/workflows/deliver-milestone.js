@@ -60,6 +60,10 @@ ${ATTR_COMMIT}
 const cliStep = (dir, base) => args.coderabbitCli ? `
    CodeRabbit CLI (opted in for this run; skippable): in ${dir}, check \`command -v coderabbit\` and \`coderabbit auth status --agent\`. If either fails, skip this and say "CodeRabbit CLI skipped: <reason>" in the PR's review triage. Otherwise start ONE review in the background, \`(coderabbit review --agent --fresh --base ${base}; echo "exit=$?") > <tmp>/cr.ndjson 2>&1 &\`, and wait for the \`exit=\` line in that file (check every 60s, at most 30 minutes). \`--fresh\` reviews the whole diff, so a rerun after a resume reports every finding, not only new ones. The review is complete only if it exited 0 and its \`complete\` event reports no unreviewed files (\`unreviewedFileCount\` 0); otherwise treat it as incomplete: keep the valid findings it did report and say in the review triage that the pass was incomplete. Verify each \`finding\` event, fix the valid ones, add the check that would have caught it to docs/REVIEW.md (or sharpen the closest one), and commit. Don't rerun it after fixing. If it reports a rate limit, an error or a timeout, skip it and say so in the review triage. Never pass --use-credits.` : ''
 
+// UX review of user-facing work (.claude/skills/review-ux). Kept in step with deliver-milestone-integration.js.
+const uxStep = (dir, scope) => `
+   UX review, only when ${scope} touches web/ or internal/api/openapi.yaml: in ${dir}, follow .claude/skills/review-ux/SKILL.md for ${scope}. Claude-in-Chrome is not available to you, so use the skill's Playwright sweep and your own Playwright scripts, and look at every screenshot. Fix local findings on this branch, each with a test that would have caught it, and commit. Structural findings go through the follow-up filter below: filed, or listed under "Not filed". The PR body gets a "UX review" section: each DESIGN.md checklist item with pass, fail or n/a (a reason for each fail and n/a), and the fixes made.`
+
 const slug = (t) => t.toLowerCase().replace(/`/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40).replace(/-$/, '')
 
 const landed = null
@@ -203,7 +207,7 @@ ${usable.join('\n\n')}`, {
 ${COMMON}
 
 1. Preflight in the worktree: \`make lint\`, and \`make security\` if it exists. Don't run \`make test\` or \`make check-coverage\` by hand: the earlier stages ran them, and the pre-push hook in step 3 runs the full suite and the coverage check again. If the hook fails, fix the cause and push again. Stop and report on required failures.
-2. Update docs if behaviour or conventions changed (README/docs; docs/CONVENTIONS.md for UI conventions). Commit.${cliStep(wtPath, DB)}
+2. Update docs if behaviour or conventions changed (README/docs; docs/CONVENTIONS.md for UI conventions). Commit.${cliStep(wtPath, DB)}${uxStep(wtPath, `issue #${n}'s change`)}
 3. \`git push -u origin ${impl.branch}\`.
 4. Open the PR as a draft: \`gh pr create -R ${REPO} --draft --base ${DB} --milestone "<issue #${n}'s own milestone, from \`gh issue view ${n} -R ${REPO} --json milestone\`>" --label frontend|go as appropriate\`. The title is descriptive, NOT conventional-commit format. The body has: summary; changes; design decisions (${JSON.stringify(impl.decisions).slice(0, 1500)}); test plan with real results; review triage (fixed: ${JSON.stringify(fix.fixed).slice(0, 1500)}; deferred: ${JSON.stringify(fix.deferred).slice(0, 1500)}); follow-ups (${JSON.stringify([...impl.followUps, ...fix.candidateIssues]).slice(0, 1500)}). Use "Closes #${n}" only if every acceptance criterion is met (unmet: ${JSON.stringify(impl.acceptanceCriteriaUnmet).slice(0, 800)}), otherwise "Refs #${n}". End the body with:
 ${ATTR_PR}
