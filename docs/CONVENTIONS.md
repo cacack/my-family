@@ -204,12 +204,16 @@ web/src/
 
 ### Main Navigation
 
+What each group is for, and which one a new page belongs in, is in the [design guide](./DESIGN.md#navigation-groups).
+
 - `web/src/lib/navigation.ts` is the single source for header destinations; `MainNav.svelte` renders it inline at ≥1024px and as one sectioned Menu below.
 - Add a new page to the group that matches its user intent (Browse, Research, History) rather than as a new top-level link; the header must stay one row at 1024px at the default font size, including with a long research branch name active. At larger font sizes the header controls wrap to a second row rather than cover the nav (`web/e2e/layout.spec.ts`).
 - Account and site-administration pages (account, users, settings) live in the header's account slot (`AccountMenu.svelte`), not the nav: an owner's account menu lists them, and open mode, which has no account, shows a Settings icon link there instead.
 - Use `match` for nested routes that live outside a link's own path; highlighting follows the group, not the URL prefix.
 
 ### UI Building Blocks
+
+These are the rules for each block. Which page archetype, interaction pattern and component a feature should use, and the checklist a UX review applies, are in the [design guide](./DESIGN.md), which refers to these rules by their bold titles: when you rename one, update it there.
 
 - **Page header**: a page with its own heading uses `PageHeader` (`title`, optional `description`, `back` (`{ href, label }`), a `badges` snippet for status badges beside the title, an `actions` snippet, and `children` for rich notes); chart pages (pedigree, descendancy) put their controls in `actions`. `PageHeader` prints, back link and actions included. A page whose heading lives in its body (entity detail pages, the Ahnentafel report, the family group sheet) uses `ActionBar` (`back` plus an `actions` snippet, such as Edit/Delete), which never prints. Don't hand-build an h1 + actions row or a back link + actions bar.
 - **Page container**: a page's outer container is `max-width: var(--page-width-list)` (1200px) for pages over many records (lists, browse, search, reports, comparisons and the dashboard) or `var(--page-width-detail)` (800px) for one record or a form, with `margin: 0 auto` and `padding: 1.5rem`; Tailwind pages use `max-w-page-list`/`max-w-page-detail` with `mx-auto p-6`. Don't pick another width. Charts that fill the viewport (`FULL_HEIGHT_ROUTES`) are the only full-width pages.
