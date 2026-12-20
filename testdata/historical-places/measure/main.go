@@ -538,7 +538,7 @@ SELECT ?p ?label ?wkt (COUNT(?n) AS ?names) WHERE {
 // loadGeoNames indexes the GeoNames dump by its folded names, alternate names
 // included, most populous place first.
 func loadGeoNames(path string) (source, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 G703 -- path is the GeoNames dump the operator named.
 	if err != nil {
 		return nil, err
 	}
@@ -587,7 +587,7 @@ func fold(s string) string {
 }
 
 func readPlaces(path string) ([]place, error) {
-	data, err := os.ReadFile(path)
+	data, err := os.ReadFile(path) // #nosec G304 G703 -- path is the place list the operator named.
 	if err != nil {
 		return nil, err
 	}
