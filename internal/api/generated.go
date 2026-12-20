@@ -24688,6 +24688,20 @@ func (response GetHistoricalEventRestorePoints200JSONResponse) VisitGetHistorica
 	return err
 }
 
+type GetHistoricalEventRestorePoints400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetHistoricalEventRestorePoints400JSONResponse) VisitGetHistoricalEventRestorePointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHistoricalEventRestorePoints401JSONResponse struct{ UnauthenticatedJSONResponse }
 
 func (response GetHistoricalEventRestorePoints401JSONResponse) VisitGetHistoricalEventRestorePointsResponse(w http.ResponseWriter) error {
@@ -28536,6 +28550,20 @@ func (response GetPersonHistoricalEvents200JSONResponse) VisitGetPersonHistorica
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPersonHistoricalEvents400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetPersonHistoricalEvents400JSONResponse) VisitGetPersonHistoricalEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }

@@ -1533,6 +1533,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/RestorePointsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -6994,6 +6996,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/PersonHistoricalEvents'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '404':
@@ -12696,9 +12700,13 @@ components:
           example: Baxter's mill fire
         start_year:
           type: integer
+          minimum: -9999
+          maximum: 9999
           example: 1889
         end_year:
           type: integer
+          minimum: -9999
+          maximum: 9999
           description: The last year, after `start_year`; leave it out for a single year
         category:
           $ref: '#/components/schemas/HistoricalEventCategory'
@@ -12726,8 +12734,12 @@ components:
           maxLength: 200
         start_year:
           type: integer
+          minimum: -9999
+          maximum: 9999
         end_year:
           type: integer
+          minimum: -9999
+          maximum: 9999
           nullable: true
         category:
           $ref: '#/components/schemas/HistoricalEventCategory'

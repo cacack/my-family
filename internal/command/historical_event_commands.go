@@ -164,24 +164,21 @@ func (h *Handler) SetBundledHistoricalEventHidden(ctx context.Context, eventID s
 	if !ok {
 		return ErrHistoricalEventNotFound
 	}
-	ids, err := h.readStore.ListHiddenHistoricalEvents(ctx)
-	if err != nil {
-		return fmt.Errorf("listing hidden historical events: %w", err)
+	// The state and the version come from the stream, not the read model, so
+	// a hide whose projection failed is not taken as never written.
+	streamID := domain.BundledHistoricalEventStreamID(eventID)
+	stored, err := h.eventStore.ReadStream(ctx, streamID)
+	if err != nil && !errors.Is(err, repository.ErrStreamNotFound) {
+		return fmt.Errorf("reading bundled historical event stream: %w", err)
 	}
-	isHidden := false
-	for _, id := range ids {
-		isHidden = isHidden || id == eventID
+	isHidden, version := false, int64(-1)
+	for _, e := range stored {
+		if e.Version > version {
+			isHidden, version = e.EventType == domain.BundledHistoricalEventHidden{}.EventType(), e.Version
+		}
 	}
 	if isHidden == hidden {
 		return nil
-	}
-	streamID := domain.BundledHistoricalEventStreamID(eventID)
-	version, err := h.eventStore.GetStreamVersion(ctx, streamID, domain.MainBranchID)
-	if err != nil {
-		return fmt.Errorf("getting stream version: %w", err)
-	}
-	if version == 0 {
-		version = -1
 	}
 	var event domain.Event = domain.NewBundledHistoricalEventShown(eventID, bundled.Name)
 	if hidden {

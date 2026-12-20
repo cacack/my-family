@@ -143,6 +143,18 @@ func TestSetBundledHistoricalEventHidden(t *testing.T) {
 	assert.Equal(t, 2, streamLen())
 
 	assert.ErrorIs(t, handler.SetBundledHistoricalEventHidden(ctx, "wikidata:Q1", true), command.ErrHistoricalEventNotFound)
+
+	// A hide the read model never saw, as when its projection failed, is
+	// still the state: showing the event appends the show that undoes it.
+	const worldWarI = "wikidata:Q361"
+	wwi := domain.BundledHistoricalEventStreamID(worldWarI)
+	require.NoError(t, events.Append(ctx, wwi, "HistoricalEvent",
+		[]domain.Event{domain.NewBundledHistoricalEventHidden(worldWarI, "World War I")}, -1, repository.MainScope))
+	require.NoError(t, handler.SetBundledHistoricalEventHidden(ctx, worldWarI, false))
+	got, err := events.ReadStream(ctx, wwi)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	assert.Equal(t, "BundledHistoricalEventShown", got[1].EventType)
 }
 
 func TestRollbackHistoricalEvent(t *testing.T) {

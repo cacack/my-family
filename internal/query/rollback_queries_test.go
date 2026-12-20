@@ -1298,6 +1298,9 @@ func TestTruncate(t *testing.T) {
 		{"hello world", 8, "hello..."},
 		{"abc", 3, "abc"},
 		{"abcd", 3, "..."},
+		// Cut at a character, not a byte, so the result stays valid UTF-8.
+		{"ééééé", 4, "é..."},
+		{"éééé", 4, "éééé"},
 	}
 
 	for _, tt := range tests {

@@ -998,10 +998,11 @@ func (s *RollbackService) summarizeChanges(action string, changes map[string]any
 	return fmt.Sprintf("%s %s and %d more", action, strings.Join(fields[:3], ", "), len(fields)-3)
 }
 
-// truncate shortens a string to the specified length.
+// truncate shortens a string to maxLen characters, cutting at a character.
 func truncate(s string, maxLen int) string {
-	if len(s) <= maxLen {
+	r := []rune(s)
+	if len(r) <= maxLen {
 		return s
 	}
-	return s[:maxLen-3] + "..."
+	return string(r[:maxLen-3]) + "..."
 }

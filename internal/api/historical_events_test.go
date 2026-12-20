@@ -157,6 +157,8 @@ func TestHistoricalEventWrites_Refusals(t *testing.T) {
 		want               int
 	}{
 		{http.MethodPost, "/api/v1/historical-events", `{"name":"Fire","start_year":1889,"end_year":1880,"category":"disaster"}`, http.StatusBadRequest},
+		// A year no store's integer column holds is refused before it is appended.
+		{http.MethodPost, "/api/v1/historical-events", `{"name":"Fire","start_year":2147483648,"category":"disaster"}`, http.StatusBadRequest},
 		{http.MethodPut, unknown, `{"version":1,"name":"Fire"}`, http.StatusNotFound},
 		{http.MethodDelete, unknown + "?version=1", "", http.StatusNotFound},
 		{http.MethodGet, unknown + "/restore-points", "", http.StatusNotFound},
@@ -178,6 +180,21 @@ func TestHistoricalEventWrites_Refusals(t *testing.T) {
 		t.Fatalf("POST = %d: %s", rec.Code, rec.Body)
 	}
 	path := "/api/v1/historical-events/" + created.Id
+
+	// Another record's stream, such as a person's, has no historical-event
+	// restore points, though they are read by stream ID.
+	rec = send(server, http.MethodPost, "/api/v1/persons", `{"given_name":"Ann","surname":"Test"}`)
+	var person api.Person
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &person) != nil {
+		t.Fatalf("POST person = %d: %s", rec.Code, rec.Body)
+	}
+	if rec := send(server, http.MethodGet, "/api/v1/historical-events/"+person.Id.String()+"/restore-points", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("a person's restore points through historical events = %d, want 404: %s", rec.Code, rec.Body)
+	}
+	if rec := send(server, http.MethodGet, path+"/restore-points", ""); rec.Code != http.StatusOK {
+		t.Errorf("restore points = %d, want 200: %s", rec.Code, rec.Body)
+	}
+
 	for _, tc := range []struct {
 		method, path, body string
 		want               int

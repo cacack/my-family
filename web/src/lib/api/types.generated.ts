@@ -11143,6 +11143,7 @@ export interface operations {
                     "application/json": components["schemas"]["RestorePointsResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             503: components["responses"]["SetupRequired"];
@@ -16675,6 +16676,7 @@ export interface operations {
                     "application/json": components["schemas"]["PersonHistoricalEvents"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             503: components["responses"]["SetupRequired"];

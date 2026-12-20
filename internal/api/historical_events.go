@@ -165,6 +165,16 @@ func (ss *StrictServer) ShowBundledHistoricalEvent(ctx context.Context, request 
 
 // GetHistoricalEventRestorePoints implements StrictServerInterface.
 func (ss *StrictServer) GetHistoricalEventRestorePoints(ctx context.Context, request GetHistoricalEventRestorePointsRequestObject) (GetHistoricalEventRestorePointsResponseObject, error) {
+	// The restore points are read by stream ID alone, and a historical
+	// event's history is public: an ID that is not a user event, such as a
+	// protected person's, must not reach them.
+	event, err := ss.server.readStore.GetHistoricalEvent(ctx, request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return GetHistoricalEventRestorePoints404JSONResponse{historicalEventNotFound}, nil
+	}
 	limit, offset := 20, 0
 	if request.Params.Limit != nil {
 		limit = *request.Params.Limit

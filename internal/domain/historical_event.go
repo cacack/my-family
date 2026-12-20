@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -65,6 +66,9 @@ func (e HistoricalEventValidationError) Error() string {
 const (
 	maxHistoricalEventName     = 200
 	maxHistoricalEventCitation = 1000
+	// maxHistoricalEventYear bounds both years, so a year fits every store's
+	// integer column and is refused before it is appended.
+	maxHistoricalEventYear = 9999
 )
 
 // NewHistoricalEvent creates a historical event with a new ID.
@@ -84,11 +88,17 @@ func (h *HistoricalEvent) Validate() error {
 	switch {
 	case strings.TrimSpace(h.Name) == "":
 		add("name", "cannot be empty")
-	case len(h.Name) > maxHistoricalEventName:
+	case utf8.RuneCountInString(h.Name) > maxHistoricalEventName:
 		add("name", fmt.Sprintf("cannot exceed %d characters", maxHistoricalEventName))
 	}
-	if h.StartYear == 0 {
+	switch {
+	case h.StartYear == 0:
 		add("start_year", "is required")
+	case h.StartYear < -maxHistoricalEventYear || h.StartYear > maxHistoricalEventYear:
+		add("start_year", fmt.Sprintf("must be between %d and %d", -maxHistoricalEventYear, maxHistoricalEventYear))
+	}
+	if h.EndYear != nil && (*h.EndYear < -maxHistoricalEventYear || *h.EndYear > maxHistoricalEventYear) {
+		add("end_year", fmt.Sprintf("must be between %d and %d", -maxHistoricalEventYear, maxHistoricalEventYear))
 	}
 	if h.EndYear != nil && *h.EndYear <= h.StartYear {
 		add("end_year", "must be after start_year; leave it out for a single year")
@@ -102,7 +112,7 @@ func (h *HistoricalEvent) Validate() error {
 			add("countries", "a country cannot be empty")
 		case strings.Contains(c, ","):
 			add("countries", fmt.Sprintf("%q is not one place part: a country contains no comma", c))
-		case len(c) > maxHistoricalEventName:
+		case utf8.RuneCountInString(c) > maxHistoricalEventName:
 			add("countries", fmt.Sprintf("a country cannot exceed %d characters", maxHistoricalEventName))
 		}
 	}
@@ -110,7 +120,7 @@ func (h *HistoricalEvent) Validate() error {
 		switch {
 		case strings.TrimSpace(c) == "":
 			add("citations", "a citation cannot be empty")
-		case len(c) > maxHistoricalEventCitation:
+		case utf8.RuneCountInString(c) > maxHistoricalEventCitation:
 			add("citations", fmt.Sprintf("a citation cannot exceed %d characters", maxHistoricalEventCitation))
 		}
 	}

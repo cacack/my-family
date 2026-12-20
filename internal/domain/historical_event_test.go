@@ -33,6 +33,13 @@ func TestHistoricalEvent_Validate(t *testing.T) {
 		{"long country", func(h *domain.HistoricalEvent) { h.Countries = []string{strings.Repeat("a", 201)} }, "countries"},
 		{"empty citation", func(h *domain.HistoricalEvent) { h.Citations = []string{""} }, "citations"},
 		{"long citation", func(h *domain.HistoricalEvent) { h.Citations = []string{strings.Repeat("a", 1001)} }, "citations"},
+		{"200 non-ASCII characters", func(h *domain.HistoricalEvent) {
+			h.Name, h.Countries, h.Citations = strings.Repeat("é", 200), []string{strings.Repeat("é", 200)}, []string{strings.Repeat("é", 1000)}
+		}, ""},
+		{"201 non-ASCII characters", func(h *domain.HistoricalEvent) { h.Name = strings.Repeat("é", 201) }, "name"},
+		{"start year at the bound", func(h *domain.HistoricalEvent) { h.StartYear, h.EndYear = -9999, year(9999) }, ""},
+		{"start year past the bound", func(h *domain.HistoricalEvent) { h.StartYear = 2147483648 }, "start_year"},
+		{"end year past the bound", func(h *domain.HistoricalEvent) { h.EndYear = year(10000) }, "end_year"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
