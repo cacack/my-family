@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -72,7 +73,10 @@ func (s *PedigreeService) GetPedigree(ctx context.Context, input GetPedigreeInpu
 	}
 
 	// Read the ancestors a generation at a time, then build the tree from them
-	ancestry := s.loadAncestry(ctx, input.BranchID, person, maxGen)
+	ancestry, err := s.loadAncestry(ctx, input.BranchID, person, maxGen)
+	if err != nil {
+		return nil, err
+	}
 	visited := make(map[uuid.UUID]bool)
 	root := ancestry.buildNode(ctx, input.PersonID, 0, maxGen, visited)
 
@@ -97,8 +101,9 @@ type ancestry struct {
 // loadAncestry reads root's ancestors up to maxGen generations within the
 // given branch, one batch of edges and one of people per generation, so the
 // privacy checks behind them cost reads per generation, not per person
-// (#1494). A failed read ends the walk there, as a missing record would.
-func (s *PedigreeService) loadAncestry(ctx context.Context, branchID domain.BranchID, root *repository.PersonReadModel, maxGen int) ancestry {
+// (#1494). A failed read is returned, naming the generation, rather than
+// cutting the tree short.
+func (s *PedigreeService) loadAncestry(ctx context.Context, branchID domain.BranchID, root *repository.PersonReadModel, maxGen int) (ancestry, error) {
 	a := ancestry{
 		people: map[uuid.UUID]*repository.PersonReadModel{root.ID: root},
 		edges:  make(map[uuid.UUID]*repository.PedigreeEdge),
@@ -108,7 +113,7 @@ func (s *PedigreeService) loadAncestry(ctx context.Context, branchID domain.Bran
 	for gen := 0; gen < maxGen && len(level) > 0; gen++ {
 		edges, err := s.readStore.GetPedigreeEdgesByPersonIDs(ctx, branchID, level)
 		if err != nil {
-			break
+			return ancestry{}, fmt.Errorf("read pedigree edges for generation %d: %w", gen, err)
 		}
 		var next []uuid.UUID
 		for i := range edges {
@@ -125,14 +130,14 @@ func (s *PedigreeService) loadAncestry(ctx context.Context, branchID domain.Bran
 		}
 		people, err := s.readStore.GetPersonsByIDs(ctx, branchID, next)
 		if err != nil {
-			break
+			return ancestry{}, fmt.Errorf("read ancestors for generation %d: %w", gen+1, err)
 		}
 		for i := range people {
 			a.people[people[i].ID] = &people[i]
 		}
 		level = next
 	}
-	return a
+	return a, nil
 }
 
 // buildNode recursively builds a pedigree node and its ancestors from the

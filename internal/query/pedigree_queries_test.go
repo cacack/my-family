@@ -2,7 +2,9 @@ package query_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
 
@@ -855,5 +857,54 @@ func TestGetPedigree_PrivacyReadsPerGeneration(t *testing.T) {
 	}
 	if reads[true] != reads[false] {
 		t.Errorf("privacy reads = %d for twice the ancestors, want %d", reads[true], reads[false])
+	}
+}
+
+// failingPedigreeStore fails a batch read whose ids include the given person.
+type failingPedigreeStore struct {
+	repository.ReadModelStore
+	edgesFailOn  uuid.UUID
+	peopleFailOn uuid.UUID
+	err          error
+}
+
+func (s *failingPedigreeStore) GetPedigreeEdgesByPersonIDs(ctx context.Context, b domain.BranchID, ids []uuid.UUID) ([]repository.PedigreeEdge, error) {
+	if slices.Contains(ids, s.edgesFailOn) {
+		return nil, s.err
+	}
+	return s.ReadModelStore.GetPedigreeEdgesByPersonIDs(ctx, b, ids)
+}
+
+func (s *failingPedigreeStore) GetPersonsByIDs(ctx context.Context, b domain.BranchID, ids []uuid.UUID) ([]repository.PersonReadModel, error) {
+	if slices.Contains(ids, s.peopleFailOn) {
+		return nil, s.err
+	}
+	return s.ReadModelStore.GetPersonsByIDs(ctx, b, ids)
+}
+
+// A failed ancestor read surfaces as an error instead of a shorter tree.
+func TestGetPedigree_PropagatesAncestorReadErrors(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	child, father, _, grandfather, _ := setupPedigreeTestData(t, readStore)
+	boom := errors.New("boom")
+
+	tests := []struct {
+		name  string
+		store *failingPedigreeStore
+	}{
+		{"edges", &failingPedigreeStore{ReadModelStore: readStore, edgesFailOn: father, err: boom}},
+		{"people", &failingPedigreeStore{ReadModelStore: readStore, peopleFailOn: grandfather, err: boom}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := query.NewPedigreeService(tt.store)
+			result, err := svc.GetPedigree(context.Background(), query.GetPedigreeInput{PersonID: child})
+			if !errors.Is(err, boom) {
+				t.Fatalf("GetPedigree error = %v, want %v", err, boom)
+			}
+			if result != nil {
+				t.Errorf("GetPedigree result = %+v, want nil", result)
+			}
+		})
 	}
 }
