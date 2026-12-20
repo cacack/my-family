@@ -113,6 +113,7 @@ describe('isBranchScopedRequest', () => {
 		['PUT', `/persons/${PERSON_ID}/names/${NAME_ID}`],
 		['DELETE', `/persons/${PERSON_ID}/names/${NAME_ID}`],
 		['GET', `/persons/${PERSON_ID}/life-events`],
+		['GET', `/persons/${PERSON_ID}/historical-events`],
 		['GET', `/families/${FAMILY_ID}/life-events`],
 		['POST', `/persons/${PERSON_ID}/life-events`],
 		['POST', `/families/${FAMILY_ID}/life-events`],

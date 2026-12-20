@@ -290,6 +290,7 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	{ methods: ['GET'], pattern: new RegExp(`^/families/${UUID_SEGMENT}/associations$`) },
 	// Life event lists (#1620) and writes (#1360).
 	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}/life-events$`) },
+	{ methods: ['GET'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}/historical-events$`) },
 	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/families/${UUID_SEGMENT}/life-events$`) },
 	{ methods: ['PUT', 'DELETE'], pattern: new RegExp(`^/life-events/${UUID_SEGMENT}$`) },
 	// Evidence (#758): sources, citations and notes.
@@ -582,6 +583,8 @@ export type LifeEvent = Schemas['LifeEvent'];
 export type LifeEventList = Schemas['LifeEventList'];
 export type LifeEventCreate = Schemas['LifeEventCreate'];
 export type LifeEventUpdate = Schemas['LifeEventUpdate'];
+export type HistoricalEvent = Schemas['HistoricalEvent'];
+export type PersonHistoricalEvents = Schemas['PersonHistoricalEvents'];
 export type Association = Schemas['Association'];
 
 // Media
@@ -1416,6 +1419,15 @@ class ApiClient {
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
 	async getPersonLifeEvents(personId: string): Promise<LifeEventList> {
 		return this.request<LifeEventList>('GET', `/persons/${personId}/life-events`);
+	}
+
+	/**
+	 * The historical events of a person's lifetime and countries (#1032,
+	 * ADR-012), from the set that ships with the app. Branch-scoped: honors
+	 * the active branch (see `BRANCH_SCOPED_OPERATIONS`).
+	 */
+	async getPersonHistoricalEvents(personId: string): Promise<PersonHistoricalEvents> {
+		return this.request<PersonHistoricalEvents>('GET', `/persons/${personId}/historical-events`);
 	}
 
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
