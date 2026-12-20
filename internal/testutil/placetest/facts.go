@@ -47,6 +47,10 @@ func RunPlaceFacts(t *testing.T, store repository.ReadModelStore) {
 	cy := person(main, "Cy", "Boston, MA", str("N42.35"), str("W71.05"), true)
 	liv := person(main, "Liv", "Livingston, MA", nil, nil, false)
 	person(main, "Dee", "Salem, MA", nil, nil, true)
+	// Nia and Ned have pairs of their own but no place name: Nia's text is
+	// empty and Ned's has only empty parts. No store maps either (#1807).
+	person(main, "Nia", "", str("N41.0"), str("W70.0"), true)
+	person(main, "Ned", " , ", str("N41.1"), str("W70.1"), true)
 
 	boston, livingston := repository.PlaceID("boston,ma"), repository.PlaceID("livingston,ma")
 	geocoded := map[string]any{"source": "geocoded", "provider": "Nominatim", "precision": "full"}
@@ -93,7 +97,7 @@ func RunPlaceFacts(t *testing.T, store repository.ReadModelStore) {
 	}
 
 	// The map: Ann and Bob at Boston's pair under one pin, Cy at his own,
-	// Liv at Livingston's, and Dee nowhere.
+	// Liv at Livingston's, and Dee, Nia and Ned nowhere.
 	imported := []domain.CoordinateSource{domain.CoordinateImported}
 	bostonPin := repository.MapLocation{PlaceID: boston, Place: "Boston", Latitude: 42.36, Longitude: -71.06, EventType: "birth",
 		Count: 2, Persons: []repository.MapPerson{bob, ann}, Origins: []domain.CoordinateSource{domain.CoordinateGeocoded}}
