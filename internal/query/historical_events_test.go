@@ -124,6 +124,15 @@ func TestHistoricalEvents_Time(t *testing.T) {
 				return repository.ContextWithTreeSettings(ownerCtx, settings)
 			}(),
 			want: []string{civilWar}, lifetime: historicalevent.Years{From: 1750, To: 1870}},
+		{name: "a dated death life event bounds the span",
+			person: repository.PersonReadModel{BirthDateRaw: "1840", BirthPlace: "USA", DeathPlace: "Ohio, USA"},
+			events: []repository.EventReadModel{{FactType: domain.FactPersonDeath, DateRaw: "1860"}},
+			want:   []string{mexicanWar}, not: []string{civilWar}, lifetime: historicalevent.Years{From: 1840, To: 1860}},
+		{name: "the earliest death wins, a negated one ignored",
+			person: repository.PersonReadModel{BirthDateRaw: "1840", BirthPlace: "USA", DeathDateRaw: "1900"},
+			events: []repository.EventReadModel{{FactType: domain.FactPersonDeath, DateRaw: "1862"},
+				{FactType: domain.FactPersonDeath, DateRaw: "1850", IsNegated: true}},
+			want: []string{civilWar}, lifetime: historicalevent.Years{From: 1840, To: 1862}},
 		{name: "no death runs to this year when earlier",
 			person:   repository.PersonReadModel{BirthDateRaw: "1990", BirthPlace: "USA"},
 			lifetime: historicalevent.Years{From: 1990, To: 2026}},
@@ -257,5 +266,14 @@ func TestHistoricalEvents_NotFound(t *testing.T) {
 	_, err := tr.service.HistoricalEvents(ownerCtx, domain.MainBranchID, uuid.New(), time.Now())
 	if !errors.Is(err, query.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+
+	// A private person is not found by a reader it is hidden from (ADR-008 §3).
+	tr = newHistoricalTree(t, repository.PersonReadModel{BirthDateRaw: "1850", DeathDateRaw: "1900", Restriction: "privacy"})
+	if _, err := tr.service.HistoricalEvents(viewerCtx, domain.MainBranchID, tr.person, time.Now()); !errors.Is(err, query.ErrNotFound) {
+		t.Fatalf("private person: err = %v, want ErrNotFound", err)
+	}
+	if _, err := tr.service.HistoricalEvents(ownerCtx, domain.MainBranchID, tr.person, time.Now()); err != nil {
+		t.Fatalf("private person, owner: err = %v", err)
 	}
 }

@@ -22,8 +22,8 @@ type PersonHistoricalEvents struct {
 }
 
 // HistoricalEvents returns the historical events for the person personID on
-// branchID as of now, or ErrNotFound when the person does not exist there.
-// Only the records the requester may see are read (PrivacyStore), so a hidden
+// branchID as of now, or ErrNotFound when the person does not exist there or
+// is private to the requester (ADR-008 §3). Only the records the requester may see are read (PrivacyStore), so a hidden
 // record never causes a match, and a person not shown in full has no dates
 // and so no events.
 func (s *PersonService) HistoricalEvents(ctx context.Context, branchID domain.BranchID, personID uuid.UUID, now time.Time) (*PersonHistoricalEvents, error) {
@@ -35,7 +35,8 @@ func (s *PersonService) HistoricalEvents(ctx context.Context, branchID domain.Br
 	if err != nil {
 		return nil, err
 	}
-	if person == nil {
+	// A private person is not found on its own, as in GetPersonCore.
+	if person == nil || person.Visibility == repository.Hidden {
 		return nil, ErrNotFound
 	}
 	events, err := s.readStore.ListEventsForPerson(ctx, branchID, personID)
@@ -44,7 +45,7 @@ func (s *PersonService) HistoricalEvents(ctx context.Context, branchID domain.Br
 	}
 
 	threshold := repository.TreeSettingsFrom(ctx).LivingThresholdYears
-	span, reason := historicalevent.Lifetime(birthYear(*person, events), deathYear(person), threshold, now.UTC().Year())
+	span, reason := historicalevent.Lifetime(birthYear(*person, events), deathYear(person, events), threshold, now.UTC().Year())
 	if reason != "" {
 		return &PersonHistoricalEvents{NoLifetime: reason, Events: []historicalevent.Event{}}, nil
 	}
@@ -62,7 +63,7 @@ func (s *PersonService) HistoricalEvents(ctx context.Context, branchID domain.Br
 
 // birthYear is the year of the living rule's reference date (ADR-008 §1): the
 // latest year the birth allows, else a christening's or baptism's; nil when
-// there is none.
+// there is none. person is a copy: SetLivingFacts sets its fields.
 func birthYear(person repository.PersonReadModel, events []repository.EventReadModel) *int {
 	repository.SetLivingFacts(&person, events)
 	if person.LivingRefDate == nil {
@@ -72,19 +73,29 @@ func birthYear(person repository.PersonReadModel, events []repository.EventReadM
 	return &y
 }
 
-// deathYear is the earliest year the person's death date allows, nil when it
-// has none.
-func deathYear(person *repository.PersonReadModel) *int {
-	if person.DeathDateRaw == "" {
-		return nil
+// deathYear is the earliest year the person's deaths allow, the record's and
+// the dated death life events that are not negated (the importer keeps a
+// dated DEAT as a life event beside a placed, undated record death, #1777);
+// nil when none has one.
+func deathYear(person *repository.PersonReadModel, events []repository.EventReadModel) *int {
+	raws := []string{person.DeathDateRaw}
+	for _, e := range events {
+		if e.FactType == domain.FactPersonDeath && !e.IsNegated {
+			raws = append(raws, e.DateRaw)
+		}
 	}
-	gd := domain.ParseGenDate(person.DeathDateRaw)
-	t, ok := domain.EarliestDate(&gd)
-	if !ok {
-		return nil
+	var year *int
+	for _, raw := range raws {
+		if raw == "" {
+			continue
+		}
+		gd := domain.ParseGenDate(raw)
+		if t, ok := domain.EarliestDate(&gd); ok && (year == nil || t.Year() < *year) {
+			y := t.Year()
+			year = &y
+		}
 	}
-	y := t.Year()
-	return &y
+	return year
 }
 
 // personPlaceTexts returns the place texts of the person's records:

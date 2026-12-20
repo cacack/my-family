@@ -155,6 +155,9 @@ export function historicalEntries(events: HistoricalEvent[]): TimelineEntry[] {
 	}));
 }
 
+/** The month a historical event sorts at: after every real month of its year. */
+const AFTER_OWN_EVENTS_MONTH = 13;
+
 /**
  * Splits entries into those placed by date and those with no year. Within a
  * year, a date missing its month or day sorts before a fuller one, and equal
@@ -167,7 +170,7 @@ export function buildTimeline(entries: TimelineEntry[]): Timeline {
 	const undated = entries.filter((entry) => !gregorian(entry.date));
 	const sortKey = (entry: TimelineEntry) => {
 		const date = gregorian(entry.date) as GregorianDate;
-		if (entry.historical) return [date.year, 13, 0, 0];
+		if (entry.historical) return [date.year, AFTER_OWN_EVENTS_MONTH, 0, 0];
 		return [date.year, date.month ?? 0, date.day ?? 0, entry.rank];
 	};
 	dated.sort((a, b) => {

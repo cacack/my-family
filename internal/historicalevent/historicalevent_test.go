@@ -168,6 +168,7 @@ func TestLifetime(t *testing.T) {
 		{"died the year born", year(1850), year(1850), historicalevent.Years{From: 1850, To: 1850}, ""},
 		{"no death: birth plus threshold", year(1800), nil, historicalevent.Years{From: 1800, To: 1910}, ""},
 		{"no death: this year when earlier", year(1950), nil, historicalevent.Years{From: 1950, To: 2026}, ""},
+		{"no death: born after this year", year(2100), nil, historicalevent.Years{From: 2100, To: 2100}, ""},
 		{"no birth", nil, year(1900), historicalevent.Years{}, historicalevent.NoBirthYear},
 		{"death before birth", year(1900), year(1899), historicalevent.Years{}, historicalevent.DeathBeforeBirth},
 	} {

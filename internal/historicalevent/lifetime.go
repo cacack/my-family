@@ -20,7 +20,8 @@ const (
 // birthYear the latest year the birth allows, deathYear the earliest year the
 // death allows, either nil when there is none. With no death year the span
 // runs to birthYear plus the living threshold, or to currentYear if that is
-// earlier. reason is set, and the span empty, when there is no birth year or
+// earlier, but never before birthYear (a birth after currentYear gives the
+// one year of the birth). reason is set, and the span empty, when there is no birth year or
 // the death year is before it.
 func Lifetime(birthYear, deathYear *int, thresholdYears, currentYear int) (span Years, reason NoLifetime) {
 	if birthYear == nil {
@@ -32,5 +33,5 @@ func Lifetime(birthYear, deathYear *int, thresholdYears, currentYear int) (span 
 		}
 		return Years{From: *birthYear, To: *deathYear}, ""
 	}
-	return Years{From: *birthYear, To: min(*birthYear+thresholdYears, currentYear)}, ""
+	return Years{From: *birthYear, To: max(*birthYear, min(*birthYear+thresholdYears, currentYear))}, ""
 }
