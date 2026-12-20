@@ -66,4 +66,28 @@ describe('ExportEstimate', () => {
 		expect(notice.textContent).toContain('1 historical event you entered');
 		expect(notice.textContent).not.toContain('hidden');
 	});
+
+	it('reports settling only once the estimate has loaded', async () => {
+		let resolve: (e: apiModule.ExportEstimate) => void = () => {};
+		vi.mocked(apiModule.api.getExportEstimate).mockReturnValue(new Promise((r) => (resolve = r)));
+		const onEstimateSettled = vi.fn();
+
+		render(ExportEstimate, { onEstimateSettled });
+		await Promise.resolve();
+		expect(onEstimateSettled).not.toHaveBeenCalled();
+
+		resolve(base);
+		await screen.findByText('4 total records');
+		expect(onEstimateSettled).toHaveBeenCalledTimes(1);
+	});
+
+	it('settles and says the check failed when the estimate cannot load', async () => {
+		vi.mocked(apiModule.api.getExportEstimate).mockRejectedValue(new Error('boom'));
+		const onEstimateSettled = vi.fn();
+
+		render(ExportEstimate, { onEstimateSettled });
+
+		await screen.findByText('Unable to estimate the export size or check what GEDCOM leaves out.');
+		expect(onEstimateSettled).toHaveBeenCalledTimes(1);
+	});
 });

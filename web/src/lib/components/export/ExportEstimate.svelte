@@ -4,9 +4,11 @@
 
 	interface Props {
 		onEstimateLoaded?: (estimate: ExportEstimate) => void;
+		/** Called once the estimate has loaded or failed, so the export can wait for its notices. */
+		onEstimateSettled?: () => void;
 	}
 
-	let { onEstimateLoaded }: Props = $props();
+	let { onEstimateLoaded, onEstimateSettled }: Props = $props();
 
 	let estimate: ExportEstimate | null = $state(null);
 	let loading = $state(true);
@@ -23,9 +25,10 @@
 			estimate = await api.getExportEstimate();
 			onEstimateLoaded?.(estimate);
 		} catch {
-			error = 'Unable to estimate export size';
+			error = 'Unable to estimate the export size or check what GEDCOM leaves out.';
 		} finally {
 			loading = false;
+			onEstimateSettled?.();
 		}
 	}
 
@@ -217,8 +220,8 @@
 
 	.not-exported {
 		margin-top: 0.5rem;
-		background: hsl(var(--muted));
-		border: 1px solid hsl(var(--border));
+		background: var(--muted);
+		border: 1px solid var(--border);
 		border-left: 3px solid #f59e0b;
 		border-radius: 8px;
 		padding: 0.75rem 1rem;
@@ -227,18 +230,18 @@
 
 	.not-exported-title {
 		font-weight: 500;
-		color: hsl(var(--foreground));
+		color: var(--foreground);
 	}
 
 	.not-exported ul {
 		margin: 0.5rem 0;
 		padding-left: 1.1rem;
 		list-style: disc;
-		color: hsl(var(--muted-foreground));
+		color: var(--muted-foreground);
 	}
 
 	.not-exported-note {
-		color: hsl(var(--muted-foreground));
+		color: var(--muted-foreground);
 	}
 
 	/* Responsive adjustments */
