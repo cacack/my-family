@@ -68,8 +68,6 @@ and to fix a small thing without leaving.
   where it can be undone.
 - A management page that can only be found through the nav is a defect.
 
-The person timeline does not do this yet; see [Known gaps](#known-gaps).
-
 ## Page archetypes
 
 Every page is one of these. Pick the archetype first; it fixes the header, the width and the
@@ -149,8 +147,6 @@ the last-used option). When the choices are peers, it starts with nothing chosen
 ("Choose a category"), and submitting without a choice is a validation error. A default the user
 didn't pick is recorded as if they had.
 
-The Add Event form does not do this yet; see [Known gaps](#known-gaps).
-
 ### Say why the app shows something
 
 When the app shows something the user didn't put there (a derived value, a match, an automatic
@@ -165,18 +161,11 @@ entry, a suggestion), the user can find out why from that spot.
 - When expected content is absent for a reason, say the reason rather than showing nothing (the
   timeline's note when a death year is before the birth year).
 
-Historical events only partly do this today; see [Known gaps](#known-gaps).
-
 ### Known gaps
 
 Places where the app does not yet follow the patterns above. Remove an entry when its issue closes.
 
-- A bundled historical event on the person timeline cannot be hidden there, and the timeline does
-  not link to `/historical-events` ([#2103](https://github.com/cacack/my-family/issues/2103)).
-- The Add Event form on `/historical-events` starts on "Disaster"
-  ([#2101](https://github.com/cacack/my-family/issues/2101)).
-- `/historical-events` shows where an event applies only for events the user entered, and the
-  person timeline shows it for none ([#2102](https://github.com/cacack/my-family/issues/2102)).
+None at the moment.
 
 ## Visual language
 
