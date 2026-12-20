@@ -46,10 +46,10 @@ func TestRoundTrip_HalfCoordinatePair(t *testing.T) {
 	}
 }
 
-// A half pair under a named place cannot be mapped, so import reports it with
-// one warning naming the record, the tag and the missing half; a full pair or
-// no MAP adds none, and a nameless half pair gets only the nameless warning
-// (#1875).
+// A half pair under a named place is not used as the record's coordinates, so
+// import reports it with one warning naming the record, the tag and the
+// missing half; a full pair or no MAP adds none, and a nameless half pair gets
+// only the nameless warning (#1875).
 func TestImport_HalfCoordinatePairWarning(t *testing.T) {
 	const indi = "0 @I1@ INDI\n1 NAME Ada /L/\n"
 	const fam = "0 @I1@ INDI\n1 NAME Ada /L/\n1 FAMS @F1@\n0 @F1@ FAM\n1 WIFE @I1@\n"
@@ -59,19 +59,19 @@ func TestImport_HalfCoordinatePairWarning(t *testing.T) {
 		want    []string // the coordinate warnings, in order
 	}{
 		{name: "birth latitude only", records: indi + "1 BIRT\n2 PLAC London\n3 MAP\n4 LATI N51.5074\n",
-			want: []string{"Individual @I1@: BIRT coordinates have no longitude; kept on the record but not mapped"}},
+			want: []string{"Individual @I1@: BIRT coordinates have no longitude; kept on the record but not used; the place's coordinates apply if it has any"}},
 		{name: "birth longitude only", records: indi + "1 BIRT\n2 PLAC London\n3 MAP\n4 LONG W0.1278\n",
-			want: []string{"Individual @I1@: BIRT coordinates have no latitude; kept on the record but not mapped"}},
+			want: []string{"Individual @I1@: BIRT coordinates have no latitude; kept on the record but not used; the place's coordinates apply if it has any"}},
 		{name: "death latitude only", records: indi + "1 DEAT\n2 DATE 1852\n2 PLAC London\n3 MAP\n4 LATI N51.5074\n",
-			want: []string{"Individual @I1@: DEAT coordinates have no longitude; kept on the record but not mapped"}},
+			want: []string{"Individual @I1@: DEAT coordinates have no longitude; kept on the record but not used; the place's coordinates apply if it has any"}},
 		{name: "life event longitude only", records: indi + "1 CHR\n2 DATE 1815\n2 PLAC London\n3 MAP\n4 LONG W0.1278\n",
-			want: []string{"Individual @I1@: CHR coordinates have no latitude; kept on the record but not mapped"}},
+			want: []string{"Individual @I1@: CHR coordinates have no latitude; kept on the record but not used; the place's coordinates apply if it has any"}},
 		{name: "attribute latitude only", records: indi + "1 OCCU Mathematician\n2 PLAC London\n3 MAP\n4 LATI N51.5074\n",
-			want: []string{"Individual @I1@: OCCU coordinates have no longitude; kept on the record but not mapped"}},
+			want: []string{"Individual @I1@: OCCU coordinates have no longitude; kept on the record but not used; the place's coordinates apply if it has any"}},
 		{name: "marriage longitude only", records: fam + "1 MARR\n2 PLAC London\n3 MAP\n4 LONG W0.1278\n",
-			want: []string{"Family @F1@: MARR coordinates have no latitude; kept on the record but not mapped"}},
+			want: []string{"Family @F1@: MARR coordinates have no latitude; kept on the record but not used; the place's coordinates apply if it has any"}},
 		{name: "family event latitude only", records: fam + "1 DIV\n2 DATE 1860\n2 PLAC London\n3 MAP\n4 LATI N51.5074\n",
-			want: []string{"Family @F1@: DIV coordinates have no longitude; kept on the record but not mapped"}},
+			want: []string{"Family @F1@: DIV coordinates have no longitude; kept on the record but not used; the place's coordinates apply if it has any"}},
 		{name: "full pair", records: indi + "1 BIRT\n2 PLAC London\n3 MAP\n4 LATI N51.5074\n4 LONG W0.1278\n"},
 		{name: "no MAP", records: indi + "1 BIRT\n2 PLAC London\n"},
 		{name: "nameless latitude only", records: indi + "1 BIRT\n2 PLAC\n3 MAP\n4 LATI N51.5074\n",
