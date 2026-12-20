@@ -105,7 +105,7 @@ tags:
   - name: demo
     description: Demo mode (`DEMO_MODE`)
   - name: historical-events
-    description: The bundled set of historical events shown on person timelines (ADR-012)
+    description: Historical events shown on person timelines, bundled and user-entered (ADR-012, #1893)
   - name: auth
     description: |
       Accounts and sign-in (ADR-007). Every operation needs a signed-in
@@ -1380,27 +1380,31 @@ paths:
       operationId: listHistoricalEvents
       x-min-role: viewer
       security: [{session: []}, {apiToken: []}, {}]
-      summary: List historical events in a span of years
+      summary: List historical events
       description: |
-        Returns the historical events of the bundled set whose years overlap
-        `from` to `to`, both ends inclusive, ordered by start year
+        Returns the historical events whose years overlap `from` to `to`,
+        both ends inclusive, ordered by start year, then last year, then id
         ([ADR-012](https://github.com/cacack/my-family/blob/main/docs/adr/012-historical-events.md)).
-        An event with no `end_year` is a single year. The set is drawn from
-        Wikidata (CC0) and embedded in the binary, so nothing is fetched from
-        any outside service.
+        A bound left out leaves that side open, so with neither every event
+        is listed. An event with no `end_year` is a single year. The list
+        holds the bundled set, drawn from Wikidata (CC0) and embedded in the
+        binary so nothing is fetched from any outside service, and the
+        events users entered for this tree (`origin: user`, #1893). A bundled
+        event hidden for the tree is listed with `hidden: true`, so it can be
+        shown again; it is left off every person's timeline.
       tags: [historical-events]
       parameters:
         - name: from
           in: query
-          required: true
-          description: The first year of the span
+          required: false
+          description: The first year of the span; open when left out
           schema:
             type: integer
           example: 1850
         - name: to
           in: query
-          required: true
-          description: The last year of the span, not before `from`
+          required: false
+          description: The last year of the span, not before `from`; open when left out
           schema:
             type: integer
           example: 1900
@@ -1415,6 +1419,205 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+    post:
+      operationId: createHistoricalEvent
+      x-min-role: editor
+      summary: Enter a historical event
+      description: |
+        Enters a historical event for this tree, such as a mill fire or a
+        county flood (#1893). It is shown on timelines beside the bundled
+        set and matched to people by the same rule (ADR-012 §3): its years
+        overlap their lifetime, and it lists no country or one of the
+        person's country places. A country is written as a place's top level
+        is; one that is a name of a bundled country matches every name of
+        that country. Main-only: it is shown on every branch.
+      tags: [historical-events]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistoricalEventCreate'
+      responses:
+        '201':
+          description: The event entered
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoricalEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /historical-events/{id}:
+    parameters:
+      - $ref: '#/components/parameters/historicalEventId'
+
+    put:
+      operationId: updateHistoricalEvent
+      x-min-role: editor
+      summary: Update a user-entered historical event
+      tags: [historical-events]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistoricalEventUpdate'
+      responses:
+        '200':
+          description: The event as updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoricalEvent'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+    delete:
+      operationId: deleteHistoricalEvent
+      x-min-role: editor
+      summary: Delete a user-entered historical event
+      tags: [historical-events]
+      parameters:
+        - $ref: '#/components/parameters/versionParam'
+      responses:
+        '204':
+          description: Event deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /historical-events/{id}/restore-points:
+    parameters:
+      - $ref: '#/components/parameters/historicalEventId'
+
+    get:
+      operationId: getHistoricalEventRestorePoints
+      x-min-role: viewer
+      summary: Get restore points for a user-entered historical event
+      description: |
+        Returns the versions to which the event can be rolled back.
+
+        Requires a signed-in user: an anonymous visitor is refused with 401,
+        since change records name who made each change (ADR-008 §4).
+      tags: [rollback]
+      parameters:
+        - $ref: '#/components/parameters/limitParam'
+        - $ref: '#/components/parameters/offsetParam'
+      responses:
+        '200':
+          description: List of restore points
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestorePointsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /historical-events/{id}/rollback:
+    parameters:
+      - $ref: '#/components/parameters/historicalEventId'
+
+    post:
+      operationId: rollbackHistoricalEvent
+      x-min-role: owner
+      summary: Roll a user-entered historical event back to a previous version
+      tags: [rollback]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackRequest'
+      responses:
+        '200':
+          description: Rollback successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RollbackResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Cannot roll back a deleted event
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /historical-events/bundled/{eventId}/hidden:
+    parameters:
+      - name: eventId
+        in: path
+        required: true
+        description: A bundled event's id
+        schema:
+          type: string
+        example: wikidata:Q8676
+
+    put:
+      operationId: hideBundledHistoricalEvent
+      x-min-role: editor
+      summary: Hide a bundled historical event for this tree
+      description: |
+        Leaves the bundled event off every person's timeline in this tree
+        (#1893). The bundled data itself is never changed. Hiding a hidden
+        event changes nothing.
+      tags: [historical-events]
+      responses:
+        '204':
+          description: The event is hidden
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+    delete:
+      operationId: showBundledHistoricalEvent
+      x-min-role: editor
+      summary: Show a hidden bundled historical event again
+      tags: [historical-events]
+      responses:
+        '204':
+          description: The event is shown
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/SetupRequired'
 
@@ -1900,7 +2103,7 @@ paths:
             matching entries.
           schema:
             type: string
-            enum: [person, family, source, citation, media, note, submitter, repository, association, life_event, attribute, lds_ordinance, evidence_analysis, evidence_conflict, research_log, proof_summary, branch, duplicate_pair, place, media_tag]
+            enum: [person, family, source, citation, media, note, submitter, repository, association, life_event, attribute, lds_ordinance, evidence_analysis, evidence_conflict, research_log, proof_summary, branch, duplicate_pair, place, media_tag, historical_event]
         - name: from
           in: query
           description: Start date/time for history (ISO 8601)
@@ -3896,6 +4099,16 @@ paths:
                     type: array
                     items:
                       $ref: '#/components/schemas/Family'
+                  historical_events:
+                    type: array
+                    description: The historical events users entered for this tree (#1893); absent when there are none
+                    items:
+                      $ref: '#/components/schemas/HistoricalEvent'
+                  hidden_historical_events:
+                    type: array
+                    description: The ids of the bundled historical events hidden for this tree (#1893); absent when there are none
+                    items:
+                      type: string
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '503':
@@ -8631,6 +8844,15 @@ components:
         minimum: 0
         default: 0
 
+    historicalEventId:
+      name: id
+      in: path
+      required: true
+      description: A user-entered historical event's id
+      schema:
+        type: string
+        format: uuid
+
     versionParam:
       name: version
       in: query
@@ -11411,7 +11633,7 @@ components:
             made on the branch is `merged_from.original_timestamp`.
         entity_type:
           type: string
-          enum: [person, family, source, citation, media, note, submitter, repository, association, life_event, attribute, lds_ordinance, evidence_analysis, evidence_conflict, research_log, proof_summary, branch, duplicate_pair, place, media_tag]
+          enum: [person, family, source, citation, media, note, submitter, repository, association, life_event, attribute, lds_ordinance, evidence_analysis, evidence_conflict, research_log, proof_summary, branch, duplicate_pair, place, media_tag, historical_event]
           description: |
             The kind of entity the change is about. A person's name variants
             live on the person, so a name change is a `person` entry whose
@@ -11424,7 +11646,10 @@ components:
             fact stated about a place (ADR-009): always `updated`, since a
             place exists once a record names it; its id is the place's id.
             `media_tag` is a box drawn on a photo, naming the person in it or
-            no one (ADR-015).
+            no one (ADR-015). `historical_event` is a user-entered historical
+            event, or a bundled one hidden or shown for the tree (`updated`,
+            with `changes.hidden`), whose id is then derived from the bundled
+            id (#1893).
         entity_id:
           type: string
           format: uuid
@@ -12404,19 +12629,21 @@ components:
     HistoricalEvent:
       type: object
       description: |
-        A historical event (ADR-012 §2). Every event in this version comes
-        with the app (`origin: bundled`) and is drawn from a Wikidata item,
-        which `source_url` links to.
-      required: [id, origin, name, start_year, category, source_url]
+        A historical event (ADR-012 §2): one of the set that comes with the
+        app (`origin: bundled`), drawn from a Wikidata item that `source_url`
+        links to, or one a user entered for this tree (`origin: user`,
+        #1893), with a UUID `id`, its `countries`, its `citations` and a
+        `version` for updates.
+      required: [id, origin, name, start_year, category]
       properties:
         id:
           type: string
-          description: Stable ID; a bundled event's is `wikidata:` plus its item ID
+          description: Stable ID; a bundled event's is `wikidata:` plus its item ID, a user event's a UUID
           example: wikidata:Q8676
         origin:
           type: string
-          enum: [bundled]
-          description: Where the event comes from; `bundled` is the set that ships with the app
+          enum: [bundled, user]
+          description: Where the event comes from; `bundled` is the set that ships with the app, `user` an event entered for this tree
         name:
           type: string
           example: American Civil War
@@ -12428,13 +12655,96 @@ components:
           description: The last year, absent for an event of a single year
           example: 1865
         category:
-          type: string
-          enum: [war, epidemic, famine, disaster, migration, political, law]
+          $ref: '#/components/schemas/HistoricalEventCategory'
         source_url:
           type: string
           format: uri
-          description: The Wikidata item the event was drawn from
+          description: The Wikidata item a bundled event was drawn from
           example: https://www.wikidata.org/wiki/Q8676
+        countries:
+          type: array
+          items:
+            type: string
+          description: A user event's countries, as a place's top level is written; empty or absent means everywhere
+          example: [Scotland]
+        citations:
+          type: array
+          items:
+            type: string
+          description: Where a user event is documented, one citation each
+          example: ["Dundee Courier, 3 Mar 1889, p. 4"]
+        version:
+          type: integer
+          format: int64
+          description: A user event's version, for optimistic locking
+        hidden:
+          type: boolean
+          description: A bundled event hidden for this tree; set only in the list of all events
+
+    HistoricalEventCategory:
+      type: string
+      enum: [war, epidemic, famine, disaster, migration, political, law]
+
+    HistoricalEventCreate:
+      type: object
+      required: [name, start_year, category]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          example: Baxter's mill fire
+        start_year:
+          type: integer
+          example: 1889
+        end_year:
+          type: integer
+          description: The last year, after `start_year`; leave it out for a single year
+        category:
+          $ref: '#/components/schemas/HistoricalEventCategory'
+        countries:
+          type: array
+          items:
+            type: string
+          description: The countries it applied to, each one place part (no comma); leave it out for everywhere
+        citations:
+          type: array
+          items:
+            type: string
+          description: Where it is documented, one citation each
+
+    HistoricalEventUpdate:
+      description: >-
+        Partial update. A field left out stays unchanged; an optional
+        (nullable) field sent as null is cleared. Required fields reject null.
+      type: object
+      required: [version]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        start_year:
+          type: integer
+        end_year:
+          type: integer
+          nullable: true
+        category:
+          $ref: '#/components/schemas/HistoricalEventCategory'
+        countries:
+          type: array
+          nullable: true
+          items:
+            type: string
+        citations:
+          type: array
+          nullable: true
+          items:
+            type: string
+        version:
+          type: integer
+          format: int64
+          description: Current version for optimistic locking
 
     HistoricalEventList:
       type: object

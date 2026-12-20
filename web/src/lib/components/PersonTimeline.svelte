@@ -142,7 +142,12 @@
 							<div class="entry-body">
 								<p class="entry-top">
 									<span class="kind">Historical</span>
-									<a href={entry.historical.source_url} target="_blank" rel="noopener noreferrer">{entry.label}</a>
+									{#if entry.historical.source_url}
+										<a href={entry.historical.source_url} target="_blank" rel="noopener noreferrer">{entry.label}</a>
+									{:else}
+										<!-- Entered for this tree (#1893): its citations are on the Historical events page. -->
+										<a href="/historical-events">{entry.label}</a>
+									{/if}
 									<span class="muted">· {entry.detail}</span>
 									<span class="entry-date">{historicalYears(entry.historical)}</span>
 									{#if age}

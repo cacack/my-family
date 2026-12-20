@@ -813,6 +813,36 @@ func (e *StoredEvent) DecodeEvent() (domain.Event, error) {
 			return nil, err
 		}
 		return event, nil
+	case "HistoricalEventCreated":
+		var event domain.HistoricalEventCreated
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "HistoricalEventUpdated":
+		var event domain.HistoricalEventUpdated
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "HistoricalEventDeleted":
+		var event domain.HistoricalEventDeleted
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "BundledHistoricalEventHidden":
+		var event domain.BundledHistoricalEventHidden
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "BundledHistoricalEventShown":
+		var event domain.BundledHistoricalEventShown
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
 	default:
 		return nil, errors.New("unknown event type: " + e.EventType)
 	}

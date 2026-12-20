@@ -104,6 +104,14 @@ func writeEveryTypeFixture(t *testing.T, ctx context.Context, es repository.Even
 		"coordinates_origin": map[string]any{"source": "manual"},
 	}))
 
+	// Historical events are main-only (#1893): a user-entered one, edited,
+	// and a bundled one hidden.
+	mill := uuid.New()
+	main(mill, "HistoricalEvent",
+		domain.HistoricalEventCreated{BaseEvent: base(), HistoricalEventID: mill, Name: "Mill fire", StartYear: 1889, Category: domain.HistoricalEventDisaster, Countries: []string{"England"}},
+		domain.NewHistoricalEventUpdated(mill, map[string]any{"name": "Great mill fire"}))
+	main(domain.BundledHistoricalEventStreamID("wikidata:Q8676"), "HistoricalEvent", domain.NewBundledHistoricalEventHidden("wikidata:Q8676", "American Civil War"))
+
 	// --- The branch: change every one of them -----------------------------
 	events, err := es.ReadAll(ctx, 0, 1000)
 	require.NoError(t, err)
@@ -244,6 +252,7 @@ var (
 		"submitter": true, "repository": true, "association": true, "life_event": true, "attribute": true,
 		"lds_ordinance": true, "evidence_analysis": true, "evidence_conflict": true, "research_log": true,
 		"proof_summary": true, "branch": true, "duplicate_pair": true, "place": true, "media_tag": true,
+		"historical_event": true,
 	}
 	validActions = map[string]bool{"created": true, "updated": true, "deleted": true, "merged": true}
 )

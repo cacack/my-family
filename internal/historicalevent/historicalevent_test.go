@@ -156,6 +156,49 @@ func TestMatching(t *testing.T) {
 	}
 }
 
+// A user-entered event's countries are matched by the bundled set's rule
+// (ADR-012 §3, #1893), and a name of a listed country stands for that
+// country.
+func TestNamesMatch(t *testing.T) {
+	set := testSet(t)
+	aliases := repository.PlaceAliases{"deutschland": "prussia"}
+	for _, tc := range []struct {
+		name   string
+		names  []string
+		places []string
+		want   bool
+	}{
+		{"no countries is worldwide", nil, nil, true},
+		{"a name that is the place", []string{"Scotland"}, []string{"scotland"}, true},
+		{"case and spacing are ignored", []string{" scotland "}, []string{"scotland"}, true},
+		{"another country", []string{"Scotland"}, []string{"england"}, false},
+		{"no places", []string{"Scotland"}, nil, false},
+		{"a listed country's other name", []string{"USA"}, []string{"united states"}, true},
+		{"one of several names", []string{"France", "USA"}, []string{"usa"}, true},
+		{"an alias of the name", []string{"Deutschland"}, []string{"prussia"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			places := map[string]bool{}
+			for _, p := range tc.places {
+				places[p] = true
+			}
+			if got := set.NamesMatch(tc.names, places, aliases); got != tc.want {
+				t.Errorf("NamesMatch(%q, %v) = %v, want %v", tc.names, tc.places, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSetEvent(t *testing.T) {
+	set := testSet(t)
+	if e, ok := set.Event("wikidata:Q8676"); !ok || e.Name != "American Civil War" {
+		t.Errorf("Event(wikidata:Q8676) = %+v, %v", e, ok)
+	}
+	if _, ok := set.Event("wikidata:Q1"); ok {
+		t.Error("Event(wikidata:Q1) found, want none")
+	}
+}
+
 func TestLifetime(t *testing.T) {
 	year := func(y int) *int { return &y }
 	for _, tc := range []struct {

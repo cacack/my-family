@@ -221,6 +221,10 @@ func (s *PrivacyStore) recordShown(ctx context.Context, v repository.Privacy, br
 	case entityTypeBranch:
 		// A branch is not tree data.
 		return true, true, nil
+	case entityTypeHistoricalEvent:
+		// Historical events are public, bundled or user-entered (#1893), and
+		// a hidden bundled one has no record to look up.
+		return true, true, nil
 	case entityTypePerson:
 		p, err := s.inner.GetPerson(ctx, branchID, id)
 		if err != nil || p == nil {

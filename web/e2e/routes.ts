@@ -17,6 +17,7 @@ export const STATIC_ROUTES = [
 	'/browse/cemeteries',
 	'/browse/brick-walls',
 	'/browse/citation-templates',
+	'/historical-events',
 	'/repositories',
 	'/sources',
 	'/evidence',

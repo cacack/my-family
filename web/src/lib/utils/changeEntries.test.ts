@@ -25,6 +25,7 @@ describe("changeEntryLink", () => {
     ["proof_summary", `/evidence/proof-summaries/${ID}`],
     ["branch", `/branches/${ID}`],
     ["duplicate_pair", "/quality?tab=not-duplicates"],
+    ["historical_event", "/historical-events"],
   ] as const)("links a %s to its own page", (entityType, href) => {
     expect(
       changeEntryLink({
@@ -84,7 +85,7 @@ describe("changeEntryLink", () => {
 
 describe("entityTypeLabel", () => {
   it("labels every entity type", () => {
-    expect(CHANGE_ENTITY_TYPES).toHaveLength(20);
+    expect(CHANGE_ENTITY_TYPES).toHaveLength(21);
     for (const type of CHANGE_ENTITY_TYPES) {
       expect(entityTypeLabel(type)).not.toBe(type);
     }

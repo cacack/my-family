@@ -14,34 +14,27 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 )
 
 //go:embed data/events.json data/countries.json
 var data embed.FS
 
-// Category is the kind of a historical event (ADR-012 §2).
-type Category string
+// Category is the kind of a historical event (ADR-012 §2), bundled or
+// user-entered.
+type Category = domain.HistoricalEventCategory
 
 // The categories an event may have.
 const (
-	CategoryWar       Category = "war"
-	CategoryEpidemic  Category = "epidemic"
-	CategoryFamine    Category = "famine"
-	CategoryDisaster  Category = "disaster"
-	CategoryMigration Category = "migration"
-	CategoryPolitical Category = "political"
-	CategoryLaw       Category = "law"
+	CategoryWar       = domain.HistoricalEventWar
+	CategoryEpidemic  = domain.HistoricalEventEpidemic
+	CategoryFamine    = domain.HistoricalEventFamine
+	CategoryDisaster  = domain.HistoricalEventDisaster
+	CategoryMigration = domain.HistoricalEventMigration
+	CategoryPolitical = domain.HistoricalEventPolitical
+	CategoryLaw       = domain.HistoricalEventLaw
 )
-
-// Valid reports whether c is one of the categories.
-func (c Category) Valid() bool {
-	switch c {
-	case CategoryWar, CategoryEpidemic, CategoryFamine, CategoryDisaster, CategoryMigration, CategoryPolitical, CategoryLaw:
-		return true
-	}
-	return false
-}
 
 // Event is one historical event of the bundled set.
 type Event struct {
@@ -90,6 +83,8 @@ type Country struct {
 type Set struct {
 	events    []Event
 	countries map[string]Country
+	// byName is the ID of the country each name is a name of, by PlaceKey.
+	byName map[string]string
 }
 
 // wikidataItem is a Wikidata item ID.
@@ -108,8 +103,8 @@ func Parse(eventsJSON, countriesJSON []byte) (*Set, error) {
 		return nil, fmt.Errorf("countries: %w", err)
 	}
 
-	s := &Set{events: events, countries: make(map[string]Country, len(countries))}
-	nameOwner := map[string]string{}
+	s := &Set{events: events, countries: make(map[string]Country, len(countries)), byName: map[string]string{}}
+	nameOwner := s.byName
 	for _, c := range countries {
 		if !wikidataItem.MatchString(c.ID) {
 			return nil, fmt.Errorf("country %q: id is not a Wikidata item", c.ID)
@@ -207,6 +202,16 @@ var Bundled = sync.OnceValues(func() (*Set, error) {
 	return Parse(events, countries)
 })
 
+// Event returns the event with ID id, and whether the set holds it.
+func (s *Set) Event(id string) (Event, bool) {
+	for _, e := range s.events {
+		if e.ID == id {
+			return e, true
+		}
+	}
+	return Event{}, false
+}
+
 // Between returns the events whose years overlap from to to, both ends
 // inclusive, in the set's order.
 func (s *Set) Between(from, to int) []Event {
@@ -231,6 +236,28 @@ func (s *Set) Matching(from, to int, countryPlaces map[string]bool, aliases repo
 		}
 	}
 	return out
+}
+
+// NamesMatch reports whether a user-entered event listing the country names
+// names is shown for a person whose country places are countryPlaces, by the
+// bundled set's rule (ADR-012 §3, #1893): it lists none (worldwide), or one
+// of its names, under PlaceKey and then resolved through aliases, is one of
+// countryPlaces. A name that is a name of a listed country stands for that
+// country, so "USA" matches a place recorded under "United States".
+func (s *Set) NamesMatch(names []string, countryPlaces map[string]bool, aliases repository.PlaceAliases) bool {
+	if len(names) == 0 {
+		return true
+	}
+	for _, name := range names {
+		key := repository.PlaceKey(name)
+		if countryPlaces[aliases.Resolve(key)] {
+			return true
+		}
+		if id, ok := s.byName[key]; ok && s.listsCountryIn(Event{Countries: []string{id}}, countryPlaces, aliases) {
+			return true
+		}
+	}
+	return false
 }
 
 // listsCountryIn reports whether one of e's countries has a name that

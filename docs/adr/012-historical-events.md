@@ -269,6 +269,16 @@ Consequences of the rule, all deliberate:
 
 ### 4. User-entered historical events
 
+Delivered in [#1893](https://github.com/cacack/my-family/issues/1893): a main-only entity
+(`HistoricalEventCreated`, `Updated` and `Deleted`) with a name, start and optional end year,
+category, countries and free-text citations, returned beside the bundled set by the same requests
+in the section 2 shape (`origin: user`, a UUID `id`). A user event's countries are written as a
+place's top level is; one that is a name of a bundled country stands for every name of that
+country, and otherwise it is matched by section 3's rule as written. A bundled event can be hidden
+for the tree (`BundledHistoricalEventHidden` and `Shown`, on a stream derived from its id); its data
+is never changed. User events and hidden marks are in the history, the JSON tree export and every
+backup. The first version, recorded below, deferred them.
+
 Deferred. The first version is the bundled set, read-only. The follow-up
 *User-entered historical events* (#1893) makes them a main-only entity with its own events,
 citations and export, returned beside the bundled set in the response shape of section 2. A

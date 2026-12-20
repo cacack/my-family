@@ -123,7 +123,8 @@ export function timelineEntries(
 	return entries;
 }
 
-const CATEGORY_LABELS: Record<HistoricalEvent['category'], string> = {
+/** The label of each historical event category. */
+export const HISTORICAL_CATEGORY_LABELS: Record<HistoricalEvent['category'], string> = {
 	war: 'War',
 	epidemic: 'Epidemic',
 	famine: 'Famine',
@@ -148,7 +149,7 @@ export function historicalEntries(events: HistoricalEvent[]): TimelineEntry[] {
 		isRecord: false,
 		isBirth: false,
 		label: event.name,
-		detail: CATEGORY_LABELS[event.category],
+		detail: HISTORICAL_CATEGORY_LABELS[event.category],
 		date: { year: event.start_year },
 		rank: EVENT_RANK,
 		historical: event

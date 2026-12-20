@@ -584,6 +584,10 @@ export type LifeEventList = Schemas['LifeEventList'];
 export type LifeEventCreate = Schemas['LifeEventCreate'];
 export type LifeEventUpdate = Schemas['LifeEventUpdate'];
 export type HistoricalEvent = Schemas['HistoricalEvent'];
+export type HistoricalEventList = Schemas['HistoricalEventList'];
+export type HistoricalEventCategory = Schemas['HistoricalEventCategory'];
+export type HistoricalEventCreate = Schemas['HistoricalEventCreate'];
+export type HistoricalEventUpdate = Schemas['HistoricalEventUpdate'];
 export type PersonHistoricalEvents = Schemas['PersonHistoricalEvents'];
 export type Association = Schemas['Association'];
 
@@ -1428,6 +1432,31 @@ class ApiClient {
 	 */
 	async getPersonHistoricalEvents(personId: string): Promise<PersonHistoricalEvents> {
 		return this.request<PersonHistoricalEvents>('GET', `/persons/${personId}/historical-events`);
+	}
+
+	/**
+	 * Every historical event, bundled and entered for this tree, with the
+	 * bundled ones hidden for the tree marked `hidden` (#1893). Main-only.
+	 */
+	async listHistoricalEvents(): Promise<HistoricalEventList> {
+		return this.request<HistoricalEventList>('GET', '/historical-events');
+	}
+
+	async createHistoricalEvent(data: HistoricalEventCreate): Promise<HistoricalEvent> {
+		return this.request<HistoricalEvent>('POST', '/historical-events', data);
+	}
+
+	async updateHistoricalEvent(id: string, data: HistoricalEventUpdate): Promise<HistoricalEvent> {
+		return this.request<HistoricalEvent>('PUT', `/historical-events/${id}`, data);
+	}
+
+	async deleteHistoricalEvent(id: string, version: number): Promise<void> {
+		return this.request<void>('DELETE', `/historical-events/${id}?version=${version}`);
+	}
+
+	/** Hides a bundled event for this tree, or shows it again (#1893). */
+	async setBundledHistoricalEventHidden(id: string, hidden: boolean): Promise<void> {
+		return this.request<void>(hidden ? 'PUT' : 'DELETE', `/historical-events/bundled/${encodeURIComponent(id)}/hidden`);
 	}
 
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
