@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -264,4 +265,87 @@ func reaches(typ reflect.Type, targets []reflect.Type, visited map[reflect.Type]
 		}
 	}
 	return false
+}
+
+// personReadCounter counts the read model's person and family reads, single
+// and batched, which redacting a comparison of people makes.
+type personReadCounter struct {
+	repository.ReadModelStore
+	reads atomic.Int64
+}
+
+func (c *personReadCounter) GetPerson(ctx context.Context, b domain.BranchID, id uuid.UUID) (*repository.PersonReadModel, error) {
+	c.reads.Add(1)
+	return c.ReadModelStore.GetPerson(ctx, b, id)
+}
+
+func (c *personReadCounter) GetPersonsByIDs(ctx context.Context, b domain.BranchID, ids []uuid.UUID) ([]repository.PersonReadModel, error) {
+	c.reads.Add(1)
+	return c.ReadModelStore.GetPersonsByIDs(ctx, b, ids)
+}
+
+func (c *personReadCounter) GetFamily(ctx context.Context, b domain.BranchID, id uuid.UUID) (*repository.FamilyReadModel, error) {
+	c.reads.Add(1)
+	return c.ReadModelStore.GetFamily(ctx, b, id)
+}
+
+func (c *personReadCounter) GetFamiliesByIDs(ctx context.Context, b domain.BranchID, ids []uuid.UUID) ([]repository.FamilyReadModel, error) {
+	c.reads.Add(1)
+	return c.ReadModelStore.GetFamiliesByIDs(ctx, b, ids)
+}
+
+// comparisonReads is how many person and family reads a viewer who may not
+// see living people makes reading the comparison of a merged branch that
+// renamed n people, half of them living, whom main renamed too: each person
+// is in the branch's changes, main's, the conflicts and the merge record.
+func comparisonReads(t *testing.T, n int) int64 {
+	t.Helper()
+	ctx := context.Background()
+	events := memory.NewEventStore()
+	reads := memory.NewReadModelStore()
+	branchStore := memory.NewBranchStore()
+	h := command.NewHandlerWithBranches(events, reads, branchStore, memory.NewSnapshotStore(events))
+
+	people := make([]*command.CreatePersonResult, n)
+	for i := range people {
+		input := command.CreatePersonInput{GivenName: "Person", Surname: "Original"}
+		if i%2 == 0 {
+			input.DeathDate = "1 JAN 1900"
+		}
+		people[i] = mustOK(h.CreatePerson(ctx, input))
+	}
+	branch := mustOK(h.CreateBranch(ctx, "rename", ""))
+	resolutions := make(map[uuid.UUID]command.MergeResolution, n)
+	for _, p := range people {
+		mustOK(h.WithBranch(branch).UpdatePerson(ctx, command.UpdatePersonInput{ID: p.ID, Surname: command.Set("Branch"), Version: p.Version}))
+		mustOK(h.UpdatePerson(ctx, command.UpdatePersonInput{ID: p.ID, Surname: command.Set("Main"), Version: p.Version}))
+		resolutions[p.ID] = command.ResolveBranch
+	}
+	mustOK(h.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID, Resolutions: resolutions}))
+
+	counter := &personReadCounter{ReadModelStore: reads}
+	history := query.NewHistoryService(events, query.NewPrivacyStore(counter))
+	history.UseBranchStore(branchStore)
+	settings := repository.DefaultTreeSettings()
+	settings.ViewersSeeLiving = false
+	viewer := repository.ContextWithTreeSettings(
+		repository.ContextWithPrincipal(ctx, repository.Principal{Role: repository.RoleViewer}), settings)
+	result, err := query.NewBranchService(branchStore, events, history).CompareBranch(viewer, branch.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (n + 1) / 2; len(result.BranchChanges) != want || len(result.MainChanges) != want || len(result.Conflicts) != want ||
+		result.MergeRecord == nil || len(result.MergeRecord.Decisions) != want {
+		t.Fatalf("n=%d: comparison shows %d branch changes, %d main, %d conflicts, merge record %+v; want the %d dead people's",
+			n, len(result.BranchChanges), len(result.MainChanges), len(result.Conflicts), result.MergeRecord, want)
+	}
+	return counter.reads.Load()
+}
+
+// A restricted viewer's comparison costs the same number of person and family
+// reads however many people it touches (#1521).
+func TestCompareBranch_RedactionReadsDoNotGrowWithPeople(t *testing.T) {
+	if few, many := comparisonReads(t, 10), comparisonReads(t, 100); few != many {
+		t.Errorf("reads = %d for 10 people, %d for 100; want the same", few, many)
+	}
 }

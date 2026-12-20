@@ -53,9 +53,11 @@ import (
 //     a person or family it belongs to is.
 //   - Submitters are hidden from anonymous visitors (ADR-008 §4).
 //
-// A list whose rule needs other records (an evidence record's subject, a
-// shared note's referrers) is read whole, filtered, then paged (listShown),
-// so its pages are full and its total counts only what is shown.
+// The event and attribute lists pass the privacy to the store, which excludes
+// hidden owners' rows in the query. Another list whose rule needs other
+// records (an evidence record's subject, a shared note's referrers) is read
+// whole, filtered, then paged (listShown), so its pages are full and its total
+// counts only what is shown.
 // Repositories hold no person data and pass through. The event log is the
 // other choke point's (ADR-008 §5b).
 type PrivacyStore struct {
@@ -178,11 +180,18 @@ func (s *PrivacyStore) familiesShown(ctx context.Context, v repository.Privacy, 
 		return nil, err
 	}
 	for _, f := range families {
-		if _, factsHidden := redactFamily(f, vis); !factsHidden && !v.Hides(f.Restriction) {
+		if familyFactsShown(v, f, vis) {
 			shown[f.ID] = true
 		}
 	}
 	return shown, nil
+}
+
+// familyFactsShown reports whether v may see family f's own facts: it is not
+// private and has no protected partner. vis must hold both partners.
+func familyFactsShown(v repository.Privacy, f repository.FamilyReadModel, vis map[uuid.UUID]repository.Visibility) bool {
+	_, factsHidden := redactFamily(f, vis)
+	return !factsHidden && !v.Hides(f.Restriction)
 }
 
 // familyShown reports whether v may see the family id's own facts.
@@ -402,9 +411,11 @@ func (s *PrivacyStore) redactChildren(ctx context.Context, v repository.Privacy,
 // by the placeholder name (ADR-008 §3).
 func (s *PrivacyStore) redactEdges(ctx context.Context, v repository.Privacy, branchID domain.BranchID, edges []repository.PedigreeEdge) ([]repository.PedigreeEdge, error) {
 	var ids []uuid.UUID
+	seen := make(map[uuid.UUID]bool)
 	for _, e := range edges {
 		for _, id := range []*uuid.UUID{e.FatherID, e.MotherID} {
-			if id != nil {
+			if id != nil && !seen[*id] {
+				seen[*id] = true
 				ids = append(ids, *id)
 			}
 		}
@@ -607,9 +618,28 @@ func (s *PrivacyStore) GetPersonExternalIDs(ctx context.Context, branchID domain
 
 func (s *PrivacyStore) ListPersonExternalIDs(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]repository.PersonExternalIDReadModel, error) {
 	all, err := s.inner.ListPersonExternalIDs(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	return byVisiblePerson(ctx, s, branchID, all)
+}
+
+// ListPersonNames drops the names of the persons the principal may not see,
+// as GetPersonNames does for one person.
+func (s *PrivacyStore) ListPersonNames(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]repository.PersonNameReadModel, error) {
+	all, err := s.inner.ListPersonNames(ctx, branchID)
+	if err != nil {
+		return nil, err
+	}
+	return byVisiblePerson(ctx, s, branchID, all)
+}
+
+// byVisiblePerson drops from all, keyed by person ID, the persons the
+// principal may not see.
+func byVisiblePerson[T any](ctx context.Context, s *PrivacyStore, branchID domain.BranchID, all map[uuid.UUID][]T) (map[uuid.UUID][]T, error) {
 	v := s.privacy(ctx)
-	if err != nil || v.SeesAll() {
-		return all, err
+	if v.SeesAll() {
+		return all, nil
 	}
 	ids := make([]uuid.UUID, 0, len(all))
 	for id := range all {
@@ -1099,21 +1129,24 @@ func (s *PrivacyStore) GetCitationsForSource(ctx context.Context, branchID domai
 	return s.citationsShown(ctx, branchID, citations, err)
 }
 
-// CountCitationsBySource counts only the citations shown, so it reads each
-// source's citations.
+func (s *PrivacyStore) GetCitationsForSources(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) ([]repository.CitationReadModel, error) {
+	citations, err := s.inner.GetCitationsForSources(ctx, branchID, sourceIDs)
+	return s.citationsShown(ctx, branchID, citations, err)
+}
+
+// CountCitationsBySource counts only the citations shown, so it reads the
+// sources' citations, all in one read, and counts those shown.
 func (s *PrivacyStore) CountCitationsBySource(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) (map[uuid.UUID]int, error) {
 	if v := s.privacy(ctx); v.SeesAll() {
 		return s.inner.CountCitationsBySource(ctx, branchID, sourceIDs)
 	}
+	citations, err := s.GetCitationsForSources(ctx, branchID, sourceIDs)
+	if err != nil {
+		return nil, err
+	}
 	counts := make(map[uuid.UUID]int, len(sourceIDs))
-	for _, id := range sourceIDs {
-		citations, err := s.GetCitationsForSource(ctx, branchID, id)
-		if err != nil {
-			return nil, err
-		}
-		if len(citations) > 0 {
-			counts[id] = len(citations)
-		}
+	for _, c := range citations {
+		counts[c.SourceID]++
 	}
 	return counts, nil
 }
@@ -1428,16 +1461,11 @@ func (s *PrivacyStore) GetEvent(ctx context.Context, branchID domain.BranchID, i
 	return e, nil
 }
 
-// eventOwners is the person or family an event belongs to.
-func eventOwners(e *repository.EventReadModel) []owner { return []owner{{e.OwnerType, e.OwnerID}} }
-
-// attributeOwners is the person an attribute belongs to.
-func attributeOwners(a *repository.AttributeReadModel) []owner {
-	return []owner{{"person", a.PersonID}}
-}
-
+// ListEvents excludes, in the query, the events whose owner the principal may
+// not see (ADR-008 §5).
 func (s *PrivacyStore) ListEvents(ctx context.Context, opts repository.ListOptions) ([]repository.EventReadModel, int, error) {
-	return pageShown(ctx, s, opts, s.inner.ListEvents, eventOwners)
+	opts.Privacy = s.privacy(ctx)
+	return s.inner.ListEvents(ctx, opts)
 }
 
 func (s *PrivacyStore) ListEventsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.EventReadModel, error) {
@@ -1478,8 +1506,11 @@ func (s *PrivacyStore) GetAttribute(ctx context.Context, branchID domain.BranchI
 	return a, nil
 }
 
+// ListAttributes excludes, in the query, the attributes of the people the
+// principal may not see in full (ADR-008 §5).
 func (s *PrivacyStore) ListAttributes(ctx context.Context, opts repository.ListOptions) ([]repository.AttributeReadModel, int, error) {
-	return pageShown(ctx, s, opts, s.inner.ListAttributes, attributeOwners)
+	opts.Privacy = s.privacy(ctx)
+	return s.inner.ListAttributes(ctx, opts)
 }
 
 func (s *PrivacyStore) ListAttributesForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.AttributeReadModel, error) {

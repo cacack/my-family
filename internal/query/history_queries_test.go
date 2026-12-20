@@ -195,6 +195,9 @@ func (m *mockReadModelStore) GetPersonName(ctx context.Context, _ domain.BranchI
 func (m *mockReadModelStore) GetPersonNames(ctx context.Context, _ domain.BranchID, personID uuid.UUID) ([]repository.PersonNameReadModel, error) {
 	return nil, nil
 }
+func (m *mockReadModelStore) ListPersonNames(ctx context.Context, _ domain.BranchID) (map[uuid.UUID][]repository.PersonNameReadModel, error) {
+	return nil, nil
+}
 func (m *mockReadModelStore) DeletePersonName(ctx context.Context, _ domain.BranchID, nameID uuid.UUID) error {
 	return nil
 }
@@ -321,6 +324,9 @@ func (m *mockReadModelStore) GetCitationsForSource(ctx context.Context, branchID
 }
 func (m *mockReadModelStore) CountCitationsBySource(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) (map[uuid.UUID]int, error) {
 	return map[uuid.UUID]int{}, nil
+}
+func (m *mockReadModelStore) GetCitationsForSources(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) ([]repository.CitationReadModel, error) {
+	return nil, nil
 }
 func (m *mockReadModelStore) GetCitationsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.CitationReadModel, error) {
 	return nil, nil

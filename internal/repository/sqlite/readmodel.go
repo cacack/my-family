@@ -2535,6 +2535,36 @@ func (s *ReadModelStore) GetPersonNames(ctx context.Context, branchID domain.Bra
 	return names, rows.Err()
 }
 
+// ListPersonNames returns every person's names visible on the branch overlay,
+// keyed by person ID, in one query; each person's names are ordered as
+// GetPersonNames orders them.
+func (s *ReadModelStore) ListPersonNames(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]repository.PersonNameReadModel, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, person_id, given_name, surname, full_name, name_prefix, name_suffix,
+			   surname_prefix, nickname, name_type, name_type_phrase, is_primary, notes, gedcom_value, updated_at
+		FROM (
+			SELECT *, ROW_NUMBER() OVER (PARTITION BY id ORDER BY (branch_id = ?) DESC) AS rn
+			FROM person_names WHERE branch_id IN (?, ?)
+		)
+		WHERE rn = 1 AND deleted = 0
+		ORDER BY person_id, is_primary DESC, name_type
+	`, branchID.String(), branchID.String(), mainBranchID)
+	if err != nil {
+		return nil, fmt.Errorf("query person names: %w", err)
+	}
+	defer rows.Close()
+
+	byPerson := make(map[uuid.UUID][]repository.PersonNameReadModel)
+	for rows.Next() {
+		n, err := scanPersonNameRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		byPerson[n.PersonID] = append(byPerson[n.PersonID], *n)
+	}
+	return byPerson, rows.Err()
+}
+
 // DeletePersonName removes a person name. On the mainline this is a real DELETE;
 // on a non-main branch it writes a deleted=1 tombstone for the name id (seeded
 // from the resolved row so the required person_id is populated) so the overlay
@@ -4314,21 +4344,23 @@ func (s *ReadModelStore) GetEvent(ctx context.Context, branchID domain.BranchID,
 }
 
 // ListEvents returns a paginated list of the life events visible on
-// opts.BranchID (ADR-005).
+// opts.BranchID (ADR-005) whose owner opts.Privacy shows (ADR-008 §3).
 func (s *ReadModelStore) ListEvents(ctx context.Context, opts repository.ListOptions) ([]repository.EventReadModel, int, error) {
-	sub, args := factOverlaySubquery("life_events", "", nil, opts.BranchID)
+	with, where, args := shownFactsScope(opts.Privacy, opts.BranchID, shownEventOwnerSQL)
+	sub, subArgs := factOverlaySubquery("life_events", "", nil, opts.BranchID)
+	args = append(args, subArgs...)
 
 	var total int
-	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// #nosec G202 -- with, sub and where are built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+sub+" e", args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, with+"SELECT COUNT(*) FROM "+sub+" e"+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count events: %w", err)
 	}
 
-	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// #nosec G202 -- with, sub and where are built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+eventSelectCols+` FROM `+sub+` e
+	rows, err := s.db.QueryContext(ctx, with+`
+		SELECT `+eventSelectCols+` FROM `+sub+` e`+where+`
 		ORDER BY `+eventOrder+`
 		LIMIT ? OFFSET ?
 	`, append(args, opts.Limit, opts.Offset)...)
@@ -4495,22 +4527,24 @@ func scanAttributes(rows *sql.Rows) ([]repository.AttributeReadModel, error) {
 }
 
 // ListAttributes returns a paginated list of the attributes visible on
-// opts.BranchID (ADR-005).
+// opts.BranchID (ADR-005) whose person opts.Privacy shows (ADR-008 §3).
 func (s *ReadModelStore) ListAttributes(ctx context.Context, opts repository.ListOptions) ([]repository.AttributeReadModel, int, error) {
-	sub, args := factOverlaySubquery("attributes", "", nil, opts.BranchID)
+	with, where, args := shownFactsScope(opts.Privacy, opts.BranchID, shownAttributeOwnerSQL)
+	sub, subArgs := factOverlaySubquery("attributes", "", nil, opts.BranchID)
+	args = append(args, subArgs...)
 
 	var total int
-	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// #nosec G202 -- with, sub and where are built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+sub+" a", args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, with+"SELECT COUNT(*) FROM "+sub+" a"+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count attributes: %w", err)
 	}
 
 	// Sort by fact_type ASC, value ASC, id ASC for deterministic ordering
-	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// #nosec G202 -- with, sub and where are built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+attributeSelectCols+` FROM `+sub+` a
+	rows, err := s.db.QueryContext(ctx, with+`
+		SELECT `+attributeSelectCols+` FROM `+sub+` a`+where+`
 		ORDER BY fact_type ASC, value ASC, id ASC
 		LIMIT ? OFFSET ?
 	`, append(args, opts.Limit, opts.Offset)...)
@@ -5675,12 +5709,7 @@ func (s *ReadModelStore) placeUses(ctx context.Context, branchID domain.BranchID
 
 	shownFamily, shownEventOwner, shownAttributeOwner := "", "", ""
 	if !privacy.SeesAll() {
-		shownFamily = recordPrivacySQL(privacy) +
-			" AND (partner1_id IS NULL OR partner1_id IN (SELECT id FROM shown_persons))" +
-			" AND (partner2_id IS NULL OR partner2_id IN (SELECT id FROM shown_persons))"
-		shownEventOwner = " AND ((owner_type = 'person' AND owner_id IN (SELECT id FROM shown_persons))" +
-			" OR (owner_type = 'family' AND owner_id IN (SELECT id FROM shown_families)))"
-		shownAttributeOwner = " AND person_id IN (SELECT id FROM shown_persons)"
+		shownFamily, shownEventOwner, shownAttributeOwner = shownFamilySQL(privacy), shownEventOwnerSQL, shownAttributeOwnerSQL
 	}
 
 	// #nosec G202 -- the overlays and conditions are built from package constants; every value is a bound ? placeholder

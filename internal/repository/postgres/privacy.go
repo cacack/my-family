@@ -3,6 +3,7 @@ package postgres
 import (
 	"strings"
 
+	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -57,4 +58,40 @@ func personPrivacySQL(p repository.Privacy) string {
 		return ""
 	}
 	return " AND " + strings.Join(conds, " AND ")
+}
+
+// The owner rule (ADR-008 §3) over the CTEs shownFactsScope names: a life
+// event is shown when its person, or its family, is; an attribute when its
+// person is. The conditions name owner columns unqualified.
+const (
+	shownEventOwnerSQL = " AND ((owner_type = 'person' AND owner_id IN (SELECT id FROM shown_persons))" +
+		" OR (owner_type = 'family' AND owner_id IN (SELECT id FROM shown_families)))"
+	shownAttributeOwnerSQL = " AND person_id IN (SELECT id FROM shown_persons)"
+)
+
+// shownFamilySQL returns the conditions, " AND "-prefixed, that keep only the
+// families whose own facts p shows: not private, and each partner in
+// shown_persons. It names family columns unqualified.
+func shownFamilySQL(p repository.Privacy) string {
+	return recordPrivacySQL(p) +
+		" AND (partner1_id IS NULL OR partner1_id IN (SELECT id FROM shown_persons))" +
+		" AND (partner2_id IS NULL OR partner2_id IN (SELECT id FROM shown_persons))"
+}
+
+// shownFactsScope returns what keeps a fact list over branchID's overlay to
+// the rows whose owner p shows: a WITH clause to lead the statement, naming
+// shown_persons (the ids of the people p shows in full) and shown_families
+// (the ids of the families whose own facts it shows), and the WHERE clause
+// owner, one of the shown*OwnerSQL conditions, makes of them. The WITH clause
+// binds the same leading args as overlaySrc (overlayArgs). When p hides
+// nothing both are empty.
+func shownFactsScope(p repository.Privacy, branchID domain.BranchID, owner string) (with, where string) {
+	if p.SeesAll() {
+		return "", ""
+	}
+	persons, _, _ := resolvedPersonsSrc("id", branchID, p)
+	families := overlaySrc("families", "id, partner1_id, partner2_id, restriction", "", branchID)
+	with = "WITH shown_persons AS (SELECT id FROM " + persons + " p), " +
+		"shown_families AS (SELECT id FROM " + families + " f WHERE TRUE" + shownFamilySQL(p) + ") "
+	return with, " WHERE TRUE" + owner
 }

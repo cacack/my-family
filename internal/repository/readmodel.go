@@ -681,6 +681,11 @@ type ReadModelStore interface {
 	SavePersonName(ctx context.Context, branchID domain.BranchID, name *PersonNameReadModel) error
 	GetPersonName(ctx context.Context, branchID domain.BranchID, nameID uuid.UUID) (*PersonNameReadModel, error)
 	GetPersonNames(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]PersonNameReadModel, error)
+	// ListPersonNames is GetPersonNames for every person at once: ONE read of
+	// the names visible on branchID, keyed by person ID, each person's names
+	// ordered as GetPersonNames orders them (#1519). Persons with no names are
+	// absent from the map.
+	ListPersonNames(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]PersonNameReadModel, error)
 	DeletePersonName(ctx context.Context, branchID domain.BranchID, nameID uuid.UUID) error
 
 	// Person external identifier operations (GEDCOM 7.0 EXID; branch-scoped slice entity)
@@ -813,6 +818,11 @@ type ReadModelStore interface {
 	// resolved through the same overlay. A source with no citations (or one
 	// that is unknown) is absent from the map. An empty set queries nothing.
 	CountCitationsBySource(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) (map[uuid.UUID]int, error)
+	// GetCitationsForSources is the batched GetCitationsForSource: in ONE
+	// statement, the citations visible on branchID of any of sourceIDs,
+	// resolved through the same overlay and in the same order. An empty set
+	// queries nothing.
+	GetCitationsForSources(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) ([]CitationReadModel, error)
 	GetCitationsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]CitationReadModel, error)
 	GetCitationsForFact(ctx context.Context, branchID domain.BranchID, factType domain.FactType, factOwnerID uuid.UUID) ([]CitationReadModel, error)
 	// GetCitationsForFactInstance returns the citations of one life event or
@@ -1400,8 +1410,10 @@ type ListOptions struct {
 	BranchID domain.BranchID
 	// Privacy excludes, in the query, the records the reader may not see
 	// (ADR-008 §5): ListPersons and the browse person lists exclude protected
-	// people, ListFamilies and ListMediaForEntity private records. Other lists
-	// ignore it. The zero value excludes nothing.
+	// people, ListFamilies and ListMediaForEntity private records, and
+	// ListEvents and ListAttributes the rows whose owner is not shown (a
+	// protected person, or a family that is private or has a protected
+	// partner). Other lists ignore it. The zero value excludes nothing.
 	Privacy Privacy
 }
 

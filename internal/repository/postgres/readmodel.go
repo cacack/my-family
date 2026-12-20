@@ -2190,6 +2190,34 @@ func (s *ReadModelStore) GetPersonNames(ctx context.Context, branchID domain.Bra
 	return names, rows.Err()
 }
 
+// ListPersonNames returns every person's names visible on the branch overlay,
+// keyed by person ID, in one query; each person's names are ordered as
+// GetPersonNames orders them.
+func (s *ReadModelStore) ListPersonNames(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]repository.PersonNameReadModel, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+personNameSelectCols+` FROM (
+			SELECT DISTINCT ON (id) `+personNameSelectCols+`, deleted
+			FROM person_names WHERE branch_id IN ($1, $2)
+			ORDER BY id, (branch_id = $1) DESC
+		) o WHERE NOT deleted
+		ORDER BY person_id, is_primary DESC, name_type
+	`, branchID.UUID(), domain.MainBranchID.UUID())
+	if err != nil {
+		return nil, fmt.Errorf("query person names: %w", err)
+	}
+	defer rows.Close()
+
+	byPerson := make(map[uuid.UUID][]repository.PersonNameReadModel)
+	for rows.Next() {
+		n, err := scanPersonNameRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		byPerson[n.PersonID] = append(byPerson[n.PersonID], *n)
+	}
+	return byPerson, rows.Err()
+}
+
 // DeletePersonName removes a person name (ADR-005). On main it is a real removal;
 // on a non-main branch it writes a tombstone (copying the resolved name row) so
 // the main fallback does not resurrect it.
@@ -3944,27 +3972,29 @@ func (s *ReadModelStore) GetEvent(ctx context.Context, branchID domain.BranchID,
 }
 
 // ListEvents returns a paginated list of the life events visible on
-// opts.BranchID (ADR-005).
+// opts.BranchID (ADR-005) whose owner opts.Privacy shows (ADR-008 §3).
 func (s *ReadModelStore) ListEvents(ctx context.Context, opts repository.ListOptions) ([]repository.EventReadModel, int, error) {
 	args, n := overlayArgs(opts.BranchID)
 	src := overlaySrc("life_events", eventSelectCols, "", opts.BranchID)
+	with, where := shownFactsScope(opts.Privacy, opts.BranchID, shownEventOwnerSQL)
 
 	var total int
-	// #nosec G202 -- src is built from package constants carrying only $-placeholders
+	// #nosec G202 -- with, src and where are built from package constants carrying only $-placeholders
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+src+" e", args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, with+"SELECT COUNT(*) FROM "+src+" e"+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count events: %w", err)
 	}
 
 	// Sort by fact_type ASC, date_sort ASC NULLS LAST, id ASC for deterministic ordering
-	// #nosec G201 G202 -- src and n are internal; limit/offset stay bound parameters
+	// with carries LIKE patterns' %, so it stays out of the format string.
+	// #nosec G201 G202 -- with, src, where and n are internal; limit/offset stay bound parameters
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	query := fmt.Sprintf(`
+	query := with + fmt.Sprintf(`
 		SELECT `+eventSelectCols+`
-		FROM %s e
+		FROM %s e%s
 		ORDER BY fact_type ASC, date_sort ASC NULLS LAST, id ASC
 		LIMIT $%d OFFSET $%d
-	`, src, n, n+1)
+	`, src, where, n, n+1)
 
 	rows, err := s.db.QueryContext(ctx, query, append(args, opts.Limit, opts.Offset)...)
 	if err != nil {
@@ -4100,27 +4130,29 @@ func (s *ReadModelStore) GetAttribute(ctx context.Context, branchID domain.Branc
 }
 
 // ListAttributes returns a paginated list of the attributes visible on
-// opts.BranchID (ADR-005).
+// opts.BranchID (ADR-005) whose person opts.Privacy shows (ADR-008 §3).
 func (s *ReadModelStore) ListAttributes(ctx context.Context, opts repository.ListOptions) ([]repository.AttributeReadModel, int, error) {
 	args, n := overlayArgs(opts.BranchID)
 	src := overlaySrc("attributes", attributeSelectCols, "", opts.BranchID)
+	with, where := shownFactsScope(opts.Privacy, opts.BranchID, shownAttributeOwnerSQL)
 
 	var total int
-	// #nosec G202 -- src is built from package constants carrying only $-placeholders
+	// #nosec G202 -- with, src and where are built from package constants carrying only $-placeholders
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+src+" a", args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, with+"SELECT COUNT(*) FROM "+src+" a"+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count attributes: %w", err)
 	}
 
 	// Sort by fact_type ASC, value ASC, id ASC for deterministic ordering
-	// #nosec G201 G202 -- src and n are internal; limit/offset stay bound parameters
+	// with carries LIKE patterns' %, so it stays out of the format string.
+	// #nosec G201 G202 -- with, src, where and n are internal; limit/offset stay bound parameters
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	query := fmt.Sprintf(`
+	query := with + fmt.Sprintf(`
 		SELECT `+attributeSelectCols+`
-		FROM %s a
+		FROM %s a%s
 		ORDER BY fact_type ASC, value ASC, id ASC
 		LIMIT $%d OFFSET $%d
-	`, src, n, n+1)
+	`, src, where, n, n+1)
 
 	rows, err := s.db.QueryContext(ctx, query, append(args, opts.Limit, opts.Offset)...)
 	if err != nil {
@@ -5334,12 +5366,7 @@ func (s *ReadModelStore) placeUses(ctx context.Context, branchID domain.BranchID
 
 	shownFamily, shownEventOwner, shownAttributeOwner := "", "", ""
 	if !privacy.SeesAll() {
-		shownFamily = recordPrivacySQL(privacy) +
-			" AND (partner1_id IS NULL OR partner1_id IN (SELECT id FROM shown_persons))" +
-			" AND (partner2_id IS NULL OR partner2_id IN (SELECT id FROM shown_persons))"
-		shownEventOwner = " AND ((owner_type = 'person' AND owner_id IN (SELECT id FROM shown_persons))" +
-			" OR (owner_type = 'family' AND owner_id IN (SELECT id FROM shown_families)))"
-		shownAttributeOwner = " AND person_id IN (SELECT id FROM shown_persons)"
+		shownFamily, shownEventOwner, shownAttributeOwner = shownFamilySQL(privacy), shownEventOwnerSQL, shownAttributeOwnerSQL
 	}
 
 	// #nosec G202 -- the sources and conditions are built from package constants carrying only $-placeholders

@@ -755,15 +755,35 @@ func (s *ReadModelStore) GetPersonNames(ctx context.Context, branchID domain.Bra
 	result := make([]repository.PersonNameReadModel, len(names))
 	copy(result, names)
 
-	// Sort by is_primary DESC, then name_type
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].IsPrimary != result[j].IsPrimary {
-			return result[i].IsPrimary // true comes before false
-		}
-		return result[i].NameType < result[j].NameType
-	})
-
+	sortPersonNames(result)
 	return result, nil
+}
+
+// ListPersonNames returns every person's names visible on the branch, keyed
+// by person ID, each ordered as GetPersonNames orders them.
+func (s *ReadModelStore) ListPersonNames(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]repository.PersonNameReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	out := make(map[uuid.UUID][]repository.PersonNameReadModel)
+	for personID, names := range resolveAllBuckets(s.personNames, branchID) {
+		if len(names) > 0 {
+			result := slices.Clone(names)
+			sortPersonNames(result)
+			out[personID] = result
+		}
+	}
+	return out, nil
+}
+
+// sortPersonNames orders names by is_primary DESC, then name_type.
+func sortPersonNames(names []repository.PersonNameReadModel) {
+	sort.Slice(names, func(i, j int) bool {
+		if names[i].IsPrimary != names[j].IsPrimary {
+			return names[i].IsPrimary // true comes before false
+		}
+		return names[i].NameType < names[j].NameType
+	})
 }
 
 // DeletePersonName removes a person name within the branch overlay. On a
@@ -1624,6 +1644,23 @@ func (s *ReadModelStore) CountCitationsBySource(ctx context.Context, branchID do
 	return counts, nil
 }
 
+// GetCitationsForSources returns the visible citations of any of sourceIDs on
+// branchID (see the interface).
+func (s *ReadModelStore) GetCitationsForSources(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) ([]repository.CitationReadModel, error) {
+	if len(sourceIDs) == 0 {
+		return nil, nil
+	}
+	wanted := make(map[uuid.UUID]bool, len(sourceIDs))
+	for _, id := range sourceIDs {
+		wanted[id] = true
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.filterCitations(branchID, func(c *repository.CitationReadModel) bool {
+		return wanted[c.SourceID]
+	}), nil
+}
+
 // GetCitationsForPerson returns all citations of a person's facts within the
 // branch overlay.
 func (s *ReadModelStore) GetCitationsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.CitationReadModel, error) {
@@ -2103,15 +2140,19 @@ func (s *ReadModelStore) ListEventsForFamily(ctx context.Context, branchID domai
 	return s.listOwnerEvents(branchID, "family", familyID), nil
 }
 
-// ListEvents returns the life events visible on opts.BranchID with pagination.
+// ListEvents returns the life events visible on opts.BranchID whose owner
+// opts.Privacy shows (ADR-008 §3), with pagination.
 func (s *ReadModelStore) ListEvents(ctx context.Context, opts repository.ListOptions) ([]repository.EventReadModel, int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	resolved := resolveAllRows(s.events, opts.BranchID)
+	shown := s.shownOwners(opts.BranchID, opts.Privacy)
 	events := make([]repository.EventReadModel, 0, len(resolved))
 	for _, e := range resolved {
-		events = append(events, *e)
+		if shown.event(e) {
+			events = append(events, *e)
+		}
 	}
 
 	// Sort by fact type, then by date, then by ID for deterministic ordering
@@ -2205,15 +2246,19 @@ func (s *ReadModelStore) ListAttributesForPerson(ctx context.Context, branchID d
 	return results, nil
 }
 
-// ListAttributes returns the attributes visible on opts.BranchID with pagination.
+// ListAttributes returns the attributes visible on opts.BranchID whose person
+// opts.Privacy shows (ADR-008 §3), with pagination.
 func (s *ReadModelStore) ListAttributes(ctx context.Context, opts repository.ListOptions) ([]repository.AttributeReadModel, int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	resolved := resolveAllRows(s.attributes, opts.BranchID)
+	shown := s.shownOwners(opts.BranchID, opts.Privacy)
 	attributes := make([]repository.AttributeReadModel, 0, len(resolved))
 	for _, a := range resolved {
-		attributes = append(attributes, *a)
+		if shown.attribute(a) {
+			attributes = append(attributes, *a)
+		}
 	}
 
 	// Sort by fact type, then by value, then by ID for deterministic ordering
@@ -2502,34 +2547,73 @@ func (s *ReadModelStore) placeUses(branchID domain.BranchID, privacy repository.
 // each partner is shown, and a life event or attribute only when its owner
 // is shown (ADR-008 §3). The caller holds s.mu.
 func (s *ReadModelStore) visitShownPlaces(branchID domain.BranchID, privacy repository.Privacy, visit func(place string, lat, long *string)) {
-	shownPeople := make(map[uuid.UUID]bool)
+	shown := s.shownOwners(branchID, privacy)
 	for _, p := range resolveAllRows(s.persons, branchID) {
-		if privacy.Protects(p) {
-			continue
+		if shown.person(p.ID) {
+			visit(p.BirthPlace, p.BirthPlaceLat, p.BirthPlaceLong)
+			visit(p.DeathPlace, p.DeathPlaceLat, p.DeathPlaceLong)
 		}
-		shownPeople[p.ID] = true
-		visit(p.BirthPlace, p.BirthPlaceLat, p.BirthPlaceLong)
-		visit(p.DeathPlace, p.DeathPlaceLat, p.DeathPlaceLong)
 	}
-	partnerShown := func(id *uuid.UUID) bool { return id == nil || shownPeople[*id] }
-	shownFamilies := make(map[uuid.UUID]bool)
 	for _, f := range resolveAllRows(s.families, branchID) {
-		if privacy.SeesAll() || !privacy.Hides(f.Restriction) && partnerShown(f.Partner1ID) && partnerShown(f.Partner2ID) {
-			shownFamilies[f.ID] = true
+		if shown.family(f.ID) {
 			visit(f.MarriagePlace, f.MarriagePlaceLat, f.MarriagePlaceLong)
 		}
 	}
 	for _, e := range resolveAllRows(s.events, branchID) {
-		if privacy.SeesAll() || e.OwnerType == "person" && shownPeople[e.OwnerID] || e.OwnerType == "family" && shownFamilies[e.OwnerID] {
+		if shown.event(e) {
 			visit(e.Place, e.PlaceLat, e.PlaceLong)
 		}
 	}
 	for _, a := range resolveAllRows(s.attributes, branchID) {
-		if privacy.SeesAll() || shownPeople[a.PersonID] {
+		if shown.attribute(a) {
 			visit(a.Place, a.PlaceLat, a.PlaceLong)
 		}
 	}
 }
+
+// ownersShown is what one privacy shows of a branch's overlay: the people
+// shown in full, and the families whose own facts are shown. When the privacy
+// hides nothing (all) it shows every owner, and the maps stay empty.
+type ownersShown struct {
+	all              bool
+	people, families map[uuid.UUID]bool
+}
+
+// shownOwners returns the owners privacy shows on branchID: a person it does
+// not protect, a family it does not hide whose every partner is such a person
+// (ADR-008 §3). The caller holds s.mu.
+func (s *ReadModelStore) shownOwners(branchID domain.BranchID, privacy repository.Privacy) ownersShown {
+	shown := ownersShown{all: privacy.SeesAll(), people: make(map[uuid.UUID]bool), families: make(map[uuid.UUID]bool)}
+	if shown.all {
+		return shown
+	}
+	for _, p := range resolveAllRows(s.persons, branchID) {
+		if !privacy.Protects(p) {
+			shown.people[p.ID] = true
+		}
+	}
+	partnerShown := func(id *uuid.UUID) bool { return id == nil || shown.people[*id] }
+	for _, f := range resolveAllRows(s.families, branchID) {
+		if !privacy.Hides(f.Restriction) && partnerShown(f.Partner1ID) && partnerShown(f.Partner2ID) {
+			shown.families[f.ID] = true
+		}
+	}
+	return shown
+}
+
+// person reports whether the person id is shown.
+func (o ownersShown) person(id uuid.UUID) bool { return o.all || o.people[id] }
+
+// family reports whether the family id's own facts are shown.
+func (o ownersShown) family(id uuid.UUID) bool { return o.all || o.families[id] }
+
+// event reports whether the owner of e is shown.
+func (o ownersShown) event(e *repository.EventReadModel) bool {
+	return o.all || e.OwnerType == "person" && o.person(e.OwnerID) || e.OwnerType == "family" && o.family(e.OwnerID)
+}
+
+// attribute reports whether the person of a is shown.
+func (o ownersShown) attribute(a *repository.AttributeReadModel) bool { return o.person(a.PersonID) }
 
 // valueOrEmpty is *v, or "" when v is nil.
 func valueOrEmpty(v *string) string {

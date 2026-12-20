@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -71,9 +72,13 @@ func (s *PedigreeService) GetPedigree(ctx context.Context, input GetPedigreeInpu
 		return nil, ErrNotFound
 	}
 
-	// Build pedigree tree recursively
+	// Read the ancestors a generation at a time, then build the tree from them
+	ancestry, err := s.loadAncestry(ctx, input.BranchID, person, maxGen)
+	if err != nil {
+		return nil, err
+	}
 	visited := make(map[uuid.UUID]bool)
-	root := s.buildNode(ctx, input.BranchID, input.PersonID, 0, maxGen, visited)
+	root := ancestry.buildNode(ctx, input.PersonID, 0, maxGen, visited)
 
 	// Count total ancestors and max generation
 	totalAncestors := 0
@@ -87,17 +92,65 @@ func (s *PedigreeService) GetPedigree(ctx context.Context, input GetPedigreeInpu
 	}, nil
 }
 
-// buildNode recursively builds a pedigree node and its ancestors within the given branch.
-func (s *PedigreeService) buildNode(ctx context.Context, branchID domain.BranchID, personID uuid.UUID, generation, maxGen int, visited map[uuid.UUID]bool) *PedigreeNode {
+// ancestry holds the people and pedigree edges a pedigree walk reads.
+type ancestry struct {
+	people map[uuid.UUID]*repository.PersonReadModel
+	edges  map[uuid.UUID]*repository.PedigreeEdge
+}
+
+// loadAncestry reads root's ancestors up to maxGen generations within the
+// given branch, one batch of edges and one of people per generation, so the
+// privacy checks behind them cost reads per generation, not per person
+// (#1494). A failed read is returned, naming the generation, rather than
+// cutting the tree short.
+func (s *PedigreeService) loadAncestry(ctx context.Context, branchID domain.BranchID, root *repository.PersonReadModel, maxGen int) (ancestry, error) {
+	a := ancestry{
+		people: map[uuid.UUID]*repository.PersonReadModel{root.ID: root},
+		edges:  make(map[uuid.UUID]*repository.PedigreeEdge),
+	}
+	seen := map[uuid.UUID]bool{root.ID: true}
+	level := []uuid.UUID{root.ID}
+	for gen := 0; gen < maxGen && len(level) > 0; gen++ {
+		edges, err := s.readStore.GetPedigreeEdgesByPersonIDs(ctx, branchID, level)
+		if err != nil {
+			return ancestry{}, fmt.Errorf("read pedigree edges for generation %d: %w", gen, err)
+		}
+		var next []uuid.UUID
+		for i := range edges {
+			a.edges[edges[i].PersonID] = &edges[i]
+			for _, id := range []*uuid.UUID{edges[i].FatherID, edges[i].MotherID} {
+				if id != nil && !seen[*id] {
+					seen[*id] = true
+					next = append(next, *id)
+				}
+			}
+		}
+		if len(next) == 0 {
+			break
+		}
+		people, err := s.readStore.GetPersonsByIDs(ctx, branchID, next)
+		if err != nil {
+			return ancestry{}, fmt.Errorf("read ancestors for generation %d: %w", gen+1, err)
+		}
+		for i := range people {
+			a.people[people[i].ID] = &people[i]
+		}
+		level = next
+	}
+	return a, nil
+}
+
+// buildNode recursively builds a pedigree node and its ancestors from the
+// loaded ancestry.
+func (a ancestry) buildNode(ctx context.Context, personID uuid.UUID, generation, maxGen int, visited map[uuid.UUID]bool) *PedigreeNode {
 	// Check if we've already visited this person (cycle detection)
 	if visited[personID] {
 		return nil
 	}
 	visited[personID] = true
 
-	// Get person data
-	person, err := s.readStore.GetPerson(ctx, branchID, personID)
-	if err != nil || person == nil {
+	person := a.people[personID]
+	if person == nil {
 		return nil
 	}
 
@@ -135,20 +188,19 @@ func (s *PedigreeService) buildNode(ctx context.Context, branchID domain.BranchI
 		return node
 	}
 
-	// Get pedigree edge to find parents
-	edge, err := s.readStore.GetPedigreeEdge(ctx, branchID, personID)
-	if err != nil || edge == nil {
+	edge := a.edges[personID]
+	if edge == nil {
 		return node
 	}
 
 	// Recursively build father's ancestors
 	if edge.FatherID != nil {
-		node.Father = s.buildNode(ctx, branchID, *edge.FatherID, generation+1, maxGen, visited)
+		node.Father = a.buildNode(ctx, *edge.FatherID, generation+1, maxGen, visited)
 	}
 
 	// Recursively build mother's ancestors
 	if edge.MotherID != nil {
-		node.Mother = s.buildNode(ctx, branchID, *edge.MotherID, generation+1, maxGen, visited)
+		node.Mother = a.buildNode(ctx, *edge.MotherID, generation+1, maxGen, visited)
 	}
 
 	return node

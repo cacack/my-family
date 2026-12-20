@@ -260,6 +260,10 @@ func TestPrivacyStore_Persons(t *testing.T) {
 			if _, ok := byOwner[tr.dead]; !ok {
 				t.Error("ListPersonExternalIDs dropped the dead person")
 			}
+			namesByOwner, err := tr.store.ListPersonNames(ctx, main)
+			if _, ok := namesByOwner[tr.living]; err != nil || ok == (tt.placeholder[tr.living] != repository.Visible) {
+				t.Errorf("ListPersonNames lists the living person: %v, %v", ok, err)
+			}
 		})
 	}
 }
