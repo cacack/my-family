@@ -245,6 +245,24 @@ describe('PersonTimeline', () => {
 			expect(screen.getByText('Census').closest('li')?.classList.contains('historical')).toBe(false);
 		});
 
+		it('links an event entered for the tree to the Historical events page (#1893)', async () => {
+			const mill: HistoricalEvent = {
+				id: '7f1c2a9e-0000-4000-8000-000000000001',
+				origin: 'user',
+				name: 'Mill fire',
+				start_year: 1889,
+				category: 'disaster',
+				countries: ['USA'],
+				version: 1
+			};
+			api.getPersonHistoricalEvents.mockResolvedValue({ items: [mill], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+			render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+
+			const link = await screen.findByRole('link', { name: 'Mill fire' });
+			expect(link.getAttribute('href')).toBe('/historical-events');
+			expect(link.closest('li')?.textContent).toContain('Historical');
+		});
+
 		it('hides them when turned off and remembers the choice', async () => {
 			api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
 			const { unmount } = render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });

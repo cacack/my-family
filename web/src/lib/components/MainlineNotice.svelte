@@ -34,6 +34,8 @@
 	 * - `/repositories` (list and detail, including its edit form) —
 	 *   repositories are main-only by decision (ADR-005), so creating, editing
 	 *   or deleting one writes the mainline and every branch sees it
+	 * - `/historical-events` — user-entered historical events and hidden
+	 *   bundled ones are main-only by decision (ADR-005, #1893)
 	 * - `/import`, export section — JSON, CSV and GEDCOM exports cover the
 	 *   mainline
 	 *

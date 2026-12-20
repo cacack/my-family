@@ -164,6 +164,8 @@ func TestHistoricalEventWrites_Refusals(t *testing.T) {
 		{http.MethodPut, "/api/v1/historical-events/bundled/wikidata:Q1/hidden", "", http.StatusNotFound},
 		{http.MethodDelete, "/api/v1/historical-events/bundled/wikidata:Q1/hidden", "", http.StatusNotFound},
 		{http.MethodDelete, "/api/v1/historical-events/bundled/wikidata:Q8676/hidden", "", http.StatusNoContent},
+		// The web client escapes the id's colon.
+		{http.MethodPut, "/api/v1/historical-events/bundled/wikidata%3AQ8676/hidden", "", http.StatusNoContent},
 	} {
 		if rec := send(server, tc.method, tc.path, tc.body); rec.Code != tc.want {
 			t.Errorf("%s %s = %d, want %d: %s", tc.method, tc.path, rec.Code, tc.want, rec.Body)

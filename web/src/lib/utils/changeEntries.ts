@@ -36,6 +36,7 @@ export const ENTITY_TYPE_LABELS: Record<ChangeEntityType, string> = {
   branch: "Research branch",
   duplicate_pair: "Duplicate pair",
   place: "Place",
+  historical_event: "Historical event",
 };
 
 /** Every entity type, in label order. */
@@ -90,6 +91,9 @@ function pageOf(entityType: string, id: string): string | null {
     // the Quality page.
     case "duplicate_pair":
       return "/quality?tab=not-duplicates";
+    // Historical events, entered or hidden (#1893), are listed together.
+    case "historical_event":
+      return "/historical-events";
     default:
       return null;
   }
