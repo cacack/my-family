@@ -2381,9 +2381,10 @@ const (
 // person that is right: one logged before #1797 predates any branch
 // coordinate update (#1604). For a life event it is not: branch updates could
 // set or clear its coordinates from #1360 (v0.20), but its backfills carried
-// no map until #1950. Such a backfill is never logged again, so it keeps any
-// branch values it copied, and it refills a branch copy whose branch cleared
-// the pair.
+// no map until #1950. Such a backfill is never logged again, so the
+// rebuild's replay repairs it (#2064): it gets the map the branch updates
+// logged before it imply and, if main had deleted the event, keeps only the
+// coordinates no branch had set or cleared.
 type ImportedValuesBackfilled struct {
 	BaseEvent
 	EntityType           string               `json:"entity_type"`

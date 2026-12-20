@@ -305,7 +305,8 @@ func runEveryUpdate(t *testing.T, ctx context.Context, h *command.Handler, rs re
 }
 
 // replayLog projects every event in the log, decoded from its stored JSON, into
-// rs — the path a rebuild takes.
+// rs — the path a rebuild takes, less its repair of life event backfills
+// logged before #1950 (#2064), so a log holding one needs RebuildReadModel.
 func replayLog(t *testing.T, ctx context.Context, events repository.EventStore, rs repository.ReadModelStore) {
 	t.Helper()
 	projector := repository.NewProjector(rs, nil)
