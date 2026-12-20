@@ -40,8 +40,11 @@ for the bug classes that cut across them.
 - **A check and the write it guards are one step, in the store.** A count, role or state read
   before a write can be stale by the time it writes, and an in-process mutex does not reach
   another server sharing the database. Put the check in the write's statement or transaction, or
-  decide from the value being written. (#2074: the API token limit was held only by a per-process
-  mutex; demoting a member decided link revocation from a role read before the write.)
+  decide from the value being written. A command that skips a write as already done decides that
+  from the event stream, not the read model, which lags a failed projection. (#2074: the API token
+  limit was held only by a per-process mutex; demoting a member decided link revocation from a role
+  read before the write; #2100: showing a bundled historical event read a projection that missed
+  its hide, so the show appended nothing and a rebuild hid it again.)
 - **A credential is issued only while the authority behind it still holds, checked in its
   insert.** When a revocation ends a session or role, a credential minted through that authority
   concurrently must be refused by the store or removed by the revocation, never land just after
@@ -103,7 +106,10 @@ for the bug classes that cut across them.
 
 - **Every way to reach a record goes through the privacy check.** That includes a record used as a
   focus, root or anchor, not only listed records, and a check made earlier in the request can go
-  stale before the response. (#1919: a private person could be requested as the tree focus.)
+  stale before the response. An endpoint that reads by stream or record ID checks that the ID is the
+  kind of record it names before applying that kind's rules. (#1919: a private person could be
+  requested as the tree focus; #2100: historical-event restore points, public by rule, read any
+  stream by ID, so a protected person's history came back through them.)
 - **Redaction clears the whole record.** A redacted copy must not keep fields from an earlier,
   unredacted read. (#1919: a redacted spouse kept their name and marriage date.)
 - **The UI doesn't offer an action privacy will refuse.** (#1919: private spouse cards offered a
@@ -129,8 +135,12 @@ for the bug classes that cut across them.
 - **A stale response must not overwrite newer state.** When a request, timer or transition
   outlives the view or input that started it (the user typed again, closed the dialog, the chart
   re-rendered), it must be cancelled or ignored, and so must the follow-up work its completion
-  starts. (#2049: a link finished after the lightbox moved on loaded the old item's owners; #1919:
-  an old family lookup overwrote a later dialog session; a stale drag moved the replacement chart.)
+  starts. A list read that began before a write it does not include must not land over that write,
+  and a per-item busy state tracks each item, not only the last one pressed. (#2049: a link
+  finished after the lightbox moved on loaded the old item's owners; #1919: an old family lookup
+  overwrote a later dialog session; a stale drag moved the replacement chart; #2100: a list read
+  started before a hide undid it on screen, one pending ID re-enabled an earlier item's button, and
+  a save that finished closed a newer form.)
 - **Clean up before replacing.** Stop transitions, timers and listeners on an element before
   removing or replacing it. (#1919, #1930)
 - **A capped list offers a way past the cap.** When a picker shows only the first matches and
@@ -148,12 +158,15 @@ for the bug classes that cut across them.
   conflicted after a link; #2067: a life event delete moved media the page's gallery still held.)
 - **A successful read clears the failure it replaces.** When a second path reads the same list
   (a save conflict's fresh read), it resets the failed-load state too, or the error keeps hiding
-  what the read brought. (#2067)
+  what the read brought. A failed read, in turn, drops results that the change it was reading for
+  may have made wrong. (#2067; #2100: a failed refresh kept a person's old historical matches after
+  their places changed.)
 - **An error that means the client's own state went stale must not repeat forever.** When a
   request is refused because a cursor, version or ID the client holds no longer holds, retrying
   it as-is fails every time: start again or refresh instead, and for a destructive step, ask again
   after the refresh. (#2046: Delete everywhere resent a stale version; #2020: once the last change-log
-  entry shown became hidden, every Load more failed with 400 until the page was reloaded.)
+  entry shown became hidden, every Load more failed with 400 until the page was reloaded; #2100:
+  historical event edit and delete resent the version the list held.)
 
 ## API parameters
 
@@ -174,8 +187,11 @@ for the bug classes that cut across them.
   images over `media.MaxDecodePixels` after reading only the header.)
 - **A limit counts exactly what it names, and fits what the app itself writes.** A per-row limit
   must not count read-ahead or separators, and a size cap on a reader must sit above anything the
-  writer can produce. (#2074: restore's row limit counted the decoder's read-ahead, refusing valid
-  rows; the 64 GiB backup entry cap was below a media-heavy event log.)
+  writer can produce. A character limit counts runes, not bytes, and truncation cuts at a rune. A
+  number is bounded to what every store's column holds before the event is appended. (#2074:
+  restore's row limit counted the decoder's read-ahead, refusing valid rows; the 64 GiB backup
+  entry cap was below a media-heavy event log; #2100: historical event names counted bytes, and a
+  start year past INTEGER was appended and then failed to project on PostgreSQL.)
 - **A peer address can carry an IPv6 zone.** `net.ParseIP` refuses `fe80::1%eth0`; parse with
   `netip.ParseAddr` and drop the zone before matching ranges. (#2074: a link-local trusted proxy
   was not trusted.)
@@ -192,7 +208,11 @@ for the bug classes that cut across them.
 - **Replacing a view keeps focus somewhere sensible,** including when a recovery path reloads
   the view and removes the control the reader pressed, or a confirmed delete removes the row
   that held it. (#1930; #2020: Load more's automatic restart dropped focus with its button;
-  #2067: a deleted life event's dialog returned focus to nothing.)
+  #2067: a deleted life event's dialog returned focus to nothing; #2100: so did a deleted
+  historical event's.)
+- **Colors come from the theme tokens.** A fixed color skips dark and high-contrast mode; use the
+  `--color-*` tokens in `app.css`. (#2100: the Historical events page's error text fell below 4.5:1
+  in high-contrast mode.)
 
 ## Tests
 
@@ -222,6 +242,7 @@ for the bug classes that cut across them.
   only data written from now on says so. (#1963, #1995; #2067: an ADR said rebuild kept
   branch-set life-event coordinates, which older backfills still undo; #2083: a comment said every
   missing dropped item raised nothing, but a resume's landed drop still raises a blocker. When a
-  doc states a rule, check it against every path the code takes, resume included.)
+  doc states a rule, check it against every path the code takes, resume included; #2100: an ADR
+  called Wikidata's wrong-match rate the lowest when its own table gave Getty TGN a lower one.)
 - **An error message's suggested fix must work.** If it recommends a syntax or step, the code must
   accept it. (#1930)

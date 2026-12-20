@@ -1201,6 +1201,8 @@ func TestStoredEvent_DecodeEvent_InvalidJSON_AllTypes(t *testing.T) {
 		"ProofSummaryCreated", "ProofSummaryUpdated", "ProofSummaryDeleted",
 		"DuplicateDismissed", "DuplicateRestored", "ImportedValuesBackfilled",
 		"BrickWallSet", "BrickWallResolved", "BrickWallBackfilled",
+		"HistoricalEventCreated", "HistoricalEventUpdated", "HistoricalEventDeleted",
+		"BundledHistoricalEventHidden", "BundledHistoricalEventShown",
 	}
 
 	for _, eventType := range eventTypes {

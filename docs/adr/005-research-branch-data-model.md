@@ -412,6 +412,11 @@ describe the world, not a hypothesis. Which place a record names is that record'
 which is branch-scoped already, so the list of places in use still follows the overlay. See
 [ADR-009](./009-place-data-model.md), section 6.
 
+**Amendment (#1893): user-entered historical events join the set.** A historical event a user
+enters (a mill fire, a county flood) and a bundled event hidden for the tree are local context for
+every line of research, not a claim about a family, so they are main-only for the same reason as
+the place facts ([ADR-012](./012-historical-events.md) §4). A branch's timelines show main's.
+
 ### Brick walls — event-sourced, branch scoping pending
 
 **Decided in [#802](https://github.com/cacack/my-family/issues/802): brick walls are event-sourced.**
@@ -1163,7 +1168,7 @@ Two browse surfaces stayed main-only in this pass, and said so in the UI via
   their scoping is pending — see *Entities that stay main-only* above.
 
 **#676 does not eventually cover every entity.** Submitter, Repository, RepositoryExternalID,
-LDSOrdinance and the place facts are permanently main-only — see *Entities that stay main-only*
+LDSOrdinance, the place facts and user-entered historical events are permanently main-only — see *Entities that stay main-only*
 above for the set and the reasoning, and its ADR-009 amendment for the place facts.
 
 **A caveat on place accuracy, not on branch scoping.** `GetPlaceHierarchy` parses place strings

@@ -1322,10 +1322,29 @@ func (ss *StrictServer) ExportTree(ctx context.Context, _ ExportTreeRequestObjec
 		families[i] = convertReadModelFamilyToGenerated(rm)
 	}
 
-	return ExportTree200JSONResponse{
+	resp := ExportTree200JSONResponse{
 		Persons:  &persons,
 		Families: &families,
-	}, nil
+	}
+	// The tree's own historical events and hidden marks are its data too
+	// (ETHOS: everything comes out, #1893); the bundled set is not. Each is
+	// left out when there is none.
+	userEvents, err := ss.server.readStore.ListHistoricalEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(userEvents) > 0 {
+		historicalEvents := convertHistoricalEvents(nil, userEvents)
+		resp.HistoricalEvents = &historicalEvents
+	}
+	hidden, err := ss.server.readStore.ListHiddenHistoricalEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(hidden) > 0 {
+		resp.HiddenHistoricalEvents = &hidden
+	}
+	return resp, nil
 }
 
 // GetExportEstimate implements StrictServerInterface.

@@ -185,6 +185,23 @@ func LatestDate(g *GenDate) (time.Time, bool) {
 	return julianDayToTime(latest), true
 }
 
+// EarliestDate returns the first day a date can mean, as midnight UTC on the
+// proleptic Gregorian calendar: the start of a range ("BET 1900 AND 1920" is
+// 1 Jan 1900), the date itself for "AFT 1900", the first day of the year or
+// month a partial date names. It mirrors LatestDate: ok is false for a date
+// without a year and for one with no lower bound ("BEF 1900", or a TO period
+// with no FROM).
+func EarliestDate(g *GenDate) (time.Time, bool) {
+	if g == nil || g.Year == nil || g.Qualifier == DateBef || g.Qualifier == DateTo {
+		return time.Time{}, false
+	}
+	earliest, _, ok := endpointBounds(g.Calendar, g.Year, g.Month, g.Day)
+	if !ok {
+		return time.Time{}, false
+	}
+	return julianDayToTime(earliest), true
+}
+
 // unixEpochJulianDay is the Julian day number of 1 January 1970.
 const unixEpochJulianDay = 2440588
 

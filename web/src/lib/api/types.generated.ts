@@ -731,6 +731,141 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/historical-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List historical events
+         * @description Returns the historical events whose years overlap `from` to `to`,
+         *     both ends inclusive, ordered by start year, then last year, then id
+         *     ([ADR-012](https://github.com/cacack/my-family/blob/main/docs/adr/012-historical-events.md)).
+         *     A bound left out leaves that side open, so with neither every event
+         *     is listed. An event with no `end_year` is a single year. The list
+         *     holds the bundled set, drawn from Wikidata (CC0) and embedded in the
+         *     binary so nothing is fetched from any outside service, and the
+         *     events users entered for this tree (`origin: user`, #1893). A bundled
+         *     event hidden for the tree is listed with `hidden: true`, so it can be
+         *     shown again; it is left off every person's timeline.
+         */
+        get: operations["listHistoricalEvents"];
+        put?: never;
+        /**
+         * Enter a historical event
+         * @description Enters a historical event for this tree, such as a mill fire or a
+         *     county flood (#1893). It is shown on timelines beside the bundled
+         *     set and matched to people by the same rule (ADR-012 §3): its years
+         *     overlap their lifetime, and it lists no country or one of the
+         *     person's country places. A country is written as a place's top level
+         *     is; one that is a name of a bundled country matches every name of
+         *     that country. Main-only: it is shown on every branch.
+         */
+        post: operations["createHistoricalEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/historical-events/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A user-entered historical event's id */
+                id: components["parameters"]["historicalEventId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** Update a user-entered historical event */
+        put: operations["updateHistoricalEvent"];
+        post?: never;
+        /** Delete a user-entered historical event */
+        delete: operations["deleteHistoricalEvent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/historical-events/{id}/restore-points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A user-entered historical event's id */
+                id: components["parameters"]["historicalEventId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Get restore points for a user-entered historical event
+         * @description Returns the versions to which the event can be rolled back.
+         *
+         *     Requires a signed-in user: an anonymous visitor is refused with 401,
+         *     since change records name who made each change (ADR-008 §4).
+         */
+        get: operations["getHistoricalEventRestorePoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/historical-events/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A user-entered historical event's id */
+                id: components["parameters"]["historicalEventId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Roll a user-entered historical event back to a previous version */
+        post: operations["rollbackHistoricalEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/historical-events/bundled/{eventId}/hidden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A bundled event's id
+                 * @example wikidata:Q8676
+                 */
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Hide a bundled historical event for this tree
+         * @description Leaves the bundled event off every person's timeline in this tree
+         *     (#1893). The bundled data itself is never changed. Hiding a hidden
+         *     event changes nothing.
+         */
+        put: operations["hideBundledHistoricalEvent"];
+        post?: never;
+        /** Show a hidden bundled historical event again */
+        delete: operations["showBundledHistoricalEvent"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/places/{id}": {
         parameters: {
             query?: never;
@@ -3550,6 +3685,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/persons/{id}/historical-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the historical events of a person's lifetime
+         * @description Returns the historical events shown on the person's timeline
+         *     ([ADR-012](https://github.com/cacack/my-family/blob/main/docs/adr/012-historical-events.md) §3),
+         *     ordered by start year: those whose years overlap the person's
+         *     lifetime and that are worldwide or list a country matching one of
+         *     the person's country places.
+         *
+         *     The lifetime runs from the birth year (else the christening or
+         *     baptism year), the latest a range or approximation allows, to the
+         *     death year, the earliest a range allows; with no death year, to the
+         *     birth year plus the tree's living threshold, or this year if earlier.
+         *     A person's country places are the top-level places, walking parents
+         *     up through aliases, of the records the requester may see: birth,
+         *     death, life events, attributes and the marriages of families the
+         *     person is a partner in. A country matches when one of its names,
+         *     under the place key and aliases, is one of them.
+         *
+         *     With no birth year, or a death year before the birth year, there
+         *     is no lifetime: `lifetime` is absent, `no_lifetime_reason` says why
+         *     and `items` is empty. A person the requester may not see in full has
+         *     no dates, so no lifetime either.
+         */
+        get: operations["getPersonHistoricalEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/families/{id}/life-events": {
         parameters: {
             query?: never;
@@ -5887,10 +6063,13 @@ export interface components {
              *     fact stated about a place (ADR-009): always `updated`, since a
              *     place exists once a record names it; its id is the place's id.
              *     `media_tag` is a box drawn on a photo, naming the person in it or
-             *     no one (ADR-015).
+             *     no one (ADR-015). `historical_event` is a user-entered historical
+             *     event, or a bundled one hidden or shown for the tree (`updated`,
+             *     with `changes.hidden`), whose id is then derived from the bundled
+             *     id (#1893).
              * @enum {string}
              */
-            entity_type: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place" | "media_tag";
+            entity_type: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place" | "media_tag" | "historical_event";
             /**
              * Format: uuid
              * @description The changed entity's id (its event stream). Merge exclusions and
@@ -6445,6 +6624,112 @@ export interface components {
             total: number;
             limit?: number;
             offset?: number;
+        };
+        /**
+         * @description A historical event (ADR-012 §2): one of the set that comes with the
+         *     app (`origin: bundled`), drawn from a Wikidata item that `source_url`
+         *     links to, or one a user entered for this tree (`origin: user`,
+         *     #1893), with a UUID `id`, its `countries`, its `citations` and a
+         *     `version` for updates.
+         */
+        HistoricalEvent: {
+            /**
+             * @description Stable ID; a bundled event's is `wikidata:` plus its item ID, a user event's a UUID
+             * @example wikidata:Q8676
+             */
+            id: string;
+            /**
+             * @description Where the event comes from; `bundled` is the set that ships with the app, `user` an event entered for this tree
+             * @enum {string}
+             */
+            origin: "bundled" | "user";
+            /** @example American Civil War */
+            name: string;
+            /** @example 1861 */
+            start_year: number;
+            /**
+             * @description The last year, absent for an event of a single year
+             * @example 1865
+             */
+            end_year?: number;
+            category: components["schemas"]["HistoricalEventCategory"];
+            /**
+             * Format: uri
+             * @description The Wikidata item a bundled event was drawn from
+             * @example https://www.wikidata.org/wiki/Q8676
+             */
+            source_url?: string;
+            /**
+             * @description A user event's countries, as a place's top level is written; empty or absent means everywhere
+             * @example [
+             *       "Scotland"
+             *     ]
+             */
+            countries?: string[];
+            /**
+             * @description Where a user event is documented, one citation each
+             * @example [
+             *       "Dundee Courier, 3 Mar 1889, p. 4"
+             *     ]
+             */
+            citations?: string[];
+            /**
+             * Format: int64
+             * @description A user event's version, for optimistic locking
+             */
+            version?: number;
+            /** @description A bundled event hidden for this tree; set only in the list of all events */
+            hidden?: boolean;
+        };
+        /** @enum {string} */
+        HistoricalEventCategory: "war" | "epidemic" | "famine" | "disaster" | "migration" | "political" | "law";
+        HistoricalEventCreate: {
+            /** @example Baxter's mill fire */
+            name: string;
+            /** @example 1889 */
+            start_year: number;
+            /** @description The last year, after `start_year`; leave it out for a single year */
+            end_year?: number;
+            category: components["schemas"]["HistoricalEventCategory"];
+            /** @description The countries it applied to, each one place part (no comma); leave it out for everywhere */
+            countries?: string[];
+            /** @description Where it is documented, one citation each */
+            citations?: string[];
+        };
+        /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
+        HistoricalEventUpdate: {
+            name?: string;
+            start_year?: number;
+            end_year?: number | null;
+            category?: components["schemas"]["HistoricalEventCategory"];
+            countries?: string[] | null;
+            citations?: string[] | null;
+            /**
+             * Format: int64
+             * @description Current version for optimistic locking
+             */
+            version: number;
+        };
+        HistoricalEventList: {
+            items: components["schemas"]["HistoricalEvent"][];
+            total: number;
+        };
+        PersonHistoricalEvents: {
+            items: components["schemas"]["HistoricalEvent"][];
+            total: number;
+            lifetime?: components["schemas"]["HistoricalLifetime"];
+            /**
+             * @description Why there is no lifetime, when `lifetime` is absent
+             * @enum {string}
+             */
+            no_lifetime_reason?: "no_birth_year" | "death_before_birth";
+        };
+        /** @description The years a person's historical events are matched against, both ends inclusive */
+        HistoricalLifetime: {
+            /** @example 1855 */
+            from_year: number;
+            /** @example 1895 */
+            to_year: number;
         };
         GeocodeCandidateList: {
             items: components["schemas"]["GeocodeCandidate"][];
@@ -9323,6 +9608,8 @@ export interface components {
         familyId: string;
         limitParam: number;
         offsetParam: number;
+        /** @description A user-entered historical event's id */
+        historicalEventId: string;
         /** @description Entity version for optimistic locking */
         versionParam: number;
         /** @description Snapshot UUID */
@@ -10710,6 +10997,252 @@ export interface operations {
             };
         };
     };
+    listHistoricalEvents: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The first year of the span; open when left out
+                 * @example 1850
+                 */
+                from?: number;
+                /**
+                 * @description The last year of the span, not before `from`; open when left out
+                 * @example 1900
+                 */
+                to?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The events overlapping the span */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoricalEventList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    createHistoricalEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoricalEventCreate"];
+            };
+        };
+        responses: {
+            /** @description The event entered */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoricalEvent"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    updateHistoricalEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A user-entered historical event's id */
+                id: components["parameters"]["historicalEventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HistoricalEventUpdate"];
+            };
+        };
+        responses: {
+            /** @description The event as updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoricalEvent"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    deleteHistoricalEvent: {
+        parameters: {
+            query: {
+                /** @description Entity version for optimistic locking */
+                version: components["parameters"]["versionParam"];
+            };
+            header?: never;
+            path: {
+                /** @description A user-entered historical event's id */
+                id: components["parameters"]["historicalEventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getHistoricalEventRestorePoints: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["limitParam"];
+                offset?: components["parameters"]["offsetParam"];
+            };
+            header?: never;
+            path: {
+                /** @description A user-entered historical event's id */
+                id: components["parameters"]["historicalEventId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of restore points */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestorePointsResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    rollbackHistoricalEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A user-entered historical event's id */
+                id: components["parameters"]["historicalEventId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Rollback successful */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RollbackResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /** @description Cannot roll back a deleted event */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    hideBundledHistoricalEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A bundled event's id
+                 * @example wikidata:Q8676
+                 */
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event is hidden */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    showBundledHistoricalEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /**
+                 * @description A bundled event's id
+                 * @example wikidata:Q8676
+                 */
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event is shown */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
     getPlace: {
         parameters: {
             query?: {
@@ -11114,7 +11647,7 @@ export interface operations {
                  *     Applied in the store before pagination, so `total` counts only the
                  *     matching entries.
                  */
-                entity_type?: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place" | "media_tag";
+                entity_type?: "person" | "family" | "source" | "citation" | "media" | "note" | "submitter" | "repository" | "association" | "life_event" | "attribute" | "lds_ordinance" | "evidence_analysis" | "evidence_conflict" | "research_log" | "proof_summary" | "branch" | "duplicate_pair" | "place" | "media_tag" | "historical_event";
                 /** @description Start date/time for history (ISO 8601) */
                 from?: string;
                 /** @description End date/time for history (ISO 8601) */
@@ -13322,6 +13855,10 @@ export interface operations {
                     "application/json": {
                         persons?: components["schemas"]["Person"][];
                         families?: components["schemas"]["Family"][];
+                        /** @description The historical events users entered for this tree (#1893); absent when there are none */
+                        historical_events?: components["schemas"]["HistoricalEvent"][];
+                        /** @description The ids of the bundled historical events hidden for this tree (#1893); absent when there are none */
+                        hidden_historical_events?: string[];
                     };
                 };
             };
@@ -16099,6 +16636,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LifeEvent"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getPersonHistoricalEvents: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The person's historical events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonHistoricalEvents"];
                 };
             };
             400: components["responses"]["BadRequest"];

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { FamilyDetail, GenDate, LifeEvent } from '#lib/api/client.js';
-import { ageAt, ageText, buildTimeline, isApproximate, timelineEntries, type TimelineEntry } from './timeline';
+import { ageAt, ageText, buildTimeline, historicalEntries, historicalYears, isApproximate, timelineEntries, type TimelineEntry } from './timeline';
 
 const PERSON_ID = 'p';
 
@@ -161,6 +161,35 @@ describe('timeline', () => {
 			for (const qualifier of ['abt', 'cal', 'est', 'bef', 'aft', 'bet', 'from', 'to', 'int'] as const) {
 				expect(isApproximate({ year: 1850, qualifier })).toBe(true);
 			}
+		});
+	});
+
+	describe('historical events (#1032)', () => {
+		const war = {
+			id: 'wikidata:Q8676',
+			origin: 'bundled' as const,
+			name: 'American Civil War',
+			start_year: 1861,
+			end_year: 1865,
+			category: 'war' as const,
+			source_url: 'https://www.wikidata.org/wiki/Q8676'
+		};
+
+		it('dates each by its start year and names its category', () => {
+			const [e] = historicalEntries([war]);
+			expect(e).toMatchObject({ key: 'historical-wikidata:Q8676', label: 'American Civil War', detail: 'War', date: { year: 1861 }, historical: war });
+			expect(historicalYears(war)).toBe('1861–1865');
+			expect(historicalYears({ ...war, end_year: undefined })).toBe('1861');
+		});
+
+		it("follows the person's own events of the same year, whatever their month", () => {
+			const { dated } = buildTimeline([
+				...historicalEntries([war]),
+				entry('birth', { year: 1861, month: 12, day: 31 }, 0),
+				entry('census', { year: 1861 }),
+				entry('later', { year: 1862 })
+			]);
+			expect(dated.map((e) => e.key)).toEqual(['census', 'birth', 'historical-wikidata:Q8676', 'later']);
 		});
 	});
 });

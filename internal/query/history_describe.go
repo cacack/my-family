@@ -402,6 +402,11 @@ func (st *streamState) applyUnclassified(evt *repository.StoredEvent) bool {
 	case "PlaceSuggestionDismissed":
 		st.entityType = entityTypePlace
 		st.fields["text"] = eventFields(evt)["text"]
+	case "BundledHistoricalEventHidden", "BundledHistoricalEventShown":
+		// They carry the bundled event's name, which names the stream.
+		st.entityType = entityTypeHistoricalEvent
+		st.fields["name"] = eventFields(evt)["name"]
+		st.fields[historicalEventHiddenField] = evt.EventType == "BundledHistoricalEventHidden"
 	case "MediaContentAttached":
 		st.entityType = entityTypeMedia
 		fields := eventFields(evt)
@@ -515,6 +520,26 @@ var specialFieldChanges = map[string]func(fields map[string]any, prior *streamSt
 	"PlaceAliased":             placeAliasedChanges,
 	"PlaceUnaliased":           placeUnaliasedChanges,
 	"PlaceSuggestionDismissed": placeSuggestionDismissedChanges,
+	"BundledHistoricalEventHidden": func(_ map[string]any, prior *streamState, withOld bool) map[string]FieldChange {
+		return historicalEventHiddenChanges(true, prior, withOld)
+	},
+	"BundledHistoricalEventShown": func(_ map[string]any, prior *streamState, withOld bool) map[string]FieldChange {
+		return historicalEventHiddenChanges(false, prior, withOld)
+	},
+}
+
+// historicalEventHiddenField is the change of hiding or showing a bundled
+// historical event (#1893): whether it is hidden for the tree.
+const historicalEventHiddenField = "hidden"
+
+// historicalEventHiddenChanges reports a bundled historical event hidden or
+// shown; before its first hide, it was shown.
+func historicalEventHiddenChanges(hidden bool, prior *streamState, withOld bool) map[string]FieldChange {
+	was, ok := prior.fields[historicalEventHiddenField].(bool)
+	if !ok {
+		was = false
+	}
+	return map[string]FieldChange{historicalEventHiddenField: {OldValue: oldValue(was, withOld), NewValue: hidden}}
 }
 
 // placeAliasField is the change of a place alias event (ADR-009 §3): the
@@ -765,9 +790,10 @@ var stateLabels = map[string]func(*streamState) string{
 		}
 		return st.str("filename")
 	},
-	entityTypeNote:       func(st *streamState) string { return excerpt(st.str("text")) },
-	entityTypeSubmitter:  func(st *streamState) string { return st.str("name") },
-	entityTypeRepository: func(st *streamState) string { return st.str("name") },
+	entityTypeNote:            func(st *streamState) string { return excerpt(st.str("text")) },
+	entityTypeSubmitter:       func(st *streamState) string { return st.str("name") },
+	entityTypeRepository:      func(st *streamState) string { return st.str("name") },
+	entityTypeHistoricalEvent: func(st *streamState) string { return st.str("name") },
 	// A place is named by its display name, or else the text its events
 	// carry beside its key (ADR-009, Consequences).
 	entityTypePlace: func(st *streamState) string {

@@ -676,6 +676,26 @@ func (h *Handler) RollbackCitation(ctx context.Context, citationID uuid.UUID, ta
 	}, nil)
 }
 
+// compensatingEvent is the update event of entityType that applies a
+// rollback's changes.
+func compensatingEvent(entityType string, entityID uuid.UUID, changes map[string]any) (domain.Event, error) {
+	switch entityType {
+	case "Person":
+		return domain.NewPersonUpdated(entityID, changes), nil
+	case "Family":
+		return domain.NewFamilyUpdated(entityID, changes), nil
+	case "Source":
+		return domain.NewSourceUpdated(entityID, changes), nil
+	case "Citation":
+		return domain.NewCitationUpdated(entityID, changes), nil
+	case "Media":
+		return domain.NewMediaUpdated(entityID, changes), nil
+	case "HistoricalEvent":
+		return domain.NewHistoricalEventUpdated(entityID, changes), nil
+	}
+	return nil, errors.New("unsupported entity type for rollback: " + entityType)
+}
+
 // rollbackEntity is a generic helper that handles the rollback logic for any entity type.
 // The isDeleted function checks if the entity is currently deleted in the read model.
 // related, when non-nil, returns writes to other streams the rollback's changes
@@ -747,21 +767,9 @@ func (h *Handler) rollbackEntity(ctx context.Context, entityType string, entityI
 		}, nil
 	}
 
-	// Create compensating event based on entity type
-	var event domain.Event
-	switch entityType {
-	case "Person":
-		event = domain.NewPersonUpdated(entityID, changes.Changes)
-	case "Family":
-		event = domain.NewFamilyUpdated(entityID, changes.Changes)
-	case "Source":
-		event = domain.NewSourceUpdated(entityID, changes.Changes)
-	case "Citation":
-		event = domain.NewCitationUpdated(entityID, changes.Changes)
-	case "Media":
-		event = domain.NewMediaUpdated(entityID, changes.Changes)
-	default:
-		return nil, errors.New("unsupported entity type for rollback: " + entityType)
+	event, err := compensatingEvent(entityType, entityID, changes.Changes)
+	if err != nil {
+		return nil, err
 	}
 
 	// Append event with optimistic locking, with any related writes.

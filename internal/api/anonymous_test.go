@@ -55,6 +55,7 @@ var changeLogRoutes = routeSet(
 	"GET /api/v1/families/:id/restore-points",
 	"GET /api/v1/sources/:id/restore-points",
 	"GET /api/v1/citations/:id/restore-points",
+	"GET /api/v1/historical-events/:id/restore-points",
 	"GET /api/v1/snapshots",
 	"GET /api/v1/snapshots/:id",
 	"GET /api/v1/snapshots/:id/compare-current",

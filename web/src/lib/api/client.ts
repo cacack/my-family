@@ -290,6 +290,7 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	{ methods: ['GET'], pattern: new RegExp(`^/families/${UUID_SEGMENT}/associations$`) },
 	// Life event lists (#1620) and writes (#1360).
 	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}/life-events$`) },
+	{ methods: ['GET'], pattern: new RegExp(`^/persons/${UUID_SEGMENT}/historical-events$`) },
 	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/families/${UUID_SEGMENT}/life-events$`) },
 	{ methods: ['PUT', 'DELETE'], pattern: new RegExp(`^/life-events/${UUID_SEGMENT}$`) },
 	// Evidence (#758): sources, citations and notes.
@@ -582,6 +583,12 @@ export type LifeEvent = Schemas['LifeEvent'];
 export type LifeEventList = Schemas['LifeEventList'];
 export type LifeEventCreate = Schemas['LifeEventCreate'];
 export type LifeEventUpdate = Schemas['LifeEventUpdate'];
+export type HistoricalEvent = Schemas['HistoricalEvent'];
+export type HistoricalEventList = Schemas['HistoricalEventList'];
+export type HistoricalEventCategory = Schemas['HistoricalEventCategory'];
+export type HistoricalEventCreate = Schemas['HistoricalEventCreate'];
+export type HistoricalEventUpdate = Schemas['HistoricalEventUpdate'];
+export type PersonHistoricalEvents = Schemas['PersonHistoricalEvents'];
 export type Association = Schemas['Association'];
 
 // Media
@@ -1416,6 +1423,40 @@ class ApiClient {
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
 	async getPersonLifeEvents(personId: string): Promise<LifeEventList> {
 		return this.request<LifeEventList>('GET', `/persons/${personId}/life-events`);
+	}
+
+	/**
+	 * The historical events of a person's lifetime and countries (#1032,
+	 * ADR-012), from the set that ships with the app. Branch-scoped: honors
+	 * the active branch (see `BRANCH_SCOPED_OPERATIONS`).
+	 */
+	async getPersonHistoricalEvents(personId: string): Promise<PersonHistoricalEvents> {
+		return this.request<PersonHistoricalEvents>('GET', `/persons/${personId}/historical-events`);
+	}
+
+	/**
+	 * Every historical event, bundled and entered for this tree, with the
+	 * bundled ones hidden for the tree marked `hidden` (#1893). Main-only.
+	 */
+	async listHistoricalEvents(): Promise<HistoricalEventList> {
+		return this.request<HistoricalEventList>('GET', '/historical-events');
+	}
+
+	async createHistoricalEvent(data: HistoricalEventCreate): Promise<HistoricalEvent> {
+		return this.request<HistoricalEvent>('POST', '/historical-events', data);
+	}
+
+	async updateHistoricalEvent(id: string, data: HistoricalEventUpdate): Promise<HistoricalEvent> {
+		return this.request<HistoricalEvent>('PUT', `/historical-events/${id}`, data);
+	}
+
+	async deleteHistoricalEvent(id: string, version: number): Promise<void> {
+		return this.request<void>('DELETE', `/historical-events/${id}?version=${version}`);
+	}
+
+	/** Hides a bundled event for this tree, or shows it again (#1893). */
+	async setBundledHistoricalEventHidden(id: string, hidden: boolean): Promise<void> {
+		return this.request<void>(hidden ? 'PUT' : 'DELETE', `/historical-events/bundled/${encodeURIComponent(id)}/hidden`);
 	}
 
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */

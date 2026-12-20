@@ -203,7 +203,8 @@ describe("ChangeHistory global log (#739)", () => {
     expect(values).toContain("branch");
     expect(values).toContain("duplicate_pair");
     expect(values).toContain("place");
-    expect(values).toHaveLength(21);
+    expect(values).toContain("historical_event");
+    expect(values).toHaveLength(22);
   });
 });
 

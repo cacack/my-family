@@ -1657,6 +1657,34 @@ func (s *PrivacyStore) DeleteSubmitter(ctx context.Context, id uuid.UUID) error 
 	return s.inner.DeleteSubmitter(ctx, id)
 }
 
+// Historical events (#1893) are passed through: a user-entered event is local
+// history, not a record of a person, and is public as the bundled set is
+// (ADR-012 §3).
+
+func (s *PrivacyStore) GetHistoricalEvent(ctx context.Context, id uuid.UUID) (*repository.HistoricalEventReadModel, error) {
+	return s.inner.GetHistoricalEvent(ctx, id)
+}
+
+func (s *PrivacyStore) ListHistoricalEvents(ctx context.Context) ([]repository.HistoricalEventReadModel, error) {
+	return s.inner.ListHistoricalEvents(ctx)
+}
+
+func (s *PrivacyStore) SaveHistoricalEvent(ctx context.Context, event *repository.HistoricalEventReadModel) error {
+	return s.inner.SaveHistoricalEvent(ctx, event)
+}
+
+func (s *PrivacyStore) DeleteHistoricalEvent(ctx context.Context, id uuid.UUID) error {
+	return s.inner.DeleteHistoricalEvent(ctx, id)
+}
+
+func (s *PrivacyStore) ListHiddenHistoricalEvents(ctx context.Context) ([]string, error) {
+	return s.inner.ListHiddenHistoricalEvents(ctx)
+}
+
+func (s *PrivacyStore) SetHistoricalEventHidden(ctx context.Context, id string, hidden bool) error {
+	return s.inner.SetHistoricalEventHidden(ctx, id, hidden)
+}
+
 func (s *PrivacyStore) GetRepository(ctx context.Context, id uuid.UUID) (*repository.RepositoryReadModel, error) {
 	return s.inner.GetRepository(ctx, id)
 }

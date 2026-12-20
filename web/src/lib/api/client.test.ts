@@ -113,6 +113,7 @@ describe('isBranchScopedRequest', () => {
 		['PUT', `/persons/${PERSON_ID}/names/${NAME_ID}`],
 		['DELETE', `/persons/${PERSON_ID}/names/${NAME_ID}`],
 		['GET', `/persons/${PERSON_ID}/life-events`],
+		['GET', `/persons/${PERSON_ID}/historical-events`],
 		['GET', `/families/${FAMILY_ID}/life-events`],
 		['POST', `/persons/${PERSON_ID}/life-events`],
 		['POST', `/families/${FAMILY_ID}/life-events`],
@@ -260,6 +261,9 @@ describe('isBranchScopedRequest', () => {
 		expect(isBranchScopedRequest('GET', '/branches')).toBe(false);
 		expect(isBranchScopedRequest('GET', `/branches/${BRANCH_ID}/compare`)).toBe(false);
 		expect(isBranchScopedRequest('GET', '/repositories')).toBe(false);
+		// Historical events are main-only by decision (#1893).
+		expect(isBranchScopedRequest('GET', '/historical-events')).toBe(false);
+		expect(isBranchScopedRequest('PUT', '/historical-events/bundled/wikidata%3AQ8676/hidden')).toBe(false);
 		// Source history stays mainline (#758 scopes the entity, not its audit trail).
 		expect(isBranchScopedRequest('GET', `/sources/${PERSON_ID}/history`)).toBe(false);
 		// GET /citations has no list operation, and /sources/search takes no writes.

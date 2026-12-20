@@ -224,9 +224,11 @@ An event is shown on a person's timeline when **both** hold:
    year to the death year. The birth year is that of the birth date, or of the christening or
    baptism date when there is no birth date, as in ADR-008 §1. For a range or approximation the
    lifetime takes the narrowest reading: the latest year a birth value allows (as ADR-008 §1
-   compares) and the earliest year a death value allows; a value with no bound on that side
-   counts as no date. With no death year the lifetime runs to the birth year plus the tree's
-   living threshold N (ADR-008 §1), or to the current year at request time if that is earlier.
+   compares) and the earliest year a death value allows, the earliest across the record's death
+   and the death life events that are not negated; a value with no bound on that side counts as
+   no date. With no death year the lifetime runs to the birth year plus the tree's living
+   threshold N (ADR-008 §1), or to the current year at request time if that is earlier, but
+   never before the birth year.
    With no birth year, or a death year before the birth year, no event is shown (#1032).
 2. **Place.** The event lists no country (worldwide), **or** one of its countries matches one of
    the person's **country places**.
@@ -266,6 +268,16 @@ Consequences of the rule, all deliberate:
   (ADR-005). Place facts, aliases and parents are main-only (ADR-009 §6).
 
 ### 4. User-entered historical events
+
+Delivered in [#1893](https://github.com/cacack/my-family/issues/1893): a main-only entity
+(`HistoricalEventCreated`, `Updated` and `Deleted`) with a name, start and optional end year,
+category, countries and free-text citations, returned beside the bundled set by the same requests
+in the section 2 shape (`origin: user`, a UUID `id`). A user event's countries are written as a
+place's top level is; one that is a name of a bundled country stands for every name of that
+country, and otherwise it is matched by section 3's rule as written. A bundled event can be hidden
+for the tree (`BundledHistoricalEventHidden` and `Shown`, on a stream derived from its id); its data
+is never changed. User events and hidden marks are in the history, the JSON tree export and every
+backup. The first version, recorded below, deferred them.
 
 Deferred. The first version is the bundled set, read-only. The follow-up
 *User-entered historical events* (#1893) makes them a main-only entity with its own events,

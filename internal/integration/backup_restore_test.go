@@ -15,6 +15,7 @@ import (
 	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/config"
+	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/storage"
 	"github.com/cacack/my-family/internal/testutil/pgtest"
@@ -59,6 +60,10 @@ func TestBackupRestore_AcrossBackends(t *testing.T) {
 				wantLog := readLog(t, rebuilt.Events)
 				wantDump := dumpReadModel(t, ctx, harnessStores(rebuilt), branchID)
 				closeStores(t, rebuilt)
+				if !strings.Contains(wantDump["historical-events"], "Mill fire") || !strings.Contains(wantDump["hidden-historical-events"], "wikidata:Q8676") {
+					t.Fatalf("the source's historical events = %s, hidden %s; want Mill fire and wikidata:Q8676",
+						wantDump["historical-events"], wantDump["hidden-historical-events"])
+				}
 
 				target := to.cfg(t)
 				result, err := storage.Restore(ctx, target, archive)
@@ -132,6 +137,14 @@ func fillInstance(t *testing.T, cfg *config.Config) uuid.UUID {
 	}
 	if err := h.SetBrickWall(ctx, john.ID, "no parents found"); err != nil {
 		t.Fatalf("set brick wall: %v", err)
+	}
+	// A user-entered historical event and a hidden bundled one (#1893).
+	if _, err := h.CreateHistoricalEvent(ctx, command.CreateHistoricalEventInput{Name: "Mill fire", StartYear: 1889,
+		Category: domain.HistoricalEventDisaster, Countries: []string{"Scotland"}, Citations: []string{"Dundee Courier"}}); err != nil {
+		t.Fatalf("create historical event: %v", err)
+	}
+	if err := h.SetBundledHistoricalEventHidden(ctx, "wikidata:Q8676", true); err != nil {
+		t.Fatalf("hide historical event: %v", err)
 	}
 	if _, err := h.CreateSnapshot(ctx, "before backup", ""); err != nil {
 		t.Fatalf("create snapshot: %v", err)

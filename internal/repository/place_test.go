@@ -97,6 +97,26 @@ func TestPlaceKeyFoldTable_MatchesRule(t *testing.T) {
 	}
 }
 
+// TestPlaceKey_Idempotent shows that a key is its own key: callers such as the
+// change redactor (aliasTargetShown) take the key of a place's spelling, which
+// is the key itself when no visible record spells the place (#1896). It holds
+// for every code point because the fold is idempotent and never makes or
+// unmakes a comma or white space, so a key's parts survive steps 1-3 intact.
+func TestPlaceKey_Idempotent(t *testing.T) {
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		f := foldRune(r)
+		if foldRune(f) != f || unicode.IsSpace(f) != unicode.IsSpace(r) || (f == ',') != (r == ',') {
+			t.Fatalf("foldRune(%U) = %U, which is not a fixed point that keeps commas and white space", r, f)
+		}
+	}
+	for _, in := range []string{"Boston, MA", "Darmstadt,,,Germany", "Köln, Germany", "Straße 1, Wien", "Kiel", "ΣΟΣ", "İzmir", "ǅakovo", "New  York, NY", "\tBoston ,\nMA "} {
+		key := PlaceKey(in)
+		if got := PlaceKey(key); got != key {
+			t.Errorf("PlaceKey(PlaceKey(%q)) = %q, want %q", in, got, key)
+		}
+	}
+}
+
 func TestCemeteryIndex(t *testing.T) {
 	a, b, c := uuid.New(), uuid.New(), uuid.New()
 	uses := []CemeteryUse{

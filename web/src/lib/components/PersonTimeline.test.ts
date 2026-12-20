@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import PersonTimeline from './PersonTimeline.svelte';
 import * as apiModule from '#lib/api/client.js';
-import type { FamilyDetail, LifeEvent, PersonDetail } from '#lib/api/client.js';
+import type { FamilyDetail, HistoricalEvent, LifeEvent, PersonDetail } from '#lib/api/client.js';
 
 vi.mock('#lib/api/client.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof apiModule>();
-	return { ...actual, api: { getFamily: vi.fn() } };
+	return { ...actual, api: { getFamily: vi.fn(), getPersonHistoricalEvents: vi.fn() } };
 });
 
 const PERSON_ID = 'p1';
@@ -58,7 +58,9 @@ function timelineItems() {
 describe('PersonTimeline', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		localStorage.clear();
 		api.getFamily.mockResolvedValue(family);
+		api.getPersonHistoricalEvents.mockResolvedValue({ items: [], total: 0, lifetime: { from_year: 1850, to_year: 1901 } });
 	});
 
 	it("lists birth, life events, marriage and death in date order with type, date, place and the person's age", async () => {
@@ -200,5 +202,123 @@ describe('PersonTimeline', () => {
 		});
 		expect(screen.getByText('No dated events yet.')).toBeDefined();
 		expect(screen.queryByRole('list')).toBeNull();
+	});
+
+	describe('historical context (#1032)', () => {
+		const civilWar: HistoricalEvent = {
+			id: 'wikidata:Q8676',
+			origin: 'bundled',
+			name: 'American Civil War',
+			start_year: 1861,
+			end_year: 1865,
+			category: 'war',
+			source_url: 'https://www.wikidata.org/wiki/Q8676'
+		};
+		const fire: HistoricalEvent = {
+			id: 'wikidata:Q70520',
+			origin: 'bundled',
+			name: 'Great Chicago Fire',
+			start_year: 1880,
+			category: 'disaster',
+			source_url: 'https://www.wikidata.org/wiki/Q70520'
+		};
+		const toggle = () => screen.getByRole('checkbox', { name: 'Historical context' });
+
+		it('shows historical events in year order among the person’s own, marked and linked to their source', async () => {
+			api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar, fire], total: 2, lifetime: { from_year: 1850, to_year: 1901 } });
+			render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [census] });
+
+			await waitFor(() => expect(timelineItems()).toHaveLength(5));
+			expect(api.getPersonHistoricalEvents).toHaveBeenCalledWith(PERSON_ID);
+			expect((toggle() as HTMLInputElement).checked).toBe(true);
+			const rows = timelineItems().map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
+			expect(rows).toEqual([
+				'Birth 12 MAY 1850 Skibbereen, County Cork',
+				'Historical American Civil War · War 1861–1865 age about 11',
+				'Census 1880 age 30 Lowell',
+				'Historical Great Chicago Fire · Disaster 1880 age about 30',
+				'Death 14 MAR 1901 age 50 Lowell, Massachusetts'
+			]);
+			const link = screen.getByRole('link', { name: 'American Civil War' });
+			expect(link.getAttribute('href')).toBe('https://www.wikidata.org/wiki/Q8676');
+			expect(link.closest('li')?.classList.contains('historical')).toBe(true);
+			expect(screen.getByText('Census').closest('li')?.classList.contains('historical')).toBe(false);
+		});
+
+		it('links an event entered for the tree to the Historical events page (#1893)', async () => {
+			const mill: HistoricalEvent = {
+				id: '7f1c2a9e-0000-4000-8000-000000000001',
+				origin: 'user',
+				name: 'Mill fire',
+				start_year: 1889,
+				category: 'disaster',
+				countries: ['USA'],
+				version: 1
+			};
+			api.getPersonHistoricalEvents.mockResolvedValue({ items: [mill], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+			render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+
+			const link = await screen.findByRole('link', { name: 'Mill fire' });
+			expect(link.getAttribute('href')).toBe('/historical-events');
+			expect(link.closest('li')?.textContent).toContain('Historical');
+		});
+
+		it('hides them when turned off and remembers the choice', async () => {
+			api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+			const { unmount } = render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+			await screen.findByText('American Civil War');
+
+			await fireEvent.click(toggle());
+			expect(screen.queryByText('American Civil War')).toBeNull();
+			expect(timelineItems()).toHaveLength(2);
+			unmount();
+
+			api.getPersonHistoricalEvents.mockClear();
+			render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+			expect((toggle() as HTMLInputElement).checked).toBe(false);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			expect(api.getPersonHistoricalEvents).not.toHaveBeenCalled();
+			expect(screen.queryByText('American Civil War')).toBeNull();
+
+			await fireEvent.click(toggle());
+			expect(await screen.findByText('American Civil War')).toBeDefined();
+			expect(localStorage.getItem('timeline-historical-context')).toBe('on');
+		});
+
+		it('explains why a person with no birth year has none', async () => {
+			api.getPersonHistoricalEvents.mockResolvedValue({ items: [], total: 0, no_lifetime_reason: 'no_birth_year' });
+			render(PersonTimeline, { person: person({ birth_date: undefined, families_as_partner: [] }), lifeEvents: [] });
+
+			expect(await screen.findByText(/Historical events need a birth year/)).toBeDefined();
+		});
+
+		it('explains why a death before the birth shows none', async () => {
+			api.getPersonHistoricalEvents.mockResolvedValue({ items: [], total: 0, no_lifetime_reason: 'death_before_birth' });
+			render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+
+			expect(await screen.findByText(/death year is before the birth year/)).toBeDefined();
+		});
+
+		it('says so when they fail to load and keeps the person’s own events', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			api.getPersonHistoricalEvents.mockRejectedValue(new Error('down'));
+			render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+
+			expect(await screen.findByText('Historical events could not be loaded.')).toBeDefined();
+			expect(timelineItems()).toHaveLength(2);
+		});
+
+		it('drops earlier matches when a read after a change fails', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+			const { rerender } = render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+			await screen.findByText('American Civil War');
+
+			api.getPersonHistoricalEvents.mockRejectedValue(new Error('down'));
+			await rerender({ person: person({ families_as_partner: [] }), lifeEvents: [census] });
+
+			expect(await screen.findByText('Historical events could not be loaded.')).toBeDefined();
+			expect(screen.queryByText('American Civil War')).toBeNull();
+		});
 	});
 });

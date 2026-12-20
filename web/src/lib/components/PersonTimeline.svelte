@@ -5,10 +5,22 @@
 	 * age at each. Entries with no year are listed under "Undated" rather
 	 * than given a made-up place. Marriages are read from each family, since
 	 * the person's family summaries carry no marriage date or place.
+	 *
+	 * With "Historical context" on, the historical events of the person's
+	 * lifetime and countries (#1032, ADR-012) appear among their own, marked
+	 * as such and linked to their Wikidata item. The choice is remembered.
 	 */
-	import { api, formatGenDate, type FamilyDetail, type LifeEvent, type PersonDetail } from '#lib/api/client.js';
+	import { api, formatGenDate, type FamilyDetail, type LifeEvent, type PersonDetail, type PersonHistoricalEvents } from '#lib/api/client.js';
 	import InfoSection from './InfoSection.svelte';
-	import { ageText, buildTimeline, isApproximate, timelineEntries } from '#lib/utils/timeline.js';
+	import {
+		ageText,
+		buildTimeline,
+		historicalEntries,
+		historicalYears,
+		isApproximate,
+		timelineEntries
+	} from '#lib/utils/timeline.js';
+	import { readHistoricalContext, saveHistoricalContext } from '#lib/utils/historicalContext.js';
 
 	interface Props {
 		person: PersonDetail;
@@ -24,7 +36,17 @@
 	let familiesFailed = $state(false);
 
 	const families = $derived(loaded?.personId === person.id ? loaded.families : []);
-	const timeline = $derived(buildTimeline(timelineEntries(person, lifeEvents, families)));
+
+	/** Whether historical events are shown, as the reader last chose. */
+	let showHistorical = $state(readHistoricalContext());
+	/** The historical events last read, and whose they are. */
+	let historical: { personId: string; result: PersonHistoricalEvents } | undefined = $state();
+	let historicalFailed = $state(false);
+	const historicalResult = $derived(showHistorical && historical?.personId === person.id ? historical.result : undefined);
+
+	const timeline = $derived(
+		buildTimeline([...timelineEntries(person, lifeEvents, families), ...historicalEntries(historicalResult?.items ?? [])])
+	);
 
 	/** Counts family reads, so an older person's families never land on a newer page. */
 	let loadRequest = 0;
@@ -53,11 +75,61 @@
 		);
 		return () => loadRequest++;
 	});
+
+	/** Counts historical reads, as loadRequest does for families. */
+	let historicalRequest = 0;
+
+	async function loadHistorical(personId: string) {
+		const request = ++historicalRequest;
+		try {
+			const result = await api.getPersonHistoricalEvents(personId);
+			if (request !== historicalRequest) return;
+			historical = { personId, result };
+			historicalFailed = false;
+		} catch (e) {
+			if (request !== historicalRequest) return;
+			console.error('Failed to load historical events for the timeline:', e);
+			// Matches from before the change may no longer hold: drop them.
+			historical = undefined;
+			historicalFailed = true;
+		}
+	}
+
+	// Read again when the person or their life events change: a new date or
+	// place can change which events match.
+	$effect(() => {
+		if (!showHistorical) return;
+		void person.version;
+		void lifeEvents;
+		loadHistorical(person.id);
+		return () => historicalRequest++;
+	});
+
+	function toggleHistorical(event: Event) {
+		showHistorical = (event.currentTarget as HTMLInputElement).checked;
+		saveHistoricalContext(showHistorical);
+	}
 </script>
 
-<InfoSection title="Life timeline">
+{#snippet historicalToggle()}
+	<label class="toggle">
+		<input type="checkbox" checked={showHistorical} onchange={toggleHistorical} />
+		Historical context
+	</label>
+{/snippet}
+
+<InfoSection title="Life timeline" actions={historicalToggle}>
 	{#if familiesFailed}
 		<p class="warning" role="status">Some marriages could not be loaded, so the timeline may be missing them.</p>
+	{/if}
+	{#if showHistorical && historicalFailed}
+		<p class="warning" role="status">Historical events could not be loaded.</p>
+	{:else if historicalResult?.no_lifetime_reason === 'no_birth_year'}
+		<p class="note" role="status">
+			Historical events need a birth year, or a christening or baptism date, to place them in this life.
+		</p>
+	{:else if historicalResult?.no_lifetime_reason === 'death_before_birth'}
+		<p class="note" role="status">Historical events are not shown because the death year is before the birth year.</p>
 	{/if}
 	{#if timeline.dated.length === 0 && timeline.undated.length === 0}
 		<p class="empty">No dated events yet.</p>
@@ -65,30 +137,53 @@
 		{#if timeline.dated.length > 0}
 			<ol class="timeline" aria-label="Life timeline">
 				{#each timeline.dated as entry (entry.key)}
-					{@const age = ageText(person.birth_date, entry.date)}
-					<li class="entry" class:record={entry.isRecord}>
-						<span class="dot" aria-hidden="true"></span>
-						<div class="entry-body">
-							<p class="entry-top">
-								<strong>{entry.label}</strong>
-								{#if entry.detail}
-									<span class="muted">· {entry.detail}</span>
-								{/if}
-								<span class="entry-date">
-									{formatGenDate(entry.date)}
-									{#if isApproximate(entry.date)}
-										<span class="approximate">approximate</span>
+					{#if entry.historical}
+						{@const age = ageText(person.birth_date, { ...entry.date, qualifier: 'abt' })}
+						<li class="entry historical">
+							<span class="dot" aria-hidden="true"></span>
+							<div class="entry-body">
+								<p class="entry-top">
+									<span class="kind">Historical</span>
+									{#if entry.historical.source_url}
+										<a href={entry.historical.source_url} target="_blank" rel="noopener noreferrer">{entry.label}</a>
+									{:else}
+										<!-- Entered for this tree (#1893): its citations are on the Historical events page. -->
+										<a href="/historical-events">{entry.label}</a>
 									{/if}
-								</span>
-								{#if age && !entry.isBirth}
-									<span class="age">{age}</span>
+									<span class="muted">· {entry.detail}</span>
+									<span class="entry-date">{historicalYears(entry.historical)}</span>
+									{#if age}
+										<span class="age">{age}</span>
+									{/if}
+								</p>
+							</div>
+						</li>
+					{:else}
+						{@const age = ageText(person.birth_date, entry.date)}
+						<li class="entry" class:record={entry.isRecord}>
+							<span class="dot" aria-hidden="true"></span>
+							<div class="entry-body">
+								<p class="entry-top">
+									<strong>{entry.label}</strong>
+									{#if entry.detail}
+										<span class="muted">· {entry.detail}</span>
+									{/if}
+									<span class="entry-date">
+										{formatGenDate(entry.date)}
+										{#if isApproximate(entry.date)}
+											<span class="approximate">approximate</span>
+										{/if}
+									</span>
+									{#if age && !entry.isBirth}
+										<span class="age">{age}</span>
+									{/if}
+								</p>
+								{#if entry.place}
+									<p class="muted">{entry.place}</p>
 								{/if}
-							</p>
-							{#if entry.place}
-								<p class="muted">{entry.place}</p>
-							{/if}
-						</div>
-					</li>
+							</div>
+						</li>
+					{/if}
 				{/each}
 			</ol>
 		{/if}
@@ -147,6 +242,50 @@
 
 	.entry.record .dot {
 		background: var(--color-primary);
+	}
+
+	/* A historical event: a small hollow square in the muted color, so it never reads as the person's own. */
+	.entry.historical .dot {
+		width: 0.625rem;
+		height: 0.625rem;
+		margin: 0.3125rem 0.1875rem 0;
+		border-radius: 1px;
+		border-color: var(--color-text-muted);
+	}
+
+	.entry.historical .entry-top {
+		color: var(--color-text-muted);
+		font-style: italic;
+	}
+
+	.entry.historical a {
+		color: inherit;
+		font-weight: 500;
+	}
+
+	.kind {
+		padding: 0 0.25rem;
+		border: 1px solid var(--color-border);
+		border-radius: 3px;
+		font-size: 0.6875rem;
+		font-style: normal;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+
+	.toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
+		font-size: 0.8125rem;
+		color: var(--color-text-muted);
+		cursor: pointer;
+	}
+
+	.note {
+		margin: 0 0 0.5rem;
+		font-size: 0.8125rem;
+		color: var(--color-text-muted);
 	}
 
 	.entry-body p {

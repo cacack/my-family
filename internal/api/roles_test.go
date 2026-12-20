@@ -42,6 +42,7 @@ var (
 		"POST /api/v1/families/:id/rollback",
 		"POST /api/v1/sources/:id/rollback",
 		"POST /api/v1/citations/:id/rollback",
+		"POST /api/v1/historical-events/:id/rollback",
 		"GET /api/v1/users",
 		"PATCH /api/v1/users/:id",
 		"POST /api/v1/users/:id/password-reset",

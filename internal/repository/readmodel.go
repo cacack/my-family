@@ -464,6 +464,28 @@ type RepositoryReadModel struct {
 	UpdatedAt  time.Time       `json:"updated_at"`
 }
 
+// HistoricalEventReadModel is a user-entered historical event (#1893), shown
+// beside the bundled set (ADR-012 §4). Main-only.
+type HistoricalEventReadModel struct {
+	ID        uuid.UUID                      `json:"id"`
+	Name      string                         `json:"name"`
+	StartYear int                            `json:"start_year"`
+	EndYear   *int                           `json:"end_year,omitempty"`
+	Category  domain.HistoricalEventCategory `json:"category"`
+	Countries []string                       `json:"countries,omitempty"`
+	Citations []string                       `json:"citations,omitempty"`
+	Version   int64                          `json:"version"`
+	UpdatedAt time.Time                      `json:"updated_at"`
+}
+
+// LastYear is the event's end year, or its start year for a single year.
+func (h HistoricalEventReadModel) LastYear() int {
+	if h.EndYear != nil {
+		return *h.EndYear
+	}
+	return h.StartYear
+}
+
 // AssociationReadModel represents a GEDCOM ASSO (Association) record in the read model.
 // Associations capture non-family relationships like godparents, witnesses, mentors, etc.
 type AssociationReadModel struct {
@@ -961,6 +983,25 @@ type ReadModelStore interface {
 	ListSubmitters(ctx context.Context, opts ListOptions) ([]SubmitterReadModel, int, error)
 	SaveSubmitter(ctx context.Context, submitter *SubmitterReadModel) error
 	DeleteSubmitter(ctx context.Context, id uuid.UUID) error
+
+	// Historical events (#1893): user-entered events and the bundled events
+	// hidden for the tree, projected from the HistoricalEvent* and
+	// BundledHistoricalEvent* events. MAIN-ONLY BY DECISION like submitters:
+	// local context for every branch, not a claim a branch forks.
+
+	// GetHistoricalEvent returns the user-entered event with id, or nil.
+	GetHistoricalEvent(ctx context.Context, id uuid.UUID) (*HistoricalEventReadModel, error)
+	// ListHistoricalEvents returns every user-entered event, ordered by start
+	// year, then last year, then ID.
+	ListHistoricalEvents(ctx context.Context) ([]HistoricalEventReadModel, error)
+	SaveHistoricalEvent(ctx context.Context, event *HistoricalEventReadModel) error
+	DeleteHistoricalEvent(ctx context.Context, id uuid.UUID) error
+	// ListHiddenHistoricalEvents returns the IDs of the bundled events hidden
+	// for the tree, in ID order.
+	ListHiddenHistoricalEvents(ctx context.Context) ([]string, error)
+	// SetHistoricalEventHidden hides the bundled event with id, or shows it
+	// again; setting the state it is already in changes nothing.
+	SetHistoricalEventHidden(ctx context.Context, id string, hidden bool) error
 
 	// Repository operations
 	GetRepository(ctx context.Context, id uuid.UUID) (*RepositoryReadModel, error)
