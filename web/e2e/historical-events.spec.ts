@@ -151,3 +151,39 @@ test('an event entered for the tree shows on the timeline, and a hidden one leav
 		}
 	}
 });
+
+/**
+ * Hiding a bundled event from the person timeline (#2103): it leaves the
+ * timeline at once, the confirmation links to the Historical events page, and
+ * shown again there it is back on the timeline.
+ */
+test('a bundled event hidden from the timeline is shown again from the Historical events page', async ({ page, request }) => {
+	const created = await request.post(`${API_BASE}/persons`, {
+		data: { given_name: 'Lucie', surname: `Cachee${Date.now().toString(36)}`, gender: 'female', birth_date: '1850', birth_place: 'Lyon, Rhône, France', death_date: '1900' }
+	});
+	expect(created.status(), await created.text()).toBe(201);
+	const { id } = await created.json();
+	const war = 'Franco-Prussian War';
+
+	// The hide is tree-wide: undo it even when an assertion fails.
+	try {
+		await page.goto(`/persons/${id}`);
+		await expect(page.getByRole('link', { name: 'Manage historical events' })).toHaveAttribute('href', '/historical-events');
+		await expect(timeline(page).getByRole('link', { name: war })).toBeVisible();
+
+		await timeline(page).getByRole('button', { name: `Hide ${war}` }).click();
+		await expect(timeline(page).getByText(war)).toHaveCount(0);
+		const notice = page.getByRole('status').filter({ hasText: 'is hidden for the whole tree' });
+		await expect(notice).toContainText(`${war} is hidden for the whole tree.`);
+
+		await notice.getByRole('link', { name: 'Show it again on the Historical events page' }).click();
+		await expect(page).toHaveURL(/\/historical-events$/);
+		await page.getByRole('button', { name: `Show ${war}` }).click();
+		await expect(page.getByRole('button', { name: `Hide ${war}` })).toBeVisible();
+
+		await page.goto(`/persons/${id}`);
+		await expect(timeline(page).getByRole('link', { name: war })).toBeVisible();
+	} finally {
+		await request.delete(`${API_BASE}/historical-events/bundled/wikidata:Q46083/hidden`);
+	}
+});

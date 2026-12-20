@@ -3,10 +3,11 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import PersonTimeline from './PersonTimeline.svelte';
 import * as apiModule from '#lib/api/client.js';
 import type { FamilyDetail, HistoricalEvent, LifeEvent, PersonDetail } from '#lib/api/client.js';
+import { auth } from '#lib/stores/access.svelte.js';
 
 vi.mock('#lib/api/client.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof apiModule>();
-	return { ...actual, api: { getFamily: vi.fn(), getPersonHistoricalEvents: vi.fn() } };
+	return { ...actual, api: { getFamily: vi.fn(), getPersonHistoricalEvents: vi.fn(), setBundledHistoricalEventHidden: vi.fn() } };
 });
 
 const PERSON_ID = 'p1';
@@ -59,6 +60,7 @@ describe('PersonTimeline', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		localStorage.clear();
+		auth.phase = 'open';
 		api.getFamily.mockResolvedValue(family);
 		api.getPersonHistoricalEvents.mockResolvedValue({ items: [], total: 0, lifetime: { from_year: 1850, to_year: 1901 } });
 	});
@@ -235,9 +237,9 @@ describe('PersonTimeline', () => {
 			const rows = timelineItems().map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
 			expect(rows).toEqual([
 				'Birth 12 MAY 1850 Skibbereen, County Cork',
-				'Historical American Civil War · War · United States of America, Confederate States of America 1861–1865 age about 11',
+				'Historical American Civil War · War · United States of America, Confederate States of America 1861–1865 age about 11 Hide',
 				'Census 1880 age 30 Lowell',
-				'Historical Great Chicago Fire · Disaster · Worldwide 1880 age about 30',
+				'Historical Great Chicago Fire · Disaster · Worldwide 1880 age about 30 Hide',
 				'Death 14 MAR 1901 age 50 Lowell, Massachusetts'
 			]);
 			const link = screen.getByRole('link', { name: 'American Civil War' });
@@ -301,6 +303,90 @@ describe('PersonTimeline', () => {
 			await fireEvent.click(toggle());
 			expect(await screen.findByText('American Civil War')).toBeDefined();
 			expect(localStorage.getItem('timeline-historical-context')).toBe('on');
+		});
+
+		it('links the section to the Historical events page', () => {
+			render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+			expect(screen.getByRole('link', { name: 'Manage historical events' }).getAttribute('href')).toBe('/historical-events');
+		});
+
+		describe('hiding a bundled event (#2103)', () => {
+			const mill: HistoricalEvent = {
+				id: '7f1c2a9e-0000-4000-8000-000000000001',
+				origin: 'user',
+				name: 'Mill fire',
+				start_year: 1889,
+				category: 'disaster',
+				version: 1
+			};
+
+			it('hides it for the tree, takes it off the timeline without a re-read and says where to show it again', async () => {
+				api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar, fire], total: 2, lifetime: { from_year: 1850, to_year: 1901 } });
+				api.setBundledHistoricalEventHidden.mockResolvedValue(undefined);
+				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+				await screen.findByText('American Civil War');
+
+				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+
+				expect(api.setBundledHistoricalEventHidden).toHaveBeenCalledWith('wikidata:Q8676', true);
+				await waitFor(() => expect(screen.queryByText('American Civil War', { selector: 'a' })).toBeNull());
+				expect(screen.getByRole('link', { name: 'Great Chicago Fire' })).toBeDefined();
+				expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(1);
+				const notice = screen.getByRole('status');
+				expect(notice.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+					'American Civil War is hidden for the whole tree. Show it again on the Historical events page.'
+				);
+				expect(within(notice).getByRole('link', { name: 'Show it again on the Historical events page' }).getAttribute('href')).toBe(
+					'/historical-events'
+				);
+				expect(document.activeElement).toBe(notice);
+			});
+
+			it('keeps it off the timeline when a later read still returns it', async () => {
+				api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+				api.setBundledHistoricalEventHidden.mockResolvedValue(undefined);
+				const { rerender } = render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+				await screen.findByText('American Civil War');
+
+				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+				await screen.findByRole('status');
+				await rerender({ person: person({ families_as_partner: [] }), lifeEvents: [census] });
+
+				await waitFor(() => expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(2));
+				await new Promise((resolve) => setTimeout(resolve, 0));
+				expect(screen.queryByRole('link', { name: 'American Civil War' })).toBeNull();
+			});
+
+			it('keeps the event and says so when the hide fails', async () => {
+				api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+				api.setBundledHistoricalEventHidden.mockRejectedValue(new Error('Forbidden'));
+				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+				await screen.findByText('American Civil War');
+
+				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+
+				expect((await screen.findByRole('alert')).textContent).toBe('Forbidden');
+				expect(screen.getByRole('link', { name: 'American Civil War' })).toBeDefined();
+				expect(screen.queryByText(/is hidden for the whole tree/)).toBeNull();
+			});
+
+			it('offers no hide for an event entered for the tree', async () => {
+				api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar, mill], total: 2, lifetime: { from_year: 1850, to_year: 1901 } });
+				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+				await screen.findByText('Mill fire');
+
+				expect(screen.getByRole('button', { name: 'Hide American Civil War' })).toBeDefined();
+				expect(screen.queryByRole('button', { name: 'Hide Mill fire' })).toBeNull();
+			});
+
+			it('offers no hide to a viewer', async () => {
+				auth.phase = 'visitor';
+				api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+				await screen.findByText('American Civil War');
+
+				expect(screen.queryByRole('button', { name: /^Hide/ })).toBeNull();
+			});
 		});
 
 		it('explains why a person with no birth year has none', async () => {

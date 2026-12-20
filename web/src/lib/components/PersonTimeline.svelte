@@ -9,8 +9,20 @@
 	 * With "Historical context" on, the historical events of the person's
 	 * lifetime and countries (#1032, ADR-012) appear among their own, marked
 	 * as such and linked to their Wikidata item. The choice is remembered.
+	 * An editor can hide a bundled one for the whole tree from here (#2103);
+	 * it is shown again from the Historical events page.
 	 */
-	import { api, formatGenDate, type FamilyDetail, type LifeEvent, type PersonDetail, type PersonHistoricalEvents } from '#lib/api/client.js';
+	import { tick } from 'svelte';
+	import { can } from '#lib/stores/access.svelte.js';
+	import {
+		api,
+		formatGenDate,
+		type FamilyDetail,
+		type HistoricalEvent,
+		type LifeEvent,
+		type PersonDetail,
+		type PersonHistoricalEvents
+	} from '#lib/api/client.js';
 	import InfoSection from './InfoSection.svelte';
 	import {
 		ageText,
@@ -45,8 +57,22 @@
 	let historicalFailed = $state(false);
 	const historicalResult = $derived(showHistorical && historical?.personId === person.id ? historical.result : undefined);
 
+	/**
+	 * The bundled events hidden from here. They are left out of every read,
+	 * so one already in flight when the hide lands cannot bring them back.
+	 */
+	let hiddenIds: Set<string> = $state(new Set());
+	/** The bundled event with a hide in flight, if any. */
+	let hiding: string | null = $state(null);
+	let hideError: string | null = $state(null);
+	/** The event last hidden, named in the confirmation. */
+	let hiddenName: string | null = $state(null);
+	let hiddenNotice: HTMLParagraphElement | undefined = $state();
+
+	const shownHistorical = $derived((historicalResult?.items ?? []).filter((event) => !hiddenIds.has(event.id)));
+
 	const timeline = $derived(
-		buildTimeline([...timelineEntries(person, lifeEvents, families), ...historicalEntries(historicalResult?.items ?? [])])
+		buildTimeline([...timelineEntries(person, lifeEvents, families), ...historicalEntries(shownHistorical)])
 	);
 
 	/** Counts family reads, so an older person's families never land on a newer page. */
@@ -106,6 +132,23 @@
 		return () => historicalRequest++;
 	});
 
+	async function hideHistorical(event: HistoricalEvent) {
+		hiding = event.id;
+		hideError = null;
+		try {
+			await api.setBundledHistoricalEventHidden(event.id, true);
+			hiddenIds = new Set(hiddenIds).add(event.id);
+			hiddenName = event.name;
+			// The pressed button leaves with its entry: focus the confirmation.
+			await tick();
+			hiddenNotice?.focus();
+		} catch (e) {
+			hideError = (e as { message?: string }).message || `Failed to hide ${event.name}.`;
+		} finally {
+			hiding = null;
+		}
+	}
+
 	function toggleHistorical(event: Event) {
 		showHistorical = (event.currentTarget as HTMLInputElement).checked;
 		saveHistoricalContext(showHistorical);
@@ -113,15 +156,27 @@
 </script>
 
 {#snippet historicalToggle()}
-	<label class="toggle">
-		<input type="checkbox" checked={showHistorical} onchange={toggleHistorical} />
-		Historical context
-	</label>
+	<div class="header-actions">
+		<label class="toggle">
+			<input type="checkbox" checked={showHistorical} onchange={toggleHistorical} />
+			Historical context
+		</label>
+		<a class="manage" href="/historical-events">Manage historical events</a>
+	</div>
 {/snippet}
 
 <InfoSection title="Life timeline" actions={historicalToggle}>
 	{#if familiesFailed}
 		<p class="warning" role="status">Some marriages could not be loaded, so the timeline may be missing them.</p>
+	{/if}
+	{#if hiddenName}
+		<p class="note" role="status" tabindex="-1" bind:this={hiddenNotice}>
+			{hiddenName} is hidden for the whole tree.
+			<a href="/historical-events">Show it again on the Historical events page</a>.
+		</p>
+	{/if}
+	{#if hideError}
+		<p class="error" role="alert">{hideError}</p>
 	{/if}
 	{#if showHistorical && historicalFailed}
 		<p class="warning" role="status">Historical events could not be loaded.</p>
@@ -156,6 +211,18 @@
 									<span class="entry-date">{historicalYears(entry.historical)}</span>
 									{#if age}
 										<span class="age">{age}</span>
+									{/if}
+									{#if entry.historical.origin === 'bundled' && can('editor')}
+										{@const event = entry.historical}
+										<button
+											type="button"
+											class="hide"
+											onclick={() => hideHistorical(event)}
+											disabled={hiding !== null}
+											aria-label={`Hide ${event.name}`}
+										>
+											{hiding === event.id ? 'Hiding…' : 'Hide'}
+										</button>
 									{/if}
 								</p>
 							</div>
@@ -282,6 +349,45 @@
 		font-size: 0.8125rem;
 		color: var(--color-text-muted);
 		cursor: pointer;
+	}
+
+	.header-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.25rem 1rem;
+	}
+
+	.manage {
+		font-size: 0.8125rem;
+	}
+
+	/* Small and muted, so it never outweighs the event it hides. */
+	.hide {
+		padding: 0 0.25rem;
+		border: 1px solid var(--color-border);
+		border-radius: 3px;
+		background: none;
+		font: inherit;
+		font-size: 0.75rem;
+		font-style: normal;
+		color: var(--color-text-muted);
+		cursor: pointer;
+	}
+
+	.hide:hover:not(:disabled) {
+		color: var(--color-text);
+	}
+
+	.hide:disabled {
+		cursor: default;
+		opacity: 0.6;
+	}
+
+	.error {
+		margin: 0 0 0.5rem;
+		font-size: 0.8125rem;
+		color: var(--color-destructive);
 	}
 
 	.note {
