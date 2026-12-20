@@ -188,7 +188,8 @@ func checkLogDecodes(ctx context.Context, events EventStore) error {
 }
 
 // replayLog projects every logged event in position order. It stops only if
-// the log cannot be read, an event cannot be decoded or ctx is done.
+// the log cannot be read, an event cannot be decoded, a pre-#1950 life event
+// backfill cannot be repaired or ctx is done.
 func replayLog(ctx context.Context, events EventStore, rs ReadModelStore, projector *Projector, result *RebuildResult) error {
 	var firstFailure error
 	for {
@@ -212,7 +213,7 @@ func replayLog(ctx context.Context, events EventStore, rs ReadModelStore, projec
 				return errors.Join(firstFailure, fmt.Errorf("decode %s at position %d: %w", stored.EventType, stored.Position, err))
 			}
 			if decoded, err = repairedLifeEventBackfill(ctx, events, rs, decoded, stored.Position); err != nil {
-				return errors.Join(firstFailure, err)
+				return errors.Join(firstFailure, fmt.Errorf("repair %s at position %d: %w", stored.EventType, stored.Position, err))
 			}
 			result.Events++
 			result.LastPosition = stored.Position
@@ -228,12 +229,12 @@ func replayLog(ctx context.Context, events EventStore, rs ReadModelStore, projec
 	}
 }
 
-// repairedLifeEventBackfill returns a life event backfill that has no
-// BranchSetCoordinates as it should replay (#2064); any other event is
-// returned as it is. Branch updates could set or clear a life event's
-// coordinates from #1360, but its backfills recorded which only from #1950,
-// and a logged backfill is never logged again, so the replay repairs it on
-// every rebuild:
+// repairedLifeEventBackfill returns decoded as it should replay: a life event
+// backfill with no BranchSetCoordinates gets the map its earlier branch
+// updates imply (#2064), and any other event is returned as it is. Branch
+// updates could set or clear a life event's coordinates from #1360, but its
+// backfills recorded which only from #1950, and a logged backfill is never
+// logged again, so the replay repairs it on every rebuild:
 //   - It gets the map the branch updates logged before it imply, which is
 //     what a backfill logged now records: a branch copy keeps the
 //     coordinates its own branch set or cleared.
@@ -260,8 +261,8 @@ func repairedLifeEventBackfill(ctx context.Context, events EventStore, rs ReadMo
 			earlier = append(earlier, stored[i])
 		}
 	}
-	if backfill.BranchSetCoordinates, err = branchSetKeys(earlier); err != nil {
-		return nil, err
+	if backfill.BranchSetCoordinates, err = branchSetKeys(earlier); err != nil || backfill.BranchSetCoordinates == nil {
+		return backfill, err
 	}
 	onMain, err := rs.GetEvent(ctx, domain.MainBranchID, backfill.EntityID)
 	if err != nil {
