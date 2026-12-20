@@ -74,11 +74,25 @@
 	let saving = $state(false);
 	let formError: string | null = $state(null);
 
+	let nameInput: HTMLInputElement | null = $state(null);
+	let categorySelect: HTMLSelectElement | null = $state(null);
+	/** Set when a save was refused for want of a category, until one is chosen. */
+	let categoryMissing = $state(false);
+	const categoryInvalid = $derived(categoryMissing && form.category === '');
+
+	// The pressed Add Event leaves with the form open, so focus goes to the form's first field.
+	async function focusForm() {
+		await tick();
+		nameInput?.focus();
+	}
+
 	function openAdd() {
 		editing = null;
 		form = emptyForm();
 		formError = null;
+		categoryMissing = false;
 		formOpen = true;
+		focusForm();
 	}
 
 	function openEdit(event: HistoricalEvent) {
@@ -92,7 +106,9 @@
 			citations: (event.citations ?? []).join('\n')
 		};
 		formError = null;
+		categoryMissing = false;
 		formOpen = true;
+		focusForm();
 	}
 
 	// The header's Add Event is hidden while the form is open (one primary Add per view),
@@ -131,6 +147,8 @@
 		const category = form.category;
 		if (!category) {
 			formError = 'Choose a category; Other is for an event none of them fits.';
+			categoryMissing = true;
+			categorySelect?.focus();
 			return;
 		}
 		saving = true;
@@ -271,11 +289,11 @@
 		<form class="entity-form" aria-label={editing ? 'Edit historical event' : 'Add historical event'} onsubmit={(e) => { e.preventDefault(); save(); }}>
 			<h2>{editing ? `Edit ${editing.name}` : 'Add a historical event'}</h2>
 			{#if formError}
-				<div class="form-error" role="alert">{formError}</div>
+				<div id="historical-event-form-error" class="form-error" role="alert">{formError}</div>
 			{/if}
 			<label>
 				<span>Name <span class="required">*</span></span>
-				<input type="text" bind:value={form.name} maxlength="200" required />
+				<input type="text" bind:this={nameInput} bind:value={form.name} maxlength="200" required />
 			</label>
 			<FormRow>
 				<label>
@@ -289,7 +307,13 @@
 				</label>
 				<label>
 					<span>Category <span class="required">*</span></span>
-					<select bind:value={form.category} aria-required="true">
+					<select
+						bind:this={categorySelect}
+						bind:value={form.category}
+						aria-required="true"
+						aria-invalid={categoryInvalid ? 'true' : undefined}
+						aria-describedby={categoryInvalid ? 'historical-event-form-error' : undefined}
+					>
 						<option value="" disabled>Choose…</option>
 						{#each CATEGORIES as category (category)}
 							<option value={category}>{HISTORICAL_CATEGORY_LABELS[category]}</option>

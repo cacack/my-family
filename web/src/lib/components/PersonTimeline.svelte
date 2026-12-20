@@ -59,14 +59,15 @@
 	const historicalResult = $derived(showHistorical && historical?.personId === person.id ? historical.result : undefined);
 
 	/**
-	 * The bundled events hidden from here. They are left out of every read,
-	 * so one already in flight when the hide lands cannot bring them back.
+	 * The bundled events hidden from here, masked until the read that follows
+	 * the hide lands. That read also drops any read already in flight, so a
+	 * stale one cannot bring them back; after it, the server decides.
 	 */
 	let hiddenIds: Set<string> = $state(new Set());
 	/** The bundled event with a hide in flight, if any. */
 	let hiding: string | null = $state(null);
 	let hideError: string | null = $state(null);
-	/** The event last hidden, named in the confirmation, which can undo it. */
+	/** The event last hidden, named in the confirmation, which offers to show it again. */
 	let lastHidden: { id: string; name: string; undone: boolean } | null = $state(null);
 	let hiddenNotice: HTMLParagraphElement | undefined = $state();
 
@@ -114,6 +115,7 @@
 			if (request !== historicalRequest) return;
 			historical = { personId, result };
 			historicalFailed = false;
+			hiddenIds = new Set();
 		} catch (e) {
 			if (request !== historicalRequest) return;
 			console.error('Failed to load historical events for the timeline:', e);
@@ -140,6 +142,7 @@
 			await api.setBundledHistoricalEventHidden(event.id, true);
 			hiddenIds = new Set(hiddenIds).add(event.id);
 			lastHidden = { id: event.id, name: event.name, undone: false };
+			loadHistorical(person.id);
 			// The pressed button leaves with its entry: focus the confirmation.
 			await tick();
 			hiddenNotice?.focus();
@@ -150,8 +153,9 @@
 		}
 	}
 
-	// Undo from where the hide was made (docs/DESIGN.md, reversible toggles).
-	async function undoHide() {
+	// Reverse a hide from where it was made (docs/DESIGN.md, reversible toggles).
+	// It is the tree-wide Show, as on the Historical events page, then a fresh read.
+	async function showAgain() {
 		if (!lastHidden) return;
 		const { id, name } = lastHidden;
 		hiding = id;
@@ -162,6 +166,7 @@
 			next.delete(id);
 			hiddenIds = next;
 			lastHidden = { id, name, undone: true };
+			loadHistorical(person.id);
 			await tick();
 			hiddenNotice?.focus();
 		} catch (e) {
@@ -197,7 +202,7 @@
 				{lastHidden.name} is shown again.
 			{:else}
 				{lastHidden.name} is hidden for the whole tree.
-				<Button variant="outline" size="xs" onclick={undoHide} disabled={hiding !== null}>Undo</Button>
+				<Button variant="outline" size="xs" onclick={showAgain} disabled={hiding !== null}>Show again</Button>
 				<a href="/historical-events">Manage hidden events</a>
 			{/if}
 		</p>

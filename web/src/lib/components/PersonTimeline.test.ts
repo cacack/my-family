@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import PersonTimeline from './PersonTimeline.svelte';
 import * as apiModule from '#lib/api/client.js';
-import type { FamilyDetail, HistoricalEvent, LifeEvent, PersonDetail } from '#lib/api/client.js';
+import type { FamilyDetail, HistoricalEvent, LifeEvent, PersonDetail, PersonHistoricalEvents } from '#lib/api/client.js';
 import { auth } from '#lib/stores/access.svelte.js';
 
 vi.mock('#lib/api/client.js', async (importOriginal) => {
@@ -320,8 +320,10 @@ describe('PersonTimeline', () => {
 				version: 1
 			};
 
-			it('hides it for the tree, takes it off the timeline without a re-read and says where to show it again', async () => {
-				api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar, fire], total: 2, lifetime: { from_year: 1850, to_year: 1901 } });
+			it('hides it for the tree, takes it off the timeline at once and offers to show it again', async () => {
+				api.getPersonHistoricalEvents
+					.mockResolvedValueOnce({ items: [civilWar, fire], total: 2, lifetime: { from_year: 1850, to_year: 1901 } })
+					.mockResolvedValue({ items: [fire], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
 				api.setBundledHistoricalEventHidden.mockResolvedValue(undefined);
 				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
 				await screen.findByText('American Civil War');
@@ -331,10 +333,9 @@ describe('PersonTimeline', () => {
 				expect(api.setBundledHistoricalEventHidden).toHaveBeenCalledWith('wikidata:Q8676', true);
 				await waitFor(() => expect(screen.queryByText('American Civil War', { selector: 'a' })).toBeNull());
 				expect(screen.getByRole('link', { name: 'Great Chicago Fire' })).toBeDefined();
-				expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(1);
 				const notice = screen.getByRole('status');
 				expect(notice.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-					'American Civil War is hidden for the whole tree. Undo Manage hidden events'
+					'American Civil War is hidden for the whole tree. Show again Manage hidden events'
 				);
 				expect(within(notice).getByRole('link', { name: 'Manage hidden events' }).getAttribute('href')).toBe(
 					'/historical-events'
@@ -342,14 +343,20 @@ describe('PersonTimeline', () => {
 				expect(document.activeElement).toBe(notice);
 			});
 
-			it('undoes the hide from the confirmation and puts the event back', async () => {
-				api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+			it('shows it again from the confirmation and reads the timeline afresh', async () => {
+				const lifetime = { from_year: 1850, to_year: 1901 };
+				api.getPersonHistoricalEvents
+					.mockResolvedValueOnce({ items: [civilWar], total: 1, lifetime })
+					// The read after the hide no longer lists it, so only a fresh read can bring it back.
+					.mockResolvedValueOnce({ items: [], total: 0, lifetime })
+					.mockResolvedValue({ items: [civilWar], total: 1, lifetime });
 				api.setBundledHistoricalEventHidden.mockResolvedValue(undefined);
 				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
 				await screen.findByText('American Civil War');
 
 				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
-				await fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+				await waitFor(() => expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(2));
+				await fireEvent.click(await screen.findByRole('button', { name: 'Show again' }));
 
 				expect(api.setBundledHistoricalEventHidden).toHaveBeenLastCalledWith('wikidata:Q8676', false);
 				await waitFor(() => expect(screen.getByRole('link', { name: 'American Civil War' })).toBeDefined());
@@ -358,19 +365,43 @@ describe('PersonTimeline', () => {
 				expect(document.activeElement).toBe(notice);
 			});
 
-			it('keeps it off the timeline when a later read still returns it', async () => {
-				api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+			it('drops a read that started before the hide, so it cannot bring the event back', async () => {
+				const lifetime = { from_year: 1850, to_year: 1901 };
+				let landStale: (r: PersonHistoricalEvents) => void = () => {};
+				api.getPersonHistoricalEvents
+					.mockResolvedValueOnce({ items: [civilWar], total: 1, lifetime })
+					.mockReturnValueOnce(new Promise((r) => (landStale = r)))
+					.mockResolvedValue({ items: [], total: 0, lifetime });
+				api.setBundledHistoricalEventHidden.mockResolvedValue(undefined);
+				const { rerender } = render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+				await screen.findByText('American Civil War');
+
+				// A read starts (a life event changed), then the hide lands before it does.
+				await rerender({ person: person({ families_as_partner: [] }), lifeEvents: [census] });
+				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+				await waitFor(() => expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(3));
+				landStale({ items: [civilWar], total: 1, lifetime });
+				await new Promise((resolve) => setTimeout(resolve, 0));
+
+				expect(screen.queryByRole('link', { name: 'American Civil War' })).toBeNull();
+			});
+
+			it('lets a later read show it again after someone else shows it', async () => {
+				const lifetime = { from_year: 1850, to_year: 1901 };
+				api.getPersonHistoricalEvents
+					.mockResolvedValueOnce({ items: [civilWar], total: 1, lifetime })
+					.mockResolvedValueOnce({ items: [], total: 0, lifetime })
+					.mockResolvedValue({ items: [civilWar], total: 1, lifetime });
 				api.setBundledHistoricalEventHidden.mockResolvedValue(undefined);
 				const { rerender } = render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
 				await screen.findByText('American Civil War');
 
 				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
-				await screen.findByRole('status');
+				await waitFor(() => expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(2));
+				// Shown again on the Historical events page; the next read lists it.
 				await rerender({ person: person({ families_as_partner: [] }), lifeEvents: [census] });
 
-				await waitFor(() => expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(2));
-				await new Promise((resolve) => setTimeout(resolve, 0));
-				expect(screen.queryByRole('link', { name: 'American Civil War' })).toBeNull();
+				expect(await screen.findByRole('link', { name: 'American Civil War' })).toBeDefined();
 			});
 
 			it('keeps the event and says so when the hide fails', async () => {

@@ -156,15 +156,21 @@ describe('Historical events page (#1893)', () => {
 		await fireEvent.click(screen.getByRole('button', { name: 'Add Event' }));
 		const form = screen.getByRole('form', { name: 'Add historical event' });
 		const category = within(form).getByLabelText(/^Category/) as HTMLSelectElement;
+		await waitFor(() => expect(document.activeElement).toBe(within(form).getByLabelText(/Name/)));
 		expect(category.value).toBe('');
 		expect(within(category).getByRole('option', { name: 'Other' })).toBeTruthy();
 		await fireEvent.input(within(form).getByLabelText(/Name/), { target: { value: 'Mill strike' } });
 		await fireEvent.input(within(form).getByLabelText(/Start year/), { target: { value: '1911' } });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Add Event' }));
-		expect((await screen.findByRole('alert')).textContent).toContain('Choose a category');
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toContain('Choose a category');
 		expect(api.createHistoricalEvent).not.toHaveBeenCalled();
+		expect(category.getAttribute('aria-invalid')).toBe('true');
+		expect(category.getAttribute('aria-describedby')).toBe(alert.id);
+		expect(document.activeElement).toBe(category);
 
 		await fireEvent.change(category, { target: { value: 'other' } });
+		expect(category.getAttribute('aria-invalid')).toBeNull();
 		await fireEvent.click(within(form).getByRole('button', { name: 'Add Event' }));
 		await waitFor(() => expect(api.createHistoricalEvent).toHaveBeenCalledWith(expect.objectContaining({ name: 'Mill strike', category: 'other' })));
 	});
