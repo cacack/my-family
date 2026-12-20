@@ -104,13 +104,14 @@ func noteXrefReferences(ctx context.Context, store repository.ReadModelStore, br
 	if err != nil {
 		return fmt.Errorf("listing persons: %w", err)
 	}
+	// One read for every person's names, not one per person (#1519).
+	names, err := store.ListPersonNames(ctx, branchID)
+	if err != nil {
+		return fmt.Errorf("listing person names: %w", err)
+	}
 	for _, p := range persons {
 		add(NoteReference{Type: "person", ID: p.ID}, p.Notes, noteJoin, p.BirthNotes, noteJoin, p.DeathNotes, noteJoin)
-		names, err := store.GetPersonNames(ctx, branchID, p.ID)
-		if err != nil {
-			return fmt.Errorf("getting names of person %s: %w", p.ID, err)
-		}
-		for _, n := range names {
+		for _, n := range names[p.ID] {
 			add(NoteReference{Type: "name", ID: n.ID}, n.Notes, noteJoin)
 		}
 	}
