@@ -102,7 +102,7 @@ describe('Historical events page (#1893)', () => {
 		const form = screen.getByRole('form', { name: 'Add historical event' });
 		await fireEvent.input(within(form).getByLabelText(/Name/), { target: { value: ' County flood ' } });
 		await fireEvent.input(within(form).getByLabelText(/Start year/), { target: { value: '1866' } });
-		await fireEvent.change(within(form).getByLabelText('Category'), { target: { value: 'disaster' } });
+		await fireEvent.change(within(form).getByLabelText(/^Category/), { target: { value: 'disaster' } });
 		await fireEvent.input(within(form).getByLabelText(/^Countries/), { target: { value: 'England\n\n Wales ' } });
 		list([civilWar, fire]);
 		await fireEvent.click(within(form).getByRole('button', { name: 'Add Event' }));
@@ -138,6 +138,25 @@ describe('Historical events page (#1893)', () => {
 		await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Start year must be a year'));
 	});
 
+	it('starts with no category, asks for one, and offers Other (#2101)', async () => {
+		render(HistoricalEventsPage);
+		await waitFor(() => expect(within(yours()).getByText('Mill fire')).toBeTruthy());
+		await fireEvent.click(screen.getAllByRole('button', { name: 'Add Event' })[0]);
+		const form = screen.getByRole('form', { name: 'Add historical event' });
+		const category = within(form).getByLabelText(/^Category/) as HTMLSelectElement;
+		expect(category.value).toBe('');
+		expect(within(category).getByRole('option', { name: 'Other' })).toBeTruthy();
+		await fireEvent.input(within(form).getByLabelText(/Name/), { target: { value: 'Mill strike' } });
+		await fireEvent.input(within(form).getByLabelText(/Start year/), { target: { value: '1911' } });
+		await fireEvent.click(within(form).getByRole('button', { name: 'Add Event' }));
+		expect((await screen.findByRole('alert')).textContent).toContain('Choose a category');
+		expect(api.createHistoricalEvent).not.toHaveBeenCalled();
+
+		await fireEvent.change(category, { target: { value: 'other' } });
+		await fireEvent.click(within(form).getByRole('button', { name: 'Add Event' }));
+		await waitFor(() => expect(api.createHistoricalEvent).toHaveBeenCalledWith(expect.objectContaining({ name: 'Mill strike', category: 'other' })));
+	});
+
 	it('shows the server’s refusal of a save', async () => {
 		api.createHistoricalEvent.mockRejectedValue({ message: 'countries: "a, b" is not one place part' });
 		render(HistoricalEventsPage);
@@ -146,6 +165,7 @@ describe('Historical events page (#1893)', () => {
 		const form = screen.getByRole('form', { name: 'Add historical event' });
 		await fireEvent.input(within(form).getByLabelText(/Name/), { target: { value: 'Flood' } });
 		await fireEvent.input(within(form).getByLabelText(/Start year/), { target: { value: '1866' } });
+		await fireEvent.change(within(form).getByLabelText(/^Category/), { target: { value: 'disaster' } });
 		await fireEvent.click(within(form).getByRole('button', { name: 'Add Event' }));
 		expect((await screen.findByRole('alert')).textContent).toContain('is not one place part');
 	});

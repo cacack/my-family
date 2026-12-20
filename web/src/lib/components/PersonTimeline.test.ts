@@ -263,6 +263,23 @@ describe('PersonTimeline', () => {
 			expect(link.closest('li')?.textContent).toContain('Historical');
 		});
 
+		it('labels an event of the Other category (#2101)', async () => {
+			const strike: HistoricalEvent = {
+				id: '7f1c2a9e-0000-4000-8000-000000000002',
+				origin: 'user',
+				name: 'Mill strike',
+				start_year: 1911,
+				category: 'other',
+				countries: ['USA'],
+				version: 1
+			};
+			api.getPersonHistoricalEvents.mockResolvedValue({ items: [strike], total: 1, lifetime: { from_year: 1850, to_year: 1920 } });
+			render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+
+			const link = await screen.findByRole('link', { name: 'Mill strike' });
+			expect(link.closest('li')?.textContent).toContain('Mill strike · Other');
+		});
+
 		it('hides them when turned off and remembers the choice', async () => {
 			api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
 			const { unmount } = render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });

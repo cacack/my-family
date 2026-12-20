@@ -131,7 +131,8 @@ export const HISTORICAL_CATEGORY_LABELS: Record<HistoricalEvent['category'], str
 	disaster: 'Disaster',
 	migration: 'Migration',
 	political: 'Political',
-	law: 'Law'
+	law: 'Law',
+	other: 'Other'
 };
 
 /** "1861–1865", or "1871" for an event of a single year. */

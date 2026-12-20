@@ -64,8 +64,9 @@
 	});
 
 	// The add and edit form: one per page, editing `editing` or adding when null.
-	type Form = { name: string; start_year: string; end_year: string; category: HistoricalEventCategory; countries: string; citations: string };
-	const emptyForm = (): Form => ({ name: '', start_year: '', end_year: '', category: 'disaster', countries: '', citations: '' });
+	// A new event starts with no category, so a hurried entry is not filed under one it never chose.
+	type Form = { name: string; start_year: string; end_year: string; category: HistoricalEventCategory | ''; countries: string; citations: string };
+	const emptyForm = (): Form => ({ name: '', start_year: '', end_year: '', category: '', countries: '', citations: '' });
 	let formOpen = $state(false);
 	let editing: HistoricalEvent | null = $state(null);
 	let form: Form = $state(emptyForm());
@@ -117,6 +118,11 @@
 			formError = 'End year must be after the start year; leave it empty for a single year.';
 			return;
 		}
+		const category = form.category;
+		if (!category) {
+			formError = 'Choose a category; Other is for an event none of them fits.';
+			return;
+		}
 		saving = true;
 		formError = null;
 		const countries = lines(form.countries);
@@ -128,7 +134,7 @@
 					name,
 					start_year: start,
 					end_year: end,
-					category: form.category,
+					category,
 					countries: countries.length ? countries : null,
 					citations: citations.length ? citations : null
 				});
@@ -138,7 +144,7 @@
 					name,
 					start_year: start,
 					end_year: end ?? undefined,
-					category: form.category,
+					category,
 					countries: countries.length ? countries : undefined,
 					citations: citations.length ? citations : undefined
 				});
@@ -272,8 +278,9 @@
 					<span id="end-year-hint" class="hint">Empty for a single year</span>
 				</label>
 				<label>
-					Category
-					<select bind:value={form.category}>
+					<span>Category <span class="required">*</span></span>
+					<select bind:value={form.category} aria-required="true">
+						<option value="" disabled>Choose…</option>
 						{#each CATEGORIES as category (category)}
 							<option value={category}>{HISTORICAL_CATEGORY_LABELS[category]}</option>
 						{/each}

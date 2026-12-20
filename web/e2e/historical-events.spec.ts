@@ -93,6 +93,7 @@ test('an event entered for the tree shows on the timeline, and a hidden one leav
 		const form = page.getByRole('form', { name: 'Add historical event' });
 		await form.getByLabel(/^Name/).fill(fire);
 		await form.getByLabel(/^Start year/).fill('1889');
+		await form.getByLabel(/^Category/).selectOption({ label: 'Other' });
 		await form.getByLabel(/^Countries/).fill('Scotland');
 		await form.getByLabel(/^Citations/).fill('Dundee Courier, 3 Mar 1889');
 		await form.getByRole('button', { name: 'Add Event' }).click();
@@ -105,6 +106,7 @@ test('an event entered for the tree shows on the timeline, and a hidden one leav
 		const entered = timeline(page).getByRole('link', { name: fire });
 		await expect(entered).toBeVisible();
 		await expect(entered).toHaveAttribute('href', '/historical-events');
+		await expect(timeline(page).getByRole('listitem').filter({ has: page.getByRole('link', { name: fire }) })).toContainText(`${fire} · Other`);
 		await expect(timeline(page).getByText(flu)).toHaveCount(0);
 
 		// Shown again and the event deleted, the timeline is as it was.
