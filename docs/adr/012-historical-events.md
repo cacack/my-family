@@ -224,9 +224,11 @@ An event is shown on a person's timeline when **both** hold:
    year to the death year. The birth year is that of the birth date, or of the christening or
    baptism date when there is no birth date, as in ADR-008 §1. For a range or approximation the
    lifetime takes the narrowest reading: the latest year a birth value allows (as ADR-008 §1
-   compares) and the earliest year a death value allows; a value with no bound on that side
-   counts as no date. With no death year the lifetime runs to the birth year plus the tree's
-   living threshold N (ADR-008 §1), or to the current year at request time if that is earlier.
+   compares) and the earliest year a death value allows, the earliest across the record's death
+   and the death life events that are not negated; a value with no bound on that side counts as
+   no date. With no death year the lifetime runs to the birth year plus the tree's living
+   threshold N (ADR-008 §1), or to the current year at request time if that is earlier, but
+   never before the birth year.
    With no birth year, or a death year before the birth year, no event is shown (#1032).
 2. **Place.** The event lists no country (worldwide), **or** one of its countries matches one of
    the person's **country places**.

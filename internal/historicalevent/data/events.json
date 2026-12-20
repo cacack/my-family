@@ -1,0 +1,499 @@
+[
+  {
+    "id": "wikidata:Q2487",
+    "wikidata": "Q2487",
+    "name": "Thirty Years' War",
+    "start_year": 1618,
+    "end_year": 1648,
+    "category": "war",
+    "countries": [
+      "Q12548",
+      "Q183"
+    ]
+  },
+  {
+    "id": "wikidata:Q164679",
+    "wikidata": "Q164679",
+    "name": "Great Fire of London",
+    "start_year": 1666,
+    "category": "disaster",
+    "countries": [
+      "Q179876",
+      "Q21"
+    ]
+  },
+  {
+    "id": "wikidata:Q40949",
+    "wikidata": "Q40949",
+    "name": "American Revolutionary War",
+    "start_year": 1775,
+    "end_year": 1783,
+    "category": "war",
+    "countries": [
+      "Q30",
+      "Q161885",
+      "Q21",
+      "Q22",
+      "Q25"
+    ]
+  },
+  {
+    "id": "wikidata:Q6534",
+    "wikidata": "Q6534",
+    "name": "French Revolution",
+    "start_year": 1789,
+    "end_year": 1799,
+    "category": "political",
+    "countries": [
+      "Q142"
+    ]
+  },
+  {
+    "id": "wikidata:Q78994",
+    "wikidata": "Q78994",
+    "name": "Napoleonic Wars",
+    "start_year": 1803,
+    "end_year": 1815,
+    "category": "war",
+    "countries": [
+      "Q142",
+      "Q174193",
+      "Q21",
+      "Q22",
+      "Q25",
+      "Q27306",
+      "Q34266",
+      "Q131964",
+      "Q29"
+    ]
+  },
+  {
+    "id": "wikidata:Q26013",
+    "wikidata": "Q26013",
+    "name": "War of 1812",
+    "start_year": 1812,
+    "end_year": 1815,
+    "category": "war",
+    "countries": [
+      "Q30",
+      "Q16",
+      "Q174193",
+      "Q21",
+      "Q22",
+      "Q25"
+    ]
+  },
+  {
+    "id": "wikidata:Q188371",
+    "wikidata": "Q188371",
+    "name": "Great Irish Famine",
+    "start_year": 1845,
+    "end_year": 1852,
+    "category": "famine",
+    "countries": [
+      "Q27"
+    ]
+  },
+  {
+    "id": "wikidata:Q6683",
+    "wikidata": "Q6683",
+    "name": "Mexican–American War",
+    "start_year": 1846,
+    "end_year": 1848,
+    "category": "war",
+    "countries": [
+      "Q30",
+      "Q96"
+    ]
+  },
+  {
+    "id": "wikidata:Q3066269",
+    "wikidata": "Q3066269",
+    "name": "Highland Potato Famine",
+    "start_year": 1846,
+    "end_year": 1856,
+    "category": "famine",
+    "countries": [
+      "Q22"
+    ]
+  },
+  {
+    "id": "wikidata:Q17550",
+    "wikidata": "Q17550",
+    "name": "California Gold Rush",
+    "start_year": 1848,
+    "end_year": 1854,
+    "category": "migration",
+    "countries": [
+      "Q30"
+    ]
+  },
+  {
+    "id": "wikidata:Q254106",
+    "wikidata": "Q254106",
+    "name": "Crimean War",
+    "start_year": 1853,
+    "end_year": 1856,
+    "category": "war",
+    "countries": [
+      "Q34266",
+      "Q142",
+      "Q174193",
+      "Q21",
+      "Q22",
+      "Q25",
+      "Q12560"
+    ]
+  },
+  {
+    "id": "wikidata:Q8676",
+    "wikidata": "Q8676",
+    "name": "American Civil War",
+    "start_year": 1861,
+    "end_year": 1865,
+    "category": "war",
+    "countries": [
+      "Q30",
+      "Q81931"
+    ]
+  },
+  {
+    "id": "wikidata:Q154981",
+    "wikidata": "Q154981",
+    "name": "Second Schleswig War",
+    "start_year": 1864,
+    "category": "war",
+    "countries": [
+      "Q35",
+      "Q27306",
+      "Q131964"
+    ]
+  },
+  {
+    "id": "wikidata:Q153650",
+    "wikidata": "Q153650",
+    "name": "Austro-Prussian War",
+    "start_year": 1866,
+    "category": "war",
+    "countries": [
+      "Q27306",
+      "Q131964"
+    ]
+  },
+  {
+    "id": "wikidata:Q154705",
+    "wikidata": "Q154705",
+    "name": "Unification of Germany",
+    "start_year": 1866,
+    "end_year": 1871,
+    "category": "political",
+    "countries": [
+      "Q183",
+      "Q43287",
+      "Q27306"
+    ]
+  },
+  {
+    "id": "wikidata:Q55683520",
+    "wikidata": "Q55683520",
+    "name": "Swedish famine of 1867–1869",
+    "start_year": 1867,
+    "end_year": 1869,
+    "category": "famine",
+    "countries": [
+      "Q34"
+    ]
+  },
+  {
+    "id": "wikidata:Q46083",
+    "wikidata": "Q46083",
+    "name": "Franco-Prussian War",
+    "start_year": 1870,
+    "end_year": 1871,
+    "category": "war",
+    "countries": [
+      "Q142",
+      "Q27306",
+      "Q43287"
+    ]
+  },
+  {
+    "id": "wikidata:Q70520",
+    "wikidata": "Q70520",
+    "name": "Great Chicago Fire",
+    "start_year": 1871,
+    "category": "disaster",
+    "countries": [
+      "Q30"
+    ]
+  },
+  {
+    "id": "wikidata:Q691404",
+    "wikidata": "Q691404",
+    "name": "Johnstown Flood",
+    "start_year": 1889,
+    "category": "disaster",
+    "countries": [
+      "Q30"
+    ]
+  },
+  {
+    "id": "wikidata:Q10658304",
+    "wikidata": "Q10658304",
+    "name": "1889–1892 flu pandemic",
+    "start_year": 1889,
+    "end_year": 1892,
+    "category": "epidemic",
+    "countries": []
+  },
+  {
+    "id": "wikidata:Q631489",
+    "wikidata": "Q631489",
+    "name": "Klondike Gold Rush",
+    "start_year": 1896,
+    "end_year": 1899,
+    "category": "migration",
+    "countries": [
+      "Q16"
+    ]
+  },
+  {
+    "id": "wikidata:Q12583",
+    "wikidata": "Q12583",
+    "name": "Spanish–American War",
+    "start_year": 1898,
+    "category": "war",
+    "countries": [
+      "Q30",
+      "Q29"
+    ]
+  },
+  {
+    "id": "wikidata:Q215112",
+    "wikidata": "Q215112",
+    "name": "Second Boer War",
+    "start_year": 1899,
+    "end_year": 1902,
+    "category": "war",
+    "countries": [
+      "Q174193",
+      "Q21",
+      "Q22",
+      "Q25",
+      "Q258"
+    ]
+  },
+  {
+    "id": "wikidata:Q186166",
+    "wikidata": "Q186166",
+    "name": "1900 Galveston hurricane",
+    "start_year": 1900,
+    "category": "disaster",
+    "countries": [
+      "Q30"
+    ]
+  },
+  {
+    "id": "wikidata:Q211386",
+    "wikidata": "Q211386",
+    "name": "1906 San Francisco earthquake",
+    "start_year": 1906,
+    "category": "disaster",
+    "countries": [
+      "Q30"
+    ]
+  },
+  {
+    "id": "wikidata:Q361",
+    "wikidata": "Q361",
+    "name": "World War I",
+    "start_year": 1914,
+    "end_year": 1918,
+    "category": "war",
+    "countries": []
+  },
+  {
+    "id": "wikidata:Q1506365",
+    "wikidata": "Q1506365",
+    "name": "Great Migration (African American)",
+    "start_year": 1916,
+    "end_year": 1970,
+    "category": "migration",
+    "countries": [
+      "Q30"
+    ]
+  },
+  {
+    "id": "wikidata:Q502073",
+    "wikidata": "Q502073",
+    "name": "Halifax explosion",
+    "start_year": 1917,
+    "category": "disaster",
+    "countries": [
+      "Q16"
+    ]
+  },
+  {
+    "id": "wikidata:Q8729",
+    "wikidata": "Q8729",
+    "name": "Russian Revolution",
+    "start_year": 1917,
+    "category": "political",
+    "countries": [
+      "Q34266"
+    ]
+  },
+  {
+    "id": "wikidata:Q211855",
+    "wikidata": "Q211855",
+    "name": "Finnish Civil War",
+    "start_year": 1918,
+    "category": "war",
+    "countries": [
+      "Q33"
+    ]
+  },
+  {
+    "id": "wikidata:Q178275",
+    "wikidata": "Q178275",
+    "name": "1918–1920 flu pandemic",
+    "start_year": 1918,
+    "end_year": 1920,
+    "category": "epidemic",
+    "countries": []
+  },
+  {
+    "id": "wikidata:Q208297",
+    "wikidata": "Q208297",
+    "name": "Irish War of Independence",
+    "start_year": 1919,
+    "end_year": 1921,
+    "category": "war",
+    "countries": [
+      "Q27"
+    ]
+  },
+  {
+    "id": "wikidata:Q399999",
+    "wikidata": "Q399999",
+    "name": "Prohibition in the United States",
+    "start_year": 1920,
+    "end_year": 1933,
+    "category": "law",
+    "countries": [
+      "Q30"
+    ]
+  },
+  {
+    "id": "wikidata:Q748042",
+    "wikidata": "Q748042",
+    "name": "Irish Civil War",
+    "start_year": 1922,
+    "end_year": 1923,
+    "category": "war",
+    "countries": [
+      "Q27"
+    ]
+  },
+  {
+    "id": "wikidata:Q726501",
+    "wikidata": "Q726501",
+    "name": "Dust Bowl",
+    "start_year": 1930,
+    "end_year": 1936,
+    "category": "disaster",
+    "countries": [
+      "Q30",
+      "Q16"
+    ]
+  },
+  {
+    "id": "wikidata:Q165058",
+    "wikidata": "Q165058",
+    "name": "Holodomor",
+    "start_year": 1932,
+    "end_year": 1933,
+    "category": "famine",
+    "countries": [
+      "Q15180",
+      "Q212"
+    ]
+  },
+  {
+    "id": "wikidata:Q10859",
+    "wikidata": "Q10859",
+    "name": "Spanish Civil War",
+    "start_year": 1936,
+    "end_year": 1939,
+    "category": "war",
+    "countries": [
+      "Q29"
+    ]
+  },
+  {
+    "id": "wikidata:Q362",
+    "wikidata": "Q362",
+    "name": "World War II",
+    "start_year": 1939,
+    "end_year": 1945,
+    "category": "war",
+    "countries": []
+  },
+  {
+    "id": "wikidata:Q129053",
+    "wikidata": "Q129053",
+    "name": "Partition of India",
+    "start_year": 1947,
+    "category": "political",
+    "countries": [
+      "Q668",
+      "Q843",
+      "Q129286"
+    ]
+  },
+  {
+    "id": "wikidata:Q8663",
+    "wikidata": "Q8663",
+    "name": "Korean War",
+    "start_year": 1950,
+    "end_year": 1953,
+    "category": "war",
+    "countries": [
+      "Q884",
+      "Q423",
+      "Q30"
+    ]
+  },
+  {
+    "id": "wikidata:Q8740",
+    "wikidata": "Q8740",
+    "name": "Vietnam War",
+    "start_year": 1955,
+    "end_year": 1975,
+    "category": "war",
+    "countries": [
+      "Q881",
+      "Q30",
+      "Q408"
+    ]
+  },
+  {
+    "id": "wikidata:Q164348",
+    "wikidata": "Q164348",
+    "name": "Hungarian Revolution of 1956",
+    "start_year": 1956,
+    "category": "political",
+    "countries": [
+      "Q28"
+    ]
+  },
+  {
+    "id": "wikidata:Q1434550",
+    "wikidata": "Q1434550",
+    "name": "1957–1958 influenza pandemic",
+    "start_year": 1957,
+    "end_year": 1958,
+    "category": "epidemic",
+    "countries": []
+  }
+]

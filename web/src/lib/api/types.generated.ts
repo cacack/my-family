@@ -731,6 +731,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/historical-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List historical events in a span of years
+         * @description Returns the historical events of the bundled set whose years overlap
+         *     `from` to `to`, both ends inclusive, ordered by start year
+         *     ([ADR-012](https://github.com/cacack/my-family/blob/main/docs/adr/012-historical-events.md)).
+         *     An event with no `end_year` is a single year. The set is drawn from
+         *     Wikidata (CC0) and embedded in the binary, so nothing is fetched from
+         *     any outside service.
+         */
+        get: operations["listHistoricalEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/places/{id}": {
         parameters: {
             query?: never;
@@ -3544,6 +3569,47 @@ export interface paths {
          *     branch only.
          */
         post: operations["createPersonLifeEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/persons/{id}/historical-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * List the historical events of a person's lifetime
+         * @description Returns the historical events shown on the person's timeline
+         *     ([ADR-012](https://github.com/cacack/my-family/blob/main/docs/adr/012-historical-events.md) §3),
+         *     ordered by start year: those whose years overlap the person's
+         *     lifetime and that are worldwide or list a country matching one of
+         *     the person's country places.
+         *
+         *     The lifetime runs from the birth year (else the christening or
+         *     baptism year), the latest a range or approximation allows, to the
+         *     death year, the earliest a range allows; with no death year, to the
+         *     birth year plus the tree's living threshold, or this year if earlier.
+         *     A person's country places are the top-level places, walking parents
+         *     up through aliases, of the records the requester may see: birth,
+         *     death, life events, attributes and the marriages of families the
+         *     person is a partner in. A country matches when one of its names,
+         *     under the place key and aliases, is one of them.
+         *
+         *     With no birth year, or a death year before the birth year, there
+         *     is no lifetime: `lifetime` is absent, `no_lifetime_reason` says why
+         *     and `items` is empty. A person the requester may not see in full has
+         *     no dates, so no lifetime either.
+         */
+        get: operations["getPersonHistoricalEvents"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6445,6 +6511,61 @@ export interface components {
             total: number;
             limit?: number;
             offset?: number;
+        };
+        /**
+         * @description A historical event (ADR-012 §2). Every event in this version comes
+         *     with the app (`origin: bundled`) and is drawn from a Wikidata item,
+         *     which `source_url` links to.
+         */
+        HistoricalEvent: {
+            /**
+             * @description Stable ID; a bundled event's is `wikidata:` plus its item ID
+             * @example wikidata:Q8676
+             */
+            id: string;
+            /**
+             * @description Where the event comes from; `bundled` is the set that ships with the app
+             * @enum {string}
+             */
+            origin: "bundled";
+            /** @example American Civil War */
+            name: string;
+            /** @example 1861 */
+            start_year: number;
+            /**
+             * @description The last year, absent for an event of a single year
+             * @example 1865
+             */
+            end_year?: number;
+            /** @enum {string} */
+            category: "war" | "epidemic" | "famine" | "disaster" | "migration" | "political" | "law";
+            /**
+             * Format: uri
+             * @description The Wikidata item the event was drawn from
+             * @example https://www.wikidata.org/wiki/Q8676
+             */
+            source_url: string;
+        };
+        HistoricalEventList: {
+            items: components["schemas"]["HistoricalEvent"][];
+            total: number;
+        };
+        PersonHistoricalEvents: {
+            items: components["schemas"]["HistoricalEvent"][];
+            total: number;
+            lifetime?: components["schemas"]["HistoricalLifetime"];
+            /**
+             * @description Why there is no lifetime, when `lifetime` is absent
+             * @enum {string}
+             */
+            no_lifetime_reason?: "no_birth_year" | "death_before_birth";
+        };
+        /** @description The years a person's historical events are matched against, both ends inclusive */
+        HistoricalLifetime: {
+            /** @example 1855 */
+            from_year: number;
+            /** @example 1895 */
+            to_year: number;
         };
         GeocodeCandidateList: {
             items: components["schemas"]["GeocodeCandidate"][];
@@ -10708,6 +10829,40 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+        };
+    };
+    listHistoricalEvents: {
+        parameters: {
+            query: {
+                /**
+                 * @description The first year of the span
+                 * @example 1850
+                 */
+                from: number;
+                /**
+                 * @description The last year of the span, not before `from`
+                 * @example 1900
+                 */
+                to: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The events overlapping the span */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoricalEventList"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SetupRequired"];
         };
     };
     getPlace: {
@@ -16102,6 +16257,43 @@ export interface operations {
                 };
             };
             400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getPersonHistoricalEvents: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["personId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The person's historical events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonHistoricalEvents"];
+                };
+            };
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             503: components["responses"]["SetupRequired"];

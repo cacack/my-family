@@ -923,6 +923,54 @@ func (e Gender) Valid() bool {
 	}
 }
 
+// Defines values for HistoricalEventCategory.
+const (
+	HistoricalEventCategoryDisaster  HistoricalEventCategory = "disaster"
+	HistoricalEventCategoryEpidemic  HistoricalEventCategory = "epidemic"
+	HistoricalEventCategoryFamine    HistoricalEventCategory = "famine"
+	HistoricalEventCategoryLaw       HistoricalEventCategory = "law"
+	HistoricalEventCategoryMigration HistoricalEventCategory = "migration"
+	HistoricalEventCategoryPolitical HistoricalEventCategory = "political"
+	HistoricalEventCategoryWar       HistoricalEventCategory = "war"
+)
+
+// Valid indicates whether the value is a known member of the HistoricalEventCategory enum.
+func (e HistoricalEventCategory) Valid() bool {
+	switch e {
+	case HistoricalEventCategoryDisaster:
+		return true
+	case HistoricalEventCategoryEpidemic:
+		return true
+	case HistoricalEventCategoryFamine:
+		return true
+	case HistoricalEventCategoryLaw:
+		return true
+	case HistoricalEventCategoryMigration:
+		return true
+	case HistoricalEventCategoryPolitical:
+		return true
+	case HistoricalEventCategoryWar:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for HistoricalEventOrigin.
+const (
+	HistoricalEventOriginBundled HistoricalEventOrigin = "bundled"
+)
+
+// Valid indicates whether the value is a known member of the HistoricalEventOrigin enum.
+func (e HistoricalEventOrigin) Valid() bool {
+	switch e {
+	case HistoricalEventOriginBundled:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InformantType.
 const (
 	InformantTypeIndeterminate InformantType = "indeterminate"
@@ -1523,6 +1571,24 @@ func (e PendingInviteRole) Valid() bool {
 	case PendingInviteRoleOwner:
 		return true
 	case PendingInviteRoleViewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PersonHistoricalEventsNoLifetimeReason.
+const (
+	PersonHistoricalEventsNoLifetimeReasonDeathBeforeBirth PersonHistoricalEventsNoLifetimeReason = "death_before_birth"
+	PersonHistoricalEventsNoLifetimeReasonNoBirthYear      PersonHistoricalEventsNoLifetimeReason = "no_birth_year"
+)
+
+// Valid indicates whether the value is a known member of the PersonHistoricalEventsNoLifetimeReason enum.
+func (e PersonHistoricalEventsNoLifetimeReason) Valid() bool {
+	switch e {
+	case PersonHistoricalEventsNoLifetimeReasonDeathBeforeBirth:
+		return true
+	case PersonHistoricalEventsNoLifetimeReasonNoBirthYear:
 		return true
 	default:
 		return false
@@ -5047,6 +5113,58 @@ type Health struct {
 	Status string `json:"status"`
 }
 
+// HistoricalEvent A historical event (ADR-012 §2). Every event in this version comes
+// with the app (`origin: bundled`) and is drawn from a Wikidata item,
+// which `source_url` links to.
+type HistoricalEvent struct {
+	Category HistoricalEventCategory `json:"category"`
+
+	// EndYear The last year, absent for an event of a single year
+	//
+	// Example: 1865
+	EndYear *int `json:"end_year,omitempty"`
+
+	// Id Stable ID; a bundled event's is `wikidata:` plus its item ID
+	//
+	// Example: wikidata:Q8676
+	Id string `json:"id"`
+
+	// Name Example: American Civil War
+	Name string `json:"name"`
+
+	// Origin Where the event comes from; `bundled` is the set that ships with the app
+	Origin HistoricalEventOrigin `json:"origin"`
+
+	// SourceUrl The Wikidata item the event was drawn from
+	//
+	// Example: https://www.wikidata.org/wiki/Q8676
+	SourceUrl string `json:"source_url"`
+
+	// StartYear Example: 1861
+	StartYear int `json:"start_year"`
+}
+
+// HistoricalEventCategory defines model for HistoricalEvent.Category.
+type HistoricalEventCategory string
+
+// HistoricalEventOrigin Where the event comes from; `bundled` is the set that ships with the app
+type HistoricalEventOrigin string
+
+// HistoricalEventList defines model for HistoricalEventList.
+type HistoricalEventList struct {
+	Items []HistoricalEvent `json:"items"`
+	Total int               `json:"total"`
+}
+
+// HistoricalLifetime The years a person's historical events are matched against, both ends inclusive
+type HistoricalLifetime struct {
+	// FromYear Example: 1855
+	FromYear int `json:"from_year"`
+
+	// ToYear Example: 1895
+	ToYear int `json:"to_year"`
+}
+
 // HomePerson The site's home person ("me"); `person` is absent when none is set
 type HomePerson struct {
 	Person *Person `json:"person,omitempty"`
@@ -6679,6 +6797,21 @@ type PersonDetail struct {
 	// Version Optimistic locking version
 	Version int64 `json:"version"`
 }
+
+// PersonHistoricalEvents defines model for PersonHistoricalEvents.
+type PersonHistoricalEvents struct {
+	Items []HistoricalEvent `json:"items"`
+
+	// Lifetime The years a person's historical events are matched against, both ends inclusive
+	Lifetime *HistoricalLifetime `json:"lifetime,omitempty"`
+
+	// NoLifetimeReason Why there is no lifetime, when `lifetime` is absent
+	NoLifetimeReason *PersonHistoricalEventsNoLifetimeReason `json:"no_lifetime_reason,omitempty"`
+	Total            int                                     `json:"total"`
+}
+
+// PersonHistoricalEventsNoLifetimeReason Why there is no lifetime, when `lifetime` is absent
+type PersonHistoricalEventsNoLifetimeReason string
 
 // PersonList defines model for PersonList.
 type PersonList struct {
@@ -9089,6 +9222,15 @@ type GeocodePlaceParams struct {
 	Q string `form:"q" json:"q"`
 }
 
+// ListHistoricalEventsParams defines parameters for ListHistoricalEvents.
+type ListHistoricalEventsParams struct {
+	// From The first year of the span
+	From int `form:"from" json:"from"`
+
+	// To The last year of the span, not before `from`
+	To int `form:"to" json:"to"`
+}
+
 // ListHistoryParams defines parameters for ListHistory.
 type ListHistoryParams struct {
 	// After The `id` of the last entry received: the page starts with the entry
@@ -9643,6 +9785,19 @@ type SetPersonBrickWallJSONBody struct {
 
 // GetCitationsForPersonParams defines parameters for GetCitationsForPerson.
 type GetCitationsForPersonParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
+// GetPersonHistoricalEventsParams defines parameters for GetPersonHistoricalEvents.
+type GetPersonHistoricalEventsParams struct {
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
 	// view and writes land on the branch only (ADR-005). A malformed branch id
 	// returns 400 at parameter binding, before the operation runs. An unknown
@@ -10963,6 +11118,9 @@ type ServerInterface interface {
 	// GetHealth Report that the server is up
 	// (GET /health)
 	GetHealth(ctx echo.Context) error
+	// ListHistoricalEvents List historical events in a span of years
+	// (GET /historical-events)
+	ListHistoricalEvents(ctx echo.Context, params ListHistoricalEventsParams) error
 	// ListHistory List global change history
 	// (GET /history)
 	ListHistory(ctx echo.Context, params ListHistoryParams) error
@@ -11107,6 +11265,9 @@ type ServerInterface interface {
 	// GetCitationsForPerson Get citations for a person
 	// (GET /persons/{id}/citations)
 	GetCitationsForPerson(ctx echo.Context, id PersonId, params GetCitationsForPersonParams) error
+	// GetPersonHistoricalEvents List the historical events of a person's lifetime
+	// (GET /persons/{id}/historical-events)
+	GetPersonHistoricalEvents(ctx echo.Context, id PersonId, params GetPersonHistoricalEventsParams) error
 	// GetPersonHistory Get change history for a person
 	// (GET /persons/{id}/history)
 	GetPersonHistory(ctx echo.Context, id PersonId, params GetPersonHistoryParams) error
@@ -13420,6 +13581,31 @@ func (w *ServerInterfaceWrapper) GetHealth(ctx echo.Context) error {
 	return err
 }
 
+// ListHistoricalEvents converts echo context to params.
+func (w *ServerInterfaceWrapper) ListHistoricalEvents(ctx echo.Context) error {
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListHistoricalEventsParams
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", ctx.QueryParams(), &params.From, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter from: %s", err))
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", ctx.QueryParams(), &params.To, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter to: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListHistoricalEvents(ctx, params)
+	return err
+}
+
 // ListHistory converts echo context to params.
 func (w *ServerInterfaceWrapper) ListHistory(ctx echo.Context) error {
 	var err error
@@ -14629,6 +14815,31 @@ func (w *ServerInterfaceWrapper) GetCitationsForPerson(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.GetCitationsForPerson(ctx, id, params)
+	return err
+}
+
+// GetPersonHistoricalEvents converts echo context to params.
+func (w *ServerInterfaceWrapper) GetPersonHistoricalEvents(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id PersonId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPersonHistoricalEventsParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetPersonHistoricalEvents(ctx, id, params)
 	return err
 }
 
@@ -16720,6 +16931,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/places/unmapped", wrapper.ListUnmappedPlaces, options.OperationMiddlewares["listUnmappedPlaces"]...)
 	router.GET(options.BaseURL+"/places/suggestions", wrapper.ListPlaceSuggestions, options.OperationMiddlewares["listPlaceSuggestions"]...)
 	router.GET(options.BaseURL+"/geocode", wrapper.GeocodePlace, options.OperationMiddlewares["geocodePlace"]...)
+	router.GET(options.BaseURL+"/historical-events", wrapper.ListHistoricalEvents, options.OperationMiddlewares["listHistoricalEvents"]...)
 	router.GET(options.BaseURL+"/places/:id", wrapper.GetPlace, options.OperationMiddlewares["getPlace"]...)
 	router.PUT(options.BaseURL+"/places/:id", wrapper.UpdatePlace, options.OperationMiddlewares["updatePlace"]...)
 	router.DELETE(options.BaseURL+"/places/:id/alias", wrapper.UnaliasPlace, options.OperationMiddlewares["unaliasPlace"]...)
@@ -16859,6 +17071,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/families/:id/lds-ordinances", wrapper.ListLDSOrdinancesForFamily, options.OperationMiddlewares["listLDSOrdinancesForFamily"]...)
 	router.GET(options.BaseURL+"/persons/:id/life-events", wrapper.GetPersonLifeEvents, options.OperationMiddlewares["getPersonLifeEvents"]...)
 	router.POST(options.BaseURL+"/persons/:id/life-events", wrapper.CreatePersonLifeEvent, options.OperationMiddlewares["createPersonLifeEvent"]...)
+	router.GET(options.BaseURL+"/persons/:id/historical-events", wrapper.GetPersonHistoricalEvents, options.OperationMiddlewares["getPersonHistoricalEvents"]...)
 	router.GET(options.BaseURL+"/families/:id/life-events", wrapper.GetFamilyLifeEvents, options.OperationMiddlewares["getFamilyLifeEvents"]...)
 	router.POST(options.BaseURL+"/families/:id/life-events", wrapper.CreateFamilyLifeEvent, options.OperationMiddlewares["createFamilyLifeEvent"]...)
 	router.DELETE(options.BaseURL+"/life-events/:id", wrapper.DeleteLifeEvent, options.OperationMiddlewares["deleteLifeEvent"]...)
@@ -23774,6 +23987,70 @@ func (response GetHealth200JSONResponse) VisitGetHealthResponse(w http.ResponseW
 	return err
 }
 
+type ListHistoricalEventsRequestObject struct {
+	Params ListHistoricalEventsParams
+}
+
+type ListHistoricalEventsResponseObject interface {
+	VisitListHistoricalEventsResponse(w http.ResponseWriter) error
+}
+
+type ListHistoricalEvents200JSONResponse HistoricalEventList
+
+func (response ListHistoricalEvents200JSONResponse) VisitListHistoricalEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistoricalEvents400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response ListHistoricalEvents400JSONResponse) VisitListHistoricalEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistoricalEvents401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListHistoricalEvents401JSONResponse) VisitListHistoricalEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListHistoricalEvents503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response ListHistoricalEvents503JSONResponse) VisitListHistoricalEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListHistoryRequestObject struct {
 	Params ListHistoryParams
 }
@@ -27457,6 +27734,71 @@ func (response GetCitationsForPerson404JSONResponse) VisitGetCitationsForPersonR
 type GetCitationsForPerson503JSONResponse struct{ SetupRequiredJSONResponse }
 
 func (response GetCitationsForPerson503JSONResponse) VisitGetCitationsForPersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPersonHistoricalEventsRequestObject struct {
+	Id     PersonId `json:"id"`
+	Params GetPersonHistoricalEventsParams
+}
+
+type GetPersonHistoricalEventsResponseObject interface {
+	VisitGetPersonHistoricalEventsResponse(w http.ResponseWriter) error
+}
+
+type GetPersonHistoricalEvents200JSONResponse PersonHistoricalEvents
+
+func (response GetPersonHistoricalEvents200JSONResponse) VisitGetPersonHistoricalEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPersonHistoricalEvents401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetPersonHistoricalEvents401JSONResponse) VisitGetPersonHistoricalEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPersonHistoricalEvents404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetPersonHistoricalEvents404JSONResponse) VisitGetPersonHistoricalEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPersonHistoricalEvents503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response GetPersonHistoricalEvents503JSONResponse) VisitGetPersonHistoricalEventsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -33617,6 +33959,9 @@ type StrictServerInterface interface {
 	// GetHealth Report that the server is up
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
+	// ListHistoricalEvents List historical events in a span of years
+	// (GET /historical-events)
+	ListHistoricalEvents(ctx context.Context, request ListHistoricalEventsRequestObject) (ListHistoricalEventsResponseObject, error)
 	// ListHistory List global change history
 	// (GET /history)
 	ListHistory(ctx context.Context, request ListHistoryRequestObject) (ListHistoryResponseObject, error)
@@ -33761,6 +34106,9 @@ type StrictServerInterface interface {
 	// GetCitationsForPerson Get citations for a person
 	// (GET /persons/{id}/citations)
 	GetCitationsForPerson(ctx context.Context, request GetCitationsForPersonRequestObject) (GetCitationsForPersonResponseObject, error)
+	// GetPersonHistoricalEvents List the historical events of a person's lifetime
+	// (GET /persons/{id}/historical-events)
+	GetPersonHistoricalEvents(ctx context.Context, request GetPersonHistoricalEventsRequestObject) (GetPersonHistoricalEventsResponseObject, error)
 	// GetPersonHistory Get change history for a person
 	// (GET /persons/{id}/history)
 	GetPersonHistory(ctx context.Context, request GetPersonHistoryRequestObject) (GetPersonHistoryResponseObject, error)
@@ -37011,6 +37359,31 @@ func (sh *strictHandler) GetHealth(ctx echo.Context) error {
 	return nil
 }
 
+// ListHistoricalEvents operation middleware
+func (sh *strictHandler) ListHistoricalEvents(ctx echo.Context, params ListHistoricalEventsParams) error {
+	var request ListHistoricalEventsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListHistoricalEvents(ctx.Request().Context(), request.(ListHistoricalEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListHistoricalEvents")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListHistoricalEventsResponseObject); ok {
+		return validResponse.VisitListHistoricalEventsResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
 // ListHistory operation middleware
 func (sh *strictHandler) ListHistory(ctx echo.Context, params ListHistoryParams) error {
 	var request ListHistoryRequestObject
@@ -38627,6 +39000,32 @@ func (sh *strictHandler) GetCitationsForPerson(ctx echo.Context, id PersonId, pa
 		return err
 	} else if validResponse, ok := response.(GetCitationsForPersonResponseObject); ok {
 		return validResponse.VisitGetCitationsForPersonResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetPersonHistoricalEvents operation middleware
+func (sh *strictHandler) GetPersonHistoricalEvents(ctx echo.Context, id PersonId, params GetPersonHistoricalEventsParams) error {
+	var request GetPersonHistoricalEventsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPersonHistoricalEvents(ctx.Request().Context(), request.(GetPersonHistoricalEventsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPersonHistoricalEvents")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetPersonHistoricalEventsResponseObject); ok {
+		return validResponse.VisitGetPersonHistoricalEventsResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

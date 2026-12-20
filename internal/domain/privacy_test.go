@@ -107,6 +107,39 @@ func TestLatestDate(t *testing.T) {
 	}
 }
 
+func TestEarliestDate(t *testing.T) {
+	tests := []struct {
+		date   string
+		want   time.Time
+		wantOK bool
+	}{
+		{"1900", day(1900, time.January, 1), true},
+		{"FEB 1900", day(1900, time.February, 1), true},
+		{"12 MAR 1900", day(1900, time.March, 12), true},
+		{"ABT 1900", day(1900, time.January, 1), true},
+		{"AFT 1900", day(1900, time.January, 1), true},
+		{"BET 1900 AND 1920", day(1900, time.January, 1), true},
+		{"FROM 1900 TO 1910", day(1900, time.January, 1), true},
+		{"FROM 1900", day(1900, time.January, 1), true},
+		{"BEF 1900", time.Time{}, false},
+		{"TO 1910", time.Time{}, false},
+		{"MAR", time.Time{}, false},
+		{"@#DJULIAN@ 1 JAN 1700", day(1700, time.January, 11), true},
+		{"@#DHEBREW@ 5500", day(1739, time.October, 3), true}, // 1 Tishrei
+		{"44 BC", day(-43, time.January, 1), true},
+	}
+	for _, tt := range tests {
+		gd := ParseGenDate(tt.date)
+		got, ok := EarliestDate(&gd)
+		if ok != tt.wantOK || !got.Equal(tt.want) {
+			t.Errorf("EarliestDate(%q) = %v, %v; want %v, %v", tt.date, got, ok, tt.want, tt.wantOK)
+		}
+	}
+	if _, ok := EarliestDate(nil); ok {
+		t.Error("EarliestDate(nil) should report no date")
+	}
+}
+
 func TestLivingReferenceDate(t *testing.T) {
 	gd := func(s string) *GenDate { g := ParseGenDate(s); return &g }
 	tests := []struct {

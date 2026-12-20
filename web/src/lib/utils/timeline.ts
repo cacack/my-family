@@ -3,7 +3,7 @@
  * which events it holds, how they are ordered, and the person's age at each.
  */
 
-import { formatPersonName, type FamilyDetail, type GenDate, type LifeEvent, type PersonDetail } from '#lib/api/client.js';
+import { formatPersonName, type FamilyDetail, type GenDate, type HistoricalEvent, type LifeEvent, type PersonDetail } from '#lib/api/client.js';
 import { lifeEventLabel, listedLifeEvents } from './lifeEvents';
 
 export interface TimelineEntry {
@@ -20,6 +20,8 @@ export interface TimelineEntry {
 	place?: string;
 	/** Birth sorts first and the events after a death last within the same date. */
 	rank: number;
+	/** Set on a historical event shown beside the person's own (#1032): what happened in the world, not to them. */
+	historical?: HistoricalEvent;
 }
 
 export interface Timeline {
@@ -121,16 +123,54 @@ export function timelineEntries(
 	return entries;
 }
 
+const CATEGORY_LABELS: Record<HistoricalEvent['category'], string> = {
+	war: 'War',
+	epidemic: 'Epidemic',
+	famine: 'Famine',
+	disaster: 'Disaster',
+	migration: 'Migration',
+	political: 'Political',
+	law: 'Law'
+};
+
+/** "1861–1865", or "1871" for an event of a single year. */
+export function historicalYears(event: HistoricalEvent): string {
+	return event.end_year != null ? `${event.start_year}–${event.end_year}` : `${event.start_year}`;
+}
+
+/**
+ * Timeline entries for historical events (#1032, ADR-012), each dated by its
+ * start year, which is when the person's age is given.
+ */
+export function historicalEntries(events: HistoricalEvent[]): TimelineEntry[] {
+	return events.map((event) => ({
+		key: `historical-${event.id}`,
+		isRecord: false,
+		isBirth: false,
+		label: event.name,
+		detail: CATEGORY_LABELS[event.category],
+		date: { year: event.start_year },
+		rank: EVENT_RANK,
+		historical: event
+	}));
+}
+
+/** The month a historical event sorts at: after every real month of its year. */
+const AFTER_OWN_EVENTS_MONTH = 13;
+
 /**
  * Splits entries into those placed by date and those with no year. Within a
  * year, a date missing its month or day sorts before a fuller one, and equal
- * dates keep birth first and the events after a death last.
+ * dates keep birth first and the events after a death last. A historical
+ * event, dated by its year alone, follows the person's own events of that
+ * year, so a war that began the year they were born reads after the birth.
  */
 export function buildTimeline(entries: TimelineEntry[]): Timeline {
 	const dated = entries.filter((entry) => gregorian(entry.date));
 	const undated = entries.filter((entry) => !gregorian(entry.date));
 	const sortKey = (entry: TimelineEntry) => {
 		const date = gregorian(entry.date) as GregorianDate;
+		if (entry.historical) return [date.year, AFTER_OWN_EVENTS_MONTH, 0, 0];
 		return [date.year, date.month ?? 0, date.day ?? 0, entry.rank];
 	};
 	dated.sort((a, b) => {
