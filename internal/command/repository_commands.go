@@ -118,10 +118,8 @@ func (h *Handler) UpdateRepository(ctx context.Context, input UpdateRepositoryIn
 	if notes, ok := keepSeparateNotes(input.Notes, current.Notes).Change(); ok && notes != current.Notes {
 		changes["notes"] = notes
 	}
-	if xref, ok := input.GedcomXref.Change(); ok && xref != current.GedcomXref {
-		if err := validateGedcomXref(xref); err != nil {
-			return nil, err
-		}
+	xref, xrefChanged := input.GedcomXref.Change()
+	if xrefChanged && xref != current.GedcomXref {
 		changes["gedcom_xref"] = xref
 	}
 
@@ -134,12 +132,23 @@ func (h *Handler) UpdateRepository(ctx context.Context, input UpdateRepositoryIn
 	event := domain.NewRepositoryUpdated(input.ID, changes)
 
 	// Execute command
-	version, err := h.execute(ctx, input.ID.String(), "Repository", []domain.Event{event}, input.Version)
+	_, err = h.execute(ctx, input.ID.String(), "Repository", []domain.Event{event}, input.Version)
 	if err != nil {
 		return nil, fmt.Errorf("executing update repository command: %w", err)
 	}
 
-	return &UpdateRepositoryResult{Version: version}, nil
+	// Check the new cross-reference once the update is saved.
+	if xrefChanged {
+		if err := validateGedcomXref(xref); err != nil {
+			return nil, err
+		}
+	}
+	saved, err := h.readStore.GetRepository(ctx, input.ID)
+	if err != nil {
+		return nil, fmt.Errorf("reading saved repository: %w", err)
+	}
+
+	return &UpdateRepositoryResult{Version: saved.Version}, nil
 }
 
 // recordAddressChange records under "address" a changed address, or nil when
