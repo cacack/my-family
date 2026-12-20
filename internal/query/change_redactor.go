@@ -114,9 +114,11 @@ func (c *shownCheck) shown(ctx context.Context, entityType string, id uuid.UUID)
 }
 
 // prime answers shown for every person and family keys name with two batch
-// reads per scope instead of one read per record, so redacting a comparison
-// costs the same number of reads however many people it is about (#1521).
-// Keys already answered, and records of other types, are left to shown.
+// reads per scope instead of one read per record, so the records callers prime
+// (entities, parents, conflict streams, merge decisions) cost the same number
+// of reads however many there are (#1521). Keys already answered, records of
+// other types, and records not primed (alias place targets, media-tag people)
+// are left to shown.
 func (c *shownCheck) prime(ctx context.Context, keys []shownKey) error {
 	var people, families []uuid.UUID
 	pending := map[shownKey]bool{}
@@ -161,7 +163,9 @@ func (c *shownCheck) prime(ctx context.Context, keys []shownKey) error {
 }
 
 // shownIn reads people and families in scope, two batch reads at most, and
-// reports for each that resolves there whether it is shown there.
+// reports for each that resolves there whether it is shown there. It must
+// give the answer recordShown gives one record at a time;
+// TestShownCheck_PrimeAgreesWithRecordShown holds the two together.
 func (c *shownCheck) shownIn(ctx context.Context, scope domain.BranchID, people, families []uuid.UUID) (map[shownKey]bool, error) {
 	var fams []repository.FamilyReadModel
 	if len(families) > 0 {
@@ -424,6 +428,9 @@ type redaction struct {
 	check  *shownCheck
 }
 
+// redaction starts a redaction for the principal on ctx in scopes. Use one
+// for every output of a request, not the one-shot wrappers below, so they
+// share its memo.
 func (r changeRedactor) redaction(ctx context.Context, scopes []domain.BranchID) redaction {
 	v, active := r.privacy(ctx)
 	return redaction{v: v, active: active, check: r.check(v, scopes)}
