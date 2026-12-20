@@ -53,9 +53,11 @@ import (
 //     a person or family it belongs to is.
 //   - Submitters are hidden from anonymous visitors (ADR-008 §4).
 //
-// A list whose rule needs other records (an evidence record's subject, a
-// shared note's referrers) is read whole, filtered, then paged (listShown),
-// so its pages are full and its total counts only what is shown.
+// The event and attribute lists pass the privacy to the store, which excludes
+// hidden owners' rows in the query. Another list whose rule needs other
+// records (an evidence record's subject, a shared note's referrers) is read
+// whole, filtered, then paged (listShown), so its pages are full and its total
+// counts only what is shown.
 // Repositories hold no person data and pass through. The event log is the
 // other choke point's (ADR-008 §5b).
 type PrivacyStore struct {
@@ -1447,16 +1449,11 @@ func (s *PrivacyStore) GetEvent(ctx context.Context, branchID domain.BranchID, i
 	return e, nil
 }
 
-// eventOwners is the person or family an event belongs to.
-func eventOwners(e *repository.EventReadModel) []owner { return []owner{{e.OwnerType, e.OwnerID}} }
-
-// attributeOwners is the person an attribute belongs to.
-func attributeOwners(a *repository.AttributeReadModel) []owner {
-	return []owner{{"person", a.PersonID}}
-}
-
+// ListEvents excludes, in the query, the events whose owner the principal may
+// not see (ADR-008 §5).
 func (s *PrivacyStore) ListEvents(ctx context.Context, opts repository.ListOptions) ([]repository.EventReadModel, int, error) {
-	return pageShown(ctx, s, opts, s.inner.ListEvents, eventOwners)
+	opts.Privacy = s.privacy(ctx)
+	return s.inner.ListEvents(ctx, opts)
 }
 
 func (s *PrivacyStore) ListEventsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.EventReadModel, error) {
@@ -1497,8 +1494,11 @@ func (s *PrivacyStore) GetAttribute(ctx context.Context, branchID domain.BranchI
 	return a, nil
 }
 
+// ListAttributes excludes, in the query, the attributes of the people the
+// principal may not see in full (ADR-008 §5).
 func (s *PrivacyStore) ListAttributes(ctx context.Context, opts repository.ListOptions) ([]repository.AttributeReadModel, int, error) {
-	return pageShown(ctx, s, opts, s.inner.ListAttributes, attributeOwners)
+	opts.Privacy = s.privacy(ctx)
+	return s.inner.ListAttributes(ctx, opts)
 }
 
 func (s *PrivacyStore) ListAttributesForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.AttributeReadModel, error) {
