@@ -157,3 +157,24 @@ func (s *ReadModelStore) CountCitationsBySource(ctx context.Context, branchID do
 	}
 	return counts, nil
 }
+
+// GetCitationsForSources returns the visible citations of any of sourceIDs on
+// branchID in one statement (see the interface).
+func (s *ReadModelStore) GetCitationsForSources(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) ([]repository.CitationReadModel, error) {
+	if len(sourceIDs) == 0 {
+		return nil, nil
+	}
+	strs := make([]string, len(sourceIDs))
+	for i, id := range sourceIDs {
+		strs[i] = id.String()
+	}
+	idsJSON, err := json.Marshal(strs)
+	if err != nil {
+		return nil, fmt.Errorf("encode source ids: %w", err)
+	}
+	citations, err := s.listFilteredCitations(ctx, branchID, sourceSetFilter, []any{string(idsJSON)})
+	if err != nil {
+		return nil, fmt.Errorf("query citations for sources: %w", err)
+	}
+	return citations, nil
+}

@@ -1120,21 +1120,24 @@ func (s *PrivacyStore) GetCitationsForSource(ctx context.Context, branchID domai
 	return s.citationsShown(ctx, branchID, citations, err)
 }
 
-// CountCitationsBySource counts only the citations shown, so it reads each
-// source's citations.
+func (s *PrivacyStore) GetCitationsForSources(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) ([]repository.CitationReadModel, error) {
+	citations, err := s.inner.GetCitationsForSources(ctx, branchID, sourceIDs)
+	return s.citationsShown(ctx, branchID, citations, err)
+}
+
+// CountCitationsBySource counts only the citations shown, so it reads the
+// sources' citations, all in one read, and counts those shown.
 func (s *PrivacyStore) CountCitationsBySource(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) (map[uuid.UUID]int, error) {
 	if v := s.privacy(ctx); v.SeesAll() {
 		return s.inner.CountCitationsBySource(ctx, branchID, sourceIDs)
 	}
+	citations, err := s.GetCitationsForSources(ctx, branchID, sourceIDs)
+	if err != nil {
+		return nil, err
+	}
 	counts := make(map[uuid.UUID]int, len(sourceIDs))
-	for _, id := range sourceIDs {
-		citations, err := s.GetCitationsForSource(ctx, branchID, id)
-		if err != nil {
-			return nil, err
-		}
-		if len(citations) > 0 {
-			counts[id] = len(citations)
-		}
+	for _, c := range citations {
+		counts[c.SourceID]++
 	}
 	return counts, nil
 }

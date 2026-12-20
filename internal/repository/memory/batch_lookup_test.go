@@ -171,15 +171,36 @@ func runBatchLookupScenario(t *testing.T, store repository.ReadModelStore) {
 		if !reflect.DeepEqual(counts, tc.want) {
 			t.Fatalf("CountCitationsBySource(%s) = %v, want %v", tc.branch, counts, tc.want)
 		}
+		// GetCitationsForSources (#1591) is the batched GetCitationsForSource:
+		// each source's rows, in the same order.
+		all, err := store.GetCitationsForSources(ctx, tc.branch, []uuid.UUID{s.kept, s.edited, uuid.New()})
+		mustNoErr(t, "citations for sources", err)
+		bySource := make(map[uuid.UUID][]uuid.UUID)
+		for _, cit := range all {
+			bySource[cit.SourceID] = append(bySource[cit.SourceID], cit.ID)
+		}
+		if len(bySource) != len(tc.want) {
+			t.Fatalf("GetCitationsForSources(%s) cites sources %v, want %v", tc.branch, bySource, tc.want)
+		}
 		for sourceID, n := range tc.want {
 			list, err := store.GetCitationsForSource(ctx, tc.branch, sourceID)
 			mustNoErr(t, "citations for source", err)
 			if len(list) != n {
 				t.Fatalf("GetCitationsForSource(%s, %s) = %d rows, CountCitationsBySource says %d", tc.branch, sourceID, len(list), n)
 			}
+			ids := make([]uuid.UUID, len(list))
+			for i, cit := range list {
+				ids[i] = cit.ID
+			}
+			if !reflect.DeepEqual(bySource[sourceID], ids) {
+				t.Fatalf("GetCitationsForSources(%s) lists %v for %s, GetCitationsForSource %v", tc.branch, bySource[sourceID], sourceID, ids)
+			}
 		}
 		if counts, err := store.CountCitationsBySource(ctx, tc.branch, nil); err != nil || len(counts) != 0 {
 			t.Fatalf("CountCitationsBySource(nil) = %v, %v; want empty", counts, err)
+		}
+		if rows, err := store.GetCitationsForSources(ctx, tc.branch, nil); err != nil || len(rows) != 0 {
+			t.Fatalf("GetCitationsForSources(nil) = %v, %v; want empty", rows, err)
 		}
 	}
 
