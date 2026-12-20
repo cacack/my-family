@@ -4592,6 +4592,9 @@ type ExportPreview struct {
 	// HasDataLoss True when downgrading to targetVersion drops one or more features.
 	HasDataLoss bool `json:"hasDataLoss"`
 
+	// HistoricalEventsNotExported The tree's historical events, which GEDCOM has no place for (ADR-012) and so are left out of every GEDCOM export, at any version. A native backup (`myfamily backup`) or GET /export/tree keeps them. Omitted when the tree has no user-entered historical event and no hidden bundled event. Independent of hasDataLoss, which covers only version downgrades.
+	HistoricalEventsNotExported *HistoricalEventsNotExported `json:"historicalEventsNotExported,omitempty"`
+
 	// SourceVersion The GEDCOM version the data naturally requires before any downgrade.
 	//
 	// Example: 7.0
@@ -5223,6 +5226,19 @@ type HistoricalEventUpdate struct {
 
 	// Version Current version for optimistic locking
 	Version int64 `json:"version"`
+}
+
+// HistoricalEventsNotExported The tree's historical events, which GEDCOM has no place for (ADR-012) and so are left out of every GEDCOM export, at any version. A native backup (`myfamily backup`) or GET /export/tree keeps them. Omitted when the tree has no user-entered historical event and no hidden bundled event. Independent of hasDataLoss, which covers only version downgrades.
+type HistoricalEventsNotExported struct {
+	// HiddenBundled Bundled historical events hidden for the tree, whose hidden marks are left out of the export.
+	//
+	// Example: 1
+	HiddenBundled int `json:"hiddenBundled"`
+
+	// UserEntered User-entered historical events left out of the export.
+	//
+	// Example: 2
+	UserEntered int `json:"userEntered"`
 }
 
 // HistoricalLifetime The years a person's historical events are matched against, both ends inclusive

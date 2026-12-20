@@ -1104,7 +1104,7 @@ export interface paths {
         };
         /**
          * Preview a GEDCOM export conversion and report data loss
-         * @description Reports what would change if the data were exported at the given GEDCOM version, without producing a file. Use it to warn about data loss before downloading a downgraded export. This builds the full export document server-side (the same cost as a real export), so call it on demand — e.g. when the user changes the target version — rather than reactively on every keystroke.
+         * @description Reports what would change if the data were exported at the given GEDCOM version, without producing a file. Use it to warn about data loss before downloading a downgraded export. This builds the full export document server-side (the same cost as a real export), so call it on demand — e.g. when the user changes the target version — rather than reactively on every keystroke. It also reports the tree's historical events (user-entered events and hidden marks on bundled events), which no GEDCOM version can hold (ADR-012) and so are never exported; a native backup or GET /export/tree keeps them.
          */
         get: operations["previewGedcomExport"];
         put?: never;
@@ -5049,6 +5049,20 @@ export interface components {
             dataLoss: components["schemas"]["DataLossItem"][];
             /** @description Problems the export could not repair, such as a NOTE or REPO pointer whose stored xref several records of that type share. Each warning names the duplicated xref. Omitted when there are none. */
             warnings?: string[];
+            historicalEventsNotExported?: components["schemas"]["HistoricalEventsNotExported"];
+        };
+        /** @description The tree's historical events, which GEDCOM has no place for (ADR-012) and so are left out of every GEDCOM export, at any version. A native backup (`myfamily backup`) or GET /export/tree keeps them. Omitted when the tree has no user-entered historical event and no hidden bundled event. Independent of hasDataLoss, which covers only version downgrades. */
+        HistoricalEventsNotExported: {
+            /**
+             * @description User-entered historical events left out of the export.
+             * @example 2
+             */
+            userEntered: number;
+            /**
+             * @description Bundled historical events hidden for the tree, whose hidden marks are left out of the export.
+             * @example 1
+             */
+            hiddenBundled: number;
         };
         /**
          * @description Output format for an entity export.

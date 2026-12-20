@@ -2163,7 +2163,29 @@ func (ss *StrictServer) PreviewGedcomExport(ctx context.Context, request Preview
 	if len(result.Warnings) > 0 {
 		preview.Warnings = &result.Warnings
 	}
+	notExported, err := ss.historicalEventsNotExported(ctx)
+	if err != nil {
+		return nil, err
+	}
+	preview.HistoricalEventsNotExported = notExported
 	return preview, nil
+}
+
+// historicalEventsNotExported counts the tree's historical events, which
+// GEDCOM has no place for (ADR-012, #2105), or returns nil when there are none.
+func (ss *StrictServer) historicalEventsNotExported(ctx context.Context) (*HistoricalEventsNotExported, error) {
+	userEvents, err := ss.server.readStore.ListHistoricalEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := ss.server.readStore.ListHiddenHistoricalEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(userEvents) == 0 && len(hidden) == 0 {
+		return nil, nil
+	}
+	return &HistoricalEventsNotExported{UserEntered: len(userEvents), HiddenBundled: len(hidden)}, nil
 }
 
 // ImportGedcom implements StrictServerInterface.
