@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.26.0](https://github.com/cacack/my-family/compare/v0.25.1...v0.26.0) (2026-12-20)
+
+
+### Features
+
+* **api:** add an other category for historical events ([9915a3e](https://github.com/cacack/my-family/commit/9915a3e84cbd9a437cb605826bf93d227f0b6aad)), closes [#2101](https://github.com/cacack/my-family/issues/2101)
+* **api:** let users enter historical events and hide bundled ones ([557030e](https://github.com/cacack/my-family/commit/557030ee59365dd8d5917690e71827de34cc9ef2)), closes [#1893](https://github.com/cacack/my-family/issues/1893)
+* **api:** report historical events left out of a GEDCOM export ([8c82ed5](https://github.com/cacack/my-family/commit/8c82ed58eaff92c470708ecb0c0348213e8ca3d4)), closes [#2105](https://github.com/cacack/my-family/issues/2105)
+* **api:** return the countries of bundled historical events ([43679cf](https://github.com/cacack/my-family/commit/43679cf3970f066056250b1199ac121e45a7c8ca)), closes [#2102](https://github.com/cacack/my-family/issues/2102)
+* **api:** serve bundled historical events for a person's lifetime ([3c33278](https://github.com/cacack/my-family/commit/3c332784717e8f6be4fc43f6e01cbfa821df8927)), closes [#1032](https://github.com/cacack/my-family/issues/1032)
+* **claude:** add a review-ux skill and run it in the delivery workflows ([176cf7e](https://github.com/cacack/my-family/commit/176cf7efe2ad38952869cf65d351ca9e8e699898))
+* **web:** add a Historical events page for entered and hidden events ([faeb7a4](https://github.com/cacack/my-family/commit/faeb7a46bf3efadc0c9a61d5f39aa2295a7660b4)), closes [#1893](https://github.com/cacack/my-family/issues/1893)
+* **web:** hide a bundled historical event from the person timeline ([ab86223](https://github.com/cacack/my-family/commit/ab8622383fdb53f131e2dac5567fac44db03f9a3)), closes [#2103](https://github.com/cacack/my-family/issues/2103)
+* **web:** offer Other and start historical events with no category ([5e98aff](https://github.com/cacack/my-family/commit/5e98aff67e1750b55aa5141421476dd13d6c484b)), closes [#2101](https://github.com/cacack/my-family/issues/2101)
+* **web:** say on GEDCOM export that historical events are not included ([46fd603](https://github.com/cacack/my-family/commit/46fd603cb098c04da5d0a02e1761e9278fb57a33)), closes [#2105](https://github.com/cacack/my-family/issues/2105)
+* **web:** show historical events on the person timeline ([e6a12fb](https://github.com/cacack/my-family/commit/e6a12fb56f1893e1564dbb358e96c36dae9cc8ee)), closes [#1032](https://github.com/cacack/my-family/issues/1032)
+* **web:** show where each historical event applies ([7914ea7](https://github.com/cacack/my-family/commit/7914ea76ef990083887d9eb69d112c5e6e9d966c)), closes [#2102](https://github.com/cacack/my-family/issues/2102)
+
+
+### Bug Fixes
+
+* **api:** guard historical-event restore points and decide hides from the log ([768db7c](https://github.com/cacack/my-family/commit/768db7c8b9750cd0d5f9ee9fff5efa878f56ae6e))
+* **api:** hide private persons and bound lifetimes by death life events ([0037b5a](https://github.com/cacack/my-family/commit/0037b5aef89f6c0a169503b780f3b39d38a2244f)), closes [#1032](https://github.com/cacack/my-family/issues/1032)
+* **api:** serve the historical-events notice from the export estimate ([4bfb901](https://github.com/cacack/my-family/commit/4bfb9017308089efbe9224a7ed93bea63799b1c9)), closes [#2105](https://github.com/cacack/my-family/issues/2105)
+* **gedcom:** say a half coordinate pair is unused, not unmapped ([8d878a1](https://github.com/cacack/my-family/commit/8d878a1043291379355b6ae4801987eb36b30b71)), closes [#1875](https://github.com/cacack/my-family/issues/1875)
+* **gedcom:** warn on import when a named place has half a coordinate pair ([142341d](https://github.com/cacack/my-family/commit/142341dd8d7b2313c17c9442cc29c5d3623cecc6)), closes [#1875](https://github.com/cacack/my-family/issues/1875)
+* **geocode:** mark the measuring tool's operator-named file reads for gosec ([522e753](https://github.com/cacack/my-family/commit/522e75358223dccd653d067e1c83285bc2314d98))
+* **web:** address the panel review of the historical-events changes ([c374440](https://github.com/cacack/my-family/commit/c374440f64212b76f9a09616db29cdecaa1e157c))
+* **web:** gate export on the estimate read after an export and drop a stale hide notice ([be26256](https://github.com/cacack/my-family/commit/be2625685e1dce6e7ea70c378218b6fa986f6891))
+* **web:** keep historical event edits, hides and timeline matches current ([9ab7449](https://github.com/cacack/my-family/commit/9ab7449baa9fb66477fdab00622fe02db410a84f))
+* **web:** keep timeline Hide on its line, add Undo, and show one Add Event ([12b4edc](https://github.com/cacack/my-family/commit/12b4edc8743a8af2dd7a7b5ca738e060a341710c))
+* **web:** let only the latest Historical events load land ([9b484e8](https://github.com/cacack/my-family/commit/9b484e8030b3bc4ca6ea79ba645f58c2c565368a)), closes [#1893](https://github.com/cacack/my-family/issues/1893)
+* **web:** reconcile timeline hides with a fresh read and focus the event form ([496b9d9](https://github.com/cacack/my-family/commit/496b9d9e6eee94f3a9832e51b80bf0a10984dac6))
+* **web:** wait for the GEDCOM notice before export and fix its colors ([1585e36](https://github.com/cacack/my-family/commit/1585e36b62a8d5a75aa11a5e8f9f38c4e9b761cd))
+
 ## [0.25.1](https://github.com/cacack/my-family/compare/v0.25.0...v0.25.1) (2026-12-20)
 
 
