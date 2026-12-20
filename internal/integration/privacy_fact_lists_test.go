@@ -75,6 +75,12 @@ func TestPrivacy_FactListsExcludeHiddenOwners(t *testing.T) {
 					}
 					// A second page of one: full, and counted against the rows shown.
 					page := listFactLabels(t, ctx, rs, repository.ListOptions{Limit: 1, Offset: 1, BranchID: scope.branchID, Privacy: view.v})
+					if want := secondOf(scope.wantEvents); !slices.Equal(page.events, want) || page.eventTotal != len(scope.wantEvents) {
+						t.Errorf("%s: ListEvents page 2 = %v (total %d), want %v (total %d)", key, page.events, page.eventTotal, want, len(scope.wantEvents))
+					}
+					if want := secondOf(scope.wantAttributes); !slices.Equal(page.attributes, want) || page.attributeTotal != len(scope.wantAttributes) {
+						t.Errorf("%s: ListAttributes page 2 = %v (total %d), want %v (total %d)", key, page.attributes, page.attributeTotal, want, len(scope.wantAttributes))
+					}
 					if got[key] == nil {
 						got[key] = map[string]factListsPage{}
 					}
@@ -152,6 +158,15 @@ func saveFactListsTree(t *testing.T, ctx context.Context, rs repository.ReadMode
 	visible.Restriction = "confidential"
 	must(rs.SavePerson(ctx, branch, &visible))
 	return branch
+}
+
+// secondOf returns the page of one at offset 1 of labels: its second label,
+// or none.
+func secondOf(labels []string) []string {
+	if len(labels) < 2 {
+		return nil
+	}
+	return labels[1:2]
 }
 
 // listFactLabels returns ListEvents' and ListAttributes' answers for opts as
