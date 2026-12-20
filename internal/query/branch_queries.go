@@ -246,17 +246,19 @@ func (s *BranchService) CompareBranch(ctx context.Context, branchID uuid.UUID) (
 
 	// What leaves for the review is redacted for the principal, a record
 	// being protected if it is on either side (ADR-008 §5b).
-	redactor, scopes := s.redactor(), branchScopes(diff.branch.ID)
-	if branchChanges, err = redactor.entries(ctx, scopes, branchChanges); err != nil {
+	// One redaction serves all four, so a record they share is read once.
+	redactor := s.redactor()
+	redaction := redactor.redaction(ctx, branchScopes(diff.branch.ID))
+	if branchChanges, err = redaction.entries(ctx, branchChanges); err != nil {
 		return nil, err
 	}
-	if mainChanges, err = redactor.entries(ctx, scopes, mainChanges); err != nil {
+	if mainChanges, err = redaction.entries(ctx, mainChanges); err != nil {
 		return nil, err
 	}
-	if conflicts, err = redactor.conflicts(ctx, scopes, conflicts); err != nil {
+	if conflicts, err = redaction.conflicts(ctx, conflicts); err != nil {
 		return nil, err
 	}
-	if err := redactor.mergeRecord(ctx, scopes, record); err != nil {
+	if err := redaction.mergeRecord(ctx, record); err != nil {
 		return nil, err
 	}
 

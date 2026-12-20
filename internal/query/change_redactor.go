@@ -113,33 +113,84 @@ func (c *shownCheck) shown(ctx context.Context, entityType string, id uuid.UUID)
 	return c.memo[key], nil
 }
 
-// primePersons answers shown for every person in ids with one batch read per
-// scope instead of one read per person, so a merge record naming thousands
-// of skipped people does not cost thousands of queries.
-func (c *shownCheck) primePersons(ctx context.Context, ids []uuid.UUID) error {
-	if len(ids) == 0 {
+// prime answers shown for every person and family keys name with two batch
+// reads per scope instead of one read per record, so redacting a comparison
+// costs the same number of reads however many people it is about (#1521).
+// Keys already answered, and records of other types, are left to shown.
+func (c *shownCheck) prime(ctx context.Context, keys []shownKey) error {
+	var people, families []uuid.UUID
+	pending := map[shownKey]bool{}
+	for _, key := range keys {
+		if _, ok := c.memo[key]; ok || pending[key] {
+			continue
+		}
+		switch key.entityType {
+		case entityTypePerson:
+			people = append(people, key.id)
+		case entityTypeFamily:
+			families = append(families, key.id)
+		default:
+			continue
+		}
+		pending[key] = true
+	}
+	if len(pending) == 0 {
 		return nil
 	}
-	found := make(map[uuid.UUID]bool, len(ids))
-	shown := make(map[uuid.UUID]bool, len(ids))
-	for _, id := range ids {
-		shown[id] = true
+	found := make(map[shownKey]bool, len(pending))
+	shown := make(map[shownKey]bool, len(pending))
+	for key := range pending {
+		shown[key] = true
 	}
 	for _, scope := range c.scopes {
-		persons, err := c.store.inner.GetPersonsByIDs(ctx, scope, ids)
+		inScope, err := c.shownIn(ctx, scope, people, families)
 		if err != nil {
 			return err
 		}
-		for i := range persons {
-			p := &persons[i]
-			found[p.ID] = true
-			shown[p.ID] = shown[p.ID] && c.v.Person(p) == repository.Visible
+		for key := range pending {
+			if shownInScope, ok := inScope[key]; ok {
+				found[key] = true
+				shown[key] = shown[key] && shownInScope
+			}
 		}
 	}
-	for _, id := range ids {
-		c.memo[shownKey{entityTypePerson, id}] = found[id] && shown[id]
+	for key := range pending {
+		c.memo[key] = found[key] && shown[key]
 	}
 	return nil
+}
+
+// shownIn reads people and families in scope, two batch reads at most, and
+// reports for each that resolves there whether it is shown there.
+func (c *shownCheck) shownIn(ctx context.Context, scope domain.BranchID, people, families []uuid.UUID) (map[shownKey]bool, error) {
+	var fams []repository.FamilyReadModel
+	if len(families) > 0 {
+		var err error
+		if fams, err = c.store.inner.GetFamiliesByIDs(ctx, scope, families); err != nil {
+			return nil, err
+		}
+	}
+	// The families' partners are read with the people, in one batch.
+	ids := append(slices.Clone(people), partnerIDs(fams)...)
+	vis := make(map[uuid.UUID]repository.Visibility, len(ids))
+	out := make(map[shownKey]bool, len(people)+len(fams))
+	if len(ids) > 0 {
+		persons, err := c.store.inner.GetPersonsByIDs(ctx, scope, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			vis[id] = repository.Hidden
+		}
+		for i := range persons {
+			vis[persons[i].ID] = c.v.Person(&persons[i])
+			out[shownKey{entityTypePerson, persons[i].ID}] = vis[persons[i].ID] == repository.Visible
+		}
+	}
+	for _, f := range fams {
+		out[shownKey{entityTypeFamily, f.ID}] = familyFactsShown(c.v, f, vis)
+	}
+	return out, nil
 }
 
 // subjectShown is shown for the subject of a GPS record or changed fact: a
@@ -363,29 +414,72 @@ func publicFilesValue(v repository.Privacy, value any) any {
 	return v.MediaFiles(files)
 }
 
+// redaction redacts several outputs for the principal on ctx in the same
+// scopes through one shownCheck, so a record they share is read once: a
+// branch comparison's changes on each side, its conflicts and its merge
+// record (#1521).
+type redaction struct {
+	v      repository.Privacy
+	active bool
+	check  *shownCheck
+}
+
+func (r changeRedactor) redaction(ctx context.Context, scopes []domain.BranchID) redaction {
+	v, active := r.privacy(ctx)
+	return redaction{v: v, active: active, check: r.check(v, scopes)}
+}
+
 // entries redacts change entries as scopes see them (see changeRedactor).
 func (r changeRedactor) entries(ctx context.Context, scopes []domain.BranchID, entries []ChangeEntry) ([]ChangeEntry, error) {
-	v, active := r.privacy(ctx)
-	if !active {
+	return r.redaction(ctx, scopes).entries(ctx, entries)
+}
+
+// entryKeys are the records change entries are about and their parents.
+func entryKeys(entries []ChangeEntry) []shownKey {
+	keys := make([]shownKey, 0, 2*len(entries))
+	for _, entry := range entries {
+		keys = append(keys, shownKey{entry.EntityType, entry.EntityID})
+		if entry.ParentEntityID != nil {
+			keys = append(keys, shownKey{entry.ParentEntityType, *entry.ParentEntityID})
+		}
+	}
+	return keys
+}
+
+// entryShown reports whether a change entry's record, its parent, and the
+// places and people its changes name are shown.
+func entryShown(ctx context.Context, check *shownCheck, entry ChangeEntry) (bool, error) {
+	shown, err := check.shown(ctx, entry.EntityType, entry.EntityID)
+	if err == nil && shown && entry.ParentEntityID != nil {
+		shown, err = check.shown(ctx, entry.ParentEntityType, *entry.ParentEntityID)
+	}
+	if err == nil && shown {
+		shown, err = aliasTargetShown(ctx, check, entry)
+	}
+	if err == nil && shown {
+		shown, err = tagPeopleShown(ctx, check, entry)
+	}
+	return shown, err
+}
+
+// entries redacts change entries (see changeRedactor).
+func (x redaction) entries(ctx context.Context, entries []ChangeEntry) ([]ChangeEntry, error) {
+	if !x.active {
 		return entries, nil
 	}
-	check := r.check(v, scopes)
+	v, check := x.v, x.check
+	if hidesRecords(v) {
+		if err := check.prime(ctx, entryKeys(entries)); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]ChangeEntry, 0, len(entries))
 	for _, entry := range entries {
 		if v.HideAttribution {
 			entry.UserID, entry.UserName = nil, nil
 		}
 		if hidesRecords(v) {
-			shown, err := check.shown(ctx, entry.EntityType, entry.EntityID)
-			if err == nil && shown && entry.ParentEntityID != nil {
-				shown, err = check.shown(ctx, entry.ParentEntityType, *entry.ParentEntityID)
-			}
-			if err == nil && shown {
-				shown, err = aliasTargetShown(ctx, check, entry)
-			}
-			if err == nil && shown {
-				shown, err = tagPeopleShown(ctx, check, entry)
-			}
+			shown, err := entryShown(ctx, check, entry)
 			if err != nil {
 				return nil, err
 			}
@@ -439,11 +533,24 @@ func (r changeRedactor) entityHistory(ctx context.Context, scopes []domain.Branc
 // conflicts drops the merge conflicts about records the principal may not
 // see, and masks Social Security numbers in a citation's conflict values.
 func (r changeRedactor) conflicts(ctx context.Context, scopes []domain.BranchID, conflicts []MergeConflict) ([]MergeConflict, error) {
-	v, active := r.privacy(ctx)
-	if !active {
+	return r.redaction(ctx, scopes).conflicts(ctx, conflicts)
+}
+
+// conflicts redacts merge conflicts (see changeRedactor.conflicts).
+func (x redaction) conflicts(ctx context.Context, conflicts []MergeConflict) ([]MergeConflict, error) {
+	if !x.active {
 		return conflicts, nil
 	}
-	check := r.check(v, scopes)
+	v, check := x.v, x.check
+	if hidesRecords(v) {
+		keys := make([]shownKey, len(conflicts))
+		for i, c := range conflicts {
+			keys[i] = shownKey{c.EntityType, c.StreamID}
+		}
+		if err := check.prime(ctx, keys); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]MergeConflict, 0, len(conflicts))
 	for _, c := range conflicts {
 		if hidesRecords(v) {
@@ -502,8 +609,13 @@ func maskConflictSSNs(fields []MergeConflictField) []MergeConflictField {
 // anonymous principal. A skipped stream is checked by its own record, not by
 // whether the comparison's capped change list shows it (#1590).
 func (r changeRedactor) mergeRecord(ctx context.Context, scopes []domain.BranchID, record *MergeRecord) error {
-	v, active := r.privacy(ctx)
-	if !active || record == nil {
+	return r.redaction(ctx, scopes).mergeRecord(ctx, record)
+}
+
+// mergeRecord redacts a merge record (see changeRedactor.mergeRecord).
+func (x redaction) mergeRecord(ctx context.Context, record *MergeRecord) error {
+	v, check := x.v, x.check
+	if !x.active || record == nil {
 		return nil
 	}
 	if v.HideAttribution {
@@ -512,7 +624,19 @@ func (r changeRedactor) mergeRecord(ctx context.Context, scopes []domain.BranchI
 	if !hidesRecords(v) {
 		return nil
 	}
-	check := r.check(v, scopes)
+	keys := make([]shownKey, 0, len(record.Decisions)+len(record.Exclusions)+len(record.SkippedStreamIDs))
+	for _, d := range record.Decisions {
+		keys = append(keys, shownKey{d.EntityType, d.StreamID})
+	}
+	for _, e := range record.Exclusions {
+		keys = append(keys, shownKey{e.EntityType, e.StreamID})
+	}
+	for _, id := range record.SkippedStreamIDs {
+		keys = append(keys, shownKey{record.skippedTypes[id], id})
+	}
+	if err := check.prime(ctx, keys); err != nil {
+		return err
+	}
 	decisions := make([]MergeRecordDecision, 0, len(record.Decisions))
 	for _, d := range record.Decisions {
 		shown, err := check.shown(ctx, d.EntityType, d.StreamID)
@@ -532,15 +656,6 @@ func (r changeRedactor) mergeRecord(ctx context.Context, scopes []domain.BranchI
 		if shown {
 			exclusions = append(exclusions, e)
 		}
-	}
-	var skippedPersons []uuid.UUID
-	for _, id := range record.SkippedStreamIDs {
-		if record.skippedTypes[id] == entityTypePerson {
-			skippedPersons = append(skippedPersons, id)
-		}
-	}
-	if err := check.primePersons(ctx, skippedPersons); err != nil {
-		return err
 	}
 	skipped := make([]uuid.UUID, 0, len(record.SkippedStreamIDs))
 	for _, id := range record.SkippedStreamIDs {

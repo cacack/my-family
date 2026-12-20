@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"reflect"
 	"testing"
@@ -477,35 +478,109 @@ func TestChangeRedactor_MasksCitationSSNs(t *testing.T) {
 	}
 }
 
-// primePersons answers shown for people with one batch read and must agree
-// with the per-record check, for a visible, a protected and an unknown
-// person.
-func TestShownCheck_PrimePersonsAgreesWithRecordShown(t *testing.T) {
+// prime answers shown for people and families with batch reads and must
+// agree with the per-record check, for visible, protected and unknown
+// records, on the mainline and in a comparison's two scopes, where a record
+// only the branch holds still resolves.
+func TestShownCheck_PrimeAgreesWithRecordShown(t *testing.T) {
 	tr := newRedactorTree(t)
 	ctx := strictViewerCtx(false)
 	v, active := tr.redactor.privacy(ctx)
 	if !active {
 		t.Fatal("a strict viewer's privacy is not active")
 	}
-	ids := []uuid.UUID{tr.dead, tr.living, uuid.New()}
-	primed := tr.redactor.check(v, mainScope)
-	if err := primed.primePersons(ctx, ids); err != nil {
+	raw := tr.redactor.store.inner
+	branch := domain.BranchID(uuid.New())
+	onBranch := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Bea", FullName: "Bea", DeathEvidence: true, Version: 1}
+	if err := raw.SavePerson(context.Background(), branch, onBranch); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range ids {
-		want, err := tr.redactor.check(v, mainScope).shown(ctx, entityTypePerson, id)
-		if err != nil {
+	deadFamily := uuid.New()
+	if err := raw.SaveFamily(context.Background(), domain.MainBranchID, &repository.FamilyReadModel{ID: deadFamily, Partner1ID: &tr.dead, Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	keys := []shownKey{
+		{entityTypePerson, tr.dead}, {entityTypePerson, tr.living}, {entityTypePerson, uuid.New()}, {entityTypePerson, onBranch.ID},
+		{entityTypeFamily, tr.family}, {entityTypeFamily, deadFamily}, {entityTypeFamily, uuid.New()},
+		{entityTypeSource, tr.records[entityTypeSource]},
+	}
+	for name, scopes := range map[string][]domain.BranchID{"main": mainScope, "comparison": {branch, domain.MainBranchID}} {
+		primed := tr.redactor.check(v, scopes)
+		if err := primed.prime(ctx, keys); err != nil {
 			t.Fatal(err)
 		}
-		got, err := primed.shown(ctx, entityTypePerson, id)
-		if err != nil || got != want {
-			t.Errorf("primed shown(%s) = %v, %v; want %v", id, got, err, want)
+		if _, ok := primed.memo[keys[len(keys)-1]]; ok {
+			t.Errorf("%s: prime answered a source, which it leaves to shown", name)
+		}
+		for _, key := range keys {
+			want, err := tr.redactor.check(v, scopes).shown(ctx, key.entityType, key.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := primed.shown(ctx, key.entityType, key.id)
+			if err != nil || got != want {
+				t.Errorf("%s: primed shown(%s %s) = %v, %v; want %v", name, key.entityType, key.id, got, err, want)
+			}
+		}
+		for key, want := range map[shownKey]bool{
+			{entityTypePerson, tr.dead}: true, {entityTypePerson, tr.living}: false,
+			{entityTypeFamily, deadFamily}: true, {entityTypeFamily, tr.family}: false,
+			{entityTypePerson, onBranch.ID}: name == "comparison",
+		} {
+			if got, _ := primed.shown(ctx, key.entityType, key.id); got != want {
+				t.Errorf("%s: shown(%s %s) = %v, want %v", name, key.entityType, key.id, got, want)
+			}
 		}
 	}
-	if got, _ := primed.shown(ctx, entityTypePerson, tr.dead); !got {
-		t.Error("the dead person is not shown")
+}
+
+// One redaction of a comparison reads a record once across its branch
+// changes, main changes, conflicts and merge record (#1521), and returns the
+// store's error from a batch read.
+func TestRedaction_ReadsARecordOnceAcrossAComparison(t *testing.T) {
+	tr := newRedactorTree(t)
+	ctx := strictViewerCtx(false)
+	counting := &countingReadStore{ReadModelStore: tr.redactor.store.inner}
+	redactor := redactorFor(NewPrivacyStore(counting))
+	person := ChangeEntry{EntityType: entityTypePerson, EntityID: tr.dead}
+	family := ChangeEntry{EntityType: entityTypeFamily, EntityID: tr.family}
+	record := &MergeRecord{
+		Decisions:        []MergeRecordDecision{{StreamID: tr.dead, EntityType: entityTypePerson}},
+		Exclusions:       []MergeRecordExclusion{{StreamID: tr.family, EntityType: entityTypeFamily}},
+		SkippedStreamIDs: []uuid.UUID{tr.dead},
+		skippedTypes:     map[uuid.UUID]string{tr.dead: entityTypePerson},
 	}
-	if got, _ := primed.shown(ctx, entityTypePerson, tr.living); got {
-		t.Error("the living person is shown to a viewer who may not see the living")
+
+	x := redactor.redaction(ctx, mainScope)
+	branchChanges, err := x.entries(ctx, []ChangeEntry{person, family})
+	if err != nil || len(branchChanges) != 1 {
+		t.Fatalf("branch changes = %+v, %v; want the dead person's", branchChanges, err)
+	}
+	if _, err := x.entries(ctx, []ChangeEntry{person, family}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.conflicts(ctx, []MergeConflict{{StreamID: tr.dead, EntityType: entityTypePerson}, {StreamID: tr.family, EntityType: entityTypeFamily}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.mergeRecord(ctx, record); err != nil {
+		t.Fatal(err)
+	}
+	// The family and the people (its partners with the person) are each one
+	// batch read, the first time they are asked about, and never again.
+	if single, batched := counting.counts(); single != 0 || batched != 2 {
+		t.Errorf("reads = %d single, %d batched; want 0 and 2", single, batched)
+	}
+
+	counting.failAll = errors.New("store down")
+	for name, entry := range map[string]ChangeEntry{"family": family, "person": person} {
+		if _, err := redactor.entries(ctx, mainScope, []ChangeEntry{entry}); !errors.Is(err, counting.failAll) {
+			t.Errorf("%s: entries error = %v, want the store's", name, err)
+		}
+	}
+	if _, err := redactor.conflicts(ctx, mainScope, []MergeConflict{{StreamID: tr.dead, EntityType: entityTypePerson}}); !errors.Is(err, counting.failAll) {
+		t.Errorf("conflicts error = %v, want the store's", err)
+	}
+	if err := redactor.mergeRecord(ctx, mainScope, &MergeRecord{SkippedStreamIDs: record.SkippedStreamIDs, skippedTypes: record.skippedTypes}); !errors.Is(err, counting.failAll) {
+		t.Errorf("merge record error = %v, want the store's", err)
 	}
 }
