@@ -1417,7 +1417,8 @@ func TestRebuildReadModel_RepairsLifeEventBackfillsLoggedBefore1950(t *testing.T
 	for _, tc := range []struct {
 		name string
 		// mainDelete deletes on main the life event ("event") or its
-		// person ("person"), whose delete cascades to it (#757).
+		// person ("person") or family ("family"), whose delete cascades to
+		// it (#757).
 		mainDelete string
 		// backfill is the pair the pre-#1950 rebuild logged: the first
 		// branch copy's after a main delete, main's read model's otherwise.
@@ -1428,6 +1429,7 @@ func TestRebuildReadModel_RepairsLifeEventBackfillsLoggedBefore1950(t *testing.T
 	}{
 		{name: "main deleted", mainDelete: "event", backfill: branchSet, wantMain: nil, wantOther: &[2]string{}},
 		{name: "main deleted its person", mainDelete: "person", backfill: branchSet, wantMain: nil, wantOther: &[2]string{}},
+		{name: "main deleted its family", mainDelete: "family", backfill: branchSet, wantMain: nil, wantOther: &[2]string{}},
 		{name: "main kept", backfill: imported, wantMain: &imported, wantOther: &imported},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1436,7 +1438,15 @@ func TestRebuildReadModel_RepairsLifeEventBackfillsLoggedBefore1950(t *testing.T
 				h := command.NewHandlerWithBranches(st.Events, st.ReadModel, st.Branches, st.Snapshots)
 				person, err := h.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Ada", Surname: "Example"})
 				mustRebuildSetup(t, err)
-				burial, err := h.CreateLifeEvent(ctx, command.CreateLifeEventInput{PersonID: &person.ID, FactType: domain.FactPersonBurial, Place: "Sydney"})
+				owned := command.CreateLifeEventInput{PersonID: &person.ID, FactType: domain.FactPersonBurial, Place: "Sydney"}
+				var familyID uuid.UUID
+				if tc.mainDelete == "family" {
+					family, err := h.CreateFamily(ctx, command.CreateFamilyInput{Partner1ID: &person.ID})
+					mustRebuildSetup(t, err)
+					familyID = family.ID
+					owned = command.CreateLifeEventInput{FamilyID: &familyID, FactType: domain.FactFamilyEngagement, Place: "Sydney"}
+				}
+				burial, err := h.CreateLifeEvent(ctx, owned)
 				mustRebuildSetup(t, err)
 				// Write the pair straight to the read model, as import did before #1225.
 				e, err := st.ReadModel.GetEvent(ctx, domain.MainBranchID, burial.ID)
@@ -1466,6 +1476,12 @@ func TestRebuildReadModel_RepairsLifeEventBackfillsLoggedBefore1950(t *testing.T
 					mainVersion++
 				case "person":
 					mustRebuildSetup(t, h.DeletePerson(ctx, command.DeletePersonInput{ID: person.ID, Version: person.Version, Reason: "duplicate"}))
+				case "family":
+					f, err := st.ReadModel.GetFamily(ctx, domain.MainBranchID, familyID)
+					if err != nil || f == nil {
+						t.Fatalf("get family: %v", err)
+					}
+					mustRebuildSetup(t, h.DeleteFamily(ctx, command.DeleteFamilyInput{ID: familyID, Version: f.Version}))
 				}
 				// Log and project the backfill as a rebuild before #1950 did: no map.
 				backfill := domain.ImportedValuesBackfilled{BaseEvent: domain.NewBaseEvent(), EntityType: domain.BackfillLifeEvent,
