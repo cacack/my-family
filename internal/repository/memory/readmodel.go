@@ -1644,6 +1644,23 @@ func (s *ReadModelStore) CountCitationsBySource(ctx context.Context, branchID do
 	return counts, nil
 }
 
+// GetCitationsForSources returns the visible citations of any of sourceIDs on
+// branchID (see the interface).
+func (s *ReadModelStore) GetCitationsForSources(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) ([]repository.CitationReadModel, error) {
+	if len(sourceIDs) == 0 {
+		return nil, nil
+	}
+	wanted := make(map[uuid.UUID]bool, len(sourceIDs))
+	for _, id := range sourceIDs {
+		wanted[id] = true
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.filterCitations(branchID, func(c *repository.CitationReadModel) bool {
+		return wanted[c.SourceID]
+	}), nil
+}
+
 // GetCitationsForPerson returns all citations of a person's facts within the
 // branch overlay.
 func (s *ReadModelStore) GetCitationsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.CitationReadModel, error) {

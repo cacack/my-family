@@ -818,6 +818,11 @@ type ReadModelStore interface {
 	// resolved through the same overlay. A source with no citations (or one
 	// that is unknown) is absent from the map. An empty set queries nothing.
 	CountCitationsBySource(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) (map[uuid.UUID]int, error)
+	// GetCitationsForSources is the batched GetCitationsForSource: in ONE
+	// statement, the citations visible on branchID of any of sourceIDs,
+	// resolved through the same overlay and in the same order. An empty set
+	// queries nothing.
+	GetCitationsForSources(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) ([]CitationReadModel, error)
 	GetCitationsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]CitationReadModel, error)
 	GetCitationsForFact(ctx context.Context, branchID domain.BranchID, factType domain.FactType, factOwnerID uuid.UUID) ([]CitationReadModel, error)
 	// GetCitationsForFactInstance returns the citations of one life event or
