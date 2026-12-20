@@ -106,7 +106,7 @@ Notes:
 
 | Pattern | Use when | Don't use when | Examples |
 |---------|----------|----------------|----------|
-| **In place** (the view turns into its form) | Editing what the user is already looking at: a record's own fields, a row in a list of sub-records, or an item on a management page | The form is long enough to push the rest of the page out of reach | Edit on `/persons/[id]`; names, life events and citations on a person (`NameSection`, `LifeEventSection`, `CitationSection`); Add and Edit on `/historical-events`; Add on `/sources` |
+| **In place** (the view turns into its form) | Editing what the user is already looking at: a record's own fields, a row in a list of sub-records, or an item on a management page | The form is long enough to push the rest of the page out of reach | Edit on `/persons/[id]`; names and life events on a person (`NameSection`, `LifeEventSection`); Add and Edit on `/historical-events`; Add on `/sources` and for a citation (`CitationSection`) |
 | **Dialog** | A short, self-contained task that must keep the page behind it: create a related record from within a record, make one decision, confirm a loss | The task needs more than a handful of fields, a second step, or reference to content the dialog covers | `AddRelativeDialog`, `AddChildDialog`, `PhotoEditDialog`, New branch on `/branches`, `ConfirmDialog` |
 | **Separate page** | Creating a top-level record with a full form, or a multi-step workflow whose state should survive reload and Back | The task is a small change to a record already on screen | `/persons/add`, `/families/add`, `/quality/merge/...`, `/import` |
 
@@ -304,8 +304,8 @@ Add a new shadcn component only when no listed one does the job, and say so in t
 ## UX review checklist
 
 Apply this to a feature in a running app (see [CONTRIBUTING.md](../CONTRIBUTING.md) for running
-it), signed in as an editor unless an item says otherwise. Each item is pass, fail, or not
-applicable; a fail is a finding with the page and the step that shows it. Code-level bug classes
+it), signed in with the role the feature needs (an editor for most; the owner for `/settings` and
+`/users`) unless an item says otherwise. Each item is pass, fail, or not applicable; a fail is a finding with the page and the step that shows it. Code-level bug classes
 are in [REVIEW.md](./REVIEW.md), and most CONVENTIONS rules have tests, so this list is for what
 only a person in a browser sees.
 
