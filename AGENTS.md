@@ -29,6 +29,7 @@ When adding new features, consult these docs to ensure proper integration:
 - [Architectural Invariants](./docs/ARCHITECTURAL-INVARIANTS.md) - Rules that must always hold
 - [Testing Strategy](./docs/TESTING-STRATEGY.md) - Cross-feature test scenarios
 - [Review Checklist](./docs/REVIEW.md) - Bug classes reviews keep finding; check every diff against it
+- [UI Design Guide](./docs/DESIGN.md) - Which nav group, page archetype and interaction pattern a screen uses, and the UX review checklist
 
 **New entity types** require integration across 7 layers (domain, events, commands, projections, read model, API, GEDCOM). Use the 20-item checklist in the Integration Matrix.
 

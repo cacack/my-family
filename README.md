@@ -609,6 +609,7 @@ go vet ./...
 - [ETHOS.md](./docs/ETHOS.md) - Project vision and guiding principles
 - [ROADMAP.md](./docs/ROADMAP.md) - Phased feature plan and success factors
 - [CONVENTIONS.md](./docs/CONVENTIONS.md) - Code patterns and standards
+- [DESIGN.md](./docs/DESIGN.md) - UI design guide and UX review checklist
 - [Architecture Decisions](./docs/adr/) - Key technical decisions with rationale
 - [FEATURES.md](./FEATURES.md) - Complete feature list
 - [CONTRIBUTING.md](./CONTRIBUTING.md) - Development workflow and code standards

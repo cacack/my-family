@@ -9,7 +9,8 @@ Each check names the PRs where CodeRabbit caught a case the local review missed.
 another, add the check that would have caught it, or sharpen the closest one, in the same PR.
 Project rules with their own home (commands, the three stores, E2E waits) stay in
 [ARCHITECTURAL-INVARIANTS.md](./ARCHITECTURAL-INVARIANTS.md) and `.coderabbit.yaml`; this list is
-for the bug classes that cut across them.
+for the bug classes that cut across them. A feature with a user interface also gets the
+[UX review checklist](./DESIGN.md#ux-review-checklist), applied in a browser.
 
 ## Failure, retry and resume paths
 
