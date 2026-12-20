@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.25.1](https://github.com/cacack/my-family/compare/v0.25.0...v0.25.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* **api:** limit visitors' single-note reads like other costly reads ([82cd646](https://github.com/cacack/my-family/commit/82cd6466d761180eeb5635ccbeb14198721d7760)), closes [#1519](https://github.com/cacack/my-family/issues/1519)
+* **query:** return pedigree ancestor read errors instead of a shorter tree ([f0246bf](https://github.com/cacack/my-family/commit/f0246bf17b0164f81323f1841c3dceb3f6351d31))
+
+
+### Performance
+
+* **notes:** stop reading names one person at a time behind shared notes ([9d4714d](https://github.com/cacack/my-family/commit/9d4714dea3d0fa038fed27ff3f659175b761702e)), closes [#1519](https://github.com/cacack/my-family/issues/1519)
+* **privacy:** batch the change redactor's visibility lookups ([7cf9f7a](https://github.com/cacack/my-family/commit/7cf9f7ab9760ddf82199eb1f542caf3169bcef50)), closes [#1521](https://github.com/cacack/my-family/issues/1521)
+* **privacy:** count a page of sources' visible citations in one read ([27f37c9](https://github.com/cacack/my-family/commit/27f37c920c907d03e5f9a1ace5bb8bdde3c69dbb)), closes [#1591](https://github.com/cacack/my-family/issues/1591)
+* **privacy:** filter event and attribute lists by owner in the query ([8ca658a](https://github.com/cacack/my-family/commit/8ca658a20829a2fc47c6f71f2b3f053c85b28a22)), closes [#1592](https://github.com/cacack/my-family/issues/1592)
+* **privacy:** read a pedigree's ancestors a generation at a time ([f30d10a](https://github.com/cacack/my-family/commit/f30d10a5f325b6bce1052046795247bfa65af97d)), closes [#1494](https://github.com/cacack/my-family/issues/1494)
+
 ## [0.25.0](https://github.com/cacack/my-family/compare/v0.24.0...v0.25.0) (2026-12-20)
 
 
