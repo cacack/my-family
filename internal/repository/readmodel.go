@@ -1405,8 +1405,10 @@ type ListOptions struct {
 	BranchID domain.BranchID
 	// Privacy excludes, in the query, the records the reader may not see
 	// (ADR-008 §5): ListPersons and the browse person lists exclude protected
-	// people, ListFamilies and ListMediaForEntity private records. Other lists
-	// ignore it. The zero value excludes nothing.
+	// people, ListFamilies and ListMediaForEntity private records, and
+	// ListEvents and ListAttributes the rows whose owner is not shown (a
+	// protected person, or a family that is private or has a protected
+	// partner). Other lists ignore it. The zero value excludes nothing.
 	Privacy Privacy
 }
 

@@ -4344,21 +4344,23 @@ func (s *ReadModelStore) GetEvent(ctx context.Context, branchID domain.BranchID,
 }
 
 // ListEvents returns a paginated list of the life events visible on
-// opts.BranchID (ADR-005).
+// opts.BranchID (ADR-005) whose owner opts.Privacy shows (ADR-008 §3).
 func (s *ReadModelStore) ListEvents(ctx context.Context, opts repository.ListOptions) ([]repository.EventReadModel, int, error) {
-	sub, args := factOverlaySubquery("life_events", "", nil, opts.BranchID)
+	with, where, args := shownFactsScope(opts.Privacy, opts.BranchID, shownEventOwnerSQL)
+	sub, subArgs := factOverlaySubquery("life_events", "", nil, opts.BranchID)
+	args = append(args, subArgs...)
 
 	var total int
-	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// #nosec G202 -- with, sub and where are built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+sub+" e", args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, with+"SELECT COUNT(*) FROM "+sub+" e"+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count events: %w", err)
 	}
 
-	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// #nosec G202 -- with, sub and where are built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+eventSelectCols+` FROM `+sub+` e
+	rows, err := s.db.QueryContext(ctx, with+`
+		SELECT `+eventSelectCols+` FROM `+sub+` e`+where+`
 		ORDER BY `+eventOrder+`
 		LIMIT ? OFFSET ?
 	`, append(args, opts.Limit, opts.Offset)...)
@@ -4525,22 +4527,24 @@ func scanAttributes(rows *sql.Rows) ([]repository.AttributeReadModel, error) {
 }
 
 // ListAttributes returns a paginated list of the attributes visible on
-// opts.BranchID (ADR-005).
+// opts.BranchID (ADR-005) whose person opts.Privacy shows (ADR-008 §3).
 func (s *ReadModelStore) ListAttributes(ctx context.Context, opts repository.ListOptions) ([]repository.AttributeReadModel, int, error) {
-	sub, args := factOverlaySubquery("attributes", "", nil, opts.BranchID)
+	with, where, args := shownFactsScope(opts.Privacy, opts.BranchID, shownAttributeOwnerSQL)
+	sub, subArgs := factOverlaySubquery("attributes", "", nil, opts.BranchID)
+	args = append(args, subArgs...)
 
 	var total int
-	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// #nosec G202 -- with, sub and where are built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+sub+" a", args...).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, with+"SELECT COUNT(*) FROM "+sub+" a"+where, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count attributes: %w", err)
 	}
 
 	// Sort by fact_type ASC, value ASC, id ASC for deterministic ordering
-	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+	// #nosec G202 -- with, sub and where are built from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-	rows, err := s.db.QueryContext(ctx, `
-		SELECT `+attributeSelectCols+` FROM `+sub+` a
+	rows, err := s.db.QueryContext(ctx, with+`
+		SELECT `+attributeSelectCols+` FROM `+sub+` a`+where+`
 		ORDER BY fact_type ASC, value ASC, id ASC
 		LIMIT ? OFFSET ?
 	`, append(args, opts.Limit, opts.Offset)...)
@@ -5705,12 +5709,7 @@ func (s *ReadModelStore) placeUses(ctx context.Context, branchID domain.BranchID
 
 	shownFamily, shownEventOwner, shownAttributeOwner := "", "", ""
 	if !privacy.SeesAll() {
-		shownFamily = recordPrivacySQL(privacy) +
-			" AND (partner1_id IS NULL OR partner1_id IN (SELECT id FROM shown_persons))" +
-			" AND (partner2_id IS NULL OR partner2_id IN (SELECT id FROM shown_persons))"
-		shownEventOwner = " AND ((owner_type = 'person' AND owner_id IN (SELECT id FROM shown_persons))" +
-			" OR (owner_type = 'family' AND owner_id IN (SELECT id FROM shown_families)))"
-		shownAttributeOwner = " AND person_id IN (SELECT id FROM shown_persons)"
+		shownFamily, shownEventOwner, shownAttributeOwner = shownFamilySQL(privacy), shownEventOwnerSQL, shownAttributeOwnerSQL
 	}
 
 	// #nosec G202 -- the overlays and conditions are built from package constants; every value is a bound ? placeholder
