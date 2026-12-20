@@ -2,6 +2,10 @@ package query_test
 
 import (
 	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -732,6 +736,174 @@ func TestGetPedigree_UnknownGenderParent(t *testing.T) {
 			}
 			if result.TotalAncestors != 2 {
 				t.Errorf("TotalAncestors = %d, want 2", result.TotalAncestors)
+			}
+		})
+	}
+}
+
+// privacyReadCounter counts the reads the privacy decorator makes to redact
+// pedigree edges (#1494).
+type privacyReadCounter struct {
+	repository.ReadModelStore
+
+	mu    sync.Mutex
+	reads int
+}
+
+func (c *privacyReadCounter) count() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads++
+}
+
+func (c *privacyReadCounter) GetFamiliesForPersons(ctx context.Context, b domain.BranchID, ids []uuid.UUID) ([]repository.FamilyReadModel, error) {
+	c.count()
+	return c.ReadModelStore.GetFamiliesForPersons(ctx, b, ids)
+}
+
+func (c *privacyReadCounter) GetFamilyChildrenByFamilyIDs(ctx context.Context, b domain.BranchID, ids []uuid.UUID) ([]repository.FamilyChildReadModel, error) {
+	c.count()
+	return c.ReadModelStore.GetFamilyChildrenByFamilyIDs(ctx, b, ids)
+}
+
+func (c *privacyReadCounter) GetPersonsByIDs(ctx context.Context, b domain.BranchID, ids []uuid.UUID) ([]repository.PersonReadModel, error) {
+	c.count()
+	return c.ReadModelStore.GetPersonsByIDs(ctx, b, ids)
+}
+
+// savePedigreeGenerations saves a root and gens generations of its
+// ancestors. With full the root has both parents, otherwise only a father, so
+// full doubles the ancestors in each generation. Each couple also has a
+// private family of their own, so the decorator reads its children.
+func savePedigreeGenerations(t *testing.T, store *memory.ReadModelStore, gens int, full bool) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	main := domain.MainBranchID
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	person := func(gender domain.Gender) uuid.UUID {
+		p := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Anc", Surname: "Tor", FullName: "Anc Tor", Gender: gender, DeathEvidence: true}
+		must(store.SavePerson(ctx, main, p))
+		return p.ID
+	}
+	root := person(domain.GenderMale)
+	level := []uuid.UUID{root}
+	for g := 0; g < gens; g++ {
+		var next []uuid.UUID
+		for i, child := range level {
+			father := person(domain.GenderMale)
+			edge := &repository.PedigreeEdge{PersonID: child, FatherID: &father}
+			family := &repository.FamilyReadModel{ID: uuid.New(), Partner1ID: &father}
+			next = append(next, father)
+			if full || g > 0 || i > 0 {
+				mother := person(domain.GenderFemale)
+				edge.MotherID, family.Partner2ID = &mother, &mother
+				next = append(next, mother)
+			}
+			must(store.SavePedigreeEdge(ctx, main, edge))
+			must(store.SaveFamily(ctx, main, family))
+			must(store.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{FamilyID: family.ID, PersonID: child}))
+			private := *family
+			private.ID, private.Restriction = uuid.New(), "privacy"
+			must(store.SaveFamily(ctx, main, &private))
+		}
+		level = next
+	}
+	return root
+}
+
+// TestGetPedigree_PrivacyReadsPerGeneration shows a restricted reader's
+// pedigree costs a fixed number of privacy reads per generation, however many
+// ancestors each generation has (#1494).
+func TestGetPedigree_PrivacyReadsPerGeneration(t *testing.T) {
+	const gens = 4
+	const perGeneration = 4 // edges: families, private children, parents; then the people
+	reads := map[bool]int{}
+	for _, full := range []bool{false, true} {
+		raw := memory.NewReadModelStore()
+		root := savePedigreeGenerations(t, raw, gens, full)
+		counter := &privacyReadCounter{ReadModelStore: raw}
+		svc := query.NewPedigreeService(query.NewPrivacyStore(counter))
+		input := query.GetPedigreeInput{PersonID: root, MaxGenerations: gens}
+
+		viewer, err := svc.GetPedigree(viewerCtx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		reads[full] = counter.reads
+
+		owner, err := svc.GetPedigree(ownerCtx, input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := 1<<(gens+1) - 2 // every ancestor of a full tree
+		if !full {
+			want -= 1<<gens - 1 // the missing mother's line
+		}
+		if viewer.TotalAncestors != want || viewer.MaxGeneration != gens {
+			t.Errorf("full=%v: viewer pedigree has %d ancestors over %d generations, want %d over %d",
+				full, viewer.TotalAncestors, viewer.MaxGeneration, want, gens)
+		}
+		if !reflect.DeepEqual(viewer, owner) {
+			t.Errorf("full=%v: viewer and owner pedigrees differ", full)
+		}
+	}
+	if reads[false] > perGeneration*gens {
+		t.Errorf("privacy reads = %d over %d generations, want at most %d", reads[false], gens, perGeneration*gens)
+	}
+	if reads[true] != reads[false] {
+		t.Errorf("privacy reads = %d for twice the ancestors, want %d", reads[true], reads[false])
+	}
+}
+
+// failingPedigreeStore fails a batch read whose ids include the given person.
+type failingPedigreeStore struct {
+	repository.ReadModelStore
+	edgesFailOn  uuid.UUID
+	peopleFailOn uuid.UUID
+	err          error
+}
+
+func (s *failingPedigreeStore) GetPedigreeEdgesByPersonIDs(ctx context.Context, b domain.BranchID, ids []uuid.UUID) ([]repository.PedigreeEdge, error) {
+	if slices.Contains(ids, s.edgesFailOn) {
+		return nil, s.err
+	}
+	return s.ReadModelStore.GetPedigreeEdgesByPersonIDs(ctx, b, ids)
+}
+
+func (s *failingPedigreeStore) GetPersonsByIDs(ctx context.Context, b domain.BranchID, ids []uuid.UUID) ([]repository.PersonReadModel, error) {
+	if slices.Contains(ids, s.peopleFailOn) {
+		return nil, s.err
+	}
+	return s.ReadModelStore.GetPersonsByIDs(ctx, b, ids)
+}
+
+// A failed ancestor read surfaces as an error instead of a shorter tree.
+func TestGetPedigree_PropagatesAncestorReadErrors(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	child, father, _, grandfather, _ := setupPedigreeTestData(t, readStore)
+	boom := errors.New("boom")
+
+	tests := []struct {
+		name  string
+		store *failingPedigreeStore
+	}{
+		{"edges", &failingPedigreeStore{ReadModelStore: readStore, edgesFailOn: father, err: boom}},
+		{"people", &failingPedigreeStore{ReadModelStore: readStore, peopleFailOn: grandfather, err: boom}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := query.NewPedigreeService(tt.store)
+			result, err := svc.GetPedigree(context.Background(), query.GetPedigreeInput{PersonID: child})
+			if !errors.Is(err, boom) {
+				t.Fatalf("GetPedigree error = %v, want %v", err, boom)
+			}
+			if result != nil {
+				t.Errorf("GetPedigree result = %+v, want nil", result)
 			}
 		})
 	}

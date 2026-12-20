@@ -404,9 +404,11 @@ func (s *PrivacyStore) redactChildren(ctx context.Context, v repository.Privacy,
 // by the placeholder name (ADR-008 §3).
 func (s *PrivacyStore) redactEdges(ctx context.Context, v repository.Privacy, branchID domain.BranchID, edges []repository.PedigreeEdge) ([]repository.PedigreeEdge, error) {
 	var ids []uuid.UUID
+	seen := make(map[uuid.UUID]bool)
 	for _, e := range edges {
 		for _, id := range []*uuid.UUID{e.FatherID, e.MotherID} {
-			if id != nil {
+			if id != nil && !seen[*id] {
+				seen[*id] = true
 				ids = append(ids, *id)
 			}
 		}
