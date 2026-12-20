@@ -328,7 +328,7 @@ describe('PersonTimeline', () => {
 				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
 				await screen.findByText('American Civil War');
 
-				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War for the whole tree' }));
 
 				expect(api.setBundledHistoricalEventHidden).toHaveBeenCalledWith('wikidata:Q8676', true);
 				await waitFor(() => expect(screen.queryByText('American Civil War', { selector: 'a' })).toBeNull());
@@ -354,7 +354,7 @@ describe('PersonTimeline', () => {
 				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
 				await screen.findByText('American Civil War');
 
-				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War for the whole tree' }));
 				await waitFor(() => expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(2));
 				await fireEvent.click(await screen.findByRole('button', { name: 'Show again' }));
 
@@ -378,7 +378,7 @@ describe('PersonTimeline', () => {
 
 				// A read starts (a life event changed), then the hide lands before it does.
 				await rerender({ person: person({ families_as_partner: [] }), lifeEvents: [census] });
-				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War for the whole tree' }));
 				await waitFor(() => expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(3));
 				landStale({ items: [civilWar], total: 1, lifetime });
 				await new Promise((resolve) => setTimeout(resolve, 0));
@@ -396,7 +396,7 @@ describe('PersonTimeline', () => {
 				const { rerender } = render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
 				await screen.findByText('American Civil War');
 
-				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War for the whole tree' }));
 				await waitFor(() => expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(2));
 				// Shown again on the Historical events page; the next read lists it.
 				await rerender({ person: person({ families_as_partner: [] }), lifeEvents: [census] });
@@ -411,7 +411,7 @@ describe('PersonTimeline', () => {
 				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
 				await screen.findByText('American Civil War');
 
-				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War for the whole tree' }));
 
 				expect((await screen.findByRole('alert')).textContent).toBe('Forbidden');
 				expect(screen.getByRole('link', { name: 'American Civil War' })).toBeDefined();
@@ -423,8 +423,8 @@ describe('PersonTimeline', () => {
 				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
 				await screen.findByText('Mill fire');
 
-				expect(screen.getByRole('button', { name: 'Hide American Civil War' })).toBeDefined();
-				expect(screen.queryByRole('button', { name: 'Hide Mill fire' })).toBeNull();
+				expect(screen.getByRole('button', { name: 'Hide American Civil War for the whole tree' })).toBeDefined();
+				expect(screen.queryByRole('button', { name: 'Hide Mill fire for the whole tree' })).toBeNull();
 			});
 
 			it('offers no hide to a viewer', async () => {

@@ -13,9 +13,21 @@
 	let estimate: ExportEstimate | null = $state(null);
 	let loading = $state(true);
 	let error: string | null = $state(null);
+	/** Set when the estimate is slow, so export is no longer held back for it. */
+	let slow = $state(false);
 
-	onMount(async () => {
-		await loadEstimate();
+	/** How long export waits for the estimate before it is let go regardless. */
+	const SETTLE_AFTER_MS = 10_000;
+
+	onMount(() => {
+		// A request that never settles must not hold the export back for good.
+		const timer = setTimeout(() => {
+			if (!loading) return;
+			slow = true;
+			onEstimateSettled?.();
+		}, SETTLE_AFTER_MS);
+		loadEstimate();
+		return () => clearTimeout(timer);
 	});
 
 	async function loadEstimate() {
@@ -56,7 +68,11 @@
 	{#if loading}
 		<div class="estimate-loading">
 			<span class="spinner" aria-hidden="true"></span>
-			<span class="text-muted-foreground">Calculating export size...</span>
+			<span class="text-muted-foreground">
+				{slow
+					? 'Still checking the export size and what GEDCOM leaves out. You can export without waiting.'
+					: 'Checking the export size and what GEDCOM leaves out...'}
+			</span>
 		</div>
 	{:else if error}
 		<span class="estimate-error text-muted-foreground">{error}</span>
@@ -222,7 +238,7 @@
 		margin-top: 0.5rem;
 		background: var(--muted);
 		border: 1px solid var(--border);
-		border-left: 3px solid #f59e0b;
+		border-left: 3px solid var(--warning);
 		border-radius: 8px;
 		padding: 0.75rem 1rem;
 		font-size: 0.8125rem;

@@ -40,7 +40,8 @@
 	let selectedVersion = $state<'auto' | GedcomVersion>('auto');
 	let exporting = $state(false);
 	// With an estimate shown, export waits for it, so the notice of what GEDCOM
-	// leaves out (#2105) is on screen before any download starts.
+	// leaves out (#2105) is on screen before any download starts. Every mount of
+	// ExportEstimateDisplay settles it: on load, on failure, or after its timeout.
 	let estimateSettled = $state(false);
 	let showConfirmDialog = $state(false);
 	let progress: ExportProgress | null = $state(null);
@@ -209,6 +210,7 @@
 		class="h-auto min-h-9 whitespace-normal"
 		onclick={handleExportClick}
 		disabled={exporting || (showEstimate && !estimateSettled)}
+		title={showEstimate && !estimateSettled ? 'Waiting for the export check' : undefined}
 		aria-busy={exporting}
 	>
 		{#if exporting}

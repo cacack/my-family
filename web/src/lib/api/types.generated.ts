@@ -5052,6 +5052,7 @@ export interface components {
             dataLoss: components["schemas"]["DataLossItem"][];
             /** @description Problems the export could not repair, such as a NOTE or REPO pointer whose stored xref several records of that type share. Each warning names the duplicated xref. Omitted when there are none. */
             warnings?: string[];
+            /** @description The same counts as on GET /export/estimate, for API clients that preview a version; the web UI shows the estimate's. */
             historicalEventsNotExported?: components["schemas"]["HistoricalEventsNotExported"];
         };
         /** @description The tree's historical events, which GEDCOM has no place for (ADR-012) and so are left out of every GEDCOM export, at any version. A native backup (`myfamily backup`) or GET /export/tree keeps them. Omitted when the tree has no user-entered historical event and no hidden bundled event. Independent of hasDataLoss, which covers only version downgrades. */
@@ -6678,7 +6679,7 @@ export interface components {
              */
             source_url?: string;
             /**
-             * @description The countries it applied to: a bundled event's by their readable names (such as `United States of America`), a user event's as a place's top level is written. Absent means worldwide.
+             * @description The countries it applied to: a bundled event's by their readable names (such as `United States of America`), for display rather than as match keys (a place reading `USA` matches it too); a user event's as a place's top level is written. Absent means worldwide.
              * @example [
              *       "Scotland"
              *     ]
@@ -6699,7 +6700,10 @@ export interface components {
             /** @description A bundled event hidden for this tree; set only in the list of all events */
             hidden?: boolean;
         };
-        /** @enum {string} */
+        /**
+         * @description What kind of event it was. `other` is only on events users entered (`origin: user`); no bundled event has it. The set may grow, so a client should show an unknown category as `other`.
+         * @enum {string}
+         */
         HistoricalEventCategory: "war" | "epidemic" | "famine" | "disaster" | "migration" | "political" | "law" | "other";
         HistoricalEventCreate: {
             /** @example Baxter's mill fire */
@@ -6709,7 +6713,7 @@ export interface components {
             /** @description The last year, after `start_year`; leave it out for a single year */
             end_year?: number;
             category: components["schemas"]["HistoricalEventCategory"];
-            /** @description The countries it applied to, each one place part (no comma); leave it out for everywhere */
+            /** @description The countries it applied to, each one place part (no comma); leave it out for worldwide */
             countries?: string[];
             /** @description Where it is documented, one citation each */
             citations?: string[];

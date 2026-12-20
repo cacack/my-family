@@ -90,4 +90,22 @@ describe('ExportEstimate', () => {
 		await screen.findByText('Unable to estimate the export size or check what GEDCOM leaves out.');
 		expect(onEstimateSettled).toHaveBeenCalledTimes(1);
 	});
+
+	it('lets export go after a while when the estimate never settles', async () => {
+		vi.useFakeTimers();
+		try {
+			vi.mocked(apiModule.api.getExportEstimate).mockReturnValue(new Promise(() => {}));
+			const onEstimateSettled = vi.fn();
+
+			render(ExportEstimate, { onEstimateSettled });
+			await vi.advanceTimersByTimeAsync(9_000);
+			expect(onEstimateSettled).not.toHaveBeenCalled();
+
+			await vi.advanceTimersByTimeAsync(1_000);
+			expect(onEstimateSettled).toHaveBeenCalledTimes(1);
+			expect(screen.getByText(/You can export without waiting/)).toBeTruthy();
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });

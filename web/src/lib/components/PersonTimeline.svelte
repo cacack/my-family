@@ -64,11 +64,11 @@
 	 * stale one cannot bring them back; after it, the server decides.
 	 */
 	let hiddenIds: Set<string> = $state(new Set());
-	/** The bundled event with a hide in flight, if any. */
-	let hiding: string | null = $state(null);
+	/** The bundled event with a hide or show in flight; while set, every Hide waits. */
+	let busyEventId: string | null = $state(null);
 	let hideError: string | null = $state(null);
 	/** The event last hidden, named in the confirmation, which offers to show it again. */
-	let lastHidden: { id: string; name: string; undone: boolean } | null = $state(null);
+	let lastHidden: { id: string; name: string; state: 'hidden' | 'shown' } | null = $state(null);
 	let hiddenNotice: HTMLParagraphElement | undefined = $state();
 
 	const shownHistorical = $derived((historicalResult?.items ?? []).filter((event) => !hiddenIds.has(event.id)));
@@ -117,7 +117,7 @@
 			historicalFailed = false;
 			hiddenIds = new Set();
 			// Shown again elsewhere (the Historical events page): the confirmation no longer holds.
-			if (lastHidden && !lastHidden.undone && result.items.some((event) => event.id === lastHidden?.id)) {
+			if (lastHidden?.state === 'hidden' && result.items.some((event) => event.id === lastHidden?.id)) {
 				lastHidden = null;
 			}
 		} catch (e) {
@@ -139,46 +139,39 @@
 		return () => historicalRequest++;
 	});
 
-	async function hideHistorical(event: HistoricalEvent) {
-		hiding = event.id;
+	/**
+	 * Hide a bundled event for the tree, or show the one last hidden again (docs/DESIGN.md,
+	 * reversible toggles): the tree-wide Hide and Show of the Historical events page. Either
+	 * way the timeline reads afresh, and focus goes to the confirmation, since the pressed
+	 * button leaves.
+	 */
+	async function setHidden(event: { id: string; name: string }, hidden: boolean) {
+		busyEventId = event.id;
 		hideError = null;
 		try {
-			await api.setBundledHistoricalEventHidden(event.id, true);
-			hiddenIds = new Set(hiddenIds).add(event.id);
-			lastHidden = { id: event.id, name: event.name, undone: false };
+			await api.setBundledHistoricalEventHidden(event.id, hidden);
+			const next = new Set(hiddenIds);
+			if (hidden) next.add(event.id);
+			else next.delete(event.id);
+			hiddenIds = next;
+			lastHidden = { id: event.id, name: event.name, state: hidden ? 'hidden' : 'shown' };
 			loadHistorical(person.id);
-			// The pressed button leaves with its entry: focus the confirmation.
 			await tick();
 			hiddenNotice?.focus();
 		} catch (e) {
-			hideError = (e as { message?: string }).message || `Failed to hide ${event.name}.`;
+			const fallback = hidden ? `Failed to hide ${event.name}.` : `Failed to show ${event.name} again.`;
+			hideError = (e as { message?: string }).message || fallback;
 		} finally {
-			hiding = null;
+			busyEventId = null;
 		}
 	}
 
-	// Reverse a hide from where it was made (docs/DESIGN.md, reversible toggles).
-	// It is the tree-wide Show, as on the Historical events page, then a fresh read.
-	async function showAgain() {
-		if (!lastHidden) return;
-		const { id, name } = lastHidden;
-		hiding = id;
+	// The confirmation and any error belong to the person they were made on.
+	$effect(() => {
+		void person.id;
+		lastHidden = null;
 		hideError = null;
-		try {
-			await api.setBundledHistoricalEventHidden(id, false);
-			const next = new Set(hiddenIds);
-			next.delete(id);
-			hiddenIds = next;
-			lastHidden = { id, name, undone: true };
-			loadHistorical(person.id);
-			await tick();
-			hiddenNotice?.focus();
-		} catch (e) {
-			hideError = (e as { message?: string }).message || `Failed to show ${name} again.`;
-		} finally {
-			hiding = null;
-		}
-	}
+	});
 
 	function toggleHistorical(event: Event) {
 		showHistorical = (event.currentTarget as HTMLInputElement).checked;
@@ -202,11 +195,11 @@
 	{/if}
 	{#if lastHidden}
 		<p class="note" role="status" tabindex="-1" bind:this={hiddenNotice}>
-			{#if lastHidden.undone}
+			{#if lastHidden.state === 'shown'}
 				{lastHidden.name} is shown again.
 			{:else}
 				{lastHidden.name} is hidden for the whole tree.
-				<Button variant="outline" size="xs" onclick={showAgain} disabled={hiding !== null}>Show again</Button>
+				<Button variant="outline" size="xs" onclick={() => lastHidden && setHidden(lastHidden, false)} disabled={busyEventId !== null}>Show again</Button>
 				<a href="/historical-events">Manage hidden events</a>
 			{/if}
 		</p>
@@ -255,11 +248,12 @@
 											<Button
 												variant="outline"
 												size="xs"
-												onclick={() => hideHistorical(event)}
-												disabled={hiding !== null}
-												aria-label={`Hide ${event.name}`}
+												onclick={() => setHidden(event, true)}
+												disabled={busyEventId !== null}
+												aria-label={`Hide ${event.name} for the whole tree`}
+												title="Hide for the whole tree"
 											>
-												{hiding === event.id ? 'Hiding…' : 'Hide'}
+												{busyEventId === event.id ? 'Hiding…' : 'Hide'}
 											</Button>
 										{/if}
 									</span>
@@ -411,7 +405,6 @@
 		white-space: nowrap;
 		font-style: normal;
 	}
-
 
 	.error {
 		margin: 0 0 0.5rem;
