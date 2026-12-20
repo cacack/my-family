@@ -1,5 +1,81 @@
 # Changelog
 
+## [0.25.0](https://github.com/cacack/my-family/compare/v0.24.0...v0.25.0) (2026-12-20)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** behind a reverse proxy, set TRUSTED_PROXIES to the proxy's address. Without it, X-Forwarded-Proto and X-Forwarded-Host are ignored: a TLS-terminating proxy's session cookies lose Secure, and a proxy that rewrites Host has every browser write refused with 403 "Cross-origin request refused".
+
+### Features
+
+* **api:** accept birth and death notes when a person is created ([8f55037](https://github.com/cacack/my-family/commit/8f5503775ae3af29d43a68cf2eea6e1fd6510710)), closes [#1947](https://github.com/cacack/my-family/issues/1947)
+* **api:** give non-Gregorian dates a Gregorian equivalent ([a518d43](https://github.com/cacack/my-family/commit/a518d43d897a0e93dd7255e55a4e1bb9381bf9a9)), closes [#1946](https://github.com/cacack/my-family/issues/1946)
+* **api:** name the citation that blocks deleting a life event ([b2b1a1f](https://github.com/cacack/my-family/commit/b2b1a1f009c385676a931b44d82f61f28b6443b9)), closes [#1949](https://github.com/cacack/my-family/issues/1949)
+* **api:** send Retry-After on password-endpoint 429s ([5261410](https://github.com/cacack/my-family/commit/5261410945c9a96013452331e76907a49fe18938)), closes [#1659](https://github.com/cacack/my-family/issues/1659)
+* **auth:** cap personal API tokens at 25 per user ([58476c6](https://github.com/cacack/my-family/commit/58476c6e5d060871ddf0290af25a25ddb1c1b4a1)), closes [#1680](https://github.com/cacack/my-family/issues/1680)
+* **auth:** let owners list and revoke other users' API tokens ([5d95385](https://github.com/cacack/my-family/commit/5d95385a65fad2b087b702515ca6faa8af5f89d6)), closes [#1681](https://github.com/cacack/my-family/issues/1681)
+* **life-events:** let an editor delete an imported negative assertion ([cf19507](https://github.com/cacack/my-family/commit/cf195070d2468d11c25b26850b2a3a8c438b7647)), closes [#1951](https://github.com/cacack/my-family/issues/1951)
+* **media:** add a MediaUpdated change that adds places to an item ([8b43bf8](https://github.com/cacack/my-family/commit/8b43bf8bfc715374a2a8c56e734c5bcd5c6a9535)), closes [#2048](https://github.com/cacack/my-family/issues/2048)
+* **media:** restore an item a person merge dropped ([9dc59a1](https://github.com/cacack/my-family/commit/9dc59a1e4827a01fba586f429ce936749a428547)), closes [#2077](https://github.com/cacack/my-family/issues/2077)
+* **web:** add a life events section to the family page ([6af8d03](https://github.com/cacack/my-family/commit/6af8d0342551207ef909437977d801d948355784)), closes [#1949](https://github.com/cacack/my-family/issues/1949)
+* **web:** let a refused confirm link to what blocks it ([6fc90ec](https://github.com/cacack/my-family/commit/6fc90ec863361e0c61ef932241c289b2f80831ce)), closes [#1949](https://github.com/cacack/my-family/issues/1949)
+* **web:** offer birth and death notes on the new-person form ([9b107b8](https://github.com/cacack/my-family/commit/9b107b87e8306bbcfa65590158e313a4fcd65039)), closes [#1947](https://github.com/cacack/my-family/issues/1947)
+* **web:** offer Delete on a person's negated and competing birth or death rows ([2bb1555](https://github.com/cacack/my-family/commit/2bb155518ca77b9c768bba409d51b18c48f560bf)), closes [#1951](https://github.com/cacack/my-family/issues/1951)
+* **web:** offer latitude and longitude on the life event form ([aad589d](https://github.com/cacack/my-family/commit/aad589dff77fd54be27f2533a2fc48708b58edf9)), closes [#1948](https://github.com/cacack/my-family/issues/1948)
+* **web:** place non-Gregorian dates on the life timeline ([354a86c](https://github.com/cacack/my-family/commit/354a86cb48746c9d7a81286395a949ed87d0527d)), closes [#1946](https://github.com/cacack/my-family/issues/1946)
+* **web:** show and revoke each user's API tokens on the Users page ([4183e0b](https://github.com/cacack/my-family/commit/4183e0b9951ceebfa9f637afed7b2dc85df457ce)), closes [#1681](https://github.com/cacack/my-family/issues/1681)
+
+
+### Bug Fixes
+
+* **accounts:** hold the API token limit in the store across processes ([f7841e0](https://github.com/cacack/my-family/commit/f7841e024fa4a365f50d66c1f313a8c128ca7166))
+* **accounts:** make auth audit entries visible in ID order on PostgreSQL ([af308f4](https://github.com/cacack/my-family/commit/af308f4f7fbf4af77ce020bae8b7c53d9912a32a)), closes [#1674](https://github.com/cacack/my-family/issues/1674)
+* **api,web:** keep a convertible start and Julian fallback in timeline placement ([fbf350a](https://github.com/cacack/my-family/commit/fbf350a25181ae5b1092cde68a36b2707b61b38e)), closes [#1946](https://github.com/cacack/my-family/issues/1946)
+* **api:** avoid an empty quoted title in the cited life event refusal ([e2f2960](https://github.com/cacack/my-family/commit/e2f2960d437b0f70713702c711b9b4ca0bd9f717))
+* **api:** believe X-Forwarded-Proto and X-Forwarded-Host only from trusted proxies ([3b9af2e](https://github.com/cacack/my-family/commit/3b9af2ef9c277bc584240977868879efd556b60a)), closes [#1664](https://github.com/cacack/my-family/issues/1664)
+* **api:** keep a pre-v0.20 import's death detail row from being deleted ([0cb47a6](https://github.com/cacack/my-family/commit/0cb47a6d96394b7fe2bcbb36b51b3a53b2f1a6b3)), closes [#2063](https://github.com/cacack/my-family/issues/2063)
+* **api:** let a competing death with a descriptor be deleted ([20fae26](https://github.com/cacack/my-family/commit/20fae265adff90618317c65be257308e06a6c80a))
+* **api:** match a zoned link-local peer against TRUSTED_PROXIES ([70c90b0](https://github.com/cacack/my-family/commit/70c90b0ef63ae6552effc2991cedf5e2bacbe8ec))
+* **api:** send Cache-Control no-store with the backup download ([bfaf881](https://github.com/cacack/my-family/commit/bfaf8810e36df12351a1a016857b3a19d29dace6)), closes [#1823](https://github.com/cacack/my-family/issues/1823)
+* **audit:** say retention removes old entries and keep the pager on an empty page ([4a94782](https://github.com/cacack/my-family/commit/4a947825fa8937ccbc3d0fc5bd22bcb82fb2abbd)), closes [#1674](https://github.com/cacack/my-family/issues/1674)
+* **auth:** bound salt and key lengths in stored argon2id hashes ([266d4e4](https://github.com/cacack/my-family/commit/266d4e4b201f5c7804d23103f1ac087b47b0ce85)), closes [#1769](https://github.com/cacack/my-family/issues/1769)
+* **auth:** issue an API token only through a session its user still holds ([eb95762](https://github.com/cacack/my-family/commit/eb9576240e7a6dea3c4af2150ffa341231c14b32))
+* **auth:** make disabling, demoting and password changes all or nothing ([f8ad2b7](https://github.com/cacack/my-family/commit/f8ad2b72b54a27a3753b3b13d660272b76095b8f)), closes [#1669](https://github.com/cacack/my-family/issues/1669)
+* **auth:** prune expired sessions and old audit entries at server start ([159989b](https://github.com/cacack/my-family/commit/159989bc9849d6d95f149e6ffb3b45cb74a6e493)), closes [#1672](https://github.com/cacack/my-family/issues/1672)
+* **auth:** refuse a stored argon2id hash naming less memory than RFC 9106 allows ([2d0b95a](https://github.com/cacack/my-family/commit/2d0b95adcef0ed634c05572c5a3614fd5dd42eeb)), closes [#2075](https://github.com/cacack/my-family/issues/2075)
+* **auth:** report an account update once it is written, and document its limits ([3678e1c](https://github.com/cacack/my-family/commit/3678e1cfcfd41d61df22d431939fd97003388205)), closes [#1661](https://github.com/cacack/my-family/issues/1661)
+* **auth:** revoke a reset user's API tokens in the reset's transaction ([213baa2](https://github.com/cacack/my-family/commit/213baa2bb454b7677d07a8140add3da230b3dac2)), closes [#2072](https://github.com/cacack/my-family/issues/2072)
+* **auth:** revoke links from the role written and skip hashing for ended requests ([c85b8cc](https://github.com/cacack/my-family/commit/c85b8ccbafaae7597034b6e7a6df5e9004940f53))
+* **auth:** stop waiting for a hashing slot when the request ends ([937120f](https://github.com/cacack/my-family/commit/937120f5bcda498d21c0daa8d4586b595676c326)), closes [#1659](https://github.com/cacack/my-family/issues/1659)
+* **auth:** write only the changed account fields so processes don't overwrite each other ([74c9b04](https://github.com/cacack/my-family/commit/74c9b042720905bcebe24651910a8c8f6f6be1ee)), closes [#1661](https://github.com/cacack/my-family/issues/1661)
+* **backup:** cap each row restore reads, not only event lines ([f0a7e51](https://github.com/cacack/my-family/commit/f0a7e51354bf26b72c33c5228bf47f773bf9ec1a)), closes [#1823](https://github.com/cacack/my-family/issues/1823)
+* **backup:** cap entry size and event line length in verify and restore ([4df6e76](https://github.com/cacack/my-family/commit/4df6e769680d9c8983ab925cf15a2f49c7f1d08d)), closes [#1823](https://github.com/cacack/my-family/issues/1823)
+* **backup:** hold each restored row to the limit exactly and raise the entry cap ([0d1cc5b](https://github.com/cacack/my-family/commit/0d1cc5b0626ffa18bce031c65114395ea6042095))
+* **branches:** move media off a merged life event delete with events ([7c78955](https://github.com/cacack/my-family/commit/7c789555534412a458e1cdcc0957cada027d701e))
+* **branches:** value a media item's move off a deleted life event in a merge conflict ([ad6ae8b](https://github.com/cacack/my-family/commit/ad6ae8b155f35e550875d9b378771b07aada3339))
+* **e2e:** never reuse a server already on the e2e port ([08fc8a0](https://github.com/cacack/my-family/commit/08fc8a01f00f28271ec86917a4aee2beede1f578))
+* **history:** show a life event delete's media move as a place change ([8028df4](https://github.com/cacack/my-family/commit/8028df425c68d5d016d69b9efda25869615b053c))
+* **life-events:** move a deleted event's media onto its owner's record ([7a95ee1](https://github.com/cacack/my-family/commit/7a95ee154b2c364a8a13f06a21887558db822f96)), closes [#1945](https://github.com/cacack/my-family/issues/1945)
+* **media:** keep a life event delete and its media move in step through a merge ([40e5668](https://github.com/cacack/my-family/commit/40e5668634f9d476f2aec96f0f6cdfd3601c586e))
+* **media:** replay a life event delete's media move onto places as they stand ([6738b2b](https://github.com/cacack/my-family/commit/6738b2bedf7db1c0c1318f81c8497e0a6a43ffe1)), closes [#1945](https://github.com/cacack/my-family/issues/1945)
+* **media:** restore a dropped item with its group's current fields ([db5377a](https://github.com/cacack/my-family/commit/db5377aa0bbfdcd6ca7d5eec4802d1415bd1b3ee))
+* **media:** restore from main's events and keep each place once ([c3f70c4](https://github.com/cacack/my-family/commit/c3f70c4f661a4598826d1694f36bf8fb9611b319)), closes [#2077](https://github.com/cacack/my-family/issues/2077)
+* **merge:** carry a media group's places and tags once per kept item ([cce2572](https://github.com/cacack/my-family/commit/cce2572c9acd7bd39f6752b91994f01693c2f2f0)), closes [#2048](https://github.com/cacack/my-family/issues/2048)
+* **merge:** deduplicate media group items that have places or tags ([5fb5eb1](https://github.com/cacack/my-family/commit/5fb5eb1dc88c709c597c480bac68318561249310)), closes [#2048](https://github.com/cacack/my-family/issues/2048)
+* **merge:** name each copy's owner in a dropped-media-places blocker ([021f8bd](https://github.com/cacack/my-family/commit/021f8bd50cb2699ec39014d5806e9102ac8f3192)), closes [#2079](https://github.com/cacack/my-family/issues/2079)
+* **merge:** put a carried place under a deleted life event on the owner's record ([28db8ff](https://github.com/cacack/my-family/commit/28db8ffd48ae9fd48915f378a5a746919e04db5d))
+* **merge:** refuse a branch merge that loses a dropped media item's places ([4a8322e](https://github.com/cacack/my-family/commit/4a8322ee89099579f296d11fb39d8b441597e5d1)), closes [#2079](https://github.com/cacack/my-family/issues/2079)
+* **merge:** refuse a resume that loses a landed drop's carried places ([a73e73f](https://github.com/cacack/my-family/commit/a73e73fba0f8b6319b12cea6bb2daa845149838d)), closes [#2079](https://github.com/cacack/my-family/issues/2079)
+* **repository:** keep a branch's life event coordinates off main on rebuild ([f7fae49](https://github.com/cacack/my-family/commit/f7fae49a99987b5fc27437373bce2db964392bc3)), closes [#1950](https://github.com/cacack/my-family/issues/1950)
+* **repository:** repair life event backfills logged before [#1950](https://github.com/cacack/my-family/issues/1950) on replay ([6ad40ad](https://github.com/cacack/my-family/commit/6ad40ad2747098879272ba563bbd304b361e0223)), closes [#2064](https://github.com/cacack/my-family/issues/2064)
+* **repository:** skip a backfill repair's main lookup when no branch touched it ([049f2f4](https://github.com/cacack/my-family/commit/049f2f4277758aac596efe7082ced876bbdbaafb))
+* **repository:** treat a cascade-deleted main row as deleted in the backfill repair ([2e60dbe](https://github.com/cacack/my-family/commit/2e60dbef207c88a4f989abb22911749dff70c95c)), closes [#2064](https://github.com/cacack/my-family/issues/2064)
+* **web:** hide edit and save shortcuts from a viewer ([c47f837](https://github.com/cacack/my-family/commit/c47f8378553ffa9d28d9511c843b8fa1c1776c7b)), closes [#1684](https://github.com/cacack/my-family/issues/1684)
+* **web:** keep a save conflict's list over an older life event read ([6e57bd5](https://github.com/cacack/my-family/commit/6e57bd5d491a88c2b016efdc32edffd7edd5f1f4)), closes [#1954](https://github.com/cacack/my-family/issues/1954)
+* **web:** keep an upload that races a media gallery reload ([f3e6260](https://github.com/cacack/my-family/commit/f3e6260d56e753c3e51861af2b6f56703a9a8a27))
+* **web:** re-read media and keep focus after a life event delete ([b13638f](https://github.com/cacack/my-family/commit/b13638f0b3ed3181fa1820edddd5a5f31107fd98)), closes [#2065](https://github.com/cacack/my-family/issues/2065)
+
 ## [0.24.0](https://github.com/cacack/my-family/compare/v0.23.0...v0.24.0) (2026-12-14)
 
 
