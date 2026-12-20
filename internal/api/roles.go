@@ -225,6 +225,7 @@ var anonymousCostlyRoutes = map[string]bool{
 	routeKey(http.MethodGet, apiBase+"/places"):                             true,
 	routeKey(http.MethodGet, apiBase+"/places/:id"):                         true, // derived from the whole tree
 	routeKey(http.MethodGet, apiBase+"/places/unmapped"):                    true,
+	routeKey(http.MethodGet, apiBase+"/persons/:id/historical-events"):      true, // reads every place's facts to walk to its country
 	routeKey(http.MethodGet, apiBase+"/browse/brick-walls"):                 true,
 	routeKey(http.MethodGet, apiBase+"/map/locations"):                      true,
 	routeKey(http.MethodGet, apiBase+"/statistics"):                         true,
