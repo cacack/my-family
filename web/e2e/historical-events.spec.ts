@@ -111,7 +111,7 @@ test('an event entered for the tree shows on the timeline, and a hidden one leav
 	// assertion fails, or later specs would miss the bundled flu pandemic.
 	try {
 		await page.goto('/historical-events');
-		await page.getByRole('button', { name: 'Add Event' }).first().click();
+		await page.getByRole('button', { name: 'Add Event' }).click();
 		const form = page.getByRole('form', { name: 'Add historical event' });
 		await form.getByLabel(/^Name/).fill(fire);
 		await form.getByLabel(/^Start year/).fill('1889');
@@ -176,7 +176,7 @@ test('a bundled event hidden from the timeline is shown again from the Historica
 		const notice = page.getByRole('status').filter({ hasText: 'is hidden for the whole tree' });
 		await expect(notice).toContainText(`${war} is hidden for the whole tree.`);
 
-		await notice.getByRole('link', { name: 'Show it again on the Historical events page' }).click();
+		await notice.getByRole('link', { name: 'Manage hidden events' }).click();
 		await expect(page).toHaveURL(/\/historical-events$/);
 		await page.getByRole('button', { name: `Show ${war}` }).click();
 		await expect(page.getByRole('button', { name: `Hide ${war}` })).toBeVisible();

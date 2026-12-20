@@ -334,11 +334,27 @@ describe('PersonTimeline', () => {
 				expect(api.getPersonHistoricalEvents).toHaveBeenCalledTimes(1);
 				const notice = screen.getByRole('status');
 				expect(notice.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-					'American Civil War is hidden for the whole tree. Show it again on the Historical events page.'
+					'American Civil War is hidden for the whole tree. Undo Manage hidden events'
 				);
-				expect(within(notice).getByRole('link', { name: 'Show it again on the Historical events page' }).getAttribute('href')).toBe(
+				expect(within(notice).getByRole('link', { name: 'Manage hidden events' }).getAttribute('href')).toBe(
 					'/historical-events'
 				);
+				expect(document.activeElement).toBe(notice);
+			});
+
+			it('undoes the hide from the confirmation and puts the event back', async () => {
+				api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+				api.setBundledHistoricalEventHidden.mockResolvedValue(undefined);
+				render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+				await screen.findByText('American Civil War');
+
+				await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+				await fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+
+				expect(api.setBundledHistoricalEventHidden).toHaveBeenLastCalledWith('wikidata:Q8676', false);
+				await waitFor(() => expect(screen.getByRole('link', { name: 'American Civil War' })).toBeDefined());
+				const notice = screen.getByRole('status');
+				expect(notice.textContent?.replace(/\s+/g, ' ').trim()).toBe('American Civil War is shown again.');
 				expect(document.activeElement).toBe(notice);
 			});
 

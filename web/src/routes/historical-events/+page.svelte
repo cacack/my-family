@@ -5,6 +5,7 @@
 	 * editor can hide from every timeline and show again. Both are shown on
 	 * person timelines by ADR-012's lifetime and country rule.
 	 */
+	import { tick } from 'svelte';
 	import { can } from '#lib/stores/access.svelte.js';
 	import { api, isVersionConflict, type HistoricalEvent, type HistoricalEventCategory } from '#lib/api/client.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
@@ -94,9 +95,18 @@
 		formOpen = true;
 	}
 
-	function closeForm() {
+	// The header's Add Event is hidden while the form is open (one primary Add per view),
+	// so closing an add form returns focus to it.
+	let addButton: HTMLElement | null = $state(null);
+
+	async function closeForm() {
+		const wasAdding = editing === null;
 		formOpen = false;
 		editing = null;
+		if (wasAdding) {
+			await tick();
+			addButton?.focus();
+		}
 	}
 
 	/** One entry per non-blank line. */
@@ -249,7 +259,7 @@
 		description="Events shown on a person's timeline when they fall in the person's lifetime and in a country of their places, or apply everywhere."
 	>
 		{#snippet actions()}
-			{#if can('editor')}<Button onclick={openAdd} disabled={saving}>Add Event</Button>{/if}
+			{#if can('editor') && !formOpen}<Button bind:ref={addButton} onclick={openAdd} disabled={saving}>Add Event</Button>{/if}
 		{/snippet}
 	</PageHeader>
 

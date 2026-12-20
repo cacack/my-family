@@ -24,6 +24,7 @@
 		type PersonHistoricalEvents
 	} from '#lib/api/client.js';
 	import InfoSection from './InfoSection.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import {
 		ageText,
 		buildTimeline,
@@ -65,8 +66,8 @@
 	/** The bundled event with a hide in flight, if any. */
 	let hiding: string | null = $state(null);
 	let hideError: string | null = $state(null);
-	/** The event last hidden, named in the confirmation. */
-	let hiddenName: string | null = $state(null);
+	/** The event last hidden, named in the confirmation, which can undo it. */
+	let lastHidden: { id: string; name: string; undone: boolean } | null = $state(null);
 	let hiddenNotice: HTMLParagraphElement | undefined = $state();
 
 	const shownHistorical = $derived((historicalResult?.items ?? []).filter((event) => !hiddenIds.has(event.id)));
@@ -138,12 +139,33 @@
 		try {
 			await api.setBundledHistoricalEventHidden(event.id, true);
 			hiddenIds = new Set(hiddenIds).add(event.id);
-			hiddenName = event.name;
+			lastHidden = { id: event.id, name: event.name, undone: false };
 			// The pressed button leaves with its entry: focus the confirmation.
 			await tick();
 			hiddenNotice?.focus();
 		} catch (e) {
 			hideError = (e as { message?: string }).message || `Failed to hide ${event.name}.`;
+		} finally {
+			hiding = null;
+		}
+	}
+
+	// Undo from where the hide was made (docs/DESIGN.md, reversible toggles).
+	async function undoHide() {
+		if (!lastHidden) return;
+		const { id, name } = lastHidden;
+		hiding = id;
+		hideError = null;
+		try {
+			await api.setBundledHistoricalEventHidden(id, false);
+			const next = new Set(hiddenIds);
+			next.delete(id);
+			hiddenIds = next;
+			lastHidden = { id, name, undone: true };
+			await tick();
+			hiddenNotice?.focus();
+		} catch (e) {
+			hideError = (e as { message?: string }).message || `Failed to show ${name} again.`;
 		} finally {
 			hiding = null;
 		}
@@ -169,10 +191,15 @@
 	{#if familiesFailed}
 		<p class="warning" role="status">Some marriages could not be loaded, so the timeline may be missing them.</p>
 	{/if}
-	{#if hiddenName}
+	{#if lastHidden}
 		<p class="note" role="status" tabindex="-1" bind:this={hiddenNotice}>
-			{hiddenName} is hidden for the whole tree.
-			<a href="/historical-events">Show it again on the Historical events page</a>.
+			{#if lastHidden.undone}
+				{lastHidden.name} is shown again.
+			{:else}
+				{lastHidden.name} is hidden for the whole tree.
+				<Button variant="outline" size="xs" onclick={undoHide} disabled={hiding !== null}>Undo</Button>
+				<a href="/historical-events">Manage hidden events</a>
+			{/if}
 		</p>
 	{/if}
 	{#if hideError}
@@ -209,21 +236,24 @@
 									<span class="muted">· {entry.detail}</span>
 									<span class="muted scope">· {historicalScope(entry.historical)}</span>
 									<span class="entry-date">{historicalYears(entry.historical)}</span>
-									{#if age}
-										<span class="age">{age}</span>
-									{/if}
-									{#if entry.historical.origin === 'bundled' && can('editor')}
-										{@const event = entry.historical}
-										<button
-											type="button"
-											class="hide"
-											onclick={() => hideHistorical(event)}
-											disabled={hiding !== null}
-											aria-label={`Hide ${event.name}`}
-										>
-											{hiding === event.id ? 'Hiding…' : 'Hide'}
-										</button>
-									{/if}
+									<!-- Age and Hide wrap together, so Hide never drops onto a line of its own. -->
+									<span class="trail">
+										{#if age}
+											<span class="age">{age}</span>
+										{/if}
+										{#if entry.historical.origin === 'bundled' && can('editor')}
+											{@const event = entry.historical}
+											<Button
+												variant="outline"
+												size="xs"
+												onclick={() => hideHistorical(event)}
+												disabled={hiding !== null}
+												aria-label={`Hide ${event.name}`}
+											>
+												{hiding === event.id ? 'Hiding…' : 'Hide'}
+											</Button>
+										{/if}
+									</span>
 								</p>
 							</div>
 						</li>
@@ -358,31 +388,21 @@
 		gap: 0.25rem 1rem;
 	}
 
-	.manage {
+	.manage,
+	.note a {
 		font-size: 0.8125rem;
+		color: var(--color-link);
 	}
 
-	/* Small and muted, so it never outweighs the event it hides. */
-	.hide {
-		padding: 0 0.25rem;
-		border: 1px solid var(--color-border);
-		border-radius: 3px;
-		background: none;
-		font: inherit;
-		font-size: 0.75rem;
+	.trail {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		margin-left: auto;
+		white-space: nowrap;
 		font-style: normal;
-		color: var(--color-text-muted);
-		cursor: pointer;
 	}
 
-	.hide:hover:not(:disabled) {
-		color: var(--color-text);
-	}
-
-	.hide:disabled {
-		cursor: default;
-		opacity: 0.6;
-	}
 
 	.error {
 		margin: 0 0 0.5rem;
