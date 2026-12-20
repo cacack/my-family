@@ -169,7 +169,6 @@ var anonymousCheapRoutes = []string{
 	"GET /api/v1/media/:id",
 	"GET /api/v1/media/:id/links",
 	"GET /api/v1/media/:id/tags",
-	"GET /api/v1/notes/:id",
 	"GET /api/v1/openapi.yaml",
 	"GET /api/v1/persons/:id",
 	"GET /api/v1/persons/:id/associations",
@@ -221,5 +220,9 @@ func TestAnonymousRouteClassification(t *testing.T) {
 		if _, ok := routeRoles[key]; !ok {
 			t.Errorf("cheap route %s is not a route", key)
 		}
+	}
+	// A shared note's read checks every record that points to it (#1519).
+	if key := routeKey(http.MethodGet, apiBase+"/notes/:id"); !anonymousCostlyRoutes[key] {
+		t.Errorf("%s is not costly", key)
 	}
 }

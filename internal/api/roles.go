@@ -197,6 +197,7 @@ var anonymousCostlyRoutes = map[string]bool{
 	routeKey(http.MethodGet, apiBase+"/sources"):                            true,
 	routeKey(http.MethodGet, apiBase+"/sources/:id/citations"):              true,
 	routeKey(http.MethodGet, apiBase+"/notes"):                              true,
+	routeKey(http.MethodGet, apiBase+"/notes/:id"):                          true, // checks every record that points to it (#1519)
 	routeKey(http.MethodGet, apiBase+"/repositories"):                       true,
 	routeKey(http.MethodGet, apiBase+"/submitters"):                         true,
 	routeKey(http.MethodGet, apiBase+"/associations"):                       true,
