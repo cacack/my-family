@@ -402,6 +402,7 @@ describe('PersonTimeline', () => {
 				await rerender({ person: person({ families_as_partner: [] }), lifeEvents: [census] });
 
 				expect(await screen.findByRole('link', { name: 'American Civil War' })).toBeDefined();
+				expect(screen.queryByText(/is hidden for the whole tree/)).toBeNull();
 			});
 
 			it('keeps the event and says so when the hide fails', async () => {

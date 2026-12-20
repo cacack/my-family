@@ -116,6 +116,10 @@
 			historical = { personId, result };
 			historicalFailed = false;
 			hiddenIds = new Set();
+			// Shown again elsewhere (the Historical events page): the confirmation no longer holds.
+			if (lastHidden && !lastHidden.undone && result.items.some((event) => event.id === lastHidden?.id)) {
+				lastHidden = null;
+			}
 		} catch (e) {
 			if (request !== historicalRequest) return;
 			console.error('Failed to load historical events for the timeline:', e);

@@ -84,6 +84,8 @@
 
 	async function startExport() {
 		exporting = true;
+		// The estimate unmounts during the export and reads again after it; wait for that read too.
+		estimateSettled = false;
 		error = null;
 		onExportStart?.();
 
