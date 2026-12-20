@@ -89,6 +89,8 @@
 		} catch (e) {
 			if (request !== historicalRequest) return;
 			console.error('Failed to load historical events for the timeline:', e);
+			// Matches from before the change may no longer hold: drop them.
+			historical = undefined;
 			historicalFailed = true;
 		}
 	}

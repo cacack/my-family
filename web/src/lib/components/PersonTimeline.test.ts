@@ -307,5 +307,18 @@ describe('PersonTimeline', () => {
 			expect(await screen.findByText('Historical events could not be loaded.')).toBeDefined();
 			expect(timelineItems()).toHaveLength(2);
 		});
+
+		it('drops earlier matches when a read after a change fails', async () => {
+			vi.spyOn(console, 'error').mockImplementation(() => {});
+			api.getPersonHistoricalEvents.mockResolvedValue({ items: [civilWar], total: 1, lifetime: { from_year: 1850, to_year: 1901 } });
+			const { rerender } = render(PersonTimeline, { person: person({ families_as_partner: [] }), lifeEvents: [] });
+			await screen.findByText('American Civil War');
+
+			api.getPersonHistoricalEvents.mockRejectedValue(new Error('down'));
+			await rerender({ person: person({ families_as_partner: [] }), lifeEvents: [census] });
+
+			expect(await screen.findByText('Historical events could not be loaded.')).toBeDefined();
+			expect(screen.queryByText('American Civil War')).toBeNull();
+		});
 	});
 });

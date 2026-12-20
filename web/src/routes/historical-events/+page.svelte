@@ -6,7 +6,7 @@
 	 * person timelines by ADR-012's lifetime and country rule.
 	 */
 	import { can } from '#lib/stores/access.svelte.js';
-	import { api, type HistoricalEvent, type HistoricalEventCategory } from '#lib/api/client.js';
+	import { api, isVersionConflict, type HistoricalEvent, type HistoricalEventCategory } from '#lib/api/client.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import MainlineNotice from '#lib/components/MainlineNotice.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -31,16 +31,25 @@
 		events.filter((e) => e.origin === 'bundled' && e.name.toLowerCase().includes(filter.trim().toLowerCase()))
 	);
 
-	// A save reloads the list while an earlier load may still run: only the latest may land.
+	// A save reloads the list while an earlier load may still run: only the
+	// latest may land. A hide or show that lands during a load makes the load
+	// read again, so a list read before it never undoes it on screen.
 	let loadSeq = 0;
+	let writeSeq = 0;
 
 	async function load() {
 		const seq = ++loadSeq;
+		const writes = writeSeq;
 		loading = true;
 		loadError = null;
 		try {
 			const items = (await api.listHistoricalEvents()).items;
-			if (seq === loadSeq) events = items;
+			if (seq !== loadSeq) return;
+			if (writes !== writeSeq) {
+				void load();
+				return;
+			}
+			events = items;
 		} catch (e) {
 			if (seq !== loadSeq) return;
 			console.error('Failed to load historical events:', e);
@@ -138,7 +147,20 @@
 			closeForm();
 			await load();
 		} catch (e) {
-			formError = (e as { message?: string }).message || 'Failed to save the event.';
+			if (editing && isVersionConflict(e)) {
+				// Keep what was typed, take the latest version, and say so.
+				const id = editing.id;
+				await load();
+				const latest = events.find((ev) => ev.id === id);
+				if (latest) {
+					editing = latest;
+					formError = 'Someone else changed this event since you opened it. Your changes are kept here; check the list, then save again to replace theirs.';
+				} else {
+					formError = 'Someone else deleted this event since you opened it.';
+				}
+			} else {
+				formError = (e as { message?: string }).message || 'Failed to save the event.';
+			}
 		} finally {
 			saving = false;
 		}
@@ -147,28 +169,55 @@
 	let deleting: HistoricalEvent | null = $state(null);
 	let deleteOpen = $state(false);
 
+	let userEventsHeading: HTMLHeadingElement | undefined = $state();
+
+	// Set when a delete met a newer version: a retry from the same dialog must
+	// not delete a version nobody confirmed.
+	let deleteStale = false;
+	const STALE_DELETE =
+		'Someone else changed this event since the list was read. Close this, check the event, and delete it again if you still mean to.';
+
+	function openDelete(event: HistoricalEvent) {
+		deleting = event;
+		deleteStale = false;
+		deleteOpen = true;
+	}
+
 	async function confirmDelete() {
 		if (!deleting) return;
-		await api.deleteHistoricalEvent(deleting.id, deleting.version ?? 1);
-		liveRegion?.announce(`Deleted ${deleting.name}.`);
+		if (deleteStale) throw new Error(STALE_DELETE);
+		const target = deleting;
+		try {
+			await api.deleteHistoricalEvent(target.id, target.version ?? 1);
+		} catch (e) {
+			if (!isVersionConflict(e)) throw e;
+			deleteStale = true;
+			await load();
+			throw new Error(STALE_DELETE);
+		}
+		liveRegion?.announce(`Deleted ${target.name}.`);
 		deleting = null;
 		await load();
 	}
 
-	let toggling: string | null = $state(null);
+	// The bundled events with a hide or show in flight, each settled on its own.
+	let toggling: Set<string> = $state(new Set());
 	let toggleError: string | null = $state(null);
 
 	async function setHidden(event: HistoricalEvent, hidden: boolean) {
-		toggling = event.id;
+		toggling = new Set(toggling).add(event.id);
 		toggleError = null;
 		try {
 			await api.setBundledHistoricalEventHidden(event.id, hidden);
+			writeSeq++;
 			events = events.map((e) => (e.id === event.id ? { ...e, hidden: hidden || undefined } : e));
 			liveRegion?.announce(hidden ? `${event.name} is hidden from timelines.` : `${event.name} is shown on timelines.`);
 		} catch (e) {
 			toggleError = (e as { message?: string }).message || `Failed to change ${event.name}.`;
 		} finally {
-			toggling = null;
+			const next = new Set(toggling);
+			next.delete(event.id);
+			toggling = next;
 		}
 	}
 </script>
@@ -185,6 +234,7 @@
 	description="It leaves every timeline. Its history keeps a record of it."
 	confirmLabel="Delete"
 	onconfirm={confirmDelete}
+	focusAfterConfirm={() => userEventsHeading?.focus()}
 />
 
 <div class="historical-page">
@@ -193,7 +243,7 @@
 		description="Events shown on a person's timeline when they fall in the person's lifetime and in a country of their places, or apply everywhere."
 	>
 		{#snippet actions()}
-			{#if can('editor')}<Button onclick={openAdd}>Add Event</Button>{/if}
+			{#if can('editor')}<Button onclick={openAdd} disabled={saving}>Add Event</Button>{/if}
 		{/snippet}
 	</PageHeader>
 
@@ -253,7 +303,7 @@
 		<ErrorState message={loadError} onRetry={load} />
 	{:else}
 		<section aria-labelledby="user-events-heading">
-			<h2 id="user-events-heading">Entered for this tree</h2>
+			<h2 id="user-events-heading" tabindex="-1" bind:this={userEventsHeading}>Entered for this tree</h2>
 			{#if userEvents.length === 0}
 				<EmptyState message="No events entered yet. Add a local event, such as a mill fire or a county flood, to show it on timelines." />
 			{:else}
@@ -274,8 +324,8 @@
 							</div>
 							{#if can('editor')}
 								<div class="event-actions">
-									<Button variant="outline" size="sm" onclick={() => openEdit(event)} aria-label={`Edit ${event.name}`}>Edit</Button>
-									<Button variant="outline" size="sm" onclick={() => { deleting = event; deleteOpen = true; }} aria-label={`Delete ${event.name}`}>Delete</Button>
+									<Button variant="outline" size="sm" disabled={saving} onclick={() => openEdit(event)} aria-label={`Edit ${event.name}`}>Edit</Button>
+									<Button variant="outline" size="sm" disabled={saving} onclick={() => openDelete(event)} aria-label={`Delete ${event.name}`}>Delete</Button>
 								</div>
 							{/if}
 						</li>
@@ -307,7 +357,7 @@
 								<Button
 									variant="outline"
 									size="sm"
-									disabled={toggling === event.id}
+									disabled={toggling.has(event.id)}
 									onclick={() => setHidden(event, !event.hidden)}
 									aria-label={`${event.hidden ? 'Show' : 'Hide'} ${event.name}`}
 								>
@@ -337,7 +387,7 @@
 
 	section h2 {
 		font-size: 1.125rem;
-		color: #1e293b;
+		color: var(--color-text);
 		margin: 0 0 0.5rem;
 	}
 
@@ -347,9 +397,10 @@
 	}
 
 	.entity-form {
-		background: white;
+		background: var(--color-card);
+		color: var(--color-card-foreground);
 		border-radius: 12px;
-		border: 1px solid #e2e8f0;
+		border: 1px solid var(--color-border);
 		padding: 1.5rem;
 		display: flex;
 		flex-direction: column;
@@ -360,7 +411,7 @@
 	.entity-form h2 {
 		margin: 0;
 		font-size: 1.125rem;
-		color: #1e293b;
+		color: var(--color-text);
 		overflow-wrap: anywhere;
 	}
 
@@ -370,7 +421,7 @@
 		flex-direction: column;
 		gap: 0.375rem;
 		font-size: 0.875rem;
-		color: #475569;
+		color: var(--color-text-muted);
 		min-width: 0;
 	}
 
@@ -379,7 +430,9 @@
 	.entity-form textarea,
 	.filter input {
 		padding: 0.625rem 0.75rem;
-		border: 1px solid #e2e8f0;
+		border: 1px solid var(--color-input);
+		background: var(--color-background);
+		color: var(--color-foreground);
 		border-radius: 6px;
 		font-size: 0.875rem;
 		min-width: 0;
@@ -391,15 +444,15 @@
 	}
 
 	.required {
-		color: #dc2626;
+		color: var(--color-destructive);
 	}
 
 	.form-error {
 		padding: 0.75rem;
-		background: #fef2f2;
-		border: 1px solid #fecaca;
+		background: var(--color-card);
+		border: 1px solid var(--color-destructive);
 		border-radius: 6px;
-		color: #dc2626;
+		color: var(--color-destructive);
 		font-size: 0.875rem;
 	}
 
@@ -408,7 +461,7 @@
 		justify-content: flex-end;
 		gap: 0.75rem;
 		padding-top: 1rem;
-		border-top: 1px solid #e2e8f0;
+		border-top: 1px solid var(--color-border);
 	}
 
 	.filter {
@@ -420,8 +473,9 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
-		background: white;
-		border: 1px solid #e2e8f0;
+		background: var(--color-card);
+		color: var(--color-card-foreground);
+		border: 1px solid var(--color-border);
 		border-radius: 12px;
 	}
 
@@ -432,7 +486,7 @@
 		justify-content: space-between;
 		gap: 0.5rem 1rem;
 		padding: 0.75rem 1rem;
-		border-bottom: 1px solid #f1f5f9;
+		border-bottom: 1px solid var(--color-border);
 	}
 
 	.event:last-child {
@@ -466,8 +520,8 @@
 		font-size: 0.75rem;
 		padding: 0.125rem 0.5rem;
 		border-radius: 999px;
-		background: #f1f5f9;
-		color: #475569;
+		background: var(--color-muted);
+		color: var(--color-muted-foreground);
 	}
 
 	.citations {
@@ -475,7 +529,7 @@
 		margin: 0.25rem 0 0;
 		padding-left: 1.25rem;
 		font-size: 0.875rem;
-		color: #475569;
+		color: var(--color-text-muted);
 	}
 
 	.event-actions {

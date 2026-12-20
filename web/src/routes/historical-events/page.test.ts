@@ -201,6 +201,73 @@ describe('Historical events page (#1893)', () => {
 		expect((await screen.findByRole('alert')).textContent).toContain('down');
 	});
 
+	const conflict = { status: 409, code: 'VERSION_CONFLICT', message: 'Version conflict' };
+
+	it('keeps the typed edit and takes the latest version when someone else saved first', async () => {
+		api.updateHistoricalEvent.mockRejectedValueOnce(conflict);
+		render(HistoricalEventsPage);
+		await waitFor(() => expect(within(yours()).getByText('Mill fire')).toBeTruthy());
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit Mill fire' }));
+		const form = screen.getByRole('form', { name: 'Edit historical event' });
+		await fireEvent.input(within(form).getByLabelText(/Name/), { target: { value: 'Great mill fire' } });
+		list([civilWar, { ...fire, version: 3 }, flu]);
+		await fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+
+		expect((await screen.findByRole('alert')).textContent).toContain('Someone else changed this event');
+		expect((within(form).getByLabelText(/Name/) as HTMLInputElement).value).toBe('Great mill fire');
+		await fireEvent.click(within(form).getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(api.updateHistoricalEvent).toHaveBeenLastCalledWith(fire.id, expect.objectContaining({ version: 3, name: 'Great mill fire' })));
+	});
+
+	it('does not retry a delete of a version nobody confirmed', async () => {
+		api.deleteHistoricalEvent.mockRejectedValueOnce(conflict);
+		render(HistoricalEventsPage);
+		await waitFor(() => expect(within(yours()).getByText('Mill fire')).toBeTruthy());
+		await fireEvent.click(screen.getByRole('button', { name: 'Delete Mill fire' }));
+		const dialog = await screen.findByRole('alertdialog');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+		await waitFor(() => expect(within(dialog).getByText(/Someone else changed this event/)).toBeTruthy());
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+		await waitFor(() => expect(within(dialog).getByText(/Someone else changed this event/)).toBeTruthy());
+		expect(api.deleteHistoricalEvent).toHaveBeenCalledTimes(1);
+	});
+
+	it('keeps each hide in flight disabled until its own request settles', async () => {
+		let settleWar: () => void = () => {};
+		api.setBundledHistoricalEventHidden.mockImplementation((id: string) =>
+			id === civilWar.id ? new Promise<void>((resolve) => (settleWar = resolve)) : Promise.resolve()
+		);
+		render(HistoricalEventsPage);
+		await waitFor(() => expect(within(bundled()).getByText('American Civil War')).toBeTruthy());
+		await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+		await fireEvent.click(screen.getByRole('button', { name: 'Show 1889–1892 flu pandemic' }));
+		await screen.findByRole('button', { name: 'Hide 1889–1892 flu pandemic' });
+		expect((screen.getByRole('button', { name: 'Hide American Civil War' }) as HTMLButtonElement).disabled).toBe(true);
+		settleWar();
+		await waitFor(() => expect((screen.getByRole('button', { name: 'Show American Civil War' }) as HTMLButtonElement).disabled).toBe(false));
+	});
+
+	it('reads the list again when a hide lands while it loads', async () => {
+		let settleHide: () => void = () => {};
+		let settleList: (v: unknown) => void = () => {};
+		api.setBundledHistoricalEventHidden.mockImplementation(() => new Promise<void>((resolve) => (settleHide = resolve)));
+		render(HistoricalEventsPage);
+		await waitFor(() => expect(within(bundled()).getByText('American Civil War')).toBeTruthy());
+		await fireEvent.click(screen.getByRole('button', { name: 'Hide American Civil War' }));
+		// A save starts a load that reads the war as shown; the hide then lands first.
+		api.listHistoricalEvents.mockImplementationOnce(() => new Promise((resolve) => (settleList = resolve)));
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit Mill fire' }));
+		await fireEvent.click(within(screen.getByRole('form')).getByRole('button', { name: 'Save' }));
+		await waitFor(() => expect(api.listHistoricalEvents).toHaveBeenCalledTimes(2));
+		settleHide();
+		await waitFor(() => expect(api.setBundledHistoricalEventHidden).toHaveBeenCalled());
+		list([{ ...civilWar, hidden: true }, fire, flu]);
+		settleList({ items: [civilWar, fire, flu], total: 3 });
+
+		expect(await screen.findByRole('button', { name: 'Show American Civil War' })).toBeTruthy();
+		expect(api.listHistoricalEvents).toHaveBeenCalledTimes(3);
+	});
+
 	it('offers a viewer no controls', async () => {
 		auth.phase = 'visitor';
 		render(HistoricalEventsPage);
