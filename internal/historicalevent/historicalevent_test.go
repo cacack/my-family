@@ -29,6 +29,13 @@ func TestBundled(t *testing.T) {
 	if !containsID(civilWar, "wikidata:Q8676") {
 		t.Errorf("Between(1863, 1863) = %v, want the American Civil War", ids(civilWar))
 	}
+	// A country's first name is its display name, so reordering names in
+	// countries.json changes what users see.
+	e, ok := set.Event("wikidata:Q8676")
+	want := []string{"United States of America", "Confederate States of America"}
+	if !ok || !slices.Equal(e.CountryNames(), want) {
+		t.Errorf("Civil War CountryNames = %q, want %q", e.CountryNames(), want)
+	}
 }
 
 func TestParseRejects(t *testing.T) {

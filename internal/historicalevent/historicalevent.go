@@ -57,7 +57,8 @@ type Event struct {
 
 // CountryNames are the readable names of the countries the event applied to,
 // such as "United States of America", in the order it lists them; empty means
-// worldwide (#2102).
+// worldwide (#2102). The slice is shared with the set; callers must not
+// modify it.
 func (e Event) CountryNames() []string {
 	return e.countryNames
 }
@@ -85,7 +86,9 @@ func (e Event) SourceURL() string {
 // Country is a Wikidata country item and the names it is recorded under in
 // genealogy data. A historical state is a country of its own.
 type Country struct {
-	ID    string   `json:"id"`
+	ID string `json:"id"`
+	// Names are the names a place may give the country. Order matters: the
+	// first is the readable name shown for it (see Event.CountryNames).
 	Names []string `json:"names"`
 }
 
