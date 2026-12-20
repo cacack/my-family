@@ -141,7 +141,15 @@ for the bug classes that cut across them. A feature with a user interface also g
   finished after the lightbox moved on loaded the old item's owners; #1919: an old family lookup
   overwrote a later dialog session; a stale drag moved the replacement chart; #2100: a list read
   started before a hide undid it on screen, one pending ID re-enabled an earlier item's button, and
-  a save that finished closed a newer form.)
+  a save that finished closed a newer form.) A local mask that guards against such a read (an item
+  hidden from here) lasts only until a read that started after the write lands; after that the
+  server decides, or a later change made elsewhere never shows. (#2109: a timeline hide masked the
+  event for the component's life, so a Show from another page never reached it, and its undo
+  cleared the mask without reading the event back.)
+- **A notice the user must see before an action is loaded before the action is enabled.** When a
+  check warns about an irreversible or lossy step (what an export leaves out), keep the step
+  disabled until the check has settled, and say so when the check failed. (#2109: GEDCOM export
+  could download before its historical-events notice loaded.)
 - **Clean up before replacing.** Stop transitions, timers and listeners on an element before
   removing or replacing it. (#1919, #1930)
 - **A capped list offers a way past the cap.** When a picker shows only the first matches and
@@ -213,7 +221,12 @@ for the bug classes that cut across them. A feature with a user interface also g
   historical event's.)
 - **Colors come from the theme tokens.** A fixed color skips dark and high-contrast mode; use the
   `--color-*` tokens in `app.css`. (#2100: the Historical events page's error text fell below 4.5:1
-  in high-contrast mode.)
+  in high-contrast mode.) The shadcn tokens (`--muted`, `--border`, `--foreground`) are complete
+  colors: use `var(--muted)`, never `hsl(var(--muted))`, which is invalid and drops the declaration.
+  (#2109: the GEDCOM notice lost its background, border and text colors.)
+- **Opening a form moves focus into it,** especially when the pressed control leaves with the form
+  open; a field refused on save gets `aria-invalid` and names the error with `aria-describedby`.
+  (#2109: Add Event left focus on nothing, and a missing category's error was tied to no field.)
 
 ## Tests
 

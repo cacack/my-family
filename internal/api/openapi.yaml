@@ -4319,8 +4319,8 @@ paths:
         Useful for showing users expected download size and determining
         whether to use streaming progress for large exports. It also reports
         the tree's historical events, which no GEDCOM export holds (ADR-012);
-        unlike GET /gedcom/export/preview it reads only counts, so it is cheap
-        to call on page load.
+        unlike GET /gedcom/export/preview it builds no GEDCOM document, so it
+        suits a call on page load.
       tags: [export]
       responses:
         '200':
