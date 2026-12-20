@@ -427,6 +427,25 @@ func (s *ReadModelStore) createTables() error {
 			uri TEXT NOT NULL
 		);
 
+		-- Historical events (#1893): user-entered events, shown beside the
+		-- bundled set (ADR-012 §4), and the bundled events hidden for the
+		-- tree. Main-only.
+		CREATE TABLE IF NOT EXISTS historical_events (
+			id UUID PRIMARY KEY,
+			name VARCHAR(200) NOT NULL,
+			start_year INTEGER NOT NULL,
+			end_year INTEGER,
+			category TEXT NOT NULL,
+			countries JSONB,
+			citations JSONB,
+			version BIGINT NOT NULL DEFAULT 1,
+			updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+		);
+
+		CREATE TABLE IF NOT EXISTS hidden_historical_events (
+			event_id TEXT PRIMARY KEY
+		);
+
 		-- Place dismissals (#1741), projected from PlaceSuggestionDismissed:
 		-- two places, by key in order, an editor said are not one place, so
 		-- they are not suggested as one again. Main-only (PL-005).

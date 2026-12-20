@@ -53,6 +53,10 @@ const (
 	// entityTypePlace is a place (ADR-009 §2): its stream holds the facts
 	// stated about it. Its id is the place ID, derived from its key.
 	entityTypePlace = "place"
+	// entityTypeHistoricalEvent is a user-entered historical event (#1893),
+	// or a bundled one hidden or shown for the tree, whose id is then the
+	// stream domain.BundledHistoricalEventStreamID derives.
+	entityTypeHistoricalEvent = "historical_event"
 )
 
 // ChangeEntry.Action vocabulary.
@@ -183,6 +187,13 @@ var historyEventCatalog = map[string]historyEventClass{
 	// A dismissed suggestion (#1741) is a fact about the place on whose
 	// stream it is appended: it is not the other place.
 	"PlaceSuggestionDismissed": mapped(entityTypePlace, actionUpdated),
+	// User-entered historical events (#1893). Hiding or showing a bundled one
+	// is a fact about it for this tree: the bundled data never changes.
+	"HistoricalEventCreated":       mapped(entityTypeHistoricalEvent, actionCreated),
+	"HistoricalEventUpdated":       mapped(entityTypeHistoricalEvent, actionUpdated),
+	"HistoricalEventDeleted":       mapped(entityTypeHistoricalEvent, actionDeleted),
+	"BundledHistoricalEventHidden": mapped(entityTypeHistoricalEvent, actionUpdated),
+	"BundledHistoricalEventShown":  mapped(entityTypeHistoricalEvent, actionUpdated),
 	// A brick wall (#802) is a claim about the person, on the person's stream.
 	"BrickWallSet":      mapped(entityTypePerson, actionUpdated),
 	"BrickWallResolved": mapped(entityTypePerson, actionUpdated),

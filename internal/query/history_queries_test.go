@@ -563,6 +563,30 @@ func (m *mockReadModelStore) DeleteRepository(ctx context.Context, id uuid.UUID)
 	return nil
 }
 
+func (m *mockReadModelStore) GetHistoricalEvent(ctx context.Context, id uuid.UUID) (*repository.HistoricalEventReadModel, error) {
+	return nil, nil
+}
+
+func (m *mockReadModelStore) ListHistoricalEvents(ctx context.Context) ([]repository.HistoricalEventReadModel, error) {
+	return nil, nil
+}
+
+func (m *mockReadModelStore) SaveHistoricalEvent(ctx context.Context, event *repository.HistoricalEventReadModel) error {
+	return nil
+}
+
+func (m *mockReadModelStore) DeleteHistoricalEvent(ctx context.Context, id uuid.UUID) error {
+	return nil
+}
+
+func (m *mockReadModelStore) ListHiddenHistoricalEvents(ctx context.Context) ([]string, error) {
+	return nil, nil
+}
+
+func (m *mockReadModelStore) SetHistoricalEventHidden(ctx context.Context, id string, hidden bool) error {
+	return nil
+}
+
 // Association stub methods
 func (m *mockReadModelStore) GetAssociation(ctx context.Context, _ domain.BranchID, id uuid.UUID) (*repository.AssociationReadModel, error) {
 	return nil, nil

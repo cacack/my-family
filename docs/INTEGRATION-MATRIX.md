@@ -176,6 +176,7 @@ Current implementation status for tracking completeness.
 | Snapshot | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | N/A | ✅ | Complete |
 | DuplicateDismissal | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | N/A | ✅ | Complete |
 | Place | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ⚠️ | N/A | Partial |
+| HistoricalEvent | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | N/A | N/A | Complete |
 | Branch | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | N/A | N/A | Complete |
 
 Legend: ✅ Complete | ⚠️ Partial/Needed | ❌ Missing/pending | ⛔ Blocked on a decision | N/A Not applicable

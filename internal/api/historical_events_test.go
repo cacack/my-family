@@ -56,19 +56,38 @@ func TestListHistoricalEvents(t *testing.T) {
 		t.Fatalf("GET = %s, want the American Civil War", rec.Body)
 	}
 	want := api.HistoricalEvent{Id: "wikidata:Q8676", Origin: api.HistoricalEventOriginBundled, Name: "American Civil War",
-		StartYear: 1861, Category: api.HistoricalEventCategory("war"), SourceUrl: "https://www.wikidata.org/wiki/Q8676"}
+		StartYear: 1861, Category: api.HistoricalEventCategory("war")}
 	got := body.Items[i]
 	if got.EndYear == nil || *got.EndYear != 1865 {
 		t.Errorf("end_year = %v, want 1865", got.EndYear)
 	}
-	got.EndYear = nil
+	if got.SourceUrl == nil || *got.SourceUrl != "https://www.wikidata.org/wiki/Q8676" {
+		t.Errorf("source_url = %v, want the Wikidata item", got.SourceUrl)
+	}
+	got.EndYear, got.SourceUrl = nil, nil
 	if got != want {
 		t.Errorf("event = %+v, want %+v", got, want)
 	}
 
+	// A bound left out leaves that side open.
+	for path, wantCivilWar := range map[string]bool{
+		"/api/v1/historical-events":           true,
+		"/api/v1/historical-events?from=1866": false,
+		"/api/v1/historical-events?to=1860":   false,
+	} {
+		rec := send(server, http.MethodGet, path, "")
+		var open api.HistoricalEventList
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &open) != nil {
+			t.Fatalf("GET %s = %d: %s", path, rec.Code, rec.Body)
+		}
+		has := slices.ContainsFunc(open.Items, func(e api.HistoricalEvent) bool { return e.Id == "wikidata:Q8676" })
+		if has != wantCivilWar {
+			t.Errorf("GET %s lists the American Civil War = %v, want %v", path, has, wantCivilWar)
+		}
+	}
+
 	for _, path := range []string{
 		"/api/v1/historical-events?from=1900&to=1899",
-		"/api/v1/historical-events?from=1900",
 		"/api/v1/historical-events?from=x&to=1900",
 	} {
 		if rec := send(server, http.MethodGet, path, ""); rec.Code != http.StatusBadRequest {
@@ -125,5 +144,52 @@ func TestGetPersonHistoricalEvents(t *testing.T) {
 	id := person("1855", "", "USA").String()
 	if rec := send(server, http.MethodGet, "/api/v1/persons/"+id+"/historical-events?branch="+uuid.NewString(), ""); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown branch: GET = %d, want 404", rec.Code)
+	}
+}
+
+// The write endpoints of user-entered historical events refuse what they
+// cannot do (#1893).
+func TestHistoricalEventWrites_Refusals(t *testing.T) {
+	server, _ := historicalServer(t)
+	unknown := "/api/v1/historical-events/" + uuid.NewString()
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{http.MethodPost, "/api/v1/historical-events", `{"name":"Fire","start_year":1889,"end_year":1880,"category":"disaster"}`, http.StatusBadRequest},
+		{http.MethodPut, unknown, `{"version":1,"name":"Fire"}`, http.StatusNotFound},
+		{http.MethodDelete, unknown + "?version=1", "", http.StatusNotFound},
+		{http.MethodGet, unknown + "/restore-points", "", http.StatusNotFound},
+		{http.MethodPost, unknown + "/rollback", `{"target_version":1}`, http.StatusNotFound},
+		{http.MethodPut, "/api/v1/historical-events/bundled/wikidata:Q1/hidden", "", http.StatusNotFound},
+		{http.MethodDelete, "/api/v1/historical-events/bundled/wikidata:Q1/hidden", "", http.StatusNotFound},
+		{http.MethodDelete, "/api/v1/historical-events/bundled/wikidata:Q8676/hidden", "", http.StatusNoContent},
+	} {
+		if rec := send(server, tc.method, tc.path, tc.body); rec.Code != tc.want {
+			t.Errorf("%s %s = %d, want %d: %s", tc.method, tc.path, rec.Code, tc.want, rec.Body)
+		}
+	}
+
+	rec := send(server, http.MethodPost, "/api/v1/historical-events", `{"name":"Fire","start_year":1889,"category":"disaster"}`)
+	var created api.HistoricalEvent
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &created) != nil {
+		t.Fatalf("POST = %d: %s", rec.Code, rec.Body)
+	}
+	path := "/api/v1/historical-events/" + created.Id
+	for _, tc := range []struct {
+		method, path, body string
+		want               int
+	}{
+		{http.MethodPut, path, `{"version":1,"end_year":1800}`, http.StatusBadRequest},
+		{http.MethodPut, path, `{"version":9,"name":"Mill fire"}`, http.StatusConflict},
+		{http.MethodPut, path, `{"version":1,"category":"law"}`, http.StatusOK},
+		{http.MethodPost, path + "/rollback", `{"target_version":5}`, http.StatusBadRequest},
+		{http.MethodDelete, path + "?version=1", "", http.StatusConflict},
+		{http.MethodDelete, path + "?version=2", "", http.StatusNoContent},
+		{http.MethodPost, path + "/rollback", `{"target_version":1}`, http.StatusConflict},
+	} {
+		if rec := send(server, tc.method, tc.path, tc.body); rec.Code != tc.want {
+			t.Errorf("%s %s %s = %d, want %d: %s", tc.method, tc.path, tc.body, rec.Code, tc.want, rec.Body)
+		}
 	}
 }

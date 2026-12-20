@@ -145,7 +145,7 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 	// Apply pagination
 	start := offset
 	if start >= len(allPoints) {
-		return s.redactor.restorePoints(ctx, strings.ToLower(entityType), entityID, &RestorePointsResult{
+		return s.redactor.restorePoints(ctx, historyEntityType(entityType), entityID, &RestorePointsResult{
 			RestorePoints: []RestorePoint{},
 			TotalCount:    totalCount,
 			HasMore:       false,
@@ -159,15 +159,24 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 		end = len(allPoints)
 	}
 
-	// The entity types are capitalized here ("Person"), lower case in the
-	// history's vocabulary the redactor speaks.
-	return s.redactor.restorePoints(ctx, strings.ToLower(entityType), entityID, &RestorePointsResult{
+	// The entity types are stream types here ("Person"), the history's
+	// vocabulary in the redactor (historyEntityType).
+	return s.redactor.restorePoints(ctx, historyEntityType(entityType), entityID, &RestorePointsResult{
 		RestorePoints: allPoints[start:end],
 		TotalCount:    totalCount,
 		HasMore:       end < len(allPoints),
 		Limit:         limit,
 		Offset:        offset,
 	})
+}
+
+// historyEntityType is the history's entity type for a rollback's stream
+// type: "Person" is "person", "HistoricalEvent" is "historical_event".
+func historyEntityType(streamType string) string {
+	if streamType == "HistoricalEvent" {
+		return entityTypeHistoricalEvent
+	}
+	return strings.ToLower(streamType)
 }
 
 // ReadMainStream returns a stream's main events in version order, or
@@ -620,6 +629,35 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 	case domain.SourceDeleted:
 		return true, nil
 
+	// Historical event events (#1893)
+	case domain.HistoricalEventCreated:
+		state["name"] = e.Name
+		state["start_year"] = e.StartYear
+		if e.EndYear != nil {
+			state["end_year"] = *e.EndYear
+		}
+		state["category"] = string(e.Category)
+		if len(e.Countries) > 0 {
+			state["countries"] = e.Countries
+		}
+		if len(e.Citations) > 0 {
+			state["citations"] = e.Citations
+		}
+		return false, nil
+
+	case domain.HistoricalEventUpdated:
+		for field, value := range e.Changes {
+			if value == nil {
+				delete(state, field)
+			} else {
+				state[field] = normalizeValue(value)
+			}
+		}
+		return false, nil
+
+	case domain.HistoricalEventDeleted:
+		return true, nil
+
 	// Citation events
 	case domain.CitationCreated:
 		state["id"] = e.CitationID.String()
@@ -853,11 +891,11 @@ func valuesEqual(a, b any) bool {
 // eventTypeToAction maps event types to user-friendly action names.
 func (s *RollbackService) eventTypeToAction(eventType string) string {
 	switch eventType {
-	case "PersonCreated", "FamilyCreated", "SourceCreated", "CitationCreated", "MediaCreated", "MediaRestored":
+	case "PersonCreated", "FamilyCreated", "SourceCreated", "CitationCreated", "MediaCreated", "MediaRestored", "HistoricalEventCreated":
 		return "created"
-	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated", "MediaUpdated", "MediaContentAttached":
+	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated", "MediaUpdated", "MediaContentAttached", "HistoricalEventUpdated":
 		return "updated"
-	case "PersonDeleted", "FamilyDeleted", "SourceDeleted", "CitationDeleted", "MediaDeleted":
+	case "PersonDeleted", "FamilyDeleted", "SourceDeleted", "CitationDeleted", "MediaDeleted", "HistoricalEventDeleted":
 		return "deleted"
 	case "ChildLinkedToFamily":
 		return "linked"
@@ -921,6 +959,13 @@ func (s *RollbackService) buildChangeSummary(evt repository.StoredEvent) string 
 	case domain.SourceUpdated:
 		return s.summarizeChanges("updated", e.Changes)
 	case domain.SourceDeleted:
+		return "deleted"
+
+	case domain.HistoricalEventCreated:
+		return fmt.Sprintf("created historical event: %s", truncate(e.Name, 40))
+	case domain.HistoricalEventUpdated:
+		return s.summarizeChanges("updated", e.Changes)
+	case domain.HistoricalEventDeleted:
 		return "deleted"
 
 	case domain.CitationCreated:

@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,13 +13,74 @@ import (
 )
 
 // PersonHistoricalEvents are the historical events shown on a person's
-// timeline (ADR-012 §3): those of the bundled set within Lifetime and, unless
-// worldwide, in a country of the person's places. When the person has no
-// lifetime to match against, NoLifetime says why and Events is empty.
+// timeline (ADR-012 §3): those within Lifetime and, unless worldwide, in a
+// country of the person's places. Events are the bundled set's, less those
+// hidden for the tree; User are the user-entered ones (#1893). When the
+// person has no lifetime to match against, NoLifetime says why and both are
+// empty.
 type PersonHistoricalEvents struct {
 	Lifetime   historicalevent.Years
 	NoLifetime historicalevent.NoLifetime
 	Events     []historicalevent.Event
+	User       []repository.HistoricalEventReadModel
+}
+
+// HistoricalEventList is every historical event overlapping a span: the
+// bundled set's, with those hidden for the tree in Hidden, and the
+// user-entered ones (#1893).
+type HistoricalEventList struct {
+	Bundled []historicalevent.Event
+	Hidden  map[string]bool
+	User    []repository.HistoricalEventReadModel
+}
+
+// ListHistoricalEvents returns the historical events whose years overlap from
+// to to, both ends inclusive. User-entered events and hidden marks are
+// main-only, so every branch reads the same.
+func ListHistoricalEvents(ctx context.Context, store repository.ReadModelStore, from, to int) (*HistoricalEventList, error) {
+	set, err := historicalevent.Bundled()
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := hiddenHistoricalEvents(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	user, err := userHistoricalEvents(ctx, store, from, to, func(repository.HistoricalEventReadModel) bool { return true })
+	if err != nil {
+		return nil, err
+	}
+	return &HistoricalEventList{Bundled: set.Between(from, to), Hidden: hidden, User: user}, nil
+}
+
+// hiddenHistoricalEvents returns the IDs of the bundled events hidden for the
+// tree.
+func hiddenHistoricalEvents(ctx context.Context, store repository.ReadModelStore) (map[string]bool, error) {
+	ids, err := store.ListHiddenHistoricalEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hidden := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		hidden[id] = true
+	}
+	return hidden, nil
+}
+
+// userHistoricalEvents returns the user-entered events overlapping from to
+// to for which keep holds, in ListHistoricalEvents order.
+func userHistoricalEvents(ctx context.Context, store repository.ReadModelStore, from, to int, keep func(repository.HistoricalEventReadModel) bool) ([]repository.HistoricalEventReadModel, error) {
+	all, err := store.ListHistoricalEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := []repository.HistoricalEventReadModel{}
+	for _, e := range all {
+		if e.StartYear <= to && e.LastYear() >= from && keep(e) {
+			out = append(out, e)
+		}
+	}
+	return out, nil
 }
 
 // HistoricalEvents returns the historical events for the person personID on
@@ -47,7 +109,7 @@ func (s *PersonService) HistoricalEvents(ctx context.Context, branchID domain.Br
 	threshold := repository.TreeSettingsFrom(ctx).LivingThresholdYears
 	span, reason := historicalevent.Lifetime(birthYear(*person, events), deathYear(person, events), threshold, now.UTC().Year())
 	if reason != "" {
-		return &PersonHistoricalEvents{NoLifetime: reason, Events: []historicalevent.Event{}}, nil
+		return &PersonHistoricalEvents{NoLifetime: reason, Events: []historicalevent.Event{}, User: []repository.HistoricalEventReadModel{}}, nil
 	}
 
 	texts, err := s.personPlaceTexts(ctx, branchID, person, events)
@@ -58,7 +120,18 @@ func (s *PersonService) HistoricalEvents(ctx context.Context, branchID domain.Br
 	if err != nil {
 		return nil, err
 	}
-	return &PersonHistoricalEvents{Lifetime: span, Events: set.Matching(span.From, span.To, countries, aliases)}, nil
+	hidden, err := hiddenHistoricalEvents(ctx, s.readStore)
+	if err != nil {
+		return nil, err
+	}
+	bundled := slices.DeleteFunc(set.Matching(span.From, span.To, countries, aliases), func(e historicalevent.Event) bool { return hidden[e.ID] })
+	user, err := userHistoricalEvents(ctx, s.readStore, span.From, span.To, func(e repository.HistoricalEventReadModel) bool {
+		return set.NamesMatch(e.Countries, countries, aliases)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &PersonHistoricalEvents{Lifetime: span, Events: bundled, User: user}, nil
 }
 
 // birthYear is the year of the living rule's reference date (ADR-008 §1): the

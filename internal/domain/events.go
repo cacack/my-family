@@ -2462,3 +2462,103 @@ type BrickWallBackfilled struct {
 
 func (e BrickWallBackfilled) EventType() string      { return "BrickWallBackfilled" }
 func (e BrickWallBackfilled) AggregateID() uuid.UUID { return e.PersonID }
+
+// HistoricalEventCreated event is emitted when a user enters a historical
+// event (#1893).
+type HistoricalEventCreated struct {
+	BaseEvent
+	HistoricalEventID uuid.UUID               `json:"historical_event_id"`
+	Name              string                  `json:"name"`
+	StartYear         int                     `json:"start_year"`
+	EndYear           *int                    `json:"end_year,omitempty"`
+	Category          HistoricalEventCategory `json:"category"`
+	Countries         []string                `json:"countries,omitempty"`
+	Citations         []string                `json:"citations,omitempty"`
+}
+
+func (e HistoricalEventCreated) EventType() string      { return "HistoricalEventCreated" }
+func (e HistoricalEventCreated) AggregateID() uuid.UUID { return e.HistoricalEventID }
+
+// NewHistoricalEventCreated creates a HistoricalEventCreated event from h.
+func NewHistoricalEventCreated(h *HistoricalEvent) HistoricalEventCreated {
+	return HistoricalEventCreated{
+		BaseEvent:         NewBaseEvent(),
+		HistoricalEventID: h.ID,
+		Name:              h.Name,
+		StartYear:         h.StartYear,
+		EndYear:           h.EndYear,
+		Category:          h.Category,
+		Countries:         h.Countries,
+		Citations:         h.Citations,
+	}
+}
+
+// HistoricalEventUpdated event is emitted when a user-entered historical
+// event is changed. Its changes are keyed name, start_year, end_year (nil
+// clears it), category, countries and citations.
+type HistoricalEventUpdated struct {
+	BaseEvent
+	HistoricalEventID uuid.UUID      `json:"historical_event_id"`
+	Changes           map[string]any `json:"changes"`
+}
+
+func (e HistoricalEventUpdated) EventType() string      { return "HistoricalEventUpdated" }
+func (e HistoricalEventUpdated) AggregateID() uuid.UUID { return e.HistoricalEventID }
+
+// NewHistoricalEventUpdated creates a HistoricalEventUpdated event.
+func NewHistoricalEventUpdated(id uuid.UUID, changes map[string]any) HistoricalEventUpdated {
+	return HistoricalEventUpdated{BaseEvent: NewBaseEvent(), HistoricalEventID: id, Changes: changes}
+}
+
+// HistoricalEventDeleted event is emitted when a user-entered historical
+// event is deleted.
+type HistoricalEventDeleted struct {
+	BaseEvent
+	HistoricalEventID uuid.UUID `json:"historical_event_id"`
+	Reason            string    `json:"reason,omitempty"`
+}
+
+func (e HistoricalEventDeleted) EventType() string      { return "HistoricalEventDeleted" }
+func (e HistoricalEventDeleted) AggregateID() uuid.UUID { return e.HistoricalEventID }
+
+// NewHistoricalEventDeleted creates a HistoricalEventDeleted event.
+func NewHistoricalEventDeleted(id uuid.UUID, reason string) HistoricalEventDeleted {
+	return HistoricalEventDeleted{BaseEvent: NewBaseEvent(), HistoricalEventID: id, Reason: reason}
+}
+
+// BundledHistoricalEventHidden says a bundled historical event is not shown
+// for this tree (#1893). The bundled data itself is never changed. It lands
+// on the stream BundledHistoricalEventStreamID derives from EventID, and
+// carries the event's name so the history can say what was hidden.
+type BundledHistoricalEventHidden struct {
+	BaseEvent
+	StreamID uuid.UUID `json:"stream_id"`
+	EventID  string    `json:"event_id"`
+	Name     string    `json:"name"`
+}
+
+func (e BundledHistoricalEventHidden) EventType() string      { return "BundledHistoricalEventHidden" }
+func (e BundledHistoricalEventHidden) AggregateID() uuid.UUID { return e.StreamID }
+
+// NewBundledHistoricalEventHidden creates a BundledHistoricalEventHidden
+// event for the bundled event with ID eventID.
+func NewBundledHistoricalEventHidden(eventID, name string) BundledHistoricalEventHidden {
+	return BundledHistoricalEventHidden{BaseEvent: NewBaseEvent(), StreamID: BundledHistoricalEventStreamID(eventID), EventID: eventID, Name: name}
+}
+
+// BundledHistoricalEventShown undoes a BundledHistoricalEventHidden.
+type BundledHistoricalEventShown struct {
+	BaseEvent
+	StreamID uuid.UUID `json:"stream_id"`
+	EventID  string    `json:"event_id"`
+	Name     string    `json:"name"`
+}
+
+func (e BundledHistoricalEventShown) EventType() string      { return "BundledHistoricalEventShown" }
+func (e BundledHistoricalEventShown) AggregateID() uuid.UUID { return e.StreamID }
+
+// NewBundledHistoricalEventShown creates a BundledHistoricalEventShown event
+// for the bundled event with ID eventID.
+func NewBundledHistoricalEventShown(eventID, name string) BundledHistoricalEventShown {
+	return BundledHistoricalEventShown{BaseEvent: NewBaseEvent(), StreamID: BundledHistoricalEventStreamID(eventID), EventID: eventID, Name: name}
+}

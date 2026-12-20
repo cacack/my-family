@@ -277,3 +277,46 @@ func TestHistoricalEvents_NotFound(t *testing.T) {
 		t.Fatalf("private person, owner: err = %v", err)
 	}
 }
+
+// User-entered events are matched to a person by the bundled set's rule, and
+// a bundled event hidden for the tree is left off (#1893).
+func TestHistoricalEvents_UserAndHidden(t *testing.T) {
+	ctx := context.Background()
+	tr := newHistoricalTree(t, repository.PersonReadModel{BirthDateRaw: "1855", DeathDateRaw: "1895", BirthPlace: "Columbus, Ohio, USA"})
+	end := 1890
+	user := func(name string, start int, endYear *int, countries ...string) {
+		t.Helper()
+		if err := tr.raw.SaveHistoricalEvent(ctx, &repository.HistoricalEventReadModel{ID: uuid.New(), Name: name, StartYear: start,
+			EndYear: endYear, Category: domain.HistoricalEventDisaster, Countries: countries, Version: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	user("Mill fire", 1889, nil, "United States") // another name of the person's country
+	user("County flood", 1850, &end)              // worldwide, overlapping the lifetime
+	user("Scottish storm", 1879, nil, "Scotland") // another country
+	user("Later fire", 1896, nil)                 // after the death
+	if err := tr.raw.SetHistoricalEventHidden(ctx, civilWar, true); err != nil {
+		t.Fatal(err)
+	}
+
+	got := tr.events(t, ownerCtx)
+	checkShows(t, got, []string{flu1889}, []string{civilWar})
+	var names []string
+	for _, e := range got.User {
+		names = append(names, e.Name)
+	}
+	if !slices.Equal(names, []string{"County flood", "Mill fire"}) {
+		t.Errorf("user events = %v, want County flood, Mill fire", names)
+	}
+
+	list, err := query.ListHistoricalEvents(ctx, tr.raw, 1860, 1862)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !list.Hidden[civilWar] || !slices.ContainsFunc(list.Bundled, func(e historicalevent.Event) bool { return e.ID == civilWar }) {
+		t.Errorf("ListHistoricalEvents lists the hidden American Civil War = %v, hidden = %v; want it listed and marked", list.Bundled, list.Hidden)
+	}
+	if len(list.User) != 1 || list.User[0].Name != "County flood" {
+		t.Errorf("ListHistoricalEvents user events = %v, want County flood", list.User)
+	}
+}

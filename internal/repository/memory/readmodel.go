@@ -193,6 +193,8 @@ type ReadModelStore struct {
 	places                map[uuid.UUID]*repository.PlaceFactsReadModel         // main-only (ADR-009, PL-005)
 	placeAliases          []repository.PlaceAliasReadModel                      // main-only (ADR-009 §3, PL-005)
 	placeDismissals       map[repository.PlaceDismissalReadModel]struct{}       // main-only (#1741, PL-005)
+	historicalEvents      map[uuid.UUID]*repository.HistoricalEventReadModel    // main-only (#1893)
+	hiddenHistorical      map[string]struct{}                                   // main-only (#1893)
 	placeForms            map[uuid.UUID][]repository.PlaceFormReadModel         // main-only (ADR-009 §8, PL-005)
 	placeExternalIDs      map[uuid.UUID][]repository.PlaceExternalIDReadModel   // main-only (ADR-009 §8, PL-005)
 	gedcomSchemaTags      map[string]string                                     // main-only (#1852)
@@ -240,6 +242,8 @@ func (s *ReadModelStore) clear() {
 	s.places = make(map[uuid.UUID]*repository.PlaceFactsReadModel)
 	s.placeAliases = nil
 	s.placeDismissals = make(map[repository.PlaceDismissalReadModel]struct{})
+	s.historicalEvents = make(map[uuid.UUID]*repository.HistoricalEventReadModel)
+	s.hiddenHistorical = make(map[string]struct{})
 	s.placeForms = make(map[uuid.UUID][]repository.PlaceFormReadModel)
 	s.placeExternalIDs = make(map[uuid.UUID][]repository.PlaceExternalIDReadModel)
 	s.gedcomSchemaTags = make(map[string]string)
@@ -3048,6 +3052,83 @@ func (s *ReadModelStore) DeleteSubmitter(ctx context.Context, id uuid.UUID) erro
 	defer s.mu.Unlock()
 
 	delete(s.submitters, id)
+	return nil
+}
+
+// copyHistoricalEvent returns a copy of e that shares no slice or pointer
+// with it.
+func copyHistoricalEvent(e *repository.HistoricalEventReadModel) repository.HistoricalEventReadModel {
+	c := *e
+	if e.EndYear != nil {
+		end := *e.EndYear
+		c.EndYear = &end
+	}
+	c.Countries = slices.Clone(e.Countries)
+	c.Citations = slices.Clone(e.Citations)
+	return c
+}
+
+// GetHistoricalEvent returns the user-entered historical event with id, or nil.
+func (s *ReadModelStore) GetHistoricalEvent(ctx context.Context, id uuid.UUID) (*repository.HistoricalEventReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	e, ok := s.historicalEvents[id]
+	if !ok {
+		return nil, nil
+	}
+	c := copyHistoricalEvent(e)
+	return &c, nil
+}
+
+// ListHistoricalEvents returns every user-entered historical event in
+// repository.SortHistoricalEvents order.
+func (s *ReadModelStore) ListHistoricalEvents(ctx context.Context) ([]repository.HistoricalEventReadModel, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]repository.HistoricalEventReadModel, 0, len(s.historicalEvents))
+	for _, e := range s.historicalEvents {
+		out = append(out, copyHistoricalEvent(e))
+	}
+	repository.SortHistoricalEvents(out)
+	return out, nil
+}
+
+// SaveHistoricalEvent saves or replaces a user-entered historical event.
+func (s *ReadModelStore) SaveHistoricalEvent(ctx context.Context, event *repository.HistoricalEventReadModel) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := copyHistoricalEvent(event)
+	s.historicalEvents[event.ID] = &c
+	return nil
+}
+
+// DeleteHistoricalEvent removes a user-entered historical event.
+func (s *ReadModelStore) DeleteHistoricalEvent(ctx context.Context, id uuid.UUID) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.historicalEvents, id)
+	return nil
+}
+
+// ListHiddenHistoricalEvents returns the IDs of the hidden bundled events, in
+// ID order.
+func (s *ReadModelStore) ListHiddenHistoricalEvents(ctx context.Context) ([]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	ids := slices.Collect(maps.Keys(s.hiddenHistorical))
+	slices.Sort(ids)
+	return ids, nil
+}
+
+// SetHistoricalEventHidden hides or shows the bundled event with id.
+func (s *ReadModelStore) SetHistoricalEventHidden(ctx context.Context, id string, hidden bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if hidden {
+		s.hiddenHistorical[id] = struct{}{}
+	} else {
+		delete(s.hiddenHistorical, id)
+	}
 	return nil
 }
 

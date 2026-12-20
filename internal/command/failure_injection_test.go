@@ -696,6 +696,33 @@ func failureCases() map[string]failureCase {
 			return func(ctx context.Context) error { return e.handler.DeleteSubmitter(ctx, s.ID, s.Version, "") }
 		},
 
+		// Historical events (#1893).
+		"CreateHistoricalEvent": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			return func(ctx context.Context) error {
+				return ignoreResult(e.handler.CreateHistoricalEvent(ctx, command.CreateHistoricalEventInput{Name: "Mill fire", StartYear: 1889, Category: domain.HistoricalEventDisaster}))
+			}
+		},
+		"UpdateHistoricalEvent": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			h := must(e.handler.CreateHistoricalEvent(context.Background(), command.CreateHistoricalEventInput{Name: "Mill fire", StartYear: 1889, Category: domain.HistoricalEventDisaster}))
+			return func(ctx context.Context) error {
+				return ignoreResult(e.handler.UpdateHistoricalEvent(ctx, command.UpdateHistoricalEventInput{ID: h.ID, Name: &text, Version: h.Version}))
+			}
+		},
+		"DeleteHistoricalEvent": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			h := must(e.handler.CreateHistoricalEvent(context.Background(), command.CreateHistoricalEventInput{Name: "Mill fire", StartYear: 1889, Category: domain.HistoricalEventDisaster}))
+			return func(ctx context.Context) error { return e.handler.DeleteHistoricalEvent(ctx, h.ID, h.Version) }
+		},
+		"RollbackHistoricalEvent": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			h := must(e.handler.CreateHistoricalEvent(context.Background(), command.CreateHistoricalEventInput{Name: "Mill fire", StartYear: 1889, Category: domain.HistoricalEventDisaster}))
+			must(e.handler.UpdateHistoricalEvent(context.Background(), command.UpdateHistoricalEventInput{ID: h.ID, Name: &text, Version: h.Version}))
+			return func(ctx context.Context) error { return ignoreResult(e.handler.RollbackHistoricalEvent(ctx, h.ID, 1)) }
+		},
+		"SetBundledHistoricalEventHidden": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			return func(ctx context.Context) error {
+				return e.handler.SetBundledHistoricalEventHidden(ctx, "wikidata:Q8676", true)
+			}
+		},
+
 		// Media.
 		"UploadMedia": func(t *testing.T, e *failureEnv) func(context.Context) error {
 			p := seedPerson(t, e, "Ada")

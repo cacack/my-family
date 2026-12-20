@@ -460,7 +460,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listAssociationsForPerson | GET /persons/{id}/associations | Associations | RM | a | Protected → empty; drop when the other end is protected |
 | listLDSOrdinancesForPerson | GET /persons/{id}/lds-ordinances | LDS ordinances | RM | a | Protected → empty |
 | getPersonLifeEvents | GET /persons/{id}/life-events | Life events | RM | a | Protected → empty |
-| getPersonHistoricalEvents | GET /persons/{id}/historical-events | Historical events of the person's lifetime and countries | RM + bundled set | a | Matched only against the records shown (ADR-012 §3): a hidden record never causes a match; private → 404, as the person's own page; protected → no dates, so no lifetime and no events. Anonymous: limited (walks every place's facts) |
+| getPersonHistoricalEvents | GET /persons/{id}/historical-events | Historical events of the person's lifetime and countries: bundled ones not hidden for the tree, and user-entered ones (#1893) | RM + bundled set | a | Matched only against the records shown (ADR-012 §3): a hidden record never causes a match; private → 404, as the person's own page; protected → no dates, so no lifetime and no events. Anonymous: limited (walks every place's facts) |
 | getPersonQuality | GET /quality/persons/{id} | Completeness score | RM | a | Protected or private → 404 |
 | getPersonHistory | GET /persons/{id}/history | Change entries | EL | b | Protected → empty; private → hidden. Anonymous: refused (sign-in required) |
 | getPersonRestorePoints | GET /persons/{id}/restore-points | Restore points | EL (+RM existence) | b | Protected → empty; private → hidden. Anonymous: refused (sign-in required) |
@@ -648,7 +648,8 @@ Added after this ADR's date, when #1412 made the table a test (§7).
 | clearHomePerson | DELETE /settings/home-person | Empty body | settings | — | No tree data. Any signed-in account; anonymous refused (401) |
 | getPrivacySettings | GET /settings/privacy | Tree privacy settings | settings | — | No tree data |
 | getHealth | GET /health | That the server is up | — | — | No tree data |
-| listHistoricalEvents | GET /historical-events | Historical events of a span of years | bundled set | — | No tree data: the set ships with the app (ADR-012) |
+| listHistoricalEvents | GET /historical-events | Historical events of a span of years, bundled and user-entered, and which bundled ones are hidden | bundled set + RM | — | No record of a person: the bundled set ships with the app (ADR-012), and a user-entered event or hidden mark is local history, public as the set is (#1893) |
+| getHistoricalEventRestorePoints | GET /historical-events/{id}/restore-points | Restore points of a user-entered historical event | EL | — | No record of a person (#1893). Anonymous: refused (sign-in required) |
 | getAppConfig | GET /config | Demo mode, geocoding, the upload limit | — | — | No tree data |
 | getOpenAPISpec | GET /openapi.yaml | This API's OpenAPI document | — | — | No tree data |
 | getAPIDocs | GET /docs | Swagger UI page | — | — | No tree data |

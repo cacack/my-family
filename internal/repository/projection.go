@@ -201,6 +201,16 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		})
 	case domain.PlaceSuggestionDismissed:
 		return p.projectPlaceSuggestionDismissed(ctx, e, version)
+	case domain.HistoricalEventCreated:
+		return p.projectHistoricalEventCreated(ctx, e, version)
+	case domain.HistoricalEventUpdated:
+		return p.projectHistoricalEventUpdated(ctx, e, version)
+	case domain.HistoricalEventDeleted:
+		return p.readStore.DeleteHistoricalEvent(ctx, e.HistoricalEventID)
+	case domain.BundledHistoricalEventHidden:
+		return p.readStore.SetHistoricalEventHidden(ctx, e.EventID, true)
+	case domain.BundledHistoricalEventShown:
+		return p.readStore.SetHistoricalEventHidden(ctx, e.EventID, false)
 	case domain.BrickWallSet:
 		return p.projectBrickWall(ctx, e.PersonID, e.Note, e.Since, nil, version, branchID)
 	case domain.BrickWallResolved:
@@ -3050,6 +3060,66 @@ func (p *Projector) projectSubmitterUpdated(ctx context.Context, e domain.Submit
 
 func (p *Projector) projectSubmitterDeleted(ctx context.Context, e domain.SubmitterDeleted) error {
 	return p.readStore.DeleteSubmitter(ctx, e.SubmitterID)
+}
+
+// Historical event projections (#1893). Main-only, like submitters.
+
+func (p *Projector) projectHistoricalEventCreated(ctx context.Context, e domain.HistoricalEventCreated, version int64) error {
+	return p.readStore.SaveHistoricalEvent(ctx, &HistoricalEventReadModel{
+		ID:        e.HistoricalEventID,
+		Name:      e.Name,
+		StartYear: e.StartYear,
+		EndYear:   e.EndYear,
+		Category:  e.Category,
+		Countries: e.Countries,
+		Citations: e.Citations,
+		Version:   version,
+		UpdatedAt: e.OccurredAt(),
+	})
+}
+
+func (p *Projector) projectHistoricalEventUpdated(ctx context.Context, e domain.HistoricalEventUpdated, version int64) error {
+	event, err := p.readStore.GetHistoricalEvent(ctx, e.HistoricalEventID)
+	if err != nil {
+		return err
+	}
+	if event == nil {
+		return nil // not in the read model, skip
+	}
+	// The values arrive in their JSON shape (a float64, a []any), as a replay
+	// decodes them (#848), so each is decoded rather than type-asserted.
+	for key, value := range e.Changes {
+		var err error
+		switch key {
+		case "name":
+			err = decodeChangeValue(value, &event.Name)
+		case "start_year":
+			err = decodeChangeValue(value, &event.StartYear)
+		case "end_year":
+			err = decodeChangeValue(value, &event.EndYear)
+		case "category":
+			err = decodeChangeValue(value, &event.Category)
+		case "countries":
+			err = decodeChangeValue(value, &event.Countries)
+		case "citations":
+			err = decodeChangeValue(value, &event.Citations)
+		default:
+			slog.Warn("projection: ignoring unknown change key", "event", "HistoricalEventUpdated", "key", key)
+		}
+		if err != nil {
+			return fmt.Errorf("historical event %s change %q: %w", e.HistoricalEventID, key, err)
+		}
+	}
+	// A cleared list is stored as none, as the SQL stores read it back.
+	if len(event.Countries) == 0 {
+		event.Countries = nil
+	}
+	if len(event.Citations) == 0 {
+		event.Citations = nil
+	}
+	event.Version = version
+	event.UpdatedAt = e.OccurredAt()
+	return p.readStore.SaveHistoricalEvent(ctx, event)
 }
 
 // Association projections
