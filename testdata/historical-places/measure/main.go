@@ -82,7 +82,8 @@ func main() {
 		fail(err)
 	}
 
-	nominatim := geocode.NewNominatim("https://nominatim.openstreetmap.org", "https://github.com/cacack/my-family/issues/1564", "spike", nil)
+	nominatim := geocode.NewNominatim("https://nominatim.openstreetmap.org", "https://github.com/cacack/my-family/issues/1564", "spike",
+		&http.Client{Timeout: 60 * time.Second}) // the same deadline get gives the other sources
 	sources := []struct {
 		name   string
 		whole  bool // ask for the whole name, not its leftmost part
@@ -490,7 +491,12 @@ func gov(ctx context.Context, q string) ([]point, error) {
 		}
 		pos, err := get(ctx, "https://gov.genealogy.net/api/position/"+url.PathEscape(id[1]), "text/plain")
 		if err != nil {
-			continue
+			// A settlement with no recorded position answers 404 and is
+			// skipped; any other failure fails the lookup, so it is counted.
+			if strings.HasSuffix(err.Error(), ": HTTP 404") {
+				continue
+			}
+			return nil, fmt.Errorf("GOV %s position: %w", id[1], err)
 		}
 		lon, lat, ok := strings.Cut(strings.TrimSpace(string(pos)), ",")
 		la, err1 := strconv.ParseFloat(lat, 64)
@@ -498,6 +504,8 @@ func gov(ctx context.Context, q string) ([]point, error) {
 		if ok && err1 == nil && err2 == nil {
 			pts = append(pts, point{lat: la, lon: lo, label: strings.Join(strings.Fields(text(1)), " ") + " (" + id[1] + ")"})
 		}
+		// Three settlements, not geocode.MaxCandidates: each costs a paced
+		// position request. ADR-016's GOV "in first 5" counts these three.
 		if len(pts) == 3 {
 			break
 		}

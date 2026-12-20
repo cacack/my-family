@@ -81,7 +81,8 @@ What the numbers hide:
 - **GOV** is the richest for central Europe's dated jurisdictions, but its name search is unranked
   substring matching (the first settlement for "Konigsberg" is in Silesia), its REST search
   answered HTTP 500 on every call during the spike (the harness read the search page instead), and
-  outside central Europe it has little.
+  outside central Europe it has little. The harness takes only its first three settlements, since
+  each needs a paced position request, so its "in first 5" counts three candidates.
 - **Getty TGN** matches only the exact literal (no "Konigsberg" without the umlaut) and has no
   relevance order (the harness ranks by number of names).
 - **GeoNames offline** (the `cities500` dump) is accurate when it answers, but it holds populated
@@ -134,8 +135,8 @@ wrong matches are on another continent.
 
 ### Option 2: Wikidata as a second provider
 
-**Pros:** The best hit rate (66%), the lowest wrong-match rate of the online sources (14%), the
-right place in the first five for 77%. CC0, no key, commercial use allowed. Dates on its entities
+**Pros:** The best hit rate (66%), a wrong-match rate (14%) second only to Getty TGN's (12%)
+among the online sources, the right place in the first five for 77%. CC0, no key, commercial use allowed. Dates on its entities
 leave room for date ranking later. **Cons:** Another outside service receiving place names, so it
 needs the same opt-in. Homonyms still rank first sometimes.
 
@@ -148,7 +149,9 @@ a CC BY credit to show, and every region and state is a miss; a dump that covere
 ### Option 4: WHG, GOV or Getty TGN
 
 **Cons:** WHG needs a token and has the lowest coverage of the online sources. GOV's search is
-unranked and was failing. TGN matches only exact spellings. None beats Wikidata on any column.
+unranked and was failing. TGN has slightly fewer wrong matches than Wikidata (7 to 8), but it
+matches only exact spellings and misses 39% of the set, so it answers far fewer places right
+(48% to 66%, and 57% to 77% in the first five). None beats Wikidata on hits or the first five.
 
 ## Decision
 
