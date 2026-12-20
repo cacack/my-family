@@ -31,16 +31,22 @@
 		events.filter((e) => e.origin === 'bundled' && e.name.toLowerCase().includes(filter.trim().toLowerCase()))
 	);
 
+	// A save reloads the list while an earlier load may still run: only the latest may land.
+	let loadSeq = 0;
+
 	async function load() {
+		const seq = ++loadSeq;
 		loading = true;
 		loadError = null;
 		try {
-			events = (await api.listHistoricalEvents()).items;
+			const items = (await api.listHistoricalEvents()).items;
+			if (seq === loadSeq) events = items;
 		} catch (e) {
+			if (seq !== loadSeq) return;
 			console.error('Failed to load historical events:', e);
 			loadError = 'Failed to load historical events. Please try again.';
 		} finally {
-			loading = false;
+			if (seq === loadSeq) loading = false;
 		}
 	}
 
