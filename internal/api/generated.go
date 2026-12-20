@@ -4555,6 +4555,9 @@ type ExportEstimate struct {
 	// Example: 50
 	FamilyCount int `json:"family_count"`
 
+	// HistoricalEventsNotExported The tree's historical events, which GEDCOM has no place for (ADR-012) and so are left out of every GEDCOM export, at any version. A native backup (`myfamily backup`) or GET /export/tree keeps them. Omitted when the tree has no user-entered historical event and no hidden bundled event. Independent of hasDataLoss, which covers only version downgrades.
+	HistoricalEventsNotExported *HistoricalEventsNotExported `json:"historicalEventsNotExported,omitempty"`
+
 	// IsLargeExport True if export exceeds large threshold (>1000 records or >1MB)
 	//
 	// Example: false

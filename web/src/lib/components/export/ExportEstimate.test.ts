@@ -1,0 +1,69 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen } from '@testing-library/svelte';
+import * as apiModule from '#lib/api/client.js';
+import ExportEstimate from './ExportEstimate.svelte';
+
+vi.mock('#lib/api/client.js', async (importOriginal) => {
+	const actual = await importOriginal<typeof apiModule>();
+	return {
+		...actual,
+		api: {
+			getExportEstimate: vi.fn()
+		}
+	};
+});
+
+const base: apiModule.ExportEstimate = {
+	person_count: 3,
+	family_count: 1,
+	source_count: 0,
+	citation_count: 0,
+	event_count: 0,
+	note_count: 0,
+	total_records: 4,
+	estimated_bytes: 2048,
+	is_large_export: false
+};
+
+describe('ExportEstimate', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it('says nothing about historical events when the tree has none', async () => {
+		vi.mocked(apiModule.api.getExportEstimate).mockResolvedValue(base);
+
+		render(ExportEstimate);
+
+		await screen.findByText('4 total records');
+		expect(screen.queryByRole('note', { name: 'Not included in GEDCOM' })).toBeNull();
+	});
+
+	it('says the historical events a tree has are not included in GEDCOM', async () => {
+		vi.mocked(apiModule.api.getExportEstimate).mockResolvedValue({
+			...base,
+			historicalEventsNotExported: { userEntered: 2, hiddenBundled: 1 }
+		});
+
+		render(ExportEstimate);
+
+		const notice = await screen.findByRole('note', { name: 'Not included in GEDCOM' });
+		expect(notice.textContent).toContain('Historical events are not included in GEDCOM');
+		expect(notice.textContent).toContain('2 historical events you entered');
+		expect(notice.textContent).toContain('1 hidden mark on a built-in event');
+		expect(notice.textContent).toMatch(/backup or the JSON Complete Tree export keeps them/);
+	});
+
+	it('lists only the kinds of historical events the tree has', async () => {
+		vi.mocked(apiModule.api.getExportEstimate).mockResolvedValue({
+			...base,
+			historicalEventsNotExported: { userEntered: 1, hiddenBundled: 0 }
+		});
+
+		render(ExportEstimate);
+
+		const notice = await screen.findByRole('note', { name: 'Not included in GEDCOM' });
+		expect(notice.textContent).toContain('1 historical event you entered');
+		expect(notice.textContent).not.toContain('hidden');
+	});
+});

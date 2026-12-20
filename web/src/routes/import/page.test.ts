@@ -11,7 +11,6 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		api: {
 			importGedcomStream: vi.fn(),
 			getExportEstimate: vi.fn(),
-			previewGedcomExport: vi.fn(),
 			exportPersons: vi.fn()
 		}
 	};
@@ -44,12 +43,6 @@ describe('Import & Export page', () => {
 			estimated_bytes: 0,
 			is_large_export: false
 		} as unknown as Awaited<ReturnType<typeof apiModule.api.getExportEstimate>>);
-		vi.mocked(apiModule.api.previewGedcomExport).mockResolvedValue({
-			sourceVersion: '5.5',
-			targetVersion: '5.5',
-			hasDataLoss: false,
-			dataLoss: []
-		});
 	});
 
 	it('offers the GEDCOM upload on the mainline, with no branch notices', () => {

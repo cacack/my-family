@@ -1354,16 +1354,22 @@ func (ss *StrictServer) GetExportEstimate(ctx context.Context, _ GetExportEstima
 		return nil, err
 	}
 
+	notExported, err := ss.historicalEventsNotExported(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	return GetExportEstimate200JSONResponse{
-		PersonCount:    estimate.PersonCount,
-		FamilyCount:    estimate.FamilyCount,
-		SourceCount:    estimate.SourceCount,
-		CitationCount:  estimate.CitationCount,
-		EventCount:     estimate.EventCount,
-		NoteCount:      estimate.NoteCount,
-		TotalRecords:   estimate.TotalRecords,
-		EstimatedBytes: estimate.EstimatedBytes,
-		IsLargeExport:  estimate.IsLargeExport,
+		PersonCount:                 estimate.PersonCount,
+		FamilyCount:                 estimate.FamilyCount,
+		SourceCount:                 estimate.SourceCount,
+		CitationCount:               estimate.CitationCount,
+		EventCount:                  estimate.EventCount,
+		NoteCount:                   estimate.NoteCount,
+		TotalRecords:                estimate.TotalRecords,
+		EstimatedBytes:              estimate.EstimatedBytes,
+		IsLargeExport:               estimate.IsLargeExport,
+		HistoricalEventsNotExported: notExported,
 	}, nil
 }
 

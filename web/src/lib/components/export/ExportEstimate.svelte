@@ -29,6 +29,10 @@
 		}
 	}
 
+	function plural(n: number, one: string, many: string): string {
+		return `${n} ${n === 1 ? one : many}`;
+	}
+
 	function formatBytes(bytes: number): string {
 		if (bytes < 1024) return `${bytes} B`;
 		if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -97,6 +101,25 @@
 				</div>
 			{/if}
 		</div>
+		<!-- No GEDCOM version holds the tree's historical events (ADR-012, #2105).
+		     The estimate carries their counts so the notice costs no export build. -->
+		{#if estimate.historicalEventsNotExported}
+			{@const notExported = estimate.historicalEventsNotExported}
+			<div class="not-exported" role="note" aria-label="Not included in GEDCOM">
+				<p class="not-exported-title">Historical events are not included in GEDCOM</p>
+				<ul>
+					{#if notExported.userEntered > 0}
+						<li>{plural(notExported.userEntered, 'historical event you entered', 'historical events you entered')}</li>
+					{/if}
+					{#if notExported.hiddenBundled > 0}
+						<li>{plural(notExported.hiddenBundled, 'hidden mark on a built-in event', 'hidden marks on built-in events')}</li>
+					{/if}
+				</ul>
+				<p class="not-exported-note">
+					GEDCOM has no place for them. A backup or the JSON Complete Tree export keeps them.
+				</p>
+			</div>
+		{/if}
 	{/if}
 </div>
 
@@ -190,6 +213,32 @@
 		width: 1rem;
 		height: 1rem;
 		flex-shrink: 0;
+	}
+
+	.not-exported {
+		margin-top: 0.5rem;
+		background: hsl(var(--muted));
+		border: 1px solid hsl(var(--border));
+		border-left: 3px solid #f59e0b;
+		border-radius: 8px;
+		padding: 0.75rem 1rem;
+		font-size: 0.8125rem;
+	}
+
+	.not-exported-title {
+		font-weight: 500;
+		color: hsl(var(--foreground));
+	}
+
+	.not-exported ul {
+		margin: 0.5rem 0;
+		padding-left: 1.1rem;
+		list-style: disc;
+		color: hsl(var(--muted-foreground));
+	}
+
+	.not-exported-note {
+		color: hsl(var(--muted-foreground));
 	}
 
 	/* Responsive adjustments */

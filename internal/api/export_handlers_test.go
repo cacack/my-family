@@ -825,10 +825,10 @@ func TestGedcomExport_SurfacesAmbiguousPointerWarning(t *testing.T) {
 	}
 }
 
-func TestPreviewGedcomExport_ReportsHistoricalEventsNotExported(t *testing.T) {
+func TestGedcomExport_ReportsHistoricalEventsNotExported(t *testing.T) {
 	// GEDCOM has no place for the tree's historical events (ADR-012), so the
-	// preview counts them at every version, and says nothing when there are
-	// none (#2105).
+	// preview counts them at every version, as does the export estimate, and
+	// both say nothing when there are none (#2105).
 	tests := []struct {
 		name        string
 		userEntered int
@@ -878,6 +878,23 @@ func TestPreviewGedcomExport_ReportsHistoricalEventsNotExported(t *testing.T) {
 				if preview.HasDataLoss {
 					t.Errorf("%s: hasDataLoss = true, want false: historical events are not a version downgrade", path)
 				}
+			}
+
+			// The estimate carries the same counts cheaply, for the export page's notice.
+			rec := httptest.NewRecorder()
+			server.Echo().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/export/estimate", http.NoBody))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("estimate: %d: %s", rec.Code, rec.Body.String())
+			}
+			if tt.want == nil && strings.Contains(rec.Body.String(), "historicalEventsNotExported") {
+				t.Errorf("estimate: body = %s, want no historicalEventsNotExported", rec.Body.String())
+			}
+			var estimate api.ExportEstimate
+			if err := json.Unmarshal(rec.Body.Bytes(), &estimate); err != nil {
+				t.Fatalf("decode estimate: %v; body=%s", err, rec.Body.String())
+			}
+			if got := estimate.HistoricalEventsNotExported; (got == nil) != (tt.want == nil) || (got != nil && *got != *tt.want) {
+				t.Errorf("estimate: historicalEventsNotExported = %+v, want %+v", got, tt.want)
 			}
 		})
 	}

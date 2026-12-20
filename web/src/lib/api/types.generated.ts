@@ -2243,7 +2243,10 @@ export interface paths {
          * Get export size estimation
          * @description Returns an estimate of the export file size and record counts.
          *     Useful for showing users expected download size and determining
-         *     whether to use streaming progress for large exports.
+         *     whether to use streaming progress for large exports. It also reports
+         *     the tree's historical events, which no GEDCOM export holds (ADR-012);
+         *     unlike GET /gedcom/export/preview it reads only counts, so it is cheap
+         *     to call on page load.
          */
         get: operations["getExportEstimate"];
         put?: never;
@@ -5117,6 +5120,7 @@ export interface components {
              * @example false
              */
             is_large_export: boolean;
+            historicalEventsNotExported?: components["schemas"]["HistoricalEventsNotExported"];
         };
         /**
          * @description Confidence level of genealogical data per GPS standards
