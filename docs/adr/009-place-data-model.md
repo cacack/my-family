@@ -437,7 +437,10 @@ or in spacing around commas become one entry, on every store.
   data loss. It counts as the record's own coordinate, so the place's pair is not written in its
   stead, and the other half is never filled from the place: that would write a pair nobody
   recorded. Half a pair is not an effective pair, so the map still shows the place's pair, if any
-  ([#1862](https://github.com/cacack/my-family/issues/1862)).
+  ([#1862](https://github.com/cacack/my-family/issues/1862)). Under a named place, import reports a
+  warning naming the record, the tag and the missing half
+  ([#1875](https://github.com/cacack/my-family/issues/1875)); under a nameless one it gets only the
+  nameless warning above.
 - **`PLAC.FORM`.** A form describes a text's parts by position, so import stores it on the place
   its key names, before alias resolution (section 3), under the positional key of the text it came
   with (section 1): the `PLAC`'s own `FORM`, otherwise the file's `HEAD.PLAC.FORM`. A form is set
