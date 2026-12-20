@@ -83,35 +83,47 @@ test('an event entered for the tree shows on the timeline, and a hidden one leav
 	const { id } = await created.json();
 	const fire = `Mill fire ${suffix}`;
 	const flu = '1889–1892 flu pandemic';
+	const fluId = 'wikidata:Q10658304';
 
-	await page.goto('/historical-events');
-	await page.getByRole('button', { name: 'Add Event' }).first().click();
-	const form = page.getByRole('form', { name: 'Add historical event' });
-	await form.getByLabel(/^Name/).fill(fire);
-	await form.getByLabel(/^Start year/).fill('1889');
-	await form.getByLabel(/^Countries/).fill('Scotland');
-	await form.getByLabel(/^Citations/).fill('Dundee Courier, 3 Mar 1889');
-	await form.getByRole('button', { name: 'Add Event' }).click();
-	const yours = page.getByRole('region', { name: 'Entered for this tree' });
-	await expect(yours.getByText(fire)).toBeVisible();
-	await page.getByRole('button', { name: `Hide ${flu}` }).click();
-	await expect(page.getByRole('button', { name: `Show ${flu}` })).toBeVisible();
+	// The hide and the entered event are tree-wide, so undo them even when an
+	// assertion fails, or later specs would miss the bundled flu pandemic.
+	try {
+		await page.goto('/historical-events');
+		await page.getByRole('button', { name: 'Add Event' }).first().click();
+		const form = page.getByRole('form', { name: 'Add historical event' });
+		await form.getByLabel(/^Name/).fill(fire);
+		await form.getByLabel(/^Start year/).fill('1889');
+		await form.getByLabel(/^Countries/).fill('Scotland');
+		await form.getByLabel(/^Citations/).fill('Dundee Courier, 3 Mar 1889');
+		await form.getByRole('button', { name: 'Add Event' }).click();
+		const yours = page.getByRole('region', { name: 'Entered for this tree' });
+		await expect(yours.getByText(fire)).toBeVisible();
+		await page.getByRole('button', { name: `Hide ${flu}` }).click();
+		await expect(page.getByRole('button', { name: `Show ${flu}` })).toBeVisible();
 
-	await page.goto(`/persons/${id}`);
-	const entered = timeline(page).getByRole('link', { name: fire });
-	await expect(entered).toBeVisible();
-	await expect(entered).toHaveAttribute('href', '/historical-events');
-	await expect(timeline(page).getByText(flu)).toHaveCount(0);
+		await page.goto(`/persons/${id}`);
+		const entered = timeline(page).getByRole('link', { name: fire });
+		await expect(entered).toBeVisible();
+		await expect(entered).toHaveAttribute('href', '/historical-events');
+		await expect(timeline(page).getByText(flu)).toHaveCount(0);
 
-	// Shown again and the event deleted, the timeline is as it was.
-	await page.goto('/historical-events');
-	await page.getByRole('button', { name: `Show ${flu}` }).click();
-	await expect(page.getByRole('button', { name: `Hide ${flu}` })).toBeVisible();
-	await page.getByRole('button', { name: `Delete ${fire}` }).click();
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
-	await expect(yours.getByText(fire)).toHaveCount(0);
+		// Shown again and the event deleted, the timeline is as it was.
+		await page.goto('/historical-events');
+		await page.getByRole('button', { name: `Show ${flu}` }).click();
+		await expect(page.getByRole('button', { name: `Hide ${flu}` })).toBeVisible();
+		await page.getByRole('button', { name: `Delete ${fire}` }).click();
+		await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+		await expect(yours.getByText(fire)).toHaveCount(0);
 
-	await page.goto(`/persons/${id}`);
-	await expect(timeline(page).getByRole('link', { name: flu })).toBeVisible();
-	await expect(timeline(page).getByText(fire)).toHaveCount(0);
+		await page.goto(`/persons/${id}`);
+		await expect(timeline(page).getByRole('link', { name: flu })).toBeVisible();
+		await expect(timeline(page).getByText(fire)).toHaveCount(0);
+	} finally {
+		await request.delete(`${API_BASE}/historical-events/bundled/${fluId}/hidden`);
+		const list = await request.get(`${API_BASE}/historical-events`);
+		const { items } = (await list.json()) as { items: { id: string; name: string; version?: number }[] };
+		for (const event of items.filter((e) => e.name === fire)) {
+			await request.delete(`${API_BASE}/historical-events/${event.id}?version=${event.version}`);
+		}
+	}
 });
