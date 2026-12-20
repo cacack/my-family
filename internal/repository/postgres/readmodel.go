@@ -2190,6 +2190,34 @@ func (s *ReadModelStore) GetPersonNames(ctx context.Context, branchID domain.Bra
 	return names, rows.Err()
 }
 
+// ListPersonNames returns every person's names visible on the branch overlay,
+// keyed by person ID, in one query; each person's names are ordered as
+// GetPersonNames orders them.
+func (s *ReadModelStore) ListPersonNames(ctx context.Context, branchID domain.BranchID) (map[uuid.UUID][]repository.PersonNameReadModel, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT `+personNameSelectCols+` FROM (
+			SELECT DISTINCT ON (id) `+personNameSelectCols+`, deleted
+			FROM person_names WHERE branch_id IN ($1, $2)
+			ORDER BY id, (branch_id = $1) DESC
+		) o WHERE NOT deleted
+		ORDER BY person_id, is_primary DESC, name_type
+	`, branchID.UUID(), domain.MainBranchID.UUID())
+	if err != nil {
+		return nil, fmt.Errorf("query person names: %w", err)
+	}
+	defer rows.Close()
+
+	byPerson := make(map[uuid.UUID][]repository.PersonNameReadModel)
+	for rows.Next() {
+		n, err := scanPersonNameRow(rows)
+		if err != nil {
+			return nil, err
+		}
+		byPerson[n.PersonID] = append(byPerson[n.PersonID], *n)
+	}
+	return byPerson, rows.Err()
+}
+
 // DeletePersonName removes a person name (ADR-005). On main it is a real removal;
 // on a non-main branch it writes a tombstone (copying the resolved name row) so
 // the main fallback does not resurrect it.

@@ -195,6 +195,9 @@ func (m *mockReadModelStore) GetPersonName(ctx context.Context, _ domain.BranchI
 func (m *mockReadModelStore) GetPersonNames(ctx context.Context, _ domain.BranchID, personID uuid.UUID) ([]repository.PersonNameReadModel, error) {
 	return nil, nil
 }
+func (m *mockReadModelStore) ListPersonNames(ctx context.Context, _ domain.BranchID) (map[uuid.UUID][]repository.PersonNameReadModel, error) {
+	return nil, nil
+}
 func (m *mockReadModelStore) DeletePersonName(ctx context.Context, _ domain.BranchID, nameID uuid.UUID) error {
 	return nil
 }
