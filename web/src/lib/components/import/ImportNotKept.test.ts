@@ -9,6 +9,19 @@ describe('ImportNotKept', () => {
 		expect(screen.queryByRole('table')).toBeNull();
 	});
 
+	it('does not say every line was kept when the import reported errors (#1944)', () => {
+		render(ImportNotKept, { props: { notKept: [], failed: true } });
+		const notice = screen.getByTestId('import-not-kept');
+		expect(notice.textContent).toContain('the import reported errors');
+		expect(notice.textContent).not.toContain('Every line of the file was kept.');
+		expect(notice.classList).not.toContain('text-green-800');
+	});
+
+	it('lists what was not kept whether or not the import reported errors', () => {
+		render(ImportNotKept, { props: { notKept: [{ path: 'INDI.CHAN', count: 2 }], failed: true } });
+		expect(screen.getByRole('heading', { name: 'Not kept: 2 lines of the file' })).toBeTruthy();
+	});
+
 	it('says the lines were not counted when the server did not count them', () => {
 		render(ImportNotKept, { props: { notKept: undefined } });
 		const text = screen.getByTestId('import-not-kept').textContent;

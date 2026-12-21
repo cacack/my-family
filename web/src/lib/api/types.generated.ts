@@ -6146,7 +6146,7 @@ export interface components {
             families_imported: number;
             /** @description Media items created. A GEDCOM OBJE record linked from several owners creates one item per owner. */
             media_imported: number;
-            /** @description The structures of the file the import did not keep, one entry per tag path, sorted by path: the lines an export of what the import stored does not write back. Empty when every line was kept. HEAD and TRLR, which describe the file, and CONT and CONC lines, which continue a value, are not counted. Absent when the import did not count them, for a file of more than 10,000 records or when counting failed; a warning then says why. */
+            /** @description The structures of the file the import did not keep, one entry per tag path, sorted by path: the lines an export of what the import stored does not write back. Empty when no line was found missing from that export; when errors is not empty, records it lists may still be missing, so an empty list alone does not mean the import kept every line. HEAD and TRLR, which describe the file, and CONT and CONC lines, which continue a value, are not counted. Absent when the import did not count them, for a file of more than 10,000 records or when counting failed; a warning then says why. */
             not_kept?: components["schemas"]["ImportNotKept"][];
             warnings?: components["schemas"]["ImportWarning"][];
             errors?: components["schemas"]["ImportError"][];
