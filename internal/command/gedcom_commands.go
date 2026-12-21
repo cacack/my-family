@@ -21,10 +21,10 @@ import (
 // which is not imported.
 var errFamilyHasNoMembers = errors.New("family has no partners or children")
 
-// ErrImportCancelled is wrapped by the error of an import whose context ended
-// before it stored every record (#2119): the client went away, or the server
-// gave up on the request. The records stored before it stopped are kept, and
-// the import itself is not recorded.
+// ErrImportCancelled is wrapped by the error of an import whose context ended,
+// or whose Stop was closed, before it stored every record (#2119, #2120). The
+// records stored before it stopped are kept, and the import itself is not
+// recorded.
 var ErrImportCancelled = errors.New("GEDCOM import cancelled")
 
 // ImportGedcomInput contains the data for importing a GEDCOM file.
@@ -38,6 +38,12 @@ type ImportGedcomInput struct {
 	// checking what it kept (#2120). It is called on the import's goroutine,
 	// so it must be quick. When nil there is no overhead.
 	OnProgress func(ImportProgress)
+
+	// Stop, when not nil, stops the import once it is closed (#2120), as ctx
+	// ending does, but only between records: unlike ctx it never cuts a
+	// record's write short, so every record stored is stored whole, in the
+	// event log and the read model alike.
+	Stop <-chan struct{}
 }
 
 // ImportPhase names the step an import is at.
@@ -109,6 +115,8 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 // import did not keep, so tests and benchmarks can set it.
 func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, notKeptMaxRecords int) (*ImportGedcomResult, error) {
 	importer := gedcom.NewImporter()
+	stop, cancelStop := stopContext(ctx, input.Stop)
+	defer cancelStop()
 
 	existingXrefs, err := h.storedGedcomXrefs(ctx)
 	if err != nil {
@@ -119,13 +127,13 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 	}
 
 	// Parse the GEDCOM file, forwarding progress callbacks when requested.
-	importResult, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, media, err := importer.ImportWithOptions(ctx, input.Reader, gedcom.ImportOptions{
+	importResult, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, media, err := importer.ImportWithOptions(stop, input.Reader, gedcom.ImportOptions{
 		TotalSize:     input.FileSize,
 		OnProgress:    readingProgress(input.OnProgress),
 		ExistingXrefs: existingXrefs,
 	})
 	if err != nil {
-		if stopped := importStopped(ctx, "", nil); stopped != nil {
+		if stopped := importStopped(stop, "", nil); stopped != nil {
 			return nil, logImportStopped(stopped)
 		}
 		return nil, fmt.Errorf("failed to parse GEDCOM file: %w", err)
@@ -142,7 +150,7 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 		notes: notes, submitters: submitters, associations: associations,
 		ldsOrdinances: ldsOrdinances, media: media,
 	}
-	result, err := h.storeGedcom(ctx, input.Filename, input.FileSize, parsed, input.OnProgress)
+	result, err := h.storeGedcom(ctx, stop, input.Filename, input.FileSize, parsed, input.OnProgress)
 	if err != nil {
 		return nil, logImportStopped(err)
 	}
@@ -158,7 +166,7 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 	if input.OnProgress != nil {
 		input.OnProgress(ImportProgress{Phase: ImportChecking, Total: -1})
 	}
-	notKept, err := notKeptStructures(ctx, parsed)
+	notKept, err := notKeptStructures(stop, parsed)
 	if err != nil {
 		result.Warnings = slices.Insert(result.Warnings, 0,
 			fmt.Sprintf("The lines the import did not keep were not counted: %v", err))
@@ -167,6 +175,40 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 	result.NotKept, result.NotKeptCounted = notKept, true
 
 	return result, nil
+}
+
+// stopContext returns a context that ends with ctx or once stop is closed,
+// and its cancel. A nil stop is never closed. Its Err reports a closed stop
+// at once, so importStopped stops at the very next record.
+func stopContext(ctx context.Context, stop <-chan struct{}) (context.Context, context.CancelFunc) {
+	stopCtx, cancel := context.WithCancel(ctx)
+	if stop == nil {
+		return stopCtx, cancel
+	}
+	go func() {
+		select {
+		case <-stop:
+			cancel()
+		case <-stopCtx.Done():
+		}
+	}()
+	return stoppable{Context: stopCtx, stop: stop}, cancel
+}
+
+// stoppable is a context whose Err is context.Canceled from the moment stop
+// is closed, before the goroutine that cancels it has run.
+type stoppable struct {
+	context.Context
+	stop <-chan struct{}
+}
+
+func (c stoppable) Err() error {
+	select {
+	case <-c.stop:
+		return context.Canceled
+	default:
+		return c.Context.Err()
+	}
 }
 
 // readingProgress returns the parser's progress callback reporting to
@@ -244,7 +286,7 @@ func recordCount(tagPathCounts map[string]int) int {
 // carrying the scratch run's cancellation message.
 func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKept, error) {
 	scratch := memory.NewReadModelStore()
-	if _, err := NewHandler(memory.NewEventStore(), scratch).storeGedcom(ctx, "", 0, parsed, nil); err != nil {
+	if _, err := NewHandler(memory.NewEventStore(), scratch).storeGedcom(ctx, ctx, "", 0, parsed, nil); err != nil {
 		if errors.Is(err, ErrImportCancelled) {
 			return nil, fmt.Errorf("the request ended first: %w", ctx.Err())
 		}
@@ -256,12 +298,13 @@ func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKe
 // storeGedcom stores what the importer read from a GEDCOM file, record by
 // record, and reports what it stored and what it could not. A record that
 // fails is reported and the next is tried; once ctx is done it stores no
-// further record and returns importStopped's error instead (#2119). Before
-// each record it reports to onProgress, when not nil, how many it has done of
-// how many (#2120). It runs twice per
+// further record and returns importStopped's error instead (#2119); once stop
+// is done it does the same, but stop never ends a write, which ctx would
+// (#2120). Before each record it reports to onProgress, when not nil, how
+// many it has done of how many. It runs twice per
 // import (see notKeptStructures), so it must leave parsed unchanged and touch
 // nothing outside h's stores.
-func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int64, parsed parsedGedcom, onProgress func(ImportProgress)) (*ImportGedcomResult, error) {
+func (h *Handler) storeGedcom(ctx, stop context.Context, filename string, fileSize int64, parsed parsedGedcom, onProgress func(ImportProgress)) (*ImportGedcomResult, error) {
 	importResult, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, media := parsed.result, parsed.persons, parsed.families, parsed.sources, parsed.citations, parsed.repositories, parsed.events, parsed.attributes, parsed.notes, parsed.submitters, parsed.associations, parsed.ldsOrdinances, parsed.media
 
 	result := &ImportGedcomResult{
@@ -272,14 +315,14 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 		Errors:   slices.Clone(importResult.Errors),
 	}
 
-	// next is called before each record: it stops the import once ctx is
+	// next is called before each record: it stops the import once stop is
 	// done, and otherwise reports the records done so far.
 	total := int64(len(repositories) + len(sources) + len(persons) + len(families) + len(citations) +
 		len(events) + len(attributes) + len(notes) + len(submitters) + len(associations) +
 		len(ldsOrdinances) + len(media))
 	var done int64
 	next := func(storing string) error {
-		if err := importStopped(ctx, storing, result); err != nil {
+		if err := importStopped(stop, storing, result); err != nil {
 			return err
 		}
 		if onProgress != nil {

@@ -358,6 +358,10 @@ func TestImport_ShutdownReportsInterrupted(t *testing.T) {
 	started := decodeReport(t, startImport(t, server, "family.ged", testGedcom), http.StatusAccepted)
 	events.awaitReached(t)
 
+	// The shutdown stops the import between records: the write it is in
+	// finishes, and the next record is not stored.
+	server.StopImportsForTest()
+	close(events.release)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := server.Shutdown(ctx); err != nil {

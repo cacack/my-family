@@ -169,10 +169,13 @@ func (j *importJobs) importFile(job *importJob, upload *gedcomUpload) (*command.
 		return nil, fmt.Errorf("open the uploaded file: %w", err)
 	}
 	defer func() { _ = file.Close() }()
-	return j.handler.ImportGedcom(j.ctx, command.ImportGedcomInput{
+	// A shutdown stops the import between records, never mid-write, so
+	// every record it stored is whole in the event log and the read model.
+	return j.handler.ImportGedcom(context.WithoutCancel(j.ctx), command.ImportGedcomInput{
 		Filename: upload.filename,
 		FileSize: upload.size,
 		Reader:   file,
+		Stop:     j.ctx.Done(),
 		OnProgress: func(p command.ImportProgress) {
 			j.mu.Lock()
 			defer j.mu.Unlock()

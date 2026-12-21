@@ -2,10 +2,12 @@ package command_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
 )
 
@@ -54,4 +56,35 @@ func phaseNames(phases []command.ImportPhase) []string {
 		names[i] = string(p)
 	}
 	return names
+}
+
+// TestImportGedcom_StopsBetweenRecords: closing Stop stops the import before
+// its next record, as a done context does, with every record before it stored
+// whole (#2120). Here it closes as the third person starts, so the import
+// stops before the family.
+func TestImportGedcom_StopsBetweenRecords(t *testing.T) {
+	read := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), read)
+	stop := make(chan struct{})
+	_, err := handler.ImportGedcom(context.Background(), command.ImportGedcomInput{
+		Filename: "test.ged",
+		FileSize: int64(len(minimalGedcom)),
+		Reader:   strings.NewReader(minimalGedcom),
+		Stop:     stop,
+		OnProgress: func(p command.ImportProgress) {
+			if p.Phase == command.ImportStoring && p.Done == 2 {
+				close(stop)
+			}
+		},
+	})
+	if !errors.Is(err, command.ErrImportCancelled) {
+		t.Fatalf("ImportGedcom after Stop = %v, want ErrImportCancelled", err)
+	}
+	if !strings.Contains(err.Error(), "while storing families, after storing 0 repositories, 0 sources, 3 persons") {
+		t.Errorf("error = %v, want it to stop before the family, counting 3 persons", err)
+	}
+	_, total, err := read.ListPersons(context.Background(), repository.ListOptions{Limit: 10})
+	if err != nil || total != 3 {
+		t.Errorf("persons stored = %d (%v), want 3", total, err)
+	}
 }

@@ -1093,13 +1093,14 @@ export interface paths {
          *
          *     An import the server stops before it finishes, because the server is
          *     shutting down, answers 500 `import_incomplete`, whose message names
-         *     what it was storing and counts what it had stored. It is not rolled
-         *     back ([#1651](https://github.com/cacack/my-family/issues/1651)
+         *     what it was storing and counts what it had stored. A shutdown stops
+         *     it between records, so each record it stored is whole. It is not
+         *     rolled back ([#1651](https://github.com/cacack/my-family/issues/1651)
          *     decides whether an import becomes atomic): the records it stored stay
-         *     in the tree, and the import is not recorded in its history. A record
-         *     caught mid-write can be in the event log but not yet in the read
-         *     model, which `myfamily rebuild` brings back in step. Importing the
-         *     file again adds every record again
+         *     in the tree, and the import is not recorded in its history. A server
+         *     that stops unexpectedly can leave a record in the event log but not
+         *     yet in the read model, which `myfamily rebuild` brings back in step.
+         *     Importing the file again adds every record again
          *     ([#629](https://github.com/cacack/my-family/issues/629)), so to
          *     recover, restore a backup taken before the import (`myfamily
          *     restore`), or empty the tree (`POST /tree/empty`) and import the

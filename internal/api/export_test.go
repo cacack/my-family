@@ -16,3 +16,9 @@ func (s *Server) TreeWritesHeldForTest() bool {
 	s.writes.mu.Unlock()
 	return false
 }
+
+// StopImportsForTest stops a running GEDCOM import, as Shutdown does first,
+// without waiting for it.
+func (s *Server) StopImportsForTest() {
+	s.imports.stop()
+}
