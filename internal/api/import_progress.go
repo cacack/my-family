@@ -24,13 +24,13 @@ type importProgressEvent struct {
 // importStreamResult is the payload for the terminal SSE "result" event,
 // mirroring the JSON shape returned by the standard /gedcom/import endpoint.
 type importStreamResult struct {
-	Success          bool            `json:"success"`
-	PersonsImported  int             `json:"persons_imported"`
-	FamiliesImported int             `json:"families_imported"`
-	MediaImported    int             `json:"media_imported"`
-	NotKept          []ImportNotKept `json:"not_kept"`
-	Warnings         []importMessage `json:"warnings,omitempty"`
-	Errors           []importMessage `json:"errors,omitempty"`
+	Success          bool             `json:"success"`
+	PersonsImported  int              `json:"persons_imported"`
+	FamiliesImported int              `json:"families_imported"`
+	MediaImported    int              `json:"media_imported"`
+	NotKept          *[]ImportNotKept `json:"not_kept,omitempty"`
+	Warnings         []importMessage  `json:"warnings,omitempty"`
+	Errors           []importMessage  `json:"errors,omitempty"`
 }
 
 type importMessage struct {
@@ -123,7 +123,7 @@ func (s *Server) importGedcomStream(c echo.Context) error {
 		PersonsImported:  result.PersonsImported,
 		FamiliesImported: result.FamiliesImported,
 		MediaImported:    result.MediaImported,
-		NotKept:          importNotKept(result.NotKept),
+		NotKept:          importNotKept(result),
 	}
 	for _, w := range result.Warnings {
 		payload.Warnings = append(payload.Warnings, importMessage{Message: w})

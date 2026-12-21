@@ -9,6 +9,21 @@ describe('ImportNotKept', () => {
 		expect(screen.queryByRole('table')).toBeNull();
 	});
 
+	it('says the lines were not counted when the server did not count them', () => {
+		render(ImportNotKept, { props: { notKept: undefined } });
+		const text = screen.getByTestId('import-not-kept').textContent;
+		expect(text).toContain('were not counted for this file');
+		expect(text).not.toContain('Every line of the file was kept.');
+		expect(screen.queryByRole('table')).toBeNull();
+	});
+
+	it('colors the not-counted notice with a theme token, not a fixed color', () => {
+		render(ImportNotKept, { props: { notKept: undefined } });
+		const notice = screen.getByTestId('import-not-kept');
+		expect(notice.classList).toContain('text-muted-foreground');
+		expect([...notice.classList].filter((c) => /^text-(slate|gray)-/.test(c))).toEqual([]);
+	});
+
 	it('lists each tag path with its count and the total', () => {
 		render(ImportNotKept, {
 			props: {

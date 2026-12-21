@@ -2269,7 +2269,7 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 	response := ImportGedcom200JSONResponse{
 		FamiliesImported: result.FamiliesImported,
 		MediaImported:    result.MediaImported,
-		NotKept:          importNotKept(result.NotKept),
+		NotKept:          importNotKept(result),
 		PersonsImported:  result.PersonsImported,
 		Success:          true,
 		Warnings:         &warnings,
@@ -2295,13 +2295,17 @@ func importErrorCode(err error) string {
 }
 
 // importNotKept is the structures an import did not keep, as the API returns
-// them: an empty list, not null, when it kept every line.
-func importNotKept(notKept []gedcom.NotKept) []ImportNotKept {
-	out := make([]ImportNotKept, len(notKept))
-	for i, n := range notKept {
+// them: an empty list when it kept every line, and nil, which omits not_kept,
+// when it did not count them (#1942).
+func importNotKept(result *command.ImportGedcomResult) *[]ImportNotKept {
+	if !result.NotKeptCounted {
+		return nil
+	}
+	out := make([]ImportNotKept, len(result.NotKept))
+	for i, n := range result.NotKept {
 		out[i] = ImportNotKept{Path: n.Path, Count: n.Count}
 	}
-	return out
+	return &out
 }
 
 // ============================================================================
