@@ -1,18 +1,27 @@
 <script lang="ts">
-	import type { ImportProgress } from '#lib/api/client.js';
+	import type { GedcomImportProgress } from '#lib/api/client.js';
 
 	interface Props {
-		progress: ImportProgress;
+		progress: GedcomImportProgress;
 	}
 
 	let { progress }: Props = $props();
 
-	// Whether a meaningful percentage is available (total size known).
-	let determinate = $derived(progress.percent >= 0 && progress.total_bytes > 0);
+	// What each step of the import is called (#2120).
+	const PHASE_LABELS: Record<GedcomImportProgress['phase'], string> = {
+		reading: 'Reading the file',
+		storing: 'Storing records',
+		checking: 'Checking what was kept'
+	};
+
+	// Whether a meaningful percentage is available (the step's total is known).
+	let determinate = $derived(progress.total > 0);
+	let percent = $derived(
+		determinate ? Math.min(100, Math.floor((progress.done * 100) / progress.total)) : -1
+	);
 
 	// Format a byte count as a human-readable size.
 	function formatBytes(bytes: number): string {
-		if (bytes < 0) return 'unknown';
 		if (bytes < 1024) return `${bytes} B`;
 		const units = ['KB', 'MB', 'GB'];
 		let value = bytes / 1024;
@@ -23,36 +32,50 @@
 		}
 		return `${value.toFixed(1)} ${units[unit]}`;
 	}
+
+	// The step's count: bytes read, or records stored. Checking has none.
+	let detail = $derived.by(() => {
+		if (progress.phase === 'reading') {
+			return determinate
+				? `${formatBytes(progress.done)} of ${formatBytes(progress.total)} read`
+				: `${formatBytes(progress.done)} read`;
+		}
+		if (progress.phase === 'storing') {
+			return `${progress.done.toLocaleString('en-US')} of ${progress.total.toLocaleString('en-US')} records stored`;
+		}
+		return '';
+	});
 </script>
 
 <div
 	class="import-progress"
 	role="progressbar"
-	aria-valuenow={determinate ? progress.percent : undefined}
+	aria-valuenow={determinate ? percent : undefined}
 	aria-valuemin={0}
 	aria-valuemax={100}
 	aria-label={determinate
-		? `Import progress: ${progress.percent}% complete`
-		: 'Importing GEDCOM file'}
+		? `${PHASE_LABELS[progress.phase]}: ${percent}% complete`
+		: PHASE_LABELS[progress.phase]}
 >
 	<div class="progress-header">
-		<span class="phase-text">Importing GEDCOM file</span>
+		<span class="phase-text">{PHASE_LABELS[progress.phase]}</span>
 		{#if determinate}
-			<span class="percentage-text">{progress.percent}%</span>
+			<span class="percentage-text">{percent}%</span>
 		{/if}
 	</div>
 	<div class="progress-bar-container" class:indeterminate={!determinate}>
 		{#if determinate}
-			<div class="progress-bar-fill" style="width: {progress.percent}%"></div>
+			<div class="progress-bar-fill" style="width: {percent}%"></div>
 		{:else}
 			<div class="progress-bar-fill indeterminate-fill"></div>
 		{/if}
 	</div>
-	<div class="progress-detail">
-		<span class="sr-only">Progress: </span>
-		{formatBytes(progress.bytes_read)}{#if progress.total_bytes > 0}
-			of {formatBytes(progress.total_bytes)}{/if} read
-	</div>
+	{#if detail}
+		<div class="progress-detail">
+			<span class="sr-only">Progress: </span>
+			{detail}
+		</div>
+	{/if}
 </div>
 
 <style>

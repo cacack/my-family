@@ -1,6 +1,7 @@
 <script lang="ts">
+	import { onDestroy, onMount } from 'svelte';
 	import { can } from '#lib/stores/access.svelte.js';
-	import { api, type ImportResult, type ImportProgress } from '#lib/api/client.js';
+	import { api, type GedcomImport } from '#lib/api/client.js';
 	import { ExportButton } from '#lib/components/export/index.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ImportProgressBar from '#lib/components/import/ImportProgress.svelte';
@@ -19,13 +20,93 @@
 	const importBlockedByBranch = $derived(activeBranch.id !== null);
 
 	let file: File | null = $state(null);
-	let importing = $state(false);
-	let result: ImportResult | null = $state(null);
+	// The upload is on its way; the server has not started the import yet.
+	let starting = $state(false);
+	/**
+	 * The import shown: one running, or the last one, which may have ended
+	 * while the page was closed. It runs on the server, apart from this page
+	 * (#2120), which follows it by asking how it is getting on.
+	 */
+	let job = $state<GedcomImport | null>(null);
+	// Why a file was refused before an import started.
 	let error: string | null = $state(null);
+	// The last check on a running import failed; it goes on regardless.
+	let followFailed = $state(false);
+	/**
+	 * Show the full result of a completed import. An import that ended while
+	 * the page followed it shows it at once; one that had ended before the
+	 * page opened is summed up above the upload, its result a click away.
+	 */
+	let showResult = $state(false);
 	let dragOver = $state(false);
-	let progress: ImportProgress | null = $state(null);
 	// Bumped after each import so the export panel re-reads its record counts.
 	let importCount = $state(0);
+
+	const running = $derived(job?.state === 'running' ? job : null);
+	const result = $derived(job?.state === 'completed' ? (job.result ?? null) : null);
+	const failure = $derived.by(() => {
+		if (job?.state !== 'failed') return null;
+		const message = job.error?.message ?? 'Import failed';
+		if (job.error?.code === 'import_incomplete') {
+			return `The import of "${job.filename}" was interrupted: the server stopped before it finished. The records it stored stay in the tree, and importing the file again adds every record again, so empty the tree in Settings or restore a backup before you retry.`;
+		}
+		// The parser's own wording means nothing to most people.
+		return message.startsWith('failed to parse GEDCOM')
+			? `"${job.filename}" could not be read as a GEDCOM file. Check that it is a GEDCOM export from your genealogy software.`
+			: message;
+	});
+
+	const FOLLOW_INTERVAL_MS = 1000;
+	let followTimer: ReturnType<typeof setTimeout> | undefined;
+	let destroyed = false;
+
+	/** Ask how the import id is getting on until it ends. */
+	function follow(id: string) {
+		clearTimeout(followTimer);
+		followTimer = setTimeout(async () => {
+			try {
+				const latest = await api.getGedcomImport(id);
+				if (destroyed) return;
+				job = latest;
+				followFailed = false;
+			} catch {
+				if (destroyed) return;
+				followFailed = true;
+			}
+			if (job?.id !== id) return;
+			if (job.state === 'running') {
+				follow(id);
+			} else {
+				showResult = true;
+				importCount++;
+			}
+		}, FOLLOW_INTERVAL_MS);
+	}
+
+	onMount(async () => {
+		if (!can('owner')) return;
+		try {
+			const latest = await api.getLatestGedcomImport();
+			if (destroyed || !latest || job || starting) return;
+			job = latest;
+			if (latest.state === 'running') follow(latest.id);
+		} catch {
+			// The page works without it: it offers a new import.
+		}
+	});
+
+	onDestroy(() => {
+		destroyed = true;
+		clearTimeout(followTimer);
+	});
+
+	function plural(n: number, one: string, many: string): string {
+		return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+	}
+
+	function formatWhen(iso: string): string {
+		return new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+	}
 
 	const NOT_GEDCOM_FILE = 'Please select a GEDCOM file (.ged or .gedcom)';
 
@@ -256,7 +337,7 @@
 	function handleFileSelect(e: Event) {
 		const input = e.target as HTMLInputElement;
 		if (input.files && input.files.length > 0) {
-			result = null;
+			job = null;
 			if (isGedcomFile(input.files[0])) {
 				file = input.files[0];
 				error = null;
@@ -276,7 +357,7 @@
 			const droppedFile = e.dataTransfer.files[0];
 			if (isGedcomFile(droppedFile)) {
 				file = droppedFile;
-				result = null;
+				job = null;
 				error = null;
 			} else {
 				error = NOT_GEDCOM_FILE;
@@ -295,33 +376,30 @@
 
 	async function importFile() {
 		if (!file || importBlockedByBranch) return;
-		importing = true;
+		starting = true;
 		error = null;
-		result = null;
-		progress = null;
+		job = null;
 
 		try {
-			result = await api.importGedcomStream(file, (p) => {
-				progress = p;
-			});
-			importCount++;
+			job = await api.startGedcomImport(file);
+			if (job.state === 'running') {
+				follow(job.id);
+			} else {
+				showResult = true;
+				importCount++;
+			}
 		} catch (e) {
-			const message = (e as { message?: string }).message || 'Import failed';
-			// The parser's own wording means nothing to most people.
-			error = message.startsWith('failed to parse GEDCOM')
-				? `"${file.name}" could not be read as a GEDCOM file. Check that it is a GEDCOM export from your genealogy software.`
-				: message;
+			error = (e as { message?: string }).message || 'Import failed';
 		} finally {
-			importing = false;
-			progress = null;
+			starting = false;
 		}
 	}
 
 	function reset() {
 		file = null;
-		result = null;
+		job = null;
 		error = null;
-		progress = null;
+		showResult = false;
 	}
 
 	async function exportData() {
@@ -411,9 +489,31 @@
 				<RoleNotice action="Importing GEDCOM" required="owner" />
 			{:else if importBlockedByBranch}
 				<BranchImportBlocked />
-			{:else if result}
+			{:else if running}
+				<div class="running" data-testid="import-running">
+					<h3>Importing "{running.filename}"</h3>
+					<p class="description">
+						The import runs on the server: you can leave this page, and it shows how the import
+						ended when you come back.
+					</p>
+					{#if running.progress}
+						<div class="import-progress-wrap">
+							<ImportProgressBar progress={running.progress} />
+						</div>
+					{/if}
+					{#if followFailed}
+						<p class="follow-failed" role="status">
+							Could not reach the server to check on the import. It goes on there; this page keeps
+							trying.
+						</p>
+					{/if}
+				</div>
+			{:else if result && job && showResult}
 				<div class="result" class:success={result.success}>
 					<h3>{result.success ? 'Import Successful!' : 'Import Completed with Issues'}</h3>
+					<p class="result-meta">
+						"{job.filename}"{#if job.finished_at}, finished {formatWhen(job.finished_at)}{/if}
+					</p>
 					<div class="stats">
 						<div class="stat">
 							<span class="value">{result.persons_imported}</span>
@@ -471,6 +571,24 @@
 					</div>
 				</div>
 			{:else}
+				{#if result && job}
+					<div class="last-import" data-testid="last-import">
+						<p>
+							Last import: "{job.filename}"{#if job.finished_at}, finished {formatWhen(
+									job.finished_at
+								)}{/if}. {plural(result.persons_imported, 'person', 'people')}, {plural(
+								result.families_imported,
+								'family',
+								'families'
+							)} and {plural(result.media_imported, 'media item', 'media items')} imported{#if result.errors?.length}, with {plural(
+									result.errors.length,
+									'error',
+									'errors'
+								)}{/if}.
+						</p>
+						<Button variant="outline" size="sm" onclick={() => (showResult = true)}>View result</Button>
+					</div>
+				{/if}
 					<div
 					class="drop-zone"
 					class:drag-over={dragOver}
@@ -504,21 +622,15 @@
 					{/if}
 				</div>
 
-				{#if error}
-					<p class="error-message" role="alert">{error}</p>
-				{/if}
-
-				{#if importing && progress}
-					<div class="import-progress-wrap">
-						<ImportProgressBar {progress} />
-					</div>
+				{#if error || failure}
+					<p class="error-message" role="alert">{error ?? failure}</p>
 				{/if}
 
 				{#if file}
-					<Button size="lg" onclick={importFile} disabled={importing} class="w-full mt-4">
-						{#if importing}
+					<Button size="lg" onclick={importFile} disabled={starting} class="w-full mt-4">
+						{#if starting}
 							<span class="spinner"></span>
-							Importing...
+							Uploading...
 						{:else}
 							Import File
 						{/if}
@@ -842,6 +954,45 @@
 	.remove-btn:hover {
 		background: #e2e8f0;
 		color: #1e293b;
+	}
+
+	.running h3 {
+		margin: 0 0 0.25rem;
+		font-size: 1rem;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	.result-meta {
+		margin: -0.5rem 0 1rem;
+		font-size: 0.875rem;
+		color: var(--color-text-muted);
+		overflow-wrap: anywhere;
+	}
+
+	.last-import {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem;
+		margin-bottom: 1rem;
+		padding: 0.75rem 1rem;
+		border: 1px solid var(--color-border);
+		border-radius: 8px;
+		font-size: 0.875rem;
+		overflow-wrap: anywhere;
+	}
+
+	.last-import p {
+		margin: 0;
+		flex: 1 1 16rem;
+	}
+
+	.follow-failed {
+		margin-top: 0.75rem;
+		font-size: 0.875rem;
+		color: var(--color-text-muted);
 	}
 
 	.import-progress-wrap {

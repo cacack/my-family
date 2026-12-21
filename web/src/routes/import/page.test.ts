@@ -1,15 +1,37 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import ImportPage from './+page.svelte';
 import * as apiModule from '#lib/api/client.js';
 import { signInAs } from '#lib/test/roles.js';
+import type { GedcomImport, ImportResult } from '#lib/api/client.js';
+
+const STARTED = '2026-12-21T10:00:00Z';
+
+/** An import that completed with result. */
+function completedImport(result: ImportResult): GedcomImport {
+	return {
+		id: 'imp-1',
+		state: 'completed',
+		filename: 'tree.ged',
+		started_at: STARTED,
+		finished_at: '2026-12-21T10:05:00Z',
+		result
+	};
+}
+
+/** An import of filename that failed with error. */
+function failedImport(filename: string, error: { code: string; message: string }): GedcomImport {
+	return { id: 'imp-1', state: 'failed', filename, started_at: STARTED, finished_at: STARTED, error };
+}
 
 vi.mock('#lib/api/client.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof apiModule>();
 	return {
 		...actual,
 		api: {
-			importGedcomStream: vi.fn(),
+			startGedcomImport: vi.fn(),
+			getGedcomImport: vi.fn(),
+			getLatestGedcomImport: vi.fn(),
 			getExportEstimate: vi.fn(),
 			exportPersons: vi.fn()
 		}
@@ -30,6 +52,7 @@ vi.mock('#lib/stores/activeBranch.svelte.js', () => ({
 describe('Import & Export page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		vi.mocked(apiModule.api.getLatestGedcomImport).mockResolvedValue(null);
 		branchState.id = null;
 		branchState.branch = null;
 		vi.mocked(apiModule.api.getExportEstimate).mockResolvedValue({
@@ -81,7 +104,7 @@ describe('Import & Export page', () => {
 		expect(container.querySelector('input[type="file"]')).toBeNull();
 		expect(screen.queryByText('Browse Files')).toBeNull();
 		expect(screen.queryByRole('button', { name: /Import File/ })).toBeNull();
-		expect(apiModule.api.importGedcomStream).not.toHaveBeenCalled();
+		expect(apiModule.api.startGedcomImport).not.toHaveBeenCalled();
 	});
 
 	it('labels exports as mainline on a research branch', () => {
@@ -103,9 +126,12 @@ describe('Import & Export page', () => {
 	});
 
 	it('explains a parse failure instead of showing the parser error', async () => {
-		vi.mocked(apiModule.api.importGedcomStream).mockRejectedValue({
-			message: 'failed to parse GEDCOM file: failed to parse GEDCOM: no valid GEDCOM lines could be parsed'
-		});
+		vi.mocked(apiModule.api.startGedcomImport).mockResolvedValue(
+			failedImport('tree.gedcom', {
+				code: 'bad_request',
+				message: 'failed to parse GEDCOM file: failed to parse GEDCOM: no valid GEDCOM lines could be parsed'
+			})
+		);
 		const { container } = render(ImportPage);
 		await pick(container, 'tree.gedcom');
 		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
@@ -116,7 +142,7 @@ describe('Import & Export page', () => {
 	});
 
 	it("shows the server's message naming the limit for an oversize file (#2116)", async () => {
-		vi.mocked(apiModule.api.importGedcomStream).mockRejectedValue({
+		vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue({
 			status: 413,
 			code: 'file_too_large',
 			message: 'File too large (max 50 MB)'
@@ -130,12 +156,14 @@ describe('Import & Export page', () => {
 	});
 
 	it('re-reads the export estimate after a successful import', async () => {
-		vi.mocked(apiModule.api.importGedcomStream).mockResolvedValue({
-			success: true,
-			persons_imported: 1,
-			families_imported: 0,
-			not_kept: []
-		} as unknown as Awaited<ReturnType<typeof apiModule.api.importGedcomStream>>);
+		vi.mocked(apiModule.api.startGedcomImport).mockResolvedValue(
+			completedImport({
+				success: true,
+				persons_imported: 1,
+				families_imported: 0,
+				not_kept: []
+			} as unknown as ImportResult)
+		);
 		const { container } = render(ImportPage);
 		await waitFor(() => expect(apiModule.api.getExportEstimate).toHaveBeenCalledTimes(1));
 
@@ -146,13 +174,15 @@ describe('Import & Export page', () => {
 	});
 
 	it('shows the media count next to people and families (#1586)', async () => {
-		vi.mocked(apiModule.api.importGedcomStream).mockResolvedValue({
-			success: true,
-			persons_imported: 3,
-			families_imported: 1,
-			media_imported: 5,
-			not_kept: []
-		});
+		vi.mocked(apiModule.api.startGedcomImport).mockResolvedValue(
+			completedImport({
+				success: true,
+				persons_imported: 3,
+				families_imported: 1,
+				media_imported: 5,
+				not_kept: []
+			} as unknown as ImportResult)
+		);
 		const { container } = render(ImportPage);
 		await pick(container, 'tree.ged');
 		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
@@ -164,13 +194,15 @@ describe('Import & Export page', () => {
 	});
 
 	it('shows what the import did not keep with its result (#1861)', async () => {
-		vi.mocked(apiModule.api.importGedcomStream).mockResolvedValue({
-			success: true,
-			persons_imported: 1,
-			families_imported: 0,
-			media_imported: 0,
-			not_kept: [{ path: 'INDI.CHAN', count: 2 }]
-		});
+		vi.mocked(apiModule.api.startGedcomImport).mockResolvedValue(
+			completedImport({
+				success: true,
+				persons_imported: 1,
+				families_imported: 0,
+				media_imported: 0,
+				not_kept: [{ path: 'INDI.CHAN', count: 2 }]
+			} as unknown as ImportResult)
+		);
 		const { container } = render(ImportPage);
 		await pick(container, 'tree.ged');
 		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
@@ -180,14 +212,16 @@ describe('Import & Export page', () => {
 	});
 
 	it('does not say every line was kept when the import reported errors (#1944)', async () => {
-		vi.mocked(apiModule.api.importGedcomStream).mockResolvedValue({
-			success: false,
-			persons_imported: 1,
-			families_imported: 0,
-			media_imported: 0,
-			not_kept: [],
-			errors: [{ message: 'Failed to import person @I2@ (Jane Doe): invalid date' }]
-		} as unknown as Awaited<ReturnType<typeof apiModule.api.importGedcomStream>>);
+		vi.mocked(apiModule.api.startGedcomImport).mockResolvedValue(
+			completedImport({
+				success: false,
+				persons_imported: 1,
+				families_imported: 0,
+				media_imported: 0,
+				not_kept: [],
+				errors: [{ message: 'Failed to import person @I2@ (Jane Doe): invalid date' }]
+			} as unknown as ImportResult)
+		);
 		const { container } = render(ImportPage);
 		await pick(container, 'tree.ged');
 		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
@@ -198,13 +232,15 @@ describe('Import & Export page', () => {
 	});
 
 	it('does not say every line was kept when the count failed (#1944)', async () => {
-		vi.mocked(apiModule.api.importGedcomStream).mockResolvedValue({
-			success: true,
-			persons_imported: 1,
-			families_imported: 0,
-			media_imported: 0,
-			warnings: [{ message: 'The lines the import did not keep were not counted: boom' }]
-		} as unknown as Awaited<ReturnType<typeof apiModule.api.importGedcomStream>>);
+		vi.mocked(apiModule.api.startGedcomImport).mockResolvedValue(
+			completedImport({
+				success: true,
+				persons_imported: 1,
+				families_imported: 0,
+				media_imported: 0,
+				warnings: [{ message: 'The lines the import did not keep were not counted: boom' }]
+			} as unknown as ImportResult)
+		);
 		const { container } = render(ImportPage);
 		await pick(container, 'tree.ged');
 		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
@@ -212,6 +248,117 @@ describe('Import & Export page', () => {
 		const notice = await screen.findByTestId('import-not-kept');
 		expect(notice.textContent).toContain('were not counted for this file');
 		expect(notice.textContent).not.toContain('Every line of the file was kept.');
+	});
+
+	describe('an import that outlives the page (#2120)', () => {
+		const runningImport: GedcomImport = {
+			id: 'imp-1',
+			state: 'running',
+			filename: 'tree.ged',
+			started_at: STARTED,
+			progress: { phase: 'storing', done: 1500, total: 6000 }
+		};
+		const done = completedImport({
+			success: true,
+			persons_imported: 3,
+			families_imported: 1,
+			media_imported: 0,
+			not_kept: []
+		});
+
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it('shows a running import after a reload and follows it until it ends', async () => {
+			vi.useFakeTimers();
+			vi.mocked(apiModule.api.getLatestGedcomImport).mockResolvedValue(runningImport);
+			vi.mocked(apiModule.api.getGedcomImport).mockResolvedValue(done);
+			render(ImportPage);
+			await vi.advanceTimersByTimeAsync(0);
+
+			expect(screen.getByText('Importing "tree.ged"')).toBeTruthy();
+			expect(screen.getByText(/1,500 of 6,000 records stored/)).toBeTruthy();
+			expect(screen.getByText(/you can leave this page/)).toBeTruthy();
+
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(apiModule.api.getGedcomImport).toHaveBeenCalledWith('imp-1');
+			expect(screen.getByText('Import Successful!')).toBeTruthy();
+			expect(screen.getByText('People imported').previousElementSibling?.textContent).toBe('3');
+			expect(screen.queryByText('Importing "tree.ged"')).toBeNull();
+		});
+
+		it('sums up an import that finished while the page was closed, its result a click away', async () => {
+			vi.mocked(apiModule.api.getLatestGedcomImport).mockResolvedValue(done);
+			render(ImportPage);
+
+			const summary = await screen.findByTestId('last-import');
+			expect(summary.textContent).toContain('Last import: "tree.ged", finished Dec 21, 2026');
+			expect(summary.textContent).toContain('3 people, 1 family and 0 media items imported');
+			// A new import is still offered.
+			expect(screen.getByText('Browse Files')).toBeTruthy();
+
+			await fireEvent.click(screen.getByRole('button', { name: 'View result' }));
+			expect(screen.getByText('Import Successful!')).toBeTruthy();
+			expect(screen.getByText(/"tree\.ged", finished Dec 21, 2026/)).toBeTruthy();
+
+			await fireEvent.click(screen.getByRole('button', { name: 'Import Another' }));
+			expect(screen.getByText('Browse Files')).toBeTruthy();
+			expect(screen.queryByTestId('last-import')).toBeNull();
+		});
+
+		it('says an import the server stopped was interrupted, and what that left', async () => {
+			vi.mocked(apiModule.api.getLatestGedcomImport).mockResolvedValue(
+				failedImport('big.ged', {
+					code: 'import_incomplete',
+					message: 'The server stopped before this import finished.'
+				})
+			);
+			render(ImportPage);
+
+			const alert = await screen.findByRole('alert');
+			expect(alert.textContent).toContain('The import of "big.ged" was interrupted');
+			expect(alert.textContent).toContain('The records it stored stay in the tree');
+			expect(screen.getByText('Browse Files')).toBeTruthy();
+		});
+
+		it('starts an import and follows it, even when a check fails', async () => {
+			vi.useFakeTimers();
+			vi.mocked(apiModule.api.startGedcomImport).mockResolvedValue(runningImport);
+			vi.mocked(apiModule.api.getGedcomImport)
+				.mockRejectedValueOnce({ message: 'Failed to fetch' })
+				.mockResolvedValueOnce(done);
+			const { container } = render(ImportPage);
+			await vi.advanceTimersByTimeAsync(0);
+			await pick(container, 'tree.ged');
+			await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
+			await vi.advanceTimersByTimeAsync(0);
+			expect(screen.getByText('Importing "tree.ged"')).toBeTruthy();
+
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(screen.getByRole('status').textContent).toContain('Could not reach the server');
+			expect(screen.getByText('Importing "tree.ged"')).toBeTruthy();
+
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(screen.getByText('Import Successful!')).toBeTruthy();
+			// The export panel re-reads its counts once the import ended.
+			expect(apiModule.api.getExportEstimate).toHaveBeenCalledTimes(2);
+		});
+
+		it("shows the server's refusal while another import runs", async () => {
+			vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue({
+				status: 409,
+				code: 'import_running',
+				message:
+					'An import of "first.ged" is already running. Wait for it to finish, then start this one again.'
+			});
+			const { container } = render(ImportPage);
+			await pick(container, 'tree.ged');
+			await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
+
+			const alert = await screen.findByRole('alert');
+			expect(alert.textContent).toContain('An import of "first.ged" is already running');
+		});
 	});
 
 	it('sends CSV fields in the picker order, not the tick order (#1125)', async () => {
