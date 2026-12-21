@@ -17,6 +17,13 @@ describe('ImportNotKept', () => {
 		expect(screen.queryByRole('table')).toBeNull();
 	});
 
+	it('colors the not-counted notice with a theme token, not a fixed color', () => {
+		render(ImportNotKept, { props: { notKept: undefined } });
+		const notice = screen.getByTestId('import-not-kept');
+		expect(notice.classList).toContain('text-muted-foreground');
+		expect([...notice.classList].filter((c) => /^text-(slate|gray)-/.test(c))).toEqual([]);
+	});
+
 	it('lists each tag path with its count and the total', () => {
 		render(ImportNotKept, {
 			props: {

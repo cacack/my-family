@@ -20,7 +20,7 @@
 </script>
 
 {#if notKept === undefined}
-	<p class="mt-4 rounded-md bg-white px-4 py-3 text-sm text-slate-700" data-testid="import-not-kept">
+	<p class="mt-4 rounded-md bg-white px-4 py-3 text-sm text-muted-foreground" data-testid="import-not-kept">
 		The lines the import did not keep were not counted for this file. The first warning says why.
 	</p>
 {:else if notKept.length === 0}
