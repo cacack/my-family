@@ -336,7 +336,7 @@ func TestRedactPostgres(t *testing.T) {
 
 func TestBuild_ClosesDatabaseOnEachFailure(t *testing.T) {
 	boom := errors.New("boom")
-	stages := []string{"read model", "event", "snapshot", "branch", "settings", "account", "geocode cache"}
+	stages := []string{"read model", "event", "snapshot", "branch", "settings", "account", "geocode cache", "import"}
 	for i, stage := range stages {
 		t.Run(stage, func(t *testing.T) {
 			db, err := sql.Open("sqlite", filepath.Join(t.TempDir(), "x.db"))
@@ -358,6 +358,7 @@ func TestBuild_ClosesDatabaseOnEachFailure(t *testing.T) {
 				func(*sql.DB) (repository.SettingsStore, error) { return nil, failAt(4) },
 				func(*sql.DB) (repository.AccountStore, error) { return nil, failAt(5) },
 				func(*sql.DB) (geocode.Store, error) { return nil, failAt(6) },
+				func(*sql.DB) (repository.ImportStore, error) { return nil, failAt(7) },
 			)
 			if !errors.Is(err, boom) {
 				t.Fatalf("build: err = %v, want boom", err)

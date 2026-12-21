@@ -28,7 +28,7 @@ import (
 // leftOutTables are the tables a backup does not carry (ADR-010 §2): the read
 // model, the registries the log rebuilds, the bookkeeping, the
 // credentials that are issued again, and the geocoder cache, which lookups fill
-// again. Every table a backend creates is either
+// again, and the import reports. Every table a backend creates is either
 // here or carried, so a new table fails TestEveryTableIsCarriedOrLeftOut
 // until it is placed.
 var leftOutTables = []string{
@@ -41,7 +41,7 @@ var leftOutTables = []string{
 	"branches", "snapshots",
 	"sessions", "password_resets", "invites",
 	"rebuild_state", "read_model_schema", "store_schema",
-	"geocode_cache",
+	"geocode_cache", "gedcom_imports",
 }
 
 // fixture is an opened database with every store constructed.

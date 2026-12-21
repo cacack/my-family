@@ -139,8 +139,10 @@ func seedUnstampedDatabase(t *testing.T, db *sql.DB) {
 	if _, err := db.Exec(`DROP TABLE store_schema`); err != nil {
 		t.Fatalf("drop stamp: %v", err)
 	}
-	if _, err := db.Exec(`DROP TABLE geocode_cache`); err != nil {
-		t.Fatalf("drop geocode_cache: %v", err)
+	for _, table := range []string{"geocode_cache", "gedcom_imports"} {
+		if _, err := db.Exec(`DROP TABLE ` + table); err != nil {
+			t.Fatalf("drop %s: %v", table, err)
+		}
 	}
 }
 
@@ -439,6 +441,7 @@ func TestStoreMigrations_GeocodeCache(t *testing.T) {
 	before := dumpDatabase(t, db)
 
 	m := sqlite.NewStoreMigrator(db)
+	m.Migrations = m.Migrations[:2]
 	if err := m.Run(ctx); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -457,5 +460,41 @@ func TestStoreMigrations_GeocodeCache(t *testing.T) {
 	}
 	if after := dumpDatabase(t, db); after != before {
 		t.Errorf("the migration changed more than geocode_cache:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// TestStoreMigrations_GedcomImports runs migration 3 against a database at
+// migration 2 (DB-010): it adds the empty gedcom_imports table and changes nothing
+// else.
+func TestStoreMigrations_GedcomImports(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openStoreSchemaDB(t)
+	seedUnstampedDatabase(t, db)
+	previous := sqlite.NewStoreMigrator(db)
+	previous.Migrations = previous.Migrations[:2]
+	if err := previous.Run(ctx); err != nil {
+		t.Fatalf("migration 2: %v", err)
+	}
+	before := dumpDatabase(t, db)
+
+	m := sqlite.NewStoreMigrator(db)
+	if err := m.Run(ctx); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if v, name := readStamp(t, db); v != 3 || name != "gedcom_imports" {
+		t.Errorf("stamp = %d %q, want 3 gedcom_imports", v, name)
+	}
+	var rows int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM gedcom_imports`).Scan(&rows); err != nil || rows != 0 {
+		t.Errorf("gedcom_imports rows = %d, %v; want an empty table", rows, err)
+	}
+	if _, err := db.Exec(`INSERT INTO gedcom_imports (id, started_at, report) VALUES (?, ?, ?)`, "an-id", time.Now(), "{}"); err != nil {
+		t.Errorf("insert into gedcom_imports: %v", err)
+	}
+	if _, err := db.Exec(`DROP TABLE gedcom_imports`); err != nil {
+		t.Fatalf("drop gedcom_imports: %v", err)
+	}
+	if after := dumpDatabase(t, db); after != before {
+		t.Errorf("the migration changed more than gedcom_imports:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }
