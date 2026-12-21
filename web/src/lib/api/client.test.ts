@@ -1173,7 +1173,7 @@ describe('unauthorized handler (#1408)', () => {
 	const file = new File(['0 HEAD'], 'tree.ged');
 	const rawFetchCalls: Array<[string, () => Promise<unknown>]> = [
 		['importGedcom', () => api.importGedcom(file)],
-		['importGedcomStream', () => api.importGedcomStream(file)],
+		['startGedcomImport', () => api.startGedcomImport(file)],
 		['exportGedcom', () => api.exportGedcom()],
 		['previewGedcomExport', () => api.previewGedcomExport()],
 		['exportTree', () => api.exportTree()],
@@ -1191,7 +1191,7 @@ describe('unauthorized handler (#1408)', () => {
 
 	it.each([
 		['importGedcom', () => api.importGedcom(file)],
-		['importGedcomStream', () => api.importGedcomStream(file)]
+		['startGedcomImport', () => api.startGedcomImport(file)]
 	])("%s rejects an oversize file with the server's message (#2116)", async (_name, call) => {
 		respond(413, { code: 'file_too_large', message: 'File too large (max 50 MB)' });
 		await expect(call()).rejects.toMatchObject({

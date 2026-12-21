@@ -37,7 +37,7 @@ test('the API refuses a branch-scoped GEDCOM import', async ({ request }) => {
 	const { branchId } = readSeed().switcher;
 
 	const gedcom = '0 HEAD\n1 GEDC\n2 VERS 5.5\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME Refused /Import/\n0 TRLR\n';
-	for (const route of ['gedcom/import', 'gedcom/import/stream']) {
+	for (const route of ['gedcom/import', 'gedcom/imports']) {
 		const res = await request.post(`${API_BASE}/${route}?branch=${branchId}`, {
 			multipart: {
 				file: { name: 'refused.ged', mimeType: 'text/plain', buffer: Buffer.from(gedcom) }

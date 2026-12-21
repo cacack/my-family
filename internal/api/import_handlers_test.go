@@ -388,16 +388,13 @@ func TestImportGedcom_NoContentType(t *testing.T) {
 	server := setupImportTestServer(t)
 
 	// Request without content-type header
-	// Note: The generated strict server returns 500 when multipart parsing fails
-	// due to missing Content-Type. Ideally this would be 400, but the generated
-	// code doesn't handle this case gracefully.
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/gedcom/import", bytes.NewReader([]byte{}))
 	rec := httptest.NewRecorder()
 	server.Echo().ServeHTTP(rec, req)
 
-	// Server returns 500 when content-type is missing (multipart parsing failure)
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("Expected status 500, got %d: %s", rec.Code, rec.Body.String())
+	// A missing content type is the client's mistake: 400, not 500.
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("Expected status 400, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -622,7 +619,7 @@ func TestImportGedcom_ReportsNotKept(t *testing.T) {
 		{"an extension not kept", notKeptGedcom, []notKept{{Path: "REPO._SHELF", Count: 1}}},
 		{"too many records to count", large.String(), nil},
 	}
-	for endpoint, stream := range map[string]bool{"/api/v1/gedcom/import": false, "/api/v1/gedcom/import/stream": true} {
+	for _, endpoint := range importEndpoints {
 		for _, tt := range tests {
 			t.Run(endpoint+"/"+tt.name, func(t *testing.T) {
 				server := setupImportTestServer(t)
@@ -639,15 +636,7 @@ func TestImportGedcom_ReportsNotKept(t *testing.T) {
 				req.Header.Set("Content-Type", writer.FormDataContentType())
 				rec := httptest.NewRecorder()
 				server.Echo().ServeHTTP(rec, req)
-				if rec.Code != http.StatusOK {
-					t.Fatalf("Expected status 200, got %d: %s", rec.Code, rec.Body.String())
-				}
-
-				payload := rec.Body.Bytes()
-				if stream {
-					events := parseSSE(rec.Body.String())
-					payload = []byte(events[len(events)-1].data)
-				}
+				payload := importResultOf(t, server, rec)
 				var result struct {
 					NotKept  *[]notKept `json:"not_kept"`
 					Warnings []message  `json:"warnings"`

@@ -499,6 +499,9 @@ export type ImportWarning = Schemas['ImportWarning'];
 export type ImportError = Schemas['ImportError'];
 export type ImportResult = Schemas['ImportResult'];
 export type ImportNotKept = Schemas['ImportNotKept'];
+/** A GEDCOM import the server runs apart from the request that started it (#2120). */
+export type GedcomImport = Schemas['GedcomImport'];
+export type GedcomImportProgress = Schemas['GedcomImportProgress'];
 export type ExportEstimate = Schemas['ExportEstimate'];
 export type ExportPreview = Schemas['ExportPreview'];
 export type DataLossItem = Schemas['DataLossItem'];
@@ -507,13 +510,7 @@ export type GedcomVersion = NonNullable<
 	NonNullable<operations['exportGedcom']['parameters']['query']>['version']
 >;
 
-// Client-side progress reports for streamed imports and exports (not API schemas).
-export interface ImportProgress {
-	bytes_read: number;
-	total_bytes: number; // -1 when unknown
-	percent: number; // 0-100, or -1 when total is unknown
-}
-
+// Client-side progress reports for streamed exports (not an API schema).
 export interface ExportProgress {
 	phase: string;
 	current: number;
@@ -1117,75 +1114,40 @@ class ApiClient {
 	}
 
 	/**
-	 * Import a GEDCOM file while receiving real-time parse progress via Server-Sent
-	 * Events. onProgress is invoked with each progress update; the resolved value is
-	 * the final import result. Falls back cleanly if the browser/stream provides no
-	 * progress events (onProgress simply won't be called).
+	 * Start importing a GEDCOM file on the server and return the running
+	 * import at once (#2120). The import goes on if the page is closed; read
+	 * how it is getting on with `getGedcomImport` or `getLatestGedcomImport`.
+	 * A 409 `import_running` means another import is running.
 	 */
-	async importGedcomStream(
-		file: File,
-		onProgress?: (progress: ImportProgress) => void
-	): Promise<ImportResult> {
+	async startGedcomImport(file: File): Promise<GedcomImport> {
 		const formData = new FormData();
 		formData.append('file', file);
 
-		const response = await fetch(`${API_BASE}/gedcom/import/stream`, {
+		const response = await fetch(`${API_BASE}/gedcom/imports`, {
 			method: 'POST',
 			body: formData
 		});
 
-		if (!response.ok || !response.body) {
+		if (!response.ok) {
 			throw await responseError(response);
 		}
 
-		const reader = response.body.getReader();
-		const decoder = new TextDecoder();
-		let buffer = '';
-		let result: ImportResult | null = null;
-		let streamError: string | null = null;
+		return response.json();
+	}
 
-		// Parse the SSE stream: events are separated by a blank line and consist of
-		// `event: <name>` and `data: <json>` lines.
-		const handleEvent = (raw: string) => {
-			let eventName = 'message';
-			const dataLines: string[] = [];
-			for (const line of raw.split('\n')) {
-				if (line.startsWith('event:')) eventName = line.slice(6).trim();
-				else if (line.startsWith('data:')) dataLines.push(line.slice(5).trim());
-			}
-			if (dataLines.length === 0) return;
-			const data = JSON.parse(dataLines.join('\n'));
-			if (eventName === 'progress') {
-				onProgress?.(data as ImportProgress);
-			} else if (eventName === 'result') {
-				result = data as ImportResult;
-			} else if (eventName === 'error') {
-				streamError = (data as { message?: string }).message || 'Import failed';
-			}
-		};
+	/** An import: its progress while it runs, its result or error once it ended. */
+	async getGedcomImport(id: string): Promise<GedcomImport> {
+		return this.request<GedcomImport>('GET', `/gedcom/imports/${encodeURIComponent(id)}`);
+	}
 
-		for (;;) {
-			const { done, value } = await reader.read();
-			if (done) break;
-			buffer += decoder.decode(value, { stream: true });
-			let sep: number;
-			// Process complete events (delimited by a blank line).
-			while ((sep = buffer.indexOf('\n\n')) !== -1) {
-				const rawEvent = buffer.slice(0, sep);
-				buffer = buffer.slice(sep + 2);
-				if (rawEvent.trim()) handleEvent(rawEvent);
-			}
+	/** The import started last, or null when the server has run none. */
+	async getLatestGedcomImport(): Promise<GedcomImport | null> {
+		try {
+			return await this.request<GedcomImport>('GET', '/gedcom/imports/latest');
+		} catch (e) {
+			if ((e as ApiError).status === 404) return null;
+			throw e;
 		}
-		// Flush any trailing event without a terminating blank line.
-		if (buffer.trim()) handleEvent(buffer);
-
-		if (streamError !== null) {
-			throw { code: 'IMPORT_ERROR', message: streamError } as ApiError;
-		}
-		if (result === null) {
-			throw { code: 'IMPORT_ERROR', message: 'Import stream ended without a result' } as ApiError;
-		}
-		return result;
 	}
 
 	async exportGedcom(version?: GedcomVersion): Promise<string> {

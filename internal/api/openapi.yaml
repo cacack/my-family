@@ -167,10 +167,10 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
-  # The five operations below are served by handlers registered by hand
-  # (oapi-codegen.yaml's exclude-operation-ids): a raw spec, an HTML page, a
-  # route that exists only in demo mode and a Server-Sent Events stream, which
-  # the strict server cannot express. They are described here for their
+  # The four operations below are served by handlers registered by hand
+  # (oapi-codegen.yaml's exclude-operation-ids): a raw spec, an HTML page and a
+  # route that exists only in demo mode, which the strict server cannot
+  # express. They are described here for their
   # roles, security and refusals (#1666).
   /config:
     get:
@@ -255,68 +255,6 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '500':
           description: The demo data could not be seeded again (`seed_failed`)
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '503':
-          $ref: '#/components/responses/SetupRequired'
-
-  /gedcom/import/stream:
-    post:
-      operationId: importGedcomStream
-      x-min-role: owner
-      summary: Import a GEDCOM file, streaming its progress
-      description: |
-        Like `POST /gedcom/import`, but the response is a Server-Sent Events
-        stream: zero or more `progress` events
-        (`{bytes_read, total_bytes, percent}`, `percent` -1 when the size is
-        unknown) and then one `result` event, shaped like `ImportResult`, or
-        one `error` event (`{code, message}`). Like `/gedcom/import`, it always
-        writes the mainline: a `?branch=` scope is refused with 400. A file
-        over `GEDCOM_MAX_IMPORT_MB` is refused with 413 before any event is
-        streamed.
-
-        An import that stops before it finishes, because the client went
-        away or the server cancelled the request, ends with an `error` event
-        whose `code` is `import_incomplete`, never with a `result`. As with
-        `/gedcom/import`, it is not rolled back: the records it stored stay
-        in the tree, the import is not recorded in its history, and
-        importing the file again adds every record again. To recover,
-        restore a backup taken before the import (`myfamily restore`), or
-        empty the tree (`POST /tree/empty`) and import the file again.
-      tags: [gedcom]
-      requestBody:
-        required: true
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [file]
-              properties:
-                file:
-                  type: string
-                  format: binary
-                  description: GEDCOM file to import
-      responses:
-        '200':
-          description: The import's progress and result, as Server-Sent Events
-          content:
-            text/event-stream:
-              schema:
-                type: string
-        '400':
-          description: No file was uploaded, or the import was scoped to a branch
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '413':
-          description: >-
-            File too large: over the server's `GEDCOM_MAX_IMPORT_MB` (50 MB
-            by default). Code `file_too_large`; the message names the limit.
           content:
             application/json:
               schema:
@@ -1977,19 +1915,30 @@ paths:
       x-min-role: owner
       summary: Import a GEDCOM file
       description: |
-        Stores the file's records one by one. A record that cannot be stored
-        is listed in `errors`, and the import goes on with the next.
+        Starts an import, as `POST /gedcom/imports` does, and waits for it to
+        finish: the response is the import's result. The upload is read in
+        full before the import starts, and from then on the import runs on
+        the server, not on this request: a client that goes away, or a proxy
+        that times out, does not stop it, and `GET /gedcom/imports/latest`
+        reports how it ended. A client that cannot hold a connection open for
+        as long as the import takes should use `POST /gedcom/imports` and
+        poll the import instead.
 
-        An import that stops before it finishes, because the client went
-        away or the server cancelled the request, answers 500
-        `import_incomplete`, whose message names what it was storing and
-        counts what it had stored. It is not rolled back
-        ([#1651](https://github.com/cacack/my-family/issues/1651) decides
-        whether an import becomes atomic): the records it stored stay in
-        the tree, and the import is not recorded in its history. A record
-        caught mid-write can be in the event log but not yet in the read
-        model, which `myfamily rebuild` brings back in step. Importing
-        the file again adds every record again
+        Stores the file's records one by one. A record that cannot be stored
+        is listed in `errors`, and the import goes on with the next. One
+        import runs at a time: while one is running, another is refused with
+        409 `import_running`.
+
+        An import the server stops before it finishes, because the server is
+        shutting down, answers 500 `import_incomplete`, whose message names
+        what it was storing and counts what it had stored. A shutdown stops
+        it between records, so each record it stored is whole. It is not
+        rolled back ([#1651](https://github.com/cacack/my-family/issues/1651)
+        decides whether an import becomes atomic): the records it stored stay
+        in the tree, and the import is not recorded in its history. A server
+        that stops unexpectedly can leave a record in the event log but not
+        yet in the read model, which `myfamily rebuild` brings back in step.
+        Importing the file again adds every record again
         ([#629](https://github.com/cacack/my-family/issues/629)), so to
         recover, restore a backup taken before the import (`myfamily
         restore`), or empty the tree (`POST /tree/empty`) and import the
@@ -2022,6 +1971,8 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '409':
+          $ref: '#/components/responses/ImportRunning'
         '413':
           description: >-
             File too large: over the server's `GEDCOM_MAX_IMPORT_MB` (50 MB
@@ -2038,6 +1989,121 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /gedcom/imports:
+    post:
+      operationId: startGedcomImport
+      x-min-role: owner
+      summary: Start a GEDCOM import
+      description: |
+        Reads the uploaded file in full, starts importing it on the server
+        and answers at once with the running import ([#2120](https://github.com/cacack/my-family/issues/2120)). The import does
+        not depend on this request or any other: the client may go away and
+        come back, and `GET /gedcom/imports/{importId}` or
+        `GET /gedcom/imports/latest` report how it is getting on and how it
+        ended. It always writes the mainline: a `?branch=` scope is refused
+        with 400.
+
+        One import runs at a time: while one is running, another is refused
+        with 409 `import_running`, whose message names the running import's
+        file. An import the server stops before it finishes, because it shuts
+        down or stopped unexpectedly, is reported failed with
+        `import_incomplete`; the records it stored stay in the tree, as
+        `POST /gedcom/import` describes.
+      tags: [gedcom]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: GEDCOM file to import
+      responses:
+        '202':
+          description: The import started; it is running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GedcomImport'
+        '400':
+          description: No file was uploaded, or the import was scoped to a branch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '409':
+          $ref: '#/components/responses/ImportRunning'
+        '413':
+          description: >-
+            File too large: over the server's `GEDCOM_MAX_IMPORT_MB` (50 MB
+            by default). Code `file_too_large`; the message names the limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /gedcom/imports/latest:
+    get:
+      operationId: getLatestGedcomImport
+      x-min-role: owner
+      summary: Get the import started last
+      description: |
+        The import started last, running or finished, so a client that went
+        away can find the import it started ([#2120](https://github.com/cacack/my-family/issues/2120)). 404 when the server has
+        run none.
+      tags: [gedcom]
+      responses:
+        '200':
+          description: The import started last
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GedcomImport'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /gedcom/imports/{importId}:
+    get:
+      operationId: getGedcomImport
+      x-min-role: owner
+      summary: Get an import
+      description: |
+        An import's state: while it runs, how far it has got; once it ends,
+        its result or why it failed ([#2120](https://github.com/cacack/my-family/issues/2120)).
+      tags: [gedcom]
+      parameters:
+        - name: importId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: The import
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GedcomImport'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '503':
           $ref: '#/components/responses/SetupRequired'
 
@@ -9119,6 +9185,16 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
 
+    ImportRunning:
+      description: |
+        Another import is running (`import_running`); the message names its
+        file. One import runs at a time: wait for it to finish, then start
+        this one again.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
     BranchesUnavailable:
       description: |
         The tree has no owner yet (`SETUP_REQUIRED`), or the branch registry
@@ -11751,6 +11827,64 @@ components:
               type: number
               format: float
               description: Relevance score (0-1)
+
+    GedcomImport:
+      type: object
+      description: |
+        A GEDCOM import the server runs apart from the request that started
+        it ([#2120](https://github.com/cacack/my-family/issues/2120)). `progress` is present while it runs, `result` once it
+        completed and `error` once it failed.
+      required: [id, state, filename, started_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum: [running, completed, failed]
+          description: |
+            `failed` with `error.code` `import_incomplete` is an import the
+            server stopped partway, by shutting down or stopping
+            unexpectedly; the records it stored stay in the tree. Any other
+            code is a file the import refused, which stored nothing.
+        filename:
+          type: string
+          description: The name of the uploaded file
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: string
+          format: date-time
+          description: When it completed or failed; absent while it runs, and for an import the server stopped unexpectedly
+        progress:
+          $ref: '#/components/schemas/GedcomImportProgress'
+        result:
+          $ref: '#/components/schemas/ImportResult'
+        error:
+          $ref: '#/components/schemas/Error'
+
+    GedcomImportProgress:
+      type: object
+      description: How far a running import has got.
+      required: [phase, done, total]
+      properties:
+        phase:
+          type: string
+          enum: [reading, storing, checking]
+          description: |
+            `reading` parses the file, counting bytes; `storing` stores the
+            records read, counting records; `checking` counts the lines the
+            import did not keep (see `ImportResult.not_kept`), and has no
+            count.
+        done:
+          type: integer
+          format: int64
+          description: How much of the phase is done
+        total:
+          type: integer
+          format: int64
+          description: How much the phase has to do, or -1 when unknown
 
     ImportResult:
       type: object

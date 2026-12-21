@@ -75,6 +75,13 @@ func mapKnownAPIError(err error) (int, APIError, bool) {
 		return code, apiErr, true
 	}
 	switch {
+	case errors.Is(err, http.ErrNotMultipart), errors.Is(err, http.ErrMissingBoundary):
+		// The generated adapter of a multipart route fails with these
+		// before the handler runs.
+		return http.StatusBadRequest, APIError{
+			Code:    CodeBadRequest,
+			Message: "Request must be multipart/form-data with a boundary",
+		}, true
 	case errors.Is(err, command.ErrChildNotInFamily):
 		return http.StatusBadRequest, APIError{
 			Code:    CodeBadRequest,

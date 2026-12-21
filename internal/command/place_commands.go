@@ -321,8 +321,9 @@ type importedPlace struct {
 // has none; a different form for a layout that has one, stored or set earlier
 // in the file, is reported as a warning and not applied, so the first form in
 // file order wins (places is in file order). An EXID the place does not hold
-// yet is added after the ones it does.
-func (h *Handler) importPlaceFacts(ctx context.Context, places []gedcom.PlaceData, result *ImportGedcomResult) error {
+// yet is added after the ones it does. Once stop is done it writes no further
+// place and returns its error; stop never ends a write, which ctx would.
+func (h *Handler) importPlaceFacts(ctx, stop context.Context, places []gedcom.PlaceData, result *ImportGedcomResult) error {
 	if len(places) == 0 {
 		return nil
 	}
@@ -376,7 +377,7 @@ func (h *Handler) importPlaceFacts(ctx context.Context, places []gedcom.PlaceDat
 	}
 
 	for _, id := range order {
-		if err := ctx.Err(); err != nil {
+		if err := stop.Err(); err != nil {
 			return err
 		}
 		p := byID[id]

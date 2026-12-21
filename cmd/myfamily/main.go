@@ -193,7 +193,7 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 
 	// Build server options
 	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),
-		api.WithEmptyTree(stores.EmptyTree), api.WithBuildInfo(api.BuildInfo{Version: version, Commit: commit, Date: date, Database: aboutDatabase(stores.Backend)})}
+		api.WithEmptyTree(stores.EmptyTree), api.WithImportStore(stores.Imports), api.WithBuildInfo(api.BuildInfo{Version: version, Commit: commit, Date: date, Database: aboutDatabase(stores.Backend)})}
 	if cfg.DemoMode {
 		mem := stores.Memory
 		serverOpts = append(serverOpts, api.WithDemoReset(mem.Events, mem.ReadModel, mem.Snapshots, mem.Branches, mem.Settings))
@@ -296,7 +296,8 @@ func runRebuild() error {
 }
 
 // shutdownTimeout bounds how long a SIGINT/SIGTERM waits for in-flight
-// requests (a large GEDCOM import, say) before connections are cut.
+// requests (a large export, say) and for a running GEDCOM import to stop and
+// save its report, before connections are cut.
 const shutdownTimeout = 30 * time.Second
 
 // httpServer is the part of *api.Server that serveUntilSignal drives.

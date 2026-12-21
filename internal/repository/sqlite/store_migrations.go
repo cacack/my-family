@@ -13,8 +13,8 @@ import (
 )
 
 // StoreMigrations returns the numbered migrations of the tables a rebuild does
-// not re-create (ADR-011): the event log, accounts, settings and the geocoder
-// cache. Its names and
+// not re-create (ADR-011): the event log, accounts, settings, the geocoder
+// cache and the import reports. Its names and
 // order match postgres.StoreMigrations. Released migrations are never edited;
 // a change to one of those tables is a new migration at the end of both lists
 // (DB-010).
@@ -26,6 +26,8 @@ func StoreMigrations() []repository.StoreMigration {
 		{Name: "baseline", Apply: migrateBaseline, ForeignKeysOff: true},
 		// The geocoder's answers, kept across restarts (#1874).
 		{Name: "geocode_cache", Apply: migrateGeocodeCache},
+		// The report of each GEDCOM import, kept across restarts (#2120).
+		{Name: "gedcom_imports", Apply: migrateGedcomImports},
 	}
 }
 
@@ -399,6 +401,22 @@ func migrateGeocodeCache(ctx context.Context, tx *sql.Tx) error {
 		CREATE INDEX idx_geocode_cache_stored_at ON geocode_cache(stored_at);
 	`); err != nil {
 		return fmt.Errorf("create geocode_cache: %w", err)
+	}
+	return nil
+}
+
+// migrateGedcomImports is migration 3: the table of GEDCOM import reports, by
+// import ID, with the time each import started to find the latest.
+func migrateGedcomImports(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TABLE gedcom_imports (
+			id TEXT PRIMARY KEY,
+			started_at TEXT NOT NULL,
+			report TEXT NOT NULL
+		);
+		CREATE INDEX idx_gedcom_imports_started_at ON gedcom_imports(started_at);
+	`); err != nil {
+		return fmt.Errorf("create gedcom_imports: %w", err)
 	}
 	return nil
 }

@@ -23,7 +23,7 @@ var logOwnedTables = map[string]bool{
 	// The migrated tables and their stamp (ADR-011).
 	"users": true, "tree_memberships": true, "sessions": true, "api_tokens": true, "invites": true,
 	"password_resets": true, "auth_audit": true, "site_settings": true, "tree_settings": true,
-	"account_settings": true, "geocode_cache": true, "store_schema": true,
+	"account_settings": true, "geocode_cache": true, "gedcom_imports": true, "store_schema": true,
 }
 
 // TestResetReadModel_CoversEveryReadModelTable fails when a read-model table is

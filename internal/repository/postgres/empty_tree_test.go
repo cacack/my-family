@@ -22,7 +22,7 @@ import (
 var keptTables = map[string]bool{
 	"users": true, "tree_memberships": true, "sessions": true, "api_tokens": true, "invites": true,
 	"password_resets": true, "auth_audit": true, "site_settings": true, "tree_settings": true,
-	"account_settings": true, "geocode_cache": true, "store_schema": true, "read_model_schema": true,
+	"account_settings": true, "geocode_cache": true, "gedcom_imports": true, "store_schema": true, "read_model_schema": true,
 }
 
 // openTreeStores creates every genealogy store on a new database.

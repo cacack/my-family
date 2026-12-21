@@ -36,7 +36,9 @@ var (
 	)
 	ownerRoutes = routeSet(
 		"POST /api/v1/gedcom/import",
-		"POST /api/v1/gedcom/import/stream",
+		"POST /api/v1/gedcom/imports",
+		"GET /api/v1/gedcom/imports/latest",
+		"GET /api/v1/gedcom/imports/:importId",
 		"POST /api/v1/demo/reset",
 		"POST /api/v1/persons/:id/rollback",
 		"POST /api/v1/families/:id/rollback",
