@@ -10,6 +10,7 @@ import (
 	"runtime/metrics"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -44,10 +45,17 @@ func TestImportGedcom_NotKeptLimit(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			handler := NewHandler(memory.NewEventStore(), memory.NewReadModelStore())
-			result, err := handler.importGedcom(context.Background(),
-				ImportGedcomInput{Filename: "test.ged", Reader: strings.NewReader(file)}, tt.maxRecords)
+			var last ImportProgress
+			result, err := handler.importGedcom(context.Background(), ImportGedcomInput{
+				Filename: "test.ged", Reader: strings.NewReader(file),
+				OnProgress: func(p ImportProgress) { last = p },
+			}, tt.maxRecords)
 			if err != nil {
 				t.Fatal(err)
+			}
+			// The progress says up front whether the check will run (#2123).
+			if last.CountsNotKept == tt.wantWarning {
+				t.Errorf("CountsNotKept = %v, want %v", last.CountsNotKept, !tt.wantWarning)
 			}
 			if result.PersonsImported != 1 || result.RepositoriesImported != 1 {
 				t.Errorf("imported %d persons and %d repositories, want 1 and 1", result.PersonsImported, result.RepositoriesImported)
@@ -94,9 +102,12 @@ func BenchmarkImportGedcomNotKept(b *testing.B) {
 	for _, run := range []struct {
 		name       string
 		maxRecords int
+		progress   bool
 	}{
 		{name: "with not-kept pass", maxRecords: math.MaxInt},
 		{name: "without not-kept pass", maxRecords: 0},
+		// Reporting progress, as the import job does (#2123).
+		{name: "without not-kept pass, with progress", maxRecords: 0, progress: true},
 	} {
 		b.Run(run.name, func(b *testing.B) {
 			var peak uint64
@@ -104,9 +115,15 @@ func BenchmarkImportGedcomNotKept(b *testing.B) {
 				runtime.GC()
 				stop := samplePeakHeap(&peak)
 				handler := NewHandler(memory.NewEventStore(), memory.NewReadModelStore())
-				_, err := handler.importGedcom(context.Background(), ImportGedcomInput{
-					Filename: "bench.ged", FileSize: int64(len(file)), Reader: bytes.NewReader(file),
-				}, run.maxRecords)
+				input := ImportGedcomInput{Filename: "bench.ged", FileSize: int64(len(file)), Reader: bytes.NewReader(file)}
+				if run.progress {
+					input.OnProgress = func(p ImportProgress) {
+						benchProgress.mu.Lock()
+						benchProgress.last = p
+						benchProgress.mu.Unlock()
+					}
+				}
+				_, err := handler.importGedcom(context.Background(), input, run.maxRecords)
 				stop()
 				if err != nil {
 					b.Fatal(err)
@@ -116,6 +133,13 @@ func BenchmarkImportGedcomNotKept(b *testing.B) {
 			b.ReportMetric(float64(people), "people")
 		})
 	}
+}
+
+// benchProgress keeps the latest progress an import reports, under a lock, as
+// the import job does.
+var benchProgress struct {
+	mu   sync.Mutex
+	last ImportProgress
 }
 
 // samplePeakHeap raises peak to the most heap in use, sampled every 5ms until

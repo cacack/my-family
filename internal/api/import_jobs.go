@@ -67,8 +67,20 @@ type importJobs struct {
 // the lock is released.
 type importJob struct {
 	report GedcomImport
-	actor  string        // who started it, to attribute the records it stores
-	done   chan struct{} // closed once the import ended and its report is saved
+	// progress is how far it has got while it runs, which its report
+	// carries as it is read (see current).
+	progress importProgress
+	actor    string        // who started it, to attribute the records it stores
+	done     chan struct{} // closed once the import ended and its report is saved
+}
+
+// current is job's report with its progress as of now. j.mu must be held.
+func (job *importJob) current(now time.Time) GedcomImport {
+	report := job.report
+	if report.State == GedcomImportStateRunning {
+		report.Progress = job.progress.body(now)
+	}
+	return report
 }
 
 // errImportsClosed refuses an import started while the server shuts down.
@@ -131,12 +143,13 @@ func (j *importJobs) start(ctx context.Context, upload *gedcomUpload) (*importJo
 			State:     GedcomImportStateRunning,
 			Filename:  upload.filename,
 			StartedAt: j.now().UTC(),
-			Progress:  &GedcomImportProgress{Phase: GedcomImportProgressPhaseReading, Total: upload.size},
 		},
-		actor: domain.ActorFromContext(ctx),
-		done:  make(chan struct{}),
+		progress: importProgress{read: command.ImportProgress{Phase: command.ImportReading, Total: upload.size}},
+		actor:    domain.ActorFromContext(ctx),
+		done:     make(chan struct{}),
 	}
-	if err := j.save(j.ctx, job.report); err != nil {
+	job.progress.latest = job.progress.read
+	if err := j.save(j.ctx, job.current(j.now())); err != nil {
 		upload.remove()
 		return nil, err
 	}
@@ -161,7 +174,6 @@ func (j *importJobs) run(job *importJob, upload *gedcomUpload) {
 	j.mu.Lock()
 	report := job.report
 	j.mu.Unlock()
-	report.Progress = nil
 	finished := j.now().UTC()
 	report.FinishedAt = &finished
 	if err != nil {
@@ -218,7 +230,7 @@ func (j *importJobs) importFile(job *importJob, upload *gedcomUpload) (result *c
 		OnProgress: func(p command.ImportProgress) {
 			j.mu.Lock()
 			defer j.mu.Unlock()
-			job.report.Progress = &GedcomImportProgress{Phase: GedcomImportProgressPhase(p.Phase), Done: p.Done, Total: p.Total}
+			job.progress.update(p, j.now)
 		},
 	})
 }
@@ -237,7 +249,7 @@ func (j *importJobs) wait(ctx context.Context, job *importJob) (GedcomImport, er
 func (j *importJobs) reportOf(job *importJob) GedcomImport {
 	j.mu.Lock()
 	defer j.mu.Unlock()
-	return job.report
+	return job.current(j.now())
 }
 
 // get returns the report of the import id.
@@ -245,7 +257,7 @@ func (j *importJobs) get(ctx context.Context, id uuid.UUID) (GedcomImport, bool,
 	j.mu.Lock()
 	if j.running != nil && j.running.report.Id == id {
 		defer j.mu.Unlock()
-		return j.running.report, true, nil
+		return j.running.current(j.now()), true, nil
 	}
 	report, ok := j.unsaved[id]
 	j.mu.Unlock()
@@ -261,7 +273,7 @@ func (j *importJobs) latest(ctx context.Context) (GedcomImport, bool, error) {
 	j.mu.Lock()
 	if j.running != nil {
 		defer j.mu.Unlock()
-		return j.running.report, true, nil
+		return j.running.current(j.now()), true, nil
 	}
 	j.mu.Unlock()
 	report, ok, err := decodeImportReport(j.store.LatestImport(ctx))
