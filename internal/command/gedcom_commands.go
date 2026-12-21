@@ -159,10 +159,16 @@ type parsedGedcom struct {
 
 // notKeptStructures stores parsed again in a scratch store, where it is the
 // only data, and returns what an export of that store lacks of the file
-// (#1861). The scratch store is in memory and is dropped afterwards.
+// (#1861). The scratch store is in memory and is dropped afterwards. It runs
+// after the import is recorded, so a context that ends here does not cancel
+// the import: it only skips the count, and the error says so rather than
+// carrying the scratch run's cancellation message.
 func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKept, error) {
 	scratch := memory.NewReadModelStore()
 	if _, err := NewHandler(memory.NewEventStore(), scratch).storeGedcom(ctx, "", 0, parsed); err != nil {
+		if errors.Is(err, ErrImportCancelled) {
+			return nil, fmt.Errorf("the request ended before they were counted: %w", ctx.Err())
+		}
 		return nil, err
 	}
 	return gedcom.NotKeptStructures(ctx, scratch, parsed.result.Version, parsed.result.TagPathCounts)
@@ -493,6 +499,10 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 	// A failure here leaves the records imported but the run unrecorded; it is
 	// reported like any failed record rather than dropped.
 	if err := h.eventStore.Append(ctx, importEvent.ImportID, "import", []domain.Event{importEvent}, -1, repository.MainScope); err != nil {
+		// Cancelled during the append: the run is unrecorded, so it failed.
+		if stopped := importStopped(ctx, "the import record", result); stopped != nil {
+			return nil, stopped
+		}
 		result.Errors = append(result.Errors, fmt.Sprintf("Failed to record the import: %v", err))
 	} else {
 		_ = h.project(ctx, importEvent, 1, domain.MainBranchID)

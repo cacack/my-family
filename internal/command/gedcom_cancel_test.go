@@ -120,14 +120,14 @@ func TestImportGedcom_CancelledPartway_StopsAndFails(t *testing.T) {
 	if !strings.Contains(err.Error(), "while storing persons") {
 		t.Errorf("err = %q, want it to name the records it was storing", err)
 	}
+	if len(personsBegun) != cancelAtPerson {
+		t.Fatalf("%d persons begun, want %d", len(personsBegun), cancelAtPerson)
+	}
 	inFlight := personsBegun[cancelAtPerson-1]
 	for id := range afterCancel {
 		if id != inFlight {
 			t.Errorf("stream %s written after the cancel; only the person in flight (%s) may be", id, inFlight)
 		}
-	}
-	if len(personsBegun) != cancelAtPerson {
-		t.Errorf("%d persons begun, want %d", len(personsBegun), cancelAtPerson)
 	}
 	if importStreams != 0 {
 		t.Errorf("import recorded %d times, want 0 for a cancelled import", importStreams)
@@ -144,6 +144,75 @@ func TestImportGedcom_CancelledPartway_StopsAndFails(t *testing.T) {
 	}
 	if !strings.Contains(logs.String(), "import cancelled while storing persons, after storing 0 repositories, 0 sources, 2 persons") {
 		t.Errorf("log %q does not say how far the import got", logs.String())
+	}
+}
+
+// A cancel that lands while the import record is being written leaves the
+// run unrecorded, so the import fails rather than reporting success (#2119).
+func TestImportGedcom_CancelledWhileRecording_Fails(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store := &hookedEventStore{EventStore: memory.NewEventStore()}
+	store.before = func(_ context.Context, _ []uuid.UUID, types []string) error {
+		if types[0] == "import" {
+			cancel()
+			return context.Canceled
+		}
+		return nil
+	}
+	handler := command.NewHandler(store, memory.NewReadModelStore())
+
+	result, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{
+		Filename: "small.ged",
+		Reader:   strings.NewReader(gedcomOfPersons(3)),
+	})
+
+	if result != nil {
+		t.Errorf("result = %+v, want nil for an import left unrecorded", result)
+	}
+	if !errors.Is(err, command.ErrImportCancelled) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want ErrImportCancelled wrapping context.Canceled", err)
+	}
+	if !strings.Contains(err.Error(), "while storing the import record, after storing 0 repositories, 0 sources, 3 persons") {
+		t.Errorf("err = %q, want it to name the import record and count what was stored", err)
+	}
+}
+
+// A cancel after the import is recorded leaves it a success; only the count
+// of what it did not keep is skipped, with a warning that does not claim the
+// import was cancelled.
+func TestImportGedcom_CancelledAfterRecording_Succeeds(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store := &hookedEventStore{EventStore: memory.NewEventStore()}
+	store.before = func(_ context.Context, _ []uuid.UUID, types []string) error {
+		if types[0] == "import" {
+			cancel() // the memory store still appends
+		}
+		return nil
+	}
+	handler := command.NewHandler(store, memory.NewReadModelStore())
+
+	result, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{
+		Filename: "small.ged",
+		Reader:   strings.NewReader(gedcomOfPersons(3)),
+	})
+
+	if err != nil {
+		t.Fatalf("err = %v, want success for a recorded import", err)
+	}
+	if result.PersonsImported != 3 {
+		t.Errorf("PersonsImported = %d, want 3", result.PersonsImported)
+	}
+	if result.NotKept != nil {
+		t.Errorf("NotKept = %v, want nil when the count was skipped", result.NotKept)
+	}
+	warnings := strings.Join(result.Warnings, "\n")
+	if !strings.Contains(warnings, "Could not count the structures the import did not keep: the request ended before they were counted: context canceled") {
+		t.Errorf("warnings = %q, want the skipped count explained", warnings)
+	}
+	if strings.Contains(warnings, "import cancelled") {
+		t.Errorf("warnings = %q, must not say a recorded import was cancelled", warnings)
 	}
 }
 
