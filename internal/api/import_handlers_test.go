@@ -656,6 +656,13 @@ func TestImportGedcom_ReportsNotKept(t *testing.T) {
 					t.Fatalf("Failed to parse response: %v", err)
 				}
 				if tt.want == nil {
+					var raw map[string]json.RawMessage
+					if err := json.Unmarshal(payload, &raw); err != nil {
+						t.Fatalf("Failed to parse response: %v", err)
+					}
+					if _, ok := raw["not_kept"]; ok {
+						t.Errorf("response has a not_kept key, want it omitted: %s", payload)
+					}
 					if result.NotKept != nil {
 						t.Errorf("not_kept = %v, want it absent", *result.NotKept)
 					}
