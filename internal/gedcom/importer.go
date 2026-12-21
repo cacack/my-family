@@ -560,6 +560,11 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 
 	file := &readErrorRecorder{r: reader}
 	decodeResult, err := decoder.DecodeWithDiagnostics(file, opts)
+	if err != nil && file.err == nil {
+		// The decoder gave up before the end (a line over its limit, say). Read
+		// the rest, so a cap on the reader still refuses a file that is over it.
+		_, _ = io.Copy(io.Discard, file)
+	}
 	if file.err != nil {
 		// The file was not read to its end, so whatever was parsed is only part
 		// of it; importing that part would leave a tree the owner did not ask

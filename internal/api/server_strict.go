@@ -2205,16 +2205,30 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 
 	limit := ss.server.config.GedcomMaxImportSize()
 
-	// Read the first part from multipart reader
-	part, err := request.Body.NextPart()
-	if err != nil {
-		if bodyTooLarge(err) {
-			return ImportGedcom413JSONResponse(gedcomTooLargeBody(limit)), nil
+	// Find the part named "file", as the stream endpoint does
+	var part *multipart.Part
+	for {
+		p, err := request.Body.NextPart()
+		if errors.Is(err, io.EOF) {
+			return ImportGedcom400JSONResponse{
+				Code:    "bad_request",
+				Message: "No file uploaded",
+			}, nil
 		}
-		return ImportGedcom400JSONResponse{
-			Code:    "bad_request",
-			Message: "Failed to read uploaded file",
-		}, nil
+		if err != nil {
+			if bodyTooLarge(err) {
+				return ImportGedcom413JSONResponse(gedcomTooLargeBody(limit)), nil
+			}
+			return ImportGedcom400JSONResponse{
+				Code:    "bad_request",
+				Message: "Failed to read uploaded file",
+			}, nil
+		}
+		if p.FormName() == "file" {
+			part = p
+			break
+		}
+		_ = p.Close()
 	}
 	defer part.Close()
 

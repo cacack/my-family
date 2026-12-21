@@ -180,3 +180,39 @@ func TestGedcomImportSizeLimit_BodyBounded(t *testing.T) {
 		}
 	}
 }
+
+// TestGedcomImportSizeLimit_LongLine: an oversize file whose first line the
+// decoder refuses for its length is still refused with 413, not imported in
+// part (#2116).
+func TestGedcomImportSizeLimit_LongLine(t *testing.T) {
+	file := []byte("0 HEAD\n1 GEDC\n2 VERS 5.5\n0 @I1@ INDI\n1 NAME John /Smith/\n1 NOTE " +
+		strings.Repeat("x", 1<<20+32<<10) + "\n0 TRLR\n")
+	server := setupTestServerWithImportLimit("1")
+	rec := postImport(t, server, "/api/v1/gedcom/import", file)
+	assertTooLarge(t, rec, 1)
+	if persons := decodeJSON(t, do(t, server, http.MethodGet, "/api/v1/persons", ""))["total"]; persons != float64(0) {
+		t.Errorf("persons total = %v after a refused import, want 0", persons)
+	}
+}
+
+// TestGedcomImportSizeLimit_NamedFile: the standard endpoint sizes the part
+// named "file", not whichever part comes first (#2116).
+func TestGedcomImportSizeLimit_NamedFile(t *testing.T) {
+	var buf strings.Builder
+	w := multipart.NewWriter(&buf)
+	small, _ := w.CreateFormFile("other", "other.ged")
+	_, _ = small.Write(gedcomOfSize(t, 1024))
+	big, _ := w.CreateFormFile("file", "tree.ged")
+	_, _ = big.Write(gedcomOfSize(t, 1<<20+1024))
+	_ = w.Close()
+
+	server := setupTestServerWithImportLimit("1")
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/gedcom/import", strings.NewReader(buf.String()))
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	rec := httptest.NewRecorder()
+	server.Echo().ServeHTTP(rec, req)
+	assertTooLarge(t, rec, 1)
+	if persons := decodeJSON(t, do(t, server, http.MethodGet, "/api/v1/persons", ""))["total"]; persons != float64(0) {
+		t.Errorf("persons total = %v after a refused import, want 0", persons)
+	}
+}
