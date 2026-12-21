@@ -16,6 +16,7 @@ import (
 	"github.com/cacack/gedcom-go/v3/gedcom"
 	"github.com/cacack/gedcom-go/v3/validator"
 	"github.com/google/uuid"
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/cacack/my-family/internal/domain"
 )
@@ -533,6 +534,8 @@ func (rr *readErrorRecorder) Read(p []byte) (int, error) {
 // ImportWithOptions parses a GEDCOM file with the given options and returns
 // structured data for import. It is identical to Import but allows callers to
 // receive progress callbacks during decoding (see ImportOptions).
+// Every returned citation's SourceXref is a key of result.SourceXrefToID:
+// citations of a source missing from the file are dropped with a warning.
 func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, importOpts ImportOptions) (*ImportResult, []PersonData, []FamilyData, []SourceData, []CitationData, []RepositoryData, []EventData, []AttributeData, []NoteData, []SubmitterData, []AssociationData, []LDSOrdinanceData, []MediaData, error) {
 	result := &ImportResult{
 		PersonXrefToID:     make(map[string]uuid.UUID),
@@ -738,6 +741,8 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		citations = append(citations, assocCitations...)
 	}
 
+	citations = withKnownSources(citations, result)
+
 	warnDroppedNestedNotes(doc, result)
 	warnDroppedSexCitations(doc, result)
 	warnReplacedChangeDates(doc, result)
@@ -790,6 +795,19 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	return result, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, mediaObjects, nil
 }
 
+// withKnownSources returns citations without those whose source is not in
+// the file, warning of each, so no citation returned names a source the
+// import does not hold, as no family names a missing partner (#1646).
+func withKnownSources(citations []CitationData, result *ImportResult) []CitationData {
+	return slices.DeleteFunc(citations, func(c CitationData) bool {
+		if _, ok := result.SourceXrefToID[c.SourceXref]; ok {
+			return false
+		}
+		result.Warnings = append(result.Warnings, fmt.Sprintf("Citation references unknown source %s; not imported", c.SourceXref))
+		return true
+	})
+}
+
 // parseIndividual converts a GEDCOM individual record to PersonData.
 // The doc parameter provides access to other records for PEDI lookup.
 // TODO: doc parameter reserved for future cross-record lookups
@@ -804,15 +822,15 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 		for i, name := range indi.Names {
 			nameData := PersonNameData{
 				ID:            uuid.New(),
-				GivenName:     strings.TrimSpace(name.Given),
-				Surname:       strings.TrimSpace(name.Surname),
-				NamePrefix:    strings.TrimSpace(name.Prefix),
-				NameSuffix:    strings.TrimSpace(name.Suffix),
-				SurnamePrefix: strings.TrimSpace(name.SurnamePrefix),
-				Nickname:      strings.TrimSpace(name.Nickname),
+				GivenName:     nameText(name.Given),
+				Surname:       nameText(name.Surname),
+				NamePrefix:    nameText(name.Prefix),
+				NameSuffix:    nameText(name.Suffix),
+				SurnamePrefix: nameText(name.SurnamePrefix),
+				Nickname:      nameText(name.Nickname),
 				IsPrimary:     i == 0, // First name is primary
 				Notes:         joinNotes(append(slices.Clone(name.NoteXRefs), name.InlineNotes...)...),
-				GedcomValue:   strings.TrimSpace(name.Full),
+				GedcomValue:   nameText(name.Full),
 			}
 			nameData.NameType, nameData.NameTypePhrase = mapNameType(name.Type, strings.TrimSpace(name.TypePhrase))
 
@@ -903,6 +921,17 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 	person.GedcomExtensions = extensionBlocks(indi.Tags, "", recordFieldExtensions)
 
 	return person
+}
+
+// nameText is a NAME part as stored: trimmed, and in Unicode NFC, so a name
+// reads the same whichever encoding the file used. gedcom-go decodes ANSEL's
+// combining marks as decomposed characters ("e" + U+0301), where UTF-8,
+// UTF-16 and Windows-1252 files give the precomposed "é" (#1646).
+// Only NAME parts are normalized, and only on import from now on: places,
+// notes, titles and other text from an ANSEL file stay decomposed, and names
+// imported earlier are not rewritten.
+func nameText(s string) string {
+	return norm.NFC.String(strings.TrimSpace(s))
 }
 
 // familySearchExternalIDType is the EXID TYPE for a FamilySearch Family Tree

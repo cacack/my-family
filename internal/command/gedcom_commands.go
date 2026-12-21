@@ -447,11 +447,13 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, filename string, fileSi
 		if err := next("citations"); err != nil {
 			return nil, err
 		}
-		// Resolve source XRef to ID
+		// The importer already drops and warns of citations whose source is
+		// not in the file (gedcom.withKnownSources); this only guards against
+		// the two lookups drifting apart.
 		sourceID, ok := sourceXrefToID[c.SourceXref]
 		if !ok {
 			result.Warnings = append(result.Warnings,
-				fmt.Sprintf("Citation references unknown source %s", c.SourceXref))
+				fmt.Sprintf("Citation references unknown source %s; not imported", c.SourceXref))
 			continue
 		}
 

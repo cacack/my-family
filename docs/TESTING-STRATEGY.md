@@ -268,6 +268,7 @@ Location: `testdata/`
 | `gedcom-5.5/familysearch-sample.ged` | FamilySearch export with `_FSFTID` vendor tags |
 | `gedcom-5.5/royal92.ged` | Large public-domain royal genealogy for realistic-volume tests |
 | `map-test.ged` | Place/coordinate data for geographic map tests |
+| `gedcom-edge-cases/` | One small file per awkward case: remarriage after divorce, unknown sex, a person who is their own ancestor, one name in four encodings, a truncated file and pointers to missing records (#1646) |
 
 GEDCOM 7.0 fixtures are tracked in [#622](https://github.com/cacack/my-family/issues/622).
 
