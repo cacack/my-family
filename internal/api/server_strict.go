@@ -2203,9 +2203,14 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 		}, nil
 	}
 
+	limit := ss.server.config.GedcomMaxImportSize()
+
 	// Read the first part from multipart reader
 	part, err := request.Body.NextPart()
 	if err != nil {
+		if bodyTooLarge(err) {
+			return ImportGedcom413JSONResponse(gedcomTooLargeBody(limit)), nil
+		}
 		return ImportGedcom400JSONResponse{
 			Code:    "bad_request",
 			Message: "Failed to read uploaded file",
@@ -2216,8 +2221,11 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 	result, err := ss.server.commandHandler.ImportGedcom(ctx, command.ImportGedcomInput{
 		Filename: part.FileName(),
 		FileSize: 0, // Size not available from multipart part
-		Reader:   part,
+		Reader:   &cappedImportReader{r: part, limit: limit},
 	})
+	if body, tooLarge := fileTooLargeBody(err); tooLarge {
+		return ImportGedcom413JSONResponse(body), nil
+	}
 	if err != nil {
 		if code := importErrorCode(err); code == importIncomplete {
 			return ImportGedcom500JSONResponse{Code: code, Message: err.Error()}, nil
@@ -3437,8 +3445,8 @@ func (ss *StrictServer) uploadOwnerMedia(ctx context.Context, branch *domain.Bra
 // unbounded field.
 const maxMediaFormFieldSize = 64 << 10
 
-// fileTooLargeError is a media upload whose file is over the server's limit,
-// in bytes, which is a whole number of megabytes.
+// fileTooLargeError is a media upload or GEDCOM import whose file is over the
+// server's limit, in bytes, which is a whole number of megabytes.
 type fileTooLargeError struct{ limit int64 }
 
 func (e *fileTooLargeError) Error() string {

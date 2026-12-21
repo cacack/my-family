@@ -270,6 +270,8 @@ func (s *Server) registerRoutes() {
 	// handler (#825). Registered on the Echo instance, not the group, because
 	// the generated strict routes are registered on the instance too.
 	s.echo.Use(refuseBranchScopedImport)
+	// Bound a GEDCOM import's body before its handler reads the form (#2116).
+	s.echo.Use(s.limitGedcomImportBody)
 	// Refuse a JSON null on an update field that cannot be cleared (#1359).
 	s.echo.Use(refuseNullOnRequiredFields)
 	// Media bytes depend on who asks, so the browser keeps none (#1578).

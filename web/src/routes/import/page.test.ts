@@ -115,6 +115,20 @@ describe('Import & Export page', () => {
 		expect(alert.textContent).not.toContain('no valid GEDCOM lines');
 	});
 
+	it("shows the server's message naming the limit for an oversize file (#2116)", async () => {
+		vi.mocked(apiModule.api.importGedcomStream).mockRejectedValue({
+			status: 413,
+			code: 'file_too_large',
+			message: 'File too large (max 50 MB)'
+		});
+		const { container } = render(ImportPage);
+		await pick(container, 'tree.ged');
+		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
+
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent?.trim()).toBe('File too large (max 50 MB)');
+	});
+
 	it('re-reads the export estimate after a successful import', async () => {
 		vi.mocked(apiModule.api.importGedcomStream).mockResolvedValue({
 			success: true,

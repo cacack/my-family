@@ -1189,6 +1189,18 @@ describe('unauthorized handler (#1408)', () => {
 		['getAhnentafelText', () => api.getAhnentafelText('p1')]
 	];
 
+	it.each([
+		['importGedcom', () => api.importGedcom(file)],
+		['importGedcomStream', () => api.importGedcomStream(file)]
+	])("%s rejects an oversize file with the server's message (#2116)", async (_name, call) => {
+		respond(413, { code: 'file_too_large', message: 'File too large (max 50 MB)' });
+		await expect(call()).rejects.toMatchObject({
+			status: 413,
+			code: 'file_too_large',
+			message: 'File too large (max 50 MB)'
+		});
+	});
+
 	it.each(rawFetchCalls)('fires when %s finds the session gone', async (_name, call) => {
 		const handler = vi.fn();
 		setUnauthorizedHandler(handler);

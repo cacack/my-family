@@ -11708,6 +11708,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description File too large: over the server's `GEDCOM_MAX_IMPORT_MB` (50 MB by default). Code `file_too_large`; the message names the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             /**
              * @description The import stopped before it finished (`import_incomplete`); the
              *     records it stored stay in the tree (see above)

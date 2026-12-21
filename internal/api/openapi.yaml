@@ -2012,6 +2012,14 @@ paths:
                 $ref: '#/components/schemas/Error'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '413':
+          description: >-
+            File too large: over the server's `GEDCOM_MAX_IMPORT_MB` (50 MB
+            by default). Code `file_too_large`; the message names the limit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         '500':
           description: |
             The import stopped before it finished (`import_incomplete`); the
