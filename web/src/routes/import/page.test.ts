@@ -349,6 +349,27 @@ describe('Import & Export page', () => {
 			expect(apiModule.api.getExportEstimate).toHaveBeenCalledTimes(2);
 		});
 
+		it('stops following an import the server no longer knows, showing the latest instead', async () => {
+			vi.useFakeTimers();
+			vi.mocked(apiModule.api.getLatestGedcomImport)
+				.mockResolvedValueOnce(runningImport)
+				.mockResolvedValueOnce(null);
+			vi.mocked(apiModule.api.getGedcomImport).mockRejectedValue({
+				status: 404,
+				code: 'NOT_FOUND',
+				message: 'Import not found'
+			});
+			render(ImportPage);
+			await vi.advanceTimersByTimeAsync(0);
+			expect(screen.getByText('Importing "tree.ged"')).toBeTruthy();
+
+			await vi.advanceTimersByTimeAsync(1000);
+			expect(screen.queryByText('Importing "tree.ged"')).toBeNull();
+			expect(screen.getByText('Browse Files')).toBeTruthy();
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(apiModule.api.getGedcomImport).toHaveBeenCalledTimes(1);
+		});
+
 		it("shows the server's refusal while another import runs", async () => {
 			vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue({
 				status: 409,

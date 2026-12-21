@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { can } from '#lib/stores/access.svelte.js';
-	import { api, type GedcomImport } from '#lib/api/client.js';
+	import { api, type ApiError, type GedcomImport } from '#lib/api/client.js';
 	import { ExportButton } from '#lib/components/export/index.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ImportProgressBar from '#lib/components/import/ImportProgress.svelte';
@@ -75,8 +75,15 @@
 				if (stale()) return;
 				job = latest;
 				followFailed = false;
-			} catch {
+			} catch (e) {
 				if (stale()) return;
+				if ((e as ApiError).status === 404) {
+					// The server no longer knows the import, as after a restart
+					// that kept no reports: show the latest it knows instead.
+					followFailed = false;
+					await showLatestInstead();
+					return;
+				}
 				followFailed = true;
 			}
 			if (job?.state === 'running') {
@@ -97,6 +104,21 @@
 		showResult = true;
 		await tick();
 		resultHeading?.focus();
+	}
+
+	/** Show the latest import the server knows of in place of the one shown. */
+	async function showLatestInstead() {
+		const forgotten = job?.id;
+		let latest: GedcomImport | null = null;
+		try {
+			latest = await api.getLatestGedcomImport();
+		} catch {
+			// The page works without it: it offers a new import.
+		}
+		// An import started meanwhile is not replaced.
+		if (destroyed || starting || job?.id !== forgotten) return;
+		job = latest;
+		if (latest?.state === 'running') follow(latest.id);
 	}
 
 	onMount(async () => {
