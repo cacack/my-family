@@ -102,6 +102,9 @@ describe('About page', () => {
 		render(AboutPage);
 		expect(await screen.findByText(/free software under the GNU Affero General Public License v3.0/)).toBeDefined();
 		expect(link('Get the source code')).toBe(REPO_URL);
+		// The server's settings cannot be read yet, so the place-lookup credit says when it applies.
+		expect(screen.getByText(/Where this server looks up places, it uses/)).toBeDefined();
+		expect(link('OpenStreetMap contributors')).toBe('https://www.openstreetmap.org/copyright');
 		expect(screen.queryByText('Loading version...')).toBeNull();
 		expect(api.getAbout).not.toHaveBeenCalled();
 	});
@@ -136,19 +139,22 @@ describe('About page', () => {
 		expect(screen.getByText('sqlite')).toBeDefined();
 	});
 
+	const checkedAt = '2026-12-20T12:00:00Z';
+	const checked = new Date(checkedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 	it.each<[UpdateStatus, string]>([
 		[{ state: 'off' }, 'Update check is off. Set UPDATE_CHECK_ENABLED to turn it on.'],
-		[{ state: 'up_to_date', checked_at: '2026-12-20T12:00:00Z' }, "You're on the latest release."],
+		[{ state: 'up_to_date', checked_at: checkedAt }, `You're on the latest release, as of ${checked}.`],
 		[
-			{ state: 'available', latest_version: 'v0.27.0', url: `${REPO_URL}/releases/tag/v0.27.0`, checked_at: '2026-12-20T12:00:00Z' },
-			'v0.27.0 is available'
-		]
+			{ state: 'available', latest_version: 'v0.27.0', url: `${REPO_URL}/releases/tag/v0.27.0`, checked_at: checkedAt },
+			`v0.27.0 is available (checked ${checked}).`
+		],
+		[{ state: 'available', latest_version: 'v0.27.0' }, 'v0.27.0 is available.']
 	])('shows the owner the update state %o', async (update, text) => {
 		api.getAbout.mockResolvedValue(owner(update));
 		render(AboutPage);
 		await screen.findByTestId('update-status');
 		expect(updateStatus()).toBe(text);
-		if (update.state === 'available') expect(link('v0.27.0 is available')).toBe(update.url);
+		if (update.url) expect(link('v0.27.0 is available')).toBe(update.url);
 	});
 
 	it('says when the update check failed, and when it last tried', async () => {

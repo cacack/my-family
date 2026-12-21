@@ -120,8 +120,9 @@
 	{@render children()}
 {:else if auth.phase === 'setup'}
 	<SetupForm />
-{:else if auth.phase === 'signed-out' && page.url.pathname === '/about'}
-	<!-- The license and source are offered to every network user (AGPL-3.0 §13), signed in or not. -->
+{:else if auth.phase === 'signed-out' && !auth.visitorsWelcome && page.url.pathname === '/about'}
+	<!-- The license and source are offered to every network user (AGPL-3.0 §13), signed in or not.
+	     Where visitors are welcome they read it as one; there, signed-out means they asked to sign in. -->
 	<main id="main-content" class="pre-auth-page">
 		<a href="/">Sign in</a>
 		{@render children()}

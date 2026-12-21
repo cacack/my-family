@@ -30,6 +30,7 @@
 	const build = $derived(about?.build);
 	const notes = $derived(releaseUrl(version));
 	const geocoderEnabled = $derived(getAppConfig().geocoder_enabled);
+	const signedOut = $derived(auth.phase === 'signed-out');
 
 	// Each load forgets what the last viewer was shown, and only the latest
 	// load's answer is kept.
@@ -143,9 +144,11 @@
 				Historical events from <a target="_blank" rel="noopener noreferrer" href="https://www.wikidata.org/">Wikidata</a>, available under
 				<a target="_blank" rel="noopener noreferrer" href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.
 			</li>
-			{#if geocoderEnabled}
+			{#if geocoderEnabled || signedOut}
 				<li>
-					Place lookup by <a target="_blank" rel="noopener noreferrer" href="https://nominatim.org/">Nominatim</a>, with data ©
+					<!-- Before sign-in the server's settings cannot be read, so the credit says when it applies. -->
+					{signedOut ? 'Where this server looks up places, it uses' : 'Place lookup by'}
+					<a target="_blank" rel="noopener noreferrer" href="https://nominatim.org/">Nominatim</a>, with data ©
 					<a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under the
 					<a target="_blank" rel="noopener noreferrer" href="https://opendatacommons.org/licenses/odbl/">ODbL</a>.
 				</li>
@@ -186,15 +189,16 @@
 				{#if build.update.state === 'off'}
 					Update check is off. Set <code>UPDATE_CHECK_ENABLED</code> to turn it on.
 				{:else if build.update.state === 'available'}
-					{#if build.update.url}
-						<a target="_blank" rel="noopener noreferrer" href={build.update.url}>{build.update.latest_version} is available</a>
-					{:else}
-						{build.update.latest_version} is available
-					{/if}
+					{#if build.update.url}<a target="_blank" rel="noopener noreferrer" href={build.update.url}
+							>{build.update.latest_version} is available</a
+						>{:else}{build.update.latest_version} is available{/if}{build.update.checked_at
+						? ` (checked ${localized(build.update.checked_at)}).`
+						: '.'}
 				{:else if build.update.state === 'failed'}
 					Couldn't check for updates (last tried {localized(build.update.checked_at)}).
 				{:else}
-					You're on the latest release.
+					<!-- A failed check keeps the last good answer, so say when it was found. -->
+					You're on the latest release{#if build.update.checked_at}, as of {localized(build.update.checked_at)}{/if}.
 				{/if}
 			</p>
 		</section>

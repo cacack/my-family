@@ -28,6 +28,10 @@ func aboutOf(t *testing.T, f *authFixture, r request) (api.About, string) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /about = %d: %s", rec.Code, rec.Body)
 	}
+	// The answer depends on who asks, under one URL, so no cache may keep it.
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("GET /about Cache-Control = %q, want no-store", cc)
+	}
 	var about api.About
 	if err := json.Unmarshal(rec.Body.Bytes(), &about); err != nil {
 		t.Fatal(err)

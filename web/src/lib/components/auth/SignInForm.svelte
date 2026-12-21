@@ -55,7 +55,10 @@
 			<Button type="button" variant="ghost" onclick={() => browseAsVisitor()}>Browse without signing in</Button>
 		{/if}
 	</form>
-	<p class="about"><a href="/about">About My Family</a></p>
+	{#if !auth.visitorsWelcome}
+		<!-- Where visitors are welcome, About is in the visitor's account slot. -->
+		<p class="about"><a href="/about">About My Family</a></p>
+	{/if}
 </AuthScreen>
 
 <style>

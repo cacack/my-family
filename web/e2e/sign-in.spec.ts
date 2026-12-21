@@ -121,3 +121,31 @@ test.describe('with an owner', () => {
 		await expect(signInHeading(page)).toBeVisible();
 	});
 });
+
+test.describe('with visitors let in', () => {
+	let server: AccountsServer;
+
+	test.beforeAll(async () => {
+		server = await startAccountsServer();
+		const settings = await server.owner.get('/api/v1/settings/privacy');
+		expect(settings.status()).toBe(200);
+		const letIn = await server.owner.put('/api/v1/settings/privacy', {
+			data: { ...(await settings.json()), anonymous_access: 'viewer' }
+		});
+		expect(letIn.status()).toBe(200);
+	});
+
+	test.afterAll(async () => {
+		await server?.stop();
+	});
+
+	test.use({ baseURL: ACCOUNTS_BASE_URL });
+
+	test("a visitor reading About reaches the sign-in page from the header's Sign in", async ({ page }) => {
+		await page.goto('/');
+		await page.getByRole('link', { name: 'About', exact: true }).click();
+		await expect(page.getByRole('heading', { name: 'About', level: 1 })).toBeVisible();
+		await page.getByRole('button', { name: 'Sign in' }).click();
+		await expect(signInHeading(page)).toBeVisible();
+	});
+});

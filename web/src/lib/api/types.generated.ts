@@ -41,7 +41,9 @@ export interface paths {
          *     the `build` block with the update check's result
          *     ([#2113](https://github.com/cacack/my-family/issues/2113)). Reads no
          *     tree data and makes no outside request beyond the update check's,
-         *     at most once a day when `UPDATE_CHECK_ENABLED` is set.
+         *     at most once a day per server process when `UPDATE_CHECK_ENABLED` is
+         *     set (a restart may check again). Sent with `Cache-Control: no-store`,
+         *     since the owner's preview changes the answer under the same URL.
          */
         get: operations["getAbout"];
         put?: never;

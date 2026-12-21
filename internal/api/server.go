@@ -273,7 +273,7 @@ func (s *Server) registerRoutes() {
 	// Refuse a JSON null on an update field that cannot be cleared (#1359).
 	s.echo.Use(refuseNullOnRequiredFields)
 	// Media bytes depend on who asks, so the browser keeps none (#1578).
-	s.echo.Use(noStoreMedia)
+	s.echo.Use(noStoreViewerShaped)
 	// A change waits while the tree is emptied, and the empty waits for the
 	// changes already running (#1869).
 	s.echo.Use(s.gateTreeWrites)
