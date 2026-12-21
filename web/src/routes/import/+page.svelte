@@ -429,7 +429,7 @@
 						</div>
 					</div>
 
-					<ImportNotKept notKept={result.not_kept} />
+					<ImportNotKept notKept={result.not_kept} failed={(result.errors?.length ?? 0) > 0} />
 
 					{#if result.warnings && result.warnings.length > 0}
 						<div class="warnings">

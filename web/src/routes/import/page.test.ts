@@ -179,6 +179,41 @@ describe('Import & Export page', () => {
 		expect(screen.getByRole('cell', { name: 'INDI.CHAN' })).toBeTruthy();
 	});
 
+	it('does not say every line was kept when the import reported errors (#1944)', async () => {
+		vi.mocked(apiModule.api.importGedcomStream).mockResolvedValue({
+			success: false,
+			persons_imported: 1,
+			families_imported: 0,
+			media_imported: 0,
+			not_kept: [],
+			errors: [{ message: 'Failed to import person @I2@ (Jane Doe): invalid date' }]
+		} as unknown as Awaited<ReturnType<typeof apiModule.api.importGedcomStream>>);
+		const { container } = render(ImportPage);
+		await pick(container, 'tree.ged');
+		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
+
+		const notice = await screen.findByTestId('import-not-kept');
+		expect(notice.textContent).toContain('the import reported errors');
+		expect(notice.textContent).not.toContain('Every line of the file was kept.');
+	});
+
+	it('does not say every line was kept when the count failed (#1944)', async () => {
+		vi.mocked(apiModule.api.importGedcomStream).mockResolvedValue({
+			success: true,
+			persons_imported: 1,
+			families_imported: 0,
+			media_imported: 0,
+			warnings: [{ message: 'The lines the import did not keep were not counted: boom' }]
+		} as unknown as Awaited<ReturnType<typeof apiModule.api.importGedcomStream>>);
+		const { container } = render(ImportPage);
+		await pick(container, 'tree.ged');
+		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
+
+		const notice = await screen.findByTestId('import-not-kept');
+		expect(notice.textContent).toContain('were not counted for this file');
+		expect(notice.textContent).not.toContain('Every line of the file was kept.');
+	});
+
 	it('sends CSV fields in the picker order, not the tick order (#1125)', async () => {
 		vi.mocked(apiModule.api.exportPersons).mockResolvedValue('id,given_name,surname\n');
 		URL.createObjectURL = vi.fn(() => 'blob:x');
