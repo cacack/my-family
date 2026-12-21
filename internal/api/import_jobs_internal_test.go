@@ -189,7 +189,8 @@ func TestImportJobs_KeepsTheLatestReports(t *testing.T) {
 
 // TestEmptyTree_RemovesImportReports: emptying the tree removes every import
 // report, the ones held in memory because the store refused them included,
-// and fails when the store cannot remove them (#2164).
+// and fails, before emptying the tree, when the store cannot remove them
+// (#2164).
 func TestEmptyTree_RemovesImportReports(t *testing.T) {
 	ctx := context.Background()
 	store := memory.NewImportStore()
@@ -217,10 +218,17 @@ func TestEmptyTree_RemovesImportReports(t *testing.T) {
 	}
 
 	boom := errors.New("boom")
+	emptied := false
 	failing := NewServer(&config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen}, events,
 		memory.NewReadModelStore(), memory.NewSnapshotStore(events), nil,
-		WithImportStore(&failingImportStore{err: boom}), WithEmptyTree(func(context.Context) error { return nil }))
+		WithImportStore(&failingImportStore{err: boom}), WithEmptyTree(func(context.Context) error {
+			emptied = true
+			return nil
+		}))
 	if _, err := NewStrictServer(failing).EmptyTree(ctx, emptyTreeConfirm); !errors.Is(err, boom) {
 		t.Errorf("empty with a failing import store = %v, want boom", err)
+	}
+	if emptied {
+		t.Error("the tree was emptied although its import reports were not removed")
 	}
 }

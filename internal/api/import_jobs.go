@@ -426,7 +426,9 @@ func (u *gedcomUpload) remove() {
 // RemoveImportSpools removes the uploads spooled to the temporary directory
 // that no import will finish (#2164): an import removes its upload when it
 // ends, but not when the server is killed or crashes under it. Call it before
-// the server starts, while no import of this process runs.
+// the server starts, while no import of this process runs. It assumes the
+// temporary directory is this server's alone: a second server sharing it
+// would remove the uploads the first is still receiving.
 func RemoveImportSpools() {
 	removeImportSpools(os.TempDir())
 }
