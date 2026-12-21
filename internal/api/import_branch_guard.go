@@ -6,11 +6,11 @@ import (
 	"github.com/labstack/echo/v4"
 )
 
-// importRoutePaths are the route templates of the two GEDCOM import endpoints:
-// the generated strict route and the hand-registered SSE stream.
+// importRoutePaths are the route templates of the two endpoints that start a
+// GEDCOM import: the one that waits for it and the one that does not (#2120).
 var importRoutePaths = map[string]struct{}{
-	"/api/v1/gedcom/import":        {},
-	"/api/v1/gedcom/import/stream": {},
+	"/api/v1/gedcom/import":  {},
+	"/api/v1/gedcom/imports": {},
 }
 
 // refuseBranchScopedImport is the server-side backstop for issue #825.

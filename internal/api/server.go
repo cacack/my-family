@@ -20,6 +20,7 @@ import (
 	"github.com/cacack/my-family/internal/config"
 	"github.com/cacack/my-family/internal/query"
 	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
 )
 
 // Resetter can reset its state to empty.
@@ -105,6 +106,8 @@ type Server struct {
 	backupCheck         BackupChecker                // nil unless WithBackup supplied
 	backup              BackupWriter                 // nil unless WithBackup supplied
 	emptyTree           TreeEmptier                  // nil unless WithEmptyTree supplied
+	importStore         repository.ImportStore       // WithImportStore; in memory without it
+	imports             *importJobs
 	// emptyTreeWait is how long the Empty tree action waits for running
 	// writes; zero means defaultEmptyTreeWait. Tests shorten it.
 	emptyTreeWait time.Duration
@@ -212,6 +215,10 @@ func NewServer(
 	evidenceSvc := query.NewEvidenceQueryService(readStore)
 
 	server.commandHandler = cmdHandler
+	if server.importStore == nil {
+		server.importStore = memory.NewImportStore()
+	}
+	server.imports = newImportJobs(server.importStore, cmdHandler, &server.writes)
 	server.personService = personSvc
 	server.familyService = familySvc
 	server.pedigreeService = pedigreeSvc
@@ -291,10 +298,6 @@ func (s *Server) registerRoutes() {
 	// API documentation (outside generated routes)
 	s.registerDocsRoutes(api)
 
-	// Streaming GEDCOM import with Server-Sent Events progress (outside generated
-	// routes; SSE does not map onto the OpenAPI strict server).
-	s.registerImportProgressRoutes(api)
-
 	// Use generated strict handler registration for all API routes
 	// This provides compile-time type safety for all endpoints
 	strictServer := NewStrictServer(s)
@@ -343,16 +346,18 @@ func (s *Server) Start() error {
 	return s.echo.Start(addr)
 }
 
-// Shutdown gracefully shuts down the server: it stops accepting connections
-// and waits for in-flight requests to finish, so a caller that closes the
-// stores afterwards never pulls the database out from under a running write.
-// If ctx expires first, the remaining connections are closed forcibly and the
+// Shutdown gracefully shuts down the server: it stops a running GEDCOM
+// import, which it reports failed (#2120), stops accepting connections and
+// waits for in-flight requests to finish, so a caller that closes the stores
+// afterwards never pulls the database out from under a running write. If ctx
+// expires first, the remaining connections are closed forcibly and the
 // context error is returned (joined with any error from the forced close).
 func (s *Server) Shutdown(ctx context.Context) error {
+	importErr := s.imports.shutdown(ctx)
 	if err := s.echo.Shutdown(ctx); err != nil {
-		return errors.Join(fmt.Errorf("graceful shutdown: %w", err), s.echo.Close())
+		return errors.Join(importErr, fmt.Errorf("graceful shutdown: %w", err), s.echo.Close())
 	}
-	return nil
+	return importErr
 }
 
 // Echo returns the underlying Echo instance (for testing).

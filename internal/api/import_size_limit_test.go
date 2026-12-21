@@ -14,8 +14,9 @@ import (
 	"github.com/cacack/my-family/internal/repository/memory"
 )
 
-// importEndpoints are the two GEDCOM import endpoints the size limit covers.
-var importEndpoints = []string{"/api/v1/gedcom/import", "/api/v1/gedcom/import/stream"}
+// importEndpoints are the two GEDCOM import endpoints the size limit covers:
+// the one that waits for the import and the one that does not (#2120).
+var importEndpoints = []string{"/api/v1/gedcom/import", "/api/v1/gedcom/imports"}
 
 // setupTestServerWithImportLimit is setupTestServer with GEDCOM_MAX_IMPORT_MB
 // set to mb ("" for the default).
@@ -89,11 +90,9 @@ func TestGedcomImportSizeLimit(t *testing.T) {
 					}
 					return
 				}
-				if rec.Code != http.StatusOK {
-					t.Fatalf("status = %d: %s; want 200", rec.Code, rec.Body.String())
-				}
-				if !strings.Contains(rec.Body.String(), `"persons_imported":1`) {
-					t.Errorf("body = %s; want one person imported", rec.Body.String())
+				result := importResultOf(t, server, rec)
+				if !strings.Contains(string(result), `"persons_imported":1`) {
+					t.Errorf("result = %s; want one person imported", result)
 				}
 			})
 		}

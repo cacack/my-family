@@ -2194,99 +2194,51 @@ func (ss *StrictServer) historicalEventsNotExported(ctx context.Context) (*Histo
 	return &HistoricalEventsNotExported{UserEntered: len(userEvents), HiddenBundled: len(hidden)}, nil
 }
 
-// ImportGedcom implements StrictServerInterface.
+// ImportGedcom implements StrictServerInterface. It starts an import as
+// StartGedcomImport does and waits for it to end; a client that goes away
+// does not stop it (#2120).
 func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRequestObject) (ImportGedcomResponseObject, error) {
-	if request.Body == nil {
-		return ImportGedcom400JSONResponse{
-			Code:    "bad_request",
-			Message: "No file uploaded",
-		}, nil
-	}
-
 	limit := ss.server.config.GedcomMaxImportSize()
-
-	// Find the part named "file", as the stream endpoint does
-	var part *multipart.Part
-	for {
-		p, err := request.Body.NextPart()
-		if errors.Is(err, io.EOF) {
-			return ImportGedcom400JSONResponse{
-				Code:    "bad_request",
-				Message: "No file uploaded",
-			}, nil
-		}
-		if err != nil {
-			if bodyTooLarge(err) {
-				return ImportGedcom413JSONResponse(gedcomTooLargeBody(limit)), nil
-			}
-			return ImportGedcom400JSONResponse{
-				Code:    "bad_request",
-				Message: "Failed to read uploaded file",
-			}, nil
-		}
-		if p.FormName() == "file" {
-			part = p
-			break
-		}
-		_ = p.Close()
-	}
-	defer part.Close()
-
-	result, err := ss.server.commandHandler.ImportGedcom(ctx, command.ImportGedcomInput{
-		Filename: part.FileName(),
-		FileSize: 0, // Size not available from multipart part
-		Reader:   &cappedImportReader{r: part, limit: limit},
-	})
+	upload, err := spoolGedcomUpload(request.Body, limit)
 	if body, tooLarge := fileTooLargeBody(err); tooLarge {
 		return ImportGedcom413JSONResponse(body), nil
 	}
+	if body, refused := uploadRefusal(err); refused {
+		return ImportGedcom400JSONResponse(body), nil
+	}
 	if err != nil {
-		if code := importErrorCode(err); code == importIncomplete {
-			return ImportGedcom500JSONResponse{Code: code, Message: err.Error()}, nil
-		}
-		return ImportGedcom400JSONResponse{
-			Code:    "bad_request",
-			Message: err.Error(),
-		}, nil
+		return nil, err
+	}
+	job, err := ss.server.imports.start(upload)
+	var running *importRunningError
+	if errors.As(err, &running) {
+		return ImportGedcom409JSONResponse{ImportRunningJSONResponse{Code: importRunning, Message: running.Error()}}, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 
-	warnings := make([]ImportWarning, len(result.Warnings))
-	for i, w := range result.Warnings {
-		warnings[i] = ImportWarning{
-			Line:    0, // Not tracked in current implementation
-			Message: w,
-		}
+	report, err := ss.server.imports.wait(ctx, job)
+	if err != nil {
+		// The client went away; the import goes on without it.
+		return nil, err
 	}
-
-	importErrors := make([]ImportError, len(result.Errors))
-	for i, e := range result.Errors {
-		importErrors[i] = ImportError{
-			Line:    0,
-			Message: e,
-		}
+	switch {
+	case report.Result != nil:
+		return ImportGedcom200JSONResponse(*report.Result), nil
+	case report.Error.Code == importIncomplete:
+		return ImportGedcom500JSONResponse(*report.Error), nil
+	default:
+		return ImportGedcom400JSONResponse(*report.Error), nil
 	}
-
-	response := ImportGedcom200JSONResponse{
-		FamiliesImported: result.FamiliesImported,
-		MediaImported:    result.MediaImported,
-		NotKept:          importNotKept(result),
-		PersonsImported:  result.PersonsImported,
-		Success:          true,
-		Warnings:         &warnings,
-	}
-	if len(importErrors) > 0 {
-		response.Errors = &importErrors
-	}
-
-	return response, nil
 }
 
 // importIncomplete is the code of an import that stopped before it finished.
 const importIncomplete = "import_incomplete"
 
-// importErrorCode is the code both import endpoints answer a failed import
-// with: import_incomplete when it was stopped partway (#2119), which leaves
-// the records it stored, and bad_request when the file was refused.
+// importErrorCode is the code a failed import is reported with:
+// import_incomplete when it was stopped partway (#2119), which leaves the
+// records it stored, and bad_request when the file was refused.
 func importErrorCode(err error) string {
 	if errors.Is(err, command.ErrImportCancelled) {
 		return importIncomplete

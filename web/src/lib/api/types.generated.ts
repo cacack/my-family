@@ -126,42 +126,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/gedcom/import/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Import a GEDCOM file, streaming its progress
-         * @description Like `POST /gedcom/import`, but the response is a Server-Sent Events
-         *     stream: zero or more `progress` events
-         *     (`{bytes_read, total_bytes, percent}`, `percent` -1 when the size is
-         *     unknown) and then one `result` event, shaped like `ImportResult`, or
-         *     one `error` event (`{code, message}`). Like `/gedcom/import`, it always
-         *     writes the mainline: a `?branch=` scope is refused with 400. A file
-         *     over `GEDCOM_MAX_IMPORT_MB` is refused with 413 before any event is
-         *     streamed.
-         *
-         *     An import that stops before it finishes, because the client went
-         *     away or the server cancelled the request, ends with an `error` event
-         *     whose `code` is `import_incomplete`, never with a `result`. As with
-         *     `/gedcom/import`, it is not rolled back: the records it stored stay
-         *     in the tree, the import is not recorded in its history, and
-         *     importing the file again adds every record again. To recover,
-         *     restore a backup taken before the import (`myfamily restore`), or
-         *     empty the tree (`POST /tree/empty`) and import the file again.
-         */
-        post: operations["importGedcomStream"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/persons": {
         parameters: {
             query?: never;
@@ -1113,25 +1077,111 @@ export interface paths {
         put?: never;
         /**
          * Import a GEDCOM file
-         * @description Stores the file's records one by one. A record that cannot be stored
-         *     is listed in `errors`, and the import goes on with the next.
+         * @description Starts an import, as `POST /gedcom/imports` does, and waits for it to
+         *     finish: the response is the import's result. The upload is read in
+         *     full before the import starts, and from then on the import runs on
+         *     the server, not on this request: a client that goes away, or a proxy
+         *     that times out, does not stop it, and `GET /gedcom/imports/latest`
+         *     reports how it ended. A client that cannot hold a connection open for
+         *     as long as the import takes should use `POST /gedcom/imports` and
+         *     poll the import instead.
          *
-         *     An import that stops before it finishes, because the client went
-         *     away or the server cancelled the request, answers 500
-         *     `import_incomplete`, whose message names what it was storing and
-         *     counts what it had stored. It is not rolled back
-         *     ([#1651](https://github.com/cacack/my-family/issues/1651) decides
-         *     whether an import becomes atomic): the records it stored stay in
-         *     the tree, and the import is not recorded in its history. A record
+         *     Stores the file's records one by one. A record that cannot be stored
+         *     is listed in `errors`, and the import goes on with the next. One
+         *     import runs at a time: while one is running, another is refused with
+         *     409 `import_running`.
+         *
+         *     An import the server stops before it finishes, because the server is
+         *     shutting down, answers 500 `import_incomplete`, whose message names
+         *     what it was storing and counts what it had stored. It is not rolled
+         *     back ([#1651](https://github.com/cacack/my-family/issues/1651)
+         *     decides whether an import becomes atomic): the records it stored stay
+         *     in the tree, and the import is not recorded in its history. A record
          *     caught mid-write can be in the event log but not yet in the read
-         *     model, which `myfamily rebuild` brings back in step. Importing
-         *     the file again adds every record again
+         *     model, which `myfamily rebuild` brings back in step. Importing the
+         *     file again adds every record again
          *     ([#629](https://github.com/cacack/my-family/issues/629)), so to
          *     recover, restore a backup taken before the import (`myfamily
          *     restore`), or empty the tree (`POST /tree/empty`) and import the
          *     file again.
          */
         post: operations["importGedcom"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gedcom/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a GEDCOM import
+         * @description Reads the uploaded file in full, starts importing it on the server
+         *     and answers at once with the running import ([#2120](https://github.com/cacack/my-family/issues/2120)). The import does
+         *     not depend on this request or any other: the client may go away and
+         *     come back, and `GET /gedcom/imports/{importId}` or
+         *     `GET /gedcom/imports/latest` report how it is getting on and how it
+         *     ended. It always writes the mainline: a `?branch=` scope is refused
+         *     with 400.
+         *
+         *     One import runs at a time: while one is running, another is refused
+         *     with 409 `import_running`, whose message names the running import's
+         *     file. An import the server stops before it finishes, because it shuts
+         *     down or stopped unexpectedly, is reported failed with
+         *     `import_incomplete`; the records it stored stay in the tree, as
+         *     `POST /gedcom/import` describes.
+         */
+        post: operations["startGedcomImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gedcom/imports/latest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the import started last
+         * @description The import started last, running or finished, so a client that went
+         *     away can find the import it started ([#2120](https://github.com/cacack/my-family/issues/2120)). 404 when the server has
+         *     run none.
+         */
+        get: operations["getLatestGedcomImport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/gedcom/imports/{importId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an import
+         * @description An import's state: while it runs, how far it has got; once it ends,
+         *     its result or why it failed ([#2120](https://github.com/cacack/my-family/issues/2120)).
+         */
+        get: operations["getGedcomImport"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6140,6 +6190,56 @@ export interface components {
              */
             score?: number;
         };
+        /**
+         * @description A GEDCOM import the server runs apart from the request that started
+         *     it ([#2120](https://github.com/cacack/my-family/issues/2120)). `progress` is present while it runs, `result` once it
+         *     completed and `error` once it failed.
+         */
+        GedcomImport: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `failed` with `error.code` `import_incomplete` is an import the
+             *     server stopped partway, by shutting down or stopping
+             *     unexpectedly; the records it stored stay in the tree. Any other
+             *     code is a file the import refused, which stored nothing.
+             * @enum {string}
+             */
+            state: "running" | "completed" | "failed";
+            /** @description The name of the uploaded file */
+            filename: string;
+            /** Format: date-time */
+            started_at: string;
+            /**
+             * Format: date-time
+             * @description When it completed or failed; absent while it runs, and for an import the server stopped unexpectedly
+             */
+            finished_at?: string;
+            progress?: components["schemas"]["GedcomImportProgress"];
+            result?: components["schemas"]["ImportResult"];
+            error?: components["schemas"]["Error"];
+        };
+        /** @description How far a running import has got. */
+        GedcomImportProgress: {
+            /**
+             * @description `reading` parses the file, counting bytes; `storing` stores the
+             *     records read, counting records; `checking` counts the lines the
+             *     import did not keep (see `ImportResult.not_kept`), and has no
+             *     count.
+             * @enum {string}
+             */
+            phase: "reading" | "storing" | "checking";
+            /**
+             * Format: int64
+             * @description How much of the phase is done
+             */
+            done: number;
+            /**
+             * Format: int64
+             * @description How much the phase has to do, or -1 when unknown
+             */
+            total: number;
+        };
         ImportResult: {
             success: boolean;
             persons_imported: number;
@@ -9619,6 +9719,19 @@ export interface components {
             };
         };
         /**
+         * @description Another import is running (`import_running`); the message names its
+         *     file. One import runs at a time: wait for it to finish, then start
+         *     this one again.
+         */
+        ImportRunning: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
          * @description The tree has no owner yet (`SETUP_REQUIRED`), or the branch registry
          *     is not configured on this server
          */
@@ -9924,56 +10037,6 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             /** @description The demo data could not be seeded again (`seed_failed`) */
             500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            503: components["responses"]["SetupRequired"];
-        };
-    };
-    importGedcomStream: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": {
-                    /**
-                     * Format: binary
-                     * @description GEDCOM file to import
-                     */
-                    file: string;
-                };
-            };
-        };
-        responses: {
-            /** @description The import's progress and result, as Server-Sent Events */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/event-stream": string;
-                };
-            };
-            /** @description No file was uploaded, or the import was scoped to a branch */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            401: components["responses"]["Unauthenticated"];
-            /** @description File too large: over the server's `GEDCOM_MAX_IMPORT_MB` (50 MB by default). Code `file_too_large`; the message names the limit. */
-            413: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -11719,6 +11782,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            409: components["responses"]["ImportRunning"];
             /** @description File too large: over the server's `GEDCOM_MAX_IMPORT_MB` (50 MB by default). Code `file_too_large`; the message names the limit. */
             413: {
                 headers: {
@@ -11740,6 +11804,105 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    startGedcomImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description GEDCOM file to import
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The import started; it is running */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GedcomImport"];
+                };
+            };
+            /** @description No file was uploaded, or the import was scoped to a branch */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            409: components["responses"]["ImportRunning"];
+            /** @description File too large: over the server's `GEDCOM_MAX_IMPORT_MB` (50 MB by default). Code `file_too_large`; the message names the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getLatestGedcomImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import started last */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GedcomImport"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getGedcomImport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                importId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The import */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GedcomImport"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
             503: components["responses"]["SetupRequired"];
         };
     };

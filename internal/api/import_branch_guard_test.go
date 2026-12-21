@@ -13,7 +13,7 @@ import (
 
 // TestImport_RefusesBranchScope pins the #825 backstop: GEDCOM import always
 // writes the mainline, so a request that carries a branch scope is refused
-// before anything is written, on both the plain and the streaming route.
+// before anything is written, on both routes that start an import.
 func TestImport_RefusesBranchScope(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -21,8 +21,8 @@ func TestImport_RefusesBranchScope(t *testing.T) {
 	}{
 		{"import with branch id", "/api/v1/gedcom/import?branch=11111111-1111-1111-1111-111111111111"},
 		{"import with empty branch", "/api/v1/gedcom/import?branch="},
-		{"stream with branch id", "/api/v1/gedcom/import/stream?branch=11111111-1111-1111-1111-111111111111"},
-		{"stream with empty branch", "/api/v1/gedcom/import/stream?branch="},
+		{"job with branch id", "/api/v1/gedcom/imports?branch=11111111-1111-1111-1111-111111111111"},
+		{"job with empty branch", "/api/v1/gedcom/imports?branch="},
 	}
 
 	for _, tc := range cases {

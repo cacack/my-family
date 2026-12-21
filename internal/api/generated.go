@@ -926,6 +926,48 @@ func (e FactType) Valid() bool {
 	}
 }
 
+// Defines values for GedcomImportState.
+const (
+	GedcomImportStateCompleted GedcomImportState = "completed"
+	GedcomImportStateFailed    GedcomImportState = "failed"
+	GedcomImportStateRunning   GedcomImportState = "running"
+)
+
+// Valid indicates whether the value is a known member of the GedcomImportState enum.
+func (e GedcomImportState) Valid() bool {
+	switch e {
+	case GedcomImportStateCompleted:
+		return true
+	case GedcomImportStateFailed:
+		return true
+	case GedcomImportStateRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GedcomImportProgressPhase.
+const (
+	GedcomImportProgressPhaseChecking GedcomImportProgressPhase = "checking"
+	GedcomImportProgressPhaseReading  GedcomImportProgressPhase = "reading"
+	GedcomImportProgressPhaseStoring  GedcomImportProgressPhase = "storing"
+)
+
+// Valid indicates whether the value is a known member of the GedcomImportProgressPhase enum.
+func (e GedcomImportProgressPhase) Valid() bool {
+	switch e {
+	case GedcomImportProgressPhaseChecking:
+		return true
+	case GedcomImportProgressPhaseReading:
+		return true
+	case GedcomImportProgressPhaseStoring:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Gender.
 const (
 	GenderFemale  Gender = "female"
@@ -5010,6 +5052,58 @@ type FormattedCitation struct {
 	ValidationIssues *[]CitationValidationIssue `json:"validation_issues,omitempty"`
 }
 
+// GedcomImport A GEDCOM import the server runs apart from the request that started
+// it ([#2120](https://github.com/cacack/my-family/issues/2120)). `progress` is present while it runs, `result` once it
+// completed and `error` once it failed.
+type GedcomImport struct {
+	Error *Error `json:"error,omitempty"`
+
+	// Filename The name of the uploaded file
+	Filename string `json:"filename"`
+
+	// FinishedAt When it completed or failed; absent while it runs, and for an import the server stopped unexpectedly
+	FinishedAt *time.Time         `json:"finished_at,omitempty"`
+	Id         openapi_types.UUID `json:"id"`
+
+	// Progress How far a running import has got.
+	Progress  *GedcomImportProgress `json:"progress,omitempty"`
+	Result    *ImportResult         `json:"result,omitempty"`
+	StartedAt time.Time             `json:"started_at"`
+
+	// State `failed` with `error.code` `import_incomplete` is an import the
+	// server stopped partway, by shutting down or stopping
+	// unexpectedly; the records it stored stay in the tree. Any other
+	// code is a file the import refused, which stored nothing.
+	State GedcomImportState `json:"state"`
+}
+
+// GedcomImportState `failed` with `error.code` `import_incomplete` is an import the
+// server stopped partway, by shutting down or stopping
+// unexpectedly; the records it stored stay in the tree. Any other
+// code is a file the import refused, which stored nothing.
+type GedcomImportState string
+
+// GedcomImportProgress How far a running import has got.
+type GedcomImportProgress struct {
+	// Done How much of the phase is done
+	Done int64 `json:"done"`
+
+	// Phase `reading` parses the file, counting bytes; `storing` stores the
+	// records read, counting records; `checking` counts the lines the
+	// import did not keep (see `ImportResult.not_kept`), and has no
+	// count.
+	Phase GedcomImportProgressPhase `json:"phase"`
+
+	// Total How much the phase has to do, or -1 when unknown
+	Total int64 `json:"total"`
+}
+
+// GedcomImportProgressPhase `reading` parses the file, counting bytes; `storing` stores the
+// records read, counting records; `checking` counts the lines the
+// import did not keep (see `ImportResult.not_kept`), and has no
+// count.
+type GedcomImportProgressPhase string
+
 // GenDate Genealogical date with flexible precision
 type GenDate struct {
 	// Calendar Calendar system for the date, using the GEDCOM escape token (DGREGORIAN, DJULIAN, DHEBREW, or "DFRENCH R"). Absent or DGREGORIAN means the Gregorian calendar.
@@ -8591,6 +8685,9 @@ type BranchesUnavailable = Error
 // Conflict defines model for Conflict.
 type Conflict = Error
 
+// ImportRunning defines model for ImportRunning.
+type ImportRunning = Error
+
 // NotFound defines model for NotFound.
 type NotFound = Error
 
@@ -9404,6 +9501,12 @@ type PreviewGedcomExportParamsVersion string
 
 // ImportGedcomMultipartBody defines parameters for ImportGedcom.
 type ImportGedcomMultipartBody struct {
+	// File GEDCOM file to import
+	File openapi_types.File `json:"file"`
+}
+
+// StartGedcomImportMultipartBody defines parameters for StartGedcomImport.
+type StartGedcomImportMultipartBody struct {
 	// File GEDCOM file to import
 	File openapi_types.File `json:"file"`
 }
@@ -10906,6 +11009,9 @@ type RollbackFamilyJSONRequestBody = RollbackRequest
 // ImportGedcomMultipartRequestBody defines body for ImportGedcom for multipart/form-data ContentType.
 type ImportGedcomMultipartRequestBody ImportGedcomMultipartBody
 
+// StartGedcomImportMultipartRequestBody defines body for StartGedcomImport for multipart/form-data ContentType.
+type StartGedcomImportMultipartRequestBody StartGedcomImportMultipartBody
+
 // CreateHistoricalEventJSONRequestBody defines body for CreateHistoricalEvent for application/json ContentType.
 type CreateHistoricalEventJSONRequestBody = HistoricalEventCreate
 
@@ -11328,6 +11434,15 @@ type ServerInterface interface {
 	// ImportGedcom Import a GEDCOM file
 	// (POST /gedcom/import)
 	ImportGedcom(ctx echo.Context) error
+	// StartGedcomImport Start a GEDCOM import
+	// (POST /gedcom/imports)
+	StartGedcomImport(ctx echo.Context) error
+	// GetLatestGedcomImport Get the import started last
+	// (GET /gedcom/imports/latest)
+	GetLatestGedcomImport(ctx echo.Context) error
+	// GetGedcomImport Get an import
+	// (GET /gedcom/imports/{importId})
+	GetGedcomImport(ctx echo.Context, importId openapi_types.UUID) error
 	// GeocodePlace Look up candidate coordinates for a place name
 	// (GET /geocode)
 	GeocodePlace(ctx echo.Context, params GeocodePlaceParams) error
@@ -13797,6 +13912,40 @@ func (w *ServerInterfaceWrapper) ImportGedcom(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.ImportGedcom(ctx)
+	return err
+}
+
+// StartGedcomImport converts echo context to params.
+func (w *ServerInterfaceWrapper) StartGedcomImport(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.StartGedcomImport(ctx)
+	return err
+}
+
+// GetLatestGedcomImport converts echo context to params.
+func (w *ServerInterfaceWrapper) GetLatestGedcomImport(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetLatestGedcomImport(ctx)
+	return err
+}
+
+// GetGedcomImport converts echo context to params.
+func (w *ServerInterfaceWrapper) GetGedcomImport(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "importId" -------------
+	var importId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "importId", ctx.Param("importId"), &importId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter importId: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetGedcomImport(ctx, importId)
 	return err
 }
 
@@ -17326,6 +17475,9 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.DELETE(options.BaseURL+"/persons/:id/brick-wall", wrapper.ResolvePersonBrickWall, options.OperationMiddlewares["resolvePersonBrickWall"]...)
 	router.PUT(options.BaseURL+"/persons/:id/brick-wall", wrapper.SetPersonBrickWall, options.OperationMiddlewares["setPersonBrickWall"]...)
 	router.POST(options.BaseURL+"/gedcom/import", wrapper.ImportGedcom, options.OperationMiddlewares["importGedcom"]...)
+	router.POST(options.BaseURL+"/gedcom/imports", wrapper.StartGedcomImport, options.OperationMiddlewares["startGedcomImport"]...)
+	router.GET(options.BaseURL+"/gedcom/imports/latest", wrapper.GetLatestGedcomImport, options.OperationMiddlewares["getLatestGedcomImport"]...)
+	router.GET(options.BaseURL+"/gedcom/imports/:importId", wrapper.GetGedcomImport, options.OperationMiddlewares["getGedcomImport"]...)
 	router.GET(options.BaseURL+"/gedcom/export", wrapper.ExportGedcom, options.OperationMiddlewares["exportGedcom"]...)
 	router.GET(options.BaseURL+"/gedcom/export/preview", wrapper.PreviewGedcomExport, options.OperationMiddlewares["previewGedcomExport"]...)
 	router.GET(options.BaseURL+"/history", wrapper.ListHistory, options.OperationMiddlewares["listHistory"]...)
@@ -17521,6 +17673,8 @@ type BadRequestJSONResponse Error
 type BranchesUnavailableJSONResponse Error
 
 type ConflictJSONResponse Error
+
+type ImportRunningJSONResponse Error
 
 type NotFoundJSONResponse Error
 
@@ -24285,6 +24439,20 @@ func (response ImportGedcom401JSONResponse) VisitImportGedcomResponse(w http.Res
 	return err
 }
 
+type ImportGedcom409JSONResponse struct{ ImportRunningJSONResponse }
+
+func (response ImportGedcom409JSONResponse) VisitImportGedcomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ImportGedcom413JSONResponse Error
 
 func (response ImportGedcom413JSONResponse) VisitImportGedcomResponse(w http.ResponseWriter) error {
@@ -24316,6 +24484,225 @@ func (response ImportGedcom500JSONResponse) VisitImportGedcomResponse(w http.Res
 type ImportGedcom503JSONResponse struct{ SetupRequiredJSONResponse }
 
 func (response ImportGedcom503JSONResponse) VisitImportGedcomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartGedcomImportRequestObject struct {
+	Body *multipart.Reader
+}
+
+type StartGedcomImportResponseObject interface {
+	VisitStartGedcomImportResponse(w http.ResponseWriter) error
+}
+
+type StartGedcomImport202JSONResponse GedcomImport
+
+func (response StartGedcomImport202JSONResponse) VisitStartGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartGedcomImport400JSONResponse Error
+
+func (response StartGedcomImport400JSONResponse) VisitStartGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartGedcomImport401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response StartGedcomImport401JSONResponse) VisitStartGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartGedcomImport409JSONResponse struct{ ImportRunningJSONResponse }
+
+func (response StartGedcomImport409JSONResponse) VisitStartGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartGedcomImport413JSONResponse Error
+
+func (response StartGedcomImport413JSONResponse) VisitStartGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartGedcomImport503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response StartGedcomImport503JSONResponse) VisitStartGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLatestGedcomImportRequestObject struct {
+}
+
+type GetLatestGedcomImportResponseObject interface {
+	VisitGetLatestGedcomImportResponse(w http.ResponseWriter) error
+}
+
+type GetLatestGedcomImport200JSONResponse GedcomImport
+
+func (response GetLatestGedcomImport200JSONResponse) VisitGetLatestGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLatestGedcomImport401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetLatestGedcomImport401JSONResponse) VisitGetLatestGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLatestGedcomImport404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetLatestGedcomImport404JSONResponse) VisitGetLatestGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetLatestGedcomImport503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response GetLatestGedcomImport503JSONResponse) VisitGetLatestGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGedcomImportRequestObject struct {
+	ImportId openapi_types.UUID `json:"importId"`
+}
+
+type GetGedcomImportResponseObject interface {
+	VisitGetGedcomImportResponse(w http.ResponseWriter) error
+}
+
+type GetGedcomImport200JSONResponse GedcomImport
+
+func (response GetGedcomImport200JSONResponse) VisitGetGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGedcomImport401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetGedcomImport401JSONResponse) VisitGetGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGedcomImport404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetGedcomImport404JSONResponse) VisitGetGedcomImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetGedcomImport503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response GetGedcomImport503JSONResponse) VisitGetGedcomImportResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -34969,6 +35356,15 @@ type StrictServerInterface interface {
 	// ImportGedcom Import a GEDCOM file
 	// (POST /gedcom/import)
 	ImportGedcom(ctx context.Context, request ImportGedcomRequestObject) (ImportGedcomResponseObject, error)
+	// StartGedcomImport Start a GEDCOM import
+	// (POST /gedcom/imports)
+	StartGedcomImport(ctx context.Context, request StartGedcomImportRequestObject) (StartGedcomImportResponseObject, error)
+	// GetLatestGedcomImport Get the import started last
+	// (GET /gedcom/imports/latest)
+	GetLatestGedcomImport(ctx context.Context, request GetLatestGedcomImportRequestObject) (GetLatestGedcomImportResponseObject, error)
+	// GetGedcomImport Get an import
+	// (GET /gedcom/imports/{importId})
+	GetGedcomImport(ctx context.Context, request GetGedcomImportRequestObject) (GetGedcomImportResponseObject, error)
 	// GeocodePlace Look up candidate coordinates for a place name
 	// (GET /geocode)
 	GeocodePlace(ctx context.Context, request GeocodePlaceRequestObject) (GeocodePlaceResponseObject, error)
@@ -38365,6 +38761,83 @@ func (sh *strictHandler) ImportGedcom(ctx echo.Context) error {
 		return err
 	} else if validResponse, ok := response.(ImportGedcomResponseObject); ok {
 		return validResponse.VisitImportGedcomResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// StartGedcomImport operation middleware
+func (sh *strictHandler) StartGedcomImport(ctx echo.Context) error {
+	var request StartGedcomImportRequestObject
+
+	if reader, err := ctx.Request().MultipartReader(); err != nil {
+		return err
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.StartGedcomImport(ctx.Request().Context(), request.(StartGedcomImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartGedcomImport")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(StartGedcomImportResponseObject); ok {
+		return validResponse.VisitStartGedcomImportResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetLatestGedcomImport operation middleware
+func (sh *strictHandler) GetLatestGedcomImport(ctx echo.Context) error {
+	var request GetLatestGedcomImportRequestObject
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetLatestGedcomImport(ctx.Request().Context(), request.(GetLatestGedcomImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetLatestGedcomImport")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetLatestGedcomImportResponseObject); ok {
+		return validResponse.VisitGetLatestGedcomImportResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetGedcomImport operation middleware
+func (sh *strictHandler) GetGedcomImport(ctx echo.Context, importId openapi_types.UUID) error {
+	var request GetGedcomImportRequestObject
+
+	request.ImportId = importId
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetGedcomImport(ctx.Request().Context(), request.(GetGedcomImportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetGedcomImport")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetGedcomImportResponseObject); ok {
+		return validResponse.VisitGetGedcomImportResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}
