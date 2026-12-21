@@ -8408,14 +8408,14 @@ type UpdateStatus struct {
 	// Example: v0.27.0
 	LatestVersion *string `json:"latest_version,omitempty"`
 
-	// State `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: no attempt has read the release list yet; it is tried again a day after the last attempt. A failed attempt after a good one keeps the good result, and the server logs why it failed. The first owner request of the day waits for the check, up to 10 seconds.
+	// State `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: the last attempt could not read the release list and none has in the past 7 days; it is tried again a day after the last attempt. A failed attempt within 7 days of a good one keeps the good result, and the server logs why it failed. The first owner request of the day waits for the check, up to 10 seconds.
 	State UpdateStatusState `json:"state"`
 
 	// Url The newer release's page under `https://github.com/cacack/my-family/releases/`, when `state` is `available`; absent when GitHub gave any other address
 	Url *string `json:"url,omitempty"`
 }
 
-// UpdateStatusState `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: no attempt has read the release list yet; it is tried again a day after the last attempt. A failed attempt after a good one keeps the good result, and the server logs why it failed. The first owner request of the day waits for the check, up to 10 seconds.
+// UpdateStatusState `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: the last attempt could not read the release list and none has in the past 7 days; it is tried again a day after the last attempt. A failed attempt within 7 days of a good one keeps the good result, and the server logs why it failed. The first owner request of the day waits for the check, up to 10 seconds.
 type UpdateStatusState string
 
 // User defines model for User.

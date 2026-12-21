@@ -4777,7 +4777,7 @@ export interface components {
         /** @description The result of the daily update check (`UPDATE_CHECK_ENABLED`). It compares the newest stable release on GitHub with the running version; drafts and prereleases are ignored, and a `dev` build is never behind. */
         UpdateStatus: {
             /**
-             * @description `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: no attempt has read the release list yet; it is tried again a day after the last attempt. A failed attempt after a good one keeps the good result, and the server logs why it failed. The first owner request of the day waits for the check, up to 10 seconds.
+             * @description `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: the last attempt could not read the release list and none has in the past 7 days; it is tried again a day after the last attempt. A failed attempt within 7 days of a good one keeps the good result, and the server logs why it failed. The first owner request of the day waits for the check, up to 10 seconds.
              * @enum {string}
              */
             state: "off" | "up_to_date" | "available" | "failed";

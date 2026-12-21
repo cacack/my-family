@@ -227,6 +227,39 @@ func TestStatus_FailureKeepsGoodResult(t *testing.T) {
 	}
 }
 
+// TestStatus_GoodResultExpires checks that failures keep a good result for 7
+// days, and then report failed rather than a stale answer.
+func TestStatus_GoodResultExpires(t *testing.T) {
+	var fetches atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if fetches.Add(1) > 1 {
+			http.Error(w, "blocked", http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte(releasesJSON))
+	}))
+	defer srv.Close()
+
+	start := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	now := start
+	c := New("0.27.0", WithURL(srv.URL), WithClock(func() time.Time { return now }))
+	ctx := context.Background()
+	good := c.Status(ctx)
+	if good.State != StateUpToDate {
+		t.Fatalf("first Status() = %+v, want up to date", good)
+	}
+	for day := 1; day <= 6; day++ {
+		now = start.Add(time.Duration(day) * 24 * time.Hour)
+		if res := c.Status(ctx); res != good {
+			t.Fatalf("Status() on day %d of failures = %+v, want the kept %+v", day, res, good)
+		}
+	}
+	now = start.Add(7 * 24 * time.Hour)
+	if res := c.Status(ctx); res != (Result{State: StateFailed, CheckedAt: now}) {
+		t.Errorf("Status() after 7 days of failures = %+v, want failed at %v", res, now)
+	}
+}
+
 // TestStatus_WaitingCallerCanGiveUp checks that a caller waiting on another's
 // fetch returns when its own context ends, without the result.
 func TestStatus_WaitingCallerCanGiveUp(t *testing.T) {

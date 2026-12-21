@@ -33,6 +33,10 @@ const (
 	userAgent = "my-family"
 	// interval is the least time between two attempts, failed ones included.
 	interval = 24 * time.Hour
+	// keepGood is how long a good result outlives failed attempts. Past it,
+	// the check reports failed, so a server cut off from GitHub does not
+	// claim to be up to date for weeks.
+	keepGood = 7 * 24 * time.Hour
 	// timeout bounds one attempt.
 	timeout = 10 * time.Second
 	// maxBody is the largest release list read; a larger one is a failure.
@@ -47,7 +51,8 @@ const (
 	StateUpToDate State = "up_to_date"
 	// StateAvailable means a newer stable release is out.
 	StateAvailable State = "available"
-	// StateFailed means no attempt has yet got and read the list.
+	// StateFailed means the last attempt failed and no attempt in the past 7
+	// days got and read the list.
 	StateFailed State = "failed"
 )
 
@@ -130,8 +135,9 @@ func NewClient() *http.Client {
 // Status returns the last result, first fetching the release list when no
 // attempt was made in the past 24 hours. The fetch runs outside the lock:
 // callers that arrive meanwhile wait for it, or give up when their context
-// ends. A failed attempt keeps an earlier good result, so one bad day does not
-// hide a known update.
+// ends. A failed attempt keeps an earlier good result for up to 7 days, so one
+// bad day does not hide a known update, nor a cut-off server claim forever to
+// be up to date.
 func (c *Checker) Status(ctx context.Context) Result {
 	c.mu.Lock()
 	if done := c.done; done != nil {
@@ -162,7 +168,7 @@ func (c *Checker) Status(ctx context.Context) Result {
 	case err == nil:
 		c.last = newest(c.running, releases)
 		c.last.CheckedAt = now
-	case c.last.State == StateUpToDate || c.last.State == StateAvailable:
+	case (c.last.State == StateUpToDate || c.last.State == StateAvailable) && now.Sub(c.last.CheckedAt) < keepGood:
 		slog.Warn("update check failed; keeping the last result", "error", err)
 	default:
 		slog.Warn("update check failed", "error", err)
