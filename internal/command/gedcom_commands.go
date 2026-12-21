@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -58,12 +59,32 @@ type ImportGedcomResult struct {
 	Errors                []string
 
 	// NotKept lists, by tag path, the file's lines the import did not keep:
-	// those an export of what it stored does not write back (#1861).
+	// those an export of what it stored does not write back (#1861). It is
+	// meaningful only when NotKeptCounted is true.
 	NotKept []gedcom.NotKept
+	// NotKeptCounted reports whether the import counted NotKept. It does not
+	// for a file of more than NotKeptMaxRecords records, or when counting
+	// fails; a warning then says why (#1942).
+	NotKeptCounted bool
 }
+
+// NotKeptMaxRecords is the most records (INDI, FAM, SOUR, NOTE and the other
+// level-0 lines but HEAD and TRLR) a GEDCOM file can hold for its import to
+// count what it did not keep (#1942). Counting stores the file a second time
+// in a scratch in-memory store, exports that and parses the export; its cost
+// grows faster than the file (BenchmarkImportGedcomNotKept: about 7s extra for
+// 12,000 records, 2 minutes for 47,000), so above this the import skips it
+// and warns. ImportResult.not_kept in openapi.yaml states the limit too.
+const NotKeptMaxRecords = 10_000
 
 // ImportGedcom imports persons and families from a GEDCOM file.
 func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*ImportGedcomResult, error) {
+	return h.importGedcom(ctx, input, NotKeptMaxRecords)
+}
+
+// importGedcom is ImportGedcom with the record limit for counting what the
+// import did not keep, so tests and benchmarks can set it.
+func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, notKeptMaxRecords int) (*ImportGedcomResult, error) {
 	importer := gedcom.NewImporter()
 
 	existingXrefs, err := h.storedGedcomXrefs(ctx)
@@ -103,12 +124,19 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 		return nil, logImportStopped(err)
 	}
 
+	if records := recordCount(importResult.TagPathCounts); records > notKeptMaxRecords {
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"The lines the import did not keep (not_kept) were not counted: the file has %d records, more than the %d they are counted for",
+			records, notKeptMaxRecords))
+		return result, nil
+	}
 	notKept, err := notKeptStructures(ctx, parsed)
 	if err != nil {
 		result.Warnings = append(result.Warnings,
 			fmt.Sprintf("Could not count the structures the import did not keep: %v", err))
+		return result, nil
 	}
-	result.NotKept = notKept
+	result.NotKept, result.NotKeptCounted = notKept, true
 
 	return result, nil
 }
@@ -155,6 +183,18 @@ type parsedGedcom struct {
 	associations  []gedcom.AssociationData
 	ldsOrdinances []gedcom.LDSOrdinanceData
 	media         []gedcom.MediaData
+}
+
+// recordCount is the number of records in a file's tag path counts: the
+// paths of one tag, such as INDI.
+func recordCount(tagPathCounts map[string]int) int {
+	records := 0
+	for path, n := range tagPathCounts {
+		if !strings.Contains(path, ".") {
+			records += n
+		}
+	}
+	return records
 }
 
 // notKeptStructures stores parsed again in a scratch store, where it is the
