@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"mime/multipart"
+	"net/http"
 	"os"
 	"runtime/debug"
 	"sync"
@@ -15,7 +16,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/labstack/echo/v4"
+
 	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -52,6 +56,7 @@ type importJobs struct {
 
 	mu      sync.Mutex
 	running *importJob // nil when no import runs
+	closed  bool       // set by shutdown; start refuses once it is
 	// unsaved holds the final reports the store refused, so an import whose
 	// last save failed is not served as running from its first one.
 	unsaved map[uuid.UUID]GedcomImport
@@ -62,8 +67,13 @@ type importJobs struct {
 // the lock is released.
 type importJob struct {
 	report GedcomImport
+	actor  string        // who started it, to attribute the records it stores
 	done   chan struct{} // closed once the import ended and its report is saved
 }
+
+// errImportsClosed refuses an import started while the server shuts down.
+var errImportsClosed = echo.NewHTTPError(http.StatusServiceUnavailable,
+	"The server is shutting down. Start the import again once it is back.")
 
 // errImportPanicked is an import that stopped on a panic, partway like one a
 // shutdown stopped.
@@ -94,21 +104,23 @@ func newImportJobs(store repository.ImportStore, handler *command.Handler, write
 // failInterrupted reports failed the latest import when its report says it is
 // running, as no import runs before this server starts one.
 func (j *importJobs) failInterrupted(ctx context.Context) error {
-	latest, ok, err := j.latest(ctx)
+	latest, ok, err := decodeImportReport(j.store.LatestImport(ctx))
 	if err != nil || !ok || latest.State != GedcomImportStateRunning {
 		return err
 	}
-	latest.State = GedcomImportStateFailed
-	latest.Progress = nil
-	latest.Error = &Error{Code: importIncomplete, Message: importStoppedMessage + "."}
-	return j.save(ctx, latest)
+	return j.save(ctx, interruptedImport(latest))
 }
 
-// start starts importing upload, which it removes once the import ends. It
-// refuses with an *importRunningError while another import runs.
-func (j *importJobs) start(upload *gedcomUpload) (*importJob, error) {
+// start starts importing upload, which it removes once the import ends, as
+// the user ctx names. It refuses with an *importRunningError while another
+// import runs, and with errImportsClosed once the server shuts down.
+func (j *importJobs) start(ctx context.Context, upload *gedcomUpload) (*importJob, error) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
+	if j.closed {
+		upload.remove()
+		return nil, errImportsClosed
+	}
 	if j.running != nil {
 		upload.remove()
 		return nil, &importRunningError{filename: j.running.report.Filename}
@@ -121,7 +133,8 @@ func (j *importJobs) start(upload *gedcomUpload) (*importJob, error) {
 			StartedAt: j.now().UTC(),
 			Progress:  &GedcomImportProgress{Phase: GedcomImportProgressPhaseReading, Total: upload.size},
 		},
-		done: make(chan struct{}),
+		actor: domain.ActorFromContext(ctx),
+		done:  make(chan struct{}),
 	}
 	if err := j.save(j.ctx, job.report); err != nil {
 		upload.remove()
@@ -147,6 +160,7 @@ func (j *importJobs) run(job *importJob, upload *gedcomUpload) {
 
 	j.mu.Lock()
 	report := job.report
+	j.mu.Unlock()
 	report.Progress = nil
 	finished := j.now().UTC()
 	report.FinishedAt = &finished
@@ -158,8 +172,6 @@ func (j *importJobs) run(job *importJob, upload *gedcomUpload) {
 		body := importResultBody(result)
 		report.Result = &body
 	}
-	job.report = report
-	j.mu.Unlock()
 
 	// Saved without the server's context, so an import stopped by a
 	// shutdown is still reported failed rather than left running. A report
@@ -170,7 +182,10 @@ func (j *importJobs) run(job *importJob, upload *gedcomUpload) {
 		slog.Error("could not save the report of a GEDCOM import", "import", report.Id, "error", saveErr)
 	}
 
+	// The ended report is published only now, with the import no longer
+	// running, so a client that sees it end can start the next import.
 	j.mu.Lock()
+	job.report = report
 	j.running = nil
 	if saveErr != nil {
 		j.unsaved[report.Id] = report
@@ -195,7 +210,7 @@ func (j *importJobs) importFile(job *importJob, upload *gedcomUpload) (result *c
 	defer func() { _ = file.Close() }()
 	// A shutdown stops the import between records, never mid-write, so
 	// every record it stored is whole in the event log and the read model.
-	return j.handler.ImportGedcom(context.WithoutCancel(j.ctx), command.ImportGedcomInput{
+	return j.handler.ImportGedcom(domain.ContextWithActor(context.WithoutCancel(j.ctx), job.actor), command.ImportGedcomInput{
 		Filename: upload.filename,
 		FileSize: upload.size,
 		Reader:   file,
@@ -237,7 +252,8 @@ func (j *importJobs) get(ctx context.Context, id uuid.UUID) (GedcomImport, bool,
 	if ok {
 		return report, true, nil
 	}
-	return decodeImportReport(j.store.Import(ctx, id))
+	report, ok, err := decodeImportReport(j.store.Import(ctx, id))
+	return j.reconcile(report), ok, err
 }
 
 // latest returns the report of the import started last.
@@ -257,12 +273,46 @@ func (j *importJobs) latest(ctx context.Context) (GedcomImport, bool, error) {
 	if unsaved, found := j.unsaved[report.Id]; found {
 		return unsaved, true, nil
 	}
-	return report, true, nil
+	return j.reconcileLocked(report), true, nil
+}
+
+// reconcile returns report, or the failure it is when it was read from the
+// store as running but no import runs it.
+func (j *importJobs) reconcile(report GedcomImport) GedcomImport {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.reconcileLocked(report)
+}
+
+// reconcileLocked is reconcile with j.mu held. A stored report that says
+// running and is not the running import's is one no import will finish: its
+// last save failed, or the server that ran it stopped. The latter is also
+// recorded when the server starts (failInterrupted), but only for the latest
+// import, and the former not at all.
+func (j *importJobs) reconcileLocked(report GedcomImport) GedcomImport {
+	if report.State != GedcomImportStateRunning || (j.running != nil && j.running.report.Id == report.Id) {
+		return report
+	}
+	return interruptedImport(report)
+}
+
+// interruptedImport is report as the failure of the import it reports running
+// when no import runs it.
+func interruptedImport(report GedcomImport) GedcomImport {
+	report.State = GedcomImportStateFailed
+	report.Progress = nil
+	report.Error = &Error{Code: importIncomplete, Message: importStoppedMessage + "."}
+	return report
 }
 
 // shutdown stops a running import and waits until its report is saved, or
 // until ctx ends.
 func (j *importJobs) shutdown(ctx context.Context) error {
+	// An upload still spooling is refused when it asks to start, so no
+	// import is added once the wait below begins.
+	j.mu.Lock()
+	j.closed = true
+	j.mu.Unlock()
 	j.stop()
 	done := make(chan struct{})
 	go func() {
@@ -353,10 +403,28 @@ var (
 	errGedcomUploadUnreadable = errors.New("failed to read uploaded file")
 )
 
+// uploadReadError is a failure to read the upload from the client, as opposed
+// to a failure to write it to the spool.
+type uploadReadError struct{ err error }
+
+func (e *uploadReadError) Error() string { return e.err.Error() }
+func (e *uploadReadError) Unwrap() error { return e.err }
+
+// uploadSource marks the errors of reading the upload as *uploadReadError.
+type uploadSource struct{ r io.Reader }
+
+func (u uploadSource) Read(p []byte) (int, error) {
+	n, err := u.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		err = &uploadReadError{err}
+	}
+	return n, err
+}
+
 // spoolGedcomUpload reads the part named "file" of body to a temporary file.
 // It fails with errNoGedcomFile, errGedcomUploadUnreadable, or a
-// *fileTooLargeError for a file over limit bytes; any other error is the
-// server's.
+// *fileTooLargeError for a file over limit bytes; any other error, such as a
+// failed write of the spool, is the server's.
 func spoolGedcomUpload(body *multipart.Reader, limit int64) (*gedcomUpload, error) {
 	if body == nil {
 		return nil, errNoGedcomFile
@@ -386,17 +454,21 @@ func spoolGedcomUpload(body *multipart.Reader, limit int64) (*gedcomUpload, erro
 		return nil, fmt.Errorf("spool the uploaded file: %w", err)
 	}
 	upload := &gedcomUpload{filename: part.FileName(), path: file.Name()}
-	upload.size, err = io.Copy(file, &cappedImportReader{r: part, limit: limit})
+	upload.size, err = io.Copy(file, &cappedImportReader{r: uploadSource{part}, limit: limit})
 	if closeErr := file.Close(); err == nil && closeErr != nil {
 		err = fmt.Errorf("spool the uploaded file: %w", closeErr)
 	}
 	if err != nil {
 		upload.remove()
 		var tooLarge *fileTooLargeError
-		if errors.As(err, &tooLarge) {
+		var readErr *uploadReadError
+		switch {
+		case errors.As(err, &tooLarge):
 			return nil, err
+		case errors.As(err, &readErr):
+			return nil, fmt.Errorf("%w: %w", errGedcomUploadUnreadable, err)
 		}
-		return nil, fmt.Errorf("%w: %w", errGedcomUploadUnreadable, err)
+		return nil, fmt.Errorf("spool the uploaded file: %w", err)
 	}
 	return upload, nil
 }
@@ -414,7 +486,7 @@ func uploadRefusal(err error) (Error, bool) {
 }
 
 // StartGedcomImport implements StrictServerInterface (#2120).
-func (ss *StrictServer) StartGedcomImport(_ context.Context, request StartGedcomImportRequestObject) (StartGedcomImportResponseObject, error) {
+func (ss *StrictServer) StartGedcomImport(ctx context.Context, request StartGedcomImportRequestObject) (StartGedcomImportResponseObject, error) {
 	limit := ss.server.config.GedcomMaxImportSize()
 	upload, err := spoolGedcomUpload(request.Body, limit)
 	if body, tooLarge := fileTooLargeBody(err); tooLarge {
@@ -426,7 +498,7 @@ func (ss *StrictServer) StartGedcomImport(_ context.Context, request StartGedcom
 	if err != nil {
 		return nil, err
 	}
-	job, err := ss.server.imports.start(upload)
+	job, err := ss.server.imports.start(ctx, upload)
 	var running *importRunningError
 	if errors.As(err, &running) {
 		return StartGedcomImport409JSONResponse{ImportRunningJSONResponse{Code: importRunning, Message: running.Error()}}, nil

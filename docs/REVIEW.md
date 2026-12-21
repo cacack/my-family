@@ -31,6 +31,10 @@ for the bug classes that cut across them. A feature with a user interface also g
   ones the author didn't plan for (a CI fix after approval, a rebase, a rate limit), and check that
   each one can finish or stop with a stated reason. (#1972: the merge gate could never pass after a
   CI fix pushed a commit CodeRabbit hadn't reviewed.)
+- **A lost response is not a refusal.** When a request can start work that outlives it, a
+  transport failure or a 5xx leaves the outcome unknown: look the work up before offering the same
+  request again, or a retry runs it twice. (#2120: a lost start response let the same GEDCOM file
+  be imported again while the first import ran.)
 
 - **Finished is not succeeded.** When code or instructions wait on an external tool, check its exit
   status and the outcome fields it documents, not only that it stopped. (#1995: the CodeRabbit CLI can
@@ -55,6 +59,12 @@ for the bug classes that cut across them. A feature with a user interface also g
 - **`select` picks at random among ready cases.** When one case acquires work and another is
   `ctx.Done()`, both can be ready: check the context again once the work is acquired. (#2074: a
   cancelled password check could still run argon2id when a slot was free.)
+- **A background job's end is published last.** Publish a job's terminal state only once it has
+  saved its report and freed what it held (the running slot, the write gate), or a client that
+  sees it end races the cleanup and is refused as busy. A job that closes the door at shutdown
+  refuses new starts; one added during the wait is never waited for. A detached job keeps the
+  starter's actor and its stop signal, and checks that signal between every unit of its work, not
+  only the main loop. (#2120)
 
 ## Upgrades and replay
 
@@ -209,6 +219,10 @@ for the bug classes that cut across them. A feature with a user interface also g
 - **A peer address can carry an IPv6 zone.** `net.ParseIP` refuses `fe80::1%eth0`; parse with
   `netip.ParseAddr` and drop the zone before matching ranges. (#2074: a link-local trusted proxy
   was not trusted.)
+- **A client's malformed request is a 400, wherever it fails.** The generated adapter can fail
+  before the handler (a non-multipart body, a missing boundary); map those errors in the error
+  handler, never as a 500. Only a failure to read the client's bytes is the client's; writing
+  them to disk is the server's. (#2120)
 
 ## Keyboard and accessibility
 
@@ -232,6 +246,8 @@ for the bug classes that cut across them. A feature with a user interface also g
 - **Opening a form moves focus into it,** especially when the pressed control leaves with the form
   open; a field refused on save gets `aria-invalid` and names the error with `aria-describedby`.
   (#2109: Add Event left focus on nothing, and a missing category's error was tied to no field.)
+- **A focus fallback is focusable.** A heading focused as the fallback needs `tabindex="-1"`,
+  or `focus()` does nothing. (#2120)
 
 ## Tests
 
@@ -255,6 +271,8 @@ for the bug classes that cut across them. A feature with a user interface also g
   `web/e2e/`. Component tests mock the other side, so they miss how the pieces meet. (#2067: after a
   life event delete, the media gallery reload raced an upload, and an edit to a moved photo hit a
   stale version; both were caught only in review.)
+- **A test does not assume the machine's time zone.** A local-time display is derived from the
+  fixture with the same formatting, not written as a literal date. (#2120)
 
 ## Docs and messages
 

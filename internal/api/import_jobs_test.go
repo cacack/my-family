@@ -166,6 +166,19 @@ func awaitImport(t *testing.T, server *api.Server, path string) importReport {
 	}
 }
 
+// awaitFinalized waits until an import that reported its end has released the
+// write gate, the last thing it does.
+func awaitFinalized(t *testing.T, server *api.Server) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for server.TreeWritesHeldForTest() {
+		if time.Now().After(deadline) {
+			t.Fatal("an import that ended still holds the write gate")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
 // importResultOf returns the result of the import rec answered: the body of
 // POST /gedcom/import, or the awaited result of the import POST
 // /gedcom/imports started.
@@ -338,9 +351,7 @@ func TestStartGedcomImport_OneAtATime(t *testing.T) {
 	if report := awaitImport(t, server, "/api/v1/gedcom/imports/"+first.ID); report.State != "completed" {
 		t.Fatalf("first import %s: %+v", report.State, report.Error)
 	}
-	if server.TreeWritesHeldForTest() {
-		t.Error("an import kept the write gate after it ended")
-	}
+	awaitFinalized(t, server)
 	second := decodeReport(t, startImport(t, server, "second.ged", testGedcom), http.StatusAccepted)
 	if report := awaitImport(t, server, "/api/v1/gedcom/imports/"+second.ID); report.State != "completed" {
 		t.Errorf("second import %s: %+v", report.State, report.Error)
@@ -389,6 +400,59 @@ func TestImport_ShutdownReportsInterrupted(t *testing.T) {
 	report = decodeReport(t, do(t, after, http.MethodGet, "/api/v1/gedcom/imports/"+crashed.String(), ""), http.StatusOK)
 	if report.State != "failed" || report.Progress != nil || report.Error == nil || report.Error.Code != "import_incomplete" {
 		t.Errorf("after a crash, the import = %+v, error %+v; want it failed, import_incomplete", report, report.Error)
+	}
+}
+
+// TestStartGedcomImport_MalformedMultipartIs400: a request that is not
+// multipart, or has no boundary, is the client's mistake, not a 500.
+func TestStartGedcomImport_MalformedMultipartIs400(t *testing.T) {
+	server := newPlainJobServer(memory.NewImportStore())
+	for _, contentType := range []string{"text/plain", "multipart/form-data"} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/gedcom/imports", strings.NewReader("x"))
+		req.Header.Set("Content-Type", contentType)
+		rec := httptest.NewRecorder()
+		server.Echo().ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("Content-Type %q = %d, want 400: %s", contentType, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// TestStartGedcomImport_RefusedOnceShuttingDown: an upload that asks to start
+// after the shutdown began is refused, not started and left unfinished.
+func TestStartGedcomImport_RefusedOnceShuttingDown(t *testing.T) {
+	imports := memory.NewImportStore()
+	server := newPlainJobServer(imports)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := server.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown: %v", err)
+	}
+	if rec := startImport(t, server, "late.ged", testGedcom); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("start after shutdown = %d, want 503: %s", rec.Code, rec.Body.String())
+	}
+	if _, ok, _ := imports.LatestImport(ctx); ok {
+		t.Error("an import refused for the shutdown left a report")
+	}
+}
+
+// TestImport_OlderOrphanReportedFailed: a stored report that says running,
+// though a later import has run since, is reported failed, not running for
+// good.
+func TestImport_OlderOrphanReportedFailed(t *testing.T) {
+	imports := memory.NewImportStore()
+	server := newPlainJobServer(imports)
+	orphan := uuid.New()
+	left, _ := json.Marshal(map[string]any{"id": orphan, "state": "running", "filename": "a.ged", "started_at": time.Now().UTC()})
+	if err := imports.SaveImport(context.Background(), orphan, time.Now().Add(-time.Hour), left); err != nil {
+		t.Fatal(err)
+	}
+	later := decodeReport(t, startImport(t, server, "b.ged", testGedcom), http.StatusAccepted)
+	awaitImport(t, server, "/api/v1/gedcom/imports/"+later.ID)
+
+	report := decodeReport(t, do(t, server, http.MethodGet, "/api/v1/gedcom/imports/"+orphan.String(), ""), http.StatusOK)
+	if report.State != "failed" || report.Error == nil || report.Error.Code != "import_incomplete" {
+		t.Errorf("orphaned import = %+v, error %+v; want it failed, import_incomplete", report, report.Error)
 	}
 }
 

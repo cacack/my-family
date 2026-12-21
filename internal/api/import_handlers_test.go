@@ -388,16 +388,13 @@ func TestImportGedcom_NoContentType(t *testing.T) {
 	server := setupImportTestServer(t)
 
 	// Request without content-type header
-	// Note: The generated strict server returns 500 when multipart parsing fails
-	// due to missing Content-Type. Ideally this would be 400, but the generated
-	// code doesn't handle this case gracefully.
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/gedcom/import", bytes.NewReader([]byte{}))
 	rec := httptest.NewRecorder()
 	server.Echo().ServeHTTP(rec, req)
 
-	// Server returns 500 when content-type is missing (multipart parsing failure)
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("Expected status 500, got %d: %s", rec.Code, rec.Body.String())
+	// A missing content type is the client's mistake: 400, not 500.
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("Expected status 400, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 

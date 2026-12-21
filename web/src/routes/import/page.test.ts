@@ -6,6 +6,10 @@ import { signInAs } from '#lib/test/roles.js';
 import type { GedcomImport, ImportResult } from '#lib/api/client.js';
 
 const STARTED = '2026-12-21T10:00:00Z';
+/** The date the page shows for a completed import's finished_at, in the local time zone. */
+const FINISHED_DATE = new Date('2026-12-21T10:05:00Z').toLocaleDateString('en-US', {
+	dateStyle: 'medium'
+});
 
 /** An import that completed with result. */
 function completedImport(result: ImportResult): GedcomImport {
@@ -155,6 +159,39 @@ describe('Import & Export page', () => {
 		expect(alert.textContent?.trim()).toBe('File too large (max 50 MB)');
 	});
 
+	it('follows an import whose start response was lost instead of offering it again', async () => {
+		const runningImport: GedcomImport = {
+			id: 'imp-1',
+			state: 'running',
+			filename: 'tree.ged',
+			started_at: new Date().toISOString(),
+			progress: { phase: 'storing', done: 1, total: 10 }
+		};
+		vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue(new TypeError('Failed to fetch'));
+		vi.mocked(apiModule.api.getLatestGedcomImport)
+			.mockResolvedValueOnce(null) // the page opening
+			.mockResolvedValue(runningImport);
+		const { container } = render(ImportPage);
+		await pick(container, 'tree.ged');
+		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
+
+		expect(await screen.findByText('Importing "tree.ged"')).toBeTruthy();
+		expect(screen.queryByRole('button', { name: /Import File/ })).toBeNull();
+	});
+
+	it('does not offer the file again when it cannot tell whether the import started', async () => {
+		vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue(new TypeError('Failed to fetch'));
+		vi.mocked(apiModule.api.getLatestGedcomImport)
+			.mockResolvedValueOnce(null) // the page opening
+			.mockRejectedValue(new TypeError('Failed to fetch'));
+		const { container } = render(ImportPage);
+		await pick(container, 'tree.ged');
+		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
+
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toContain('not known whether the import started');
+	});
+
 	it('re-reads the export estimate after a successful import', async () => {
 		vi.mocked(apiModule.api.startGedcomImport).mockResolvedValue(
 			completedImport({
@@ -293,7 +330,9 @@ describe('Import & Export page', () => {
 			render(ImportPage);
 
 			const summary = await screen.findByTestId('last-import');
-			expect(summary.textContent).toContain('Last import: "tree.ged", finished Dec 21, 2026');
+			expect(summary.textContent).toContain(
+				`Last import: "tree.ged", finished ${FINISHED_DATE}`
+			);
 			expect(summary.textContent).toContain('3 people, 1 family and 0 media items imported');
 			// A new import is still offered.
 			expect(screen.getByText('Browse Files')).toBeTruthy();
@@ -302,7 +341,7 @@ describe('Import & Export page', () => {
 			await waitFor(() =>
 				expect(document.activeElement?.textContent?.trim()).toBe('Import Successful!')
 			);
-			expect(screen.getByText(/"tree\.ged", finished Dec 21, 2026/)).toBeTruthy();
+			expect(screen.getByText(new RegExp(`"tree\\.ged", finished ${FINISHED_DATE}`))).toBeTruthy();
 
 			await fireEvent.click(screen.getByRole('button', { name: 'Import Another' }));
 			expect(screen.getByText('Browse Files')).toBeTruthy();

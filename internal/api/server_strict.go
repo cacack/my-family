@@ -2209,7 +2209,7 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 	if err != nil {
 		return nil, err
 	}
-	job, err := ss.server.imports.start(upload)
+	job, err := ss.server.imports.start(ctx, upload)
 	var running *importRunningError
 	if errors.As(err, &running) {
 		return ImportGedcom409JSONResponse{ImportRunningJSONResponse{Code: importRunning, Message: running.Error()}}, nil

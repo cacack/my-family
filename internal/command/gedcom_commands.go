@@ -493,8 +493,8 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, filename string, fileSi
 	}
 
 	// Store the forms and EXIDs of the places the records name (ADR-009 §8).
-	if err := h.importPlaceFacts(ctx, importResult.Places, result); err != nil {
-		if stopped := importStopped(ctx, "places", result); stopped != nil {
+	if err := h.importPlaceFacts(ctx, stop, importResult.Places, result); err != nil {
+		if stopped := importStopped(stop, "places", result); stopped != nil {
 			return nil, stopped
 		}
 		result.Warnings = append(result.Warnings, fmt.Sprintf("Failed to import place forms and external IDs: %v", err))

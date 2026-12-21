@@ -417,6 +417,7 @@
 		starting = true;
 		error = null;
 		job = null;
+		const attemptedAt = Date.now();
 
 		try {
 			job = await api.startGedcomImport(file);
@@ -430,9 +431,51 @@
 			await tick();
 			(runningHeading ?? resultHeading)?.focus();
 		} catch (e) {
-			error = (e as { message?: string }).message || 'Import failed';
+			const status = (e as ApiError).status;
+			// A lost connection or a proxy's timeout does not say the server
+			// refused the upload: the import may have started. Find out
+			// before offering the same file again, which would import it twice.
+			if (status === undefined || status >= 500) {
+				const started = await findStartedImport(file.name, attemptedAt);
+				if (started === 'unknown') {
+					error =
+						'The connection failed, so it is not known whether the import started. Reload this page to see the last import before you try again.';
+				} else if (started) {
+					job = started;
+					if (started.state === 'running') {
+						follow(started.id);
+					} else {
+						showResult = true;
+						importCount++;
+					}
+					return;
+				} else {
+					error = (e as { message?: string }).message || 'Import failed';
+				}
+			} else {
+				error = (e as { message?: string }).message || 'Import failed';
+			}
 		} finally {
 			starting = false;
+		}
+	}
+
+	/**
+	 * The import of filename the server started since attemptedAt, null when it
+	 * started none, or 'unknown' when the server cannot be asked.
+	 */
+	async function findStartedImport(
+		filename: string,
+		attemptedAt: number
+	): Promise<GedcomImport | null | 'unknown'> {
+		try {
+			const latest = await api.getLatestGedcomImport();
+			// A minute's grace for the clocks of the server and this page.
+			const ours =
+				latest?.filename === filename && Date.parse(latest.started_at) >= attemptedAt - 60_000;
+			return ours ? latest : null;
+		} catch {
+			return 'unknown';
 		}
 	}
 
@@ -521,7 +564,7 @@
 
 	<div class="content">
 		<section class="import-section">
-			<h2>Import GEDCOM File</h2>
+			<h2 tabindex="-1">Import GEDCOM File</h2>
 			<p class="description">
 				Import your family tree data from a GEDCOM 5.5 file. This will add all individuals and
 				families to your database.

@@ -60,7 +60,7 @@ func TestImportJobs_StoreFailures(t *testing.T) {
 	server := newImportJobsServer(&failingImportStore{err: boom})
 
 	upload := spooledUpload(t, "0 HEAD\n0 TRLR\n")
-	if _, err := server.imports.start(upload); !errors.Is(err, boom) {
+	if _, err := server.imports.start(context.Background(), upload); !errors.Is(err, boom) {
 		t.Errorf("start with a failing store = %v, want boom", err)
 	}
 	if _, err := os.Stat(upload.path); !errors.Is(err, os.ErrNotExist) {
