@@ -534,6 +534,8 @@ func (rr *readErrorRecorder) Read(p []byte) (int, error) {
 // ImportWithOptions parses a GEDCOM file with the given options and returns
 // structured data for import. It is identical to Import but allows callers to
 // receive progress callbacks during decoding (see ImportOptions).
+// Every returned citation's SourceXref is a key of result.SourceXrefToID:
+// citations of a source missing from the file are dropped with a warning.
 func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, importOpts ImportOptions) (*ImportResult, []PersonData, []FamilyData, []SourceData, []CitationData, []RepositoryData, []EventData, []AttributeData, []NoteData, []SubmitterData, []AssociationData, []LDSOrdinanceData, []MediaData, error) {
 	result := &ImportResult{
 		PersonXrefToID:     make(map[string]uuid.UUID),
@@ -925,6 +927,9 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 // reads the same whichever encoding the file used. gedcom-go decodes ANSEL's
 // combining marks as decomposed characters ("e" + U+0301), where UTF-8,
 // UTF-16 and Windows-1252 files give the precomposed "é" (#1646).
+// Only NAME parts are normalized, and only on import from now on: places,
+// notes, titles and other text from an ANSEL file stay decomposed, and names
+// imported earlier are not rewritten.
 func nameText(s string) string {
 	return norm.NFC.String(strings.TrimSpace(s))
 }
