@@ -167,10 +167,10 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
-  # The five operations below are served by handlers registered by hand
-  # (oapi-codegen.yaml's exclude-operation-ids): a raw spec, an HTML page, a
-  # route that exists only in demo mode and a Server-Sent Events stream, which
-  # the strict server cannot express. They are described here for their
+  # The four operations below are served by handlers registered by hand
+  # (oapi-codegen.yaml's exclude-operation-ids): a raw spec, an HTML page and a
+  # route that exists only in demo mode, which the strict server cannot
+  # express. They are described here for their
   # roles, security and refusals (#1666).
   /config:
     get:

@@ -13,12 +13,11 @@ output-options:
   # null (#1359).
   nullable-type: true
   # Described in openapi.yaml but served by handlers registered by hand
-  # (#1666): raw files, a demo-only route and a Server-Sent Events stream.
+  # (#1666): raw files and a demo-only route.
   exclude-operation-ids:
     - getAppConfig
     - getOpenAPISpec
     - getAPIDocs
     - resetDemo
-    - importGedcomStream
 compatibility:
   always-prefix-enum-values: true
