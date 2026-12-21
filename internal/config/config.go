@@ -28,6 +28,16 @@ const DefaultMediaMaxFileSizeMB = 10
 // a JSON event, which PostgreSQL caps at 255 MB after base64 encoding.
 const MaxMediaMaxFileSizeMB = 100
 
+// DefaultGedcomMaxImportMB is the GEDCOM import size limit, in megabytes,
+// when GEDCOM_MAX_IMPORT_MB is unset. Decoding takes about 18 times the file's
+// size for a typical export, so it admits a very large real tree in about
+// 1 GB (#2116).
+const DefaultGedcomMaxImportMB = 50
+
+// MaxGedcomMaxImportMB is the highest GEDCOM import size limit Validate
+// accepts.
+const MaxGedcomMaxImportMB = 2048
+
 // Config holds the application configuration.
 type Config struct {
 	// Database configuration
@@ -66,6 +76,12 @@ type Config struct {
 	// DefaultMediaMaxFileSizeMB. Read it through MediaMaxFileSize; Validate
 	// rejects anything but a whole number from 1 to MaxMediaMaxFileSizeMB.
 	MediaMaxFileSizeMB string
+
+	// GedcomMaxImportMB is GEDCOM_MAX_IMPORT_MB as given: the largest file, in
+	// megabytes, a GEDCOM import accepts (#2116). Empty means
+	// DefaultGedcomMaxImportMB. Read it through GedcomMaxImportSize; Validate
+	// rejects anything but a whole number from 1 to MaxGedcomMaxImportMB.
+	GedcomMaxImportMB string
 
 	// GeocoderEnabled is GEOCODER_ENABLED: whether the server may send place
 	// names to the geocoding provider at GeocoderURL (#1562). Off by
@@ -185,6 +201,30 @@ func (c *Config) mediaMaxFileSizeMB() (int, error) {
 	return mb, nil
 }
 
+// GedcomMaxImportSize is the largest GEDCOM file, in bytes, an import
+// accepts. It is the default for a value Validate rejects.
+func (c *Config) GedcomMaxImportSize() int64 {
+	mb, err := c.gedcomMaxImportMB()
+	if err != nil {
+		mb = DefaultGedcomMaxImportMB
+	}
+	return int64(mb) << 20
+}
+
+// gedcomMaxImportMB parses GedcomMaxImportMB.
+func (c *Config) gedcomMaxImportMB() (int, error) {
+	value := strings.TrimSpace(c.GedcomMaxImportMB)
+	if value == "" {
+		return DefaultGedcomMaxImportMB, nil
+	}
+	mb, err := strconv.Atoi(value)
+	if err != nil || mb < 1 || mb > MaxGedcomMaxImportMB {
+		return 0, fmt.Errorf("GEDCOM_MAX_IMPORT_MB must be a whole number of megabytes from 1 to %d, got %q",
+			MaxGedcomMaxImportMB, c.GedcomMaxImportMB)
+	}
+	return mb, nil
+}
+
 // Validate reports a setting the server must not start with.
 func (c *Config) Validate() error {
 	switch c.AuthMode {
@@ -196,6 +236,9 @@ func (c *Config) Validate() error {
 		return err
 	}
 	if _, err := c.mediaMaxFileSizeMB(); err != nil {
+		return err
+	}
+	if _, err := c.gedcomMaxImportMB(); err != nil {
 		return err
 	}
 	if err := c.validateGeocoder(); err != nil {
@@ -235,6 +278,7 @@ func Load() *Config {
 		TrustedProxies:         os.Getenv("TRUSTED_PROXIES"),
 		AuthAuditRetentionDays: os.Getenv("AUTH_AUDIT_RETENTION_DAYS"),
 		MediaMaxFileSizeMB:     os.Getenv("MEDIA_MAX_FILE_SIZE_MB"),
+		GedcomMaxImportMB:      os.Getenv("GEDCOM_MAX_IMPORT_MB"),
 
 		GeocoderEnabled: getEnvBoolOrDefault("GEOCODER_ENABLED", false),
 		GeocoderURL:     getEnvOrDefault("GEOCODER_URL", DefaultGeocoderURL),

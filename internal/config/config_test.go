@@ -2,6 +2,7 @@ package config
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -340,6 +341,48 @@ func TestMediaMaxFileSize(t *testing.T) {
 			}
 			if got := cfg.MediaMaxFileSize(); got != tt.want {
 				t.Errorf("MediaMaxFileSize() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestGedcomMaxImportSize(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		want    int64
+		wantErr bool
+	}{
+		{name: "unset keeps 50 MB", want: 50 << 20},
+		{name: "a number of megabytes", value: "200", want: 200 << 20},
+		{name: "spaces are trimmed", value: " 25 ", want: 25 << 20},
+		{name: "the minimum is accepted", value: "1", want: 1 << 20},
+		{name: "the maximum is accepted", value: "2048", want: 2048 << 20},
+		{name: "zero is refused", value: "0", wantErr: true},
+		{name: "a negative number is refused", value: "-5", wantErr: true},
+		{name: "a fraction is refused", value: "1.5", wantErr: true},
+		{name: "a unit suffix is refused", value: "50MB", wantErr: true},
+		{name: "more than the maximum is refused", value: "2049", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("GEDCOM_MAX_IMPORT_MB", tt.value)
+			cfg := Load()
+			err := cfg.Validate()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				if !strings.Contains(err.Error(), "GEDCOM_MAX_IMPORT_MB") {
+					t.Errorf("Validate() error = %q, want it to name GEDCOM_MAX_IMPORT_MB", err)
+				}
+				if got := cfg.GedcomMaxImportSize(); got != DefaultGedcomMaxImportMB<<20 {
+					t.Errorf("GedcomMaxImportSize() = %d for a refused value, want the default", got)
+				}
+				return
+			}
+			if got := cfg.GedcomMaxImportSize(); got != tt.want {
+				t.Errorf("GedcomMaxImportSize() = %d, want %d", got, tt.want)
 			}
 		})
 	}
