@@ -141,8 +141,17 @@ export interface paths {
          *     stream: zero or more `progress` events
          *     (`{bytes_read, total_bytes, percent}`, `percent` -1 when the size is
          *     unknown) and then one `result` event, shaped like `ImportResult`, or
-         *     one `error` event (`{message}`). Like `/gedcom/import`, it always
+         *     one `error` event (`{code, message}`). Like `/gedcom/import`, it always
          *     writes the mainline: a `?branch=` scope is refused with 400.
+         *
+         *     An import that stops before it finishes, because the client went
+         *     away or the server cancelled the request, ends with an `error` event
+         *     whose `code` is `import_incomplete`, never with a `result`. As with
+         *     `/gedcom/import`, it is not rolled back: the records it stored stay
+         *     in the tree, the import is not recorded in its history, and
+         *     importing the file again adds every record again. To recover,
+         *     restore a backup taken before the import (`myfamily restore`), or
+         *     empty the tree (`POST /tree/empty`) and import the file again.
          */
         post: operations["importGedcomStream"];
         delete?: never;
@@ -1100,7 +1109,26 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import a GEDCOM file */
+        /**
+         * Import a GEDCOM file
+         * @description Stores the file's records one by one. A record that cannot be stored
+         *     is listed in `errors`, and the import goes on with the next.
+         *
+         *     An import that stops before it finishes, because the client went
+         *     away or the server cancelled the request, answers 500
+         *     `import_incomplete`, whose message names what it was storing and
+         *     counts what it had stored. It is not rolled back
+         *     ([#1651](https://github.com/cacack/my-family/issues/1651) decides
+         *     whether an import becomes atomic): the records it stored stay in
+         *     the tree, and the import is not recorded in its history. A record
+         *     caught mid-write can be in the event log but not yet in the read
+         *     model, which `myfamily rebuild` brings back in step. Importing
+         *     the file again adds every record again
+         *     ([#629](https://github.com/cacack/my-family/issues/629)), so to
+         *     recover, restore a backup taken before the import (`myfamily
+         *     restore`), or empty the tree (`POST /tree/empty`) and import the
+         *     file again.
+         */
         post: operations["importGedcom"];
         delete?: never;
         options?: never;
@@ -11680,6 +11708,18 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /**
+             * @description The import stopped before it finished (`import_incomplete`); the
+             *     records it stored stay in the tree (see above)
+             */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["SetupRequired"];
         };
     };

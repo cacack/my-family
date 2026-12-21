@@ -376,6 +376,9 @@ func (h *Handler) importPlaceFacts(ctx context.Context, places []gedcom.PlaceDat
 	}
 
 	for _, id := range order {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		p := byID[id]
 		changes := make(map[string]any)
 		if p.formsChanged {

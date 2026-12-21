@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"mime/multipart"
@@ -177,5 +178,61 @@ func TestImportGedcomStream_ImportError(t *testing.T) {
 	last := events[len(events)-1]
 	if last.name != "error" {
 		t.Errorf("Expected terminal 'error' event for failed import, got %q (body: %s)", last.name, rec.Body.String())
+	}
+}
+
+// A cancelled import is reported by neither endpoint as a success: the JSON
+// endpoint answers 500 import_incomplete, and the stream ends with an error
+// event of that code and no result (#2119).
+func TestImportGedcom_Cancelled_ReportedIncomplete(t *testing.T) {
+	for _, path := range []string{"/api/v1/gedcom/import", "/api/v1/gedcom/import/stream"} {
+		t.Run(path, func(t *testing.T) {
+			server := setupStreamTestServer(t)
+
+			body := &bytes.Buffer{}
+			writer := multipart.NewWriter(body)
+			part, _ := writer.CreateFormFile("file", "test.ged")
+			io.WriteString(part, testGedcom)
+			writer.Close()
+
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			req := httptest.NewRequest(http.MethodPost, path, body).WithContext(ctx)
+			req.Header.Set("Content-Type", writer.FormDataContentType())
+			rec := httptest.NewRecorder()
+			server.Echo().ServeHTTP(rec, req)
+
+			if strings.HasSuffix(path, "/stream") {
+				events := parseSSE(rec.Body.String())
+				if len(events) == 0 {
+					t.Fatalf("no SSE events: %s", rec.Body.String())
+				}
+				for _, ev := range events {
+					if ev.name == "result" {
+						t.Errorf("cancelled import sent a result event: %s", ev.data)
+					}
+				}
+				last := events[len(events)-1]
+				var data struct{ Code, Message string }
+				if err := json.Unmarshal([]byte(last.data), &data); err != nil {
+					t.Fatal(err)
+				}
+				if last.name != "error" || data.Code != "import_incomplete" {
+					t.Errorf("last event = %s %s, want error import_incomplete", last.name, last.data)
+				}
+				return
+			}
+
+			if rec.Code != http.StatusInternalServerError {
+				t.Fatalf("status = %d, want 500: %s", rec.Code, rec.Body.String())
+			}
+			var resp struct{ Code, Message string }
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			if resp.Code != "import_incomplete" || !strings.Contains(resp.Message, "cancelled") {
+				t.Errorf("response = %+v, want import_incomplete naming the cancel", resp)
+			}
+		})
 	}
 }

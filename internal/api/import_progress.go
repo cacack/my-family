@@ -50,7 +50,7 @@ func (s *Server) registerImportProgressRoutes(api *echo.Group) {
 // importGedcomStream imports a GEDCOM file while streaming parse progress to the
 // client via Server-Sent Events (SSE). It emits zero or more "progress" events
 // followed by exactly one terminal event: "result" on success or "error" on
-// failure.
+// failure, including an import stopped partway (#2119).
 //
 // The upload is buffered first so the total size is known up front, allowing the
 // progress events to report a meaningful percentage. This matches the existing
@@ -112,7 +112,7 @@ func (s *Server) importGedcomStream(c echo.Context) error {
 		OnProgress: gedcom.ImportProgressCallback(emitProgress),
 	})
 	if err != nil {
-		_ = s.writeSSE(c, "error", map[string]string{"message": err.Error()})
+		_ = s.writeSSE(c, "error", map[string]string{"code": importErrorCode(err), "message": err.Error()})
 		if canFlush {
 			flusher.Flush()
 		}
