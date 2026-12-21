@@ -4,21 +4,26 @@
 	 * by tag path, so the user can judge whether the import is safe to rely on
 	 * before leaving the page (#1861). The server counts them against an
 	 * export of what the import stored, so a line listed here is neither in
-	 * the tree nor in a GEDCOM export of it.
+	 * the tree nor in a GEDCOM export of it. notKept is undefined when the
+	 * server did not count them, as for a very large file (#1942).
 	 */
 	import type { ImportNotKept } from '#lib/api/client.js';
 
 	interface Props {
-		notKept: ImportNotKept[];
+		notKept: ImportNotKept[] | undefined;
 	}
 
 	let { notKept }: Props = $props();
 
-	const lines = $derived(notKept.reduce((sum, n) => sum + n.count, 0));
+	const lines = $derived((notKept ?? []).reduce((sum, n) => sum + n.count, 0));
 	const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 </script>
 
-{#if notKept.length === 0}
+{#if notKept === undefined}
+	<p class="mt-4 rounded-md bg-white px-4 py-3 text-sm text-slate-700" data-testid="import-not-kept">
+		The lines the import did not keep were not counted for this file. The warnings say why.
+	</p>
+{:else if notKept.length === 0}
 	<p class="mt-4 rounded-md bg-white px-4 py-3 text-sm text-green-800" data-testid="import-not-kept">
 		Every line of the file was kept.
 	</p>

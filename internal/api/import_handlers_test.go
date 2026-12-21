@@ -3,14 +3,17 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/cacack/my-family/internal/api"
+	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/config"
 	"github.com/cacack/my-family/internal/repository/memory"
 )
@@ -594,19 +597,30 @@ const notKeptGedcom = `0 HEAD
 `
 
 // Both import endpoints list the structures an import did not keep, and an
-// empty list, not null or nothing, when it kept every line (#1861).
+// empty list, not null or nothing, when it kept every line (#1861). For a file
+// too large to count them, they omit not_kept and warn (#1942).
 func TestImportGedcom_ReportsNotKept(t *testing.T) {
 	type notKept struct {
 		Path  string `json:"path"`
 		Count int    `json:"count"`
 	}
+	type message struct {
+		Message string `json:"message"`
+	}
+	var large strings.Builder
+	large.WriteString("0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @I1@ INDI\n1 NAME John /Doe/\n")
+	for i := 1; i <= command.NotKeptMaxRecords; i++ {
+		fmt.Fprintf(&large, "0 @N%d@ NOTE Note %d\n", i, i)
+	}
+	large.WriteString("0 TRLR\n")
 	tests := []struct {
 		name string
 		file string
-		want []notKept
+		want []notKept // nil: not_kept is absent
 	}{
 		{"every line kept", testGedcom, []notKept{}},
 		{"an extension not kept", notKeptGedcom, []notKept{{Path: "REPO._SHELF", Count: 1}}},
+		{"too many records to count", large.String(), nil},
 	}
 	for endpoint, stream := range map[string]bool{"/api/v1/gedcom/import": false, "/api/v1/gedcom/import/stream": true} {
 		for _, tt := range tests {
@@ -635,10 +649,22 @@ func TestImportGedcom_ReportsNotKept(t *testing.T) {
 					payload = []byte(events[len(events)-1].data)
 				}
 				var result struct {
-					NotKept *[]notKept `json:"not_kept"`
+					NotKept  *[]notKept `json:"not_kept"`
+					Warnings []message  `json:"warnings"`
 				}
 				if err := json.Unmarshal(payload, &result); err != nil {
 					t.Fatalf("Failed to parse response: %v", err)
+				}
+				if tt.want == nil {
+					if result.NotKept != nil {
+						t.Errorf("not_kept = %v, want it absent", *result.NotKept)
+					}
+					if !slices.ContainsFunc(result.Warnings, func(w message) bool {
+						return strings.Contains(w.Message, "(not_kept) were not counted")
+					}) {
+						t.Errorf("no warning that not_kept was not counted: %v", result.Warnings)
+					}
+					return
 				}
 				if result.NotKept == nil {
 					t.Fatalf("response lacks not_kept: %s", payload)

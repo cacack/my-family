@@ -9,6 +9,14 @@ describe('ImportNotKept', () => {
 		expect(screen.queryByRole('table')).toBeNull();
 	});
 
+	it('says the lines were not counted when the server did not count them', () => {
+		render(ImportNotKept, { props: { notKept: undefined } });
+		const text = screen.getByTestId('import-not-kept').textContent;
+		expect(text).toContain('were not counted for this file');
+		expect(text).not.toContain('Every line of the file was kept.');
+		expect(screen.queryByRole('table')).toBeNull();
+	});
+
 	it('lists each tag path with its count and the total', () => {
 		render(ImportNotKept, {
 			props: {
