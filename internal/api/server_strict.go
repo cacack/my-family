@@ -2219,6 +2219,9 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 		Reader:   part,
 	})
 	if err != nil {
+		if code := importErrorCode(err); code == importIncomplete {
+			return ImportGedcom500JSONResponse{Code: code, Message: err.Error()}, nil
+		}
 		return ImportGedcom400JSONResponse{
 			Code:    "bad_request",
 			Message: err.Error(),
@@ -2254,6 +2257,19 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 	}
 
 	return response, nil
+}
+
+// importIncomplete is the code of an import that stopped before it finished.
+const importIncomplete = "import_incomplete"
+
+// importErrorCode is the code both import endpoints answer a failed import
+// with: import_incomplete when it was stopped partway (#2119), which leaves
+// the records it stored, and bad_request when the file was refused.
+func importErrorCode(err error) string {
+	if errors.Is(err, command.ErrImportCancelled) {
+		return importIncomplete
+	}
+	return "bad_request"
 }
 
 // importNotKept is the structures an import did not keep, as the API returns

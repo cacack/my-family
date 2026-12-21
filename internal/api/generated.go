@@ -24285,6 +24285,20 @@ func (response ImportGedcom401JSONResponse) VisitImportGedcomResponse(w http.Res
 	return err
 }
 
+type ImportGedcom500JSONResponse Error
+
+func (response ImportGedcom500JSONResponse) VisitImportGedcomResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ImportGedcom503JSONResponse struct{ SetupRequiredJSONResponse }
 
 func (response ImportGedcom503JSONResponse) VisitImportGedcomResponse(w http.ResponseWriter) error {
