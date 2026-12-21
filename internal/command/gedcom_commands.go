@@ -67,6 +67,9 @@ type ImportProgress struct {
 	Phase ImportPhase
 	Done  int64
 	Total int64
+	// Version is the GEDCOM version the file declares, from the storing
+	// step on, once the file is read; empty while it is read (#2122).
+	Version string
 }
 
 // ImportGedcomResult contains the result of a GEDCOM import.
@@ -164,7 +167,7 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 		return result, nil
 	}
 	if input.OnProgress != nil {
-		input.OnProgress(ImportProgress{Phase: ImportChecking, Total: -1})
+		input.OnProgress(ImportProgress{Phase: ImportChecking, Total: -1, Version: string(importResult.Version)})
 	}
 	notKept, err := notKeptStructures(stop, parsed)
 	if err != nil {
@@ -329,7 +332,7 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, filename string, fileSi
 			return err
 		}
 		if onProgress != nil {
-			onProgress(ImportProgress{Phase: ImportStoring, Done: done, Total: total})
+			onProgress(ImportProgress{Phase: ImportStoring, Done: done, Total: total, Version: string(importResult.Version)})
 		}
 		done++
 		return nil

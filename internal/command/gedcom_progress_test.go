@@ -33,6 +33,13 @@ func TestImportGedcom_ProgressCoversEveryPhase(t *testing.T) {
 		if len(phases) == 0 || phases[len(phases)-1] != p.Phase {
 			phases = append(phases, p.Phase)
 		}
+		wantVersion := "5.5.1" // known once the file is read
+		if p.Phase == command.ImportReading {
+			wantVersion = ""
+		}
+		if p.Version != wantVersion {
+			t.Errorf("%s report version = %q, want %q", p.Phase, p.Version, wantVersion)
+		}
 		if p.Phase == command.ImportStoring {
 			if p.Done < lastStoring.Done {
 				t.Errorf("storing went back from %d to %d", lastStoring.Done, p.Done)
