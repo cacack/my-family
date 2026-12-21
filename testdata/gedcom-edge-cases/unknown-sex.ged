@@ -1,0 +1,12 @@
+0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME Avery /NoSex/
+0 @I2@ INDI
+1 NAME Blake /Undetermined/
+1 SEX U
+0 @I3@ INDI
+1 NAME Casey /Intersex/
+1 SEX X
+0 TRLR
