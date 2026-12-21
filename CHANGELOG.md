@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.27.0](https://github.com/cacack/my-family/compare/v0.26.0...v0.27.0) (2026-12-21)
+
+
+### Features
+
+* **api:** add GET /about and an opt-in daily update check ([8cbf401](https://github.com/cacack/my-family/commit/8cbf401b55b242e3544aa757cdcc274d2abe850f))
+* **web:** add the About page and link it from the account slot ([fc84a6e](https://github.com/cacack/my-family/commit/fc84a6ef26d35ddcacf66461e225881bf2acafbe))
+
+
+### Bug Fixes
+
+* address CodeRabbit's review of the About page ([02dcfeb](https://github.com/cacack/my-family/commit/02dcfeb7a8a1bd3c6cd0a1282042967722e1961b))
+* address the panel review of the About page and update check ([5ea1f00](https://github.com/cacack/my-family/commit/5ea1f00262ea44284d6765be3bae16c31eb707f0))
+* **api:** stop keeping a good update result after 7 days of failures ([745a6e8](https://github.com/cacack/my-family/commit/745a6e81f9c39fa86519787066db0c2822b97a10))
+* **web:** name the app My Family on the About page and open its links in a new tab ([9e374af](https://github.com/cacack/my-family/commit/9e374af3ffb9f24bebd64deb97ee2b75627e1866)), closes [#2112](https://github.com/cacack/my-family/issues/2112)
+
 ## [0.26.0](https://github.com/cacack/my-family/compare/v0.25.1...v0.26.0) (2026-12-20)
 
 
