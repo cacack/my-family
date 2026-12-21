@@ -660,7 +660,7 @@ func TestImportGedcom_ReportsNotKept(t *testing.T) {
 						t.Errorf("not_kept = %v, want it absent", *result.NotKept)
 					}
 					if !slices.ContainsFunc(result.Warnings, func(w message) bool {
-						return strings.Contains(w.Message, "(not_kept) were not counted")
+						return strings.Contains(w.Message, "did not keep were not counted")
 					}) {
 						t.Errorf("no warning that not_kept was not counted: %v", result.Warnings)
 					}

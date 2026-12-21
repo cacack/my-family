@@ -18,7 +18,8 @@ import (
 )
 
 // A file with more records than the limit is imported without counting what
-// the import did not keep, and the result says so (#1942).
+// the import did not keep, and the result says so in its first warning, ahead
+// of the store's own warnings (#1942).
 func TestImportGedcom_NotKeptLimit(t *testing.T) {
 	const file = `0 HEAD
 1 GEDC
@@ -28,6 +29,7 @@ func TestImportGedcom_NotKeptLimit(t *testing.T) {
 1 _SHELF B4
 0 @I1@ INDI
 1 NAME John /Doe/
+0 @F1@ FAM
 0 TRLR
 `
 	tests := []struct {
@@ -36,8 +38,8 @@ func TestImportGedcom_NotKeptLimit(t *testing.T) {
 		wantNotKept int
 		wantWarning bool
 	}{
-		{name: "at the limit", maxRecords: 2, wantNotKept: 1},
-		{name: "above the limit", maxRecords: 1, wantWarning: true},
+		{name: "at the limit", maxRecords: 3, wantNotKept: 2},
+		{name: "above the limit", maxRecords: 2, wantWarning: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -56,14 +58,14 @@ func TestImportGedcom_NotKeptLimit(t *testing.T) {
 			if len(result.NotKept) != tt.wantNotKept {
 				t.Errorf("NotKept = %v, want %d entries", result.NotKept, tt.wantNotKept)
 			}
-			warned := false
-			for _, w := range result.Warnings {
-				if strings.Contains(w, "not_kept") && strings.Contains(w, "2 records") {
-					warned = true
-				}
+			// The empty family F1 always adds warnings of its own.
+			if len(result.Warnings) < 2 {
+				t.Fatalf("warnings = %q, want the empty family's too", result.Warnings)
 			}
+			first := result.Warnings[0]
+			warned := strings.Contains(first, "were not counted") && strings.Contains(first, "3 records")
 			if warned != tt.wantWarning {
-				t.Errorf("warned that not_kept was not counted = %v, want %v (warnings %q)", warned, tt.wantWarning, result.Warnings)
+				t.Errorf("first warning says the lines not kept were not counted = %v, want %v (warnings %q)", warned, tt.wantWarning, result.Warnings)
 			}
 		})
 	}

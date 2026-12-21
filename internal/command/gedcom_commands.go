@@ -124,16 +124,18 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 		return nil, logImportStopped(err)
 	}
 
+	// The reason the lines not kept were not counted goes first among the
+	// warnings, since the import page shows only the first few of them.
 	if records := recordCount(importResult.TagPathCounts); records > notKeptMaxRecords {
-		result.Warnings = append(result.Warnings, fmt.Sprintf(
-			"The lines the import did not keep (not_kept) were not counted: the file has %d records, more than the %d they are counted for",
+		result.Warnings = slices.Insert(result.Warnings, 0, fmt.Sprintf(
+			"The lines the import did not keep were not counted: the file has %d records, more than the %d they are counted for",
 			records, notKeptMaxRecords))
 		return result, nil
 	}
 	notKept, err := notKeptStructures(ctx, parsed)
 	if err != nil {
-		result.Warnings = append(result.Warnings,
-			fmt.Sprintf("Could not count the structures the import did not keep: %v", err))
+		result.Warnings = slices.Insert(result.Warnings, 0,
+			fmt.Sprintf("The lines the import did not keep were not counted: %v", err))
 		return result, nil
 	}
 	result.NotKept, result.NotKeptCounted = notKept, true
