@@ -178,8 +178,9 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 }
 
 // stopContext returns a context that ends with ctx or once stop is closed,
-// and its cancel. A nil stop is never closed. Its Err reports a closed stop
-// at once, so importStopped stops at the very next record.
+// and its cancel. A nil stop is never closed. Once stop is closed its Err
+// reports it, after waiting for Done to close, so importStopped stops at the
+// very next record.
 func stopContext(ctx context.Context, stop <-chan struct{}) (context.Context, context.CancelFunc) {
 	stopCtx, cancel := context.WithCancel(ctx)
 	if stop == nil {
@@ -195,8 +196,10 @@ func stopContext(ctx context.Context, stop <-chan struct{}) (context.Context, co
 	return stoppable{Context: stopCtx, stop: stop}, cancel
 }
 
-// stoppable is a context whose Err is context.Canceled from the moment stop
-// is closed, before the goroutine that cancels it has run.
+// stoppable is a context whose Err reports a closed stop from the moment it
+// is closed. Err waits for the goroutine that cancels the context, which
+// stop's closing sets off, so Done is closed whenever Err is not nil, as the
+// context contract requires.
 type stoppable struct {
 	context.Context
 	stop <-chan struct{}
@@ -205,10 +208,10 @@ type stoppable struct {
 func (c stoppable) Err() error {
 	select {
 	case <-c.stop:
-		return context.Canceled
+		<-c.Done()
 	default:
-		return c.Context.Err()
 	}
+	return c.Context.Err()
 }
 
 // readingProgress returns the parser's progress callback reporting to
@@ -288,7 +291,7 @@ func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKe
 	scratch := memory.NewReadModelStore()
 	if _, err := NewHandler(memory.NewEventStore(), scratch).storeGedcom(ctx, ctx, "", 0, parsed, nil); err != nil {
 		if errors.Is(err, ErrImportCancelled) {
-			return nil, fmt.Errorf("the request ended first: %w", ctx.Err())
+			return nil, fmt.Errorf("the import was stopped first: %w", ctx.Err())
 		}
 		return nil, err
 	}

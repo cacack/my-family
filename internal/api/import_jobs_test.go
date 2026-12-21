@@ -391,3 +391,61 @@ func TestImport_ShutdownReportsInterrupted(t *testing.T) {
 		t.Errorf("after a crash, the import = %+v, error %+v; want it failed, import_incomplete", report, report.Error)
 	}
 }
+
+// panickingEventStore panics on every append, as a bug in the import would.
+type panickingEventStore struct{ *memory.EventStore }
+
+func (s panickingEventStore) Append(context.Context, uuid.UUID, string, []domain.Event, int64, repository.AppendScope) error {
+	panic("append exploded")
+}
+
+func (s panickingEventStore) AppendStreams(context.Context, []repository.StreamAppend) error {
+	panic("append exploded")
+}
+
+// TestStartGedcomImport_PanicFailsTheImport: an import that panics is
+// reported failed, and the server goes on serving (#2120).
+func TestStartGedcomImport_PanicFailsTheImport(t *testing.T) {
+	events := panickingEventStore{memory.NewEventStore()}
+	server, _ := newJobServer(events, events.EventStore, memory.NewImportStore())
+	started := decodeReport(t, startImport(t, server, "family.ged", testGedcom), http.StatusAccepted)
+
+	report := awaitImport(t, server, "/api/v1/gedcom/imports/"+started.ID)
+	if report.State != "failed" || report.Error == nil || report.Error.Code != "import_incomplete" ||
+		!strings.Contains(report.Error.Message, "stopped unexpectedly") {
+		t.Errorf("a panicked import = %+v, error %+v; want it failed, import_incomplete", report, report.Error)
+	}
+}
+
+// failingFinalSaveStore saves the first report of an import and refuses the
+// rest, as a store that fails when the import ends would.
+type failingFinalSaveStore struct {
+	*memory.ImportStore
+	mu    sync.Mutex
+	saved map[uuid.UUID]bool
+}
+
+func (s *failingFinalSaveStore) SaveImport(ctx context.Context, id uuid.UUID, startedAt time.Time, report []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.saved[id] {
+		return context.DeadlineExceeded
+	}
+	s.saved[id] = true
+	return s.ImportStore.SaveImport(ctx, id, startedAt, report)
+}
+
+// TestStartGedcomImport_FinalSaveFails: an import whose final report the
+// store refuses is reported as it ended, not as running (#2120).
+func TestStartGedcomImport_FinalSaveFails(t *testing.T) {
+	imports := &failingFinalSaveStore{ImportStore: memory.NewImportStore(), saved: map[uuid.UUID]bool{}}
+	server := newPlainJobServer(imports)
+	started := decodeReport(t, startImport(t, server, "family.ged", testGedcom), http.StatusAccepted)
+
+	if report := awaitImport(t, server, "/api/v1/gedcom/imports/"+started.ID); report.State != "completed" {
+		t.Errorf("the import = %+v; want it completed", report)
+	}
+	if report := awaitImport(t, server, "/api/v1/gedcom/imports/latest"); report.ID != started.ID || report.State != "completed" {
+		t.Errorf("latest = %+v; want the import completed", report)
+	}
+}

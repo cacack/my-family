@@ -208,7 +208,7 @@ func TestImportGedcom_CancelledAfterRecording_Succeeds(t *testing.T) {
 	if result.NotKept != nil || result.NotKeptCounted {
 		t.Errorf("NotKept = %v, NotKeptCounted = %v, want nil and false when the count was skipped", result.NotKept, result.NotKeptCounted)
 	}
-	if len(result.Warnings) == 0 || result.Warnings[0] != "The lines the import did not keep were not counted: the request ended first: context canceled" {
+	if len(result.Warnings) == 0 || result.Warnings[0] != "The lines the import did not keep were not counted: the import was stopped first: context canceled" {
 		t.Errorf("warnings = %q, want the skipped count explained first", result.Warnings)
 	}
 	warnings := strings.Join(result.Warnings, "\n")

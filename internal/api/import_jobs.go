@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	"os"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -51,6 +52,9 @@ type importJobs struct {
 
 	mu      sync.Mutex
 	running *importJob // nil when no import runs
+	// unsaved holds the final reports the store refused, so an import whose
+	// last save failed is not served as running from its first one.
+	unsaved map[uuid.UUID]GedcomImport
 }
 
 // importJob is a running import. Its report is guarded by importJobs.mu, and
@@ -60,6 +64,10 @@ type importJob struct {
 	report GedcomImport
 	done   chan struct{} // closed once the import ended and its report is saved
 }
+
+// errImportPanicked is an import that stopped on a panic, partway like one a
+// shutdown stopped.
+var errImportPanicked = errors.New("the import panicked")
 
 // importRunningError refuses an import while another, of filename, runs.
 type importRunningError struct{ filename string }
@@ -73,7 +81,10 @@ func (e *importRunningError) Error() string {
 // so it reports it failed (#2120).
 func newImportJobs(store repository.ImportStore, handler *command.Handler, writes *writeGate) *importJobs {
 	ctx, stop := context.WithCancel(context.Background())
-	jobs := &importJobs{store: store, handler: handler, writes: writes, now: time.Now, ctx: ctx, stop: stop}
+	jobs := &importJobs{
+		store: store, handler: handler, writes: writes, now: time.Now, ctx: ctx, stop: stop,
+		unsaved: map[uuid.UUID]GedcomImport{},
+	}
 	if err := jobs.failInterrupted(context.Background()); err != nil {
 		slog.Warn("could not check for an import the last server stopped", "error", err)
 	}
@@ -151,19 +162,32 @@ func (j *importJobs) run(job *importJob, upload *gedcomUpload) {
 	j.mu.Unlock()
 
 	// Saved without the server's context, so an import stopped by a
-	// shutdown is still reported failed rather than left running.
-	if err := j.save(context.WithoutCancel(j.ctx), report); err != nil {
-		slog.Error("could not save the report of a GEDCOM import", "import", report.Id, "error", err)
+	// shutdown is still reported failed rather than left running. A report
+	// the store refuses is kept in memory instead, so the import is not
+	// served as running from the report saved when it started.
+	saveErr := j.save(context.WithoutCancel(j.ctx), report)
+	if saveErr != nil {
+		slog.Error("could not save the report of a GEDCOM import", "import", report.Id, "error", saveErr)
 	}
 
 	j.mu.Lock()
 	j.running = nil
+	if saveErr != nil {
+		j.unsaved[report.Id] = report
+	}
 	j.mu.Unlock()
 	close(job.done)
 }
 
-// importFile imports upload, reporting its progress on job.
-func (j *importJobs) importFile(job *importJob, upload *gedcomUpload) (*command.ImportGedcomResult, error) {
+// importFile imports upload, reporting its progress on job. A panic in the
+// import fails it, as the request's recovery no longer covers it.
+func (j *importJobs) importFile(job *importJob, upload *gedcomUpload) (result *command.ImportGedcomResult, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("a GEDCOM import panicked", "import", job.report.Id, "panic", r, "stack", string(debug.Stack()))
+			result, err = nil, fmt.Errorf("%w: %v", errImportPanicked, r)
+		}
+	}()
 	file, err := os.Open(upload.path)
 	if err != nil {
 		return nil, fmt.Errorf("open the uploaded file: %w", err)
@@ -208,7 +232,11 @@ func (j *importJobs) get(ctx context.Context, id uuid.UUID) (GedcomImport, bool,
 		defer j.mu.Unlock()
 		return j.running.report, true, nil
 	}
+	report, ok := j.unsaved[id]
 	j.mu.Unlock()
+	if ok {
+		return report, true, nil
+	}
 	return decodeImportReport(j.store.Import(ctx, id))
 }
 
@@ -220,7 +248,16 @@ func (j *importJobs) latest(ctx context.Context) (GedcomImport, bool, error) {
 		return j.running.report, true, nil
 	}
 	j.mu.Unlock()
-	return decodeImportReport(j.store.LatestImport(ctx))
+	report, ok, err := decodeImportReport(j.store.LatestImport(ctx))
+	if err != nil || !ok {
+		return report, ok, err
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if unsaved, found := j.unsaved[report.Id]; found {
+		return unsaved, true, nil
+	}
+	return report, true, nil
 }
 
 // shutdown stops a running import and waits until its report is saved, or
@@ -260,9 +297,12 @@ func decodeImportReport(encoded []byte, ok bool, err error) (GedcomImport, bool,
 }
 
 // importFailure is how a failed import is reported: import_incomplete when
-// the server stopped it partway, which leaves the records it stored, and
-// bad_request when the file was refused.
+// the server stopped it partway or it panicked, which leaves the records it
+// stored, and bad_request when the file was refused.
 func importFailure(err error) *Error {
+	if errors.Is(err, errImportPanicked) {
+		return &Error{Code: importIncomplete, Message: "The import stopped unexpectedly. The records it stored stay in the tree: " + err.Error()}
+	}
 	if errors.Is(err, command.ErrImportCancelled) {
 		return &Error{Code: importIncomplete, Message: importStoppedMessage + ": " + err.Error()}
 	}
