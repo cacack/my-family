@@ -299,7 +299,9 @@ describe('Import & Export page', () => {
 			expect(screen.getByText('Browse Files')).toBeTruthy();
 
 			await fireEvent.click(screen.getByRole('button', { name: 'View result' }));
-			expect(screen.getByText('Import Successful!')).toBeTruthy();
+			await waitFor(() =>
+				expect(document.activeElement?.textContent?.trim()).toBe('Import Successful!')
+			);
 			expect(screen.getByText(/"tree\.ged", finished Dec 21, 2026/)).toBeTruthy();
 
 			await fireEvent.click(screen.getByRole('button', { name: 'Import Another' }));
@@ -333,7 +335,8 @@ describe('Import & Export page', () => {
 			await pick(container, 'tree.ged');
 			await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
 			await vi.advanceTimersByTimeAsync(0);
-			expect(screen.getByText('Importing "tree.ged"')).toBeTruthy();
+			// The pressed button is gone; the running import's heading has focus.
+			expect(document.activeElement?.textContent).toBe('Importing "tree.ged"');
 
 			await vi.advanceTimersByTimeAsync(1000);
 			expect(screen.getByRole('status').textContent).toContain('Could not reach the server');
@@ -341,6 +344,7 @@ describe('Import & Export page', () => {
 
 			await vi.advanceTimersByTimeAsync(1000);
 			expect(screen.getByText('Import Successful!')).toBeTruthy();
+			expect(document.activeElement?.textContent?.trim()).toBe('Import Successful!');
 			// The export panel re-reads its counts once the import ended.
 			expect(apiModule.api.getExportEstimate).toHaveBeenCalledTimes(2);
 		});

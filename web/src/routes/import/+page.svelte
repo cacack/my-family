@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { can } from '#lib/stores/access.svelte.js';
 	import { api, type GedcomImport } from '#lib/api/client.js';
 	import { ExportButton } from '#lib/components/export/index.js';
@@ -59,28 +59,44 @@
 	const FOLLOW_INTERVAL_MS = 1000;
 	let followTimer: ReturnType<typeof setTimeout> | undefined;
 	let destroyed = false;
+	// The headings of the running import and of the result, which take focus
+	// when they replace the control that had it.
+	let runningHeading: HTMLElement | undefined = $state();
+	let resultHeading: HTMLElement | undefined = $state();
 
 	/** Ask how the import id is getting on until it ends. */
 	function follow(id: string) {
 		clearTimeout(followTimer);
 		followTimer = setTimeout(async () => {
+			// An answer for an import the page no longer shows is dropped.
+			const stale = () => destroyed || job?.id !== id;
 			try {
 				const latest = await api.getGedcomImport(id);
-				if (destroyed) return;
+				if (stale()) return;
 				job = latest;
 				followFailed = false;
 			} catch {
-				if (destroyed) return;
+				if (stale()) return;
 				followFailed = true;
 			}
-			if (job?.id !== id) return;
-			if (job.state === 'running') {
+			if (job?.state === 'running') {
 				follow(id);
-			} else {
-				showResult = true;
-				importCount++;
+				return;
+			}
+			const hadFocus = runningHeading !== undefined && document.activeElement === runningHeading;
+			showResult = true;
+			importCount++;
+			if (hadFocus) {
+				await tick();
+				(resultHeading ?? document.querySelector<HTMLElement>('.import-section h2'))?.focus();
 			}
 		}, FOLLOW_INTERVAL_MS);
+	}
+
+	async function viewResult() {
+		showResult = true;
+		await tick();
+		resultHeading?.focus();
 	}
 
 	onMount(async () => {
@@ -388,6 +404,9 @@
 				showResult = true;
 				importCount++;
 			}
+			// The pressed button is gone: the import's own view takes focus.
+			await tick();
+			(runningHeading ?? resultHeading)?.focus();
 		} catch (e) {
 			error = (e as { message?: string }).message || 'Import failed';
 		} finally {
@@ -396,6 +415,7 @@
 	}
 
 	function reset() {
+		clearTimeout(followTimer);
 		file = null;
 		job = null;
 		error = null;
@@ -491,7 +511,7 @@
 				<BranchImportBlocked />
 			{:else if running}
 				<div class="running" data-testid="import-running">
-					<h3>Importing "{running.filename}"</h3>
+					<h3 tabindex="-1" bind:this={runningHeading}>Importing "{running.filename}"</h3>
 					<p class="description">
 						The import runs on the server: you can leave this page, and it shows how the import
 						ended when you come back.
@@ -510,7 +530,9 @@
 				</div>
 			{:else if result && job && showResult}
 				<div class="result" class:success={result.success}>
-					<h3>{result.success ? 'Import Successful!' : 'Import Completed with Issues'}</h3>
+					<h3 tabindex="-1" bind:this={resultHeading}>
+						{result.success ? 'Import Successful!' : 'Import Completed with Issues'}
+					</h3>
 					<p class="result-meta">
 						"{job.filename}"{#if job.finished_at}, finished {formatWhen(job.finished_at)}{/if}
 					</p>
@@ -586,7 +608,7 @@
 									'errors'
 								)}{/if}.
 						</p>
-						<Button variant="outline" size="sm" onclick={() => (showResult = true)}>View result</Button>
+						<Button variant="outline" size="sm" onclick={viewResult}>View result</Button>
 					</div>
 				{/if}
 					<div
