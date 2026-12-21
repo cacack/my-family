@@ -66,6 +66,23 @@ describe('Onboarding ImportStep', () => {
 		expect(screen.getByText('Families imported').previousElementSibling?.textContent).toBe('1');
 	});
 
+	it("shows the server's message naming the limit for an oversize file (#2116)", async () => {
+		vi.mocked(apiModule.api.importGedcom).mockRejectedValue({
+			status: 413,
+			code: 'file_too_large',
+			message: 'File too large (max 50 MB)'
+		});
+		const { container } = render(ImportStep, {
+			props: { onComplete: vi.fn(), onBack: vi.fn() }
+		});
+		const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+		await fireEvent.change(input, { target: { files: [gedFile()] } });
+		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
+
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toBe('File too large (max 50 MB)');
+	});
+
 	it('withdraws the upload on a research branch and offers the mainline (#825)', async () => {
 		branchState.id = 'b-1';
 		const onBack = vi.fn();

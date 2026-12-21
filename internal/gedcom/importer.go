@@ -514,6 +514,22 @@ func (imp *Importer) Import(ctx context.Context, reader io.Reader) (*ImportResul
 	return imp.ImportWithOptions(ctx, reader, ImportOptions{})
 }
 
+// readErrorRecorder reads r and records the first error other than io.EOF.
+// The decoder reports such an error like a parse error, which the importer
+// would take for a partial parse and import what was read before it.
+type readErrorRecorder struct {
+	r   io.Reader
+	err error
+}
+
+func (rr *readErrorRecorder) Read(p []byte) (int, error) {
+	n, err := rr.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && rr.err == nil {
+		rr.err = err
+	}
+	return n, err
+}
+
 // ImportWithOptions parses a GEDCOM file with the given options and returns
 // structured data for import. It is identical to Import but allows callers to
 // receive progress callbacks during decoding (see ImportOptions).
@@ -542,7 +558,19 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		opts.OnProgress = decoder.ProgressCallback(importOpts.OnProgress)
 	}
 
-	decodeResult, err := decoder.DecodeWithDiagnostics(reader, opts)
+	file := &readErrorRecorder{r: reader}
+	decodeResult, err := decoder.DecodeWithDiagnostics(file, opts)
+	if err != nil && file.err == nil {
+		// The decoder gave up before the end (a line over its limit, say). Read
+		// the rest, so a cap on the reader still refuses a file that is over it.
+		_, _ = io.Copy(io.Discard, file)
+	}
+	if file.err != nil {
+		// The file was not read to its end, so whatever was parsed is only part
+		// of it; importing that part would leave a tree the owner did not ask
+		// for (#2116).
+		return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, fmt.Errorf("failed to read GEDCOM file: %w", file.err)
+	}
 	if err != nil {
 		// If we got no usable results, fail immediately
 		if decodeResult == nil || decodeResult.Document == nil || len(decodeResult.Document.Records) == 0 {

@@ -201,6 +201,11 @@ for the bug classes that cut across them. A feature with a user interface also g
   restore's row limit counted the decoder's read-ahead, refusing valid rows; the 64 GiB backup
   entry cap was below a media-heavy event log; #2100: historical event names counted bytes, and a
   start year past INTEGER was appended and then failed to project on PostgreSQL.)
+- **A cap on a reader is enforced only if the consumer reads to the end.** A decoder that stops
+  at a fatal error (a line over its limit) never reaches the cap, so the importer drains the
+  rest before it stores a partial parse; and a handler picks an upload part by its form name, not
+  by position, so the size check applies to the file the contract names. (#2116: an oversize file
+  with a line over 1 MiB imported a partial tree with a 200.)
 - **A peer address can carry an IPv6 zone.** `net.ParseIP` refuses `fe80::1%eth0`; parse with
   `netip.ParseAddr` and drop the zone before matching ranges. (#2074: a link-local trusted proxy
   was not trusted.)

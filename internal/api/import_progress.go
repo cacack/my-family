@@ -1,10 +1,8 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/labstack/echo/v4"
@@ -52,13 +50,20 @@ func (s *Server) registerImportProgressRoutes(api *echo.Group) {
 // followed by exactly one terminal event: "result" on success or "error" on
 // failure, including an import stopped partway (#2119).
 //
-// The upload is buffered first so the total size is known up front, allowing the
-// progress events to report a meaningful percentage. This matches the existing
-// import behaviour, which already materialises the full document in memory.
+// The form is read first, so the file's size is known up front, allowing the
+// progress events to report a meaningful percentage. limitGedcomImportBody
+// bounds the body before it is read (#2116).
 func (s *Server) importGedcomStream(c echo.Context) error {
+	limit := s.config.GedcomMaxImportSize()
 	fileHeader, err := c.FormFile("file")
+	if bodyTooLarge(err) {
+		return c.JSON(http.StatusRequestEntityTooLarge, gedcomTooLargeBody(limit))
+	}
 	if err != nil {
 		return s.sseError(c, http.StatusBadRequest, "No file uploaded")
+	}
+	if fileHeader.Size > limit {
+		return c.JSON(http.StatusRequestEntityTooLarge, gedcomTooLargeBody(limit))
 	}
 
 	src, err := fileHeader.Open()
@@ -66,12 +71,6 @@ func (s *Server) importGedcomStream(c echo.Context) error {
 		return s.sseError(c, http.StatusBadRequest, "Failed to read uploaded file")
 	}
 	defer func() { _ = src.Close() }()
-
-	var buf bytes.Buffer
-	if _, err := io.Copy(&buf, src); err != nil {
-		return s.sseError(c, http.StatusBadRequest, "Failed to read uploaded file")
-	}
-	totalSize := int64(buf.Len())
 
 	// Set up the SSE response stream.
 	resp := c.Response()
@@ -107,8 +106,8 @@ func (s *Server) importGedcomStream(c echo.Context) error {
 
 	result, err := s.commandHandler.ImportGedcom(c.Request().Context(), command.ImportGedcomInput{
 		Filename:   fileHeader.Filename,
-		FileSize:   totalSize,
-		Reader:     &buf,
+		FileSize:   fileHeader.Size,
+		Reader:     src,
 		OnProgress: gedcom.ImportProgressCallback(emitProgress),
 	})
 	if err != nil {
