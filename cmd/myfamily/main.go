@@ -162,6 +162,10 @@ func runServer() error {
 		log.Printf("Frontend: Not available (API only)")
 	}
 
+	// No import runs yet, so an upload left spooled is one a server that
+	// was killed or crashed never finished importing (#2164).
+	api.RemoveImportSpools()
+
 	server, err := newAPIServer(cfg, stores, frontendFS, log.Default())
 	if err != nil {
 		return err

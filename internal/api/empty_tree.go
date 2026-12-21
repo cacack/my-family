@@ -119,6 +119,9 @@ func (ss *StrictServer) EmptyTree(ctx context.Context, request EmptyTreeRequestO
 	if err := ss.server.emptyTree(ctx); err != nil {
 		return nil, fmt.Errorf("empty the tree: %w", err)
 	}
+	if err := ss.server.imports.removeAll(ctx); err != nil {
+		return nil, fmt.Errorf("remove the import reports: %w", err)
+	}
 	detail := fmt.Sprintf("%d people, %d families, %d sources", held.Persons, held.Families, held.Sources)
 	by := actorFrom(ctx)
 	slog.Info("tree emptied", "by", by.UserID, "client_ip", by.ClientIP, "held", detail)

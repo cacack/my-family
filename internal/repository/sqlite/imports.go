@@ -36,6 +36,8 @@ const (
 		ON CONFLICT (id) DO UPDATE SET started_at = excluded.started_at, report = excluded.report`
 	selectImportSQL       = `SELECT report FROM gedcom_imports WHERE id = ?`
 	selectLatestImportSQL = `SELECT report FROM gedcom_imports ORDER BY started_at DESC, id DESC LIMIT 1`
+	pruneImportsSQL       = `DELETE FROM gedcom_imports WHERE id NOT IN
+		(SELECT id FROM gedcom_imports ORDER BY started_at DESC, id DESC LIMIT ?)`
 )
 
 // SaveImport saves the report of the import id, replacing any earlier one.
@@ -54,6 +56,15 @@ func (s *ImportStore) Import(ctx context.Context, id uuid.UUID) ([]byte, bool, e
 // LatestImport returns the report of the import started last.
 func (s *ImportStore) LatestImport(ctx context.Context) ([]byte, bool, error) {
 	return s.report(ctx, selectLatestImportSQL)
+}
+
+// PruneImports removes every report but those of the keep imports started
+// last.
+func (s *ImportStore) PruneImports(ctx context.Context, keep int) error {
+	if _, err := s.db.ExecContext(ctx, pruneImportsSQL, keep); err != nil {
+		return fmt.Errorf("prune import reports: %w", err)
+	}
+	return nil
 }
 
 func (s *ImportStore) report(ctx context.Context, query string, args ...any) ([]byte, bool, error) {

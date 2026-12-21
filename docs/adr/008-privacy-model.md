@@ -680,7 +680,7 @@ Added after this ADR's date, when #1412 made the table a test (§7).
 | downloadBackup | GET /backup | Backup archive: the raw event log and the tables outside it | EL + accounts | — | Owner-only; unredacted by design, as the whole instance (ADR-010 §7) |
 | checkBackup | GET /backup/check | Whether a backup can be made, and the refusal's fix | — | — | Owner-only; returns no tree data |
 | startGedcomImport | POST /gedcom/imports | The running import ([#2120](https://github.com/cacack/my-family/issues/2120)) | — | — | Owner-only |
-| getGedcomImport | GET /gedcom/imports/{importId} | An import's progress, or its counts and warnings | import reports | — | Owner-only; the warnings can name the file's people, unredacted as the file itself is |
+| getGedcomImport | GET /gedcom/imports/{importId} | An import's progress, or its counts and warnings | import reports | — | Owner-only; the warnings can name the file's people, unredacted as the file itself is, so only the last 10 imports' reports are kept and Empty tree removes them ([#2164](https://github.com/cacack/my-family/issues/2164)) |
 | getLatestGedcomImport | GET /gedcom/imports/latest | As getGedcomImport, for the import started last | import reports | — | As getGedcomImport |
 | resetDemo | POST /demo/reset | Re-seeds demo data | — | — | Owner-only; registered only in demo mode, which is open mode |
 
