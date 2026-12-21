@@ -6,6 +6,7 @@
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ImportProgressBar from '#lib/components/import/ImportProgress.svelte';
 	import ImportNotKept from '#lib/components/import/ImportNotKept.svelte';
+	import { importFailure } from '#lib/components/import/importFailure.js';
 	import BranchImportBlocked from '#lib/components/import/BranchImportBlocked.svelte';
 	import MainlineNotice from '#lib/components/MainlineNotice.svelte';
 	import RoleNotice from '#lib/components/auth/RoleNotice.svelte';
@@ -44,17 +45,7 @@
 
 	const running = $derived(job?.state === 'running' ? job : null);
 	const result = $derived(job?.state === 'completed' ? (job.result ?? null) : null);
-	const failure = $derived.by(() => {
-		if (job?.state !== 'failed') return null;
-		const message = job.error?.message ?? 'Import failed';
-		if (job.error?.code === 'import_incomplete') {
-			return `The import of "${job.filename}" was interrupted: the server stopped before it finished. The records it stored stay in the tree, and importing the file again adds every record again, so empty the tree in Settings or restore a backup before you retry.`;
-		}
-		// The parser's own wording means nothing to most people.
-		return message.startsWith('failed to parse GEDCOM')
-			? `"${job.filename}" could not be read as a GEDCOM file. Check that it is a GEDCOM export from your genealogy software.`
-			: message;
-	});
+	const failure = $derived(importFailure(job));
 
 	const FOLLOW_INTERVAL_MS = 1000;
 	let followTimer: ReturnType<typeof setTimeout> | undefined;

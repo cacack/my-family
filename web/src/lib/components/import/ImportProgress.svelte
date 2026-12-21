@@ -7,20 +7,42 @@
 
 	let { progress }: Props = $props();
 
-	// What each step of the import is called (#2120).
-	const PHASE_LABELS: Record<GedcomImportProgress['phase'], string> = {
+	type StepName = GedcomImportProgress['steps'][number]['name'];
+
+	// What each step of the import is called in the list of steps (#2123).
+	const STEP_LABELS: Record<StepName, string> = {
 		reading: 'Reading the file',
-		storing: 'Storing records',
+		repositories: 'Repositories',
+		sources: 'Sources',
+		persons: 'People',
+		families: 'Families',
+		citations: 'Citations',
+		events: 'Events',
+		attributes: 'Attributes',
+		notes: 'Notes',
+		submitters: 'Submitters',
+		associations: 'Associations',
+		lds_ordinances: 'LDS ordinances',
+		media: 'Media',
 		checking: 'Checking what was kept'
 	};
 
-	// Whether a meaningful percentage is available (the step's total is known).
-	let determinate = $derived(progress.total > 0);
-	let percent = $derived(
-		determinate ? Math.min(100, Math.floor((progress.done * 100) / progress.total)) : -1
-	);
+	function doing(name: StepName): string {
+		if (name === 'reading' || name === 'checking') return STEP_LABELS[name];
+		return `Storing ${STEP_LABELS[name].toLowerCase()}`;
+	}
 
-	// Format a byte count as a human-readable size.
+	const running = $derived(progress.steps.find((s) => s.state === 'running'));
+	// Said of the step under way, in the header and to assistive technology.
+	const now = $derived(running ? doing(running.name) : 'Finishing the import');
+	// The percentage is absent for a step with no count to report (the final
+	// check), and the bar then shows the step under way without a value.
+	const percent = $derived(progress.percent);
+
+	function count(n: number): string {
+		return n.toLocaleString('en-US');
+	}
+
 	function formatBytes(bytes: number): string {
 		if (bytes < 1024) return `${bytes} B`;
 		const units = ['KB', 'MB', 'GB'];
@@ -33,48 +55,84 @@
 		return `${value.toFixed(1)} ${units[unit]}`;
 	}
 
-	// The step's count: bytes read, or records stored. Checking has none.
-	let detail = $derived.by(() => {
-		if (progress.phase === 'reading') {
-			return determinate
-				? `${formatBytes(progress.done)} of ${formatBytes(progress.total)} read`
-				: `${formatBytes(progress.done)} read`;
+	/** A step's count: bytes read, records stored, or none for the check. */
+	function stepCount(step: GedcomImportProgress['steps'][number]): string {
+		if (step.name === 'checking') return '';
+		if (step.name === 'reading') {
+			if (step.state === 'done' || step.total < 0) return formatBytes(step.done);
+			return `${formatBytes(step.done)} of ${formatBytes(step.total)}`;
 		}
-		if (progress.phase === 'storing') {
-			return `${progress.done.toLocaleString('en-US')} of ${progress.total.toLocaleString('en-US')} records stored`;
-		}
-		return '';
-	});
+		if (step.state === 'running') return `${count(step.done)} of ${count(step.total)}`;
+		return count(step.total);
+	}
+
+	/** The server's estimate of the seconds left to store the records, in words. */
+	function timeLeft(seconds: number): string {
+		if (seconds < 60) return 'Less than a minute';
+		const minutes = Math.ceil(seconds / 60);
+		if (minutes < 60) return `About ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+		const hours = Math.floor(minutes / 60);
+		const rest = minutes % 60;
+		const h = `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+		return rest === 0 ? `About ${h}` : `About ${h} ${rest} ${rest === 1 ? 'minute' : 'minutes'}`;
+	}
 </script>
 
-<div
-	class="import-progress"
-	role="progressbar"
-	aria-valuenow={determinate ? percent : undefined}
-	aria-valuemin={0}
-	aria-valuemax={100}
-	aria-label={determinate
-		? `${PHASE_LABELS[progress.phase]}: ${percent}% complete`
-		: PHASE_LABELS[progress.phase]}
->
+<div class="import-progress">
 	<div class="progress-header">
-		<span class="phase-text">{PHASE_LABELS[progress.phase]}</span>
-		{#if determinate}
+		<span class="phase-text">{now}</span>
+		{#if percent !== undefined}
 			<span class="percentage-text">{percent}%</span>
 		{/if}
 	</div>
-	<div class="progress-bar-container" class:indeterminate={!determinate}>
-		{#if determinate}
+	<div
+		class="progress-bar-container"
+		class:indeterminate={percent === undefined}
+		role="progressbar"
+		aria-label="Import progress"
+		aria-valuemin={0}
+		aria-valuemax={100}
+		aria-valuenow={percent}
+		aria-valuetext={percent === undefined ? now : `${percent}%, ${now.toLowerCase()}`}
+	>
+		{#if percent !== undefined}
 			<div class="progress-bar-fill" style="width: {percent}%"></div>
 		{:else}
 			<div class="progress-bar-fill indeterminate-fill"></div>
 		{/if}
 	</div>
-	{#if detail}
-		<div class="progress-detail">
-			<span class="sr-only">Progress: </span>
-			{detail}
-		</div>
+	{#if progress.storing_seconds_remaining !== undefined}
+		<p class="estimate" data-testid="import-estimate">
+			{timeLeft(progress.storing_seconds_remaining)} left to store the records (estimate)
+		</p>
+	{/if}
+
+	<!-- Announced when the step changes, not on every record. -->
+	<div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{now}</div>
+
+	<ol class="steps" aria-label="Import steps">
+		{#each progress.steps as step (step.name)}
+			<li
+				class="step {step.state}"
+				aria-current={step.state === 'running' ? 'step' : undefined}
+			>
+				<span class="mark" aria-hidden="true">
+					{#if step.state === 'done'}✓{:else if step.state === 'running'}●{:else}○{/if}
+				</span>
+				<span class="step-label">{STEP_LABELS[step.name]}</span>
+				<span class="step-count">{stepCount(step)}</span>
+				<span class="sr-only">
+					{step.state === 'done' ? 'done' : step.state === 'running' ? 'in progress' : 'to do'}
+				</span>
+			</li>
+		{/each}
+	</ol>
+
+	{#if progress.failures > 0}
+		<p class="failures" data-testid="import-failures">
+			{count(progress.failures)}
+			{progress.failures === 1 ? 'error' : 'errors'} so far{#if progress.last_failure}. Latest: {progress.last_failure}{/if}
+		</p>
 	{/if}
 </div>
 
@@ -87,38 +145,39 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
+		gap: 0.5rem;
 		margin-bottom: 0.375rem;
 	}
 
 	.phase-text {
 		font-size: 0.875rem;
 		font-weight: 500;
-		color: #475569;
+		color: var(--color-text);
 	}
 
 	.percentage-text {
 		font-size: 0.875rem;
 		font-weight: 600;
-		color: #1e293b;
+		color: var(--color-text);
 		font-variant-numeric: tabular-nums;
 	}
 
 	.progress-bar-container {
 		width: 100%;
 		height: 0.5rem;
-		background: #e2e8f0;
+		background: var(--color-muted);
 		border-radius: 9999px;
 		overflow: hidden;
 	}
 
 	.progress-bar-fill {
 		height: 100%;
-		background: #3b82f6;
+		background: var(--color-primary);
 		border-radius: 9999px;
 		transition: width 0.3s ease-out;
 	}
 
-	/* Indeterminate animation when the total size is unknown. */
+	/* A step with no count to report (the final check). */
 	.indeterminate-fill {
 		width: 40%;
 		animation: indeterminate 1.2s ease-in-out infinite;
@@ -133,12 +192,54 @@
 		}
 	}
 
-	.progress-detail {
-		margin-top: 0.25rem;
-		font-size: 0.75rem;
+	@media (prefers-reduced-motion: reduce) {
+		.indeterminate-fill {
+			animation: none;
+			width: 100%;
+			opacity: 0.4;
+		}
+	}
+
+	.estimate {
+		margin: 0.375rem 0 0;
+		font-size: 0.8125rem;
 		color: var(--color-text-muted);
-		text-align: right;
+	}
+
+	.steps {
+		list-style: none;
+		margin: 0.75rem 0 0;
+		padding: 0;
+		font-size: 0.8125rem;
+	}
+
+	.step {
+		display: grid;
+		grid-template-columns: 1.25rem 1fr auto;
+		gap: 0.25rem;
+		padding: 0.125rem 0;
+		color: var(--color-text-muted);
+	}
+
+	.step.running {
+		color: var(--color-text);
+		font-weight: 600;
+	}
+
+	.step.done .mark {
+		color: var(--color-success);
+	}
+
+	.step-count {
 		font-variant-numeric: tabular-nums;
+		text-align: right;
+	}
+
+	.failures {
+		margin: 0.75rem 0 0;
+		font-size: 0.8125rem;
+		color: var(--color-destructive);
+		overflow-wrap: anywhere;
 	}
 
 	.sr-only {
@@ -151,17 +252,5 @@
 		clip: rect(0, 0, 0, 0);
 		white-space: nowrap;
 		border: 0;
-	}
-
-	@media (max-width: 480px) {
-		.progress-header {
-			flex-direction: column;
-			align-items: flex-start;
-			gap: 0.125rem;
-		}
-
-		.percentage-text {
-			font-size: 0.8125rem;
-		}
 	}
 </style>

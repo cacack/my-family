@@ -165,7 +165,14 @@ describe('Import & Export page', () => {
 			state: 'running',
 			filename: 'tree.ged',
 			started_at: new Date().toISOString(),
-			progress: { phase: 'storing', done: 1, total: 10 }
+			progress: {
+				phase: 'storing',
+				done: 1,
+				total: 10,
+				percent: 9,
+				failures: 0,
+				steps: [{ name: 'persons', state: 'running', done: 1, total: 10 }]
+			}
 		};
 		vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue(new TypeError('Failed to fetch'));
 		vi.mocked(apiModule.api.getLatestGedcomImport)
@@ -293,7 +300,17 @@ describe('Import & Export page', () => {
 			state: 'running',
 			filename: 'tree.ged',
 			started_at: STARTED,
-			progress: { phase: 'storing', done: 1500, total: 6000 }
+			progress: {
+				phase: 'storing',
+				done: 1500,
+				total: 6000,
+				percent: 24,
+				failures: 0,
+				steps: [
+					{ name: 'reading', state: 'done', done: 900, total: 900 },
+					{ name: 'persons', state: 'running', done: 1500, total: 6000 }
+				]
+			}
 		};
 		const done = completedImport({
 			success: true,
@@ -315,7 +332,8 @@ describe('Import & Export page', () => {
 			await vi.advanceTimersByTimeAsync(0);
 
 			expect(screen.getByText('Importing "tree.ged"')).toBeTruthy();
-			expect(screen.getByText(/1,500 of 6,000 records stored/)).toBeTruthy();
+			expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('24');
+			expect(screen.getByText('1,500 of 6,000')).toBeTruthy();
 			expect(screen.getByText(/you can leave this page/)).toBeTruthy();
 
 			await vi.advanceTimersByTimeAsync(1000);
@@ -378,7 +396,7 @@ describe('Import & Export page', () => {
 			expect(document.activeElement?.textContent).toBe('Importing "tree.ged"');
 
 			await vi.advanceTimersByTimeAsync(1000);
-			expect(screen.getByRole('status').textContent).toContain('Could not reach the server');
+			expect(screen.getByText(/Could not reach the server/)).toBeTruthy();
 			expect(screen.getByText('Importing "tree.ged"')).toBeTruthy();
 
 			await vi.advanceTimersByTimeAsync(1000);

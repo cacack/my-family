@@ -1,7 +1,10 @@
 <script lang="ts">
-	import { api, type ImportResult } from '#lib/api/client.js';
+	import { onDestroy, tick } from 'svelte';
+	import { api, type GedcomImport } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import BranchImportBlocked from '#lib/components/import/BranchImportBlocked.svelte';
+	import ImportProgress from '#lib/components/import/ImportProgress.svelte';
+	import { importFailure } from '#lib/components/import/importFailure.js';
 	import { activeBranch } from '#lib/stores/activeBranch.svelte.js';
 
 	interface Props {
@@ -12,13 +15,59 @@
 	let { onComplete, onBack }: Props = $props();
 
 	let file: File | null = $state(null);
-	let importing = $state(false);
-	let result: ImportResult | null = $state(null);
-	let error: string | null = $state(null);
+	// The upload is on its way; the server has not started the import yet.
+	let starting = $state(false);
+	// The import started here. It runs on the server, and this step follows
+	// it as the import page does (#2120, #2123).
+	let job = $state<GedcomImport | null>(null);
+	// Why a file was refused before an import started.
+	let refusal: string | null = $state(null);
+	// The last check on a running import failed; it goes on regardless.
+	let followFailed = $state(false);
 	let dragOver = $state(false);
+
+	const running = $derived(job?.state === 'running' ? job : null);
+	const result = $derived(job?.state === 'completed' ? (job.result ?? null) : null);
+	const error = $derived(refusal ?? importFailure(job));
 
 	// GEDCOM import always writes the mainline; withdraw it on a branch (#825).
 	const importBlockedByBranch = $derived(activeBranch.id !== null);
+
+	const FOLLOW_INTERVAL_MS = 1000;
+	let followTimer: ReturnType<typeof setTimeout> | undefined;
+	let destroyed = false;
+	// The headings that take focus when they replace the control that had it.
+	let runningHeading: HTMLElement | undefined = $state();
+	let resultHeading: HTMLElement | undefined = $state();
+
+	/** Ask how the import id is getting on until it ends. */
+	function follow(id: string) {
+		followTimer = setTimeout(async () => {
+			try {
+				const latest = await api.getGedcomImport(id);
+				if (destroyed) return;
+				job = latest;
+				followFailed = false;
+			} catch {
+				if (destroyed) return;
+				followFailed = true;
+			}
+			if (job?.state === 'running') {
+				follow(id);
+				return;
+			}
+			const hadFocus = runningHeading !== undefined && document.activeElement === runningHeading;
+			if (hadFocus) {
+				await tick();
+				resultHeading?.focus();
+			}
+		}, FOLLOW_INTERVAL_MS);
+	}
+
+	onDestroy(() => {
+		destroyed = true;
+		clearTimeout(followTimer);
+	});
 
 	function handleFileSelect(e: Event) {
 		const input = e.target as HTMLInputElement;
@@ -27,10 +76,10 @@
 			const name = selected.name.toLowerCase();
 			if (name.endsWith('.ged') || name.endsWith('.gedcom')) {
 				file = selected;
-				result = null;
-				error = null;
+				job = null;
+				refusal = null;
 			} else {
-				error = 'Please select a GEDCOM file (.ged or .gedcom)';
+				refusal = 'Please select a GEDCOM file (.ged or .gedcom)';
 			}
 		}
 	}
@@ -42,10 +91,10 @@
 			const droppedFile = e.dataTransfer.files[0];
 			if (droppedFile.name.toLowerCase().endsWith('.ged') || droppedFile.name.toLowerCase().endsWith('.gedcom')) {
 				file = droppedFile;
-				result = null;
-				error = null;
+				job = null;
+				refusal = null;
 			} else {
-				error = 'Please select a GEDCOM file (.ged or .gedcom)';
+				refusal = 'Please select a GEDCOM file (.ged or .gedcom)';
 			}
 		}
 	}
@@ -61,22 +110,26 @@
 
 	function clearFile() {
 		file = null;
-		result = null;
-		error = null;
+		job = null;
+		refusal = null;
 	}
 
 	async function importFile() {
 		if (!file || importBlockedByBranch) return;
-		importing = true;
-		error = null;
-		result = null;
+		starting = true;
+		refusal = null;
+		job = null;
 
 		try {
-			result = await api.importGedcom(file);
+			job = await api.startGedcomImport(file);
+			if (job.state === 'running') follow(job.id);
+			// The pressed button is gone: the import's own view takes focus.
+			await tick();
+			(runningHeading ?? resultHeading)?.focus();
 		} catch (e) {
-			error = (e as { message?: string }).message || 'Import failed';
+			refusal = (e as { message?: string }).message || 'Import failed';
 		} finally {
-			importing = false;
+			starting = false;
 		}
 	}
 </script>
@@ -89,9 +142,26 @@
 
 	{#if importBlockedByBranch}
 		<BranchImportBlocked />
+	{:else if running}
+		<div class="running" data-testid="import-running">
+			<h3 tabindex="-1" bind:this={runningHeading}>Importing "{running.filename}"</h3>
+			<p class="description">
+				The import runs on the server: you can leave this page, and the Import &amp; Export page
+				shows how it ended.
+			</p>
+			{#if running.progress}
+				<ImportProgress progress={running.progress} />
+			{/if}
+			{#if followFailed}
+				<p class="follow-failed" role="status">
+					Could not reach the server to check on the import. It goes on there; this page keeps
+					trying.
+				</p>
+			{/if}
+		</div>
 	{:else if result}
 		<div class="result">
-			<h3>Import Successful!</h3>
+			<h3 tabindex="-1" bind:this={resultHeading}>Import Successful!</h3>
 			<div class="stats">
 				<div class="stat">
 					<span class="value">{result.persons_imported}</span>
@@ -164,10 +234,10 @@
 		{/if}
 
 		{#if file}
-			<Button size="lg" onclick={importFile} disabled={importing} class="w-full mt-4">
-				{#if importing}
+			<Button size="lg" onclick={importFile} disabled={starting} class="w-full mt-4">
+				{#if starting}
 					<span class="spinner"></span>
-					Importing...
+					Uploading...
 				{:else}
 					Import File
 				{/if}
@@ -317,6 +387,19 @@
 		to {
 			transform: rotate(360deg);
 		}
+	}
+
+	.running h3 {
+		margin: 0 0 0.25rem;
+		font-size: 1rem;
+		font-weight: 600;
+		overflow-wrap: anywhere;
+	}
+
+	.follow-failed {
+		margin-top: 0.75rem;
+		font-size: 0.875rem;
+		color: var(--color-text-muted);
 	}
 
 	.result {
