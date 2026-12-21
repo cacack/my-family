@@ -209,7 +209,7 @@ func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKe
 	scratch := memory.NewReadModelStore()
 	if _, err := NewHandler(memory.NewEventStore(), scratch).storeGedcom(ctx, "", 0, parsed); err != nil {
 		if errors.Is(err, ErrImportCancelled) {
-			return nil, fmt.Errorf("the request ended before they were counted: %w", ctx.Err())
+			return nil, fmt.Errorf("the request ended first: %w", ctx.Err())
 		}
 		return nil, err
 	}
