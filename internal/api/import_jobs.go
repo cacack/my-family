@@ -80,7 +80,7 @@ type importJobs struct {
 // the lock is released.
 type importJob struct {
 	report GedcomImport
-	actor  string        // who started it, to attribute the records it stores
+	actor  string // who started it, to attribute the records it stores
 	log    importLog
 	done   chan struct{} // closed once the import ended and its report is saved
 }
@@ -188,7 +188,7 @@ func (j *importJobs) run(job *importJob, upload *gedcomUpload) {
 		body := importResultBody(result)
 		report.Result = &body
 	}
-	job.log.ended(report, result, last, finished.Sub(report.StartedAt))
+	job.log.ended(result, err, last, finished.Sub(report.StartedAt))
 
 	// Saved without the server's context, so an import stopped by a
 	// shutdown is still reported failed rather than left running. A report

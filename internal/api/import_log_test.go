@@ -48,6 +48,17 @@ func (s *stoppingEventStore) AppendStreams(ctx context.Context, appends []reposi
 	return s.EventStore.AppendStreams(ctx, appends)
 }
 
+// explodingEventStore panics on every append, as a bug in the import would.
+type explodingEventStore struct{ *memory.EventStore }
+
+func (s explodingEventStore) Append(context.Context, uuid.UUID, string, []domain.Event, int64, repository.AppendScope) error {
+	panic("append exploded")
+}
+
+func (s explodingEventStore) AppendStreams(context.Context, []repository.StreamAppend) error {
+	panic("append exploded")
+}
+
 // loggedImport imports file as name through POST /gedcom/import on a server
 // over events, and returns the response's status and what the import logged.
 func loggedImport(t *testing.T, events repository.EventStore, base *memory.EventStore, name, file string) (int, string) {
@@ -153,6 +164,18 @@ func TestImportLog_Cancelled(t *testing.T) {
 	}
 	if len(logLines(logged, "GEDCOM import warning")) != 0 {
 		t.Errorf("a stopped import logged warnings of a result it has not:\n%s", logged)
+	}
+}
+
+// TestImportLog_Panicked: an import that panics logs that it did not
+// complete, without the panic's value, which can quote the file.
+func TestImportLog_Panicked(t *testing.T) {
+	events := explodingEventStore{memory.NewEventStore()}
+	_, logged := loggedImport(t, events, events.EventStore, "family.ged", loggedGedcom)
+	ended := logLines(logged, "GEDCOM import ended")
+	if len(ended) != 1 || !strings.Contains(ended[0], "outcome=incomplete") ||
+		strings.Contains(ended[0], "error=") || strings.Contains(ended[0], "append exploded") {
+		t.Errorf("want one ended line, incomplete, with no panic text, got:\n%s", logged)
 	}
 }
 

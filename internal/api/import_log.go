@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"log/slog"
 	"regexp"
 	"time"
@@ -32,10 +33,10 @@ func (l importLog) storing(version string, records int64) {
 		"file", l.filename, "size", l.size, "gedcom_version", version, "records", records)
 }
 
-// ended logs how the import report ended, took after it started. result is
-// its result when it completed; last is its last progress, which says how far
-// an import that did not complete got.
-func (l importLog) ended(report GedcomImport, result *command.ImportGedcomResult, last *GedcomImportProgress, took time.Duration) {
+// ended logs how the import ended, took after it started: with result when it
+// completed, else with err. last is its last progress, which says how far an
+// import that did not complete got.
+func (l importLog) ended(result *command.ImportGedcomResult, err error, last *GedcomImportProgress, took time.Duration) {
 	attrs := []any{"import", l.id, "duration", took.Round(time.Millisecond)}
 	if result != nil {
 		for i, e := range result.Errors {
@@ -57,15 +58,20 @@ func (l importLog) ended(report GedcomImport, result *command.ImportGedcomResult
 	if last != nil {
 		attrs = append(attrs, "phase", last.Phase, "done", last.Done, "total", last.Total)
 	}
-	if report.Error != nil && report.Error.Code == importIncomplete {
-		// Stopped partway: its message counts the records stored and
-		// quotes nothing from the file.
-		l.log.Warn("GEDCOM import ended", append(attrs, "outcome", "incomplete", "error", report.Error.Message)...)
-		return
+	switch {
+	case errors.Is(err, command.ErrImportCancelled):
+		// Stopped by a shutdown: err counts the records stored and quotes
+		// nothing from the file.
+		l.log.Warn("GEDCOM import ended", append(attrs, "outcome", "incomplete", "error", err.Error())...)
+	case errors.Is(err, errImportPanicked):
+		// The panic's value can quote the file; importFile logged it, with
+		// its stack, on its own line.
+		l.log.Warn("GEDCOM import ended", append(attrs, "outcome", "incomplete")...)
+	default:
+		// Any other error, such as a refused file; why is in the report, as
+		// the reason can quote the file.
+		l.log.Warn("GEDCOM import ended", append(attrs, "outcome", "failed")...)
 	}
-	// The file was refused; why is in the report, as the reason can quote
-	// the file.
-	l.log.Warn("GEDCOM import ended", append(attrs, "outcome", "failed")...)
 }
 
 var (
