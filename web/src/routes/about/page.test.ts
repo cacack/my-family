@@ -63,7 +63,7 @@ describe('About page', () => {
 	it('shows a signed-in viewer the version and its links, but no build', async () => {
 		api.getAbout.mockResolvedValue({ version: '0.26.0' });
 		render(AboutPage);
-		expect(await screen.findByText('my-family 0.26.0')).toBeDefined();
+		expect(await screen.findByText('My Family 0.26.0')).toBeDefined();
 		expect(link('Release notes')).toBe(`${REPO_URL}/releases/tag/v0.26.0`);
 		expect(link('Report a problem')).toBe(
 			`${REPO_URL}/issues/new?template=bug_report.yml&environment=my-family%20v0.26.0`
@@ -73,10 +73,23 @@ describe('About page', () => {
 		expect(screen.queryByTestId('update-status')).toBeNull();
 	});
 
+	it('opens every link in a new tab, as the app does for external links', async () => {
+		api.getAbout.mockResolvedValue(owner({ state: 'available', latest_version: 'v0.27.0', url: 'https://example.test' }));
+		getAppConfig().geocoder_enabled = true;
+		render(AboutPage);
+		await screen.findByText('v0.27.0 is available');
+		const links = screen.getAllByRole('link');
+		expect(links.length).toBeGreaterThan(0);
+		for (const a of links) {
+			expect(a.getAttribute('target')).toBe('_blank');
+			expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+		}
+	});
+
 	it('shows a dev build with the source on main, no release notes and no update', async () => {
 		api.getAbout.mockResolvedValue(owner({ state: 'available', latest_version: 'v0.27.0', url: 'https://example.test' }, 'dev'));
 		render(AboutPage);
-		expect(await screen.findByText('my-family dev')).toBeDefined();
+		expect(await screen.findByText('My Family dev')).toBeDefined();
 		expect(screen.queryByRole('link', { name: 'Release notes' })).toBeNull();
 		expect(link('Get the source code')).toBe(REPO_URL);
 		expect(updateStatus()).toBe("You're on the latest release.");
@@ -144,6 +157,6 @@ describe('About page', () => {
 		expect(await screen.findByText('Failed to load the version. Please try again.')).toBeDefined();
 		expect(screen.getByText(/free software/)).toBeDefined();
 		await fireEvent.click(screen.getByRole('button', { name: /retry|try again/i }));
-		expect(await screen.findByText('my-family 0.26.0')).toBeDefined();
+		expect(await screen.findByText('My Family 0.26.0')).toBeDefined();
 	});
 });

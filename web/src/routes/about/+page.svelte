@@ -95,31 +95,31 @@
 	{:else if version}
 		<section class="panel" aria-labelledby="version-heading">
 			<h2 id="version-heading">Version</h2>
-			<p class="version">my-family {version}</p>
+			<p class="version">My Family {version}</p>
 			<ul class="links">
 				{#if notes}
-					<li><a href={notes}>Release notes</a></li>
+					<li><a target="_blank" rel="noopener noreferrer" href={notes}>Release notes</a></li>
 				{/if}
-				<li><a href={reportUrl(version)}>Report a problem</a></li>
+				<li><a target="_blank" rel="noopener noreferrer" href={reportUrl(version)}>Report a problem</a></li>
 			</ul>
 		</section>
 	{/if}
 
 	<section class="panel" aria-labelledby="license-heading">
 		<h2 id="license-heading">Source code and license</h2>
-		<p>my-family is free software under the GNU Affero General Public License v3.0.</p>
+		<p>My Family is free software under the GNU Affero General Public License v3.0.</p>
 		<ul class="links">
-			<li><a href="{REPO_URL}/blob/main/LICENSE">Read the license</a></li>
-			<li><a href={sourceUrl(version)}>Get the source code</a></li>
+			<li><a target="_blank" rel="noopener noreferrer" href="{REPO_URL}/blob/main/LICENSE">Read the license</a></li>
+			<li><a target="_blank" rel="noopener noreferrer" href={sourceUrl(version)}>Get the source code</a></li>
 		</ul>
 	</section>
 
 	<section class="panel" aria-labelledby="project-heading">
 		<h2 id="project-heading">Project</h2>
 		<ul class="links">
-			<li><a href={REPO_URL}>Repository</a></li>
-			<li><a href="{REPO_URL}/issues">Issues</a></li>
-			<li><a href="{REPO_URL}#readme">Documentation</a></li>
+			<li><a target="_blank" rel="noopener noreferrer" href={REPO_URL}>Repository</a></li>
+			<li><a target="_blank" rel="noopener noreferrer" href="{REPO_URL}/issues">Issues</a></li>
+			<li><a target="_blank" rel="noopener noreferrer" href="{REPO_URL}#readme">Documentation</a></li>
 		</ul>
 	</section>
 
@@ -127,14 +127,14 @@
 		<h2 id="credits-heading">Credits</h2>
 		<ul class="credits">
 			<li>
-				Historical events from <a href="https://www.wikidata.org/">Wikidata</a>, available under
-				<a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.
+				Historical events from <a target="_blank" rel="noopener noreferrer" href="https://www.wikidata.org/">Wikidata</a>, available under
+				<a target="_blank" rel="noopener noreferrer" href="https://creativecommons.org/publicdomain/zero/1.0/">CC0</a>.
 			</li>
 			{#if geocoderEnabled}
 				<li>
-					Place lookup by <a href="https://nominatim.org/">Nominatim</a>, with data ©
-					<a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under the
-					<a href="https://opendatacommons.org/licenses/odbl/">ODbL</a>.
+					Place lookup by <a target="_blank" rel="noopener noreferrer" href="https://nominatim.org/">Nominatim</a>, with data ©
+					<a target="_blank" rel="noopener noreferrer" href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, available under the
+					<a target="_blank" rel="noopener noreferrer" href="https://opendatacommons.org/licenses/odbl/">ODbL</a>.
 				</li>
 			{/if}
 		</ul>
@@ -174,7 +174,7 @@
 					Update check is off. Set <code>UPDATE_CHECK_ENABLED</code> to turn it on.
 				{:else if build.update.state === 'available' && version !== 'dev'}
 					{#if build.update.url}
-						<a href={build.update.url}>{build.update.latest_version} is available</a>
+						<a target="_blank" rel="noopener noreferrer" href={build.update.url}>{build.update.latest_version} is available</a>
 					{:else}
 						{build.update.latest_version} is available
 					{/if}
