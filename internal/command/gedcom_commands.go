@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"slices"
 
 	"github.com/google/uuid"
@@ -18,6 +19,12 @@ import (
 // errFamilyHasNoMembers reports a GEDCOM family with no partner and no child,
 // which is not imported.
 var errFamilyHasNoMembers = errors.New("family has no partners or children")
+
+// ErrImportCancelled is wrapped by the error of an import whose context ended
+// before it stored every record (#2119): the client went away, or the server
+// gave up on the request. The records stored before it stopped are kept, and
+// the import itself is not recorded.
+var ErrImportCancelled = errors.New("GEDCOM import cancelled")
 
 // ImportGedcomInput contains the data for importing a GEDCOM file.
 type ImportGedcomInput struct {
@@ -61,6 +68,9 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 
 	existingXrefs, err := h.storedGedcomXrefs(ctx)
 	if err != nil {
+		if stopped := importStopped(ctx, "", nil); stopped != nil {
+			return nil, logImportStopped(stopped)
+		}
 		return nil, fmt.Errorf("failed to read existing GEDCOM xrefs: %w", err)
 	}
 
@@ -71,6 +81,9 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 		ExistingXrefs: existingXrefs,
 	})
 	if err != nil {
+		if stopped := importStopped(ctx, "", nil); stopped != nil {
+			return nil, logImportStopped(stopped)
+		}
 		return nil, fmt.Errorf("failed to parse GEDCOM file: %w", err)
 	}
 
@@ -85,7 +98,10 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 		notes: notes, submitters: submitters, associations: associations,
 		ldsOrdinances: ldsOrdinances, media: media,
 	}
-	result := h.storeGedcom(ctx, input.Filename, input.FileSize, parsed)
+	result, err := h.storeGedcom(ctx, input.Filename, input.FileSize, parsed)
+	if err != nil {
+		return nil, logImportStopped(err)
+	}
 
 	notKept, err := notKeptStructures(ctx, parsed)
 	if err != nil {
@@ -95,6 +111,33 @@ func (h *Handler) ImportGedcom(ctx context.Context, input ImportGedcomInput) (*I
 	result.NotKept = notKept
 
 	return result, nil
+}
+
+// importStopped returns nil while ctx is live, and once it is done, the error
+// that ends the import: one wrapping ErrImportCancelled and ctx's error, which
+// names the records it was storing and counts those it had stored. storing
+// and result are empty before the import stores anything.
+func importStopped(ctx context.Context, storing string, result *ImportGedcomResult) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+	if result == nil {
+		return fmt.Errorf("%w while reading the file, before storing any record: %w", ErrImportCancelled, ctx.Err())
+	}
+	return fmt.Errorf("%w while storing %s, after storing %d repositories, %d sources, %d persons, "+
+		"%d families, %d citations, %d events, %d attributes, %d notes, %d submitters, "+
+		"%d associations, %d LDS ordinances and %d media items: %w",
+		ErrImportCancelled, storing, result.RepositoriesImported, result.SourcesImported, result.PersonsImported,
+		result.FamiliesImported, result.CitationsImported, result.EventsImported, result.AttributesImported,
+		result.NotesImported, result.SubmittersImported, result.AssociationsImported,
+		result.LDSOrdinancesImported, result.MediaImported, ctx.Err())
+}
+
+// logImportStopped logs the one line a stopped import leaves in the log, and
+// returns err.
+func logImportStopped(err error) error {
+	slog.Warn("GEDCOM import stopped before it finished; the tree keeps the records it stored", "error", err)
+	return err
 }
 
 // parsedGedcom is what the importer read from a GEDCOM file.
@@ -119,15 +162,19 @@ type parsedGedcom struct {
 // (#1861). The scratch store is in memory and is dropped afterwards.
 func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKept, error) {
 	scratch := memory.NewReadModelStore()
-	NewHandler(memory.NewEventStore(), scratch).storeGedcom(ctx, "", 0, parsed)
+	if _, err := NewHandler(memory.NewEventStore(), scratch).storeGedcom(ctx, "", 0, parsed); err != nil {
+		return nil, err
+	}
 	return gedcom.NotKeptStructures(ctx, scratch, parsed.result.Version, parsed.result.TagPathCounts)
 }
 
 // storeGedcom stores what the importer read from a GEDCOM file, record by
-// record, and reports what it stored and what it could not. It runs twice per
+// record, and reports what it stored and what it could not. A record that
+// fails is reported and the next is tried; once ctx is done it stores no
+// further record and returns importStopped's error instead (#2119). It runs twice per
 // import (see notKeptStructures), so it must leave parsed unchanged and touch
 // nothing outside h's stores.
-func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int64, parsed parsedGedcom) *ImportGedcomResult {
+func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int64, parsed parsedGedcom) (*ImportGedcomResult, error) {
 	importResult, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, media := parsed.result, parsed.persons, parsed.families, parsed.sources, parsed.citations, parsed.repositories, parsed.events, parsed.attributes, parsed.notes, parsed.submitters, parsed.associations, parsed.ldsOrdinances, parsed.media
 
 	result := &ImportGedcomResult{
@@ -144,6 +191,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 
 	// Import repositories first (before sources that reference them)
 	for _, r := range repositories {
+		if err := importStopped(ctx, "repositories", result); err != nil {
+			return nil, err
+		}
 		err := h.importRepository(ctx, r)
 		if err != nil {
 			result.Errors = append(result.Errors,
@@ -155,6 +205,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 
 	// Import sources (after repositories so we can link them)
 	for _, s := range sources {
+		if err := importStopped(ctx, "sources", result); err != nil {
+			return nil, err
+		}
 		err := h.importSource(ctx, s)
 		if err != nil {
 			result.Errors = append(result.Errors,
@@ -167,6 +220,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 
 	// Import persons
 	for _, p := range persons {
+		if err := importStopped(ctx, "persons", result); err != nil {
+			return nil, err
+		}
 		err := h.importPerson(ctx, p)
 		if err != nil {
 			result.Errors = append(result.Errors,
@@ -185,6 +241,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 		personXrefs[p.ID] = p.GedcomXref
 	}
 	for _, f := range families {
+		if err := importStopped(ctx, "families", result); err != nil {
+			return nil, err
+		}
 		familyErr := h.importFamily(ctx, f)
 		if errors.Is(familyErr, errFamilyHasNoMembers) {
 			result.Warnings = append(result.Warnings,
@@ -235,6 +294,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 	}
 
 	for _, c := range citations {
+		if err := importStopped(ctx, "citations", result); err != nil {
+			return nil, err
+		}
 		// Resolve source XRef to ID
 		sourceID, ok := sourceXrefToID[c.SourceXref]
 		if !ok {
@@ -254,6 +316,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 
 	// Import events (after persons and families exist)
 	for _, e := range events {
+		if err := importStopped(ctx, "events", result); err != nil {
+			return nil, err
+		}
 		err := h.importEvent(ctx, e)
 		if err != nil {
 			result.Warnings = append(result.Warnings,
@@ -265,6 +330,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 
 	// Import attributes (after persons exist)
 	for _, a := range attributes {
+		if err := importStopped(ctx, "attributes", result); err != nil {
+			return nil, err
+		}
 		err := h.importAttribute(ctx, a)
 		if err != nil {
 			result.Warnings = append(result.Warnings,
@@ -276,11 +344,17 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 
 	// Store the forms and EXIDs of the places the records name (ADR-009 §8).
 	if err := h.importPlaceFacts(ctx, importResult.Places, result); err != nil {
+		if stopped := importStopped(ctx, "places", result); stopped != nil {
+			return nil, stopped
+		}
 		result.Warnings = append(result.Warnings, fmt.Sprintf("Failed to import place forms and external IDs: %v", err))
 	}
 
 	// Import shared notes
 	for _, n := range notes {
+		if err := importStopped(ctx, "notes", result); err != nil {
+			return nil, err
+		}
 		err := h.importNote(ctx, n)
 		if err != nil {
 			result.Warnings = append(result.Warnings,
@@ -292,6 +366,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 
 	// Import submitters
 	for _, s := range submitters {
+		if err := importStopped(ctx, "submitters", result); err != nil {
+			return nil, err
+		}
 		err := h.importSubmitter(ctx, s)
 		if err != nil {
 			result.Warnings = append(result.Warnings,
@@ -303,6 +380,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 
 	// Import associations (after persons exist, since they reference PersonID and AssociateID)
 	for _, a := range associations {
+		if err := importStopped(ctx, "associations", result); err != nil {
+			return nil, err
+		}
 		err := h.importAssociation(ctx, a)
 		if err != nil {
 			result.Warnings = append(result.Warnings,
@@ -315,6 +395,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 
 	// Import LDS ordinances (after persons and families exist)
 	for _, o := range ldsOrdinances {
+		if err := importStopped(ctx, "LDS ordinances", result); err != nil {
+			return nil, err
+		}
 		err := h.importLDSOrdinance(ctx, o)
 		if err != nil {
 			result.Warnings = append(result.Warnings,
@@ -332,6 +415,9 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 	// in step (#1478). The people tagged in a photo are tagged on its first
 	// item (ADR-015 §3).
 	for _, m := range media {
+		if err := importStopped(ctx, "media", result); err != nil {
+			return nil, err
+		}
 		if len(m.Owners) == 0 {
 			result.Warnings = append(result.Warnings,
 				fmt.Sprintf("Media %s (%s) is linked to no person, family or source; not imported", m.GedcomXref, m.Title))
@@ -386,6 +472,11 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 		}
 	}
 
+	// An import cut short is not recorded as one that ran.
+	if err := importStopped(ctx, "the import record", result); err != nil {
+		return nil, err
+	}
+
 	// Record the import event
 	importEvent := domain.NewGedcomImported(
 		filename,
@@ -407,7 +498,7 @@ func (h *Handler) storeGedcom(ctx context.Context, filename string, fileSize int
 		_ = h.project(ctx, importEvent, 1, domain.MainBranchID)
 	}
 
-	return result
+	return result, nil
 }
 
 // storedGedcomXrefs returns the stored xrefs of the tree's sources,

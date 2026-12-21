@@ -19,7 +19,10 @@ func TestStoreGedcom_DoesNotShareParserSlices(t *testing.T) {
 	parsed := parsedGedcom{result: &gedcom.ImportResult{Warnings: warnings, Errors: errs}}
 
 	run := func(msg string) *ImportGedcomResult {
-		r := NewHandler(memory.NewEventStore(), memory.NewReadModelStore()).storeGedcom(context.Background(), "", 0, parsed)
+		r, err := NewHandler(memory.NewEventStore(), memory.NewReadModelStore()).storeGedcom(context.Background(), "", 0, parsed)
+		if err != nil {
+			t.Fatalf("storeGedcom: %v", err)
+		}
 		r.Warnings = append(r.Warnings, msg)
 		r.Errors = append(r.Errors, msg)
 		return r
