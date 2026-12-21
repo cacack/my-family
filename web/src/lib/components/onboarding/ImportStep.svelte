@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { api, type ImportResult } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import ImportIssues from '#lib/components/import/ImportIssues.svelte';
 	import BranchImportBlocked from '#lib/components/import/BranchImportBlocked.svelte';
 	import { activeBranch } from '#lib/stores/activeBranch.svelte.js';
 
@@ -107,19 +108,7 @@
 				</div>
 			</div>
 
-			{#if result.warnings && result.warnings.length > 0}
-				<div class="warnings">
-					<h4>Warnings ({result.warnings.length})</h4>
-					<ul>
-						{#each result.warnings.slice(0, 5) as warning}
-							<li>Line {warning.line}: {warning.message}</li>
-						{/each}
-						{#if result.warnings.length > 5}
-							<li class="more">...and {result.warnings.length - 5} more</li>
-						{/if}
-					</ul>
-				</div>
-			{/if}
+			<ImportIssues kind="warning" issues={result.warnings ?? []} shown={5} />
 
 			<Button size="lg" onclick={() => onComplete({ personCount: result?.persons_imported ?? 0 })} class="w-full mt-4">
 				Continue
@@ -353,34 +342,6 @@
 	.stat .label {
 		font-size: 0.8125rem;
 		color: #15803d;
-	}
-
-	.warnings {
-		margin-top: 1rem;
-		padding: 1rem;
-		background: white;
-		border-radius: 6px;
-	}
-
-	.warnings h4 {
-		margin: 0 0 0.5rem;
-		font-size: 0.875rem;
-		color: #a16207;
-	}
-
-	.warnings ul {
-		margin: 0;
-		padding: 0 0 0 1.25rem;
-		font-size: 0.8125rem;
-	}
-
-	.warnings li {
-		color: #854d0e;
-	}
-
-	.more {
-		font-style: italic;
-		color: var(--color-text-muted);
 	}
 
 	/* High contrast mode */

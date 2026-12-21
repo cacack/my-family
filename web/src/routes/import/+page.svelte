@@ -5,6 +5,7 @@
 	import { ExportButton } from '#lib/components/export/index.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ImportProgressBar from '#lib/components/import/ImportProgress.svelte';
+	import ImportIssues from '#lib/components/import/ImportIssues.svelte';
 	import ImportNotKept from '#lib/components/import/ImportNotKept.svelte';
 	import BranchImportBlocked from '#lib/components/import/BranchImportBlocked.svelte';
 	import MainlineNotice from '#lib/components/MainlineNotice.svelte';
@@ -618,39 +619,8 @@
 
 					<ImportNotKept notKept={result.not_kept} failed={(result.errors?.length ?? 0) > 0} />
 
-					{#if result.warnings && result.warnings.length > 0}
-						<div class="warnings">
-							<h4>Warnings ({result.warnings.length})</h4>
-							<ul>
-								{#each result.warnings.slice(0, 10) as warning}
-									<li>
-										Line {warning.line}: {warning.message}
-										{#if warning.record} ({warning.record}){/if}
-									</li>
-								{/each}
-								{#if result.warnings.length > 10}
-									<li class="more">...and {result.warnings.length - 10} more warnings</li>
-								{/if}
-							</ul>
-						</div>
-					{/if}
-
-					{#if result.errors && result.errors.length > 0}
-						<div class="errors">
-							<h4>Errors ({result.errors.length})</h4>
-							<ul>
-								{#each result.errors.slice(0, 10) as err}
-									<li>
-										Line {err.line}: {err.message}
-										{#if err.record} ({err.record}){/if}
-									</li>
-								{/each}
-								{#if result.errors.length > 10}
-									<li class="more">...and {result.errors.length - 10} more errors</li>
-								{/if}
-							</ul>
-						</div>
-					{/if}
+					<ImportIssues kind="warning" issues={result.warnings ?? []} />
+					<ImportIssues kind="error" issues={result.errors ?? []} />
 
 					<div class="result-actions">
 						<Button variant="outline" onclick={reset}>Import Another</Button>
@@ -1142,48 +1112,6 @@
 	.stat .label {
 		font-size: 0.8125rem;
 		color: #15803d;
-	}
-
-	.warnings,
-	.errors {
-		margin-top: 1rem;
-		padding: 1rem;
-		background: white;
-		border-radius: 6px;
-	}
-
-	.warnings h4,
-	.errors h4 {
-		margin: 0 0 0.5rem;
-		font-size: 0.875rem;
-	}
-
-	.warnings h4 {
-		color: #a16207;
-	}
-
-	.errors h4 {
-		color: #dc2626;
-	}
-
-	.warnings ul,
-	.errors ul {
-		margin: 0;
-		padding: 0 0 0 1.25rem;
-		font-size: 0.8125rem;
-	}
-
-	.warnings li {
-		color: #854d0e;
-	}
-
-	.errors li {
-		color: #991b1b;
-	}
-
-	.more {
-		font-style: italic;
-		color: var(--color-text-muted);
 	}
 
 	.result-actions {
