@@ -142,7 +142,9 @@ export interface paths {
          *     (`{bytes_read, total_bytes, percent}`, `percent` -1 when the size is
          *     unknown) and then one `result` event, shaped like `ImportResult`, or
          *     one `error` event (`{code, message}`). Like `/gedcom/import`, it always
-         *     writes the mainline: a `?branch=` scope is refused with 400.
+         *     writes the mainline: a `?branch=` scope is refused with 400. A file
+         *     over `GEDCOM_MAX_IMPORT_MB` is refused with 413 before any event is
+         *     streamed.
          *
          *     An import that stops before it finishes, because the client went
          *     away or the server cancelled the request, ends with an `error` event
@@ -9970,6 +9972,15 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthenticated"];
+            /** @description File too large: over the server's `GEDCOM_MAX_IMPORT_MB` (50 MB by default). Code `file_too_large`; the message names the limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             503: components["responses"]["SetupRequired"];
         };
     };
