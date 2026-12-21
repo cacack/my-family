@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -293,5 +294,191 @@ func TestImportGedcom_CancelledWhileReading(t *testing.T) {
 	}
 	if n := strings.Count(logs.String(), "GEDCOM import stopped"); n != 1 {
 		t.Errorf("logged %d stop lines, want 1:\n%s", n, logs.String())
+	}
+}
+
+// gedcomOfEveryRecordType holds two records of each type an import stores, so
+// a cancel after any one append lands inside, or at the start of, a stage.
+const gedcomOfEveryRecordType = `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+1 SUBM @U1@
+0 @U1@ SUBM
+1 NAME First Submitter
+0 @U2@ SUBM
+1 NAME Second Submitter
+0 @R1@ REPO
+1 NAME First Archive
+0 @R2@ REPO
+1 NAME Second Archive
+0 @S1@ SOUR
+1 TITL First Register
+1 REPO @R1@
+0 @S2@ SOUR
+1 TITL Second Register
+1 REPO @R2@
+0 @N1@ NOTE First shared note
+0 @N2@ NOTE Second shared note
+0 @M1@ OBJE
+1 FILE photo1.jpg
+2 FORM jpg
+1 TITL First Photo
+0 @M2@ OBJE
+1 FILE photo2.jpg
+2 FORM jpg
+1 TITL Second Photo
+0 @I1@ INDI
+1 NAME John /Smith/
+1 SEX M
+1 BIRT
+2 DATE 1 JAN 1900
+2 PLAC Boston, Massachusetts, USA
+3 FORM City, State, Country
+2 SOUR @S1@
+3 PAGE p. 1
+1 DEAT
+2 DATE 1 JAN 1970
+2 PLAC Miami, Florida, USA
+1 OCCU Farmer
+1 RELI Methodist
+1 BAPL
+2 DATE 1 JAN 1910
+1 ENDL
+2 DATE 1 JAN 1920
+1 ASSO @I2@
+2 RELA Friend
+1 ASSO @I3@
+2 RELA Godfather
+1 NOTE @N1@
+1 OBJE @M1@
+1 SOUR @S2@
+2 PAGE p. 2
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Mary /Jones/
+1 SEX F
+1 BIRT
+2 DATE 1 JAN 1902
+2 PLAC Salem, Massachusetts, USA
+1 NOTE @N2@
+1 OBJE @M2@
+1 FAMS @F1@
+0 @I3@ INDI
+1 NAME Robert /Smith/
+1 SEX M
+1 FAMC @F1@
+1 FAMS @F2@
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 CHIL @I3@
+1 MARR
+2 DATE 1 JUN 1925
+2 PLAC Boston, Massachusetts, USA
+1 DIV
+2 DATE 1 JUN 1935
+1 SLGS
+2 DATE 1 JAN 1930
+0 @F2@ FAM
+1 HUSB @I3@
+1 SLGS
+2 DATE 1 JAN 1950
+0 TRLR
+`
+
+// stoppedStage matches the stage a cancelled import names in its error.
+var stoppedStage = regexp.MustCompile(`while storing (.+?), after storing`)
+
+// A cancel after any append stops the import at the next record it would
+// store, at every stage: each stage checks the context before its records
+// and before the import is recorded (#2119).
+func TestImportGedcom_CancelledAtEachStage(t *testing.T) {
+	stages := map[string]bool{}
+	for cancelAt := 1; ; cancelAt++ {
+		if cancelAt > 500 {
+			t.Fatal("import still cancelled after 500 appends")
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		var inFlight []uuid.UUID
+		var strays []string
+		appends := 0
+		store := &hookedEventStore{EventStore: memory.NewEventStore()}
+		store.before = func(_ context.Context, ids []uuid.UUID, types []string) error {
+			appends++
+			switch {
+			case appends == cancelAt:
+				inFlight = ids
+				cancel() // this append still lands; only the record in flight may follow
+			case appends > cancelAt:
+				for i, id := range ids {
+					if !containsID(inFlight, id) {
+						strays = append(strays, types[i])
+					}
+				}
+			}
+			return nil
+		}
+		result, err := command.NewHandler(store, memory.NewReadModelStore()).ImportGedcom(ctx, command.ImportGedcomInput{
+			Filename: "every-type.ged",
+			Reader:   strings.NewReader(gedcomOfEveryRecordType),
+		})
+		cancel()
+		if len(strays) > 0 {
+			t.Fatalf("cancel at append %d: wrote %v streams after the cancel, besides the record in flight", cancelAt, strays)
+		}
+		if err == nil {
+			if appends != cancelAt {
+				t.Fatalf("cancel at append %d of %d did not stop the import", cancelAt, appends)
+			}
+			break // the cancel landed on the import record itself
+		}
+		if result != nil || !errors.Is(err, command.ErrImportCancelled) {
+			t.Fatalf("cancel at append %d: result = %v, err = %v, want ErrImportCancelled", cancelAt, result, err)
+		}
+		m := stoppedStage.FindStringSubmatch(err.Error())
+		if m == nil {
+			t.Fatalf("cancel at append %d: err %q names no stage", cancelAt, err)
+		}
+		stages[m[1]] = true
+	}
+	for _, want := range []string{
+		"repositories", "sources", "persons", "families", "citations", "events", "attributes",
+		"places", "notes", "submitters", "associations", "LDS ordinances", "media", "the import record",
+	} {
+		if !stages[want] {
+			t.Errorf("no cancel stopped the import while storing %s; stopped at %v", want, stages)
+		}
+	}
+}
+
+// failingXrefsStore refuses to list sources once the context is done, as a
+// database does.
+type failingXrefsStore struct {
+	repository.ReadModelStore
+}
+
+func (s failingXrefsStore) ListSources(ctx context.Context, opts repository.ListOptions) ([]repository.SourceReadModel, int, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	return s.ReadModelStore.ListSources(ctx, opts)
+}
+
+// An import cancelled before it reads the tree's stored xrefs fails as
+// cancelled, not as a failed read.
+func TestImportGedcom_CancelledBeforeReadingXrefs(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := command.NewHandler(memory.NewEventStore(), failingXrefsStore{memory.NewReadModelStore()}).ImportGedcom(ctx, command.ImportGedcomInput{
+		Filename: "late.ged",
+		Reader:   strings.NewReader(gedcomOfPersons(2)),
+	})
+	if !errors.Is(err, command.ErrImportCancelled) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want ErrImportCancelled wrapping context.Canceled", err)
+	}
+	if strings.Contains(err.Error(), "failed to read existing GEDCOM xrefs") {
+		t.Errorf("err = %q, want a cancel, not a failed read", err)
 	}
 }
