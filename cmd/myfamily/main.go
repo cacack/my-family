@@ -20,6 +20,7 @@ import (
 	"github.com/cacack/my-family/internal/demo"
 	"github.com/cacack/my-family/internal/geocode"
 	"github.com/cacack/my-family/internal/storage"
+	"github.com/cacack/my-family/internal/updatecheck"
 	"github.com/cacack/my-family/internal/web"
 )
 
@@ -192,7 +193,7 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 
 	// Build server options
 	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),
-		api.WithEmptyTree(stores.EmptyTree)}
+		api.WithEmptyTree(stores.EmptyTree), api.WithBuildInfo(api.BuildInfo{Version: version, Commit: commit, Date: date, Database: aboutDatabase(stores.Backend)})}
 	if cfg.DemoMode {
 		mem := stores.Memory
 		serverOpts = append(serverOpts, api.WithDemoReset(mem.Events, mem.ReadModel, mem.Snapshots, mem.Branches, mem.Settings))
@@ -213,6 +214,11 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 		logger.Printf("Geocoder enabled: place names looked up are sent to %s", cfg.GeocoderURL)
 	}
 
+	if checker := updateCheckerFor(cfg, version); checker != nil {
+		serverOpts = append(serverOpts, api.WithUpdateCheck(checker))
+		logger.Printf("Update check enabled: the release list is fetched from GitHub at most once a day")
+	}
+
 	// Create server
 	server := api.NewServer(cfg, stores.Events, stores.ReadModel, stores.Snapshots, frontendFS, serverOpts...)
 
@@ -224,6 +230,28 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 		logger.Printf("Demo data loaded: sample family tree ready")
 	}
 	return server, nil
+}
+
+// updateCheckerFor returns the update check (#2113) for the running version,
+// or nil when UPDATE_CHECK_ENABLED is off, so that nothing is ever asked.
+func updateCheckerFor(cfg *config.Config, version string, opts ...updatecheck.Option) *updatecheck.Checker {
+	if !cfg.UpdateCheckEnabled {
+		return nil
+	}
+	return updatecheck.New(version, opts...)
+}
+
+// aboutDatabase names, for GET /about, the storage implementation the server
+// actually opened.
+func aboutDatabase(backend storage.Backend) api.AboutBuildDatabase {
+	switch backend {
+	case storage.BackendMemory:
+		return api.AboutBuildDatabaseMemory
+	case storage.BackendPostgres:
+		return api.AboutBuildDatabasePostgresql
+	default:
+		return api.AboutBuildDatabaseSqlite
+	}
 }
 
 // runRebuild opens the configured store, empties its read model and replays the

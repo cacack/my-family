@@ -147,6 +147,7 @@ func TestOpenAPI_SignedInRoutesSaySo(t *testing.T) {
 // each reads one record, one record's own sub-lists, or a fixed document, so
 // its cost does not grow with the tree.
 var anonymousCheapRoutes = []string{
+	"GET /api/v1/about",
 	"GET /api/v1/associations/:id",
 	"GET /api/v1/branches/:id",
 	"GET /api/v1/citation-templates",

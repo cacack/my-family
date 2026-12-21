@@ -25,6 +25,17 @@ describe('SignInForm', () => {
 		state.visitorsWelcome = false;
 	});
 
+	it('links to the About page, which a signed-out user can read', () => {
+		render(SignInForm);
+		expect(screen.getByRole('link', { name: 'About My Family' }).getAttribute('href')).toBe('/about');
+	});
+
+	it('leaves About to the visitor menu when visitors are welcome', () => {
+		state.visitorsWelcome = true;
+		render(SignInForm);
+		expect(screen.queryByRole('link', { name: 'About My Family' })).toBeNull();
+	});
+
 	it('offers no way back to browsing when visitors must sign in', () => {
 		render(SignInForm);
 		expect(screen.queryByRole('button', { name: 'Browse without signing in' })).toBeNull();

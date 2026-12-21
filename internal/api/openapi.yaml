@@ -136,6 +136,37 @@ paths:
               schema:
                 $ref: '#/components/schemas/Health'
 
+  /about:
+    get:
+      operationId: getAbout
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: Read which release is running
+      description: |
+        What the About page shows about this server
+        ([#2112](https://github.com/cacack/my-family/issues/2112)). The
+        answer depends on who asks: a visitor (an owner previewing as one
+        included) gets an empty object, any signed-in account and open mode
+        get the `version`, and only the owner (everyone, in open mode) gets
+        the `build` block with the update check's result
+        ([#2113](https://github.com/cacack/my-family/issues/2113)). Reads no
+        tree data and makes no outside request beyond the update check's,
+        at most once a day per server process when `UPDATE_CHECK_ENABLED` is
+        set (a restart may check again). Sent with `Cache-Control: no-store`,
+        since the owner's preview changes the answer under the same URL.
+      tags: [config]
+      responses:
+        '200':
+          description: What the caller may see of this server's release
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/About'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   # The five operations below are served by handlers registered by hand
   # (oapi-codegen.yaml's exclude-operation-ids): a raw spec, an HTML page, a
   # route that exists only in demo mode and a Server-Sent Events stream, which
@@ -9172,6 +9203,86 @@ components:
           type: integer
           format: int64
           description: The media upload limit in bytes
+
+    About:
+      type: object
+      description: >-
+        This server's release, shaped by the caller's role: empty for a
+        visitor, `version` for a signed-in account, and `version` with
+        `build` for the owner and in open mode.
+      properties:
+        version:
+          type: string
+          description: >-
+            The running release as the build stamped it, such as `0.26.0`
+            (no leading `v`), or `dev` for a build from source. Absent for a
+            visitor.
+          example: 0.26.0
+        build:
+          $ref: '#/components/schemas/AboutBuild'
+
+    AboutBuild:
+      type: object
+      description: >-
+        Details of the build an owner reports in a bug or checks an upgrade
+        against. Owner only, so present in open mode.
+      required: [commit, build_date, database, update]
+      properties:
+        commit:
+          type: string
+          description: The commit the build was made from, or `none` for a build from source
+          example: 639eccbe
+        build_date:
+          type: string
+          description: >-
+            When the build was made, as the build stamped it (RFC 3339 for a
+            release), or `unknown` for a build from source
+          example: '2026-12-20T12:00:00Z'
+        database:
+          type: string
+          enum: [postgresql, sqlite, memory]
+          description: The database the server stores the tree in; `memory` in `DEMO_MODE`
+        update:
+          $ref: '#/components/schemas/UpdateStatus'
+
+    UpdateStatus:
+      type: object
+      description: >-
+        The result of the daily update check (`UPDATE_CHECK_ENABLED`). It
+        compares the newest stable release on GitHub with the running
+        version; drafts and prereleases are ignored, and a `dev` build is
+        never behind.
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: ['off', up_to_date, available, failed]
+          description: >-
+            `off`: the check is not enabled and nothing is asked.
+            `up_to_date`: no newer stable release. `available`: a newer
+            release is out, named in `latest_version`. `failed`: the last
+            attempt could not read the release list and none has in the past
+            7 days; it is tried again a day after the last attempt. A failed
+            attempt within 7 days of a good one keeps the good result, and
+            the server logs why it failed. The first owner request
+            of the day waits for the check, up to 10 seconds.
+        latest_version:
+          type: string
+          description: The newer release's tag, when `state` is `available`
+          example: v0.27.0
+        url:
+          type: string
+          format: uri
+          description: >-
+            The newer release's page under
+            `https://github.com/cacack/my-family/releases/`, when `state` is
+            `available`; absent when GitHub gave any other address
+        checked_at:
+          type: string
+          format: date-time
+          description: >-
+            When the result was found (for `failed`, when the last attempt was
+            made); absent when `state` is `off`
 
     Health:
       type: object

@@ -82,6 +82,19 @@ test.describe('with an owner', () => {
 
 	test.use({ baseURL: ACCOUNTS_BASE_URL });
 
+	test('the About page, with the license and source, is open before sign-in', async ({ page }) => {
+		const unauthorized: string[] = [];
+		page.on('response', (r) => r.status() === 401 && r.url().includes('/about') && unauthorized.push(r.url()));
+		await page.goto('/');
+		await page.getByRole('link', { name: 'About My Family' }).click();
+		await expect(page.getByRole('heading', { name: 'About', level: 1 })).toBeVisible();
+		await expect(page.getByRole('link', { name: 'Get the source code' })).toBeVisible();
+		await expect(page.getByText('Version', { exact: true })).toHaveCount(0);
+		expect(unauthorized).toEqual([]);
+		await page.getByRole('link', { name: 'Sign in' }).click();
+		await expect(signInHeading(page)).toBeVisible();
+	});
+
 	test('a wrong password shows an error and stays on the sign-in page', async ({ page }) => {
 		await page.goto('/');
 		await signIn(page, server.username, `${server.password}-wrong`);
@@ -105,6 +118,34 @@ test.describe('with an owner', () => {
 		await session.dispose();
 
 		await families.click();
+		await expect(signInHeading(page)).toBeVisible();
+	});
+});
+
+test.describe('with visitors let in', () => {
+	let server: AccountsServer;
+
+	test.beforeAll(async () => {
+		server = await startAccountsServer();
+		const settings = await server.owner.get('/api/v1/settings/privacy');
+		expect(settings.status()).toBe(200);
+		const letIn = await server.owner.put('/api/v1/settings/privacy', {
+			data: { ...(await settings.json()), anonymous_access: 'viewer' }
+		});
+		expect(letIn.status()).toBe(200);
+	});
+
+	test.afterAll(async () => {
+		await server?.stop();
+	});
+
+	test.use({ baseURL: ACCOUNTS_BASE_URL });
+
+	test("a visitor reading About reaches the sign-in page from the header's Sign in", async ({ page }) => {
+		await page.goto('/');
+		await page.getByRole('link', { name: 'About', exact: true }).click();
+		await expect(page.getByRole('heading', { name: 'About', level: 1 })).toBeVisible();
+		await page.getByRole('button', { name: 'Sign in' }).click();
 		await expect(signInHeading(page)).toBeVisible();
 	});
 });

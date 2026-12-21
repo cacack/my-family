@@ -110,6 +110,7 @@ Environment variables:
 | `GEOCODER_ENABLED` | `false` | Turn on the place-name lookup (`GET /api/v1/geocode`). **Enabling it sends the tree's place names to the provider at `GEOCODER_URL`**, one name per lookup an editor makes, and nothing else from the tree. Off, the server makes no geocoding request. Needs `GEOCODER_CONTACT` |
 | `GEOCODER_URL` | `https://nominatim.openstreetmap.org` | Base URL of a Nominatim server. The public one allows one request a second and asks for results to be cached, which the server does: each answer is kept in the database for 90 days, across restarts (in memory for the run, in demo mode); run your own for heavy use ([usage policy](https://operations.osmfoundation.org/policies/nominatim/)) |
 | `GEOCODER_CONTACT` | (none) | An email address or URL that identifies your install to the provider, sent in the `User-Agent` as the Nominatim usage policy requires |
+| `UPDATE_CHECK_ENABLED` | `false` | Tell the owner on the About page when a newer release is out. **Enabling it makes the server ask GitHub's API for the public release list** (`api.github.com/repos/cacack/my-family/releases`), at most once a day per server process (a restart may check again) and only when the owner opens the About page. The request reveals the server's IP address and when it asked, and never the running version, an instance ID or anything from the tree; it sends no cookies or credentials. Off, the server makes no such request |
 
 ### Accounts and sign-in
 
@@ -583,6 +584,7 @@ installed, then start the new one.
 - `GET /api/v1/gedcom/export/preview` - Preview an export conversion (optional `?version=`); reports data loss, and the historical events left out as `historicalEventsNotExported`, without producing a file
 - `GET /api/v1/export/tree` - Export complete tree as JSON, with each coordinate pair's origin (`birth_place_origin`, `marriage_place_origin`, and `place_origin` on life events and attributes)
 - `GET /api/v1/export/{persons,families,sources,citations,events,attributes}` - Export one entity type as JSON (default) or CSV (`?format=csv`); for CSV, `?fields=id,given_name,...` picks the columns. Unknown formats or fields return 400. CSV cells beginning with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so spreadsheets show them as text rather than evaluating a formula
+- `GET /api/v1/about` - The running release, shaped by who asks: nothing for a visitor, the `version` for any signed-in account, and for the owner (everyone, in open mode) a `build` block with the `commit`, `build_date`, `database` (`postgresql`, `sqlite` or `memory`) and the `update` check's `state` (`off`, `up_to_date`, `available` with the `latest_version` and its `url`, or `failed`) and `checked_at`. See `UPDATE_CHECK_ENABLED`
 - `GET /api/v1/backup` - Download a backup archive of the whole instance (owner only; see [Backups](#backups))
 - `GET /api/v1/backup/check` - Check that a backup can be made, without writing one: 204, or the 409 refusal the download would give (owner only)
 

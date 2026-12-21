@@ -38,7 +38,8 @@ export const STATIC_ROUTES = [
 	'/search',
 	'/users',
 	'/users/audit',
-	'/account'
+	'/account',
+	'/about'
 ];
 
 // Detail routes need seeded ids, and the seed can only be read once global
