@@ -2,7 +2,8 @@
 	/**
 	 * What this server runs and where it comes from (#2112): the license and
 	 * source (AGPL-3.0 §13 offers the source to network users), the project's
-	 * links and the data credits, for everyone. The server shapes the rest by
+	 * links and the data credits, for everyone, before sign-in too (the layout
+	 * shows this page to a signed-out user). The server shapes the rest by
 	 * role: a signed-in account sees the version, and the owner sees the build
 	 * and the daily update check's result (#2113).
 	 */
@@ -30,19 +31,31 @@
 	const notes = $derived(releaseUrl(version));
 	const geocoderEnabled = $derived(getAppConfig().geocoder_enabled);
 
+	// Each load forgets what the last viewer was shown, and only the latest
+	// load's answer is kept.
+	let request = 0;
 	async function load() {
+		const current = ++request;
+		about = null;
+		loadError = null;
+		if (auth.phase === 'signed-out') {
+			// Nothing the server could add before sign-in: it would answer 401.
+			loading = false;
+			return;
+		}
 		loading = true;
 		try {
-			about = await api.getAbout();
-			loadError = null;
+			const result = await api.getAbout();
+			if (current === request) about = result;
 		} catch (e) {
+			if (current !== request) return;
 			const apiError = e as ApiError;
 			loadError =
 				apiError.status && apiError.status < 500
 					? apiError.message
 					: 'Failed to load the version. Please try again.';
 		} finally {
-			loading = false;
+			if (current === request) loading = false;
 		}
 	}
 
@@ -172,7 +185,7 @@
 			<p class="update" data-testid="update-status">
 				{#if build.update.state === 'off'}
 					Update check is off. Set <code>UPDATE_CHECK_ENABLED</code> to turn it on.
-				{:else if build.update.state === 'available' && version !== 'dev'}
+				{:else if build.update.state === 'available'}
 					{#if build.update.url}
 						<a target="_blank" rel="noopener noreferrer" href={build.update.url}>{build.update.latest_version} is available</a>
 					{:else}

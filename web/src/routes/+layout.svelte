@@ -120,6 +120,12 @@
 	{@render children()}
 {:else if auth.phase === 'setup'}
 	<SetupForm />
+{:else if auth.phase === 'signed-out' && page.url.pathname === '/about'}
+	<!-- The license and source are offered to every network user (AGPL-3.0 §13), signed in or not. -->
+	<main id="main-content" class="pre-auth-page">
+		<a href="/">Sign in</a>
+		{@render children()}
+	</main>
 {:else if auth.phase === 'signed-out'}
 	<SignInForm />
 {:else if auth.phase === 'error'}
@@ -436,6 +442,15 @@
 		max-width: 40rem;
 		margin: 4rem auto;
 		padding: 0 1rem;
+	}
+
+	.pre-auth-page > a {
+		display: block;
+		max-width: var(--page-width-detail);
+		margin: 0 auto;
+		padding: 1.5rem 1.5rem 0;
+		color: var(--color-link);
+		text-decoration: underline;
 	}
 
 	/* Focused only as the skip link's target; children keep their own outlines. */

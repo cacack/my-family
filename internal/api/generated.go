@@ -8400,7 +8400,7 @@ type UnmappedPlaceList struct {
 
 // UpdateStatus The result of the daily update check (`UPDATE_CHECK_ENABLED`). It compares the newest stable release on GitHub with the running version; drafts and prereleases are ignored, and a `dev` build is never behind.
 type UpdateStatus struct {
-	// CheckedAt When the last attempt was made; absent when `state` is `off`
+	// CheckedAt When the result was found (for `failed`, when the last attempt was made); absent when `state` is `off`
 	CheckedAt *time.Time `json:"checked_at,omitempty"`
 
 	// LatestVersion The newer release's tag, when `state` is `available`
@@ -8408,14 +8408,14 @@ type UpdateStatus struct {
 	// Example: v0.27.0
 	LatestVersion *string `json:"latest_version,omitempty"`
 
-	// State `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: the last attempt could not read the release list; it is tried again a day after that attempt.
+	// State `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: no attempt has read the release list yet; it is tried again a day after the last attempt. A failed attempt after a good one keeps the good result, and the server logs why it failed. The first owner request of the day waits for the check, up to 10 seconds.
 	State UpdateStatusState `json:"state"`
 
-	// Url The newer release's page, when `state` is `available`
+	// Url The newer release's page under `https://github.com/cacack/my-family/releases/`, when `state` is `available`; absent when GitHub gave any other address
 	Url *string `json:"url,omitempty"`
 }
 
-// UpdateStatusState `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: the last attempt could not read the release list; it is tried again a day after that attempt.
+// UpdateStatusState `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: no attempt has read the release list yet; it is tried again a day after the last attempt. A failed attempt after a good one keeps the good result, and the server logs why it failed. The first owner request of the day waits for the check, up to 10 seconds.
 type UpdateStatusState string
 
 // User defines model for User.

@@ -12,10 +12,13 @@ import (
 )
 
 const releasesJSON = `[
-	{"tag_name": "v0.28.0-rc.1", "html_url": "https://example.test/rc", "prerelease": true},
-	{"tag_name": "v0.27.0", "html_url": "https://example.test/v0.27.0"},
-	{"tag_name": "v0.26.0", "html_url": "https://example.test/v0.26.0"}
+	{"tag_name": "v0.28.0-rc.1", "html_url": "https://github.com/cacack/my-family/releases/tag/v0.28.0-rc.1", "prerelease": true},
+	{"tag_name": "v0.27.0", "html_url": "https://github.com/cacack/my-family/releases/tag/v0.27.0"},
+	{"tag_name": "v0.26.0", "html_url": "https://github.com/cacack/my-family/releases/tag/v0.26.0"}
 ]`
+
+// page is a release page of the repository, named by an id.
+func page(id string) string { return releasePages + "tag/" + id }
 
 func TestNewest(t *testing.T) {
 	tests := []struct {
@@ -28,23 +31,23 @@ func TestNewest(t *testing.T) {
 			name:    "newer stable release",
 			running: "0.26.0",
 			releases: []release{
-				{TagName: "v0.26.0", HTMLURL: "u26"},
-				{TagName: "v0.27.1", HTMLURL: "u271"},
-				{TagName: "v0.27.0", HTMLURL: "u27"},
+				{TagName: "v0.26.0", HTMLURL: page("26")},
+				{TagName: "v0.27.1", HTMLURL: page("271")},
+				{TagName: "v0.27.0", HTMLURL: page("27")},
 			},
-			want: Result{State: StateAvailable, LatestVersion: "v0.27.1", URL: "u271"},
+			want: Result{State: StateAvailable, LatestVersion: "v0.27.1", URL: page("271")},
 		},
 		{
 			name:     "running tag has its v",
 			running:  "v0.26.0",
-			releases: []release{{TagName: "v0.27.0", HTMLURL: "u27"}},
-			want:     Result{State: StateAvailable, LatestVersion: "v0.27.0", URL: "u27"},
+			releases: []release{{TagName: "v0.27.0", HTMLURL: page("27")}},
+			want:     Result{State: StateAvailable, LatestVersion: "v0.27.0", URL: page("27")},
 		},
 		{
 			name:     "release tag without its v",
 			running:  "0.26.0",
-			releases: []release{{TagName: "0.27.0", HTMLURL: "u27"}},
-			want:     Result{State: StateAvailable, LatestVersion: "0.27.0", URL: "u27"},
+			releases: []release{{TagName: "0.27.0", HTMLURL: page("27")}},
+			want:     Result{State: StateAvailable, LatestVersion: "0.27.0", URL: page("27")},
 		},
 		{
 			name:    "newer prerelease only",
@@ -66,7 +69,7 @@ func TestNewest(t *testing.T) {
 		{
 			name:     "dev build",
 			running:  "dev",
-			releases: []release{{TagName: "v9.0.0", HTMLURL: "u9"}},
+			releases: []release{{TagName: "v9.0.0", HTMLURL: page("9")}},
 			want:     Result{State: StateUpToDate},
 		},
 		{
@@ -78,13 +81,25 @@ func TestNewest(t *testing.T) {
 		{
 			name:     "malformed tags are skipped",
 			running:  "0.26.0",
-			releases: []release{{TagName: "latest"}, {TagName: "v1.x"}, {TagName: ""}, {TagName: "v0.26.1", HTMLURL: "u261"}},
-			want:     Result{State: StateAvailable, LatestVersion: "v0.26.1", URL: "u261"},
+			releases: []release{{TagName: "latest"}, {TagName: "v1.x"}, {TagName: ""}, {TagName: "v0.26.1", HTMLURL: page("261")}},
+			want:     Result{State: StateAvailable, LatestVersion: "v0.26.1", URL: page("261")},
 		},
 		{
 			name:    "no releases",
 			running: "0.26.0",
 			want:    Result{State: StateUpToDate},
+		},
+		{
+			name:     "a page off the repository is dropped",
+			running:  "0.26.0",
+			releases: []release{{TagName: "v0.27.0", HTMLURL: "https://example.test/cacack/my-family/releases/tag/v0.27.0"}},
+			want:     Result{State: StateAvailable, LatestVersion: "v0.27.0"},
+		},
+		{
+			name:     "a script URL is dropped",
+			running:  "0.26.0",
+			releases: []release{{TagName: "v0.27.0", HTMLURL: "javascript:alert(1)"}},
+			want:     Result{State: StateAvailable, LatestVersion: "v0.27.0"},
 		},
 	}
 	for _, tt := range tests {
@@ -111,7 +126,7 @@ func TestStatus_Request(t *testing.T) {
 	c := New(running, WithURL(srv.URL+"/repos/cacack/my-family/releases?per_page=100"), WithClock(func() time.Time { return now }))
 	res := c.Status(context.Background())
 
-	want := Result{State: StateAvailable, LatestVersion: "v0.27.0", URL: "https://example.test/v0.27.0", CheckedAt: now}
+	want := Result{State: StateAvailable, LatestVersion: "v0.27.0", URL: "https://github.com/cacack/my-family/releases/tag/v0.27.0", CheckedAt: now}
 	if res != want {
 		t.Errorf("Status() = %+v, want %+v", res, want)
 	}
@@ -181,8 +196,62 @@ func TestStatus_OncePerDay(t *testing.T) {
 	}
 }
 
-// TestStatus_ConcurrentCallersShareOneFetch checks the mutex: callers that
-// arrive together wait for the one fetch.
+// TestStatus_FailureKeepsGoodResult checks that a failed attempt does not
+// replace an update already found, and that it still waits a day to retry.
+func TestStatus_FailureKeepsGoodResult(t *testing.T) {
+	var fetches atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if fetches.Add(1) == 2 {
+			http.Error(w, "boom", http.StatusBadGateway)
+			return
+		}
+		_, _ = w.Write([]byte(releasesJSON))
+	}))
+	defer srv.Close()
+
+	start := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	now := start
+	c := New("0.26.0", WithURL(srv.URL), WithClock(func() time.Time { return now }))
+	ctx := context.Background()
+	good := c.Status(ctx)
+	if good.State != StateAvailable {
+		t.Fatalf("first Status() = %+v, want available", good)
+	}
+	now = start.Add(24 * time.Hour)
+	if res := c.Status(ctx); res != good {
+		t.Errorf("Status() after a failure = %+v, want the kept %+v", res, good)
+	}
+	now = start.Add(47 * time.Hour)
+	if res := c.Status(ctx); res != good || fetches.Load() != 2 {
+		t.Errorf("Status() within a day of the failure = %+v after %d fetches, want the kept result after 2", res, fetches.Load())
+	}
+}
+
+// TestStatus_WaitingCallerCanGiveUp checks that a caller waiting on another's
+// fetch returns when its own context ends, without the result.
+func TestStatus_WaitingCallerCanGiveUp(t *testing.T) {
+	release := make(chan struct{})
+	started := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(started)
+		<-release
+		_, _ = w.Write([]byte(releasesJSON))
+	}))
+	defer srv.Close()
+	defer close(release)
+
+	c := New("0.26.0", WithURL(srv.URL))
+	go c.Status(context.Background())
+	<-started
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if res := c.Status(ctx); res != (Result{}) {
+		t.Errorf("Status() of a caller that gave up = %+v, want no result yet", res)
+	}
+}
+
+// TestStatus_ConcurrentCallersShareOneFetch checks that callers that arrive
+// together wait for the one fetch.
 func TestStatus_ConcurrentCallersShareOneFetch(t *testing.T) {
 	var fetches atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

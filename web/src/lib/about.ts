@@ -7,7 +7,7 @@ import type { About } from '#lib/api/client.js';
 
 export const REPO_URL = 'https://github.com/cacack/my-family';
 
-const RELEASE = /^v?\d+\.\d+\.\d+/;
+const RELEASE = /^v?\d+\.\d+\.\d+$/;
 
 /** The release's tag (`v0.26.0`), or undefined for `dev`, an unknown version, or anything not a release. */
 function tag(version?: string): string | undefined {
@@ -35,7 +35,11 @@ export function reportUrl(version?: string): string {
 	return `${url}&environment=${encodeURIComponent(`my-family ${name}`)}`;
 }
 
-/** The build details as plain text, for pasting into a bug report. */
+/**
+ * The build details as plain text, for pasting into a bug report. Like the
+ * report's environment line, it names the project as the repository does
+ * (my-family), not by its display name.
+ */
 export function buildText(about: About): string {
 	const lines = [`my-family ${tag(about.version) ?? about.version ?? 'unknown'}`];
 	if (about.build) {

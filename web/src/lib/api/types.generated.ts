@@ -4775,7 +4775,7 @@ export interface components {
         /** @description The result of the daily update check (`UPDATE_CHECK_ENABLED`). It compares the newest stable release on GitHub with the running version; drafts and prereleases are ignored, and a `dev` build is never behind. */
         UpdateStatus: {
             /**
-             * @description `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: the last attempt could not read the release list; it is tried again a day after that attempt.
+             * @description `off`: the check is not enabled and nothing is asked. `up_to_date`: no newer stable release. `available`: a newer release is out, named in `latest_version`. `failed`: no attempt has read the release list yet; it is tried again a day after the last attempt. A failed attempt after a good one keeps the good result, and the server logs why it failed. The first owner request of the day waits for the check, up to 10 seconds.
              * @enum {string}
              */
             state: "off" | "up_to_date" | "available" | "failed";
@@ -4786,12 +4786,12 @@ export interface components {
             latest_version?: string;
             /**
              * Format: uri
-             * @description The newer release's page, when `state` is `available`
+             * @description The newer release's page under `https://github.com/cacack/my-family/releases/`, when `state` is `available`; absent when GitHub gave any other address
              */
             url?: string;
             /**
              * Format: date-time
-             * @description When the last attempt was made; absent when `state` is `off`
+             * @description When the result was found (for `failed`, when the last attempt was made); absent when `state` is `off`
              */
             checked_at?: string;
         };

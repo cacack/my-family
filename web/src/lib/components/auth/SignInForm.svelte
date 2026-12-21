@@ -55,6 +55,7 @@
 			<Button type="button" variant="ghost" onclick={() => browseAsVisitor()}>Browse without signing in</Button>
 		{/if}
 	</form>
+	<p class="about"><a href="/about">About My Family</a></p>
 </AuthScreen>
 
 <style>
@@ -68,5 +69,16 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.375rem;
+	}
+
+	.about {
+		margin: 1rem 0 0;
+		font-size: 0.875rem;
+		text-align: center;
+	}
+
+	.about a {
+		color: var(--color-link);
+		text-decoration: underline;
 	}
 </style>

@@ -9,7 +9,7 @@ describe('about links', () => {
 		}
 	});
 
-	it.each([undefined, '', 'dev', 'snapshot'])('links %s to the repository, with no release notes', (version) => {
+	it.each([undefined, '', 'dev', 'snapshot', '0.26.1-SNAPSHOT-639eccb', '0.26.0-rc.1'])('links %s to the repository, with no release notes', (version) => {
 		expect(sourceUrl(version)).toBe(REPO_URL);
 		expect(releaseUrl(version)).toBeUndefined();
 	});

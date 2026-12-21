@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -21,6 +22,10 @@ import (
 
 // DefaultURL is the public release list of the my-family repository.
 const DefaultURL = "https://api.github.com/repos/cacack/my-family/releases?per_page=100"
+
+// releasePages is where every release page of the repository lives. A release
+// URL from the list is passed on only when it is one of them.
+const releasePages = "https://github.com/cacack/my-family/releases/"
 
 const (
 	// userAgent is the User-Agent GitHub's API requires. It names the app and
@@ -38,13 +43,11 @@ const (
 type State string
 
 const (
-	// StateOff means no check is made: the update check is not enabled.
-	StateOff State = "off"
 	// StateUpToDate means no newer stable release was found.
 	StateUpToDate State = "up_to_date"
 	// StateAvailable means a newer stable release is out.
 	StateAvailable State = "available"
-	// StateFailed means the last attempt could not get or read the list.
+	// StateFailed means no attempt has yet got and read the list.
 	StateFailed State = "failed"
 )
 
@@ -53,9 +56,11 @@ type Result struct {
 	State State
 	// LatestVersion is the newer release's tag, set when State is available.
 	LatestVersion string
-	// URL is the newer release's page, set when State is available.
+	// URL is the newer release's page on GitHub, set when State is available
+	// and the list gave a page of the repository.
 	URL string
-	// CheckedAt is when the last attempt was made; zero for StateOff.
+	// CheckedAt is when the result was found: the last successful attempt,
+	// or for StateFailed the last attempt.
 	CheckedAt time.Time
 }
 
@@ -77,8 +82,9 @@ type Checker struct {
 	url     string
 
 	mu    sync.Mutex
-	tried time.Time // zero until the first attempt
-	last  Result
+	tried time.Time     // zero until the first attempt
+	last  Result        // zero until the first attempt ends
+	done  chan struct{} // closed when the attempt in flight ends; nil when none is
 }
 
 // Option configures a Checker.
@@ -122,24 +128,55 @@ func NewClient() *http.Client {
 }
 
 // Status returns the last result, first fetching the release list when no
-// attempt was made in the past 24 hours.
+// attempt was made in the past 24 hours. The fetch runs outside the lock:
+// callers that arrive meanwhile wait for it, or give up when their context
+// ends. A failed attempt keeps an earlier good result, so one bad day does not
+// hide a known update.
 func (c *Checker) Status(ctx context.Context) Result {
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	if done := c.done; done != nil {
+		c.mu.Unlock()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+		return c.result()
+	}
 	now := c.now()
 	if !c.tried.IsZero() && now.Sub(c.tried) < interval {
+		defer c.mu.Unlock()
 		return c.last
 	}
 	c.tried = now
+	done := make(chan struct{})
+	c.done = done
+	c.mu.Unlock()
+
 	// The result is kept for a day, so a caller that hangs up must not
 	// cut the attempt short; the client's timeout still bounds it.
 	releases, err := c.fetch(context.WithoutCancel(ctx))
-	if err != nil {
-		c.last = Result{State: StateFailed}
-	} else {
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case err == nil:
 		c.last = newest(c.running, releases)
+		c.last.CheckedAt = now
+	case c.last.State == StateUpToDate || c.last.State == StateAvailable:
+		slog.Warn("update check failed; keeping the last result", "error", err)
+	default:
+		slog.Warn("update check failed", "error", err)
+		c.last = Result{State: StateFailed, CheckedAt: now}
 	}
-	c.last.CheckedAt = now
+	c.done = nil
+	close(done)
+	return c.last
+}
+
+// result returns the kept result.
+func (c *Checker) result() Result {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.last
 }
 
@@ -192,7 +229,11 @@ func newest(running string, releases []release) Result {
 	if !semver.IsValid(current) || bestVersion == "" || semver.Compare(bestVersion, current) <= 0 {
 		return Result{State: StateUpToDate}
 	}
-	return Result{State: StateAvailable, LatestVersion: best.TagName, URL: best.HTMLURL}
+	url := best.HTMLURL
+	if !strings.HasPrefix(url, releasePages) {
+		url = ""
+	}
+	return Result{State: StateAvailable, LatestVersion: best.TagName, URL: url}
 }
 
 // withV adds the leading v that goreleaser's version leaves off and semver

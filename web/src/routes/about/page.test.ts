@@ -4,6 +4,7 @@ import AboutPage from './+page.svelte';
 import * as apiModule from '#lib/api/client.js';
 import type { About, UpdateStatus } from '#lib/api/client.js';
 import { getAppConfig } from '#lib/stores/appConfig.svelte.js';
+import { auth } from '#lib/stores/access.svelte.js';
 import { REPO_URL } from '#lib/about.js';
 
 vi.mock('#lib/api/client.js', async (importOriginal) => {
@@ -27,6 +28,8 @@ describe('About page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		getAppConfig().geocoder_enabled = false;
+		auth.phase = 'open';
+		auth.previewAs = null;
 	});
 
 	afterEach(() => {
@@ -86,13 +89,43 @@ describe('About page', () => {
 		}
 	});
 
-	it('shows a dev build with the source on main, no release notes and no update', async () => {
-		api.getAbout.mockResolvedValue(owner({ state: 'available', latest_version: 'v0.27.0', url: 'https://example.test' }, 'dev'));
+	it('shows a dev build with the source on main and no release notes', async () => {
+		api.getAbout.mockResolvedValue(owner({ state: 'up_to_date' }, 'dev'));
 		render(AboutPage);
 		expect(await screen.findByText('My Family dev')).toBeDefined();
 		expect(screen.queryByRole('link', { name: 'Release notes' })).toBeNull();
 		expect(link('Get the source code')).toBe(REPO_URL);
-		expect(updateStatus()).toBe("You're on the latest release.");
+	});
+
+	it('shows a signed-out user the license, source and credits without asking the server', async () => {
+		auth.phase = 'signed-out';
+		render(AboutPage);
+		expect(await screen.findByText(/free software under the GNU Affero General Public License v3.0/)).toBeDefined();
+		expect(link('Get the source code')).toBe(REPO_URL);
+		expect(screen.queryByText('Loading version...')).toBeNull();
+		expect(api.getAbout).not.toHaveBeenCalled();
+	});
+
+	it('forgets the last viewer when a reload fails', async () => {
+		api.getAbout.mockResolvedValueOnce(owner({ state: 'off' })).mockRejectedValueOnce({ status: 500, message: 'boom' });
+		render(AboutPage);
+		expect(await screen.findByRole('heading', { name: 'Build details' })).toBeDefined();
+		auth.previewAs = 'visitor';
+		expect(await screen.findByText('Failed to load the version. Please try again.')).toBeDefined();
+		expect(screen.queryByRole('heading', { name: 'Build details' })).toBeNull();
+	});
+
+	it('keeps only the latest answer when loads overlap', async () => {
+		let answerFirst: (a: About) => void = () => {};
+		api.getAbout
+			.mockReturnValueOnce(new Promise<About>((resolve) => (answerFirst = resolve)))
+			.mockResolvedValueOnce({ version: '0.26.0' });
+		render(AboutPage);
+		auth.previewAs = 'viewer';
+		expect(await screen.findByText('My Family 0.26.0')).toBeDefined();
+		answerFirst(owner({ state: 'off' }));
+		await Promise.resolve();
+		await waitFor(() => expect(screen.queryByRole('heading', { name: 'Build details' })).toBeNull());
 	});
 
 	it('shows the owner the build details', async () => {

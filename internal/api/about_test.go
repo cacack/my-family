@@ -18,7 +18,8 @@ type fakeUpdates struct{ result updatecheck.Result }
 
 func (f fakeUpdates) Status(context.Context) updatecheck.Result { return f.result }
 
-var testBuild = api.WithBuildInfo("0.26.0", "639eccbe", "2026-12-20T12:00:00Z")
+var testBuild = api.WithBuildInfo(api.BuildInfo{Version: "0.26.0", Commit: "639eccbe", Date: "2026-12-20T12:00:00Z",
+	Database: api.AboutBuildDatabaseSqlite})
 
 func aboutOf(t *testing.T, f *authFixture, r request) (api.About, string) {
 	t.Helper()
@@ -36,10 +37,8 @@ func aboutOf(t *testing.T, f *authFixture, r request) (api.About, string) {
 
 // ownerBuild is what the owner of a server with testBuild and no update check
 // is shown.
-func ownerBuild(database api.AboutBuildDatabase) *api.AboutBuild {
-	return &api.AboutBuild{Commit: "639eccbe", BuildDate: "2026-12-20T12:00:00Z", Database: database,
-		Update: api.UpdateStatus{State: api.UpdateStatusStateOff}}
-}
+var ownerBuild = &api.AboutBuild{Commit: "639eccbe", BuildDate: "2026-12-20T12:00:00Z",
+	Database: api.AboutBuildDatabaseSqlite, Update: api.UpdateStatus{State: api.UpdateStatusStateOff}}
 
 func TestGetAbout_ByPrincipal(t *testing.T) {
 	f := newAuthFixtureWith(t, accountsConfig, testBuild)
@@ -50,10 +49,11 @@ func TestGetAbout_ByPrincipal(t *testing.T) {
 	tests := []struct {
 		name      string
 		r         request
+		visitor   bool
 		wantBuild bool
 	}{
-		{name: "visitor", r: request{}},
-		{name: "owner previewing as a visitor", r: request{cookie: owner, more: []*http.Cookie{{Name: "myfamily_preview", Value: "visitor"}}}},
+		{name: "visitor", r: request{}, visitor: true},
+		{name: "owner previewing as a visitor", r: request{cookie: owner, more: []*http.Cookie{{Name: "myfamily_preview", Value: "visitor"}}}, visitor: true},
 		{name: "viewer", r: request{cookie: f.addMember(t, repository.RoleViewer)}},
 		{name: "editor", r: request{cookie: f.addMember(t, repository.RoleEditor)}},
 		{name: "owner", r: request{cookie: owner}, wantBuild: true},
@@ -61,9 +61,8 @@ func TestGetAbout_ByPrincipal(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			about, body := aboutOf(t, f, tt.r)
-			anonymous := tt.r.cookie == nil || len(tt.r.more) > 0
 			switch {
-			case anonymous:
+			case tt.visitor:
 				if body != "{}\n" {
 					t.Errorf("GET /about = %s, want {}", body)
 				}
@@ -71,8 +70,8 @@ func TestGetAbout_ByPrincipal(t *testing.T) {
 				t.Errorf("version = %v, want 0.26.0", about.Version)
 			}
 			if tt.wantBuild {
-				if want := ownerBuild(api.AboutBuildDatabaseSqlite); about.Build == nil || *about.Build != *want {
-					t.Errorf("build = %+v, want %+v", about.Build, want)
+				if about.Build == nil || *about.Build != *ownerBuild {
+					t.Errorf("build = %+v, want %+v", about.Build, ownerBuild)
 				}
 			} else if about.Build != nil {
 				t.Errorf("build = %+v, want none", about.Build)
@@ -90,26 +89,13 @@ func TestGetAbout_VisitorNotLetIn(t *testing.T) {
 }
 
 func TestGetAbout_OpenModeIsOwner(t *testing.T) {
-	tests := []struct {
-		name string
-		cfg  *config.Config
-		want api.AboutBuildDatabase
-	}{
-		{name: "sqlite", cfg: &config.Config{AuthMode: config.AuthModeOpen}, want: api.AboutBuildDatabaseSqlite},
-		{name: "postgresql", cfg: &config.Config{AuthMode: config.AuthModeOpen, DatabaseURL: "postgres://localhost/x"}, want: api.AboutBuildDatabasePostgresql},
-		{name: "demo", cfg: &config.Config{DemoMode: true}, want: api.AboutBuildDatabaseMemory},
+	f := newAuthFixtureWith(t, &config.Config{AuthMode: config.AuthModeOpen}, testBuild)
+	about, _ := aboutOf(t, f, request{})
+	if about.Version == nil || *about.Version != "0.26.0" {
+		t.Errorf("version = %v, want 0.26.0", about.Version)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			f := newAuthFixtureWith(t, tt.cfg, testBuild)
-			about, _ := aboutOf(t, f, request{})
-			if about.Version == nil || *about.Version != "0.26.0" {
-				t.Errorf("version = %v, want 0.26.0", about.Version)
-			}
-			if want := ownerBuild(tt.want); about.Build == nil || *about.Build != *want {
-				t.Errorf("build = %+v, want %+v", about.Build, want)
-			}
-		})
+	if about.Build == nil || *about.Build != *ownerBuild {
+		t.Errorf("build = %+v, want %+v", about.Build, ownerBuild)
 	}
 }
 
@@ -126,6 +112,8 @@ func TestGetAbout_UpdateStatus(t *testing.T) {
 		{name: "up to date", result: updatecheck.Result{State: updatecheck.StateUpToDate, CheckedAt: checked},
 			want: `{"checked_at":"2026-12-20T12:00:00Z","state":"up_to_date"}`},
 		{name: "failed", result: updatecheck.Result{State: updatecheck.StateFailed, CheckedAt: checked},
+			want: `{"checked_at":"2026-12-20T12:00:00Z","state":"failed"}`},
+		{name: "unknown state reads as failed", result: updatecheck.Result{State: "unknown", CheckedAt: checked},
 			want: `{"checked_at":"2026-12-20T12:00:00Z","state":"failed"}`},
 	}
 	for _, tt := range tests {

@@ -7,10 +7,12 @@ import (
 	"github.com/cacack/my-family/internal/updatecheck"
 )
 
-// buildInfo is what the build stamped into the binary (goreleaser's version,
-// commit and date).
-type buildInfo struct {
-	version, commit, date string
+// BuildInfo is what GET /about reports about the running server: what the
+// build stamped into the binary (goreleaser's version, commit and date) and
+// the database storage opened.
+type BuildInfo struct {
+	Version, Commit, Date string
+	Database              AboutBuildDatabase
 }
 
 // UpdateChecker reports whether a newer release is out (#2113), as
@@ -21,9 +23,9 @@ type UpdateChecker interface {
 
 // WithBuildInfo supplies the running release that GET /about reports
 // (#2112).
-func WithBuildInfo(version, commit, date string) ServerOption {
+func WithBuildInfo(info BuildInfo) ServerOption {
 	return func(s *Server) {
-		s.build = buildInfo{version: version, commit: commit, date: date}
+		s.build = info
 	}
 }
 
@@ -45,29 +47,17 @@ func (ss *StrictServer) GetAbout(ctx context.Context, _ GetAboutRequestObject) (
 		return GetAbout200JSONResponse(about), nil
 	}
 	s := ss.server
-	version := s.build.version
+	version := s.build.Version
 	about.Version = &version
 	if roleFrom(ctx) == repository.RoleOwner {
 		about.Build = &AboutBuild{
-			Commit:    s.build.commit,
-			BuildDate: s.build.date,
-			Database:  s.database(),
+			Commit:    s.build.Commit,
+			BuildDate: s.build.Date,
+			Database:  s.build.Database,
 			Update:    s.updateStatus(ctx),
 		}
 	}
 	return GetAbout200JSONResponse(about), nil
-}
-
-// database names the store the server runs on, as storage.Select picks it.
-func (s *Server) database() AboutBuildDatabase {
-	switch {
-	case s.config.DemoMode:
-		return AboutBuildDatabaseMemory
-	case s.config.UsePostgreSQL():
-		return AboutBuildDatabasePostgresql
-	default:
-		return AboutBuildDatabaseSqlite
-	}
 }
 
 // updateStatus asks the update check, when there is one.
@@ -76,7 +66,10 @@ func (s *Server) updateStatus(ctx context.Context) UpdateStatus {
 		return UpdateStatus{State: UpdateStatusStateOff}
 	}
 	res := s.updates.Status(ctx)
-	status := UpdateStatus{State: UpdateStatusState(res.State)}
+	status := UpdateStatus{State: UpdateStatusStateFailed}
+	if state := UpdateStatusState(res.State); state.Valid() {
+		status.State = state
+	}
 	if !res.CheckedAt.IsZero() {
 		checked := res.CheckedAt
 		status.CheckedAt = &checked

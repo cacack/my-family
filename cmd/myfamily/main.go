@@ -193,7 +193,7 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 
 	// Build server options
 	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),
-		api.WithEmptyTree(stores.EmptyTree), api.WithBuildInfo(version, commit, date)}
+		api.WithEmptyTree(stores.EmptyTree), api.WithBuildInfo(api.BuildInfo{Version: version, Commit: commit, Date: date, Database: aboutDatabase(stores.Backend)})}
 	if cfg.DemoMode {
 		mem := stores.Memory
 		serverOpts = append(serverOpts, api.WithDemoReset(mem.Events, mem.ReadModel, mem.Snapshots, mem.Branches, mem.Settings))
@@ -214,7 +214,7 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 		logger.Printf("Geocoder enabled: place names looked up are sent to %s", cfg.GeocoderURL)
 	}
 
-	if checker := updateCheckerFor(cfg, version, nil); checker != nil {
+	if checker := updateCheckerFor(cfg, version); checker != nil {
 		serverOpts = append(serverOpts, api.WithUpdateCheck(checker))
 		logger.Printf("Update check enabled: the release list is fetched from GitHub at most once a day")
 	}
@@ -233,17 +233,25 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 }
 
 // updateCheckerFor returns the update check (#2113) for the running version,
-// or nil when UPDATE_CHECK_ENABLED is off, so that nothing is ever asked. A nil
-// client means updatecheck's hardened default.
-func updateCheckerFor(cfg *config.Config, version string, client *http.Client) *updatecheck.Checker {
+// or nil when UPDATE_CHECK_ENABLED is off, so that nothing is ever asked.
+func updateCheckerFor(cfg *config.Config, version string, opts ...updatecheck.Option) *updatecheck.Checker {
 	if !cfg.UpdateCheckEnabled {
 		return nil
 	}
-	var opts []updatecheck.Option
-	if client != nil {
-		opts = append(opts, updatecheck.WithClient(client))
-	}
 	return updatecheck.New(version, opts...)
+}
+
+// aboutDatabase names, for GET /about, the storage implementation the server
+// actually opened.
+func aboutDatabase(backend storage.Backend) api.AboutBuildDatabase {
+	switch backend {
+	case storage.BackendMemory:
+		return api.AboutBuildDatabaseMemory
+	case storage.BackendPostgres:
+		return api.AboutBuildDatabasePostgresql
+	default:
+		return api.AboutBuildDatabaseSqlite
+	}
 }
 
 // runRebuild opens the configured store, empties its read model and replays the
