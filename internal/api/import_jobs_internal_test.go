@@ -125,7 +125,7 @@ func TestSpoolGedcomUpload_Refusals(t *testing.T) {
 // removed, and nothing else (#2164).
 func TestRemoveImportSpools(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir) // RemoveImportSpools looks in os.TempDir()
+	t.Setenv("TMPDIR", dir)
 	write := func(name string) string {
 		t.Helper()
 		path := filepath.Join(dir, name)
@@ -141,7 +141,11 @@ func TestRemoveImportSpools(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	RemoveImportSpools()
+	if os.TempDir() == dir {
+		RemoveImportSpools()
+	} else {
+		removeImportSpools(dir) // os.TempDir ignores TMPDIR on Windows
+	}
 
 	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the spooled upload was left at %s", left)
@@ -155,7 +159,7 @@ func TestRemoveImportSpools(t *testing.T) {
 	removeImportSpools(filepath.Join(dir, "missing")) // logs, does not fail
 }
 
-// TestImportJobs_KeepsTheLatestReports: starting an import removes the
+// TestImportJobs_KeepsTheLatestReports: an import, once it ends, removes the
 // reports of all but the importsKept imports started last (#2164).
 func TestImportJobs_KeepsTheLatestReports(t *testing.T) {
 	store := memory.NewImportStore()
@@ -184,6 +188,53 @@ func TestImportJobs_KeepsTheLatestReports(t *testing.T) {
 		if _, ok, _ := store.Import(ctx, id); !ok {
 			t.Errorf("the report of import %v was removed", id)
 		}
+	}
+}
+
+// TestImportJobs_PrunesAfterTheLastSave: an import whose report is older
+// than the importsKept kept is pruned after its last save, so that save does
+// not bring it back, and a report held in memory is forgotten once the store
+// no longer keeps its import's (#2164).
+func TestImportJobs_PrunesAfterTheLastSave(t *testing.T) {
+	store := memory.NewImportStore()
+	ctx := context.Background()
+	later := time.Now().Add(time.Hour)
+	for i := range importsKept {
+		id := uuid.New()
+		if err := store.SaveImport(ctx, id, later.Add(time.Duration(i)*time.Minute), []byte(`{"state":"completed"}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server := newImportJobsServer(store)
+	pruned, kept := uuid.New(), uuid.New()
+	if err := store.SaveImport(ctx, kept, later.Add(time.Hour), []byte(`{"state":"running"}`)); err != nil {
+		t.Fatal(err)
+	}
+	server.imports.unsaved[pruned] = GedcomImport{Id: pruned, State: GedcomImportStateCompleted}
+	server.imports.unsaved[kept] = GedcomImport{Id: kept, State: GedcomImportStateCompleted}
+
+	job, err := server.imports.start(ctx, spooledUpload(t, "0 HEAD\n0 TRLR\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := server.imports.wait(ctx, job); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := store.Import(ctx, job.report.Id); ok {
+		t.Error("the report of the import started first was saved back after it was pruned")
+	}
+	if _, ok, _ := server.imports.get(ctx, pruned); ok {
+		t.Error("a report held in memory outlived the cutoff")
+	}
+	if report, ok, _ := server.imports.get(ctx, kept); !ok || report.State != GedcomImportStateCompleted {
+		t.Errorf("get(kept) = %v, %v; want the completed report held in memory", report.State, ok)
+	}
+
+	failing := newImportJobsServer(&failingImportStore{err: errors.New("boom")})
+	failing.imports.unsaved[pruned] = GedcomImport{Id: pruned}
+	failing.imports.prune(ctx)
+	if _, ok := failing.imports.unsaved[pruned]; !ok {
+		t.Error("a report held in memory was forgotten while the store fails")
 	}
 }
 
