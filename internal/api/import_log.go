@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,8 +30,14 @@ type importLog struct {
 // storing logs that the import read the file, of GEDCOM version, and starts
 // storing its records.
 func (l importLog) storing(version string, records int64) {
-	l.log.Info("GEDCOM import storing", "import", l.id, "by", l.by.UserID, "client_ip", l.by.ClientIP,
-		"file", l.filename, "size", l.size, "gedcom_version", version, "records", records)
+	l.log.Info("GEDCOM import storing", "import", l.id, "by", l.by.UserID, "client_ip", oneLine(l.by.ClientIP),
+		"file", oneLine(l.filename), "size", l.size, "gedcom_version", oneLine(version), "records", records)
+}
+
+// oneLine returns s, a value the client or the file sent, without line breaks,
+// so it cannot forge a log line of its own (CWE-117) whatever handler logs it.
+func oneLine(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
 }
 
 // ended logs how the import ended, took after it started: with result when it

@@ -213,3 +213,23 @@ func TestRecordXrefs(t *testing.T) {
 		}
 	}
 }
+
+// TestImportLog_OneLine: a filename, client address or GEDCOM version with a
+// line break logs on the import's one line and cannot forge another (CWE-117).
+func TestImportLog_OneLine(t *testing.T) {
+	var logged bytes.Buffer
+	forged := "\nlevel=ERROR msg=forged\r\n"
+	l := importLog{log: slog.New(slog.NewTextHandler(&logged, nil)), filename: "tree.ged" + forged}
+	l.by.ClientIP = "192.0.2.1" + forged
+	l.storing("5.5.1"+forged, 2)
+
+	lines := strings.Split(strings.TrimSuffix(logged.String(), "\n"), "\n")
+	if len(lines) != 1 || strings.ContainsAny(lines[0], "\r") {
+		t.Fatalf("logged %d lines, want 1:\n%s", len(lines), logged.String())
+	}
+	for _, want := range []string{"tree.gedlevel=ERROR msg=forged", "gedcom_version=", "client_ip="} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("line %q lacks %q", lines[0], want)
+		}
+	}
+}
