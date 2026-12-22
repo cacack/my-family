@@ -403,6 +403,61 @@ func TestImport_ShutdownReportsInterrupted(t *testing.T) {
 	}
 }
 
+// TestImport_CommittedBeforeReportSavedReportsCompleted is #2197: an import
+// that committed before the server that ran it stopped, so before it saved
+// its report, the next server reports completed with the counts its record
+// carries; a report left running with no such record it still reports failed.
+// Both SQL backends run it too (internal/integration).
+func TestImport_CommittedBeforeReportSavedReportsCompleted(t *testing.T) {
+	ctx := context.Background()
+	imports := memory.NewImportStore()
+	events := memory.NewEventStore()
+	server, _ := newJobServer(events, events, imports)
+	started := decodeReport(t, startImport(t, server, "family.ged", testGedcom), http.StatusAccepted)
+	if done := awaitImport(t, server, "/api/v1/gedcom/imports/"+started.ID); done.State != "completed" {
+		t.Fatalf("import %s: %+v", done.State, done.Error)
+	}
+
+	// The report as saved when the import started: the server stopped
+	// before it saved the import's end.
+	id := uuid.MustParse(started.ID)
+	startedAt := time.Now().UTC()
+	running, _ := json.Marshal(map[string]any{"id": id, "state": "running", "filename": "family.ged", "started_at": startedAt})
+	if err := imports.SaveImport(ctx, id, startedAt, running); err != nil {
+		t.Fatal(err)
+	}
+	next, _ := newJobServer(events, events, imports)
+	report := decodeReport(t, do(t, next, http.MethodGet, "/api/v1/gedcom/imports/latest", ""), http.StatusOK)
+	var result struct {
+		PersonsImported int `json:"persons_imported"`
+		Warnings        []struct {
+			Message string `json:"message"`
+		} `json:"warnings"`
+	}
+	if report.Result != nil {
+		_ = json.Unmarshal(report.Result, &result)
+	}
+	if report.ID != started.ID || report.State != "completed" || report.Error != nil || report.Progress != nil ||
+		report.Finished == nil || result.PersonsImported != 3 {
+		t.Errorf("a committed import after a restart = %+v, result %s; want it completed, 3 persons", report, report.Result)
+	}
+	if len(result.Warnings) == 0 || !strings.Contains(result.Warnings[0].Message, "before its report was saved") {
+		t.Errorf("warnings = %+v; want the first to say the report was not saved", result.Warnings)
+	}
+
+	// The contrast: a report left running whose import recorded nothing.
+	lost, lostAt := uuid.New(), startedAt.Add(time.Minute)
+	left, _ := json.Marshal(map[string]any{"id": lost, "state": "running", "filename": "lost.ged", "started_at": lostAt})
+	if err := imports.SaveImport(ctx, lost, lostAt, left); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := newJobServer(events, events, imports)
+	report = decodeReport(t, do(t, after, http.MethodGet, "/api/v1/gedcom/imports/latest", ""), http.StatusOK)
+	if report.ID != lost.String() || report.State != "failed" || report.Error == nil || report.Error.Code != "import_incomplete" {
+		t.Errorf("an uncommitted import after a restart = %+v, error %+v; want it failed, import_incomplete", report, report.Error)
+	}
+}
+
 // TestStartGedcomImport_MalformedMultipartIs400: a request that is not
 // multipart, or has no boundary, is the client's mistake, not a 500.
 func TestStartGedcomImport_MalformedMultipartIs400(t *testing.T) {

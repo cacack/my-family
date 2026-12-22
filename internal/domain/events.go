@@ -295,11 +295,15 @@ func NewFamilyDeleted(familyID uuid.UUID, reason string) FamilyDeleted {
 // GedcomImported event is emitted after a GEDCOM file import.
 type GedcomImported struct {
 	BaseEvent
+	// ImportID is the import's ID, and its stream's: the ID of the import
+	// job that ran it, when one did, so a job whose report was not saved
+	// after the import committed can be found to have completed (#2197).
 	ImportID         uuid.UUID `json:"import_id"`
 	Filename         string    `json:"filename"`
 	FileSize         int64     `json:"file_size"`
 	PersonsImported  int       `json:"persons_imported"`
 	FamiliesImported int       `json:"families_imported"`
+	MediaImported    int       `json:"media_imported,omitempty"`
 	Warnings         []string  `json:"warnings,omitempty"`
 	Errors           []string  `json:"errors,omitempty"`
 	// SchemaTags are the extension tags the file's GEDCOM 7.0 HEAD.SCHMA

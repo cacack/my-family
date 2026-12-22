@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository/memory"
 )
@@ -22,7 +24,7 @@ func TestStoreGedcom_DoesNotShareParserSlices(t *testing.T) {
 	parsed := parsedGedcom{result: &gedcom.ImportResult{Warnings: warnings, Errors: errs}}
 
 	run := func(msg string) *ImportGedcomResult {
-		r, err := NewHandler(memory.NewEventStore(), memory.NewReadModelStore()).storeGedcom(context.Background(), context.Background(), runDirect, "", 0, parsed, nil)
+		r, err := NewHandler(memory.NewEventStore(), memory.NewReadModelStore()).storeGedcom(context.Background(), context.Background(), runDirect, uuid.New(), "", 0, parsed, nil)
 		if err != nil {
 			t.Fatalf("storeGedcom: %v", err)
 		}

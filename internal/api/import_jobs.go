@@ -140,11 +140,19 @@ func newImportJobs(store repository.ImportStore, handler *command.Handler, write
 }
 
 // failInterrupted reports failed the latest import when its report says it is
-// running, as no import runs before this server starts one.
+// running, as no import runs before this server starts one; or completed,
+// when its import committed before the server that ran it stopped (#2197).
 func (j *importJobs) failInterrupted(ctx context.Context) error {
 	latest, ok, err := decodeImportReport(j.store.LatestImport(ctx))
 	if err != nil || !ok || latest.State != GedcomImportStateRunning {
 		return err
+	}
+	recorded, err := j.handler.ImportRecord(ctx, latest.Id)
+	if err != nil {
+		return err
+	}
+	if recorded != nil {
+		return j.save(ctx, committedImport(latest, *recorded))
 	}
 	return j.save(ctx, interruptedImport(latest))
 }
@@ -279,6 +287,7 @@ func (j *importJobs) importFile(job *importJob, upload *gedcomUpload) (result *c
 		Filename: upload.filename,
 		FileSize: upload.size,
 		Reader:   file,
+		ImportID: job.report.Id,
 		Stop:     j.ctx.Done(),
 		OnProgress: func(p command.ImportProgress) {
 			j.mu.Lock()
@@ -381,6 +390,33 @@ func interruptedImport(report GedcomImport) GedcomImport {
 	report.State = GedcomImportStateFailed
 	report.Progress = nil
 	report.Error = &Error{Code: importIncomplete, Message: importStoppedMessage + "."}
+	return report
+}
+
+// committedImportWarning opens the report of an import that committed before
+// the server that ran it stopped, so before it saved its report.
+const committedImportWarning = "The server stopped after this import was stored, before its report was saved. " +
+	"Everything it imported is in the tree; this report gives what the import recorded, " +
+	"without the lines it did not keep"
+
+// committedImport is report as the completion of the import it reports
+// running, which recorded imported when it committed (#2197): the counts,
+// warnings and errors imported carries, but not the lines it did not keep,
+// which are counted after the commit.
+func committedImport(report GedcomImport, imported domain.GedcomImported) GedcomImport {
+	finished := imported.Timestamp.UTC()
+	report.State = GedcomImportStateCompleted
+	report.FinishedAt = &finished
+	report.Progress = nil
+	report.Error = nil
+	body := importResultBody(&command.ImportGedcomResult{
+		PersonsImported:  imported.PersonsImported,
+		FamiliesImported: imported.FamiliesImported,
+		MediaImported:    imported.MediaImported,
+		Warnings:         append([]string{committedImportWarning}, imported.Warnings...),
+		Errors:           imported.Errors,
+	})
+	report.Result = &body
 	return report
 }
 
