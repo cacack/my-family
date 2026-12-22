@@ -428,11 +428,18 @@ describe('BranchBanner', () => {
 	describe('compact phone layout (#1135)', () => {
 		const realMatchMedia = window.matchMedia;
 
+		// A whole stub rather than a spread of the real list: jsdom's MediaQueryList keeps
+		// addEventListener on its prototype, which a spread drops.
 		function setPhone(phone: boolean) {
 			window.matchMedia = ((query: string) => ({
-				...realMatchMedia(query),
 				matches: phone && query.includes('max-width: 639px'),
-				media: query
+				media: query,
+				onchange: null,
+				addEventListener: vi.fn(),
+				removeEventListener: vi.fn(),
+				addListener: vi.fn(),
+				removeListener: vi.fn(),
+				dispatchEvent: vi.fn()
 			})) as typeof window.matchMedia;
 		}
 
