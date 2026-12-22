@@ -3,10 +3,10 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"io/fs"
 	"log"
@@ -202,8 +202,11 @@ func importSpoolKey(cfg *config.Config, stores *storage.Stores) string {
 			id = string(stores.Backend) + ":" + path
 		}
 	}
-	sum := sha256.Sum256([]byte(id))
-	return hex.EncodeToString(sum[:8])
+	// A name, not a secret: the id may derive from a connection string, and
+	// FNV is a plain checksum that makes no password-hashing claim.
+	h := fnv.New64a()
+	h.Write([]byte(id))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // newAPIServer builds the server `serve` runs on stores: the account service
