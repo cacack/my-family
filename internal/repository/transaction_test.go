@@ -156,3 +156,27 @@ func TestBeginStoreTx_OnTheDatabase(t *testing.T) {
 		t.Error("BeginStoreTx on a bare *sql.Tx succeeded, want it refused")
 	}
 }
+
+// TestSavepoint_ReleaseFails: a savepoint that cannot be released reports
+// the failure, and it is rolled back to rather than left open. (SQLite fails
+// a RELEASE only for a savepoint that is gone, so this one is released
+// early; on PostgreSQL it is one whose statement failed.)
+func TestSavepoint_ReleaseFails(t *testing.T) {
+	ctx := context.Background()
+	db := openRowsDB(t)
+	tree := beginTreeTx(t, db)
+	var released error
+	err := repository.RunTreeTx(tree, func(repository.TreeTx) error {
+		released = tree.Savepoint(ctx, func() error {
+			_, err := tree.ExecContext(ctx, "RELEASE SAVEPOINT sp_1")
+			return err
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if released == nil {
+		t.Error("Savepoint = nil for a savepoint it could not release")
+	}
+}

@@ -15,7 +15,8 @@ import (
 type TreeTransactor interface {
 	// InTreeTransaction begins a transaction, runs fn with stores bound to
 	// it, and commits it when fn returns nil. It rolls it back when fn
-	// returns an error, which it returns, or when ctx ends first.
+	// returns an error, which it returns, or when ctx ends first. The
+	// in-memory transactor rolls nothing back.
 	InTreeTransaction(ctx context.Context, fn func(TreeTx) error) error
 }
 
@@ -25,7 +26,8 @@ type TreeTx interface {
 	Events() EventStore
 	ReadModel() ReadModelStore
 	// Savepoint runs fn in a savepoint of the transaction: when fn returns an
-	// error, every write fn made is undone and the transaction goes on.
+	// error, every write fn made is undone and the transaction goes on. The
+	// in-memory transactor's undoes nothing.
 	Savepoint(ctx context.Context, fn func() error) error
 }
 
@@ -122,14 +124,18 @@ type savepoint struct {
 	done bool
 }
 
-// Commit releases the savepoint, keeping its writes in the transaction.
+// Commit releases the savepoint, keeping its writes in the transaction. A
+// savepoint it cannot release, as PostgreSQL cannot one whose statement
+// failed, is rolled back to instead, so the transaction can go on.
 func (s *savepoint) Commit() error {
 	if s.done {
 		return sql.ErrTxDone
 	}
 	s.done = true
-	_, err := s.ExecContext(context.Background(), "RELEASE SAVEPOINT "+s.name)
-	return err
+	if _, err := s.ExecContext(context.Background(), "RELEASE SAVEPOINT "+s.name); err != nil {
+		return errors.Join(err, s.rollback())
+	}
+	return nil
 }
 
 // Rollback undoes the savepoint's writes and releases it.
@@ -138,6 +144,11 @@ func (s *savepoint) Rollback() error {
 		return sql.ErrTxDone
 	}
 	s.done = true
+	return s.rollback()
+}
+
+// rollback rolls back to the savepoint and releases it.
+func (s *savepoint) rollback() error {
 	ctx := context.Background()
 	if _, err := s.ExecContext(ctx, "ROLLBACK TO SAVEPOINT "+s.name); err != nil {
 		return err
