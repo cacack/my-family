@@ -19,7 +19,11 @@ func TestImportSpoolKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	key := func(backend storage.Backend, location string, port int) string {
-		return importSpoolKey(&config.Config{Port: port}, &storage.Stores{Backend: backend, Location: location})
+		cfg := &config.Config{Port: port}
+		if backend == storage.BackendPostgres {
+			cfg.DatabaseURL = location
+		}
+		return importSpoolKey(cfg, &storage.Stores{Backend: backend, Location: location})
 	}
 	a := key(storage.BackendSQLite, dbA, 8080)
 
@@ -35,11 +39,13 @@ func TestImportSpoolKey(t *testing.T) {
 	}
 
 	others := map[string]string{
-		"another SQLite file": key(storage.BackendSQLite, filepath.Join(dir, "b.db"), 8080),
-		"PostgreSQL":          key(storage.BackendPostgres, "postgres://localhost/family", 8080),
-		"another PostgreSQL":  key(storage.BackendPostgres, "postgres://localhost/other", 8080),
-		"demo on 8080":        key(storage.BackendMemory, "memory", 8080),
-		"demo on 8081":        key(storage.BackendMemory, "memory", 8081),
+		"another SQLite file":  key(storage.BackendSQLite, filepath.Join(dir, "b.db"), 8080),
+		"PostgreSQL":           key(storage.BackendPostgres, "postgres://localhost/family", 8080),
+		"another PostgreSQL":   key(storage.BackendPostgres, "postgres://localhost/other", 8080),
+		"key=value PostgreSQL": key(storage.BackendPostgres, "host=localhost dbname=family_a", 8080),
+		"another key=value":    key(storage.BackendPostgres, "host=localhost dbname=family_b", 8080),
+		"demo on 8080":         key(storage.BackendMemory, "memory", 8080),
+		"demo on 8081":         key(storage.BackendMemory, "memory", 8081),
 	}
 	seen := map[string]string{a: "a.db"}
 	for name, k := range others {

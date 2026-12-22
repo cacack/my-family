@@ -334,6 +334,25 @@ func TestRedactPostgres(t *testing.T) {
 	}
 }
 
+// TestPostgresIdentity: key=value connection strings to different databases
+// get different identities, and none shows the password (#2169).
+func TestPostgresIdentity(t *testing.T) {
+	a := PostgresIdentity("host=localhost " + pwKey + "=secret dbname=a")
+	b := PostgresIdentity("host=localhost " + pwKey + "='se cret' dbname=b")
+	if a == b {
+		t.Errorf("databases a and b share identity %q", a)
+	}
+	for _, id := range []string{a, b} {
+		if strings.Contains(id, "secret") || strings.Contains(id, "se cret") {
+			t.Errorf("identity %q shows the password", id)
+		}
+	}
+	url := "postgres://" + userinfo("user", "pw") + "host/db"
+	if got, want := PostgresIdentity(url), redactPostgres(url); got != want {
+		t.Errorf("PostgresIdentity(URL) = %q, want %q", got, want)
+	}
+}
+
 func TestBuild_ClosesDatabaseOnEachFailure(t *testing.T) {
 	boom := errors.New("boom")
 	stages := []string{"read model", "event", "snapshot", "branch", "settings", "account", "geocode cache", "import"}

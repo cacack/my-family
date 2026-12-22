@@ -189,6 +189,10 @@ func importSpoolKey(cfg *config.Config, stores *storage.Stores) string {
 	switch stores.Backend {
 	case storage.BackendMemory:
 		id = fmt.Sprintf("%s:%d", stores.Backend, cfg.Port)
+	case storage.BackendPostgres:
+		// The location of a key=value connection string is a placeholder,
+		// the same for every database.
+		id = string(stores.Backend) + ":" + storage.PostgresIdentity(cfg.DatabaseURL)
 	case storage.BackendSQLite:
 		// One file named through a relative path or a symlink is one database.
 		if path, err := filepath.Abs(stores.Location); err == nil {
