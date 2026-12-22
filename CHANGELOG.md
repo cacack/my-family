@@ -1,5 +1,82 @@
 # Changelog
 
+## [0.28.0](https://github.com/cacack/my-family/compare/v0.27.0...v0.28.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* **api:** POST /api/v1/gedcom/import/stream, shipped in v0.25.0, is removed. Start an import with POST /api/v1/gedcom/imports and poll GET /api/v1/gedcom/imports/{id} for its progress and outcome. POST /api/v1/gedcom/import now answers 409 import_running while another import runs, and a client that disconnects no longer stops its import.
+
+### refactor
+
+* **api:** drop the leftover GEDCOM import stream exclusion ([f4c945d](https://github.com/cacack/my-family/commit/f4c945d1c5919f9168d27b730f22d436a7a19b2b))
+
+
+### Features
+
+* **api:** report an import's steps, failures and time left while it stores ([ac53578](https://github.com/cacack/my-family/commit/ac535782bfe848ec544f051a9582123c92ccd3e3)), closes [#2123](https://github.com/cacack/my-family/issues/2123)
+* **api:** run a GEDCOM import as a job that outlives its request ([15582ae](https://github.com/cacack/my-family/commit/15582aea7d175e68b7c641d019c76d750034829a)), closes [#2120](https://github.com/cacack/my-family/issues/2120)
+* **config:** add GEDCOM_MAX_IMPORT_MB for the GEDCOM import size limit ([d070c83](https://github.com/cacack/my-family/commit/d070c832b646df43ea6bcb8f26ff1480e1a64981)), closes [#2116](https://github.com/cacack/my-family/issues/2116)
+* **import:** log what each GEDCOM import did on the server ([797ba87](https://github.com/cacack/my-family/commit/797ba87963a02dbc2d85fb371f66407c9c413785)), closes [#2122](https://github.com/cacack/my-family/issues/2122)
+* **import:** stop an import between records on shutdown ([9d15cd8](https://github.com/cacack/my-family/commit/9d15cd80058ca9e5acbc997192baff6b50e4591d)), closes [#2120](https://github.com/cacack/my-family/issues/2120)
+* **import:** store a GEDCOM import in one transaction, all or nothing ([b1377b6](https://github.com/cacack/my-family/commit/b1377b68f6e40d8a4318d96bea4779e5f35485d0)), closes [#2192](https://github.com/cacack/my-family/issues/2192)
+* **import:** weight the storing estimate by each record type's cost ([e2d0961](https://github.com/cacack/my-family/commit/e2d0961efd83eb6eb40437e2a0e37cc3647c34bc)), closes [#2123](https://github.com/cacack/my-family/issues/2123)
+* **repository:** add a tree transaction that binds the event store and read model ([909d5c9](https://github.com/cacack/my-family/commit/909d5c902b0109a35758e8cec6f89df6f9ee058c)), closes [#2192](https://github.com/cacack/my-family/issues/2192)
+* **repository:** keep GEDCOM import reports across restarts ([6ba8c75](https://github.com/cacack/my-family/commit/6ba8c75347255a1eaa4d4ecd546f2e86be6edef2)), closes [#2120](https://github.com/cacack/my-family/issues/2120)
+* **web:** follow a GEDCOM import that outlives the page ([0cd2d10](https://github.com/cacack/my-family/commit/0cd2d1052a8622b28404ddff202359ec201fdcff)), closes [#2120](https://github.com/cacack/my-family/issues/2120)
+* **web:** show an import's progress, steps, errors and estimate on both import screens ([501f90d](https://github.com/cacack/my-family/commit/501f90d6455580d170d556e323694ed42336a040)), closes [#2123](https://github.com/cacack/my-family/issues/2123)
+
+
+### Bug Fixes
+
+* **api:** address review of the import job ([641767a](https://github.com/cacack/my-family/commit/641767adb9f9b83b2303650a18d62443af10e210)), closes [#2120](https://github.com/cacack/my-family/issues/2120)
+* **api:** cap the size of a GEDCOM import ([c2e60fb](https://github.com/cacack/my-family/commit/c2e60fb85a408bf1f4f9ec39285dd52d7afab1ec)), closes [#2116](https://github.com/cacack/my-family/issues/2116)
+* **api:** do not name the running import to anonymous account callers ([4fe0468](https://github.com/cacack/my-family/commit/4fe0468e4b04dac1ec2d96849d6ad92219c12ecc))
+* **api:** enforce the GEDCOM import cap on every upload shape ([33589f2](https://github.com/cacack/my-family/commit/33589f21a56d6076936f73765806cf7939734680)), closes [#2116](https://github.com/cacack/my-family/issues/2116)
+* **api:** prune import reports after each import's last save ([7d8b891](https://github.com/cacack/my-family/commit/7d8b89185d33133ef122679200a32b7592a080e2)), closes [#2164](https://github.com/cacack/my-family/issues/2164)
+* **api:** remove import reports before emptying the tree ([6387eee](https://github.com/cacack/my-family/commit/6387eee00ab3fa10592366a7be7fe27b0baf5093)), closes [#2164](https://github.com/cacack/my-family/issues/2164)
+* **api:** report a cancelled GEDCOM import as incomplete, not a success ([4b82fd0](https://github.com/cacack/my-family/commit/4b82fd08a675887b0816cd507baf17ff493ccce3)), closes [#2119](https://github.com/cacack/my-family/issues/2119)
+* **api:** return 404 for pedigree and descendancy of a private person ([32423a9](https://github.com/cacack/my-family/commit/32423a92f6636ccbb58cf4b86339e8d4a4c48f3f)), closes [#1923](https://github.com/cacack/my-family/issues/1923)
+* **api:** return 404 for the ahnentafel of a private person ([129f8b0](https://github.com/cacack/my-family/commit/129f8b0b80854cf78226a9107efff00c59ef23f1))
+* **auth:** refuse a password change whose verified hash was reset meanwhile ([dd07967](https://github.com/cacack/my-family/commit/dd07967c26de09778ce15e51870573d5ec24dcf6)), closes [#2073](https://github.com/cacack/my-family/issues/2073)
+* **deps:** bump parse5 to 8.1.1 for GHSA-wp8c-jm64-5g84 ([d48a18e](https://github.com/cacack/my-family/commit/d48a18e6b36e110f857665c4affb542d69f7e0f3))
+* **gedcom:** fail an import cancelled while its record is written ([5a9f1df](https://github.com/cacack/my-family/commit/5a9f1df822ad1bc0a235425aba3c1a80228eaf27)), closes [#2119](https://github.com/cacack/my-family/issues/2119)
+* **gedcom:** refuse an import whose file could not be read to the end ([2e142b5](https://github.com/cacack/my-family/commit/2e142b5c65e06738e4662987c2725f579c304ffa)), closes [#2116](https://github.com/cacack/my-family/issues/2116)
+* **gedcom:** remove the tree data an import leaves behind ([3081423](https://github.com/cacack/my-family/commit/3081423b3b6fcd1e5955c51edeeb8e61f5558cf2)), closes [#2164](https://github.com/cacack/my-family/issues/2164)
+* **gedcom:** stop a GEDCOM import once its context is cancelled ([6e34927](https://github.com/cacack/my-family/commit/6e34927eca90843139268325c81faa214a2489b9)), closes [#2119](https://github.com/cacack/my-family/issues/2119)
+* **gedcom:** store one name for every encoding and drop citations of missing sources ([daeb3fb](https://github.com/cacack/my-family/commit/daeb3fb162c120e6625583c1501810324b1f011e)), closes [#1646](https://github.com/cacack/my-family/issues/1646)
+* **import:** answer account writes at once on SQLite while an import stores ([6f9f98a](https://github.com/cacack/my-family/commit/6f9f98a92697d15c6455908ae05bc1a32bc27f73)), closes [#2196](https://github.com/cacack/my-family/issues/2196)
+* **import:** color the not-counted notice with a theme token ([035c945](https://github.com/cacack/my-family/commit/035c945db93ee1af4eb614133b7c6c9219cfaf90)), closes [#1942](https://github.com/cacack/my-family/issues/1942)
+* **import:** fail a panicking import and keep a report the store refused ([744b164](https://github.com/cacack/my-family/commit/744b164e75e3c316486ecc820edda49c321a727d))
+* **import:** fail an import that cannot store its own record ([65d455c](https://github.com/cacack/my-family/commit/65d455ce751ba0b9fc06cd9ec7e334e7bb03b0d7))
+* **import:** keep a failed held sign-out signed out and say when to sign in ([ba83e1e](https://github.com/cacack/my-family/commit/ba83e1e72703307f21269cf5c4e80fe5673f7102))
+* **import:** keep a panic's text out of the import's ended log line ([e75da92](https://github.com/cacack/my-family/commit/e75da9245f3b3f6d7ba4dac40aa6f8b0ee0b0cc7))
+* **import:** key PostgreSQL spools on the connection string, not its log placeholder ([74a74a3](https://github.com/cacack/my-family/commit/74a74a3cfeb9f5c8d599ec95430931f7eaf3c79f))
+* **import:** name the spool with a plain checksum, not SHA-256 ([ecb9ece](https://github.com/cacack/my-family/commit/ecb9ece42d0d0338745e1b8e100932310d56e9c8))
+* **import:** omit not_kept when the import did not count it ([e8f5b82](https://github.com/cacack/my-family/commit/e8f5b82068a7f54b95b9cc87ecb59e8a6f5d2c2b)), closes [#1942](https://github.com/cacack/my-family/issues/1942)
+* **import:** put the reason not_kept was not counted first among the warnings ([2984fff](https://github.com/cacack/my-family/commit/2984fffa2679bcd826b4c4b1e1973e81d8b75a95))
+* **import:** quote media titles in import warnings so the log leaves them out ([ddd7a81](https://github.com/cacack/my-family/commit/ddd7a81d931bb30d1efdba07eea10edbb08e33d4))
+* **import:** report an import that committed before its report was saved as completed ([6474180](https://github.com/cacack/my-family/commit/647418095cf1e3c14873fca18bae7f859be65dbd)), closes [#2197](https://github.com/cacack/my-family/issues/2197)
+* **import:** say when the database could not store an import ([9c380e9](https://github.com/cacack/my-family/commit/9c380e93a5a6de518e60e7b2a740baaa5c7f37d8))
+* **import:** say who sent an import on its ended log line ([da61057](https://github.com/cacack/my-family/commit/da61057c291b0467df2172a46dfff4228f9e1ede))
+* **import:** settle a committed import's report whenever it is read ([085e1b7](https://github.com/cacack/my-family/commit/085e1b7ff4f739abfddb75a174a411c08f501a2b))
+* **import:** spool GEDCOM uploads under a per-database key ([a16ed68](https://github.com/cacack/my-family/commit/a16ed68666a5156073950547be755a0c03b21203)), closes [#2169](https://github.com/cacack/my-family/issues/2169) [#2186](https://github.com/cacack/my-family/issues/2186)
+* **import:** stop saying every line was kept when the import reported errors ([3457e51](https://github.com/cacack/my-family/commit/3457e510e6ad4b4b44bf5abd9ecea9dcd0c0c7cb)), closes [#1944](https://github.com/cacack/my-family/issues/1944)
+* **import:** strip line breaks from client and file values in the import log ([9d5e056](https://github.com/cacack/my-family/commit/9d5e0566bb5cde25a1e98f357f082c041fffa7fa))
+* **import:** word the cancelled not-kept count for its new warning ([ab23ffc](https://github.com/cacack/my-family/commit/ab23ffc528fa981b7e45e02c3425d95b63ebece4)), closes [#1942](https://github.com/cacack/my-family/issues/1942)
+* **repository:** roll back to a savepoint that cannot be released ([e458a58](https://github.com/cacack/my-family/commit/e458a586d5c36316e1069fd8ab6eb86e9dc3e39b))
+* **web:** drop stale import checks and keep focus on the import page ([1375e05](https://github.com/cacack/my-family/commit/1375e05d28a3775bd9c7462a7898c612d4693385)), closes [#2120](https://github.com/cacack/my-family/issues/2120)
+* **web:** guard the onboarding import as the import page does ([b3ac516](https://github.com/cacack/my-family/commit/b3ac516042f352bb6371cea5907d92229216ff0a)), closes [#2123](https://github.com/cacack/my-family/issues/2123)
+* **web:** show every warning and error of an import on request ([16cf929](https://github.com/cacack/my-family/commit/16cf929d204555da23f121a6f9f630f5ecf0e25f)), closes [#2122](https://github.com/cacack/my-family/issues/2122)
+* **web:** stop following an import the server no longer knows ([20d9a9a](https://github.com/cacack/my-family/commit/20d9a9a18c2c469ef61d6e8975caa859a14bc0d8))
+* **web:** tell an import_running 409 from a conflict on close branch and delete repository ([4d36144](https://github.com/cacack/my-family/commit/4d36144939125203ff1a81e6c0c13ad7a0ad3a74))
+* **web:** tie a lost import start to that attempt, not to its filename ([c59ca15](https://github.com/cacack/my-family/commit/c59ca15ad7fa2fd3c9976af19dad7ae79410369c)), closes [#2123](https://github.com/cacack/my-family/issues/2123)
+
+
+### Performance
+
+* **import:** skip the not-kept count for files over 10,000 records ([c71d50a](https://github.com/cacack/my-family/commit/c71d50aaa3fe84dd30fd4595ed76799077a117af)), closes [#1942](https://github.com/cacack/my-family/issues/1942)
+
 ## [0.27.0](https://github.com/cacack/my-family/compare/v0.26.0...v0.27.0) (2026-12-21)
 
 
