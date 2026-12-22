@@ -189,7 +189,7 @@
 	<button class="back-btn" onclick={onBack}>&larr; Back</button>
 
 	<h2 tabindex="-1" bind:this={stepHeading}>Import GEDCOM File</h2>
-	<p class="description">Upload your existing family tree data from a GEDCOM 5.5 file.</p>
+	<p class="description">Upload your existing family tree data from a GEDCOM file (5.5, 5.5.1 or 7.0).</p>
 
 	{#if importBlockedByBranch}
 		<BranchImportBlocked />
