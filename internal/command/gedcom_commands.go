@@ -103,6 +103,17 @@ const (
 	RecordMedia         RecordType = "media"
 )
 
+// AllRecordTypes returns every type of record an import stores, in the order
+// it stores them. The API names an import's steps after them, so its spec
+// must list each one (internal/api/enums_contract_test.go).
+func AllRecordTypes() []RecordType {
+	return []RecordType{
+		RecordRepositories, RecordSources, RecordPersons, RecordFamilies,
+		RecordCitations, RecordEvents, RecordAttributes, RecordNotes,
+		RecordSubmitters, RecordAssociations, RecordLDSOrdinances, RecordMedia,
+	}
+}
+
 // RecordCount is how many records of a type an import stores.
 type RecordCount struct {
 	Type  RecordType
