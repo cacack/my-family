@@ -206,6 +206,7 @@ func TestRecordXrefs(t *testing.T) {
 		{`Individual @I1@: SOUR under SEX not imported: "say \"@S1@\" again"`, []string{"@I1@"}},
 		{"Individual @I1@: invalid birth date 'ABT @I7@': bad", []string{"@I1@"}},
 		{"Failed to import person @I3@ (John Smith): boom", []string{"@I3@"}},
+		{`Media @M1@ ("Private @I4@") is linked to no person, family or source; not imported`, []string{"@M1@"}},
 		{"CHAN change dates not imported on 4 people and families", []string{}},
 	} {
 		if got := recordXrefs(tc.message); !slices.Equal(got, tc.want) || got == nil {

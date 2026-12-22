@@ -575,7 +575,7 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, filename string, fileSi
 		}
 		if len(m.Owners) == 0 {
 			result.Warnings = append(result.Warnings,
-				fmt.Sprintf("Media %s (%s) is linked to no person, family or source; not imported", m.GedcomXref, m.Title))
+				fmt.Sprintf("Media %s (%q) is linked to no person, family or source; not imported", m.GedcomXref, m.Title))
 			continue
 		}
 		var group *uuid.UUID
@@ -587,7 +587,7 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, filename string, fileSi
 		for i, owner := range m.Owners {
 			if notImported[owner.EntityID] {
 				result.Warnings = append(result.Warnings,
-					fmt.Sprintf("Media %s (%s) not imported for %s %s, which failed to import", m.GedcomXref, m.Title, owner.EntityType, owner.EntityID))
+					fmt.Sprintf("Media %s (%q) not imported for %s %s, which failed to import", m.GedcomXref, m.Title, owner.EntityType, owner.EntityID))
 				continue
 			}
 			id := m.ID
@@ -597,7 +597,7 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, filename string, fileSi
 			shortened, err := h.importMedia(ctx, id, group, owner, m)
 			if err != nil {
 				result.Warnings = append(result.Warnings,
-					fmt.Sprintf("Failed to import media %s (%s): %v", m.GedcomXref, m.Title, err))
+					fmt.Sprintf("Failed to import media %s (%q): %v", m.GedcomXref, m.Title, err))
 				continue
 			}
 			if shortened {
@@ -614,14 +614,14 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, filename string, fileSi
 			switch {
 			case first == nil:
 				result.Warnings = append(result.Warnings,
-					fmt.Sprintf("Media %s (%s): tag of person %s not imported, as the media was not", m.GedcomXref, m.Title, tag.PersonID))
+					fmt.Sprintf("Media %s (%q): tag of person %s not imported, as the media was not", m.GedcomXref, m.Title, tag.PersonID))
 			case notImported[tag.PersonID]:
 				result.Warnings = append(result.Warnings,
-					fmt.Sprintf("Media %s (%s): tag of person %s not imported, as the person failed to import", m.GedcomXref, m.Title, tag.PersonID))
+					fmt.Sprintf("Media %s (%q): tag of person %s not imported, as the person failed to import", m.GedcomXref, m.Title, tag.PersonID))
 			default:
 				if err := h.importMediaTag(ctx, *first, tag); err != nil {
 					result.Warnings = append(result.Warnings,
-						fmt.Sprintf("Failed to import a tag of person %s on media %s (%s): %v", tag.PersonID, m.GedcomXref, m.Title, err))
+						fmt.Sprintf("Failed to import a tag of person %s on media %s (%q): %v", tag.PersonID, m.GedcomXref, m.Title, err))
 				}
 			}
 		}
