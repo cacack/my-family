@@ -378,7 +378,7 @@ describe('Import & Export page', () => {
 
 			const alert = await screen.findByRole('alert');
 			expect(alert.textContent).toContain('The import of "big.ged" was interrupted');
-			expect(alert.textContent).toContain('The records it stored stay in the tree');
+			expect(alert.textContent).toContain('Nothing it stored was kept, so your tree is as it was before it');
 			expect(screen.getByText('Browse Files')).toBeTruthy();
 		});
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -144,7 +145,11 @@ func (s *Service) AuthenticateAPIToken(ctx context.Context, token string) (*repo
 		return nil, ErrNoAPIToken
 	}
 	now := s.now().UTC()
-	if stored.LastUsedAt == nil || now.Sub(*stored.LastUsedAt) >= touchInterval {
+	var lastUsed time.Time // never used: due at once
+	if stored.LastUsedAt != nil {
+		lastUsed = *stored.LastUsedAt
+	}
+	if s.touchDue(lastUsed, now) {
 		if err := s.store.TouchAPIToken(ctx, tokenHash, now); err != nil && !errors.Is(err, repository.ErrAPITokenNotFound) {
 			slog.Warn("auth: could not record API token use", "error", err)
 		}

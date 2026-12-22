@@ -1086,25 +1086,20 @@ export interface paths {
          *     as long as the import takes should use `POST /gedcom/imports` and
          *     poll the import instead.
          *
-         *     Stores the file's records one by one. A record that cannot be stored
-         *     is listed in `errors`, and the import goes on with the next. One
-         *     import runs at a time: while one is running, another is refused with
-         *     409 `import_running`.
+         *     Stores the file's records in one transaction, each record whole or
+         *     not at all ([ADR-018](https://github.com/cacack/my-family/blob/main/docs/adr/018-gedcom-import-write-batching.md)).
+         *     A record that cannot be stored is listed in `errors`, leaves nothing
+         *     behind, and the import goes on with the next. One import runs at a
+         *     time: while one is running, another is refused with 409
+         *     `import_running`, and so is a change to the tree while it stores
+         *     its records.
          *
          *     An import the server stops before it finishes, because the server is
          *     shutting down, answers 500 `import_incomplete`, whose message names
-         *     what it was storing and counts what it had stored. A shutdown stops
-         *     it between records, so each record it stored is whole. It is not
-         *     rolled back ([#1651](https://github.com/cacack/my-family/issues/1651)
-         *     decides whether an import becomes atomic): the records it stored stay
-         *     in the tree, and the import is not recorded in its history. A server
-         *     that stops unexpectedly can leave a record in the event log but not
-         *     yet in the read model, which `myfamily rebuild` brings back in step.
-         *     Importing the file again adds every record again
-         *     ([#629](https://github.com/cacack/my-family/issues/629)), so to
-         *     recover, restore a backup taken before the import (`myfamily
-         *     restore`), or empty the tree (`POST /tree/empty`) and import the
-         *     file again.
+         *     what it was storing and counts what it had stored. Its transaction
+         *     is rolled back, as is one a server that stops unexpectedly leaves
+         *     unfinished: the tree is as it was before the import, which is not
+         *     recorded in its history, so to recover, import the file again.
          */
         post: operations["importGedcom"];
         delete?: never;
@@ -1136,7 +1131,7 @@ export interface paths {
          *     with 409 `import_running`, whose message names the running import's
          *     file. An import the server stops before it finishes, because it shuts
          *     down or stopped unexpectedly, is reported failed with
-         *     `import_incomplete`; the records it stored stay in the tree, as
+         *     `import_incomplete`; the tree is as it was before it, as
          *     `POST /gedcom/import` describes.
          */
         post: operations["startGedcomImport"];
@@ -6202,7 +6197,7 @@ export interface components {
             /**
              * @description `failed` with `error.code` `import_incomplete` is an import the
              *     server stopped partway, by shutting down or stopping
-             *     unexpectedly; the records it stored stay in the tree. Any other
+             *     unexpectedly, which left the tree as it was before it. Any other
              *     code is a file the import refused, which stored nothing.
              * @enum {string}
              */
@@ -11848,7 +11843,7 @@ export interface operations {
             };
             /**
              * @description The import stopped before it finished (`import_incomplete`); the
-             *     records it stored stay in the tree (see above)
+             *     tree is as it was before it (see above)
              */
             500: {
                 headers: {

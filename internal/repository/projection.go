@@ -22,6 +22,58 @@ type Projector struct {
 	readStore     ReadModelStore
 	branchStore   BranchStore
 	snapshotStore SnapshotStore
+
+	// citationCounts, when not nil, tallies the citations projected per
+	// source instead of saving each one's source (see
+	// WithDeferredCitationCounts).
+	citationCounts map[citationCountKey]citationTally
+}
+
+// citationTally is the citations of a source projected since the last flush,
+// and when the latest was made.
+type citationTally struct {
+	n  int
+	at time.Time
+}
+
+// citationCountKey is a source on a branch, whose citations are tallied.
+type citationCountKey struct {
+	branchID domain.BranchID
+	sourceID uuid.UUID
+}
+
+// WithDeferredCitationCounts returns a copy of p that tallies the citations
+// it projects per source rather than saving the source with each one, until
+// FlushCitationCounts saves each source once. A GEDCOM import projects in one
+// transaction (ADR-018), where saving a source once per citation is quadratic
+// on PostgreSQL: each update leaves a row version the transaction cannot
+// prune, and the next one walks them all.
+func (p *Projector) WithDeferredCitationCounts() *Projector {
+	deferred := *p
+	deferred.citationCounts = make(map[citationCountKey]citationTally)
+	return &deferred
+}
+
+// FlushCitationCounts adds the citations tallied since the last flush to
+// their sources' counts, saving each source once, as of its latest citation.
+// It does nothing for a projector that does not defer them.
+func (p *Projector) FlushCitationCounts(ctx context.Context) error {
+	for key, tally := range p.citationCounts {
+		source, err := p.readStore.GetSource(ctx, key.branchID, key.sourceID)
+		if err != nil {
+			return fmt.Errorf("count the citations of source %s: %w", key.sourceID, err)
+		}
+		if source == nil {
+			continue
+		}
+		source.CitationCount += tally.n
+		source.UpdatedAt = tally.at
+		if err := p.readStore.SaveSource(ctx, key.branchID, source); err != nil {
+			return fmt.Errorf("count the citations of source %s: %w", key.sourceID, err)
+		}
+	}
+	clear(p.citationCounts)
+	return nil
 }
 
 // NewProjector creates a new projector with the given read model store and
@@ -1222,6 +1274,11 @@ func (p *Projector) projectCitationCreated(ctx context.Context, e domain.Citatio
 	}
 
 	// Increment citation count on the source, on the same branch.
+	if source != nil && p.citationCounts != nil {
+		key := citationCountKey{branchID, e.SourceID}
+		p.citationCounts[key] = citationTally{n: p.citationCounts[key].n + 1, at: e.OccurredAt()}
+		return nil
+	}
 	if source != nil {
 		source.CitationCount++
 		source.UpdatedAt = e.OccurredAt()

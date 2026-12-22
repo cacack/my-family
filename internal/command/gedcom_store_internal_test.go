@@ -8,6 +8,9 @@ import (
 	"github.com/cacack/my-family/internal/repository/memory"
 )
 
+// runDirect is a savepointFunc that runs fn outside any transaction.
+func runDirect(_ context.Context, fn func() error) error { return fn() }
+
 // storeGedcom runs twice per import, so its result must not append into the
 // parser's Warnings and Errors arrays: the second run would overwrite the
 // first run's messages (#1861).
@@ -19,7 +22,7 @@ func TestStoreGedcom_DoesNotShareParserSlices(t *testing.T) {
 	parsed := parsedGedcom{result: &gedcom.ImportResult{Warnings: warnings, Errors: errs}}
 
 	run := func(msg string) *ImportGedcomResult {
-		r, err := NewHandler(memory.NewEventStore(), memory.NewReadModelStore()).storeGedcom(context.Background(), context.Background(), "", 0, parsed, nil)
+		r, err := NewHandler(memory.NewEventStore(), memory.NewReadModelStore()).storeGedcom(context.Background(), context.Background(), runDirect, "", 0, parsed, nil)
 		if err != nil {
 			t.Fatalf("storeGedcom: %v", err)
 		}

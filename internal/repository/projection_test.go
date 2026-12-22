@@ -5854,3 +5854,44 @@ func TestProjector_MediaRestored_GoneFactsKeepRecordOnce(t *testing.T) {
 		t.Errorf("places = %+v, want the owner's record once", places)
 	}
 }
+
+// TestProjector_DeferredCitationCounts: a projector that defers citation
+// counts saves each source once, at the flush, with every citation it
+// projected counted, as of the latest (ADR-018).
+func TestProjector_DeferredCitationCounts(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil).WithDeferredCitationCounts()
+	source := domain.NewSource("Parish register", domain.SourceBook)
+	if err := projector.Project(ctx, domain.NewSourceCreated(source), 1, domain.MainBranchID); err != nil {
+		t.Fatal(err)
+	}
+	var last time.Time
+	for range 3 {
+		event := domain.NewCitationCreated(domain.NewCitation(source.ID, domain.FactPersonBirth, uuid.New()))
+		if err := projector.Project(ctx, event, 1, domain.MainBranchID); err != nil {
+			t.Fatal(err)
+		}
+		last = event.OccurredAt()
+	}
+	count := func() *repository.SourceReadModel {
+		t.Helper()
+		got, err := readStore.GetSource(ctx, domain.MainBranchID, source.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := count().CitationCount; got != 0 {
+		t.Errorf("before the flush: %d citations counted, want 0", got)
+	}
+	if err := projector.FlushCitationCounts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := count(); got.CitationCount != 3 || !got.UpdatedAt.Equal(last) {
+		t.Errorf("after the flush: %d citations, updated %v; want 3, %v", got.CitationCount, got.UpdatedAt, last)
+	}
+	if err := projector.FlushCitationCounts(ctx); err != nil || count().CitationCount != 3 {
+		t.Errorf("a second flush changed the count to %d (%v)", count().CitationCount, err)
+	}
+}

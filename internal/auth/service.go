@@ -109,6 +109,10 @@ type Service struct {
 	// entry; Prune removes older ones.
 	auditRetention time.Duration
 
+	// touchesPaused, when set and reporting true, skips recording session
+	// and API-token activity (see PauseTouchesWhile).
+	touchesPaused func() bool
+
 	// hasOwner caches a true CountMembers: the last owner can be neither
 	// demoted nor disabled, so once one exists setup is over for good. While it is false every check asks
 	// the store, so an owner created by `myfamily user create` against a
@@ -150,6 +154,22 @@ func NewService(store repository.AccountStore, opts ...Option) *Service {
 		opt(s)
 	}
 	return s
+}
+
+// PauseTouchesWhile skips recording a session's or an API token's activity
+// while paused reports true. A GEDCOM import holds SQLite's write lock while
+// it stores its records (ADR-018), so a touch then would wait out the busy
+// timeout on the server's only connection, stalling every request. A skipped
+// touch is made on the next request after the import, long before IdleTimeout.
+// Call it before the Service is in use.
+func (s *Service) PauseTouchesWhile(paused func() bool) {
+	s.touchesPaused = paused
+}
+
+// touchDue reports whether activity last recorded at last is to be recorded
+// again at now.
+func (s *Service) touchDue(last, now time.Time) bool {
+	return now.Sub(last) >= touchInterval && (s.touchesPaused == nil || !s.touchesPaused())
 }
 
 // NormalizeUsername is the stored form of a username: trimmed and lowercase,
@@ -529,7 +549,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*repository.U
 		// left behind.
 		return nil, ErrNoSession
 	}
-	if now.Sub(session.LastSeenAt) >= touchInterval {
+	if s.touchDue(session.LastSeenAt, now) {
 		if err := s.store.TouchSession(ctx, tokenHash, now); err != nil && !errors.Is(err, repository.ErrSessionNotFound) {
 			slog.Warn("auth: could not record session activity", "error", err)
 		}

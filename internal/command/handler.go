@@ -15,6 +15,7 @@ import (
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/query"
 	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
 )
 
 // Rollback-related errors.
@@ -203,6 +204,11 @@ type Handler struct {
 
 	// Branch scope applied to every append and projection made through execute.
 	branchID domain.BranchID
+
+	// transactor runs an import's store step in one transaction (ADR-018).
+	// Nil runs it on the handler's own stores with no rollback, as the
+	// in-memory transactor does.
+	transactor repository.TreeTransactor
 }
 
 type branchLockMap struct {
@@ -438,6 +444,41 @@ func (h *Handler) WithBranch(b *domain.Branch) *Handler {
 	return &scoped
 }
 
+// WithTreeTransactor returns a shallow copy of the handler whose GEDCOM
+// imports store their records in one transaction of t (ADR-018), so that an
+// import that fails or is stopped leaves the tree as it was. t must run on
+// the handler's own database.
+func (h *Handler) WithTreeTransactor(t repository.TreeTransactor) *Handler {
+	scoped := *h
+	scoped.transactor = t
+	return &scoped
+}
+
+// savepointFunc runs fn in a savepoint of a tree transaction: when fn fails,
+// its writes are undone and the transaction goes on (repository.TreeTx).
+type savepointFunc func(ctx context.Context, fn func() error) error
+
+// inTreeTransaction runs store in one transaction of the handler's
+// transactor, giving it a copy of h whose stores are bound to the
+// transaction and the transaction's savepoints. store's writes commit
+// together when it returns nil, and none of them does otherwise. It is the
+// one place an import's transaction begins (ADR-018). The copy's projector
+// defers the sources' citation counts, which store must flush before it
+// returns (repository.Projector.WithDeferredCitationCounts).
+func (h *Handler) inTreeTransaction(ctx context.Context, store func(tx *Handler, savepoint savepointFunc) error) error {
+	transactor := h.transactor
+	if transactor == nil {
+		transactor = memory.NewTreeTransactor(h.eventStore, h.readStore)
+	}
+	return transactor.InTreeTransaction(ctx, func(tx repository.TreeTx) error {
+		bound := *h
+		bound.eventStore = withAttribution(tx.Events())
+		bound.readStore = tx.ReadModel()
+		bound.projector = repository.NewProjectorWithSnapshots(tx.ReadModel(), h.branchStore, h.snapshots).WithDeferredCitationCounts()
+		return store(&bound, tx.Savepoint)
+	})
+}
+
 // appendScope is the handler's branch scope in event-store form. For an
 // unscoped handler this equals repository.MainScope.
 func (h *Handler) appendScope() repository.AppendScope {
@@ -500,11 +541,14 @@ type streamWrite struct {
 //     and UpdateEvidenceAnalysis (the analysis and any new evidence conflict
 //     it causes).
 //   - one call per stream, by design: PromoteBranchResearchLogs (each log is
-//     an independent promotion), ImportGedcom (a bulk import that reports
-//     per-record failures as warnings), and MergeBranch/ResumeMerge (a claimed
-//     replay that ResumeMerge finishes after a failure). ImportGedcom,
-//     MergeBranch and ResumeMerge append through the event store directly,
-//     not through here, as do the single-stream branch and snapshot commands.
+//     an independent promotion), ImportGedcom (a bulk import whose store step
+//     is one tree transaction, a savepoint per record, so it is all or
+//     nothing: a record that fails is rolled back alone and reported, and an
+//     import that fails or is stopped leaves the tree as it was, ADR-018), and
+//     MergeBranch/ResumeMerge (a claimed replay that ResumeMerge finishes
+//     after a failure). ImportGedcom, MergeBranch and ResumeMerge append
+//     through the event store directly, not through here, as do the
+//     single-stream branch and snapshot commands.
 func (h *Handler) executeStreams(ctx context.Context, writes ...streamWrite) ([]int64, error) {
 	appends := make([]repository.StreamAppend, len(writes))
 	for i, w := range writes {

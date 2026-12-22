@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"mime/multipart"
 	"os"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/config"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
@@ -330,5 +332,22 @@ func TestEmptyTree_RemovesImportReports(t *testing.T) {
 	}
 	if emptied {
 		t.Error("the tree was emptied although its import reports were not removed")
+	}
+}
+
+// TestImportFailure_Codes: an import stopped partway or not stored is
+// import_incomplete, the server's failure; a file refused is bad_request.
+func TestImportFailure_Codes(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("%w: context canceled", command.ErrImportCancelled), importIncomplete},
+		{fmt.Errorf("%w: commit failed", command.ErrImportNotStored), importIncomplete},
+		{errors.New("failed to parse GEDCOM file"), "bad_request"},
+	} {
+		if got := importFailure(tc.err); got.Code != tc.want {
+			t.Errorf("importFailure(%v).Code = %s, want %s", tc.err, got.Code, tc.want)
+		}
 	}
 }
