@@ -789,8 +789,10 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, savepoint savepointFunc
 
 	// Store import event (using a special "import" stream) and project the
 	// tag URIs its SCHMA declared, which a 7.0 export declares again (#1852).
-	// A failure here leaves the records imported but the run unrecorded; it is
-	// reported like any failed record rather than dropped.
+	// A failure here fails the whole import, so its transaction rolls back: an
+	// import commits only with its record, which is how a report left running
+	// by a stopped server tells a committed import from one that kept nothing
+	// (#2197).
 	err := savepoint(ctx, func() error {
 		if err := h.eventStore.Append(ctx, importEvent.ImportID, "import", []domain.Event{importEvent}, -1, repository.MainScope); err != nil {
 			return err
@@ -802,7 +804,7 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, savepoint savepointFunc
 		if stopped := importStopped(ctx, "the import record", result); stopped != nil {
 			return nil, stopped
 		}
-		result.Errors = append(result.Errors, fmt.Sprintf("Failed to record the import: %v", err))
+		return nil, fmt.Errorf("recording the import: %w", err)
 	}
 
 	return result, nil

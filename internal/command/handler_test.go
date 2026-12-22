@@ -14,7 +14,10 @@ import (
 	"github.com/cacack/my-family/internal/repository/memory"
 )
 
-// mockEventStore simulates an event store that can fail on Append
+// mockEventStore simulates an event store that can fail on Append. It spares
+// a GEDCOM import's own record (the "import" stream), so an import test sees
+// each record fail rather than the whole import (#2197);
+// TestImportGedcom_RecordFailureLeavesNothing covers that record failing.
 type mockEventStore struct {
 	*memory.EventStore
 	appendError error
@@ -27,7 +30,7 @@ func newMockEventStore() *mockEventStore {
 }
 
 func (m *mockEventStore) Append(ctx context.Context, streamID uuid.UUID, streamType string, events []domain.Event, expectedVersion int64, scope repository.AppendScope) error {
-	if m.appendError != nil {
+	if m.appendError != nil && streamType != "import" {
 		return m.appendError
 	}
 	return m.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
