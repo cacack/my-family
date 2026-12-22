@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -149,25 +150,59 @@ func TestImportProgress_Failures(t *testing.T) {
 
 func TestEstimateRemaining(t *testing.T) {
 	tests := []struct {
-		name        string
-		done, total int64
-		elapsed     time.Duration
-		want        int64 // -1: none
+		name         string
+		worked, work float64
+		elapsed      time.Duration
+		want         int64 // -1: none
 	}{
-		{"nothing stored", 0, 100, time.Minute, -1},
+		{"nothing done", 0, 100, time.Minute, -1},
 		{"too soon", 50, 100, 9 * time.Second, -1},
-		{"too few records", 9, 100, time.Minute, -1},
+		{"too little done", 9, 100, time.Minute, -1},
 		{"a tenth over ten seconds", 10, 100, 10 * time.Second, 90},
 		{"half", 50, 100, 30 * time.Second, 30},
 		{"rounded up", 3, 10, 10 * time.Second, 24},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := estimateRemaining(tt.done, tt.total, tt.elapsed)
+			got := estimateRemaining(tt.worked, tt.work, tt.elapsed)
 			if (got == nil) != (tt.want < 0) || (got != nil && *got != tt.want) {
 				t.Errorf("estimateRemaining = %v, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+// Each record counts as the work of storing its type, so the estimate is not
+// thrown by the slow types (people and families) being stored first.
+func TestStoreWork(t *testing.T) {
+	records := []command.RecordCount{
+		{Type: command.RecordPersons, Count: 4},   // 2.5 each: 10
+		{Type: command.RecordFamilies, Count: 2},  // 6 each: 12
+		{Type: command.RecordCitations, Count: 5}, // 1.4 each: 7
+		{Type: command.RecordEvents, Count: 3},    // 1 each: 3
+		{Type: command.RecordNotes, Count: 8},     // not listed, 1 each: 8
+	}
+	tests := []struct {
+		done   int64
+		worked float64
+	}{
+		{0, 0},
+		{2, 5},
+		{4, 10},
+		{5, 16},
+		{6, 22},
+		{11, 29},
+		{14, 32},
+		{22, 40},
+	}
+	for _, tt := range tests {
+		worked, work := storeWork(records, tt.done)
+		if math.Abs(worked-tt.worked) > 1e-9 || math.Abs(work-40) > 1e-9 {
+			t.Errorf("storeWork(%d) = %v of %v, want %v of 40", tt.done, worked, work, tt.worked)
+		}
+	}
+	if worked, work := storeWork(nil, 5); worked != 0 || work != 0 {
+		t.Errorf("storeWork with no records = %v of %v, want none", worked, work)
 	}
 }
 
@@ -178,8 +213,9 @@ func TestImportProgress_EstimateFromStoring(t *testing.T) {
 	var p importProgress
 	p.update(command.ImportProgress{Phase: command.ImportReading, Total: 10}, func() time.Time { return start })
 	storing := start.Add(time.Hour)
-	p.update(command.ImportProgress{Phase: command.ImportStoring, Total: 100}, func() time.Time { return storing })
-	p.update(command.ImportProgress{Phase: command.ImportStoring, Done: 50, Total: 100}, func() time.Time { return storing.Add(time.Minute) })
+	events := []command.RecordCount{{Type: command.RecordEvents, Count: 100}}
+	p.update(command.ImportProgress{Phase: command.ImportStoring, Total: 100, Records: events}, func() time.Time { return storing })
+	p.update(command.ImportProgress{Phase: command.ImportStoring, Done: 50, Total: 100, Records: events}, func() time.Time { return storing.Add(time.Minute) })
 	body := p.body(storing.Add(20 * time.Second))
 	if body.StoringSecondsRemaining == nil || *body.StoringSecondsRemaining != 20 {
 		t.Errorf("estimate = %v, want 20 seconds", body.StoringSecondsRemaining)
@@ -190,3 +226,18 @@ func TestImportProgress_EstimateFromStoring(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// Once the slower people are stored, the estimate counts the faster events
+// left at their own cost: 10 people (25 of 100 work) took 10 s, so the 75
+// events take 30 s, where counting records alike would say 75 s.
+func TestImportProgress_EstimateWeighsRecordTypes(t *testing.T) {
+	start := time.Unix(0, 0)
+	records := []command.RecordCount{{Type: command.RecordPersons, Count: 10}, {Type: command.RecordEvents, Count: 75}}
+	var p importProgress
+	p.update(command.ImportProgress{Phase: command.ImportStoring, Total: 85, Records: records}, func() time.Time { return start })
+	p.update(command.ImportProgress{Phase: command.ImportStoring, Done: 10, Total: 85, Records: records}, func() time.Time { return start })
+	body := p.body(start.Add(10 * time.Second))
+	if body.StoringSecondsRemaining == nil || *body.StoringSecondsRemaining != 30 {
+		t.Errorf("estimate = %v, want 30 seconds", body.StoringSecondsRemaining)
+	}
+}

@@ -11918,10 +11918,12 @@ components:
           format: int64
           description: |
             An estimate of the seconds left to store the records, from the
-            rate the import has stored them at so far. It does not cover
-            checking what the import kept, which follows and has no rate to
-            measure. Absent until a tenth of the records are stored over at
-            least ten seconds, and outside the storing phase.
+            rate the import has stored them at so far, with each record
+            weighted by how long its type takes to store (a person or a
+            family takes longer than an event). It does not cover checking
+            what the import kept, which follows and has no rate to measure.
+            Absent until a tenth of the work of storing is done over at least
+            ten seconds, and outside the storing phase.
 
     GedcomImportStep:
       type: object
