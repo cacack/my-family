@@ -3,6 +3,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -162,10 +165,6 @@ func runServer() error {
 		log.Printf("Frontend: Not available (API only)")
 	}
 
-	// No import runs yet, so an upload left spooled is one a server that
-	// was killed or crashed never finished importing (#2164).
-	api.RemoveImportSpools()
-
 	server, err := newAPIServer(cfg, stores, frontendFS, log.Default())
 	if err != nil {
 		return err
@@ -178,6 +177,29 @@ func runServer() error {
 	// Serve until a signal, then drain in-flight requests before returning,
 	// so the deferred Close never runs under a handler that is still writing.
 	return serveUntilSignal(server, sigChan, shutdownTimeout)
+}
+
+// importSpoolKey names the uploads this server spools to the temporary
+// directory after the database it serves, so a server on another database
+// that shares the directory neither removes them at its start nor has them
+// removed (#2169). A demo server's database is its own process's, so its key
+// is its port, which no other server on the host holds at once.
+func importSpoolKey(cfg *config.Config, stores *storage.Stores) string {
+	id := string(stores.Backend) + ":" + stores.Location
+	switch stores.Backend {
+	case storage.BackendMemory:
+		id = fmt.Sprintf("%s:%d", stores.Backend, cfg.Port)
+	case storage.BackendSQLite:
+		// One file named through a relative path or a symlink is one database.
+		if path, err := filepath.Abs(stores.Location); err == nil {
+			if resolved, err := filepath.EvalSymlinks(path); err == nil {
+				path = resolved
+			}
+			id = string(stores.Backend) + ":" + path
+		}
+	}
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:8])
 }
 
 // newAPIServer builds the server `serve` runs on stores: the account service
@@ -195,8 +217,14 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 	// open mode included, still drops what has expired (#1672).
 	authService.Prune(context.Background())
 
+	// No import runs yet, so an upload left spooled under this database's
+	// key is one a server that was killed or crashed never finished
+	// importing (#2164).
+	spool := importSpoolKey(cfg, stores)
+	api.RemoveImportSpools(spool)
+
 	// Build server options
-	serverOpts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),
+	serverOpts := []api.ServerOption{api.WithImportSpool(spool), api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),
 		api.WithEmptyTree(stores.EmptyTree), api.WithImportStore(stores.Imports), api.WithBuildInfo(api.BuildInfo{Version: version, Commit: commit, Date: date, Database: aboutDatabase(stores.Backend)})}
 	if cfg.DemoMode {
 		mem := stores.Memory

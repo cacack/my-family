@@ -34,6 +34,16 @@ func WithImportStore(store repository.ImportStore) ServerOption {
 	}
 }
 
+// WithImportSpool spools this server's uploads under key, so its startup
+// sweep (RemoveImportSpools) removes only what it spooled, and never the
+// in-flight upload of another server sharing the temporary directory
+// (#2169). Without it the key is empty.
+func WithImportSpool(key string) ServerOption {
+	return func(s *Server) {
+		s.importSpool = key
+	}
+}
+
 // importRunning is the code of a GEDCOM import refused because another is
 // running.
 const importRunning = "import_running"
@@ -44,8 +54,10 @@ const importRunning = "import_running"
 const importsKept = 10
 
 // importSpoolPattern names the temporary file an upload is spooled to while
-// it is imported.
-const importSpoolPattern = "myfamily-import-*.ged"
+// it is imported, by the server whose spool key is key (see WithImportSpool).
+func importSpoolPattern(key string) string {
+	return "myfamily-import-" + key + "-*.ged"
+}
 
 // importStoppedMessage opens the message of an import the server stopped
 // before it finished.
@@ -459,24 +471,24 @@ func (u *gedcomUpload) remove() {
 }
 
 // RemoveImportSpools removes the uploads spooled to the temporary directory
-// that no import will finish (#2164): an import removes its upload when it
-// ends, but not when the server is killed or crashes under it. Call it before
-// the server starts, while no import of this process runs. It assumes the
-// temporary directory is this server's alone: a second server sharing it
-// would remove the uploads the first is still receiving.
-func RemoveImportSpools() {
-	removeImportSpools(os.TempDir())
+// under key that no import will finish (#2164): an import removes its upload
+// when it ends, but not when the server is killed or crashes under it. Call it
+// before the server starts, while no import of this process runs. Uploads
+// spooled under another key, by a server on another database, are left alone
+// (#2169); a second server on the same database shares the key (#2186).
+func RemoveImportSpools(key string) {
+	removeImportSpools(os.TempDir(), key)
 }
 
-// removeImportSpools removes every spooled upload in dir.
-func removeImportSpools(dir string) {
+// removeImportSpools removes every upload spooled in dir under key.
+func removeImportSpools(dir, key string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		slog.Warn("could not look for GEDCOM uploads left spooled", "dir", dir, "error", err)
 		return
 	}
 	for _, entry := range entries {
-		if matched, _ := filepath.Match(importSpoolPattern, entry.Name()); matched && entry.Type().IsRegular() {
+		if matched, _ := filepath.Match(importSpoolPattern(key), entry.Name()); matched && entry.Type().IsRegular() {
 			slog.Info("removing a GEDCOM upload an earlier server left spooled", "file", entry.Name())
 			(&gedcomUpload{path: filepath.Join(dir, entry.Name())}).remove()
 		}
@@ -507,11 +519,12 @@ func (u uploadSource) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// spoolGedcomUpload reads the part named "file" of body to a temporary file.
+// spoolGedcomUpload reads the part named "file" of body to a temporary file
+// spooled under key (see WithImportSpool).
 // It fails with errNoGedcomFile, errGedcomUploadUnreadable, or a
 // *fileTooLargeError for a file over limit bytes; any other error, such as a
 // failed write of the spool, is the server's.
-func spoolGedcomUpload(body *multipart.Reader, limit int64) (*gedcomUpload, error) {
+func spoolGedcomUpload(body *multipart.Reader, limit int64, key string) (*gedcomUpload, error) {
 	if body == nil {
 		return nil, errNoGedcomFile
 	}
@@ -535,7 +548,7 @@ func spoolGedcomUpload(body *multipart.Reader, limit int64) (*gedcomUpload, erro
 	}
 	defer func() { _ = part.Close() }()
 
-	file, err := os.CreateTemp("", importSpoolPattern)
+	file, err := os.CreateTemp("", importSpoolPattern(key))
 	if err != nil {
 		return nil, fmt.Errorf("spool the uploaded file: %w", err)
 	}
@@ -574,7 +587,7 @@ func uploadRefusal(err error) (Error, bool) {
 // StartGedcomImport implements StrictServerInterface (#2120).
 func (ss *StrictServer) StartGedcomImport(ctx context.Context, request StartGedcomImportRequestObject) (StartGedcomImportResponseObject, error) {
 	limit := ss.server.config.GedcomMaxImportSize()
-	upload, err := spoolGedcomUpload(request.Body, limit)
+	upload, err := spoolGedcomUpload(request.Body, limit, ss.server.importSpool)
 	if body, tooLarge := fileTooLargeBody(err); tooLarge {
 		return StartGedcomImport413JSONResponse(body), nil
 	}

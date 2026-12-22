@@ -2199,7 +2199,7 @@ func (ss *StrictServer) historicalEventsNotExported(ctx context.Context) (*Histo
 // does not stop it (#2120).
 func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRequestObject) (ImportGedcomResponseObject, error) {
 	limit := ss.server.config.GedcomMaxImportSize()
-	upload, err := spoolGedcomUpload(request.Body, limit)
+	upload, err := spoolGedcomUpload(request.Body, limit, ss.server.importSpool)
 	if body, tooLarge := fileTooLargeBody(err); tooLarge {
 		return ImportGedcom413JSONResponse(body), nil
 	}
