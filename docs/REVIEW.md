@@ -261,6 +261,8 @@ for the bug classes that cut across them. A feature with a user interface also g
 - **A refusal test asserts its cause.** Match the error with `errors.Is` on the cause the test is
   about, not only text every failure on that path shares. (#2074: the understated-zip-size test
   passed on any read error of the entry.)
+- **Compare structured output by record, not as one sorted pile of lines.** A multiset of every
+  line passes when two children swap families. Group by record, then sort inside it. (#2191)
 - **Each subtest sets up what it needs.** Don't rely on state left by an earlier subtest. (#1963)
 - **Pin the input the test depends on,** such as the GEDCOM version. (#1965)
 - **A test that relies on OS behavior skips where it does not hold.** Windows is a release target:
@@ -282,6 +284,8 @@ for the bug classes that cut across them. A feature with a user interface also g
   branch-set life-event coordinates, which older backfills still undo; #2083: a comment said every
   missing dropped item raised nothing, but a resume's landed drop still raises a blocker. When a
   doc states a rule, check it against every path the code takes, resume included; #2100: an ADR
-  called Wikidata's wrong-match rate the lowest when its own table gave Getty TGN a lower one.)
+  called Wikidata's wrong-match rate the lowest when its own table gave Getty TGN a lower one;
+  #2191: an ADR bounded memory by record count while the index kept inline note text, and flushed
+  LDS ordinances before the families their `SLGC` names.)
 - **An error message's suggested fix must work.** If it recommends a syntax or step, the code must
   accept it. (#1930)

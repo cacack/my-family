@@ -212,7 +212,9 @@ their new xrefs (`renameCollidingNotes`, #1228); each family's `CHIL` list as pa
 `keptChildLinks`; each child's `FAMC` pedigree (`PEDI`, phrase and notes) per family, which a
 family's child links read from the child's record (`childFamilyLink`), so that an adopted child is
 not stored as biological; what the cross-record validator checks keep per person (#1149); and the
-header values above. Pass 1's memory therefore grows with the record count: #2190 measures it with
+header values above. The `FAMC` pedigree phrase and notes include inline note text, so that part
+of the index grows with the text of those notes, not only with the record count. Pass 1's memory
+therefore grows with the record count and that text: #2190 measures it with
 the validator in, and puts duplicate detection after the import (as the read model's validation
 already runs it) if keeping it in pass 1 would cost more than the index.
 
@@ -233,8 +235,11 @@ citations of its facts are stored with the person). Pointers resolve through pas
 
 So that nothing stored points at a record not yet stored, as today's order guarantees:
 
-- associations and LDS ordinances, which can point at a later person or family of the same type,
-  are held as small values while their group is read and stored when it ends;
+- associations, which can point at a later person of the same type, are held as small values while
+  the INDI group is read and stored when it ends;
+- LDS ordinances are held as small values until the FAM group has been stored, because an
+  individual's `SLGC` can name a family (`ParentFamilyID`), as today's importer waits for persons
+  and families to exist;
 - the links to OBJE records that pass 2 meets in people, families and sources are held per OBJE
   xref (`mediaLinks`), and the OBJE records are read last and stored once per owner, as today.
 
@@ -297,8 +302,8 @@ cacack/gedcom-go#1144 decide that case.
 
 ### Positive
 
-- A large import needs memory for its index and one record, which grows with the record count but
-  not with the decoded file: at least 46 MB (the prototype) instead of 573 MB at 50,000 people. A
+- A large import needs memory for its index and one record, which grows with the record count and the
+  `FAMC` note text but not with the decoded file: at least 46 MB (the prototype) instead of 573 MB at 50,000 people. A
   larger import cap waits on #2190's measurement with the validator in.
 - A file that cannot be imported is refused before anything is written, with every problem in it
   known.

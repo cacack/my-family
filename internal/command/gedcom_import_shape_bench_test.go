@@ -362,8 +362,8 @@ func protoWriteLine(w *strings.Builder, l *parser.Line) {
 // The prototype stores what the importer stores, but for what it leaves out,
 // so its measurements are of the same work (ADR-017): no record fails, each
 // event type is stored as often, and an export of both stores has the same
-// lines, which pins the IDs it remaps (a child, partner or citation pointing
-// at the wrong record exports differently). Neither file has a PEDI, which the
+// lines in each record, which pins the IDs it remaps (a child, partner or
+// citation pointing at the wrong record exports differently). Neither file has a PEDI, which the
 // prototype does not carry over (see ADR-017).
 func TestImportTwoPass_StoresWhatTheImporterStores(t *testing.T) {
 	if testing.Short() {
@@ -377,7 +377,7 @@ func TestImportTwoPass_StoresWhatTheImporterStores(t *testing.T) {
 	for name, file := range map[string][]byte{"royal92": royal92, "synthetic": syntheticGedcom(300)} {
 		t.Run(name, func(t *testing.T) {
 			// stored runs an import and returns the count of each event type
-			// it stored and its store's export, sorted by line.
+			// it stored and its store's export, as one entry per record.
 			stored := func(run func(*Handler) (*ImportGedcomResult, error)) (map[string]int, []string) {
 				events, readStore := memory.NewEventStore(), memory.NewReadModelStore()
 				result, err := run(NewHandler(events, readStore))
@@ -404,8 +404,27 @@ func TestImportTwoPass_StoresWhatTheImporterStores(t *testing.T) {
 				lines := slices.DeleteFunc(strings.Split(out.String(), "\n"), func(l string) bool {
 					return strings.HasPrefix(l, "1 DATE ") || strings.HasPrefix(l, "2 TIME ")
 				})
-				slices.Sort(lines)
-				return counts, lines
+				// Group the lines by the record they sit in and sort them within
+				// it, so that only their order may differ, not which record owns
+				// them: two children swapped between families must not compare equal.
+				var records []string
+				var current []string
+				flush := func() {
+					if len(current) > 0 {
+						slices.Sort(current[1:])
+						records = append(records, strings.Join(current, "\n"))
+					}
+					current = nil
+				}
+				for _, l := range lines {
+					if strings.HasPrefix(l, "0 ") {
+						flush()
+					}
+					current = append(current, l)
+				}
+				flush()
+				slices.Sort(records)
+				return counts, records
 			}
 			wantCounts, wantLines := stored(func(h *Handler) (*ImportGedcomResult, error) {
 				return h.importGedcom(ctx, ImportGedcomInput{Reader: bytes.NewReader(file)}, 0)
@@ -417,7 +436,7 @@ func TestImportTwoPass_StoresWhatTheImporterStores(t *testing.T) {
 				t.Errorf("two-pass prototype stored events %v, want %v", gotCounts, wantCounts)
 			}
 			if !slices.Equal(gotLines, wantLines) {
-				t.Errorf("two-pass prototype's export differs from the importer's (%d lines, want %d)", len(gotLines), len(wantLines))
+				t.Errorf("two-pass prototype's export differs from the importer's (%d records, want %d)", len(gotLines), len(wantLines))
 			}
 		})
 	}
