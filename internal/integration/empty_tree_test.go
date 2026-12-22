@@ -1,7 +1,9 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -67,7 +69,7 @@ func newEmptyTreeInstance(t *testing.T, st *storage.Stores) *emptyTreeInstance {
 	cfg := &config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeAccounts}
 	server := api.NewServer(cfg, st.Events, st.ReadModel, st.Snapshots, nil,
 		api.WithAuth(svc), api.WithBranchStore(st.Branches), api.WithSettingsStore(st.Settings),
-		api.WithTreeSettings(st.Accounts), api.WithEmptyTree(st.EmptyTree))
+		api.WithTreeSettings(st.Accounts), api.WithEmptyTree(st.EmptyTree), api.WithImportStore(st.Imports))
 	return &emptyTreeInstance{st: st, auth: svc, server: server}
 }
 
@@ -87,6 +89,30 @@ func (in *emptyTreeInstance) call(t *testing.T, method, path, body string, cooki
 	rec := httptest.NewRecorder()
 	in.server.Echo().ServeHTTP(rec, req)
 	return rec
+}
+
+// importOverAPI imports a one-person GEDCOM file through the API as the
+// holder of cookie, so the import leaves its report.
+func (in *emptyTreeInstance) importOverAPI(t *testing.T, cookie *http.Cookie) {
+	t.Helper()
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, err := writer.CreateFormFile("file", "private.ged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write([]byte("0 HEAD\n1 GEDC\n2 VERS 5.5\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME Pat /Private/\n0 TRLR\n"))
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/gedcom/import", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	in.server.Echo().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("import over the API: %d %s", rec.Code, rec.Body)
+	}
 }
 
 // signIn signs username in and returns the session cookie.
@@ -233,6 +259,12 @@ func TestEmptyTree_ThenImportMatchesANewInstance(t *testing.T) {
 			if _, err := h.CreateSnapshot(ctx, "before the refresh", ""); err != nil {
 				t.Fatalf("create snapshot: %v", err)
 			}
+			// An import over the API, whose report can quote the file.
+			cookie := in.signIn(t, "owner")
+			in.importOverAPI(t, cookie)
+			if rec := in.call(t, http.MethodGet, "/api/v1/gedcom/imports/latest", "", cookie, ""); rec.Code != http.StatusOK {
+				t.Fatalf("GET the latest import before the empty: %d %s", rec.Code, rec.Body)
+			}
 			before := treeCounts(t, in.st)
 			for _, kind := range []string{"persons", "families", "sources", "media", "events", "branches", "snapshots"} {
 				if before[kind] == 0 {
@@ -240,7 +272,6 @@ func TestEmptyTree_ThenImportMatchesANewInstance(t *testing.T) {
 				}
 			}
 
-			cookie := in.signIn(t, "owner")
 			membersBefore, err := in.auth.Members(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -275,6 +306,10 @@ func TestEmptyTree_ThenImportMatchesANewInstance(t *testing.T) {
 				if total := decodeJSON(t, rec)["total"]; total != float64(0) {
 					t.Errorf("GET the old person's media: %d, total %v; want 404 or 0", rec.Code, total)
 				}
+			}
+			// The import reports are gone with the tree (#2164).
+			if rec := in.call(t, http.MethodGet, "/api/v1/gedcom/imports/latest", "", cookie, ""); rec.Code != http.StatusNotFound {
+				t.Errorf("GET the latest import after the empty: %d %s, want 404", rec.Code, rec.Body)
 			}
 			for kind, n := range treeCounts(t, in.st) {
 				if n != 0 {

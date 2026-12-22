@@ -3,6 +3,8 @@ package memory
 import (
 	"bytes"
 	"context"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,16 +52,37 @@ func (s *ImportStore) Import(_ context.Context, id uuid.UUID) ([]byte, bool, err
 func (s *ImportStore) LatestImport(_ context.Context) ([]byte, bool, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var latest *importReport
-	var latestID uuid.UUID
-	for id, r := range s.reports {
-		if latest == nil || r.startedAt.After(latest.startedAt) ||
-			(r.startedAt.Equal(latest.startedAt) && id.String() > latestID.String()) {
-			latest, latestID = &r, id
-		}
-	}
-	if latest == nil {
+	ids := s.newestFirst()
+	if len(ids) == 0 {
 		return nil, false, nil
 	}
-	return bytes.Clone(latest.report), true, nil
+	return bytes.Clone(s.reports[ids[0]].report), true, nil
+}
+
+// PruneImports removes every report but those of the keep imports started
+// last.
+func (s *ImportStore) PruneImports(_ context.Context, keep int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := s.newestFirst()
+	for _, id := range ids[min(keep, len(ids)):] {
+		delete(s.reports, id)
+	}
+	return nil
+}
+
+// newestFirst returns the IDs of the reports, the one started last first, in
+// the order the SQL stores use (started_at, then id, descending).
+func (s *ImportStore) newestFirst() []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(s.reports))
+	for id := range s.reports {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int {
+		if c := s.reports[b].startedAt.Compare(s.reports[a].startedAt); c != 0 {
+			return c
+		}
+		return strings.Compare(b.String(), a.String())
+	})
+	return ids
 }

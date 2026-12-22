@@ -116,6 +116,11 @@ func (ss *StrictServer) EmptyTree(ctx context.Context, request EmptyTreeRequestO
 	if err != nil {
 		return nil, err
 	}
+	// The import reports go first: the empty cannot be undone, so a failure
+	// after it would leave an empty tree unaudited and answered as failed.
+	if err := ss.server.imports.removeAll(ctx); err != nil {
+		return nil, fmt.Errorf("remove the import reports: %w", err)
+	}
 	if err := ss.server.emptyTree(ctx); err != nil {
 		return nil, fmt.Errorf("empty the tree: %w", err)
 	}
