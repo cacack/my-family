@@ -308,14 +308,14 @@ import-exclusive refusal of its own:
 - A tree write meanwhile is refused with HTTP 409 `import_running` and a message that names the
   running import, as the import endpoints' is. `openapi.yaml` declares the code on every tree-write
   operation's 409, and frontend handlers that branch on the 409 status alone are checked.
-- On SQLite, account writes cannot avoid the import's write lock (one database file). #2192 makes
-  them fail fast instead of stalling the server's connection: session and API-token touches are
-  held in memory while an import stores, `Authenticate` reads the held time as the session's last
-  activity so a session active during the import does not reach the idle limit, and the touches are
-  written after the commit; auth audit entries (`AppendAuthAudit`, failed sign-ins included)
-  are kept in memory and written after the commit instead of being dropped; and other account
-  writes (sign-in, disabling a user, revoking a token, an invite or a password reset) are refused
-  at once with a named error the caller can retry, instead of a 500 after the busy timeout.
+- On SQLite, account writes cannot avoid the import's write lock (one database file). They should
+  fail fast instead of stalling the server's connection: session and API-token touches are
+  skipped while an import stores (a skipped touch is made on the next request, well inside the
+  idle limit); auth audit entries (`AppendAuthAudit`, failed sign-ins included) are kept in
+  memory and written after the commit instead of being dropped; and other account writes
+  (sign-in, sign-out, disabling a user, revoking a token, an invite or a password reset) and the
+  geocode cache's writes are refused or skipped at once, instead of a 500 after the busy timeout.
+  #2192 implements only the touches; the rest is a follow-up (see Implementation).
 
 Reads are served and see the tree as it was before the import until it commits. On SQLite the
 transaction runs on a second connection to the database file, opened for the import and closed
@@ -348,8 +348,12 @@ concurrent read test of §1.
 - On SQLite no account can be changed while an import stores: a new sign-in, disabling a
   compromised user and revoking its tokens wait until the commit (about 1.5 minutes at 50,000
   people).
-  - Mitigation: the refusal is immediate and names the import (§3); auth audit entries are kept and
-    written after the commit; the sign-in rate limiter is in memory and keeps working.
+  - As shipped in #2192, each such write, and each geocode answer cached, waits out the 5 s busy
+    timeout on the server's one connection, stalling every other request meanwhile, then fails
+    with a 500; a failed sign-in's audit entry reaches the server log only.
+  - Mitigation (a follow-up, §3): the refusal is immediate and names the import; auth audit
+    entries are kept and written after the commit; the sign-in rate limiter is in memory and
+    keeps working.
 - Stores need a transaction-bound form, which touches every SQL store method's database handle.
   - Mitigation: one small interface both `*sql.DB` and `*sql.Tx` satisfy, and one helper per
     backend for a store's own transactions; the shared store test suites run against the bound
@@ -363,7 +367,9 @@ concurrent read test of §1.
 
 ### Neutral
 
-- The in-memory store does not roll back an import; it backs tests only.
+- The in-memory store does not roll back an import. It backs tests and demo mode, whose data is
+  discarded on restart; there a stopped import keeps what it stored, with its sources' citation
+  counts unsaved, although the import's messages say nothing is kept.
 - ADR-003's description of a shared append-and-project transaction becomes true for the import,
   and only for it; other commands keep projecting after their commit (ADR-014).
 
@@ -385,7 +391,8 @@ concurrent read test of §1.
   Session and API-token touches are skipped while it is held (a skipped touch is made on the next
   request, well inside the 7-day idle limit).
 - **Not in #2192**, left to follow-ups: holding auth audit entries in memory and refusing other
-  account writes at once on SQLite (they still wait out the 5 s busy timeout); reconciling a job
+  account writes at once on SQLite, and skipping the geocode cache's writes (`GET /geocode`) there,
+  all of which still wait out the 5 s busy timeout; reconciling a job
   whose import committed before its report was saved (`GedcomImported` carrying the job's ID);
   declaring `import_running` on every tree-write operation's 409 in `openapi.yaml`.
 - **Found while implementing:** on PostgreSQL, a source cited by every person (the benchmark's

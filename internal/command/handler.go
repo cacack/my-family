@@ -465,6 +465,12 @@ type savepointFunc func(ctx context.Context, fn func() error) error
 // one place an import's transaction begins (ADR-018). The copy's projector
 // defers the sources' citation counts, which store must flush before it
 // returns (repository.Projector.WithDeferredCitationCounts).
+//
+// Only the copy's eventStore, readStore and projector are bound to the
+// transaction; branchStore, snapshots, rollbackService and branchService
+// still run on the database, outside it. store must not write through them:
+// on SQLite such a write waits for the transaction's write lock until the
+// busy timeout fails it, and a read through them does not see the import.
 func (h *Handler) inTreeTransaction(ctx context.Context, store func(tx *Handler, savepoint savepointFunc) error) error {
 	transactor := h.transactor
 	if transactor == nil {
