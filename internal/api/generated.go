@@ -5150,14 +5150,16 @@ type GedcomImport struct {
 
 	// State `failed` with `error.code` `import_incomplete` is an import the
 	// server stopped partway, by shutting down or stopping
-	// unexpectedly, which left the tree as it was before it. Any other
+	// unexpectedly, or that the database could not store, which left
+	// the tree as it was before it. Any other
 	// code is a file the import refused, which stored nothing.
 	State GedcomImportState `json:"state"`
 }
 
 // GedcomImportState `failed` with `error.code` `import_incomplete` is an import the
 // server stopped partway, by shutting down or stopping
-// unexpectedly, which left the tree as it was before it. Any other
+// unexpectedly, or that the database could not store, which left
+// the tree as it was before it. Any other
 // code is a file the import refused, which stored nothing.
 type GedcomImportState string
 

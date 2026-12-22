@@ -351,3 +351,12 @@ func TestImportFailure_Codes(t *testing.T) {
 		}
 	}
 }
+
+// TestImportFailure_NotStoredSaysNothingIsKept: an import the database could
+// not store says so, and that the tree is as it was, not that it stopped.
+func TestImportFailure_NotStoredSaysNothingIsKept(t *testing.T) {
+	got := importFailure(fmt.Errorf("%w: commit failed", command.ErrImportNotStored))
+	if !strings.Contains(got.Message, "could not store") || !strings.Contains(got.Message, "Nothing it stored is kept") {
+		t.Errorf("importFailure message = %q", got.Message)
+	}
+}

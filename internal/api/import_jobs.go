@@ -439,14 +439,18 @@ func decodeImportReport(encoded []byte, ok bool, err error) (GedcomImport, bool,
 }
 
 // importFailure is how a failed import is reported: import_incomplete when
-// the server stopped it partway or it panicked, which rolled back what it
-// stored (ADR-018), and bad_request when the file was refused.
+// the server stopped it partway, it panicked or the database could not store
+// it, which rolled back what it stored (ADR-018), and bad_request when the
+// file was refused.
 func importFailure(err error) *Error {
 	if errors.Is(err, errImportPanicked) {
 		return &Error{Code: importIncomplete, Message: "The import stopped unexpectedly. Nothing it stored is kept, and the tree is as it was before it: " + err.Error()}
 	}
 	if errors.Is(err, command.ErrImportCancelled) {
 		return &Error{Code: importIncomplete, Message: importStoppedMessage + ": " + err.Error()}
+	}
+	if errors.Is(err, command.ErrImportNotStored) {
+		return &Error{Code: importIncomplete, Message: "The database could not store the import. Nothing it stored is kept, and the tree is as it was before it: " + err.Error()}
 	}
 	return &Error{Code: importErrorCode(err), Message: err.Error()}
 }

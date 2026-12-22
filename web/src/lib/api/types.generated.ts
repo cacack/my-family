@@ -1099,7 +1099,11 @@ export interface paths {
          *     what it was storing and counts what it had stored. Its transaction
          *     is rolled back, as is one a server that stops unexpectedly leaves
          *     unfinished: the tree is as it was before the import, which is not
-         *     recorded in its history, so to recover, import the file again.
+         *     recorded in its history, so to recover, import the file again. An
+         *     import whose transaction the database could not begin or commit
+         *     answers `import_incomplete` too, and is rolled back the same way;
+         *     its message names the database's failure, which may need an
+         *     operator before the file is imported again.
          */
         post: operations["importGedcom"];
         delete?: never;
@@ -1130,8 +1134,9 @@ export interface paths {
          *     One import runs at a time: while one is running, another is refused
          *     with 409 `import_running`, whose message names the running import's
          *     file. An import the server stops before it finishes, because it shuts
-         *     down or stopped unexpectedly, is reported failed with
-         *     `import_incomplete`; the tree is as it was before it, as
+         *     down or stopped unexpectedly, or that the database could not store,
+         *     is reported failed with `import_incomplete`; the tree is as it was
+         *     before it, as
          *     `POST /gedcom/import` describes.
          */
         post: operations["startGedcomImport"];
@@ -6197,7 +6202,8 @@ export interface components {
             /**
              * @description `failed` with `error.code` `import_incomplete` is an import the
              *     server stopped partway, by shutting down or stopping
-             *     unexpectedly, which left the tree as it was before it. Any other
+             *     unexpectedly, or that the database could not store, which left
+             *     the tree as it was before it. Any other
              *     code is a file the import refused, which stored nothing.
              * @enum {string}
              */
@@ -11842,8 +11848,9 @@ export interface operations {
                 };
             };
             /**
-             * @description The import stopped before it finished (`import_incomplete`); the
-             *     tree is as it was before it (see above)
+             * @description The import stopped before it finished, or the database could not
+             *     store it (`import_incomplete`); the tree is as it was before it
+             *     (see above)
              */
             500: {
                 headers: {
