@@ -40,6 +40,7 @@ See [TEMPLATE.md](./TEMPLATE.md) for the ADR structure.
 - [014-multi-stream-append.md](./014-multi-stream-append.md) - A command's events appended in one transaction even across streams, through a multi-stream append with the same per-stream optimistic-concurrency check
 - [015-photo-person-tags.md](./015-photo-person-tags.md) - People in a photo as tag records (photo, optional person, box in pixels of the original) on their own streams, written to GEDCOM 7 as `CROP` links from each tagged person and read back from them
 - [016-historical-place-lookup.md](./016-historical-place-lookup.md) - Wikidata as an opt-in second geocoder provider for historical place names, chosen on a measured 56-name test set; fallback matching and date-aware ranking measured and dropped
+- [017-gedcom-import-shape.md](./017-gedcom-import-shape.md) - GEDCOM import in two passes over the spooled upload: the first checks and indexes the file with nothing written, the second converts and stores one record at a time; measured at 46 MB peak heap against 573 MB for 50,000 people
 
 ## Related
 
