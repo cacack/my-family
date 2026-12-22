@@ -246,9 +246,6 @@ func NewServer(
 		server.branchHealthService = query.NewBranchHealthService(validationSvc, qualitySvc)
 	}
 	if server.auth != nil {
-		// Session and token activity is not recorded while an import holds
-		// the database's write lock (ADR-018 §3).
-		server.auth.PauseTouchesWhile(server.writes.importStoring)
 		// History and merge records name who made each change (ADR-007).
 		historySvc.UseUserNames(server.auth)
 	}

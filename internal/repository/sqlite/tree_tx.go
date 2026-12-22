@@ -21,10 +21,13 @@ const treeTxParams = "&_pragma=cache_size(-65536)&_pragma=temp_store(memory)&_tx
 // TreeTransactor is the SQLite repository.TreeTransactor. Each transaction
 // runs on a connection of its own to the database file, opened for it and
 // closed after it, so the server's connection keeps reading the tree as it
-// was until the commit (WAL), with its own settings unchanged.
+// was until the commit (WAL), with its own settings unchanged. Its
+// transactions run one at a time, and the stores it guards (GuardAccounts,
+// GuardGeocodeCache) give way to them.
 type TreeTransactor struct {
 	path string
 	read *ReadModelStore
+	lock importLock
 }
 
 // NewTreeTransactor returns the transactor of the database file at path,
@@ -35,6 +38,8 @@ func NewTreeTransactor(path string, read *ReadModelStore) *TreeTransactor {
 
 // InTreeTransaction implements repository.TreeTransactor.
 func (t *TreeTransactor) InTreeTransaction(ctx context.Context, fn func(repository.TreeTx) error) (err error) {
+	t.lock.begin()
+	defer t.lock.end()
 	db, err := sql.Open(DriverName, DSN(t.path)+treeTxParams)
 	if err != nil {
 		return fmt.Errorf("open the tree transaction's connection: %w", err)

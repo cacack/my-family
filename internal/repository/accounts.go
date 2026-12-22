@@ -198,6 +198,10 @@ var (
 	// ErrPasswordHashChanged refuses a UserChange whose ExpectPasswordHash
 	// is no longer the user's stored hash.
 	ErrPasswordHashChanged = errors.New("the password was changed since it was read")
+	// ErrImportStoring refuses an account write while a GEDCOM import stores
+	// its records on a database that takes one writer at a time (SQLite,
+	// ADR-018 §3). Nothing was written.
+	ErrImportStoring = errors.New("an import is storing its records")
 )
 
 // Revocation is what an account write (SetMemberRole, UpdateUser) takes
