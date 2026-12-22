@@ -5,17 +5,27 @@ How work is grouped, ordered and scheduled. Card content follows the issue stand
 
 ## Milestones, Rank and Sprints
 
-- **Milestone**: what. A themed body of work whose description carries a checkable closure
-  condition. Every open issue belongs to one. **Backlog** holds only untriaged issues; ungroomed
-  future features go in **Future Candidates**.
+- **Milestone**: what. A themed body of work small enough to finish and release: about five to ten
+  issues as a guide, not a rule. A theme that needs more is split into milestones that each deliver
+  something on their own. Its description has four parts: **Purpose** (who gains what, and what is
+  wrong today), **Scope**, **Done when** (the outcome a reader could check, then the issue list) and
+  **Work order**. A theme with an open design question starts with a decision issue (`type:spike`)
+  that lists the owner questions; the build issues that wait on it carry the `blocked` label. Every
+  open issue belongs to a milestone. **Backlog** holds only untriaged issues; ungroomed future
+  features go in **Future Candidates**.
+- **Release**: a release is cut when a milestone closes, so a milestone is also the unit of
+  delivered value.
 - **Milestone review**: a milestone is closed only after `delivery:milestone-review` has run on it
   and its gaps are filed or fixed. The `deliver-milestone` workflow runs the review in its wrap-up
   when the milestone it was given has no open issues left; the owner reads it and closes the
   milestone. A milestone finished any other way gets the review by hand first.
 - **Rank**: order. The single-select `Rank` field on the
   [my-family Roadmap project](https://github.com/users/cacack/projects/3) ranks milestones
-  (`01 …`, `02 …`). `v1.0 - Production Ready` is a release gate, not a step in the order. New
-  issues are not added to the project automatically: add them and set their milestone's Rank.
+  (`01 …`, `02 …`). `v1.0 - Production Ready` is a release gate, not a step in the order: the four
+  `v1.0: …` milestones that make it up carry a `Gate:` rank and are picked deliberately. A new
+  milestone gets a Rank option at its place in the order; pass the existing option ids when
+  updating the field so item values are kept. New issues are not added to the project
+  automatically: add them and set their milestone's Rank.
 - **Sprint**: when. The `Sprint` iteration field on the same project. Sprints run two weeks,
   Monday to Sunday. Sprint 1 was 2026-11-21 to 2026-12-06; Sprint 2 starts 2026-12-07.
 
