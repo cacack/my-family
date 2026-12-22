@@ -189,7 +189,7 @@ func (s *Service) AcceptInvite(ctx context.Context, token, username, displayName
 	s.audit(ctx, Actor{UserID: user.ID, ClientIP: clientIP}, repository.AuthActionInviteAccepted, user, string(invite.Role))
 	sessionToken, err := s.startSession(ctx, user.ID)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", "", fmt.Errorf("%w: %w", ErrCreatedNotSignedIn, err)
 	}
 	return user, invite.Role, sessionToken, nil
 }

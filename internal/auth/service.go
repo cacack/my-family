@@ -80,6 +80,10 @@ var (
 	// ErrAccountDisabled refuses a sign-in with the right password to a
 	// disabled account.
 	ErrAccountDisabled = errors.New("this account is disabled")
+	// ErrCreatedNotSignedIn wraps why an account that setup or an invite
+	// created could not then be signed in. The account stands, so trying
+	// the setup or invite again cannot succeed: the caller signs in instead.
+	ErrCreatedNotSignedIn = errors.New("the account was created but not signed in")
 )
 
 // RetryAfter is how long a client refused with err should wait before trying
@@ -373,7 +377,7 @@ func (s *Service) CompleteSetup(ctx context.Context, token, username, displayNam
 	s.setupToken = ""
 	sessionToken, err := s.startSession(ctx, user.ID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("%w: %w", ErrCreatedNotSignedIn, err)
 	}
 	return user, sessionToken, nil
 }

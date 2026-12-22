@@ -3,12 +3,16 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/labstack/echo/v4"
+
+	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/config"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
@@ -130,6 +134,35 @@ func TestGateTreeWrites(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Error("the held change never ran")
+	}
+}
+
+// TestGateTreeWrites_AccountChangeDuringImport: an account change the
+// database refused for an import is 409 import_running, telling the caller to
+// try again, or, for an account created before its sign-in was refused, to
+// sign in instead (#2196).
+func TestGateTreeWrites_AccountChangeDuringImport(t *testing.T) {
+	server := newEmptyTreeServer(t, nil, new(int))
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"refused", fmt.Errorf("sign in: %w", repository.ErrImportStoring), "try again once it is done"},
+		{"created", fmt.Errorf("%w: %w", auth.ErrCreatedNotSignedIn, repository.ErrImportStoring), "Your account was created"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const path = "/api/v1/auth/invites/accept"
+			rec := httptest.NewRecorder()
+			c := server.Echo().NewContext(httptest.NewRequest(http.MethodPost, path, http.NoBody), rec)
+			c.SetPath(path)
+			if err := server.gateTreeWrites(func(echo.Context) error { return tc.err })(c); err != nil {
+				t.Fatal(err)
+			}
+			if body := rec.Body.String(); rec.Code != http.StatusConflict || !strings.Contains(body, importRunning) || !strings.Contains(body, tc.want) {
+				t.Errorf("= %d %s, want 409 import_running saying %q", rec.Code, body, tc.want)
+			}
+		})
 	}
 }
 

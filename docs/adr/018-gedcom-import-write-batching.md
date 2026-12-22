@@ -315,11 +315,13 @@ import-exclusive refusal of its own:
     entries, and the geocode cache's saves (`GET /geocode` answers, uncached);
   - auth audit entries (`AppendAuthAudit`, failed sign-ins included) and sign-outs are kept in
     memory and written once the transaction ends, whether it commits or rolls back. A held
-    sign-out's session no longer authenticates meanwhile. At most 10,000 are held per import;
-    past that an audit entry reaches the server log only and a sign-out is refused;
+    sign-out's session no longer authenticates meanwhile, nor afterward should its held write
+    fail (until the server stops). At most 10,000 are held per import; past that an audit entry
+    reaches the server log only and a sign-out is refused;
   - every other account write (sign-in, setup, changing one's name or password, an API token, a
     user's role or disabling them, an invite or a password reset, and revoking any of them) is
-    refused with 409 `import_running` and a message that names the import.
+    refused with 409 `import_running` and a message that names the import. An invite or setup
+    whose account was created before its sign-in was refused is told to sign in, not to retry.
   PostgreSQL does none of this: its account writes do not wait for the import's transaction.
 
 Reads are served and see the tree as it was before the import until it commits. On SQLite the
@@ -402,7 +404,8 @@ concurrent read test of §1.
   (`refuseAccountChangeDuringImport`). This replaced #2192's touch pause in `auth`.
 - **Not in #2192**, left to follow-ups: reconciling a job
   whose import committed before its report was saved (`GedcomImported` carrying the job's ID);
-  declaring `import_running` on every tree-write operation's 409 in `openapi.yaml`.
+  declaring `import_running` on every tree-write operation's 409 in `openapi.yaml`, and on SQLite
+  on every account-writing operation's 409 too.
 - **Found while implementing:** on PostgreSQL, a source cited by every person (the benchmark's
   file) was saved once per citation, and in one transaction each update leaves a row version the
   transaction cannot prune, so each save walked all the earlier ones: quadratic, and the

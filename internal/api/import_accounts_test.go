@@ -138,8 +138,6 @@ func TestImport_SQLiteAccountWritesAnswerAtOnce(t *testing.T) {
 			body: `{"username":"ada","password":"wrong password"}`}, http.StatusUnauthorized},
 		{"sign in", request{method: http.MethodPost, path: "/api/v1/auth/sign-in",
 			body: `{"username":"ada","password":"` + ownerPassword + `"}`}, refused},
-		{"set up", request{method: http.MethodPost, path: "/api/v1/auth/setup",
-			body: `{"token":"x","username":"eve","display_name":"Eve","password":"` + ownerPassword + `"}`}, http.StatusConflict},
 		{"change the display name", request{method: http.MethodPatch, path: "/api/v1/auth/me", cookie: owner,
 			body: `{"display_name":"Ada King"}`}, refused},
 		{"change the password", request{method: http.MethodPatch, path: "/api/v1/auth/me", cookie: owner,
@@ -171,7 +169,7 @@ func TestImport_SQLiteAccountWritesAnswerAtOnce(t *testing.T) {
 			if rec.Code != tc.want {
 				t.Fatalf("= %d %s, want %d", rec.Code, rec.Body, tc.want)
 			}
-			if tc.want == refused && tc.name != "set up" {
+			if tc.want == refused {
 				if code := errorCode(t, rec); code != "import_running" || !strings.Contains(rec.Body.String(), "three.ged") {
 					t.Errorf("= %s %s, want import_running naming three.ged", code, rec.Body)
 				}

@@ -30,7 +30,8 @@ const maxHeldWrites = 10_000
 //     token touches, the prune of expired rows and the geocode cache's saves;
 //   - auth audit entries and sign-outs are held in memory and written once
 //     the transaction ends, whether it commits or rolls back. A held
-//     sign-out's session is already gone to GetSession.
+//     sign-out's session is already gone to GetSession, and stays gone to it
+//     should its held write fail.
 type importLock struct {
 	// tx admits one tree transaction at a time, from begin to end.
 	tx sync.Mutex
@@ -38,10 +39,19 @@ type importLock struct {
 	// exclusively by a tree transaction, which so waits for them.
 	writes sync.RWMutex
 
-	mu       sync.Mutex
-	storing  bool
-	held     []func(context.Context) error
+	mu      sync.Mutex
+	storing bool
+	held    []heldWrite
+	// signOuts are the sessions a held sign-out removes, kept past end for
+	// one whose write failed, so a sign-out answered as done stays done.
 	signOuts map[string]bool
+}
+
+// heldWrite is a write held until the tree transaction ends; signOut, when
+// not "", is the session it removes.
+type heldWrite struct {
+	write   func(context.Context) error
+	signOut string
 }
 
 // begin marks a tree transaction as storing, so guarded writes stop
@@ -55,24 +65,34 @@ func (l *importLock) begin() {
 }
 
 // end runs the held writes, the ones held while it runs included, and then
-// lets guarded writes run again.
+// lets guarded writes run again. A sign-out whose write failed keeps its
+// session hidden from GetSession.
 func (l *importLock) end() {
 	defer l.tx.Unlock()
 	l.writes.Unlock()
 	ctx := context.Background()
+	var signedOut []string
 	for {
 		l.mu.Lock()
+		for _, tokenHash := range signedOut {
+			delete(l.signOuts, tokenHash)
+		}
 		held := l.held
 		l.held = nil
 		if len(held) == 0 {
-			l.storing, l.signOuts = false, nil
+			l.storing = false
 			l.mu.Unlock()
 			return
 		}
 		l.mu.Unlock()
-		for _, write := range held {
-			if err := write(ctx); err != nil {
-				slog.Error("sqlite: a write held during an import failed", "error", err)
+		signedOut = signedOut[:0]
+		for _, h := range held {
+			if err := h.write(ctx); err != nil {
+				slog.Error("sqlite: a write held during an import failed", "error", err, "sign_out", h.signOut != "")
+				continue
+			}
+			if h.signOut != "" {
+				signedOut = append(signedOut, h.signOut)
 			}
 		}
 	}
@@ -120,7 +140,7 @@ func (l *importLock) writeOrHold(ctx context.Context, write func(context.Context
 		if len(l.held) >= maxHeldWrites {
 			return repository.ErrImportStoring
 		}
-		l.held = append(l.held, write)
+		l.held = append(l.held, heldWrite{write: write, signOut: signOut})
 		if signOut != "" {
 			if l.signOuts == nil {
 				l.signOuts = make(map[string]bool)
@@ -145,6 +165,7 @@ func (l *importLock) signedOut(tokenHash string) bool {
 // GuardAccounts returns accounts, a store on t's database file, made to give
 // way to t's transactions as importLock describes. Every write method of
 // repository.AccountStore is guarded here; its reads pass through.
+// TestGuardedAccounts_GuardsEveryWrite fails on a write method left unguarded.
 func (t *TreeTransactor) GuardAccounts(accounts repository.AccountStore) repository.AccountStore {
 	return &guardedAccounts{AccountStore: accounts, lock: &t.lock}
 }

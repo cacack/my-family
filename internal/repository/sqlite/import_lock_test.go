@@ -232,6 +232,42 @@ func TestGuardedAccounts_HoldsAtMostMaxHeldWrites(t *testing.T) {
 	}
 }
 
+// failingSignOuts is an account store whose DeleteSession fails.
+type failingSignOuts struct{ repository.AccountStore }
+
+func (failingSignOuts) DeleteSession(context.Context, string) error {
+	return errors.New("database is locked")
+}
+
+// TestGuardedAccounts_FailedHeldSignOutStaysSignedOut: a sign-out held during
+// a tree transaction whose write then fails keeps its session from
+// authenticating, since the caller was told it was signed out.
+func TestGuardedAccounts_FailedHeldSignOutStaysSignedOut(t *testing.T) {
+	s := openGuarded(t, func(inner repository.AccountStore) repository.AccountStore { return failingSignOuts{inner} })
+	ctx := context.Background()
+	now := time.Now().UTC()
+	user := &repository.User{ID: uuid.New(), Username: "ada", DisplayName: "Ada", PasswordHash: "x", CreatedAt: now}
+	if err := s.accounts.CreateUser(ctx, user, repository.DefaultTreeID, repository.RoleOwner); err != nil {
+		t.Fatal(err)
+	}
+	for _, hash := range []string{"out", "kept"} {
+		if err := s.accounts.CreateSession(ctx, &repository.Session{TokenHash: hash, UserID: user.ID, CreatedAt: now, LastSeenAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.during(t, nil, func() {
+		if err := s.accounts.DeleteSession(ctx, "out"); err != nil {
+			t.Errorf("DeleteSession = %v, want it held", err)
+		}
+	})
+	if _, err := s.accounts.GetSession(ctx, "out"); !errors.Is(err, repository.ErrSessionNotFound) {
+		t.Errorf("GetSession of the session whose held sign-out failed = %v, want ErrSessionNotFound", err)
+	}
+	if _, err := s.accounts.GetSession(ctx, "kept"); err != nil {
+		t.Errorf("GetSession of another session = %v", err)
+	}
+}
+
 // blockingInvites is an account store whose CreateInvite waits for release.
 type blockingInvites struct {
 	repository.AccountStore

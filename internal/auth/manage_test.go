@@ -384,6 +384,38 @@ func TestAuthAudit_RecordsEachAction(t *testing.T) {
 	}
 }
 
+// storingSessions is a store that refuses new sessions as SQLite's does
+// while an import stores its records.
+type storingSessions struct {
+	repository.AccountStore
+}
+
+func (storingSessions) CreateSession(context.Context, *repository.Session) error {
+	return repository.ErrImportStoring
+}
+
+// TestAcceptInvite_CreatedButNotSignedIn: an invite whose account is created
+// but whose sign-in is then refused reports ErrCreatedNotSignedIn with the
+// cause, and the account stands, so its user signs in later (#2196).
+func TestAcceptInvite_CreatedButNotSignedIn(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	link, err := m.svc.CreateInvite(ctx, m.by, repository.RoleViewer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := m.svc.store
+	m.svc.store = storingSessions{store}
+	_, _, _, err = m.svc.AcceptInvite(ctx, link.Token, "grace", "Grace", testPassword, "")
+	if !errors.Is(err, ErrCreatedNotSignedIn) || !errors.Is(err, repository.ErrImportStoring) {
+		t.Errorf("AcceptInvite = %v, want ErrCreatedNotSignedIn wrapping ErrImportStoring", err)
+	}
+	m.svc.store = store
+	if _, _, err := m.svc.SignIn(ctx, "grace", testPassword, ""); err != nil {
+		t.Errorf("SignIn of the account the invite created = %v", err)
+	}
+}
+
 // failingAudit is a store whose audit log cannot be written.
 type failingAudit struct {
 	repository.AccountStore

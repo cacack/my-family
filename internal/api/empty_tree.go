@@ -12,6 +12,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -98,10 +99,11 @@ func (s *Server) gateTreeWrites(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		s.writes.mu.RLock()
 		defer s.writes.mu.RUnlock()
-		if err := next(c); !errors.Is(err, repository.ErrImportStoring) {
+		err := next(c)
+		if !errors.Is(err, repository.ErrImportStoring) {
 			return err
 		}
-		return s.refuseAccountChangeDuringImport(c)
+		return s.refuseAccountChangeDuringImport(c, errors.Is(err, auth.ErrCreatedNotSignedIn))
 	}
 }
 
