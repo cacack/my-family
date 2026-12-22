@@ -566,7 +566,7 @@
 		<section class="import-section">
 			<h2 tabindex="-1">Import GEDCOM File</h2>
 			<p class="description">
-				Import your family tree data from a GEDCOM 5.5 file. This will add all individuals and
+				Import your family tree data from a GEDCOM file (5.5, 5.5.1 or 7.0). This will add all individuals and
 				families to your database.
 			</p>
 

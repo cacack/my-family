@@ -13,7 +13,7 @@ Self-hosted genealogy software written in Go with an embedded Svelte frontend.
 
 A genealogy platform designed for research rigor and data ownership.
 
-- **GEDCOM 5.5 import/export** - Full round-trip fidelity with your existing data
+- **GEDCOM 5.5, 5.5.1 and 7.0 import/export** - Round-trips your existing data, and the import lists anything it does not keep
 - **Flexible date handling** - Supports exact, approximate, ranges, and "before/after"
 - **Historical calendars** - Parses, displays, and round-trips Julian, Hebrew, and French Republican dates, with optional Gregorian conversion for comparison and a Gregorian sort value that places them on the life timeline
 - **Family relationships** - Biological, adopted, step, foster and other (with its description) qualifiers
