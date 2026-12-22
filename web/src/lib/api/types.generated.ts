@@ -6220,7 +6220,12 @@ export interface components {
             result?: components["schemas"]["ImportResult"];
             error?: components["schemas"]["Error"];
         };
-        /** @description How far a running import has got. */
+        /**
+         * @description How far a running import has got
+         *     ([#2123](https://github.com/cacack/my-family/issues/2123)): the
+         *     phase it is at, the steps it takes, its overall percentage and, once
+         *     it can be trusted, an estimate of the time left.
+         */
         GedcomImportProgress: {
             /**
              * @description `reading` parses the file, counting bytes; `storing` stores the
@@ -6238,6 +6243,52 @@ export interface components {
             /**
              * Format: int64
              * @description How much the phase has to do, or -1 when unknown
+             */
+            total: number;
+            /**
+             * @description The records stored, out of the records to store plus one for
+             *     finishing the import, as a whole percentage: 0 while the file is
+             *     read, and never 100 while the import runs. Absent while the import
+             *     checks what it kept, as that step has no count to report.
+             */
+            percent?: number;
+            /**
+             * @description The steps of the import, in order: reading the file, storing each
+             *     type of record the file holds (a type it holds none of is not
+             *     listed until the file is read, and then not at all), and checking
+             *     what it kept when the import does.
+             */
+            steps: components["schemas"]["GedcomImportStep"][];
+            /** @description The errors the import has met so far, as the result's `errors` will list them */
+            failures: number;
+            /** @description The latest error's message; absent while there is none */
+            last_failure?: string;
+            /**
+             * Format: int64
+             * @description An estimate of the seconds left to store the records, from the
+             *     rate the import has stored them at so far. It does not cover
+             *     checking what the import kept, which follows and has no rate to
+             *     measure. Absent until a tenth of the records are stored over at
+             *     least ten seconds, and outside the storing phase.
+             */
+            storing_seconds_remaining?: number;
+        };
+        /** @description One step of a running import. */
+        GedcomImportStep: {
+            /**
+             * @description `reading` reads the file, counting bytes; each record type stores
+             *     the records of that type, counting them; `checking` counts the
+             *     lines the import did not keep, and has no count.
+             * @enum {string}
+             */
+            name: "reading" | "repositories" | "sources" | "persons" | "families" | "citations" | "events" | "attributes" | "notes" | "submitters" | "associations" | "lds_ordinances" | "media" | "checking";
+            /** @enum {string} */
+            state: "pending" | "running" | "done";
+            /** Format: int64 */
+            done: number;
+            /**
+             * Format: int64
+             * @description How much the step has to do, or -1 when unknown
              */
             total: number;
         };

@@ -11866,8 +11866,12 @@ components:
 
     GedcomImportProgress:
       type: object
-      description: How far a running import has got.
-      required: [phase, done, total]
+      description: |
+        How far a running import has got
+        ([#2123](https://github.com/cacack/my-family/issues/2123)): the
+        phase it is at, the steps it takes, its overall percentage and, once
+        it can be trusted, an estimate of the time left.
+      required: [phase, done, total, steps, failures]
       properties:
         phase:
           type: string
@@ -11885,6 +11889,62 @@ components:
           type: integer
           format: int64
           description: How much the phase has to do, or -1 when unknown
+        percent:
+          type: integer
+          minimum: 0
+          maximum: 99
+          description: |
+            The records stored, out of the records to store plus one for
+            finishing the import, as a whole percentage: 0 while the file is
+            read, and never 100 while the import runs. Absent while the import
+            checks what it kept, as that step has no count to report.
+        steps:
+          type: array
+          description: |
+            The steps of the import, in order: reading the file, storing each
+            type of record the file holds (a type it holds none of is not
+            listed until the file is read, and then not at all), and checking
+            what it kept when the import does.
+          items:
+            $ref: '#/components/schemas/GedcomImportStep'
+        failures:
+          type: integer
+          description: The errors the import has met so far, as the result's `errors` will list them
+        last_failure:
+          type: string
+          description: The latest error's message; absent while there is none
+        storing_seconds_remaining:
+          type: integer
+          format: int64
+          description: |
+            An estimate of the seconds left to store the records, from the
+            rate the import has stored them at so far. It does not cover
+            checking what the import kept, which follows and has no rate to
+            measure. Absent until a tenth of the records are stored over at
+            least ten seconds, and outside the storing phase.
+
+    GedcomImportStep:
+      type: object
+      description: One step of a running import.
+      required: [name, state, done, total]
+      properties:
+        name:
+          type: string
+          enum: [reading, repositories, sources, persons, families, citations, events, attributes, notes, submitters, associations, lds_ordinances, media, checking]
+          description: |
+            `reading` reads the file, counting bytes; each record type stores
+            the records of that type, counting them; `checking` counts the
+            lines the import did not keep, and has no count.
+        state:
+          type: string
+          enum: [pending, running, done]
+        done:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+          description: How much the step has to do, or -1 when unknown
 
     ImportResult:
       type: object

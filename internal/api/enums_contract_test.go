@@ -10,6 +10,7 @@ import (
 
 	"github.com/getkin/kin-openapi/openapi3"
 
+	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/domain"
 )
 
@@ -48,6 +49,26 @@ var domainEnums = map[string][]string{
 	"LDSOrdinanceStatus":     toStrings(domain.AllLDSOrdinanceStatuses()),
 	"DateQualifier":          toStrings(domain.AllDateQualifiers()),
 	"ResearchLogSubjectType": toStrings(domain.AllResearchLogSubjectTypes()),
+}
+
+// TestSpecImportStepsMatchRecordTypes guards the step names a running import
+// reports: reading the file, one per type of record it stores, and checking
+// what it did not keep (#2123). The server converts a record type to a step
+// name, so a type the spec omits would reach the frontend unlabeled.
+func TestSpecImportStepsMatchRecordTypes(t *testing.T) {
+	ref := apiSpec.Components.Schemas["GedcomImportStep"]
+	if ref == nil || ref.Value == nil || ref.Value.Properties["name"] == nil {
+		t.Fatal("openapi.yaml has no GedcomImportStep.name")
+	}
+	var got []string
+	for _, v := range ref.Value.Properties["name"].Value.Enum {
+		got = append(got, fmt.Sprint(v))
+	}
+	want := append([]string{"reading"}, toStrings(command.AllRecordTypes())...)
+	want = append(want, "checking")
+	if !slices.Equal(got, want) {
+		t.Errorf("GedcomImportStep.name enum = %v, want %v", got, want)
+	}
 }
 
 func TestSpecEnumsMatchDomain(t *testing.T) {

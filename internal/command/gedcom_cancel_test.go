@@ -249,12 +249,25 @@ func TestImportGedcom_BadRecordAmongGood_Continues(t *testing.T) {
 	}
 	readStore := memory.NewReadModelStore()
 
+	// The failure is reported as it happens, before the next record (#2123).
+	failuresBefore := map[int64]command.ImportProgress{}
 	result, err := command.NewHandler(store, readStore).ImportGedcom(context.Background(), command.ImportGedcomInput{
 		Filename: "one-bad.ged",
 		Reader:   strings.NewReader(gedcomOfPersons(5)),
+		OnProgress: func(p command.ImportProgress) {
+			if p.Phase == command.ImportStoring {
+				failuresBefore[p.Done] = p
+			}
+		},
 	})
 	if err != nil {
 		t.Fatalf("ImportGedcom: %v", err)
+	}
+	if p := failuresBefore[1]; p.Failures != 0 || p.LastFailure != "" {
+		t.Errorf("before the second person: %d failures, %q; want none", p.Failures, p.LastFailure)
+	}
+	if p := failuresBefore[2]; p.Failures != 1 || !strings.Contains(p.LastFailure, "Failed to import person @I2@") {
+		t.Errorf("after the second person: %d failures, %q; want its failure", p.Failures, p.LastFailure)
 	}
 	if result.PersonsImported != 4 {
 		t.Errorf("PersonsImported = %d, want 4", result.PersonsImported)

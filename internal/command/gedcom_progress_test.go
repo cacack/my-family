@@ -48,6 +48,22 @@ func TestImportGedcom_ProgressCoversEveryPhase(t *testing.T) {
 	if lastStoring.Total < 4 || lastStoring.Done != lastStoring.Total {
 		t.Errorf("last storing report = %+v, want every record of at least 4 done", lastStoring)
 	}
+
+	// The record types it stores, in order, add up to its total (#2123); the
+	// check's report carries them on.
+	var types []string
+	var sum int64
+	for _, r := range lastStoring.Records {
+		types = append(types, string(r.Type))
+		sum += r.Count
+	}
+	if got := strings.Join(types, ","); got != "persons,families" || sum != lastStoring.Total {
+		t.Errorf("records = %v (sum %d), want persons and families adding up to %d", lastStoring.Records, sum, lastStoring.Total)
+	}
+	checking := reports[len(reports)-1]
+	if !lastStoring.CountsNotKept || !checking.CountsNotKept || len(checking.Records) != len(lastStoring.Records) {
+		t.Errorf("checking report = %+v, want it to count what was not kept and keep the records", checking)
+	}
 }
 
 func phaseNames(phases []command.ImportPhase) []string {
