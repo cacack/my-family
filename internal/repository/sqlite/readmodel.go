@@ -20,7 +20,7 @@ import (
 
 // ReadModelStore is a SQLite implementation of repository.ReadModelStore.
 type ReadModelStore struct {
-	db *sql.DB
+	db repository.DBTX
 	// branchCapable reports whether the branch-scoped tables carry the composite
 	// (id, branch_id) PRIMARY KEY that a branch's copy-on-write shadow row needs.
 	// A freshly created schema always does; a database created before #669 (or,
@@ -1304,7 +1304,7 @@ func (s *ReadModelStore) migratePersonFullName() error {
 		return nil
 	}
 
-	tx, err := s.db.Begin()
+	tx, err := repository.BeginStoreTx(context.Background(), s.db)
 	if err != nil {
 		return fmt.Errorf("begin full_name migration: %w", err)
 	}
@@ -1341,7 +1341,7 @@ func (s *ReadModelStore) migratePersonNameFullName() error {
 		return nil
 	}
 
-	tx, err := s.db.Begin()
+	tx, err := repository.BeginStoreTx(context.Background(), s.db)
 	if err != nil {
 		return fmt.Errorf("begin person_names.full_name migration: %w", err)
 	}
@@ -2318,7 +2318,7 @@ func (s *ReadModelStore) DeletePerson(ctx context.Context, branchID domain.Branc
 // as well (#757), and so does its media (#759), under the blob rule (see
 // cascadeMedia), and every GPS artifact about the person (#760).
 func (s *ReadModelStore) deletePersonMain(ctx context.Context, id uuid.UUID) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -2359,7 +2359,7 @@ func (s *ReadModelStore) deletePersonMain(ctx context.Context, id uuid.UUID) err
 // and associations it owns or appears in, its media and the GPS artifacts about
 // it) so the mainline fallback does not resurrect the entity.
 func (s *ReadModelStore) tombstonePersonBranch(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -2402,7 +2402,7 @@ func (s *ReadModelStore) tombstonePersonBranch(ctx context.Context, branchID dom
 // drops the branch's own shadow names for the person and writes a deleted=1
 // tombstone for each mainline name id, so the per-row name overlay resolves the
 // person's names as absent on the branch.
-func tombstoneNamesBranch(ctx context.Context, tx *sql.Tx, personID uuid.UUID, branchID domain.BranchID) error {
+func tombstoneNamesBranch(ctx context.Context, tx repository.DBTX, personID uuid.UUID, branchID domain.BranchID) error {
 	// The branch's own rows for the person become tombstones in place, which
 	// also hides a mainline name the branch had re-owned TO this person.
 	if _, err := tx.ExecContext(ctx,
@@ -2428,7 +2428,7 @@ func tombstoneNamesBranch(ctx context.Context, tx *sql.Tx, personID uuid.UUID, b
 
 // tombstoneChildrenBranch hides every child of a family on a non-main branch,
 // analogously to tombstoneNamesBranch, keyed by (family_id, person_id).
-func tombstoneChildrenBranch(ctx context.Context, tx *sql.Tx, familyID uuid.UUID, branchID domain.BranchID) error {
+func tombstoneChildrenBranch(ctx context.Context, tx repository.DBTX, familyID uuid.UUID, branchID domain.BranchID) error {
 	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM family_children WHERE family_id = ? AND branch_id = ?",
 		familyID.String(), branchID.String()); err != nil {
@@ -2449,7 +2449,7 @@ func tombstoneChildrenBranch(ctx context.Context, tx *sql.Tx, familyID uuid.UUID
 // parent and inserts a single deleted=1 marker row. Bucket presence (the marker)
 // makes GetXExternalIDs resolve the branch's empty bucket instead of falling back
 // to the mainline identifiers.
-func tombstoneExternalIDsBranch(ctx context.Context, tx *sql.Tx, table, parentCol string, parentID uuid.UUID, branchID domain.BranchID) error {
+func tombstoneExternalIDsBranch(ctx context.Context, tx repository.DBTX, table, parentCol string, parentID uuid.UUID, branchID domain.BranchID) error {
 	// #nosec G201 G202 -- table and parentCol are internal constants, never user input.
 	if _, err := tx.ExecContext(ctx,
 		"DELETE FROM "+table+" WHERE "+parentCol+" = ? AND branch_id = ?",
@@ -2659,7 +2659,7 @@ func allExternalIDsOverlayQuery(table, parentCol string) string {
 // queryExternalIDs runs an external-id query selecting (parent, sequence,
 // value, type) and groups the rows by parent, keeping their order. build turns
 // a row into the caller's typed read model; label names the table in errors.
-func queryExternalIDs[T any](ctx context.Context, db *sql.DB, label, query string, args []any, build func(parentID uuid.UUID, seq int, value, typ string) T) (map[uuid.UUID][]T, error) {
+func queryExternalIDs[T any](ctx context.Context, db repository.DBTX, label, query string, args []any, build func(parentID uuid.UUID, seq int, value, typ string) T) (map[uuid.UUID][]T, error) {
 	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("query %s: %w", label, err)
@@ -2689,7 +2689,7 @@ func queryExternalIDs[T any](ctx context.Context, db *sql.DB, label, query strin
 }
 
 // getExternalIDs reads one parent's external-id bucket within the branch overlay.
-func getExternalIDs[T any](ctx context.Context, db *sql.DB, table, parentCol string, branchID domain.BranchID, parentID uuid.UUID, build func(uuid.UUID, int, string, string) T) ([]T, error) {
+func getExternalIDs[T any](ctx context.Context, db repository.DBTX, table, parentCol string, branchID domain.BranchID, parentID uuid.UUID, build func(uuid.UUID, int, string, string) T) ([]T, error) {
 	byParent, err := queryExternalIDs(ctx, db, table, externalIDsOverlayQuery(table, parentCol),
 		[]any{parentID.String(), parentID.String(), branchID.String(), branchID.String(), mainBranchID}, build)
 	if err != nil {
@@ -2699,7 +2699,7 @@ func getExternalIDs[T any](ctx context.Context, db *sql.DB, table, parentCol str
 }
 
 // listExternalIDs reads every parent's external-id bucket within the branch overlay.
-func listExternalIDs[T any](ctx context.Context, db *sql.DB, table, parentCol string, branchID domain.BranchID, build func(uuid.UUID, int, string, string) T) (map[uuid.UUID][]T, error) {
+func listExternalIDs[T any](ctx context.Context, db repository.DBTX, table, parentCol string, branchID domain.BranchID, build func(uuid.UUID, int, string, string) T) (map[uuid.UUID][]T, error) {
 	return queryExternalIDs(ctx, db, table, allExternalIDsOverlayQuery(table, parentCol),
 		[]any{branchID.String(), mainBranchID, branchID.String()}, build)
 }
@@ -2708,8 +2708,8 @@ func listExternalIDs[T any](ctx context.Context, db *sql.DB, table, parentCol st
 // within one transaction. On the mainline an empty set removes the bucket (real
 // delete). On a non-main branch an empty set writes a single deleted=1 marker row
 // (a present-but-empty tombstone that hides the mainline identifiers).
-func replaceExternalIDs(ctx context.Context, db *sql.DB, table, parentCol string, branchID domain.BranchID, parentID uuid.UUID, ids []extIDValue) error {
-	tx, err := db.BeginTx(ctx, nil)
+func replaceExternalIDs(ctx context.Context, db repository.DBTX, table, parentCol string, branchID domain.BranchID, parentID uuid.UUID, ids []extIDValue) error {
+	tx, err := repository.BeginStoreTx(ctx, db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -2867,7 +2867,7 @@ func (s *ReadModelStore) ListCitationExternalIDs(ctx context.Context, branchID d
 // ReplaceRepositoryExternalIDs replaces all external identifiers (GEDCOM 7.0
 // EXID) for a repository within a single transaction.
 func (s *ReadModelStore) ReplaceRepositoryExternalIDs(ctx context.Context, repositoryID uuid.UUID, ids []repository.RepositoryExternalIDReadModel) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -3137,7 +3137,7 @@ func (s *ReadModelStore) DeleteFamily(ctx context.Context, branchID domain.Branc
 	if err := s.guardBranchWrite(branchID); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -3553,7 +3553,7 @@ func (s *ReadModelStore) PurgeBranch(ctx context.Context, branchID domain.Branch
 		return nil
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -3968,7 +3968,7 @@ func (s *ReadModelStore) DeleteSource(ctx context.Context, branchID domain.Branc
 	if err := s.guardBranchWrite(branchID); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -4149,7 +4149,7 @@ func (s *ReadModelStore) DeleteCitation(ctx context.Context, branchID domain.Bra
 	if err := s.guardBranchWrite(branchID); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -4321,7 +4321,7 @@ func (s *ReadModelStore) deleteFactRow(ctx context.Context, table, cols string, 
 // run now that the read-model foreign keys are gone (#669, #757). On main the rows
 // are deleted; off main each row visible on the branch is tombstoned in one
 // set-based statement. table, cols and ownerFilter must be package constants.
-func cascadeFactRows(ctx context.Context, tx *sql.Tx, table, cols, ownerFilter string, branchID domain.BranchID, ownerID uuid.UUID) error {
+func cascadeFactRows(ctx context.Context, tx repository.DBTX, table, cols, ownerFilter string, branchID domain.BranchID, ownerID uuid.UUID) error {
 	ownerArgs := make([]any, strings.Count(ownerFilter, "?"))
 	for i := range ownerArgs {
 		ownerArgs[i] = ownerID.String()
@@ -4344,7 +4344,7 @@ func cascadeFactRows(ctx context.Context, tx *sql.Tx, table, cols, ownerFilter s
 
 // cascadePersonFacts removes, on branchID, the person's life events and
 // attributes and every association naming the person on either side (#757).
-func cascadePersonFacts(ctx context.Context, tx *sql.Tx, branchID domain.BranchID, personID uuid.UUID) error {
+func cascadePersonFacts(ctx context.Context, tx repository.DBTX, branchID domain.BranchID, personID uuid.UUID) error {
 	if err := cascadeFactRows(ctx, tx, "life_events", eventSelectCols, personEventsFilter, branchID, personID); err != nil {
 		return err
 	}
@@ -5211,7 +5211,7 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 		return fmt.Errorf("marshal more places: %w", err)
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -5326,7 +5326,7 @@ func (s *ReadModelStore) DeleteMedia(ctx context.Context, branchID domain.Branch
 	if err := s.guardBranchWrite(branchID); err != nil {
 		return err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}
@@ -5345,7 +5345,7 @@ func (s *ReadModelStore) DeleteMedia(ctx context.Context, branchID domain.Branch
 // (metadata only), then any main tombstone no live shadow needs any more is
 // dropped; on main the rows go through deleteMainMedia so a live branch shadow
 // keeps its bytes. filter must be a package constant binding value once.
-func cascadeMedia(ctx context.Context, tx *sql.Tx, filter string, branchID domain.BranchID, value uuid.UUID) error {
+func cascadeMedia(ctx context.Context, tx repository.DBTX, filter string, branchID domain.BranchID, value uuid.UUID) error {
 	if branchID.IsMain() {
 		return deleteMainMedia(ctx, tx, filter, value)
 	}
@@ -5360,7 +5360,7 @@ func cascadeMedia(ctx context.Context, tx *sql.Tx, filter string, branchID domai
 // hard-deleted, except that one a non-main branch still shows through a live
 // shadow row becomes a main tombstone instead, keeping the bytes that shadow
 // borrows (#759). filter must be a package constant binding value once.
-func deleteMainMedia(ctx context.Context, tx *sql.Tx, filter string, value uuid.UUID) error {
+func deleteMainMedia(ctx context.Context, tx repository.DBTX, filter string, value uuid.UUID) error {
 	// #nosec G202 -- filter and mediaLiveShadow are package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
 	if _, err := tx.ExecContext(ctx, `UPDATE media AS m SET deleted = 1
@@ -5871,7 +5871,7 @@ func (s *ReadModelStore) ListPlaceAliases(ctx context.Context) ([]repository.Pla
 // ReplacePlaceAliases replaces every row of place_aliases in one transaction
 // (main-only, PL-005).
 func (s *ReadModelStore) ReplacePlaceAliases(ctx context.Context, aliases []repository.PlaceAliasReadModel) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin replace place aliases: %w", err)
 	}
@@ -5939,7 +5939,7 @@ func (s *ReadModelStore) ListGedcomSchemaTags(ctx context.Context) (map[string]s
 // SaveGedcomSchemaTags upserts each tag's URI in one transaction (main-only,
 // #1852).
 func (s *ReadModelStore) SaveGedcomSchemaTags(ctx context.Context, tags map[string]string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin save gedcom schema tags: %w", err)
 	}
@@ -5956,7 +5956,7 @@ func (s *ReadModelStore) SaveGedcomSchemaTags(ctx context.Context, tags map[stri
 // ReplacePlaceForms replaces a place's forms in one transaction (main-only,
 // PL-005).
 func (s *ReadModelStore) ReplacePlaceForms(ctx context.Context, placeID uuid.UUID, forms []repository.PlaceFormReadModel) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin replace place forms: %w", err)
 	}
@@ -6003,7 +6003,7 @@ func (s *ReadModelStore) ListPlaceForms(ctx context.Context) (map[uuid.UUID][]re
 // ReplacePlaceExternalIDs replaces a place's external IDs (GEDCOM 7.0 EXID)
 // in one transaction (main-only, PL-005).
 func (s *ReadModelStore) ReplacePlaceExternalIDs(ctx context.Context, placeID uuid.UUID, ids []repository.PlaceExternalIDReadModel) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin replace place external ids: %w", err)
 	}
@@ -7389,7 +7389,7 @@ var gpsTables = []gpsTable{
 // cascadeGPS removes, on branchID, every GPS artifact whose subject is
 // subjectID (#760): deleted on main, tombstoned on a branch. The tables have no
 // foreign key to their subject, so DeletePerson and DeleteFamily run this.
-func cascadeGPS(ctx context.Context, tx *sql.Tx, branchID domain.BranchID, subjectID uuid.UUID) error {
+func cascadeGPS(ctx context.Context, tx repository.DBTX, branchID domain.BranchID, subjectID uuid.UUID) error {
 	for _, t := range gpsTables {
 		if err := cascadeFactRows(ctx, tx, t.name, t.cols, gpsSubjectFilter, branchID, subjectID); err != nil {
 			return err

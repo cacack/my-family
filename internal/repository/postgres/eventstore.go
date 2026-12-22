@@ -21,7 +21,7 @@ import (
 
 // EventStore is a PostgreSQL implementation of repository.EventStore.
 type EventStore struct {
-	db *sql.DB
+	db repository.DBTX
 	mu sync.Mutex // serialize writes for consistency
 }
 
@@ -72,7 +72,7 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
 	}
@@ -101,7 +101,7 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 
 // resolveVersion returns the version one entry of an AppendStreams call
 // continues from, after its optimistic-concurrency check.
-func resolveVersion(ctx context.Context, tx *sql.Tx, a repository.StreamAppend) (int64, error) {
+func resolveVersion(ctx context.Context, tx repository.DBTX, a repository.StreamAppend) (int64, error) {
 	streamID, expectedVersion, scope := a.StreamID, a.ExpectedVersion, a.Scope
 
 	// Get current version for this stream ON THIS BRANCH
@@ -141,7 +141,7 @@ func resolveVersion(ctx context.Context, tx *sql.Tx, a repository.StreamAppend) 
 
 // writeStream writes one entry of an AppendStreams call inside tx, continuing
 // from currentVersion (see resolveVersion).
-func writeStream(ctx context.Context, tx *sql.Tx, a repository.StreamAppend, currentVersion int64) error {
+func writeStream(ctx context.Context, tx repository.DBTX, a repository.StreamAppend, currentVersion int64) error {
 	streamID, streamType, events, scope := a.StreamID, a.StreamType, a.Events, a.Scope
 	var err error
 
@@ -615,7 +615,11 @@ func scanHistoryPage(rows *sql.Rows, limit, offset int) (*repository.HistoryPage
 	}, nil
 }
 
-// Close closes the database connection.
+// Close closes the database connection. A store bound to a tree
+// transaction has none of its own, and closes nothing.
 func (s *EventStore) Close() error {
-	return s.db.Close()
+	if db, ok := s.db.(*sql.DB); ok {
+		return db.Close()
+	}
+	return nil
 }
