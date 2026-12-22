@@ -2158,7 +2158,7 @@ func TestImportGedcom_SecondFileNotePointersKeepTheirOwnNote(t *testing.T) {
 }
 
 // An import records the ID it is given, the ID of the job that ran it, in its
-// GedcomImported event, which ImportRecord finds; an ID no import recorded
+// GedcomImported event, which RecordedImport finds; an ID no import recorded
 // finds nothing (#2197).
 func TestImportGedcom_RecordsImportID(t *testing.T) {
 	handler := command.NewHandler(memory.NewEventStore(), memory.NewReadModelStore())
@@ -2175,20 +2175,20 @@ func TestImportGedcom_RecordsImportID(t *testing.T) {
 		t.Errorf("result ImportID = %s, want %s", result.ImportID, jobID)
 	}
 
-	recorded, err := handler.ImportRecord(ctx, jobID)
+	recorded, err := handler.RecordedImport(ctx, jobID)
 	if err != nil {
-		t.Fatalf("ImportRecord: %v", err)
+		t.Fatalf("RecordedImport: %v", err)
 	}
 	if recorded == nil {
-		t.Fatal("ImportRecord found no record of the import")
+		t.Fatal("RecordedImport found no record of the import")
 	}
 	if recorded.ImportID != jobID || recorded.Filename != "test.ged" ||
 		recorded.PersonsImported != 3 || recorded.FamiliesImported != 1 {
 		t.Errorf("record = %+v, want import %s of test.ged, 3 persons, 1 family", recorded, jobID)
 	}
 
-	none, err := handler.ImportRecord(ctx, uuid.New())
+	none, err := handler.RecordedImport(ctx, uuid.New())
 	if err != nil || none != nil {
-		t.Errorf("ImportRecord of an ID no import recorded = %+v, %v; want nil, nil", none, err)
+		t.Errorf("RecordedImport of an ID no import recorded = %+v, %v; want nil, nil", none, err)
 	}
 }

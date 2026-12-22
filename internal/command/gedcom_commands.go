@@ -39,8 +39,8 @@ type ImportGedcomInput struct {
 
 	// ImportID, when not zero, is the ID the import is recorded under: its
 	// result's and its GedcomImported event's. An import job passes its own
-	// ID, so ImportRecord can find the import it committed (#2197). When
-	// zero the import gets a new one.
+	// ID, so RecordedImport can find the import it committed (#2197). It
+	// must not be an earlier import's ID. When zero the import gets a new one.
 	ImportID uuid.UUID
 
 	// OnProgress, when non-nil, is called as the import goes on: while it
@@ -268,11 +268,12 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 	return result, nil
 }
 
-// ImportRecord returns the GedcomImported event of the import recorded under
+// RecordedImport returns the GedcomImported event of the import recorded under
 // importID (ImportGedcomInput.ImportID), or nil when no such import committed
 // (#2197). The event is stored in the import's transaction, so it is there
-// exactly when the import's records are.
-func (h *Handler) ImportRecord(ctx context.Context, importID uuid.UUID) (*domain.GedcomImported, error) {
+// when the import committed, unless storing it failed, which the import's
+// result reports in its errors: then the records are there without it.
+func (h *Handler) RecordedImport(ctx context.Context, importID uuid.UUID) (*domain.GedcomImported, error) {
 	stored, err := h.eventStore.ReadStream(ctx, importID)
 	if err != nil {
 		return nil, fmt.Errorf("read the record of import %s: %w", importID, err)

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -455,6 +457,74 @@ func TestImport_CommittedBeforeReportSavedReportsCompleted(t *testing.T) {
 	report = decodeReport(t, do(t, after, http.MethodGet, "/api/v1/gedcom/imports/latest", ""), http.StatusOK)
 	if report.ID != lost.String() || report.State != "failed" || report.Error == nil || report.Error.Code != "import_incomplete" {
 		t.Errorf("an uncommitted import after a restart = %+v, error %+v; want it failed, import_incomplete", report, report.Error)
+	}
+}
+
+// readFailingEventStore fails ReadStream while fail is set, as a database
+// that cannot be read would.
+type readFailingEventStore struct {
+	*memory.EventStore
+	fail *atomic.Bool
+}
+
+func (s readFailingEventStore) ReadStream(ctx context.Context, streamID uuid.UUID) ([]repository.StoredEvent, error) {
+	if s.fail.Load() {
+		return nil, errors.New("read failed")
+	}
+	return s.EventStore.ReadStream(ctx, streamID)
+}
+
+// TestImport_CommittedReportSettledOnRead is #2197 for a report the restart
+// does not settle: one that is not the latest, and one whose record could not
+// be read then. Reading the report checks for the import's record, so the
+// committed import reads completed, and a check that fails is an error, not a
+// failed import.
+func TestImport_CommittedReportSettledOnRead(t *testing.T) {
+	ctx := context.Background()
+	imports := memory.NewImportStore()
+	base := memory.NewEventStore()
+	server, _ := newJobServer(base, base, imports)
+	started := decodeReport(t, startImport(t, server, "family.ged", testGedcom), http.StatusAccepted)
+	if done := awaitImport(t, server, "/api/v1/gedcom/imports/"+started.ID); done.State != "completed" {
+		t.Fatalf("import %s: %+v", done.State, done.Error)
+	}
+
+	// The committed import's report left running, then a later one whose
+	// import recorded nothing.
+	id := uuid.MustParse(started.ID)
+	startedAt := time.Now().UTC()
+	running, _ := json.Marshal(map[string]any{"id": id, "state": "running", "filename": "family.ged", "started_at": startedAt})
+	if err := imports.SaveImport(ctx, id, startedAt, running); err != nil {
+		t.Fatal(err)
+	}
+	lost, lostAt := uuid.New(), startedAt.Add(time.Minute)
+	left, _ := json.Marshal(map[string]any{"id": lost, "state": "running", "filename": "lost.ged", "started_at": lostAt})
+	if err := imports.SaveImport(ctx, lost, lostAt, left); err != nil {
+		t.Fatal(err)
+	}
+
+	// The restart cannot read the record, so it leaves the latest running.
+	fail := &atomic.Bool{}
+	fail.Store(true)
+	next, _ := newJobServer(readFailingEventStore{base, fail}, base, imports)
+	if rec := do(t, next, http.MethodGet, "/api/v1/gedcom/imports/latest", ""); rec.Code != http.StatusInternalServerError {
+		t.Errorf("latest, its record unreadable = %d, want 500: %s", rec.Code, rec.Body.String())
+	}
+
+	fail.Store(false)
+	report := decodeReport(t, do(t, next, http.MethodGet, "/api/v1/gedcom/imports/latest", ""), http.StatusOK)
+	if report.ID != lost.String() || report.State != "failed" || report.Error == nil || report.Error.Code != "import_incomplete" {
+		t.Errorf("latest, uncommitted = %+v, error %+v; want it failed, import_incomplete", report, report.Error)
+	}
+	report = decodeReport(t, do(t, next, http.MethodGet, "/api/v1/gedcom/imports/"+started.ID, ""), http.StatusOK)
+	var result struct {
+		PersonsImported int `json:"persons_imported"`
+	}
+	if err := json.Unmarshal(report.Result, &result); err != nil {
+		t.Fatalf("result %s: %v", report.Result, err)
+	}
+	if report.State != "completed" || report.Error != nil || result.PersonsImported != 3 {
+		t.Errorf("an earlier committed import = %+v, result %s; want it completed, 3 persons", report, report.Result)
 	}
 }
 

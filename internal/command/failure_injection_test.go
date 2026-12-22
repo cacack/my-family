@@ -104,7 +104,7 @@ var nonAppendingMethods = map[string]string{
 	"WithTreeTransactor": "returns a copy of the handler whose imports use a transactor",
 	"MergeCompleteness":  "reads a branch's merge state",
 	"PrecheckMerge":      "reads a merge's blockers",
-	"ImportRecord":       "reads an import's GedcomImported event",
+	"RecordedImport":     "reads an import's GedcomImported event",
 }
 
 // TestFailureInjection_CoversEveryCommand fails until a new Handler method is

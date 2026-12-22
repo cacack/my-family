@@ -139,22 +139,33 @@ func newImportJobs(store repository.ImportStore, handler *command.Handler, write
 	return jobs
 }
 
-// failInterrupted reports failed the latest import when its report says it is
-// running, as no import runs before this server starts one; or completed,
-// when its import committed before the server that ran it stopped (#2197).
+// failInterrupted saves the outcome (settle) of the latest import when its
+// report says it is running, as no import runs before this server starts one.
 func (j *importJobs) failInterrupted(ctx context.Context) error {
 	latest, ok, err := decodeImportReport(j.store.LatestImport(ctx))
 	if err != nil || !ok || latest.State != GedcomImportStateRunning {
 		return err
 	}
-	recorded, err := j.handler.ImportRecord(ctx, latest.Id)
+	settled, err := j.settle(ctx, latest)
 	if err != nil {
 		return err
 	}
-	if recorded != nil {
-		return j.save(ctx, committedImport(latest, *recorded))
+	return j.save(ctx, settled)
+}
+
+// settle is report, which says running though no import runs it, as the
+// import's outcome: completed when the import committed before the server
+// that ran it stopped (#2197), so its record is stored, and failed otherwise.
+// It returns the error that stops it checking, rather than guess.
+func (j *importJobs) settle(ctx context.Context, report GedcomImport) (GedcomImport, error) {
+	recorded, err := j.handler.RecordedImport(ctx, report.Id)
+	if err != nil {
+		return report, err
 	}
-	return j.save(ctx, interruptedImport(latest))
+	if recorded != nil {
+		return committedImport(report, *recorded), nil
+	}
+	return interruptedImport(report), nil
 }
 
 // start starts importing upload, which it removes once the import ends, as
@@ -341,7 +352,11 @@ func (j *importJobs) get(ctx context.Context, id uuid.UUID) (GedcomImport, bool,
 		return report, true, nil
 	}
 	report, ok, err := decodeImportReport(j.store.Import(ctx, id))
-	return j.reconcile(report), ok, err
+	if err != nil || !ok {
+		return report, ok, err
+	}
+	report, err = j.reconcile(ctx, report)
+	return report, true, err
 }
 
 // latest returns the report of the import started last.
@@ -356,32 +371,29 @@ func (j *importJobs) latest(ctx context.Context) (GedcomImport, bool, error) {
 	if err != nil || !ok {
 		return report, ok, err
 	}
-	j.mu.Lock()
-	defer j.mu.Unlock()
-	if unsaved, found := j.unsaved[report.Id]; found {
-		return unsaved, true, nil
-	}
-	return j.reconcileLocked(report), true, nil
+	report, err = j.reconcile(ctx, report)
+	return report, true, err
 }
 
-// reconcile returns report, or the failure it is when it was read from the
-// store as running but no import runs it.
-func (j *importJobs) reconcile(report GedcomImport) GedcomImport {
+// reconcile returns report, as read from the store: the final report held in
+// memory when the store refused it, or its outcome (settle) when it says
+// running but no import runs it. Such a report is one no import will finish:
+// its last save failed, or the server that ran it stopped. The latter is also
+// saved when the server starts (failInterrupted), but only for the latest
+// import, and the former not at all. The check runs without j.mu held, as it
+// reads the event store; a report no import runs never runs again.
+func (j *importJobs) reconcile(ctx context.Context, report GedcomImport) (GedcomImport, error) {
 	j.mu.Lock()
-	defer j.mu.Unlock()
-	return j.reconcileLocked(report)
-}
-
-// reconcileLocked is reconcile with j.mu held. A stored report that says
-// running and is not the running import's is one no import will finish: its
-// last save failed, or the server that ran it stopped. The latter is also
-// recorded when the server starts (failInterrupted), but only for the latest
-// import, and the former not at all.
-func (j *importJobs) reconcileLocked(report GedcomImport) GedcomImport {
-	if report.State != GedcomImportStateRunning || (j.running != nil && j.running.report.Id == report.Id) {
-		return report
+	unsaved, isUnsaved := j.unsaved[report.Id]
+	live := j.running != nil && j.running.report.Id == report.Id
+	j.mu.Unlock()
+	if isUnsaved {
+		return unsaved, nil
 	}
-	return interruptedImport(report)
+	if report.State != GedcomImportStateRunning || live {
+		return report, nil
+	}
+	return j.settle(ctx, report)
 }
 
 // interruptedImport is report as the failure of the import it reports running

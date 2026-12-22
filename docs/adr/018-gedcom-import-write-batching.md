@@ -272,9 +272,13 @@ own, while the server refuses other writes to the tree.
 A crash in the window between the commit and the report's save would leave a committed import
 reported as interrupted, and "import it again" would then duplicate every person under new IDs.
 #2197 closes it: the import's own record (`GedcomImported`, in the same transaction) carries the
-job's ID as its `ImportID`, which is also its stream's ID, and on restart `failInterrupted` reads
-that stream before it marks a job failed; a job whose record exists is reported as completed,
-with the counts, warnings and errors the record carries.
+job's ID as its `ImportID`, which is also its stream's ID, and a report left running that no
+job runs (checked on restart for the latest import, and whenever any such report is read) is
+settled by reading that stream: a job whose record exists is reported as completed, with the
+counts, warnings and errors the record carries, and one whose record cannot be read is not
+reported at all until it can. Two cases stay reported as interrupted: an import whose record
+failed to store (the import commits, with that failure in its errors), and a report left running
+by a server from before #2197, whose record carries an unrelated ID.
 
 So **a failed import does not leave partial data**. Records skipped one by one are the only
 partial outcome, and they are listed in the report as today. Recovery is to fix the file, or the
