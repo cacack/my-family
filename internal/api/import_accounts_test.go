@@ -170,8 +170,8 @@ func TestImport_SQLiteAccountWritesAnswerAtOnce(t *testing.T) {
 				t.Fatalf("= %d %s, want %d", rec.Code, rec.Body, tc.want)
 			}
 			if tc.want == refused {
-				if code := errorCode(t, rec); code != "import_running" || !strings.Contains(rec.Body.String(), "three.ged") {
-					t.Errorf("= %s %s, want import_running naming three.ged", code, rec.Body)
+				if code := errorCode(t, rec); code != "import_running" || strings.Contains(rec.Body.String(), "three.ged") {
+					t.Errorf("= %s %s, want import_running not naming three.ged", code, rec.Body)
 				}
 			}
 		})

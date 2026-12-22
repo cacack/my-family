@@ -125,6 +125,10 @@ for the bug classes that cut across them. A feature with a user interface also g
   unredacted read. (#1919: a redacted spouse kept their name and marriage date.)
 - **The UI doesn't offer an action privacy will refuse.** (#1919: private spouse cards offered a
   re-root that returned 404.)
+- **A refusal on a public route names nothing private.** The 409 an anonymous caller can trigger
+  (a password reset, an invite) says what happened, not the import's filename or other
+  stored text. (#2200: the account-change refusal named the running import to callers with no
+  session.)
 - **Stored text renders as text.** Titles, descriptions, notes and paths can carry markup from a
   GEDCOM import, HTML notes included. Show them with `{value}` interpolation, never `{@html}`,
   `innerHTML` or D3's `.html()`, and link only to URLs the app builds. (#1904: the media gallery,
