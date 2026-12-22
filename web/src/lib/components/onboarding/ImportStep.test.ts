@@ -9,7 +9,8 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		...actual,
 		api: {
 			startGedcomImport: vi.fn(),
-			getGedcomImport: vi.fn()
+			getGedcomImport: vi.fn(),
+			getLatestGedcomImport: vi.fn()
 		}
 	};
 });
@@ -113,6 +114,63 @@ describe('Onboarding ImportStep', () => {
 		await vi.advanceTimersByTimeAsync(1000);
 
 		expect(screen.getByRole('alert').textContent).toContain('was interrupted');
+		// The running view that had focus is gone: the step's heading takes it.
+		expect(document.activeElement?.textContent).toBe('Import GEDCOM File');
+	});
+
+	async function startImport() {
+		const { container } = render(ImportStep, {
+			props: { onComplete: vi.fn(), onBack: vi.fn() }
+		});
+		const input = container.querySelector('input[type="file"]') as HTMLInputElement;
+		await fireEvent.change(input, { target: { files: [gedFile()] } });
+		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
+	}
+
+	it('follows an import that started although its response was lost, not offering the file again (#2120)', async () => {
+		vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue({ status: 502, message: 'Bad Gateway' });
+		vi.mocked(apiModule.api.getLatestGedcomImport).mockResolvedValue({
+			...completed(),
+			started_at: new Date().toISOString()
+		});
+		await startImport();
+
+		await waitFor(() => expect(screen.getByText('Import Successful!')).toBeTruthy());
+		expect(screen.queryByRole('button', { name: /Import File/ })).toBeNull();
+		expect(apiModule.api.startGedcomImport).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not offer the file as if refused when it cannot tell whether the import started (#2120)', async () => {
+		vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue({ message: 'Failed to fetch' });
+		vi.mocked(apiModule.api.getLatestGedcomImport).mockRejectedValue({ message: 'Failed to fetch' });
+		await startImport();
+
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toContain('it is not known whether the import started');
+	});
+
+	it('shows the error of a lost response when the server started no import', async () => {
+		vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue({ status: 503, message: 'Unavailable' });
+		vi.mocked(apiModule.api.getLatestGedcomImport).mockResolvedValue(null);
+		await startImport();
+
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toBe('Unavailable');
+	});
+
+	it('stops following an import the server forgot and shows the latest it knows (#2120)', async () => {
+		vi.useFakeTimers();
+		vi.mocked(apiModule.api.startGedcomImport).mockResolvedValue(running);
+		vi.mocked(apiModule.api.getGedcomImport).mockRejectedValue({ status: 404, message: 'not found' });
+		vi.mocked(apiModule.api.getLatestGedcomImport).mockResolvedValue(null);
+		await startImport();
+		await vi.advanceTimersByTimeAsync(1000);
+
+		expect(apiModule.api.getLatestGedcomImport).toHaveBeenCalledTimes(1);
+		expect(screen.queryByTestId('import-running')).toBeNull();
+		expect(screen.queryByText(/Could not reach the server/)).toBeNull();
+		await vi.advanceTimersByTimeAsync(5000);
+		expect(apiModule.api.getGedcomImport).toHaveBeenCalledTimes(1);
 	});
 
 	it('imports a selected file on the mainline', async () => {

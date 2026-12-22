@@ -7,6 +7,7 @@
 	import ImportProgressBar from '#lib/components/import/ImportProgress.svelte';
 	import ImportNotKept from '#lib/components/import/ImportNotKept.svelte';
 	import { importFailure } from '#lib/components/import/importFailure.js';
+	import { findStartedImport } from '#lib/components/import/findStartedImport.js';
 	import BranchImportBlocked from '#lib/components/import/BranchImportBlocked.svelte';
 	import MainlineNotice from '#lib/components/MainlineNotice.svelte';
 	import RoleNotice from '#lib/components/auth/RoleNotice.svelte';
@@ -448,25 +449,6 @@
 			}
 		} finally {
 			starting = false;
-		}
-	}
-
-	/**
-	 * The import of filename the server started since attemptedAt, null when it
-	 * started none, or 'unknown' when the server cannot be asked.
-	 */
-	async function findStartedImport(
-		filename: string,
-		attemptedAt: number
-	): Promise<GedcomImport | null | 'unknown'> {
-		try {
-			const latest = await api.getLatestGedcomImport();
-			// A minute's grace for the clocks of the server and this page.
-			const ours =
-				latest?.filename === filename && Date.parse(latest.started_at) >= attemptedAt - 60_000;
-			return ours ? latest : null;
-		} catch {
-			return 'unknown';
 		}
 	}
 
