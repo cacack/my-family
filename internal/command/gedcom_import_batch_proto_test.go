@@ -12,32 +12,36 @@ import (
 // prototype BenchmarkImportBatching times (ADR-018) stores what today's import
 // stores, on SQLite: the same records and the same events in the log.
 func TestImportBatchProto_StoresWhatTheImporterStores(t *testing.T) {
+	if testing.Short() {
+		t.Skip("imports on SQLite three times")
+	}
 	file := syntheticGedcom(300)
-	type stored struct{ persons, families, events int }
-	var want stored
-	for _, size := range []int{0, 100, -1} {
+	want := protoImportStored(t, file, 0)
+	if want.persons != 300 || want.families != 100 {
+		t.Fatalf("today's import stored %+v, want 300 persons and 100 families", want)
+	}
+	for _, size := range []int{100, -1} {
 		t.Run(batchName(size), func(t *testing.T) {
-			_, batch, h := protoSQLiteHandler(t)
-			result, err := protoImportBatched(context.Background(), h, batch, file, size, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(result.Errors) > 0 {
-				t.Fatalf("errors: %v", result.Errors)
-			}
-			got := protoStored(t, h)
-			if size == 0 {
-				want = stored{got[0], got[1], got[2]}
-				if want.persons != 300 || want.families != 100 {
-					t.Fatalf("today's import stored %+v, want 300 persons and 100 families", want)
-				}
-				return
-			}
-			if s := (stored{got[0], got[1], got[2]}); s != want {
-				t.Errorf("stored %+v, want %+v as today", s, want)
+			if got := protoImportStored(t, file, size); got != want {
+				t.Errorf("stored %+v, want %+v as today", got, want)
 			}
 		})
 	}
+}
+
+// protoImportStored imports file into a new SQLite database in batches of
+// size records and returns what it stored.
+func protoImportStored(t *testing.T, file []byte, size int) protoCounts {
+	t.Helper()
+	_, batch, h := protoSQLiteHandler(t)
+	result, err := protoImportBatched(context.Background(), h, batch, file, size, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Errors) > 0 {
+		t.Fatalf("errors: %v", result.Errors)
+	}
+	return protoStored(t, h)
 }
 
 // TestImportBatchProto_StoppedWholeImportLeavesNothing checks the atomicity
@@ -45,6 +49,9 @@ func TestImportBatchProto_StoresWhatTheImporterStores(t *testing.T) {
 // partway leaves no record and no event behind, where today's import keeps
 // the records stored before the stop.
 func TestImportBatchProto_StoppedWholeImportLeavesNothing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("imports on SQLite twice")
+	}
 	file := syntheticGedcom(300)
 	for _, tc := range []struct {
 		size        int
@@ -57,8 +64,8 @@ func TestImportBatchProto_StoppedWholeImportLeavesNothing(t *testing.T) {
 				t.Fatalf("err = %v, want ErrImportCancelled", err)
 			}
 			got := protoStored(t, h)
-			if (got[0] > 0) != tc.wantPersons || (got[2] > 0) != tc.wantPersons {
-				t.Errorf("after the stop: %d persons, %d events; want some: %v", got[0], got[2], tc.wantPersons)
+			if (got.persons > 0) != tc.wantPersons || (got.events > 0) != tc.wantPersons {
+				t.Errorf("after the stop: %d persons, %d events; want some: %v", got.persons, got.events, tc.wantPersons)
 			}
 		})
 	}
@@ -105,8 +112,11 @@ func TestImportBatchProto_SavepointUndoesOnlyItsWrites(t *testing.T) {
 	}
 }
 
+// protoCounts is what an import stored: persons, families and events.
+type protoCounts struct{ persons, families, events int }
+
 // protoStored returns the persons, families and events h's stores hold.
-func protoStored(t *testing.T, h *Handler) [3]int {
+func protoStored(t *testing.T, h *Handler) protoCounts {
 	t.Helper()
 	ctx := context.Background()
 	_, persons, err := h.readStore.ListPersons(ctx, repository.ListOptions{Limit: 1})
@@ -121,5 +131,5 @@ func protoStored(t *testing.T, h *Handler) [3]int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return [3]int{persons, families, len(events)}
+	return protoCounts{persons, families, len(events)}
 }

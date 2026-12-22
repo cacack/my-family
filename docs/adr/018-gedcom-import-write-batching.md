@@ -218,8 +218,11 @@ stalls every request, sign-in and the import's own progress included. **Rejected
 **Cons:**
 - No one edits the tree while an import stores (about 1.5 minutes at 50,000 people on the ADR's
   machine; under a minute once the child-link query is fixed).
-- On SQLite, account writes outside the tree (sign-in, the best-effort session touch) wait for the
-  write lock and fail after the busy timeout while an import stores.
+- On SQLite, account writes outside the tree wait for the import's write lock and fail after the
+  5 s busy timeout. They run on the server's only pooled connection, so each one stalls every other
+  request, the progress endpoint included, for those 5 s. The session and API-token touch runs
+  synchronously in authentication once a minute per session or token, so without handling it
+  stalls the server repeatedly during an import (Decision §3 says how #2192 handles it).
 
 ## Decision
 
@@ -235,15 +238,25 @@ own, while the server refuses other writes to the tree.
   stores without a rollback: it is for tests and has nothing to keep.
 - Each record is stored inside a savepoint: its appends and its projection are released together,
   or rolled back together when any of them fails.
-- The transaction commits when the import is done: after the last record, the import's own record
-  (`GedcomImported`) and the not-kept count (which writes only to an in-memory scratch store), so a
-  stop at any point before the commit leaves nothing. Reading the file and pass 1 (ADR-017) come
-  before the transaction opens; the job's saves of its report come before it and after its commit
-  or rollback.
+- The transaction commits when `storeGedcom` returns: after the last record and the import's own
+  record (`GedcomImported`), so a stop at any point before the commit leaves nothing. The not-kept
+  count (#1861, which writes only to an in-memory scratch store) runs after the commit, outside the
+  transaction and the write lock, as `notKeptStructures` already assumes: a stop during the count
+  skips the count and keeps the import. Reading the file and pass 1 (ADR-017) come before the
+  transaction opens; the job's saves of its report come before it and after its commit or
+  rollback.
 - On SQLite the import's connection sets `cache_size` to 64 MB and `temp_store` to memory, as
   measured. The rest of the app keeps its settings.
 - Optimistic concurrency is unchanged: each append still checks its stream's version inside the
   transaction. An import writes new streams, so on its own it never conflicts.
+- On PostgreSQL every savepoint that writes takes a subtransaction ID, and one transaction with
+  more than 64 of them overflows PostgreSQL's per-backend subtransaction cache until it ends. A
+  50,000-person import holds over 116,000. While it runs, other sessions' visibility checks against
+  its uncommitted rows go through `pg_subtrans`, whose cache is small, so their reads can slow
+  sharply (the "subtransaction overflow" problem). #2192 measures it: a 50,000-person import on
+  PostgreSQL with a concurrent read load. If reads degrade, PostgreSQL takes a savepoint per N
+  records instead, and on a failure rolls back to it and replays those N records one savepoint
+  each, which keeps the per-record report.
 - This does not wait for #2190: it wraps today's store loop as well as pass 2.
 
 ### 2. What a failed import leaves behind
@@ -258,24 +271,55 @@ own, while the server refuses other writes to the tree.
 So **a failed import does not leave partial data**. Records skipped one by one are the only
 partial outcome, and they are listed in the report as today. Recovery is to fix the file, or the
 cause, and import it again: there is nothing to clean up first. This answers the question the
-Contributor-ready CI milestone review raised for ADR-014's "known partial write"; once the
-implementation lands, ADR-014's `ImportGedcom` row and the `executeStreams` comment change to point
-here.
+Contributor-ready CI milestone review raised for ADR-014's "known partial write".
+
+Everything that now promises the opposite changes with the implementation, and #2192's acceptance
+covers each:
+
+- ADR-014's `ImportGedcom` row and the `executeStreams` comment, which point here;
+- `openapi.yaml`'s import descriptions (both import endpoints, `import_incomplete` and the job
+  schema), which say the records a stopped import stored stay in the tree and tell the owner to
+  restore or empty it;
+- `importStoppedMessage` and `importFailure` in `internal/api/import_jobs.go`, `importStopped`
+  (which counts records stored before the stop, now rolled back) and `logImportStopped` in
+  `internal/command/gedcom_commands.go`;
+- the import page's message for an interrupted import (`web/src/lib/components/import/importFailure.ts`),
+  which tells the owner to empty the tree before retrying;
+- ADR-017's note that this decision is open.
 
 ### 3. Other requests during an import
 
-The import job holds the tree's write guard from the start of the store step to its commit or
-rollback. A command that writes the tree is refused meanwhile with HTTP 409 `import_running`, the
-code the import endpoints already use for a second import. Reads are served and see the tree as it
-was before the import until it commits. On SQLite the transaction runs on a second connection to
-the database file, opened for the import and closed after it.
+No guard for this exists today: the import and every other write hold the server's `writeGate`
+(`internal/api/empty_tree.go`) shared, so they never exclude each other, and `import_running` is
+returned only to a second import. The gate also covers every non-GET `/api/v1` route, sign-in and
+API tokens included, so taking it exclusively would refuse sign-in too. #2192 adds an
+import-exclusive refusal of its own:
+
+- It covers the tree's write routes only, not `/auth/*` or account management. It is taken
+  atomically, before the transaction opens, and waits for tree writes already running to finish,
+  so no write that passed the check commits during the import.
+- A tree write meanwhile is refused with HTTP 409 `import_running` and a message that names the
+  running import, as the import endpoints' is. `openapi.yaml` declares the code on every tree-write
+  operation's 409, and frontend handlers that branch on the 409 status alone are checked.
+- On SQLite, account writes cannot avoid the import's write lock (one database file). #2192 makes
+  them fail fast instead of stalling the server's connection: session and API-token touches are
+  skipped while an import stores; auth audit entries (`AppendAuthAudit`, failed sign-ins included)
+  are kept in memory and written after the commit instead of being dropped; and other account
+  writes (sign-in, disabling a user, revoking a token, an invite or a password reset) are refused
+  at once with a named error the caller can retry, instead of a 500 after the busy timeout.
+
+Reads are served and see the tree as it was before the import until it commits. On SQLite the
+transaction runs on a second connection to the database file, opened for the import and closed
+after it.
 
 ### 4. Target
 
 The implementation, #2192, is held to the #14 import benchmark (`BenchmarkImportBatching` until
 #14 lands) at 50,000 people on SQLite: at most 100 s on the ADR's machine, against 196 s today, or
-at most half of today's time on another machine in the same run. That is still over #14's proposed
-120 s budget on a richer tree than #14 measured; the child-link query fix is what brings it under.
+at most half of today's time on another machine in the same run. That meets #14's proposed 120 s
+budget with little margin on the ADR's machine only; the child-link query fix is what brings it
+well under on slower hardware. On PostgreSQL, #2192 also records the 50,000-person time and the
+concurrent read test of §1.
 
 ## Consequences
 
@@ -292,6 +336,11 @@ at most half of today's time on another machine in the same run. That is still o
 - The tree cannot be edited while an import stores.
   - Mitigation: a first import is the first thing a user does; the refusal is immediate and says
     why, and the import page already shows the running import.
+- On SQLite no account can be changed while an import stores: a new sign-in, disabling a
+  compromised user and revoking its tokens wait until the commit (about 1.5 minutes at 50,000
+  people).
+  - Mitigation: the refusal is immediate and names the import (§3); auth audit entries are kept and
+    written after the commit; the sign-in rate limiter is in memory and keeps working.
 - Stores need a transaction-bound form, which touches every SQL store method's database handle.
   - Mitigation: one small interface both `*sql.DB` and `*sql.Tx` satisfy, and one helper per
     backend for a store's own transactions; the shared store test suites run against the bound
@@ -299,8 +348,9 @@ at most half of today's time on another machine in the same run. That is still o
 - A long import holds SQLite's write lock for its whole store step, and its WAL grows by the size
   of the import until the next checkpoint.
   - Mitigation: reads keep working on WAL, and SQLite checkpoints after the commit.
-- PostgreSQL is not measured.
-  - Mitigation: the benchmark has the rows; the implementation issue measures them.
+- PostgreSQL is not measured, and a savepoint per record overflows its subtransaction cache (§1).
+  - Mitigation: the benchmark has the rows; the implementation issue measures them with a
+    concurrent read load, and falls back to a savepoint per N records if reads degrade.
 
 ### Neutral
 
