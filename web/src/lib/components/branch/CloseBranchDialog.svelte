@@ -79,7 +79,7 @@
 		} catch (e) {
 			const apiError = e as ApiError;
 			error =
-				apiError.status === 409
+				apiError.code === 'branch_not_active' || apiError.code === 'branch_changed'
 					? 'This branch is no longer active - it has already been merged or closed. Reload to see it.'
 					: apiError.message || 'Failed to close the branch';
 			closing = false;
