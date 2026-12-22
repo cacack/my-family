@@ -254,6 +254,9 @@ for the bug classes that cut across them. A feature with a user interface also g
 - **Check before you dereference.** Assert a pointer, slice length or response status before
   using it, so a failure reports the cause instead of a panic. Check a read's error before
   asserting that it found nothing, or a failed read passes as absent. (#1919, #2067)
+- **Assert what the test claims.** An equivalence or "leaves nothing" test compares content and every
+  table the claim covers, not row counts of some of them, and a stop-after-N helper states whether
+  the Nth record is stored. (#2194)
 - **Absent is not nil.** To test that a JSON field is omitted, decode into `map[string]json.RawMessage`
   and check the key; a nil pointer also matches `null`, so it passes without `omitempty`. (#2157)
 - **Assert all of it.** When a call returns several items, assert each one, not just the count or
