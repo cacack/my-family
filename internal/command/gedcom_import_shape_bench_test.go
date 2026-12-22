@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"runtime"
 	"runtime/metrics"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -77,11 +78,11 @@ func BenchmarkImportShape(b *testing.B) {
 			return &ImportGedcomResult{PersonsImported: len(persons), FamiliesImported: len(families), EventsImported: len(events)}, err
 		}},
 		{"two passes, pass 1 alone", func(_ context.Context, _ *Handler, file []byte) (*ImportGedcomResult, error) {
-			_, _, _, err := indexGedcom(bytes.NewReader(file))
+			_, _, _, err := protoIndexGedcom(bytes.NewReader(file))
 			return &ImportGedcomResult{}, err
 		}},
 		{"two passes", func(ctx context.Context, h *Handler, file []byte) (*ImportGedcomResult, error) {
-			return h.importTwoPass(ctx, file)
+			return h.protoImportTwoPass(ctx, file)
 		}},
 	}
 	for _, file := range files {
@@ -91,7 +92,7 @@ func BenchmarkImportShape(b *testing.B) {
 				var peak, base uint64
 				var result *ImportGedcomResult
 				for b.Loop() {
-					h := sqliteHandler(b)
+					h := benchSQLiteHandler(b)
 					runtime.GC()
 					base = heapInUse()
 					stop := samplePeakHeap(&peak)
@@ -120,9 +121,9 @@ func heapInUse() uint64 {
 	return sample[0].Value.Uint64()
 }
 
-// sqliteHandler is a handler on a new SQLite database in a temporary
+// benchSQLiteHandler is a handler on a new SQLite database in a temporary
 // directory, closed when b ends.
-func sqliteHandler(b *testing.B) *Handler {
+func benchSQLiteHandler(b *testing.B) *Handler {
 	b.Helper()
 	db, err := sqlite.OpenDB(filepath.Join(b.TempDir(), "bench.db"))
 	if err != nil {
@@ -140,7 +141,7 @@ func sqliteHandler(b *testing.B) *Handler {
 	return NewHandler(eventStore, readStore)
 }
 
-// importTwoPass is the prototype two-pass import. It is not the importer's
+// protoImportTwoPass is the prototype two-pass import. It is not the importer's
 // shape and leaves out what does not change its memory: place facts, media,
 // the not-kept count and the import record.
 //
@@ -149,9 +150,9 @@ func sqliteHandler(b *testing.B) *Handler {
 // path counts. Pass 2 reads the file again and, for each record, converts it
 // alone (with a stub record for each xref it points to, so the converters
 // resolve its pointers) and stores it before reading the next.
-func (h *Handler) importTwoPass(ctx context.Context, file []byte) (*ImportGedcomResult, error) {
+func (h *Handler) protoImportTwoPass(ctx context.Context, file []byte) (*ImportGedcomResult, error) {
 	// The tag path counts are left: they are for the not-kept count.
-	index, ver, _, err := indexGedcom(bytes.NewReader(file))
+	index, ver, _, err := protoIndexGedcom(bytes.NewReader(file))
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +171,7 @@ func (h *Handler) importTwoPass(ctx context.Context, file []byte) (*ImportGedcom
 		mini.WriteString(header)
 		stubs := map[string]bool{raw.XRef: true}
 		for _, l := range raw.Lines {
-			writeLine(&mini, l)
+			protoWriteLine(&mini, l)
 		}
 		for _, l := range raw.Lines {
 			if e, ok := index[l.Value]; ok && !stubs[l.Value] {
@@ -194,30 +195,30 @@ func (h *Handler) importTwoPass(ctx context.Context, file []byte) (*ImportGedcom
 			}
 		}
 		parsed := parsedGedcom{
-			persons: own(persons, raw.XRef, func(p gedcom.PersonData) string { return p.GedcomXref }), families: own(families, raw.XRef, func(f gedcom.FamilyData) string { return f.GedcomXref }),
-			sources: own(sources, raw.XRef, func(s gedcom.SourceData) string { return s.GedcomXref }), repositories: own(repositories, raw.XRef, func(r gedcom.RepositoryData) string { return r.GedcomXref }),
-			notes: own(notes, raw.XRef, func(n gedcom.NoteData) string { return n.GedcomXref }), submitters: own(submitters, raw.XRef, func(s gedcom.SubmitterData) string { return s.GedcomXref }),
+			persons: protoOwn(persons, raw.XRef, func(p gedcom.PersonData) string { return p.GedcomXref }), families: protoOwn(families, raw.XRef, func(f gedcom.FamilyData) string { return f.GedcomXref }),
+			sources: protoOwn(sources, raw.XRef, func(s gedcom.SourceData) string { return s.GedcomXref }), repositories: protoOwn(repositories, raw.XRef, func(r gedcom.RepositoryData) string { return r.GedcomXref }),
+			notes: protoOwn(notes, raw.XRef, func(n gedcom.NoteData) string { return n.GedcomXref }), submitters: protoOwn(submitters, raw.XRef, func(s gedcom.SubmitterData) string { return s.GedcomXref }),
 			citations: citations, events: events, attributes: attributes, associations: associations, ldsOrdinances: lds,
 		}
 		for _, items := range []any{parsed.persons, parsed.families, parsed.sources, parsed.repositories, parsed.notes,
 			parsed.submitters, parsed.citations, parsed.events, parsed.attributes, parsed.associations, parsed.ldsOrdinances} {
-			remapIDs(reflect.ValueOf(items), ids)
+			protoRemapIDs(reflect.ValueOf(items), ids)
 		}
-		h.storeRecord(ctx, parsed, index, result)
+		h.protoStoreRecord(ctx, parsed, index, result)
 	}
 	return result, nil
 }
 
-// indexEntry is what pass 1 keeps of a record with an xref.
-type indexEntry struct {
+// protoIndexEntry is what pass 1 keeps of a record with an xref.
+type protoIndexEntry struct {
 	typ string
 	id  uuid.UUID
 }
 
-// indexGedcom is pass 1: it reads r one raw record at a time and returns the
+// protoIndexGedcom is pass 1: it reads r one raw record at a time and returns the
 // index of its xrefs, the version its header declares and its tag path counts.
-func indexGedcom(r io.Reader) (map[string]indexEntry, gedcomgo.Version, map[string]int, error) {
-	index := make(map[string]indexEntry)
+func protoIndexGedcom(r io.Reader) (map[string]protoIndexEntry, gedcomgo.Version, map[string]int, error) {
+	index := make(map[string]protoIndexEntry)
 	counts := make(map[string]int)
 	var ver gedcomgo.Version
 	path := make([]string, 0, 8)
@@ -233,7 +234,7 @@ func indexGedcom(r io.Reader) (map[string]indexEntry, gedcomgo.Version, map[stri
 			continue
 		}
 		if raw.XRef != "" {
-			index[raw.XRef] = indexEntry{typ: raw.Type, id: uuid.New()}
+			index[raw.XRef] = protoIndexEntry{typ: raw.Type, id: uuid.New()}
 		}
 		path = append(path[:0], raw.Type)
 		counts[raw.Type]++
@@ -248,9 +249,9 @@ func indexGedcom(r io.Reader) (map[string]indexEntry, gedcomgo.Version, map[stri
 	return index, ver, counts, nil
 }
 
-// storeRecord stores the data converted from one record, as storeGedcom
+// protoStoreRecord stores the data converted from one record, as storeGedcom
 // stores each.
-func (h *Handler) storeRecord(ctx context.Context, p parsedGedcom, index map[string]indexEntry, result *ImportGedcomResult) {
+func (h *Handler) protoStoreRecord(ctx context.Context, p parsedGedcom, index map[string]protoIndexEntry, result *ImportGedcomResult) {
 	fail := func(what string, err error) {
 		if err != nil {
 			result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", what, err))
@@ -307,9 +308,9 @@ func (h *Handler) storeRecord(ctx context.Context, p parsedGedcom, index map[str
 	}
 }
 
-// own returns the items of a mini import that are the record's own, not its
+// protoOwn returns the items of a mini import that are the record's own, not its
 // stubs'.
-func own[T any](items []T, xref string, xrefOf func(T) string) []T {
+func protoOwn[T any](items []T, xref string, xrefOf func(T) string) []T {
 	var mine []T
 	for _, it := range items {
 		if xrefOf(it) == xref {
@@ -319,8 +320,8 @@ func own[T any](items []T, xref string, xrefOf func(T) string) []T {
 	return mine
 }
 
-// remapIDs replaces, in v and everything it holds, each UUID that ids maps.
-func remapIDs(v reflect.Value, ids map[uuid.UUID]uuid.UUID) {
+// protoRemapIDs replaces, in v and everything it holds, each UUID that ids maps.
+func protoRemapIDs(v reflect.Value, ids map[uuid.UUID]uuid.UUID) {
 	switch v.Kind() {
 	case reflect.Array:
 		if v.Type() == reflect.TypeFor[uuid.UUID]() {
@@ -330,23 +331,23 @@ func remapIDs(v reflect.Value, ids map[uuid.UUID]uuid.UUID) {
 		}
 	case reflect.Pointer:
 		if !v.IsNil() {
-			remapIDs(v.Elem(), ids)
+			protoRemapIDs(v.Elem(), ids)
 		}
 	case reflect.Struct:
 		for i := range v.NumField() {
 			if v.Type().Field(i).IsExported() {
-				remapIDs(v.Field(i), ids)
+				protoRemapIDs(v.Field(i), ids)
 			}
 		}
 	case reflect.Slice:
 		for i := range v.Len() {
-			remapIDs(v.Index(i), ids)
+			protoRemapIDs(v.Index(i), ids)
 		}
 	}
 }
 
-// writeLine writes l to w as a GEDCOM line.
-func writeLine(w *strings.Builder, l *parser.Line) {
+// protoWriteLine writes l to w as a GEDCOM line.
+func protoWriteLine(w *strings.Builder, l *parser.Line) {
 	w.WriteString(strconv.Itoa(l.Level))
 	if l.XRef != "" {
 		w.WriteString(" " + l.XRef)
@@ -358,8 +359,12 @@ func writeLine(w *strings.Builder, l *parser.Line) {
 	w.WriteByte('\n')
 }
 
-// The prototype stores the events the importer stores, but for those it
-// leaves out, so its measurements are of the same work (ADR-017).
+// The prototype stores what the importer stores, but for what it leaves out,
+// so its measurements are of the same work (ADR-017): no record fails, each
+// event type is stored as often, and an export of both stores has the same
+// lines, which pins the IDs it remaps (a child, partner or citation pointing
+// at the wrong record exports differently). Neither file has a PEDI, which the
+// prototype does not carry over (see ADR-017).
 func TestImportTwoPass_StoresWhatTheImporterStores(t *testing.T) {
 	if testing.Short() {
 		t.Skip("imports royal92 twice")
@@ -368,33 +373,52 @@ func TestImportTwoPass_StoresWhatTheImporterStores(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range [][]byte{royal92, syntheticGedcom(300)} {
-		eventTypes := func(run func(*Handler) error) map[string]int {
-			events := memory.NewEventStore()
-			if err := run(NewHandler(events, memory.NewReadModelStore())); err != nil {
-				t.Fatal(err)
+	ctx := context.Background()
+	for name, file := range map[string][]byte{"royal92": royal92, "synthetic": syntheticGedcom(300)} {
+		t.Run(name, func(t *testing.T) {
+			// stored runs an import and returns the count of each event type
+			// it stored and its store's export, sorted by line.
+			stored := func(run func(*Handler) (*ImportGedcomResult, error)) (map[string]int, []string) {
+				events, readStore := memory.NewEventStore(), memory.NewReadModelStore()
+				result, err := run(NewHandler(events, readStore))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(result.Errors) > 0 {
+					t.Fatalf("import errors: %v", result.Errors)
+				}
+				all, err := events.ReadAll(ctx, 0, math.MaxInt32)
+				if err != nil {
+					t.Fatal(err)
+				}
+				counts := make(map[string]int)
+				for _, e := range all {
+					counts[e.EventType]++
+				}
+				delete(counts, "GedcomImported") // left out of the prototype
+				var out bytes.Buffer
+				if _, err := gedcom.NewExporter(readStore).Export(ctx, &out); err != nil {
+					t.Fatal(err)
+				}
+				// The header's date and time are the export's, not the import's.
+				lines := slices.DeleteFunc(strings.Split(out.String(), "\n"), func(l string) bool {
+					return strings.HasPrefix(l, "1 DATE ") || strings.HasPrefix(l, "2 TIME ")
+				})
+				slices.Sort(lines)
+				return counts, lines
 			}
-			stored, err := events.ReadAll(context.Background(), 0, math.MaxInt32)
-			if err != nil {
-				t.Fatal(err)
+			wantCounts, wantLines := stored(func(h *Handler) (*ImportGedcomResult, error) {
+				return h.importGedcom(ctx, ImportGedcomInput{Reader: bytes.NewReader(file)}, 0)
+			})
+			gotCounts, gotLines := stored(func(h *Handler) (*ImportGedcomResult, error) {
+				return h.protoImportTwoPass(ctx, file)
+			})
+			if !maps.Equal(gotCounts, wantCounts) {
+				t.Errorf("two-pass prototype stored events %v, want %v", gotCounts, wantCounts)
 			}
-			counts := make(map[string]int)
-			for _, e := range stored {
-				counts[e.EventType]++
+			if !slices.Equal(gotLines, wantLines) {
+				t.Errorf("two-pass prototype's export differs from the importer's (%d lines, want %d)", len(gotLines), len(wantLines))
 			}
-			delete(counts, "GedcomImported") // left out of the prototype
-			return counts
-		}
-		want := eventTypes(func(h *Handler) error {
-			_, err := h.importGedcom(context.Background(), ImportGedcomInput{Reader: bytes.NewReader(file)}, 0)
-			return err
 		})
-		got := eventTypes(func(h *Handler) error {
-			_, err := h.importTwoPass(context.Background(), file)
-			return err
-		})
-		if !maps.Equal(got, want) {
-			t.Errorf("two-pass prototype stored events %v, want %v", got, want)
-		}
 	}
 }

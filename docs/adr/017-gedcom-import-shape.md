@@ -61,7 +61,7 @@ writes, which are the same for both.
 
 The files are `testdata/gedcom-5.5/royal92.ged` (0.45 MB, ANSEL; 3,010 people, 1,422 families,
 4,435 records) and `syntheticGedcom(50000)` from the not-kept benchmark (10.0 MB; 50,000 people,
-each with a name, sex, a birth with a date, a place and a source citation, and a shared note;
+each with a name, sex, a birth with a date, a place and a source citation, and a note of its own;
 16,666 families; 116,667 records).
 
 | Shape | royal92 wall | royal92 peak heap | 50,000 people wall | 50,000 people peak heap |
@@ -82,7 +82,8 @@ What the numbers say:
   50,000 people.
 - The two-pass prototype's peak is its index and one record: about 12× smaller at 50,000
   people. Most of it is pass 1's index (36 MB at 116,667 records, garbage included), which grows
-  with the number of records, not with their content.
+  with the number of records, not with their content. It is a lower bound for the decided pass 1,
+  which also keeps what its validator and child links need (below).
 - Wall time is the database's: SQLite commits each record on its own (#1651), and decoding and
   converting all 50,000 people takes under a second. The prototype is within 5% of today (205 s
   against 196 s), and its extra time is overstated: it writes each record back out
@@ -91,29 +92,35 @@ What the numbers say:
 
 ### The prototype
 
-`importTwoPass`, in the benchmark's file, is test code and not the importer. Pass 1 reads the file
+`protoImportTwoPass`, in the benchmark's file, is test code and not the importer. Pass 1 reads the file
 with `parser.Records` and keeps, per xref, its record type and the ID it will be imported with,
 plus the file's tag path counts. Pass 2 reads the file again and, for each record, writes a small
 GEDCOM file of the header, the record and a stub record for each xref it points to, runs today's
 `ImportWithOptions` on it, swaps the IDs it made for pass 1's, and stores the result with today's
 `import*` methods before reading the next record. `TestImportTwoPass_StoresWhatTheImporterStores`
-checks that it stores the same events as the importer for royal92 and a synthetic file; an export
-of both stores for royal92 differs only in the order of `CHIL` and `FAMS` lines, which follows the
-random IDs. It leaves out place facts, media, the not-kept count and the import record, which do not
+checks, for royal92 and a synthetic file, that no record fails, that it stores the same number of
+events of each type as the importer, and that an export of both stores has the same lines (their
+order of `CHIL` and `FAMS` lines differs, following the random IDs). It links every child as
+biological: a child's `PEDI`, phrase and notes for a family are in the child's `INDI` record, which
+the family's mini import has only as a stub, and neither file has any. It also leaves out place facts, media, the not-kept count and the import record, which do not
 change the shape's memory, and it stores in file order, which these two files allow (people come
 before families).
 
 The prototype's pass 1 reads raw records only: it neither decodes nor validates them, as the
 decided pass 1 does. gedcom-go's performance guide puts `DecodeRecord` at about twice the CPU of
 `parser.Records` alone, and `StreamingValidator` at 53–64 MB of heap for 1.5 million records,
-which is about 5 MB at this file's 116,667. Reading the file once per record type in pass 2, as
-decided, rather than once, adds about 0.2 s a read. The implementation's target in #2190 leaves room
-for these.
+which is about 5 MB at this file's 116,667, for its per-record checks only. The cross-record
+checks pass 1 needs (cacack/gedcom-go#1149: date logic across records, duplicate detection) keep
+state per person, which the guide does not measure. Reading the file once per record type in pass 2, as
+decided, rather than once, adds about 0.2 s a read, so (record types + 1) parse times in all;
+that is small next to today's writes, but worth revisiting once #1651 batches them. The
+implementation's target in #2190 leaves room for these, and #2190 measures its peak heap with
+them in.
 
 ## Decision Drivers
 
-- A large first import on modest hardware (a NAS) should need memory in proportion to its largest
-  record, not to the whole file: my-family is self-hosted ([ETHOS](../ETHOS.md)), on whatever
+- A large first import on modest hardware (a NAS) should need memory in proportion to its record
+  count and its largest record, not to the whole decoded file: my-family is self-hosted ([ETHOS](../ETHOS.md)), on whatever
   hardware its owner has.
 - What a failed import leaves behind must be stated and predictable; #1651, #629 and #1582 depend on
   it.
@@ -178,7 +185,8 @@ would first have to be rewritten, and a few sequential reads of a local file cos
 ## Decision
 
 We chose **Option 3, two passes over the spooled file**, because it cuts the measured peak heap by
-12× at 50,000 people at no measurable cost in wall time, and it moves every file-level
+12× at 50,000 people (the prototype's pass 1; a lower bound for the decided one) at about 5% in
+wall time, which the prototype overstates, and it moves every file-level
 check before the first write. The restructure is [#2190](https://github.com/cacack/my-family/issues/2190). It waits on two gedcom-go issues (see
 Dependencies).
 
@@ -201,7 +209,12 @@ Pass 1 reads every record (`parser.Records`), decodes it (`decoder.DecodeRecord`
 Pass 1 keeps an index for pass 2, and nothing else in proportion to the content: per xref its
 record type and the UUID it will be imported with; the NOTE xrefs that collide with the tree's and
 their new xrefs (`renameCollidingNotes`, #1228); each family's `CHIL` list as pairs of xrefs, for
-`keptChildLinks`; and the header values above.
+`keptChildLinks`; each child's `FAMC` pedigree (`PEDI`, phrase and notes) per family, which a
+family's child links read from the child's record (`childFamilyLink`), so that an adopted child is
+not stored as biological; what the cross-record validator checks keep per person (#1149); and the
+header values above. Pass 1's memory therefore grows with the record count: #2190 measures it with
+the validator in, and puts duplicate detection after the import (as the read model's validation
+already runs it) if keeping it in pass 1 would cost more than the index.
 
 A file problem that today is a warning stays a warning, reported as today. Pass 1 stops the import,
 with nothing written, when the file cannot be read to its end or is over the cap, when nothing in
@@ -284,8 +297,9 @@ cacack/gedcom-go#1144 decide that case.
 
 ### Positive
 
-- A large import needs memory for its index and one record: 46 MB instead of 573 MB at
-  50,000 people, which makes a larger import cap safe on modest hardware.
+- A large import needs memory for its index and one record, which grows with the record count but
+  not with the decoded file: at least 46 MB (the prototype) instead of 573 MB at 50,000 people. A
+  larger import cap waits on #2190's measurement with the validator in.
 - A file that cannot be imported is refused before anything is written, with every problem in it
   known.
 - Progress can say how many records are left, and a preview of a file before it is imported needs
@@ -294,8 +308,9 @@ cacack/gedcom-go#1144 decide that case.
 ### Negative
 
 - The restructure is large: every cross-record step of the importer is rewritten around the index.
-  - Mitigation: the prototype's parity test and the importer's existing tests are the check; the
-    implementation issue keeps today's import report and stored data as its criterion.
+  - Mitigation: the prototype's parity test (event counts and an export of the store, on files
+    without `PEDI`) and the importer's existing tests are the check; the implementation issue keeps
+    today's import report and stored data as its criterion, with a file that has `PEDI`.
 - A file the decoder gives up on partway is no longer imported in part.
   - Mitigation: the error names the line, and the owner can fix the file and import it again.
 - It waits on two upstream issues.
@@ -303,7 +318,8 @@ cacack/gedcom-go#1144 decide that case.
 
 ### Neutral
 
-- Wall time is unchanged: it is the database writes', which #1651 addresses.
+- Wall time is within 5% in the prototype (which overstates it): it is the database writes',
+  which #1651 addresses.
 - The import's API changes only in the names of its progress steps.
 
 ## References
