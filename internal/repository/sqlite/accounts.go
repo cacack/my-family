@@ -441,28 +441,31 @@ func (s *AccountStore) SetMemberRole(ctx context.Context, treeID, userID uuid.UU
 			OR EXISTS (SELECT 1 FROM tree_memberships o JOIN users u ON u.id = o.user_id
 				WHERE o.tree_id = ?1 AND o.user_id <> ?2 AND o.role = 'owner' AND NOT u.disabled))`,
 		[]any{treeID.String(), userID.String(), string(role)},
-		`SELECT 1 FROM tree_memberships WHERE tree_id = ? AND user_id = ?`, treeID.String(), userID.String())
+		`SELECT FALSE FROM tree_memberships WHERE tree_id = ? AND user_id = ?`, treeID.String(), userID.String())
 }
 
 // UpdateUser writes the fields change sets on user id (a NULL keeps the
 // column) and applies revoke, unless that disables the last active owner of a
-// tree.
+// tree or change.ExpectPasswordHash is set and is no longer the stored hash.
 func (s *AccountStore) UpdateUser(ctx context.Context, id uuid.UUID, change repository.UserChange, revoke repository.Revocation) error {
 	return s.guardedUpdate(ctx, id, revoke, repository.ErrUserNotFound,
 		`UPDATE users SET display_name = COALESCE(?2, display_name),
 		password_hash = COALESCE(?3, password_hash), disabled = COALESCE(?4, disabled) WHERE id = ?1
+		AND (?5 IS NULL OR password_hash = ?5)
 		AND (NOT COALESCE(?4, FALSE) OR disabled OR NOT EXISTS (SELECT 1 FROM tree_memberships m
 			WHERE m.user_id = ?1 AND m.role = 'owner'
 			AND NOT EXISTS (SELECT 1 FROM tree_memberships o JOIN users u ON u.id = o.user_id
 				WHERE o.tree_id = m.tree_id AND o.user_id <> ?1 AND o.role = 'owner' AND NOT u.disabled)))`,
-		[]any{id.String(), change.DisplayName, change.PasswordHash, change.Disabled},
-		`SELECT 1 FROM users WHERE id = ?`, id.String())
+		[]any{id.String(), change.DisplayName, change.PasswordHash, change.Disabled, change.ExpectPasswordHash},
+		`SELECT COALESCE(password_hash <> ?2, FALSE) FROM users WHERE id = ?1`, id.String(), change.ExpectPasswordHash)
 }
 
 // guardedUpdate runs update, an UPDATE of one row whose WHERE clause carries
 // a last-owner guard, then applies revoke to userID, in one transaction.
-// When update changes no row it returns ErrLastOwner if the row the exists
-// query looks for is there (so the guard refused it), else notFound.
+// When update changes no row it returns notFound if the row the exists query
+// looks for is not there. Otherwise a guard refused it: the exists query's
+// one boolean column says whether that was a stale ExpectPasswordHash
+// (ErrPasswordHashChanged) or the last-owner guard (ErrLastOwner).
 func (s *AccountStore) guardedUpdate(ctx context.Context, userID uuid.UUID, revoke repository.Revocation,
 	notFound error, update string, args []any, exists string, existsArgs ...any) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -475,12 +478,14 @@ func (s *AccountStore) guardedUpdate(ctx context.Context, userID uuid.UUID, revo
 		return fmt.Errorf("update: %w", err)
 	}
 	if err := requireRow(result, notFound); errors.Is(err, notFound) {
-		var one int
-		switch err := tx.QueryRowContext(ctx, exists, existsArgs...).Scan(&one); {
+		var stale bool
+		switch err := tx.QueryRowContext(ctx, exists, existsArgs...).Scan(&stale); {
 		case errors.Is(err, sql.ErrNoRows):
 			return notFound
 		case err != nil:
 			return fmt.Errorf("check row: %w", err)
+		case stale:
+			return repository.ErrPasswordHashChanged
 		}
 		return repository.ErrLastOwner
 	} else if err != nil {

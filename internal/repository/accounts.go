@@ -62,6 +62,10 @@ type UserChange struct {
 	DisplayName  *string
 	PasswordHash *string
 	Disabled     *bool
+	// ExpectPasswordHash, when set, makes the change conditional on the
+	// stored hash still being this one: a password change verified against a
+	// hash that a concurrent reset has since replaced writes nothing (#2073).
+	ExpectPasswordHash *string
 }
 
 // Member is a user and the role they hold in a tree.
@@ -190,6 +194,9 @@ var (
 	// ErrAPITokenLimit refuses a token for a user who already holds the
 	// limit CreateAPIToken was given.
 	ErrAPITokenLimit = errors.New("API token limit reached")
+	// ErrPasswordHashChanged refuses a UserChange whose ExpectPasswordHash
+	// is no longer the user's stored hash.
+	ErrPasswordHashChanged = errors.New("the password was changed since it was read")
 )
 
 // Revocation is what an account write (SetMemberRole, UpdateUser) takes
@@ -295,7 +302,9 @@ type AccountStore interface {
 	// ErrUserNotFound when there is no such user; an empty change writes
 	// nothing but still reports it. It returns ErrLastOwner, changing
 	// nothing, when it would disable the last active owner of a tree,
-	// atomically as SetMemberRole does.
+	// atomically as SetMemberRole does, and ErrPasswordHashChanged, changing
+	// nothing, when change.ExpectPasswordHash is set and is not the stored
+	// hash, checked in the same atomic step.
 	UpdateUser(ctx context.Context, id uuid.UUID, change UserChange, revoke Revocation) error
 
 	// CreateInvite stores invite.

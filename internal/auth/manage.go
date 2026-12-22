@@ -447,7 +447,8 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 
 	// Only the changed fields are written, so a disable, or a name change,
 	// made since the read above, even by another process, stands (#1661). A
-	// new password still replaces one a concurrent reset set: last writer wins.
+	// new password is written only over the hash it was verified against, so
+	// one a concurrent reset set since stands and the change is refused (#2073).
 	var update repository.UserChange
 	var revoke repository.Revocation
 	if change.DisplayName != nil {
@@ -455,10 +456,15 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 	}
 	if change.NewPassword != nil {
 		update.PasswordHash = &hash
+		update.ExpectPasswordHash = &user.PasswordHash
 		// A new password ends their other sessions with it, all or nothing.
 		revoke = repository.Revocation{EndSessions: true, KeepSession: hashToken(sessionToken)}
 	}
-	if err := s.store.UpdateUser(ctx, user.ID, update, revoke); err != nil {
+	err = s.store.UpdateUser(ctx, user.ID, update, revoke)
+	if errors.Is(err, repository.ErrPasswordHashChanged) {
+		return nil, ErrInvalidCredentials
+	}
+	if err != nil {
 		return nil, fmt.Errorf("update account: %w", err)
 	}
 	if change.DisplayName != nil {
