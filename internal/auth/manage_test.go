@@ -848,3 +848,37 @@ func TestSetRole_RevokesLinksIssuedAfterAStaleRead(t *testing.T) {
 		t.Errorf("an invite issued while briefly an owner: err = %v, want ErrInvalidLink", err)
 	}
 }
+
+// resetOnRead is a store in which another process resets the user's password
+// right after UpdateAccount first reads them, while the change is verified.
+type resetOnRead struct {
+	repository.AccountStore
+	hash string
+}
+
+func (s *resetOnRead) GetUser(ctx context.Context, id uuid.UUID) (*repository.User, error) {
+	user, err := s.AccountStore.GetUser(ctx, id)
+	if s.hash != "" {
+		hash := s.hash
+		s.hash = ""
+		if err := s.UpdateUser(ctx, id, repository.UserChange{PasswordHash: &hash}, repository.Revocation{}); err != nil {
+			return nil, err
+		}
+	}
+	return user, err
+}
+
+func TestUpdateAccount_RefusedWhenAResetLandsMeanwhile(t *testing.T) {
+	m := newManaged(t)
+	ctx := context.Background()
+	grace, _ := m.invite(t, "grace", repository.RoleEditor)
+	store := &resetOnRead{AccountStore: m.svc.store, hash: "a reset's hash"}
+	m.svc.store = store
+	newPassword := "a brand new password"
+	if _, err := m.svc.UpdateAccount(ctx, Actor{UserID: grace.ID}, "", AccountChange{CurrentPassword: testPassword, NewPassword: &newPassword}); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("UpdateAccount over a reset: err = %v, want ErrInvalidCredentials", err)
+	}
+	if u, err := store.GetUser(ctx, grace.ID); err != nil || u.PasswordHash != "a reset's hash" {
+		t.Errorf("after the refused change, grace = %+v, %v; want the reset's hash kept", u, err)
+	}
+}

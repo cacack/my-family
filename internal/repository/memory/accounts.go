@@ -332,6 +332,9 @@ func (s *AccountStore) UpdateUser(_ context.Context, id uuid.UUID, change reposi
 	if !ok {
 		return repository.ErrUserNotFound
 	}
+	if change.ExpectPasswordHash != nil && existing.PasswordHash != *change.ExpectPasswordHash {
+		return repository.ErrPasswordHashChanged
+	}
 	if change.Disabled != nil && *change.Disabled {
 		for _, m := range s.memberships {
 			if m.userID == id && s.lastActiveOwner(m) {
