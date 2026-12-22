@@ -968,6 +968,81 @@ func (e GedcomImportProgressPhase) Valid() bool {
 	}
 }
 
+// Defines values for GedcomImportStepName.
+const (
+	GedcomImportStepNameAssociations  GedcomImportStepName = "associations"
+	GedcomImportStepNameAttributes    GedcomImportStepName = "attributes"
+	GedcomImportStepNameChecking      GedcomImportStepName = "checking"
+	GedcomImportStepNameCitations     GedcomImportStepName = "citations"
+	GedcomImportStepNameEvents        GedcomImportStepName = "events"
+	GedcomImportStepNameFamilies      GedcomImportStepName = "families"
+	GedcomImportStepNameLdsOrdinances GedcomImportStepName = "lds_ordinances"
+	GedcomImportStepNameMedia         GedcomImportStepName = "media"
+	GedcomImportStepNameNotes         GedcomImportStepName = "notes"
+	GedcomImportStepNamePersons       GedcomImportStepName = "persons"
+	GedcomImportStepNameReading       GedcomImportStepName = "reading"
+	GedcomImportStepNameRepositories  GedcomImportStepName = "repositories"
+	GedcomImportStepNameSources       GedcomImportStepName = "sources"
+	GedcomImportStepNameSubmitters    GedcomImportStepName = "submitters"
+)
+
+// Valid indicates whether the value is a known member of the GedcomImportStepName enum.
+func (e GedcomImportStepName) Valid() bool {
+	switch e {
+	case GedcomImportStepNameAssociations:
+		return true
+	case GedcomImportStepNameAttributes:
+		return true
+	case GedcomImportStepNameChecking:
+		return true
+	case GedcomImportStepNameCitations:
+		return true
+	case GedcomImportStepNameEvents:
+		return true
+	case GedcomImportStepNameFamilies:
+		return true
+	case GedcomImportStepNameLdsOrdinances:
+		return true
+	case GedcomImportStepNameMedia:
+		return true
+	case GedcomImportStepNameNotes:
+		return true
+	case GedcomImportStepNamePersons:
+		return true
+	case GedcomImportStepNameReading:
+		return true
+	case GedcomImportStepNameRepositories:
+		return true
+	case GedcomImportStepNameSources:
+		return true
+	case GedcomImportStepNameSubmitters:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GedcomImportStepState.
+const (
+	GedcomImportStepStateDone    GedcomImportStepState = "done"
+	GedcomImportStepStatePending GedcomImportStepState = "pending"
+	GedcomImportStepStateRunning GedcomImportStepState = "running"
+)
+
+// Valid indicates whether the value is a known member of the GedcomImportStepState enum.
+func (e GedcomImportStepState) Valid() bool {
+	switch e {
+	case GedcomImportStepStateDone:
+		return true
+	case GedcomImportStepStatePending:
+		return true
+	case GedcomImportStepStateRunning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Gender.
 const (
 	GenderFemale  Gender = "female"
@@ -5065,7 +5140,10 @@ type GedcomImport struct {
 	FinishedAt *time.Time         `json:"finished_at,omitempty"`
 	Id         openapi_types.UUID `json:"id"`
 
-	// Progress How far a running import has got.
+	// Progress How far a running import has got
+	// ([#2123](https://github.com/cacack/my-family/issues/2123)): the
+	// phase it is at, the steps it takes, its overall percentage and, once
+	// it can be trusted, an estimate of the time left.
 	Progress  *GedcomImportProgress `json:"progress,omitempty"`
 	Result    *ImportResult         `json:"result,omitempty"`
 	StartedAt time.Time             `json:"started_at"`
@@ -5083,16 +5161,44 @@ type GedcomImport struct {
 // code is a file the import refused, which stored nothing.
 type GedcomImportState string
 
-// GedcomImportProgress How far a running import has got.
+// GedcomImportProgress How far a running import has got
+// ([#2123](https://github.com/cacack/my-family/issues/2123)): the
+// phase it is at, the steps it takes, its overall percentage and, once
+// it can be trusted, an estimate of the time left.
 type GedcomImportProgress struct {
 	// Done How much of the phase is done
 	Done int64 `json:"done"`
+
+	// Failures The errors the import has met so far, as the result's `errors` will list them
+	Failures int `json:"failures"`
+
+	// LastFailure The latest error's message; absent while there is none
+	LastFailure *string `json:"last_failure,omitempty"`
+
+	// Percent The records stored, out of the records to store plus one for
+	// finishing the import, as a whole percentage: 0 while the file is
+	// read, and never 100 while the import runs. Absent while the import
+	// checks what it kept, as that step has no count to report.
+	Percent *int `json:"percent,omitempty"`
 
 	// Phase `reading` parses the file, counting bytes; `storing` stores the
 	// records read, counting records; `checking` counts the lines the
 	// import did not keep (see `ImportResult.not_kept`), and has no
 	// count.
 	Phase GedcomImportProgressPhase `json:"phase"`
+
+	// Steps The steps of the import, in order: reading the file, storing each
+	// type of record the file holds (a type it holds none of is not
+	// listed until the file is read, and then not at all), and checking
+	// what it kept when the import does.
+	Steps []GedcomImportStep `json:"steps"`
+
+	// StoringSecondsRemaining An estimate of the seconds left to store the records, from the
+	// rate the import has stored them at so far. It does not cover
+	// checking what the import kept, which follows and has no rate to
+	// measure. Absent until a tenth of the records are stored over at
+	// least ten seconds, and outside the storing phase.
+	StoringSecondsRemaining *int64 `json:"storing_seconds_remaining,omitempty"`
 
 	// Total How much the phase has to do, or -1 when unknown
 	Total int64 `json:"total"`
@@ -5103,6 +5209,28 @@ type GedcomImportProgress struct {
 // import did not keep (see `ImportResult.not_kept`), and has no
 // count.
 type GedcomImportProgressPhase string
+
+// GedcomImportStep One step of a running import.
+type GedcomImportStep struct {
+	Done int64 `json:"done"`
+
+	// Name `reading` reads the file, counting bytes; each record type stores
+	// the records of that type, counting them; `checking` counts the
+	// lines the import did not keep, and has no count.
+	Name  GedcomImportStepName  `json:"name"`
+	State GedcomImportStepState `json:"state"`
+
+	// Total How much the step has to do, or -1 when unknown
+	Total int64 `json:"total"`
+}
+
+// GedcomImportStepName `reading` reads the file, counting bytes; each record type stores
+// the records of that type, counting them; `checking` counts the
+// lines the import did not keep, and has no count.
+type GedcomImportStepName string
+
+// GedcomImportStepState defines model for GedcomImportStep.State.
+type GedcomImportStepState string
 
 // GenDate Genealogical date with flexible precision
 type GenDate struct {

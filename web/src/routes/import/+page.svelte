@@ -7,6 +7,8 @@
 	import ImportProgressBar from '#lib/components/import/ImportProgress.svelte';
 	import ImportIssues from '#lib/components/import/ImportIssues.svelte';
 	import ImportNotKept from '#lib/components/import/ImportNotKept.svelte';
+	import { importFailure } from '#lib/components/import/importFailure.js';
+	import { findStartedImport, latestImportId } from '#lib/components/import/findStartedImport.js';
 	import BranchImportBlocked from '#lib/components/import/BranchImportBlocked.svelte';
 	import MainlineNotice from '#lib/components/MainlineNotice.svelte';
 	import RoleNotice from '#lib/components/auth/RoleNotice.svelte';
@@ -45,17 +47,7 @@
 
 	const running = $derived(job?.state === 'running' ? job : null);
 	const result = $derived(job?.state === 'completed' ? (job.result ?? null) : null);
-	const failure = $derived.by(() => {
-		if (job?.state !== 'failed') return null;
-		const message = job.error?.message ?? 'Import failed';
-		if (job.error?.code === 'import_incomplete') {
-			return `The import of "${job.filename}" was interrupted: the server stopped before it finished. The records it stored stay in the tree, and importing the file again adds every record again, so empty the tree in Settings or restore a backup before you retry.`;
-		}
-		// The parser's own wording means nothing to most people.
-		return message.startsWith('failed to parse GEDCOM')
-			? `"${job.filename}" could not be read as a GEDCOM file. Check that it is a GEDCOM export from your genealogy software.`
-			: message;
-	});
+	const failure = $derived(importFailure(job));
 
 	const FOLLOW_INTERVAL_MS = 1000;
 	let followTimer: ReturnType<typeof setTimeout> | undefined;
@@ -418,10 +410,12 @@
 		starting = true;
 		error = null;
 		job = null;
-		const attemptedAt = Date.now();
+		// The file this start sends, though the picker may change meanwhile.
+		const submitted = file;
+		const before = await latestImportId();
 
 		try {
-			job = await api.startGedcomImport(file);
+			job = await api.startGedcomImport(submitted);
 			if (job.state === 'running') {
 				follow(job.id);
 			} else {
@@ -437,7 +431,7 @@
 			// refused the upload: the import may have started. Find out
 			// before offering the same file again, which would import it twice.
 			if (status === undefined || status >= 500) {
-				const started = await findStartedImport(file.name, attemptedAt);
+				const started = await findStartedImport(submitted.name, before);
 				if (started === 'unknown') {
 					error =
 						'The connection failed, so it is not known whether the import started. Reload this page to see the last import before you try again.';
@@ -458,25 +452,6 @@
 			}
 		} finally {
 			starting = false;
-		}
-	}
-
-	/**
-	 * The import of filename the server started since attemptedAt, null when it
-	 * started none, or 'unknown' when the server cannot be asked.
-	 */
-	async function findStartedImport(
-		filename: string,
-		attemptedAt: number
-	): Promise<GedcomImport | null | 'unknown'> {
-		try {
-			const latest = await api.getLatestGedcomImport();
-			// A minute's grace for the clocks of the server and this page.
-			const ours =
-				latest?.filename === filename && Date.parse(latest.started_at) >= attemptedAt - 60_000;
-			return ours ? latest : null;
-		} catch {
-			return 'unknown';
 		}
 	}
 

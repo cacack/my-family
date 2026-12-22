@@ -70,6 +70,57 @@ type ImportProgress struct {
 	// Version is the GEDCOM version the file declares, from the storing
 	// step on, once the file is read; empty while it is read (#2122).
 	Version string
+
+	// Records counts the records the file holds of each type, in the order
+	// they are stored; a type it holds none of is left out (#2123). Their
+	// counts add up to the storing step's Total, so the type being stored
+	// follows from Done. It is set from the storing step on, and is the same
+	// slice in every report of one import: it must not be changed.
+	Records []RecordCount
+	// CountsNotKept reports whether the import ends by counting what it did
+	// not keep (the checking step). Set from the storing step on.
+	CountsNotKept bool
+	// Failures counts the errors the import has met so far, those of reading
+	// the file included, and LastFailure is the latest one's message, as the
+	// result's Errors give it. Set from the storing step on.
+	Failures    int
+	LastFailure string
+}
+
+// RecordType names a type of record an import stores.
+type RecordType string
+
+// The types of record an import stores, in the order it stores them.
+const (
+	RecordRepositories  RecordType = "repositories"
+	RecordSources       RecordType = "sources"
+	RecordPersons       RecordType = "persons"
+	RecordFamilies      RecordType = "families"
+	RecordCitations     RecordType = "citations"
+	RecordEvents        RecordType = "events"
+	RecordAttributes    RecordType = "attributes"
+	RecordNotes         RecordType = "notes"
+	RecordSubmitters    RecordType = "submitters"
+	RecordAssociations  RecordType = "associations"
+	RecordLDSOrdinances RecordType = "lds_ordinances"
+	RecordMedia         RecordType = "media"
+)
+
+// AllRecordTypes returns every type of record an import stores, in the order
+// it stores them. The API names an import's steps after them, so its spec
+// must list each one (internal/api/enums_contract_test.go).
+func AllRecordTypes() []RecordType {
+	return []RecordType{
+		RecordRepositories, RecordSources, RecordPersons, RecordFamilies,
+		RecordCitations, RecordEvents, RecordAttributes, RecordNotes,
+		RecordSubmitters, RecordAssociations, RecordLDSOrdinances, RecordMedia,
+	}
+}
+
+// RecordCount is how many records of a type an import stores.
+type RecordCount struct {
+	Type  RecordType
+	Count int64
 }
 
 // ImportGedcomResult contains the result of a GEDCOM import.
@@ -153,21 +204,37 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 		notes: notes, submitters: submitters, associations: associations,
 		ldsOrdinances: ldsOrdinances, media: media,
 	}
-	result, err := h.storeGedcom(ctx, stop, input.Filename, input.FileSize, parsed, input.OnProgress)
+	records := recordCount(importResult.TagPathCounts)
+	countsNotKept := records <= notKeptMaxRecords
+	var storedRecords []RecordCount // the storing step's, for the checking step's report
+	onProgress := input.OnProgress
+	if onProgress != nil {
+		onProgress = func(p ImportProgress) {
+			p.CountsNotKept = countsNotKept
+			storedRecords = p.Records
+			input.OnProgress(p)
+		}
+	}
+	result, err := h.storeGedcom(ctx, stop, input.Filename, input.FileSize, parsed, onProgress)
 	if err != nil {
 		return nil, logImportStopped(err)
 	}
 
 	// The reason the lines not kept were not counted goes first among the
 	// warnings, since the import page shows only the first few of them.
-	if records := recordCount(importResult.TagPathCounts); records > notKeptMaxRecords {
+	if !countsNotKept {
 		result.Warnings = slices.Insert(result.Warnings, 0, fmt.Sprintf(
 			"The lines the import did not keep were not counted: the file has %d records, more than the %d they are counted for",
 			records, notKeptMaxRecords))
 		return result, nil
 	}
-	if input.OnProgress != nil {
-		input.OnProgress(ImportProgress{Phase: ImportChecking, Total: -1, Version: string(importResult.Version)})
+	if onProgress != nil {
+		checking := ImportProgress{Phase: ImportChecking, Total: -1, Records: storedRecords, Failures: len(result.Errors),
+			Version: string(parsed.result.Version)}
+		if len(result.Errors) > 0 {
+			checking.LastFailure = result.Errors[len(result.Errors)-1]
+		}
+		onProgress(checking)
 	}
 	notKept, err := notKeptStructures(stop, parsed)
 	if err != nil {
@@ -323,16 +390,23 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, filename string, fileSi
 
 	// next is called before each record: it stops the import once stop is
 	// done, and otherwise reports the records done so far.
-	total := int64(len(repositories) + len(sources) + len(persons) + len(families) + len(citations) +
-		len(events) + len(attributes) + len(notes) + len(submitters) + len(associations) +
-		len(ldsOrdinances) + len(media))
+	records := recordCounts(parsed)
+	var total int64
+	for _, r := range records {
+		total += r.Count
+	}
 	var done int64
 	next := func(storing string) error {
 		if err := importStopped(stop, storing, result); err != nil {
 			return err
 		}
 		if onProgress != nil {
-			onProgress(ImportProgress{Phase: ImportStoring, Done: done, Total: total, Version: string(importResult.Version)})
+			p := ImportProgress{Phase: ImportStoring, Done: done, Total: total, Records: records, Failures: len(result.Errors),
+				Version: string(importResult.Version)}
+			if p.Failures > 0 {
+				p.LastFailure = result.Errors[p.Failures-1]
+			}
+			onProgress(p)
 		}
 		done++
 		return nil
@@ -658,6 +732,26 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, filename string, fileSi
 	}
 
 	return result, nil
+}
+
+// recordCounts counts the records of each type parsed holds, in the order
+// storeGedcom stores them, leaving out the types it holds none of.
+func recordCounts(parsed parsedGedcom) []RecordCount {
+	all := []RecordCount{
+		{RecordRepositories, int64(len(parsed.repositories))},
+		{RecordSources, int64(len(parsed.sources))},
+		{RecordPersons, int64(len(parsed.persons))},
+		{RecordFamilies, int64(len(parsed.families))},
+		{RecordCitations, int64(len(parsed.citations))},
+		{RecordEvents, int64(len(parsed.events))},
+		{RecordAttributes, int64(len(parsed.attributes))},
+		{RecordNotes, int64(len(parsed.notes))},
+		{RecordSubmitters, int64(len(parsed.submitters))},
+		{RecordAssociations, int64(len(parsed.associations))},
+		{RecordLDSOrdinances, int64(len(parsed.ldsOrdinances))},
+		{RecordMedia, int64(len(parsed.media))},
+	}
+	return slices.DeleteFunc(all, func(r RecordCount) bool { return r.Count == 0 })
 }
 
 // storedGedcomXrefs returns the stored xrefs of the tree's sources,
