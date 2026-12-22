@@ -3,6 +3,8 @@ package command
 import (
 	"context"
 	"errors"
+	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/cacack/my-family/internal/repository"
@@ -10,7 +12,8 @@ import (
 
 // TestImportBatchProto_StoresWhatTheImporterStores checks that the batching
 // prototype BenchmarkImportBatching times (ADR-018) stores what today's import
-// stores, on SQLite: the same records and the same events in the log.
+// stores, on SQLite: the same persons (names, birth dates and places), the same row counts and
+// the same event types in the same order.
 func TestImportBatchProto_StoresWhatTheImporterStores(t *testing.T) {
 	if testing.Short() {
 		t.Skip("imports on SQLite three times")
@@ -22,7 +25,7 @@ func TestImportBatchProto_StoresWhatTheImporterStores(t *testing.T) {
 	}
 	for _, size := range []int{100, -1} {
 		t.Run(batchName(size), func(t *testing.T) {
-			if got := protoImportStored(t, file, size); got != want {
+			if got := protoImportStored(t, file, size); !reflect.DeepEqual(got, want) {
 				t.Errorf("stored %+v, want %+v as today", got, want)
 			}
 		})
@@ -66,6 +69,12 @@ func TestImportBatchProto_StoppedWholeImportLeavesNothing(t *testing.T) {
 			got := protoStored(t, h)
 			if (got.persons > 0) != tc.wantPersons || (got.events > 0) != tc.wantPersons {
 				t.Errorf("after the stop: %d persons, %d events; want some: %v", got.persons, got.events, tc.wantPersons)
+			}
+			if tc.wantPersons && got.persons != 149 {
+				t.Errorf("after the stop: %d persons, want the 149 stored before the 150th record", got.persons)
+			}
+			if !tc.wantPersons && (got.families != 0 || got.sources != 0 || got.repositories != 0) {
+				t.Errorf("after the stop: %d families, %d sources, %d repositories; want none", got.families, got.sources, got.repositories)
 			}
 		})
 	}
@@ -112,14 +121,19 @@ func TestImportBatchProto_SavepointUndoesOnlyItsWrites(t *testing.T) {
 	}
 }
 
-// protoCounts is what an import stored: persons, families and events.
-type protoCounts struct{ persons, families, events int }
+// protoCounts is what an import stored: the rows of each kind, the persons'
+// names (sorted) and the events' types (in log order).
+type protoCounts struct {
+	persons, families, sources, repositories, events int
+	names                                            []string
+	eventTypes                                       []string
+}
 
-// protoStored returns the persons, families and events h's stores hold.
+// protoStored returns what h's stores hold.
 func protoStored(t *testing.T, h *Handler) protoCounts {
 	t.Helper()
 	ctx := context.Background()
-	_, persons, err := h.readStore.ListPersons(ctx, repository.ListOptions{Limit: 1})
+	persons, err := repository.ListAll(ctx, 500, h.readStore.ListPersons)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,9 +141,25 @@ func protoStored(t *testing.T, h *Handler) protoCounts {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, sources, err := h.readStore.ListSources(ctx, repository.ListOptions{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, repositories, err := h.readStore.ListRepositories(ctx, repository.ListOptions{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
 	events, err := h.eventStore.ReadAll(ctx, 0, 1_000_000)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return protoCounts{persons, families, len(events)}
+	got := protoCounts{persons: len(persons), families: families, sources: sources, repositories: repositories, events: len(events)}
+	for _, p := range persons {
+		got.names = append(got.names, p.FullName+"|"+p.BirthDateRaw+"|"+p.BirthPlace)
+	}
+	sort.Strings(got.names)
+	for _, e := range events {
+		got.eventTypes = append(got.eventTypes, e.EventType)
+	}
+	return got
 }

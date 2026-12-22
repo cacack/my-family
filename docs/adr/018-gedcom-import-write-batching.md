@@ -46,7 +46,7 @@ go test ./internal/command -run '^$' -bench ImportBatching -benchtime 1x -timeou
 ```
 
 `MYFAMILY_BENCH_PEOPLE` sets a smaller file. Run on an Apple M2 laptop, Go 1.27.4, at commit
-cb42ba25, 2026-12-22, one run per row. No record failed in any run, and every run stored 50,000
+aaebf733 (the benchmark, on base cb42ba25), 2026-12-22, one run per row. No record failed in any run, and every run stored 50,000
 people and 16,666 families.
 
 | Store, batch | SQLite (as shipped) | SQLite, tuned |
@@ -267,6 +267,13 @@ own, while the server refuses other writes to the tree.
 | Pass 1 fails, or the import is stopped before storing (ADR-017) | Nothing | The import reported as failed, as today |
 | The import is stopped while storing (request, job or shutdown), or the commit fails | **Nothing**: the transaction is rolled back | The import reported as failed, with the reason |
 | The server crashes or loses power while storing | **Nothing**: the database discards the uncommitted transaction on restart | The import shown as stopped with the earlier server (#2120) |
+| The server crashes after the commit, before the job saves its report | **The whole import**: it is committed | The job reads as interrupted (#2120) unless it is reconciled, below |
+
+A crash in the window between the commit and the report's save would leave a committed import
+reported as interrupted, and "import it again" would then duplicate every person under new IDs.
+#2192 closes it: the import's own record (`GedcomImported`, in the same transaction) carries the
+job's ID, and on restart `failInterrupted` looks for that record before it marks a job failed;
+a job whose record exists is reported as completed.
 
 So **a failed import does not leave partial data**. Records skipped one by one are the only
 partial outcome, and they are listed in the report as today. Recovery is to fix the file, or the
@@ -303,7 +310,9 @@ import-exclusive refusal of its own:
   operation's 409, and frontend handlers that branch on the 409 status alone are checked.
 - On SQLite, account writes cannot avoid the import's write lock (one database file). #2192 makes
   them fail fast instead of stalling the server's connection: session and API-token touches are
-  skipped while an import stores; auth audit entries (`AppendAuthAudit`, failed sign-ins included)
+  held in memory while an import stores, `Authenticate` reads the held time as the session's last
+  activity so a session active during the import does not reach the idle limit, and the touches are
+  written after the commit; auth audit entries (`AppendAuthAudit`, failed sign-ins included)
   are kept in memory and written after the commit instead of being dropped; and other account
   writes (sign-in, disabling a user, revoking a token, an invite or a password reset) are refused
   at once with a named error the caller can retry, instead of a 500 after the busy timeout.

@@ -101,7 +101,8 @@ func reportImport(b *testing.B, result *ImportGedcomResult) {
 // protoImportBatched imports file through h, committing every size records
 // (size 0: no batch, as today; size -1: one batch for the whole import). On
 // an error the open batch is rolled back. stopAfter, when above 0, stops
-// the import once that many records are stored.
+// the import once that many records are stored (the callback runs before a
+// record is stored, so Stop closes one callback early).
 func protoImportBatched(ctx context.Context, h *Handler, batch *protoBatch, file []byte, size int, stopAfter int64) (*ImportGedcomResult, error) {
 	var batchErr error
 	stop := make(chan struct{})
@@ -111,7 +112,7 @@ func protoImportBatched(ctx context.Context, h *Handler, batch *protoBatch, file
 			if p.Phase != ImportStoring || batchErr != nil {
 				return
 			}
-			if stopAfter > 0 && p.Done == stopAfter {
+			if stopAfter > 0 && p.Done == stopAfter-1 {
 				close(stop)
 			}
 			switch {
