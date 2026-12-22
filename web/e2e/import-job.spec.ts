@@ -88,3 +88,33 @@ test('a running import shows its progress accessibly', async ({ page }) => {
 		.flatMap((v) => v.nodes.map((n) => `[${v.id}] ${n.target.join(' ')}`));
 	expect(blocking).toEqual([]);
 });
+
+/**
+ * Onboarding's import step starts the same background import and follows it
+ * until it ends (#2123); Continue then carries its person count to the
+ * wizard's last step. The seeded store is not empty, so the dashboard's lists
+ * are stubbed empty to bring up the wizard; the import itself is real.
+ */
+test('an import started from onboarding completes and continues to the last step', async ({
+	page
+}) => {
+	await page.route(/\/api\/v1\/(persons|families)\?/, (route) =>
+		route.fulfill({ json: { items: [], total: 0 } })
+	);
+	const onboardingGedcom = `0 HEAD\n1 GEDC\n2 VERS 5.5\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME Ada /Onboarded/\n0 @I2@ INDI\n1 NAME Bea /Onboarded/\n0 TRLR\n`;
+
+	await page.goto('/');
+	await page.getByRole('button', { name: /Import GEDCOM/ }).click();
+	await page.locator('input[type="file"]').setInputFiles({
+		name: 'onboarding.ged',
+		mimeType: 'text/plain',
+		buffer: Buffer.from(onboardingGedcom)
+	});
+	await page.getByRole('button', { name: 'Import File' }).click();
+
+	await expect(page.getByRole('heading', { name: 'Import Successful!' })).toBeVisible();
+	await page.getByRole('button', { name: 'Continue' }).click();
+
+	await expect(page.getByRole('heading', { name: "You're All Set!" })).toBeVisible();
+	await expect(page.getByText('Successfully imported 2 people into your family tree.')).toBeVisible();
+});
