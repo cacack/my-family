@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/labstack/echo/v4"
 
+	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -53,16 +55,6 @@ type writeGate struct {
 	tree sync.RWMutex
 }
 
-// importStoring reports whether an import is storing its records, or waiting
-// to: whether it holds the tree lock exclusively or waits for it.
-func (g *writeGate) importStoring() bool {
-	if !g.tree.TryRLock() {
-		return true
-	}
-	g.tree.RUnlock()
-	return false
-}
-
 // lockExclusive takes the gate exclusively, waiting up to wait for the
 // writes already running to finish. It never blocks the writes that start
 // meanwhile, which a waiting sync.RWMutex.Lock would, so a long import does
@@ -88,7 +80,8 @@ func (g *writeGate) lockExclusive(ctx context.Context, wait time.Duration) bool 
 // the tree: every API method but GET, HEAD and OPTIONS. Reads are not gated, so
 // the tree keeps serving while it is emptied, and while an import stores its
 // records. Those that change the tree are refused while an import stores its
-// records (allowedDuringImport).
+// records (allowedDuringImport), and so is an account change that the
+// database refused for the import (refuseAccountChangeDuringImport).
 func (s *Server) gateTreeWrites(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		switch c.Request().Method {
@@ -106,7 +99,11 @@ func (s *Server) gateTreeWrites(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		s.writes.mu.RLock()
 		defer s.writes.mu.RUnlock()
-		return next(c)
+		err := next(c)
+		if !errors.Is(err, repository.ErrImportStoring) {
+			return err
+		}
+		return s.refuseAccountChangeDuringImport(c, errors.Is(err, auth.ErrCreatedNotSignedIn))
 	}
 }
 

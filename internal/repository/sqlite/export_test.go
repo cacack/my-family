@@ -64,3 +64,6 @@ var CleanupDeletes = map[string]string{
 
 // TreeTables exposes the tables EmptyTree clears to the external tests.
 var TreeTables = treeTables
+
+// MaxHeldWrites is how many writes a tree transaction's guarded stores hold.
+const MaxHeldWrites = maxHeldWrites

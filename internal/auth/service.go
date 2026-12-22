@@ -80,6 +80,10 @@ var (
 	// ErrAccountDisabled refuses a sign-in with the right password to a
 	// disabled account.
 	ErrAccountDisabled = errors.New("this account is disabled")
+	// ErrCreatedNotSignedIn wraps why an account that setup or an invite
+	// created could not then be signed in. The account stands, so trying
+	// the setup or invite again cannot succeed: the caller signs in instead.
+	ErrCreatedNotSignedIn = errors.New("the account was created but not signed in")
 )
 
 // RetryAfter is how long a client refused with err should wait before trying
@@ -108,10 +112,6 @@ type Service struct {
 	// auditRetention, when positive, is how long the auth audit log keeps an
 	// entry; Prune removes older ones.
 	auditRetention time.Duration
-
-	// touchesPaused, when set and reporting true, skips recording session
-	// and API-token activity (see PauseTouchesWhile).
-	touchesPaused func() bool
 
 	// hasOwner caches a true CountMembers: the last owner can be neither
 	// demoted nor disabled, so once one exists setup is over for good. While it is false every check asks
@@ -154,22 +154,6 @@ func NewService(store repository.AccountStore, opts ...Option) *Service {
 		opt(s)
 	}
 	return s
-}
-
-// PauseTouchesWhile skips recording a session's or an API token's activity
-// while paused reports true. A GEDCOM import holds SQLite's write lock while
-// it stores its records (ADR-018), so a touch then would wait out the busy
-// timeout on the server's only connection, stalling every request. A skipped
-// touch is made on the next request after the import, long before IdleTimeout.
-// Call it before the Service is in use.
-func (s *Service) PauseTouchesWhile(paused func() bool) {
-	s.touchesPaused = paused
-}
-
-// touchDue reports whether activity last recorded at last is to be recorded
-// again at now.
-func (s *Service) touchDue(last, now time.Time) bool {
-	return now.Sub(last) >= touchInterval && (s.touchesPaused == nil || !s.touchesPaused())
 }
 
 // NormalizeUsername is the stored form of a username: trimmed and lowercase,
@@ -393,7 +377,7 @@ func (s *Service) CompleteSetup(ctx context.Context, token, username, displayNam
 	s.setupToken = ""
 	sessionToken, err := s.startSession(ctx, user.ID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("%w: %w", ErrCreatedNotSignedIn, err)
 	}
 	return user, sessionToken, nil
 }
@@ -549,7 +533,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (*repository.U
 		// left behind.
 		return nil, ErrNoSession
 	}
-	if s.touchDue(session.LastSeenAt, now) {
+	if now.Sub(session.LastSeenAt) >= touchInterval {
 		if err := s.store.TouchSession(ctx, tokenHash, now); err != nil && !errors.Is(err, repository.ErrSessionNotFound) {
 			slog.Warn("auth: could not record session activity", "error", err)
 		}

@@ -255,7 +255,13 @@ func OpenSQLite(path string, access Access) (*Stores, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.Transactor = sqlite.NewTreeTransactor(path, readModel)
+	transactor := sqlite.NewTreeTransactor(path, readModel)
+	// SQLite takes one writer at a time: account and geocode-cache writes
+	// give way to an import's transaction rather than wait for its write
+	// lock (ADR-018 §3).
+	s.Accounts = transactor.GuardAccounts(s.Accounts)
+	s.GeocodeCache = transactor.GuardGeocodeCache(s.GeocodeCache)
+	s.Transactor = transactor
 	return s, nil
 }
 

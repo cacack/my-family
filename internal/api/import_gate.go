@@ -74,3 +74,18 @@ func (s *Server) refuseDuringImport(c echo.Context) error {
 			"Try again once it is done.", filename),
 	})
 }
+
+// refuseAccountChangeDuringImport answers an account change, such as a
+// sign-in, that the account store refused with repository.ErrImportStoring:
+// on SQLite it would otherwise wait for the import's write lock (ADR-018 §3).
+// It is 409 import_running, not naming the import: these routes include public
+// ones, and the filename is not for anonymous callers. created is a setup or invite
+// whose account was created before its sign-in was refused, so the caller is
+// told to sign in rather than to try again.
+func (s *Server) refuseAccountChangeDuringImport(c echo.Context, created bool) error {
+	next := "Signing in and changes to accounts are refused until it finishes; try again once it is done."
+	if created {
+		next = "Your account was created, but signing in is refused until it finishes; sign in once it is done."
+	}
+	return c.JSON(http.StatusConflict, Error{Code: importRunning, Message: "An import is storing its records. " + next})
+}
