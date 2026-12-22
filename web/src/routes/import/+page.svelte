@@ -9,6 +9,7 @@
 	import ImportNotKept from '#lib/components/import/ImportNotKept.svelte';
 	import { importFailure } from '#lib/components/import/importFailure.js';
 	import { findStartedImport, latestImportId } from '#lib/components/import/findStartedImport.js';
+	import { importFollower } from '#lib/components/import/importFollower.js';
 	import BranchImportBlocked from '#lib/components/import/BranchImportBlocked.svelte';
 	import MainlineNotice from '#lib/components/MainlineNotice.svelte';
 	import RoleNotice from '#lib/components/auth/RoleNotice.svelte';
@@ -49,40 +50,18 @@
 	const result = $derived(job?.state === 'completed' ? (job.result ?? null) : null);
 	const failure = $derived(importFailure(job));
 
-	const FOLLOW_INTERVAL_MS = 1000;
-	let followTimer: ReturnType<typeof setTimeout> | undefined;
 	let destroyed = false;
 	// The headings of the running import and of the result, which take focus
 	// when they replace the control that had it.
 	let runningHeading: HTMLElement | undefined = $state();
 	let resultHeading: HTMLElement | undefined = $state();
 
-	/** Ask how the import id is getting on until it ends. */
-	function follow(id: string) {
-		clearTimeout(followTimer);
-		followTimer = setTimeout(async () => {
-			// An answer for an import the page no longer shows is dropped.
-			const stale = () => destroyed || job?.id !== id;
-			try {
-				const latest = await api.getGedcomImport(id);
-				if (stale()) return;
-				job = latest;
-				followFailed = false;
-			} catch (e) {
-				if (stale()) return;
-				if ((e as ApiError).status === 404) {
-					// The server no longer knows the import, as after a restart
-					// that kept no reports: show the latest it knows instead.
-					followFailed = false;
-					await showLatestInstead();
-					return;
-				}
-				followFailed = true;
-			}
-			if (job?.state === 'running') {
-				follow(id);
-				return;
-			}
+	const follower = importFollower({
+		shown: () => job,
+		show: (latest) => (job = latest),
+		starting: () => starting,
+		followFailed: (failed) => (followFailed = failed),
+		ended: async () => {
 			const hadFocus = runningHeading !== undefined && document.activeElement === runningHeading;
 			showResult = true;
 			importCount++;
@@ -90,28 +69,13 @@
 				await tick();
 				(resultHeading ?? document.querySelector<HTMLElement>('.import-section h2'))?.focus();
 			}
-		}, FOLLOW_INTERVAL_MS);
-	}
+		}
+	});
 
 	async function viewResult() {
 		showResult = true;
 		await tick();
 		resultHeading?.focus();
-	}
-
-	/** Show the latest import the server knows of in place of the one shown. */
-	async function showLatestInstead() {
-		const forgotten = job?.id;
-		let latest: GedcomImport | null = null;
-		try {
-			latest = await api.getLatestGedcomImport();
-		} catch {
-			// The page works without it: it offers a new import.
-		}
-		// An import started meanwhile is not replaced.
-		if (destroyed || starting || job?.id !== forgotten) return;
-		job = latest;
-		if (latest?.state === 'running') follow(latest.id);
 	}
 
 	onMount(async () => {
@@ -120,7 +84,7 @@
 			const latest = await api.getLatestGedcomImport();
 			if (destroyed || !latest || job || starting) return;
 			job = latest;
-			if (latest.state === 'running') follow(latest.id);
+			if (latest.state === 'running') follower.follow(latest.id);
 		} catch {
 			// The page works without it: it offers a new import.
 		}
@@ -128,7 +92,7 @@
 
 	onDestroy(() => {
 		destroyed = true;
-		clearTimeout(followTimer);
+		follower.stop();
 	});
 
 	function plural(n: number, one: string, many: string): string {
@@ -417,7 +381,7 @@
 		try {
 			job = await api.startGedcomImport(submitted);
 			if (job.state === 'running') {
-				follow(job.id);
+				follower.follow(job.id);
 			} else {
 				showResult = true;
 				importCount++;
@@ -438,7 +402,7 @@
 				} else if (started) {
 					job = started;
 					if (started.state === 'running') {
-						follow(started.id);
+						follower.follow(started.id);
 					} else {
 						showResult = true;
 						importCount++;
@@ -456,7 +420,7 @@
 	}
 
 	function reset() {
-		clearTimeout(followTimer);
+		follower.cancel();
 		file = null;
 		job = null;
 		error = null;

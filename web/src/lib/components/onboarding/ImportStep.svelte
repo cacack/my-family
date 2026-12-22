@@ -7,6 +7,7 @@
 	import ImportProgress from '#lib/components/import/ImportProgress.svelte';
 	import { importFailure } from '#lib/components/import/importFailure.js';
 	import { findStartedImport, latestImportId } from '#lib/components/import/findStartedImport.js';
+	import { importFollower } from '#lib/components/import/importFollower.js';
 	import { activeBranch } from '#lib/stores/activeBranch.svelte.js';
 
 	interface Props {
@@ -35,68 +36,27 @@
 	// GEDCOM import always writes the mainline; withdraw it on a branch (#825).
 	const importBlockedByBranch = $derived(activeBranch.id !== null);
 
-	const FOLLOW_INTERVAL_MS = 1000;
-	let followTimer: ReturnType<typeof setTimeout> | undefined;
-	let destroyed = false;
 	// The headings that take focus when they replace the control that had it;
 	// the step's own heading when the import ends without a result.
 	let stepHeading: HTMLElement | undefined = $state();
 	let runningHeading: HTMLElement | undefined = $state();
 	let resultHeading: HTMLElement | undefined = $state();
 
-	/** Ask how the import id is getting on until it ends. */
-	function follow(id: string) {
-		clearTimeout(followTimer);
-		followTimer = setTimeout(async () => {
-			// An answer for an import the step no longer shows is dropped.
-			const stale = () => destroyed || job?.id !== id;
-			try {
-				const latest = await api.getGedcomImport(id);
-				if (stale()) return;
-				job = latest;
-				followFailed = false;
-			} catch (e) {
-				if (stale()) return;
-				if ((e as ApiError).status === 404) {
-					// The server no longer knows the import, as after a restart
-					// that kept no reports: show the latest it knows instead.
-					followFailed = false;
-					await showLatestInstead();
-					return;
-				}
-				followFailed = true;
-			}
-			if (job?.state === 'running') {
-				follow(id);
-				return;
-			}
+	const follower = importFollower({
+		shown: () => job,
+		show: (latest) => (job = latest),
+		starting: () => starting,
+		followFailed: (failed) => (followFailed = failed),
+		ended: async () => {
 			const hadFocus = runningHeading !== undefined && document.activeElement === runningHeading;
 			if (hadFocus) {
 				await tick();
 				(resultHeading ?? stepHeading)?.focus();
 			}
-		}, FOLLOW_INTERVAL_MS);
-	}
-
-	/** Show the latest import the server knows of in place of the one shown. */
-	async function showLatestInstead() {
-		const forgotten = job?.id;
-		let latest: GedcomImport | null = null;
-		try {
-			latest = await api.getLatestGedcomImport();
-		} catch {
-			// The step works without it: it offers the file again.
 		}
-		// An import started meanwhile is not replaced.
-		if (destroyed || starting || job?.id !== forgotten) return;
-		job = latest;
-		if (latest?.state === 'running') follow(latest.id);
-	}
-
-	onDestroy(() => {
-		destroyed = true;
-		clearTimeout(followTimer);
 	});
+
+	onDestroy(() => follower.stop());
 
 	function handleFileSelect(e: Event) {
 		const input = e.target as HTMLInputElement;
@@ -154,7 +114,7 @@
 
 		try {
 			job = await api.startGedcomImport(submitted);
-			if (job.state === 'running') follow(job.id);
+			if (job.state === 'running') follower.follow(job.id);
 			// The pressed button is gone: the import's own view takes focus.
 			await tick();
 			(runningHeading ?? resultHeading ?? stepHeading)?.focus();
@@ -170,7 +130,7 @@
 						'The connection failed, so it is not known whether the import started. Check the last import on the Import & Export page before you try again.';
 				} else if (started) {
 					job = started;
-					if (started.state === 'running') follow(started.id);
+					if (started.state === 'running') follower.follow(started.id);
 					await tick();
 					(runningHeading ?? resultHeading ?? stepHeading)?.focus();
 					return;

@@ -8,15 +8,30 @@ import (
 )
 
 // When a running import's estimate of the time left to store its records is
-// shown (#2123): once it has stored at least estimateMinShare of them over at
-// least estimateMinElapsed. Before that the rate it would be drawn from is
-// too short to trust, so the import reports its progress without a time. The
-// estimate does not cover the check that follows (command.ImportChecking),
-// whose rate cannot be measured.
+// shown (#2123): once it has done at least estimateMinShare of the work of
+// storing them (see storeCost) over at least estimateMinElapsed. Before that
+// the rate it would be drawn from is too short to trust, so the import
+// reports its progress without a time. The estimate does not cover the check
+// that follows (command.ImportChecking): measured at 0.7 to 1.6 times the
+// storing, it is too unlike it to be estimated from its rate.
 const (
 	estimateMinShare   = 0.1
 	estimateMinElapsed = 10 * time.Second
 )
+
+// storeCost is the work of storing one record of a type, relative to an event
+// (1, as is any type not listed), for the estimate of the time left (#2123).
+// Measured on SQLite, on two synthetic trees of 6,000 people and royal92.ged:
+// a person takes about 2.5 times an event, a family 4 to 10 times (it grows
+// with the tree) and a citation about 1.4 times. Counting every record alike
+// put the estimate up to 2.5 times too high, since people and families are
+// stored first; weighted, it was within 30% at a quarter, half and three
+// quarters of the records.
+var storeCost = map[command.RecordType]float64{
+	command.RecordPersons:   2.5,
+	command.RecordFamilies:  6,
+	command.RecordCitations: 1.4,
+}
 
 // importProgress is how far a running import has got, as the import
 // reported it (#2123).
@@ -60,7 +75,8 @@ func (p *importProgress) body(now time.Time) *GedcomImportProgress {
 		// while it runs.
 		percent := int(latest.Done * 100 / (latest.Total + 1))
 		body.Percent = &percent
-		body.StoringSecondsRemaining = estimateRemaining(latest.Done, latest.Total, now.Sub(p.storingSince))
+		worked, work := storeWork(latest.Records, latest.Done)
+		body.StoringSecondsRemaining = estimateRemaining(worked, work, now.Sub(p.storingSince))
 	}
 	return body
 }
@@ -107,13 +123,28 @@ func (p *importProgress) steps() []GedcomImportStep {
 	return steps
 }
 
-// estimateRemaining estimates the seconds left to store total records, done
-// of them stored over elapsed, at the rate so far; nil until estimateMinShare
-// of them are stored over at least estimateMinElapsed.
-func estimateRemaining(done, total int64, elapsed time.Duration) *int64 {
-	if done <= 0 || elapsed < estimateMinElapsed || float64(done) < estimateMinShare*float64(total) {
+// storeWork returns the work of storing records, as storeCost weighs it, and
+// how much of it is done once done of them are stored, in their order.
+func storeWork(records []command.RecordCount, done int64) (worked, work float64) {
+	for _, r := range records {
+		cost, ok := storeCost[r.Type]
+		if !ok {
+			cost = 1
+		}
+		work += cost * float64(r.Count)
+		worked += cost * float64(min(max(done, 0), r.Count))
+		done -= r.Count
+	}
+	return worked, work
+}
+
+// estimateRemaining estimates the seconds left to do work, worked of it done
+// over elapsed, at the rate so far; nil until estimateMinShare of it is done
+// over at least estimateMinElapsed.
+func estimateRemaining(worked, work float64, elapsed time.Duration) *int64 {
+	if worked <= 0 || elapsed < estimateMinElapsed || worked < estimateMinShare*work {
 		return nil
 	}
-	seconds := int64(math.Ceil(elapsed.Seconds() * float64(total-done) / float64(done)))
+	seconds := int64(math.Ceil(elapsed.Seconds() * (work - worked) / worked))
 	return &seconds
 }
