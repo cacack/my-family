@@ -65,6 +65,7 @@ type UserChange struct {
 	// ExpectPasswordHash, when set, makes the change conditional on the
 	// stored hash still being this one: a password change verified against a
 	// hash that a concurrent reset has since replaced writes nothing (#2073).
+	// A refused change writes none of its fields.
 	ExpectPasswordHash *string
 }
 

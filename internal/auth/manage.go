@@ -461,6 +461,8 @@ func (s *Service) UpdateAccount(ctx context.Context, by Actor, sessionToken stri
 		revoke = repository.Revocation{EndSessions: true, KeepSession: hashToken(sessionToken)}
 	}
 	err = s.store.UpdateUser(ctx, user.ID, update, revoke)
+	// A reset replaced the hash, so the current password given is now wrong:
+	// report it as such, the remedy being the reset password.
 	if errors.Is(err, repository.ErrPasswordHashChanged) {
 		return nil, ErrInvalidCredentials
 	}

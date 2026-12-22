@@ -441,6 +441,7 @@ func (s *AccountStore) SetMemberRole(ctx context.Context, treeID, userID uuid.UU
 			OR EXISTS (SELECT 1 FROM tree_memberships o JOIN users u ON u.id = o.user_id
 				WHERE o.tree_id = ?1 AND o.user_id <> ?2 AND o.role = 'owner' AND NOT u.disabled))`,
 		[]any{treeID.String(), userID.String(), string(role)},
+		// FALSE: a role change has no expected hash, so a refusal is the owner guard.
 		`SELECT FALSE FROM tree_memberships WHERE tree_id = ? AND user_id = ?`, treeID.String(), userID.String())
 }
 
