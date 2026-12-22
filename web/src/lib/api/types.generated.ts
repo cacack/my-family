@@ -6204,7 +6204,10 @@ export interface components {
              *     server stopped partway, by shutting down or stopping
              *     unexpectedly, or that the database could not store, which left
              *     the tree as it was before it. Any other
-             *     code is a file the import refused, which stored nothing.
+             *     code is a file the import refused, which stored nothing. An
+             *     import the server stopped after it stored it, before its report
+             *     was saved, is `completed`: its records are in the tree, and the
+             *     first of its warnings says so ([#2197](https://github.com/cacack/my-family/issues/2197)).
              * @enum {string}
              */
             state: "running" | "completed" | "failed";
@@ -6301,7 +6304,7 @@ export interface components {
             families_imported: number;
             /** @description Media items created. A GEDCOM OBJE record linked from several owners creates one item per owner. */
             media_imported: number;
-            /** @description The structures of the file the import did not keep, one entry per tag path, sorted by path: the lines an export of what the import stored does not write back. Empty when no line was found missing from that export; when errors is not empty, records it lists may still be missing, so an empty list alone does not mean the import kept every line. HEAD and TRLR, which describe the file, and CONT and CONC lines, which continue a value, are not counted. Absent when the import did not count them, for a file of more than 10,000 records or when counting failed; a warning then says why. */
+            /** @description The structures of the file the import did not keep, one entry per tag path, sorted by path: the lines an export of what the import stored does not write back. Empty when no line was found missing from that export; when errors is not empty, records it lists may still be missing, so an empty list alone does not mean the import kept every line. HEAD and TRLR, which describe the file, and CONT and CONC lines, which continue a value, are not counted. Absent when the import did not count them, for a file of more than 10,000 records, when counting failed, or when the server stopped before saving the import's report; a warning then says why. */
             not_kept?: components["schemas"]["ImportNotKept"][];
             warnings?: components["schemas"]["ImportWarning"][];
             errors?: components["schemas"]["ImportError"][];

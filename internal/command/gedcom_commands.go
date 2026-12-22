@@ -37,6 +37,12 @@ type ImportGedcomInput struct {
 	FileSize int64
 	Reader   io.Reader
 
+	// ImportID, when not zero, is the ID the import is recorded under: its
+	// result's and its GedcomImported event's. An import job passes its own
+	// ID, so RecordedImport can find the import it committed (#2197). It
+	// must not be an earlier import's ID. When zero the import gets a new one.
+	ImportID uuid.UUID
+
 	// OnProgress, when non-nil, is called as the import goes on: while it
 	// reads the file, before each record it stores, and once as it starts
 	// checking what it kept (#2120). It is called on the import's goroutine,
@@ -219,9 +225,13 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 			input.OnProgress(p)
 		}
 	}
+	importID := input.ImportID
+	if importID == uuid.Nil {
+		importID = uuid.New()
+	}
 	var result *ImportGedcomResult
 	err = h.inTreeTransaction(ctx, func(tx *Handler, savepoint savepointFunc) (err error) {
-		result, err = tx.storeGedcom(ctx, stop, savepoint, input.Filename, input.FileSize, parsed, onProgress)
+		result, err = tx.storeGedcom(ctx, stop, savepoint, importID, input.Filename, input.FileSize, parsed, onProgress)
 		return err
 	})
 	if errors.Is(err, ErrImportCancelled) {
@@ -256,6 +266,31 @@ func (h *Handler) importGedcom(ctx context.Context, input ImportGedcomInput, not
 	result.NotKept, result.NotKeptCounted = notKept, true
 
 	return result, nil
+}
+
+// RecordedImport returns the GedcomImported event of the import recorded under
+// importID (ImportGedcomInput.ImportID), or nil when no such import committed
+// (#2197). The event is stored in the import's transaction, so it is there
+// when the import committed, unless storing it failed, which the import's
+// result reports in its errors: then the records are there without it.
+func (h *Handler) RecordedImport(ctx context.Context, importID uuid.UUID) (*domain.GedcomImported, error) {
+	stored, err := h.eventStore.ReadStream(ctx, importID)
+	if err != nil {
+		return nil, fmt.Errorf("read the record of import %s: %w", importID, err)
+	}
+	for i := range stored {
+		if stored[i].EventType != "GedcomImported" {
+			continue
+		}
+		event, err := stored[i].DecodeEvent()
+		if err != nil {
+			return nil, fmt.Errorf("decode the record of import %s: %w", importID, err)
+		}
+		if imported, ok := event.(domain.GedcomImported); ok {
+			return &imported, nil
+		}
+	}
+	return nil, nil
 }
 
 // stopContext returns a context that ends with ctx or once stop is closed,
@@ -372,7 +407,7 @@ func recordCount(tagPathCounts map[string]int) int {
 func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKept, error) {
 	scratch := memory.NewReadModelStore()
 	err := NewHandler(memory.NewEventStore(), scratch).inTreeTransaction(ctx, func(tx *Handler, savepoint savepointFunc) error {
-		_, err := tx.storeGedcom(ctx, ctx, savepoint, "", 0, parsed, nil)
+		_, err := tx.storeGedcom(ctx, ctx, savepoint, uuid.New(), "", 0, parsed, nil)
 		return err
 	})
 	if err != nil {
@@ -385,7 +420,8 @@ func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKe
 }
 
 // storeGedcom stores what the importer read from a GEDCOM file, record by
-// record, and reports what it stored and what it could not. It runs in a
+// record, and reports what it stored and what it could not, recording the
+// import under importID. It runs in a
 // tree transaction (inTreeTransaction), on h bound to it: each record is
 // stored in a savepoint, so a record that fails leaves nothing behind, is
 // reported, and the next is tried. Once ctx is done it stores no further
@@ -395,11 +431,11 @@ func notKeptStructures(ctx context.Context, parsed parsedGedcom) ([]gedcom.NotKe
 // onProgress, when not nil, how many it has done of how many. It runs twice
 // per import (see notKeptStructures), so it must leave parsed unchanged and
 // touch nothing outside h's stores.
-func (h *Handler) storeGedcom(ctx, stop context.Context, savepoint savepointFunc, filename string, fileSize int64, parsed parsedGedcom, onProgress func(ImportProgress)) (*ImportGedcomResult, error) {
+func (h *Handler) storeGedcom(ctx, stop context.Context, savepoint savepointFunc, importID uuid.UUID, filename string, fileSize int64, parsed parsedGedcom, onProgress func(ImportProgress)) (*ImportGedcomResult, error) {
 	importResult, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, media := parsed.result, parsed.persons, parsed.families, parsed.sources, parsed.citations, parsed.repositories, parsed.events, parsed.attributes, parsed.notes, parsed.submitters, parsed.associations, parsed.ldsOrdinances, parsed.media
 
 	result := &ImportGedcomResult{
-		ImportID: uuid.New(),
+		ImportID: importID,
 		// Cloned so that the two runs per import do not append into
 		// one shared backing array.
 		Warnings: slices.Clone(importResult.Warnings),
@@ -747,12 +783,16 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, savepoint savepointFunc
 		result.Warnings,
 		result.Errors,
 	)
+	importEvent.ImportID = importID
+	importEvent.MediaImported = result.MediaImported
 	importEvent.SchemaTags = importResult.SchemaMappings
 
 	// Store import event (using a special "import" stream) and project the
 	// tag URIs its SCHMA declared, which a 7.0 export declares again (#1852).
-	// A failure here leaves the records imported but the run unrecorded; it is
-	// reported like any failed record rather than dropped.
+	// A failure here fails the whole import, so its transaction rolls back: an
+	// import commits only with its record, which is how a report left running
+	// by a stopped server tells a committed import from one that kept nothing
+	// (#2197).
 	err := savepoint(ctx, func() error {
 		if err := h.eventStore.Append(ctx, importEvent.ImportID, "import", []domain.Event{importEvent}, -1, repository.MainScope); err != nil {
 			return err
@@ -764,7 +804,7 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, savepoint savepointFunc
 		if stopped := importStopped(ctx, "the import record", result); stopped != nil {
 			return nil, stopped
 		}
-		result.Errors = append(result.Errors, fmt.Sprintf("Failed to record the import: %v", err))
+		return nil, fmt.Errorf("recording the import: %w", err)
 	}
 
 	return result, nil

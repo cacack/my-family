@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
@@ -248,6 +250,55 @@ func TestImportGedcom_FailedRecordLeavesNothing(t *testing.T) {
 			}
 			if failures, err := h.readStore.ListProjectionFailures(ctx, 10); err != nil || len(failures) != 0 {
 				t.Errorf("projection failures = %v, %v; want none: the failed record left no marker", failures, err)
+			}
+		})
+	}
+}
+
+// recordFailingTransactor is a TreeTransactor whose event store fails to
+// append the import's own record (the "import" stream).
+type recordFailingTransactor struct{ repository.TreeTransactor }
+
+func (r recordFailingTransactor) InTreeTransaction(ctx context.Context, fn func(repository.TreeTx) error) error {
+	return r.TreeTransactor.InTreeTransaction(ctx, func(tx repository.TreeTx) error {
+		return fn(recordFailingTx{tx})
+	})
+}
+
+type recordFailingTx struct{ repository.TreeTx }
+
+func (r recordFailingTx) Events() repository.EventStore {
+	return recordFailingEvents{r.TreeTx.Events()}
+}
+
+type recordFailingEvents struct{ repository.EventStore }
+
+func (r recordFailingEvents) Append(ctx context.Context, streamID uuid.UUID, streamType string, events []domain.Event, expectedVersion int64, scope repository.AppendScope) error {
+	if streamType == "import" {
+		return errInjected
+	}
+	return r.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
+}
+
+// TestImportGedcom_RecordFailureLeavesNothing: an import that cannot store
+// its own record fails with ErrImportNotStored and leaves the tree as it was,
+// so an import commits only with its record (#2197).
+func TestImportGedcom_RecordFailureLeavesNothing(t *testing.T) {
+	if testing.Short() {
+		t.Skip("imports on SQLite and PostgreSQL")
+	}
+	for _, backend := range sqlImportHandlers {
+		t.Run(backend.name, func(t *testing.T) {
+			h := backend.open(t)
+			ctx := context.Background()
+			before := storedTree(t, h)
+			failing := h.WithTreeTransactor(recordFailingTransactor{h.transactor})
+			_, err := failing.ImportGedcom(ctx, ImportGedcomInput{Filename: "a.ged", Reader: bytes.NewReader(syntheticGedcom(30))})
+			if !errors.Is(err, ErrImportNotStored) || !errors.Is(err, errInjected) {
+				t.Fatalf("err = %v, want ErrImportNotStored wrapping the record's failure", err)
+			}
+			if after := storedTree(t, h); !sameTree(after, before) {
+				t.Errorf("after the failed import: %+v; want the tree as before: %+v", after, before)
 			}
 		})
 	}
