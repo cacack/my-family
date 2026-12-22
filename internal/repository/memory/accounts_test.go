@@ -90,3 +90,27 @@ func TestAccountStore_APITokenSessionAndReset(t *testing.T) {
 		t.Errorf("CreateAPIToken through a session the reset ended: err = %v, want ErrSessionNotFound", err)
 	}
 }
+
+// A change that expects a password hash is refused, writing nothing, once
+// the stored hash is another (#2073).
+func TestAccountStore_UpdateUserExpectPasswordHash(t *testing.T) {
+	ctx := context.Background()
+	store := memory.NewAccountStore()
+	grace := &repository.User{ID: uuid.New(), Username: "grace", DisplayName: "Grace", PasswordHash: "h1", CreatedAt: time.Now().UTC()}
+	if err := store.CreateUser(ctx, grace, repository.DefaultTreeID, repository.RoleEditor); err != nil {
+		t.Fatalf("CreateUser: %v", err)
+	}
+	stale, fresh, next := "h0", "h1", "h2"
+	if err := store.UpdateUser(ctx, grace.ID, repository.UserChange{PasswordHash: &next, ExpectPasswordHash: &stale}, repository.Revocation{}); !errors.Is(err, repository.ErrPasswordHashChanged) {
+		t.Errorf("UpdateUser over a stale hash: err = %v, want ErrPasswordHashChanged", err)
+	}
+	if u, err := store.GetUser(ctx, grace.ID); err != nil || u.PasswordHash != fresh {
+		t.Errorf("after the refused change, grace = %+v, %v; want hash %q kept", u, err, fresh)
+	}
+	if err := store.UpdateUser(ctx, grace.ID, repository.UserChange{PasswordHash: &next, ExpectPasswordHash: &fresh}, repository.Revocation{}); err != nil {
+		t.Fatalf("UpdateUser over the expected hash: %v", err)
+	}
+	if u, err := store.GetUser(ctx, grace.ID); err != nil || u.PasswordHash != next {
+		t.Errorf("after the change, grace = %+v, %v; want hash %q", u, err, next)
+	}
+}
