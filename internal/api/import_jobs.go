@@ -7,10 +7,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"time"
 
@@ -34,6 +37,15 @@ func WithImportStore(store repository.ImportStore) ServerOption {
 // importRunning is the code of a GEDCOM import refused because another is
 // running.
 const importRunning = "import_running"
+
+// importsKept is how many import reports are kept: each import, once it
+// ends, removes the reports of all but the imports started last (#2164), so
+// the warnings they quote from their files do not pile up.
+const importsKept = 10
+
+// importSpoolPattern names the temporary file an upload is spooled to while
+// it is imported.
+const importSpoolPattern = "myfamily-import-*.ged"
 
 // importStoppedMessage opens the message of an import the server stopped
 // before it finished.
@@ -203,7 +215,31 @@ func (j *importJobs) run(job *importJob, upload *gedcomUpload) {
 		j.unsaved[report.Id] = report
 	}
 	j.mu.Unlock()
+	// Pruned after the last save, so that save cannot bring back a report
+	// another import pruned while this one ran.
+	j.prune(context.WithoutCancel(j.ctx))
 	close(job.done)
+}
+
+// prune removes the reports of all but the importsKept imports started last
+// (#2164), and forgets each report held in memory once the store no longer
+// keeps its import's, so the cutoff applies to those too. A report the store
+// cannot be asked about is kept.
+func (j *importJobs) prune(ctx context.Context) {
+	if err := j.store.PruneImports(ctx, importsKept); err != nil {
+		slog.Warn("could not remove the reports of earlier GEDCOM imports", "error", err)
+		return
+	}
+	j.mu.Lock()
+	ids := slices.Collect(maps.Keys(j.unsaved))
+	j.mu.Unlock()
+	for _, id := range ids {
+		if _, ok, err := j.store.Import(ctx, id); err == nil && !ok {
+			j.mu.Lock()
+			delete(j.unsaved, id)
+			j.mu.Unlock()
+		}
+	}
 }
 
 // importFile imports upload, reporting its progress on job. A panic in the
@@ -317,6 +353,19 @@ func interruptedImport(report GedcomImport) GedcomImport {
 	return report
 }
 
+// removeAll removes every import report, as emptying the tree does (#2164):
+// their warnings can quote the imported files. The caller holds the write
+// gate exclusively, so no import runs.
+func (j *importJobs) removeAll(ctx context.Context) error {
+	if err := j.store.PruneImports(ctx, 0); err != nil {
+		return err
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	clear(j.unsaved)
+	return nil
+}
+
 // shutdown stops a running import and waits until its report is saved, or
 // until ctx ends.
 func (j *importJobs) shutdown(ctx context.Context) error {
@@ -409,6 +458,31 @@ func (u *gedcomUpload) remove() {
 	}
 }
 
+// RemoveImportSpools removes the uploads spooled to the temporary directory
+// that no import will finish (#2164): an import removes its upload when it
+// ends, but not when the server is killed or crashes under it. Call it before
+// the server starts, while no import of this process runs. It assumes the
+// temporary directory is this server's alone: a second server sharing it
+// would remove the uploads the first is still receiving.
+func RemoveImportSpools() {
+	removeImportSpools(os.TempDir())
+}
+
+// removeImportSpools removes every spooled upload in dir.
+func removeImportSpools(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		slog.Warn("could not look for GEDCOM uploads left spooled", "dir", dir, "error", err)
+		return
+	}
+	for _, entry := range entries {
+		if matched, _ := filepath.Match(importSpoolPattern, entry.Name()); matched && entry.Type().IsRegular() {
+			slog.Info("removing a GEDCOM upload an earlier server left spooled", "file", entry.Name())
+			(&gedcomUpload{path: filepath.Join(dir, entry.Name())}).remove()
+		}
+	}
+}
+
 // Why an upload is refused with 400.
 var (
 	errNoGedcomFile           = errors.New("no file uploaded")
@@ -461,7 +535,7 @@ func spoolGedcomUpload(body *multipart.Reader, limit int64) (*gedcomUpload, erro
 	}
 	defer func() { _ = part.Close() }()
 
-	file, err := os.CreateTemp("", "myfamily-import-*.ged")
+	file, err := os.CreateTemp("", importSpoolPattern)
 	if err != nil {
 		return nil, fmt.Errorf("spool the uploaded file: %w", err)
 	}
