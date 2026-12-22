@@ -92,7 +92,7 @@ type knownPartial struct {
 // appends are exempt: a leak at any other append fails, and so does a listed
 // append that stops leaking, so the entry is trimmed.
 var knownPartialWrites = map[string]knownPartial{
-	"ImportGedcom":              {"bulk import: one append per record, failures reported as warnings (ADR-014, #1956)", []int{1, 2, 3, 4, 5, 6}},
+	"ImportGedcom":              {"bulk import: a record whose append fails is reported and the others are stored (ADR-018, #1956)", []int{1, 2, 3, 4, 5, 6}},
 	"MergeBranch":               {"claim and replay are separate appends by design (ADR-014, #1956)", []int{2, 3}},
 	"ResumeMerge":               {"replays the remaining streams one append each (ADR-014, #1956)", []int{2}},
 	"PromoteBranchResearchLogs": {"each log is an independent promotion (ADR-014, #1956)", []int{2}},
@@ -100,9 +100,10 @@ var knownPartialWrites = map[string]knownPartial{
 
 // nonAppendingMethods are the Handler's exported methods that never append.
 var nonAppendingMethods = map[string]string{
-	"WithBranch":        "returns a branch-scoped copy of the handler",
-	"MergeCompleteness": "reads a branch's merge state",
-	"PrecheckMerge":     "reads a merge's blockers",
+	"WithBranch":         "returns a branch-scoped copy of the handler",
+	"WithTreeTransactor": "returns a copy of the handler whose imports use a transactor",
+	"MergeCompleteness":  "reads a branch's merge state",
+	"PrecheckMerge":      "reads a merge's blockers",
 }
 
 // TestFailureInjection_CoversEveryCommand fails until a new Handler method is

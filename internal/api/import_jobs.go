@@ -61,7 +61,7 @@ func importSpoolPattern(key string) string {
 
 // importStoppedMessage opens the message of an import the server stopped
 // before it finished.
-const importStoppedMessage = "The server stopped before this import finished. The records it stored stay in the tree"
+const importStoppedMessage = "The server stopped before this import finished. Nothing it stored is kept, and the tree is as it was before it"
 
 // importJobs runs GEDCOM imports apart from the requests that start them
 // (#2120): an import goes on when its client goes away, and is reported by ID
@@ -273,8 +273,8 @@ func (j *importJobs) importFile(job *importJob, upload *gedcomUpload) (result *c
 		return nil, fmt.Errorf("open the uploaded file: %w", err)
 	}
 	defer func() { _ = file.Close() }()
-	// A shutdown stops the import between records, never mid-write, so
-	// every record it stored is whole in the event log and the read model.
+	// A shutdown stops the import between records, never mid-write, and
+	// rolls back everything it stored (ADR-018).
 	return j.handler.ImportGedcom(domain.ContextWithActor(context.WithoutCancel(j.ctx), job.actor), command.ImportGedcomInput{
 		Filename: upload.filename,
 		FileSize: upload.size,
@@ -290,6 +290,16 @@ func (j *importJobs) importFile(job *importJob, upload *gedcomUpload) (result *c
 			}
 		},
 	})
+}
+
+// runningFilename is the file of the running import, or "" when none runs.
+func (j *importJobs) runningFilename() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if j.running == nil {
+		return ""
+	}
+	return j.running.report.Filename
 }
 
 // wait returns job's report once it ended, or ctx's error if ctx ends first.
@@ -429,14 +439,18 @@ func decodeImportReport(encoded []byte, ok bool, err error) (GedcomImport, bool,
 }
 
 // importFailure is how a failed import is reported: import_incomplete when
-// the server stopped it partway or it panicked, which leaves the records it
-// stored, and bad_request when the file was refused.
+// the server stopped it partway, it panicked or the database could not store
+// it, which rolled back what it stored (ADR-018), and bad_request when the
+// file was refused.
 func importFailure(err error) *Error {
 	if errors.Is(err, errImportPanicked) {
-		return &Error{Code: importIncomplete, Message: "The import stopped unexpectedly. The records it stored stay in the tree: " + err.Error()}
+		return &Error{Code: importIncomplete, Message: "The import stopped unexpectedly. Nothing it stored is kept, and the tree is as it was before it: " + err.Error()}
 	}
 	if errors.Is(err, command.ErrImportCancelled) {
 		return &Error{Code: importIncomplete, Message: importStoppedMessage + ": " + err.Error()}
+	}
+	if errors.Is(err, command.ErrImportNotStored) {
+		return &Error{Code: importIncomplete, Message: "The database could not store the import. Nothing it stored is kept, and the tree is as it was before it: " + err.Error()}
 	}
 	return &Error{Code: importErrorCode(err), Message: err.Error()}
 }

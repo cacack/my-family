@@ -143,7 +143,7 @@ func TestImportGedcom_CancelledPartway_StopsAndFails(t *testing.T) {
 	if n := strings.Count(logs.String(), "\n"); n != 1 {
 		t.Errorf("logged %d lines, want 1:\n%s", n, logs.String())
 	}
-	if !strings.Contains(logs.String(), "import cancelled while storing persons, after storing 0 repositories, 0 sources, 2 persons") {
+	if !strings.Contains(logs.String(), "import cancelled while storing persons, after 0 repositories, 0 sources, 2 persons") {
 		t.Errorf("log %q does not say how far the import got", logs.String())
 	}
 }
@@ -174,7 +174,7 @@ func TestImportGedcom_CancelledWhileRecording_Fails(t *testing.T) {
 	if !errors.Is(err, command.ErrImportCancelled) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want ErrImportCancelled wrapping context.Canceled", err)
 	}
-	if !strings.Contains(err.Error(), "while storing the import record, after storing 0 repositories, 0 sources, 3 persons") {
+	if !strings.Contains(err.Error(), "while storing the import record, after 0 repositories, 0 sources, 3 persons") {
 		t.Errorf("err = %q, want it to name the import record and count what was stored", err)
 	}
 }
@@ -402,7 +402,7 @@ const gedcomOfEveryRecordType = `0 HEAD
 `
 
 // stoppedStage matches the stage a cancelled import names in its error.
-var stoppedStage = regexp.MustCompile(`while storing (.+?), after storing`)
+var stoppedStage = regexp.MustCompile(`while storing (.+?), after `)
 
 // A cancel after any append stops the import at the next record it would
 // store, at every stage: each stage checks the context before its records

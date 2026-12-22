@@ -107,6 +107,7 @@ type Server struct {
 	backup              BackupWriter                 // nil unless WithBackup supplied
 	emptyTree           TreeEmptier                  // nil unless WithEmptyTree supplied
 	importStore         repository.ImportStore       // WithImportStore; in memory without it
+	treeTransactor      repository.TreeTransactor    // WithTreeTransactor; the in-memory one without it
 	importSpool         string                       // WithImportSpool; empty without it
 	imports             *importJobs
 	// emptyTreeWait is how long the Empty tree action waits for running
@@ -190,6 +191,10 @@ func NewServer(
 	// their projection (issue #624), and it reports the head of the event log,
 	// which is what pins a new branch's base position.
 	cmdHandler := command.NewHandlerWithBranches(eventStore, readStore, server.branchStore, snapshotStore)
+	if server.treeTransactor == nil {
+		server.treeTransactor = memory.NewTreeTransactor(eventStore, readStore)
+	}
+	cmdHandler = cmdHandler.WithTreeTransactor(importGatedTransactor{TreeTransactor: server.treeTransactor, writes: &server.writes})
 	// Every read from here on shows the requester only what they may see.
 	readStore = query.NewPrivacyStore(readStore)
 	server.readStore = readStore
@@ -241,6 +246,9 @@ func NewServer(
 		server.branchHealthService = query.NewBranchHealthService(validationSvc, qualitySvc)
 	}
 	if server.auth != nil {
+		// Session and token activity is not recorded while an import holds
+		// the database's write lock (ADR-018 §3).
+		server.auth.PauseTouchesWhile(server.writes.importStoring)
 		// History and merge records name who made each change (ADR-007).
 		historySvc.UseUserNames(server.auth)
 	}

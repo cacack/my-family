@@ -103,7 +103,7 @@ func TestImportGedcom_StopsBetweenRecords(t *testing.T) {
 	if !errors.Is(err, command.ErrImportCancelled) {
 		t.Fatalf("ImportGedcom after Stop = %v, want ErrImportCancelled", err)
 	}
-	if !strings.Contains(err.Error(), "while storing families, after storing 0 repositories, 0 sources, 3 persons") {
+	if !strings.Contains(err.Error(), "while storing families, after 0 repositories, 0 sources, 3 persons") {
 		t.Errorf("error = %v, want it to stop before the family, counting 3 persons", err)
 	}
 	_, total, err := read.ListPersons(context.Background(), repository.ListOptions{Limit: 10})

@@ -2243,10 +2243,11 @@ func (ss *StrictServer) ImportGedcom(ctx context.Context, request ImportGedcomRe
 const importIncomplete = "import_incomplete"
 
 // importErrorCode is the code a failed import is reported with:
-// import_incomplete when it was stopped partway (#2119), which leaves the
-// records it stored, and bad_request when the file was refused.
+// import_incomplete when it was stopped partway (#2119) or could not be
+// stored, which rolled back what it stored (ADR-018), and bad_request when
+// the file was refused.
 func importErrorCode(err error) string {
-	if errors.Is(err, command.ErrImportCancelled) {
+	if errors.Is(err, command.ErrImportCancelled) || errors.Is(err, command.ErrImportNotStored) {
 		return importIncomplete
 	}
 	return "bad_request"

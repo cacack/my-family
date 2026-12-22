@@ -323,7 +323,7 @@ type importedPlace struct {
 // file order wins (places is in file order). An EXID the place does not hold
 // yet is added after the ones it does. Once stop is done it writes no further
 // place and returns its error; stop never ends a write, which ctx would.
-func (h *Handler) importPlaceFacts(ctx, stop context.Context, places []gedcom.PlaceData, result *ImportGedcomResult) error {
+func (h *Handler) importPlaceFacts(ctx, stop context.Context, savepoint savepointFunc, places []gedcom.PlaceData, result *ImportGedcomResult) error {
 	if len(places) == 0 {
 		return nil
 	}
@@ -391,7 +391,7 @@ func (h *Handler) importPlaceFacts(ctx, stop context.Context, places []gedcom.Pl
 		if len(changes) == 0 {
 			continue
 		}
-		if err := h.appendImportedPlace(ctx, id, p, changes); err != nil {
+		if err := savepoint(ctx, func() error { return h.appendImportedPlace(ctx, id, p, changes) }); err != nil {
 			result.Warnings = append(result.Warnings,
 				fmt.Sprintf("Failed to store the form or external IDs of place %q: %v", p.text, err))
 		}

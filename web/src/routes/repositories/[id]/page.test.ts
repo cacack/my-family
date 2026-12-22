@@ -148,13 +148,29 @@ describe('Repository detail page: failed actions (#899)', () => {
 	});
 
 	it('says why a stale delete was refused', async () => {
-		vi.mocked(api.deleteRepository).mockRejectedValueOnce({ status: 409, message: 'Conflict' });
+		vi.mocked(api.deleteRepository).mockRejectedValueOnce({ status: 409, code: 'VERSION_CONFLICT', message: 'Conflict' });
 		render(RepositoryPage);
 		await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
 		const dialog = await screen.findByRole('alertdialog');
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
 		expect((await within(dialog).findByRole('alert')).textContent).toContain('modified by someone else');
+	});
+
+	it('shows a delete refused during an import with the server\'s message', async () => {
+		vi.mocked(api.deleteRepository).mockRejectedValueOnce({
+			status: 409,
+			code: 'import_running',
+			message: 'An import of "tree.ged" is storing its records'
+		});
+		render(RepositoryPage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+		const dialog = await screen.findByRole('alertdialog');
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+		const alert = await within(dialog).findByRole('alert');
+		expect(alert.textContent).toContain('is storing its records');
+		expect(alert.textContent).not.toContain('modified by someone else');
 	});
 
 	it('deletes only once the dialog is confirmed, then says so on the repositories list', async () => {

@@ -183,8 +183,9 @@
 		try {
 			await api.deleteRepository(repository.id, repository.version);
 		} catch (e) {
+			// Other 409s, such as import_running, carry their own message.
 			const err = e as { message?: string; status?: number };
-			if (err.status === 409) {
+			if (isVersionConflict(e)) {
 				throw new Error('This repository was modified by someone else. Reload and try again.');
 			} else if (err.status === 404) {
 				throw new Error('This repository no longer exists.');

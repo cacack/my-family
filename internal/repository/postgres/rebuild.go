@@ -36,7 +36,7 @@ func readModelTables() []string {
 // start re-creates them, and the saved rebuild state makes `serve` warn until
 // a rebuild finishes.
 func (s *ReadModelStore) ResetReadModel(ctx context.Context) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
 		return fmt.Errorf("begin tx: %w", err)
 	}

@@ -86,6 +86,9 @@ type Stores struct {
 	GeocodeCache geocode.Store
 	// Imports keeps the report of each GEDCOM import across restarts (#2120).
 	Imports repository.ImportStore
+	// Transactor stores a GEDCOM import's records in one transaction of the
+	// event log and the read model (ADR-018).
+	Transactor repository.TreeTransactor
 
 	// Memory is non-nil only for BackendMemory.
 	Memory *MemoryStores
@@ -208,16 +211,17 @@ func OpenMemory() *Stores {
 		Accounts:  memory.NewAccountStore(),
 	}
 	return &Stores{
-		Backend:   BackendMemory,
-		Location:  "memory",
-		Events:    mem.Events,
-		ReadModel: mem.ReadModel,
-		Snapshots: mem.Snapshots,
-		Branches:  mem.Branches,
-		Settings:  mem.Settings,
-		Accounts:  mem.Accounts,
-		Imports:   memory.NewImportStore(),
-		Memory:    mem,
+		Backend:    BackendMemory,
+		Location:   "memory",
+		Events:     mem.Events,
+		ReadModel:  mem.ReadModel,
+		Snapshots:  mem.Snapshots,
+		Branches:   mem.Branches,
+		Settings:   mem.Settings,
+		Accounts:   mem.Accounts,
+		Imports:    memory.NewImportStore(),
+		Transactor: memory.NewTreeTransactor(mem.Events, mem.ReadModel),
+		Memory:     mem,
 	}
 }
 
@@ -232,9 +236,14 @@ func OpenSQLite(path string, access Access) (*Stores, error) {
 	// The read model is constructed FIRST: on a pre-#733 database it renames
 	// its old `events` table to `life_events`, which the event store otherwise
 	// refuses to touch (sqlite.ErrReadModelEventsTable).
-	return build(BackendSQLite, path, db, lock, access,
+	var readModel *sqlite.ReadModelStore
+	s, err := build(BackendSQLite, path, db, lock, access,
 		sqlite.NewStoreMigrator,
-		func(db *sql.DB) (repository.ReadModelStore, error) { return sqlite.NewReadModelStore(db) },
+		func(db *sql.DB) (repository.ReadModelStore, error) {
+			store, err := sqlite.NewReadModelStore(db)
+			readModel = store
+			return store, err
+		},
 		func(db *sql.DB) (repository.EventStore, error) { return sqlite.NewEventStore(db) },
 		func(db *sql.DB) (repository.SnapshotStore, error) { return sqlite.NewSnapshotStore(db) },
 		func(db *sql.DB) (repository.BranchStore, error) { return sqlite.NewBranchStore(db) },
@@ -243,6 +252,11 @@ func OpenSQLite(path string, access Access) (*Stores, error) {
 		func(db *sql.DB) (geocode.Store, error) { return sqlite.NewGeocodeCacheStore(db) },
 		func(db *sql.DB) (repository.ImportStore, error) { return sqlite.NewImportStore(db) },
 	)
+	if err != nil {
+		return nil, err
+	}
+	s.Transactor = sqlite.NewTreeTransactor(path, readModel)
+	return s, nil
 }
 
 // lockSQLite locks the SQLite database at path for access, then opens it.
@@ -290,9 +304,14 @@ func OpenPostgres(connStr string, access Access) (*Stores, error) {
 		return nil, err
 	}
 	// Read model first, for the same pre-#733 reason as SQLite.
-	return build(BackendPostgres, location, db, lock, access,
+	var readModel *postgres.ReadModelStore
+	s, err := build(BackendPostgres, location, db, lock, access,
 		postgres.NewStoreMigrator,
-		func(db *sql.DB) (repository.ReadModelStore, error) { return postgres.NewReadModelStore(db) },
+		func(db *sql.DB) (repository.ReadModelStore, error) {
+			store, err := postgres.NewReadModelStore(db)
+			readModel = store
+			return store, err
+		},
 		func(db *sql.DB) (repository.EventStore, error) { return postgres.NewEventStore(db) },
 		func(db *sql.DB) (repository.SnapshotStore, error) { return postgres.NewSnapshotStore(db) },
 		func(db *sql.DB) (repository.BranchStore, error) { return postgres.NewBranchStore(db) },
@@ -301,6 +320,11 @@ func OpenPostgres(connStr string, access Access) (*Stores, error) {
 		func(db *sql.DB) (geocode.Store, error) { return postgres.NewGeocodeCacheStore(db) },
 		func(db *sql.DB) (repository.ImportStore, error) { return postgres.NewImportStore(db) },
 	)
+	if err != nil {
+		return nil, err
+	}
+	s.Transactor = postgres.NewTreeTransactor(db, readModel)
+	return s, nil
 }
 
 // lockPostgres connects to the PostgreSQL database at connStr and locks it

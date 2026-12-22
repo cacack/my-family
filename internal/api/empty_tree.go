@@ -43,8 +43,24 @@ const defaultEmptyTreeWait = 10 * time.Second
 // projection after its append included, so the empty never lands between an
 // append and its projection, which would leave a read-model row the emptied
 // log does not record. The empty holds it exclusively.
+//
+// tree keeps the tree's changes out while an import stores its records
+// (ADR-018 §3): each change to the tree holds it shared, and the import's
+// transaction holds it exclusively (importGatedTransactor). A change that
+// cannot take it at once is refused rather than left waiting for the import.
 type writeGate struct {
-	mu sync.RWMutex
+	mu   sync.RWMutex
+	tree sync.RWMutex
+}
+
+// importStoring reports whether an import is storing its records, or waiting
+// to: whether it holds the tree lock exclusively or waits for it.
+func (g *writeGate) importStoring() bool {
+	if !g.tree.TryRLock() {
+		return true
+	}
+	g.tree.RUnlock()
+	return false
 }
 
 // lockExclusive takes the gate exclusively, waiting up to wait for the
@@ -70,7 +86,9 @@ func (g *writeGate) lockExclusive(ctx context.Context, wait time.Duration) bool 
 
 // gateTreeWrites holds the write gate shared for every request that may change
 // the tree: every API method but GET, HEAD and OPTIONS. Reads are not gated, so
-// the tree keeps serving while it is emptied.
+// the tree keeps serving while it is emptied, and while an import stores its
+// records. Those that change the tree are refused while an import stores its
+// records (allowedDuringImport).
 func (s *Server) gateTreeWrites(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c echo.Context) error {
 		switch c.Request().Method {
@@ -79,6 +97,12 @@ func (s *Server) gateTreeWrites(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		if !strings.HasPrefix(c.Path(), apiBase+"/") || routeKey(c.Request().Method, c.Path()) == emptyTreeRoute {
 			return next(c)
+		}
+		if !allowedDuringImport(c.Request().Method, c.Path()) {
+			if !s.writes.tree.TryRLock() {
+				return s.refuseDuringImport(c)
+			}
+			defer s.writes.tree.RUnlock()
 		}
 		s.writes.mu.RLock()
 		defer s.writes.mu.RUnlock()

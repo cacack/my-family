@@ -252,14 +252,15 @@ the file's text.
 - **A record fails to convert or store in pass 2:** it is reported and the import goes on, and the
   records that point at it are handled as today (its media items are not created, with a warning).
 - **Pass 2 is stopped** (the request or job is cancelled, the server shuts down) **or the server
-  crashes:** the records stored so far stay, and the import is not recorded, as today (#2119,
-  #2120). The group order means each stored record points only at stored records, apart from
-  records that failed.
+  crashes:** nothing is kept. [ADR-018](./018-gedcom-import-write-batching.md) (#1651, #2192)
+  runs the store step in one transaction, so a stopped or crashed import is rolled back and the
+  tree is as it was. The group order means each stored record points only at stored records,
+  apart from records that failed.
 
-Whether pass 2 commits in batches, or as one transaction so that a failed import leaves nothing,
-is #1651's decision, which this one leaves open. The two-pass shape suits either: a record is a
-natural batch boundary, and since pass 1 writes nothing, a transaction would only need to cover
-pass 2. #1651 runs after this spike and depends on it.
+Whether pass 2 committed in batches, or as one transaction so that a failed import leaves nothing,
+was #1651's decision, which ADR-018 made: one transaction, a savepoint per record. The two-pass
+shape suits it: a record is the savepoint's boundary, and since pass 1 writes nothing, the
+transaction covers pass 2 only.
 
 ### 4. How the not-kept report is produced
 
