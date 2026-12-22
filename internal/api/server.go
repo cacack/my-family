@@ -107,6 +107,7 @@ type Server struct {
 	backup              BackupWriter                 // nil unless WithBackup supplied
 	emptyTree           TreeEmptier                  // nil unless WithEmptyTree supplied
 	importStore         repository.ImportStore       // WithImportStore; in memory without it
+	importSpool         string                       // WithImportSpool; empty without it
 	imports             *importJobs
 	// emptyTreeWait is how long the Empty tree action waits for running
 	// writes; zero means defaultEmptyTreeWait. Tests shorten it.

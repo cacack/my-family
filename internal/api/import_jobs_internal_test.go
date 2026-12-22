@@ -97,11 +97,11 @@ func TestImportJobs_WaitEndsWithTheClient(t *testing.T) {
 // TestSpoolGedcomUpload_Refusals: what spoolGedcomUpload refuses, and the 400
 // body each refusal is answered with.
 func TestSpoolGedcomUpload_Refusals(t *testing.T) {
-	if _, err := spoolGedcomUpload(nil, 100); !errors.Is(err, errNoGedcomFile) {
+	if _, err := spoolGedcomUpload(nil, 100, ""); !errors.Is(err, errNoGedcomFile) {
 		t.Errorf("no body = %v, want errNoGedcomFile", err)
 	}
 	broken := multipart.NewReader(strings.NewReader("--boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.ged\"\r\n\r\n0 HEAD\n"), "boundary")
-	_, err := spoolGedcomUpload(broken, 100)
+	_, err := spoolGedcomUpload(broken, 100, "")
 	if body, refused := uploadRefusal(err); !refused || body.Message != "Failed to read uploaded file" {
 		t.Errorf("unreadable body = %v, refusal %v %q", err, refused, body.Message)
 	}
@@ -111,7 +111,7 @@ func TestSpoolGedcomUpload_Refusals(t *testing.T) {
 	part, _ := writer.CreateFormFile("file", "big.ged")
 	_, _ = part.Write(bytes.Repeat([]byte("x"), 200))
 	_ = writer.Close()
-	_, err = spoolGedcomUpload(multipart.NewReader(&buf, writer.Boundary()), 100)
+	_, err = spoolGedcomUpload(multipart.NewReader(&buf, writer.Boundary()), 100, "")
 	if _, tooLarge := fileTooLargeBody(err); !tooLarge {
 		t.Errorf("file over the limit = %v, want a fileTooLargeError", err)
 	}
@@ -121,8 +121,23 @@ func TestSpoolGedcomUpload_Refusals(t *testing.T) {
 	}
 }
 
-// TestRemoveImportSpools: the uploads an earlier server left spooled are
-// removed, and nothing else (#2164).
+// gedcomUploadBody is a multipart body whose "file" part is file.
+func gedcomUploadBody(t *testing.T, file string) *multipart.Reader {
+	t.Helper()
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+	part, err := writer.CreateFormFile("file", "family.ged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = part.Write([]byte(file))
+	_ = writer.Close()
+	return multipart.NewReader(&buf, writer.Boundary())
+}
+
+// TestRemoveImportSpools: the uploads an earlier server on this database left
+// spooled are removed, and nothing else: not another database's uploads, nor
+// files that are not uploads (#2164, #2169).
 func TestRemoveImportSpools(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("TMPDIR", dir)
@@ -134,29 +149,63 @@ func TestRemoveImportSpools(t *testing.T) {
 		}
 		return path
 	}
-	left := write("myfamily-import-123456.ged")
-	other := write("family.ged")
-	backup := write("myfamily-backup-1.zip")
-	if err := os.Mkdir(filepath.Join(dir, "myfamily-import-dir.ged"), 0o700); err != nil {
+	left := write("myfamily-import-0123456789abcdef-123456.ged")
+	kept := []string{
+		write("myfamily-import-fedcba9876543210-123456.ged"),
+		write("family.ged"),
+		write("myfamily-backup-1.zip"),
+		filepath.Join(dir, "myfamily-import-0123456789abcdef-dir.ged"),
+	}
+	if err := os.Mkdir(kept[len(kept)-1], 0o700); err != nil {
 		t.Fatal(err)
 	}
 
 	if os.TempDir() == dir {
-		RemoveImportSpools()
+		RemoveImportSpools("0123456789abcdef")
 	} else {
-		removeImportSpools(dir) // os.TempDir ignores TMPDIR on Windows
+		removeImportSpools(dir, "0123456789abcdef") // os.TempDir ignores TMPDIR on Windows
 	}
 
 	if _, err := os.Stat(left); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the spooled upload was left at %s", left)
 	}
-	for _, path := range []string{other, backup, filepath.Join(dir, "myfamily-import-dir.ged")} {
+	for _, path := range kept {
 		if _, err := os.Stat(path); err != nil {
-			t.Errorf("%s, not a spooled upload, was removed: %v", path, err)
+			t.Errorf("%s, not this server's spooled upload, was removed: %v", path, err)
 		}
 	}
 
-	removeImportSpools(filepath.Join(dir, "missing")) // logs, does not fail
+	removeImportSpools(filepath.Join(dir, "missing"), "0123456789abcdef") // logs, does not fail
+}
+
+// TestImportSpools_PerServer: two servers on different databases sharing one
+// temporary directory spool their uploads apart, so starting one leaves the
+// other's in-flight upload in place (#2169).
+func TestImportSpools_PerServer(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TMPDIR", dir)
+	if os.TempDir() != dir {
+		t.Skip("os.TempDir ignores TMPDIR on this platform")
+	}
+	const serverA, serverB = "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"
+
+	upload, err := spoolGedcomUpload(gedcomUploadBody(t, "0 HEAD\n0 TRLR\n"), 100, serverA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := filepath.Dir(upload.path); got != dir {
+		t.Fatalf("upload spooled to %s, want %s", got, dir)
+	}
+
+	RemoveImportSpools(serverB)
+	if _, err := os.Stat(upload.path); err != nil {
+		t.Fatalf("server B's start removed server A's upload: %v", err)
+	}
+
+	RemoveImportSpools(serverA)
+	if _, err := os.Stat(upload.path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("server A's start left its own upload at %s", upload.path)
+	}
 }
 
 // TestImportJobs_KeepsTheLatestReports: an import, once it ends, removes the

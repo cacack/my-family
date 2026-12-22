@@ -439,6 +439,17 @@ func redactPostgres(connStr string) string {
 	return u.Redacted()
 }
 
+// PostgresIdentity names the database a PostgreSQL connection string opens,
+// for a key that is hashed and never shown: the log-safe location of a URL,
+// or the key=value form with its password masked. Unlike the location, it
+// tells apart key=value strings that differ in anything but the password.
+func PostgresIdentity(connStr string) string {
+	if strings.Contains(connStr, "://") {
+		return redactPostgres(connStr)
+	}
+	return passwordKV.ReplaceAllString(connStr, "password=xxxxx")
+}
+
 // passwordKV matches a password in lib/pq's key=value connection-string form,
 // quoted or bare.
 var passwordKV = regexp.MustCompile(`(?i)\bpassword\s*=\s*('(?:[^'\\]|\\.)*'|\S+)`)
