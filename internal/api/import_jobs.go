@@ -72,6 +72,7 @@ type importJobs struct {
 	handler *command.Handler
 	writes  *writeGate
 	now     func() time.Time
+	log     *slog.Logger // where each import logs what it did (#2122)
 
 	// ctx ends when the server shuts down, which stops a running import.
 	ctx  context.Context
@@ -94,7 +95,8 @@ type importJob struct {
 	// progress is how far it has got while it runs, which its report
 	// carries as it is read (see current).
 	progress importProgress
-	actor    string        // who started it, to attribute the records it stores
+	actor    string // who started it, to attribute the records it stores
+	log      importLog
 	done     chan struct{} // closed once the import ended and its report is saved
 }
 
@@ -128,7 +130,7 @@ func (e *importRunningError) Error() string {
 func newImportJobs(store repository.ImportStore, handler *command.Handler, writes *writeGate) *importJobs {
 	ctx, stop := context.WithCancel(context.Background())
 	jobs := &importJobs{
-		store: store, handler: handler, writes: writes, now: time.Now, ctx: ctx, stop: stop,
+		store: store, handler: handler, writes: writes, now: time.Now, log: slog.Default(), ctx: ctx, stop: stop,
 		unsaved: map[uuid.UUID]GedcomImport{},
 	}
 	if err := jobs.failInterrupted(context.Background()); err != nil {
@@ -172,6 +174,7 @@ func (j *importJobs) start(ctx context.Context, upload *gedcomUpload) (*importJo
 		actor:    domain.ActorFromContext(ctx),
 		done:     make(chan struct{}),
 	}
+	job.log = importLog{log: j.log, id: job.report.Id, by: actorFrom(ctx), filename: upload.filename, size: upload.size}
 	job.progress.latest = job.progress.read
 	if err := j.save(j.ctx, job.current(j.now())); err != nil {
 		upload.remove()
@@ -197,6 +200,7 @@ func (j *importJobs) run(job *importJob, upload *gedcomUpload) {
 
 	j.mu.Lock()
 	report := job.report
+	last := job.progress.body(j.now())
 	j.mu.Unlock()
 	finished := j.now().UTC()
 	report.FinishedAt = &finished
@@ -208,6 +212,7 @@ func (j *importJobs) run(job *importJob, upload *gedcomUpload) {
 		body := importResultBody(result)
 		report.Result = &body
 	}
+	job.log.ended(result, err, last, finished.Sub(report.StartedAt))
 
 	// Saved without the server's context, so an import stopped by a
 	// shutdown is still reported failed rather than left running. A report
@@ -277,8 +282,12 @@ func (j *importJobs) importFile(job *importJob, upload *gedcomUpload) (result *c
 		Stop:     j.ctx.Done(),
 		OnProgress: func(p command.ImportProgress) {
 			j.mu.Lock()
-			defer j.mu.Unlock()
+			storing := p.Phase == command.ImportStoring && job.progress.storingSince.IsZero()
 			job.progress.update(p, j.now)
+			j.mu.Unlock()
+			if storing {
+				job.log.storing(p.Version, p.Total)
+			}
 		},
 	})
 }
