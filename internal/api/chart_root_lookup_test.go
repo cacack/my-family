@@ -27,7 +27,7 @@ func TestCharts_RootLookupFailureIs500(t *testing.T) {
 
 	for _, chart := range []string{"tree", "pedigree", "descendancy", "ahnentafel"} {
 		rec := httptest.NewRecorder()
-		server.Echo().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/"+chart+"/"+root.ID.String(), nil))
+		server.Echo().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/"+chart+"/"+root.ID.String(), http.NoBody))
 		if rec.Code != http.StatusInternalServerError {
 			t.Errorf("%s with a failing root lookup: %d %s, want 500", chart, rec.Code, rec.Body)
 		}

@@ -861,7 +861,7 @@ func (s *resetOnRead) GetUser(ctx context.Context, id uuid.UUID) (*repository.Us
 	if s.hash != "" {
 		hash := s.hash
 		s.hash = ""
-		if err := s.AccountStore.UpdateUser(ctx, id, repository.UserChange{PasswordHash: &hash}, repository.Revocation{}); err != nil {
+		if err := s.UpdateUser(ctx, id, repository.UserChange{PasswordHash: &hash}, repository.Revocation{}); err != nil {
 			return nil, err
 		}
 	}
