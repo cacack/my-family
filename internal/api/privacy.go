@@ -109,3 +109,15 @@ func (s *Server) familyEventLogHidden(ctx context.Context, branchID domain.Branc
 func personFound(p *repository.PersonReadModel) bool {
 	return p != nil && p.Visibility != repository.Hidden
 }
+
+// chartRootFound is the existence check of the person-rooted charts (tree,
+// pedigree, descendancy, ahnentafel): a private root is not found, as on their
+// own page; the chart keeps placeholders only for relatives of a visible root
+// (ADR-008 §3).
+func (ss *StrictServer) chartRootFound(ctx context.Context, branch *domain.Branch, id uuid.UUID) (bool, error) {
+	p, err := ss.server.readStore.GetPerson(ctx, branchScopeID(branch), id)
+	if err != nil {
+		return false, err
+	}
+	return personFound(p), nil
+}

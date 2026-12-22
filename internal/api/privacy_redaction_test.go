@@ -449,7 +449,7 @@ func TestPrivacyRedaction_ChartPlaceholders(t *testing.T) {
 
 			// A private focus is not found; as a relative in a visible
 			// chart she keeps her slot as the placeholder.
-			for _, chart := range []string{"tree", "pedigree", "descendancy"} {
+			for _, chart := range []string{"tree", "pedigree", "descendancy", "ahnentafel"} {
 				if rec := p.get(t, f, "/api/v1/"+chart+"/"+tr.private); (rec.Code == http.StatusOK) != p.seesPrivate ||
 					(!p.seesPrivate && rec.Code != http.StatusNotFound) {
 					t.Errorf("%s(private): %d, want shown %v", chart, rec.Code, p.seesPrivate)

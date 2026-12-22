@@ -72,15 +72,21 @@ func (ss *StrictServer) GetAhnentafel(ctx context.Context, request GetAhnentafel
 
 	maxGen := 5
 	if request.Params.Generations != nil {
-		maxGen = *request.Params.Generations
-		if maxGen > 10 {
-			maxGen = 10
-		}
+		maxGen = min(*request.Params.Generations, 10)
 	}
 
 	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
 	if err != nil {
 		return nil, err
+	}
+
+	if found, err := ss.chartRootFound(ctx, branch, request.Id); err != nil {
+		return nil, err
+	} else if !found {
+		return GetAhnentafel404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Person not found",
+		}}, nil
 	}
 
 	result, err := ss.server.ahnentafelService.GetAhnentafel(ctx, query.GetAhnentafelInput{
@@ -2612,13 +2618,9 @@ func (ss *StrictServer) GetPedigree(ctx context.Context, request GetPedigreeRequ
 		return nil, err
 	}
 
-	// A private root is not found, as on their own page; the chart keeps
-	// placeholders only for relatives of a visible root (ADR-008 §3).
-	person, err := ss.server.readStore.GetPerson(ctx, branchScopeID(branch), request.Id)
-	if err != nil {
+	if found, err := ss.chartRootFound(ctx, branch, request.Id); err != nil {
 		return nil, err
-	}
-	if !personFound(person) {
+	} else if !found {
 		return GetPedigree404JSONResponse{NotFoundJSONResponse{
 			Code:    "not_found",
 			Message: "Person not found",
@@ -2674,13 +2676,9 @@ func (ss *StrictServer) GetDescendancy(ctx context.Context, request GetDescendan
 		return nil, err
 	}
 
-	// A private root is not found, as on their own page; the chart keeps
-	// placeholders only for relatives of a visible root (ADR-008 §3).
-	person, err := ss.server.readStore.GetPerson(ctx, branchScopeID(branch), request.Id)
-	if err != nil {
+	if found, err := ss.chartRootFound(ctx, branch, request.Id); err != nil {
 		return nil, err
-	}
-	if !personFound(person) {
+	} else if !found {
 		return GetDescendancy404JSONResponse{NotFoundJSONResponse{
 			Code:    "not_found",
 			Message: "Person not found",
@@ -2736,13 +2734,9 @@ func (ss *StrictServer) GetTree(ctx context.Context, request GetTreeRequestObjec
 		return nil, err
 	}
 
-	// A private focus is not found, as on their own page; the tree keeps
-	// placeholders only for relatives of a visible focus (ADR-008 §3).
-	focus, err := ss.server.readStore.GetPerson(ctx, branchScopeID(branch), request.Id)
-	if err != nil {
+	if found, err := ss.chartRootFound(ctx, branch, request.Id); err != nil {
 		return nil, err
-	}
-	if !personFound(focus) {
+	} else if !found {
 		return GetTree404JSONResponse{NotFoundJSONResponse{
 			Code:    "not_found",
 			Message: "Person not found",
