@@ -40,11 +40,11 @@ func oneLine(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
 }
 
-// ended logs how the import ended, took after it started: with result when it
-// completed, else with err. last is its last progress, which says how far an
-// import that did not complete got.
+// ended logs how the import ended, and who started it, took after it started:
+// with result when it completed, else with err. last is its last progress,
+// which says how far an import that did not complete got.
 func (l importLog) ended(result *command.ImportGedcomResult, err error, last *GedcomImportProgress, took time.Duration) {
-	attrs := []any{"import", l.id, "duration", took.Round(time.Millisecond)}
+	attrs := []any{"import", l.id, "by", l.by.UserID, "client_ip", oneLine(l.by.ClientIP), "duration", took.Round(time.Millisecond)}
 	if result != nil {
 		for i, e := range result.Errors {
 			l.log.Warn("GEDCOM import error", "import", l.id, "n", i+1, "xrefs", recordXrefs(e))

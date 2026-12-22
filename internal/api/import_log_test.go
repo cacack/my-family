@@ -190,6 +190,8 @@ func TestImportLog_Refused(t *testing.T) {
 	ended := logLines(logged, "GEDCOM import ended")
 	if len(ended) != 1 || !strings.Contains(ended[0], "outcome=failed") || strings.Contains(ended[0], "error=") {
 		t.Errorf("want one ended line, failed, with no error text, got:\n%s", logged)
+	} else if !strings.Contains(ended[0], " by=") || !strings.Contains(ended[0], " client_ip=") {
+		t.Errorf("the ended line of a refused file does not say who sent it: %s", ended[0])
 	}
 	if len(logLines(logged, "GEDCOM import storing")) != 0 {
 		t.Errorf("a refused file logged that it started storing:\n%s", logged)

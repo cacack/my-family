@@ -507,9 +507,9 @@ Each GEDCOM import writes these lines to the server log, all with `import`, the 
 | `GEDCOM import storing` | INFO | `by` (user ID; all zeros in open mode), `client_ip`, `file`, `size` (bytes), `gedcom_version`, `records` (to store) |
 | `GEDCOM import error` | WARN | `n` (its place in the result's `errors`), `xrefs` |
 | `GEDCOM import warning` | INFO | `n` (its place in the result's `warnings`), `xrefs` |
-| `GEDCOM import ended` | INFO when completed, else WARN | `duration`, `outcome`, then by outcome: `completed` adds the count of each record type stored (`persons`, `families`, `sources`, `citations`, `repositories`, `events`, `attributes`, `notes`, `submitters`, `associations`, `lds_ordinances`, `media`) and the number of `warnings` and `errors`; `incomplete` (stopped by a shutdown, or by a panic partway) and `failed` (any other error, such as a refused file) add how far it got (`phase`, and `done` of `total` as its progress last reported them); an import stopped by a shutdown also adds its `error`, which counts the records stored |
+| `GEDCOM import ended` | INFO when completed, else WARN | `by`, `client_ip`, `duration`, `outcome`, then by outcome: `completed` adds the count of each record type stored (`persons`, `families`, `sources`, `citations`, `repositories`, `events`, `attributes`, `notes`, `submitters`, `associations`, `lds_ordinances`, `media`) and the number of `warnings` and `errors`; `incomplete` (stopped by a shutdown, or by a panic partway) and `failed` (any other error, such as a refused file) add how far it got (`phase`, and `done` of `total` as its progress last reported them); an import stopped by a shutdown also adds its `error`, which counts the records stored |
 
-A file refused before it is stored logs no `storing` line. Every warning and error of a completed
+A file refused before it is stored logs no `storing` line; its `ended` line still says who sent it. Every warning and error of a completed
 import is logged, by default: none is left behind an "…and N more". The lines carry no name, date
 or note text from the tree: a warning or error is logged by the record xrefs it names (`xrefs`,
 leaving out any it quotes), and the reason a `failed` or panicked import ended is left out. Their
