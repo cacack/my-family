@@ -2612,6 +2612,19 @@ func (ss *StrictServer) GetPedigree(ctx context.Context, request GetPedigreeRequ
 		return nil, err
 	}
 
+	// A private root is not found, as on their own page; the chart keeps
+	// placeholders only for relatives of a visible root (ADR-008 §3).
+	person, err := ss.server.readStore.GetPerson(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if !personFound(person) {
+		return GetPedigree404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Person not found",
+		}}, nil
+	}
+
 	result, err := ss.server.pedigreeService.GetPedigree(ctx, query.GetPedigreeInput{
 		PersonID:       request.Id,
 		MaxGenerations: maxGen,
@@ -2659,6 +2672,19 @@ func (ss *StrictServer) GetDescendancy(ctx context.Context, request GetDescendan
 	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
 	if err != nil {
 		return nil, err
+	}
+
+	// A private root is not found, as on their own page; the chart keeps
+	// placeholders only for relatives of a visible root (ADR-008 §3).
+	person, err := ss.server.readStore.GetPerson(ctx, branchScopeID(branch), request.Id)
+	if err != nil {
+		return nil, err
+	}
+	if !personFound(person) {
+		return GetDescendancy404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Person not found",
+		}}, nil
 	}
 
 	result, err := ss.server.descendancyService.GetDescendancy(ctx, query.GetDescendancyInput{

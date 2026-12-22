@@ -449,9 +449,11 @@ func TestPrivacyRedaction_ChartPlaceholders(t *testing.T) {
 
 			// A private focus is not found; as a relative in a visible
 			// chart she keeps her slot as the placeholder.
-			if rec := p.get(t, f, "/api/v1/tree/"+tr.private); (rec.Code == http.StatusOK) != p.seesPrivate ||
-				(!p.seesPrivate && rec.Code != http.StatusNotFound) {
-				t.Errorf("tree(private): %d, want shown %v", rec.Code, p.seesPrivate)
+			for _, chart := range []string{"tree", "pedigree", "descendancy"} {
+				if rec := p.get(t, f, "/api/v1/"+chart+"/"+tr.private); (rec.Code == http.StatusOK) != p.seesPrivate ||
+					(!p.seesPrivate && rec.Code != http.StatusNotFound) {
+					t.Errorf("%s(private): %d, want shown %v", chart, rec.Code, p.seesPrivate)
+				}
 			}
 			gusTree := p.getJSON(t, f, "/api/v1/tree/"+gus)["root"].(map[string]any)
 			if mother := parent(gusTree, tr.private); mother == nil || redacted(mother) == p.seesPrivate {
@@ -474,11 +476,21 @@ func TestPrivacyRedaction_ChartPlaceholders(t *testing.T) {
 			}
 
 			root := p.getJSON(t, f, "/api/v1/descendancy/"+tr.dead)["root"].(map[string]any)
+			sawPrivate := false
 			for _, s := range root["spouses"].([]any) {
 				spouse := s.(map[string]any)
 				if spouse["id"] == tr.living && redacted(spouse) == p.seesLiving {
 					t.Errorf("descendancy spouse = %v; want redacted %v", spouse, !p.seesLiving)
 				}
+				if spouse["id"] == tr.private {
+					sawPrivate = true
+					if redacted(spouse) == p.seesPrivate {
+						t.Errorf("descendancy private spouse = %v; want redacted %v", spouse, !p.seesPrivate)
+					}
+				}
+			}
+			if !sawPrivate {
+				t.Errorf("descendancy(dead) = %v; want the private spouse kept as a slot", root)
 			}
 			for _, c := range root["children"].([]any) {
 				child := c.(map[string]any)
