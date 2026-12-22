@@ -91,7 +91,7 @@ The commands that wrote more than one stream and how each is handled:
 | `DeleteMedia`, `DeletePerson`, `DeleteFamily`, `DeleteSource` | Added with #1868: the delete and the stored file it hands on to a copy linked from another owner are one call. |
 | `CreateEvidenceAnalysis`, `UpdateEvidenceAnalysis` | Moved: conflict detection runs before the write and its new conflict is appended with the analysis. Detection itself stays non-critical: a failed detection read writes the analysis without a conflict. A failed append now fails the command. |
 | `PromoteBranchResearchLogs` | Justified: each log is an independent promotion with its own skip reason, and the result reports the logs promoted before a failure. |
-| `ImportGedcom` | Justified: a bulk import of thousands of streams on main that reports per-record failures as warnings rather than failing the import. One transaction for a whole import is a different design (memory, lock time) and out of scope. |
+| `ImportGedcom` | All or nothing since [ADR-018](./018-gedcom-import-write-batching.md) (#2192): the import's store step is one transaction spanning the event store and the read model, with a savepoint per record. A record that fails is rolled back to its savepoint and reported, and the import goes on; an import that is stopped or fails leaves the tree as it was. |
 | `MergeBranch`, `ResumeMerge` | Justified for now: the claim and the replay are separate appends by design, with a recorded replay plan that `ResumeMerge` (#685) finishes from. Folding them into one `AppendStreams` call is possible now and is a follow-up. |
 
 Out of scope: projection retries and cross-command sagas.

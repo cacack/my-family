@@ -1,7 +1,7 @@
 # ADR-018: GEDCOM Import Writes — One Transaction, a Savepoint per Record
 
-**Status:** Proposed. Written by an autonomous overnight run for #1651; it awaits the owner's
-acceptance.
+**Status:** Accepted. Implemented by #2192: an import is all or nothing (see
+[Implementation](#implementation-2192)).
 **Date:** 2026-12-22
 **Decision Makers:** Project maintainer
 **Related Features:** [#1651](https://github.com/cacack/my-family/issues/1651) (this spike),
@@ -367,6 +367,50 @@ concurrent read test of §1.
 - ADR-003's description of a shared append-and-project transaction becomes true for the import,
   and only for it; other commands keep projecting after their commit (ADR-014).
 
+## Implementation (#2192)
+
+- `repository.TreeTransactor` opens the transaction and hands the import an event store and a read
+  model bound to it (`TreeTx`); `sqlite.TreeTransactor`, `postgres.TreeTransactor` and
+  `memory.TreeTransactor` implement it. Every SQL read-model and event-store method runs on a
+  `repository.DBTX` (the database or the transaction), and their own transactions begin through
+  `repository.BeginStoreTx`, which is a savepoint inside a tree transaction. The shared store suites
+  run on the bound stores of both backends (`internal/testutil/treetxtest`).
+- `Handler.inTreeTransaction` is the one place an import's transaction begins; it wraps today's
+  `storeGedcom`, and #2190's pass 2 belongs inside it. Each record is stored in `TreeTx.Savepoint`.
+- On SQLite the transaction runs on a connection of its own with `cache_size` 64 MB,
+  `temp_store=memory` and `_txlock=immediate`, so it takes the write lock as it begins rather than
+  failing on its first write when another connection wrote since its first read.
+- The API takes the write gate's tree lock exclusively around the transaction: a change to the tree
+  meanwhile is refused with 409 `import_running`; sign-in and account routes are not.
+  Session and API-token touches are skipped while it is held (a skipped touch is made on the next
+  request, well inside the 7-day idle limit).
+- **Not in #2192**, left to follow-ups: holding auth audit entries in memory and refusing other
+  account writes at once on SQLite (they still wait out the 5 s busy timeout); reconciling a job
+  whose import committed before its report was saved (`GedcomImported` carrying the job's ID);
+  declaring `import_running` on every tree-write operation's 409 in `openapi.yaml`.
+- **Found while implementing:** on PostgreSQL, a source cited by every person (the benchmark's
+  file) was saved once per citation, and in one transaction each update leaves a row version the
+  transaction cannot prune, so each save walked all the earlier ones: quadratic, and the
+  50,000-person import ran for over 15 minutes. The import's projector now tallies citation counts
+  and saves each source once, before the import record
+  (`Projector.WithDeferredCitationCounts`).
+- The prototype (`protoBatchDB` and its tests) is removed; `BenchmarkImportBatching` times the real
+  import, with and without the transaction.
+
+`BenchmarkImportBatching` at 50,000 people, Apple M2, Go 1.27.4, one run per row, 2026-12-22;
+"before" is the benchmark at 21dea9b6 (the base of #2192), run in the same session, and PostgreSQL
+16 runs in Docker Desktop on the same laptop:
+
+| Store | Before (one commit per write) | #2192 (one transaction) |
+|---|---|---|
+| SQLite | 198 s | **96 s** |
+| PostgreSQL | 571 s | 602 s |
+
+SQLite meets §4's target. PostgreSQL is not faster here: through Docker Desktop's network every
+statement is a round trip of its own, its commits are cheap, and the transaction adds a savepoint
+and its release to each record, about 5% more statements. A native PostgreSQL server is not
+measured.
+
 ## References
 
 - [#1651](https://github.com/cacack/my-family/issues/1651): the spike
@@ -374,7 +418,7 @@ concurrent read test of §1.
   [ADR-017](./017-gedcom-import-shape.md): projections, the per-command transaction, the import's
   two passes
 - [ADR-005](./005-research-branch-data-model.md): branch base positions
-- `internal/command/gedcom_import_batch_bench_test.go` and `gedcom_import_batch_proto_test.go`:
-  the benchmark and the prototype's tests
+- `internal/command/gedcom_import_batch_bench_test.go`: the benchmark (the prototype's tests were
+  removed with it by #2192)
 - [SQLite: savepoints](https://www.sqlite.org/lang_savepoint.html),
   [PostgreSQL: SAVEPOINT](https://www.postgresql.org/docs/current/sql-savepoint.html)
