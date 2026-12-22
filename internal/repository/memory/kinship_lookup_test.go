@@ -77,6 +77,8 @@ func runKinshipLookupScenario(t *testing.T, store repository.ReadModelStore) {
 	mustNoErr(t, "delete branch edge", store.DeletePedigreeEdge(ctx, branch, deleted))
 	mustNoErr(t, "save other-branch edge", store.SavePedigreeEdge(ctx, other, edge(kept, leakedFather)))
 
+	// edited has a row on main and on branch, and kept is asked for twice; the
+	// strict order check below shows each person still yields one edge (#2094).
 	lookup := []uuid.UUID{missing, added, deleted, edited, kept, kept}
 	checkEdges := func(what string, b domain.BranchID, want map[uuid.UUID]string) {
 		t.Helper()
@@ -87,7 +89,7 @@ func runKinshipLookupScenario(t *testing.T, store repository.ReadModelStore) {
 		}
 		for i, e := range got {
 			if i > 0 && got[i-1].PersonID.String() >= e.PersonID.String() {
-				t.Fatalf("%s: edges not in ascending person id order at %d", what, i)
+				t.Fatalf("%s: edges not in strictly ascending person id order at %d (one edge per person)", what, i)
 			}
 			if e.FatherName != want[e.PersonID] || e.MotherName != "Mother Sample" {
 				t.Fatalf("%s: edge %s father name = %q, want %q", what, e.PersonID, e.FatherName, want[e.PersonID])

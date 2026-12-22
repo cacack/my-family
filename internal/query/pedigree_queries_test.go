@@ -3,7 +3,6 @@ package query_test
 import (
 	"context"
 	"errors"
-	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -774,8 +773,11 @@ func (c *privacyReadCounter) GetPersonsByIDs(ctx context.Context, b domain.Branc
 // savePedigreeGenerations saves a root and gens generations of its
 // ancestors. With full the root has both parents, otherwise only a father, so
 // full doubles the ancestors in each generation. Each couple also has a
-// private family of their own, so the decorator reads its children.
-func savePedigreeGenerations(t *testing.T, store *memory.ReadModelStore, gens int, full bool) uuid.UUID {
+// private family of their own, so the decorator reads its children. The
+// family that links the first person of the top generation to its parents is
+// private, so a restricted reader's chart misses those two parents. It
+// returns the root and those parents.
+func savePedigreeGenerations(t *testing.T, store *memory.ReadModelStore, gens int, full bool) (uuid.UUID, []uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
 	main := domain.MainBranchID
@@ -792,6 +794,7 @@ func savePedigreeGenerations(t *testing.T, store *memory.ReadModelStore, gens in
 	}
 	root := person(domain.GenderMale)
 	level := []uuid.UUID{root}
+	var hidden []uuid.UUID
 	for g := 0; g < gens; g++ {
 		var next []uuid.UUID
 		for i, child := range level {
@@ -804,6 +807,10 @@ func savePedigreeGenerations(t *testing.T, store *memory.ReadModelStore, gens in
 				edge.MotherID, family.Partner2ID = &mother, &mother
 				next = append(next, mother)
 			}
+			if g == gens-1 && i == 0 {
+				family.Restriction = "privacy"
+				hidden = next[len(next)-2:]
+			}
 			must(store.SavePedigreeEdge(ctx, main, edge))
 			must(store.SaveFamily(ctx, main, family))
 			must(store.SaveFamilyChild(ctx, main, &repository.FamilyChildReadModel{FamilyID: family.ID, PersonID: child}))
@@ -813,19 +820,35 @@ func savePedigreeGenerations(t *testing.T, store *memory.ReadModelStore, gens in
 		}
 		level = next
 	}
-	return root
+	return root, hidden
+}
+
+// pedigreeIDs returns the ids of node and its ancestors.
+func pedigreeIDs(node *query.PedigreeNode) map[uuid.UUID]bool {
+	ids := map[uuid.UUID]bool{}
+	var walk func(*query.PedigreeNode)
+	walk = func(n *query.PedigreeNode) {
+		if n != nil {
+			ids[n.ID] = true
+			walk(n.Father)
+			walk(n.Mother)
+		}
+	}
+	walk(node)
+	return ids
 }
 
 // TestGetPedigree_PrivacyReadsPerGeneration shows a restricted reader's
 // pedigree costs a fixed number of privacy reads per generation, however many
-// ancestors each generation has (#1494).
+// ancestors each generation has (#1494), and still hides the parents a private
+// family records while the owner's chart shows them (#2094).
 func TestGetPedigree_PrivacyReadsPerGeneration(t *testing.T) {
 	const gens = 4
 	const perGeneration = 4 // edges: families, private children, parents; then the people
 	reads := map[bool]int{}
 	for _, full := range []bool{false, true} {
 		raw := memory.NewReadModelStore()
-		root := savePedigreeGenerations(t, raw, gens, full)
+		root, hidden := savePedigreeGenerations(t, raw, gens, full)
 		counter := &privacyReadCounter{ReadModelStore: raw}
 		svc := query.NewPedigreeService(query.NewPrivacyStore(counter))
 		input := query.GetPedigreeInput{PersonID: root, MaxGenerations: gens}
@@ -844,12 +867,22 @@ func TestGetPedigree_PrivacyReadsPerGeneration(t *testing.T) {
 		if !full {
 			want -= 1<<gens - 1 // the missing mother's line
 		}
-		if viewer.TotalAncestors != want || viewer.MaxGeneration != gens {
-			t.Errorf("full=%v: viewer pedigree has %d ancestors over %d generations, want %d over %d",
-				full, viewer.TotalAncestors, viewer.MaxGeneration, want, gens)
+		if owner.TotalAncestors != want || owner.MaxGeneration != gens {
+			t.Errorf("full=%v: owner pedigree has %d ancestors over %d generations, want %d over %d",
+				full, owner.TotalAncestors, owner.MaxGeneration, want, gens)
 		}
-		if !reflect.DeepEqual(viewer, owner) {
-			t.Errorf("full=%v: viewer and owner pedigrees differ", full)
+		if viewer.TotalAncestors != want-len(hidden) || viewer.MaxGeneration != gens {
+			t.Errorf("full=%v: viewer pedigree has %d ancestors over %d generations, want %d over %d",
+				full, viewer.TotalAncestors, viewer.MaxGeneration, want-len(hidden), gens)
+		}
+		ownerIDs, viewerIDs := pedigreeIDs(owner.Root), pedigreeIDs(viewer.Root)
+		for _, id := range hidden {
+			if !ownerIDs[id] {
+				t.Errorf("full=%v: owner pedigree misses %v, a parent in a private family", full, id)
+			}
+			if viewerIDs[id] {
+				t.Errorf("full=%v: viewer pedigree shows %v, a parent in a private family", full, id)
+			}
 		}
 	}
 	if reads[false] > perGeneration*gens {

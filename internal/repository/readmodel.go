@@ -783,7 +783,10 @@ type ReadModelStore interface {
 	GetPedigreeEdge(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*PedigreeEdge, error)
 	// GetPedigreeEdgesByPersonIDs is the batched GetPedigreeEdge; see
 	// GetPersonsByIDs (#697, #829). Persons with no visible edge are absent;
-	// the result is ordered by person id.
+	// the result is ordered by person id. Each person yields at most one edge,
+	// on main or a branch: the stores key edges by (person_id, branch_id) and
+	// the overlay picks one of a person's main and branch rows, so callers may
+	// map edges by PersonID (runKinshipLookupScenario checks this, #2094).
 	GetPedigreeEdgesByPersonIDs(ctx context.Context, branchID domain.BranchID, personIDs []uuid.UUID) ([]PedigreeEdge, error)
 	SavePedigreeEdge(ctx context.Context, branchID domain.BranchID, edge *PedigreeEdge) error
 	DeletePedigreeEdge(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) error
