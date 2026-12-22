@@ -5,7 +5,7 @@
 	import BranchImportBlocked from '#lib/components/import/BranchImportBlocked.svelte';
 	import ImportProgress from '#lib/components/import/ImportProgress.svelte';
 	import { importFailure } from '#lib/components/import/importFailure.js';
-	import { findStartedImport } from '#lib/components/import/findStartedImport.js';
+	import { findStartedImport, latestImportId } from '#lib/components/import/findStartedImport.js';
 	import { activeBranch } from '#lib/stores/activeBranch.svelte.js';
 
 	interface Props {
@@ -147,10 +147,12 @@
 		starting = true;
 		refusal = null;
 		job = null;
-		const attemptedAt = Date.now();
+		// The file this start sends, though the picker may change meanwhile.
+		const submitted = file;
+		const before = await latestImportId();
 
 		try {
-			job = await api.startGedcomImport(file);
+			job = await api.startGedcomImport(submitted);
 			if (job.state === 'running') follow(job.id);
 			// The pressed button is gone: the import's own view takes focus.
 			await tick();
@@ -161,7 +163,7 @@
 			// refused the upload: the import may have started. Find out
 			// before offering the same file again, which would import it twice.
 			if (status === undefined || status >= 500) {
-				const started = await findStartedImport(file.name, attemptedAt);
+				const started = await findStartedImport(submitted.name, before);
 				if (started === 'unknown') {
 					refusal =
 						'The connection failed, so it is not known whether the import started. Check the last import on the Import & Export page before you try again.';

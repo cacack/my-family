@@ -7,7 +7,7 @@
 	import ImportProgressBar from '#lib/components/import/ImportProgress.svelte';
 	import ImportNotKept from '#lib/components/import/ImportNotKept.svelte';
 	import { importFailure } from '#lib/components/import/importFailure.js';
-	import { findStartedImport } from '#lib/components/import/findStartedImport.js';
+	import { findStartedImport, latestImportId } from '#lib/components/import/findStartedImport.js';
 	import BranchImportBlocked from '#lib/components/import/BranchImportBlocked.svelte';
 	import MainlineNotice from '#lib/components/MainlineNotice.svelte';
 	import RoleNotice from '#lib/components/auth/RoleNotice.svelte';
@@ -409,10 +409,12 @@
 		starting = true;
 		error = null;
 		job = null;
-		const attemptedAt = Date.now();
+		// The file this start sends, though the picker may change meanwhile.
+		const submitted = file;
+		const before = await latestImportId();
 
 		try {
-			job = await api.startGedcomImport(file);
+			job = await api.startGedcomImport(submitted);
 			if (job.state === 'running') {
 				follow(job.id);
 			} else {
@@ -428,7 +430,7 @@
 			// refused the upload: the import may have started. Find out
 			// before offering the same file again, which would import it twice.
 			if (status === undefined || status >= 500) {
-				const started = await findStartedImport(file.name, attemptedAt);
+				const started = await findStartedImport(submitted.name, before);
 				if (started === 'unknown') {
 					error =
 						'The connection failed, so it is not known whether the import started. Reload this page to see the last import before you try again.';

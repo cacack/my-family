@@ -177,6 +177,7 @@ describe('Import & Export page', () => {
 		vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue(new TypeError('Failed to fetch'));
 		vi.mocked(apiModule.api.getLatestGedcomImport)
 			.mockResolvedValueOnce(null) // the page opening
+			.mockResolvedValueOnce(null) // before the start
 			.mockResolvedValue(runningImport);
 		const { container } = render(ImportPage);
 		await pick(container, 'tree.ged');

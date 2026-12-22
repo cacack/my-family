@@ -129,15 +129,47 @@ describe('Onboarding ImportStep', () => {
 
 	it('follows an import that started although its response was lost, not offering the file again (#2120)', async () => {
 		vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue({ status: 502, message: 'Bad Gateway' });
-		vi.mocked(apiModule.api.getLatestGedcomImport).mockResolvedValue({
-			...completed(),
-			started_at: new Date().toISOString()
-		});
+		vi.mocked(apiModule.api.getLatestGedcomImport)
+			.mockResolvedValueOnce(null) // before the start
+			.mockResolvedValue(completed());
 		await startImport();
 
 		await waitFor(() => expect(screen.getByText('Import Successful!')).toBeTruthy());
 		expect(screen.queryByRole('button', { name: /Import File/ })).toBeNull();
 		expect(apiModule.api.startGedcomImport).toHaveBeenCalledTimes(1);
+	});
+
+	it('does not take an earlier import of a file with the same name for the one whose response was lost', async () => {
+		vi.mocked(apiModule.api.startGedcomImport).mockRejectedValue({ status: 502, message: 'Bad Gateway' });
+		// The latest import, before the start and after it, is an earlier tree.ged.
+		vi.mocked(apiModule.api.getLatestGedcomImport).mockResolvedValue({
+			...completed(),
+			id: 'imp-0',
+			started_at: new Date().toISOString()
+		});
+		await startImport();
+
+		const alert = await screen.findByRole('alert');
+		expect(alert.textContent).toBe('Bad Gateway');
+		expect(screen.queryByText('Import Successful!')).toBeNull();
+	});
+
+	it('looks up the file it sent though the file was removed while it uploaded', async () => {
+		let reject: (e: unknown) => void = () => {};
+		vi.mocked(apiModule.api.startGedcomImport).mockReturnValue(
+			new Promise((_, r) => {
+				reject = r;
+			})
+		);
+		vi.mocked(apiModule.api.getLatestGedcomImport)
+			.mockResolvedValueOnce(null) // before the start
+			.mockResolvedValue(completed());
+		await startImport();
+		await waitFor(() => expect(apiModule.api.startGedcomImport).toHaveBeenCalledTimes(1));
+		await fireEvent.click(screen.getByRole('button', { name: 'Remove selected file' }));
+		reject({ status: 502, message: 'Bad Gateway' });
+
+		await waitFor(() => expect(screen.getByText('Import Successful!')).toBeTruthy());
 	});
 
 	it('does not offer the file as if refused when it cannot tell whether the import started (#2120)', async () => {
@@ -166,7 +198,8 @@ describe('Onboarding ImportStep', () => {
 		await startImport();
 		await vi.advanceTimersByTimeAsync(1000);
 
-		expect(apiModule.api.getLatestGedcomImport).toHaveBeenCalledTimes(1);
+		// Once before the start, once for the import it shows instead.
+		expect(apiModule.api.getLatestGedcomImport).toHaveBeenCalledTimes(2);
 		expect(screen.queryByTestId('import-running')).toBeNull();
 		expect(screen.queryByText(/Could not reach the server/)).toBeNull();
 		await vi.advanceTimersByTimeAsync(5000);
