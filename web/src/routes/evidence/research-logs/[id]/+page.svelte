@@ -225,6 +225,14 @@
 			untrack(() => loadLog(id, subjectId ?? undefined));
 		}
 	});
+
+	/** The page's h1, which the breadcrumb ends with. */
+	const heading = $derived.by(() => {
+		if (loading) return 'Research Log';
+		if (loadError) return loadError.title;
+		if (editing) return isNew ? 'New Research Log' : 'Edit Research Log';
+		return 'Research Log';
+	});
 </script>
 
 <svelte:head>
@@ -245,6 +253,7 @@
 
 <div class="mx-auto max-w-page-detail p-6">
 	<ActionBar
+		title={heading}
 		back={{ href: '/evidence', label: 'Evidence Analysis' }}
 		actions={log && !editing && can('editor') ? recordActions : undefined}
 	/>
@@ -263,7 +272,7 @@
 				saveLog();
 			}}
 		>
-			<PageHeader title={isNew ? 'New Research Log' : 'Edit Research Log'} />
+			<PageHeader title={heading} breadcrumb={false} />
 
 			{#if error}
 				<ActionError message={error} />
@@ -371,7 +380,7 @@
 					{outcomeBadge.label}
 				</Badge>
 			{/snippet}
-			<PageHeader title="Research Log" badges={logBadges} />
+			<PageHeader title={heading} breadcrumb={false} badges={logBadges} />
 
 			{#if error}
 				<ActionError message={error} />

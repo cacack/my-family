@@ -29,6 +29,16 @@ describe('PageHeader', () => {
 		expect(screen.getByRole('link', { name: '← People' }).getAttribute('href')).toBe('/persons');
 	});
 
+	it('shows the breadcrumb trail, unless an ActionBar above already does', () => {
+		const { unmount } = render(PageHeader, { props: { title: 'Census' } });
+		const trail = screen.getByRole('navigation', { name: 'Breadcrumb' });
+		expect(trail.querySelector('[aria-current="page"]')?.textContent).toBe('Census');
+		unmount();
+
+		render(PageHeader, { props: { title: 'Census', breadcrumb: false } });
+		expect(screen.queryByRole('navigation')).toBeNull();
+	});
+
 	it('renders actions in their own wrapping group, and extra content under the title', () => {
 		const { container } = render(PageHeader, {
 			props: {

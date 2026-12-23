@@ -30,6 +30,11 @@
 		label: rootName ?? 'Back'
 	}));
 
+	// The person the chart starts from, once loaded.
+	const parents = $derived.by(() =>
+		descendancy?.root && rootName ? [{ href: `/persons/${descendancy.root.id}`, label: rootName }] : []
+	);
+
 	// Screen reader announcement helper
 	function announce(message: string) {
 		announceMessage = '';
@@ -212,7 +217,7 @@
 <div class="descendancy-page">
 	<div class="chart-container">
 		<!-- Inside the container on purpose: PageHeader has no padding, so the container's padding is its gutter. -->
-		<PageHeader title="Descendancy Chart" back={back.link}>
+		<PageHeader title="Descendancy Chart" {parents} back={back.link}>
 			{#snippet actions()}
 				<!-- Nothing to steer until a chart has loaded (#1096). -->
 				<fieldset class="controls" disabled={!descendancy}>

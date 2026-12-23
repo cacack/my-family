@@ -264,6 +264,14 @@
 			);
 		}
 	});
+
+	/** The page's h1, which the breadcrumb ends with. */
+	const heading = $derived.by(() => {
+		if (loading) return 'Evidence Analysis';
+		if (loadError) return loadError.title;
+		if (editing) return isNew ? 'New Evidence Analysis' : 'Edit Analysis';
+		return 'Evidence Analysis';
+	});
 </script>
 
 <svelte:head>
@@ -284,6 +292,7 @@
 
 <div class="mx-auto max-w-page-detail p-6">
 	<ActionBar
+		title={heading}
 		back={{ href: '/evidence', label: 'Evidence Analysis' }}
 		actions={analysis && !editing && can('editor') ? recordActions : undefined}
 	/>
@@ -302,7 +311,7 @@
 				saveAnalysis();
 			}}
 		>
-			<PageHeader title={isNew ? 'New Evidence Analysis' : 'Edit Analysis'} />
+			<PageHeader title={heading} breadcrumb={false} />
 
 			{#if error}
 				<ActionError message={error} />
@@ -437,7 +446,7 @@
 					<UncertaintyBadge status={analysis!.research_status} showLabel />
 				{/if}
 			{/snippet}
-			<PageHeader title="Evidence Analysis" badges={analysisBadges} />
+			<PageHeader title={heading} breadcrumb={false} badges={analysisBadges} />
 
 			{#if error}
 				<ActionError message={error} />

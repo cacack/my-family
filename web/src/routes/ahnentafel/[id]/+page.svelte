@@ -23,6 +23,12 @@
 		label: report?.subject ? formatPersonName(report.subject) : 'Back'
 	}));
 
+	const parents = $derived.by(() =>
+		report?.subject
+			? [{ href: `/persons/${report.subject.id}`, label: formatPersonName(report.subject) }]
+			: []
+	);
+
 	async function loadReport(personId: string, gens: number) {
 		loading = true;
 		error = null;
@@ -130,7 +136,7 @@
 
 <div class="ahnentafel-page">
 	<div class="report-container">
-		<ActionBar back={back.link}>
+		<ActionBar title={error?.title ?? 'Ahnentafel Report'} {parents} back={back.link}>
 			{#snippet actions()}
 				<label class="generations">
 					Generations:

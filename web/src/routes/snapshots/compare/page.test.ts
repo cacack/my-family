@@ -139,12 +139,12 @@ describe('Snapshot comparison page', () => {
 
 	it('links back to research snapshots, but not for a visitor, who cannot open them', () => {
 		const { unmount } = render(Page);
-		expect(screen.getByRole('link', { name: /Research Snapshots/ })).toBeTruthy();
+		expect(screen.getByRole('link', { name: '← Research Snapshots' })).toBeTruthy();
 		unmount();
 
 		auth.phase = 'visitor';
 		render(Page);
-		expect(screen.queryByRole('link', { name: /Research Snapshots/ })).toBeNull();
+		expect(screen.queryByRole('link', { name: '← Research Snapshots' })).toBeNull();
 	});
 
 	it('requests the pair from the query string', async () => {
@@ -258,7 +258,7 @@ describe('Snapshot comparison page', () => {
 		render(Page);
 
 		expect(screen.getByRole('heading', { level: 1, name: 'Snapshot comparison' })).toBeDefined();
-		expect(screen.getByRole('link', { name: /Research Snapshots/ }).getAttribute('href')).toBe('/snapshots');
+		expect(screen.getByRole('link', { name: '← Research Snapshots' }).getAttribute('href')).toBe('/snapshots');
 	});
 
 	it('announces the loaded comparison to assistive tech', async () => {

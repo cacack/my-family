@@ -1,7 +1,7 @@
 /**
- * Page conventions guard (#1114): the page container widths, the h1 style and
- * the back-link labels in docs/CONVENTIONS.md ("Page container", "Page
- * heading", "Back links") hold on every route.
+ * Page conventions guard (#1114): the page container widths, the h1 style,
+ * the breadcrumb trail and the back-link labels in docs/CONVENTIONS.md ("Page
+ * container", "Page heading", "Breadcrumbs", "Back links") hold on every route.
  *
  * At 1280px every list page's h1 starts at one x, so moving between two of
  * them does not shift the heading, and every detail page's h1 starts at one x.
@@ -11,6 +11,8 @@
  * RECORD_PATHS; only their heading block (the back link) is held to the
  * detail x, and their h1 must still sit right of it, inside the card.
  * Every h1 has one computed size and weight, and every back link reads its
+ * destination's h1. Every page but the home page shows one breadcrumb trail
+ * (#2146) that ends with the page's own h1, and each crumb that links reads its
  * destination's h1. Pages are classified by path below, so a page that picks
  * a third width fails here.
  */
@@ -22,7 +24,11 @@ import { readSeed, type SeedData } from './seed';
 const EXTRA_ROUTES: ((s: SeedData) => string)[] = [
 	(s) => `/quality/merge/${s.switcher.person.id}/${s.merge.person.id}`,
 	(s) => `/branches/${s.switcher.branchId}/research`,
-	() => '/evidence/analyses/new'
+	() => '/evidence/analyses/new',
+	() => '/evidence/research-logs/new',
+	() => '/evidence/proof-summaries/new',
+	() => '/places/join',
+	() => '/settings'
 ];
 
 type Width = 'list' | 'detail' | 'chart';
@@ -34,7 +40,7 @@ const DETAIL_PATHS = [
 	/^\/(sources|repositories)\/[^/]+$/,
 	/^\/branches\/[^/]+\/research$/,
 	/^\/evidence\/[^/]+\/[^/]+$/,
-	/^\/(import|export|relationship|account|about)$/
+	/^\/(import|export|relationship|account|about|settings)$/
 ];
 const CHART_PATHS = /^\/(pedigree|descendancy)\/|^\/tree(\/|$)/;
 // Detail pages whose h1 sits inside a card (the record card, the evidence
@@ -68,6 +74,9 @@ interface Heading {
 	start: number;
 	font: string;
 	back: { href: string; label: string } | null;
+	title: string;
+	/** Each breadcrumb trail on the page, as its levels. */
+	trails: { href: string | null; label: string; current: string | null }[][];
 }
 
 async function measure(page: Page, route: string): Promise<Heading> {
@@ -82,6 +91,14 @@ async function measure(page: Page, route: string): Promise<Heading> {
 		return {
 			left,
 			start: back ? Math.round(back.getBoundingClientRect().left) : left,
+			title: (el.textContent ?? '').trim(),
+			trails: [...document.querySelectorAll('main nav[aria-label="Breadcrumb"]')].map((nav) =>
+				[...nav.querySelectorAll('li :is(a, span)')].map((level) => ({
+					href: level.getAttribute('href'),
+					label: (level.textContent ?? '').trim(),
+					current: level.getAttribute('aria-current')
+				}))
+			),
 			font: `${style.fontSize}/${style.fontWeight}`,
 			back: back
 				? {
@@ -104,7 +121,7 @@ function grouped(headings: Heading[], key: (h: Heading) => string | number) {
 test.describe('at 1280px', () => {
 	test.use({ viewport: { width: 1280, height: 900 } });
 
-	test('headings line up, match in style, and back links name their destination', async ({
+	test('headings line up, match in style, and breadcrumbs and back links name their destination', async ({
 		page
 	}) => {
 		const seed = readSeed();
@@ -141,6 +158,23 @@ test.describe('at 1280px', () => {
 		}
 		const fonts = grouped(headings, (h) => h.font);
 		expect(Object.keys(fonts), `h1 font size/weight: ${JSON.stringify(fonts)}`).toHaveLength(1);
+
+		const crumbs = new Map<string, string>();
+		for (const { route, title, trails } of headings) {
+			expect(trails, `${route}: breadcrumb trails`).toHaveLength(route === '/' ? 0 : 1);
+			for (const trail of trails) {
+				expect(trail.at(-1), `${route}: last crumb`).toEqual({ href: null, label: title, current: 'page' });
+				expect(trail.filter((c) => c.current), `${route}: current crumbs`).toHaveLength(1);
+				for (const { href, label } of trail) if (href) crumbs.set(`${href} ${label}`, href);
+			}
+		}
+		expect(crumbs.size, 'crumbs that link').toBeGreaterThan(0);
+		for (const [key, href] of crumbs) {
+			const label = key.slice(href.length + 1);
+			await page.goto(href);
+			await page.waitForLoadState('networkidle');
+			await expect(page.locator('main h1'), `breadcrumb "${label}" to ${href}`).toHaveText(label);
+		}
 
 		// A Back link to the user's origin is the one label that names no page.
 		const named = headings.filter((h) => h.back && h.back.label !== 'Back');

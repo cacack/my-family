@@ -577,6 +577,13 @@
 			else cancelEdit();
 		}
 	});
+
+	/** The page's h1, which the breadcrumb ends with. A soft navigation keeps the last record while loading. */
+	const heading = $derived.by(() => {
+		if (loading) return 'Person';
+		if (loadError) return loadError.title;
+		return person ? formatPersonName(person) : 'Person';
+	});
 </script>
 
 <svelte:head>
@@ -619,7 +626,7 @@
 {/snippet}
 
 <div class="person-page">
-	<ActionBar back={{ href: '/persons', label: 'People' }} actions={person && !editing ? personActions : undefined} />
+	<ActionBar title={heading} back={{ href: '/persons', label: 'People' }} actions={person && !editing ? personActions : undefined} />
 
 	{#if loading}
 		<LoadingState />

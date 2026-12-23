@@ -45,7 +45,7 @@ vi.mock('#lib/stores/activeBranch.svelte.js', () => ({
 
 vi.mock('$app/state', () => ({
 	get page() {
-		return { params: { id: BRANCH_ID } };
+		return { params: { id: BRANCH_ID }, url: new URL(`http://localhost/branches/${BRANCH_ID}`) };
 	}
 }));
 

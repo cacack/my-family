@@ -59,6 +59,34 @@ Choosing a group for a new page:
 - A page reached only from a record (a chart, a report, a merge) gets no nav entry. It should
   highlight its parent's entry, through `match` when its path lies outside the parent's.
 
+### Wayfinding
+
+A breadcrumb trail above the title says where the page sits and leads up from it.
+
+- The trail is the page's **fixed place** under the main navigation, however the user got there:
+  `Browse > People > Victoria Hanover`, also when they came from a search or a chart. It is the same
+  on a shared link.
+- Every page has one except the home page (and the sign-in pages, which stand outside the app
+  shell). A nav destination shows its own place (`Browse > People`); a page outside the nav, such as
+  Advanced Search or About, shows only itself.
+- A nav menu is not a page, so it is plain text. The current page comes last and is not a link.
+- A page about a record sits below that record: `Browse > People > Victoria Hanover > Pedigree
+  Chart`. The family tree is a nav destination, so any person's tree is just `Family Tree`.
+- Below 640px a trail of three or more levels shows the first and last with a `…` button between
+  them that reveals the rest.
+- Pages below a nav destination also have a back link under the trail; what it says is the **Back
+  links** rule.
+
+| Archetype | Trail | On paper |
+|-----------|-------|----------|
+| List, Management / settings | Menu > page, or Menu > destination > page for one below it | Prints |
+| Form | Menu > destination > page | Prints |
+| Record detail | Menu > destination > record | Hidden with the `ActionBar` |
+| Chart | Menu > People > person > chart; the family tree is one level | Prints |
+| Report | Menu > destination > record > report | Hidden with the `ActionBar` |
+
+How a page supplies its trail is the **Breadcrumbs** rule.
+
 ### Reach the management page from the data
 
 A user must be able to get from the place they meet a feature's data to the page that manages it,
@@ -75,7 +103,7 @@ and to fix a small thing without leaving.
 Every page is one of these. Pick the archetype first; it fixes the header, the width and the
 states the page must handle. The "CONVENTIONS rules" column names the bold-titled rules in
 [CONVENTIONS § UI Building Blocks](./CONVENTIONS.md#ui-building-blocks) that apply; **Responsive**,
-**High contrast**, **Muted and accent colour** and **Non-text colour** apply to all of them.
+**High contrast**, **Muted and accent colour**, **Non-text colour** and **Breadcrumbs** apply to all of them.
 
 | Archetype | Use it for | Example routes | Header | Width | CONVENTIONS rules |
 |-----------|------------|----------------|--------|-------|-------------------|
@@ -267,7 +295,7 @@ Reach for these before building anything. The app-level blocks are documented in
 
 | Job | Component |
 |-----|-----------|
-| Page heading and actions | `PageHeader`, `ActionBar` |
+| Page heading, breadcrumb trail and actions | `PageHeader`, `ActionBar` |
 | Loading, nothing to show, failed load | `LoadingState`, `EmptyState`, `ErrorState` |
 | Failed action, save conflict | `ActionError`, `SaveConflict` |
 | Confirm a loss | `ConfirmDialog` |
@@ -304,7 +332,7 @@ only a person in a browser sees.
 
 - [ ] The page is in the nav group that matches what the user is doing, or is reached from the record it belongs to ([Navigation groups](#navigation-groups)).
 - [ ] From every place the feature's data appears, the user can reach the page that manages it ([Reach the management page from the data](#reach-the-management-page-from-the-data)).
-- [ ] The nav highlights the right group on the page, and the back link (if any) names where it goes.
+- [ ] The nav highlights the right group on the page, the breadcrumb trail shows its place there, and the back link (if any) names where it goes ([Wayfinding](#wayfinding)).
 
 **Fitting in**
 

@@ -269,6 +269,14 @@
 			untrack(() => loadSummary(id, subjectId ?? undefined));
 		}
 	});
+
+	/** The page's h1, which the breadcrumb ends with. */
+	const heading = $derived.by(() => {
+		if (loading) return 'Proof Summary';
+		if (loadError) return loadError.title;
+		if (editing) return isNew ? 'New Proof Summary' : 'Edit Proof Summary';
+		return 'Proof Summary';
+	});
 </script>
 
 <svelte:head>
@@ -312,6 +320,7 @@
 
 <div class="mx-auto max-w-page-detail p-6">
 	<ActionBar
+		title={heading}
 		back={{ href: '/evidence', label: 'Evidence Analysis' }}
 		actions={summary && !editing && can('editor') ? recordActions : undefined}
 	/>
@@ -330,7 +339,7 @@
 				saveSummary();
 			}}
 		>
-			<PageHeader title={isNew ? 'New Proof Summary' : 'Edit Proof Summary'} />
+			<PageHeader title={heading} breadcrumb={false} />
 
 			{#if error}
 				<ActionError message={error} />
@@ -468,7 +477,7 @@
 					<UncertaintyBadge status={summary!.research_status} showLabel />
 				{/if}
 			{/snippet}
-			<PageHeader title="Proof Summary" badges={summaryBadges} />
+			<PageHeader title={heading} breadcrumb={false} badges={summaryBadges} />
 
 			{#if error}
 				<ActionError message={error} />

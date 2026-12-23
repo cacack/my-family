@@ -10,24 +10,37 @@ import type { Role } from '#lib/stores/access.svelte.js';
  * `match` lists the path prefixes that count as being in a link's section.
  * `minRole` hides the link, or a whole group, from a role below it (ADR-007).
  * `signedIn` hides a link from a visitor, whom the server refuses the change log (ADR-008 §4).
+ * `title` is the page's h1 where it differs from the label; breadcrumbs show it.
+ * `singlePage` marks a section whose every page is the destination itself, so
+ * its breadcrumb has no level below the link.
  */
-export type NavLink = { href: string; label: string; match?: string[]; minRole?: Role; signedIn?: boolean };
+export type NavLink = {
+	href: string;
+	label: string;
+	title?: string;
+	match?: string[];
+	minRole?: Role;
+	signedIn?: boolean;
+	singlePage?: boolean;
+};
 export type NavGroup = { label: string; links: NavLink[]; minRole?: Role };
 export type NavEntry = NavLink | NavGroup;
 
 export const mainNav: NavEntry[] = [
-	{ href: '/tree', label: 'Family Tree' },
+	// /tree opens the home person's tree, /tree/[id].
+	{ href: '/tree', label: 'Family Tree', singlePage: true },
 	{
 		label: 'Browse',
 		links: [
 			// The other chart pages are reached from a person, so they belong to People.
 			{ href: '/persons', label: 'People', match: ['/persons', '/pedigree', '/descendancy', '/ahnentafel'] },
 			{ href: '/families', label: 'Families' },
-			{ href: '/browse/surnames', label: 'By Surname' },
-			{ href: '/browse/places', label: 'By Place' },
-			{ href: '/browse/cemeteries', label: 'By Cemetery' },
-			{ href: '/map', label: 'Map' },
-			{ href: '/relationship', label: 'Relationship' },
+			{ href: '/browse/surnames', label: 'By Surname', title: 'Browse by Surname' },
+			{ href: '/browse/places', label: 'By Place', title: 'Browse by Place' },
+			{ href: '/browse/cemeteries', label: 'By Cemetery', title: 'Browse by Cemetery' },
+			// The unmapped places are reached from the map.
+			{ href: '/map', label: 'Map', title: 'Family Map', match: ['/map', '/places/unmapped'] },
+			{ href: '/relationship', label: 'Relationship', title: 'Relationship Calculator' },
 			{ href: '/export', label: 'Export', minRole: 'editor' }
 		]
 	},
@@ -35,7 +48,7 @@ export const mainNav: NavEntry[] = [
 		label: 'Research',
 		links: [
 			{ href: '/sources', label: 'Sources' },
-			{ href: '/evidence', label: 'Evidence' },
+			{ href: '/evidence', label: 'Evidence', title: 'Evidence Analysis' },
 			{ href: '/repositories', label: 'Repositories' },
 			{ href: '/browse/citation-templates', label: 'Citation Templates' },
 			{ href: '/browse/brick-walls', label: 'Brick Walls' },
@@ -50,8 +63,8 @@ export const mainNav: NavEntry[] = [
 		label: 'History',
 		links: [
 			{ href: '/history', label: 'Change History', signedIn: true },
-			{ href: '/branches', label: 'Branches', signedIn: true },
-			{ href: '/snapshots', label: 'Snapshots', signedIn: true }
+			{ href: '/branches', label: 'Branches', title: 'Research Branches', signedIn: true },
+			{ href: '/snapshots', label: 'Snapshots', title: 'Research Snapshots', signedIn: true }
 		]
 	},
 	{
@@ -70,14 +83,16 @@ export const mainNav: NavEntry[] = [
  * need a signed-in user when `visitor`, and without groups left empty.
  */
 export function navFor(can: (role: Role) => boolean, visitor = false): NavEntry[] {
-	const permitted = (entry: NavEntry) => !entry.minRole || can(entry.minRole);
-	const allowed = (link: NavLink) => permitted(link) && !(visitor && link.signedIn);
 	return mainNav.flatMap((entry): NavEntry[] => {
-		if (!isGroup(entry)) return allowed(entry) ? [entry] : [];
-		if (!permitted(entry)) return [];
-		const links = entry.links.filter(allowed);
+		if (!isGroup(entry)) return isLinkAllowed(entry, can, visitor) ? [entry] : [];
+		if (entry.minRole && !can(entry.minRole)) return [];
+		const links = entry.links.filter((link) => isLinkAllowed(link, can, visitor));
 		return links.length ? [{ ...entry, links }] : [];
 	});
+}
+
+function isLinkAllowed(link: NavLink, can: (role: Role) => boolean, visitor: boolean): boolean {
+	return (!link.minRole || can(link.minRole)) && !(visitor && link.signedIn);
 }
 
 export function isGroup(entry: NavEntry): entry is NavGroup {
@@ -95,4 +110,35 @@ export function isEntryActive(entry: NavEntry, pathname: string): boolean {
 	return isGroup(entry)
 		? entry.links.some((link) => isLinkActive(link, pathname))
 		: isLinkActive(entry, pathname);
+}
+
+/** One level of a breadcrumb trail; without `href` it is plain text. */
+export type Crumb = { label: string; href?: string };
+
+/**
+ * The breadcrumb trail of the page at `pathname`, whose h1 is `title`: its nav
+ * menu (plain text, since a menu is not a page), its nav destination, any
+ * `parents` (records in between, such as a chart's person) and the page
+ * itself. A page outside the nav, such as /search, is its own only level, and
+ * the home page has no trail. A destination the user can't open is plain text.
+ */
+export function trailFor(
+	pathname: string,
+	title: string,
+	{ parents = [], can, visitor }: { parents?: Crumb[]; can: (role: Role) => boolean; visitor: boolean }
+): Crumb[] {
+	if (pathname === '/') return [];
+	const trail: Crumb[] = [];
+	const entry = mainNav.find((e) => isEntryActive(e, pathname));
+	if (entry) {
+		if (isGroup(entry)) trail.push({ label: entry.label });
+		const link = isGroup(entry) ? entry.links.find((l) => isLinkActive(l, pathname)) : entry;
+		if (link && link.href !== pathname && !link.singlePage) {
+			trail.push({
+				label: link.title ?? link.label,
+				href: isLinkAllowed(link, can, visitor) ? link.href : undefined
+			});
+		}
+	}
+	return [...trail, ...parents, { label: title }];
 }

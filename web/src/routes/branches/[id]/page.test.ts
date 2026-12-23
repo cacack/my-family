@@ -1028,7 +1028,7 @@ describe('Branch comparison page', () => {
 
 		render(Page);
 
-		expect(await screen.findByText('Branch not found')).toBeDefined();
+		expect(await screen.findByRole('heading', { level: 1, name: 'Branch not found' })).toBeDefined();
 	});
 
 	describe('merge blockers (#831)', () => {

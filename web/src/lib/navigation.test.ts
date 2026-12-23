@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { Role } from '#lib/stores/access.svelte.js';
-import { mainNav, navFor, isGroup, isEntryActive, isLinkActive, type NavEntry } from './navigation';
+import { mainNav, navFor, isGroup, isEntryActive, isLinkActive, trailFor, type Crumb, type NavEntry } from './navigation';
 
 function entry(label: string): NavEntry {
 	const found = mainNav.find((e) => e.label === label);
@@ -25,6 +25,8 @@ const sections: [string, string][] = [
 	['/browse/places/Ohio', 'Browse'],
 	['/browse/cemeteries/Oak%20Hill', 'Browse'],
 	['/map', 'Browse'],
+	['/places/unmapped', 'Browse'],
+	['/places/join', 'Research'],
 	['/relationship', 'Browse'],
 	['/export', 'Browse'],
 	['/sources/abc', 'Research'],
@@ -142,5 +144,43 @@ describe('navFor', () => {
 		expect(visitor.map((e) => (isGroup(e) ? e.label : e.href))).not.toContain('History');
 		expect(hrefs(visitor)).toContain('/persons');
 		expect(hrefs(navFor((role) => role === 'viewer'))).toContain('/history');
+	});
+});
+
+describe('trailFor', () => {
+	const owner = { can: () => true, visitor: false };
+	const text = (trail: Crumb[]) => trail.map((c) => (c.href ? `${c.label} (${c.href})` : c.label)).join(' > ');
+
+	it.each([
+		['/persons', 'People', 'Browse > People'],
+		['/persons/p-1', 'Victoria Hanover', 'Browse > People (/persons) > Victoria Hanover'],
+		['/persons/add', 'Add Person', 'Browse > People (/persons) > Add Person'],
+		['/browse/surnames/Smith', 'People with surname "Smith"', 'Browse > Browse by Surname (/browse/surnames) > People with surname "Smith"'],
+		['/pedigree', 'Pedigree Chart', 'Browse > People (/persons) > Pedigree Chart'],
+		['/places/unmapped', 'Places Without Coordinates', 'Browse > Family Map (/map) > Places Without Coordinates'],
+		['/users/audit', 'Audit Log', 'Admin > Users (/users) > Audit Log'],
+		// The tree has no menu, and /tree leads to /tree/[id], so both are one level.
+		['/tree', 'Family Tree', 'Family Tree'],
+		['/tree/p-1', 'Family Tree', 'Family Tree'],
+		// Pages outside the nav have nothing above them.
+		['/search', 'Advanced Search', 'Advanced Search'],
+		['/', 'My Family', '']
+	])('%s: %s', (pathname, title, expected) => {
+		expect(text(trailFor(pathname, title, owner))).toBe(expected);
+	});
+
+	it('puts the records in between after the destination', () => {
+		const parents = [{ href: '/persons/p-1', label: 'Victoria Hanover' }];
+		expect(text(trailFor('/pedigree/p-1', 'Pedigree Chart', { ...owner, parents }))).toBe(
+			'Browse > People (/persons) > Victoria Hanover (/persons/p-1) > Pedigree Chart'
+		);
+	});
+
+	it('does not link a destination the user cannot open', () => {
+		const visitor = { can: (role: Role) => role === 'viewer', visitor: true };
+		expect(text(trailFor('/snapshots/compare', 'Snapshot comparison', visitor))).toBe(
+			'History > Research Snapshots > Snapshot comparison'
+		);
+		expect(text(trailFor('/users/audit', 'Audit Log', visitor))).toBe('Admin > Users > Audit Log');
 	});
 });

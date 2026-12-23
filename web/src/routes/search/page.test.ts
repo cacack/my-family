@@ -81,7 +81,7 @@ describe('Advanced Search Page', () => {
 		it('renders the page with title "Advanced Search"', async () => {
 			render(SearchPage);
 			await vi.advanceTimersByTimeAsync(0);
-			expect(screen.getByText('Advanced Search')).toBeDefined();
+			expect(screen.getByRole('heading', { level: 1, name: 'Advanced Search' })).toBeDefined();
 		});
 
 		it('renders the subtitle description', async () => {

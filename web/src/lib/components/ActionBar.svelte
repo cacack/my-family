@@ -1,17 +1,25 @@
 <script lang="ts">
 	/**
 	 * The bar at the top of a page whose heading lives in its body (an entity
-	 * detail page, a printable report): a back link on the left and the page's
+	 * detail page, a printable report): the breadcrumb trail and a back link on the left and the page's
 	 * actions on the right, wrapping below it when the row runs out of room.
 	 * It never prints. Pages with their own heading use PageHeader instead.
 	 * See docs/CONVENTIONS.md#ui-building-blocks.
 	 */
 	import type { Snippet } from 'svelte';
+	import Breadcrumb from './Breadcrumb.svelte';
+	import type { Crumb } from '#lib/navigation.js';
 
 	let {
+		title,
+		parents,
 		back,
 		actions
 	}: {
+		/** The h1 the page body shows, for the trail's last level. */
+		title: string;
+		/** Records between the nav destination and this page in the trail, e.g. a report's person. */
+		parents?: Crumb[];
 		/** The back link, e.g. `{ href: '/persons', label: 'People' }`. */
 		back: { href: string; label: string };
 		actions?: Snippet;
@@ -19,7 +27,10 @@
 </script>
 
 <div class="action-bar">
-	<a href={back.href} class="back-link">&larr; {back.label}</a>
+	<div class="wayfinding">
+		<Breadcrumb {title} {parents} />
+		<a href={back.href} class="back-link">&larr; {back.label}</a>
+	</div>
 	{#if actions}
 		<div class="action-bar-actions">
 			{@render actions()}
@@ -35,6 +46,12 @@
 		justify-content: space-between;
 		gap: 0.75rem 1rem;
 		margin-bottom: 1.5rem;
+	}
+
+	/* Wide enough for a short trail, yet a person's six actions still fit beside it on a detail page. */
+	.wayfinding {
+		flex: 1 1 14rem;
+		min-width: 0;
 	}
 
 	/* 24px tall, the minimum touch target (WCAG 2.5.8). */

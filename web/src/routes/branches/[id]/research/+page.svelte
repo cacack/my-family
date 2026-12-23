@@ -57,6 +57,10 @@
 		if (!href) return { href: '/branches', label: 'Research Branches' };
 		return { href, label: (loaded && branch?.name) || 'Branch' };
 	});
+	const parents = $derived.by(() => {
+		const href = branchPageHref(branchId);
+		return href && loaded && branch ? [{ href, label: branch.name }] : [];
+	});
 	const closed = $derived.by(() => branch?.status === 'archived');
 	const promotable = $derived.by(
 		() => closed && (archive?.research_logs ?? []).some((entry) => entry.created_on_branch)
@@ -137,7 +141,7 @@
 {/snippet}
 
 <div class="research-page">
-	<PageHeader title={heading} {back}>
+	<PageHeader title={heading} {parents} {back}>
 		{#snippet badges()}
 			{#if loaded && branch}
 				<Badge variant="secondary" class="capitalize">

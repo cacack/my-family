@@ -1,20 +1,25 @@
 <script lang="ts">
 	/**
-	 * The heading block at the top of a page: an optional back link, the h1
+	 * The heading block at the top of a page: the breadcrumb trail, an optional
+	 * back link, the h1
 	 * with any status badges beside it (`badges`), a one-line description, any
 	 * extra notes (`children`), and the page's actions. The actions wrap below
 	 * the title when the row runs out of room, so no page needs its own
-	 * breakpoint for them. Unlike ActionBar, it prints, back link and actions
-	 * included.
+	 * breakpoint for them. Unlike ActionBar, it prints, trail, back link and
+	 * actions included.
 	 *
 	 * Rich description content (links, several paragraphs, notes) goes in
 	 * `children`, styled by the page. See docs/CONVENTIONS.md#ui-building-blocks.
 	 */
 	import type { Snippet } from 'svelte';
+	import Breadcrumb from './Breadcrumb.svelte';
+	import type { Crumb } from '#lib/navigation.js';
 
 	let {
 		title,
 		description,
+		parents,
+		breadcrumb = true,
 		back,
 		headingEl = $bindable(null),
 		badges,
@@ -23,6 +28,10 @@
 	}: {
 		title: string;
 		description?: string;
+		/** Records between the nav destination and this page in the trail, e.g. a chart's person. */
+		parents?: Crumb[];
+		/** False under an ActionBar, which already shows the page's trail. */
+		breadcrumb?: boolean;
 		/** A back link above the title, e.g. `{ href: '/persons', label: 'People' }`. */
 		back?: { href: string; label: string };
 		/** The h1, for pages that move focus to it. */
@@ -36,6 +45,9 @@
 
 <header class="page-header">
 	<div class="page-header-text">
+		{#if breadcrumb}
+			<Breadcrumb {title} {parents} />
+		{/if}
 		{#if back}
 			<a href={back.href} class="back-link">&larr; {back.label}</a>
 		{/if}

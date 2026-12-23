@@ -30,7 +30,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 
 vi.mock('$app/state', () => ({
 	get page() {
-		return { params: { id: BRANCH_ID } };
+		return { params: { id: BRANCH_ID }, url: new URL(`http://localhost/branches/${BRANCH_ID}/research`) };
 	}
 }));
 
@@ -249,7 +249,7 @@ describe('Branch research page', () => {
 	it('says when the branch does not exist', async () => {
 		getBranch.mockRejectedValue({ status: 404, message: 'Branch not found' });
 		render(Page);
-		expect(await screen.findByText('Branch not found')).toBeDefined();
+		expect(await screen.findByRole('heading', { name: 'Branch not found' })).toBeDefined();
 	});
 
 	it('surfaces a load failure in a friendly sentence, with Retry (#1096)', async () => {

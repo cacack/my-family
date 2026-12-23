@@ -206,6 +206,13 @@
 			loadRepository(id);
 		}
 	});
+
+	/** The page's h1, which the breadcrumb ends with. A soft navigation keeps the last record while loading. */
+	const heading = $derived.by(() => {
+		if (loading) return 'Repository';
+		if (loadError) return loadError.title;
+		return repository ? repository.name : 'Repository';
+	});
 </script>
 
 <svelte:head>
@@ -227,7 +234,7 @@
 />
 
 <div class="repository-page">
-	<ActionBar back={{ href: '/repositories', label: 'Repositories' }} actions={repository && !editing && can('editor') ? repositoryActions : undefined} />
+	<ActionBar title={heading} back={{ href: '/repositories', label: 'Repositories' }} actions={repository && !editing && can('editor') ? repositoryActions : undefined} />
 
 	<MainlineNotice
 		message="Repositories are shared across all branches. Creating, editing or deleting a repository here changes the mainline, and every research branch sees the change."

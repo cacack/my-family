@@ -19,7 +19,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 // Mock the page store
 vi.mock('$app/state', () => ({
 	get page() {
-		return { params: { id: 'ec-1' } };
+		return { params: { id: 'ec-1' }, url: new URL('http://localhost/evidence/conflicts/ec-1') };
 	}
 }));
 
@@ -85,7 +85,7 @@ describe('Conflict Detail Page', () => {
 	it('loads and displays conflict description', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText('Evidence Conflict')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'Evidence Conflict' })).toBeDefined();
 			expect(screen.getByText('Death date disputed between two sources')).toBeDefined();
 		});
 	});
@@ -135,7 +135,7 @@ describe('Conflict Detail Page', () => {
 	it('requests conflict using route param id', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText('Evidence Conflict')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'Evidence Conflict' })).toBeDefined();
 		});
 		expect(apiModule.api.getEvidenceConflict).toHaveBeenCalledWith('ec-1');
 	});
@@ -178,7 +178,7 @@ describe('Conflict Detail Page - Resolved', () => {
 	it('hides resolution form for resolved conflicts', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText('Evidence Conflict')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'Evidence Conflict' })).toBeDefined();
 		});
 		expect(screen.queryByText('Resolve Conflict')).toBeNull();
 	});

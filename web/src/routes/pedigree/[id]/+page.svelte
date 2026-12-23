@@ -30,6 +30,11 @@
 		label: rootName ?? 'Back'
 	}));
 
+	// The person the chart starts from, once loaded.
+	const parents = $derived.by(() =>
+		pedigree?.root && rootName ? [{ href: `/persons/${pedigree.root.id}`, label: rootName }] : []
+	);
+
 	// Screen reader announcement helper
 	function announce(message: string) {
 		announceMessage = '';
@@ -190,7 +195,7 @@
 <div class="pedigree-page">
 	<div class="chart-container">
 		<!-- Inside the container on purpose: PageHeader has no padding, so the container's padding is its gutter. -->
-		<PageHeader title="Pedigree Chart" back={back.link}>
+		<PageHeader title="Pedigree Chart" {parents} back={back.link}>
 			{#snippet actions()}
 				<!-- Nothing to steer until a chart has loaded (#1096). -->
 				<fieldset class="controls" disabled={!pedigree}>
