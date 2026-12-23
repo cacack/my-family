@@ -25,9 +25,10 @@
 	let announceMessage: string = $state('');
 	const rootName = $derived.by(() => (descendancy?.root ? formatPersonName(descendancy.root) : null));
 
-	// The person the chart starts from, once loaded.
+	// The person the chart starts from, once loaded. Until a re-rooted chart
+	// arrives, the old one is still held, and its root is not this page's person.
 	const parents = $derived.by(() =>
-		descendancy?.root && rootName ? [{ href: `/persons/${descendancy.root.id}`, label: rootName }] : []
+		descendancy?.root && descendancy.root.id === personId && rootName ? [{ href: `/persons/${descendancy.root.id}`, label: rootName }] : []
 	);
 
 	// Screen reader announcement helper

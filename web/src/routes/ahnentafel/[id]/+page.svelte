@@ -18,8 +18,9 @@
 	let generations = $state(4);
 	let exporting = $state(false);
 
+	// Not the last report's subject while another person's report loads.
 	const parents = $derived.by(() =>
-		report?.subject
+		report?.subject && report.subject.id === page.params.id
 			? [{ href: `/persons/${report.subject.id}`, label: formatPersonName(report.subject) }]
 			: []
 	);

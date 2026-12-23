@@ -65,16 +65,29 @@ export function recordNavigation(navigation: AfterNavigate): void {
 		trail = [...(opener && isSamePage(opener, to) ? before.slice(0, -1) : before), to];
 		return;
 	}
-	trail = [...before, from, to];
+	// The same entry where it can be, so a visit held by `currentVisit` is still in the trail.
+	trail = [...before, current?.href === from.href ? current : from, to];
+}
+
+/** The visit to the current page, to pass to `finishPage` once a request that starts now has succeeded. */
+export function currentVisit(): URL | undefined {
+	return trail.at(-1);
 }
 
 /**
- * Leaves the current page out of the trail once the user moves on, so Back
- * never returns to it. Call it when a page's task is over: a form saved or
- * cancelled, two records merged.
+ * Leaves a page out of the trail once the user moves on, so Back never returns
+ * to it. Call it when a page's task is over: a form saved or cancelled, two
+ * records merged. After a request, pass the visit that started it, since the
+ * user may have moved to another page meanwhile.
  */
-export function finishPage(): void {
-	finished = trail.at(-1);
+export function finishPage(visit = currentVisit()): void {
+	if (visit === trail.at(-1)) {
+		finished = visit;
+		return;
+	}
+	const rest = trail.filter((url) => url !== visit);
+	// The pages around it may be one page, which is not its own origin.
+	trail = rest.filter((url, i) => i === rest.length - 1 || !isSamePage(url, rest[i + 1]));
 }
 
 /** Forgets where the user has been. The root layout calls it for a new viewer. */

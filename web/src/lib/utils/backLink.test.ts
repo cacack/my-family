@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { AfterNavigate } from '$app/navigation';
-import { finishPage, originOf, recordNavigation, resetTrail } from './backLink.svelte';
+import { currentVisit, finishPage, originOf, recordNavigation, resetTrail } from './backLink.svelte';
 
 const url = (path: string) => new URL(`http://localhost${path}`);
 
@@ -140,6 +140,24 @@ describe('where Back goes (#1026, #2147)', () => {
 		follow('/persons/add');
 		follow('/persons/quick');
 		expect(origin()).toBe('/persons/add');
+	});
+
+	it('skips a form whose save ends after the user moved on, and keeps the page they moved to', () => {
+		follow('/persons/add');
+		const visit = currentVisit();
+		follow('/families/f-1');
+		finishPage(visit);
+		expect(origin()).toBe('/persons');
+		record('/persons/p-9', { type: 'goto' });
+		expect(origin()).toBe('/families/f-1');
+	});
+
+	it('is nowhere when only a form finished late lies between two visits to one page', () => {
+		follow('/persons/add');
+		const visit = currentVisit();
+		follow('/persons');
+		finishPage(visit);
+		expect(origin()).toBeNull();
 	});
 
 	it('never leads to another host', () => {

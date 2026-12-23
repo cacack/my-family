@@ -21,7 +21,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import UncertaintyBadge from '#lib/components/UncertaintyBadge.svelte';
-	import { finishPage } from '#lib/utils/backLink.svelte.js';
+	import { currentVisit, finishPage } from '#lib/utils/backLink.svelte.js';
 	import { FACT_TYPES, formatFactType, subjectTypeOf } from '#lib/utils/evidence.js';
 	import { SubjectNames, subjectHref } from '#lib/utils/subjectNames.svelte.js';
 	import { nativeSelectClass } from '#lib/utils/forms.js';
@@ -205,6 +205,7 @@
 		saving = true;
 		error = null;
 		saveConflict.clear();
+		const visit = currentVisit();
 		try {
 			if (isNew) {
 				const data: ProofSummaryCreateRequest = {
@@ -216,7 +217,7 @@
 					analysis_ids: formData.analysis_ids
 				};
 				const created = await api.createProofSummary(data);
-				finishPage();
+				finishPage(visit);
 				goto(`/evidence/proof-summaries/${created.id}`);
 			} else if (summary) {
 				const updated = await api.updateProofSummary(summary.id, {

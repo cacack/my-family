@@ -1,10 +1,10 @@
 /**
  * What the chart pages say around the chart: the origin its Back link keeps
- * (#1026), the tab title (#1119) and the keyboard hints (#1123). The behaviour is shared, so
+ * (#1026), its breadcrumb (#2146), the tab title (#1119) and the keyboard hints (#1123). The behaviour is shared, so
  * one table covers the pages that have it.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/svelte';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import PedigreePage from './pedigree/[id]/+page.svelte';
 import DescendancyPage from './descendancy/[id]/+page.svelte';
 import TreePage from './tree/[id]/+page.svelte';
@@ -76,6 +76,24 @@ describe.each([
 		await waitFor(() =>
 			expect(screen.getByRole('link', { name: '← Back' }).getAttribute('href')).toBe('/families/f-9')
 		);
+	});
+});
+
+describe.each([
+	{ name: 'pedigree', Page: PedigreePage, load: () => vi.mocked(apiModule.api.getPedigree) },
+	{ name: 'descendancy', Page: DescendancyPage, load: () => vi.mocked(apiModule.api.getDescendancy) },
+	{ name: 'ahnentafel', Page: AhnentafelPage, load: () => vi.mocked(apiModule.api.getAhnentafel) }
+])('$name breadcrumb (#2146)', ({ name, Page, load }) => {
+	it("drops the last person's level while another person's chart loads", async () => {
+		const level = () =>
+			within(screen.getByRole('navigation', { name: 'Breadcrumb' })).queryByRole('link', { name: 'Victoria Hanover' });
+		resetRouter(`/${name}/p-1`, { id: 'p-1' });
+		render(Page);
+		await waitFor(() => expect(level()?.getAttribute('href')).toBe('/persons/p-1'));
+
+		load().mockReturnValue(new Promise<never>(() => {}));
+		resetRouter(`/${name}/p-2`, { id: 'p-2' });
+		await waitFor(() => expect(level()).toBeNull());
 	});
 });
 

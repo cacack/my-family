@@ -2,7 +2,7 @@
 	import { can } from '#lib/stores/access.svelte.js';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
-	import { finishPage } from '#lib/utils/backLink.svelte.js';
+	import { currentVisit, finishPage } from '#lib/utils/backLink.svelte.js';
 	import {
 		api,
 		recordLoadError,
@@ -232,6 +232,7 @@
 		const mergedTarget = routeMergedId;
 		submitting = true;
 		error = null;
+		const visit = currentVisit();
 		try {
 			const req: MergePersonsRequest = {
 				// IDs come from the trusted route params, not the API response body
@@ -243,7 +244,7 @@
 				field_resolution: { ...resolution }
 			};
 			result = await api.mergePersons(req);
-			finishPage();
+			finishPage(visit);
 			// "Me" follows a merge that removes them (#1444).
 			loadHomePerson();
 			setTimeout(() => {

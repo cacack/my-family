@@ -19,7 +19,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
-	import { finishPage } from '#lib/utils/backLink.svelte.js';
+	import { currentVisit, finishPage } from '#lib/utils/backLink.svelte.js';
 	import { toRFC3339, outcomeBadgeProps } from '#lib/utils/evidence.js';
 	import { SubjectNames, subjectHref, type Subject } from '#lib/utils/subjectNames.svelte.js';
 	import { nativeSelectClass } from '#lib/utils/forms.js';
@@ -172,6 +172,7 @@
 		saving = true;
 		error = null;
 		saveConflict.clear();
+		const visit = currentVisit();
 		try {
 			if (isNew) {
 				const data: ResearchLogCreateRequest = {
@@ -184,7 +185,7 @@
 					search_date: toRFC3339(formData.search_date)
 				};
 				const created = await api.createResearchLog(data);
-				finishPage();
+				finishPage(visit);
 				goto(`/evidence/research-logs/${created.id}`);
 			} else if (log) {
 				await api.updateResearchLog(log.id, {
