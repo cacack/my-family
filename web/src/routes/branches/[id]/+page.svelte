@@ -163,6 +163,13 @@
 	// `?? ''` so the id is a plain string everywhere below; the `$effect` already
 	// treats an absent id as "nothing to load", and empty is absent.
 	const branchId = $derived(page.params.id ?? '');
+	const back = { href: '/branches', label: 'Research Branches' };
+	// A soft navigation keeps the last comparison until the next one lands.
+	const loaded = $derived(!loading && !loadError && !isVisitor());
+	const heading = $derived.by(() => {
+		if (loaded && comparison) return comparison.branch.name;
+		return (!isVisitor() && loadError?.title) || 'Research branch';
+	});
 	const conflicts: MergeConflict[] = $derived.by(
 		() => serverConflicts ?? comparison?.conflicts ?? []
 	);
@@ -890,28 +897,21 @@
 {/snippet}
 
 <div class="compare-page">
-	<a href="/branches" class="back-link">&larr; Research Branches</a>
-
-	{#if isVisitor()}
-		<PageHeader title="Research branch" />
-		<SignInRequired subject="what this branch changed" />
-	{:else if loading}
-		<LoadingState label="Loading comparison..." />
-	{:else if loadError}
-		<ErrorState {...loadError} onRetry={() => loadComparison(branchId)} />
-	{:else if comparison}
-		<!-- A const keeps the null check inside the header snippets. -->
-		{@const branch = comparison.branch}
-		<PageHeader title={branch.name}>
-			{#snippet badges()}
+	<PageHeader title={heading} {back}>
+		{#snippet badges()}
+			{#if loaded && comparison}
+				{@const branch = comparison.branch}
 				<Badge variant={branch.status === 'active' ? 'default' : 'secondary'} class="capitalize">
 					{branch.status === 'archived' ? 'closed' : branch.status}
 				</Badge>
 				{#if isIncompleteMerge(branch)}
 					<Badge variant="outline" class="border-orange-500 text-orange-800">Merge unfinished</Badge>
 				{/if}
-			{/snippet}
-			{#snippet actions()}
+			{/if}
+		{/snippet}
+		{#snippet actions()}
+			{#if loaded && comparison}
+				{@const branch = comparison.branch}
 				{#if mergeable && activeBranch.id !== branch.id}
 					<Button variant="outline" onclick={() => switchBranch(branch)}>
 						Switch to branch
@@ -939,7 +939,9 @@
 						</Button>
 					</div>
 				{/if}
-			{/snippet}
+			{/if}
+		{/snippet}
+		{#if loaded && comparison}
 			{#if comparison.branch.status === 'archived'}
 				<div class="closed-record" data-testid="closed-record">
 					<p>
@@ -1000,8 +1002,16 @@
 					</Button>
 				{/if}
 			{/if}
-		</PageHeader>
+		{/if}
+	</PageHeader>
 
+	{#if isVisitor()}
+		<SignInRequired subject="what this branch changed" />
+	{:else if loading}
+		<LoadingState label="Loading comparison..." />
+	{:else if loadError}
+		<ErrorState message={loadError.message} notFound={loadError.notFound} onRetry={() => loadComparison(branchId)} />
+	{:else if comparison}
 		{#if isIncompleteMerge(comparison.branch) && can('editor')}
 			<IncompleteMergeCallout
 				pending={pendingEntities(comparison.branch)}
@@ -1274,18 +1284,6 @@
 		max-width: var(--page-width-list);
 		margin: 0 auto;
 		padding: 1.5rem;
-	}
-
-	.back-link {
-		display: inline-block;
-		margin-bottom: 1rem;
-		font-size: 0.875rem;
-		color: var(--color-text-muted);
-		text-decoration: none;
-	}
-
-	.back-link:hover {
-		color: var(--color-link);
 	}
 
 	.compare-page :global(.research-edit) {

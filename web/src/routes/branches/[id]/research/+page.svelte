@@ -46,6 +46,17 @@
 	let promoteError: string | null = $state(null);
 
 	const branchId = $derived(page.params.id ?? '');
+	// A soft navigation keeps the last branch until the next one lands.
+	const loaded = $derived(!loading && !loadError && !isVisitor());
+	const heading = $derived.by(() => {
+		if (loaded && branch) return branch.name;
+		return (!isVisitor() && loadError?.title) || 'Branch research';
+	});
+	const back = $derived.by(() => {
+		const href = branchPageHref(branchId);
+		if (!href) return { href: '/branches', label: 'Research Branches' };
+		return { href, label: (loaded && branch?.name) || 'Branch' };
+	});
 	const closed = $derived.by(() => branch?.status === 'archived');
 	const promotable = $derived.by(
 		() => closed && (archive?.research_logs ?? []).some((entry) => entry.created_on_branch)
@@ -126,28 +137,16 @@
 {/snippet}
 
 <div class="research-page">
-	<a href={(branchId && branchPageHref(branchId)) || '/branches'} class="back-link">&larr; {branch?.name ?? 'Branch'}</a>
-
-	{#if isVisitor()}
-		<PageHeader title="Branch research" />
-		<SignInRequired
-			subject="this branch's research"
-			description="A research branch is work in progress, so only signed-in users can see it."
-		/>
-	{:else if loading}
-		<LoadingState label="Loading research..." />
-	{:else if loadError}
-		<ErrorState {...loadError} onRetry={() => load(branchId)} />
-	{:else if branch && archive}
-		<!-- A const keeps the null check inside the badges snippet. -->
-		{@const record = branch}
-		<PageHeader title={record.name}>
-			{#snippet badges()}
+	<PageHeader title={heading} {back}>
+		{#snippet badges()}
+			{#if loaded && branch}
 				<Badge variant="secondary" class="capitalize">
-					{record.status === 'archived' ? 'closed' : record.status}
+					{branch.status === 'archived' ? 'closed' : branch.status}
 				</Badge>
-				<BranchOutcomeBadge outcome={record.outcome} />
-			{/snippet}
+				<BranchOutcomeBadge outcome={branch.outcome} />
+			{/if}
+		{/snippet}
+		{#if loaded && branch}
 			<p class="lede">
 				The research this branch recorded, as it left it. Read-only: rebuilt from the branch's
 				history{closed ? ', since a closed branch has no view of its own' : ''}.
@@ -167,8 +166,19 @@
 					{branch.close_reason}
 				</p>
 			{/if}
-		</PageHeader>
+		{/if}
+	</PageHeader>
 
+	{#if isVisitor()}
+		<SignInRequired
+			subject="this branch's research"
+			description="A research branch is work in progress, so only signed-in users can see it."
+		/>
+	{:else if loading}
+		<LoadingState label="Loading research..." />
+	{:else if loadError}
+		<ErrorState message={loadError.message} notFound={loadError.notFound} onRetry={() => load(branchId)} />
+	{:else if branch && archive}
 		{#if archive.truncated}
 			<div class="note" role="note">
 				This branch has more history than can be read at once, so some research may be missing
@@ -310,18 +320,6 @@
 		max-width: var(--page-width-detail);
 		margin: 0 auto;
 		padding: 1.5rem;
-	}
-
-	.back-link {
-		display: inline-block;
-		margin-bottom: 1rem;
-		font-size: 0.875rem;
-		color: var(--color-text-muted);
-		text-decoration: none;
-	}
-
-	.back-link:hover {
-		color: var(--color-link);
 	}
 
 	.lede {
