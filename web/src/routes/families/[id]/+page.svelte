@@ -635,7 +635,7 @@
 		{:else}
 			<div class="family-detail">
 				<div class="family-header">
-					<h1>{getPartnerDisplay()}</h1>
+					<h1>{heading}</h1>
 					{#if family.relationship_type}
 						<span class="relationship-badge">{family.relationship_type}</span>
 					{/if}

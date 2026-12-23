@@ -345,7 +345,7 @@
 		{:else}
 			<div class="repository-detail">
 				<div class="repository-header">
-					<h1>{repository.name}</h1>
+					<h1>{heading}</h1>
 				</div>
 
 				{#if hasAddress(repository.address)}

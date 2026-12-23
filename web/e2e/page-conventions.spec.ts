@@ -6,7 +6,7 @@
  * At 1280px every list page's h1 starts at one x, so moving between two of
  * them does not shift the heading, and every detail page's h1 starts at one x.
  * Known exception (#1114, open): a record page (person, family, source,
- * evidence) and the family group sheet set their h1 inside a card, so the h1
+ * repository, evidence) and the family group sheet set their h1 inside a card, so the h1
  * sits the card's padding (and avatar or icon) further in. Those pages are listed in
  * RECORD_PATHS; only their heading block (the back link) is held to the
  * detail x, and their h1 must still sit right of it, inside the card.
@@ -24,6 +24,10 @@ import { readSeed, type SeedData } from './seed';
 const EXTRA_ROUTES: ((s: SeedData) => string)[] = [
 	(s) => `/quality/merge/${s.switcher.person.id}/${s.merge.person.id}`,
 	(s) => `/branches/${s.switcher.branchId}/research`,
+	(s) => `/repositories/${s.detail.repositoryId}`,
+	(s) => `/evidence/analyses/${s.detail.analysisId}`,
+	(s) => `/evidence/research-logs/${s.detail.researchLogId}`,
+	(s) => `/evidence/proof-summaries/${s.detail.proofSummaryId}`,
 	() => '/evidence/analyses/new',
 	() => '/evidence/research-logs/new',
 	() => '/evidence/proof-summaries/new',
@@ -48,7 +52,7 @@ const CHART_PATHS = /^\/(pedigree|descendancy)\/|^\/tree(\/|$)/;
 const RECORD_PATHS = [
 	/^\/persons\/(?!add$|quick$)[^/]+$/,
 	/^\/families\/(?!add$)[^/]+(\/group-sheet)?$/,
-	/^\/sources\/[^/]+$/,
+	/^\/(sources|repositories)\/[^/]+$/,
 	/^\/evidence\/[^/]+\/[^/]+$/
 ];
 

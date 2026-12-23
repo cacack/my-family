@@ -797,7 +797,7 @@
 					<ProfilePhoto mediaId={person.profile_photo_id} gender={person.gender} size="lg" />
 					<div class="person-title">
 						<div class="name-row">
-							<h1>{formatPersonName(person)}</h1>
+							<h1>{heading}</h1>
 							{#if !redacted}
 								<UncertaintyBadge status={person.research_status || 'unknown'} showLabel={true} />
 							{/if}

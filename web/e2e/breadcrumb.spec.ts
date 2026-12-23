@@ -1,7 +1,7 @@
 /**
  * The breadcrumb trail (#2146) where layout decides what shows: at phone width
  * a trail of three or more levels keeps its first and last level around a `…`
- * button, and on paper it goes with the ActionBar that holds it. jsdom has no
+ * button, and on paper it is hidden. jsdom has no
  * layout, so the component test can't see either. That every page has a trail,
  * and what its crumbs read, is checked in page-conventions.spec.ts.
  */
@@ -87,9 +87,9 @@ test('a wide screen shows every level and no reveal button', async ({ page }) =>
 	expect(await visibleLevels(page)).toEqual(['Browse', 'People', person.name]);
 });
 
-test('the trail does not print where the ActionBar does not', async ({ page }) => {
+test('the trail does not print, under an ActionBar or a PageHeader', async ({ page }) => {
 	const seed = readSeed();
-	const routes = [
+	const actionBarRoutes = [
 		`/persons/${seed.switcher.person.id}`,
 		`/families/${seed.merge.familyId}`,
 		`/families/${seed.merge.familyId}/group-sheet`,
@@ -97,13 +97,17 @@ test('the trail does not print where the ActionBar does not', async ({ page }) =
 		`/sources/${seed.detail.sourceId}`,
 		'/evidence/analyses/new'
 	];
-	for (const route of routes) {
+	for (const route of [...actionBarRoutes, '/persons', `/pedigree/${seed.switcher.person.id}`]) {
 		await page.emulateMedia({ media: 'screen' });
 		await page.goto(route);
 		await page.waitForLoadState('networkidle');
 		await expect(trail(page), route).toBeVisible();
 		await page.emulateMedia({ media: 'print' });
-		await expect(page.locator('.action-bar'), route).toBeHidden();
+		if (actionBarRoutes.includes(route)) {
+			await expect(page.locator('.action-bar'), route).toBeHidden();
+		} else {
+			await expect(page.locator('main h1'), route).toBeVisible();
+		}
 		await expect(page.locator('nav[aria-label="Breadcrumb"]'), route).toBeHidden();
 	}
 });

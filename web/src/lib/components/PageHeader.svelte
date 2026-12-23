@@ -1,12 +1,11 @@
 <script lang="ts">
 	/**
 	 * The heading block at the top of a page: the breadcrumb trail, an optional
-	 * back link, the h1
-	 * with any status badges beside it (`badges`), a one-line description, any
+	 * back link, the h1 with any status badges beside it (`badges`), a one-line description, any
 	 * extra notes (`children`), and the page's actions. The actions wrap below
 	 * the title when the row runs out of room, so no page needs its own
-	 * breakpoint for them. Unlike ActionBar, it prints, trail, back link and
-	 * actions included.
+	 * breakpoint for them. Unlike ActionBar, it prints, back link and actions
+	 * included; only the trail is left out, as app.css hides every nav on paper.
 	 *
 	 * Rich description content (links, several paragraphs, notes) goes in
 	 * `children`, styled by the page. See docs/CONVENTIONS.md#ui-building-blocks.

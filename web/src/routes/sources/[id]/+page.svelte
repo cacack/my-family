@@ -359,7 +359,7 @@
 						</svg>
 					</div>
 					<div class="source-title">
-						<h1>{source.title}</h1>
+						<h1>{heading}</h1>
 						<Badge variant="secondary">{formatSourceType(source.source_type)}</Badge>
 						<PrivacyBadges private={source.private} noun="source" />
 						{#if source.citation_count}

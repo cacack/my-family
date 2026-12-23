@@ -74,16 +74,17 @@ A breadcrumb trail above the title says where the page sits and leads up from it
   Chart`. The family tree is a nav destination, so any person's tree is just `Family Tree`.
 - Below 640px a trail of three or more levels shows the first and last with a `…` button between
   them that reveals the rest.
+- The trail never prints, like the rest of the navigation.
 - Pages below a nav destination also have a back link under the trail; what it says is the **Back
   links** rule.
 
-| Archetype | Trail | On paper |
-|-----------|-------|----------|
-| List, Management / settings | Menu > page, or Menu > destination > page for one below it | Prints |
-| Form | Menu > destination > page | Prints |
-| Record detail | Menu > destination > record | Hidden with the `ActionBar` |
-| Chart | Menu > People > person > chart; the family tree is one level | Prints |
-| Report | Menu > destination > record > report | Hidden with the `ActionBar` |
+| Archetype | Trail |
+|-----------|-------|
+| List, Management / settings | Menu > page, or Menu > destination > page for one below it |
+| Form | Menu > destination > page |
+| Record detail | Menu > destination > record |
+| Chart | Menu > People > person > chart for a person's chart; the family tree is one level |
+| Report | Menu > destination > record > report |
 
 How a page supplies its trail is the **Breadcrumbs** rule.
 
