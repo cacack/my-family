@@ -8,26 +8,21 @@ import type { Role } from '#lib/stores/access.svelte.js';
 
 /**
  * `match` lists the path prefixes that count as being in a link's section.
- * `minRole` hides the link from a role below it (ADR-007). `signedIn` hides it
- * from a visitor, whom the server refuses the change log (ADR-008 §4).
+ * `minRole` hides the link, or a whole group, from a role below it (ADR-007).
+ * `signedIn` hides a link from a visitor, whom the server refuses the change log (ADR-008 §4).
  */
 export type NavLink = { href: string; label: string; match?: string[]; minRole?: Role; signedIn?: boolean };
-export type NavGroup = { label: string; links: NavLink[] };
+export type NavGroup = { label: string; links: NavLink[]; minRole?: Role };
 export type NavEntry = NavLink | NavGroup;
 
 export const mainNav: NavEntry[] = [
-	{
-		label: 'People',
-		links: [
-			{ href: '/tree', label: 'Family Tree' },
-			// The other chart pages are reached from a person, so they belong to People.
-			{ href: '/persons', label: 'People', match: ['/persons', '/pedigree', '/descendancy', '/ahnentafel'] }
-		]
-	},
-	{ href: '/families', label: 'Families' },
+	{ href: '/tree', label: 'Family Tree' },
 	{
 		label: 'Browse',
 		links: [
+			// The other chart pages are reached from a person, so they belong to People.
+			{ href: '/persons', label: 'People', match: ['/persons', '/pedigree', '/descendancy', '/ahnentafel'] },
+			{ href: '/families', label: 'Families' },
 			{ href: '/browse/surnames', label: 'By Surname' },
 			{ href: '/browse/places', label: 'By Place' },
 			{ href: '/browse/cemeteries', label: 'By Cemetery' },
@@ -58,18 +53,28 @@ export const mainNav: NavEntry[] = [
 			{ href: '/snapshots', label: 'Snapshots', signedIn: true }
 		]
 	},
+	{
+		label: 'Admin',
+		minRole: 'owner',
+		links: [
+			{ href: '/settings', label: 'Settings', minRole: 'owner' },
+			{ href: '/users', label: 'Users', minRole: 'owner' }
+		]
+	},
 	// The page also exports, which an editor may do; importing needs the owner.
 	{ href: '/import', label: 'Import', minRole: 'editor' }
 ];
 
 /**
- * The navigation without the links `can` refuses, or that need a signed-in
- * user when `visitor`, and without groups left empty.
+ * The navigation without the links and groups `can` refuses, or the links that
+ * need a signed-in user when `visitor`, and without groups left empty.
  */
 export function navFor(can: (role: Role) => boolean, visitor = false): NavEntry[] {
-	const allowed = (link: NavLink) => (!link.minRole || can(link.minRole)) && !(visitor && link.signedIn);
+	const permitted = (entry: NavEntry) => !entry.minRole || can(entry.minRole);
+	const allowed = (link: NavLink) => permitted(link) && !(visitor && link.signedIn);
 	return mainNav.flatMap((entry): NavEntry[] => {
 		if (!isGroup(entry)) return allowed(entry) ? [entry] : [];
+		if (!permitted(entry)) return [];
 		const links = entry.links.filter(allowed);
 		return links.length ? [{ ...entry, links }] : [];
 	});
@@ -79,7 +84,7 @@ export function isGroup(entry: NavEntry): entry is NavGroup {
 	return 'links' in entry;
 }
 
-/** Matches whole path segments, so /persons/123 is in People but /personsx is not. */
+/** Matches whole path segments, so /persons/123 is under People but /personsx is not. */
 export function isLinkActive(link: NavLink, pathname: string): boolean {
 	return (link.match ?? [link.href]).some(
 		(prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)

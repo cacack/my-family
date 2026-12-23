@@ -83,7 +83,7 @@ test('family tree renders ancestors, spouses, and descendants and re-roots when 
 	await expect(page).toHaveURL(new RegExp(`/tree/${spouse.id}$`));
 });
 
-test('choosing Family Tree from the People menu without a home person starts from the top of the tree', async ({
+test('choosing Family Tree from the header without a home person starts from the top of the tree', async ({
 	page,
 	request
 }) => {
@@ -98,8 +98,7 @@ test('choosing Family Tree from the People menu without a home person starts fro
 
 	await page.goto('/');
 	const nav = page.getByRole('navigation', { name: 'Main navigation' });
-	await nav.getByRole('button', { name: 'People' }).click();
-	await page.getByRole('menuitem', { name: 'Family Tree' }).click();
+	await nav.getByRole('link', { name: 'Family Tree' }).click();
 	await expect(page).toHaveURL(new RegExp(`/tree/${earliest.id}$`));
 	await expect(page.locator('.tree-chart .node').first()).toBeVisible();
 });

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import type { Role } from '#lib/stores/access.svelte.js';
 import { mainNav, navFor, isGroup, isEntryActive, isLinkActive, type NavEntry } from './navigation';
 
 function entry(label: string): NavEntry {
@@ -9,16 +10,17 @@ function entry(label: string): NavEntry {
 
 /** Every page in the app, mapped to the top-level entry it belongs to. */
 const sections: [string, string][] = [
-	['/persons', 'People'],
-	['/persons/add', 'People'],
-	['/persons/abc', 'People'],
-	['/tree', 'People'],
-	['/tree/abc', 'People'],
-	['/pedigree/abc', 'People'],
-	['/descendancy/abc', 'People'],
-	['/ahnentafel/abc', 'People'],
-	['/families', 'Families'],
-	['/families/abc/group-sheet', 'Families'],
+	['/persons', 'Browse'],
+	['/persons/add', 'Browse'],
+	['/persons/abc', 'Browse'],
+	['/tree', 'Family Tree'],
+	['/tree/abc', 'Family Tree'],
+	['/pedigree/abc', 'Browse'],
+	['/descendancy/abc', 'Browse'],
+	['/ahnentafel/abc', 'Browse'],
+	['/families', 'Browse'],
+	['/families/abc', 'Browse'],
+	['/families/abc/group-sheet', 'Browse'],
 	['/browse/surnames/Smith', 'Browse'],
 	['/browse/places/Ohio', 'Browse'],
 	['/browse/cemeteries/Oak%20Hill', 'Browse'],
@@ -34,16 +36,50 @@ const sections: [string, string][] = [
 	['/history', 'History'],
 	['/branches/abc/research', 'History'],
 	['/snapshots/compare', 'History'],
+	['/settings', 'Admin'],
+	['/users', 'Admin'],
+	['/users/audit', 'Admin'],
 	['/import', 'Import']
 ];
 
 describe('main navigation', () => {
+	it('leads with the tree, then the decided groups and their links', () => {
+		// Import keeps its own entry until #2153 moves it under Admin.
+		expect(mainNav.map((e) => (isGroup(e) ? [e.label, e.links.map((l) => l.label)] : [e.label, e.href]))).toEqual([
+			['Family Tree', '/tree'],
+			['Browse', ['People', 'Families', 'By Surname', 'By Place', 'By Cemetery', 'Map', 'Relationship']],
+			[
+				'Research',
+				[
+					'Sources',
+					'Evidence',
+					'Repositories',
+					'Citation Templates',
+					'Brick Walls',
+					'Historical Events',
+					'Join Places',
+					'Quality',
+					'Completeness'
+				]
+			],
+			['History', ['Change History', 'Branches', 'Snapshots']],
+			['Admin', ['Settings', 'Users']],
+			['Import', '/import']
+		]);
+	});
+
+	it('keeps Admin and each of its links to the owner', () => {
+		const admin = entry('Admin');
+		if (!isGroup(admin)) throw new Error('Admin is a group');
+		expect([admin, ...admin.links].map((e) => e.minRole)).toEqual(['owner', 'owner', 'owner']);
+	});
+
 	it.each(sections)('%s highlights exactly %s', (pathname, label) => {
 		const active = mainNav.filter((e) => isEntryActive(e, pathname)).map((e) => e.label);
 		expect(active).toEqual([label]);
 	});
 
-	it.each(['/', '/search'])('%s highlights nothing', (pathname) => {
+	it.each(['/', '/search', '/account', '/about'])('%s highlights nothing', (pathname) => {
 		expect(mainNav.filter((e) => isEntryActive(e, pathname))).toEqual([]);
 	});
 
@@ -57,13 +93,10 @@ describe('main navigation', () => {
 		const active = research.links.filter((l) => isLinkActive(l, '/sources/abc'));
 		expect(active.map((l) => l.label)).toEqual(['Sources']);
 
-		const people = entry('People');
-		if (!isGroup(people)) throw new Error('People is a group');
-		expect(people.links.filter((l) => isLinkActive(l, '/tree/abc')).map((l) => l.label)).toEqual([
-			'Family Tree'
-		]);
+		const browse = entry('Browse');
+		if (!isGroup(browse)) throw new Error('Browse is a group');
 		expect(
-			people.links.filter((l) => isLinkActive(l, '/pedigree/abc')).map((l) => l.label)
+			browse.links.filter((l) => isLinkActive(l, '/pedigree/abc')).map((l) => l.label)
 		).toEqual(['People']);
 	});
 
@@ -83,6 +116,17 @@ describe('navFor', () => {
 	it('hides Import from a viewer and keeps it for an editor', () => {
 		expect(hrefs(navFor((role) => role === 'viewer'))).not.toContain('/import');
 		expect(hrefs(navFor((role) => role !== 'owner'))).toContain('/import');
+	});
+
+	it.each([
+		['an editor', (role: Role) => role !== 'owner', false],
+		['a viewer', (role: Role) => role === 'viewer', false],
+		['a visitor', (role: Role) => role === 'viewer', true]
+	])('shows %s no Admin entry and no empty menu', (_, can, visitor) => {
+		const entries = navFor(can, visitor);
+		expect(entries.map((e) => e.label)).not.toContain('Admin');
+		for (const href of ['/settings', '/users']) expect(hrefs(entries)).not.toContain(href);
+		for (const e of entries) if (isGroup(e)) expect(e.links.length, e.label).toBeGreaterThan(0);
 	});
 
 	it('keeps every destination for the owner', () => {

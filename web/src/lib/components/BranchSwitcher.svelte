@@ -76,7 +76,7 @@
 		     From 1024px the controls share the nav's row while they fit
 		     (+layout.svelte), so the label is capped, and below 1280px only the
 		     icon shows (an active branch's banner names it), leaving room for
-		     the account menu or open mode's settings link. -->
+		     the account menu or open mode's About link. -->
 		{#snippet child({ props })}
 			<Button
 				{...props}

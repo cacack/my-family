@@ -34,26 +34,28 @@ The header groups destinations by what the user is trying to do. The source is
 pages and the `minRole`/`signedIn` gates on links; the layout rules (one row at 1024px, `match`,
 the account slot) are in [CONVENTIONS § Main Navigation](./CONVENTIONS.md#main-navigation).
 
-| Entry | The user wants to... | Belongs here | For example |
+| Entry | The user wants to... | Belongs here | Links |
 |-------|----------------------|--------------|-------------|
-| **People** (menu) | See or work on individuals and their trees | Person records and anything drawn from one person outward | Family Tree, People, and the charts reached from a person |
-| **Families** (link) | Work on a couple and their children | Family records and their reports | Families, and the family group sheet |
-| **Browse** (menu) | Find people by something they share, without knowing who | Read-only ways into the tree: an index, a map, a calculator | By Surname, Map, Relationship |
-| **Research** (menu) | Record, weigh and improve the evidence | Sources and what supports them, research aids, reference data the tree draws on, and data-quality work | Sources, Evidence, Historical Events, Quality |
-| **History** (menu) | See what changed, try a change safely, or go back | The change log and everything built on it | Change History, Branches, Snapshots |
-| **Import** (link) | Move data in or out | Import and export | Import |
-| *Account slot* | Manage their account or the site | Account and site administration, never the nav | Account, Users, Settings, About |
+| **Family Tree** (link) | See the family as a tree | The tree chart, the page most people come for | Family Tree |
+| **Browse** (menu) | Find a person or family, by name or by something they share | Person and family records, the charts and reports reached from them, and read-only ways into the tree: an index, a map, a calculator | People, Families, By Surname, By Place, By Cemetery, Map, Relationship |
+| **Research** (menu) | Record, weigh and improve the evidence | Sources and what supports them, research aids, reference data the tree draws on, and data-quality work | Sources, Evidence, Repositories, Citation Templates, Brick Walls, Historical Events, Join Places (editors), Quality, Completeness |
+| **History** (menu, signed-in users) | See what changed, try a change safely, or go back | The change log and everything built on it | Change History, Branches, Snapshots |
+| **Admin** (menu, owners) | Run the site | Site administration, the same with or without accounts | Settings, Users |
+| **Import** (link, editors) | Move data in or out | Import and export; it moves into the menus in [#2153](https://github.com/cacack/my-family/issues/2153) | Import |
+| *Account slot* | Manage their own account, or read about the site | Personal items, and About for everyone; never the nav | Account, About, Sign in or Sign out |
 
-Families and Import are single links, not menus: a new page goes in one of the four menus, or is
-reached from a record. Search is the header's search box, not a nav entry. The dashboard (`/`) is
-the logo link.
+A user sees the entries and links their role can use; a menu left empty disappears. Family Tree is
+a single link so the tree is one click from anywhere; the other charts are reached from a person or
+from the tree. A new page goes in one of the four menus, or is reached from a record. Search is the
+header's search box, not a nav entry. The dashboard (`/`) is the logo link.
 
 Choosing a group for a new page:
 
 - Ask what the user is doing when they want the page, not what entity it stores. Historical Events
-  is reference data that explains a timeline, so it sits under Research, not People.
+  is reference data that explains a timeline, so it sits under Research, not Browse.
 - A page that manages data shown elsewhere (events, templates, places to join) goes under
   Research. A page that only reads the tree in a new way goes under Browse.
+- A page only an owner can use to run the site goes under Admin.
 - A page reached only from a record (a chart, a report, a merge) gets no nav entry. It should
   highlight its parent's entry, through `match` when its path lies outside the parent's.
 
