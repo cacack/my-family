@@ -35,9 +35,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		api: {
 			startGedcomImport: vi.fn(),
 			getGedcomImport: vi.fn(),
-			getLatestGedcomImport: vi.fn(),
-			getExportEstimate: vi.fn(),
-			exportPersons: vi.fn()
+			getLatestGedcomImport: vi.fn()
 		}
 	};
 });
@@ -53,23 +51,12 @@ vi.mock('#lib/stores/activeBranch.svelte.js', () => ({
 	returnToMainline
 }));
 
-describe('Import & Export page', () => {
+describe('Import page', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		vi.mocked(apiModule.api.getLatestGedcomImport).mockResolvedValue(null);
 		branchState.id = null;
 		branchState.branch = null;
-		vi.mocked(apiModule.api.getExportEstimate).mockResolvedValue({
-			person_count: 0,
-			family_count: 0,
-			source_count: 0,
-			citation_count: 0,
-			event_count: 0,
-			note_count: 0,
-			total_records: 0,
-			estimated_bytes: 0,
-			is_large_export: false
-		} as unknown as Awaited<ReturnType<typeof apiModule.api.getExportEstimate>>);
 	});
 
 	it('offers the GEDCOM upload on the mainline, with no branch notices', () => {
@@ -77,24 +64,24 @@ describe('Import & Export page', () => {
 		expect(screen.getByText('Browse Files')).toBeTruthy();
 		expect(container.querySelector('input[type="file"]')).toBeTruthy();
 		expect(screen.queryByText('Import is unavailable on a research branch')).toBeNull();
-		expect(screen.queryByText(/Exports always cover the mainline/)).toBeNull();
 	});
 
-	it('offers an editor the exports but not the import (ADR-007)', () => {
-		signInAs('editor');
+	it('holds no export controls', () => {
+		render(ImportPage);
+		expect(screen.queryByRole('button', { name: /Export/ })).toBeNull();
+		expect(screen.queryByRole('link', { name: 'Export' })).toBeNull();
+	});
+
+	it.each([
+		['editor', '/export'],
+		['viewer', undefined]
+	] as const)('refuses %s the import, pointing to the export only a role that may use it (ADR-007)', (role, href) => {
+		signInAs(role);
 		const { container } = render(ImportPage);
 		expect(container.querySelector('input[type="file"]')).toBeNull();
 		expect(screen.getByText('Importing GEDCOM needs the owner role')).toBeTruthy();
-		expect(screen.getByRole('button', { name: /Export GEDCOM/ })).toBeTruthy();
-	});
-
-	it('offers a viewer neither import nor export, and asks nothing of the server', () => {
-		signInAs('viewer');
-		const { container } = render(ImportPage);
-		expect(container.querySelector('input[type="file"]')).toBeNull();
-		expect(screen.getByText('Exporting the tree needs the editor role or above')).toBeTruthy();
-		expect(screen.queryByRole('button', { name: /Export GEDCOM/ })).toBeNull();
-		expect(apiModule.api.getExportEstimate).not.toHaveBeenCalled();
+		expect(screen.queryByRole('link', { name: 'Export' })?.getAttribute('href')).toBe(href);
+		expect(apiModule.api.getLatestGedcomImport).not.toHaveBeenCalled();
 	});
 
 	it('withdraws the GEDCOM upload on a research branch (#825)', () => {
@@ -109,12 +96,6 @@ describe('Import & Export page', () => {
 		expect(screen.queryByText('Browse Files')).toBeNull();
 		expect(screen.queryByRole('button', { name: /Import File/ })).toBeNull();
 		expect(apiModule.api.startGedcomImport).not.toHaveBeenCalled();
-	});
-
-	it('labels exports as mainline on a research branch', () => {
-		branchState.id = 'b-1';
-		render(ImportPage);
-		expect(screen.getByText(/Exports always cover the mainline/)).toBeTruthy();
 	});
 
 	function pick(container: HTMLElement, name: string) {
@@ -198,24 +179,6 @@ describe('Import & Export page', () => {
 
 		const alert = await screen.findByRole('alert');
 		expect(alert.textContent).toContain('not known whether the import started');
-	});
-
-	it('re-reads the export estimate after a successful import', async () => {
-		vi.mocked(apiModule.api.startGedcomImport).mockResolvedValue(
-			completedImport({
-				success: true,
-				persons_imported: 1,
-				families_imported: 0,
-				not_kept: []
-			} as unknown as ImportResult)
-		);
-		const { container } = render(ImportPage);
-		await waitFor(() => expect(apiModule.api.getExportEstimate).toHaveBeenCalledTimes(1));
-
-		await pick(container, 'tree.ged');
-		await fireEvent.click(screen.getByRole('button', { name: /Import File/ }));
-
-		await waitFor(() => expect(apiModule.api.getExportEstimate).toHaveBeenCalledTimes(2));
 	});
 
 	it('shows the media count next to people and families (#1586)', async () => {
@@ -403,8 +366,6 @@ describe('Import & Export page', () => {
 			await vi.advanceTimersByTimeAsync(1000);
 			expect(screen.getByText('Import Successful!')).toBeTruthy();
 			expect(document.activeElement?.textContent?.trim()).toBe('Import Successful!');
-			// The export panel re-reads its counts once the import ended.
-			expect(apiModule.api.getExportEstimate).toHaveBeenCalledTimes(2);
 		});
 
 		it('stops following an import the server no longer knows, showing the latest instead', async () => {
@@ -442,28 +403,5 @@ describe('Import & Export page', () => {
 			const alert = await screen.findByRole('alert');
 			expect(alert.textContent).toContain('An import of "first.ged" is already running');
 		});
-	});
-
-	it('sends CSV fields in the picker order, not the tick order (#1125)', async () => {
-		vi.mocked(apiModule.api.exportPersons).mockResolvedValue('id,given_name,surname\n');
-		URL.createObjectURL = vi.fn(() => 'blob:x');
-		URL.revokeObjectURL = vi.fn();
-		vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-		render(ImportPage);
-
-		await fireEvent.click(screen.getByRole('radio', { name: 'People' }));
-		await fireEvent.click(screen.getByRole('radio', { name: 'CSV' }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Select None' }));
-		for (const name of ['Surname', 'ID', 'Given Name']) {
-			await fireEvent.click(screen.getByRole('checkbox', { name }));
-		}
-		// Untick and retick a field in the middle.
-		await fireEvent.click(screen.getByRole('checkbox', { name: 'Given Name' }));
-		await fireEvent.click(screen.getByRole('checkbox', { name: 'Given Name' }));
-		await fireEvent.click(screen.getByRole('button', { name: 'Export People as CSV' }));
-
-		await waitFor(() =>
-			expect(apiModule.api.exportPersons).toHaveBeenCalledWith('csv', ['id', 'given_name', 'surname'])
-		);
 	});
 });

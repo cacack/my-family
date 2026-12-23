@@ -20,28 +20,28 @@ describe('MainNav', () => {
 	it('shows the top-level links and group menus on one row', () => {
 		const { container } = render(MainNav, { pathname: '/' });
 		const row = within(wideRow(container));
-		expect(row.getByRole('link', { name: 'Families' }).getAttribute('href')).toBe('/families');
-		expect(row.getByRole('link', { name: 'Import' })).toBeDefined();
-		for (const group of ['People', 'Browse', 'Research', 'History']) {
+		expect(row.getByRole('link', { name: 'Family Tree' }).getAttribute('href')).toBe('/tree');
+		expect(row.queryByRole('link', { name: 'Import' })).toBeNull();
+		for (const group of ['Browse', 'Research', 'History', 'Admin']) {
 			expect(row.getByRole('button', { name: group })).toBeDefined();
 		}
 	});
 
 	it('marks the current top-level link', () => {
-		const { container } = render(MainNav, { pathname: '/families/abc/group-sheet' });
-		const families = within(wideRow(container)).getByRole('link', { name: 'Families' });
-		expect(families.getAttribute('aria-current')).toBe('page');
+		const { container } = render(MainNav, { pathname: '/tree/abc' });
+		const tree = within(wideRow(container)).getByRole('link', { name: 'Family Tree' });
+		expect(tree.getAttribute('aria-current')).toBe('page');
 	});
 
-	it('offers Family Tree and People in the People menu', async () => {
-		const { container } = render(MainNav, { pathname: '/tree/abc' });
-		const trigger = within(wideRow(container)).getByRole('button', { name: 'People' });
+	it('leads the Browse menu with People and Families', async () => {
+		const { container } = render(MainNav, { pathname: '/families/abc/group-sheet' });
+		const trigger = within(wideRow(container)).getByRole('button', { name: 'Browse' });
 		expect(trigger.className).toContain('bg-[#eff6ff]');
 		const menu = await open(trigger);
 		const items = within(menu).getAllByRole('menuitem');
-		expect(items.map((i) => i.textContent?.trim())).toEqual(['Family Tree', 'People']);
-		expect(within(menu).getByRole('menuitem', { name: 'Family Tree' }).getAttribute('href')).toBe('/tree');
-		expect(within(menu).getByRole('menuitem', { name: 'Family Tree' }).getAttribute('aria-current')).toBe('page');
+		expect(items.slice(0, 2).map((i) => i.textContent?.trim())).toEqual(['People', 'Families']);
+		expect(within(menu).getByRole('menuitem', { name: 'Families' }).getAttribute('href')).toBe('/families');
+		expect(within(menu).getByRole('menuitem', { name: 'Families' }).getAttribute('aria-current')).toBe('page');
 		expect(within(menu).getByRole('menuitem', { name: 'People' }).getAttribute('href')).toBe('/persons');
 		expect(within(menu).getByRole('menuitem', { name: 'People' }).getAttribute('aria-current')).toBeNull();
 	});
@@ -66,7 +66,7 @@ describe('MainNav', () => {
 	it('offers every destination from the narrow-screen menu, grouped', async () => {
 		render(MainNav, { pathname: '/sources/abc' });
 		const menu = await open(screen.getByRole('button', { name: 'Menu, current section: Research' }));
-		for (const heading of ['People', 'Browse', 'Research', 'History']) {
+		for (const heading of ['Browse', 'Research', 'History', 'Admin']) {
 			expect(within(menu).getByRole('group', { name: heading })).toBeDefined();
 		}
 		const labels = within(menu).getAllByRole('menuitem').map((i) => i.textContent?.trim());
@@ -76,20 +76,40 @@ describe('MainNav', () => {
 	});
 
 	it.each([
-		['/tree/abc', 'Menu, current section: People'],
-		['/persons/abc', 'Menu, current section: People'],
-		['/pedigree/abc', 'Menu, current section: People'],
+		['/tree/abc', 'Menu, current section: Family Tree'],
+		['/persons/abc', 'Menu, current section: Browse'],
+		['/pedigree/abc', 'Menu, current section: Browse'],
 		['/', 'Menu']
 	])('names the current section on the narrow-screen Menu button at %s', (pathname, name) => {
 		render(MainNav, { pathname });
 		expect(screen.getByRole('button', { name })).toBeDefined();
 	});
 
-	it('leaves Import out for a viewer, who can neither import nor export (ADR-007)', () => {
-		signInAs('viewer');
+	it.each([
+		['viewer', false],
+		['editor', true]
+	] as const)('offers Export under Browse to those who may export: %s (ADR-007)', async (role, offered) => {
+		signInAs(role);
 		const { container } = render(MainNav, { pathname: '/' });
-		const row = within(wideRow(container));
-		expect(row.queryByRole('link', { name: 'Import' })).toBeNull();
-		expect(row.getByRole('button', { name: 'People' })).toBeDefined();
+		const menu = await open(within(wideRow(container)).getByRole('button', { name: 'Browse' }));
+		expect(within(menu).queryByRole('menuitem', { name: 'Export' }) !== null).toBe(offered);
+	});
+
+	// The setup file starts each test in open mode, where everyone is the owner.
+	it.each(['open mode', 'accounts mode'])('offers an owner Settings, Users and Import under Admin in %s', async (mode) => {
+		if (mode === 'accounts mode') signInAs('owner');
+		const { container } = render(MainNav, { pathname: '/users/audit' });
+		const menu = await open(within(wideRow(container)).getByRole('button', { name: 'Admin' }));
+		const items = within(menu).getAllByRole('menuitem');
+		expect(items.map((i) => i.getAttribute('href'))).toEqual(['/settings', '/users', '/import']);
+		expect(within(menu).getByRole('menuitem', { name: 'Users' }).getAttribute('aria-current')).toBe('page');
+	});
+
+	it.each(['editor', 'viewer'] as const)('shows an %s no Admin menu', async (role) => {
+		signInAs(role);
+		const { container } = render(MainNav, { pathname: '/' });
+		expect(within(wideRow(container)).queryByRole('button', { name: 'Admin' })).toBeNull();
+		const menu = await open(screen.getByRole('button', { name: 'Menu' }));
+		expect(within(menu).queryByRole('group', { name: 'Admin' })).toBeNull();
 	});
 });

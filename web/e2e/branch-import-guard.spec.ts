@@ -24,7 +24,10 @@ test('import is disabled on a research branch and returns on the mainline', asyn
 	await expect(page.locator('input[type="file"]')).toHaveCount(0);
 	await expect(page.getByRole('button', { name: /import file/i })).toHaveCount(0);
 	// Exports stay available, but say what they cover.
+	await page.goto('/export');
 	await expect(page.getByText(/Exports always cover the mainline/)).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Export GEDCOM' })).toBeEnabled();
+	await page.goto('/import');
 
 	await page.getByRole('button', { name: 'Switch to mainline' }).click();
 

@@ -21,7 +21,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 
 vi.mock('$app/state', () => ({
 	get page() {
-		return { params: { id: 'src-1' } };
+		return { params: { id: 'src-1' }, url: new URL('http://localhost/sources/src-1') };
 	}
 }));
 

@@ -22,12 +22,16 @@
 	import { createShortcutHandler } from '#lib/keyboard/useShortcuts.svelte.js';
 	import { loadAppConfig, getAppConfig } from '#lib/stores/appConfig.svelte.js';
 	import { revalidateActiveBranch } from '#lib/stores/activeBranch.svelte.js';
+	import { resetTrail, trackOrigin } from '#lib/utils/backLink.svelte.js';
 	import { loadHomePerson, resetHomePerson } from '#lib/stores/homePerson.svelte.js';
 	import type { SearchResult } from '#lib/api/client.js';
 
 	let { children } = $props();
 
 	const appConfig = getAppConfig();
+
+	// Every page's Back link reads where the user came from.
+	trackOrigin();
 
 	// Who is using the app decides what it shows: the setup page, the sign-in
 	// page, or the app itself (ADR-007), which a visitor sees too when the
@@ -48,7 +52,8 @@
 	// rather than left showing what the signed-in user could see. Route loads
 	// (the charts' home person) may have run before anyone signed in, so they
 	// run again too. The home person is forgotten first, so no page shows the
-	// last viewer's choice while the new one loads. The owner starting or
+	// last viewer's choice while the new one loads, and so is the Back trail, whose
+	// URLs can hold the last viewer's searches. The owner starting or
 	// stopping a preview (#1413) is a new viewer too.
 	const viewer = $derived(`${auth.phase}:${auth.account?.id ?? ''}:${previewing() ?? ''}`);
 	$effect(() => {
@@ -56,6 +61,7 @@
 		// Read on purpose: it is what makes this effect re-run for a new viewer.
 		void viewer;
 		resetHomePerson();
+		resetTrail();
 		loadHomePerson();
 		invalidateAll();
 	});
@@ -86,6 +92,7 @@
 	// Global keyboard shortcuts
 	const { handleKeydown } = createShortcutHandler('global', {
 		'go-home': () => goto('/'),
+		'go-tree': () => goto('/tree'),
 		'go-people': () => goto('/persons'),
 		'go-families': () => goto('/families'),
 		'go-sources': () => goto('/sources'),

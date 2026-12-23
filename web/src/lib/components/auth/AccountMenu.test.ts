@@ -13,7 +13,6 @@ const { state, signOut, showSignIn, goto } = vi.hoisted(() => ({
 }));
 vi.mock('#lib/stores/auth.svelte.js', () => ({
 	auth: state,
-	can: (required: string) => required !== 'owner' || state.account?.role === 'owner',
 	signOut: () => signOut(),
 	showSignIn: () => showSignIn()
 }));
@@ -56,56 +55,38 @@ describe('AccountMenu', () => {
 		expect(signOut).toHaveBeenCalledOnce();
 	});
 
-	it('opens the account page, and the users and settings pages for an owner', async () => {
-		render(AccountMenu);
-		await open();
-		await fireEvent.click(await screen.findByRole('menuitem', { name: 'Users' }));
-		expect(goto).toHaveBeenCalledWith('/users');
-		await open();
-		await fireEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }));
-		expect(goto).toHaveBeenCalledWith('/settings');
-		await open();
-		await fireEvent.click(await screen.findByRole('menuitem', { name: 'Account' }));
-		expect(goto).toHaveBeenCalledWith('/account');
-	});
-
-	it.each(['editor', 'viewer'])('offers no users or settings page to an %s', async (role) => {
-		state.account = { id: '1', username: 'ada', display_name: 'Ada Lovelace', role };
-		render(AccountMenu);
-		await open();
-		expect(await screen.findByRole('menuitem', { name: 'Account' })).toBeDefined();
-		expect(screen.queryByRole('menuitem', { name: 'Users' })).toBeNull();
-		expect(screen.queryByRole('menuitem', { name: 'Settings' })).toBeNull();
-	});
-
-	it.each(['owner', 'editor', 'viewer'])('opens the About page for an %s, just before sign out', async (role) => {
+	it.each(['owner', 'editor', 'viewer'])('lists only personal items and About for an %s', async (role) => {
 		state.account = { id: '1', username: 'ada', display_name: 'Ada Lovelace', role };
 		render(AccountMenu);
 		await open();
 		const items = (await screen.findAllByRole('menuitem')).map((i) => i.textContent?.trim());
-		expect(items.slice(-2)).toEqual(['About', 'Sign out']);
-		await fireEvent.click(screen.getByRole('menuitem', { name: 'About' }));
-		expect(goto).toHaveBeenCalledWith('/about');
+		// Settings and Users are in the main nav's Admin menu.
+		expect(items).toEqual(['Account', 'About', 'Sign out']);
+		await fireEvent.click(screen.getByRole('menuitem', { name: 'Account' }));
+		expect(goto).toHaveBeenCalledWith('/account');
 	});
 
-	it('offers the settings and About pages from a site menu in open mode, where everyone is the owner', async () => {
-		state.phase = 'open';
-		state.account = null;
+	it.each(['owner', 'editor', 'viewer'])('opens the About page for an %s', async (role) => {
+		state.account = { id: '1', username: 'ada', display_name: 'Ada Lovelace', role };
 		render(AccountMenu);
-		const trigger = screen.getByRole('button', { name: 'Site menu' });
-		expect(screen.queryByRole('button', { name: /^Account/ })).toBeNull();
-		await fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' });
-		await fireEvent.click(await screen.findByRole('menuitem', { name: 'Settings' }));
-		expect(goto).toHaveBeenCalledWith('/settings');
-		await fireEvent.pointerDown(trigger, { button: 0, pointerType: 'mouse' });
+		await open();
 		await fireEvent.click(await screen.findByRole('menuitem', { name: 'About' }));
 		expect(goto).toHaveBeenCalledWith('/about');
 	});
 
-	it.each(['signed-out', 'visitor', 'loading'])('offers no site menu when %s', (phase) => {
+	it('offers open mode, which has no account, an About link and nothing else', () => {
+		state.phase = 'open';
+		state.account = null;
+		render(AccountMenu);
+		expect(screen.getByRole('link', { name: 'About' }).getAttribute('href')).toBe('/about');
+		expect(screen.queryByRole('button')).toBeNull();
+	});
+
+	it.each(['signed-out', 'loading'])('offers nothing when %s', (phase) => {
 		state.phase = phase;
 		state.account = null;
 		render(AccountMenu);
-		expect(screen.queryByRole('button', { name: 'Site menu' })).toBeNull();
+		expect(screen.queryByRole('link')).toBeNull();
+		expect(screen.queryByRole('button')).toBeNull();
 	});
 });

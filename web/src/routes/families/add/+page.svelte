@@ -15,6 +15,7 @@
 	import PartnerPickers from '#lib/components/PartnerPickers.svelte';
 	import ActionError from '#lib/components/ActionError.svelte';
 	import CoordinateFields from '#lib/components/CoordinateFields.svelte';
+	import { currentVisit, finishPage } from '#lib/utils/backLink.svelte.js';
 	import { RELATION_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
 	import {
 		asDatePhrase,
@@ -116,6 +117,7 @@
 		saving = true;
 		error = null;
 		dateError = null;
+		const visit = currentVisit();
 		try {
 			const payload: FamilyCreate = {
 				partner1_id: partner1?.id,
@@ -137,6 +139,7 @@
 						(e as { message?: string }).message || 'unknown error'
 					}. Open the family to try again.`;
 					createdFamilyId = family.id;
+					finishPage(visit);
 					return;
 				}
 			}
@@ -145,6 +148,7 @@
 				{ marriage_date: formData.marriage_date ?? '' },
 				{ marriage_date: family.marriage_date?.raw ?? '' }
 			);
+			finishPage(visit);
 			goto(`/families/${family.id}`, { state: { savedAs } });
 		} catch (e) {
 			dateError = dateFieldError(e, ['marriage_date']);
@@ -162,6 +166,7 @@
 	}
 
 	function handleCancel() {
+		finishPage();
 		goto(child ? `/persons/${child.id}` : '/families');
 	}
 </script>
@@ -171,7 +176,7 @@
 </svelte:head>
 
 <div class="add-family-page">
-	<PageHeader title="Add Family" back={{ href: '/families', label: 'Families' }} />
+	<PageHeader title="Add Family" />
 
 	{#if !can('editor')}
 		<RoleNotice action="Adding families" required="editor" />

@@ -20,7 +20,9 @@ for the bug classes that cut across them. A feature with a user interface also g
   (#1919: a created person was not reused when attaching them failed; #1970: a failed local merge
   stayed on the integration branch.)
 - **Partial success is not success.** Don't report or record a step as done when only part of it
-  happened. (#1919: creating a family was treated as attaching the relative to it.)
+  happened. (#1919: creating a family was treated as attaching the relative to it.) The part that
+  was saved still counts: its cleanup runs on that path too. (#2215: a family saved without its
+  child left the finished form in the Back trail.)
 - **Resume and rerun keep earlier results.** Code or instructions that can run again after an
   interruption must recognize finished work and keep what it recorded. (#1970: resuming a delivery
   forgot already-landed issues and their review notes; #1995: an incremental CLI rerun dropped
@@ -155,7 +157,10 @@ for the bug classes that cut across them. A feature with a user interface also g
   finished after the lightbox moved on loaded the old item's owners; #1919: an old family lookup
   overwrote a later dialog session; a stale drag moved the replacement chart; #2100: a list read
   started before a hide undid it on screen, one pending ID re-enabled an earlier item's button, and
-  a save that finished closed a newer form.) A local mask that guards against such a read (an item
+  a save that finished closed a newer form; #2215: a save that finished after the user moved on
+  marked the page they had moved to as done.) What the page derives from the held response counts
+  too: once the route names another record, a label or link built from the old one is stale.
+  (#2215: a re-rooted chart's breadcrumb still named and linked to the previous person.) A local mask that guards against such a read (an item
   hidden from here) lasts only until a read that started after the write lands; after that the
   server decides, or a later change made elsewhere never shows. (#2109: a timeline hide masked the
   event for the component's life, so a Show from another page never reached it, and its undo

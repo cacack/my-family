@@ -1,21 +1,25 @@
 <script lang="ts">
 	/**
-	 * The heading block at the top of a page: an optional back link, the h1
-	 * with any status badges beside it (`badges`), a one-line description, any
+	 * The heading block at the top of a page: the breadcrumb trail, the link
+	 * back to where the user came from, the h1 with any status badges beside it (`badges`), a one-line description, any
 	 * extra notes (`children`), and the page's actions. The actions wrap below
 	 * the title when the row runs out of room, so no page needs its own
 	 * breakpoint for them. Unlike ActionBar, it prints, back link and actions
-	 * included.
+	 * included; only the trail is left out, as app.css hides every nav on paper.
 	 *
 	 * Rich description content (links, several paragraphs, notes) goes in
 	 * `children`, styled by the page. See docs/CONVENTIONS.md#ui-building-blocks.
 	 */
 	import type { Snippet } from 'svelte';
+	import BackLink from './BackLink.svelte';
+	import Breadcrumb from './Breadcrumb.svelte';
+	import type { Crumb } from '#lib/navigation.js';
 
 	let {
 		title,
 		description,
-		back,
+		parents,
+		breadcrumb = true,
 		headingEl = $bindable(null),
 		badges,
 		actions,
@@ -23,8 +27,10 @@
 	}: {
 		title: string;
 		description?: string;
-		/** A back link above the title, e.g. `{ href: '/persons', label: 'People' }`. */
-		back?: { href: string; label: string };
+		/** Records between the nav destination and this page in the trail, e.g. a chart's person. */
+		parents?: Crumb[];
+		/** False under an ActionBar, which already shows the page's trail and back link. */
+		breadcrumb?: boolean;
 		/** The h1, for pages that move focus to it. */
 		headingEl?: HTMLHeadingElement | null;
 		/** Status badges on the title's line, wrapping under it when it is long. */
@@ -36,8 +42,9 @@
 
 <header class="page-header">
 	<div class="page-header-text">
-		{#if back}
-			<a href={back.href} class="back-link">&larr; {back.label}</a>
+		{#if breadcrumb}
+			<Breadcrumb {title} {parents} />
+			<BackLink />
 		{/if}
 		<div class="title-row">
 			<h1 bind:this={headingEl} tabindex="-1">{title}</h1>
@@ -70,19 +77,8 @@
 		min-width: 0;
 	}
 
-	/* 24px tall, the minimum touch target (WCAG 2.5.8). */
-	.back-link {
-		display: inline-flex;
-		align-items: center;
-		min-height: 24px;
+	.page-header-text > :global(.back-link) {
 		margin-bottom: 0.5rem;
-		color: var(--color-text-muted);
-		font-size: 0.875rem;
-		text-decoration: none;
-	}
-
-	.back-link:hover {
-		color: var(--color-link);
 	}
 
 	.title-row {

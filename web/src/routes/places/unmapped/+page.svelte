@@ -11,7 +11,6 @@
 	<PageHeader
 		title="Places Without Coordinates"
 		description="Places with records that have no latitude and longitude, so the map leaves them out, with the coordinates other records at the same place already carry."
-		back={{ href: '/map', label: 'Family Map' }}
 	/>
 
 	<UnmappedPlaces />

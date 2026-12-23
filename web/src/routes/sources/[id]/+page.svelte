@@ -221,6 +221,13 @@
 	function getCitations(): Citation[] {
 		return source?.citations ?? [];
 	}
+
+	/** The page's h1, which the breadcrumb ends with. A soft navigation keeps the last record while loading. */
+	const heading = $derived.by(() => {
+		if (loading) return 'Source';
+		if (loadError) return loadError.title;
+		return source ? source.title : 'Source';
+	});
 </script>
 
 <svelte:head>
@@ -243,7 +250,7 @@
 />
 
 <div class="source-page">
-	<ActionBar back={{ href: '/sources', label: 'Sources' }} actions={source && !editing && can('editor') ? sourceActions : undefined} />
+	<ActionBar title={heading} actions={source && !editing && can('editor') ? sourceActions : undefined} />
 
 	{#if loading}
 		<LoadingState />
@@ -352,7 +359,7 @@
 						</svg>
 					</div>
 					<div class="source-title">
-						<h1>{source.title}</h1>
+						<h1>{heading}</h1>
 						<Badge variant="secondary">{formatSourceType(source.source_type)}</Badge>
 						<PrivacyBadges private={source.private} noun="source" />
 						{#if source.citation_count}

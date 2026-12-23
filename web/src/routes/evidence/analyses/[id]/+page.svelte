@@ -20,6 +20,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import UncertaintyBadge from '#lib/components/UncertaintyBadge.svelte';
+	import { currentVisit, finishPage } from '#lib/utils/backLink.svelte.js';
 	import { FACT_TYPES, formatFactType, isFactType, subjectTypeOf } from '#lib/utils/evidence.js';
 	import { SubjectNames, subjectHref } from '#lib/utils/subjectNames.svelte.js';
 	import { nativeSelectClass } from '#lib/utils/forms.js';
@@ -206,6 +207,7 @@
 		saving = true;
 		error = null;
 		saveConflict.clear();
+		const visit = currentVisit();
 		try {
 			if (isNew) {
 				const data: EvidenceAnalysisCreateRequest = {
@@ -217,6 +219,7 @@
 					citation_ids: formData.citation_ids
 				};
 				const created = await api.createEvidenceAnalysis(data);
+				finishPage(visit);
 				goto(`/evidence/analyses/${created.id}`);
 			} else if (analysis) {
 				const updated = await api.updateEvidenceAnalysis(analysis.id, {
@@ -264,6 +267,14 @@
 			);
 		}
 	});
+
+	/** The page's h1, which the breadcrumb ends with. It never repeats /evidence's, the level above. */
+	const heading = $derived.by(() => {
+		if (loading) return 'Analysis';
+		if (loadError) return loadError.title;
+		if (editing) return isNew ? 'New Evidence Analysis' : 'Edit Analysis';
+		return analysis ? `${formatFactType(analysis.fact_type)} Analysis` : 'Analysis';
+	});
 </script>
 
 <svelte:head>
@@ -284,7 +295,7 @@
 
 <div class="mx-auto max-w-page-detail p-6">
 	<ActionBar
-		back={{ href: '/evidence', label: 'Evidence Analysis' }}
+		title={heading}
 		actions={analysis && !editing && can('editor') ? recordActions : undefined}
 	/>
 
@@ -302,7 +313,7 @@
 				saveAnalysis();
 			}}
 		>
-			<PageHeader title={isNew ? 'New Evidence Analysis' : 'Edit Analysis'} />
+			<PageHeader title={heading} breadcrumb={false} />
 
 			{#if error}
 				<ActionError message={error} />
@@ -437,7 +448,7 @@
 					<UncertaintyBadge status={analysis!.research_status} showLabel />
 				{/if}
 			{/snippet}
-			<PageHeader title="Evidence Analysis" badges={analysisBadges} />
+			<PageHeader title={heading} breadcrumb={false} badges={analysisBadges} />
 
 			{#if error}
 				<ActionError message={error} />

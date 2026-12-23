@@ -1,14 +1,15 @@
 <script lang="ts">
 	/**
 	 * The signed-in user's menu in the header (ADR-007): who, their account
-	 * page, the users and settings pages for an owner, the About page, and
-	 * sign out. A visitor gets a sign-in button in its place, with a link to
-	 * the About page. Open mode has no account and everyone is the owner, so
-	 * it gets a site menu with the settings and About pages.
+	 * page, the About page, and sign out. A visitor gets a sign-in button in
+	 * its place, with a link to the About page; open mode, which has no
+	 * account, gets the link alone, as an icon. Settings and users are in the main nav's
+	 * Admin menu (navigation.ts).
 	 */
 	import { goto } from '$app/navigation';
+	import InfoIcon from '@lucide/svelte/icons/info';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
-	import { auth, can, showSignIn, signOut } from '#lib/stores/auth.svelte.js';
+	import { auth, showSignIn, signOut } from '#lib/stores/auth.svelte.js';
 
 	const name = $derived(auth.account?.display_name ?? '');
 </script>
@@ -21,24 +22,11 @@
 		<button type="button" class="text-btn" onclick={() => showSignIn()}>Sign in</button>
 	</div>
 {:else if auth.phase === 'open'}
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<button {...props} class="account-btn" aria-label="Site menu" title="Site menu">
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-						<circle cx="12" cy="12" r="3" />
-						<path
-							d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"
-						/>
-					</svg>
-				</button>
-			{/snippet}
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content class="w-56" align="end">
-			<DropdownMenu.Item onSelect={() => goto('/settings')}>Settings</DropdownMenu.Item>
-			<DropdownMenu.Item onSelect={() => goto('/about')}>About</DropdownMenu.Item>
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
+	<!-- An icon, the size of the account button it stands in for: the word is
+	     too wide for one row at 1280px beside an active branch's label. -->
+	<a href="/about" class="account-btn" data-slot="action-link" aria-label="About" title="About">
+		<InfoIcon class="size-5" aria-hidden="true" />
+	</a>
 {:else if auth.account}
 	<DropdownMenu.Root>
 		<DropdownMenu.Trigger>
@@ -58,10 +46,6 @@
 			</DropdownMenu.Label>
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item onSelect={() => goto('/account')}>Account</DropdownMenu.Item>
-			{#if can('owner')}
-				<DropdownMenu.Item onSelect={() => goto('/users')}>Users</DropdownMenu.Item>
-				<DropdownMenu.Item onSelect={() => goto('/settings')}>Settings</DropdownMenu.Item>
-			{/if}
 			<DropdownMenu.Item onSelect={() => goto('/about')}>About</DropdownMenu.Item>
 			<DropdownMenu.Separator />
 			<DropdownMenu.Item onSelect={() => signOut()}>Sign out</DropdownMenu.Item>

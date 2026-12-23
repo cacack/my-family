@@ -19,6 +19,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
+	import { currentVisit, finishPage } from '#lib/utils/backLink.svelte.js';
 	import { toRFC3339, outcomeBadgeProps } from '#lib/utils/evidence.js';
 	import { SubjectNames, subjectHref, type Subject } from '#lib/utils/subjectNames.svelte.js';
 	import { nativeSelectClass } from '#lib/utils/forms.js';
@@ -171,6 +172,7 @@
 		saving = true;
 		error = null;
 		saveConflict.clear();
+		const visit = currentVisit();
 		try {
 			if (isNew) {
 				const data: ResearchLogCreateRequest = {
@@ -183,6 +185,7 @@
 					search_date: toRFC3339(formData.search_date)
 				};
 				const created = await api.createResearchLog(data);
+				finishPage(visit);
 				goto(`/evidence/research-logs/${created.id}`);
 			} else if (log) {
 				await api.updateResearchLog(log.id, {
@@ -225,6 +228,14 @@
 			untrack(() => loadLog(id, subjectId ?? undefined));
 		}
 	});
+
+	/** The page's h1, which the breadcrumb ends with. */
+	const heading = $derived.by(() => {
+		if (loading) return 'Research Log';
+		if (loadError) return loadError.title;
+		if (editing) return isNew ? 'New Research Log' : 'Edit Research Log';
+		return 'Research Log';
+	});
 </script>
 
 <svelte:head>
@@ -245,7 +256,7 @@
 
 <div class="mx-auto max-w-page-detail p-6">
 	<ActionBar
-		back={{ href: '/evidence', label: 'Evidence Analysis' }}
+		title={heading}
 		actions={log && !editing && can('editor') ? recordActions : undefined}
 	/>
 
@@ -263,7 +274,7 @@
 				saveLog();
 			}}
 		>
-			<PageHeader title={isNew ? 'New Research Log' : 'Edit Research Log'} />
+			<PageHeader title={heading} breadcrumb={false} />
 
 			{#if error}
 				<ActionError message={error} />
@@ -371,7 +382,7 @@
 					{outcomeBadge.label}
 				</Badge>
 			{/snippet}
-			<PageHeader title="Research Log" badges={logBadges} />
+			<PageHeader title={heading} breadcrumb={false} badges={logBadges} />
 
 			{#if error}
 				<ActionError message={error} />

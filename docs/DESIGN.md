@@ -34,28 +34,60 @@ The header groups destinations by what the user is trying to do. The source is
 pages and the `minRole`/`signedIn` gates on links; the layout rules (one row at 1024px, `match`,
 the account slot) are in [CONVENTIONS § Main Navigation](./CONVENTIONS.md#main-navigation).
 
-| Entry | The user wants to... | Belongs here | For example |
+| Entry | The user wants to... | Belongs here | Links |
 |-------|----------------------|--------------|-------------|
-| **People** (menu) | See or work on individuals and their trees | Person records and anything drawn from one person outward | Family Tree, People, and the charts reached from a person |
-| **Families** (link) | Work on a couple and their children | Family records and their reports | Families, and the family group sheet |
-| **Browse** (menu) | Find people by something they share, without knowing who | Read-only ways into the tree: an index, a map, a calculator | By Surname, Map, Relationship |
-| **Research** (menu) | Record, weigh and improve the evidence | Sources and what supports them, research aids, reference data the tree draws on, and data-quality work | Sources, Evidence, Historical Events, Quality |
-| **History** (menu) | See what changed, try a change safely, or go back | The change log and everything built on it | Change History, Branches, Snapshots |
-| **Import** (link) | Move data in or out | Import and export | Import |
-| *Account slot* | Manage their account or the site | Account and site administration, never the nav | Account, Users, Settings, About |
+| **Family Tree** (link) | See the family as a tree | The tree chart, the page most people come for | Family Tree |
+| **Browse** (menu) | Find a person or family, by name or by something they share | Person and family records, the charts and reports reached from them, read-only ways into the tree (an index, a map, a calculator), and taking a copy of it | People, Families, By Surname, By Place, By Cemetery, Map, Relationship, Export (editors) |
+| **Research** (menu) | Record, weigh and improve the evidence | Sources and what supports them, research aids, reference data the tree draws on, and data-quality work | Sources, Evidence, Repositories, Citation Templates, Brick Walls, Historical Events, Join Places (editors), Quality, Completeness |
+| **History** (menu, signed-in users) | See what changed, try a change safely, or go back | The change log and everything built on it | Change History, Branches, Snapshots |
+| **Admin** (menu, owners) | Run the site | Site administration, the same with or without accounts | Settings, Users, Import |
+| *Account slot* | Manage their own account, or read about the site | Personal items, and About for everyone; never the nav | Account, About, Sign in or Sign out |
 
-Families and Import are single links, not menus: a new page goes in one of the four menus, or is
-reached from a record. Search is the header's search box, not a nav entry. The dashboard (`/`) is
-the logo link.
+A user sees the entries and links their role can use; a menu left empty disappears. Family Tree is
+a single link so the tree is one click from anywhere; the other charts are reached from a person or
+from the tree. A new page goes in one of the four menus, or is reached from a record. Search is the
+header's search box, not a nav entry. The dashboard (`/`) is the logo link.
 
 Choosing a group for a new page:
 
 - Ask what the user is doing when they want the page, not what entity it stores. Historical Events
-  is reference data that explains a timeline, so it sits under Research, not People.
+  is reference data that explains a timeline, so it sits under Research, not Browse.
 - A page that manages data shown elsewhere (events, templates, places to join) goes under
   Research. A page that only reads the tree in a new way goes under Browse.
+- A page only an owner can use to run the site goes under Admin. Import is there because only an
+  owner may import; Export is under Browse because an editor may export.
 - A page reached only from a record (a chart, a report, a merge) gets no nav entry. It should
   highlight its parent's entry, through `match` when its path lies outside the parent's.
+
+### Wayfinding
+
+A breadcrumb trail above the title says where the page sits and leads up from it.
+
+- The trail is the page's **fixed place** under the main navigation, however the user got there:
+  `Browse > People > Victoria Hanover`, also when they came from a search or a chart. It is the same
+  on a shared link.
+- Every page has one except the home page (and the sign-in pages, which stand outside the app
+  shell). A nav destination shows its own place (`Browse > People`); a page outside the nav, such as
+  Advanced Search or About, shows only itself.
+- A nav menu is not a page, so it is plain text. The current page comes last and is not a link.
+- A page about a record sits below that record: `Browse > People > Victoria Hanover > Pedigree
+  Chart`. The family tree is a nav destination, so any person's tree is just `Family Tree`.
+- Below 640px a trail of three or more levels shows the first and last with a `…` button between
+  them that reveals the rest.
+- The trail never prints, like the rest of the navigation.
+- The trail leads up; the `Back` link under it leads **back**, to the page the user came from with
+  its filters and page intact. Every page below the main navigation shows it, in every archetype,
+  except when the page was opened directly. The details are the **Back links** rule.
+
+| Archetype | Trail |
+|-----------|-------|
+| List, Management / settings | Menu > page, or Menu > destination > page for one below it |
+| Form | Menu > destination > page |
+| Record detail | Menu > destination > record |
+| Chart | Menu > People > person > chart for a person's chart; the family tree is one level |
+| Report | Menu > destination > record > report |
+
+How a page supplies its trail is the **Breadcrumbs** rule.
 
 ### Reach the management page from the data
 
@@ -73,14 +105,14 @@ and to fix a small thing without leaving.
 Every page is one of these. Pick the archetype first; it fixes the header, the width and the
 states the page must handle. The "CONVENTIONS rules" column names the bold-titled rules in
 [CONVENTIONS § UI Building Blocks](./CONVENTIONS.md#ui-building-blocks) that apply; **Responsive**,
-**High contrast**, **Muted and accent colour** and **Non-text colour** apply to all of them.
+**High contrast**, **Muted and accent colour**, **Non-text colour** and **Breadcrumbs** apply to all of them.
 
 | Archetype | Use it for | Example routes | Header | Width | CONVENTIONS rules |
 |-----------|------------|----------------|--------|-------|-------------------|
 | **List** | Many records of one kind, or an index into them | `/persons`, `/sources`, `/browse/surnames`, `/search` | `PageHeader`; the primary Add in `actions` | list | Page header, Page container, Page heading, Loading and empty states, Load states, Person names; [URL view state](./CONVENTIONS.md#state-management) for sort, filter and page |
 | **Record detail** | One record: read it, edit it, delete it, follow its links | `/persons/[id]`, `/families/[id]`, `/sources/[id]`, `/repositories/[id]` | `ActionBar` (heading in the body) | detail | Page header, Back links, Detail section, Load states, Errors, Confirmation and feedback, Placeholder people, Keyboard shortcuts |
-| **Form** | Create a top-level record, or a task that is nothing but input | `/persons/add`, `/families/add`, `/persons/quick` | `PageHeader` with `back` | detail | Form row, Required marker, Errors, Place coordinates, Confirmation and feedback (a create opens the new record) |
-| **Management / settings** | Curate a set of reference data, or change how the app behaves | `/historical-events`, `/browse/citation-templates`, `/settings`, `/users` | `PageHeader` with a `description` that says what the data does | list for a set of items; detail for a page of settings | Page header, Buttons, Loading and empty states, Errors, Confirmation and feedback |
+| **Form** | Create a top-level record, or a task that is nothing but input | `/persons/add`, `/families/add`, `/persons/quick` | `PageHeader` | detail | Form row, Required marker, Errors, Place coordinates, Confirmation and feedback (a create opens the new record) |
+| **Management / settings** | Curate a set of reference data, or change how the app behaves | `/historical-events`, `/browse/citation-templates`, `/settings`, `/users`, `/import`, `/export` | `PageHeader` with a `description` that says what the data does | list for a set of items; detail for a page of settings | Page header, Buttons, Loading and empty states, Errors, Confirmation and feedback |
 | **Chart** | A visualization that is the page | `/tree/[id]`, `/pedigree/[id]`, `/descendancy/[id]` (full viewport); `/map`, `/analytics` (in the list container) | `PageHeader`; chart controls in `actions` | full viewport only if listed in `FULL_HEIGHT_ROUTES` | Page header, Toggle groups, Tree charts, Load states, Keyboard shortcuts |
 | **Report** | A printable, read-only view of records | `/ahnentafel/[id]`, `/families/[id]/group-sheet` | `ActionBar` (the heading prints with the body) | list; detail when it is one record's sheet (the group sheet) | Page header, Page container, Back links, Person names, Load states |
 
@@ -93,7 +125,7 @@ Notes:
   One that curates a set of items lists them and adds or edits them in place, as
   `/historical-events` does (see [Interaction patterns](#interaction-patterns)).
 - A comparison or workflow page (`/snapshots/compare`, `/quality/merge/...`) is a list-width page
-  with a `PageHeader` and a `back` link to the list it came from.
+  with a `PageHeader`.
 - Sign-in pages (`/join`, `/reset-password`) stand outside the app shell and follow none of these.
 - If a feature fits none of the archetypes, say so in its issue before building; a new archetype is
   a design decision, not an implementation detail.
@@ -265,7 +297,7 @@ Reach for these before building anything. The app-level blocks are documented in
 
 | Job | Component |
 |-----|-----------|
-| Page heading and actions | `PageHeader`, `ActionBar` |
+| Page heading, breadcrumb trail and actions | `PageHeader`, `ActionBar` |
 | Loading, nothing to show, failed load | `LoadingState`, `EmptyState`, `ErrorState` |
 | Failed action, save conflict | `ActionError`, `SaveConflict` |
 | Confirm a loss | `ConfirmDialog` |
@@ -302,7 +334,7 @@ only a person in a browser sees.
 
 - [ ] The page is in the nav group that matches what the user is doing, or is reached from the record it belongs to ([Navigation groups](#navigation-groups)).
 - [ ] From every place the feature's data appears, the user can reach the page that manages it ([Reach the management page from the data](#reach-the-management-page-from-the-data)).
-- [ ] The nav highlights the right group on the page, and the back link (if any) names where it goes.
+- [ ] The nav highlights the right group on the page, the breadcrumb trail shows its place there, and `Back` returns to the page the user came from ([Wayfinding](#wayfinding)).
 
 **Fitting in**
 

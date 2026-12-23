@@ -57,6 +57,73 @@ test('Back from a person opened on /persons page 3, sorted by birth date, return
 	await expect(page.getByLabel('Sort by:')).toHaveValue('birth_date');
 });
 
+test('the Back link of a person opened on page 2 of a filtered list returns there, past a relative visited since (#2147)', async ({
+	page,
+	request
+}) => {
+	const list = /\/persons\?status=unassessed&page=2$/;
+	const backLink = page.getByRole('link', { name: '← Back', exact: true });
+	await page.goto('/persons');
+	await page.getByLabel('Confidence:').selectOption('unassessed');
+	await page.getByRole('button', { name: 'Next' }).click();
+	await expect(page).toHaveURL(list);
+	await expect(page.getByText(/^Page 2 of \d+$/)).toBeVisible();
+
+	const card = page.locator('.persons-grid a').first();
+	const name = await card.innerText();
+	const id = (await card.getAttribute('href'))!.split('/').pop()!;
+	const response = await request.post(`${API_BASE}/families`, { data: { partner1_id: id } });
+	expect(response.status(), await response.text()).toBe(201);
+	const family = ((await response.json()) as { id: string }).id;
+
+	await card.click();
+	await expect(page).toHaveURL(new RegExp(`/persons/${id}$`));
+	await page.locator(`main a[href="/families/${family}"]`).first().click();
+	await expect(page).toHaveURL(new RegExp(`/families/${family}$`));
+
+	await backLink.click();
+	await expect(page).toHaveURL(new RegExp(`/persons/${id}$`));
+	await backLink.click();
+	await expect(page).toHaveURL(list);
+	await expect(page.getByText(/^Page 2 of \d+$/)).toBeVisible();
+	await expect(page.getByLabel('Confidence:')).toHaveValue('unassessed');
+	await expect(page.locator('.persons-grid a').first()).toHaveText(name);
+	// The list is in the main nav, so it has no back link of its own.
+	await expect(backLink).toHaveCount(0);
+});
+
+test('a reloaded page has no Back link (#2147)', async ({ page }) => {
+	await page.goto('/persons');
+	await page.locator('.persons-grid a').first().click();
+	const backLink = page.getByRole('link', { name: '← Back', exact: true });
+	await expect(backLink).toHaveAttribute('href', '/persons');
+	await page.reload();
+	await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toBeVisible();
+	await expect(backLink).toHaveCount(0);
+});
+
+test('Back skips a form that was cancelled or saved (#2147)', async ({ page }) => {
+	const backLink = page.getByRole('link', { name: '← Back', exact: true });
+	await page.goto('/persons');
+	await page.locator('.persons-grid a').first().click();
+	await expect(page).toHaveURL(/\/persons\/[0-9a-f-]{36}$/);
+	const person = page.url();
+	await page.locator('main a[href^="/families/add?child="]').click();
+	await expect(backLink).toHaveAttribute('href', new URL(person).pathname);
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	await expect(page).toHaveURL(person);
+	await expect(backLink).toHaveAttribute('href', '/persons');
+
+	await page.goto('/persons');
+	await page.getByRole('link', { name: 'Add Person' }).click();
+	await expect(page.getByRole('heading', { name: 'Add Person' })).toBeVisible();
+	await page.getByRole('textbox', { name: 'Given Name' }).fill('Backlink');
+	await page.getByRole('textbox', { name: 'Surname' }).fill('Skipsform');
+	await page.getByRole('button', { name: /Create|Save|Add Person/ }).click();
+	await expect(page).toHaveURL(/\/persons\/[0-9a-f-]{36}$/);
+	await expect(backLink).toHaveAttribute('href', '/persons');
+});
+
 test('Back from a search result returns to the search and its results', async ({ page }) => {
 	await page.goto('/search');
 	await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Pager01');

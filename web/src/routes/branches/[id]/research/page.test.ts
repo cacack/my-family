@@ -30,7 +30,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 
 vi.mock('$app/state', () => ({
 	get page() {
-		return { params: { id: BRANCH_ID } };
+		return { params: { id: BRANCH_ID }, url: new URL(`http://localhost/branches/${BRANCH_ID}/research`) };
 	}
 }));
 
@@ -124,6 +124,29 @@ describe('Branch research page', () => {
 		expect(await screen.findByText("Sign in to see this branch's research")).toBeDefined();
 		expect(getBranchResearch).not.toHaveBeenCalled();
 		expect(screen.queryByTestId('archived-research-log')).toBeNull();
+	});
+
+	it('keeps one h1 while loading, after a load error and once loaded (#1039)', async () => {
+		const expectHeader = (title: string) => {
+			const headings = screen.getAllByRole('heading', { level: 1 });
+			expect(headings.map((h) => h.textContent)).toEqual([title]);
+			return headings[0];
+		};
+		let fail!: (e: unknown) => void;
+		getBranch.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+		render(Page);
+
+		await screen.findByText('Loading research...');
+		const heading = expectHeader('Branch research');
+
+		fail({ status: 500, message: 'boom' });
+		const retry = await screen.findByRole('button', { name: 'Retry' });
+		// The same element throughout, so focus in the header is not dropped.
+		expect(expectHeader('Branch could not be loaded')).toBe(heading);
+
+		await fireEvent.click(retry);
+		await screen.findAllByTestId('archived-research-log');
+		expect(expectHeader('Parent theory research')).toBe(heading);
 	});
 
 	it("lists the branch's research logs, including the searches that found nothing", async () => {
@@ -222,7 +245,7 @@ describe('Branch research page', () => {
 	it('says when the branch does not exist', async () => {
 		getBranch.mockRejectedValue({ status: 404, message: 'Branch not found' });
 		render(Page);
-		expect(await screen.findByText('Branch not found')).toBeDefined();
+		expect(await screen.findByRole('heading', { name: 'Branch not found' })).toBeDefined();
 	});
 
 	it('surfaces a load failure in a friendly sentence, with Retry (#1096)', async () => {

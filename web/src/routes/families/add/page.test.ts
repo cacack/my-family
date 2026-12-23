@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import AddFamilyPage from './+page.svelte';
 import type * as apiModule from '#lib/api/client.js';
-import { goto } from '$app/navigation';
+import { goto, type AfterNavigate } from '$app/navigation';
+import { originOf, recordNavigation } from '#lib/utils/backLink.svelte.js';
 import { bostonCandidate, pickFirstCandidate, setGeocoderEnabled } from '#lib/test/geocode.js';
 
 const { createFamily, addChildToFamily, getPerson, searchPersons, geocodePlace, pageState } = vi.hoisted(() => ({
@@ -131,6 +132,27 @@ describe('Add Family page (#826)', () => {
 		expect(goto).not.toHaveBeenCalled();
 		// A second submit would create a duplicate family.
 		expect(screen.getByRole('button', { name: 'Create Family' }).hasAttribute('disabled')).toBe(true);
+	});
+
+	it('keeps Back off the form once the family exists, though the child link failed (#2147)', async () => {
+		const visit = (path: string, from: string | null) =>
+			recordNavigation({
+				from: { url: from && new URL(from, 'http://localhost') },
+				to: { url: new URL(path, 'http://localhost') },
+				type: from ? 'goto' : 'enter'
+			} as unknown as AfterNavigate);
+		visit('/persons/mary-id', null);
+		visit('/families/add?child=mary-id', '/persons/mary-id');
+		pageState.search = '?child=mary-id';
+		addChildToFamily.mockRejectedValue({ message: 'Circular ancestry detected' });
+		render(AddFamilyPage);
+		await screen.findByTestId('child-note');
+		await pick('Partner 1', 'Smith', /John Smith/);
+		await fireEvent.click(screen.getByRole('button', { name: 'Create Family' }));
+		await screen.findByRole('link', { name: 'Open the family' });
+
+		visit('/families/new-fam', '/families/add?child=mary-id');
+		expect(originOf({ pathname: '/families/new-fam' })).toBe('/persons/mary-id');
 	});
 
 	it('reports a prefill person that cannot be loaded, and will not create a childless family', async () => {

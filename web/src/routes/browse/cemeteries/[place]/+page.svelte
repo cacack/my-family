@@ -69,7 +69,6 @@
 <div class="cemetery-detail-page">
 	<PageHeader
 		title={`People at "${place}"`}
-		back={{ href: '/browse/cemeteries', label: 'Browse by Cemetery' }}
 		description={total > 0 ? `${total} ${total === 1 ? 'person' : 'people'} found` : undefined}
 	/>
 

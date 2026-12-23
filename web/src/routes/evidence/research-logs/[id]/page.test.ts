@@ -24,7 +24,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 // Mock the page store with configurable params
 vi.mock('$app/state', () => ({
 	get page() {
-		return { params: mockPageParams };
+		return { params: mockPageParams, url: new URL(`http://localhost/evidence/research-logs/${mockPageParams.id}`) };
 	}
 }));
 
@@ -63,7 +63,7 @@ describe('Research Log Detail Page', () => {
 	it('loads and displays research log data', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText('Research Log')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'Research Log' })).toBeDefined();
 			expect(screen.getByText('Ancestry.com')).toBeDefined();
 			expect(screen.getByText('Census records 1850-1870')).toBeDefined();
 		});
@@ -137,12 +137,9 @@ describe('Research Log Detail Page', () => {
 		});
 	});
 
-	it('has back link to evidence page', async () => {
-		const { container } = render(Page);
-		await waitFor(() => {
-			const backLink = container.querySelector('a[href="/evidence"]');
-			expect(backLink).not.toBeNull();
-		});
+	it('leads up to the evidence page in its breadcrumb', () => {
+		render(Page);
+		expect(screen.getByRole('link', { name: 'Evidence Analysis' }).getAttribute('href')).toBe('/evidence');
 	});
 });
 
@@ -169,7 +166,7 @@ describe('Research Log Detail Page - New Mode', () => {
 	it('shows create form when id is "new"', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText('New Research Log')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'New Research Log' })).toBeDefined();
 		});
 	});
 

@@ -269,6 +269,31 @@ describe('Branch comparison page', () => {
 		expect(compareBranch).toHaveBeenCalledWith(BRANCH_ID);
 	});
 
+	it('shows one breadcrumb link and one h1 while loading, after a load error and once loaded (#1039)', async () => {
+		const expectHeader = (title: string) => {
+			const links = screen.getAllByRole('link', { name: 'Research Branches' });
+			expect(links).toHaveLength(1);
+			expect(links[0].getAttribute('href')).toBe('/branches');
+			expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual([title]);
+			return links[0];
+		};
+		let fail!: (e: unknown) => void;
+		compareBranch.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+		render(Page);
+
+		await screen.findByText('Loading comparison...');
+		const link = expectHeader('Research branch');
+
+		fail({ status: 500, message: 'boom' });
+		const retry = await screen.findByRole('button', { name: 'Retry' });
+		// The same element throughout, so a keyboard user's focus is not dropped.
+		expect(expectHeader('Branch could not be loaded')).toBe(link);
+
+		await fireEvent.click(retry);
+		await screen.findByRole('heading', { name: 'On this branch' });
+		expect(expectHeader('Maternal Smith line')).toBe(link);
+	});
+
 	it('shows both sides of the divergence with their diffs', async () => {
 		render(Page);
 
@@ -1003,7 +1028,7 @@ describe('Branch comparison page', () => {
 
 		render(Page);
 
-		expect(await screen.findByText('Branch not found')).toBeDefined();
+		expect(await screen.findByRole('heading', { level: 1, name: 'Branch not found' })).toBeDefined();
 	});
 
 	describe('merge blockers (#831)', () => {

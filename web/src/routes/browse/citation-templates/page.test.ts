@@ -62,7 +62,7 @@ describe('Citation Templates Browse Page', () => {
 
 	it('renders page title', async () => {
 		render(Page);
-		expect(screen.getByText('Citation Templates')).toBeDefined();
+		expect(screen.getByRole('heading', { level: 1, name: 'Citation Templates' })).toBeDefined();
 	});
 
 	it('shows loading state', () => {

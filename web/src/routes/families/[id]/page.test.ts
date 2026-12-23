@@ -48,7 +48,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 // Mock the page store
 vi.mock('$app/state', () => ({
 	get page() {
-		return { params: { id: 'test-family-id' }, state: pageState };
+		return { params: { id: 'test-family-id' }, url: new URL('http://localhost/families/test-family-id'), state: pageState };
 	}
 }));
 
@@ -135,7 +135,7 @@ describe('Family Detail Page', () => {
 		render(FamilyPage);
 
 		await waitFor(() => {
-			expect(screen.getByText('John Smith & Jane Smith')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'John Smith & Jane Smith' })).toBeDefined();
 		});
 	});
 
@@ -380,18 +380,6 @@ describe('Family Detail Page', () => {
 		expect(screen.queryByText('boom')).toBeNull();
 	});
 
-	it('renders back link to families list', async () => {
-		vi.mocked(apiModule.api.getFamily).mockResolvedValue(mockFamilyWithChildren);
-
-		const { container } = render(FamilyPage);
-
-		await waitFor(() => {
-			const backLink = container.querySelector('.back-link');
-			expect(backLink).not.toBeNull();
-			expect(backLink?.getAttribute('href')).toBe('/families');
-		});
-	});
-
 	// #823: a family created on a branch used to blank the page, because the
 	// history count ran in the same try as the family and 404'd on the mainline.
 	it('still renders the family when the history count fails', async () => {
@@ -403,7 +391,7 @@ describe('Family Detail Page', () => {
 		render(FamilyPage);
 
 		await waitFor(() => {
-			expect(screen.getByText('John Smith & Jane Smith')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'John Smith & Jane Smith' })).toBeDefined();
 		});
 		await waitFor(() => expect(apiModule.api.getFamilyHistory).toHaveBeenCalled());
 		expect(screen.queryByText('Family not found')).toBeNull();
@@ -428,7 +416,7 @@ describe('Family Detail Page', () => {
 
 		render(FamilyPage);
 
-		expect(await screen.findByText('John Smith & Jane Smith')).toBeDefined();
+		expect(await screen.findByRole('heading', { name: 'John Smith & Jane Smith' })).toBeDefined();
 		expect(screen.queryByRole('button', { name: /History/ })).toBeNull();
 		expect(apiModule.api.getFamilyHistory).not.toHaveBeenCalled();
 	});
@@ -439,7 +427,7 @@ describe('Family Detail Page', () => {
 		vi.mocked(apiModule.api.getFamily).mockResolvedValue(mockFamilyWithChildren);
 
 		render(FamilyPage);
-		expect(await screen.findByText('John Smith & Jane Smith')).toBeDefined();
+		expect(await screen.findByRole('heading', { name: 'John Smith & Jane Smith' })).toBeDefined();
 		await fireEvent.keyDown(window, { key: 'e' });
 		await fireEvent.keyDown(window, { key: 's' });
 
@@ -452,7 +440,7 @@ describe('Family Detail Page', () => {
 		vi.mocked(apiModule.api.getFamily).mockResolvedValue(mockFamilyWithChildren);
 
 		render(FamilyPage);
-		expect(await screen.findByText('John Smith & Jane Smith')).toBeDefined();
+		expect(await screen.findByRole('heading', { name: 'John Smith & Jane Smith' })).toBeDefined();
 		await fireEvent.keyDown(window, { key: 'e' });
 
 		expect(await screen.findByLabelText('Marriage Date')).toBeDefined();
@@ -537,7 +525,7 @@ describe('Family Detail Page: partners and children (#826)', () => {
 
 	async function openEdit() {
 		render(FamilyPage);
-		await screen.findByText('John Smith & Jane Smith');
+		await screen.findByRole('heading', { name: 'John Smith & Jane Smith' });
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
 	}
 
@@ -989,7 +977,7 @@ describe('Family Detail Page: geocoder lookup (#1607)', () => {
 
 	async function openEdit() {
 		render(FamilyPage);
-		await screen.findByText('John Smith & Jane Smith');
+		await screen.findByRole('heading', { name: 'John Smith & Jane Smith' });
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
 	}
 

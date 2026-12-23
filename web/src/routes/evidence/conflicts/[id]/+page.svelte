@@ -127,10 +127,10 @@
 
 <div class="mx-auto max-w-page-detail p-6">
 	{#if loading}
-		<PageHeader title="Evidence Conflict" back={{ href: '/evidence', label: 'Evidence Analysis' }} />
+		<PageHeader title="Evidence Conflict" />
 		<LoadingState />
 	{:else if loadError}
-		<PageHeader title={loadError.title} back={{ href: '/evidence', label: 'Evidence Analysis' }} />
+		<PageHeader title={loadError.title} />
 		<ErrorState
 			message={loadError.message}
 			notFound={loadError.notFound}
@@ -147,7 +147,6 @@
 		{/snippet}
 		<PageHeader
 			title="Evidence Conflict"
-			back={{ href: '/evidence', label: 'Evidence Analysis' }}
 			badges={conflictBadges}
 		/>
 		<div class="rounded-xl border border-slate-200 bg-white p-6">

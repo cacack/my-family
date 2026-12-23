@@ -72,7 +72,7 @@ test('on the descendancy, Home returns the selection to the root (#1123)', async
 	await expect(selectedNode(page)).toContainText('Abel');
 });
 
-test('Back on a chart returns to the page it was opened from, or its person on a deep link (#1026)', async ({
+test('Back on a chart returns to the page it was opened from; opened directly it has none (#1026, #2147)', async ({
 	page
 }) => {
 	const errors: string[] = [];
@@ -85,8 +85,8 @@ test('Back on a chart returns to the page it was opened from, or its person on a
 	await expect(page).toHaveURL(new RegExp(`/persons/${childId}$`));
 
 	await page.goto(`/descendancy/${fatherId}`);
-	await page.getByRole('link', { name: /^← Abel/ }).click();
-	await expect(page).toHaveURL(new RegExp(`/persons/${fatherId}$`));
+	await expect(selectedNode(page)).toContainText('Abel');
+	await expect(page.getByRole('link', { name: '← Back', exact: true })).toHaveCount(0);
 	expect(errors, 'uncaught page errors').toEqual([]);
 });
 

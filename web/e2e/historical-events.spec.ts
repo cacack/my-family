@@ -190,8 +190,8 @@ test('a bundled event hidden from the timeline is shown again from the Historica
 
 /**
  * GEDCOM has no place for the tree's historical events (#2105): an event
- * entered for the tree and a hidden bundled event are named on the Import &
- * Export page before the GEDCOM download, with where they are kept instead.
+ * entered for the tree and a hidden bundled event are named on the Export
+ * page before the GEDCOM download, with where they are kept instead.
  */
 test('the GEDCOM export says the historical events entered and hidden are not included', async ({ page, request }) => {
 	const name = `Mill flood ${Date.now().toString(36)}`;
@@ -206,7 +206,7 @@ test('the GEDCOM export says the historical events entered and hidden are not in
 		const hidden = await request.put(`${API_BASE}/historical-events/bundled/${war}/hidden`);
 		expect(hidden.ok(), await hidden.text()).toBe(true);
 
-		await page.goto('/import');
+		await page.goto('/export');
 		await expect(notice).toContainText('Historical events are not included in GEDCOM');
 		await expect(notice).toContainText(/\d+ historical events? you entered/);
 		await expect(notice).toContainText(/\d+ hidden marks? on (a )?built-in events?/);

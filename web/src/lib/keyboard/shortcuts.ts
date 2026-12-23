@@ -63,6 +63,13 @@ export const DEFAULT_SHORTCUTS: Shortcut[] = [
 		context: 'global'
 	},
 	{
+		// "a" for ancestors: "t" is snapshots, "f" is families, and "r" alone resets a chart.
+		keys: ['g', 'a'],
+		action: 'go-tree',
+		description: 'Go to family tree',
+		context: 'global'
+	},
+	{
 		keys: ['g', 'p'],
 		action: 'go-people',
 		description: 'Go to people list',

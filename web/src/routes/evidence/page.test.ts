@@ -111,7 +111,7 @@ describe('Evidence Hub Page', () => {
 
 	it('renders page title and subtitle', async () => {
 		render(Page);
-		expect(screen.getByText('Evidence Analysis')).toBeDefined();
+		expect(screen.getByRole('heading', { level: 1, name: 'Evidence Analysis' })).toBeDefined();
 		expect(screen.getByText('GPS-compliant research tracking and proof management')).toBeDefined();
 	});
 

@@ -2,6 +2,7 @@
 	import { can } from '#lib/stores/access.svelte.js';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { currentVisit, finishPage } from '#lib/utils/backLink.svelte.js';
 	import {
 		api,
 		recordLoadError,
@@ -231,6 +232,7 @@
 		const mergedTarget = routeMergedId;
 		submitting = true;
 		error = null;
+		const visit = currentVisit();
 		try {
 			const req: MergePersonsRequest = {
 				// IDs come from the trusted route params, not the API response body
@@ -242,6 +244,7 @@
 				field_resolution: { ...resolution }
 			};
 			result = await api.mergePersons(req);
+			finishPage(visit);
 			// "Me" follows a merge that removes them (#1444).
 			loadHomePerson();
 			setTimeout(() => {
@@ -283,7 +286,7 @@
 </svelte:head>
 
 <div class="mx-auto max-w-page-list space-y-6 p-6">
-	<PageHeader title="Merge Persons" back={{ href: '/quality', label: 'Quality' }}>
+	<PageHeader title="Merge Persons">
 		<p class="mt-1 max-w-[46rem] text-sm text-muted-foreground">
 			{#if can('editor')}
 				Choose which value to keep for each field. The merged record will be deleted. If these are

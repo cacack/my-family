@@ -12,7 +12,7 @@
  *
  * Two ordering rules are load-bearing:
  *
- * 1. **Every mainline entity is created before either branch is.** A branch's
+ * 1. **Every mainline entity a branch edits is created before either branch is.** A branch's
  *    first write to a stream continues main's version line *as of its base
  *    position* (ADR-005; every event store backend does this). An entity
  *    created after the fork seeds at version 0, so a branch-scoped update
@@ -39,7 +39,7 @@ interface CreatedFamily {
 	version: number;
 }
 
-interface CreatedSource {
+interface CreatedRecord {
 	id: string;
 }
 
@@ -48,6 +48,7 @@ interface ImportResult {
 }
 
 interface PersonList {
+	items: { id: string }[];
 	total: number;
 }
 
@@ -128,7 +129,7 @@ export default async function globalSetup(): Promise<void> {
 
 	// The source, place, cemetery and surname detail pages the whole-app
 	// guards visit (`routes.ts`).
-	const source = await call<CreatedSource>('POST', '/sources', {
+	const source = await call<CreatedRecord>('POST', '/sources', {
 		source_type: 'church_record',
 		title: 'Millbrook Parish Register'
 	});
@@ -219,6 +220,39 @@ export default async function globalSetup(): Promise<void> {
 		name: 'E2E After Seeding'
 	});
 
+	// --- Records only page-conventions.spec.ts visits ----------------------
+	// Created after the closing snapshot, so its comparison doesn't list them:
+	// their type filter is wider than a phone at the Larger font size, which
+	// fails the layout guard. No branch edits them, so rule 1 doesn't apply. The
+	// evidence is about the imported person, not one the branch specs use.
+	const repository = await call<CreatedRecord>('POST', '/repositories', {
+		name: 'Millbrook County Archive'
+	});
+	const { items: detailPersons } = await call<PersonList>(
+		'GET',
+		`/browse/surnames/${encodeURIComponent(detailSurname)}/persons`
+	);
+	const subject = detailPersons[0].id;
+	const analysis = await call<CreatedRecord>('POST', '/evidence-analyses', {
+		fact_type: 'person_birth',
+		subject_id: subject,
+		conclusion: 'Born in Millbrook'
+	});
+	const researchLog = await call<CreatedRecord>('POST', '/research-logs', {
+		subject_id: subject,
+		subject_type: 'person',
+		repository: 'Millbrook County Archive',
+		search_description: 'Baptism register, 1841',
+		outcome: 'found',
+		search_date: '2024-05-01T00:00:00Z'
+	});
+	const proofSummary = await call<CreatedRecord>('POST', '/proof-summaries', {
+		fact_type: 'person_birth',
+		subject_id: subject,
+		conclusion: 'Born in Millbrook',
+		argument: 'The register names the parish'
+	});
+
 	const seed: SeedData = {
 		switcher: {
 			branchId: switcherBranch.id,
@@ -250,7 +284,11 @@ export default async function globalSetup(): Promise<void> {
 			sourceId: source.id,
 			placeId: detailPlaceId,
 			cemetery: detailCemetery,
-			surname: detailSurname
+			surname: detailSurname,
+			repositoryId: repository.id,
+			analysisId: analysis.id,
+			researchLogId: researchLog.id,
+			proofSummaryId: proofSummary.id
 		},
 		snapshots: {
 			beforeId: beforeSnapshot.id,

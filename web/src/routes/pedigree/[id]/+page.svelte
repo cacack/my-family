@@ -6,7 +6,6 @@
 	import { CHART_DEFAULTS, readChartOptions, setQuery } from '#lib/utils/urlState.js';
 	import { createShortcutHandler } from '#lib/keyboard/useShortcuts.svelte.js';
 	import { describeContextKeys } from '#lib/keyboard/shortcuts.js';
-	import { useBackLink } from '#lib/utils/backLink.svelte.js';
 	import ErrorState from '#lib/components/ErrorState.svelte';
 	import LoadingState from '#lib/components/LoadingState.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -25,10 +24,12 @@
 	let selectedPersonId: string | null = $state(null);
 	let announceMessage: string = $state('');
 	const rootName = $derived.by(() => (pedigree?.root ? formatPersonName(pedigree.root) : null));
-	const back = useBackLink(() => ({
-		href: `/persons/${personId}`,
-		label: rootName ?? 'Back'
-	}));
+
+	// The person the chart starts from, once loaded. Until a re-rooted chart
+	// arrives, the old one is still held, and its root is not this page's person.
+	const parents = $derived.by(() =>
+		pedigree?.root && pedigree.root.id === personId && rootName ? [{ href: `/persons/${pedigree.root.id}`, label: rootName }] : []
+	);
 
 	// Screen reader announcement helper
 	function announce(message: string) {
@@ -190,7 +191,7 @@
 <div class="pedigree-page">
 	<div class="chart-container">
 		<!-- Inside the container on purpose: PageHeader has no padding, so the container's padding is its gutter. -->
-		<PageHeader title="Pedigree Chart" back={back.link}>
+		<PageHeader title="Pedigree Chart" {parents}>
 			{#snippet actions()}
 				<!-- Nothing to steer until a chart has loaded (#1096). -->
 				<fieldset class="controls" disabled={!pedigree}>

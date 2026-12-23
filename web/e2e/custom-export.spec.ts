@@ -15,7 +15,7 @@ async function downloadCustomExport(page: Page): Promise<{ filename: string; tex
 }
 
 test.beforeEach(async ({ page }) => {
-	await page.goto('/import');
+	await page.goto('/export');
 	await page.getByRole('radio', { name: 'People' }).check();
 	await page.getByRole('radio', { name: 'CSV' }).check();
 });

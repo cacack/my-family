@@ -21,7 +21,6 @@
 	import { CHART_DEFAULTS, readChartOptions, setQuery } from '#lib/utils/urlState.js';
 	import { createShortcutHandler } from '#lib/keyboard/useShortcuts.svelte.js';
 	import { describeContextKeys } from '#lib/keyboard/shortcuts.js';
-	import { useBackLink } from '#lib/utils/backLink.svelte.js';
 	import ErrorState from '#lib/components/ErrorState.svelte';
 	import LoadingState from '#lib/components/LoadingState.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -49,10 +48,6 @@
 	let lastPersonId: string | undefined;
 
 	const rootName = $derived.by(() => (treeData?.root ? formatPersonName(treeData.root) : null));
-	const back = useBackLink(() => ({
-		href: `/persons/${personId}`,
-		label: rootName ?? 'Back'
-	}));
 
 	function announce(message: string) {
 		announceMessage = '';
@@ -263,7 +258,7 @@
 
 <div class="tree-page">
 	<div class="chart-container">
-		<PageHeader title="Family Tree" back={back.link}>
+		<PageHeader title="Family Tree">
 			{#snippet actions()}
 				<fieldset class="controls" disabled={!treeData}>
 					<label>

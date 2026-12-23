@@ -106,7 +106,9 @@ test.describe('with an owner', () => {
 	test('a request after the session is revoked returns to the sign-in page', async ({ page }) => {
 		await page.goto('/');
 		await signIn(page, server.username, server.password);
-		const families = page.getByRole('link', { name: 'Families', exact: true }).first();
+		const nav = page.getByRole('navigation', { name: 'Main navigation' });
+		await nav.getByRole('button', { name: 'Browse' }).click();
+		const families = page.getByRole('menuitem', { name: 'Families' });
 		await expect(families).toBeVisible();
 
 		// End this browser's session on the server, behind the page's back.

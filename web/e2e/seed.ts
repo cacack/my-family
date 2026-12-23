@@ -76,7 +76,8 @@ export interface SeedData {
 	 * Mainline records that exist only so the whole-app guards have a detail
 	 * page of every remaining kind to visit: a source, and a person imported by
 	 * GEDCOM (burial places only arrive that way) whose birth place, burial
-	 * place and surname address the place, cemetery and surname pages.
+	 * place and surname address the place, cemetery and surname pages. The
+	 * repository and that person's evidence records are for the headings sweep.
 	 */
 	detail: {
 		sourceId: string;
@@ -85,6 +86,10 @@ export interface SeedData {
 		/** A `/browse/cemeteries` key: the person's burial place. */
 		cemetery: string;
 		surname: string;
+		repositoryId: string;
+		analysisId: string;
+		researchLogId: string;
+		proofSummaryId: string;
 	};
 	/**
 	 * Two snapshots bracketing the mainline seeding: `before` on the empty store,
@@ -164,7 +169,11 @@ export function writeSeed(seed: SeedData): void {
 			sourceId: asId(seed.detail.sourceId, 'detail.sourceId'),
 			placeId: asId(seed.detail.placeId, 'detail.placeId'),
 			cemetery: asText(seed.detail.cemetery, 'detail.cemetery'),
-			surname: asText(seed.detail.surname, 'detail.surname')
+			surname: asText(seed.detail.surname, 'detail.surname'),
+			repositoryId: asId(seed.detail.repositoryId, 'detail.repositoryId'),
+			analysisId: asId(seed.detail.analysisId, 'detail.analysisId'),
+			researchLogId: asId(seed.detail.researchLogId, 'detail.researchLogId'),
+			proofSummaryId: asId(seed.detail.proofSummaryId, 'detail.proofSummaryId')
 		},
 		snapshots: {
 			beforeId: asId(seed.snapshots.beforeId, 'snapshots.beforeId'),

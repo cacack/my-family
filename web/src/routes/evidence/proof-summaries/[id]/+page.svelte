@@ -21,6 +21,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
 	import UncertaintyBadge from '#lib/components/UncertaintyBadge.svelte';
+	import { currentVisit, finishPage } from '#lib/utils/backLink.svelte.js';
 	import { FACT_TYPES, formatFactType, subjectTypeOf } from '#lib/utils/evidence.js';
 	import { SubjectNames, subjectHref } from '#lib/utils/subjectNames.svelte.js';
 	import { nativeSelectClass } from '#lib/utils/forms.js';
@@ -204,6 +205,7 @@
 		saving = true;
 		error = null;
 		saveConflict.clear();
+		const visit = currentVisit();
 		try {
 			if (isNew) {
 				const data: ProofSummaryCreateRequest = {
@@ -215,6 +217,7 @@
 					analysis_ids: formData.analysis_ids
 				};
 				const created = await api.createProofSummary(data);
+				finishPage(visit);
 				goto(`/evidence/proof-summaries/${created.id}`);
 			} else if (summary) {
 				const updated = await api.updateProofSummary(summary.id, {
@@ -269,6 +272,14 @@
 			untrack(() => loadSummary(id, subjectId ?? undefined));
 		}
 	});
+
+	/** The page's h1, which the breadcrumb ends with. */
+	const heading = $derived.by(() => {
+		if (loading) return 'Proof Summary';
+		if (loadError) return loadError.title;
+		if (editing) return isNew ? 'New Proof Summary' : 'Edit Proof Summary';
+		return 'Proof Summary';
+	});
 </script>
 
 <svelte:head>
@@ -312,7 +323,7 @@
 
 <div class="mx-auto max-w-page-detail p-6">
 	<ActionBar
-		back={{ href: '/evidence', label: 'Evidence Analysis' }}
+		title={heading}
 		actions={summary && !editing && can('editor') ? recordActions : undefined}
 	/>
 
@@ -330,7 +341,7 @@
 				saveSummary();
 			}}
 		>
-			<PageHeader title={isNew ? 'New Proof Summary' : 'Edit Proof Summary'} />
+			<PageHeader title={heading} breadcrumb={false} />
 
 			{#if error}
 				<ActionError message={error} />
@@ -468,7 +479,7 @@
 					<UncertaintyBadge status={summary!.research_status} showLabel />
 				{/if}
 			{/snippet}
-			<PageHeader title="Proof Summary" badges={summaryBadges} />
+			<PageHeader title={heading} breadcrumb={false} badges={summaryBadges} />
 
 			{#if error}
 				<ActionError message={error} />

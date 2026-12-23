@@ -120,7 +120,7 @@ test('nav links and nav menu triggers share one border treatment', async ({ page
 			return `${style.borderTopWidth} ${style.borderTopStyle} ${style.borderTopColor}`;
 		});
 
-	const link = await border(nav.getByRole('link', { name: 'Families' }));
+	const link = await border(nav.getByRole('link', { name: 'Family Tree' }));
 	const trigger = await border(nav.getByRole('button', { name: 'Browse' }));
 	expect(link).toEqual(trigger);
 	expect(link).toMatch(/^2px solid/);

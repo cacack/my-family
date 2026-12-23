@@ -26,7 +26,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 // Mock the page store with configurable params
 vi.mock('$app/state', () => ({
 	get page() {
-		return { params: mockPageParams, url: mockPageUrl };
+		return { params: mockPageParams, url: mockPageUrl ?? new URL('http://localhost/evidence/analyses/ea-1') };
 	}
 }));
 
@@ -64,7 +64,7 @@ describe('Analysis Detail Page', () => {
 	it('loads and displays analysis data', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText('Evidence Analysis')).toBeDefined();
+			expect(screen.getByRole('heading', { level: 1, name: 'Person Birth Analysis' })).toBeDefined();
 			expect(screen.getByText('Born circa 1850 in Ohio')).toBeDefined();
 		});
 	});
@@ -128,12 +128,9 @@ describe('Analysis Detail Page', () => {
 		});
 	});
 
-	it('has back link to evidence page', async () => {
-		const { container } = render(Page);
-		await waitFor(() => {
-			const backLink = container.querySelector('a[href="/evidence"]');
-			expect(backLink).not.toBeNull();
-		});
+	it('leads up to the evidence page in its breadcrumb', () => {
+		render(Page);
+		expect(screen.getByRole('link', { name: 'Evidence Analysis' }).getAttribute('href')).toBe('/evidence');
 	});
 });
 
@@ -218,7 +215,7 @@ describe('Analysis Detail Page - New Mode', () => {
 	it('shows create form when id is "new"', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText('New Evidence Analysis')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'New Evidence Analysis' })).toBeDefined();
 		});
 	});
 
@@ -242,7 +239,7 @@ describe('Analysis Detail Page - New Mode', () => {
 	it('does not fetch analysis data in create mode', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText('New Evidence Analysis')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'New Evidence Analysis' })).toBeDefined();
 		});
 		expect(apiModule.api.getEvidenceAnalysis).not.toHaveBeenCalled();
 	});

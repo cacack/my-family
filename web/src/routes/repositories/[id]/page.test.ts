@@ -18,7 +18,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 
 vi.mock('$app/state', () => ({
 	get page() {
-		return { params: { id: 'repo-1' } };
+		return { params: { id: 'repo-1' }, url: new URL('http://localhost/repositories/repo-1') };
 	}
 }));
 
@@ -49,14 +49,14 @@ describe('Repository detail page', () => {
 
 	it('shows no shared-repository notice on the mainline', async () => {
 		render(RepositoryPage);
-		await waitFor(() => expect(screen.getByText('National Archives')).toBeTruthy());
+		await waitFor(() => expect(screen.getByRole('heading', { name: 'National Archives' })).toBeTruthy());
 		expect(screen.queryByText(SHARED)).toBeNull();
 	});
 
 	it('says repositories are shared across branches, in view and edit mode (#825)', async () => {
 		branchState.id = 'b-1';
 		render(RepositoryPage);
-		await waitFor(() => expect(screen.getByText('National Archives')).toBeTruthy());
+		await waitFor(() => expect(screen.getByRole('heading', { name: 'National Archives' })).toBeTruthy());
 		expect(screen.getByText(SHARED)).toBeTruthy();
 
 		await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));

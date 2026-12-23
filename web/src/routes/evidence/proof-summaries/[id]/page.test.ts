@@ -25,7 +25,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 // Mock the page store with configurable params
 vi.mock('$app/state', () => ({
 	get page() {
-		return { params: mockPageParams };
+		return { params: mockPageParams, url: new URL(`http://localhost/evidence/proof-summaries/${mockPageParams.id}`) };
 	}
 }));
 
@@ -74,7 +74,7 @@ describe('Proof Summary Detail Page', () => {
 	it('loads and displays proof summary data', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText('Proof Summary')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'Proof Summary' })).toBeDefined();
 			expect(screen.getByText('Born 1850 in Ohio')).toBeDefined();
 		});
 	});
@@ -124,12 +124,9 @@ describe('Proof Summary Detail Page', () => {
 		});
 	});
 
-	it('has back link to evidence page', async () => {
-		const { container } = render(Page);
-		await waitFor(() => {
-			const backLink = container.querySelector('a[href="/evidence"]');
-			expect(backLink).not.toBeNull();
-		});
+	it('leads up to the evidence page in its breadcrumb', () => {
+		render(Page);
+		expect(screen.getByRole('link', { name: 'Evidence Analysis' }).getAttribute('href')).toBe('/evidence');
 	});
 });
 
@@ -156,7 +153,7 @@ describe('Proof Summary Detail Page - New Mode', () => {
 	it('shows create form when id is "new"', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByText('New Proof Summary')).toBeDefined();
+			expect(screen.getByRole('heading', { name: 'New Proof Summary' })).toBeDefined();
 		});
 	});
 

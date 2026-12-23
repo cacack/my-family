@@ -191,7 +191,7 @@ previews at once and one more every 10 seconds; beyond that the API answers
 
 #### Managing users
 
-There is no self-registration: an owner adds people from **Users** in the account menu. No email
+There is no self-registration: an owner adds people from **Users** in the **Admin** menu. No email
 is sent, so each link below is shown once, for the owner to copy and pass on.
 
 - **Invite**: choose a role and create an invite link (`/join#token=...`). It works once, for 7
