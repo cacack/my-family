@@ -12,6 +12,9 @@ import { afterNavigate, type AfterNavigate } from '$app/navigation';
 /** The pages that led here, oldest first, ending with the current one. */
 let trail: URL[] = $state.raw([]);
 
+/** The trail's last page, once `finishPage` says its task is over. */
+let finished: URL | undefined;
+
 /** Pages where `[id]` only picks the chart's root, so another id is the same page. */
 const CHART = /^\/(tree|pedigree|descendancy|ahnentafel)\/[^/]+$/;
 
@@ -26,8 +29,10 @@ function isSamePage(a: Pick<URL, 'pathname'>, b: Pick<URL, 'pathname'>): boolean
 function wentBack(navigation: AfterNavigate): boolean {
 	if (navigation.type === 'popstate') return navigation.delta < 0;
 	if (navigation.type !== 'link') return false;
-	const { target } = navigation.event;
-	return target instanceof Element && target.closest('a.back-link') !== null;
+	// SvelteKit drops the event when the link's page redirects, as /tree does,
+	// though its types promise one.
+	const target = (navigation.event as Event | undefined)?.target;
+	return target instanceof Element && target.closest('a[data-history-back]') !== null;
 }
 
 /** Adds a finished navigation to the trail. Exported for its tests; the app calls `trackOrigin`. */
@@ -49,13 +54,32 @@ export function recordNavigation(navigation: AfterNavigate): void {
 	// Going back returns to the page's own place in the trail. Otherwise two
 	// pages would name each other as their origin, and Back would never get past them.
 	if (wentBack(navigation)) {
-		const place = before.findLastIndex((url) => url.pathname === to.pathname);
-		if (place >= 0) {
-			trail = [...before.slice(0, place), to];
-			return;
-		}
+		const place = before.findLastIndex((url) => isSamePage(url, to));
+		// A page from before a reload isn't in the trail, so its origin is unknown.
+		trail = [...before.slice(0, Math.max(place, 0)), to];
+		return;
+	}
+	if (current && current === finished) {
+		// Cancelling a form returns to the page that opened it, not to a second copy of it.
+		const opener = before.at(-1);
+		trail = [...(opener && isSamePage(opener, to) ? before.slice(0, -1) : before), to];
+		return;
 	}
 	trail = [...before, from, to];
+}
+
+/**
+ * Leaves the current page out of the trail once the user moves on, so Back
+ * never returns to it. Call it when a page's task is over: a form saved or
+ * cancelled, two records merged.
+ */
+export function finishPage(): void {
+	finished = trail.at(-1);
+}
+
+/** Forgets where the user has been. The root layout calls it for a new viewer. */
+export function resetTrail(): void {
+	trail = [];
 }
 
 /** Keeps the trail up to date. The root layout calls it once, while it initializes. */
@@ -72,5 +96,7 @@ export function originOf(url: Pick<URL, 'pathname'>): string | null {
 	const current = trail.at(-1);
 	const origin = trail.at(-2);
 	if (!current || !origin || !isSamePage(current, url)) return null;
+	// A path starting with `//` would be a link to another host.
+	if (origin.pathname.startsWith('//')) return null;
 	return `${origin.pathname}${origin.search}${origin.hash}`;
 }

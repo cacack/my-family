@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { AfterNavigate } from '$app/navigation';
-import { originOf, recordNavigation } from './backLink.svelte';
+import { finishPage, originOf, recordNavigation, resetTrail } from './backLink.svelte';
 
-const url = (path: string) => new URL(path, 'http://localhost');
+const url = (path: string) => new URL(`http://localhost${path}`);
 
 let current: string;
 
@@ -17,9 +17,9 @@ function open(path: string) {
 	recordNavigation({ from: { url: null }, to: { url: url(path) }, type: 'enter' } as unknown as AfterNavigate);
 }
 
-function follow(path: string, className = '') {
+function follow(path: string, { back = false } = {}) {
 	const link = document.createElement('a');
-	link.className = className;
+	link.toggleAttribute('data-history-back', back);
 	record(path, { type: 'link', event: { target: link } });
 }
 
@@ -29,7 +29,7 @@ const browserBack = (path: string, delta = -1) => record(path, { type: 'popstate
 function pressBack() {
 	const href = origin();
 	if (!href) throw new Error(`no Back link on ${current}`);
-	follow(href, 'back-link');
+	follow(href, { back: true });
 }
 
 const origin = () => originOf(url(current));
@@ -97,6 +97,62 @@ describe('where Back goes (#1026, #2147)', () => {
 		browserBack('/persons/p-1', -2);
 		expect(origin()).toBe('/persons');
 		record('/families/f-1', { type: 'popstate', delta: 1 });
+		expect(origin()).toBe('/persons/p-1');
+	});
+
+	it('is the page left when its link redirects, which SvelteKit reports without an event', () => {
+		record('/tree/p-1', { type: 'link' });
+		expect(origin()).toBe('/persons');
+	});
+
+	it('is nowhere, not the page just left, after the browser goes back past a reload', () => {
+		follow('/persons/p-1');
+		follow('/families/f-1');
+		open('/families/f-1');
+		browserBack('/persons/p-1');
+		expect(origin()).toBeNull();
+	});
+
+	it("is a chart's own origin when the browser goes back to an earlier root of it", () => {
+		follow('/pedigree/p-1');
+		record('/pedigree/p-2', { type: 'goto' });
+		follow('/persons/p-2');
+		browserBack('/pedigree/p-1', -2);
+		expect(origin()).toBe('/persons');
+	});
+
+	it('skips a form once it is saved', () => {
+		follow('/persons/add');
+		finishPage();
+		record('/persons/p-9', { type: 'goto' });
+		expect(origin()).toBe('/persons');
+	});
+
+	it("is the page's own origin after cancelling a form it opened", () => {
+		follow('/persons/p-1');
+		follow('/families/add?child=p-1');
+		finishPage();
+		record('/persons/p-1', { type: 'goto' });
+		expect(origin()).toBe('/persons');
+	});
+
+	it('is a form left by a link before it was finished', () => {
+		follow('/persons/add');
+		follow('/persons/quick');
+		expect(origin()).toBe('/persons/add');
+	});
+
+	it('never leads to another host', () => {
+		open('//attacker.example/sign-in');
+		record('/persons/p-1', { type: 'goto' });
+		expect(origin()).toBeNull();
+	});
+
+	it('is forgotten for a new viewer', () => {
+		follow('/persons/p-1');
+		resetTrail();
+		expect(origin()).toBeNull();
+		follow('/families/f-1');
 		expect(origin()).toBe('/persons/p-1');
 	});
 });

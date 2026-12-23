@@ -69,12 +69,12 @@ describe('Back link', () => {
 	it.each(below)('$route opened directly has none', async (entry) => {
 		await show(entry);
 		await settled();
-		expect(document.querySelector('.back-link')).toBeNull();
+		expect(document.querySelector('[data-history-back]')).toBeNull();
 	});
 
 	it.each(inNav)('$route is in the main navigation and has none', async (entry) => {
 		await show(entry, ORIGIN);
 		await settled();
-		expect(document.querySelector('.back-link')).toBeNull();
+		expect(document.querySelector('[data-history-back]')).toBeNull();
 	});
 });

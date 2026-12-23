@@ -14,8 +14,8 @@
 </script>
 
 {#if href}
-	<!-- The class also tells backLink.svelte.ts that a click on it goes back. -->
-	<a {href} class="back-link">&larr; Back</a>
+	<!-- The data attribute tells backLink.svelte.ts that a click on it goes back. -->
+	<a {href} class="back-link" data-history-back>&larr; Back</a>
 {/if}
 
 <style>

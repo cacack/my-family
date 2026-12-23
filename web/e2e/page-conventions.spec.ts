@@ -107,7 +107,7 @@ async function measure(page: Page, route: string): Promise<Heading> {
 				}))
 			),
 			font: `${style.fontSize}/${style.fontWeight}`,
-			backs: [...document.querySelectorAll('main .back-link')].map((a) => (a.textContent ?? '').trim())
+			backs: [...document.querySelectorAll('main [data-history-back]')].map((a) => (a.textContent ?? '').trim())
 		};
 	});
 	return { route, width: widthOf(route), ...m };
@@ -198,7 +198,7 @@ test.describe('at 1280px', () => {
 			await page.goto(origin);
 			await followLink(page, route);
 			await expect(page.locator('main h1'), route).toHaveText(title);
-			const back = page.locator('main .back-link');
+			const back = page.locator('main [data-history-back]');
 			await expect(back, `${route}: back link`).toHaveText('← Back');
 			await expect(back, `${route}: back link`).toHaveAttribute('href', origin);
 		}

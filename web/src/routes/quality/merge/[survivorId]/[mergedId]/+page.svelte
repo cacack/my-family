@@ -2,6 +2,7 @@
 	import { can } from '#lib/stores/access.svelte.js';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { finishPage } from '#lib/utils/backLink.svelte.js';
 	import {
 		api,
 		recordLoadError,
@@ -242,6 +243,7 @@
 				field_resolution: { ...resolution }
 			};
 			result = await api.mergePersons(req);
+			finishPage();
 			// "Me" follows a merge that removes them (#1444).
 			loadHomePerson();
 			setTimeout(() => {

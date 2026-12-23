@@ -2,6 +2,7 @@
 	import { api, missingNameError, type PersonCreate, type Gender } from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { goto } from '$app/navigation';
+	import { finishPage } from '#lib/utils/backLink.svelte.js';
 	import { parseName } from '#lib/utils/nameParse.js';
 	import ActionError from '#lib/components/ActionError.svelte';
 	import { asDatePhrase, savedAsNotes, unreadableDateField, type SavedAs } from '#lib/utils/dateInput.js';
@@ -61,6 +62,7 @@
 			const dateNotes = savedAsNotes({ birth_date: birthDate }, { birth_date: person.birth_date?.raw ?? '' });
 
 			if (mode === 'view') {
+				finishPage();
 				goto(`/persons/${person.id}`, { state: { savedAs: dateNotes } });
 			} else {
 				savedAs = dateNotes.birth_date;

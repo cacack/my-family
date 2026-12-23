@@ -15,6 +15,7 @@
 	import PartnerPickers from '#lib/components/PartnerPickers.svelte';
 	import ActionError from '#lib/components/ActionError.svelte';
 	import CoordinateFields from '#lib/components/CoordinateFields.svelte';
+	import { finishPage } from '#lib/utils/backLink.svelte.js';
 	import { RELATION_TYPE_OPTIONS } from '#lib/utils/enumOptions.js';
 	import {
 		asDatePhrase,
@@ -145,6 +146,7 @@
 				{ marriage_date: formData.marriage_date ?? '' },
 				{ marriage_date: family.marriage_date?.raw ?? '' }
 			);
+			finishPage();
 			goto(`/families/${family.id}`, { state: { savedAs } });
 		} catch (e) {
 			dateError = dateFieldError(e, ['marriage_date']);
@@ -162,6 +164,7 @@
 	}
 
 	function handleCancel() {
+		finishPage();
 		goto(child ? `/persons/${child.id}` : '/families');
 	}
 </script>

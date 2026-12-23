@@ -9,6 +9,7 @@
 	import ActionError from '#lib/components/ActionError.svelte';
 	import CoordinateFields from '#lib/components/CoordinateFields.svelte';
 	import PrivacyFields from '#lib/components/PrivacyFields.svelte';
+	import { finishPage } from '#lib/utils/backLink.svelte.js';
 	import { GENDER_OPTIONS } from '#lib/utils/enumOptions.js';
 	import {
 		asDatePhrase,
@@ -132,6 +133,7 @@
 				{ birth_date: formData.birth_date ?? '', death_date: formData.death_date ?? '' },
 				{ birth_date: person.birth_date?.raw ?? '', death_date: person.death_date?.raw ?? '' }
 			);
+			finishPage();
 			goto(`/persons/${person.id}`, { state: { savedAs } });
 		} catch (e) {
 			dateError = dateFieldError(e, DATE_FIELDS);

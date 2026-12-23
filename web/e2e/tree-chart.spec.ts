@@ -96,11 +96,16 @@ test('choosing Family Tree from the header without a home person starts from the
 	const clearRes = await request.delete(`${API_BASE}/settings/home-person`);
 	expect(clearRes.ok()).toBeTruthy();
 
+	const errors: string[] = [];
+	page.on('pageerror', (e) => errors.push(e.message));
 	await page.goto('/');
 	const nav = page.getByRole('navigation', { name: 'Main navigation' });
 	await nav.getByRole('link', { name: 'Family Tree' }).click();
 	await expect(page).toHaveURL(new RegExp(`/tree/${earliest.id}$`));
 	await expect(page.locator('.tree-chart .node').first()).toBeVisible();
+	// /tree redirects to the person's tree, and Back still knows the page left (#2147).
+	await expect(page.getByRole('link', { name: '← Back', exact: true })).toHaveAttribute('href', '/');
+	expect(errors, 'uncaught page errors').toEqual([]);
 });
 
 test('inline + radial menu adds a child and second parent in place via POST /persons/{id}/relatives while preserving zoom', async ({
