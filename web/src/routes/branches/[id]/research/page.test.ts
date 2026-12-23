@@ -146,7 +146,7 @@ describe('Branch research page', () => {
 
 		await fireEvent.click(retry);
 		await screen.findAllByTestId('archived-research-log');
-		expect(expectHeader('Parent theory')).toBe(heading);
+		expect(expectHeader('Parent theory research')).toBe(heading);
 	});
 
 	it("lists the branch's research logs, including the searches that found nothing", async () => {

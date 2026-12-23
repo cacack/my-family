@@ -267,12 +267,12 @@
 		}
 	});
 
-	/** The page's h1, which the breadcrumb ends with. */
+	/** The page's h1, which the breadcrumb ends with. It never repeats /evidence's, the level above. */
 	const heading = $derived.by(() => {
-		if (loading) return 'Evidence Analysis';
+		if (loading) return 'Analysis';
 		if (loadError) return loadError.title;
 		if (editing) return isNew ? 'New Evidence Analysis' : 'Edit Analysis';
-		return 'Evidence Analysis';
+		return analysis ? `${formatFactType(analysis.fact_type)} Analysis` : 'Analysis';
 	});
 </script>
 

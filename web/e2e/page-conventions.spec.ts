@@ -178,6 +178,8 @@ test.describe('at 1280px', () => {
 			for (const trail of trails) {
 				expect(trail.at(-1), `${route}: last crumb`).toEqual({ href: null, label: title, current: 'page' });
 				expect(trail.filter((c) => c.current), `${route}: current crumbs`).toHaveLength(1);
+				const labels = trail.map((c) => c.label);
+				expect(labels, `${route}: a level repeats the name of another`).toEqual([...new Set(labels)]);
 				for (const { href, label } of trail) if (href) crumbs.set(`${href} ${label}`, href);
 			}
 		}

@@ -49,7 +49,8 @@
 	// A soft navigation keeps the last branch until the next one lands.
 	const loaded = $derived(!loading && !loadError && !isVisitor());
 	const heading = $derived.by(() => {
-		if (loaded && branch) return branch.name;
+		// Not the bare name, which is the level above in the breadcrumb.
+		if (loaded && branch) return `${branch.name} research`;
 		return (!isVisitor() && loadError?.title) || 'Branch research';
 	});
 	const parents = $derived.by(() => {

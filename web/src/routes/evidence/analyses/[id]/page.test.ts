@@ -64,7 +64,7 @@ describe('Analysis Detail Page', () => {
 	it('loads and displays analysis data', async () => {
 		render(Page);
 		await waitFor(() => {
-			expect(screen.getByRole('heading', { name: 'Evidence Analysis' })).toBeDefined();
+			expect(screen.getByRole('heading', { level: 1, name: 'Person Birth Analysis' })).toBeDefined();
 			expect(screen.getByText('Born circa 1850 in Ohio')).toBeDefined();
 		});
 	});
