@@ -84,7 +84,6 @@
 <div class="place-detail-page">
 	<PageHeader
 		title={placeName ? `People from "${placeName}"` : 'People from this place'}
-		back={{ href: '/browse/places', label: 'Browse by Place' }}
 		description={total > 0 ? `${total} ${total === 1 ? 'person' : 'people'} found` : undefined}
 	/>
 

@@ -74,6 +74,7 @@ function navigationFrom(fromPath: string | null, type: 'enter' | 'goto' | 'popst
 		from: fromPath === null ? OUTSIDE_THE_APP : target(fromPath),
 		to: target(entries[index]),
 		type,
+		...(type === 'popstate' ? { delta: -1 } : {}),
 		willUnload: false,
 		complete: Promise.resolve()
 	} as unknown as AfterNavigate;

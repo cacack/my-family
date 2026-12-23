@@ -124,12 +124,9 @@ describe('Proof Summary Detail Page', () => {
 		});
 	});
 
-	it('has back link to evidence page', async () => {
-		const { container } = render(Page);
-		await waitFor(() => {
-			const backLink = container.querySelector('a[href="/evidence"]');
-			expect(backLink).not.toBeNull();
-		});
+	it('leads up to the evidence page in its breadcrumb', () => {
+		render(Page);
+		expect(screen.getByRole('link', { name: 'Evidence Analysis' }).getAttribute('href')).toBe('/evidence');
 	});
 });
 

@@ -13,7 +13,6 @@
 	<PageHeader
 		title="Quick Capture"
 		description="Add people quickly with minimal info. Enrich details later."
-		back={{ href: '/persons', label: 'People' }}
 	/>
 
 	{#if !can('editor')}

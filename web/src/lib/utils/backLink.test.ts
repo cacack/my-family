@@ -1,36 +1,102 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import type { AfterNavigate } from '$app/navigation';
-import { cameFrom } from './backLink.svelte';
+import { originOf, recordNavigation } from './backLink.svelte';
 
-const ORIGIN = 'http://localhost';
+const url = (path: string) => new URL(path, 'http://localhost');
 
-function at(path: string, routeId: string) {
-	return { params: {}, route: { id: routeId }, url: new URL(path, ORIGIN) };
+let current: string;
+
+function record(path: string, rest: object) {
+	recordNavigation({ from: { url: url(current) }, to: { url: url(path) }, ...rest } as unknown as AfterNavigate);
+	current = path;
 }
 
-function navigation(from: unknown): Pick<AfterNavigate, 'from' | 'to'> {
-	return { from, to: at('/pedigree/p-1', '/pedigree/[id]') } as unknown as Pick<
-		AfterNavigate,
-		'from' | 'to'
-	>;
+/** Opens `path` directly; SvelteKit's SPA `enter` navigation has a `from` with no URL. */
+function open(path: string) {
+	current = path;
+	recordNavigation({ from: { url: null }, to: { url: url(path) }, type: 'enter' } as unknown as AfterNavigate);
 }
 
-describe('cameFrom (#1026)', () => {
-	it('returns the in-app page the navigation came from, with its query and hash', () => {
-		expect(cameFrom(navigation(at('/persons/p-1?tab=events#notes', '/persons/[id]')))).toBe(
-			'/persons/p-1?tab=events#notes'
-		);
+function follow(path: string, className = '') {
+	const link = document.createElement('a');
+	link.className = className;
+	record(path, { type: 'link', event: { target: link } });
+}
+
+const browserBack = (path: string, delta = -1) => record(path, { type: 'popstate', delta });
+
+/** Follows the Back link the current page shows. */
+function pressBack() {
+	const href = origin();
+	if (!href) throw new Error(`no Back link on ${current}`);
+	follow(href, 'back-link');
+}
+
+const origin = () => originOf(url(current));
+
+describe('where Back goes (#1026, #2147)', () => {
+	beforeEach(() => open('/persons'));
+
+	it('is the page the user came from, with its query and hash', () => {
+		record('/persons?status=possible&page=2#list', { type: 'goto' });
+		follow('/persons/p-1');
+		expect(origin()).toBe('/persons?status=possible&page=2#list');
 	});
 
-	it("is null on SvelteKit's SPA enter navigation, whose from has no URL", () => {
-		expect(cameFrom(navigation({ params: {}, route: { id: null }, url: null }))).toBeNull();
+	it('is nowhere on a page opened directly or reloaded', () => {
+		follow('/persons/p-1');
+		open('/persons/p-1');
+		expect(origin()).toBeNull();
 	});
 
-	it('is null with no from at all', () => {
-		expect(cameFrom(navigation(null))).toBeNull();
+	it('is nowhere while the navigation to the page has not finished', () => {
+		follow('/persons/p-1');
+		expect(originOf(url('/families/f-1'))).toBeNull();
 	});
 
-	it('is null when moving within the same route', () => {
-		expect(cameFrom(navigation(at('/pedigree/p-2', '/pedigree/[id]')))).toBeNull();
+	it('stays the same while moving within a record, or re-rooting a chart', () => {
+		follow('/persons/p-1');
+		record('/persons/p-1?tab=history', { type: 'goto' });
+		browserBack('/persons/p-1');
+		expect(origin()).toBe('/persons');
+
+		follow('/pedigree/p-1');
+		record('/pedigree/p-2?gens=6', { type: 'goto' });
+		expect(origin()).toBe('/persons/p-1');
+	});
+
+	it('is the previous record when moving from one to another of the same kind', () => {
+		follow('/persons/p-1');
+		follow('/persons/p-2');
+		expect(origin()).toBe('/persons/p-1');
+	});
+
+	it('is the page just left when a link, not Back, leads to an earlier page', () => {
+		follow('/persons/p-1');
+		follow('/families/f-1');
+		follow('/persons/p-1');
+		expect(origin()).toBe('/families/f-1');
+	});
+
+	it('goes back one page at a time, not to and fro between two', () => {
+		follow('/persons/p-1');
+		follow('/families/f-1');
+		follow('/persons/p-1');
+		const seen = [];
+		while (origin()) {
+			pressBack();
+			seen.push(current);
+		}
+		expect(seen).toEqual(['/families/f-1', '/persons/p-1', '/persons']);
+	});
+
+	it("keeps each page's own origin across the browser's Back and Forward", () => {
+		follow('/persons/p-1');
+		follow('/families/f-1');
+		follow('/sources/s-1');
+		browserBack('/persons/p-1', -2);
+		expect(origin()).toBe('/persons');
+		record('/families/f-1', { type: 'popstate', delta: 1 });
+		expect(origin()).toBe('/persons/p-1');
 	});
 });

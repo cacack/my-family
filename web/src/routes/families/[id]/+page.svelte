@@ -543,7 +543,7 @@
 {/snippet}
 
 <div class="family-page">
-	<ActionBar title={heading} back={{ href: '/families', label: 'Families' }} actions={family && !editing ? familyActions : undefined} />
+	<ActionBar title={heading} actions={family && !editing ? familyActions : undefined} />
 
 	{#if loading}
 		<LoadingState />

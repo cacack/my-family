@@ -250,7 +250,7 @@
 />
 
 <div class="source-page">
-	<ActionBar title={heading} back={{ href: '/sources', label: 'Sources' }} actions={source && !editing && can('editor') ? sourceActions : undefined} />
+	<ActionBar title={heading} actions={source && !editing && can('editor') ? sourceActions : undefined} />
 
 	{#if loading}
 		<LoadingState />

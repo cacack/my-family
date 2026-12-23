@@ -7,7 +7,7 @@ import { invalidateAll } from '$app/navigation';
 import { loadHomePerson, resetHomePerson } from '#lib/stores/homePerson.svelte.js';
 import { api, type Account, type SearchResult } from '#lib/api/client.js';
 
-vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn() }));
+vi.mock('$app/navigation', () => ({ goto: vi.fn(), invalidateAll: vi.fn(), afterNavigate: vi.fn() }));
 vi.mock('$app/state', () => ({ page: { url: new URL('http://localhost/'), route: { id: '/' } } }));
 
 // The real auth state, so the layout reacts when a test changes who is viewing;

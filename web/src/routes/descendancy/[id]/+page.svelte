@@ -6,7 +6,6 @@
 	import { CHART_DEFAULTS, readChartOptions, setQuery } from '#lib/utils/urlState.js';
 	import { createShortcutHandler } from '#lib/keyboard/useShortcuts.svelte.js';
 	import { describeContextKeys } from '#lib/keyboard/shortcuts.js';
-	import { useBackLink } from '#lib/utils/backLink.svelte.js';
 	import ErrorState from '#lib/components/ErrorState.svelte';
 	import LoadingState from '#lib/components/LoadingState.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
@@ -25,10 +24,6 @@
 	let selectedPersonId: string | null = $state(null);
 	let announceMessage: string = $state('');
 	const rootName = $derived.by(() => (descendancy?.root ? formatPersonName(descendancy.root) : null));
-	const back = useBackLink(() => ({
-		href: `/persons/${personId}`,
-		label: rootName ?? 'Back'
-	}));
 
 	// The person the chart starts from, once loaded.
 	const parents = $derived.by(() =>
@@ -217,7 +212,7 @@
 <div class="descendancy-page">
 	<div class="chart-container">
 		<!-- Inside the container on purpose: PageHeader has no padding, so the container's padding is its gutter. -->
-		<PageHeader title="Descendancy Chart" {parents} back={back.link}>
+		<PageHeader title="Descendancy Chart" {parents}>
 			{#snippet actions()}
 				<!-- Nothing to steer until a chart has loaded (#1096). -->
 				<fieldset class="controls" disabled={!descendancy}>

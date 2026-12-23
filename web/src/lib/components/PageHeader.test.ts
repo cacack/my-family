@@ -20,15 +20,6 @@ describe('PageHeader', () => {
 		expect(screen.getByText('Where they lived.')).toBeDefined();
 	});
 
-	it('renders a back link only when given', () => {
-		const { unmount } = render(PageHeader, { props: { title: 'Add' } });
-		expect(screen.queryByRole('link')).toBeNull();
-		unmount();
-
-		render(PageHeader, { props: { title: 'Add', back: { href: '/persons', label: 'People' } } });
-		expect(screen.getByRole('link', { name: '← People' }).getAttribute('href')).toBe('/persons');
-	});
-
 	it('shows the breadcrumb trail, unless an ActionBar above already does', () => {
 		const { unmount } = render(PageHeader, { props: { title: 'Census' } });
 		const trail = screen.getByRole('navigation', { name: 'Breadcrumb' });

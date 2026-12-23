@@ -22,12 +22,16 @@
 	import { createShortcutHandler } from '#lib/keyboard/useShortcuts.svelte.js';
 	import { loadAppConfig, getAppConfig } from '#lib/stores/appConfig.svelte.js';
 	import { revalidateActiveBranch } from '#lib/stores/activeBranch.svelte.js';
+	import { trackOrigin } from '#lib/utils/backLink.svelte.js';
 	import { loadHomePerson, resetHomePerson } from '#lib/stores/homePerson.svelte.js';
 	import type { SearchResult } from '#lib/api/client.js';
 
 	let { children } = $props();
 
 	const appConfig = getAppConfig();
+
+	// Every page's Back link reads where the user came from.
+	trackOrigin();
 
 	// Who is using the app decides what it shows: the setup page, the sign-in
 	// page, or the app itself (ADR-007), which a visitor sees too when the

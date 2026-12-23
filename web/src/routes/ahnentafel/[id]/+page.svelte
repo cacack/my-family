@@ -9,7 +9,6 @@
 	import LoadingState from '#lib/components/LoadingState.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import ActionError from '#lib/components/ActionError.svelte';
-	import { useBackLink } from '#lib/utils/backLink.svelte.js';
 
 	let report: AhnentafelResponse | null = $state(null);
 	let error: LoadFailure | null = $state(null);
@@ -18,10 +17,6 @@
 	let loading = $state(true);
 	let generations = $state(4);
 	let exporting = $state(false);
-	const back = useBackLink(() => ({
-		href: `/persons/${page.params.id}`,
-		label: report?.subject ? formatPersonName(report.subject) : 'Back'
-	}));
 
 	const parents = $derived.by(() =>
 		report?.subject
@@ -136,7 +131,7 @@
 
 <div class="ahnentafel-page">
 	<div class="report-container">
-		<ActionBar title={error?.title ?? 'Ahnentafel Report'} {parents} back={back.link}>
+		<ActionBar title={error?.title ?? 'Ahnentafel Report'} {parents}>
 			{#snippet actions()}
 				<label class="generations">
 					Generations:

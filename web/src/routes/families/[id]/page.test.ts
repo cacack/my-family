@@ -380,18 +380,6 @@ describe('Family Detail Page', () => {
 		expect(screen.queryByText('boom')).toBeNull();
 	});
 
-	it('renders back link to families list', async () => {
-		vi.mocked(apiModule.api.getFamily).mockResolvedValue(mockFamilyWithChildren);
-
-		const { container } = render(FamilyPage);
-
-		await waitFor(() => {
-			const backLink = container.querySelector('.back-link');
-			expect(backLink).not.toBeNull();
-			expect(backLink?.getAttribute('href')).toBe('/families');
-		});
-	});
-
 	// #823: a family created on a branch used to blank the page, because the
 	// history count ran in the same try as the family and 404'd on the mainline.
 	it('still renders the family when the history count fails', async () => {

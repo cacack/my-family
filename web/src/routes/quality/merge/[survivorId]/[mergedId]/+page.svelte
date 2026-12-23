@@ -283,7 +283,7 @@
 </svelte:head>
 
 <div class="mx-auto max-w-page-list space-y-6 p-6">
-	<PageHeader title="Merge Persons" back={{ href: '/quality', label: 'Quality' }}>
+	<PageHeader title="Merge Persons">
 		<p class="mt-1 max-w-[46rem] text-sm text-muted-foreground">
 			{#if can('editor')}
 				Choose which value to keep for each field. The merged record will be deleted. If these are

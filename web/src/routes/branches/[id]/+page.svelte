@@ -163,7 +163,6 @@
 	// `?? ''` so the id is a plain string everywhere below; the `$effect` already
 	// treats an absent id as "nothing to load", and empty is absent.
 	const branchId = $derived(page.params.id ?? '');
-	const back = { href: '/branches', label: 'Research Branches' };
 	// A soft navigation keeps the last comparison until the next one lands.
 	const loaded = $derived(!loading && !loadError && !isVisitor());
 	const heading = $derived.by(() => {
@@ -897,7 +896,7 @@
 {/snippet}
 
 <div class="compare-page">
-	<PageHeader title={heading} {back}>
+	<PageHeader title={heading}>
 		{#snippet badges()}
 			{#if loaded && comparison}
 				{@const branch = comparison.branch}

@@ -158,7 +158,7 @@
 </svelte:head>
 
 <div class="person-page">
-	<PageHeader title="Add Person" back={{ href: '/persons', label: 'People' }} />
+	<PageHeader title="Add Person" />
 
 	{#if !can('editor')}
 		<RoleNotice action="Adding people" required="editor" />

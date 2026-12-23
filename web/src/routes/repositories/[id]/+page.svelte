@@ -234,7 +234,7 @@
 />
 
 <div class="repository-page">
-	<ActionBar title={heading} back={{ href: '/repositories', label: 'Repositories' }} actions={repository && !editing && can('editor') ? repositoryActions : undefined} />
+	<ActionBar title={heading} actions={repository && !editing && can('editor') ? repositoryActions : undefined} />
 
 	<MainlineNotice
 		message="Repositories are shared across all branches. Creating, editing or deleting a repository here changes the mainline, and every research branch sees the change."

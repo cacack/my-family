@@ -626,7 +626,7 @@
 {/snippet}
 
 <div class="person-page">
-	<ActionBar title={heading} back={{ href: '/persons', label: 'People' }} actions={person && !editing ? personActions : undefined} />
+	<ActionBar title={heading} actions={person && !editing ? personActions : undefined} />
 
 	{#if loading}
 		<LoadingState />

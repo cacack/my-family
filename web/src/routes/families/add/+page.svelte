@@ -171,7 +171,7 @@
 </svelte:head>
 
 <div class="add-family-page">
-	<PageHeader title="Add Family" back={{ href: '/families', label: 'Families' }} />
+	<PageHeader title="Add Family" />
 
 	{#if !can('editor')}
 		<RoleNotice action="Adding families" required="editor" />

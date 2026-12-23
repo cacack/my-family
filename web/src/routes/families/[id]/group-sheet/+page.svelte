@@ -46,7 +46,7 @@
 		return parts.length > 0 ? `${parts.join(' & ')} - Group Sheet` : 'Family Group Sheet';
 	}
 
-	// The family page's title (its h1), which the breadcrumb and back link name.
+	// The family page's title (its h1), which the breadcrumb names.
 	function familyName(): string {
 		if (!data) return 'Family';
 		const p1 = data.husband ? formatPersonName(data.husband) : 'Unknown';
@@ -72,7 +72,6 @@
 	<ActionBar
 		title={error?.title ?? 'Family Group Sheet'}
 		parents={data ? [familyLink] : []}
-		back={familyLink}
 	>
 		{#snippet actions()}
 			<!-- Nothing to print until the sheet has loaded (#1096). -->

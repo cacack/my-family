@@ -321,7 +321,6 @@
 <div class="mx-auto max-w-page-detail p-6">
 	<ActionBar
 		title={heading}
-		back={{ href: '/evidence', label: 'Evidence Analysis' }}
 		actions={summary && !editing && can('editor') ? recordActions : undefined}
 	/>
 

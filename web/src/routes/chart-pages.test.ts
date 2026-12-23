@@ -1,6 +1,6 @@
 /**
- * What the chart pages say around the chart: the Back link (#1026), the tab
- * title (#1119) and the keyboard hints (#1123). The behaviour is shared, so
+ * What the chart pages say around the chart: the origin its Back link keeps
+ * (#1026), the tab title (#1119) and the keyboard hints (#1123). The behaviour is shared, so
  * one table covers the pages that have it.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -11,6 +11,7 @@ import TreePage from './tree/[id]/+page.svelte';
 import AhnentafelPage from './ahnentafel/[id]/+page.svelte';
 import * as apiModule from '#lib/api/client.js';
 import { DEFAULT_SHORTCUTS, keyLabel, type ShortcutContext } from '#lib/keyboard/shortcuts.js';
+import TrackedPage from '#lib/test/TrackedPage.svelte';
 import { appNavigation, back, resetRouter } from '#lib/test/fakeRouter.svelte.js';
 
 vi.mock('#lib/api/client.js', async (importOriginal) => {
@@ -60,42 +61,21 @@ beforeEach(() => {
 	} as unknown as apiModule.AhnentafelResponse);
 });
 
-// By class, not name: on a deep link it is named for the person, not "Back".
-function backLink(): HTMLAnchorElement {
-	const link = document.querySelector<HTMLAnchorElement>('a.back-link');
-	if (!link) throw new Error('no back link');
-	return link;
-}
-
 describe.each([
 	{ name: 'tree', Page: TreePage },
 	{ name: 'pedigree', Page: PedigreePage },
 	{ name: 'descendancy', Page: DescendancyPage },
 	{ name: 'ahnentafel', Page: AhnentafelPage }
 ])('$name Back link (#1026)', ({ name, Page }) => {
-	it('returns to the page the user came from', async () => {
-		resetRouter(`/${name}/p-1`, { id: 'p-1' }, { from: '/persons/p-1?tab=events' });
-		render(Page);
-		// Once loaded, the fallback would name the person: the origin wins.
-		await waitFor(() => expect(document.title).toContain('Victoria Hanover'));
-		expect(backLink().getAttribute('href')).toBe('/persons/p-1?tab=events');
-		expect(backLink().textContent?.trim()).toBe('← Back');
-	});
-
-	it('keeps that origin when the chart moves on to another person', async () => {
+	it('keeps the origin when the chart moves on to another person', async () => {
 		resetRouter(`/${name}/p-1`, { id: 'p-1' }, { from: '/families/f-9' });
-		render(Page);
+		render(TrackedPage, { props: { Page } });
 		await appNavigation.goto(`/${name}/p-2`);
 		await appNavigation.goto(`/${name}/p-2?gens=6`, { replace: true });
 		back();
-		await waitFor(() => expect(backLink().getAttribute('href')).toBe('/families/f-9'));
-	});
-
-	it('falls back to the chart person on a deep link', async () => {
-		resetRouter(`/${name}/p-1`, { id: 'p-1' });
-		render(Page);
-		await waitFor(() => expect(backLink().textContent?.trim()).toBe('← Victoria Hanover'));
-		expect(backLink().getAttribute('href')).toBe('/persons/p-1');
+		await waitFor(() =>
+			expect(screen.getByRole('link', { name: '← Back' }).getAttribute('href')).toBe('/families/f-9')
+		);
 	});
 });
 

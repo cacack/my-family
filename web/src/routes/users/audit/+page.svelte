@@ -87,7 +87,6 @@
 	<PageHeader
 		title="Audit Log"
 		description="Sign-ins and every change to who can use the tree, newest first. Entries are never changed; those older than the retention period (AUTH_AUDIT_RETENTION_DAYS) are removed."
-		back={{ href: '/users', label: 'Users' }}
 	/>
 
 	{#if isOpenMode()}

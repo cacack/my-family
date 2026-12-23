@@ -75,8 +75,9 @@ A breadcrumb trail above the title says where the page sits and leads up from it
 - Below 640px a trail of three or more levels shows the first and last with a `…` button between
   them that reveals the rest.
 - The trail never prints, like the rest of the navigation.
-- Pages below a nav destination also have a back link under the trail; what it says is the **Back
-  links** rule.
+- The trail leads up; the `Back` link under it leads **back**, to the page the user came from with
+  its filters and page intact. Every page below the main navigation shows it, in every archetype,
+  except when the page was opened directly. The details are the **Back links** rule.
 
 | Archetype | Trail |
 |-----------|-------|
@@ -110,7 +111,7 @@ states the page must handle. The "CONVENTIONS rules" column names the bold-title
 |-----------|------------|----------------|--------|-------|-------------------|
 | **List** | Many records of one kind, or an index into them | `/persons`, `/sources`, `/browse/surnames`, `/search` | `PageHeader`; the primary Add in `actions` | list | Page header, Page container, Page heading, Loading and empty states, Load states, Person names; [URL view state](./CONVENTIONS.md#state-management) for sort, filter and page |
 | **Record detail** | One record: read it, edit it, delete it, follow its links | `/persons/[id]`, `/families/[id]`, `/sources/[id]`, `/repositories/[id]` | `ActionBar` (heading in the body) | detail | Page header, Back links, Detail section, Load states, Errors, Confirmation and feedback, Placeholder people, Keyboard shortcuts |
-| **Form** | Create a top-level record, or a task that is nothing but input | `/persons/add`, `/families/add`, `/persons/quick` | `PageHeader` with `back` | detail | Form row, Required marker, Errors, Place coordinates, Confirmation and feedback (a create opens the new record) |
+| **Form** | Create a top-level record, or a task that is nothing but input | `/persons/add`, `/families/add`, `/persons/quick` | `PageHeader` | detail | Form row, Required marker, Errors, Place coordinates, Confirmation and feedback (a create opens the new record) |
 | **Management / settings** | Curate a set of reference data, or change how the app behaves | `/historical-events`, `/browse/citation-templates`, `/settings`, `/users`, `/import`, `/export` | `PageHeader` with a `description` that says what the data does | list for a set of items; detail for a page of settings | Page header, Buttons, Loading and empty states, Errors, Confirmation and feedback |
 | **Chart** | A visualization that is the page | `/tree/[id]`, `/pedigree/[id]`, `/descendancy/[id]` (full viewport); `/map`, `/analytics` (in the list container) | `PageHeader`; chart controls in `actions` | full viewport only if listed in `FULL_HEIGHT_ROUTES` | Page header, Toggle groups, Tree charts, Load states, Keyboard shortcuts |
 | **Report** | A printable, read-only view of records | `/ahnentafel/[id]`, `/families/[id]/group-sheet` | `ActionBar` (the heading prints with the body) | list; detail when it is one record's sheet (the group sheet) | Page header, Page container, Back links, Person names, Load states |
@@ -124,7 +125,7 @@ Notes:
   One that curates a set of items lists them and adds or edits them in place, as
   `/historical-events` does (see [Interaction patterns](#interaction-patterns)).
 - A comparison or workflow page (`/snapshots/compare`, `/quality/merge/...`) is a list-width page
-  with a `PageHeader` and a `back` link to the list it came from.
+  with a `PageHeader`.
 - Sign-in pages (`/join`, `/reset-password`) stand outside the app shell and follow none of these.
 - If a feature fits none of the archetypes, say so in its issue before building; a new archetype is
   a design decision, not an implementation detail.
@@ -333,7 +334,7 @@ only a person in a browser sees.
 
 - [ ] The page is in the nav group that matches what the user is doing, or is reached from the record it belongs to ([Navigation groups](#navigation-groups)).
 - [ ] From every place the feature's data appears, the user can reach the page that manages it ([Reach the management page from the data](#reach-the-management-page-from-the-data)).
-- [ ] The nav highlights the right group on the page, the breadcrumb trail shows its place there, and the back link (if any) names where it goes ([Wayfinding](#wayfinding)).
+- [ ] The nav highlights the right group on the page, the breadcrumb trail shows its place there, and `Back` returns to the page the user came from ([Wayfinding](#wayfinding)).
 
 **Fitting in**
 

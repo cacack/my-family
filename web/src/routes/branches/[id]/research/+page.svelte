@@ -52,11 +52,6 @@
 		if (loaded && branch) return branch.name;
 		return (!isVisitor() && loadError?.title) || 'Branch research';
 	});
-	const back = $derived.by(() => {
-		const href = branchPageHref(branchId);
-		if (!href) return { href: '/branches', label: 'Research Branches' };
-		return { href, label: (loaded && branch?.name) || 'Branch' };
-	});
 	const parents = $derived.by(() => {
 		const href = branchPageHref(branchId);
 		return href && loaded && branch ? [{ href, label: branch.name }] : [];
@@ -141,7 +136,7 @@
 {/snippet}
 
 <div class="research-page">
-	<PageHeader title={heading} {parents} {back}>
+	<PageHeader title={heading} {parents}>
 		{#snippet badges()}
 			{#if loaded && branch}
 				<Badge variant="secondary" class="capitalize">

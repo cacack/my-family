@@ -123,34 +123,30 @@ describe('Branch research page', () => {
 
 		expect(await screen.findByText("Sign in to see this branch's research")).toBeDefined();
 		expect(getBranchResearch).not.toHaveBeenCalled();
-		// The branch's own page would refuse a visitor too, so the link goes to the list.
-		expect(screen.getByRole('link', { name: '← Research Branches' }).getAttribute('href')).toBe('/branches');
 		expect(screen.queryByTestId('archived-research-log')).toBeNull();
 	});
 
-	it('shows one back link and one h1 while loading, after a load error and once loaded (#1039)', async () => {
-		const expectHeader = (title: string, label: string) => {
-			const links = screen.getAllByRole('link', { name: /←/ });
-			expect(links.map((l) => l.textContent)).toEqual([`← ${label}`]);
-			expect(links[0].getAttribute('href')).toBe(`/branches/${BRANCH_ID}`);
-			expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual([title]);
-			return links[0];
+	it('keeps one h1 while loading, after a load error and once loaded (#1039)', async () => {
+		const expectHeader = (title: string) => {
+			const headings = screen.getAllByRole('heading', { level: 1 });
+			expect(headings.map((h) => h.textContent)).toEqual([title]);
+			return headings[0];
 		};
 		let fail!: (e: unknown) => void;
 		getBranch.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
 		render(Page);
 
 		await screen.findByText('Loading research...');
-		const link = expectHeader('Branch research', 'Branch');
+		const heading = expectHeader('Branch research');
 
 		fail({ status: 500, message: 'boom' });
 		const retry = await screen.findByRole('button', { name: 'Retry' });
-		// The same element throughout, so a keyboard user's focus is not dropped.
-		expect(expectHeader('Branch could not be loaded', 'Branch')).toBe(link);
+		// The same element throughout, so focus in the header is not dropped.
+		expect(expectHeader('Branch could not be loaded')).toBe(heading);
 
 		await fireEvent.click(retry);
 		await screen.findAllByTestId('archived-research-log');
-		expect(expectHeader('Parent theory', 'Parent theory')).toBe(link);
+		expect(expectHeader('Parent theory')).toBe(heading);
 	});
 
 	it("lists the branch's research logs, including the searches that found nothing", async () => {

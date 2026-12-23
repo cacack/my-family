@@ -269,9 +269,9 @@ describe('Branch comparison page', () => {
 		expect(compareBranch).toHaveBeenCalledWith(BRANCH_ID);
 	});
 
-	it('shows one back link and one h1 while loading, after a load error and once loaded (#1039)', async () => {
+	it('shows one breadcrumb link and one h1 while loading, after a load error and once loaded (#1039)', async () => {
 		const expectHeader = (title: string) => {
-			const links = screen.getAllByRole('link', { name: '← Research Branches' });
+			const links = screen.getAllByRole('link', { name: 'Research Branches' });
 			expect(links).toHaveLength(1);
 			expect(links[0].getAttribute('href')).toBe('/branches');
 			expect(screen.getAllByRole('heading', { level: 1 }).map((h) => h.textContent)).toEqual([title]);

@@ -1,6 +1,6 @@
 /**
  * Page conventions guard (#1114): the page container widths, the h1 style,
- * the breadcrumb trail and the back-link labels in docs/CONVENTIONS.md ("Page
+ * the breadcrumb trail and the back link in docs/CONVENTIONS.md ("Page
  * container", "Page heading", "Breadcrumbs", "Back links") hold on every route.
  *
  * At 1280px every list page's h1 starts at one x, so moving between two of
@@ -8,15 +8,17 @@
  * Known exception (#1114, open): a record page (person, family, source,
  * repository, evidence) and the family group sheet set their h1 inside a card, so the h1
  * sits the card's padding (and avatar or icon) further in. Those pages are listed in
- * RECORD_PATHS; only their heading block (the back link) is held to the
+ * RECORD_PATHS; only their heading block (the breadcrumb) is held to the
  * detail x, and their h1 must still sit right of it, inside the card.
- * Every h1 has one computed size and weight, and every back link reads its
- * destination's h1. Every page but the home page shows one breadcrumb trail
+ * Every h1 has one computed size and weight. A page below the main nav has a
+ * `Back` link to the page the user followed a link from, and no page has one
+ * when opened directly (#2147). Every page but the home page shows one breadcrumb trail
  * (#2146) that ends with the page's own h1, and each crumb that links reads its
  * destination's h1. Pages are classified by path below, so a page that picks
  * a third width fails here.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { isNavDestination } from '../src/lib/navigation';
 import { DETAIL_ROUTES, STATIC_ROUTES } from './routes';
 import { readSeed, type SeedData } from './seed';
 
@@ -67,17 +69,18 @@ function widthOf(route: string): Width {
 	return DETAIL_PATHS.some((p) => p.test(path)) ? 'detail' : 'list';
 }
 
-// Each route is visited once to measure and once more through its back link.
+// Each route is visited once to measure and once more from another page.
 const PER_ROUTE_MS = 10_000;
 
 interface Heading {
 	route: string;
 	width: Width;
 	left: number;
-	/** Where the heading block starts: the back link, else the h1. */
+	/** Where the heading block starts: the breadcrumb trail, else the h1. */
 	start: number;
 	font: string;
-	back: { href: string; label: string } | null;
+	/** The back links on the page, as their text. */
+	backs: string[];
 	title: string;
 	/** Each breadcrumb trail on the page, as its levels. */
 	trails: { href: string | null; label: string; current: string | null }[][];
@@ -90,11 +93,11 @@ async function measure(page: Page, route: string): Promise<Heading> {
 	await expect(h1, `${route}: one h1`).toHaveCount(1);
 	const m = await h1.evaluate((el) => {
 		const style = getComputedStyle(el);
-		const back = document.querySelector<HTMLAnchorElement>('main .back-link');
+		const trail = document.querySelector('main nav[aria-label="Breadcrumb"]');
 		const left = Math.round(el.getBoundingClientRect().left);
 		return {
 			left,
-			start: back ? Math.round(back.getBoundingClientRect().left) : left,
+			start: trail ? Math.round(trail.getBoundingClientRect().left) : left,
 			title: (el.textContent ?? '').trim(),
 			trails: [...document.querySelectorAll('main nav[aria-label="Breadcrumb"]')].map((nav) =>
 				[...nav.querySelectorAll('li :is(a, span)')].map((level) => ({
@@ -104,15 +107,21 @@ async function measure(page: Page, route: string): Promise<Heading> {
 				}))
 			),
 			font: `${style.fontSize}/${style.fontWeight}`,
-			back: back
-				? {
-						href: back.getAttribute('href') ?? '',
-						label: (back.textContent ?? '').replace(/^\s*←\s*/, '').trim()
-					}
-				: null
+			backs: [...document.querySelectorAll('main .back-link')].map((a) => (a.textContent ?? '').trim())
 		};
 	});
 	return { route, width: widthOf(route), ...m };
+}
+
+/** Follows an in-app link to `route` from the current page, as a client-side navigation. */
+async function followLink(page: Page, route: string) {
+	await page.locator('main h1').waitFor();
+	await page.evaluate((href) => {
+		const link = document.createElement('a');
+		link.href = href;
+		document.querySelector('main')!.append(link);
+		link.click();
+	}, route);
 }
 
 /** The values seen, each with the routes that had it - one entry when they all agree. */
@@ -125,7 +134,7 @@ function grouped(headings: Heading[], key: (h: Heading) => string | number) {
 test.describe('at 1280px', () => {
 	test.use({ viewport: { width: 1280, height: 900 } });
 
-	test('headings line up, match in style, and breadcrumbs and back links name their destination', async ({
+	test('headings line up, match in style, and breadcrumbs name and back links return to their page', async ({
 		page
 	}) => {
 		const seed = readSeed();
@@ -180,15 +189,18 @@ test.describe('at 1280px', () => {
 			await expect(page.locator('main h1'), `breadcrumb "${label}" to ${href}`).toHaveText(label);
 		}
 
-		// A Back link to the user's origin is the one label that names no page.
-		const named = headings.filter((h) => h.back && h.back.label !== 'Back');
-		expect(named.length, 'pages with a named back link').toBeGreaterThan(0);
-		for (const { route, back } of named) {
-			await page.goto(back!.href);
-			await page.waitForLoadState('networkidle');
-			await expect(page.locator('main h1'), `${route}: back link "${back!.label}"`).toHaveText(
-				back!.label
-			);
+		// Opened directly, no page has a back link. Followed from another page,
+		// every page below the main nav has one, and it leads to that page's full URL.
+		for (const { route, backs } of headings) expect(backs, `${route}: opened directly`).toEqual([]);
+		const origin = '/persons?sort=birth_date';
+		for (const { route, title } of headings) {
+			if (isNavDestination(route)) continue;
+			await page.goto(origin);
+			await followLink(page, route);
+			await expect(page.locator('main h1'), route).toHaveText(title);
+			const back = page.locator('main .back-link');
+			await expect(back, `${route}: back link`).toHaveText('← Back');
+			await expect(back, `${route}: back link`).toHaveAttribute('href', origin);
 		}
 	});
 });

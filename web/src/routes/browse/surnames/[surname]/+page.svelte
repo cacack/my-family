@@ -69,7 +69,6 @@
 <div class="surname-detail-page">
 	<PageHeader
 		title={`People with surname "${surname}"`}
-		back={{ href: '/browse/surnames', label: 'Browse by Surname' }}
 		description={total > 0 ? `${total} ${total === 1 ? 'person' : 'people'} found` : undefined}
 	/>
 

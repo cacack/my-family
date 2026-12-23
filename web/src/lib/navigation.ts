@@ -106,6 +106,14 @@ export function isLinkActive(link: NavLink, pathname: string): boolean {
 	);
 }
 
+/** Whether the page at `pathname` is itself in the main navigation (or is home), rather than below it. */
+export function isNavDestination(pathname: string): boolean {
+	return (
+		pathname === '/' ||
+		mainNav.some((entry) => (isGroup(entry) ? entry.links : [entry]).some((link) => link.href === pathname))
+	);
+}
+
 export function isEntryActive(entry: NavEntry, pathname: string): boolean {
 	return isGroup(entry)
 		? entry.links.some((link) => isLinkActive(link, pathname))
