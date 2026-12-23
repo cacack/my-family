@@ -86,6 +86,7 @@
 	// Global keyboard shortcuts
 	const { handleKeydown } = createShortcutHandler('global', {
 		'go-home': () => goto('/'),
+		'go-tree': () => goto('/tree'),
 		'go-people': () => goto('/persons'),
 		'go-families': () => goto('/families'),
 		'go-sources': () => goto('/sources'),
