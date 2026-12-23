@@ -21,7 +21,7 @@ describe('MainNav', () => {
 		const { container } = render(MainNav, { pathname: '/' });
 		const row = within(wideRow(container));
 		expect(row.getByRole('link', { name: 'Family Tree' }).getAttribute('href')).toBe('/tree');
-		expect(row.getByRole('link', { name: 'Import' })).toBeDefined();
+		expect(row.queryByRole('link', { name: 'Import' })).toBeNull();
 		for (const group of ['Browse', 'Research', 'History', 'Admin']) {
 			expect(row.getByRole('button', { name: group })).toBeDefined();
 		}
@@ -85,21 +85,23 @@ describe('MainNav', () => {
 		expect(screen.getByRole('button', { name })).toBeDefined();
 	});
 
-	it('leaves Import out for a viewer, who can neither import nor export (ADR-007)', () => {
-		signInAs('viewer');
+	it.each([
+		['viewer', false],
+		['editor', true]
+	] as const)('offers Export under Browse to those who may export: %s (ADR-007)', async (role, offered) => {
+		signInAs(role);
 		const { container } = render(MainNav, { pathname: '/' });
-		const row = within(wideRow(container));
-		expect(row.queryByRole('link', { name: 'Import' })).toBeNull();
-		expect(row.getByRole('button', { name: 'Browse' })).toBeDefined();
+		const menu = await open(within(wideRow(container)).getByRole('button', { name: 'Browse' }));
+		expect(within(menu).queryByRole('menuitem', { name: 'Export' }) !== null).toBe(offered);
 	});
 
 	// The setup file starts each test in open mode, where everyone is the owner.
-	it.each(['open mode', 'accounts mode'])('offers an owner Settings and Users under Admin in %s', async (mode) => {
+	it.each(['open mode', 'accounts mode'])('offers an owner Settings, Users and Import under Admin in %s', async (mode) => {
 		if (mode === 'accounts mode') signInAs('owner');
 		const { container } = render(MainNav, { pathname: '/users/audit' });
 		const menu = await open(within(wideRow(container)).getByRole('button', { name: 'Admin' }));
 		const items = within(menu).getAllByRole('menuitem');
-		expect(items.map((i) => i.getAttribute('href'))).toEqual(['/settings', '/users']);
+		expect(items.map((i) => i.getAttribute('href'))).toEqual(['/settings', '/users', '/import']);
 		expect(within(menu).getByRole('menuitem', { name: 'Users' }).getAttribute('aria-current')).toBe('page');
 	});
 

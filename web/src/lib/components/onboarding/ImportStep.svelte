@@ -127,7 +127,7 @@
 				const started = await findStartedImport(submitted.name, before);
 				if (started === 'unknown') {
 					refusal =
-						'The connection failed, so it is not known whether the import started. Check the last import on the Import & Export page before you try again.';
+						'The connection failed, so it is not known whether the import started. Check the last import on the Import page before you try again.';
 				} else if (started) {
 					job = started;
 					if (started.state === 'running') follower.follow(started.id);
@@ -158,8 +158,7 @@
 		<div class="running" data-testid="import-running">
 			<h3 tabindex="-1" bind:this={runningHeading}>Importing "{running.filename}"</h3>
 			<p class="description">
-				The import runs on the server: you can leave this page, and the Import &amp; Export page
-				shows how it ended.
+				The import runs on the server: you can leave this page, and the Import page shows how it ended.
 			</p>
 			{#if running.progress}
 				<ImportProgress progress={running.progress} />

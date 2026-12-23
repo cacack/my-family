@@ -37,11 +37,10 @@ the account slot) are in [CONVENTIONS § Main Navigation](./CONVENTIONS.md#main-
 | Entry | The user wants to... | Belongs here | Links |
 |-------|----------------------|--------------|-------------|
 | **Family Tree** (link) | See the family as a tree | The tree chart, the page most people come for | Family Tree |
-| **Browse** (menu) | Find a person or family, by name or by something they share | Person and family records, the charts and reports reached from them, and read-only ways into the tree: an index, a map, a calculator | People, Families, By Surname, By Place, By Cemetery, Map, Relationship |
+| **Browse** (menu) | Find a person or family, by name or by something they share | Person and family records, the charts and reports reached from them, read-only ways into the tree (an index, a map, a calculator), and taking a copy of it | People, Families, By Surname, By Place, By Cemetery, Map, Relationship, Export (editors) |
 | **Research** (menu) | Record, weigh and improve the evidence | Sources and what supports them, research aids, reference data the tree draws on, and data-quality work | Sources, Evidence, Repositories, Citation Templates, Brick Walls, Historical Events, Join Places (editors), Quality, Completeness |
 | **History** (menu, signed-in users) | See what changed, try a change safely, or go back | The change log and everything built on it | Change History, Branches, Snapshots |
-| **Admin** (menu, owners) | Run the site | Site administration, the same with or without accounts | Settings, Users |
-| **Import** (link, editors) | Move data in or out | Import and export; it moves into the menus in [#2153](https://github.com/cacack/my-family/issues/2153) | Import |
+| **Admin** (menu, owners) | Run the site | Site administration, the same with or without accounts | Settings, Users, Import |
 | *Account slot* | Manage their own account, or read about the site | Personal items, and About for everyone; never the nav | Account, About, Sign in or Sign out |
 
 A user sees the entries and links their role can use; a menu left empty disappears. Family Tree is
@@ -55,7 +54,8 @@ Choosing a group for a new page:
   is reference data that explains a timeline, so it sits under Research, not Browse.
 - A page that manages data shown elsewhere (events, templates, places to join) goes under
   Research. A page that only reads the tree in a new way goes under Browse.
-- A page only an owner can use to run the site goes under Admin.
+- A page only an owner can use to run the site goes under Admin. Import is there because only an
+  owner may import; Export is under Browse because an editor may export.
 - A page reached only from a record (a chart, a report, a merge) gets no nav entry. It should
   highlight its parent's entry, through `match` when its path lies outside the parent's.
 
@@ -82,7 +82,7 @@ states the page must handle. The "CONVENTIONS rules" column names the bold-title
 | **List** | Many records of one kind, or an index into them | `/persons`, `/sources`, `/browse/surnames`, `/search` | `PageHeader`; the primary Add in `actions` | list | Page header, Page container, Page heading, Loading and empty states, Load states, Person names; [URL view state](./CONVENTIONS.md#state-management) for sort, filter and page |
 | **Record detail** | One record: read it, edit it, delete it, follow its links | `/persons/[id]`, `/families/[id]`, `/sources/[id]`, `/repositories/[id]` | `ActionBar` (heading in the body) | detail | Page header, Back links, Detail section, Load states, Errors, Confirmation and feedback, Placeholder people, Keyboard shortcuts |
 | **Form** | Create a top-level record, or a task that is nothing but input | `/persons/add`, `/families/add`, `/persons/quick` | `PageHeader` with `back` | detail | Form row, Required marker, Errors, Place coordinates, Confirmation and feedback (a create opens the new record) |
-| **Management / settings** | Curate a set of reference data, or change how the app behaves | `/historical-events`, `/browse/citation-templates`, `/settings`, `/users` | `PageHeader` with a `description` that says what the data does | list for a set of items; detail for a page of settings | Page header, Buttons, Loading and empty states, Errors, Confirmation and feedback |
+| **Management / settings** | Curate a set of reference data, or change how the app behaves | `/historical-events`, `/browse/citation-templates`, `/settings`, `/users`, `/import`, `/export` | `PageHeader` with a `description` that says what the data does | list for a set of items; detail for a page of settings | Page header, Buttons, Loading and empty states, Errors, Confirmation and feedback |
 | **Chart** | A visualization that is the page | `/tree/[id]`, `/pedigree/[id]`, `/descendancy/[id]` (full viewport); `/map`, `/analytics` (in the list container) | `PageHeader`; chart controls in `actions` | full viewport only if listed in `FULL_HEIGHT_ROUTES` | Page header, Toggle groups, Tree charts, Load states, Keyboard shortcuts |
 | **Report** | A printable, read-only view of records | `/ahnentafel/[id]`, `/families/[id]/group-sheet` | `ActionBar` (the heading prints with the body) | list; detail when it is one record's sheet (the group sheet) | Page header, Page container, Back links, Person names, Load states |
 

@@ -1,6 +1,6 @@
 /**
  * The header's destinations for an owner: the wide row and the phone menu
- * offer the same ones, and Admin leads to the settings and users pages. The
+ * offer the same ones, and Admin leads to the settings, users and import pages. The
  * suite's server runs open, where everyone is the owner; what each role sees
  * is covered by navigation.test.ts, and the header's layout by layout.spec.ts.
  */
@@ -31,13 +31,14 @@ test('the phone menu lists the same destinations as the wide header', async ({ p
 	expect((await hrefs(phone)).sort()).toEqual(wide.sort());
 });
 
-test('an owner reaches Settings and Users from the Admin menu', async ({ page }) => {
+test('an owner reaches Settings, Users and Import from the Admin menu', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await page.goto('/');
 	const admin = nav(page).getByRole('button', { name: 'Admin' });
 	for (const [name, path] of [
 		['Settings', '/settings'],
-		['Users', '/users']
+		['Users', '/users'],
+		['Import', '/import']
 	]) {
 		await admin.click();
 		await page.getByRole('menuitem', { name }).click();

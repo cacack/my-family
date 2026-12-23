@@ -35,6 +35,7 @@ export const STATIC_ROUTES = [
 	'/descendancy',
 	'/ahnentafel',
 	'/import',
+	'/export',
 	'/search',
 	'/users',
 	'/users/audit',

@@ -36,8 +36,7 @@
 	 *   or deleting one writes the mainline and every branch sees it
 	 * - `/historical-events` — user-entered historical events and hidden
 	 *   bundled ones are main-only by decision (ADR-005, #1893)
-	 * - `/import`, export section — JSON, CSV and GEDCOM exports cover the
-	 *   mainline
+	 * - `/export` — JSON, CSV and GEDCOM exports cover the mainline
 	 *
 	 * Withdrawn rather than labelled: GEDCOM import always writes the mainline,
 	 * so `/import` and the onboarding wizard's import step replace their upload

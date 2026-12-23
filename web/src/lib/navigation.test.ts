@@ -26,6 +26,7 @@ const sections: [string, string][] = [
 	['/browse/cemeteries/Oak%20Hill', 'Browse'],
 	['/map', 'Browse'],
 	['/relationship', 'Browse'],
+	['/export', 'Browse'],
 	['/sources/abc', 'Research'],
 	['/evidence/conflicts/abc', 'Research'],
 	['/repositories/abc', 'Research'],
@@ -39,15 +40,14 @@ const sections: [string, string][] = [
 	['/settings', 'Admin'],
 	['/users', 'Admin'],
 	['/users/audit', 'Admin'],
-	['/import', 'Import']
+	['/import', 'Admin']
 ];
 
 describe('main navigation', () => {
 	it('leads with the tree, then the decided groups and their links', () => {
-		// Import keeps its own entry until #2153 moves it under Admin.
 		expect(mainNav.map((e) => (isGroup(e) ? [e.label, e.links.map((l) => l.label)] : [e.label, e.href]))).toEqual([
 			['Family Tree', '/tree'],
-			['Browse', ['People', 'Families', 'By Surname', 'By Place', 'By Cemetery', 'Map', 'Relationship']],
+			['Browse', ['People', 'Families', 'By Surname', 'By Place', 'By Cemetery', 'Map', 'Relationship', 'Export']],
 			[
 				'Research',
 				[
@@ -63,15 +63,14 @@ describe('main navigation', () => {
 				]
 			],
 			['History', ['Change History', 'Branches', 'Snapshots']],
-			['Admin', ['Settings', 'Users']],
-			['Import', '/import']
+			['Admin', ['Settings', 'Users', 'Import']]
 		]);
 	});
 
 	it('keeps Admin and each of its links to the owner', () => {
 		const admin = entry('Admin');
 		if (!isGroup(admin)) throw new Error('Admin is a group');
-		expect([admin, ...admin.links].map((e) => e.minRole)).toEqual(['owner', 'owner', 'owner']);
+		expect([admin, ...admin.links].every((e) => e.minRole === 'owner')).toBe(true);
 	});
 
 	it.each(sections)('%s highlights exactly %s', (pathname, label) => {
@@ -113,9 +112,13 @@ describe('main navigation', () => {
 describe('navFor', () => {
 	const hrefs = (entries: NavEntry[]) => entries.flatMap((e) => (isGroup(e) ? e.links : [e])).map((l) => l.href);
 
-	it('hides Import from a viewer and keeps it for an editor', () => {
-		expect(hrefs(navFor((role) => role === 'viewer'))).not.toContain('/import');
-		expect(hrefs(navFor((role) => role !== 'owner'))).toContain('/import');
+	it('offers an editor Export last in Browse, and a viewer neither it nor Import', () => {
+		const browse = navFor((role) => role !== 'owner').find((e) => e.label === 'Browse');
+		if (!browse || !isGroup(browse)) throw new Error('Browse is a group');
+		expect(browse.links.at(-1)?.href).toBe('/export');
+
+		const viewer = hrefs(navFor((role) => role === 'viewer'));
+		for (const href of ['/export', '/import']) expect(viewer).not.toContain(href);
 	});
 
 	it.each([
@@ -125,7 +128,7 @@ describe('navFor', () => {
 	])('shows %s no Admin entry and no empty menu', (_, can, visitor) => {
 		const entries = navFor(can, visitor);
 		expect(entries.map((e) => e.label)).not.toContain('Admin');
-		for (const href of ['/settings', '/users']) expect(hrefs(entries)).not.toContain(href);
+		for (const href of ['/settings', '/users', '/import']) expect(hrefs(entries)).not.toContain(href);
 		for (const e of entries) if (isGroup(e)) expect(e.links.length, e.label).toBeGreaterThan(0);
 	});
 

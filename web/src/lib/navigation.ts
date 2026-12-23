@@ -27,7 +27,8 @@ export const mainNav: NavEntry[] = [
 			{ href: '/browse/places', label: 'By Place' },
 			{ href: '/browse/cemeteries', label: 'By Cemetery' },
 			{ href: '/map', label: 'Map' },
-			{ href: '/relationship', label: 'Relationship' }
+			{ href: '/relationship', label: 'Relationship' },
+			{ href: '/export', label: 'Export', minRole: 'editor' }
 		]
 	},
 	{
@@ -58,11 +59,10 @@ export const mainNav: NavEntry[] = [
 		minRole: 'owner',
 		links: [
 			{ href: '/settings', label: 'Settings', minRole: 'owner' },
-			{ href: '/users', label: 'Users', minRole: 'owner' }
+			{ href: '/users', label: 'Users', minRole: 'owner' },
+			{ href: '/import', label: 'Import', minRole: 'owner' }
 		]
-	},
-	// The page also exports, which an editor may do; importing needs the owner.
-	{ href: '/import', label: 'Import', minRole: 'editor' }
+	}
 ];
 
 /**
