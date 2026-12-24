@@ -937,30 +937,10 @@ func (s *RollbackService) buildChangeSummary(evt repository.StoredEvent) string 
 	}
 
 	switch e := domainEvent.(type) {
-	case domain.PersonCreated:
-		return fmt.Sprintf("created %s %s", e.GivenName, e.Surname)
-	case domain.PersonUpdated:
-		return s.summarizeChanges("updated", e.Changes)
-	case domain.PersonDeleted:
-		if e.Reason != "" {
-			return fmt.Sprintf("deleted: %s", e.Reason)
-		}
-		return "deleted"
-	case domain.PersonMerged:
-		return mergeSummary(mergedPersonName(e.MergedPersonSnapshot))
-	case domain.NameAdded:
-		return nameSummary("added", evt)
-	case domain.NameUpdated:
-		return nameSummary("updated", evt)
-	case domain.NameRemoved:
-		return "removed a name"
-	// A brick wall's note is free text, so the summary leaves it out.
-	case domain.BrickWallSet:
-		return "marked as a brick wall"
-	case domain.BrickWallResolved:
-		return "resolved the brick wall"
-	case domain.BrickWallBackfilled:
-		return "recorded an earlier brick wall"
+	case domain.PersonCreated, domain.PersonUpdated, domain.PersonDeleted, domain.PersonMerged,
+		domain.NameAdded, domain.NameUpdated, domain.NameRemoved,
+		domain.BrickWallSet, domain.BrickWallResolved, domain.BrickWallBackfilled:
+		return s.personChangeSummary(evt, domainEvent)
 	case domain.ImportedValuesBackfilled:
 		return "recorded values from an earlier import"
 
@@ -996,6 +976,39 @@ func (s *RollbackService) buildChangeSummary(evt repository.StoredEvent) string 
 	case domain.CitationDeleted:
 		return "deleted"
 
+	default:
+		return "unknown change"
+	}
+}
+
+// personChangeSummary is buildChangeSummary for the events only a person's
+// stream holds. domainEvent is evt decoded.
+func (s *RollbackService) personChangeSummary(evt repository.StoredEvent, domainEvent domain.Event) string {
+	switch e := domainEvent.(type) {
+	case domain.PersonCreated:
+		return fmt.Sprintf("created %s %s", e.GivenName, e.Surname)
+	case domain.PersonUpdated:
+		return s.summarizeChanges("updated", e.Changes)
+	case domain.PersonDeleted:
+		if e.Reason != "" {
+			return fmt.Sprintf("deleted: %s", e.Reason)
+		}
+		return "deleted"
+	case domain.PersonMerged:
+		return mergeSummary(mergedPersonName(e.MergedPersonSnapshot))
+	case domain.NameAdded:
+		return nameSummary("added", evt)
+	case domain.NameUpdated:
+		return nameSummary("updated", evt)
+	case domain.NameRemoved:
+		return "removed a name"
+	// A brick wall's note is free text, so the summary leaves it out.
+	case domain.BrickWallSet:
+		return "marked as a brick wall"
+	case domain.BrickWallResolved:
+		return "resolved the brick wall"
+	case domain.BrickWallBackfilled:
+		return "recorded an earlier brick wall"
 	default:
 		return "unknown change"
 	}
