@@ -276,8 +276,9 @@ func (s *ValidationService) ListDismissedDuplicatesOn(ctx context.Context, branc
 }
 
 // ValidationIssuesPage is the result of a paginated validation-issues query.
-// Counts always reflect the full unfiltered issue set; Total reflects the
-// post-severity-filter, pre-pagination count.
+// The severity counts ignore the severity filter; Total reflects the
+// post-severity-filter, pre-pagination count. Issues with a skipped code are in
+// none of them.
 type ValidationIssuesPage struct {
 	Issues       []ValidationIssueResult
 	Total        int
@@ -288,13 +289,14 @@ type ValidationIssuesPage struct {
 
 // GetValidationIssues returns the mainline's validation issues, optionally
 // filtered by severity and paginated. limit <= 0 means "no limit"; offset < 0
-// is treated as 0.
-func (s *ValidationService) GetValidationIssues(ctx context.Context, severityFilter string, limit, offset int) (*ValidationIssuesPage, error) {
-	return s.GetValidationIssuesOn(ctx, domain.MainBranchID, severityFilter, limit, offset)
+// is treated as 0. Issues whose code is in skipRules are left out of the list
+// and of every count.
+func (s *ValidationService) GetValidationIssues(ctx context.Context, severityFilter string, limit, offset int, skipRules ...string) (*ValidationIssuesPage, error) {
+	return s.GetValidationIssuesOn(ctx, domain.MainBranchID, severityFilter, limit, offset, skipRules...)
 }
 
 // GetValidationIssuesOn is GetValidationIssues over branchID's view of the tree.
-func (s *ValidationService) GetValidationIssuesOn(ctx context.Context, branchID domain.BranchID, severityFilter string, limit, offset int) (*ValidationIssuesPage, error) {
+func (s *ValidationService) GetValidationIssuesOn(ctx context.Context, branchID domain.BranchID, severityFilter string, limit, offset int, skipRules ...string) (*ValidationIssuesPage, error) {
 	view, err := s.buildGedcomDocument(ctx, branchID)
 	if err != nil {
 		return nil, err
@@ -305,10 +307,15 @@ func (s *ValidationService) GetValidationIssuesOn(ctx context.Context, branchID 
 		return nil, err
 	}
 
-	// Get all validation issues (unfiltered) so we can compute global counts
+	// Get the issues of every severity so we can compute global counts
 	// even when a severity filter is applied.
 	allIssues := view.withoutDismissedIssues(strictValidator().ValidateAll(view.doc), dismissed)
 	allIssues = append(allIssues, view.nameStyleIssues()...)
+	// Skipped here rather than by the validator's SkipRules, which would miss
+	// the name style issues: they come from a validator of their own.
+	allIssues = slices.DeleteFunc(allIssues, func(issue validator.Issue) bool {
+		return slices.Contains(skipRules, issue.Code)
+	})
 
 	page := &ValidationIssuesPage{
 		Issues: []ValidationIssueResult{},

@@ -4141,12 +4141,26 @@ func (ss *StrictServer) GetQualityReport(ctx context.Context, request GetQuality
 	}, nil
 }
 
+// maxSkipRules is the maxItems openapi.yaml documents for skip_rules.
+const maxSkipRules = 50
+
 // GetValidationIssues implements StrictServerInterface.
 func (ss *StrictServer) GetValidationIssues(ctx context.Context, request GetValidationIssuesRequestObject) (GetValidationIssuesResponseObject, error) {
 	// Extract severity filter from params (optional)
 	var severityFilter string
 	if request.Params.Severity != nil {
 		severityFilter = string(*request.Params.Severity)
+	}
+
+	var skipRules []string
+	if request.Params.SkipRules != nil {
+		skipRules = *request.Params.SkipRules
+	}
+	if len(skipRules) > maxSkipRules {
+		return GetValidationIssues400JSONResponse{BadRequestJSONResponse{
+			Code:    "bad_request",
+			Message: fmt.Sprintf("skip_rules takes at most %d codes", maxSkipRules),
+		}}, nil
 	}
 
 	// Extract limit/offset with defaults matching the OpenAPI spec.
@@ -4159,7 +4173,7 @@ func (ss *StrictServer) GetValidationIssues(ctx context.Context, request GetVali
 		offset = *request.Params.Offset
 	}
 
-	page, err := ss.server.validationService.GetValidationIssues(ctx, severityFilter, limit, offset)
+	page, err := ss.server.validationService.GetValidationIssues(ctx, severityFilter, limit, offset, skipRules...)
 	if err != nil {
 		return nil, err
 	}
