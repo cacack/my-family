@@ -102,6 +102,7 @@ var knownPartialWrites = map[string]knownPartial{
 var nonAppendingMethods = map[string]string{
 	"WithBranch":         "returns a branch-scoped copy of the handler",
 	"WithTreeTransactor": "returns a copy of the handler whose imports use a transactor",
+	"WithMediaFiles":     "returns a copy of the handler that stores files in the media directory",
 	"MergeCompleteness":  "reads a branch's merge state",
 	"PrecheckMerge":      "reads a merge's blockers",
 	"RecordedImport":     "reads an import's GedcomImported event",

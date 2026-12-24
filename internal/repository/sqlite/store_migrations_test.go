@@ -139,6 +139,9 @@ func seedUnstampedDatabase(t *testing.T, db *sql.DB) {
 	if _, err := db.Exec(`DROP TABLE store_schema`); err != nil {
 		t.Fatalf("drop stamp: %v", err)
 	}
+	if _, err := db.Exec(`DROP INDEX idx_events_media_file`); err != nil {
+		t.Fatalf("drop the media file index: %v", err)
+	}
 	for _, table := range []string{"geocode_cache", "gedcom_imports"} {
 		if _, err := db.Exec(`DROP TABLE ` + table); err != nil {
 			t.Fatalf("drop %s: %v", table, err)
@@ -478,6 +481,7 @@ func TestStoreMigrations_GedcomImports(t *testing.T) {
 	before := dumpDatabase(t, db)
 
 	m := sqlite.NewStoreMigrator(db)
+	m.Migrations = m.Migrations[:3]
 	if err := m.Run(ctx); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -496,5 +500,37 @@ func TestStoreMigrations_GedcomImports(t *testing.T) {
 	}
 	if after := dumpDatabase(t, db); after != before {
 		t.Errorf("the migration changed more than gedcom_imports:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// TestStoreMigrations_MediaFileEvents runs migration 4 against a database at
+// migration 3 (DB-010): it adds an index over the events that hold a media
+// file's hash, of which that database has none, and changes nothing else.
+func TestStoreMigrations_MediaFileEvents(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openStoreSchemaDB(t)
+	seedUnstampedDatabase(t, db)
+	previous := sqlite.NewStoreMigrator(db)
+	previous.Migrations = previous.Migrations[:3]
+	if err := previous.Run(ctx); err != nil {
+		t.Fatalf("migration 3: %v", err)
+	}
+	before := dumpDatabase(t, db)
+
+	if err := sqlite.NewStoreMigrator(db).Run(ctx); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if v, name := readStamp(t, db); v != 4 || name != "media_file_events" {
+		t.Errorf("stamp = %d %q, want 4 media_file_events", v, name)
+	}
+	// The release before refuses the database now: it would hide the files.
+	if err := previous.Run(ctx); !errors.Is(err, repository.ErrStoreSchemaNewer) {
+		t.Errorf("an older release's migrator = %v, want ErrStoreSchemaNewer", err)
+	}
+	if _, err := db.Exec(`DROP INDEX idx_events_media_file`); err != nil {
+		t.Fatalf("drop the index: %v", err)
+	}
+	if after := dumpDatabase(t, db); after != before {
+		t.Errorf("the migration changed more than the index:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }

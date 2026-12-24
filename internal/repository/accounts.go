@@ -202,6 +202,9 @@ var (
 	// its records on a database that takes one writer at a time (SQLite,
 	// ADR-018 §3). Nothing was written.
 	ErrImportStoring = errors.New("an import is storing its records")
+	// ErrTreeBusy refuses emptying the tree while an upload or a backup is
+	// using its media files (ADR-020 §6).
+	ErrTreeBusy = errors.New("the tree's media files are in use")
 )
 
 // Revocation is what an account write (SetMemberRole, UpdateUser) takes

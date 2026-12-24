@@ -134,7 +134,7 @@ func TestBackup_Memory(t *testing.T) {
 	if _, err := OpenMemory().Backup(context.Background(), &bytes.Buffer{}, "test"); !errors.Is(err, ErrBackupMemory) {
 		t.Errorf("Stores.Backup = %v, want ErrBackupMemory", err)
 	}
-	if err := OpenMemory().CheckBackup(context.Background()); !errors.Is(err, ErrBackupMemory) {
+	if _, err := OpenMemory().CheckBackup(context.Background()); !errors.Is(err, ErrBackupMemory) {
 		t.Errorf("Stores.CheckBackup = %v, want ErrBackupMemory", err)
 	}
 }
@@ -220,7 +220,7 @@ func assertBackupRefusesReadModelOnly(t *testing.T, newConfig func(*testing.T) *
 			if _, err := stores.Backup(ctx, &bytes.Buffer{}, "test"); !refused(err) {
 				t.Errorf("Stores.Backup = %v, want ErrReadModelOnlyValues naming myfamily rebuild", err)
 			}
-			if err := stores.CheckBackup(ctx); !refused(err) {
+			if _, err := stores.CheckBackup(ctx); !refused(err) {
 				t.Errorf("Stores.CheckBackup = %v, want ErrReadModelOnlyValues naming myfamily rebuild", err)
 			}
 			if _, err := Backup(ctx, cfg, &bytes.Buffer{}, "test"); !refused(err) {
@@ -238,13 +238,13 @@ func assertBackupRefusesReadModelOnly(t *testing.T, newConfig func(*testing.T) *
 }
 
 // assertBackupCheckPasses expects the server's check of a database a backup
-// accepts to answer 204, as Stores.CheckBackup passes it (#1833).
+// accepts to answer 200, as Stores.CheckBackup passes it (#1833).
 func assertBackupCheckPasses(t *testing.T, cfg *config.Config) {
 	stores := openWithReadModelOnly(t, cfg, func(context.Context, *Stores, uuid.UUID) error { return nil })
-	if err := stores.CheckBackup(context.Background()); err != nil {
+	if _, err := stores.CheckBackup(context.Background()); err != nil {
 		t.Fatalf("Stores.CheckBackup = %v, want it accepted", err)
 	}
-	mustDo(t, backupServer(stores), http.MethodGet, "/api/v1/backup/check", "", http.StatusNoContent)
+	mustDo(t, backupServer(stores), http.MethodGet, "/api/v1/backup/check", "", http.StatusOK)
 }
 
 func TestBackup_SQLiteCheckPasses(t *testing.T) {

@@ -4,16 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 
 	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/config"
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/mediafiles"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
 )
@@ -26,9 +30,12 @@ func newEmptyTreeServer(t *testing.T, read repository.ReadModelStore, calls *int
 		read = memory.NewReadModelStore()
 	}
 	server := NewServer(&config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen}, events, read, memory.NewSnapshotStore(events), nil,
-		WithEmptyTree(func(context.Context) error {
+		WithEmptyTree(func(_ context.Context, before func() error) (int, error) {
+			if err := before(); err != nil {
+				return 0, err
+			}
 			*calls++
-			return nil
+			return 0, nil
 		}))
 	server.emptyTreeWait = 50 * time.Millisecond
 	return server
@@ -180,5 +187,79 @@ func TestEmptyTree_CountFails(t *testing.T) {
 	server := newEmptyTreeServer(t, failingCounts{memory.NewReadModelStore()}, &calls)
 	if _, err := NewStrictServer(server).EmptyTree(context.Background(), emptyTreeConfirm); err == nil || calls != 0 {
 		t.Errorf("empty with a failing count = %v after %d calls, want an error and no empty", err, calls)
+	}
+}
+
+// TestEmptyTree_MediaFiles: an emptier that finds the media files in use is
+// answered as any other change under way, keeping the import reports, and the
+// files it could not delete are reported (ADR-020 §6).
+func TestEmptyTree_MediaFiles(t *testing.T) {
+	events := memory.NewEventStore()
+	left, busy := 0, true
+	server := NewServer(&config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen}, events, memory.NewReadModelStore(), memory.NewSnapshotStore(events), nil,
+		WithEmptyTree(func(_ context.Context, before func() error) (int, error) {
+			if busy {
+				return 0, fmt.Errorf("emptying: %w", repository.ErrTreeBusy)
+			}
+			return left, before()
+		}))
+	ss := NewStrictServer(server)
+	resp, err := ss.EmptyTree(context.Background(), emptyTreeConfirm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refused, ok := resp.(EmptyTree409JSONResponse); !ok || refused.Code != "tree_busy" {
+		t.Errorf("empty with the media files in use = %#v, want 409 tree_busy", resp)
+	}
+	busy, left = false, 4
+	resp, err = ss.EmptyTree(context.Background(), emptyTreeConfirm)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, ok := resp.(EmptyTree200JSONResponse); !ok || done.MediaFilesLeft != 4 {
+		t.Errorf("empty = %#v, want 4 media files left", resp)
+	}
+}
+
+// unreadableMediaFiles is a media directory on a failing disk.
+type unreadableMediaFiles struct{}
+
+var errDisk = errors.New("input/output error")
+
+func (unreadableMediaFiles) Hold(context.Context) (func(), error) { return func() {}, nil }
+func (unreadableMediaFiles) Put(data []byte) (string, error)      { return mediafiles.Hash(data), nil }
+func (unreadableMediaFiles) Get(string) ([]byte, error)           { return nil, errDisk }
+func (unreadableMediaFiles) Open(string) (io.ReadCloser, int64, error) {
+	return nil, 0, errDisk
+}
+
+// TestMedia_UnreadableFile: a file that is there and cannot be read is a server
+// error, not a missing file, and one the server has no directory for is missing
+// (ADR-020 §5).
+func TestMedia_UnreadableFile(t *testing.T) {
+	ctx := context.Background()
+	read := memory.NewReadModelStore()
+	id := uuid.New()
+	if err := read.SaveMedia(ctx, domain.MainBranchID, &repository.MediaReadModel{ID: id, EntityType: "person", EntityID: uuid.New(),
+		FileSize: 1, ContentHash: mediafiles.Hash([]byte("x")), ThumbnailHash: mediafiles.Hash([]byte("y"))}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name string
+		opts []ServerOption
+		want int
+	}{
+		{"unreadable", []ServerOption{WithMediaFiles(unreadableMediaFiles{})}, http.StatusInternalServerError},
+		{"no directory", nil, http.StatusNotFound},
+	} {
+		events := memory.NewEventStore()
+		server := NewServer(&config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen}, events, read, memory.NewSnapshotStore(events), nil, tt.opts...)
+		for _, part := range []string{"content", "thumbnail"} {
+			rec := httptest.NewRecorder()
+			server.Echo().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/media/"+id.String()+"/"+part, http.NoBody))
+			if rec.Code != tt.want || strings.Contains(rec.Body.String(), errDisk.Error()) {
+				t.Errorf("%s: GET %s = %d %s, want %d without the cause", tt.name, part, rec.Code, rec.Body, tt.want)
+			}
+		}
 	}
 }

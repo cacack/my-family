@@ -92,10 +92,15 @@ func (l *fileLock) close() error {
 // ASCII of "myfamily". Advisory locks are scoped to the current database.
 const advisoryLockKey int64 = 0x6d7966616d696c79
 
+// mediaAdvisoryLockKey is the key of the media lock (mediaLock), the ASCII of
+// "mediafil".
+const mediaAdvisoryLockKey int64 = 0x6d6564696166696c
+
 // advisoryLock holds a PostgreSQL session-level advisory lock on a connection
 // set aside for it; the server releases it when that connection ends.
 type advisoryLock struct {
 	conn      *sql.Conn
+	key       int64
 	exclusive bool
 	held      bool
 }
@@ -106,7 +111,7 @@ func (l *advisoryLock) tryLock(exclusive bool) (bool, error) {
 		query = "SELECT pg_try_advisory_lock($1)"
 	}
 	var ok bool
-	if err := l.conn.QueryRowContext(context.Background(), query, advisoryLockKey).Scan(&ok); err != nil {
+	if err := l.conn.QueryRowContext(context.Background(), query, l.key).Scan(&ok); err != nil {
 		return false, err
 	}
 	if ok {
@@ -120,7 +125,7 @@ func (l *advisoryLock) unlock() error {
 	if l.exclusive {
 		query = "SELECT pg_advisory_unlock($1)"
 	}
-	if _, err := l.conn.ExecContext(context.Background(), query, advisoryLockKey); err != nil {
+	if _, err := l.conn.ExecContext(context.Background(), query, l.key); err != nil {
 		return err
 	}
 	l.held = false

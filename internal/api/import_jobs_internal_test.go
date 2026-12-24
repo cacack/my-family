@@ -299,7 +299,7 @@ func TestEmptyTree_RemovesImportReports(t *testing.T) {
 	events := memory.NewEventStore()
 	server := NewServer(&config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen}, events,
 		memory.NewReadModelStore(), memory.NewSnapshotStore(events), nil,
-		WithImportStore(store), WithEmptyTree(func(context.Context) error { return nil }))
+		WithImportStore(store), WithEmptyTree(func(_ context.Context, before func() error) (int, error) { return 0, before() }))
 	stored := uuid.New()
 	if err := store.SaveImport(ctx, stored, time.Now(), []byte(`{"state":"completed"}`)); err != nil {
 		t.Fatal(err)
@@ -323,9 +323,12 @@ func TestEmptyTree_RemovesImportReports(t *testing.T) {
 	emptied := false
 	failing := NewServer(&config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen}, events,
 		memory.NewReadModelStore(), memory.NewSnapshotStore(events), nil,
-		WithImportStore(&failingImportStore{err: boom}), WithEmptyTree(func(context.Context) error {
+		WithImportStore(&failingImportStore{err: boom}), WithEmptyTree(func(_ context.Context, before func() error) (int, error) {
+			if err := before(); err != nil {
+				return 0, err
+			}
 			emptied = true
-			return nil
+			return 0, nil
 		}))
 	if _, err := NewStrictServer(failing).EmptyTree(ctx, emptyTreeConfirm); !errors.Is(err, boom) {
 		t.Errorf("empty with a failing import store = %v, want boom", err)

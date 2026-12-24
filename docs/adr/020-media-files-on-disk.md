@@ -166,7 +166,8 @@ the bytes: it would let a reader test whether the tree holds a file they have.
 **Older releases must not open such a database:** they would show the items as empty and write
 backups without the photos. #100 adds a store migration to both backends
 ([ADR-011](./011-store-schema-migrations.md)) that changes no table and moves the stamp, so an older
-binary refuses. As with every such migration, this holds for each upgraded instance, whether or not it
+binary refuses. (As built, it adds an index over the events that hold a hash, which answers the test
+in §3 without reading stored photos.) As with every such migration, this holds for each upgraded instance, whether or not it
 sets `MEDIA_DIR`: going back to an older release needs the backup made before the upgrade.
 
 ### 3. Mixed storage, and turning the setting on or off
@@ -279,8 +280,8 @@ This extends [ADR-010](./010-backup-archive-format.md). The archive stays one zi
   they are in the log.
 - **The complete export (#1573)** always carries the files, whatever the setting: without them,
   not everything comes out.
-- **Empty tree** deletes the contents of `files/` and `tmp/` once its transaction has committed, so the
-  discarded tree's photos do not stay on disk.
+- **Empty tree** deletes the files the app wrote under `files/` and `tmp/` once its transaction has
+  committed, so the discarded tree's photos do not stay on disk. Anything else there is left alone.
   - It holds the media lock exclusively from before the transaction until the files are deleted, and is
     refused with `tree_busy` if a backup or an upload keeps it waiting. So it never takes files from
     a backup being written, nor the file of an upload whose event lands in the new tree.

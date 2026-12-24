@@ -255,7 +255,10 @@
 	let isImage = $derived(isBrowserImage(currentMedia.mime_type));
 	let isPdf = $derived(currentMedia.mime_type === 'application/pdf');
 	let referenceOnly = $derived(isReferenceOnly(currentMedia));
-	let canTag = $derived(can('editor') && isImage && !referenceOnly);
+	/** The item whose file the server has lost, as found when it was shown (ADR-020 §5). */
+	let missingId: string | null = $state(null);
+	let fileMissing = $derived(missingId === currentMedia.id);
+	let canTag = $derived(can('editor') && isImage && !referenceOnly && !fileMissing);
 	/**
 	 * Only the person's own image can be their profile photo, not one they are tagged in.
 	 * A TIFF is not offered, but one already chosen (before #2038) can still be cleared.
@@ -268,7 +271,23 @@
 			currentMedia.entity_id === profileOwnerId
 	);
 	/** Any image on the person's page, theirs or one they are tagged in, can be edited into a photo of them. */
-	let canEditPhoto = $derived(can('editor') && isImage && !referenceOnly && !!profileOwnerId && !!onEditPhoto);
+	let canEditPhoto = $derived(can('editor') && isImage && !referenceOnly && !fileMissing && !!profileOwnerId && !!onEditPhoto);
+
+	/** Show the item as missing its file if the server says so; any other failure is left as it is. */
+	async function checkFile(id: string) {
+		try {
+			const missing = await api.isMediaFileMissing(id);
+			if (missing && open && id === currentMedia.id) missingId = id;
+		} catch {
+			// The server could not be asked: nothing is known to be lost.
+		}
+	}
+	// An image reports its own failure to load; a file offered as a link is checked when it is shown.
+	$effect(() => {
+		const id = currentMedia.id;
+		if (!open) missingId = null;
+		else if (!isImage && !referenceOnly) checkFile(id);
+	});
 	// Tagging belongs to one photo in one viewing: it stops when either changes.
 	$effect(() => {
 		if (tagEditor && (!open || tagEditor.mediaId !== currentMedia.id)) tagEditor = null;
@@ -434,8 +453,21 @@
 							</div>
 						{/if}
 					</div>
+				{:else if fileMissing}
+					<div class="document-preview" role="status">
+						<svg class="document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+							<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+							<polyline points="14 2 14 8 20 8" />
+						</svg>
+						<p class="document-name">{currentMedia.filename}</p>
+						<p class="reference-note">
+							The file is missing from the server. This item and its details are kept.
+							{#if can('editor')}Uploading the same file again, to any record, brings it back.{/if}
+						</p>
+					</div>
 				{:else if isImage}
 					<img
+						onerror={() => checkFile(currentMedia.id)}
 						bind:this={imageEl}
 						src={api.getMediaContentUrl(currentMedia.id)}
 						alt={mediaLabel(currentMedia)}

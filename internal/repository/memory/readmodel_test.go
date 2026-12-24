@@ -1921,8 +1921,8 @@ func TestReadModelStore_GetMediaThumbnail(t *testing.T) {
 		t.Fatalf("GetMediaThumbnail() failed: %v", err)
 	}
 
-	if !bytes.Equal(retrieved, thumbnailData) {
-		t.Errorf("GetMediaThumbnail() = %s, want %s", retrieved, thumbnailData)
+	if !bytes.Equal(retrieved.Data, thumbnailData) {
+		t.Errorf("GetMediaThumbnail() = %s, want %s", retrieved.Data, thumbnailData)
 	}
 
 	// Non-existent media
@@ -1930,8 +1930,8 @@ func TestReadModelStore_GetMediaThumbnail(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMediaThumbnail() for non-existent failed: %v", err)
 	}
-	if retrieved != nil {
-		t.Error("GetMediaThumbnail() for non-existent should return nil")
+	if !retrieved.Empty() {
+		t.Error("GetMediaThumbnail() for non-existent should return none")
 	}
 }
 

@@ -174,7 +174,7 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 	if current == nil {
 		return nil, ErrMediaNotFound
 	}
-	// HasContent reports stored bytes, as the API's has_content does (#1732),
+	// HasContent reports a stored file, as the API's has_content does (#1732),
 	// so an item the API shows as reference-only can always take a file. An
 	// item showing its group's file (#1868) already has one.
 	holder, err := repository.MediaContentHolder(ctx, h.readStore, h.branchID, current)
@@ -664,9 +664,15 @@ func (h *Handler) mediaHandoffWrites(ctx context.Context, removing []repository.
 		if err != nil {
 			return nil, fmt.Errorf("getting media thumbnail: %w", err)
 		}
+		attached := domain.NewMediaContentAttached(heir.ID, holder.MimeType, holder.Filename, holder.FileData, thumbnail.Data)
+		// A file in the media directory is handed on by its hash.
+		attached.ContentHash, attached.ThumbnailHash = holder.ContentHash, thumbnail.Hash
+		if holder.ContentHash != "" {
+			attached.FileSize = holder.FileSize
+		}
 		writes = append(writes, streamWrite{
 			streamID: heir.ID, streamType: "Media",
-			events:          []domain.Event{domain.NewMediaContentAttached(heir.ID, holder.MimeType, holder.Filename, holder.FileData, thumbnail)},
+			events:          []domain.Event{attached},
 			expectedVersion: heir.Version,
 		})
 	}

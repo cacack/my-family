@@ -67,8 +67,8 @@ func TestAttachMediaContent_SurvivesRebuild(t *testing.T) {
 				if got.GedcomXref != "@M1@" || len(got.Files) != 1 || got.Files[0].Path != "photos/wedding.jpg" || got.Title != "Wedding" {
 					t.Errorf("item = %q %+v %q, want @M1@, photos/wedding.jpg and Wedding kept", got.GedcomXref, got.Files, got.Title)
 				}
-				if thumb, err := rs.GetMediaThumbnail(ctx, domain.MainBranchID, id); err != nil || len(thumb) == 0 {
-					t.Errorf("thumbnail = %d bytes, %v; want one", len(thumb), err)
+				if thumb, err := rs.GetMediaThumbnail(ctx, domain.MainBranchID, id); err != nil || len(thumb.Data) == 0 {
+					t.Errorf("thumbnail = %d bytes, %v; want one", len(thumb.Data), err)
 				}
 			}
 			t.Run("live", func(t *testing.T) { check(t, st.read) })

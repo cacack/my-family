@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 )
 
 // maxManifestSize bounds the manifest a reader decodes; a real one is a few
@@ -48,8 +49,8 @@ func VerifyFile(path string) (*Manifest, error) {
 // SHA-256 matches the manifest, the manifest lists every entry and the zip
 // holds every listed one, every entry of the format (EntryNames) is there, and
 // events.ndjson holds event_count events ending at
-// last_position. An error names the entry at fault. The zip's own CRC-32 is
-// not relied on.
+// last_position. The media files are checked by checkMedia. An error names the
+// entry at fault. The zip's own CRC-32 is not relied on.
 func Verify(r io.ReaderAt, size int64) (*Manifest, error) {
 	zr, err := zip.NewReader(r, size)
 	if err != nil {
@@ -67,6 +68,7 @@ func Verify(r io.ReaderAt, size int64) (*Manifest, error) {
 	if err != nil {
 		return nil, err
 	}
+	refs := map[string]bool{}
 	listed := map[string]bool{ManifestName: true}
 	for _, e := range manifest.Entries {
 		listed[e.Name] = true
@@ -74,7 +76,7 @@ func Verify(r io.ReaderAt, size int64) (*Manifest, error) {
 		if !ok {
 			return nil, fmt.Errorf("entry %s is listed in the manifest but missing", e.Name)
 		}
-		sum, err := entrySum(f, e.Name == EventsEntry, manifest)
+		sum, err := entrySum(f, e.Name == EventsEntry, manifest, refs)
 		if err != nil {
 			return nil, fmt.Errorf("entry %s is damaged: %w", e.Name, err)
 		}
@@ -82,7 +84,12 @@ func Verify(r io.ReaderAt, size int64) (*Manifest, error) {
 			return nil, fmt.Errorf("entry %s is damaged: its SHA-256 does not match the manifest", e.Name)
 		}
 	}
+	var media []*zip.File
 	for _, f := range zr.File {
+		if !listed[f.Name] && manifest.Media != nil && strings.HasPrefix(f.Name, mediaPrefix) {
+			media = append(media, f)
+			continue
+		}
 		if !listed[f.Name] {
 			return nil, fmt.Errorf("entry %s is not listed in the manifest", f.Name)
 		}
@@ -93,6 +100,9 @@ func Verify(r io.ReaderAt, size int64) (*Manifest, error) {
 		if !listed[name] {
 			return nil, fmt.Errorf("entry %s is missing from the manifest", name)
 		}
+	}
+	if err := checkMedia(media, manifest, refs); err != nil {
+		return nil, err
 	}
 	return manifest, nil
 }
@@ -124,8 +134,9 @@ func readManifest(f *zip.File) (*Manifest, error) {
 }
 
 // entrySum returns the SHA-256 of f's content. For the event log it also
-// checks the lines against the manifest's event_count and last_position.
-func entrySum(f *zip.File, events bool, m *Manifest) (string, error) {
+// checks the lines against the manifest's event_count and last_position, and
+// adds the hash of every media file they refer to to refs.
+func entrySum(f *zip.File, events bool, m *Manifest, refs map[string]bool) (string, error) {
 	rc, err := openEntry(f)
 	if err != nil {
 		return "", err
@@ -150,6 +161,10 @@ func entrySum(f *zip.File, events bool, m *Manifest) (string, error) {
 		if len(bytes.TrimSpace(line)) > 0 {
 			var event struct {
 				Position *int64 `json:"position"`
+				Data     struct {
+					ContentHash   string `json:"content_hash"`
+					ThumbnailHash string `json:"thumbnail_hash"`
+				} `json:"data"`
 			}
 			if jerr := json.Unmarshal(line, &event); jerr != nil || event.Position == nil {
 				return "", fmt.Errorf("line %d is not an event", count+1)
@@ -158,6 +173,11 @@ func entrySum(f *zip.File, events bool, m *Manifest) (string, error) {
 				return "", fmt.Errorf("line %d is out of position order", count+1)
 			}
 			count, last = count+1, *event.Position
+			for _, hash := range []string{event.Data.ContentHash, event.Data.ThumbnailHash} {
+				if hash != "" {
+					refs[hash] = true
+				}
+			}
 		}
 		if err == io.EOF {
 			break

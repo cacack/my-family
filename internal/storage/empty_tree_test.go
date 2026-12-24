@@ -10,6 +10,9 @@ import (
 	"github.com/cacack/my-family/internal/repository"
 )
 
+// noBefore is an EmptyTree with nothing to do first.
+func noBefore() error { return nil }
+
 // TestEmptyTree removes the tree on each backend and keeps its accounts and
 // settings (#1869).
 func TestEmptyTree(t *testing.T) {
@@ -35,7 +38,7 @@ func TestEmptyTree(t *testing.T) {
 				t.Fatalf("save tree settings: %v", err)
 			}
 
-			if err := stores.EmptyTree(ctx); err != nil {
+			if _, err := stores.EmptyTree(ctx, noBefore); err != nil {
 				t.Fatalf("EmptyTree: %v", err)
 			}
 
@@ -71,12 +74,12 @@ func TestEmptyTree_Fails(t *testing.T) {
 	if err := stores.db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := stores.EmptyTree(ctx); err == nil {
+	if _, err := stores.EmptyTree(ctx, noBefore); err == nil {
 		t.Error("EmptyTree on a closed database succeeded")
 	}
 
 	unknown := &Stores{Backend: "floppy"}
-	if err := unknown.EmptyTree(ctx); err == nil {
+	if _, err := unknown.EmptyTree(ctx, noBefore); err == nil {
 		t.Error("EmptyTree on an unknown backend succeeded")
 	}
 }

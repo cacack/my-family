@@ -49,6 +49,7 @@ func writeBackup(ctx context.Context, cfg *config.Config, path string, out io.Wr
 		return errors.Join(err, os.Remove(path)) // #nosec G703 -- the file this call created.
 	}
 	fmt.Fprintf(out, "Wrote %s: %d events, last log position %d.\n", path, m.EventCount, m.LastPosition)
+	printMediaFiles(out, m)
 	fmt.Fprintln(out, "It holds the whole tree, living people included, and every account's password hash: keep it as safe as the database.")
 	return nil
 }
@@ -65,5 +66,18 @@ func runVerifyBackup(args []string, out io.Writer) error {
 	}
 	fmt.Fprintf(out, "%s is intact: %d events, last log position %d, written by my-family %s at %s.\n",
 		args[0], m.EventCount, m.LastPosition, m.AppVersion, m.CreatedAt)
+	printMediaFiles(out, m)
 	return nil
+}
+
+// printMediaFiles reports the files of the media directory an archive holds
+// and lacks, if its log refers to any.
+func printMediaFiles(out io.Writer, m *backup.Manifest) {
+	if m.Media == nil {
+		return
+	}
+	fmt.Fprintf(out, "Media files in it: %d, thumbnails included.\n", m.Media.Files)
+	if missing := m.MissingMediaFiles(); missing > 0 {
+		fmt.Fprintf(out, "WARNING: media files the tree refers to that are not in it: %d. They were missing from MEDIA_DIR, or damaged.\n", missing)
+	}
 }

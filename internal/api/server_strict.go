@@ -23,6 +23,7 @@ import (
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/exporter"
 	"github.com/cacack/my-family/internal/gedcom"
+	"github.com/cacack/my-family/internal/mediafiles"
 	"github.com/cacack/my-family/internal/query"
 	"github.com/cacack/my-family/internal/repository"
 )
@@ -2479,33 +2480,41 @@ func (ss *StrictServer) DownloadMedia(ctx context.Context, request DownloadMedia
 	// A GEDCOM-imported item holds file references but no bytes until a file
 	// is uploaded (#1477); an empty 200 would read as a broken file. Clients
 	// tell these apart by has_content, which the store derives from the same
-	// bytes (MediaReadModel.HasContent, #1732).
-	if len(media.FileData) == 0 {
+	// row (MediaReadModel.HasContent, #1732).
+	file, size, err := ss.openMediaFile(media)
+	if errors.Is(err, mediafiles.ErrMissing) {
+		return DownloadMedia404JSONResponse{NotFoundJSONResponse{
+			Code:    "file_missing",
+			Message: "The file of this media item is missing from the server's media directory",
+		}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if size == 0 {
+		_ = file.Close()
 		return DownloadMedia404JSONResponse{NotFoundJSONResponse{
 			Code:    "no_content",
 			Message: "Media has no stored file content",
 		}}, nil
 	}
 
-	reader := io.NopCloser(strings.NewReader(string(media.FileData)))
-	contentLength := int64(len(media.FileData))
-
-	// Return appropriate response based on MIME type
+	// Return appropriate response based on MIME type; writing it closes file.
 	switch media.MimeType {
 	case "image/jpeg":
-		return DownloadMedia200ImagejpegResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ImagejpegResponse{Body: file, ContentLength: size}, nil
 	case "image/png":
-		return DownloadMedia200ImagepngResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ImagepngResponse{Body: file, ContentLength: size}, nil
 	case "image/gif":
-		return DownloadMedia200ImagegifResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ImagegifResponse{Body: file, ContentLength: size}, nil
 	case "image/webp":
-		return DownloadMedia200ImagewebpResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ImagewebpResponse{Body: file, ContentLength: size}, nil
 	case "image/tiff":
-		return DownloadMedia200ImagetiffResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ImagetiffResponse{Body: file, ContentLength: size}, nil
 	case "application/pdf":
-		return DownloadMedia200ApplicationpdfResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ApplicationpdfResponse{Body: file, ContentLength: size}, nil
 	default:
-		return DownloadMedia200ApplicationoctetStreamResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ApplicationoctetStreamResponse{Body: file, ContentLength: size}, nil
 	}
 }
 
@@ -2599,7 +2608,7 @@ func (ss *StrictServer) GetMediaThumbnail(ctx context.Context, request GetMediaT
 	}
 
 	return GetMediaThumbnail200ImagejpegResponse{
-		Body: io.NopCloser(strings.NewReader(string(thumbnail))),
+		Body: io.NopCloser(bytes.NewReader(thumbnail)),
 	}, nil
 }
 

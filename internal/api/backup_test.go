@@ -28,7 +28,7 @@ func tempBackups(t *testing.T) string {
 }
 
 // passCheck is a backup check that finds nothing to refuse.
-func passCheck(context.Context) error { return nil }
+func passCheck(context.Context) (int, error) { return 0, nil }
 
 func TestDownloadBackup_Owner(t *testing.T) {
 	dir := tempBackups(t)
@@ -62,20 +62,21 @@ func TestDownloadBackup_Owner(t *testing.T) {
 	}
 }
 
-// TestCheckBackup_Owner: the check answers 204 and writes no archive (#1833).
+// TestCheckBackup_Owner: the check answers how many media files are
+// missing and writes no archive (#1833, ADR-020 §6).
 func TestCheckBackup_Owner(t *testing.T) {
 	checked, written := false, false
-	f := newAuthFixtureWith(t, accountsConfig, api.WithBackup(func(context.Context) error {
+	f := newAuthFixtureWith(t, accountsConfig, api.WithBackup(func(context.Context) (int, error) {
 		checked = true
-		return nil
+		return 3, nil
 	}, func(context.Context, io.Writer) error {
 		written = true
 		return nil
 	}))
 	f.createOwner(t)
 	rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/backup/check", cookie: f.signIn(t)})
-	if rec.Code != http.StatusNoContent || rec.Body.Len() != 0 {
-		t.Errorf("status = %d, body %q, want 204 and no body", rec.Code, rec.Body)
+	if body := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || body != `{"missing_media_files":3}` {
+		t.Errorf("status = %d, body %s, want 200 and 3 missing files", rec.Code, body)
 	}
 	if !checked || written {
 		t.Errorf("checked = %v, written = %v; want the check run and no archive written", checked, written)
@@ -84,9 +85,9 @@ func TestCheckBackup_Owner(t *testing.T) {
 
 func TestBackup_OwnerOnly(t *testing.T) {
 	called := false
-	f := newAuthFixtureWith(t, accountsConfig, api.WithBackup(func(context.Context) error {
+	f := newAuthFixtureWith(t, accountsConfig, api.WithBackup(func(context.Context) (int, error) {
 		called = true
-		return nil
+		return 0, nil
 	}, func(context.Context, io.Writer) error {
 		called = true
 		return nil
@@ -126,8 +127,8 @@ func TestBackup_Unavailable(t *testing.T) {
 // TestCheckBackup_Failure: a check that fails for any reason but a refusal
 // the owner can fix is a server error.
 func TestCheckBackup_Failure(t *testing.T) {
-	f := newAuthFixtureWith(t, accountsConfig, api.WithBackup(func(context.Context) error {
-		return errors.New("disk on fire")
+	f := newAuthFixtureWith(t, accountsConfig, api.WithBackup(func(context.Context) (int, error) {
+		return 0, errors.New("disk on fire")
 	}, func(context.Context, io.Writer) error { return nil }))
 	f.createOwner(t)
 	rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/backup/check", cookie: f.signIn(t)})
@@ -182,12 +183,13 @@ func TestBackup_Refused(t *testing.T) {
 		{"older table shape", "backup_needs_restart", "Restart the server", backup.ErrSourceShape},
 		{"unstamped read model", "backup_needs_rebuild", "myfamily rebuild", backup.ErrReadModelUnstamped},
 		{"read-model-only values", "backup_needs_rebuild", "myfamily rebuild", backup.ErrReadModelOnlyValues},
+		{"media directory unavailable", "backup_media_unavailable", "MEDIA_DIR", backup.ErrMediaUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := tempBackups(t)
 			refused := fmt.Errorf("back up SQLite database %q: %w: detail", "/secret/path.db", tc.err)
-			f := newAuthFixtureWith(t, accountsConfig, api.WithBackup(func(context.Context) error {
-				return refused
+			f := newAuthFixtureWith(t, accountsConfig, api.WithBackup(func(context.Context) (int, error) {
+				return 0, refused
 			}, func(_ context.Context, w io.Writer) error {
 				_, _ = io.WriteString(w, "partial")
 				return refused

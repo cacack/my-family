@@ -77,6 +77,10 @@ type Config struct {
 	// rejects anything but a whole number from 1 to MaxMediaMaxFileSizeMB.
 	MediaMaxFileSizeMB string
 
+	// MediaDir is MEDIA_DIR: the directory uploads are stored in as files
+	// (ADR-020). Empty stores them in the database. Demo mode ignores it.
+	MediaDir string
+
 	// GedcomMaxImportMB is GEDCOM_MAX_IMPORT_MB as given: the largest file, in
 	// megabytes, a GEDCOM import accepts (#2116). Empty means
 	// DefaultGedcomMaxImportMB. Read it through GedcomMaxImportSize; Validate
@@ -278,6 +282,7 @@ func Load() *Config {
 		TrustedProxies:         os.Getenv("TRUSTED_PROXIES"),
 		AuthAuditRetentionDays: os.Getenv("AUTH_AUDIT_RETENTION_DAYS"),
 		MediaMaxFileSizeMB:     os.Getenv("MEDIA_MAX_FILE_SIZE_MB"),
+		MediaDir:               os.Getenv("MEDIA_DIR"),
 		GedcomMaxImportMB:      os.Getenv("GEDCOM_MAX_IMPORT_MB"),
 
 		GeocoderEnabled: getEnvBoolOrDefault("GEOCODER_ENABLED", false),

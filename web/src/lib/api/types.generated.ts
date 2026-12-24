@@ -1809,7 +1809,9 @@ export interface paths {
          *     branch's isolated view (a branch-deleted item is not found); the bytes
          *     themselves are shared with the mainline.
          *     An item with no stored content (one imported from GEDCOM, which keeps
-         *     only file references) returns 404 with code `no_content`.
+         *     only file references) returns 404 with code `no_content`. An item whose
+         *     file was stored in the server's media directory and is no longer there
+         *     returns 404 with code `file_missing`; its `has_content` stays true.
          *     Sent with `Cache-Control: no-store`: what may be shown depends on who
          *     asks, which the owner's preview changes under the same URL.
          */
@@ -4740,8 +4742,9 @@ export interface paths {
          * Download a backup archive of the whole instance
          * @description Writes a backup archive, as `myfamily backup` does, and returns it
          *     ([#15](https://github.com/cacack/my-family/issues/15), ADR-010): a zip
-         *     holding the event log, the accounts and the settings, with a manifest
-         *     that records a SHA-256 for every entry. The server keeps serving while
+         *     holding the event log, the media files, the accounts and the settings,
+         *     with a manifest that records a SHA-256 for every entry (a media file's
+         *     name is its SHA-256). The server keeps serving while
          *     it is written. The archive is not encrypted: it holds the whole tree,
          *     living people and private records included, and every account's
          *     password hash. `myfamily verify-backup` checks a downloaded file.
@@ -4769,7 +4772,9 @@ export interface paths {
          * @description Runs the checks `GET /backup` runs before it writes the archive, and
          *     writes none ([#1833](https://github.com/cacack/my-family/issues/1833)),
          *     so a page can show why a backup is refused and otherwise download
-         *     `GET /backup` as a plain link, streamed to disk.
+         *     `GET /backup` as a plain link, streamed to disk. It also counts the
+         *     media files the backup would lack, since they are missing from the
+         *     server's media directory: a missing file does not stop a backup.
          */
         get: operations["checkBackup"];
         put?: never;
@@ -5150,8 +5155,28 @@ export interface components {
              */
             confirm: string;
         };
-        /** @description How many mainline records the emptied tree held. */
+        BackupCheck: {
+            /**
+             * @description How many files, thumbnails included, the tree refers to that are
+             *     not in the server's media directory. A backup is made without them.
+             *     Files are not read for this, so a damaged one, which a backup also
+             *     leaves out, is not counted; `verify-backup` counts both.
+             * @example 0
+             */
+            missing_media_files: number;
+        };
+        /**
+         * @description How many mainline records the emptied tree held, and what is left of
+         *     its media files.
+         */
         EmptyTreeResult: {
+            /**
+             * @description How many files in the server's media directory could not be
+             *     deleted. The tree is empty all the same, and emptying it again
+             *     deletes them.
+             * @example 0
+             */
+            media_files_left: number;
             /** @example 1204 */
             persons: number;
             /** @example 437 */
@@ -9829,6 +9854,9 @@ export interface components {
          *       server upgrades it.
          *     - `backup_schema_newer`: a newer release has upgraded the
          *       database; back it up with that release.
+         *     - `backup_media_unavailable`: the tree holds media files, and
+         *       `MEDIA_DIR` is not set or has no `files/` directory, as when its
+         *       volume is not mounted.
          */
         BackupRefused: {
             headers: {
@@ -18907,11 +18935,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description A backup can be made */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BackupCheck"];
+                };
             };
             401: components["responses"]["Unauthenticated"];
             409: components["responses"]["BackupRefused"];
@@ -18944,8 +18974,8 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             /**
              * @description The tree was not emptied (`CONFLICT`). `tree_busy`: another
-             *     change, such as a GEDCOM import, is still running; try again once
-             *     it finishes.
+             *     change, such as a GEDCOM import, or a backup of the media files is
+             *     still running; try again once it finishes.
              */
             409: {
                 headers: {

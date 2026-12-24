@@ -101,6 +101,7 @@ internal/
 ├── exporter/       # JSON/CSV export
 ├── gedcom/         # GEDCOM import/export (uses gedcom-go library)
 ├── media/          # Thumbnail generation
+├── mediafiles/     # Uploads stored as files (MEDIA_DIR)
 ├── query/          # Query services (CQRS read side)
 ├── repository/     # Interfaces (EventStore, ReadModelStore) + shared code
 │   ├── memory/     # In-memory implementation (tests, demo mode)

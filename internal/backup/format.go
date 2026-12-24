@@ -1,6 +1,7 @@
 // Package backup writes, verifies and loads the backup archive of ADR-010: one
-// zip holding the event log and the tables the log cannot rebuild, with a
-// manifest that records a SHA-256 for every other entry.
+// zip holding the event log, the tables the log cannot rebuild and the files of
+// the media directory the log refers to (ADR-020 §6), with a manifest that
+// records a SHA-256 for every other entry but those files, whose names are theirs.
 //
 // Values are logical, not backend-native, so an archive written from SQLite
 // reads the same as one written from PostgreSQL: times are RFC 3339 strings in
@@ -10,9 +11,17 @@ package backup
 
 import "time"
 
-// FormatVersion is the archive format this package writes and the newest it
-// reads (ADR-010 §5).
-const FormatVersion = 1
+// FormatVersion is the newest archive format this package reads (ADR-010 §5).
+// Write uses it only for a log that refers to files in the media directory,
+// and baseFormatVersion otherwise, so that an instance without such files
+// writes what every release reads (ADR-020 §6).
+const FormatVersion = mediaFormatVersion
+
+const (
+	baseFormatVersion = 1
+	// mediaFormatVersion adds the media/ entries and Manifest.Media.
+	mediaFormatVersion = 2
+)
 
 // ManifestName is the archive's manifest entry, the one entry it does not list.
 const ManifestName = "manifest.json"
@@ -36,8 +45,11 @@ type Manifest struct {
 	// LastPosition is the highest log position in the archive, 0 for an
 	// empty log.
 	LastPosition int64 `json:"last_position"`
-	// Entries lists every entry but the manifest, with its SHA-256.
+	// Entries lists every entry but the manifest and the media files, with its
+	// SHA-256.
 	Entries []Entry `json:"entries"`
+	// Media counts the files of the media directory; nil in format 1.
+	Media *MediaManifest `json:"media,omitempty"`
 }
 
 // Entry is one archive entry's name and the lowercase hex SHA-256 of its
@@ -169,8 +181,8 @@ func (t table) withSerial(column string) table {
 // TableEntry is the archive entry of a carried table.
 func TableEntry(name string) string { return "tables/" + name + ".json" }
 
-// EntryNames returns every entry a backup holds besides the manifest, in the
-// order they are written.
+// EntryNames returns every entry a backup holds besides the manifest and the
+// media files, in the order they are written.
 func EntryNames() []string {
 	names := []string{EventsEntry, StreamsEntry}
 	for _, t := range carriedTables {

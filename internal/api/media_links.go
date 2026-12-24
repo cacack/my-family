@@ -1,13 +1,18 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"log/slog"
 
 	"github.com/google/uuid"
 
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/mediafiles"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -177,12 +182,12 @@ func (ss *StrictServer) mediaShown(ctx context.Context, branchID domain.BranchID
 }
 
 // mediaWithContent returns the media item id as branchID shows it, with the
-// bytes of the file it shows: its own, else its group's
+// bytes or the hash of the file it shows: its own, else its group's
 // (repository.MediaContentHolder, #1868). It returns nil when the item is not
-// found, and the item without bytes when it shows no file.
+// found, and the item with neither when it shows no file.
 func (ss *StrictServer) mediaWithContent(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaReadModel, error) {
 	media, err := ss.server.readStore.GetMediaWithData(ctx, branchID, id)
-	if err != nil || media == nil || len(media.FileData) > 0 {
+	if err != nil || media == nil || media.HasContent {
 		return media, err
 	}
 	holder, err := ss.mediaContentHolder(ctx, branchID, media)
@@ -197,28 +202,83 @@ func (ss *StrictServer) mediaWithContent(ctx context.Context, branchID domain.Br
 	if err != nil || withData == nil {
 		return media, err
 	}
-	media.MimeType, media.Filename, media.FileSize, media.FileData = withData.MimeType, withData.Filename, withData.FileSize, withData.FileData
+	media.MimeType, media.Filename, media.FileSize = withData.MimeType, withData.Filename, withData.FileSize
+	media.FileData, media.ContentHash = withData.FileData, withData.ContentHash
 	return media, nil
 }
 
+// errNoMediaDir is why a file cannot be there on a server without MEDIA_DIR.
+var errNoMediaDir = fmt.Errorf("%w: MEDIA_DIR is not set", mediafiles.ErrMissing)
+
+// mediaFileMissing returns err, and logs media item id if err wraps
+// mediafiles.ErrMissing; any other error is a fault of the server (ADR-020 §5).
+func mediaFileMissing(id uuid.UUID, err error) error {
+	if errors.Is(err, mediafiles.ErrMissing) {
+		slog.Warn("media file missing", "media_id", id, "error", err)
+	}
+	return err
+}
+
+// openMediaFile returns the file media, as mediaWithContent returned it, shows,
+// for the caller to close, and its size, 0 when it shows none. A file in the
+// media directory is not read here, so asking whether it is there is cheap. One
+// whose size is not the one recorded is as good as missing.
+func (ss *StrictServer) openMediaFile(media *repository.MediaReadModel) (io.ReadCloser, int64, error) {
+	if len(media.FileData) > 0 || media.ContentHash == "" {
+		return io.NopCloser(bytes.NewReader(media.FileData)), int64(len(media.FileData)), nil
+	}
+	if ss.server.mediaFiles == nil {
+		return nil, 0, mediaFileMissing(media.ID, errNoMediaDir)
+	}
+	file, size, err := ss.server.mediaFiles.Open(media.ContentHash)
+	if err != nil {
+		return nil, 0, mediaFileMissing(media.ID, err)
+	}
+	if size != media.FileSize {
+		_ = file.Close()
+		return nil, 0, mediaFileMissing(media.ID, fmt.Errorf("%w: the file in its place is %d bytes, not the %d recorded",
+			mediafiles.ErrMissing, size, media.FileSize))
+	}
+	return file, size, nil
+}
+
 // mediaThumbnail returns the thumbnail of the media item id as branchID shows
-// it: its own, else its group's (repository.MediaContentHolder, #1868).
+// it: its own, else its group's (repository.MediaContentHolder, #1868). It
+// returns nil when there is none, or its file is missing.
 func (ss *StrictServer) mediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) ([]byte, error) {
+	thumbnail, err := ss.mediaThumbnailContent(ctx, branchID, id)
+	if err != nil || len(thumbnail.Data) > 0 || thumbnail.Hash == "" {
+		return thumbnail.Data, err
+	}
+	if ss.server.mediaFiles == nil {
+		_ = mediaFileMissing(id, errNoMediaDir)
+		return nil, nil
+	}
+	data, err := ss.server.mediaFiles.Get(thumbnail.Hash)
+	if errors.Is(mediaFileMissing(id, err), mediafiles.ErrMissing) {
+		return nil, nil
+	}
+	return data, err
+}
+
+// mediaThumbnailContent returns the thumbnail mediaThumbnail reads: its bytes,
+// or the hash of its file.
+func (ss *StrictServer) mediaThumbnailContent(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (repository.MediaContent, error) {
 	thumbnail, err := ss.server.readStore.GetMediaThumbnail(ctx, branchID, id)
-	if err != nil || len(thumbnail) > 0 {
+	if err != nil || !thumbnail.Empty() {
 		return thumbnail, err
 	}
 	media, err := ss.server.readStore.GetMedia(ctx, branchID, id)
 	if err != nil || media == nil {
-		return nil, err
+		return repository.MediaContent{}, err
 	}
 	holder, err := ss.mediaContentHolder(ctx, branchID, media)
 	if err != nil || holder == nil || holder.ID == id {
-		return nil, err
+		return repository.MediaContent{}, err
 	}
 	// The holder may be in main's view only (repository.MediaContentHolder).
 	thumbnail, err = ss.server.readStore.GetMediaThumbnail(ctx, branchID, holder.ID)
-	if err == nil && len(thumbnail) == 0 && branchID != domain.MainBranchID {
+	if err == nil && thumbnail.Empty() && branchID != domain.MainBranchID {
 		thumbnail, err = ss.server.readStore.GetMediaThumbnail(ctx, domain.MainBranchID, holder.ID)
 	}
 	return thumbnail, err

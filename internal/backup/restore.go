@@ -84,7 +84,7 @@ func (a *Archive) Load(ctx context.Context, db *sql.DB, dialect Dialect) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	tables := append([]table{streamsTable, eventsTable}, carriedTables...)
+	tables := loadedTables()
 	if err := checkEmpty(ctx, tx, tables); err != nil {
 		return err
 	}
@@ -118,13 +118,29 @@ func (a *Archive) Load(ctx context.Context, db *sql.DB, dialect Dialect) error {
 	return nil
 }
 
+// rowQuerier is *sql.DB or *sql.Tx.
+type rowQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// loadedTables are the tables Load fills, in an order it can insert them in.
+func loadedTables() []table {
+	return append([]table{streamsTable, eventsTable}, carriedTables...)
+}
+
+// CheckEmpty returns ErrNotEmpty for a database Load would refuse, so that a
+// caller can ask before it writes anything else.
+func CheckEmpty(ctx context.Context, db *sql.DB) error {
+	return checkEmpty(ctx, db, loadedTables())
+}
+
 // checkEmpty refuses a database with a row in the log or any carried table.
-func checkEmpty(ctx context.Context, tx *sql.Tx, tables []table) error {
+func checkEmpty(ctx context.Context, q rowQuerier, tables []table) error {
 	for _, t := range tables {
 		var rows int
 		// #nosec G202 -- table names are package constants, not input.
 		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
-		if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM (SELECT 1 FROM "+t.name+" LIMIT 1) head").Scan(&rows); err != nil {
+		if err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM (SELECT 1 FROM "+t.name+" LIMIT 1) head").Scan(&rows); err != nil {
 			return fmt.Errorf("check %s is empty: %w", t.name, err)
 		}
 		if rows > 0 {
