@@ -195,9 +195,10 @@ func TestUpdateName_PromotingNamelessNameKeepsPersonNamed(t *testing.T) {
 	}
 }
 
-// A rollback is exempt from the nameless-update rule: it restores recorded
-// history exactly, so a person rolled back to a version from before they were
-// named has no name again (#1723).
+// A rollback is exempt from the nameless-update rule: it restores
+// the given name and surname of the target version, so a person rolled back to a
+// version from before they were named has no name again (#1723). A name row added
+// since is kept, with its given name and surname cleared to agree.
 func TestRollbackPerson_ToBeforeNamed(t *testing.T) {
 	given := "Jane"
 	surname := "Roe"
@@ -205,20 +206,20 @@ func TestRollbackPerson_ToBeforeNamed(t *testing.T) {
 		_, err := h.UpdatePerson(ctx, command.UpdatePersonInput{ID: id, GivenName: &given, Surname: command.Set(surname), Version: 1})
 		return err
 	}
+	nameByPrimaryName := func(ctx context.Context, h *command.Handler, id uuid.UUID) error {
+		_, err := h.AddName(ctx, command.AddNameInput{PersonID: id, GivenName: given, Surname: surname, IsPrimary: true})
+		return err
+	}
 	tests := []struct {
 		name        string
 		nameThem    func(ctx context.Context, h *command.Handler, id uuid.UUID) error
 		deleteFirst bool
+		wantNames   int // name rows left, all primary and nameless
 	}{
 		{name: "named by editing the person", nameThem: nameByUpdate},
-		{
-			name: "named by adding a primary name",
-			nameThem: func(ctx context.Context, h *command.Handler, id uuid.UUID) error {
-				_, err := h.AddName(ctx, command.AddNameInput{PersonID: id, GivenName: given, Surname: surname, IsPrimary: true})
-				return err
-			},
-		},
+		{name: "named by adding a primary name", nameThem: nameByPrimaryName, wantNames: 1},
 		{name: "named, then deleted", nameThem: nameByUpdate, deleteFirst: true},
+		{name: "named by adding a primary name, then deleted", nameThem: nameByPrimaryName, deleteFirst: true, wantNames: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -259,9 +260,12 @@ func TestRollbackPerson_ToBeforeNamed(t *testing.T) {
 			if err != nil {
 				t.Fatalf("GetPersonNames failed: %v", err)
 			}
+			if len(names) != tt.wantNames {
+				t.Errorf("got %d name rows, want %d", len(names), tt.wantNames)
+			}
 			for _, n := range names {
-				if n.IsPrimary && (n.GivenName != "" || n.Surname != "") {
-					t.Errorf("primary name = %q/%q, want it to agree with the nameless person", n.GivenName, n.Surname)
+				if !n.IsPrimary || n.GivenName != "" || n.Surname != "" {
+					t.Errorf("name row = %q/%q (primary %v), want a primary name that agrees with the nameless person", n.GivenName, n.Surname, n.IsPrimary)
 				}
 			}
 		})
