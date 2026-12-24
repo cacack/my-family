@@ -556,7 +556,10 @@ type streamWrite struct {
 //     media it removes, #1868), CreateEvidenceAnalysis
 //     and UpdateEvidenceAnalysis (the analysis and any new evidence conflict
 //     it causes), and a rollback that restores a deleted record (the record,
-//     every record its delete removed and the links it took, #1613).
+//     every record its delete removed and the links it took, #1613), and
+//     RevertMerge (the record of the revert and every event that undoes the
+//     merge, #842), which appends on two scopes and so calls AppendStreams
+//     itself.
 //   - one call per stream, by design: PromoteBranchResearchLogs (each log is
 //     an independent promotion), ImportGedcom (a bulk import whose store step
 //     is one tree transaction, a savepoint per record, so it is all or

@@ -502,6 +502,10 @@ func convertQueryMergeRecordToGenerated(record *query.MergeRecord) *MergeRecord 
 		mergedByName := record.MergedByName
 		out.MergedByName = &mergedByName
 	}
+	out.RevertedAt = record.RevertedAt
+	out.RevertedBy = strPtr(record.RevertedBy)
+	out.RevertedByName = strPtr(record.RevertedByName)
+	out.RevertReason = strPtr(record.RevertReason)
 	for _, d := range record.Decisions {
 		decision := MergeRecordDecision{
 			StreamId:   d.StreamID,
@@ -864,6 +868,9 @@ func resumeBranchMergeErrorResponse(result *command.ResumeMergeResult, err error
 	case errors.Is(err, command.ErrMergeNotClaimed):
 		return refuse(BranchMergeResumeErrorCodeMergeNotClaimed)
 
+	case errors.Is(err, command.ErrMergeAlreadyReverted):
+		return refuse(BranchMergeResumeErrorCodeAlreadyReverted)
+
 	case errors.Is(err, command.ErrMergeDanglingReference):
 		return ResumeBranchMerge409JSONResponse{
 			Code:     BranchMergeResumeErrorCodeDanglingReference,
@@ -1080,6 +1087,10 @@ func convertDomainBranchToGenerated(b *domain.Branch) Branch {
 	if b.MergeNote != "" {
 		mergeNote := b.MergeNote
 		branch.MergeNote = &mergeNote
+	}
+	if b.RevertedAt != nil {
+		revertedAt := *b.RevertedAt
+		branch.RevertedAt = &revertedAt
 	}
 	// The close record (#836), present once the branch is closed.
 	if b.ClosedAt != nil {

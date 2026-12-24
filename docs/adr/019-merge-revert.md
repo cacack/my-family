@@ -1,6 +1,6 @@
 # ADR-019: Reverting a Merge and Restoring Deleted Records
 
-**Status:** Accepted. Restoring a deleted record (§2) is implemented (#1613); the revert is not yet (#842, #1614)
+**Status:** Accepted. Restoring a deleted record (§2, #1613) and the revert (#842) are implemented; its page action is not yet (#1614)
 **Date:** 2026-12-23
 **Decision Makers:** The [#1612](https://github.com/cacack/my-family/issues/1612) design spike
 **Related Features:** [#1613](https://github.com/cacack/my-family/issues/1613) (restore a deleted

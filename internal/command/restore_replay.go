@@ -50,6 +50,20 @@ type streamEnd struct {
 // replayMain replays main's whole log. At the event at position at, it calls
 // around in place of projecting it, with the function that does.
 func (h *Handler) replayMain(ctx context.Context, at int64, around func(r *mainReplay, project func() error) error) (*mainReplay, error) {
+	return h.replayMainThrough(ctx, func(r *mainReplay, evt *repository.StoredEvent, _ domain.Event, project func() error) error {
+		if evt.Position == at {
+			return around(r, project)
+		}
+		return project()
+	})
+}
+
+// replayHook is called at each event of main's log in place of projecting it,
+// with the event as stored and decoded and the function that projects it.
+type replayHook func(r *mainReplay, evt *repository.StoredEvent, event domain.Event, project func() error) error
+
+// replayMainThrough replays main's whole log through hook.
+func (h *Handler) replayMainThrough(ctx context.Context, hook replayHook) (*mainReplay, error) {
 	r := &mainReplay{
 		ReadModelStore: memory.NewReadModelStore(),
 		streams:        make(map[uuid.UUID]streamEnd),
@@ -83,12 +97,7 @@ func (h *Handler) replayMain(ctx context.Context, at int64, around func(r *mainR
 		decoded = withFileRef(decoded, evt.Position)
 		version := evt.Version
 		project := func() error { return projector.Project(ctx, decoded, version, domain.MainBranchID) }
-		if evt.Position == at {
-			err = around(r, project)
-		} else {
-			err = project()
-		}
-		if err != nil {
+		if err := hook(r, evt, decoded, project); err != nil {
 			return nil, fmt.Errorf("replaying %s at position %d: %w", evt.EventType, evt.Position, err)
 		}
 	}

@@ -33,6 +33,7 @@ var (
 	}
 	gpsDeleteEvents = map[string]bool{
 		"EvidenceAnalysisDeleted": true,
+		"EvidenceConflictDeleted": true, // a merge revert's (#842)
 		"ResearchLogDeleted":      true,
 		"ProofSummaryDeleted":     true,
 	}

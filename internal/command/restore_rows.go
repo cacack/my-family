@@ -152,6 +152,13 @@ func restoredAssociation(a *repository.AssociationReadModel) domain.AssociationR
 	})
 }
 
+func restoredNote(n *repository.NoteReadModel) domain.NoteRestored {
+	return domain.NewNoteRestored(domain.NoteCreated{
+		NoteID: n.ID, Text: n.Text, MIME: n.MIME, Language: n.Language, Translations: n.Translations,
+		GedcomXref: n.GedcomXref, Restriction: n.Restriction,
+	})
+}
+
 func restoredTag(t *repository.MediaTagReadModel, person *uuid.UUID) domain.MediaTagRestored {
 	return domain.NewMediaTagRestored(domain.MediaTagCreated{
 		TagID: t.ID, MediaID: t.MediaID, PersonID: person,

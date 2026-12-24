@@ -627,6 +627,8 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | precheckBranchMerge | POST /branches/{id}/merge/precheck | Merge plan and conflict values | EL | b | Editor-only; redactor is identity for editors |
 | mergeBranch | POST /branches/{id}/merge | Merge result and conflicts | EL | b | As precheckBranchMerge |
 | resumeBranchMerge | POST /branches/{id}/merge/resume | Merge result and conflicts | EL | b | As precheckBranchMerge |
+| precheckBranchMergeRevert | POST /branches/{id}/merge/revert/precheck | Records a merge changed, with conflict values | EL | b | As precheckBranchMerge |
+| revertBranchMerge | POST /branches/{id}/merge/revert | Revert result and conflicts | EL | b | As precheckBranchMerge |
 
 ### Rollback (owner under ADR-007)
 
