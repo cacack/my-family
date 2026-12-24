@@ -250,6 +250,10 @@ type Branch struct {
 	MergedAt  *time.Time `json:"merged_at,omitempty"`
 	MergeNote string     `json:"merge_note,omitempty"`
 
+	// RevertedAt is when the merge was undone (#842), from the
+	// BranchMergeReverted event; nil unless it was. The branch stays merged.
+	RevertedAt *time.Time `json:"reverted_at,omitempty"`
+
 	// ClosedAt and CloseReason are the registry's copy of the close record
 	// (#836), set on the active→archived transition from the BranchDeleted
 	// event. ClosedAt is nil for active and merged branches; CloseReason is

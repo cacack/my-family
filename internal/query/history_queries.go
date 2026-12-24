@@ -606,10 +606,10 @@ func applyEventMetadata(entry *ChangeEntry, evt *repository.StoredEvent) {
 }
 
 // branchLifecycleEntries describes branch lifecycle events (#832): a branch
-// created, merged into the mainline, or deleted (archived). The branch is
+// created, merged into the mainline, that merge reverted, or deleted (archived). The branch is
 // named from the registry, read once for the whole batch, falling back to the
 // name its BranchCreated event recorded. A merge carries its note as a change,
-// and a close (#836) its outcome and reason.
+// a revert of one (#842) its reason, and a close (#836) its outcome and reason.
 func (s *HistoryService) branchLifecycleEntries(ctx context.Context, events []repository.StoredEvent) ([]ChangeEntry, error) {
 	names := make(map[uuid.UUID]string)
 	if s.branchStore != nil {
@@ -656,6 +656,10 @@ func (s *HistoryService) branchLifecycleEntries(ctx context.Context, events []re
 		case "BranchMerged":
 			if payload.Note != "" {
 				entry.Changes = map[string]FieldChange{"merge_note": {NewValue: payload.Note}}
+			}
+		case "BranchMergeReverted":
+			if payload.Reason != "" {
+				entry.Changes = map[string]FieldChange{"revert_reason": {NewValue: payload.Reason}}
 			}
 		case "BranchDeleted":
 			// A close (#836) records its outcome and reason; a delete

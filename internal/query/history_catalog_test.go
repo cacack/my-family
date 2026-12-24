@@ -93,7 +93,7 @@ func TestHistoryCatalog_ExcludesResearchMetadata(t *testing.T) {
 		assert.True(t, class.Excluded() || class.EntityType == entityTypeBranch,
 			"%s is research metadata but the history catalog maps it to %q", eventType, class.EntityType)
 	}
-	assert.Equal(t, []string{"BranchCreated", "BranchDeleted", "BranchMerged"}, HistoryBranchLifecycleEventTypes())
+	assert.Equal(t, []string{"BranchCreated", "BranchDeleted", "BranchMergeReverted", "BranchMerged"}, HistoryBranchLifecycleEventTypes())
 }
 
 func TestHistoryCatalog_Lookups(t *testing.T) {

@@ -254,7 +254,7 @@ var (
 		"proof_summary": true, "branch": true, "duplicate_pair": true, "place": true, "media_tag": true,
 		"historical_event": true,
 	}
-	validActions = map[string]bool{"created": true, "updated": true, "deleted": true, "merged": true, "restored": true}
+	validActions = map[string]bool{"created": true, "updated": true, "deleted": true, "merged": true, "restored": true, "reverted": true}
 )
 
 // assertReadableEntries checks the ChangeEntry contract on every entry: a

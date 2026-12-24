@@ -476,6 +476,11 @@ func fieldChanges(evt *repository.StoredEvent, prior *streamState, withOld bool)
 			changes[placesField] = change
 			continue
 		}
+		if key == domain.MediaPlacesChange {
+			// A merge revert's return to the places before the merge (#842).
+			changes[placesField] = FieldChange{OldValue: "The places a merge gave it", NewValue: *describePlaces(normalizeFieldValue(value))}
+			continue
+		}
 		changes[key] = FieldChange{OldValue: oldValue(prior.fields[key], withOld), NewValue: normalizeFieldValue(value)}
 	}
 	return changes

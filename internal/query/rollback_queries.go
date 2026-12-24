@@ -771,7 +771,9 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 			// back does not undo, so it is not the item's to reverse. Nor are
 			// the places a person merge gave it from the copy it dropped
 			// (#2048): that copy is gone, so taking them off would lose them.
-			if field == "group_id" || field == domain.MediaUnplaceFactChange || field == domain.MediaAddPlacesChange {
+			// Nor are the places a merge revert put back (#842), which no
+			// rollback has a change for.
+			if field == "group_id" || field == domain.MediaUnplaceFactChange || field == domain.MediaAddPlacesChange || field == domain.MediaPlacesChange {
 				continue
 			}
 			if value == nil {

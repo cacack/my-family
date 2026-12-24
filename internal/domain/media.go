@@ -125,6 +125,14 @@ const MediaUnplaceFactChange = "unplace_fact_id"
 // would lose them.
 const MediaAddPlacesChange = "add_places"
 
+// MediaPlacesChange is the MediaUpdated change that sets all of an item's
+// places, as a []MediaPlace, the first the item's own (#842). Only a merge
+// revert writes it: the two changes above are one-way, so neither can put the
+// earlier places back. Unlike them it is a plain field of the item. A place
+// under a fact that is gone moves onto the owner's record when it is
+// projected, as a restored item's does.
+const MediaPlacesChange = "places"
+
 // WithPlaces returns places with each of more it lacks appended, and whether
 // any was.
 func WithPlaces(places, more []MediaPlace) ([]MediaPlace, bool) {
