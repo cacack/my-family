@@ -457,6 +457,17 @@ describe('Branches page', () => {
 		expect(finish.getAttribute('href')).toBe(`/branches/${unfinished.id}`);
 	});
 
+	it('marks a merged branch whose merge was reverted, with when (#1614)', async () => {
+		listBranches.mockResolvedValue({
+			items: [{ ...merged, reverted_at: '2026-03-05T12:00:00Z' }],
+			total: 1
+		});
+		render(Page);
+		// The badge and the dated row.
+		expect(await screen.findAllByText('Merge reverted')).toHaveLength(2);
+		expect(screen.getByText(/Mar 5, 2026/)).toBeDefined();
+	});
+
 	it('flags a merged branch whose merge state could not be read (#830)', async () => {
 		const unreadable: Branch = { ...merged, merge_state: 'unknown' };
 		listBranches.mockResolvedValue({ items: [unreadable], total: 1 });

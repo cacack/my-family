@@ -1068,9 +1068,10 @@ func danglingPersonsOf(
 // change them), the person a MediaTagCreated names or a MediaTagUpdated sets
 // (ADR-015 §2), and the survivor of a PersonMerged (#834) — a merge into a
 // person main has removed would re-link the merged person's data to nothing
-// and delete them. A FamilyUpdated that clears a partner references no one.
+// and delete them. A FamilyUpdated that clears a partner references no one. A
+// restore references what its created event does.
 func personReferences(evt repository.StoredEvent) ([]uuid.UUID, error) {
-	switch evt.EventType {
+	switch domain.CreatedEventType(evt.EventType) {
 	case "FamilyCreated":
 		var payload struct {
 			Partner1ID *uuid.UUID `json:"partner1_id"`

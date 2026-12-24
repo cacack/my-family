@@ -54,12 +54,12 @@ type mediaOwner struct {
 	id         uuid.UUID
 }
 
-// lastMediaOwner returns the owner the last MediaCreated of a media stream's
+// lastMediaOwner returns the owner the last MediaCreated or MediaRestored of a media stream's
 // main history attached the item to. found is false when the history creates
 // nothing.
 func lastMediaOwner(events []repository.StoredEvent) (owner mediaOwner, found bool, err error) {
 	for i := range events {
-		if events[i].EventType != "MediaCreated" {
+		if domain.CreatedEventType(events[i].EventType) != "MediaCreated" {
 			continue
 		}
 		owner.entityType, owner.id, err = mediaOwnerOf(events[i])

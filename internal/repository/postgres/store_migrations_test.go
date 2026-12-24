@@ -148,6 +148,9 @@ func seedUnstampedDatabase(t *testing.T, db *sql.DB) {
 			t.Fatalf("drop %s: %v", table, err)
 		}
 	}
+	if _, err := db.Exec(`DROP INDEX idx_events_branch_position; CREATE INDEX idx_events_branch ON events(branch_id)`); err != nil {
+		t.Fatalf("restore the old index: %v", err)
+	}
 }
 
 func TestStoreMigrations_StampsUnstampedDatabaseWithoutChangingIt(t *testing.T) {
@@ -482,10 +485,10 @@ func TestStoreMigrations_GedcomImports(t *testing.T) {
 	}
 }
 
-// TestStoreMigrations_MediaFileEvents runs migration 4 against a database at
-// migration 3 (DB-010): it adds an index over the events that hold a media
-// file's hash, of which that database has none, and changes nothing else.
-func TestStoreMigrations_MediaFileEvents(t *testing.T) {
+// TestStoreMigrations_EventsBranchPosition runs migration 4 against a database
+// at migration 3 (DB-010): it swaps the branch index of the event log for one
+// that is also in position order, and changes nothing else.
+func TestStoreMigrations_EventsBranchPosition(t *testing.T) {
 	ctx := context.Background()
 	if testing.Short() {
 		t.Skip("skipping integration test")
@@ -500,11 +503,45 @@ func TestStoreMigrations_MediaFileEvents(t *testing.T) {
 	}
 	before := dumpDatabase(t, db)
 
+	m := pgstore.NewStoreMigrator(db)
+	m.Migrations = m.Migrations[:4]
+	if err := m.Run(ctx); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if v, name := readStamp(t, db); v != 4 || name != "events_branch_position" {
+		t.Errorf("stamp = %d %q, want 4 events_branch_position", v, name)
+	}
+	if _, err := db.Exec(`DROP INDEX idx_events_branch_position; CREATE INDEX idx_events_branch ON events(branch_id)`); err != nil {
+		t.Fatalf("swap the index back: %v", err)
+	}
+	if after := dumpDatabase(t, db); after != before {
+		t.Errorf("the migration changed more than the index:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// TestStoreMigrations_MediaFileEvents runs migration 5 against a database at
+// migration 4 (DB-010): it adds an index over the events that hold a media
+// file's hash, of which that database has none, and changes nothing else.
+func TestStoreMigrations_MediaFileEvents(t *testing.T) {
+	ctx := context.Background()
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	db, cleanup := setupPostgres(t)
+	defer cleanup()
+	seedUnstampedDatabase(t, db)
+	previous := pgstore.NewStoreMigrator(db)
+	previous.Migrations = previous.Migrations[:4]
+	if err := previous.Run(ctx); err != nil {
+		t.Fatalf("migration 4: %v", err)
+	}
+	before := dumpDatabase(t, db)
+
 	if err := pgstore.NewStoreMigrator(db).Run(ctx); err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if v, name := readStamp(t, db); v != 4 || name != "media_file_events" {
-		t.Errorf("stamp = %d %q, want 4 media_file_events", v, name)
+	if v, name := readStamp(t, db); v != 5 || name != "media_file_events" {
+		t.Errorf("stamp = %d %q, want 5 media_file_events", v, name)
 	}
 	// The release before refuses the database now: it would hide the files.
 	if err := previous.Run(ctx); !errors.Is(err, repository.ErrStoreSchemaNewer) {

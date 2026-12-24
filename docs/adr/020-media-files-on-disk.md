@@ -17,7 +17,7 @@ Every uploaded file is stored twice in the database: in the event that brought i
 
 - Two events carry bytes: `MediaCreated` (an upload) and `MediaContentAttached` (a file put into an
   item that had none, or handed to another item of its group when the item that stored it goes).
-  Both hold the file and its thumbnail (`internal/domain/events.go`). `MediaRestored` carries none.
+  Both hold the file and its thumbnail (`internal/domain/events.go`). `MediaRestored` carried none when this was decided.
 - Events are append-only (ES-002), and the read model must be rebuildable from them (ES-004).
 - An item's owner can change (a person merge), and an item can be linked from several owners, with
   one item of the group storing the file (#1868).
@@ -140,8 +140,9 @@ MEDIA_DIR/
 `MediaCreated` and `MediaContentAttached` gain `content_hash` and `thumbnail_hash`. With `MEDIA_DIR`
 set, a new event carries them and no `file_data` or `thumbnail_data`; without it, the reverse, as
 today. An event holds bytes or a hash for a file, never both. The added fields need no upcaster
-([ADR-006](./006-schema-evolution.md)). `MediaRestored` carries neither, as now. If it or another event
-comes to carry a file, as restoring a deleted item (#1613) plans to, it follows the same rule.
+([ADR-006](./006-schema-evolution.md)). Any event that carries a file follows the same rule:
+`MediaRestored` does when no item of its media group stores the file (#1613), and so do the events
+that revert a merge (#842). Both take the file from the event that last carried it, bytes or hash.
 
 The `media` table gains the same two columns, by the additive pass, with no `ReadModelSchemaVersion`
 bump. **The blob rule covers them:** wherever it says a byte column, read "the byte column or its

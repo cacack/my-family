@@ -265,6 +265,7 @@ func (e BranchMergeConflictErrorCode) Valid() bool {
 
 // Defines values for BranchMergeResumeErrorCode.
 const (
+	BranchMergeResumeErrorCodeAlreadyReverted   BranchMergeResumeErrorCode = "merge_already_reverted"
 	BranchMergeResumeErrorCodeBranchTooLarge    BranchMergeResumeErrorCode = "branch_too_large"
 	BranchMergeResumeErrorCodeConcurrent        BranchMergeResumeErrorCode = "merge_resume_concurrent"
 	BranchMergeResumeErrorCodeDanglingReference BranchMergeResumeErrorCode = "merge_dangling_reference"
@@ -275,6 +276,8 @@ const (
 // Valid indicates whether the value is a known member of the BranchMergeResumeErrorCode enum.
 func (e BranchMergeResumeErrorCode) Valid() bool {
 	switch e {
+	case BranchMergeResumeErrorCodeAlreadyReverted:
+		return true
 	case BranchMergeResumeErrorCodeBranchTooLarge:
 		return true
 	case BranchMergeResumeErrorCodeConcurrent:
@@ -284,6 +287,42 @@ func (e BranchMergeResumeErrorCode) Valid() bool {
 	case BranchMergeResumeErrorCodeMergeNotClaimed:
 		return true
 	case BranchMergeResumeErrorCodeNeedsResolution:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BranchMergeRevertErrorCode.
+const (
+	BranchMergeRevertErrorCodeBranchNotMerged        BranchMergeRevertErrorCode = "branch_not_merged"
+	BranchMergeRevertErrorCodeMergeAlreadyReverted   BranchMergeRevertErrorCode = "merge_already_reverted"
+	BranchMergeRevertErrorCodeMergeIncomplete        BranchMergeRevertErrorCode = "merge_incomplete"
+	BranchMergeRevertErrorCodeMergeNothingToRevert   BranchMergeRevertErrorCode = "merge_nothing_to_revert"
+	BranchMergeRevertErrorCodeMergeRevertBlocked     BranchMergeRevertErrorCode = "merge_revert_blocked"
+	BranchMergeRevertErrorCodeMergeRevertConflicts   BranchMergeRevertErrorCode = "merge_revert_conflicts"
+	BranchMergeRevertErrorCodeMergeRevertStale       BranchMergeRevertErrorCode = "merge_revert_stale"
+	BranchMergeRevertErrorCodeMergeRevertUnsupported BranchMergeRevertErrorCode = "merge_revert_unsupported"
+)
+
+// Valid indicates whether the value is a known member of the BranchMergeRevertErrorCode enum.
+func (e BranchMergeRevertErrorCode) Valid() bool {
+	switch e {
+	case BranchMergeRevertErrorCodeBranchNotMerged:
+		return true
+	case BranchMergeRevertErrorCodeMergeAlreadyReverted:
+		return true
+	case BranchMergeRevertErrorCodeMergeIncomplete:
+		return true
+	case BranchMergeRevertErrorCodeMergeNothingToRevert:
+		return true
+	case BranchMergeRevertErrorCodeMergeRevertBlocked:
+		return true
+	case BranchMergeRevertErrorCodeMergeRevertConflicts:
+		return true
+	case BranchMergeRevertErrorCodeMergeRevertStale:
+		return true
+	case BranchMergeRevertErrorCodeMergeRevertUnsupported:
 		return true
 	default:
 		return false
@@ -424,10 +463,12 @@ func (e BranchValidationIssueSeverity) Valid() bool {
 
 // Defines values for ChangeEntryAction.
 const (
-	ChangeEntryActionCreated ChangeEntryAction = "created"
-	ChangeEntryActionDeleted ChangeEntryAction = "deleted"
-	ChangeEntryActionMerged  ChangeEntryAction = "merged"
-	ChangeEntryActionUpdated ChangeEntryAction = "updated"
+	ChangeEntryActionCreated  ChangeEntryAction = "created"
+	ChangeEntryActionDeleted  ChangeEntryAction = "deleted"
+	ChangeEntryActionMerged   ChangeEntryAction = "merged"
+	ChangeEntryActionRestored ChangeEntryAction = "restored"
+	ChangeEntryActionReverted ChangeEntryAction = "reverted"
+	ChangeEntryActionUpdated  ChangeEntryAction = "updated"
 )
 
 // Valid indicates whether the value is a known member of the ChangeEntryAction enum.
@@ -438,6 +479,10 @@ func (e ChangeEntryAction) Valid() bool {
 	case ChangeEntryActionDeleted:
 		return true
 	case ChangeEntryActionMerged:
+		return true
+	case ChangeEntryActionRestored:
+		return true
+	case ChangeEntryActionReverted:
 		return true
 	case ChangeEntryActionUpdated:
 		return true
@@ -1667,6 +1712,102 @@ func (e MergeResolutionEntryResolution) Valid() bool {
 	}
 }
 
+// Defines values for MergeRevertBlockerKind.
+const (
+	MergeRevertBlockerKindDeletesKept      MergeRevertBlockerKind = "deletes_kept"
+	MergeRevertBlockerKindMissingReference MergeRevertBlockerKind = "missing_reference"
+	MergeRevertBlockerKindOwnAncestor      MergeRevertBlockerKind = "own_ancestor"
+	MergeRevertBlockerKindSplitsPrivate    MergeRevertBlockerKind = "splits_private"
+	MergeRevertBlockerKindStillReferenced  MergeRevertBlockerKind = "still_referenced"
+)
+
+// Valid indicates whether the value is a known member of the MergeRevertBlockerKind enum.
+func (e MergeRevertBlockerKind) Valid() bool {
+	switch e {
+	case MergeRevertBlockerKindDeletesKept:
+		return true
+	case MergeRevertBlockerKindMissingReference:
+		return true
+	case MergeRevertBlockerKindOwnAncestor:
+		return true
+	case MergeRevertBlockerKindSplitsPrivate:
+		return true
+	case MergeRevertBlockerKindStillReferenced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MergeRevertConflictReason.
+const (
+	MergeRevertConflictReasonAttached   MergeRevertConflictReason = "attached"
+	MergeRevertConflictReasonChanged    MergeRevertConflictReason = "changed"
+	MergeRevertConflictReasonMergedAway MergeRevertConflictReason = "merged_away"
+)
+
+// Valid indicates whether the value is a known member of the MergeRevertConflictReason enum.
+func (e MergeRevertConflictReason) Valid() bool {
+	switch e {
+	case MergeRevertConflictReasonAttached:
+		return true
+	case MergeRevertConflictReasonChanged:
+		return true
+	case MergeRevertConflictReasonMergedAway:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MergeRevertRecordOutcome.
+const (
+	MergeRevertRecordOutcomeAlreadyUndone MergeRevertRecordOutcome = "already_undone"
+	MergeRevertRecordOutcomeChanged       MergeRevertRecordOutcome = "changed"
+	MergeRevertRecordOutcomeDeleted       MergeRevertRecordOutcome = "deleted"
+	MergeRevertRecordOutcomeKept          MergeRevertRecordOutcome = "kept"
+	MergeRevertRecordOutcomeRestored      MergeRevertRecordOutcome = "restored"
+	MergeRevertRecordOutcomeStayingGone   MergeRevertRecordOutcome = "staying_gone"
+)
+
+// Valid indicates whether the value is a known member of the MergeRevertRecordOutcome enum.
+func (e MergeRevertRecordOutcome) Valid() bool {
+	switch e {
+	case MergeRevertRecordOutcomeAlreadyUndone:
+		return true
+	case MergeRevertRecordOutcomeChanged:
+		return true
+	case MergeRevertRecordOutcomeDeleted:
+		return true
+	case MergeRevertRecordOutcomeKept:
+		return true
+	case MergeRevertRecordOutcomeRestored:
+		return true
+	case MergeRevertRecordOutcomeStayingGone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MergeRevertResolution.
+const (
+	MergeRevertResolutionKeep   MergeRevertResolution = "keep"
+	MergeRevertResolutionRevert MergeRevertResolution = "revert"
+)
+
+// Valid indicates whether the value is a known member of the MergeRevertResolution enum.
+func (e MergeRevertResolution) Valid() bool {
+	switch e {
+	case MergeRevertResolutionKeep:
+		return true
+	case MergeRevertResolutionRevert:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for NameType.
 const (
 	NameTypeAka          NameType = "aka"
@@ -1900,6 +2041,8 @@ const (
 	RestorePointActionCreated  RestorePointAction = "created"
 	RestorePointActionDeleted  RestorePointAction = "deleted"
 	RestorePointActionLinked   RestorePointAction = "linked"
+	RestorePointActionMerged   RestorePointAction = "merged"
+	RestorePointActionRestored RestorePointAction = "restored"
 	RestorePointActionUnlinked RestorePointAction = "unlinked"
 	RestorePointActionUpdated  RestorePointAction = "updated"
 )
@@ -1912,6 +2055,10 @@ func (e RestorePointAction) Valid() bool {
 	case RestorePointActionDeleted:
 		return true
 	case RestorePointActionLinked:
+		return true
+	case RestorePointActionMerged:
+		return true
+	case RestorePointActionRestored:
 		return true
 	case RestorePointActionUnlinked:
 		return true
@@ -3435,6 +3582,10 @@ type Branch struct {
 	// ProofSummaryIds Proof summaries that argue the branch's conclusion
 	ProofSummaryIds []openapi_types.UUID `json:"proof_summary_ids"`
 
+	// RevertedAt When the merge was undone (`POST /branches/{id}/merge/revert`). The
+	// branch stays `merged`. Absent for a merge that stands.
+	RevertedAt *time.Time `json:"reverted_at,omitempty"`
+
 	// Status Lifecycle state. `merged` and `archived` are terminal — a branch in
 	// either state accepts no further writes. `archived` is the state a
 	// deleted branch enters; its events are retained but its overlay rows
@@ -3836,6 +3987,83 @@ type BranchMergeResumeResult struct {
 	SkippedStreamIds []openapi_types.UUID `json:"skipped_stream_ids"`
 }
 
+// BranchMergeRevertError A refused revert. Shares `code`/`message` with the standard `Error`
+// shape and adds what the refusal is about.
+type BranchMergeRevertError struct {
+	// Blockers Present only for `merge_revert_blocked`.
+	Blockers *[]MergeRevertBlocker `json:"blockers,omitempty"`
+
+	// Code Why a revert was refused - see `POST /branches/{id}/merge/revert`.
+	Code BranchMergeRevertErrorCode `json:"code"`
+
+	// Conflicts Present only for `merge_revert_conflicts`.
+	Conflicts *[]MergeRevertConflict `json:"conflicts,omitempty"`
+
+	// Message Human-readable explanation
+	Message string `json:"message"`
+
+	// Unsupported Present only for `merge_revert_unsupported`.
+	Unsupported *[]MergeRevertUnsupportedRecord `json:"unsupported,omitempty"`
+}
+
+// BranchMergeRevertErrorCode Why a revert was refused - see `POST /branches/{id}/merge/revert`.
+type BranchMergeRevertErrorCode string
+
+// BranchMergeRevertPlan What undoing a merge would do.
+type BranchMergeRevertPlan struct {
+	Blockers []MergeRevertBlocker `json:"blockers"`
+
+	// Conflicts The records that need a decision, decided or not.
+	Conflicts []MergeRevertConflict `json:"conflicts"`
+
+	// CountsByType `record_count` by `entity_type`.
+	//
+	// Example: {"citation":1,"person":2}
+	CountsByType map[string]int `json:"counts_by_type"`
+
+	// RecordCount How many records would be deleted, restored or changed.
+	RecordCount int `json:"record_count"`
+
+	// Records Every record the merge changed, and what happens to it.
+	Records []MergeRevertRecord `json:"records"`
+
+	// Refusal A refused revert. Shares `code`/`message` with the standard `Error`
+	// shape and adds what the refusal is about.
+	Refusal *BranchMergeRevertError `json:"refusal,omitempty"`
+}
+
+// BranchMergeRevertPrecheckRequest The decisions a revert would be sent with.
+type BranchMergeRevertPrecheckRequest struct {
+	// Resolutions As for `BranchMergeRevertRequest.resolutions`.
+	Resolutions *[]MergeRevertResolutionEntry `json:"resolutions,omitempty"`
+}
+
+// BranchMergeRevertRequest Why a merge is undone, and what to do with the records changed since.
+type BranchMergeRevertRequest struct {
+	// Reason Why the merge is undone. Recorded with the revert and returned as
+	// the merge record's `revert_reason`.
+	Reason *string `json:"reason,omitempty"`
+
+	// Resolutions One entry per record being decided; a `stream_id` may appear at
+	// most once. Every conflict needs one.
+	Resolutions *[]MergeRevertResolutionEntry `json:"resolutions,omitempty"`
+}
+
+// BranchMergeRevertResult What undoing the merge did.
+type BranchMergeRevertResult struct {
+	Branch Branch `json:"branch"`
+
+	// CountsByType `record_count` by `entity_type`.
+	CountsByType map[string]int `json:"counts_by_type"`
+
+	// RecordCount How many records were deleted, restored or changed.
+	RecordCount int `json:"record_count"`
+
+	// Records Every record the merge changed, and what happened to it, as the precheck lists them.
+	Records    []MergeRevertRecord `json:"records"`
+	RevertedAt time.Time           `json:"reverted_at"`
+}
+
 // BranchOutcome The verdict the research reached. Independent of `status`: status says
 // whether the branch still takes writes, outcome says what it concluded.
 // `open` means the question is still being worked; `superseded` marks a
@@ -3981,7 +4209,8 @@ type CemeteryIndexResponse struct {
 // ChangeEntry defines model for ChangeEntry.
 type ChangeEntry struct {
 	// Action `merged` is a person merge, reported on the surviving person, or a
-	// research branch merged into the mainline.
+	// research branch merged into the mainline. `reverted` is a research
+	// branch whose merge was undone.
 	Action ChangeEntryAction `json:"action"`
 
 	// Changes Field-level changes for updates and merges. `old_value` is the value
@@ -4053,7 +4282,8 @@ type ChangeEntry struct {
 }
 
 // ChangeEntryAction `merged` is a person merge, reported on the surviving person, or a
-// research branch merged into the mainline.
+// research branch merged into the mainline. `reverted` is a research
+// branch whose merge was undone.
 type ChangeEntryAction string
 
 // ChangeEntryEntityType The kind of entity the change is about. A person's name variants
@@ -6689,6 +6919,18 @@ type MergeRecord struct {
 	// ResumeCount How many resumes of an interrupted merge recorded decisions
 	ResumeCount int `json:"resume_count"`
 
+	// RevertReason Why the merge was undone. Absent when no reason was given.
+	RevertReason *string `json:"revert_reason,omitempty"`
+
+	// RevertedAt When the merge was undone (#842). Absent for a merge that stands.
+	RevertedAt *time.Time `json:"reverted_at,omitempty"`
+
+	// RevertedBy Opaque ID of the user who undid it; absent as `merged_by` is.
+	RevertedBy *string `json:"reverted_by,omitempty"`
+
+	// RevertedByName Display name of the user `reverted_by` names; absent as `merged_by_name` is.
+	RevertedByName *string `json:"reverted_by_name,omitempty"`
+
 	// SkippedStreamIds The entities whose branch changes were not replayed.
 	SkippedStreamIds []openapi_types.UUID `json:"skipped_stream_ids"`
 }
@@ -6754,6 +6996,187 @@ type MergeResolutionEntry struct {
 //     dropped and its id is reported in `skipped_stream_ids`.
 type MergeResolutionEntryResolution string
 
+// MergeRevertAttachedRecord A record added to one a merge created.
+type MergeRevertAttachedRecord struct {
+	// EntityName Its display name, or `""` when nothing names it.
+	EntityName string `json:"entity_name"`
+
+	// EntityType Its type, in the change-entry vocabulary (`person`, `citation`, ...).
+	//
+	// Example: person
+	EntityType string             `json:"entity_type"`
+	StreamId   openapi_types.UUID `json:"stream_id"`
+}
+
+// MergeRevertBlocker One way undoing a merge would leave the tree inconsistent, naming both
+// records.
+type MergeRevertBlocker struct {
+	// EntityName Its display name, or `""` when nothing names it.
+	EntityName string `json:"entity_name"`
+
+	// EntityType Its type, in the change-entry vocabulary (`person`, `citation`, ...).
+	//
+	// Example: person
+	EntityType string `json:"entity_type"`
+
+	// Kind - `still_referenced` - undoing the merge removes the record, or a
+	//   name of it, and the other one refers to that.
+	// - `missing_reference` - the record would refer to the other one,
+	//   which is gone.
+	// - `deletes_kept` - undoing the merge deletes the record and, with
+	//   it, the other one, which is to be kept.
+	// - `own_ancestor` - the other one, a person, would be their own ancestor.
+	// - `splits_private` - the two are copies of one file, and only one
+	//   would be private.
+	Kind MergeRevertBlockerKind `json:"kind"`
+
+	// Message What is wrong, naming both, ready to display.
+	Message string `json:"message"`
+
+	// ReferencedId The other record.
+	ReferencedId openapi_types.UUID `json:"referenced_id"`
+
+	// ReferencedName Its display name, or `""` when nothing names it.
+	ReferencedName string `json:"referenced_name"`
+
+	// ReferencedType Example: citation
+	ReferencedType string             `json:"referenced_type"`
+	StreamId       openapi_types.UUID `json:"stream_id"`
+}
+
+// MergeRevertBlockerKind - `still_referenced` - undoing the merge removes the record, or a
+//
+//		name of it, and the other one refers to that.
+//	  - `missing_reference` - the record would refer to the other one,
+//	    which is gone.
+//	  - `deletes_kept` - undoing the merge deletes the record and, with
+//	    it, the other one, which is to be kept.
+//	  - `own_ancestor` - the other one, a person, would be their own ancestor.
+//	  - `splits_private` - the two are copies of one file, and only one
+//	    would be private.
+type MergeRevertBlockerKind string
+
+// MergeRevertConflict A record the mainline has changed since the merge changed it.
+type MergeRevertConflict struct {
+	// Attached The records undoing this one would delete with it, whatever the
+	// `reason`. A tag naming the person on someone else's photo stays,
+	// naming no one. Absent when there are none.
+	Attached *[]MergeRevertAttachedRecord `json:"attached,omitempty"`
+
+	// Detail More about the reason, ready to display. Absent when there is nothing to add.
+	Detail *string `json:"detail,omitempty"`
+
+	// EntityName Its display name, or `""` when nothing names it.
+	EntityName string `json:"entity_name"`
+
+	// EntityType Its type, in the change-entry vocabulary (`person`, `citation`, ...).
+	//
+	// Example: person
+	EntityType string `json:"entity_type"`
+
+	// Fields The values that differ. Absent when there are none.
+	Fields *[]MergeRevertConflictField `json:"fields,omitempty"`
+
+	// Reason - `changed` - a value the merge set has been changed since; `fields` lists them.
+	// - `attached` - the merge created the record, and the records in
+	//   `attached` were added to it since and would be deleted with it.
+	// - `merged_away` - the person has been merged into another since.
+	Reason               MergeRevertConflictReason `json:"reason"`
+	StreamId             openapi_types.UUID        `json:"stream_id"`
+	SupportedResolutions []MergeRevertResolution   `json:"supported_resolutions"`
+}
+
+// MergeRevertConflictReason - `changed` - a value the merge set has been changed since; `fields` lists them.
+//   - `attached` - the merge created the record, and the records in
+//     `attached` were added to it since and would be deleted with it.
+//   - `merged_away` - the person has been merged into another since.
+type MergeRevertConflictReason string
+
+// MergeRevertConflictField One field of a record changed since the merge.
+type MergeRevertConflictField struct {
+	// AfterValue The value the merge left. `null` when it was not set, or the merge deleted the record.
+	AfterValue nullable.Nullable[string] `json:"after_value"`
+
+	// BeforeValue The value before the merge, which `revert` puts back. `null` when it was not set.
+	BeforeValue nullable.Nullable[string] `json:"before_value"`
+
+	// Field The raw field key, as in `MergeConflictField.field`.
+	//
+	// Example: surname
+	Field string `json:"field"`
+
+	// Label The field's readable name.
+	//
+	// Example: Surname
+	Label string `json:"label"`
+
+	// NowValue The value on the mainline now, which `keep` leaves. `null` when it is not set.
+	NowValue nullable.Nullable[string] `json:"now_value"`
+}
+
+// MergeRevertRecord One record a merge changed, and what its revert does with it.
+type MergeRevertRecord struct {
+	// EntityName Its display name, or `""` when nothing names it.
+	EntityName string `json:"entity_name"`
+
+	// EntityType Its type, in the change-entry vocabulary (`person`, `citation`, ...).
+	//
+	// Example: person
+	EntityType string `json:"entity_type"`
+
+	// Outcome - `deleted` - the merge created it.
+	// - `restored` - the merge deleted it, or took it along with something it deleted.
+	// - `changed` - the merge edited it, and its earlier values come back.
+	// - `kept` - it stays as it is.
+	// - `already_undone` - it no longer needs undoing.
+	// - `staying_gone` - the merge deleted it, and it does not come back.
+	Outcome MergeRevertRecordOutcome `json:"outcome"`
+
+	// Reason Why nothing is done, for the last three. Absent for a record kept by a decision.
+	Reason   *string            `json:"reason,omitempty"`
+	StreamId openapi_types.UUID `json:"stream_id"`
+}
+
+// MergeRevertRecordOutcome - `deleted` - the merge created it.
+// - `restored` - the merge deleted it, or took it along with something it deleted.
+// - `changed` - the merge edited it, and its earlier values come back.
+// - `kept` - it stays as it is.
+// - `already_undone` - it no longer needs undoing.
+// - `staying_gone` - the merge deleted it, and it does not come back.
+type MergeRevertRecordOutcome string
+
+// MergeRevertResolution - `revert` - undo what the merge did to the record, whatever changed it since.
+// - `keep` - leave the record as it is now, all of it.
+type MergeRevertResolution string
+
+// MergeRevertResolutionEntry The decision about one record a merge changed.
+type MergeRevertResolutionEntry struct {
+	// Rationale Why, recorded with the revert. Blank is the same as absent.
+	Rationale *string `json:"rationale,omitempty"`
+
+	// Resolution - `revert` - undo what the merge did to the record, whatever changed it since.
+	// - `keep` - leave the record as it is now, all of it.
+	Resolution MergeRevertResolution `json:"resolution"`
+
+	// StreamId The record being decided. An id the merge did not change is a `400`.
+	StreamId openapi_types.UUID `json:"stream_id"`
+}
+
+// MergeRevertUnsupportedRecord A record a merge changed in a way that can't be undone.
+type MergeRevertUnsupportedRecord struct {
+	// EntityName Its display name, or `""` when nothing names it.
+	EntityName string `json:"entity_name"`
+
+	// EntityType Its type, in the change-entry vocabulary (`person`, `citation`, ...).
+	//
+	// Example: person
+	EntityType string `json:"entity_type"`
+
+	// Reason Why it can't be undone, ready to display.
+	Reason   string             `json:"reason"`
+	StreamId openapi_types.UUID `json:"stream_id"`
+}
+
 // MergeSummary Summary of what was merged
 type MergeSummary struct {
 	// CitationsTransferred Number of citations transferred to survivor
@@ -6780,6 +7203,22 @@ type MergeSummary struct {
 
 // NameType defines model for NameType.
 type NameType string
+
+// NotRestored defines model for NotRestored.
+type NotRestored struct {
+	// EntityId The id of the record left out, or of the family of a child link
+	EntityId openapi_types.UUID `json:"entity_id"`
+
+	// EntityType The kind of record left out, such as `association`; `family` for a child link
+	//
+	// Example: association
+	EntityType string `json:"entity_type"`
+
+	// Reason Why it was left out
+	//
+	// Example: the other person no longer exists
+	Reason string `json:"reason"`
+}
 
 // Note A shared GEDCOM NOTE record that can be referenced by multiple entities
 type Note struct {
@@ -8038,10 +8477,15 @@ type ResolvedPlace struct {
 
 // RestorePoint defines model for RestorePoint.
 type RestorePoint struct {
-	// Action The action that created this version
+	// Action The action that created this version. `merged` is a person merge, on the surviving person.
 	//
 	// Example: updated
 	Action RestorePointAction `json:"action"`
+
+	// IsRestorable Whether a rollback to this version is possible: not the current
+	// version, nor a delete. The versions before the delete that ends a
+	// deleted record's history bring it back.
+	IsRestorable bool `json:"is_restorable"`
 
 	// Summary Human-readable summary of the changes
 	//
@@ -8059,7 +8503,7 @@ type RestorePoint struct {
 	Version int64 `json:"version"`
 }
 
-// RestorePointAction The action that created this version
+// RestorePointAction The action that created this version. `merged` is a person merge, on the surviving person.
 //
 // Example: updated
 type RestorePointAction string
@@ -8100,6 +8544,11 @@ type RollbackResponse struct {
 
 	// NewVersion The new version number after the rollback
 	NewVersion int64 `json:"new_version"`
+
+	// NotRestored What the rollback of a deleted record left out: records its delete
+	// had removed that depend on something gone since. Absent when
+	// everything came back.
+	NotRestored *[]NotRestored `json:"not_restored,omitempty"`
 }
 
 // RollbackResponseEntityType Type of entity that was rolled back
@@ -11159,6 +11608,12 @@ type PrecheckBranchMergeJSONRequestBody = BranchMergePrecheckRequest
 // ResumeBranchMergeJSONRequestBody defines body for ResumeBranchMerge for application/json ContentType.
 type ResumeBranchMergeJSONRequestBody = BranchMergeResumeRequest
 
+// RevertBranchMergeJSONRequestBody defines body for RevertBranchMerge for application/json ContentType.
+type RevertBranchMergeJSONRequestBody = BranchMergeRevertRequest
+
+// PrecheckBranchMergeRevertJSONRequestBody defines body for PrecheckBranchMergeRevert for application/json ContentType.
+type PrecheckBranchMergeRevertJSONRequestBody = BranchMergeRevertPrecheckRequest
+
 // PromoteBranchResearchLogsJSONRequestBody defines body for PromoteBranchResearchLogs for application/json ContentType.
 type PromoteBranchResearchLogsJSONRequestBody = PromoteResearchLogsRequest
 
@@ -11458,6 +11913,12 @@ type ServerInterface interface {
 	// ResumeBranchMerge Finish a merge whose replay onto the mainline was interrupted
 	// (POST /branches/{id}/merge/resume)
 	ResumeBranchMerge(ctx echo.Context, id BranchId) error
+	// RevertBranchMerge Undo a merge
+	// (POST /branches/{id}/merge/revert)
+	RevertBranchMerge(ctx echo.Context, id BranchId) error
+	// PrecheckBranchMergeRevert List what undoing a merge would do
+	// (POST /branches/{id}/merge/revert/precheck)
+	PrecheckBranchMergeRevert(ctx echo.Context, id BranchId) error
 	// GetBranchResearch Read a branch's research, rebuilt from its events
 	// (GET /branches/{id}/research)
 	GetBranchResearch(ctx echo.Context, id BranchId) error
@@ -12650,6 +13111,38 @@ func (w *ServerInterfaceWrapper) ResumeBranchMerge(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.ResumeBranchMerge(ctx, id)
+	return err
+}
+
+// RevertBranchMerge converts echo context to params.
+func (w *ServerInterfaceWrapper) RevertBranchMerge(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id BranchId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.RevertBranchMerge(ctx, id)
+	return err
+}
+
+// PrecheckBranchMergeRevert converts echo context to params.
+func (w *ServerInterfaceWrapper) PrecheckBranchMergeRevert(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id BranchId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.PrecheckBranchMergeRevert(ctx, id)
 	return err
 }
 
@@ -17817,6 +18310,8 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.POST(options.BaseURL+"/branches/:id/merge", wrapper.MergeBranch, options.OperationMiddlewares["mergeBranch"]...)
 	router.POST(options.BaseURL+"/branches/:id/merge/precheck", wrapper.PrecheckBranchMerge, options.OperationMiddlewares["precheckBranchMerge"]...)
 	router.POST(options.BaseURL+"/branches/:id/merge/resume", wrapper.ResumeBranchMerge, options.OperationMiddlewares["resumeBranchMerge"]...)
+	router.POST(options.BaseURL+"/branches/:id/merge/revert", wrapper.RevertBranchMerge, options.OperationMiddlewares["revertBranchMerge"]...)
+	router.POST(options.BaseURL+"/branches/:id/merge/revert/precheck", wrapper.PrecheckBranchMergeRevert, options.OperationMiddlewares["precheckBranchMergeRevert"]...)
 	router.GET(options.BaseURL+"/branches/:id/evidence-coverage", wrapper.GetBranchEvidenceCoverage, options.OperationMiddlewares["getBranchEvidenceCoverage"]...)
 	router.GET(options.BaseURL+"/branches/:id/health", wrapper.GetBranchHealth, options.OperationMiddlewares["getBranchHealth"]...)
 	router.GET(options.BaseURL+"/relationship/:personId1/:personId2", wrapper.GetRelationship, options.OperationMiddlewares["getRelationship"]...)
@@ -20511,6 +21006,196 @@ type ResumeBranchMerge503JSONResponse struct {
 }
 
 func (response ResumeBranchMerge503JSONResponse) VisitResumeBranchMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevertBranchMergeRequestObject struct {
+	Id   BranchId `json:"id"`
+	Body *RevertBranchMergeJSONRequestBody
+}
+
+type RevertBranchMergeResponseObject interface {
+	VisitRevertBranchMergeResponse(w http.ResponseWriter) error
+}
+
+type RevertBranchMerge200JSONResponse BranchMergeRevertResult
+
+func (response RevertBranchMerge200JSONResponse) VisitRevertBranchMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevertBranchMerge400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RevertBranchMerge400JSONResponse) VisitRevertBranchMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevertBranchMerge401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RevertBranchMerge401JSONResponse) VisitRevertBranchMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevertBranchMerge404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RevertBranchMerge404JSONResponse) VisitRevertBranchMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevertBranchMerge409JSONResponse BranchMergeRevertError
+
+func (response RevertBranchMerge409JSONResponse) VisitRevertBranchMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevertBranchMerge503JSONResponse struct {
+	BranchesUnavailableJSONResponse
+}
+
+func (response RevertBranchMerge503JSONResponse) VisitRevertBranchMergeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrecheckBranchMergeRevertRequestObject struct {
+	Id   BranchId `json:"id"`
+	Body *PrecheckBranchMergeRevertJSONRequestBody
+}
+
+type PrecheckBranchMergeRevertResponseObject interface {
+	VisitPrecheckBranchMergeRevertResponse(w http.ResponseWriter) error
+}
+
+type PrecheckBranchMergeRevert200JSONResponse BranchMergeRevertPlan
+
+func (response PrecheckBranchMergeRevert200JSONResponse) VisitPrecheckBranchMergeRevertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrecheckBranchMergeRevert400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response PrecheckBranchMergeRevert400JSONResponse) VisitPrecheckBranchMergeRevertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrecheckBranchMergeRevert401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response PrecheckBranchMergeRevert401JSONResponse) VisitPrecheckBranchMergeRevertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrecheckBranchMergeRevert404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response PrecheckBranchMergeRevert404JSONResponse) VisitPrecheckBranchMergeRevertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrecheckBranchMergeRevert409JSONResponse BranchMergeRevertError
+
+func (response PrecheckBranchMergeRevert409JSONResponse) VisitPrecheckBranchMergeRevertResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PrecheckBranchMergeRevert503JSONResponse struct {
+	BranchesUnavailableJSONResponse
+}
+
+func (response PrecheckBranchMergeRevert503JSONResponse) VisitPrecheckBranchMergeRevertResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -35570,6 +36255,12 @@ type StrictServerInterface interface {
 	// ResumeBranchMerge Finish a merge whose replay onto the mainline was interrupted
 	// (POST /branches/{id}/merge/resume)
 	ResumeBranchMerge(ctx context.Context, request ResumeBranchMergeRequestObject) (ResumeBranchMergeResponseObject, error)
+	// RevertBranchMerge Undo a merge
+	// (POST /branches/{id}/merge/revert)
+	RevertBranchMerge(ctx context.Context, request RevertBranchMergeRequestObject) (RevertBranchMergeResponseObject, error)
+	// PrecheckBranchMergeRevert List what undoing a merge would do
+	// (POST /branches/{id}/merge/revert/precheck)
+	PrecheckBranchMergeRevert(ctx context.Context, request PrecheckBranchMergeRevertRequestObject) (PrecheckBranchMergeRevertResponseObject, error)
 	// GetBranchResearch Read a branch's research, rebuilt from its events
 	// (GET /branches/{id}/research)
 	GetBranchResearch(ctx context.Context, request GetBranchResearchRequestObject) (GetBranchResearchResponseObject, error)
@@ -37370,6 +38061,108 @@ func (sh *strictHandler) ResumeBranchMerge(ctx echo.Context, id BranchId) error 
 		return err
 	} else if validResponse, ok := response.(ResumeBranchMergeResponseObject); ok {
 		return validResponse.VisitResumeBranchMergeResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// RevertBranchMerge operation middleware
+func (sh *strictHandler) RevertBranchMerge(ctx echo.Context, id BranchId) error {
+	var request RevertBranchMergeRequestObject
+
+	request.Id = id
+
+	var body RevertBranchMergeJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		if !errors.Is(err, io.EOF) {
+			return err
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.RevertBranchMerge(ctx.Request().Context(), request.(RevertBranchMergeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevertBranchMerge")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(RevertBranchMergeResponseObject); ok {
+		return validResponse.VisitRevertBranchMergeResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// PrecheckBranchMergeRevert operation middleware
+func (sh *strictHandler) PrecheckBranchMergeRevert(ctx echo.Context, id BranchId) error {
+	var request PrecheckBranchMergeRevertRequestObject
+
+	request.Id = id
+
+	var body PrecheckBranchMergeRevertJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		if !errors.Is(err, io.EOF) {
+			return err
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.PrecheckBranchMergeRevert(ctx.Request().Context(), request.(PrecheckBranchMergeRevertRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PrecheckBranchMergeRevert")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(PrecheckBranchMergeRevertResponseObject); ok {
+		return validResponse.VisitPrecheckBranchMergeRevertResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

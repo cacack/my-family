@@ -19,3 +19,16 @@ func TestEventStore_GlobalHistoryCursor(t *testing.T) {
 	}
 	eventstoretest.RunGlobalHistoryCursor(t, store)
 }
+
+func TestReadBranchTypes(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	db, cleanup := setupPostgres(t)
+	defer cleanup()
+	store, err := pgstore.NewEventStore(db)
+	if err != nil {
+		t.Fatalf("create event store: %v", err)
+	}
+	eventstoretest.RunReadBranchTypes(t, store)
+}

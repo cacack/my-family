@@ -60,6 +60,12 @@ type BranchStore interface {
 	// MergedAt; a separate method makes the record impossible to omit.
 	MarkMerged(ctx context.Context, id uuid.UUID, mergedAt time.Time, note string) error
 
+	// MarkMergeReverted records when the branch's merge was undone (#842),
+	// leaving its status merged and the merge record as it was. Returns
+	// ErrBranchNotFound when missing. Written only by the BranchMergeReverted
+	// projection.
+	MarkMergeReverted(ctx context.Context, id uuid.UUID, revertedAt time.Time) error
+
 	// MarkClosed records a close without merging (#836): it sets the status to
 	// archived and writes the close timestamp and reason in one atomic write,
 	// returning ErrBranchNotFound when missing. A non-empty outcome also

@@ -39,6 +39,10 @@ func copyBranch(branch *domain.Branch) *domain.Branch {
 		mergedAt := *branch.MergedAt
 		copied.MergedAt = &mergedAt
 	}
+	if branch.RevertedAt != nil {
+		revertedAt := *branch.RevertedAt
+		copied.RevertedAt = &revertedAt
+	}
 	if branch.ClosedAt != nil {
 		closedAt := *branch.ClosedAt
 		copied.ClosedAt = &closedAt
@@ -155,6 +159,20 @@ func (s *BranchStore) MarkMerged(_ context.Context, id uuid.UUID, mergedAt time.
 	branch.Status = domain.BranchStatusMerged
 	branch.MergedAt = &mergedAt
 	branch.MergeNote = note
+	return nil
+}
+
+// MarkMergeReverted records when the merge was undone.
+func (s *BranchStore) MarkMergeReverted(_ context.Context, id uuid.UUID, revertedAt time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	branch, exists := s.branches[id]
+	if !exists {
+		return repository.ErrBranchNotFound
+	}
+
+	branch.RevertedAt = &revertedAt
 	return nil
 }
 

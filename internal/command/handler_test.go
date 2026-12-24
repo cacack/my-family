@@ -36,11 +36,11 @@ func (m *mockEventStore) Append(ctx context.Context, streamID uuid.UUID, streamT
 	return m.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
 }
 
-func (m *mockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (m *mockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	if m.appendError != nil {
 		return m.appendError
 	}
-	return m.EventStore.AppendStreams(ctx, appends)
+	return m.EventStore.AppendStreams(ctx, appends, opts...)
 }
 
 func TestNewHandler(t *testing.T) {
@@ -403,7 +403,7 @@ func TestRollbackPerson_ConcurrencyConflict(t *testing.T) {
 	}
 }
 
-func TestRollbackPerson_DeletedEntity(t *testing.T) {
+func TestRollbackPerson_RestoresDeletedEntity(t *testing.T) {
 	eventStore := memory.NewEventStore()
 	readStore := memory.NewReadModelStore()
 	handler := command.NewHandler(eventStore, readStore)
@@ -439,10 +439,20 @@ func TestRollbackPerson_DeletedEntity(t *testing.T) {
 		t.Fatalf("DeletePerson failed: %v", err)
 	}
 
-	// Try to rollback a deleted entity
-	_, err = handler.RollbackPerson(ctx, createResult.ID, 1)
-	if err != command.ErrRollbackDeletedEntity {
-		t.Errorf("Expected ErrRollbackDeletedEntity, got %v", err)
+	// The rollback restores it, then takes it to version 1 (#1613)
+	result, err := handler.RollbackPerson(ctx, createResult.ID, 1)
+	if err != nil {
+		t.Fatalf("RollbackPerson failed: %v", err)
+	}
+	if result.NewVersion != 6 {
+		t.Errorf("NewVersion = %d, want 6", result.NewVersion)
+	}
+	restored, err := readStore.GetPerson(ctx, domain.MainBranchID, createResult.ID)
+	if err != nil || restored == nil {
+		t.Fatalf("GetPerson = %v, %v, want the restored row", restored, err)
+	}
+	if restored.GivenName != "John" || restored.Version != 6 {
+		t.Errorf("restored GivenName = %q at version %d, want John at 6", restored.GivenName, restored.Version)
 	}
 }
 
@@ -764,7 +774,7 @@ func TestNewHandlerWithRollbackService(t *testing.T) {
 	}
 }
 
-func TestRollbackFamily_DeletedEntity(t *testing.T) {
+func TestRollbackFamily_RestoresDeletedEntity(t *testing.T) {
 	eventStore := memory.NewEventStore()
 	readStore := memory.NewReadModelStore()
 	handler := command.NewHandler(eventStore, readStore)
@@ -809,14 +819,24 @@ func TestRollbackFamily_DeletedEntity(t *testing.T) {
 		t.Fatalf("DeleteFamily failed: %v", err)
 	}
 
-	// Try to rollback a deleted entity
-	_, err = handler.RollbackFamily(ctx, createResult.ID, 1)
-	if err != command.ErrRollbackDeletedEntity {
-		t.Errorf("Expected ErrRollbackDeletedEntity, got %v", err)
+	// The rollback restores it, then takes it to version 1 (#1613)
+	result, err := handler.RollbackFamily(ctx, createResult.ID, 1)
+	if err != nil {
+		t.Fatalf("RollbackFamily failed: %v", err)
+	}
+	if result.NewVersion != 5 {
+		t.Errorf("NewVersion = %d, want 5", result.NewVersion)
+	}
+	restored, err := readStore.GetFamily(ctx, domain.MainBranchID, createResult.ID)
+	if err != nil || restored == nil {
+		t.Fatalf("GetFamily = %v, %v, want the restored row", restored, err)
+	}
+	if restored.MarriagePlace != "New York" || restored.Version != 5 {
+		t.Errorf("restored MarriagePlace = %q at version %d, want New York at 5", restored.MarriagePlace, restored.Version)
 	}
 }
 
-func TestRollbackSource_DeletedEntity(t *testing.T) {
+func TestRollbackSource_RestoresDeletedEntity(t *testing.T) {
 	eventStore := memory.NewEventStore()
 	readStore := memory.NewReadModelStore()
 	handler := command.NewHandler(eventStore, readStore)
@@ -849,14 +869,24 @@ func TestRollbackSource_DeletedEntity(t *testing.T) {
 		t.Fatalf("DeleteSource failed: %v", err)
 	}
 
-	// Try to rollback a deleted entity
-	_, err = handler.RollbackSource(ctx, createResult.ID, 1)
-	if err != command.ErrRollbackDeletedEntity {
-		t.Errorf("Expected ErrRollbackDeletedEntity, got %v", err)
+	// The rollback restores it, then takes it to version 1 (#1613)
+	result, err := handler.RollbackSource(ctx, createResult.ID, 1)
+	if err != nil {
+		t.Fatalf("RollbackSource failed: %v", err)
+	}
+	if result.NewVersion != 5 {
+		t.Errorf("NewVersion = %d, want 5", result.NewVersion)
+	}
+	restored, err := readStore.GetSource(ctx, domain.MainBranchID, createResult.ID)
+	if err != nil || restored == nil {
+		t.Fatalf("GetSource = %v, %v, want the restored row", restored, err)
+	}
+	if restored.Title != "1900 Census" || restored.Version != 5 {
+		t.Errorf("restored Title = %q at version %d, want 1900 Census at 5", restored.Title, restored.Version)
 	}
 }
 
-func TestRollbackCitation_DeletedEntity(t *testing.T) {
+func TestRollbackCitation_RestoresDeletedEntity(t *testing.T) {
 	eventStore := memory.NewEventStore()
 	readStore := memory.NewReadModelStore()
 	handler := command.NewHandler(eventStore, readStore)
@@ -908,10 +938,20 @@ func TestRollbackCitation_DeletedEntity(t *testing.T) {
 		t.Fatalf("DeleteCitation failed: %v", err)
 	}
 
-	// Try to rollback a deleted entity
-	_, err = handler.RollbackCitation(ctx, createResult.ID, 1)
-	if err != command.ErrRollbackDeletedEntity {
-		t.Errorf("Expected ErrRollbackDeletedEntity, got %v", err)
+	// The rollback restores it, then takes it to version 1 (#1613)
+	result, err := handler.RollbackCitation(ctx, createResult.ID, 1)
+	if err != nil {
+		t.Fatalf("RollbackCitation failed: %v", err)
+	}
+	if result.NewVersion != 5 {
+		t.Errorf("NewVersion = %d, want 5", result.NewVersion)
+	}
+	restored, err := readStore.GetCitation(ctx, domain.MainBranchID, createResult.ID)
+	if err != nil || restored == nil {
+		t.Fatalf("GetCitation = %v, %v, want the restored row", restored, err)
+	}
+	if restored.Page != "Page 10" || restored.Version != 5 {
+		t.Errorf("restored Page = %q at version %d, want Page 10 at 5", restored.Page, restored.Version)
 	}
 }
 

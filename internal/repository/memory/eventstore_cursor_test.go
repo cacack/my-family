@@ -10,3 +10,7 @@ import (
 func TestEventStore_GlobalHistoryCursor(t *testing.T) {
 	eventstoretest.RunGlobalHistoryCursor(t, memory.NewEventStore())
 }
+
+func TestReadBranchTypes(t *testing.T) {
+	eventstoretest.RunReadBranchTypes(t, memory.NewEventStore())
+}

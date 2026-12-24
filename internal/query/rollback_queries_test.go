@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -23,7 +24,7 @@ func (m *rollbackMockEventStore) Append(ctx context.Context, streamID uuid.UUID,
 	return nil
 }
 
-func (m *rollbackMockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (m *rollbackMockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	return nil
 }
 
@@ -43,6 +44,10 @@ func (m *rollbackMockEventStore) ReadAll(ctx context.Context, fromPosition int64
 }
 
 func (m *rollbackMockEventStore) ReadBranch(ctx context.Context, branchID domain.BranchID, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
+	return nil, nil
+}
+
+func (m *rollbackMockEventStore) ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter repository.EventTypeFilter, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
 	return nil, nil
 }
 
@@ -1106,6 +1111,14 @@ func TestEventTypeToAction(t *testing.T) {
 		{"CitationCreated", "created"},
 		{"CitationUpdated", "updated"},
 		{"CitationDeleted", "deleted"},
+		{"PersonMerged", "merged"},
+		{"NameAdded", "updated"},
+		{"NameUpdated", "updated"},
+		{"NameRemoved", "updated"},
+		{"BrickWallSet", "updated"},
+		{"BrickWallResolved", "updated"},
+		{"BrickWallBackfilled", "updated"},
+		{"ImportedValuesBackfilled", "updated"},
 		{"UnknownEvent", "unknown"},
 	}
 
@@ -1153,6 +1166,86 @@ func TestBuildChangeSummary(t *testing.T) {
 		event       repository.StoredEvent
 		wantSummary string
 	}{
+		{
+			name: "person merged",
+			event: repository.StoredEvent{
+				EventType: "PersonMerged",
+				Data:      mustMarshal(domain.PersonMerged{SurvivorID: personID, MergedPersonSnapshot: map[string]any{"full_name": "Jane Doe"}}),
+			},
+			wantSummary: "merged with Jane Doe",
+		},
+		{
+			name: "person merged with no name",
+			event: repository.StoredEvent{
+				EventType: "PersonMerged",
+				Data:      mustMarshal(domain.PersonMerged{SurvivorID: personID}),
+			},
+			wantSummary: "merged with another person",
+		},
+		{
+			name: "name added",
+			event: repository.StoredEvent{
+				EventType: "NameAdded",
+				Data:      mustMarshal(domain.NameAdded{PersonID: personID, NamePrefix: "Dr.", GivenName: "Jane", Surname: "Roe"}),
+			},
+			wantSummary: "added name Dr. Jane Roe",
+		},
+		{
+			name: "name added with no text",
+			event: repository.StoredEvent{
+				EventType: "NameAdded",
+				Data:      mustMarshal(domain.NameAdded{PersonID: personID}),
+			},
+			wantSummary: "added a name",
+		},
+		{
+			name: "name updated",
+			event: repository.StoredEvent{
+				EventType: "NameUpdated",
+				Data:      mustMarshal(domain.NameUpdated{PersonID: personID, GivenName: "Janet", Surname: "Roe"}),
+			},
+			wantSummary: "updated name Janet Roe",
+		},
+		{
+			name: "name removed",
+			event: repository.StoredEvent{
+				EventType: "NameRemoved",
+				Data:      mustMarshal(domain.NameRemoved{PersonID: personID}),
+			},
+			wantSummary: "removed a name",
+		},
+		{
+			name: "brick wall set",
+			event: repository.StoredEvent{
+				EventType: "BrickWallSet",
+				Data:      mustMarshal(domain.BrickWallSet{PersonID: personID, Note: "No birth record"}),
+			},
+			wantSummary: "marked as a brick wall",
+		},
+		{
+			name: "brick wall resolved",
+			event: repository.StoredEvent{
+				EventType: "BrickWallResolved",
+				Data:      mustMarshal(domain.BrickWallResolved{PersonID: personID, Note: "No birth record"}),
+			},
+			wantSummary: "resolved the brick wall",
+		},
+		{
+			name: "brick wall backfilled",
+			event: repository.StoredEvent{
+				EventType: "BrickWallBackfilled",
+				Data:      mustMarshal(domain.BrickWallBackfilled{PersonID: personID, Note: "No birth record"}),
+			},
+			wantSummary: "recorded an earlier brick wall",
+		},
+		{
+			name: "imported values backfilled",
+			event: repository.StoredEvent{
+				EventType: "ImportedValuesBackfilled",
+				Data:      mustMarshal(domain.ImportedValuesBackfilled{EntityType: domain.BackfillPerson, EntityID: personID}),
+			},
+			wantSummary: "recorded values from an earlier import",
+		},
 		{
 			name: "person created",
 			event: repository.StoredEvent{
@@ -1461,9 +1554,10 @@ func TestGetRestorePoints_DeletedEntity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, len(result.RestorePoints))
 
-	// When deleted, no version should be restorable (can't update a deleted entity)
+	// The versions before the delete bring the entity back (#1613); the delete
+	// itself is no version to roll back to.
 	for _, point := range result.RestorePoints {
-		assert.False(t, point.IsRestorable, "version %d should not be restorable on deleted entity", point.Version)
+		assert.Equal(t, point.Version == 1, point.IsRestorable, "version %d", point.Version)
 	}
 }
 
@@ -1858,6 +1952,28 @@ func TestBuildChangeSummary_AdditionalCases(t *testing.T) {
 		summary := service.buildChangeSummary(evt)
 		assert.Equal(t, "unknown change", summary)
 	})
+}
+
+// Every event type on a stream whose restore points the API lists has a
+// summary and an action, so a new one cannot show as "unknown change" (#1487).
+func TestRestorePoints_NameEveryEventType(t *testing.T) {
+	service := &RollbackService{}
+	// Not on a listed stream: the API lists a user-entered historical event's
+	// restore points, not a bundled one's.
+	unlisted := []string{"BundledHistoricalEventHidden", "BundledHistoricalEventShown"}
+	listed := []string{entityTypePerson, entityTypeFamily, entityTypeSource, entityTypeCitation, entityTypeHistoricalEvent}
+
+	for eventType, class := range historyEventCatalog {
+		if slices.Contains(unlisted, eventType) ||
+			!slices.Contains(listed, class.EntityType) && class.ExcludeReason != reasonBackfill {
+			continue
+		}
+		t.Run(eventType, func(t *testing.T) {
+			evt := repository.StoredEvent{EventType: eventType, Data: []byte(`{"person_id":"` + uuid.NewString() + `"}`)}
+			assert.NotEqual(t, "unknown change", service.buildChangeSummary(evt))
+			assert.NotEqual(t, "unknown", service.eventTypeToAction(eventType))
+		})
+	}
 }
 
 func TestNormalizeValue_GenDate(t *testing.T) {

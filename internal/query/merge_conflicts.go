@@ -606,6 +606,8 @@ func summarizeStreams(events []repository.StoredEvent) map[uuid.UUID]*streamSide
 		switch conflictFoldFor(evt.EventType) {
 		case foldAggregateDelete:
 			side.deleted = true
+		case foldRestored:
+			applyRestoredRecord(side, evt)
 		case foldChildLinked:
 			applyChildRelation(side, evt, relationLinked)
 		case foldChildUnlinked:
@@ -643,6 +645,7 @@ const (
 	// foldIgnored asserts nothing comparable about an aggregate's state.
 	foldIgnored conflictFold = iota
 	foldAggregateDelete
+	foldRestored
 	foldChildLinked
 	foldChildUnlinked
 	foldPersonName
@@ -666,6 +669,8 @@ func conflictFoldFor(eventType string) conflictFold {
 	switch {
 	case isAggregateDelete(eventType):
 		return foldAggregateDelete
+	case domain.IsRestoredEventType(eventType):
+		return foldRestored
 	case eventType == "ChildLinkedToFamily":
 		return foldChildLinked
 	case eventType == "ChildUnlinkedFromFamily":
@@ -722,6 +727,74 @@ func isAggregateDelete(eventType string) bool {
 	return strings.HasSuffix(eventType, "Deleted") && !researchMetadataEventTypes[eventType]
 }
 
+// applyRestoredRecord folds a restore of a deleted record (ADR-019 §2): the
+// side no longer deletes it, and each field the side had asserted now has the
+// restored record's value. It asserts no other field, so a record deleted and
+// restored since a branch forked is no change to it.
+func applyRestoredRecord(side *streamSide, evt repository.StoredEvent) {
+	side.deleted = false
+	if len(side.fields) == 0 {
+		return
+	}
+	restored := eventFields(&evt)
+	names, _ := restored["names"].([]any)
+	for _, n := range names {
+		if name, ok := n.(map[string]any); ok {
+			id, _ := name["name_id"].(string)
+			delete(name, "name_id")
+			restored["names["+id+"]"] = name
+		}
+	}
+	for id := range restoredChildren(&evt) {
+		restored[childFieldKey(id)] = relationLinked
+	}
+	for field, asserted := range side.fields {
+		if _, ok := placeChangeOf(field); ok {
+			continue // A move of its places is not a field the record holds.
+		}
+		value, ok := restored[field]
+		switch {
+		case ok:
+			// As applyNameEvent leaves it out.
+			if strings.HasPrefix(field, "names[") {
+				if m, ok := value.(map[string]any); ok {
+					delete(m, "gedcom_value")
+				}
+			}
+			side.fields[field] = value
+		case strings.HasPrefix(field, "names["):
+			side.fields[field] = nameRemovedValue
+		case strings.HasPrefix(field, "children["):
+			side.fields[field] = relationUnlinked
+		case !isEmptyFieldValue(asserted):
+			// The payload leaves an empty field out, so only a value the
+			// restored record does not have is replaced.
+			side.fields[field] = nil
+		}
+	}
+}
+
+// isEmptyFieldValue reports whether an asserted value is one a created event's
+// payload leaves out.
+func isEmptyFieldValue(value any) bool {
+	return value == nil || value == "" || value == false
+}
+
+// restoredChildren returns the persons a FamilyRestored links as children.
+func restoredChildren(evt *repository.StoredEvent) map[uuid.UUID]bool {
+	var payload struct {
+		Children []domain.RestoredChild `json:"children"`
+	}
+	if evt.EventType != "FamilyRestored" || json.Unmarshal(evt.Data, &payload) != nil {
+		return nil
+	}
+	ids := make(map[uuid.UUID]bool, len(payload.Children))
+	for _, c := range payload.Children {
+		ids[c.PersonID] = true
+	}
+	return ids
+}
+
 // The two directions a child-of-family relationship can be asserted in. They
 // are the compared VALUES; childFieldKey names the field they are asserted on.
 const (
@@ -771,7 +844,8 @@ const nameRemovedValue = "removed"
 // rather than per-person, or two edits to different names of the same person
 // would collide.
 //
-// The compared value is the event's whole payload minus the envelope, so a new
+// The compared value is the event's whole payload minus the envelope and
+// the GEDCOM value, so a new
 // name field added to the domain is compared without touching this function.
 func applyNameEvent(side *streamSide, evt repository.StoredEvent) {
 	var envelope struct {
@@ -792,8 +866,10 @@ func applyNameEvent(side *streamSide, evt repository.StoredEvent) {
 	}
 	// Drop the envelope: the event id and timestamp differ on every event even
 	// when the asserted name is identical, and the person/name ids are the key
-	// rather than part of the value.
-	for _, key := range []string{"id", "timestamp", "person_id", "name_id"} {
+	// rather than part of the value. Only an import and a revert or restore
+	// carry the GEDCOM value, which spells the same name, so an edit's lack of
+	// one is no difference.
+	for _, key := range []string{"id", "timestamp", "person_id", "name_id", "gedcom_value"} {
 		delete(payload, key)
 	}
 	side.fields[nameFieldKey(envelope.NameID)] = payload

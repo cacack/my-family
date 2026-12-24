@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -165,14 +164,22 @@ func (h *Handler) goneForLoggedReason(ctx context.Context, group streamGroup, ev
 	if endsInDelete(events) || removedElsewhere {
 		return true, nil
 	}
-	if isLifeEventStream(group.streamType) {
+	switch {
+	case isLifeEventStream(group.streamType):
 		return h.lifeEventOwnerGone(ctx, events, group.streamID)
+	case group.streamType == duplicatePairStreamType:
+		// A restored pair is no longer marked, and has no row (#1036).
+		return events[len(events)-1].EventType == "DuplicateRestored", nil
+	case isMediaTagStream(group.streamType):
+		return h.tagPhotoGone(ctx, events, group.streamID)
 	}
 	if !isAssociationStream(group.streamType) {
 		return false, nil
 	}
-	for i := range events {
-		if events[i].EventType != "AssociationCreated" {
+	// The last create or restore names the association's people as main last
+	// had them.
+	for i := len(events) - 1; i >= 0; i-- {
+		if domain.CreatedEventType(events[i].EventType) != "AssociationCreated" {
 			continue
 		}
 		personIDs, err := personReferences(events[i])
@@ -194,12 +201,17 @@ func (h *Handler) goneForLoggedReason(ctx context.Context, group streamGroup, ev
 }
 
 // lifeEventOwnerGone reports whether the person or family that owns the life
-// event a LifeEventCreated in events records is gone from main: an owner's
+// event the last LifeEventCreated or LifeEventRestored in events records is gone from main: an owner's
 // delete cascade removes its life events' rows without writing to their
 // streams (#757). A person merge moves them to the survivor, so their rows
 // stay.
 func (h *Handler) lifeEventOwnerGone(ctx context.Context, events []repository.StoredEvent, streamID uuid.UUID) (bool, error) {
-	i := slices.IndexFunc(events, func(e repository.StoredEvent) bool { return e.EventType == "LifeEventCreated" })
+	i := -1
+	for j := range events {
+		if domain.CreatedEventType(events[j].EventType) == "LifeEventCreated" {
+			i = j
+		}
+	}
 	if i < 0 {
 		return false, nil
 	}
@@ -492,9 +504,10 @@ func endsInDelete(events []repository.StoredEvent) bool {
 // replay set holds only BR-006's branch-aware events. Those a branch can
 // actually carry live on person, family, association, life event, source,
 // citation, note, media and GPS artifact (evidence analysis, evidence
-// conflict, research log, proof summary; #760) streams (#757 made attributes
-// branch-aware too, but nothing writes one on a branch yet); any other stream
-// type means a branch write path grew without this check, so it is refused
+// conflict, research log, proof summary; #760), photo tag and duplicate pair
+// streams (#757 made attributes branch-aware too, but nothing writes one on a
+// branch yet); any other stream type means a branch write path grew without
+// this check, so it is refused
 // rather than reported as in sync.
 func (h *Handler) mainReadModelState(ctx context.Context, group streamGroup) (readModelState, error) {
 	switch {
@@ -539,7 +552,7 @@ func (h *Handler) mainReadModelState(ctx context.Context, group streamGroup) (re
 }
 
 // mainEvidenceState is mainReadModelState for the evidence streams (#758),
-// media (#759) and the GPS artifacts (#760).
+// media (#759), the GPS artifacts (#760), photo tags and duplicate pairs.
 func (h *Handler) mainEvidenceState(ctx context.Context, group streamGroup) (readModelState, error) {
 	switch {
 	case isMediaStream(group.streamType):
@@ -573,6 +586,24 @@ func (h *Handler) mainEvidenceState(ctx context.Context, group streamGroup) (rea
 			return readModelState{}, nil
 		}
 		return readModelState{present: true, version: note.Version}, nil
+	case isMediaTagStream(group.streamType):
+		tag, err := h.readStore.GetMediaTag(ctx, domain.MainBranchID, group.streamID)
+		if err != nil {
+			return readModelState{}, fmt.Errorf("reading main media tag %s: %w", group.streamID, err)
+		}
+		if tag == nil {
+			return readModelState{}, nil
+		}
+		return readModelState{present: true, version: tag.Version}, nil
+	case group.streamType == duplicatePairStreamType:
+		pair, err := h.readStore.GetDuplicateDismissal(ctx, domain.MainBranchID, group.streamID)
+		if err != nil {
+			return readModelState{}, fmt.Errorf("reading main duplicate dismissal %s: %w", group.streamID, err)
+		}
+		if pair == nil {
+			return readModelState{}, nil
+		}
+		return readModelState{present: true, version: pair.Version}, nil
 	}
 	return readModelState{}, fmt.Errorf("cannot verify main's read model for stream %s of type %q after a merge replay", group.streamID, group.streamType)
 }

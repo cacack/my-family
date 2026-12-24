@@ -230,8 +230,13 @@ func (h *Handler) mergedInto(ctx context.Context) (map[uuid.UUID]uuid.UUID, erro
 // person it was merged into, followed through later merges, or nil when that
 // person is gone (or id is nil).
 func (h *Handler) livePerson(ctx context.Context, merges map[uuid.UUID]uuid.UUID, id *uuid.UUID) (*uuid.UUID, error) {
+	return livePersonIn(ctx, h.readStore, merges, id)
+}
+
+// livePersonIn is livePerson for the persons of store.
+func livePersonIn(ctx context.Context, store repository.ReadModelStore, merges map[uuid.UUID]uuid.UUID, id *uuid.UUID) (*uuid.UUID, error) {
 	for hops := 0; id != nil && hops <= len(merges); hops++ {
-		p, err := h.readStore.GetPerson(ctx, domain.MainBranchID, *id)
+		p, err := store.GetPerson(ctx, domain.MainBranchID, *id)
 		if err != nil {
 			return nil, fmt.Errorf("getting person %s: %w", *id, err)
 		}

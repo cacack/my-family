@@ -715,6 +715,22 @@ func TestStoredEvent_DecodeEvent_AllTypes(t *testing.T) {
 			},
 		},
 		{
+			name: "BranchMergeReverted",
+			event: domain.NewBranchMergeReverted(uuid.New(), uuid.New(), "wrong parish",
+				map[uuid.UUID]string{uuid.Nil: "keep"}, map[uuid.UUID]string{uuid.Nil: "checked"}, []uuid.UUID{uuid.Max}, 4),
+			eventType: "BranchMergeReverted",
+			validate: func(t *testing.T, decoded domain.Event) {
+				e, ok := decoded.(domain.BranchMergeReverted)
+				if !ok {
+					t.Fatalf("Expected BranchMergeReverted, got %T", decoded)
+				}
+				if e.ClaimID == uuid.Nil || e.Reason != "wrong parish" || e.Resolutions[uuid.Nil] != "keep" || e.Rationales[uuid.Nil] != "checked" ||
+					len(e.AlreadyUndoneStreamIDs) != 1 || e.AlreadyUndoneStreamIDs[0] != uuid.Max || e.RevertedRecordCount != 4 {
+					t.Errorf("decoded = %+v", e)
+				}
+			},
+		},
+		{
 			name:      "RepositoryCreated",
 			event:     domain.NewRepositoryCreated(domain.NewRepository("National Archives")),
 			eventType: "RepositoryCreated",
@@ -928,6 +944,17 @@ func TestStoredEvent_DecodeEvent_AllTypes(t *testing.T) {
 				}
 				if e.Resolution != "Certificate is authoritative" {
 					t.Errorf("Resolution = %s, want Certificate is authoritative", e.Resolution)
+				}
+			},
+		},
+		{
+			name:      "EvidenceConflictDeleted",
+			event:     domain.NewEvidenceConflictDeleted(uuid.Max, "Merge reverted"),
+			eventType: "EvidenceConflictDeleted",
+			validate: func(t *testing.T, decoded domain.Event) {
+				e, ok := decoded.(domain.EvidenceConflictDeleted)
+				if !ok || e.ConflictID != uuid.Max || e.Reason != "Merge reverted" {
+					t.Errorf("decoded = %#v", decoded)
 				}
 			},
 		},
@@ -1185,9 +1212,11 @@ func TestStoredEvent_DecodeEvent_InvalidJSON_AllTypes(t *testing.T) {
 		"SourceCreated", "SourceUpdated", "SourceDeleted",
 		"CitationCreated", "CitationUpdated", "CitationDeleted",
 		"MediaCreated", "MediaUpdated", "MediaContentAttached", "MediaDeleted", "MediaRestored",
+		"PersonRestored", "FamilyRestored", "SourceRestored", "CitationRestored", "MediaTagRestored", "NoteRestored", "AssociationRestored",
+		"LifeEventRestored", "AttributeRestored", "EvidenceAnalysisRestored", "EvidenceConflictRestored", "ResearchLogRestored", "ProofSummaryRestored",
 		"NameAdded", "NameUpdated", "NameRemoved",
 		"SnapshotCreated", "SnapshotDeleted", "PersonMerged",
-		"BranchCreated", "BranchUpdated", "BranchDeleted", "BranchMerged", "BranchMergeResumed",
+		"BranchCreated", "BranchUpdated", "BranchDeleted", "BranchMerged", "BranchMergeResumed", "BranchMergeReverted",
 		"NoteCreated", "NoteUpdated", "NoteDeleted",
 		"SubmitterCreated", "SubmitterUpdated", "SubmitterDeleted",
 		"AssociationCreated", "AssociationUpdated", "AssociationDeleted",
@@ -1196,7 +1225,7 @@ func TestStoredEvent_DecodeEvent_InvalidJSON_AllTypes(t *testing.T) {
 		"LifeEventCreated", "LifeEventUpdated", "LifeEventDeleted",
 		"AttributeCreated", "AttributeUpdated", "AttributeDeleted",
 		"EvidenceAnalysisCreated", "EvidenceAnalysisUpdated", "EvidenceAnalysisDeleted",
-		"EvidenceConflictDetected", "EvidenceConflictResolved",
+		"EvidenceConflictDetected", "EvidenceConflictResolved", "EvidenceConflictDeleted",
 		"ResearchLogCreated", "ResearchLogUpdated", "ResearchLogDeleted",
 		"ProofSummaryCreated", "ProofSummaryUpdated", "ProofSummaryDeleted",
 		"DuplicateDismissed", "DuplicateRestored", "ImportedValuesBackfilled",

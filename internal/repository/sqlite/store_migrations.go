@@ -28,6 +28,8 @@ func StoreMigrations() []repository.StoreMigration {
 		{Name: "geocode_cache", Apply: migrateGeocodeCache},
 		// The report of each GEDCOM import, kept across restarts (#2120).
 		{Name: "gedcom_imports", Apply: migrateGedcomImports},
+		// A branch's events in position order, for paging a whole log (#1613).
+		{Name: "events_branch_position", Apply: migrateEventsBranchPosition},
 		// Finds the events that refer to a file in the media directory (#100).
 		{Name: "media_file_events", Apply: migrateMediaFileEvents},
 	}
@@ -423,7 +425,21 @@ func migrateGedcomImports(ctx context.Context, tx *sql.Tx) error {
 	return nil
 }
 
-// migrateMediaFileEvents is migration 4 (ADR-020 §2, §3): an index of the
+// migrateEventsBranchPosition is migration 4: an index that returns a branch's
+// events past a position in order, so paging through a log does not read and
+// sort all of it for each page. It replaces the index on branch_id alone,
+// which is its prefix.
+func migrateEventsBranchPosition(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		CREATE INDEX idx_events_branch_position ON events(branch_id, position);
+		DROP INDEX IF EXISTS idx_events_branch;
+	`); err != nil {
+		return fmt.Errorf("index events by branch and position: %w", err)
+	}
+	return nil
+}
+
+// migrateMediaFileEvents is migration 5 (ADR-020 §2, §3): an index of the
 // events that hold a file's hash, which finds them without reading the events
 // that hold a file's bytes. It changes no table. Its stamp also keeps an older
 // release, which would show those files as missing content and back up without

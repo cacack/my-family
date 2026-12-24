@@ -47,7 +47,8 @@ func (s *BranchStore) createTables() error {
 			outcome TEXT NOT NULL DEFAULT 'open',
 			proof_summary_ids TEXT,
 			closed_at TEXT,
-			close_reason TEXT
+			close_reason TEXT,
+			reverted_at TEXT
 		);
 
 		CREATE INDEX IF NOT EXISTS idx_branches_created_at ON branches(created_at DESC);
@@ -60,7 +61,8 @@ func (s *BranchStore) createTables() error {
 
 // addColumns adds the columns added after the table's first release to a
 // branches table created before them, returning any error (ADR-011 §1):
-// merge records (#55), research records (#835) and close records (#836).
+// merge records (#55), research records (#835), close records (#836) and
+// when a merge was reverted (#842).
 // Existing rows read as an open branch with no hypothesis, subjects or proof
 // summaries, which is what their BranchCreated events replay to. A branch
 // archived before #836 keeps NULL close columns; one still reading "open" is
@@ -76,6 +78,7 @@ func (s *BranchStore) addColumns() error {
 		{"proof_summary_ids", "TEXT"},
 		{"closed_at", "TEXT"},
 		{"close_reason", "TEXT"},
+		{"reverted_at", "TEXT"},
 	} {
 		if err := addColumn(s.db, "branches", c.name, c.definition); err != nil {
 			return err
@@ -103,10 +106,11 @@ func scanBranch(row branchScanner) (*domain.Branch, error) {
 		hypothesis, outcome               sql.NullString
 		subjects, proofSummaryIDs         sql.NullString
 		closedAtStr, closeReason          sql.NullString
+		revertedAtStr                     sql.NullString
 	)
 	if err := row.Scan(&idStr, &name, &description, &basePosition, &status, &createdAtStr,
 		&mergedAtStr, &mergeNote, &hypothesis, &outcome, &subjects, &proofSummaryIDs,
-		&closedAtStr, &closeReason); err != nil {
+		&closedAtStr, &closeReason, &revertedAtStr); err != nil {
 		return nil, err
 	}
 
@@ -130,6 +134,11 @@ func scanBranch(row branchScanner) (*domain.Branch, error) {
 		return nil, fmt.Errorf("parse branch closed_at %q: %w", closedAtStr.String, err)
 	}
 
+	revertedAt, err := parseNullableTimestamp(revertedAtStr)
+	if err != nil {
+		return nil, fmt.Errorf("parse branch reverted_at %q: %w", revertedAtStr.String, err)
+	}
+
 	research, err := repository.DecodeBranchResearch(hypothesis.String, outcome.String, repository.BranchListsJSON{
 		Subjects:        subjects.String,
 		ProofSummaryIDs: proofSummaryIDs.String,
@@ -149,6 +158,7 @@ func scanBranch(row branchScanner) (*domain.Branch, error) {
 		MergeNote:    mergeNote.String,
 		ClosedAt:     closedAt,
 		CloseReason:  closeReason.String,
+		RevertedAt:   revertedAt,
 	}
 	branch.ApplyResearch(research)
 	return branch, nil
@@ -162,8 +172,8 @@ func (s *BranchStore) Create(ctx context.Context, branch *domain.Branch) error {
 	}
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO branches (id, name, description, base_position, status, created_at, merged_at, merge_note,
-		                      hypothesis, outcome, subjects, proof_summary_ids, closed_at, close_reason)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		                      hypothesis, outcome, subjects, proof_summary_ids, closed_at, close_reason, reverted_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`,
 		branch.ID.String(),
 		branch.Name,
@@ -179,6 +189,7 @@ func (s *BranchStore) Create(ctx context.Context, branch *domain.Branch) error {
 		nullableString(lists.ProofSummaryIDs),
 		nullableTimestamp(branch.ClosedAt),
 		nullableString(branch.CloseReason),
+		nullableTimestamp(branch.RevertedAt),
 	)
 	if err != nil {
 		return fmt.Errorf("insert branch: %w", err)
@@ -194,8 +205,8 @@ func (s *BranchStore) Upsert(ctx context.Context, branch *domain.Branch) error {
 	}
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO branches (id, name, description, base_position, status, created_at, merged_at, merge_note,
-		                      hypothesis, outcome, subjects, proof_summary_ids, closed_at, close_reason)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		                      hypothesis, outcome, subjects, proof_summary_ids, closed_at, close_reason, reverted_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT (id) DO UPDATE SET
 			name = excluded.name,
 			description = excluded.description,
@@ -209,7 +220,8 @@ func (s *BranchStore) Upsert(ctx context.Context, branch *domain.Branch) error {
 			subjects = excluded.subjects,
 			proof_summary_ids = excluded.proof_summary_ids,
 			closed_at = excluded.closed_at,
-			close_reason = excluded.close_reason
+			close_reason = excluded.close_reason,
+			reverted_at = excluded.reverted_at
 	`,
 		branch.ID.String(),
 		branch.Name,
@@ -225,6 +237,7 @@ func (s *BranchStore) Upsert(ctx context.Context, branch *domain.Branch) error {
 		nullableString(lists.ProofSummaryIDs),
 		nullableTimestamp(branch.ClosedAt),
 		nullableString(branch.CloseReason),
+		nullableTimestamp(branch.RevertedAt),
 	)
 	if err != nil {
 		return fmt.Errorf("upsert branch: %w", err)
@@ -237,7 +250,7 @@ func (s *BranchStore) Get(ctx context.Context, id uuid.UUID) (*domain.Branch, er
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, name, description, base_position, status, created_at, merged_at, merge_note,
 		       hypothesis, outcome, subjects, proof_summary_ids,
-		       closed_at, close_reason
+		       closed_at, close_reason, reverted_at
 		FROM branches
 		WHERE id = ?
 	`, id.String())
@@ -256,7 +269,7 @@ func (s *BranchStore) List(ctx context.Context) ([]*domain.Branch, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, name, description, base_position, status, created_at, merged_at, merge_note,
 		       hypothesis, outcome, subjects, proof_summary_ids,
-		       closed_at, close_reason
+		       closed_at, close_reason, reverted_at
 		FROM branches
 		ORDER BY created_at DESC
 	`)
@@ -357,6 +370,27 @@ func (s *BranchStore) MarkMerged(ctx context.Context, id uuid.UUID, mergedAt tim
 	`, string(domain.BranchStatusMerged), formatTimestamp(mergedAt), nullableString(note), id.String())
 	if err != nil {
 		return fmt.Errorf("mark branch merged: %w", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("get rows affected: %w", err)
+	}
+
+	if rowsAffected == 0 {
+		return repository.ErrBranchNotFound
+	}
+
+	return nil
+}
+
+// MarkMergeReverted records when the merge was undone.
+func (s *BranchStore) MarkMergeReverted(ctx context.Context, id uuid.UUID, revertedAt time.Time) error {
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE branches SET reverted_at = ? WHERE id = ?
+	`, formatTimestamp(revertedAt), id.String())
+	if err != nil {
+		return fmt.Errorf("mark branch merge reverted: %w", err)
 	}
 
 	rowsAffected, err := result.RowsAffected()

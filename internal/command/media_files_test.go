@@ -54,12 +54,111 @@ func (f *fakeMediaFiles) Get(hash string) ([]byte, error) {
 	return nil, fmt.Errorf("%w: fake", mediafiles.ErrMissing)
 }
 
-func (f *fakeMediaFiles) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (f *fakeMediaFiles) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	f.steps = append(f.steps, "append")
 	if f.appendErr != nil {
 		return f.appendErr
 	}
-	return f.EventStore.AppendStreams(ctx, appends)
+	return f.EventStore.AppendStreams(ctx, appends, opts...)
+}
+
+// fileStorage is where the files of a test's events are: in the events, in the
+// media directory, or in the events of a server that has a media directory now.
+type fileStorage struct {
+	name string
+	// files is the media directory, or nil.
+	files *fakeMediaFiles
+	// logged is set when the log holds hashes.
+	logged bool
+}
+
+func fileStorages() []fileStorage {
+	directory := func() *fakeMediaFiles { return &fakeMediaFiles{files: map[string][]byte{}} }
+	return []fileStorage{
+		{name: "in the database"},
+		{name: "in the media directory", files: directory(), logged: true},
+		{name: "in the database, with a media directory set since", files: directory()},
+	}
+}
+
+func (s fileStorage) handler(h *command.Handler) *command.Handler {
+	if s.files == nil {
+		return h
+	}
+	return h.WithMediaFiles(s.files)
+}
+
+// event returns event as the log holds it.
+func (s fileStorage) event(t *testing.T, event domain.Event) domain.Event {
+	t.Helper()
+	file, ok := domain.EventFileOf(event)
+	if !ok || !s.logged {
+		return event
+	}
+	put := func(data []byte) string {
+		if len(data) == 0 {
+			return ""
+		}
+		hash, err := s.files.Put(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+	return domain.WithEventFile(event, domain.EventFile{ContentHash: put(file.Data), ThumbnailHash: put(file.Thumbnail), Size: int64(len(file.Data))})
+}
+
+// check checks that item shows file and thumbnail, from the read model and
+// from the event that carries them, which hold hashes when there is a media
+// directory.
+func (s fileStorage) check(t *testing.T, events repository.EventStore, read repository.ReadModelStore, item uuid.UUID, file, thumbnail string) {
+	t.Helper()
+	ctx := context.Background()
+	row, err := read.GetMediaWithData(ctx, domain.MainBranchID, item)
+	if err != nil || row == nil {
+		t.Fatalf("item = %v, %v, want it there", row, err)
+	}
+	thumb, err := read.GetMediaThumbnail(ctx, domain.MainBranchID, item)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if file != "" && row.FileSize != int64(len(file)) {
+		t.Errorf("%s: file size %d, want %d", row.Title, row.FileSize, len(file))
+	}
+	stored, err := events.ReadStream(ctx, item)
+	if err != nil || len(stored) == 0 {
+		t.Fatalf("events of %s: %d, %v", row.Title, len(stored), err)
+	}
+	var logged domain.EventFile
+	for i := range stored {
+		event, err := stored[i].DecodeEvent()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if carried, ok := domain.EventFileOf(event); ok {
+			logged = carried
+		}
+	}
+	for what, got := range map[string]domain.EventFile{
+		"read model": {Data: row.FileData, ContentHash: row.ContentHash, Thumbnail: thumb.Data, ThumbnailHash: thumb.Hash},
+		"last event": logged,
+	} {
+		for want, held := range map[string]struct {
+			data []byte
+			hash string
+		}{file: {got.Data, got.ContentHash}, thumbnail: {got.Thumbnail, got.ThumbnailHash}} {
+			data := held.data
+			if s.files != nil {
+				if len(held.data) > 0 {
+					t.Errorf("%s: the %s holds bytes, want a hash", row.Title, what)
+				}
+				data = s.files.files[held.hash]
+			}
+			if string(data) != want {
+				t.Errorf("%s: the %s has %q, want %q", row.Title, what, data, want)
+			}
+		}
+	}
 }
 
 // mediaFilesFixture is a handler storing files in a fake, and a person.

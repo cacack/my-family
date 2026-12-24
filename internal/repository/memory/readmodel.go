@@ -201,6 +201,11 @@ type ReadModelStore struct {
 	projectionFailures    []repository.ProjectionFailure                        // #845
 	rebuildState          []byte                                                // #845; outlives ResetReadModel
 	schemaVersion         int                                                   // #680; outlives ResetReadModel
+
+	// Lookup indexes; see referrers.go.
+	referrers       referrers
+	mediaShadows    map[uuid.UUID]map[domain.BranchID]struct{} // media ID -> branches that have had a row of it; a hint
+	mediaTombstones map[uuid.UUID]struct{}                     // main media tombstones that may still be kept; a hint
 }
 
 // NewReadModelStore creates a new in-memory read model store.
@@ -248,6 +253,9 @@ func (s *ReadModelStore) clear() {
 	s.placeExternalIDs = make(map[uuid.UUID][]repository.PlaceExternalIDReadModel)
 	s.gedcomSchemaTags = make(map[string]string)
 	s.projectionFailures = nil
+	s.referrers = make(referrers)
+	s.mediaShadows = make(map[uuid.UUID]map[domain.BranchID]struct{})
+	s.mediaTombstones = make(map[uuid.UUID]struct{})
 }
 
 // GetPerson retrieves a person by ID, resolving the branch overlay.
@@ -598,17 +606,15 @@ func (s *ReadModelStore) DeletePerson(ctx context.Context, branchID domain.Branc
 		delete(s.pedigreeEdges, branchKey{domain.MainBranchID, id})
 		// family_children referenced persons(id) ON DELETE CASCADE (the child side),
 		// so remove the deleted person from every mainline family it was a child of.
-		for k, children := range s.familyChildren {
-			if k.branch != domain.MainBranchID {
-				continue
-			}
+		for _, familyID := range s.familiesListingChild(domain.MainBranchID, id) {
+			children := s.familyChildren[branchKey{domain.MainBranchID, familyID}]
 			out := children[:0]
 			for _, c := range children {
 				if c.PersonID != id {
 					out = append(out, c)
 				}
 			}
-			storeBucket(s.familyChildren, k.branch, k.id, out)
+			storeBucket(s.familyChildren, domain.MainBranchID, familyID, out)
 		}
 		s.cascadePersonFacts(domain.MainBranchID, id)
 		s.cascadeMedia(domain.MainBranchID, "person", id)
@@ -642,17 +648,17 @@ func removeRow[T any](m map[branchKey]*T, branch domain.BranchID, id uuid.UUID) 
 // association the person owns (associations on either side). Main rows are hard
 // deleted; a branch tombstones each row visible on it (#757). Callers hold s.mu.
 func (s *ReadModelStore) cascadePersonFacts(branch domain.BranchID, personID uuid.UUID) {
-	for _, e := range resolveAllRows(s.events, branch) {
+	for _, e := range resolveReferring(s.events, s.referrers, branch, personID) {
 		if e.OwnerType == "person" && e.OwnerID == personID {
 			removeRow(s.events, branch, e.ID)
 		}
 	}
-	for _, a := range resolveAllRows(s.attributes, branch) {
+	for _, a := range resolveReferring(s.attributes, s.referrers, branch, personID) {
 		if a.PersonID == personID {
 			removeRow(s.attributes, branch, a.ID)
 		}
 	}
-	for _, a := range resolveAllRows(s.associations, branch) {
+	for _, a := range resolveReferring(s.associations, s.referrers, branch, personID) {
 		if a.PersonID == personID || a.AssociateID == personID {
 			removeRow(s.associations, branch, a.ID)
 		}
@@ -736,7 +742,8 @@ func (s *ReadModelStore) GetPersonName(ctx context.Context, branchID domain.Bran
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	for _, names := range resolveAllBuckets(s.personNames, branchID) {
+	for _, owner := range s.nameOwnerCandidates(branchID, nameID) {
+		names, _ := resolveBucket(s.personNames, branchID, owner)
 		for _, n := range names {
 			if n.ID == nameID {
 				result := n
@@ -797,7 +804,8 @@ func (s *ReadModelStore) DeletePersonName(ctx context.Context, branchID domain.B
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for personID, names := range resolveAllBuckets(s.personNames, branchID) {
+	for _, personID := range s.nameOwnerCandidates(branchID, nameID) {
+		names, _ := resolveBucket(s.personNames, branchID, personID)
 		for _, n := range names {
 			if n.ID != nameID {
 				continue
@@ -1045,7 +1053,7 @@ func (s *ReadModelStore) GetFamiliesForPerson(ctx context.Context, branchID doma
 	defer s.mu.RUnlock()
 
 	var results []repository.FamilyReadModel
-	for _, f := range resolveAllRows(s.families, branchID) {
+	for _, f := range resolveReferring(s.families, s.referrers, branchID, personID) {
 		if (f.Partner1ID != nil && *f.Partner1ID == personID) ||
 			(f.Partner2ID != nil && *f.Partner2ID == personID) {
 			results = append(results, *f)
@@ -1061,6 +1069,7 @@ func (s *ReadModelStore) SaveFamily(ctx context.Context, branchID domain.BranchI
 
 	result := *family
 	s.families[branchKey{branchID, family.ID}] = &result
+	s.referrers.add(family.ID, family.Partner1ID, family.Partner2ID)
 	return nil
 }
 
@@ -1073,12 +1082,12 @@ func (s *ReadModelStore) DeleteFamily(ctx context.Context, branchID domain.Branc
 
 	// The family's own life events (owner_type "family") cascade with it (#757),
 	// and so do its associations (#1981) and its media (#759).
-	for _, e := range resolveAllRows(s.events, branchID) {
+	for _, e := range resolveReferring(s.events, s.referrers, branchID, id) {
 		if e.OwnerType == "family" && e.OwnerID == id {
 			removeRow(s.events, branchID, e.ID)
 		}
 	}
-	for _, a := range resolveAllRows(s.associations, branchID) {
+	for _, a := range resolveReferring(s.associations, s.referrers, branchID, id) {
 		if a.FamilyID != nil && *a.FamilyID == id {
 			removeRow(s.associations, branchID, a.ID)
 		}
@@ -1153,14 +1162,9 @@ func (s *ReadModelStore) GetChildFamilies(ctx context.Context, branchID domain.B
 	defer s.mu.RUnlock()
 
 	var result []repository.FamilyReadModel
-	for familyID, children := range resolveAllBuckets(s.familyChildren, branchID) {
-		for _, child := range children {
-			if child.PersonID == personID {
-				if f, ok := resolveRow(s.families, branchID, familyID); ok && f != nil {
-					result = append(result, *f)
-				}
-				break
-			}
+	for _, familyID := range s.familiesListingChild(branchID, personID) {
+		if f, ok := resolveRow(s.families, branchID, familyID); ok && f != nil {
+			result = append(result, *f)
 		}
 	}
 	slices.SortFunc(result, func(a, b repository.FamilyReadModel) int {
@@ -1185,7 +1189,8 @@ func (s *ReadModelStore) GetChildFamily(ctx context.Context, branchID domain.Bra
 
 	var bestFamily *repository.FamilyReadModel
 	var bestRel domain.ChildRelationType
-	for familyID, children := range resolveAllBuckets(s.familyChildren, branchID) {
+	for _, familyID := range s.familiesListingChild(branchID, personID) {
+		children, _ := resolveBucket(s.familyChildren, branchID, familyID)
 		for _, child := range children {
 			if child.PersonID != personID {
 				continue
@@ -1230,6 +1235,7 @@ func (s *ReadModelStore) SaveFamilyChild(ctx context.Context, branchID domain.Br
 		children = append(children, *child)
 	}
 	storeBucket(s.familyChildren, branchID, child.FamilyID, children)
+	s.referrers.add(child.FamilyID, &child.PersonID)
 	return nil
 }
 
@@ -1533,7 +1539,7 @@ func (s *ReadModelStore) DeleteSource(ctx context.Context, branchID domain.Branc
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	for _, c := range resolveAllRows(s.citations, branchID) {
+	for _, c := range resolveReferring(s.citations, s.referrers, branchID, id) {
 		if c.SourceID == id {
 			removeRow(s.citations, branchID, c.ID)
 			storeBucket(s.citationExternalIDs, branchID, c.ID, nil)
@@ -1603,13 +1609,19 @@ func (s *ReadModelStore) ListCitations(ctx context.Context, opts repository.List
 	return citations[start:end], total, nil
 }
 
-// filterCitations returns the citations visible on branchID that keep accepts,
-// in compareCitations order. The filter is applied to the winning row, so a
-// branch that re-pointed a citation lists it under its new source/owner only.
-// Callers hold s.mu.
-func (s *ReadModelStore) filterCitations(branchID domain.BranchID, keep func(*repository.CitationReadModel) bool) []repository.CitationReadModel {
+// filterCitations returns the citations of a source or a fact owner visible on
+// branchID that keep accepts, in compareCitations order. The filter is applied
+// to the winning row, so a branch that re-pointed a citation lists it under
+// its new source/owner only. Callers hold s.mu.
+func (s *ReadModelStore) filterCitations(branchID domain.BranchID, target uuid.UUID, keep func(*repository.CitationReadModel) bool) []repository.CitationReadModel {
+	return keepCitations(resolveReferring(s.citations, s.referrers, branchID, target), keep)
+}
+
+// keepCitations returns copies of the citations keep accepts, in
+// compareCitations order.
+func keepCitations(rows []*repository.CitationReadModel, keep func(*repository.CitationReadModel) bool) []repository.CitationReadModel {
 	var results []repository.CitationReadModel
-	for _, cit := range resolveAllRows(s.citations, branchID) {
+	for _, cit := range rows {
 		if keep(cit) {
 			results = append(results, *cit)
 		}
@@ -1622,7 +1634,7 @@ func (s *ReadModelStore) filterCitations(branchID domain.BranchID, keep func(*re
 func (s *ReadModelStore) GetCitationsForSource(ctx context.Context, branchID domain.BranchID, sourceID uuid.UUID) ([]repository.CitationReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.filterCitations(branchID, func(c *repository.CitationReadModel) bool {
+	return s.filterCitations(branchID, sourceID, func(c *repository.CitationReadModel) bool {
 		return c.SourceID == sourceID
 	}), nil
 }
@@ -1660,7 +1672,7 @@ func (s *ReadModelStore) GetCitationsForSources(ctx context.Context, branchID do
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.filterCitations(branchID, func(c *repository.CitationReadModel) bool {
+	return keepCitations(resolveAllRows(s.citations, branchID), func(c *repository.CitationReadModel) bool {
 		return wanted[c.SourceID]
 	}), nil
 }
@@ -1670,7 +1682,7 @@ func (s *ReadModelStore) GetCitationsForSources(ctx context.Context, branchID do
 func (s *ReadModelStore) GetCitationsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.CitationReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.filterCitations(branchID, func(c *repository.CitationReadModel) bool {
+	return s.filterCitations(branchID, personID, func(c *repository.CitationReadModel) bool {
 		return c.FactOwnerID == personID && strings.HasPrefix(string(c.FactType), "person_")
 	}), nil
 }
@@ -1680,7 +1692,7 @@ func (s *ReadModelStore) GetCitationsForPerson(ctx context.Context, branchID dom
 func (s *ReadModelStore) GetCitationsForFact(ctx context.Context, branchID domain.BranchID, factType domain.FactType, factOwnerID uuid.UUID) ([]repository.CitationReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.filterCitations(branchID, func(c *repository.CitationReadModel) bool {
+	return s.filterCitations(branchID, factOwnerID, func(c *repository.CitationReadModel) bool {
 		return c.FactType == factType && c.FactOwnerID == factOwnerID
 	}), nil
 }
@@ -1690,7 +1702,7 @@ func (s *ReadModelStore) GetCitationsForFact(ctx context.Context, branchID domai
 func (s *ReadModelStore) GetCitationsForFactInstance(ctx context.Context, branchID domain.BranchID, factType domain.FactType, factOwnerID, factID uuid.UUID) ([]repository.CitationReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.filterCitations(branchID, func(c *repository.CitationReadModel) bool {
+	return s.filterCitations(branchID, factOwnerID, func(c *repository.CitationReadModel) bool {
 		return c.FactType == factType && c.FactOwnerID == factOwnerID && (c.FactID == nil || *c.FactID == factID)
 	}), nil
 }
@@ -1702,6 +1714,7 @@ func (s *ReadModelStore) SaveCitation(ctx context.Context, branchID domain.Branc
 
 	result := *citation
 	s.citations[branchKey{branchID, citation.ID}] = &result
+	s.referrers.add(citation.ID, &result.SourceID, &result.FactOwnerID)
 	return nil
 }
 
@@ -1900,7 +1913,7 @@ func (s *ReadModelStore) ListMediaForEntity(ctx context.Context, entityType stri
 	defer s.mu.RUnlock()
 
 	var results []repository.MediaReadModel
-	for _, r := range s.visibleMedia(opts.BranchID) {
+	for _, r := range s.mediaReferring(opts.BranchID, entityID) {
 		if r.m.EntityType == entityType && r.m.EntityID == entityID && !opts.Privacy.Hides(r.m.Restriction) {
 			results = append(results, *s.mediaMetadata(r))
 		}
@@ -1932,7 +1945,7 @@ func (s *ReadModelStore) ListMediaInGroup(ctx context.Context, branchID domain.B
 	defer s.mu.RUnlock()
 
 	var results []repository.MediaReadModel
-	for _, r := range s.visibleMedia(branchID) {
+	for _, r := range s.mediaReferring(branchID, groupID) {
 		if r.m.GroupID != nil && *r.m.GroupID == groupID {
 			results = append(results, *s.mediaMetadata(r))
 		}
@@ -1947,9 +1960,11 @@ func (s *ReadModelStore) ListProfilePhotos(ctx context.Context, branchID domain.
 	defer s.mu.RUnlock()
 
 	var results []repository.MediaReadModel
-	for _, r := range s.visibleMedia(branchID) {
-		if r.m.ProfilePhoto && r.m.EntityType == "person" && slices.Contains(personIDs, r.m.EntityID) {
-			results = append(results, *s.mediaMetadata(r))
+	for _, personID := range personIDs {
+		for _, r := range s.mediaReferring(branchID, personID) {
+			if r.m.ProfilePhoto && r.m.EntityType == "person" && r.m.EntityID == personID {
+				results = append(results, *s.mediaMetadata(r))
+			}
 		}
 	}
 	return repository.OneProfilePhotoEach(results), nil
@@ -2000,6 +2015,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 		}
 	}
 	s.media[key] = row
+	s.referrers.add(media.ID, &row.m.EntityID, media.GroupID)
+	s.trackMediaShadow(branchID, media.ID)
 	if branchID == domain.MainBranchID {
 		s.releaseBranchMediaBytes(media.ID, row)
 	}
@@ -2011,8 +2028,9 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 // so the bytes are stored exactly once and the branch reads them through the
 // main fallback (#759). Callers hold s.mu.
 func (s *ReadModelStore) releaseBranchMediaBytes(id uuid.UUID, main *mediaRow) {
-	for k, r := range s.media {
-		if k.id != id || k.branch == domain.MainBranchID {
+	for branch := range s.mediaShadows[id] {
+		r, ok := s.media[branchKey{branch, id}]
+		if !ok {
 			continue
 		}
 		if !rowFile(&main.m).Empty() {
@@ -2047,7 +2065,7 @@ func (s *ReadModelStore) DeleteMedia(ctx context.Context, branchID domain.Branch
 // to (entityType, entityID) — the manual cascade of DeletePerson, DeleteFamily
 // and DeleteSource (#759). Callers hold s.mu.
 func (s *ReadModelStore) cascadeMedia(branch domain.BranchID, entityType string, entityID uuid.UUID) {
-	for _, r := range s.visibleMedia(branch) {
+	for _, r := range s.mediaReferring(branch, entityID) {
 		if r.m.EntityType == entityType && r.m.EntityID == entityID {
 			s.removeMedia(branch, r.m.ID)
 		}
@@ -2065,6 +2083,7 @@ func (s *ReadModelStore) removeMedia(branch domain.BranchID, id uuid.UUID) {
 		}
 		if s.hasLiveMediaShadow(id, domain.MainBranchID) {
 			main.deleted = true
+			s.mediaTombstones[id] = struct{}{}
 			return
 		}
 		delete(s.media, branchKey{domain.MainBranchID, id})
@@ -2080,13 +2099,14 @@ func (s *ReadModelStore) removeMedia(branch domain.BranchID, id uuid.UUID) {
 		return
 	}
 	s.media[key] = &mediaRow{m: *metadataOnly(w), deleted: true}
+	s.trackMediaShadow(branch, id)
 }
 
 // hasLiveMediaShadow reports whether a non-main branch other than except shows
 // id through a live row of its own. Callers hold s.mu.
 func (s *ReadModelStore) hasLiveMediaShadow(id uuid.UUID, except domain.BranchID) bool {
-	for k, r := range s.media {
-		if k.id == id && k.branch != domain.MainBranchID && k.branch != except && !r.deleted {
+	for branch := range s.mediaShadows[id] {
+		if r, ok := s.media[branchKey{branch, id}]; ok && branch != except && !r.deleted {
 			return true
 		}
 	}
@@ -2096,10 +2116,15 @@ func (s *ReadModelStore) hasLiveMediaShadow(id uuid.UUID, except domain.BranchID
 // collectMainMediaTombstones drops every main media tombstone that no live
 // branch shadow needs any more. Callers hold s.mu.
 func (s *ReadModelStore) collectMainMediaTombstones() {
-	for k, r := range s.media {
-		if k.branch == domain.MainBranchID && r.deleted && !s.hasLiveMediaShadow(k.id, domain.MainBranchID) {
-			delete(s.media, k)
+	for id := range s.mediaTombstones {
+		key := branchKey{domain.MainBranchID, id}
+		if r, ok := s.media[key]; ok && r.deleted {
+			if s.hasLiveMediaShadow(id, domain.MainBranchID) {
+				continue // still needed
+			}
+			delete(s.media, key)
 		}
+		delete(s.mediaTombstones, id)
 	}
 }
 
@@ -2140,7 +2165,7 @@ func compareEvents(a, b *repository.EventReadModel) int {
 // in compareEvents order.
 func (s *ReadModelStore) listOwnerEvents(branchID domain.BranchID, ownerType string, ownerID uuid.UUID) []repository.EventReadModel {
 	var results []repository.EventReadModel
-	for _, e := range resolveAllRows(s.events, branchID) {
+	for _, e := range resolveReferring(s.events, s.referrers, branchID, ownerID) {
 		if e.OwnerType == ownerType && e.OwnerID == ownerID {
 			results = append(results, *e)
 		}
@@ -2215,6 +2240,7 @@ func (s *ReadModelStore) SaveEvent(ctx context.Context, branchID domain.BranchID
 
 	eventCopy := *event
 	s.events[branchKey{branchID, event.ID}] = &eventCopy
+	s.referrers.add(event.ID, &eventCopy.OwnerID)
 	return nil
 }
 
@@ -2260,7 +2286,7 @@ func (s *ReadModelStore) ListAttributesForPerson(ctx context.Context, branchID d
 	defer s.mu.RUnlock()
 
 	var results []repository.AttributeReadModel
-	for _, a := range resolveAllRows(s.attributes, branchID) {
+	for _, a := range resolveReferring(s.attributes, s.referrers, branchID, personID) {
 		if a.PersonID == personID {
 			results = append(results, *a)
 		}
@@ -2305,6 +2331,7 @@ func (s *ReadModelStore) SaveAttribute(ctx context.Context, branchID domain.Bran
 
 	attrCopy := *attribute
 	s.attributes[branchKey{branchID, attribute.ID}] = &attrCopy
+	s.referrers.add(attribute.ID, &attrCopy.PersonID)
 	return nil
 }
 
@@ -3303,7 +3330,7 @@ func (s *ReadModelStore) ListAssociationsForPerson(ctx context.Context, branchID
 	defer s.mu.RUnlock()
 
 	var results []repository.AssociationReadModel
-	for _, assoc := range resolveAllRows(s.associations, branchID) {
+	for _, assoc := range resolveReferring(s.associations, s.referrers, branchID, personID) {
 		if assoc.PersonID == personID || assoc.AssociateID == personID {
 			results = append(results, *assoc)
 		}
@@ -3328,7 +3355,7 @@ func (s *ReadModelStore) ListAssociationsForFamily(ctx context.Context, branchID
 	defer s.mu.RUnlock()
 
 	var results []repository.AssociationReadModel
-	for _, assoc := range resolveAllRows(s.associations, branchID) {
+	for _, assoc := range resolveReferring(s.associations, s.referrers, branchID, familyID) {
 		if assoc.FamilyID != nil && *assoc.FamilyID == familyID {
 			results = append(results, *assoc)
 		}
@@ -3349,6 +3376,7 @@ func (s *ReadModelStore) SaveAssociation(ctx context.Context, branchID domain.Br
 
 	result := *assoc
 	s.associations[branchKey{branchID, assoc.ID}] = &result
+	s.referrers.add(assoc.ID, &result.PersonID, &result.AssociateID, result.FamilyID)
 	return nil
 }
 
@@ -3377,24 +3405,24 @@ func (s *ReadModelStore) GetMediaTag(ctx context.Context, branchID domain.Branch
 
 // ListMediaTagsForMedia returns the tags visible on branchID on a photo.
 func (s *ReadModelStore) ListMediaTagsForMedia(ctx context.Context, branchID domain.BranchID, mediaID uuid.UUID) ([]repository.MediaTagReadModel, error) {
-	return s.listMediaTags(branchID, func(t *repository.MediaTagReadModel) bool { return t.MediaID == mediaID }), nil
+	return s.listMediaTags(branchID, mediaID, func(t *repository.MediaTagReadModel) bool { return t.MediaID == mediaID }), nil
 }
 
 // ListMediaTagsForPerson returns the tags visible on branchID naming a person.
 func (s *ReadModelStore) ListMediaTagsForPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]repository.MediaTagReadModel, error) {
-	return s.listMediaTags(branchID, func(t *repository.MediaTagReadModel) bool {
+	return s.listMediaTags(branchID, personID, func(t *repository.MediaTagReadModel) bool {
 		return t.PersonID != nil && *t.PersonID == personID
 	}), nil
 }
 
-// listMediaTags returns copies of the tags visible on branchID that keep
-// selects, ordered by created_at, then id, as the SQL stores order them.
-func (s *ReadModelStore) listMediaTags(branchID domain.BranchID, keep func(*repository.MediaTagReadModel) bool) []repository.MediaTagReadModel {
+// listMediaTags returns copies of the tags visible on branchID of a photo or a
+// person (target) that keep selects, ordered by created_at, then id, as the SQL stores order them.
+func (s *ReadModelStore) listMediaTags(branchID domain.BranchID, target uuid.UUID, keep func(*repository.MediaTagReadModel) bool) []repository.MediaTagReadModel {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	var results []repository.MediaTagReadModel
-	for _, tag := range resolveAllRows(s.mediaTags, branchID) {
+	for _, tag := range resolveReferring(s.mediaTags, s.referrers, branchID, target) {
 		if keep(tag) {
 			results = append(results, *tag)
 		}
@@ -3416,6 +3444,7 @@ func (s *ReadModelStore) SaveMediaTag(ctx context.Context, branchID domain.Branc
 	result := *tag
 	result.Redacted = false
 	s.mediaTags[branchKey{branchID, tag.ID}] = &result
+	s.referrers.add(tag.ID, &result.MediaID, result.PersonID)
 	return nil
 }
 
@@ -3557,12 +3586,12 @@ func (s *ReadModelStore) DeleteLDSOrdinance(ctx context.Context, id uuid.UUID) e
 // gpsTimes extracts the fields every GPS artifact list sorts by.
 type gpsTimes[T any] func(*T) (id uuid.UUID, createdAt, updatedAt time.Time)
 
-// resolveGPS returns the rows of m visible on branch that keep accepts (nil keeps
-// every row), as copies, sorted by created_at then id so the per-subject lists
+// resolveGPS returns the resolved rows that keep accepts (nil keeps every row),
+// as copies, sorted by created_at then id so the per-subject lists
 // are deterministic on every backend. Callers hold s.mu.
-func resolveGPS[T any](m map[branchKey]*T, branch domain.BranchID, keep func(*T) bool, times gpsTimes[T]) []T {
+func resolveGPS[T any](rows []*T, keep func(*T) bool, times gpsTimes[T]) []T {
 	var out []T
-	for _, row := range resolveAllRows(m, branch) {
+	for _, row := range rows {
 		if keep == nil || keep(row) {
 			out = append(out, *row)
 		}
@@ -3644,22 +3673,22 @@ func proofSummaryTimes(p *repository.ProofSummaryReadModel) (uuid.UUID, time.Tim
 // the manual cascade DeletePerson and DeleteFamily run (#760). Main rows are hard
 // deleted; a branch tombstones each row visible on it. Callers hold s.mu.
 func (s *ReadModelStore) cascadeGPS(branch domain.BranchID, subjectID uuid.UUID) {
-	for _, a := range resolveAllRows(s.evidenceAnalyses, branch) {
+	for _, a := range resolveReferring(s.evidenceAnalyses, s.referrers, branch, subjectID) {
 		if a.SubjectID == subjectID {
 			removeRow(s.evidenceAnalyses, branch, a.ID)
 		}
 	}
-	for _, c := range resolveAllRows(s.evidenceConflicts, branch) {
+	for _, c := range resolveReferring(s.evidenceConflicts, s.referrers, branch, subjectID) {
 		if c.SubjectID == subjectID {
 			removeRow(s.evidenceConflicts, branch, c.ID)
 		}
 	}
-	for _, l := range resolveAllRows(s.researchLogs, branch) {
+	for _, l := range resolveReferring(s.researchLogs, s.referrers, branch, subjectID) {
 		if l.SubjectID == subjectID {
 			removeRow(s.researchLogs, branch, l.ID)
 		}
 	}
-	for _, p := range resolveAllRows(s.proofSummaries, branch) {
+	for _, p := range resolveReferring(s.proofSummaries, s.referrers, branch, subjectID) {
 		if p.SubjectID == subjectID {
 			removeRow(s.proofSummaries, branch, p.ID)
 		}
@@ -3679,7 +3708,7 @@ func (s *ReadModelStore) GetEvidenceAnalysis(ctx context.Context, branchID domai
 func (s *ReadModelStore) ListEvidenceAnalyses(ctx context.Context, opts repository.ListOptions) ([]repository.EvidenceAnalysisReadModel, int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, total := pageGPS(resolveGPS(s.evidenceAnalyses, opts.BranchID, nil, analysisTimes), opts, analysisTimes)
+	rows, total := pageGPS(resolveGPS(resolveAllRows(s.evidenceAnalyses, opts.BranchID), nil, analysisTimes), opts, analysisTimes)
 	return rows, total, nil
 }
 
@@ -3688,7 +3717,7 @@ func (s *ReadModelStore) ListEvidenceAnalyses(ctx context.Context, opts reposito
 func (s *ReadModelStore) GetAnalysesForFact(ctx context.Context, branchID domain.BranchID, factType domain.FactType, subjectID uuid.UUID) ([]repository.EvidenceAnalysisReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return resolveGPS(s.evidenceAnalyses, branchID, func(a *repository.EvidenceAnalysisReadModel) bool {
+	return resolveGPS(resolveReferring(s.evidenceAnalyses, s.referrers, branchID, subjectID), func(a *repository.EvidenceAnalysisReadModel) bool {
 		return a.FactType == factType && a.SubjectID == subjectID
 	}, analysisTimes), nil
 }
@@ -3698,7 +3727,7 @@ func (s *ReadModelStore) GetAnalysesForFact(ctx context.Context, branchID domain
 func (s *ReadModelStore) GetAnalysesBySubject(ctx context.Context, branchID domain.BranchID, subjectID uuid.UUID) ([]repository.EvidenceAnalysisReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return resolveGPS(s.evidenceAnalyses, branchID, func(a *repository.EvidenceAnalysisReadModel) bool {
+	return resolveGPS(resolveReferring(s.evidenceAnalyses, s.referrers, branchID, subjectID), func(a *repository.EvidenceAnalysisReadModel) bool {
 		return a.SubjectID == subjectID
 	}, analysisTimes), nil
 }
@@ -3710,6 +3739,7 @@ func (s *ReadModelStore) SaveEvidenceAnalysis(ctx context.Context, branchID doma
 	defer s.mu.Unlock()
 	result := *analysis
 	s.evidenceAnalyses[branchKey{branchID, analysis.ID}] = &result
+	s.referrers.add(analysis.ID, &result.SubjectID)
 	return nil
 }
 
@@ -3740,7 +3770,7 @@ func (s *ReadModelStore) ListEvidenceConflicts(ctx context.Context, opts reposit
 		status := *opts.ConflictStatus
 		keep = func(c *repository.EvidenceConflictReadModel) bool { return c.Status == status }
 	}
-	rows, total := pageGPS(resolveGPS(s.evidenceConflicts, opts.BranchID, keep, conflictTimes), opts, conflictTimes)
+	rows, total := pageGPS(resolveGPS(resolveAllRows(s.evidenceConflicts, opts.BranchID), keep, conflictTimes), opts, conflictTimes)
 	return rows, total, nil
 }
 
@@ -3749,7 +3779,7 @@ func (s *ReadModelStore) ListEvidenceConflicts(ctx context.Context, opts reposit
 func (s *ReadModelStore) GetConflictsForSubject(ctx context.Context, branchID domain.BranchID, subjectID uuid.UUID) ([]repository.EvidenceConflictReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return resolveGPS(s.evidenceConflicts, branchID, func(c *repository.EvidenceConflictReadModel) bool {
+	return resolveGPS(resolveReferring(s.evidenceConflicts, s.referrers, branchID, subjectID), func(c *repository.EvidenceConflictReadModel) bool {
 		return c.SubjectID == subjectID
 	}, conflictTimes), nil
 }
@@ -3761,7 +3791,7 @@ func (s *ReadModelStore) GetConflictsForSubject(ctx context.Context, branchID do
 func (s *ReadModelStore) ListUnresolvedConflicts(ctx context.Context, branchID domain.BranchID) ([]repository.EvidenceConflictReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return resolveGPS(s.evidenceConflicts, branchID, func(c *repository.EvidenceConflictReadModel) bool {
+	return resolveGPS(resolveAllRows(s.evidenceConflicts, branchID), func(c *repository.EvidenceConflictReadModel) bool {
 		return c.Status == domain.ConflictStatusOpen
 	}, conflictTimes), nil
 }
@@ -3773,6 +3803,7 @@ func (s *ReadModelStore) SaveEvidenceConflict(ctx context.Context, branchID doma
 	defer s.mu.Unlock()
 	result := *conflict
 	s.evidenceConflicts[branchKey{branchID, conflict.ID}] = &result
+	s.referrers.add(conflict.ID, &result.SubjectID)
 	return nil
 }
 
@@ -3798,7 +3829,7 @@ func (s *ReadModelStore) GetResearchLog(ctx context.Context, branchID domain.Bra
 func (s *ReadModelStore) ListResearchLogs(ctx context.Context, opts repository.ListOptions) ([]repository.ResearchLogReadModel, int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, total := pageGPS(resolveGPS(s.researchLogs, opts.BranchID, nil, researchLogTimes), opts, researchLogTimes)
+	rows, total := pageGPS(resolveGPS(resolveAllRows(s.researchLogs, opts.BranchID), nil, researchLogTimes), opts, researchLogTimes)
 	return rows, total, nil
 }
 
@@ -3807,7 +3838,7 @@ func (s *ReadModelStore) ListResearchLogs(ctx context.Context, opts repository.L
 func (s *ReadModelStore) GetResearchLogsForSubject(ctx context.Context, branchID domain.BranchID, subjectID uuid.UUID) ([]repository.ResearchLogReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return resolveGPS(s.researchLogs, branchID, func(l *repository.ResearchLogReadModel) bool {
+	return resolveGPS(resolveReferring(s.researchLogs, s.referrers, branchID, subjectID), func(l *repository.ResearchLogReadModel) bool {
 		return l.SubjectID == subjectID
 	}, researchLogTimes), nil
 }
@@ -3819,6 +3850,7 @@ func (s *ReadModelStore) SaveResearchLog(ctx context.Context, branchID domain.Br
 	defer s.mu.Unlock()
 	result := *log
 	s.researchLogs[branchKey{branchID, log.ID}] = &result
+	s.referrers.add(log.ID, &result.SubjectID)
 	return nil
 }
 
@@ -3844,7 +3876,7 @@ func (s *ReadModelStore) GetProofSummary(ctx context.Context, branchID domain.Br
 func (s *ReadModelStore) ListProofSummaries(ctx context.Context, opts repository.ListOptions) ([]repository.ProofSummaryReadModel, int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, total := pageGPS(resolveGPS(s.proofSummaries, opts.BranchID, nil, proofSummaryTimes), opts, proofSummaryTimes)
+	rows, total := pageGPS(resolveGPS(resolveAllRows(s.proofSummaries, opts.BranchID), nil, proofSummaryTimes), opts, proofSummaryTimes)
 	return rows, total, nil
 }
 
@@ -3853,7 +3885,7 @@ func (s *ReadModelStore) ListProofSummaries(ctx context.Context, opts repository
 func (s *ReadModelStore) GetProofSummariesForFact(ctx context.Context, branchID domain.BranchID, factType domain.FactType, subjectID uuid.UUID) ([]repository.ProofSummaryReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return resolveGPS(s.proofSummaries, branchID, func(p *repository.ProofSummaryReadModel) bool {
+	return resolveGPS(resolveReferring(s.proofSummaries, s.referrers, branchID, subjectID), func(p *repository.ProofSummaryReadModel) bool {
 		return p.FactType == factType && p.SubjectID == subjectID
 	}, proofSummaryTimes), nil
 }
@@ -3863,7 +3895,7 @@ func (s *ReadModelStore) GetProofSummariesForFact(ctx context.Context, branchID 
 func (s *ReadModelStore) GetProofSummariesBySubject(ctx context.Context, branchID domain.BranchID, subjectID uuid.UUID) ([]repository.ProofSummaryReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return resolveGPS(s.proofSummaries, branchID, func(p *repository.ProofSummaryReadModel) bool {
+	return resolveGPS(resolveReferring(s.proofSummaries, s.referrers, branchID, subjectID), func(p *repository.ProofSummaryReadModel) bool {
 		return p.SubjectID == subjectID
 	}, proofSummaryTimes), nil
 }
@@ -3875,6 +3907,7 @@ func (s *ReadModelStore) SaveProofSummary(ctx context.Context, branchID domain.B
 	defer s.mu.Unlock()
 	result := *summary
 	s.proofSummaries[branchKey{branchID, summary.ID}] = &result
+	s.referrers.add(summary.ID, &result.SubjectID)
 	return nil
 }
 
@@ -3904,7 +3937,7 @@ func (s *ReadModelStore) GetDuplicateDismissal(ctx context.Context, branchID dom
 func (s *ReadModelStore) ListDuplicateDismissals(ctx context.Context, opts repository.ListOptions) ([]repository.DuplicateDismissalReadModel, int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	rows, total := pageGPS(resolveGPS(s.duplicateDismissals, opts.BranchID, nil, dismissalTimes), opts, dismissalTimes)
+	rows, total := pageGPS(resolveGPS(resolveAllRows(s.duplicateDismissals, opts.BranchID), nil, dismissalTimes), opts, dismissalTimes)
 	return rows, total, nil
 }
 

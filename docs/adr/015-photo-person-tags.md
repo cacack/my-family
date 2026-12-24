@@ -206,7 +206,8 @@ size, so the window size and zoom never change a stored box (#1845).
   show on both items. Taking them back was rejected: the kept item may have been edited since,
   and nothing records which of its places or tags came from the drop. Nor does the restored item
   take back its owner's profile photo mark, which the kept item may have taken. Any other deleted
-  item is still refused (`ErrRollbackDeletedEntity`; #1613 covers restoring other deletes).
+  item is still refused (`ErrRollbackDeletedEntity`); one that went with its person, family or
+  source comes back with it, its tags under their own ids (#1613, ADR-019 §2).
 - **A branch merge that would lose a dropped item's places** (#2079): a person merge on a branch
   writes the drop (`MediaDeleted`, reason `person merge`) on the dropped item's stream and the
   carried places (`add_places`) on the kept item's, so a branch merge can split them. When the

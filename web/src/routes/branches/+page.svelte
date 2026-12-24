@@ -210,6 +210,9 @@
 				{#if isIncompleteMerge(branch)}
 					<Badge variant="outline" class="border-orange-500 text-orange-800">Merge unfinished</Badge>
 				{/if}
+				{#if branch.reverted_at}
+					<Badge variant="outline">Merge reverted</Badge>
+				{/if}
 			</div>
 			<div class="branch-actions">
 				{#if branch.status === 'active'}
@@ -273,6 +276,12 @@
 				<div>
 					<dt>Merged</dt>
 					<dd>{formatTimestamp(branch.merged_at)}</dd>
+				</div>
+			{/if}
+			{#if branch.reverted_at}
+				<div>
+					<dt>Merge reverted</dt>
+					<dd>{formatTimestamp(branch.reverted_at)}</dd>
 				</div>
 			{/if}
 			{#if branch.closed_at}

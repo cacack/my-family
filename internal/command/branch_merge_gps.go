@@ -33,6 +33,7 @@ var (
 	}
 	gpsDeleteEvents = map[string]bool{
 		"EvidenceAnalysisDeleted": true,
+		"EvidenceConflictDeleted": true, // a merge revert's (#842)
 		"ResearchLogDeleted":      true,
 		"ProofSummaryDeleted":     true,
 	}
@@ -59,7 +60,8 @@ func gpsOutcomeOf(group streamGroup) (gpsOutcome, error) {
 	var out gpsOutcome
 	for _, evt := range group.events {
 		switch {
-		case gpsCreateEvents[evt.EventType]:
+		// A restore brings the artifact back with the subject it carries.
+		case gpsCreateEvents[domain.CreatedEventType(evt.EventType)]:
 			var payload struct {
 				SubjectID uuid.UUID `json:"subject_id"`
 			}

@@ -333,14 +333,14 @@ func (s failingStreamOnce) Append(ctx context.Context, streamID uuid.UUID, strea
 }
 
 // AppendStreams fails the whole call when any entry names the stream.
-func (s failingStreamOnce) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s failingStreamOnce) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	for _, a := range appends {
 		if s.streamID != nil && *s.streamID == a.StreamID {
 			*s.streamID = uuid.Nil
 			return io.ErrUnexpectedEOF
 		}
 	}
-	return s.EventStore.AppendStreams(ctx, appends)
+	return s.EventStore.AppendStreams(ctx, appends, opts...)
 }
 
 // groupMedia returns the items of the group of the media of person, family and

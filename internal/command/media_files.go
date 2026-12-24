@@ -37,9 +37,10 @@ func (h *Handler) WithMediaFiles(files MediaFiles) *Handler {
 // logs a file that was not. The caller appends and then calls release, which is
 // never nil, so that Empty tree cannot delete a file between the two.
 //
-// executeStreams is its only caller, so an append that can carry new file bytes
-// must go through that: one straight to the event store logs the bytes. Merging
-// a branch does so on purpose, as a replay copies each event as it is (§8).
+// executeStreams calls it, and RevertMerge, which appends for itself. Any other
+// append straight to the event store logs the bytes, so one that can carry new
+// file bytes must go through either. Merging a branch does not on purpose, as a
+// replay copies each event as it is (§8).
 func (h *Handler) storeEventFiles(ctx context.Context, appends []repository.StreamAppend) (release func(), err error) {
 	release = func() {}
 	if h.mediaFiles == nil {
@@ -68,13 +69,8 @@ func (h *Handler) storeEventFiles(ctx context.Context, appends []repository.Stre
 
 // carriesFileBytes reports whether event holds a file's or a thumbnail's bytes.
 func carriesFileBytes(event domain.Event) bool {
-	switch e := event.(type) {
-	case domain.MediaCreated:
-		return len(e.FileData) > 0 || len(e.ThumbnailData) > 0
-	case domain.MediaContentAttached:
-		return len(e.FileData) > 0 || len(e.ThumbnailData) > 0
-	}
-	return false
+	file, _ := domain.EventFileOf(event)
+	return len(file.Data) > 0 || len(file.Thumbnail) > 0
 }
 
 // storeEventFile stores the files event carries and returns it with their
@@ -91,15 +87,9 @@ func (h *Handler) storeEventFile(event domain.Event) (domain.Event, error) {
 		*data, *hash = nil, stored
 		return nil
 	}
-	switch e := event.(type) {
-	case domain.MediaCreated:
-		err := errors.Join(put(&e.FileData, &e.ContentHash), put(&e.ThumbnailData, &e.ThumbnailHash))
-		return e, err
-	case domain.MediaContentAttached:
-		err := errors.Join(put(&e.FileData, &e.ContentHash), put(&e.ThumbnailData, &e.ThumbnailHash))
-		return e, err
-	}
-	return event, nil
+	file, _ := domain.EventFileOf(event)
+	err := errors.Join(put(&file.Data, &file.ContentHash), put(&file.Thumbnail, &file.ThumbnailHash))
+	return domain.WithEventFile(event, file), err
 }
 
 // mediaBytes returns the file photo itself stores, from its row or the media

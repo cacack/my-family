@@ -77,6 +77,14 @@ type MergeRecord struct {
 	// that looks for them was cut short before it found every one the plan
 	// called for (see replayedThroughPosition).
 	ReplayedThroughPosition *int64 `json:"replayed_through_position,omitempty"`
+
+	// RevertedAt is when the merge was undone (#842), RevertedBy who did it
+	// (empty as MergedBy is), and RevertReason why, when they said. nil for a
+	// merge that stands.
+	RevertedAt     *time.Time `json:"reverted_at,omitempty"`
+	RevertedBy     string     `json:"reverted_by,omitempty"`
+	RevertedByName string     `json:"reverted_by_name,omitempty"`
+	RevertReason   string     `json:"revert_reason,omitempty"`
 }
 
 // MergeRecordDecision is one decision on a merge record.
@@ -103,8 +111,8 @@ type MergeRecordExclusion struct {
 	Rationale  string    `json:"rationale,omitempty"`
 }
 
-// mergeMarkers is a branch's merge claim and resume records, in the order
-// they were appended.
+// mergeMarkers is a branch's merge claim, its resume records in the order they
+// were appended, and the record of its revert.
 type mergeMarkers struct {
 	claim domain.BranchMerged
 	// claimPosition is the claim's own log position: after the pre-merge
@@ -113,6 +121,10 @@ type mergeMarkers struct {
 	// claimedBy is the user ID the claim's envelope metadata records.
 	claimedBy string
 	resumes   []domain.BranchMergeResumed
+	// reverted records the merge's revert (#842), nil when it stands, and
+	// revertedBy the user ID its envelope metadata names.
+	reverted   *domain.BranchMergeReverted
+	revertedBy string
 }
 
 // replayPlan is the replay plan as it now stands: the latest resume's, or
@@ -124,8 +136,8 @@ func (m *mergeMarkers) replayPlan() map[uuid.UUID]int64 {
 	return m.claim.ReplayStreamVersions
 }
 
-// readMergeMarkers reads a branch's own stream for its merge claim and resume
-// records. ok is false when the branch was never claimed. The stream holds
+// readMergeMarkers reads a branch's own stream for its merge claim, resume and
+// revert records. ok is false when the branch was never claimed. The stream holds
 // only the branch's lifecycle events, so the read is small.
 func (s *BranchService) readMergeMarkers(ctx context.Context, branchID uuid.UUID) (mergeMarkers, bool, error) {
 	stored, err := s.eventStore.ReadStream(ctx, branchID)
@@ -162,6 +174,12 @@ func (s *BranchService) readMergeMarkers(ctx context.Context, branchID uuid.UUID
 				return mergeMarkers{}, false, fmt.Errorf("decode merge resume record: %w", err)
 			}
 			markers.resumes = append(markers.resumes, resumed)
+		case "BranchMergeReverted":
+			markers.reverted = &domain.BranchMergeReverted{}
+			if err := json.Unmarshal(own[i].Data, markers.reverted); err != nil {
+				return mergeMarkers{}, false, fmt.Errorf("decode merge revert record: %w", err)
+			}
+			markers.revertedBy = decodeEventMetadata(&own[i]).UserID
 		}
 	}
 	return markers, claimed, nil
@@ -256,10 +274,27 @@ func (s *BranchService) buildMergeRecord(ctx context.Context, branch *domain.Bra
 	if err := s.nameMergeRecord(ctx, branch, record); err != nil {
 		return nil, err
 	}
-	if record.MergedBy != "" {
-		record.MergedByName = s.historyService.displayNames(ctx, []string{record.MergedBy})[record.MergedBy]
-	}
+	s.addRevert(ctx, record, markers)
 	return record, nil
+}
+
+// addRevert adds the merge's revert, if any, to its record, and names who
+// merged and who reverted it.
+func (s *BranchService) addRevert(ctx context.Context, record *MergeRecord, markers mergeMarkers) {
+	if markers.reverted != nil {
+		record.RevertedAt = &markers.reverted.Timestamp
+		record.RevertedBy, record.RevertReason = markers.revertedBy, markers.reverted.Reason
+	}
+	var users []string
+	for _, id := range []string{record.MergedBy, record.RevertedBy} {
+		if id != "" {
+			users = append(users, id)
+		}
+	}
+	if len(users) > 0 {
+		names := s.historyService.displayNames(ctx, users)
+		record.MergedByName, record.RevertedByName = names[record.MergedBy], names[record.RevertedBy]
+	}
 }
 
 // skippedTypes are the record types of record's skipped streams: as the
@@ -348,8 +383,8 @@ func (s *BranchService) nameMergeRecord(ctx context.Context, branch *domain.Bran
 }
 
 // withoutReplayedCopies drops from main's side of a merged branch's diff the
-// events that are this branch's own changes replayed by its merge, and
-// returns how many it dropped. Without it, a merged branch's compare lists
+// events that are this branch's own changes replayed by its merge, and those
+// that undid them again (#842), and returns how many replays it dropped. Without it, a merged branch's compare lists
 // every change twice — once on the branch, once as if main had made it
 // independently — and reports every replayed entity as changed on both sides.
 //
@@ -360,7 +395,7 @@ func (s *BranchService) nameMergeRecord(ctx context.Context, branch *domain.Bran
 func withoutReplayedCopies(branchID uuid.UUID, branchEvents, mainEvents []repository.StoredEvent) ([]repository.StoredEvent, int) {
 	originals := make(map[uuid.UUID]bool, len(branchEvents))
 	for i := range branchEvents {
-		if id, ok := payloadID(&branchEvents[i]); ok {
+		if id, ok := PayloadID(&branchEvents[i]); ok {
 			originals[id] = true
 		}
 	}
@@ -369,6 +404,9 @@ func withoutReplayedCopies(branchID uuid.UUID, branchEvents, mainEvents []reposi
 	for i := range mainEvents {
 		if isReplayedCopy(branchID, originals, &mainEvents[i]) {
 			dropped++
+			continue
+		}
+		if meta, err := mainEvents[i].DecodeMetadata(); err == nil && meta.RevertsMerge != nil && meta.RevertsMerge.BranchID == branchID {
 			continue
 		}
 		kept = append(kept, mainEvents[i])
@@ -384,12 +422,12 @@ func isReplayedCopy(branchID uuid.UUID, originals map[uuid.UUID]bool, evt *repos
 	if meta, err := evt.DecodeMetadata(); err == nil && meta.MergedFromBranch != nil {
 		return meta.MergedFromBranch.BranchID == branchID
 	}
-	id, ok := payloadID(evt)
+	id, ok := PayloadID(evt)
 	return ok && originals[id]
 }
 
-// payloadID reads the event id from a stored payload (domain.BaseEvent.ID).
-func payloadID(evt *repository.StoredEvent) (uuid.UUID, bool) {
+// PayloadID reads the event id from a stored payload (domain.BaseEvent.ID).
+func PayloadID(evt *repository.StoredEvent) (uuid.UUID, bool) {
 	var payload struct {
 		ID uuid.UUID `json:"id"`
 	}

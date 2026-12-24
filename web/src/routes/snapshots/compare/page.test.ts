@@ -195,6 +195,15 @@ describe('Snapshot comparison page', () => {
 		expect(items[1].querySelector('.entity-name')?.classList.contains('deleted')).toBe(false);
 	});
 
+	it('counts restored records only when there are some (#1613)', async () => {
+		const restored: BranchChangeEntry = { ...personUpdate, id: 'e9', action: 'restored', changes: undefined };
+		compareSnapshots.mockResolvedValue(comparison({ changes: [personUpdate, restored], total_count: 2 }));
+
+		render(Page);
+
+		expect(await screen.findByText('2 changes: 0 created, 1 updated, 0 deleted, 1 restored.')).toBeDefined();
+	});
+
 	it('lists sub-records by name, with their before/after values, linked to their owner', async () => {
 		render(Page);
 

@@ -1,0 +1,125 @@
+/**
+ * Reverting a merge (#1614): merge a branch that edited two people, edit one of
+ * them again on the mainline, then revert the merge from the branch's page. The
+ * later edit needs a decision, the other record goes back to its earlier value,
+ * and the branch reads as reverted on its page and in the list.
+ *
+ * The fixture is this spec's own, so nothing another spec does can change it.
+ */
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { recordSection } from './person-page';
+import { API_BASE } from './seed';
+
+interface Person {
+	id: string;
+	version: number;
+}
+
+async function post<T>(request: APIRequestContext, path: string, data: unknown): Promise<T> {
+	const response = await request.post(`${API_BASE}${path}`, { data });
+	expect(response.status(), await response.text()).toBe(201);
+	return (await response.json()) as T;
+}
+
+/** Sets a person's birth place, on the branch when one is given. */
+async function setBirthPlace(request: APIRequestContext, id: string, place: string, branch?: string) {
+	const scope = branch ? `?branch=${branch}` : '';
+	const read = await request.get(`${API_BASE}/persons/${id}${scope}`);
+	expect(read.status(), await read.text()).toBe(200);
+	const { version } = (await read.json()) as Person;
+	const response = await request.put(`${API_BASE}/persons/${id}${scope}`, {
+		data: { birth_place: place, version }
+	});
+	expect(response.status(), await response.text()).toBe(200);
+}
+
+test('a merge is reverted from its page, with a decision for the record edited since', async ({
+	page,
+	request
+}) => {
+	const stamp = Date.now();
+	const undone = await post<Person>(request, '/persons', {
+		given_name: 'Ada',
+		surname: `Undone${stamp}`,
+		birth_place: `Earlier Town ${stamp}`
+	});
+	const kept = await post<Person>(request, '/persons', {
+		given_name: 'Grace',
+		surname: `Kept${stamp}`,
+		birth_place: `First Town ${stamp}`
+	});
+	const branchName = `E2E Revert ${stamp}`;
+	const branch = await post<{ id: string }>(request, '/branches', { name: branchName });
+	await setBirthPlace(request, undone.id, `Branch Town ${stamp}`, branch.id);
+	await setBirthPlace(request, kept.id, `Second Town ${stamp}`, branch.id);
+
+	// --- Merge it, and see the branch's value on the mainline ----------------
+	await page.goto(`/branches/${branch.id}`);
+	await page.getByRole('button', { name: 'Review & merge' }).click();
+	const dialog = page.getByRole('alertdialog');
+	await dialog.getByRole('button', { name: 'Merge branch' }).click();
+	await expect(dialog.getByText(`Merged ${branchName} into the mainline`)).toBeVisible();
+	await page.goto(`/persons/${undone.id}`);
+	await expect(recordSection(page, 'Birth').getByText(`Branch Town ${stamp}`)).toBeVisible();
+
+	// --- One record moves on ---------------------------------------------------
+	await setBirthPlace(request, kept.id, `Third Town ${stamp}`);
+
+	// --- Revert ------------------------------------------------------------------
+	await page.goto(`/branches/${branch.id}`);
+	await page.getByRole('button', { name: 'Revert merge' }).click();
+	await expect(dialog.getByText(`Revert the merge of ${branchName}?`)).toBeVisible();
+	await expect(dialog.getByText(/changes up to 2 records on the mainline/)).toBeVisible();
+	await expect(dialog.getByRole('link', { name: /See what this merge changed/ })).toHaveAttribute(
+		'href',
+		/\/snapshots\/compare\?from=.+&to=current&until=\d+/
+	);
+	const confirm = dialog.getByRole('button', { name: 'Revert merge' });
+	await expect(confirm).toBeDisabled();
+	const row = dialog.getByRole('row').filter({ hasText: `Third Town ${stamp}` });
+	await expect(row.getByRole('cell')).toHaveText([`First Town ${stamp}`, `Third Town ${stamp}`]);
+	await dialog.getByRole('radio', { name: /Keep it as it is now/ }).click();
+	await dialog.getByLabel('Reason (optional)').fill('The register was misread');
+	await confirm.click();
+
+	// --- The page shows it, now and when loaded again ---------------------------
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByTestId('reverted-at')).toBeFocused();
+	await expect(page.getByRole('button', { name: 'Revert merge' })).toHaveCount(0);
+	await expect(page.getByTestId('merge-record').getByText('The register was misread')).toBeVisible();
+	await page.reload();
+	await expect(page.getByTestId('reverted-at')).toContainText('The merge was reverted');
+	await expect(page.getByRole('button', { name: 'Revert merge' })).toHaveCount(0);
+
+	// --- The edited record is back at its earlier value; the kept one is not ---
+	await page.goto(`/persons/${undone.id}`);
+	await expect(recordSection(page, 'Birth').getByText(`Earlier Town ${stamp}`)).toBeVisible();
+	await page.goto(`/persons/${kept.id}`);
+	await expect(recordSection(page, 'Birth').getByText(`Third Town ${stamp}`)).toBeVisible();
+
+	await page.goto('/branches');
+	const card = page.locator('.branch-card').filter({ hasText: branchName });
+	await expect(card.getByText('Merge reverted').first()).toBeVisible();
+});
+
+test('a long value leaves the other columns of a conflict readable', async ({ page, request }) => {
+	const stamp = Date.now();
+	const person = await post<Person>(request, '/persons', {
+		given_name: 'Mary',
+		surname: `Long${stamp}`,
+		birth_place: 'First Town'
+	});
+	const branch = await post<{ id: string }>(request, '/branches', { name: `E2E Long ${stamp}` });
+	await setBirthPlace(request, person.id, 'Second Town', branch.id);
+	const merged = await request.post(`${API_BASE}/branches/${branch.id}/merge`, { data: {} });
+	expect(merged.status(), await merged.text()).toBe(200);
+	await setBirthPlace(request, person.id, 'A very long place name, '.repeat(18));
+
+	await page.goto(`/branches/${branch.id}`);
+	await page.getByRole('button', { name: 'Revert merge' }).click();
+	const dialog = page.getByRole('alertdialog');
+	for (const name of ['Field', 'Before the merge']) {
+		const box = await dialog.getByRole('columnheader', { name, exact: true }).boundingBox();
+		expect(box?.width, name).toBeGreaterThan(80);
+	}
+});

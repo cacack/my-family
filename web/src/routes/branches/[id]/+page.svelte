@@ -34,6 +34,9 @@
 	 * mainline column leaves out the merge's copies of this branch's changes
 	 * (`replayed_change_count` says how many).
 	 *
+	 * Revert (#1614): an editor can undo a merge from its record. The page then
+	 * shows the merge as reverted; the branch stays merged and can do no more.
+	 *
 	 * Review checks (#838): while an active branch has changes, two soft,
 	 * non-blocking panels follow the blockers - the facts and relationships it
 	 * changed without evidence on the branch, and the validation issues, quality
@@ -55,6 +58,7 @@
 		type BranchMergeResult,
 		type BranchMergeResumeRequest,
 		type BranchMergeResumeResult,
+		type BranchMergeRevertRequest,
 		type MergeBlocker,
 		type MergeConflict,
 		type MergeRecord,
@@ -87,6 +91,7 @@
 	import BranchHealthPanel from '#lib/components/BranchHealthPanel.svelte';
 	import MergeConflictResolver from '#lib/components/MergeConflictResolver.svelte';
 	import MergeEffectLink from '#lib/components/MergeEffectLink.svelte';
+	import RevertMergeDialog from '#lib/components/RevertMergeDialog.svelte';
 	import MergeConfirmDialog, {
 		type MergeOptions,
 		type MergePlan,
@@ -101,6 +106,7 @@
 		unnamedEntityLabel
 	} from '#lib/utils/changeEntries.js';
 	import { blockedEntityIds, blockerFix } from '#lib/utils/mergeBlockers.js';
+	import { snapshotCompareRangeHref } from '#lib/utils/snapshots.js';
 	import { isIncompleteMerge, isUnreadableMerge, pendingEntities } from '#lib/utils/mergeState.js';
 	import ErrorState from '#lib/components/ErrorState.svelte';
 	import SignInRequired from '#lib/components/auth/SignInRequired.svelte';
@@ -140,6 +146,9 @@
 	let finishOpen = $state(false);
 	/** Set once a finish succeeded, so closing the dialog refreshes the page. */
 	let finished = $state(false);
+	/** The revert dialog for a merged branch (#1614). */
+	let revertOpen = $state(false);
+	let revertedLineEl: HTMLElement | null = $state(null);
 
 	/**
 	 * What the last precheck (or a `409 merge_dangling_reference`) said the
@@ -198,6 +207,17 @@
 
 	/** A merged branch's record of its merge (#832); null for any other branch. */
 	const mergeRecord: MergeRecord | null = $derived.by(() => comparison?.merge_record ?? null);
+
+	/**
+	 * Where the merge's changes are listed: exactly what it changed when its
+	 * snapshot can be compared, else the branch's own changes on this page.
+	 */
+	const mergeChangesHref = $derived.by(() => {
+		const until = mergeRecord?.replayed_through_position;
+		return mergeRecord?.pre_merge_snapshot_id && until !== undefined && activeBranch.id === null
+			? snapshotCompareRangeHref(mergeRecord.pre_merge_snapshot_id, until)
+			: `/branches/${branchId}#branch-changes`;
+	});
 
 	/** How many of the mainline's changes are this branch's own, copied by its merge. */
 	const replayedCopies = $derived.by(() => comparison?.replayed_change_count ?? 0);
@@ -526,6 +546,7 @@
 		confirmOpen = false;
 		finishOpen = false;
 		finished = false;
+		revertOpen = false;
 		// Blockers describe one comparison's decisions, like the decisions do;
 		// bumping the token drops any check still in flight for the old one.
 		precheckRequest++;
@@ -653,6 +674,42 @@
 		finishOpen = false;
 		// The merge record gained the resume's decisions; read it again.
 		if (finished) loadComparison(branchId);
+	}
+
+	/**
+	 * Undoes the merge (#1614) and shows it as reverted. Throws the refusal, the
+	 * contract `RevertMergeDialog` renders its outcome from.
+	 */
+	async function performRevert(request: BranchMergeRevertRequest): Promise<void> {
+		const token = comparisonRequest;
+		const id = branchId;
+		const result = await api.revertBranchMerge(id, request);
+		// The revert may have deleted the person who is "me" on main.
+		loadHomePerson();
+		if (token !== comparisonRequest || !comparison) return;
+		const record = comparison.merge_record;
+		comparison = {
+			...comparison,
+			branch: result.branch,
+			...(record ? { merge_record: { ...record, reverted_at: result.reverted_at } } : {})
+		};
+		void refreshReverted(id, token);
+	}
+
+	/**
+	 * Reads the reverted merge's record again, for who reverted it and why,
+	 * behind the page as it stands. The page already shows the revert, so a
+	 * failed read changes nothing.
+	 */
+	async function refreshReverted(id: string, token: number) {
+		const shown = comparison;
+		try {
+			const fresh = await api.compareBranch(id);
+			// Not over a later load, nor an edit to the record saved meanwhile.
+			if (token === comparisonRequest && comparison === shown) comparison = fresh;
+		} catch {
+			// Shown without them until the page is next loaded.
+		}
 	}
 
 	/**
@@ -818,6 +875,24 @@
 				<dt>Left behind</dt>
 				<dd>{plural(record.skipped_stream_ids.length, 'entity', 'entities')}</dd>
 			</div>
+			{#if record.reverted_at}
+				<div>
+					<dt>Reverted</dt>
+					<dd>{formatTimestamp(record.reverted_at)}</dd>
+				</div>
+				{#if record.reverted_by}
+					<div>
+						<dt>Reverted by</dt>
+						<dd>{record.reverted_by_name ?? record.reverted_by}</dd>
+					</div>
+				{/if}
+				{#if record.revert_reason}
+					<div>
+						<dt>Why it was reverted</dt>
+						<dd><span class="record-note">{record.revert_reason}</span></dd>
+					</div>
+				{/if}
+			{/if}
 			{#if record.resume_count > 0}
 				<div>
 					<dt>Resumed</dt>
@@ -829,6 +904,11 @@
 			{/if}
 		</dl>
 		<MergeEffectLink {record} onBranch={activeBranch.id !== null} />
+		{#if !record.reverted_at && can('editor')}
+			<Button variant="outline" class="revert-merge" onclick={() => (revertOpen = true)}>
+				Revert merge
+			</Button>
+		{/if}
 		{#if !record.recorded}
 			<p class="record-legacy" role="note">
 				This merge was made before decisions were recorded. What it left behind is known from
@@ -906,6 +986,9 @@
 				{#if isIncompleteMerge(branch)}
 					<Badge variant="outline" class="border-orange-500 text-orange-800">Merge unfinished</Badge>
 				{/if}
+				{#if branch.reverted_at}
+					<Badge variant="outline">Merge reverted</Badge>
+				{/if}
 			{/if}
 		{/snippet}
 		{#snippet actions()}
@@ -978,6 +1061,13 @@
 					{#if comparison.branch.merge_note}
 						<span class="merged-note">{comparison.branch.merge_note}</span>
 					{/if}
+				</p>
+			{/if}
+			{#if comparison.branch.reverted_at}
+				<!-- Takes focus after a revert, whose button is gone. -->
+				<p class="merged-line" data-testid="reverted-at" tabindex="-1" bind:this={revertedLineEl}>
+					The merge was reverted {formatTimestamp(comparison.branch.reverted_at)}. The mainline's
+					history keeps both the merge and the revert.
 				</p>
 			{/if}
 			<p class="anchor">Compared against the mainline from position {comparison.base_position}.</p>
@@ -1161,7 +1251,7 @@
 			<!-- The two sides render the same entities in the same shape, so only the
 			     container tells them apart. The E2E suite needs a handle that survives
 			     a CSS rename to assert which side a change landed on. -->
-			<div class="side" data-testid="branch-changes">
+			<div class="side" id="branch-changes" data-testid="branch-changes">
 				<h2>On this branch</h2>
 				<p class="side-count">{comparison.branch_change_count} change{comparison.branch_change_count === 1 ? '' : 's'} since the fork</p>
 				{@render changeList(comparison.branch_changes, 'No changes on this branch yet.', true)}
@@ -1221,6 +1311,16 @@
 				onresume={performResume}
 				onclose={closeFinish}
 				onrefresh={() => loadComparison(branchId)}
+			/>
+			<RevertMergeDialog
+				open={revertOpen}
+				branch={comparison.branch}
+				changesHref={mergeChangesHref}
+				onprecheck={() => api.precheckBranchMergeRevert(branchId)}
+				onrevert={performRevert}
+				onclose={() => (revertOpen = false)}
+				onrefresh={() => loadComparison(branchId)}
+				focusAfterRevert={() => revertedLineEl?.focus()}
 			/>
 		{/if}
 	{/if}
@@ -1287,6 +1387,10 @@
 
 	.compare-page :global(.research-edit) {
 		margin-top: 0.5rem;
+	}
+
+	.compare-page :global(.revert-merge) {
+		margin-bottom: 1rem;
 	}
 
 	.description {
@@ -1534,6 +1638,7 @@
 		color: var(--color-text-muted);
 	}
 
+	#branch-changes,
 	#main-changes {
 		scroll-margin-top: 1rem;
 	}

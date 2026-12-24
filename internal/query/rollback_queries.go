@@ -48,7 +48,7 @@ func NewRollbackService(eventStore repository.EventStore, readStore repository.R
 type RestorePoint struct {
 	Version      int64     `json:"version"`
 	Timestamp    time.Time `json:"timestamp"`
-	Action       string    `json:"action"` // "created", "updated", "deleted", "linked", "unlinked"
+	Action       string    `json:"action"` // "created", "updated", "deleted", "linked", "unlinked", "merged", "restored"
 	Summary      string    `json:"summary"`
 	IsCurrent    bool      `json:"is_current"`
 	IsRestorable bool      `json:"is_restorable"` // false for deleted or current version
@@ -95,28 +95,16 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 		offset = 0
 	}
 
-	// Read all events for this entity
-	events, err := s.eventStore.ReadStream(ctx, entityID)
+	// A rollback is mainline-only, so only main's events are restore points.
+	events, err := ReadMainStream(ctx, s.eventStore, entityID)
 	if err != nil {
-		if errors.Is(err, repository.ErrStreamNotFound) {
-			return nil, ErrNoEvents
-		}
-		return nil, fmt.Errorf("reading event stream: %w", err)
+		return nil, err
 	}
-
-	if len(events) == 0 {
-		return nil, ErrNoEvents
-	}
-
-	// Sort events by version (ascending)
-	sort.Slice(events, func(i, j int) bool {
-		return events[i].Version < events[j].Version
-	})
 
 	totalCount := len(events)
 	currentVersion := events[len(events)-1].Version
-	// A deleted entity has no restore point, except an item a person merge
-	// dropped, which a rollback restores (#2077).
+	// A deleted entity's restore points are the versions before its delete,
+	// where a rollback restores it (IsRestorableDelete).
 	restorable := !s.isDeletedEvent(events[len(events)-1].EventType)
 	if !restorable {
 		if restorable, err = IsRestorableDelete(events[len(events)-1]); err != nil {
@@ -168,6 +156,27 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 		Limit:         limit,
 		Offset:        offset,
 	})
+}
+
+// ShownDeleted reports whether main has deleted the entity of the given stream
+// type and the principal on the context may see its restore points, so a
+// caller that does not find the entity can offer them.
+func (s *RollbackService) ShownDeleted(ctx context.Context, entityType string, entityID uuid.UUID) (bool, error) {
+	events, err := ReadMainStream(ctx, s.eventStore, entityID)
+	if errors.Is(err, ErrNoEvents) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if events[len(events)-1].EventType != entityType+"Deleted" {
+		return false, nil
+	}
+	points, err := s.GetRestorePoints(ctx, entityType, entityID, 1, 0)
+	if err != nil {
+		return false, err
+	}
+	return points.TotalCount > 0, nil
 }
 
 // historyEntityType is the history's entity type for a rollback's stream
@@ -438,6 +447,20 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		return false, err
 	}
 
+	// A restore brings the record back as it stood before its delete, which
+	// its created event's fields describe whole.
+	if restored, ok := domainEvent.(domain.RestoredEvent); ok {
+		clear(state)
+		if family, ok := domainEvent.(domain.FamilyRestored); ok && len(family.Children) > 0 {
+			children := make([]string, len(family.Children))
+			for i, c := range family.Children {
+				children[i] = c.PersonID.String()
+			}
+			state["children"] = children
+		}
+		domainEvent = restored.Created()
+	}
+
 	switch e := domainEvent.(type) {
 	// Person events
 	case domain.PersonCreated:
@@ -476,6 +499,9 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		setRestrictionState(state, e.Restriction)
 		if e.LivingOverride != "" {
 			state["living_override"] = string(e.LivingOverride)
+		}
+		if e.ResearchStatus != "" {
+			state["research_status"] = string(e.ResearchStatus)
 		}
 		return false, nil
 
@@ -629,6 +655,24 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 	case domain.SourceDeleted:
 		return true, nil
 
+	// A repository is not rolled back, but a refusal names one that is gone.
+	case domain.RepositoryCreated:
+		state["name"] = e.Name
+		return false, nil
+
+	case domain.RepositoryUpdated:
+		for field, value := range e.Changes {
+			if value == nil {
+				delete(state, field)
+			} else {
+				state[field] = normalizeValue(value)
+			}
+		}
+		return false, nil
+
+	case domain.RepositoryDeleted:
+		return true, nil
+
 	// Historical event events (#1893)
 	case domain.HistoricalEventCreated:
 		state["name"] = e.Name
@@ -695,6 +739,9 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		if e.TemplateID != "" {
 			state["template_id"] = e.TemplateID
 		}
+		if len(e.Fields) > 0 {
+			state["fields"] = e.Fields
+		}
 		return false, nil
 
 	case domain.CitationUpdated:
@@ -715,12 +762,6 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		setMediaCreatedState(state, e)
 		return false, nil
 
-	// A restore brings the item back as it stood before its delete (#2077).
-	case domain.MediaRestored:
-		clear(state)
-		setMediaCreatedState(state, e.MediaCreated)
-		return false, nil
-
 	case domain.MediaUpdated:
 		for field, value := range e.Changes {
 			// The group a link starts is not rolled back (#1868): the copies
@@ -730,7 +771,9 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 			// back does not undo, so it is not the item's to reverse. Nor are
 			// the places a person merge gave it from the copy it dropped
 			// (#2048): that copy is gone, so taking them off would lose them.
-			if field == "group_id" || field == domain.MediaUnplaceFactChange || field == domain.MediaAddPlacesChange {
+			// Nor are the places a merge revert put back (#842), which no
+			// rollback has a change for.
+			if field == "group_id" || field == domain.MediaUnplaceFactChange || field == domain.MediaAddPlacesChange || field == domain.MediaPlacesChange {
 				continue
 			}
 			if value == nil {
@@ -891,9 +934,11 @@ func valuesEqual(a, b any) bool {
 // eventTypeToAction maps event types to user-friendly action names.
 func (s *RollbackService) eventTypeToAction(eventType string) string {
 	switch eventType {
-	case "PersonCreated", "FamilyCreated", "SourceCreated", "CitationCreated", "MediaCreated", "MediaRestored", "HistoricalEventCreated":
+	case "PersonCreated", "FamilyCreated", "SourceCreated", "CitationCreated", "MediaCreated", "HistoricalEventCreated":
 		return "created"
-	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated", "MediaUpdated", "MediaContentAttached", "HistoricalEventUpdated":
+	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated", "MediaUpdated", "MediaContentAttached", "HistoricalEventUpdated",
+		"NameAdded", "NameUpdated", "NameRemoved",
+		"BrickWallSet", "BrickWallResolved", "BrickWallBackfilled", "ImportedValuesBackfilled":
 		return "updated"
 	case "PersonDeleted", "FamilyDeleted", "SourceDeleted", "CitationDeleted", "MediaDeleted", "HistoricalEventDeleted":
 		return "deleted"
@@ -901,15 +946,24 @@ func (s *RollbackService) eventTypeToAction(eventType string) string {
 		return "linked"
 	case "ChildUnlinkedFromFamily":
 		return "unlinked"
+	case "PersonMerged":
+		return actionMerged
+	case "PersonRestored", "FamilyRestored", "SourceRestored", "CitationRestored", "MediaRestored":
+		return actionRestored
 	default:
 		return "unknown"
 	}
 }
 
-// IsRestorableDelete reports whether evt is a delete a rollback can undo: the
-// MediaDeleted of an item a person merge dropped (#2077).
+// IsRestorableDelete reports whether evt is a delete a rollback can undo: that
+// of a person, family, source or citation (#1613), or the MediaDeleted of an
+// item a person merge dropped (#2077).
 func IsRestorableDelete(evt repository.StoredEvent) (bool, error) {
-	if evt.EventType != "MediaDeleted" {
+	switch evt.EventType {
+	case "PersonDeleted", "FamilyDeleted", "SourceDeleted", "CitationDeleted":
+		return true, nil
+	case "MediaDeleted":
+	default:
 		return false, nil
 	}
 	decoded, err := evt.DecodeEvent()
@@ -933,15 +987,14 @@ func (s *RollbackService) buildChangeSummary(evt repository.StoredEvent) string 
 	}
 
 	switch e := domainEvent.(type) {
-	case domain.PersonCreated:
-		return fmt.Sprintf("created %s %s", e.GivenName, e.Surname)
-	case domain.PersonUpdated:
-		return s.summarizeChanges("updated", e.Changes)
-	case domain.PersonDeleted:
-		if e.Reason != "" {
-			return fmt.Sprintf("deleted: %s", e.Reason)
-		}
-		return "deleted"
+	case domain.RestoredEvent:
+		return "restored"
+	case domain.PersonCreated, domain.PersonUpdated, domain.PersonDeleted, domain.PersonMerged,
+		domain.NameAdded, domain.NameUpdated, domain.NameRemoved,
+		domain.BrickWallSet, domain.BrickWallResolved, domain.BrickWallBackfilled:
+		return s.personChangeSummary(evt, domainEvent)
+	case domain.ImportedValuesBackfilled:
+		return "recorded values from an earlier import"
 
 	case domain.FamilyCreated:
 		return "created family"
@@ -978,6 +1031,56 @@ func (s *RollbackService) buildChangeSummary(evt repository.StoredEvent) string 
 	default:
 		return "unknown change"
 	}
+}
+
+// personChangeSummary is buildChangeSummary for the events only a person's
+// stream holds. domainEvent is evt decoded.
+func (s *RollbackService) personChangeSummary(evt repository.StoredEvent, domainEvent domain.Event) string {
+	switch e := domainEvent.(type) {
+	case domain.PersonCreated:
+		return fmt.Sprintf("created %s %s", e.GivenName, e.Surname)
+	case domain.PersonUpdated:
+		return s.summarizeChanges("updated", e.Changes)
+	case domain.PersonDeleted:
+		if e.Reason != "" {
+			return fmt.Sprintf("deleted: %s", e.Reason)
+		}
+		return "deleted"
+	case domain.PersonMerged:
+		return mergeSummary(mergedPersonName(e.MergedPersonSnapshot))
+	case domain.NameAdded:
+		return nameSummary("added", evt)
+	case domain.NameUpdated:
+		return nameSummary("updated", evt)
+	case domain.NameRemoved:
+		return "removed a name"
+	// A brick wall's note is free text, so the summary leaves it out.
+	case domain.BrickWallSet:
+		return "marked as a brick wall"
+	case domain.BrickWallResolved:
+		return "resolved the brick wall"
+	case domain.BrickWallBackfilled:
+		return "recorded an earlier brick wall"
+	default:
+		return "unknown change"
+	}
+}
+
+// mergeSummary summarizes a person merge on the survivor by the name of the
+// person merged in.
+func mergeSummary(name string) string {
+	if name == "" {
+		return "merged with another person"
+	}
+	return "merged with " + name
+}
+
+// nameSummary summarizes a NameAdded or NameUpdated by the name it carries.
+func nameSummary(action string, evt repository.StoredEvent) string {
+	if name := formatPersonNameFields(eventFields(&evt)); name != "" {
+		return fmt.Sprintf("%s name %s", action, name)
+	}
+	return action + " a name"
 }
 
 // summarizeChanges creates a summary of field changes.

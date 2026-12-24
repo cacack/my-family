@@ -113,7 +113,9 @@ func hasName(givenName, surname string) bool {
 
 // checkNameKept enforces the update rule for names: an update may leave both
 // parts empty only when they were already empty (an imported person with no
-// NAME stays editable), never clear a name that had one.
+// NAME stays editable), never clear a name that had one. A rollback is exempt:
+// it restores the given name and surname of the target version, even when both
+// were empty (#1723).
 func checkNameKept(beforeGiven, beforeSurname, afterGiven, afterSurname string) error {
 	if hasName(beforeGiven, beforeSurname) && !hasName(afterGiven, afterSurname) {
 		return errNameRequired
