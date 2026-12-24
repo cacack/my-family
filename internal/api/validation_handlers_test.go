@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -593,5 +595,73 @@ func TestGetPersonsDuplicates_HighOffset(t *testing.T) {
 	// Should return empty duplicates but total should still reflect actual count
 	if len(resp.Duplicates) != 0 {
 		t.Errorf("Duplicates = %d, want 0 for high offset", len(resp.Duplicates))
+	}
+}
+
+// TestGetValidationIssues_SkipRules tests leaving issue codes out of the list
+// and the counts (#498).
+func TestGetValidationIssues_SkipRules(t *testing.T) {
+	server, readStore := setupValidationTestServer()
+	addTestPersonWithDeath(readStore, "Bad", "Dates", "2000", "1900")  // DEATH_BEFORE_BIRTH, error
+	addTestPersonWithDeath(readStore, "Old", "Person", "1700", "1900") // IMPOSSIBLE_AGE, warning
+	addTestPerson(readStore, "John", "SMITH", "1950")                  // NAME_ALL_CAPS, warning
+
+	type counts struct{ total, errors, warnings, info int }
+	tests := []struct {
+		name      string
+		query     string
+		wantCodes []string
+		want      counts
+	}{
+		{"no filter", "", []string{"DEATH_BEFORE_BIRTH", "IMPOSSIBLE_AGE", "NAME_ALL_CAPS"}, counts{3, 1, 2, 0}},
+		{"an error code", "?skip_rules=DEATH_BEFORE_BIRTH", []string{"IMPOSSIBLE_AGE", "NAME_ALL_CAPS"}, counts{2, 0, 2, 0}},
+		{"a name style code", "?skip_rules=NAME_ALL_CAPS", []string{"DEATH_BEFORE_BIRTH", "IMPOSSIBLE_AGE"}, counts{2, 1, 1, 0}},
+		{"two codes", "?skip_rules=DEATH_BEFORE_BIRTH,NAME_ALL_CAPS", []string{"IMPOSSIBLE_AGE"}, counts{1, 0, 1, 0}},
+		{"with a severity", "?severity=warning&skip_rules=NAME_ALL_CAPS", []string{"IMPOSSIBLE_AGE"}, counts{1, 1, 1, 0}},
+		{"with a page", "?limit=1&offset=1&skip_rules=DEATH_BEFORE_BIRTH", []string{"NAME_ALL_CAPS"}, counts{2, 0, 2, 0}},
+		{"a code matching nothing", "?skip_rules=NO_SUCH_CODE", []string{"DEATH_BEFORE_BIRTH", "IMPOSSIBLE_AGE", "NAME_ALL_CAPS"}, counts{3, 1, 2, 0}},
+		{"an empty list", "?skip_rules=", []string{"DEATH_BEFORE_BIRTH", "IMPOSSIBLE_AGE", "NAME_ALL_CAPS"}, counts{3, 1, 2, 0}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/quality/validation"+tt.query, http.NoBody)
+			rec := httptest.NewRecorder()
+			server.Echo().ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("Status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
+			}
+			var resp api.ValidationIssuesResponse
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("Failed to parse response: %v", err)
+			}
+
+			codes := make([]string, 0, len(resp.Issues))
+			for _, issue := range resp.Issues {
+				codes = append(codes, issue.Code)
+			}
+			slices.Sort(codes)
+			if !slices.Equal(codes, tt.wantCodes) {
+				t.Errorf("codes = %v, want %v", codes, tt.wantCodes)
+			}
+			got := counts{resp.Total, resp.ErrorCount, resp.WarningCount, resp.InfoCount}
+			if got != tt.want {
+				t.Errorf("counts = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestGetValidationIssues_SkipRulesLimit tests the documented maximum of 50
+// codes.
+func TestGetValidationIssues_SkipRulesLimit(t *testing.T) {
+	server, _ := setupValidationTestServer()
+	for n, want := range map[int]int{50: http.StatusOK, 51: http.StatusBadRequest} {
+		codes := strings.TrimSuffix(strings.Repeat("CODE,", n), ",")
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/quality/validation?skip_rules="+codes, http.NoBody)
+		rec := httptest.NewRecorder()
+		server.Echo().ServeHTTP(rec, req)
+		if rec.Code != want {
+			t.Errorf("%d codes: status = %d, want %d: %s", n, rec.Code, want, rec.Body.String())
+		}
 	}
 }

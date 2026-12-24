@@ -2454,8 +2454,9 @@ export interface paths {
          * Get validation issues
          * @description Returns date logic and reference validation issues categorized by
          *     severity. Supports pagination so a large tree does not produce an
-         *     unbounded response. The error/warning/info counts always reflect the
-         *     full unfiltered, unpaginated issue set.
+         *     unbounded response. The error/warning/info counts cover every page and
+         *     every severity, whatever `severity` is; issues left out by
+         *     `skip_rules` are in no count.
          */
         get: operations["getValidationIssues"];
         put?: never;
@@ -7995,20 +7996,21 @@ export interface components {
         };
         /**
          * @description Response containing validation issues categorized by severity.
-         *     Counts always cover the full unfiltered, unpaginated issue set;
-         *     `total` is the count of issues after the severity filter (if any)
-         *     but before pagination, suitable for driving page navigation.
+         *     The severity counts cover every page and every severity; `total` is
+         *     the count of issues after the severity filter (if any) but before
+         *     pagination, suitable for driving page navigation. Issues left out by
+         *     `skip_rules` are in none of them.
          */
         ValidationIssuesResponse: {
             /** @description List of validation issues (paginated slice) */
             issues: components["schemas"]["ValidationIssue"][];
             /** @description Total number of issues matching the severity filter (pre-pagination) */
             total: number;
-            /** @description Total number of error-level issues (unfiltered) */
+            /** @description Total number of error-level issues, whatever the severity filter */
             error_count: number;
-            /** @description Total number of warning-level issues (unfiltered) */
+            /** @description Total number of warning-level issues, whatever the severity filter */
             warning_count: number;
-            /** @description Total number of info-level issues (unfiltered) */
+            /** @description Total number of info-level issues, whatever the severity filter */
             info_count: number;
         };
         Statistics: {
@@ -14965,9 +14967,16 @@ export interface operations {
             query?: {
                 /** @description Filter by severity level */
                 severity?: "error" | "warning" | "info";
-                /** @description Maximum number of issues to return (post-severity-filter) */
+                /**
+                 * @description Comma-separated issue codes to leave out of the list and of every
+                 *     count, such as `IMPOSSIBLE_AGE,NAME_ALL_CAPS`. A code is matched
+                 *     exactly, as an issue's `code` gives it; one that matches no issue
+                 *     changes nothing. At most 50 codes; more return 400.
+                 */
+                skip_rules?: string[];
+                /** @description Maximum number of issues to return (post-filter) */
                 limit?: number;
-                /** @description Number of issues to skip (post-severity-filter) */
+                /** @description Number of issues to skip (post-filter) */
                 offset?: number;
             };
             header?: never;
@@ -14985,6 +14994,7 @@ export interface operations {
                     "application/json": components["schemas"]["ValidationIssuesResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             503: components["responses"]["SetupRequired"];
         };

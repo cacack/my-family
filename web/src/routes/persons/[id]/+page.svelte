@@ -24,6 +24,9 @@
 	import RelationshipToYou from '#lib/components/RelationshipToYou.svelte';
 	import { createShortcutHandler } from '#lib/keyboard/useShortcuts.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
 	import ActionBar from '#lib/components/ActionBar.svelte';
 	import FormRow from '#lib/components/FormRow.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
@@ -54,6 +57,7 @@
 	} from '#lib/utils/dateInput.js';
 	import { coordinateChange, coordinatePairError, toDecimalDegrees, type CoordinateError } from '#lib/utils/coordinates.js';
 	import { pickedOrigin, type CoordinatePick } from '#lib/utils/geocode.js';
+	import { vitals } from '#lib/utils/vitals.js';
 	import { formatAddress, recordDetail } from '#lib/utils/lifeEvents.js';
 	import type { InfoField } from '#lib/components/InfoSection.svelte';
 	
@@ -61,6 +65,13 @@
 	type DateField = (typeof DATE_FIELDS)[number];
 	const PLACE_FIELDS = ['birth_place', 'death_place'] as const;
 	type PlaceField = (typeof PLACE_FIELDS)[number];
+
+	const CHARTS = [
+		{ path: 'tree', label: 'Tree' },
+		{ path: 'pedigree', label: 'Pedigree' },
+		{ path: 'descendancy', label: 'Descendants' },
+		{ path: 'ahnentafel', label: 'Ahnentafel' }
+	];
 
 	let person: PersonDetail | null = $state(null);
 	let loading = $state(true);
@@ -103,6 +114,14 @@
 	let editing = $state(false);
 	let saving = $state(false);
 	let deleteOpen = $state(false);
+	// The delete dialog opens only once the menu has closed and given focus back
+	// to its button: opened sooner, it would return focus to the removed item.
+	let deleteChosen = false;
+	function openChosenDelete() {
+		if (!deleteChosen) return;
+		deleteChosen = false;
+		setTimeout(() => (deleteOpen = true));
+	}
 	let discardOpen = $state(false);
 	let liveRegion: LiveRegion | undefined = $state();
 	// The server refuses deleting a person in any family; the loaded person
@@ -578,6 +597,13 @@
 		}
 	});
 
+	// The line under the name: sex, years and age (#1027). A placeholder has no years.
+	const summaryLine = $derived.by(() => {
+		if (!person) return '';
+		const sex = person.gender && optionLabel(GENDER_OPTIONS, person.gender);
+		return [sex, redacted ? '' : vitals(person)].filter(Boolean).join(' · ');
+	});
+
 	/** The page's h1, which the breadcrumb ends with. A soft navigation keeps the last record while loading. */
 	const heading = $derived.by(() => {
 		if (loading) return 'Person';
@@ -614,13 +640,37 @@
 
 {#snippet personActions()}
 	{#if person}
-		<Button variant="outline" href="/tree/{person.id}">Tree</Button>
-		<Button variant="outline" href="/pedigree/{person.id}">Pedigree</Button>
-		<Button variant="outline" href="/descendancy/{person.id}">Descendants</Button>
-		<Button variant="outline" href="/ahnentafel/{person.id}">Ahnentafel</Button>
+		<!-- `child` on Triggers and Items for the reasons given in BranchSwitcher.svelte. -->
+		<DropdownMenu.Root>
+			<DropdownMenu.Trigger>
+				{#snippet child({ props })}
+					<Button {...props} variant="outline">Charts <ChevronDown aria-hidden="true" /></Button>
+				{/snippet}
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content align="end">
+				{#each CHARTS as chart (chart.path)}
+					<DropdownMenu.Item>
+						{#snippet child({ props })}
+							<a href="/{chart.path}/{person?.id}" {...props}>{chart.label}</a>
+						{/snippet}
+					</DropdownMenu.Item>
+				{/each}
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
 		{#if canEdit}
 			<Button variant="outline" onclick={startEdit} bind:ref={editButton}>Edit</Button>
-			<Button variant="destructive" onclick={() => (deleteOpen = true)}>Delete</Button>
+			<DropdownMenu.Root>
+				<DropdownMenu.Trigger>
+					{#snippet child({ props })}
+						<Button {...props} variant="outline" size="icon" aria-label="More actions" title="More actions">
+							<Ellipsis aria-hidden="true" />
+						</Button>
+					{/snippet}
+				</DropdownMenu.Trigger>
+				<DropdownMenu.Content align="end" onCloseAutoFocus={openChosenDelete}>
+					<DropdownMenu.Item variant="destructive" onSelect={() => (deleteChosen = true)}>Delete</DropdownMenu.Item>
+				</DropdownMenu.Content>
+			</DropdownMenu.Root>
 		{/if}
 	{/if}
 {/snippet}
@@ -803,8 +853,8 @@
 							{/if}
 							<PrivacyBadges living={person.living} private={person.private} {redacted} />
 						</div>
-						{#if person.gender}
-							<span class="gender-badge">{person.gender}</span>
+						{#if summaryLine}
+							<p class="summary-line" data-testid="person-summary">{summaryLine}</p>
 						{/if}
 						<RelationshipToYou {person} />
 					</div>
@@ -1158,15 +1208,10 @@
 		color: #1e293b;
 	}
 
-	.gender-badge {
-		display: inline-block;
-		padding: 0.125rem 0.5rem;
-		background: #f1f5f9;
-		border-radius: 4px;
-		font-size: 0.75rem;
-		color: #475569;
-		text-transform: capitalize;
-		margin-top: 0.25rem;
+	.summary-line {
+		margin: 0.25rem 0 0;
+		font-size: 0.875rem;
+		color: var(--color-text-muted);
 	}
 
 	.redacted-notice {

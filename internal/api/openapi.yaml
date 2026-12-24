@@ -4595,8 +4595,9 @@ paths:
       description: |
         Returns date logic and reference validation issues categorized by
         severity. Supports pagination so a large tree does not produce an
-        unbounded response. The error/warning/info counts always reflect the
-        full unfiltered, unpaginated issue set.
+        unbounded response. The error/warning/info counts cover every page and
+        every severity, whatever `severity` is; issues left out by
+        `skip_rules` are in no count.
       tags: [quality]
       parameters:
         - name: severity
@@ -4605,9 +4606,23 @@ paths:
           schema:
             type: string
             enum: [error, warning, info]
+        - name: skip_rules
+          in: query
+          description: |
+            Comma-separated issue codes to leave out of the list and of every
+            count, such as `IMPOSSIBLE_AGE,NAME_ALL_CAPS`. A code is matched
+            exactly, as an issue's `code` gives it; one that matches no issue
+            changes nothing. At most 50 codes; more return 400.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 50
+            items:
+              type: string
         - name: limit
           in: query
-          description: Maximum number of issues to return (post-severity-filter)
+          description: Maximum number of issues to return (post-filter)
           schema:
             type: integer
             minimum: 1
@@ -4615,7 +4630,7 @@ paths:
             default: 100
         - name: offset
           in: query
-          description: Number of issues to skip (post-severity-filter)
+          description: Number of issues to skip (post-filter)
           schema:
             type: integer
             minimum: 0
@@ -4627,6 +4642,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ValidationIssuesResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '503':
@@ -14935,9 +14952,10 @@ components:
       type: object
       description: |
         Response containing validation issues categorized by severity.
-        Counts always cover the full unfiltered, unpaginated issue set;
-        `total` is the count of issues after the severity filter (if any)
-        but before pagination, suitable for driving page navigation.
+        The severity counts cover every page and every severity; `total` is
+        the count of issues after the severity filter (if any) but before
+        pagination, suitable for driving page navigation. Issues left out by
+        `skip_rules` are in none of them.
       required: [issues, total, error_count, warning_count, info_count]
       properties:
         issues:
@@ -14950,13 +14968,13 @@ components:
           description: Total number of issues matching the severity filter (pre-pagination)
         error_count:
           type: integer
-          description: Total number of error-level issues (unfiltered)
+          description: Total number of error-level issues, whatever the severity filter
         warning_count:
           type: integer
-          description: Total number of warning-level issues (unfiltered)
+          description: Total number of warning-level issues, whatever the severity filter
         info_count:
           type: integer
-          description: Total number of info-level issues (unfiltered)
+          description: Total number of info-level issues, whatever the severity filter
 
     Statistics:
       type: object

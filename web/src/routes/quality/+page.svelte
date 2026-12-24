@@ -417,8 +417,10 @@
 				<ErrorState message={validationError} onRetry={loadValidationIssues} />
 			{:else if issues.length === 0}
 				<EmptyState
-					message="No issues found at this severity."
-					description="Try a different severity filter or run a fresh scan."
+					message={severityFilter === 'all' ? 'No issues found.' : 'No issues found at this severity.'}
+					description={severityFilter === 'all'
+						? 'Problems in your records, such as a death before a birth, are listed here.'
+						: 'Try a different severity filter or run a fresh scan.'}
 				/>
 			{:else}
 				<div class="overflow-x-auto">

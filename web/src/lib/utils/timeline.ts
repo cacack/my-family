@@ -207,6 +207,8 @@ export function ageAt(birthDate: GenDate | undefined, eventDate: GenDate | undef
 	const date = gregorian(eventDate);
 	if (!birth || !date) return undefined;
 	let age = date.year - birth.year;
+	// BC years are negative and 1 BC is followed by AD 1: there is no year 0.
+	if (birth.year < 0 && date.year > 0) age--;
 	if (birth.month != null && date.month != null) {
 		const beforeBirthday =
 			date.month < birth.month || (date.month === birth.month && birth.day != null && date.day != null && date.day < birth.day);

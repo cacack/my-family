@@ -3001,12 +3001,18 @@ export function formatFamilyName(family: {
 	return p2 ? `${p1} & ${p2}` : p1;
 }
 
-export function formatLifespan(person: { birth_date?: GenDate; death_date?: GenDate }): string {
+/** The years of a life, e.g. "1840–1912" or "b. 1840"; empty when neither is known. */
+export function lifespanYears(person: { birth_date?: GenDate; death_date?: GenDate }): string {
 	const birth = person.birth_date?.year;
 	const death = person.death_date?.year;
 
 	if (!birth && !death) return '';
-	if (birth && !death) return `(b. ${formatYear(birth)})`;
-	if (!birth && death) return `(d. ${formatYear(death)})`;
-	return `(${formatYear(birth!)}–${formatYear(death!)})`;
+	if (birth && !death) return `b. ${formatYear(birth)}`;
+	if (!birth && death) return `d. ${formatYear(death)}`;
+	return `${formatYear(birth!)}–${formatYear(death!)}`;
+}
+
+export function formatLifespan(person: { birth_date?: GenDate; death_date?: GenDate }): string {
+	const years = lifespanYears(person);
+	return years && `(${years})`;
 }

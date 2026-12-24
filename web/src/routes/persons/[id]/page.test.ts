@@ -120,6 +120,16 @@ vi.mock('$app/navigation', () => ({
 	goto: vi.fn()
 }));
 
+async function openActionMenu(name: 'Charts' | 'More actions') {
+	// bits-ui opens on pointerdown, not click.
+	await fireEvent.pointerDown(await screen.findByRole('button', { name }), { button: 0, pointerType: 'mouse' });
+	return screen.findByRole('menu');
+}
+
+async function chooseDelete() {
+	await fireEvent.click(within(await openActionMenu('More actions')).getByRole('menuitem', { name: 'Delete' }));
+}
+
 function person(overrides: Partial<PersonDetail> = {}): PersonDetail {
 	return {
 		id: PERSON_ID,
@@ -336,7 +346,7 @@ describe('Person detail by role (ADR-007)', () => {
 		render(Page);
 
 		expect(await screen.findByRole('heading', { name: 'Ada Lovelace' })).toBeDefined();
-		for (const name of ['Edit', 'Delete', 'Mark as Brick Wall', 'Add family', 'Add parents']) {
+		for (const name of ['Edit', 'More actions', 'Mark as Brick Wall', 'Add family', 'Add parents']) {
 			expect(screen.queryByRole('button', { name })).toBeNull();
 		}
 		await fireEvent.click(screen.getByRole('button', { name: /History/ }));
@@ -404,13 +414,14 @@ describe('Person detail placeholder (#1466)', () => {
 			expect(await screen.findByRole('heading', { name: 'Living' })).toBeDefined();
 			expect(screen.getByRole('img', { name: 'Details hidden' })).toBeDefined();
 			expect(screen.getByTestId('redacted-notice').textContent).toContain('details are hidden');
+			expect(screen.getByTestId('person-summary').textContent).toBe('Female');
 			expect(screen.getByRole('link', { name: /John Smith/ }).getAttribute('href')).toBe('/families/fam-parents');
 			expect(screen.queryByRole('img', { name: 'Living person' })).toBeNull();
 			expect(screen.queryByText('Not assessed')).toBeNull();
 			for (const heading of ['Birth', 'Death', 'Media', 'History']) {
 				expect(screen.queryByRole('heading', { name: new RegExp(`^${heading}`) })).toBeNull();
 			}
-			for (const name of ['Edit', 'Delete', 'Mark as Brick Wall', 'Add family']) {
+			for (const name of ['Edit', 'More actions', 'Mark as Brick Wall', 'Add family']) {
 				expect(screen.queryByRole('button', { name })).toBeNull();
 				expect(screen.queryByRole('link', { name })).toBeNull();
 			}
@@ -1159,6 +1170,46 @@ describe('Person detail edit form geocoder lookup (#1607)', () => {
 	});
 });
 
+describe('Person detail header', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		branchState.id = null;
+		getPerson.mockResolvedValue(person());
+	});
+
+	it('links to each chart from the Charts menu, for a viewer too (#2220)', async () => {
+		signInAs('viewer');
+		render(Page);
+		const items = within(await openActionMenu('Charts')).getAllByRole('menuitem');
+		expect(items.map((item) => [item.textContent, item.getAttribute('href')])).toEqual([
+			['Tree', `/tree/${PERSON_ID}`],
+			['Pedigree', `/pedigree/${PERSON_ID}`],
+			['Descendants', `/descendancy/${PERSON_ID}`],
+			['Ahnentafel', `/ahnentafel/${PERSON_ID}`]
+		]);
+	});
+
+	it.each<[string, Partial<PersonDetail>, string]>([
+		[
+			'sex, years and age',
+			{ gender: 'male', birth_date: { year: 1840, month: 1, day: 2 }, death_date: { year: 1912, month: 3, day: 4 } },
+			'Male · 1840–1912 (72 years)'
+		],
+		['years alone with no sex', { birth_date: { year: 1840 }, living: false }, 'b. 1840'],
+		['sex alone with no dates', { gender: 'female' }, 'Female']
+	])('shows %s under the name (#1027)', async (_, overrides, expected) => {
+		getPerson.mockResolvedValue(person(overrides));
+		render(Page);
+		expect((await screen.findByTestId('person-summary')).textContent).toBe(expected);
+	});
+
+	it('shows no line under the name when nothing is known', async () => {
+		render(Page);
+		expect(await screen.findByRole('heading', { name: 'Ada Lovelace' })).toBeDefined();
+		expect(screen.queryByTestId('person-summary')).toBeNull();
+	});
+});
+
 describe('Person detail delete', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
@@ -1168,7 +1219,7 @@ describe('Person detail delete', () => {
 
 	it('deletes only once the dialog is confirmed, then says so on the people list', async () => {
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+		await chooseDelete();
 
 		const dialog = await screen.findByRole('alertdialog');
 		expect(dialog.textContent).toContain('Delete Ada Lovelace?');
@@ -1182,7 +1233,7 @@ describe('Person detail delete', () => {
 
 	it('cancelling the dialog deletes nothing', async () => {
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+		await chooseDelete();
 		await fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
 
 		await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
@@ -1196,7 +1247,7 @@ describe('Person detail delete', () => {
 	])('says a person who is %s in a family cannot be deleted, instead of offering to', async (_role, linked) => {
 		getPerson.mockResolvedValue(person(linked as Partial<PersonDetail>));
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+		await chooseDelete();
 
 		const dialog = await screen.findByRole('alertdialog');
 		expect(dialog.textContent).toContain('Remove them from their families first');
@@ -1311,7 +1362,7 @@ describe('Person detail failed actions (#899)', () => {
 		expect(homePerson.person?.id).toBe(PERSON_ID);
 
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+		await chooseDelete();
 		const dialog = await screen.findByRole('alertdialog');
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 
@@ -1323,7 +1374,7 @@ describe('Person detail failed actions (#899)', () => {
 	it('keeps the person, and the dialog open, when a delete is refused', async () => {
 		deletePerson.mockRejectedValueOnce({ status: 409, message: 'Person is linked to families and cannot be deleted' });
 		render(Page);
-		await fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+		await chooseDelete();
 		const dialog = await screen.findByRole('alertdialog');
 		await fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
 

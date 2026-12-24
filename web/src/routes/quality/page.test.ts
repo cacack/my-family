@@ -193,6 +193,22 @@ describe('Quality landing page', () => {
 		});
 	});
 
+	it('blames the severity filter for an empty list only when one is selected', async () => {
+		vi.mocked(apiModule.api.getValidationIssues).mockResolvedValue({
+			issues: [],
+			total: 0,
+			error_count: 0,
+			warning_count: 0,
+			info_count: 0
+		});
+		render(Page);
+		expect(await screen.findByText('No issues found.')).toBeDefined();
+		expect(screen.queryByText(/severity filter/)).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: /^errors/i }));
+		expect(await screen.findByText('No issues found at this severity.')).toBeDefined();
+	});
+
 	it('refetches with the selected severity when a filter pill is clicked', async () => {
 		render(Page);
 
