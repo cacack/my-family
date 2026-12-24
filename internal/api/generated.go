@@ -6002,7 +6002,7 @@ type Media struct {
 	EntityId    openapi_types.UUID `json:"entity_id"`
 	EntityType  MediaEntityType    `json:"entity_type"`
 
-	// FileSize File size in bytes. It does not say whether file content is stored; read `has_content` for that.
+	// FileSize File size in bytes. It does not say whether the item has file content; read `has_content` for that.
 	FileSize int64  `json:"file_size"`
 	Filename string `json:"filename"`
 
@@ -6014,7 +6014,10 @@ type Media struct {
 	// Example: image/jpeg
 	Format *string `json:"format,omitempty"`
 
-	// HasContent Whether file content is stored. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404.
+	// FromLibrary Whether the content is a file of the media library (`MEDIA_LIBRARY_DIR`) rather than a stored one, so that the item still accepts a file (`attachMediaContent`). Omitted when it is not.
+	FromLibrary *bool `json:"from_library,omitempty"`
+
+	// HasContent Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404.
 	HasContent bool `json:"has_content"`
 
 	// HasThumbnail Whether a thumbnail is available

@@ -19,6 +19,7 @@ import (
 	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/config"
+	"github.com/cacack/my-family/internal/medialibrary"
 	"github.com/cacack/my-family/internal/query"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
@@ -81,6 +82,15 @@ func WithMediaFiles(files MediaFiles) ServerOption {
 	}
 }
 
+// WithMediaLibrary shows imported items the files their GEDCOM paths name in
+// the user's own media folder (ADR-020 §7). It is optional: without it an item
+// shows only a stored file.
+func WithMediaLibrary(library *medialibrary.Library) ServerOption {
+	return func(s *Server) {
+		s.mediaLibrary = library
+	}
+}
+
 // Server wraps the Echo server with application dependencies.
 type Server struct {
 	echo    *echo.Echo
@@ -127,6 +137,7 @@ type Server struct {
 	importStore         repository.ImportStore       // WithImportStore; in memory without it
 	treeTransactor      repository.TreeTransactor    // WithTreeTransactor; the in-memory one without it
 	mediaFiles          MediaFiles                   // WithMediaFiles; nil keeps uploads in the database
+	mediaLibrary        *medialibrary.Library        // WithMediaLibrary; nil serves stored files only
 	importSpool         string                       // WithImportSpool; empty without it
 	imports             *importJobs
 	// emptyTreeWait is how long the Empty tree action waits for running

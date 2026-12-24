@@ -225,8 +225,9 @@
 	let attachInput: HTMLInputElement | undefined = $state();
 
 	/**
-	 * Upload the file of a reference-only item into the item itself (#1504),
-	 * which keeps its title, GEDCOM link and private mark.
+	 * Upload a file into an imported item that stores none (#1504), which keeps
+	 * its title, GEDCOM link and private mark. The file then shows in place of
+	 * one from the server's media library.
 	 */
 	async function attachFile(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
@@ -255,6 +256,8 @@
 	let isImage = $derived(isBrowserImage(currentMedia.mime_type));
 	let isPdf = $derived(currentMedia.mime_type === 'application/pdf');
 	let referenceOnly = $derived(isReferenceOnly(currentMedia));
+	/** Mainline only: the attach operation takes no branch scope. */
+	let canReplaceLibraryFile = $derived(can('editor') && !activeBranch.id && !!currentMedia.from_library);
 	/** The item whose file the server has lost, as found when it was shown (ADR-020 §5). */
 	let missingId: string | null = $state(null);
 	let fileMissing = $derived(missingId === currentMedia.id);
@@ -417,6 +420,18 @@
 		{/if}
 
 		<div class="lightbox-content" class:editing>
+			{#snippet attachFileInput()}
+				<input
+					bind:this={attachInput}
+					type="file"
+					accept="image/jpeg,image/png,image/gif,image/webp,image/tiff,application/pdf"
+					class="sr-only"
+					tabindex="-1"
+					aria-hidden="true"
+					onchange={attachFile}
+				/>
+			{/snippet}
+
 			<div class="media-container">
 				{#if referenceOnly}
 					<div class="document-preview">
@@ -431,15 +446,7 @@
 						<!-- Mainline only: the attach operation takes no branch scope. -->
 						{#if can('editor') && !activeBranch.id}
 							<div class="attach-action">
-								<input
-									bind:this={attachInput}
-									type="file"
-									accept="image/jpeg,image/png,image/gif,image/webp,image/tiff,application/pdf"
-									class="sr-only"
-									tabindex="-1"
-									aria-hidden="true"
-									onchange={attachFile}
-								/>
+								{@render attachFileInput()}
 								<Button
 									variant="outline"
 									class="border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
@@ -469,7 +476,7 @@
 					<img
 						onerror={() => checkFile(currentMedia.id)}
 						bind:this={imageEl}
-						src={api.getMediaContentUrl(currentMedia.id)}
+						src={api.getMediaContentUrl(currentMedia.id, currentMedia.from_library)}
 						alt={mediaLabel(currentMedia)}
 						class="media-image"
 					/>
@@ -505,7 +512,11 @@
 					<div class="document-preview">
 						<!-- A file the browser cannot draw, such as a TIFF scan, is previewed by its thumbnail (#2038). -->
 						{#if currentMedia.has_thumbnail}
-							<img src={api.getMediaThumbnailUrl(currentMedia.id)} alt={mediaLabel(currentMedia)} class="file-thumbnail" />
+							<img
+								src={api.getMediaThumbnailUrl(currentMedia.id, currentMedia.from_library)}
+								alt={mediaLabel(currentMedia)}
+								class="file-thumbnail"
+							/>
 						{:else}
 							<svg class="document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
 								<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -629,7 +640,22 @@
 									onclick={() => onEditPhoto?.(currentMedia)}>Edit photo</Button
 								>
 							{/if}
+							<!-- The file shown is the server's own folder's; one attached here replaces it (ADR-020 §7). -->
+							{#if canReplaceLibraryFile && !editing && !tagEditor}
+								{@render attachFileInput()}
+								<Button
+									variant="outline"
+									size="sm"
+									class="border-white/40 bg-transparent text-white hover:bg-white/20 hover:text-white"
+									aria-disabled={attaching}
+									onclick={() => !attaching && attachInput?.click()}
+									>{attaching ? 'Attaching…' : 'Attach file'}</Button
+								>
+							{/if}
 						</div>
+						{#if canReplaceLibraryFile && attachError}
+							<p class="mark-error" role="alert">{attachError}</p>
+						{/if}
 						{#if profileError}
 							<p class="mark-error" role="alert">{profileError}</p>
 						{/if}
@@ -693,7 +719,7 @@
 						<dd class="capitalize">{currentMedia.media_type}</dd>
 					{/if}
 
-					<dt>{referenceOnly ? 'Imported' : 'Uploaded'}</dt>
+					<dt>{referenceOnly || currentMedia.from_library ? 'Imported' : 'Uploaded'}</dt>
 					<dd>{formatDate(currentMedia.created_at)}</dd>
 
 					<dt>Privacy</dt>

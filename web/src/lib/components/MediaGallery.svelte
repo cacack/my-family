@@ -363,10 +363,10 @@
 								<span class="reference-note">File not stored</span>
 							</div>
 						{:else if media.tag && isBrowserImage(media.mime_type)}
-							<FaceThumbnail mediaId={media.id} tag={media.tag} />
+							<FaceThumbnail mediaId={media.id} fromLibrary={media.from_library} tag={media.tag} />
 						{:else if media.has_thumbnail}
 							<img
-								src={api.getMediaThumbnailUrl(media.id)}
+								src={api.getMediaThumbnailUrl(media.id, media.from_library)}
 								alt=""
 								class="thumbnail"
 							/>
@@ -453,7 +453,7 @@
 {#if editTarget && editOpen}
 	<PhotoEditDialog
 		bind:open={editOpen}
-		src={api.getMediaContentUrl(editTarget.id)}
+		src={api.getMediaContentUrl(editTarget.id, editTarget.from_library)}
 		mimeType={editTarget.mime_type}
 		filename={editTarget.filename}
 		personId={ownerId}

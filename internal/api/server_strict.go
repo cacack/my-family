@@ -2477,6 +2477,9 @@ func (ss *StrictServer) DownloadMedia(ctx context.Context, request DownloadMedia
 			Message: "Media not found",
 		}}, nil
 	}
+	if response := ss.libraryDownload(ctx, media); response != nil {
+		return response, nil
+	}
 	// A GEDCOM-imported item holds file references but no bytes until a file
 	// is uploaded (#1477); an empty 200 would read as a broken file. Clients
 	// tell these apart by has_content, which the store derives from the same
@@ -2499,22 +2502,28 @@ func (ss *StrictServer) DownloadMedia(ctx context.Context, request DownloadMedia
 		}}, nil
 	}
 
-	// Return appropriate response based on MIME type; writing it closes file.
-	switch media.MimeType {
+	return mediaDownload(media.MimeType, file, size), nil
+}
+
+// mediaDownload is the response that sends file, of size bytes, as mimeType,
+// or as application/octet-stream when that is not a type an upload accepts.
+// Writing it closes file.
+func mediaDownload(mimeType string, file io.ReadCloser, size int64) DownloadMediaResponseObject {
+	switch mimeType {
 	case "image/jpeg":
-		return DownloadMedia200ImagejpegResponse{Body: file, ContentLength: size}, nil
+		return DownloadMedia200ImagejpegResponse{Body: file, ContentLength: size}
 	case "image/png":
-		return DownloadMedia200ImagepngResponse{Body: file, ContentLength: size}, nil
+		return DownloadMedia200ImagepngResponse{Body: file, ContentLength: size}
 	case "image/gif":
-		return DownloadMedia200ImagegifResponse{Body: file, ContentLength: size}, nil
+		return DownloadMedia200ImagegifResponse{Body: file, ContentLength: size}
 	case "image/webp":
-		return DownloadMedia200ImagewebpResponse{Body: file, ContentLength: size}, nil
+		return DownloadMedia200ImagewebpResponse{Body: file, ContentLength: size}
 	case "image/tiff":
-		return DownloadMedia200ImagetiffResponse{Body: file, ContentLength: size}, nil
+		return DownloadMedia200ImagetiffResponse{Body: file, ContentLength: size}
 	case "application/pdf":
-		return DownloadMedia200ApplicationpdfResponse{Body: file, ContentLength: size}, nil
+		return DownloadMedia200ApplicationpdfResponse{Body: file, ContentLength: size}
 	default:
-		return DownloadMedia200ApplicationoctetStreamResponse{Body: file, ContentLength: size}, nil
+		return DownloadMedia200ApplicationoctetStreamResponse{Body: file, ContentLength: size}
 	}
 }
 
@@ -3288,7 +3297,7 @@ func (ss *StrictServer) listOwnerMedia(ctx context.Context, branch *domain.Branc
 	if err != nil {
 		return MediaList{}, err
 	}
-	if err := repository.ShowGroupContent(ctx, ss.server.readStore, branchScopeID(branch), items); err != nil {
+	if err := ss.showMediaContent(ctx, branchScopeID(branch), items); err != nil {
 		return MediaList{}, err
 	}
 
@@ -6095,6 +6104,9 @@ func convertMediaReadModelToGenerated(m repository.MediaReadModel) Media {
 		CreatedAt:    m.CreatedAt,
 	}
 
+	if m.FromLibrary {
+		resp.FromLibrary = &m.FromLibrary
+	}
 	if m.ProfilePhoto {
 		resp.ProfilePhoto = &m.ProfilePhoto
 	}

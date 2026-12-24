@@ -81,6 +81,12 @@ type Config struct {
 	// (ADR-020). Empty stores them in the database. Demo mode ignores it.
 	MediaDir string
 
+	// MediaLibraryDir is MEDIA_LIBRARY_DIR: the user's own media folder, which
+	// is only read. An imported item with no stored file shows the file its
+	// GEDCOM path names there (ADR-020 §7). Empty means none. Demo mode
+	// ignores it.
+	MediaLibraryDir string
+
 	// GedcomMaxImportMB is GEDCOM_MAX_IMPORT_MB as given: the largest file, in
 	// megabytes, a GEDCOM import accepts (#2116). Empty means
 	// DefaultGedcomMaxImportMB. Read it through GedcomMaxImportSize; Validate
@@ -283,6 +289,7 @@ func Load() *Config {
 		AuthAuditRetentionDays: os.Getenv("AUTH_AUDIT_RETENTION_DAYS"),
 		MediaMaxFileSizeMB:     os.Getenv("MEDIA_MAX_FILE_SIZE_MB"),
 		MediaDir:               os.Getenv("MEDIA_DIR"),
+		MediaLibraryDir:        os.Getenv("MEDIA_LIBRARY_DIR"),
 		GedcomMaxImportMB:      os.Getenv("GEDCOM_MAX_IMPORT_MB"),
 
 		GeocoderEnabled: getEnvBoolOrDefault("GEOCODER_ENABLED", false),

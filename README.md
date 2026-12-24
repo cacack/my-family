@@ -100,6 +100,7 @@ Environment variables:
 | `DATABASE_URL` | (none) | PostgreSQL connection string, e.g. `postgres://user:pass@host:5432/myfamily?sslmode=disable`. When set, all data is stored in PostgreSQL |
 | `SQLITE_PATH` | `./myfamily.db` | SQLite database file, used when `DATABASE_URL` is unset. Created if missing; its directory must exist |
 | `MEDIA_DIR` | (none) | Directory to keep uploaded files in, instead of in the database. It must already exist and be writable: **mount its volume before setting it**. Give it a directory of its own, not your photo folder. Unset, uploads are stored in the database; demo mode ignores it. See [Media files](#media-files) |
+| `MEDIA_LIBRARY_DIR` | (none) | Your own media folder, which My Family only reads. An imported media item with no stored file shows the file its GEDCOM path names in it. It may not be mounted yet, but `serve` refuses one that is, contains or is inside `MEDIA_DIR`, or that holds the SQLite database. Demo mode ignores it. See [Your own media folder](#your-own-media-folder) |
 | `PORT` | `8080` | HTTP server port |
 | `LOG_LEVEL` | `info` | Logging level (debug, info, warn, error) |
 | `LOG_FORMAT` | `text` | Log format (text, json) |
@@ -250,7 +251,8 @@ description of one item changes it on every item of the record too; an edit that
 item's own, so items whose titles already differ keep them until one is edited, and a branch merge that takes the
 edit for only some items (a "main" resolution) leaves the rest with their own. Imported
 media are references only: they keep the file paths but not the files, so the gallery shows each as its title and path,
-and its content and thumbnail return 404 (`no_content` for the content). An editor attaches the file to the
+and its content and thumbnail return 404 (`no_content` for the content), unless the files are in
+[your own media folder](#your-own-media-folder). An editor attaches the file to the
 reference itself from its lightbox (**Attach file**, or `PUT /api/v1/media/{id}/content`, on the mainline): the
 item keeps its title, owner, GEDCOM link, file paths and `private` mark, and now shows the file. Each item of a
 record is attached on its own, and an item that already has a file is refused. People, families and
@@ -456,6 +458,38 @@ MEDIA_DIR/
   photos in, or share it between instances. My Family manages `files/` and `tmp/` in it. Two servers on one database both need it mounted.
 - Once this release has opened a database, an older one refuses it, whether or not `MEDIA_DIR` is
   set (see [ADR-020](./docs/adr/020-media-files-on-disk.md)).
+
+#### Your own media folder
+
+A GEDCOM names photos and documents by path but does not contain them. If you keep those files in one
+folder, laid out as the GEDCOM's paths say, set `MEDIA_LIBRARY_DIR` to it, and the imported items show
+their files: nothing is uploaded, no re-import is needed, and My Family never writes there. With
+Docker Compose, mount it read-only:
+
+```yaml
+services:
+  myfamily:
+    environment:
+      - MEDIA_LIBRARY_DIR=/library
+    volumes:
+      - myfamily_data:/data
+      - /path/to/your/media:/library:ro
+```
+
+- **Mount only a folder that may be shown.** Every file an imported GEDCOM names is shown to everyone
+  who may see that item, visitors included when anonymous viewing is on. Files that no item names are never listed or served.
+- **The folder needs its own backup.** It is never in a My Family backup, nor in an export.
+- An item shows the file that its first `FILE` names, relative to the folder: for
+  `FILE photos/1900/wedding.jpg`, the file `photos/1900/wedding.jpg` in it. `\` works as `/`, and a
+  percent-encoded path is found too. Absolute paths, web links, paths or symlinks that lead out of
+  the folder, and symlinks to an absolute path are not followed. If the GEDCOM's paths start with a folder name, mount that folder's parent.
+- A file you attach to an item (**Attach file** in its lightbox, on the mainline) shows instead of the
+  folder's.
+- `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, or an image over 50 megapixels, is shown
+  without a thumbnail. A file of a type an upload does not accept is offered as a download.
+- The folder may be a network share. While it is not mounted, does not answer within a few seconds, or
+  lacks a file, the item reads "File not stored"; it shows the file again as soon as it is there,
+  without a restart. The server logs when a file is there but cannot be read, such as for its permissions.
 
 #### Moving uploads out of the database
 

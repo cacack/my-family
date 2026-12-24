@@ -140,6 +140,13 @@ func (v Privacy) MediaFiles(files []domain.MediaFile) []domain.MediaFile {
 	return out
 }
 
+// ShowMediaFiles gives m the file references v may see (MediaFiles), keeping
+// its LibraryPath.
+func (v Privacy) ShowMediaFiles(m *MediaReadModel) {
+	m.libraryPath = m.LibraryPath()
+	m.Files = v.MediaFiles(m.Files)
+}
+
 // PublicFileRef is a GEDCOM FILE reference as a reader below editor sees it
 // (ADR-008 §4): an http or https URL whole, since it names a page already
 // published, less any user name and password in it, and anything else (a

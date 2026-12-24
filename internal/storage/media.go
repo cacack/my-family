@@ -11,6 +11,7 @@ import (
 	"github.com/cacack/my-family/internal/backup"
 	"github.com/cacack/my-family/internal/config"
 	"github.com/cacack/my-family/internal/mediafiles"
+	"github.com/cacack/my-family/internal/medialibrary"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -52,6 +53,28 @@ func (s *Stores) OpenMediaDir(ctx context.Context, cfg *config.Config) error {
 	}
 	s.media = dir
 	return nil
+}
+
+// OpenMediaLibrary returns the user's own media folder cfg names (ADR-020 §7),
+// or nil without MEDIA_LIBRARY_DIR and in demo mode. It refuses one that
+// overlaps MEDIA_DIR or holds the SQLite database Open would use. It writes
+// nothing and opens no store, so call it before either is prepared.
+func OpenMediaLibrary(ctx context.Context, cfg *config.Config) (*medialibrary.Library, error) {
+	if cfg.MediaLibraryDir == "" || cfg.DemoMode {
+		return nil, nil
+	}
+	database := ""
+	if Select(cfg) == BackendSQLite {
+		database = cfg.SQLitePath
+	}
+	library, err := medialibrary.New(cfg.MediaLibraryDir, cfg.MediaDir, database)
+	if err != nil {
+		return nil, fmt.Errorf("MEDIA_LIBRARY_DIR: %w", err)
+	}
+	if _, err := library.Check(ctx); err != nil {
+		return nil, err
+	}
+	return library, nil
 }
 
 func (s *Stores) dialect() backup.Dialect {

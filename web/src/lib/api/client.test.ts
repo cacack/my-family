@@ -410,6 +410,7 @@ describe('branch scope threading', () => {
 		expect(api.getMediaThumbnailUrl(NAME_ID)).toBe(`/api/v1/media/${NAME_ID}/thumbnail`);
 		setClientBranch(BRANCH_ID);
 		expect(api.getMediaContentUrl(NAME_ID)).toBe(`/api/v1/media/${NAME_ID}/content?branch=${BRANCH_ID}`);
+		expect(api.getMediaContentUrl(NAME_ID, true)).toBe(`/api/v1/media/${NAME_ID}/content?library=1&branch=${BRANCH_ID}`);
 		expect(api.getMediaThumbnailUrl(NAME_ID)).toBe(
 			`/api/v1/media/${NAME_ID}/thumbnail?branch=${BRANCH_ID}`
 		);

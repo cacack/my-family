@@ -432,3 +432,51 @@ func TestImageSize(t *testing.T) {
 		})
 	}
 }
+
+// countingReader counts the bytes read of a file.
+type countingReader struct {
+	*bytes.Reader
+	read int
+}
+
+func (r *countingReader) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.Reader.ReadAt(p, off)
+	r.read += n
+	return n, err
+}
+
+func TestCanThumbnail(t *testing.T) {
+	img := createTestImage(1200, 900)
+	tiffFile := encodeTestImageTIFF(img) // its directory is at the end
+	tests := []struct {
+		name     string
+		data     []byte
+		size     int64 // 0 for that of data
+		mimeType string
+		want     bool
+	}{
+		{"JPEG", encodeTestImageJPEG(img), 0, "image/jpeg", true},
+		{"PNG", encodeTestImagePNG(img), 0, "image/png", true},
+		{"TIFF", tiffFile, 0, "image/tiff", true},
+		{"file at the byte limit", encodeTestImageJPEG(img), MaxThumbnailFileSize, "image/jpeg", true},
+		{"file over the byte limit", encodeTestImageJPEG(img), MaxThumbnailFileSize + 1, "image/jpeg", false},
+		{"over the pixel limit", pngHeader(10_000, 5_001), 0, "image/png", false},
+		{"no pixels", []byte("\x89PNG\r\n\x1a\n"), 0, "image/png", false},
+		{"not an image", []byte("%PDF-1.7\n"), 0, "application/pdf", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			size := tt.size
+			if size == 0 {
+				size = int64(len(tt.data))
+			}
+			r := &countingReader{Reader: bytes.NewReader(tt.data)}
+			if got := CanThumbnail(r, size, tt.mimeType); got != tt.want {
+				t.Errorf("CanThumbnail = %v, want %v", got, tt.want)
+			}
+			if r.read > 64<<10 {
+				t.Errorf("read %d of %d bytes, want the header only", r.read, len(tt.data))
+			}
+		})
+	}
+}

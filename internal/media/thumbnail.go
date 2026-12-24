@@ -14,7 +14,7 @@ import (
 	"golang.org/x/image/draw"
 	// TIFF scans get thumbnails too (#2038): browsers cannot show the file
 	// itself, so the thumbnail is the only picture of it they can show.
-	_ "golang.org/x/image/tiff"
+	"golang.org/x/image/tiff"
 )
 
 // MaxThumbnailSize is the maximum dimension (width or height) for thumbnails.
@@ -154,6 +154,31 @@ func decodeImage(data []byte) (image.Image, string, error) {
 		return nil, "", fmt.Errorf("decode image: %w", err)
 	}
 	return img, format, nil
+}
+
+// MaxThumbnailFileSize is the largest file, in bytes, a thumbnail is made
+// from, as making one holds the whole file in memory.
+const MaxThumbnailFileSize = 100 << 20
+
+// CanThumbnail reports whether GenerateThumbnail is to be tried on the file r
+// of size bytes and type mimeType: an image it reads, within
+// MaxThumbnailFileSize and MaxDecodePixels. It reads only the header, never
+// the whole file, so the image data may still turn out to be damaged.
+func CanThumbnail(r io.ReaderAt, size int64, mimeType string) bool {
+	if !IsImageMimeType(mimeType) || size > MaxThumbnailFileSize {
+		return false
+	}
+	file := io.NewSectionReader(r, 0, size)
+	var cfg image.Config
+	var err error
+	if mimeType == "image/tiff" {
+		// A TIFF's directory may be at its end. image.DecodeConfig hides that
+		// file can seek, and so would read all of it into memory.
+		cfg, err = tiff.DecodeConfig(file)
+	} else {
+		cfg, _, err = image.DecodeConfig(file)
+	}
+	return err == nil && cfg.Width > 0 && cfg.Height > 0 && int64(cfg.Width)*int64(cfg.Height) <= MaxDecodePixels
 }
 
 // ImageSize returns the pixel width and height of image data in a format
