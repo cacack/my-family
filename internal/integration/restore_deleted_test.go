@@ -691,3 +691,26 @@ func updatedEvent(entityType string, id uuid.UUID, changes map[string]any) domai
 	}
 	return domain.NewMediaUpdated(id, changes)
 }
+
+// TestNoteRestored_BringsTheNoteBack (PR-004): no restore cascades to a note,
+// so its event is projected here on its own.
+func TestNoteRestored_BringsTheNoteBack(t *testing.T) {
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := backend.setup(t)
+			r := newRestoreTree(t, st)
+			created := fillEvent(func(*domain.NoteCreated) {})
+			note := r.write("Note", created)
+			want := contentOf(t, must[*repository.NoteReadModel](t)(st.read.GetNote(ctx, domain.MainBranchID, note)))
+			r.write("Note", domain.NewNoteDeleted(note, ""))
+			if row := must[*repository.NoteReadModel](t)(st.read.GetNote(ctx, domain.MainBranchID, note)); row != nil {
+				t.Fatalf("deleted note = %+v", row)
+			}
+			r.write("Note", domain.NewNoteRestored(created))
+			if got := contentOf(t, must[*repository.NoteReadModel](t)(st.read.GetNote(ctx, domain.MainBranchID, note))); got != want {
+				t.Errorf("restored note: %s", diffAt(got, want))
+			}
+		})
+	}
+}
