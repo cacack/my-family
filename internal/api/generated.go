@@ -7074,10 +7074,13 @@ type MergeRevertConflict struct {
 	// Example: person
 	EntityType string `json:"entity_type"`
 
-	// Fields The values that differ. Absent when there are none.
+	// Fields The values in question. Absent when there are none.
 	Fields *[]MergeRevertConflictField `json:"fields,omitempty"`
 
-	// Reason - `changed` - a value the merge set has been changed since; `fields` lists them.
+	// Reason - `changed` - a value the merge set has been changed since; `fields`
+	//   lists them. Also a record decided with a `state` that nothing
+	//   conflicts with any more; `detail` says so, and `fields` holds what
+	//   undoing it would change, if anything.
 	// - `attached` - the merge created the record, and the records in
 	//   `attached` were added to it since and would be deleted with it.
 	// - `merged_away` - the person has been merged into another since.
@@ -7091,10 +7094,14 @@ type MergeRevertConflict struct {
 	SupportedResolutions []MergeRevertResolution `json:"supported_resolutions"`
 }
 
-// MergeRevertConflictReason - `changed` - a value the merge set has been changed since; `fields` lists them.
-//   - `attached` - the merge created the record, and the records in
-//     `attached` were added to it since and would be deleted with it.
-//   - `merged_away` - the person has been merged into another since.
+// MergeRevertConflictReason - `changed` - a value the merge set has been changed since; `fields`
+//
+//		lists them. Also a record decided with a `state` that nothing
+//		conflicts with any more; `detail` says so, and `fields` holds what
+//		undoing it would change, if anything.
+//	  - `attached` - the merge created the record, and the records in
+//	    `attached` were added to it since and would be deleted with it.
+//	  - `merged_away` - the person has been merged into another since.
 type MergeRevertConflictReason string
 
 // MergeRevertConflictField One field of a record changed since the merge.

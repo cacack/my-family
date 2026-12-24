@@ -285,7 +285,8 @@ is decided, and a half-undone record is one nobody ever wrote.
 now, of the records undoing it would delete, and of the profile photo it would replace. An entry
 sent back with that `state` holds only while it still matches. If it does not, the revert is a 409
 `merge_revert_conflicts` that lists the record with its current values, even one that no longer
-conflicts, and nothing is stored. A `state` per record rather than one `main` position, so that an
+conflicts, and nothing is stored. A record sent with a `state` is always listed, so that a decision
+made on the second asking is not lost when another record is refused. A `state` per record rather than one `main` position, so that an
 edit to another record asks nothing again. Optional: an entry without one holds whatever the record
 is now.
 

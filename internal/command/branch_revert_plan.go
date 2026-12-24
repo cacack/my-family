@@ -332,9 +332,10 @@ func (p *revertPlan) attachedSince(item *revertItem, key recordKey) bool {
 }
 
 // judgeProfilePhoto makes a conflict of an item that would be its owner's
-// profile photo again when they have chosen another one since.
+// profile photo again when they have chosen another one since, or adds that to
+// the conflict it already is.
 func (p *revertPlan) judgeProfilePhoto(ctx context.Context, item *revertItem) error {
-	if item.conflict != nil || !item.marksProfilePhoto() {
+	if !item.marksProfilePhoto() {
 		return nil
 	}
 	others, err := p.otherProfilePhotos(ctx, item)
@@ -345,10 +346,10 @@ func (p *revertPlan) judgeProfilePhoto(ctx context.Context, item *revertItem) er
 		if other := p.byKey[recordKey{kindMedia, id}]; other != nil && (other.action == actDelete || slices.Contains(other.undo, "profile_photo")) {
 			continue // the merge chose it
 		}
-		item.conflict = &RevertConflict{
-			Reason: RevertConflictChanged, SupportedResolutions: revertOrKeep(),
-			Detail: "Another photo has been chosen as the profile photo since.",
+		if item.conflict == nil {
+			item.conflict = &RevertConflict{Reason: RevertConflictChanged, SupportedResolutions: revertOrKeep()}
 		}
+		item.conflict.Detail = "Another photo has been chosen as the profile photo since."
 		item.contested = append(item.contested, "profile_photo")
 		item.rivals = others
 		return nil
@@ -402,7 +403,8 @@ func (p *revertPlan) otherProfilePhotos(ctx context.Context, item *revertItem) (
 // decide applies the caller's decisions. It refuses one for a record the merge
 // did not change, or that the record's conflict does not support. One made
 // against a state (states) the record is no longer in is not applied: the
-// record is a conflict with no decision.
+// record is a conflict with no decision. One sent with any state is a conflict,
+// so that a caller asked again keeps seeing the record it decided.
 func (p *revertPlan) decide(ctx context.Context, resolutions map[uuid.UUID]RevertResolution, states map[uuid.UUID]string) error {
 	byID := make(map[uuid.UUID]*revertItem, len(p.items))
 	for _, item := range p.items {
@@ -418,13 +420,15 @@ func (p *revertPlan) decide(ctx context.Context, resolutions map[uuid.UUID]Rever
 	for _, id := range slices.SortedFunc(maps.Keys(resolutions), compareIDs) {
 		resolution, item := resolutions[id], byID[id]
 		state, sent := states[id]
+		if item != nil && sent && item.conflict == nil {
+			item.askAgain()
+		}
 		switch {
 		case resolution != RevertRevert && resolution != RevertKeep:
 			return fmt.Errorf("%w: %q for record %s; use %q or %q", ErrUnknownResolution, resolution, id, RevertRevert, RevertKeep)
 		case item == nil:
 			return fmt.Errorf("%w: the merge did not change record %s", ErrUnknownResolution, id)
 		case sent && state != item.state:
-			item.askAgain()
 			continue
 		case item.conflict != nil && !slices.Contains(item.conflict.SupportedResolutions, resolution):
 			return fmt.Errorf("%w: record %s can only be kept", ErrUnsupportedResolution, id)
@@ -457,15 +461,12 @@ func (p *revertPlan) stateToken(ctx context.Context, item *revertItem) (string, 
 	return fmt.Sprintf("%x", sha256.Sum256(payload)), nil
 }
 
-// askAgain makes a conflict of a record that has changed since it was decided,
-// also when nothing about it conflicts any more.
+// askAgain makes a conflict of a record that was one when it was decided, and
+// that nothing conflicts with any more.
 func (item *revertItem) askAgain() {
-	if item.conflict != nil {
-		return
-	}
 	item.conflict = &RevertConflict{
 		Reason: RevertConflictChanged, SupportedResolutions: revertOrKeep(),
-		Detail: "It has been changed again, and now holds what the merge left.",
+		Detail: "This, or something linked to it, has changed since you first decided. Undoing it no longer affects anything done after the merge.",
 	}
 	item.contested = slices.Clone(item.undo)
 	if item.action == actNothing {

@@ -88,7 +88,8 @@ type RevertRecord struct {
 type RevertConflictReason string
 
 const (
-	// RevertConflictChanged: a value the merge set has been changed since.
+	// RevertConflictChanged: a value the merge set has been changed since, or
+	// the record was sent with a state and nothing conflicts with it any more.
 	RevertConflictChanged RevertConflictReason = "changed"
 	// RevertConflictAttached: the merge created the record, and others have
 	// been attached to it since, which would go with it.

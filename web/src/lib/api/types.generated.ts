@@ -3377,9 +3377,10 @@ export interface paths {
          *     a `200` with a `refusal`, not an error.
          *
          *     Decisions change the records' outcomes and the blockers, but not which
-         *     records conflict. A conflict with no decision is planned as if it were
-         *     to be reverted, when it can be. So is a record whose decision was sent
-         *     with a `state` it is no longer in, which is listed as a conflict.
+         *     records conflict, except that one sent with a `state` always lists its
+         *     record. A conflict with no decision is planned as if it were to be
+         *     reverted, when it can be. So is one whose decision was sent with a
+         *     `state` the record is no longer in.
          */
         post: operations["precheckBranchMergeRevert"];
         delete?: never;
@@ -8993,7 +8994,10 @@ export interface components {
             /** @description Its display name, or `""` when nothing names it. */
             entity_name: string;
             /**
-             * @description - `changed` - a value the merge set has been changed since; `fields` lists them.
+             * @description - `changed` - a value the merge set has been changed since; `fields`
+             *       lists them. Also a record decided with a `state` that nothing
+             *       conflicts with any more; `detail` says so, and `fields` holds what
+             *       undoing it would change, if anything.
              *     - `attached` - the merge created the record, and the records in
              *       `attached` were added to it since and would be deleted with it.
              *     - `merged_away` - the person has been merged into another since.
@@ -9003,7 +9007,7 @@ export interface components {
             /** @description More about the reason, ready to display. Absent when there is nothing to add. */
             detail?: string;
             supported_resolutions: components["schemas"]["MergeRevertResolution"][];
-            /** @description The values that differ. Absent when there are none. */
+            /** @description The values in question. Absent when there are none. */
             fields?: components["schemas"]["MergeRevertConflictField"][];
             /**
              * @description Identifies the record as it is now, with what is attached to it: an

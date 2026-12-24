@@ -186,9 +186,16 @@
 		try {
 			const next = await onprecheck();
 			if (request !== planRequest) return;
-			adoptConflicts(next.conflicts);
+			// The plan is asked for without the decisions, so it leaves out a decided
+			// record that conflicts no longer. The server compares its `state`.
+			const listed = new Set(next.conflicts.map((c) => c.stream_id));
+			const planned = new Set(next.records.map((r) => r.stream_id));
+			const decided = conflicts.filter(
+				(c) => decisions.has(c.stream_id) && planned.has(c.stream_id) && !listed.has(c.stream_id)
+			);
+			adoptConflicts([...next.conflicts, ...decided]);
 			// A choice that outlived the last plan may already clear these.
-			const departs = next.conflicts.some((c) => {
+			const departs = conflicts.some((c) => {
 				const decided = decisions.get(c.stream_id);
 				return decided !== undefined && decided !== assumedResolution(c);
 			});

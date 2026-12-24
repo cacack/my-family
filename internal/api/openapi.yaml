@@ -6149,9 +6149,10 @@ paths:
         a `200` with a `refusal`, not an error.
 
         Decisions change the records' outcomes and the blockers, but not which
-        records conflict. A conflict with no decision is planned as if it were
-        to be reverted, when it can be. So is a record whose decision was sent
-        with a `state` it is no longer in, which is listed as a conflict.
+        records conflict, except that one sent with a `state` always lists its
+        record. A conflict with no decision is planned as if it were to be
+        reverted, when it can be. So is one whose decision was sent with a
+        `state` the record is no longer in.
       tags: [branches]
       requestBody:
         required: false
@@ -16396,7 +16397,10 @@ components:
           type: string
           enum: [changed, attached, merged_away]
           description: |
-            - `changed` - a value the merge set has been changed since; `fields` lists them.
+            - `changed` - a value the merge set has been changed since; `fields`
+              lists them. Also a record decided with a `state` that nothing
+              conflicts with any more; `detail` says so, and `fields` holds what
+              undoing it would change, if anything.
             - `attached` - the merge created the record, and the records in
               `attached` were added to it since and would be deleted with it.
             - `merged_away` - the person has been merged into another since.
@@ -16411,7 +16415,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MergeRevertConflictField'
-          description: The values that differ. Absent when there are none.
+          description: The values in question. Absent when there are none.
         state:
           type: string
           description: |

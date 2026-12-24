@@ -387,6 +387,25 @@ describe('RevertMergeDialog', () => {
 		}
 	);
 
+	it('keeps the choice of a record that a new plan no longer lists as a conflict', async () => {
+		onprecheck.mockResolvedValueOnce(plan({ conflicts: [changed()] }));
+		onrevert.mockRejectedValueOnce({ code: 'merge_revert_stale', message: 'Try again.', status: 409 });
+		renderDialog();
+		await ready();
+		await choose(ADA, 'keep');
+		onprecheck.mockResolvedValue(plan({ records: [record(ADA, 'Ada Lovelace', 'changed')] }));
+		await fireEvent.click(confirmButton()!);
+
+		await waitFor(() => expect(onprecheck).toHaveBeenCalledTimes(2));
+		await ready();
+		expect(document.querySelector(`#revert-${ADA}-keep`)!.getAttribute('aria-checked')).toBe('true');
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onclose).toHaveBeenCalled());
+		expect(onrevert.mock.calls[1]).toEqual([
+			{ resolutions: [{ stream_id: ADA, resolution: 'keep', state: 'ada-King' }] }
+		]);
+	});
+
 	it('does not offer to repeat a revert whose outcome is unknown', async () => {
 		onrevert.mockRejectedValue(new TypeError('Failed to fetch'));
 		renderDialog();

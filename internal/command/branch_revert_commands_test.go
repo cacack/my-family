@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -597,6 +598,64 @@ func TestRevertMerge_ChangedSinceDecided(t *testing.T) {
 				t.Errorf("the revert decided again: %v", err)
 			}
 		})
+	}
+}
+
+// TestRevertMerge_DecidedAgainThenAnother (#2254): a record decided again that
+// no longer conflicts stays listed, unchanged, while another is refused, so
+// that its decision is not lost.
+func TestRevertMerge_DecidedAgainThenAnother(t *testing.T) {
+	ctx := context.Background()
+	f := newRevertFixture(t)
+	ada, eve := f.person("Ada"), f.person("Eve")
+	note := func(id uuid.UUID, text string) {
+		f.write("Person", updatePerson(id, map[string]any{"notes": text}))
+	}
+	f.fork()
+	for _, id := range []uuid.UUID{ada, eve} {
+		f.change("Person", updatePerson(id, map[string]any{"notes": "Merged"}))
+	}
+	f.mergeBranch()
+	note(ada, "Mine")
+	note(eve, "Mine")
+	input := command.RevertMergeInput{
+		BranchID: f.branch.ID, Resolutions: decisions{ada: command.RevertRevert, eve: command.RevertRevert},
+		States: map[uuid.UUID]string{},
+	}
+	for _, c := range f.precheck(nil).Conflicts {
+		input.States[c.StreamID] = c.State
+	}
+	refused := func() command.RevertConflict {
+		t.Helper()
+		res, err := f.h.RevertMerge(ctx, input)
+		if !errors.Is(err, command.ErrMergeRevertConflicts) {
+			t.Fatalf("revert: err = %v, want ErrMergeRevertConflicts", err)
+		}
+		var listed command.RevertConflict
+		for _, c := range res.Plan.Conflicts {
+			input.States[c.StreamID] = c.State
+			if c.StreamID == ada {
+				listed = c
+			}
+		}
+		return listed
+	}
+
+	note(ada, "Merged")
+	asked := refused()
+	if asked.StreamID != ada || asked.Detail == "" {
+		t.Fatalf("Ada is not asked again: %+v", asked)
+	}
+	input.Resolutions[ada] = command.RevertKeep
+	note(eve, "Later")
+	if again := refused(); !reflect.DeepEqual(again, asked) {
+		t.Errorf("Ada is listed as %+v, want %+v", again, asked)
+	}
+	if _, err := f.h.RevertMerge(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	if a, e := f.row(ada).Notes, f.row(eve).Notes; a != "Merged" || e != "" {
+		t.Errorf("notes = %q and %q, want Ada's kept and Eve's undone", a, e)
 	}
 }
 
