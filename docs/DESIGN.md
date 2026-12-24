@@ -323,7 +323,7 @@ The shadcn-svelte components live in `web/src/lib/components/ui/` (add one with
 |-----------|----------|
 | `Button` | Standard for every button (**Buttons**) |
 | `Badge` | Standard for status and count badges in new work; some older pages style their own |
-| `Dialog`, `AlertDialog` | Standard for dialogs. A plain confirmation goes through `ConfirmDialog`; only a confirmation with rich content of its own (merge, rollback) builds on `AlertDialog` directly |
+| `Dialog`, `AlertDialog` | Standard for dialogs. A plain confirmation goes through `ConfirmDialog`; only a confirmation with rich content of its own (merge, revert, rollback) builds on `AlertDialog` directly |
 | `DropdownMenu` | Standard for menus (nav groups, account menu, a record's [actions](#actions-on-a-record)) |
 | `Tabs` | Standard for tabs within a page |
 | `Tooltip` | Standard for tooltips |

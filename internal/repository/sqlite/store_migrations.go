@@ -28,6 +28,8 @@ func StoreMigrations() []repository.StoreMigration {
 		{Name: "geocode_cache", Apply: migrateGeocodeCache},
 		// The report of each GEDCOM import, kept across restarts (#2120).
 		{Name: "gedcom_imports", Apply: migrateGedcomImports},
+		// A branch's events in position order, for paging a whole log (#1613).
+		{Name: "events_branch_position", Apply: migrateEventsBranchPosition},
 	}
 }
 
@@ -417,6 +419,20 @@ func migrateGedcomImports(ctx context.Context, tx *sql.Tx) error {
 		CREATE INDEX idx_gedcom_imports_started_at ON gedcom_imports(started_at);
 	`); err != nil {
 		return fmt.Errorf("create gedcom_imports: %w", err)
+	}
+	return nil
+}
+
+// migrateEventsBranchPosition is migration 4: an index that returns a branch's
+// events past a position in order, so paging through a log does not read and
+// sort all of it for each page. It replaces the index on branch_id alone,
+// which is its prefix.
+func migrateEventsBranchPosition(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		CREATE INDEX idx_events_branch_position ON events(branch_id, position);
+		DROP INDEX IF EXISTS idx_events_branch;
+	`); err != nil {
+		return fmt.Errorf("index events by branch and position: %w", err)
 	}
 	return nil
 }

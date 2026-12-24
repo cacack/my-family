@@ -67,10 +67,12 @@
 	function getActionBadgeClass(action: string): string {
 		switch (action) {
 			case 'created':
+			case 'restored':
 				return 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400';
 			case 'updated':
 				return 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400';
 			case 'merged':
+			case 'reverted':
 				return 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400';
 			default:
 				return '';
@@ -243,7 +245,7 @@
 								<DiffView changes={entry.changes} />
 							</div>
 						{/if}
-					{:else if hasChanges && (entry.action === 'created' || (entry.action === 'deleted' && entry.entity_type === 'branch')) && entry.changes}
+					{:else if hasChanges && (entry.action === 'created' || entry.action === 'reverted' || (entry.action === 'deleted' && entry.entity_type === 'branch')) && entry.changes}
 						<div class="changes-container">
 							<DiffView changes={entry.changes} />
 						</div>

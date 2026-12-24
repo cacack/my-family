@@ -119,13 +119,14 @@ describe('ConfirmDialog', () => {
 	});
 
 	// A hand-built AlertDialog is a second copy of this one. Only the branch
-	// dialogs, which confirm a rollback or a merge rather than a delete, build their own.
+	// dialogs, which confirm a rollback, a merge or its revert rather than a delete, build their own.
 	it('is the only alert dialog: no other component builds one', () => {
 		const allowed = [
 			'/src/lib/components/ConfirmDialog.svelte',
 			'/src/lib/components/RollbackConfirmDialog.svelte',
 			'/src/lib/components/MergeConfirmDialog.svelte',
-			'/src/lib/components/FinishMergeDialog.svelte'
+			'/src/lib/components/FinishMergeDialog.svelte',
+			'/src/lib/components/RevertMergeDialog.svelte'
 		];
 		const builders = Object.entries(svelteSources)
 			.filter(([file]) => !file.startsWith('/src/lib/components/ui/alert-dialog/'))

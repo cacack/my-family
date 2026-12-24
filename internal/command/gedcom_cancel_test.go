@@ -47,7 +47,7 @@ func (s *hookedEventStore) Append(ctx context.Context, streamID uuid.UUID, strea
 	return s.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
 }
 
-func (s *hookedEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s *hookedEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	ids := make([]uuid.UUID, len(appends))
 	types := make([]string, len(appends))
 	for i, a := range appends {
@@ -56,7 +56,7 @@ func (s *hookedEventStore) AppendStreams(ctx context.Context, appends []reposito
 	if err := s.before(ctx, ids, types); err != nil {
 		return err
 	}
-	return s.EventStore.AppendStreams(ctx, appends)
+	return s.EventStore.AppendStreams(ctx, appends, opts...)
 }
 
 // After its context is cancelled, an import attempts no further record: the

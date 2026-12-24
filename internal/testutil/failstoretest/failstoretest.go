@@ -92,9 +92,9 @@ func (s *Store) Append(ctx context.Context, streamID uuid.UUID, streamType strin
 }
 
 // AppendStreams fails if it is the armed append, else delegates.
-func (s *Store) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s *Store) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	if err := s.intercept(appends); err != nil {
 		return err
 	}
-	return s.EventStore.AppendStreams(ctx, appends)
+	return s.EventStore.AppendStreams(ctx, appends, opts...)
 }

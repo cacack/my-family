@@ -28,7 +28,7 @@ func (m *mockEventStore) Append(ctx context.Context, streamID uuid.UUID, streamT
 	return nil
 }
 
-func (m *mockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (m *mockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	return nil
 }
 
@@ -45,6 +45,10 @@ func (m *mockEventStore) ReadAll(ctx context.Context, fromPosition int64, limit 
 }
 
 func (m *mockEventStore) ReadBranch(ctx context.Context, branchID domain.BranchID, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
+	return nil, nil
+}
+
+func (m *mockEventStore) ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter repository.EventTypeFilter, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
 	return nil, nil
 }
 

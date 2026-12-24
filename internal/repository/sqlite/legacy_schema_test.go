@@ -970,6 +970,12 @@ func TestLegacyBranchesGainMergeColumns(t *testing.T) {
 	if got.MergeNote != "migrated then merged" {
 		t.Errorf("MergeNote = %q, want the note", got.MergeNote)
 	}
+	if err := store.MarkMergeReverted(ctx, existing, mergedAt); err != nil {
+		t.Fatalf("MarkMergeReverted after migration: %v", err)
+	}
+	if got, err = store.Get(ctx, existing); err != nil || got.RevertedAt == nil {
+		t.Errorf("after MarkMergeReverted = %+v, %v, want RevertedAt set", got, err)
+	}
 }
 
 // preGPSSQLiteDDL is the four GPS artifact tables as they stood before #760:

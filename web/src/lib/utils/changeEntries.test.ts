@@ -144,6 +144,12 @@ describe("branch lifecycle and merge provenance (#832)", () => {
     ).toBe("restored as a possible duplicate");
   });
 
+  it("says a reverted branch had its merge reverted", () => {
+    expect(
+      changeActionLabel({ entity_type: "branch", action: "reverted" }),
+    ).toBe("merge reverted");
+  });
+
   it('reads a merge origin as "via merge of <branch>: <note>"', () => {
     const origin = {
       branch_id: ID,

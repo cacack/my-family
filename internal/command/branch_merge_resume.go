@@ -213,6 +213,9 @@ type mergeRecord struct {
 	// branchVersion is the branch's own stream version, which recording a
 	// resume's decisions asserts.
 	branchVersion int64
+
+	// reverted is set when the merge was undone since (#842).
+	reverted bool
 }
 
 // resumeDecision is planResume's verdict.
@@ -501,6 +504,9 @@ func (h *Handler) resumableMerge(ctx context.Context, branch *domain.Branch) (me
 	if err != nil {
 		return mergeRecord{}, err
 	}
+	if record.reverted {
+		return mergeRecord{}, ErrMergeAlreadyReverted
+	}
 	if branch.Status != domain.BranchStatusMerged {
 		if err := h.project(ctx, record.claim, claimVersion, domain.BranchID(branch.ID)); err != nil {
 			return mergeRecord{}, fmt.Errorf("repairing branch registry after an interrupted claim: %w", err)
@@ -573,6 +579,8 @@ func (h *Handler) readMergeRecord(ctx context.Context, branch *domain.Branch) (m
 				return mergeRecord{}, 0, fmt.Errorf("branch %s: resume record at version %d carries no replay plan", branch.ID, evt.Version)
 			}
 			record.plan = resumed.ReplayStreamVersions
+		case "BranchMergeReverted":
+			record.reverted = true
 		}
 	}
 	if !claimed {

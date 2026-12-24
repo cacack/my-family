@@ -25,7 +25,7 @@ func (r *appendCapture) Append(_ context.Context, _ uuid.UUID, _ string, events 
 	return nil
 }
 
-func (r *appendCapture) AppendStreams(_ context.Context, appends []repository.StreamAppend) error {
+func (r *appendCapture) AppendStreams(_ context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	r.appended = nil
 	for _, a := range appends {
 		r.appended = append(r.appended, a.Events...)

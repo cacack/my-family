@@ -963,8 +963,11 @@ func updatedCoordinateKeys(event domain.Event) []string {
 
 // setsImportedValues reports whether a logged event sets the whole of an
 // entity's imported place coordinates and EXIDs: the created events (#1225)
-// and the backfill.
+// and the backfill. A restore carries them as the created event does.
 func setsImportedValues(event domain.Event) bool {
+	if restored, ok := event.(domain.RestoredEvent); ok {
+		event = restored.Created()
+	}
 	switch e := event.(type) {
 	case domain.ImportedValuesBackfilled:
 		return true

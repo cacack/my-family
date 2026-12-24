@@ -4676,6 +4676,13 @@ func TestProjector_EvidenceConflictResolved(t *testing.T) {
 	if rm.Resolution != "Certificate is authoritative" {
 		t.Errorf("Resolution = %s, want Certificate is authoritative", rm.Resolution)
 	}
+
+	if err := projector.Project(ctx, domain.NewEvidenceConflictDeleted(ec.ID, "Merge reverted"), 3, domain.MainBranchID); err != nil {
+		t.Fatalf("Project delete failed: %v", err)
+	}
+	if rm, err := readStore.GetEvidenceConflict(ctx, domain.MainBranchID, ec.ID); err != nil || rm != nil {
+		t.Errorf("after the delete the conflict = %+v, %v", rm, err)
+	}
 }
 
 func TestProjector_ResearchLogCreated(t *testing.T) {
@@ -5207,6 +5214,18 @@ func TestProjector_BranchLifecycleRegistry(t *testing.T) {
 	}
 	if got.MergeNote != "sources reconciled" {
 		t.Errorf("MergeNote = %q, want %q", got.MergeNote, "sources reconciled")
+	}
+
+	// BranchMergeReverted -> when, and still merged.
+	reverted := domain.NewBranchMergeReverted(branch.ID, merged.ID, "", nil, nil, nil, 1)
+	if err := projector.Project(ctx, reverted, 3, domain.MainBranchID); err != nil {
+		t.Fatalf("Project BranchMergeReverted failed: %v", err)
+	}
+	if got, _ = branchStore.Get(ctx, branch.ID); got.Status != domain.BranchStatusMerged || got.RevertedAt == nil || !got.RevertedAt.Equal(reverted.OccurredAt()) {
+		t.Errorf("after the revert = %+v, want merged and reverted at %v", got, reverted.OccurredAt())
+	}
+	if err := repository.NewProjector(readStore, nil).Project(ctx, reverted, 3, domain.MainBranchID); err != nil {
+		t.Errorf("without a registry BranchMergeReverted should no-op, got %v", err)
 	}
 
 	// BranchDeleted -> status archived.
@@ -5790,6 +5809,68 @@ func TestProjector_LifeEventUnplaceWaitsForTheDelete(t *testing.T) {
 	}
 	if underBaptism() {
 		t.Error("the item is still under the deleted baptism")
+	}
+}
+
+// TestProjector_MediaUpdated_Places: a merge revert sets all of an item's
+// places at once (#842), those under a life event gone since on the owner's
+// record, and none at all being the owner's record.
+func TestProjector_MediaUpdated_Places(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx, main := context.Background(), domain.MainBranchID
+	owner, census, gone := uuid.New(), uuid.New(), uuid.New()
+	if err := readStore.SaveEvent(ctx, main, &repository.EventReadModel{ID: census, OwnerType: "person", OwnerID: owner, FactType: domain.FactPersonCensus}); err != nil {
+		t.Fatalf("SaveEvent: %v", err)
+	}
+	mediaID := uuid.New()
+	if err := projector.Project(ctx, domain.MediaCreated{BaseEvent: domain.NewBaseEvent(), MediaID: mediaID, EntityType: "person", EntityID: owner, Title: "Census page"}, 1, main); err != nil {
+		t.Fatalf("Project MediaCreated: %v", err)
+	}
+	atCensus, atBirth := domain.MediaPlace{FactType: domain.FactPersonCensus, FactID: &census}, domain.MediaPlace{FactType: domain.FactPersonBirth}
+	for i, tc := range []struct{ set, want []domain.MediaPlace }{
+		{[]domain.MediaPlace{atCensus, atBirth}, []domain.MediaPlace{atCensus, atBirth}},
+		{[]domain.MediaPlace{{FactType: domain.FactPersonResidence, FactID: &gone}, atBirth}, []domain.MediaPlace{{}, atBirth}},
+		{nil, []domain.MediaPlace{{}}},
+	} {
+		if err := projector.Project(ctx, domain.NewMediaUpdated(mediaID, map[string]any{domain.MediaPlacesChange: tc.set}), int64(i+2), main); err != nil {
+			t.Fatalf("Project places: %v", err)
+		}
+		got, err := readStore.GetMedia(ctx, main, mediaID)
+		if err != nil || got == nil || !slices.EqualFunc(got.Places(), tc.want, domain.MediaPlace.Equal) {
+			t.Errorf("places = %+v, %v, want %+v", got.Places(), err, tc.want)
+		}
+	}
+	if err := projector.Project(ctx, domain.NewMediaUpdated(mediaID, map[string]any{domain.MediaPlacesChange: "not places"}), 5, main); err == nil {
+		t.Error("malformed places: want an error")
+	}
+}
+
+// TestProjector_NameUpdated_GedcomValue: an update that carries the imported
+// NAME value sets it with the parts (#842), and one that does not drops it
+// when the parts change.
+func TestProjector_NameUpdated_GedcomValue(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	ctx, main := context.Background(), domain.MainBranchID
+	person := domain.NewPerson("Ada", "Sample")
+	name := domain.NewPersonName(person.ID, "Ada", "Sample")
+	name.GedcomValue = "Ada  /SAMPLE/"
+	renamed := domain.NameUpdated{BaseEvent: domain.NewBaseEvent(), PersonID: person.ID, NameID: name.ID, GivenName: "Augusta", Surname: "Sample"}
+	back := domain.NameUpdated{BaseEvent: domain.NewBaseEvent(), PersonID: person.ID, NameID: name.ID, GivenName: "Ada", Surname: "Sample", GedcomValue: "Ada  /SAMPLE/"}
+	for i, step := range []struct {
+		event domain.Event
+		want  string
+	}{{domain.NewPersonCreated(person), ""}, {domain.NewNameAdded(name), "Ada  /SAMPLE/"}, {renamed, ""}, {back, "Ada  /SAMPLE/"}} {
+		if err := projector.Project(ctx, step.event, int64(i+1), main); err != nil {
+			t.Fatalf("Project %s: %v", step.event.EventType(), err)
+		}
+		if i == 0 {
+			continue
+		}
+		if got, err := readStore.GetPersonName(ctx, main, name.ID); err != nil || got.GedcomValue != step.want {
+			t.Errorf("after %s the value = %+v, %v, want %q", step.event.EventType(), got, err, step.want)
+		}
 	}
 }
 

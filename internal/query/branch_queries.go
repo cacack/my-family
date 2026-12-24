@@ -32,6 +32,8 @@ var researchMetadataEventTypes = map[string]bool{
 	"SnapshotDeleted": true,
 	// A resumed merge's decision record (#685), on the branch's own stream.
 	"BranchMergeResumed": true,
+	// The record of its merge's revert (#842), likewise.
+	"BranchMergeReverted": true,
 	// A rebuild's log of values an import made before #1225 already set
 	// (#1251). It lands on main's streams but changes no data, so it must not
 	// read as main editing an entity a branch deleted, nor count as drift.

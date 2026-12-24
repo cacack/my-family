@@ -105,6 +105,14 @@ func (c *conflictState) apply(evt *repository.StoredEvent) {
 			c.children[link.PersonID] = direction
 		}
 		return
+	case "FamilyRestored":
+		// It carries the links the family has now.
+		for id := range c.children {
+			c.children[id] = relationUnlinked
+		}
+		for id := range restoredChildren(evt) {
+			c.children[id] = relationLinked
+		}
 	}
 	c.st.apply(evt)
 }

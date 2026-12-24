@@ -67,6 +67,10 @@ const (
 	// actionMerged is PersonMerged on the survivor's stream: another person was
 	// folded into this one.
 	actionMerged = "merged"
+	// actionRestored is a deleted record brought back as it was (ADR-019 §2).
+	actionRestored = "restored"
+	// actionReverted is a branch whose merge was undone (ADR-019 §5).
+	actionReverted = "reverted"
 )
 
 // historyEventClass is one row of the table: either EntityType and Action are
@@ -119,8 +123,22 @@ var historyEventCatalog = map[string]historyEventClass{
 	"MediaUpdated":            mapped(entityTypeMedia, actionUpdated),
 	"MediaContentAttached":    mapped(entityTypeMedia, actionUpdated),
 	"MediaDeleted":            mapped(entityTypeMedia, actionDeleted),
-	// A restore brings the item back as it was (#2077).
-	"MediaRestored": mapped(entityTypeMedia, actionCreated),
+	// A restore brings a deleted record back as it was, on its own stream
+	// (#2077, ADR-019 §2).
+	"MediaRestored":            mapped(entityTypeMedia, actionRestored),
+	"PersonRestored":           mapped(entityTypePerson, actionRestored),
+	"FamilyRestored":           mapped(entityTypeFamily, actionRestored),
+	"SourceRestored":           mapped(entityTypeSource, actionRestored),
+	"CitationRestored":         mapped(entityTypeCitation, actionRestored),
+	"MediaTagRestored":         mapped(entityTypeMediaTag, actionRestored),
+	"NoteRestored":             mapped(entityTypeNote, actionRestored),
+	"AssociationRestored":      mapped(entityTypeAssociation, actionRestored),
+	"LifeEventRestored":        mapped(entityTypeLifeEvent, actionRestored),
+	"AttributeRestored":        mapped(entityTypeAttribute, actionRestored),
+	"EvidenceAnalysisRestored": mapped(entityTypeEvidenceAnalysis, actionRestored),
+	"EvidenceConflictRestored": mapped(entityTypeEvidenceConflict, actionRestored),
+	"ResearchLogRestored":      mapped(entityTypeResearchLog, actionRestored),
+	"ProofSummaryRestored":     mapped(entityTypeProofSummary, actionRestored),
 	// A photo tag is its own stream (ADR-015).
 	"MediaTagCreated": mapped(entityTypeMediaTag, actionCreated),
 	"MediaTagUpdated": mapped(entityTypeMediaTag, actionUpdated),
@@ -139,6 +157,7 @@ var historyEventCatalog = map[string]historyEventClass{
 	"BranchDeleted":            mapped(entityTypeBranch, actionDeleted),
 	"BranchMerged":             mapped(entityTypeBranch, actionMerged),
 	"BranchMergeResumed":       excluded(reasonResume),
+	"BranchMergeReverted":      mapped(entityTypeBranch, actionReverted),
 	"BranchUpdated":            excluded(reasonResearch),
 	"PersonMerged":             mapped(entityTypePerson, actionMerged),
 	"NoteCreated":              mapped(entityTypeNote, actionCreated),
@@ -167,6 +186,7 @@ var historyEventCatalog = map[string]historyEventClass{
 	"EvidenceAnalysisDeleted":  mapped(entityTypeEvidenceAnalysis, actionDeleted),
 	"EvidenceConflictDetected": mapped(entityTypeEvidenceConflict, actionCreated),
 	"EvidenceConflictResolved": mapped(entityTypeEvidenceConflict, actionUpdated),
+	"EvidenceConflictDeleted":  mapped(entityTypeEvidenceConflict, actionDeleted),
 	"ResearchLogCreated":       mapped(entityTypeResearchLog, actionCreated),
 	"ResearchLogUpdated":       mapped(entityTypeResearchLog, actionUpdated),
 	"ResearchLogDeleted":       mapped(entityTypeResearchLog, actionDeleted),

@@ -94,6 +94,17 @@ export type MergePendingEntity = components['schemas']['MergePendingEntity'];
 export type MergeBlocker = components['schemas']['MergeBlocker'];
 export type BranchMergePrecheckRequest = components['schemas']['BranchMergePrecheckRequest'];
 export type BranchMergePrecheckResult = components['schemas']['BranchMergePrecheckResult'];
+// Undoing a merge (#842, ADR-019)
+export type BranchMergeRevertRequest = components['schemas']['BranchMergeRevertRequest'];
+export type BranchMergeRevertPrecheckRequest = components['schemas']['BranchMergeRevertPrecheckRequest'];
+export type BranchMergeRevertPlan = components['schemas']['BranchMergeRevertPlan'];
+export type BranchMergeRevertResult = components['schemas']['BranchMergeRevertResult'];
+export type BranchMergeRevertError = components['schemas']['BranchMergeRevertError'];
+export type MergeRevertRecord = components['schemas']['MergeRevertRecord'];
+export type MergeRevertConflict = components['schemas']['MergeRevertConflict'];
+export type MergeRevertResolution = components['schemas']['MergeRevertResolution'];
+export type MergeRevertBlocker = components['schemas']['MergeRevertBlocker'];
+export type MergeRevertUnsupportedRecord = components['schemas']['MergeRevertUnsupportedRecord'];
 export type BranchEvidenceCoverage = components['schemas']['BranchEvidenceCoverage'];
 export type BranchChangedFact = components['schemas']['BranchChangedFact'];
 export type BranchHealth = components['schemas']['BranchHealth'];
@@ -2502,6 +2513,40 @@ class ApiClient {
 			req
 		);
 	}
+
+	/**
+	 * What `revertBranchMerge()` would do, writing nothing (#842): how many
+	 * records it changes, what happens to each, which need a decision and what
+	 * blocks it. A merge that cannot be reverted answers with a `refusal`, not
+	 * an error.
+	 */
+	async precheckBranchMergeRevert(
+		id: string,
+		req: BranchMergeRevertPrecheckRequest = {}
+	): Promise<BranchMergeRevertPlan> {
+		return this.request<BranchMergeRevertPlan>(
+			'POST',
+			`/branches/${encodeURIComponent(id)}/merge/revert/precheck`,
+			req
+		);
+	}
+
+	/**
+	 * Undo a merge, all of it or nothing (#842). Records changed since the merge
+	 * need a decision in `req.resolutions`, or it is refused with
+	 * `409 merge_revert_conflicts`. A merge is reverted at most once. Narrow what
+	 * this throws with `isBranchMergeRevertRefusal()`.
+	 */
+	async revertBranchMerge(
+		id: string,
+		req: BranchMergeRevertRequest = {}
+	): Promise<BranchMergeRevertResult> {
+		return this.request<BranchMergeRevertResult>(
+			'POST',
+			`/branches/${encodeURIComponent(id)}/merge/revert`,
+			req
+		);
+	}
 }
 
 export const api = new ApiClient();
@@ -2673,6 +2718,7 @@ const BRANCH_MERGE_RESUME_REFUSAL_CODES = [
 	'merge_dangling_reference',
 	'branch_too_large',
 	'merge_resume_concurrent',
+	'merge_already_reverted',
 	'merge_partially_applied',
 	'invalid_resolution',
 	'validation_error'
@@ -2702,6 +2748,51 @@ export function isBranchMergeResumeRefusal(error: unknown): error is BranchMerge
 	return (
 		typeof candidate.code === 'string' &&
 		(BRANCH_MERGE_RESUME_REFUSAL_CODES as readonly string[]).includes(candidate.code) &&
+		typeof candidate.message === 'string'
+	);
+}
+
+/**
+ * Every `code` `POST /branches/{id}/merge/revert` refuses with: the 409 enum of
+ * the generated `BranchMergeRevertError`, plus the two 400s, which carry the
+ * generic error shape. All of them mean nothing was written.
+ */
+const BRANCH_MERGE_REVERT_REFUSAL_CODES = [
+	'branch_not_merged',
+	'merge_incomplete',
+	'merge_already_reverted',
+	'merge_nothing_to_revert',
+	'merge_revert_unsupported',
+	'merge_revert_conflicts',
+	'merge_revert_blocked',
+	'merge_revert_stale',
+	'invalid_resolution',
+	'validation_error'
+] as const satisfies readonly (
+	| BranchMergeRevertError['code']
+	| 'invalid_resolution'
+	| 'validation_error'
+)[];
+
+export type BranchMergeRevertRefusalCode = (typeof BRANCH_MERGE_REVERT_REFUSAL_CODES)[number];
+
+type _BranchMergeRevertRefusalCodesAreComplete = AssertNever<
+	Exclude<BranchMergeRevertError['code'], BranchMergeRevertRefusalCode>
+>;
+
+/** A refusal thrown by `revertBranchMerge()`, with the HTTP `status`. */
+export type BranchMergeRevertRefusal = Omit<BranchMergeRevertError, 'code'> & {
+	code: BranchMergeRevertRefusalCode;
+	status?: number;
+};
+
+/** Narrow a thrown value to a revert refusal. */
+export function isBranchMergeRevertRefusal(error: unknown): error is BranchMergeRevertRefusal {
+	if (typeof error !== 'object' || error === null) return false;
+	const candidate = error as { code?: unknown; message?: unknown };
+	return (
+		typeof candidate.code === 'string' &&
+		(BRANCH_MERGE_REVERT_REFUSAL_CODES as readonly string[]).includes(candidate.code) &&
 		typeof candidate.message === 'string'
 	);
 }

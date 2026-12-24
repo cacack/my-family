@@ -47,7 +47,8 @@ func (s *BranchStore) createTables() error {
 			outcome VARCHAR(20) NOT NULL DEFAULT 'open',
 			proof_summary_ids JSONB,
 			closed_at TIMESTAMPTZ,
-			close_reason TEXT
+			close_reason TEXT,
+			reverted_at TIMESTAMPTZ
 		);
 
 		CREATE INDEX IF NOT EXISTS idx_branches_created_at ON branches(created_at DESC);
@@ -61,7 +62,18 @@ func (s *BranchStore) createTables() error {
 	if err := s.migrateResearchColumns(); err != nil {
 		return err
 	}
-	return s.migrateCloseColumns()
+	if err := s.migrateCloseColumns(); err != nil {
+		return err
+	}
+	return s.migrateRevertColumns()
+}
+
+// migrateRevertColumns adds the merge-revert column (#842) to a branches table
+// created before it existed. No merge was reverted before then, so existing
+// rows keep NULL.
+func (s *BranchStore) migrateRevertColumns() error {
+	_, err := s.db.Exec(`ALTER TABLE branches ADD COLUMN IF NOT EXISTS reverted_at TIMESTAMPTZ`)
+	return err
 }
 
 // migrateCloseColumns adds the close-record columns (#836) to a branches table
@@ -130,10 +142,11 @@ func scanBranch(row branchScanner) (*domain.Branch, error) {
 		subjects, proofSummaryIDs sql.NullString
 		closedAt                  sql.NullTime
 		closeReason               sql.NullString
+		revertedAt                sql.NullTime
 	)
 	if err := row.Scan(&branchID, &name, &description, &basePosition, &status, &createdAt,
 		&mergedAt, &mergeNote, &hypothesis, &outcome, &subjects, &proofSummaryIDs,
-		&closedAt, &closeReason); err != nil {
+		&closedAt, &closeReason, &revertedAt); err != nil {
 		return nil, err
 	}
 
@@ -161,6 +174,9 @@ func scanBranch(row branchScanner) (*domain.Branch, error) {
 	if closedAt.Valid {
 		branch.ClosedAt = &closedAt.Time
 	}
+	if revertedAt.Valid {
+		branch.RevertedAt = &revertedAt.Time
+	}
 	branch.ApplyResearch(research)
 	return branch, nil
 }
@@ -173,8 +189,8 @@ func (s *BranchStore) Create(ctx context.Context, branch *domain.Branch) error {
 	}
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO branches (id, name, description, base_position, status, created_at, merged_at, merge_note,
-		                      hypothesis, outcome, subjects, proof_summary_ids, closed_at, close_reason)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, '')::JSONB, NULLIF($12, '')::JSONB, $13, $14)
+		                      hypothesis, outcome, subjects, proof_summary_ids, closed_at, close_reason, reverted_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, '')::JSONB, NULLIF($12, '')::JSONB, $13, $14, $15)
 	`,
 		branch.ID,
 		branch.Name,
@@ -190,6 +206,7 @@ func (s *BranchStore) Create(ctx context.Context, branch *domain.Branch) error {
 		lists.ProofSummaryIDs,
 		nullableTime(branch.ClosedAt),
 		nullableString(branch.CloseReason),
+		nullableTime(branch.RevertedAt),
 	)
 	if err != nil {
 		return fmt.Errorf("insert branch: %w", err)
@@ -205,8 +222,8 @@ func (s *BranchStore) Upsert(ctx context.Context, branch *domain.Branch) error {
 	}
 	_, err = s.db.ExecContext(ctx, `
 		INSERT INTO branches (id, name, description, base_position, status, created_at, merged_at, merge_note,
-		                      hypothesis, outcome, subjects, proof_summary_ids, closed_at, close_reason)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, '')::JSONB, NULLIF($12, '')::JSONB, $13, $14)
+		                      hypothesis, outcome, subjects, proof_summary_ids, closed_at, close_reason, reverted_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULLIF($11, '')::JSONB, NULLIF($12, '')::JSONB, $13, $14, $15)
 		ON CONFLICT (id) DO UPDATE SET
 			name = EXCLUDED.name,
 			description = EXCLUDED.description,
@@ -220,7 +237,8 @@ func (s *BranchStore) Upsert(ctx context.Context, branch *domain.Branch) error {
 			subjects = EXCLUDED.subjects,
 			proof_summary_ids = EXCLUDED.proof_summary_ids,
 			closed_at = EXCLUDED.closed_at,
-			close_reason = EXCLUDED.close_reason
+			close_reason = EXCLUDED.close_reason,
+			reverted_at = EXCLUDED.reverted_at
 	`,
 		branch.ID,
 		branch.Name,
@@ -236,6 +254,7 @@ func (s *BranchStore) Upsert(ctx context.Context, branch *domain.Branch) error {
 		lists.ProofSummaryIDs,
 		nullableTime(branch.ClosedAt),
 		nullableString(branch.CloseReason),
+		nullableTime(branch.RevertedAt),
 	)
 	if err != nil {
 		return fmt.Errorf("upsert branch: %w", err)
@@ -248,7 +267,7 @@ func (s *BranchStore) Get(ctx context.Context, id uuid.UUID) (*domain.Branch, er
 	row := s.db.QueryRowContext(ctx, `
 		SELECT id, name, description, base_position, status, created_at, merged_at, merge_note,
 		       hypothesis, outcome, subjects::TEXT, proof_summary_ids::TEXT,
-		       closed_at, close_reason
+		       closed_at, close_reason, reverted_at
 		FROM branches
 		WHERE id = $1
 	`, id)
@@ -267,7 +286,7 @@ func (s *BranchStore) List(ctx context.Context) ([]*domain.Branch, error) {
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT id, name, description, base_position, status, created_at, merged_at, merge_note,
 		       hypothesis, outcome, subjects::TEXT, proof_summary_ids::TEXT,
-		       closed_at, close_reason
+		       closed_at, close_reason, reverted_at
 		FROM branches
 		ORDER BY created_at DESC
 	`)
@@ -369,6 +388,27 @@ func (s *BranchStore) MarkMerged(ctx context.Context, id uuid.UUID, mergedAt tim
 	`, string(domain.BranchStatusMerged), mergedAt, nullableString(note), id)
 	if err != nil {
 		return fmt.Errorf("mark branch merged: %w", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("get rows affected: %w", err)
+	}
+
+	if rowsAffected == 0 {
+		return repository.ErrBranchNotFound
+	}
+
+	return nil
+}
+
+// MarkMergeReverted records when the merge was undone.
+func (s *BranchStore) MarkMergeReverted(ctx context.Context, id uuid.UUID, revertedAt time.Time) error {
+	result, err := s.db.ExecContext(ctx, `
+		UPDATE branches SET reverted_at = $1 WHERE id = $2
+	`, revertedAt, id)
+	if err != nil {
+		return fmt.Errorf("mark branch merge reverted: %w", err)
 	}
 
 	rowsAffected, err := result.RowsAffected()

@@ -342,8 +342,27 @@ func (st *streamState) apply(evt *repository.StoredEvent) {
 	case actionCreated:
 		st.fields = eventFields(evt)
 		st.created = true
+	case actionRestored:
+		st.applyRestored(eventFields(evt))
 	case actionUpdated:
 		st.applyChanges(eventFields(evt))
+	}
+}
+
+// applyRestored replaces the state with the restored record's, whole in the
+// event: its created event's fields, and a person's names (ADR-019 §2).
+func (st *streamState) applyRestored(fields map[string]any) {
+	names, _ := fields["names"].([]any)
+	delete(fields, "names")
+	st.fields = fields
+	st.created = true
+	st.names = make(map[string]map[string]any, len(names))
+	for _, n := range names {
+		if name, ok := n.(map[string]any); ok {
+			if nameID, ok := name["name_id"].(string); ok {
+				st.names[nameID] = name
+			}
+		}
 	}
 }
 
@@ -455,6 +474,11 @@ func fieldChanges(evt *repository.StoredEvent, prior *streamState, withOld bool)
 	for key, value := range changesMap {
 		if change, ok := placeChanges[key]; ok {
 			changes[placesField] = change
+			continue
+		}
+		if key == domain.MediaPlacesChange {
+			// A merge revert's return to the places before the merge (#842).
+			changes[placesField] = FieldChange{OldValue: "The places a merge gave it", NewValue: *describePlaces(normalizeFieldValue(value))}
 			continue
 		}
 		changes[key] = FieldChange{OldValue: oldValue(prior.fields[key], withOld), NewValue: normalizeFieldValue(value)}

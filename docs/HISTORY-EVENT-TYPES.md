@@ -37,7 +37,7 @@ mapped or not exercised by the every-type compare fixture
 | `SourceCreated` / `SourceUpdated` / `SourceDeleted` | `source` | created / updated / deleted | title | source page |
 | `CitationCreated` / `CitationUpdated` / `CitationDeleted` | `citation` | created / updated / deleted | "Source title (Fact)" | its source (`parent_entity_*`) |
 | `MediaCreated` / `MediaUpdated` / `MediaDeleted` | `media` | created / updated / deleted | title (else filename) | its owner (`parent_entity_*`) |
-| `MediaRestored` | `media` | created | title (else filename); a rollback restoring an item a person merge dropped (#2077) | its owner (`parent_entity_*`) |
+| `PersonRestored` / `FamilyRestored` / `SourceRestored` / `CitationRestored` / `NoteRestored` / `MediaRestored` / `MediaTagRestored` / `AssociationRestored` / `LifeEventRestored` / `AttributeRestored` / `EvidenceAnalysisRestored` / `EvidenceConflictRestored` / `ResearchLogRestored` / `ProofSummaryRestored` | as the type's created event | restored: a rollback brought a deleted record back, with every record its delete removed (#1613, [ADR-019 §2](./adr/019-merge-revert.md)) or a media item a person merge dropped (#2077) | as the type's created event | as the type's created event |
 | `MediaContentAttached` | `media` | updated | title (else filename); `changes` holds the attached file's `mime_type`, `filename` and `file_size` (#1504) | its owner (`parent_entity_*`) |
 | `MediaTagCreated` / `MediaTagUpdated` / `MediaTagDeleted` | `media_tag` | created / updated / deleted | "Photo tag: Person" (else "Photo tag: unknown face"); a delete of its photo, the photo's owner or its person reaches the tag without an event (ADR-015 §2) | the tagged person (`parent_entity_*`) |
 | `NoteCreated` / `NoteUpdated` / `NoteDeleted` | `note` | created / updated / deleted | text excerpt | — (no note page) |
@@ -48,7 +48,7 @@ mapped or not exercised by the every-type compare fixture
 | `AttributeCreated` / `AttributeUpdated` / `AttributeDeleted` | `attribute` | created / updated / deleted | "Fact: value, date" | its person (`parent_entity_*`) |
 | `LDSOrdinanceCreated` / `LDSOrdinanceUpdated` / `LDSOrdinanceDeleted` | `lds_ordinance` | created / updated / deleted | "type, date, temple" | its person or family (`parent_entity_*`) |
 | `EvidenceAnalysisCreated` / `EvidenceAnalysisUpdated` / `EvidenceAnalysisDeleted` | `evidence_analysis` | created / updated / deleted | "Fact: conclusion" | analysis page |
-| `EvidenceConflictDetected` / `EvidenceConflictResolved` | `evidence_conflict` | created / updated | "Fact: description" | conflict page |
+| `EvidenceConflictDetected` / `EvidenceConflictResolved` / `EvidenceConflictDeleted` | `evidence_conflict` | created / updated / deleted (only by a merge revert, #842) | "Fact: description" | conflict page |
 | `ResearchLogCreated` / `ResearchLogUpdated` / `ResearchLogDeleted` | `research_log` | created / updated / deleted | "search description (repository)" | research log page |
 | `ProofSummaryCreated` / `ProofSummaryUpdated` / `ProofSummaryDeleted` | `proof_summary` | created / updated / deleted | "Fact: conclusion" | proof summary page |
 | `PlaceUpdated` | `place` | updated (a place has no created event: it exists once a record names it, ADR-009 §2) | display name, else the text the event carries beside the place's key; `changes` holds `name`, `latitude`, `longitude` and `coordinates_origin` (#1735), and `forms` and `external_ids` from a GEDCOM import (#1738) | — (no place page yet) |
@@ -57,7 +57,7 @@ mapped or not exercised by the every-type compare fixture
 | `HistoricalEventCreated` / `HistoricalEventUpdated` / `HistoricalEventDeleted` | `historical_event` | created / updated / deleted (a user-entered historical event, #1893) | name | — (Historical events page) |
 | `BundledHistoricalEventHidden` / `BundledHistoricalEventShown` | `historical_event` | updated (on a stream derived from the bundled event's id, #1893) | the bundled event's name; `changes.hidden` holds whether it is hidden | — (Historical events page) |
 | `DuplicateDismissed` / `DuplicateRestored` | `duplicate_pair` | created / deleted (read as "marked not a duplicate" / "restored as a possible duplicate", #1036) | "Person and Person" | Quality page, Not duplicates tab |
-| `BranchCreated` / `BranchMerged` / `BranchDeleted` | `branch` | created / merged / deleted (closed and archived) | branch name (registry, else the `BranchCreated` payload); `changes.merge_note` on a merge, `changes.description` on a creation, `changes.outcome` and `changes.close_reason` on a close (#836; a `BranchDeleted` written before #836 has none) | branch page |
+| `BranchCreated` / `BranchMerged` / `BranchMergeReverted` / `BranchDeleted` | `branch` | created / merged / reverted (the merge was undone, #842) / deleted (closed and archived) | branch name (registry, else the `BranchCreated` payload); `changes.merge_note` on a merge, `changes.revert_reason` on a revert that gave one, `changes.description` on a creation, `changes.outcome` and `changes.close_reason` on a close (#836; a `BranchDeleted` written before #836 has none) | branch page |
 
 Updates (and merges) carry field-level `changes` with **both** `old_value` and `new_value`. The
 old value is derived from the entity's earlier events as the scope sees them (the mainline, or a

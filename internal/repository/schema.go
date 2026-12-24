@@ -29,7 +29,9 @@ import (
 //     existing events (#1849).
 //   - 6: an association's owner is a person or a family, so its person_id
 //     may be NULL, a constraint SQLite cannot drop in place (#1981).
-const ReadModelSchemaVersion = 6
+//   - 7: a field an update sets to nil, as a rollback does, is cleared; before,
+//     most kept their old value (#1613).
+const ReadModelSchemaVersion = 7
 
 // ErrReadModelSchemaMismatch is returned by CheckReadModelSchema when the
 // database's read model is not at ReadModelSchemaVersion.

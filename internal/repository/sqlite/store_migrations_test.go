@@ -144,6 +144,9 @@ func seedUnstampedDatabase(t *testing.T, db *sql.DB) {
 			t.Fatalf("drop %s: %v", table, err)
 		}
 	}
+	if _, err := db.Exec(`DROP INDEX idx_events_branch_position; CREATE INDEX idx_events_branch ON events(branch_id)`); err != nil {
+		t.Fatalf("restore the old index: %v", err)
+	}
 }
 
 func TestStoreMigrations_StampsUnstampedDatabaseWithoutChangingIt(t *testing.T) {
@@ -478,6 +481,7 @@ func TestStoreMigrations_GedcomImports(t *testing.T) {
 	before := dumpDatabase(t, db)
 
 	m := sqlite.NewStoreMigrator(db)
+	m.Migrations = m.Migrations[:3]
 	if err := m.Run(ctx); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -496,5 +500,35 @@ func TestStoreMigrations_GedcomImports(t *testing.T) {
 	}
 	if after := dumpDatabase(t, db); after != before {
 		t.Errorf("the migration changed more than gedcom_imports:\nbefore:\n%s\nafter:\n%s", before, after)
+	}
+}
+
+// TestStoreMigrations_EventsBranchPosition runs migration 4 against a database
+// at migration 3 (DB-010): it swaps the branch index of the event log for one
+// that is also in position order, and changes nothing else.
+func TestStoreMigrations_EventsBranchPosition(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openStoreSchemaDB(t)
+	seedUnstampedDatabase(t, db)
+	previous := sqlite.NewStoreMigrator(db)
+	previous.Migrations = previous.Migrations[:3]
+	if err := previous.Run(ctx); err != nil {
+		t.Fatalf("migration 3: %v", err)
+	}
+	before := dumpDatabase(t, db)
+
+	m := sqlite.NewStoreMigrator(db)
+	m.Migrations = m.Migrations[:4]
+	if err := m.Run(ctx); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if v, name := readStamp(t, db); v != 4 || name != "events_branch_position" {
+		t.Errorf("stamp = %d %q, want 4 events_branch_position", v, name)
+	}
+	if _, err := db.Exec(`DROP INDEX idx_events_branch_position; CREATE INDEX idx_events_branch ON events(branch_id)`); err != nil {
+		t.Fatalf("swap the index back: %v", err)
+	}
+	if after := dumpDatabase(t, db); after != before {
+		t.Errorf("the migration changed more than the index:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 }

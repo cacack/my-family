@@ -1,6 +1,9 @@
 package sqlite
 
-import "github.com/cacack/my-family/internal/repository"
+import (
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
+)
 
 // GlobalHistoryPlan returns SQLite's query plan for ReadGlobalHistory's page
 // and count queries, so a test can pin that they walk an index (#739 review).
@@ -67,3 +70,24 @@ var TreeTables = treeTables
 
 // MaxHeldWrites is how many writes a tree transaction's guarded stores hold.
 const MaxHeldWrites = maxHeldWrites
+
+// ReadBranchTypesPlan returns SQLite's query plan for ReadBranchTypes, so a
+// test can pin that a page walks an index in order (#1613).
+func (s *EventStore) ReadBranchTypesPlan(filter repository.EventTypeFilter) (string, error) {
+	query, args := readBranchTypesSQL(domain.MainBranchID, filter, 7, 8)
+	var id, parent, unused int
+	var detail string
+	rows, err := s.db.Query("EXPLAIN QUERY PLAN "+query, args...)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	var plan string
+	for rows.Next() {
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			return "", err
+		}
+		plan += detail + " | "
+	}
+	return plan, rows.Err()
+}

@@ -10,6 +10,7 @@ import {
 	formatLifespan,
 	formatYear,
 	isBranchMergeRefusal,
+	isBranchMergeRevertRefusal,
 	isBranchScopedRequest,
 	setClientBranch,
 	setUnauthorizedHandler,
@@ -761,6 +762,30 @@ describe('resumeBranchMerge', () => {
 		];
 		await api.resumeBranchMerge(BRANCH_ID, { resolutions });
 		expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ resolutions });
+	});
+});
+
+describe('reverting a merge (#842)', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('POSTs the precheck and the revert with the id URL-encoded', async () => {
+		const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, statusText: '', json: async () => ({}) });
+		vi.stubGlobal('fetch', fetchMock);
+		await api.precheckBranchMergeRevert('branch/x');
+		await api.revertBranchMerge('branch/x', { reason: 'Wrong Ada' });
+		expect(fetchMock.mock.calls.map(([url, init]) => [init.method, url, init.body])).toEqual([
+			['POST', '/api/v1/branches/branch%2Fx/merge/revert/precheck', '{}'],
+			['POST', '/api/v1/branches/branch%2Fx/merge/revert', '{"reason":"Wrong Ada"}']
+		]);
+	});
+
+	it('recognizes the refusals the revert documents and nothing else', () => {
+		expect(isBranchMergeRevertRefusal({ code: 'merge_revert_conflicts', message: 'x' })).toBe(true);
+		expect(isBranchMergeRevertRefusal({ code: 'import_running', message: 'x' })).toBe(false);
+		expect(isBranchMergeRevertRefusal({ code: 'merge_revert_stale' })).toBe(false);
+		expect(isBranchMergeRevertRefusal(undefined)).toBe(false);
 	});
 });
 

@@ -299,14 +299,14 @@ func TestChangeRedactor_OtherOutputs(t *testing.T) {
 		t.Errorf("conflicts = %+v, %v; want the dead person's", conflicts, err)
 	}
 
-	record := &MergeRecord{MergedBy: "user-1", MergedByName: "Researcher One",
+	record := &MergeRecord{MergedBy: "user-1", MergedByName: "Researcher One", RevertedBy: "user-2", RevertedByName: "Researcher Two",
 		Decisions:  []MergeRecordDecision{{StreamID: tr.dead, EntityType: entityTypePerson}, {StreamID: tr.living, EntityType: entityTypePerson}},
 		Exclusions: []MergeRecordExclusion{{StreamID: tr.living, EntityType: entityTypePerson}, {StreamID: tr.dead, EntityType: entityTypePerson}},
 	}
 	if err := tr.redactor.mergeRecord(ctx, mainScope, record); err != nil {
 		t.Fatal(err)
 	}
-	if record.MergedBy != "" || record.MergedByName != "" || len(record.Decisions) != 1 || len(record.Exclusions) != 1 ||
+	if record.MergedBy != "" || record.MergedByName != "" || record.RevertedBy != "" || record.RevertedByName != "" || len(record.Decisions) != 1 || len(record.Exclusions) != 1 ||
 		record.Decisions[0].StreamID != tr.dead || record.Exclusions[0].StreamID != tr.dead {
 		t.Errorf("merge record = %+v, want the dead person's decision and exclusion and no attribution", record)
 	}
@@ -324,6 +324,21 @@ func TestChangeRedactor_OtherOutputs(t *testing.T) {
 		if err != nil || len(got.RestorePoints) != want || got.TotalCount != want || got.Limit != 20 {
 			t.Errorf("restore points of %s = %+v, %v; want %d", id, got, err, want)
 		}
+	}
+
+	// The person merged in no longer resolves, so they are named as the
+	// placeholder, and the points passed in are left as they were.
+	merged := &RestorePointsResult{TotalCount: 2, RestorePoints: []RestorePoint{
+		{Version: 2, Action: actionMerged, Summary: "merged with Lena"}, {Version: 1, Action: actionCreated, Summary: "created Dora"},
+	}}
+	redacted, err := tr.redactor.restorePoints(ctx, entityTypePerson, tr.dead, merged)
+	if err != nil || len(redacted.RestorePoints) != 2 || redacted.TotalCount != 2 ||
+		redacted.RestorePoints[0].Summary != "merged with "+repository.PlaceholderGivenName ||
+		redacted.RestorePoints[1].Summary != "created Dora" {
+		t.Errorf("merge restore points = %+v, %v; want the merged person as the placeholder", redacted, err)
+	}
+	if merged.RestorePoints[0].Summary != "merged with Lena" {
+		t.Errorf("redaction changed its input: %+v", merged)
 	}
 
 	facts, err := tr.redactor.changedFacts(ctx, mainScope, []ChangedFact{

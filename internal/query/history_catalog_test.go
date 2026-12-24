@@ -93,13 +93,13 @@ func TestHistoryCatalog_ExcludesResearchMetadata(t *testing.T) {
 		assert.True(t, class.Excluded() || class.EntityType == entityTypeBranch,
 			"%s is research metadata but the history catalog maps it to %q", eventType, class.EntityType)
 	}
-	assert.Equal(t, []string{"BranchCreated", "BranchDeleted", "BranchMerged"}, HistoryBranchLifecycleEventTypes())
+	assert.Equal(t, []string{"BranchCreated", "BranchDeleted", "BranchMergeReverted", "BranchMerged"}, HistoryBranchLifecycleEventTypes())
 }
 
 func TestHistoryCatalog_Lookups(t *testing.T) {
 	assert.Equal(t, []string{"BranchMergeResumed", "BranchUpdated", "BrickWallBackfilled", "GedcomImported", "ImportedValuesBackfilled", "SnapshotCreated", "SnapshotDeleted"}, HistoryExcludedEventTypes())
-	assert.Equal(t, []string{"ChildLinkedToFamily", "ChildUnlinkedFromFamily", "FamilyCreated", "FamilyDeleted", "FamilyUpdated"}, HistoryEventTypesForEntity("family"))
-	assert.Equal(t, []string{"BrickWallResolved", "BrickWallSet", "NameAdded", "NameRemoved", "NameUpdated", "PersonCreated", "PersonDeleted", "PersonMerged", "PersonUpdated"}, HistoryEventTypesForEntity("person"))
+	assert.Equal(t, []string{"ChildLinkedToFamily", "ChildUnlinkedFromFamily", "FamilyCreated", "FamilyDeleted", "FamilyRestored", "FamilyUpdated"}, HistoryEventTypesForEntity("family"))
+	assert.Equal(t, []string{"BrickWallResolved", "BrickWallSet", "NameAdded", "NameRemoved", "NameUpdated", "PersonCreated", "PersonDeleted", "PersonMerged", "PersonRestored", "PersonUpdated"}, HistoryEventTypesForEntity("person"))
 	assert.Nil(t, HistoryEventTypesForEntity("unknown"))
 
 	entityTypes := HistoryEntityTypes()
