@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -1655,5 +1656,21 @@ func TestBranchMergeResumed_RoundTrip(t *testing.T) {
 	}
 	if !strings.Contains(string(empty), `"replay_stream_versions":{}`) {
 		t.Errorf("empty plan should be stored as {}, got %s", empty)
+	}
+}
+
+func TestEventFile_RoundTrip(t *testing.T) {
+	file := EventFile{Data: []byte("file"), Thumbnail: []byte("small"), ContentHash: "hash", ThumbnailHash: "small hash", Size: 4}
+	for _, event := range []Event{MediaCreated{}, MediaRestored{}, MediaContentAttached{}} {
+		if got, ok := EventFileOf(WithEventFile(event, file)); !ok || !reflect.DeepEqual(got, file) {
+			t.Errorf("%s: file = %+v, %v, want %+v", event.EventType(), got, ok, file)
+		}
+	}
+	other := MediaDeleted{Reason: "gone"}
+	if got, ok := EventFileOf(other); ok || !reflect.DeepEqual(got, EventFile{}) {
+		t.Errorf("MediaDeleted: file = %+v, %v, want none", got, ok)
+	}
+	if got := WithEventFile(other, file); !reflect.DeepEqual(got, Event(other)) {
+		t.Errorf("MediaDeleted with a file = %+v, want it unchanged", got)
 	}
 }

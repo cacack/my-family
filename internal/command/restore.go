@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -362,10 +363,10 @@ func (out *removedRecords) readOwned(ctx context.Context, r *mainReplay, ownerTy
 // media group's.
 //
 // When the replay has no item of the group storing one, it is the last file
-// logged for item, or for another item of the group. Main's row of a deleted
-// item keeps its file while a branch still shows the item, so an item restored
-// meanwhile stores the file with no event that says so, and deleting the item
-// that has it in the log hands nothing on.
+// logged for item, else the latest logged for another item of the group.
+// Main's row of a deleted item keeps its file while a branch still shows the
+// item, so an item restored meanwhile stores the file with no event that says
+// so, and deleting the item that has it in the log hands nothing on.
 func (r *mainReplay) groupFileRef(ctx context.Context, item *repository.MediaReadModel) ([]byte, error) {
 	own, err := r.GetMediaWithData(ctx, domain.MainBranchID, item.ID)
 	if err != nil {
@@ -382,6 +383,7 @@ func (r *mainReplay) groupFileRef(ctx context.Context, item *repository.MediaRea
 	if err != nil {
 		return nil, err
 	}
+	var latest []byte
 	for i := range group {
 		if group[i].HasContent {
 			holder, err := r.GetMediaWithData(ctx, domain.MainBranchID, group[i].ID)
@@ -390,9 +392,13 @@ func (r *mainReplay) groupFileRef(ctx context.Context, item *repository.MediaRea
 			}
 			return holder.FileData, nil
 		}
-		if last == nil {
-			last = r.fileRefs[group[i].ID]
+		// A reference is a big-endian log position, so bytes compare as those do.
+		if ref := r.fileRefs[group[i].ID]; bytes.Compare(ref, latest) > 0 {
+			latest = ref
 		}
+	}
+	if last == nil {
+		last = latest
 	}
 	return last, nil
 }

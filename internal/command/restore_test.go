@@ -658,18 +658,26 @@ func BenchmarkRestorePerson(b *testing.B) {
 // nothing on, and the log's last word is that no item has the file. The photo's
 // next restore, or the revert of a merge that deleted it, still brings it.
 func TestRestore_FileOnlyMainsRowStores(t *testing.T) {
-	for name, again := range map[string]func(*testing.T, *revertFixture, uuid.UUID, uuid.UUID){
-		"its owner is deleted and restored": func(t *testing.T, f *revertFixture, owner, _ uuid.UUID) {
-			f.write("Person", domain.NewPersonDeleted(owner, ""))
-			if _, err := f.h.RollbackPerson(context.Background(), owner, 1); err != nil {
+	for name, again := range map[string]func(t *testing.T, f *revertFixture, owner, photo uuid.UUID) (back uuid.UUID){
+		"its owner is deleted and restored": func(t *testing.T, f *revertFixture, owner, photo uuid.UUID) uuid.UUID {
+			f.deleteAndRestore(t, owner)
+			return photo
+		},
+		"the owner of a copy that never had it is deleted and restored": func(t *testing.T, f *revertFixture, _, photo uuid.UUID) uuid.UUID {
+			cy := f.person("Cy")
+			link, err := f.h.LinkMedia(context.Background(), command.LinkMediaInput{ID: photo, EntityType: "person", EntityID: cy})
+			if err != nil {
 				t.Fatal(err)
 			}
+			f.deleteAndRestore(t, cy)
+			return link.ID
 		},
-		"a merge that deleted it is reverted": func(_ *testing.T, f *revertFixture, _, photo uuid.UUID) {
+		"a merge that deleted it is reverted": func(_ *testing.T, f *revertFixture, _, photo uuid.UUID) uuid.UUID {
 			f.fork()
 			f.change("Media", domain.NewMediaDeleted(photo, ""))
 			f.mergeBranch()
 			f.revert(nil)
+			return photo
 		},
 	} {
 		for _, storage := range fileStorages() {
@@ -686,12 +694,7 @@ func TestRestore_FileOnlyMainsRowStores(t *testing.T) {
 				}
 				f.fork()
 				f.change("Media", updateMedia(photo, map[string]any{"title": "On the branch"}))
-				if err := f.h.DeletePerson(ctx, command.DeletePersonInput{ID: ada, Version: f.version(ada)}); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := f.h.RollbackPerson(ctx, ada, 1); err != nil {
-					t.Fatal(err)
-				}
+				f.deleteAndRestore(t, ada)
 				if err := f.h.DeleteMedia(ctx, link.ID, f.version(link.ID), ""); err != nil {
 					t.Fatal(err)
 				}
@@ -699,9 +702,20 @@ func TestRestore_FileOnlyMainsRowStores(t *testing.T) {
 					t.Fatal(err)
 				}
 
-				again(t, f, ada, photo)
-				storage.check(t, f.events, f.read, photo, "portrait", "tportrait")
+				back := again(t, f, ada, photo)
+				storage.check(t, f.events, f.read, back, "portrait", "tportrait")
 			})
 		}
+	}
+}
+
+func (f *restoreFixture) deleteAndRestore(t *testing.T, person uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	if err := f.h.DeletePerson(ctx, command.DeletePersonInput{ID: person, Version: f.version(person)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.RollbackPerson(ctx, person, 1); err != nil {
+		t.Fatal(err)
 	}
 }
