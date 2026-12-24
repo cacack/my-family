@@ -84,6 +84,11 @@ func TestPrivacyRedaction_ProfilePhotos(t *testing.T) {
 				}
 			}
 
+			if rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/persons/" + tr.dead + "/life-events", cookie: owner,
+				body: `{"fact_type":"person_burial","place":"Oakwood"}`}); rec.Code != http.StatusCreated {
+				t.Fatalf("add burial: %d %s", rec.Code, rec.Body)
+			}
+
 			for _, p := range principals {
 				t.Run(p.name, func(t *testing.T) {
 					// want is each person's profile photo as p sees it.
@@ -122,9 +127,49 @@ func TestPrivacyRedaction_ProfilePhotos(t *testing.T) {
 						t.Errorf("family placeholder's profile_photo_id = %v, want none", got)
 					}
 
+					// Every person list, and the home person of an account (#2277).
+					for _, path := range []string{
+						"/api/v1/persons",
+						"/api/v1/browse/surnames/Smith/persons",
+						"/api/v1/browse/places/" + springfieldPlaceID + "/persons",
+						"/api/v1/browse/cemeteries/Oakwood/persons",
+					} {
+						items, _ := p.getJSON(t, f, path)["items"].([]any)
+						if len(items) == 0 {
+							t.Errorf("%s lists no one", path)
+						}
+						for _, item := range items {
+							check(path, item.(map[string]any))
+						}
+					}
+					if p.cookie != nil {
+						f.setHome(t, p.cookie, tr.dead)
+						check("home person", p.getJSON(t, f, homePersonPath)["person"].(map[string]any))
+					}
+
+					// The family tree: Dora, her spouse Lena and their child
+					// Kit, then the same couple as Kit's parents.
+					treeRoot := p.getJSON(t, f, "/api/v1/tree/"+tr.dead)["root"].(map[string]any)
+					check("tree root", treeRoot)
+					spouse := treeRoot["spouses"].([]any)[0].(map[string]any)
+					check("tree spouse", spouse)
+					for _, child := range treeRoot["children"].([]any) {
+						check("tree child", child.(map[string]any))
+					}
+					if p.seesLiving {
+						kid := p.getJSON(t, f, "/api/v1/tree/"+tr.kid)["root"].(map[string]any)
+						check("tree father", kid["father"].(map[string]any))
+						check("tree mother", kid["mother"].(map[string]any))
+
+						relationship := p.getJSON(t, f, "/api/v1/relationship/"+tr.dead+"/"+tr.living)
+						check("relationship person A", relationship["personA"].(map[string]any))
+						check("relationship person B", relationship["personB"].(map[string]any))
+					}
+
 					descendancy := p.getJSON(t, f, "/api/v1/descendancy/"+tr.dead)
 					root := descendancy["root"].(map[string]any)
 					check("descendancy root", root)
+					check("descendancy spouse", root["spouses"].([]any)[0].(map[string]any))
 					if p.seesLiving {
 						pedigree := p.getJSON(t, f, "/api/v1/pedigree/"+tr.kid)["root"].(map[string]any)
 						check("pedigree root", pedigree)

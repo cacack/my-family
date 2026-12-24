@@ -7,6 +7,7 @@
 		formatLifespan
 	} from '#lib/api/client.js';
 	import PrivacyBadges from './PrivacyBadges.svelte';
+	import ProfilePhoto from './ProfilePhoto.svelte';
 
 	interface Props {
 		label: string;
@@ -185,11 +186,6 @@
 		}
 	}
 
-	function getGenderBgClass(gender?: string): string {
-		if (gender === 'male') return 'bg-blue-100 text-blue-700';
-		if (gender === 'female') return 'bg-pink-100 text-pink-700';
-		return 'bg-slate-100 text-muted-foreground';
-	}
 </script>
 
 <div class="person-selector">
@@ -198,11 +194,7 @@
 	{#if selectedPerson}
 		<!-- Selected person display -->
 		<div class="selected-person" data-gender={selectedPerson.gender} role="group" aria-labelledby={labelId}>
-			<div class="person-avatar {getGenderBgClass(selectedPerson.gender)}">
-				<svg viewBox="0 0 24 24" fill="currentColor">
-					<path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM6 8a6 6 0 1 1 12 0A6 6 0 0 1 6 8zm2 10a3 3 0 0 0-3 3 1 1 0 1 1-2 0 5 5 0 0 1 5-5h8a5 5 0 0 1 5 5 1 1 0 1 1-2 0 3 3 0 0 0-3-3H8z" />
-				</svg>
-			</div>
+			<ProfilePhoto mediaId={selectedPerson.profile_photo_id} gender={selectedPerson.gender} />
 			<div class="person-info">
 				<span class="person-name">
 					{formatPersonName(selectedPerson)}
@@ -283,11 +275,7 @@
 							role="option"
 							aria-selected={index === highlightedIndex}
 						>
-							<div class="result-avatar {getGenderBgClass(person.gender)}">
-								<svg viewBox="0 0 24 24" fill="currentColor">
-									<path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM6 8a6 6 0 1 1 12 0A6 6 0 0 1 6 8zm2 10a3 3 0 0 0-3 3 1 1 0 1 1-2 0 5 5 0 0 1 5-5h8a5 5 0 0 1 5 5 1 1 0 1 1-2 0 3 3 0 0 0-3-3H8z" />
-								</svg>
-							</div>
+							<ProfilePhoto mediaId={person.profile_photo_id} gender={person.gender} size="sm" />
 							<div class="result-info">
 								<span class="result-name-row">
 									<span class="result-name">{formatPersonName(person)}</span>
@@ -327,21 +315,6 @@
 		background: white;
 		border: 2px solid #3b82f6;
 		border-radius: 8px;
-	}
-
-	.person-avatar {
-		flex-shrink: 0;
-		width: 2.5rem;
-		height: 2.5rem;
-		border-radius: 50%;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.person-avatar svg {
-		width: 1.25rem;
-		height: 1.25rem;
 	}
 
 	.person-info {
@@ -514,21 +487,6 @@
 		border-radius: 8px;
 	}
 
-	.result-avatar {
-		flex-shrink: 0;
-		width: 2rem;
-		height: 2rem;
-		border-radius: 50%;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-	}
-
-	.result-avatar svg {
-		width: 1rem;
-		height: 1rem;
-	}
-
 	.result-info {
 		flex: 1;
 		min-width: 0;
@@ -558,22 +516,5 @@
 	.result-lifespan {
 		font-size: 0.75rem;
 		color: var(--color-text-muted);
-	}
-
-	/* Tailwind-like utility classes for avatar colors */
-	.bg-blue-100 {
-		background-color: #dbeafe;
-	}
-	.text-blue-700 {
-		color: var(--color-link);
-	}
-	.bg-pink-100 {
-		background-color: #fce7f3;
-	}
-	.text-pink-700 {
-		color: #be185d;
-	}
-	.bg-slate-100 {
-		background-color: #f1f5f9;
 	}
 </style>

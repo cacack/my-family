@@ -3,6 +3,7 @@
 	import { api, type RelationshipResult, type Person, type SearchResult, formatPersonName } from '#lib/api/client.js';
 	import PersonSelector from './PersonSelector.svelte';
 	import PrivacyBadges from './PrivacyBadges.svelte';
+	import ProfilePhoto from './ProfilePhoto.svelte';
 	import {
 		additionalRelationships,
 		genderedRelationship,
@@ -245,11 +246,7 @@
 												<span class="node-label">Common ancestor</span>
 											{/if}
 											{#if endpoint}
-												<div class="node-avatar">
-													<svg viewBox="0 0 24 24" fill="currentColor">
-														<path d="M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM6 8a6 6 0 1 1 12 0A6 6 0 0 1 6 8zm2 10a3 3 0 0 0-3 3 1 1 0 1 1-2 0 5 5 0 0 1 5-5h8a5 5 0 0 1 5 5 1 1 0 1 1-2 0 3 3 0 0 0-3-3H8z" />
-													</svg>
-												</div>
+												<ProfilePhoto mediaId={endpoint.profile_photo_id} gender={endpoint.gender} />
 											{/if}
 											<span class="node-name">{step.name}</span>
 											<PrivacyBadges living={step.living} private={step.private} redacted={step.redacted} />
@@ -567,32 +564,6 @@
 	.path-node.person-node[data-gender="female"] {
 		border-color: #ec4899;
 		background: #fdf2f8;
-	}
-
-	.node-avatar {
-		width: 2.5rem;
-		height: 2.5rem;
-		border-radius: 50%;
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		background: #f1f5f9;
-		color: var(--color-text-muted);
-	}
-
-	.path-node.person-node[data-gender="male"] .node-avatar {
-		background: #dbeafe;
-		color: var(--color-link);
-	}
-
-	.path-node.person-node[data-gender="female"] .node-avatar {
-		background: #fce7f3;
-		color: #be185d;
-	}
-
-	.node-avatar svg {
-		width: 1.25rem;
-		height: 1.25rem;
 	}
 
 	.node-name {
