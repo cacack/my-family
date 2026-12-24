@@ -111,26 +111,36 @@ type StreamAppend struct {
 var ErrDuplicateStreamAppend = errors.New("multi-stream append names the same stream twice")
 
 // ErrMainMoved is returned by an AppendStreams call made with ExpectMainHead
-// when main holds an event after the expected head. Nothing is stored.
+// when main holds an event the expected head does not cover. Nothing is
+// stored.
 var ErrMainMoved = errors.New("main has changed since the append was planned")
+
+// MainHead is how far a read of the whole of main's log got.
+type MainHead struct {
+	// Position is that of the last event, or 0 for none.
+	Position int64
+	// Events is how many events there are up to it. PostgreSQL gives an event
+	// its position before its transaction commits, so an event may appear
+	// below a position already read; only the count shows it.
+	Events int64
+}
 
 // AppendOptions are the optional checks of an AppendStreams call.
 type AppendOptions struct {
-	// ExpectedMainHead, when set, is the position main's last event must have.
-	ExpectedMainHead *int64
+	// ExpectedMainHead, when set, is where main must stand.
+	ExpectedMainHead *MainHead
 }
 
 // AppendOption sets one optional check of an AppendStreams call.
 type AppendOption func(*AppendOptions)
 
-// ExpectMainHead makes an append fail with ErrMainMoved unless the last event
-// on main, whatever its stream, is at position (0 for a main with none). It
-// is for a write planned from the whole of main's log, such as a restore
+// ExpectMainHead makes an append fail with ErrMainMoved unless main, all its
+// streams together, holds just the events that head covers. It is for a write planned from the whole of main's log, such as a restore
 // (ADR-019 §2): the check and the write are one step, so no append, from this
 // process or another, comes between them. Events on other branches do not
 // count.
-func ExpectMainHead(position int64) AppendOption {
-	return func(o *AppendOptions) { o.ExpectedMainHead = &position }
+func ExpectMainHead(head MainHead) AppendOption {
+	return func(o *AppendOptions) { o.ExpectedMainHead = &head }
 }
 
 // ResolveAppendOptions applies opts.
@@ -142,12 +152,13 @@ func ResolveAppendOptions(opts []AppendOption) AppendOptions {
 	return o
 }
 
-// CheckMainHead returns ErrMainMoved unless head, main's last position as the
+// CheckMainHead returns ErrMainMoved unless head, where main stands as the
 // store reads it inside the append, is the expected one. It is the one rule
 // every EventStore backend applies (DB-001).
-func (o AppendOptions) CheckMainHead(head int64) error {
+func (o AppendOptions) CheckMainHead(head MainHead) error {
 	if o.ExpectedMainHead != nil && head != *o.ExpectedMainHead {
-		return fmt.Errorf("%w: expected position %d, found %d", ErrMainMoved, *o.ExpectedMainHead, head)
+		return fmt.Errorf("%w: expected %d events up to position %d, found %d up to %d", ErrMainMoved,
+			o.ExpectedMainHead.Events, o.ExpectedMainHead.Position, head.Events, head.Position)
 	}
 	return nil
 }
@@ -189,7 +200,7 @@ type EventStore interface {
 	// in entry order. An entry naming a (stream, branch) pair an earlier entry
 	// named fails the call with ErrDuplicateStreamAppend. Append is
 	// AppendStreams with one entry. ExpectMainHead additionally fails the
-	// call with ErrMainMoved when main has moved past a planned position.
+	// call with ErrMainMoved when main has moved past a planned head.
 	//
 	// A wrapper that intercepts writes must override BOTH methods: command
 	// handlers write through AppendStreams, while import, merge, branch,

@@ -257,7 +257,90 @@ func TestRestoreSource_RefusesAMissingRepository(t *testing.T) {
 
 	f.write("Source", domain.NewSourceDeleted(source, ""))
 	f.write("Repository", domain.NewRepositoryDeleted(repo, ""))
-	f.refused(restore, "cannot restore the source", "repository", repo.String())
+	f.refused(restore, "cannot restore the source", `repository "Archive"`, repo.String())
+}
+
+// TestRollback_AfterARestoreFollowsMerges (#1613): a restore writes the merge
+// survivor on the record's own stream, so the versions before it name someone
+// who is gone. An ordinary rollback to one of them must not bring them back.
+func TestRollback_AfterARestoreFollowsMerges(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("citation", func(t *testing.T) {
+		f := newRestoreFixture(t)
+		owner, survivor := f.person("Avery"), f.person("Survivor")
+		citation := f.citation(f.source("Register"), owner, &owner)
+		f.write("Citation", domain.NewCitationUpdated(citation, map[string]any{"page": "12"}))
+		f.merge(survivor, owner)
+		f.write("Citation", domain.NewCitationDeleted(citation, ""))
+		result, err := f.h.RollbackCitation(ctx, citation, 2)
+		f.restored(result, err)
+
+		result, err = f.h.RollbackCitation(ctx, citation, 1)
+		f.restored(result, err)
+		if _, ok := result.Changes["page"]; !ok || len(result.Changes) != 1 {
+			t.Errorf("changes = %v, want only the page", result.Changes)
+		}
+		row, err := f.read.GetCitation(ctx, domain.MainBranchID, citation)
+		if err != nil || row == nil || row.FactOwnerID != survivor || row.FactID == nil || *row.FactID != survivor || row.Page != "" {
+			t.Errorf("citation = %+v, %v, want version 1 on the survivor", row, err)
+		}
+	})
+	t.Run("family", func(t *testing.T) {
+		f := newRestoreFixture(t)
+		partner, survivor := f.person("Ann"), f.person("Survivor")
+		family := f.family(&partner, nil)
+		f.merge(survivor, partner)
+		f.write("Family", domain.NewFamilyDeleted(family, ""))
+		result, err := f.h.RollbackFamily(ctx, family, 1)
+		f.restored(result, err)
+
+		version := f.version(family)
+		result, err = f.h.RollbackFamily(ctx, family, 1)
+		f.restored(result, err)
+		if len(result.Changes) != 0 || f.version(family) != version {
+			t.Errorf("changes = %v at version %d, want nothing to roll back", result.Changes, f.version(family))
+		}
+		row, err := f.read.GetFamily(ctx, domain.MainBranchID, family)
+		if err != nil || row == nil || row.Partner1ID == nil || *row.Partner1ID != survivor {
+			t.Errorf("family = %+v, %v, want the survivor", row, err)
+		}
+	})
+	t.Run("an old partner merged into the other", func(t *testing.T) {
+		f := newRestoreFixture(t)
+		a, b := f.person("Ann"), f.person("Ben")
+		family := f.family(&a, nil)
+		f.write("Family", domain.NewFamilyUpdated(family, map[string]any{"partner1_id": nil, "partner2_id": b.String()}))
+		f.write("Family", domain.NewFamilyUpdated(family, map[string]any{"partner1_id": a.String()}), domain.NewFamilyUpdated(family, map[string]any{"partner1_id": nil}))
+		f.merge(b, a)
+		if _, err := f.h.RollbackFamily(ctx, family, 3); !errors.Is(err, command.ErrRestorePartnersMerged) {
+			t.Errorf("err = %v, want ErrRestorePartnersMerged", err)
+		}
+	})
+	t.Run("a record gone since", func(t *testing.T) {
+		f := newRestoreFixture(t)
+		a, b := f.person("Ann"), f.person("Ben")
+		family := f.family(&a, nil)
+		f.write("Family", domain.NewFamilyUpdated(family, map[string]any{"partner1_id": b.String()}))
+		gone, kept := f.source("Gone"), f.source("Kept")
+		citation := f.citation(gone, a, nil)
+		f.write("Citation", domain.NewCitationUpdated(citation, map[string]any{"source_id": kept.String(), "fact_owner_id": b.String()}))
+		f.write("Person", domain.NewPersonDeleted(a, ""))
+		f.refused(func() (*command.RollbackResult, error) { return f.h.RollbackFamily(ctx, family, 1) }, `person "Ann Sample"`)
+		f.write("Citation", domain.NewCitationUpdated(citation, map[string]any{"source_id": gone.String()}), domain.NewCitationUpdated(citation, map[string]any{"source_id": kept.String()}))
+		f.refused(func() (*command.RollbackResult, error) { return f.h.RollbackCitation(ctx, citation, 1) }, `person "Ann Sample"`)
+		f.write("Source", domain.NewSourceDeleted(gone, ""))
+		f.refused(func() (*command.RollbackResult, error) { return f.h.RollbackCitation(ctx, citation, 3) }, `source "Gone"`)
+	})
+	t.Run("an owner gone that the rollback leaves alone", func(t *testing.T) {
+		f := newRestoreFixture(t)
+		owner := f.person("Avery")
+		citation := f.citation(f.source("Register"), owner, nil)
+		f.write("Citation", domain.NewCitationUpdated(citation, map[string]any{"page": "12"}))
+		f.write("Person", domain.NewPersonDeleted(owner, ""))
+		result, err := f.h.RollbackCitation(ctx, citation, 1)
+		f.restored(result, err)
+	})
 }
 
 func TestRestoreFamily_References(t *testing.T) {

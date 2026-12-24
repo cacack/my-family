@@ -237,13 +237,14 @@ func (f fixture) emptyBatchIsNoOp(t *testing.T) {
 	}
 }
 
-// mainHead is the position of the last event on main.
-func (f fixture) mainHead(t *testing.T) int64 {
+// mainHead is where main stands.
+func (f fixture) mainHead(t *testing.T) repository.MainHead {
 	t.Helper()
-	var head int64
+	var head repository.MainHead
 	for _, e := range f.log(t) {
 		if e.BranchID.IsMain() {
-			head = e.Position
+			head.Position = e.Position
+			head.Events++
 		}
 	}
 	return head
@@ -262,8 +263,14 @@ func (f fixture) movedMainHeadWritesNothing(t *testing.T) {
 	if err := f.store.AppendStreams(f.ctx, entry, repository.ExpectMainHead(head)); !errors.Is(err, repository.ErrMainMoved) {
 		t.Fatalf("AppendStreams = %v, want ErrMainMoved", err)
 	}
+	// An event below a position already read moves only the count.
+	missed := f.mainHead(t)
+	missed.Events--
+	if err := f.store.AppendStreams(f.ctx, entry, repository.ExpectMainHead(missed)); !errors.Is(err, repository.ErrMainMoved) {
+		t.Fatalf("AppendStreams with an event missed = %v, want ErrMainMoved", err)
+	}
 	if got := len(f.log(t)); got != before {
-		t.Errorf("log grew from %d to %d events, want none from the refused append", before, got)
+		t.Errorf("log grew from %d to %d events, want none from the refused appends", before, got)
 	}
 	if err := f.store.AppendStreams(f.ctx, entry, repository.ExpectMainHead(f.mainHead(t))); err != nil {
 		t.Fatalf("AppendStreams at the current head: %v", err)

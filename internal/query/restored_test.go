@@ -53,15 +53,21 @@ func TestGetRestorePoints_CountsOnlyMain(t *testing.T) {
 	actions, restorable := points()
 	assert.Equal(t, []string{"updated", "created"}, actions, "the branch's edit and delete are not main's")
 	assert.Equal(t, []bool{false, true}, restorable)
-	assert.False(t, service.ShownDeleted(f.ctx, "Person", person), "only the branch deleted it")
+	shown := func(entityType string, id uuid.UUID) bool {
+		t.Helper()
+		is, err := service.ShownDeleted(f.ctx, entityType, id)
+		require.NoError(t, err)
+		return is
+	}
+	assert.False(t, shown("Person", person), "only the branch deleted it")
 
 	f.writeMain(t, person, "Person", domain.NewPersonDeleted(person, ""))
 	actions, restorable = points()
 	assert.Equal(t, []string{"deleted", "updated", "created"}, actions)
 	assert.Equal(t, []bool{false, true, true}, restorable)
-	assert.True(t, service.ShownDeleted(f.ctx, "Person", person))
-	assert.False(t, service.ShownDeleted(f.ctx, "Family", person), "a person is no deleted family")
-	assert.False(t, service.ShownDeleted(f.ctx, "Person", uuid.New()))
+	assert.True(t, shown("Person", person))
+	assert.False(t, shown("Family", person), "a person is no deleted family")
+	assert.False(t, shown("Person", uuid.New()))
 
 	f.writeMain(t, person, "Person", domain.NewPersonRestored(created, nil, nil))
 	actions, restorable = points()

@@ -56,6 +56,7 @@ New entity types (Person, Family, Source, Citation, Media, Repository) require i
 | 6 | `NewXCreated()` factory using `NewBaseEvent()` | Consistent timestamps | Factory test |
 | 7 | Events implement `Event` interface | Type safety | Compile check |
 | 8 | Case in `DecodeEvent()` switch, and a row in `historyEventCatalog` (mapped or excluded, see [HISTORY-EVENT-TYPES.md](./HISTORY-EVENT-TYPES.md)) | Event deserialization; every change-log view renders it | Integration test; `TestHistoryCatalog_CoversEveryEventType` |
+| 8a | If deleting a person, family or source removes X with it: an `XRestored` event, and X in `internal/command/restore.go` (`removedRecords`, the `read*` functions, `removedFrom` and `restorePlan.build`) | Restoring the owner brings X back; nothing fails if it is left out ([ADR-019](./adr/019-merge-revert.md)) | Add X to the restore tests in `internal/integration/` |
 
 #### Command Layer (2 items)
 

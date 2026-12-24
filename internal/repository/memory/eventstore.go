@@ -125,14 +125,16 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 	return nil
 }
 
-// mainHead is the position of main's last event, or 0. The caller holds s.mu.
-func (s *EventStore) mainHead() int64 {
-	for i := len(s.events) - 1; i >= 0; i-- {
+// mainHead is where main stands. The caller holds s.mu.
+func (s *EventStore) mainHead() repository.MainHead {
+	var head repository.MainHead
+	for i := range s.events {
 		if s.events[i].BranchID.IsMain() {
-			return s.events[i].Position
+			head.Position = s.events[i].Position
+			head.Events++
 		}
 	}
-	return 0
+	return head
 }
 
 // currentVersion is the version an append to key checks its expected version

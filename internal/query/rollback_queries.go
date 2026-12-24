@@ -161,13 +161,22 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 // ShownDeleted reports whether main has deleted the entity of the given stream
 // type and the principal on the context may see its restore points, so a
 // caller that does not find the entity can offer them.
-func (s *RollbackService) ShownDeleted(ctx context.Context, entityType string, entityID uuid.UUID) bool {
+func (s *RollbackService) ShownDeleted(ctx context.Context, entityType string, entityID uuid.UUID) (bool, error) {
 	events, err := ReadMainStream(ctx, s.eventStore, entityID)
-	if err != nil || events[len(events)-1].EventType != entityType+"Deleted" {
-		return false // not deleted, or not readable, which reading its points reports
+	if errors.Is(err, ErrNoEvents) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if events[len(events)-1].EventType != entityType+"Deleted" {
+		return false, nil
 	}
 	points, err := s.GetRestorePoints(ctx, entityType, entityID, 1, 0)
-	return err == nil && points.TotalCount > 0
+	if err != nil {
+		return false, err
+	}
+	return points.TotalCount > 0, nil
 }
 
 // historyEntityType is the history's entity type for a rollback's stream
@@ -644,6 +653,24 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		return false, nil
 
 	case domain.SourceDeleted:
+		return true, nil
+
+	// A repository is not rolled back, but a refusal names one that is gone.
+	case domain.RepositoryCreated:
+		state["name"] = e.Name
+		return false, nil
+
+	case domain.RepositoryUpdated:
+		for field, value := range e.Changes {
+			if value == nil {
+				delete(state, field)
+			} else {
+				state[field] = normalizeValue(value)
+			}
+		}
+		return false, nil
+
+	case domain.RepositoryDeleted:
 		return true, nil
 
 	// Historical event events (#1893)

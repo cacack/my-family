@@ -1119,8 +1119,11 @@ func (ss *StrictServer) GetCitationRestorePoints(ctx context.Context, request Ge
 	}
 
 	_, err = ss.server.sourceService.GetCitation(ctx, domain.MainBranchID, request.Id)
-	if errors.Is(err, query.ErrNotFound) && ss.server.rollbackService.ShownDeleted(ctx, "Citation", request.Id) {
-		err = nil
+	if errors.Is(err, query.ErrNotFound) {
+		shown, shownErr := ss.server.rollbackService.ShownDeleted(ctx, "Citation", request.Id)
+		if shown || shownErr != nil {
+			err = shownErr
+		}
 	}
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
@@ -1975,11 +1978,17 @@ func (ss *StrictServer) GetFamilyRestorePoints(ctx context.Context, request GetF
 	if err != nil {
 		return nil, err
 	}
-	if hidden && !ss.server.rollbackService.ShownDeleted(ctx, "Family", request.Id) {
-		return GetFamilyRestorePoints404JSONResponse{NotFoundJSONResponse{
-			Code:    "not_found",
-			Message: "Family not found",
-		}}, nil
+	if hidden {
+		shown, err := ss.server.rollbackService.ShownDeleted(ctx, "Family", request.Id)
+		if err != nil {
+			return nil, err
+		}
+		if !shown {
+			return GetFamilyRestorePoints404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Family not found",
+			}}, nil
+		}
 	}
 
 	limit := 20
@@ -3888,11 +3897,17 @@ func (ss *StrictServer) GetPersonRestorePoints(ctx context.Context, request GetP
 	if err != nil {
 		return nil, err
 	}
-	if !personFound(person) && !ss.server.rollbackService.ShownDeleted(ctx, "Person", request.Id) {
-		return GetPersonRestorePoints404JSONResponse{NotFoundJSONResponse{
-			Code:    "not_found",
-			Message: "Person not found",
-		}}, nil
+	if !personFound(person) {
+		shown, err := ss.server.rollbackService.ShownDeleted(ctx, "Person", request.Id)
+		if err != nil {
+			return nil, err
+		}
+		if !shown {
+			return GetPersonRestorePoints404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Person not found",
+			}}, nil
+		}
 	}
 
 	limit := 20
@@ -4970,8 +4985,11 @@ func (ss *StrictServer) GetSourceRestorePoints(ctx context.Context, request GetS
 	}
 
 	_, err = ss.server.sourceService.GetSource(ctx, domain.MainBranchID, request.Id)
-	if errors.Is(err, query.ErrNotFound) && ss.server.rollbackService.ShownDeleted(ctx, "Source", request.Id) {
-		err = nil
+	if errors.Is(err, query.ErrNotFound) {
+		shown, shownErr := ss.server.rollbackService.ShownDeleted(ctx, "Source", request.Id)
+		if shown || shownErr != nil {
+			err = shownErr
+		}
 	}
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
@@ -5128,7 +5146,7 @@ func handleRollbackErrorStrict[T any](err error, badReq func(Error) T, notFound 
 	case errors.As(err, &merged):
 		return conflict(Error{Code: CodeConflict, Message: sentence(merged.Error())}), nil
 	case errors.Is(err, command.ErrRollbackDeletedEntity):
-		return conflict(Error{Code: CodeConflict, Message: "Cannot rollback a deleted entity"}), nil
+		return conflict(Error{Code: CodeConflict, Message: "This record went with another one, which was deleted; restore that record instead"}), nil
 	case errors.Is(err, command.ErrRollbackNoChanges):
 		return badReq(Error{Code: "bad_request", Message: "Target version matches current version, no rollback needed"}), nil
 	case errors.Is(err, query.ErrNoEvents):

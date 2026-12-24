@@ -31,8 +31,8 @@ var fileEventTypes = []string{"MediaCreated", "MediaContentAttached", "MediaRest
 type mainReplay struct {
 	*memory.ReadModelStore
 
-	// head is the position of main's last event replayed.
-	head int64
+	// head is where main stood when the replay ended.
+	head repository.MainHead
 	// streams is where each of main's streams ends.
 	streams map[uuid.UUID]streamEnd
 	// merges maps each person main merged away to the person they were merged
@@ -65,11 +65,12 @@ func (h *Handler) replayMain(ctx context.Context, at int64, around func(r *mainR
 		if evt == nil {
 			return r, nil
 		}
-		if evt.Position < r.head {
+		if evt.Position < r.head.Position {
 			// Another write committed while the two kinds of page were read.
-			return nil, fmt.Errorf("%w: read position %d after %d", repository.ErrMainMoved, evt.Position, r.head)
+			return nil, fmt.Errorf("%w: read position %d after %d", repository.ErrMainMoved, evt.Position, r.head.Position)
 		}
-		r.head = evt.Position
+		r.head.Position = evt.Position
+		r.head.Events++
 		r.streams[evt.StreamID] = streamEnd{streamType: evt.StreamType, version: evt.Version, eventType: evt.EventType}
 
 		decoded, err := evt.DecodeEvent()
@@ -212,10 +213,4 @@ func (h *Handler) readFile(ctx context.Context, ref []byte) (file, thumbnail []b
 		return e.FileData, e.ThumbnailData, nil
 	}
 	return nil, nil, fmt.Errorf("event at position %d is a %s, which carries no file", position, events[0].EventType)
-}
-
-// livePerson returns the person on main that id names now, following the
-// person merges since, or nil when that person is gone.
-func (r *mainReplay) livePerson(ctx context.Context, id uuid.UUID) (*uuid.UUID, error) {
-	return livePersonIn(ctx, r.ReadModelStore, r.merges, &id)
 }

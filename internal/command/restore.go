@@ -132,7 +132,7 @@ func (h *Handler) restoreDeleted(ctx context.Context, entityType string, deleted
 		return nil, fmt.Errorf("replaying the log: %w", repository.ErrMainMoved)
 	}
 
-	plan := &restorePlan{h: h, main: replay, removed: removed, entityType: entityType, entityID: entityID, changes: changes.Changes, groupFiles: map[uuid.UUID]bool{}}
+	plan := &restorePlan{references: h.replayReferences(replay, entityType, entityID), h: h, main: replay, removed: removed, changes: changes.Changes, groupFiles: map[uuid.UUID]bool{}}
 	if err := plan.build(ctx); err != nil {
 		return nil, err
 	}
@@ -467,11 +467,11 @@ func keepGone[T any](rows []T, isGone func(T) (bool, error)) ([]T, error) {
 // restorePlan turns what a delete removed into the writes that bring it back,
 // checked against main as the end of the replay has it.
 type restorePlan struct {
-	h          *Handler
-	main       *mainReplay
-	removed    *removedRecords
-	entityType string
-	entityID   uuid.UUID
+	references
+
+	h       *Handler
+	main    *mainReplay
+	removed *removedRecords
 	// changes are the rolled-back fields, applied after the restore.
 	changes map[string]any
 
@@ -544,37 +544,6 @@ func (p *restorePlan) leaveOut(entityType string, id uuid.UUID, reason string) {
 	p.notRestored = append(p.notRestored, NotRestored{EntityType: entityType, EntityID: id, Reason: reason})
 }
 
-// person returns the person on main id names now, the one being restored
-// included, or nil when they are gone.
-func (p *restorePlan) person(ctx context.Context, id uuid.UUID) (*uuid.UUID, error) {
-	if p.entityType == "Person" && id == p.entityID {
-		return &id, nil
-	}
-	return p.main.livePerson(ctx, id)
-}
-
-// missing returns the refusal naming a record main no longer has. kind is its
-// entity type.
-func (p *restorePlan) missing(ctx context.Context, kind string, id uuid.UUID) error {
-	described := kind + " " + id.String()
-	if end, ok := p.main.streams[id]; ok {
-		state, err := p.h.rollbackService.GetStateAtVersion(ctx, kind, id, end.version)
-		if err != nil {
-			return fmt.Errorf("naming missing %s %s: %w", kind, id, err)
-		}
-		given, _ := state.State["given_name"].(string)
-		surname, _ := state.State["surname"].(string)
-		name := domain.JoinFullName(given, surname)
-		if title, _ := state.State["title"].(string); title != "" {
-			name = title
-		}
-		if name != "" {
-			described = fmt.Sprintf("%s %q (%s)", kind, name, id)
-		}
-	}
-	return &RestoreReferenceError{Record: strings.ToLower(p.entityType), Missing: described}
-}
-
 // restoreOwner plans the deleted record itself, with its references followed
 // through person merges and refused if main no longer has them, and the update
 // that takes it to the version asked for.
@@ -587,7 +556,9 @@ func (p *restorePlan) restoreOwner(ctx context.Context) error {
 	case domain.SourceRestored:
 		err = p.checkRepository(ctx, e.RepositoryID)
 	case domain.CitationRestored:
-		err = p.resolveCitation(ctx, &e.CitationCreated)
+		if err = p.resolveCited(ctx, &e.CitationCreated); err == nil {
+			err = p.resolveCitationChanges(ctx, e.CitationCreated, p.changes)
+		}
 		owner = e
 	}
 	if err != nil {
@@ -602,20 +573,6 @@ func (p *restorePlan) restoreOwner(ctx context.Context) error {
 		events = append(events, update)
 	}
 	p.append(p.entityID, events...)
-	return nil
-}
-
-func (p *restorePlan) checkRepository(ctx context.Context, id *uuid.UUID) error {
-	if id == nil {
-		return nil
-	}
-	repo, err := p.main.GetRepository(ctx, *id)
-	if err != nil {
-		return err
-	}
-	if repo == nil {
-		return p.missing(ctx, "repository", *id)
-	}
 	return nil
 }
 
@@ -642,11 +599,11 @@ func (p *restorePlan) resolveFamily(ctx context.Context, e domain.FamilyRestored
 	}
 	e.Children = children
 
-	partner1, err := p.partnerAsked(ctx, "partner1_id", e.Partner1ID)
+	partner1, err := p.partnerAsked(ctx, p.changes, "partner1_id", e.Partner1ID)
 	if err != nil {
 		return e, err
 	}
-	partner2, err := p.partnerAsked(ctx, "partner2_id", e.Partner2ID)
+	partner2, err := p.partnerAsked(ctx, p.changes, "partner2_id", e.Partner2ID)
 	if err != nil {
 		return e, err
 	}
@@ -665,42 +622,6 @@ func (p *restorePlan) resolveFamily(ctx context.Context, e domain.FamilyRestored
 	return e, nil
 }
 
-// referred returns the person on main that id, a reference of the record being
-// restored, names now, or refuses the restore when they are gone.
-func (p *restorePlan) referred(ctx context.Context, id *uuid.UUID) (*uuid.UUID, error) {
-	if id == nil {
-		return nil, nil
-	}
-	person, err := p.person(ctx, *id)
-	if err == nil && person == nil {
-		err = p.missing(ctx, "person", *id)
-	}
-	return person, err
-}
-
-// partnerAsked returns the partner the version asked for has in field, current
-// if it changes none, and points the change at the person main has now.
-func (p *restorePlan) partnerAsked(ctx context.Context, field string, current *uuid.UUID) (*uuid.UUID, error) {
-	value, ok := p.changes[field]
-	if !ok {
-		return current, nil
-	}
-	raw, _ := value.(string)
-	if raw == "" {
-		return nil, nil
-	}
-	id, err := uuid.Parse(raw)
-	if err != nil {
-		return nil, fmt.Errorf("%w: invalid %s in rollback changes: %w", ErrInvalidFamilyInput, field, err)
-	}
-	partner, err := p.referred(ctx, &id)
-	if err != nil {
-		return nil, err
-	}
-	p.changes[field] = partner.String()
-	return partner, nil
-}
-
 // isAncestor reports whether ancestor is person or an ancestor of theirs on
 // main, before anything the plan restores.
 func (p *restorePlan) isAncestor(ctx context.Context, ancestor uuid.UUID, person *uuid.UUID) (bool, error) {
@@ -714,132 +635,6 @@ func (p *restorePlan) isAncestor(ctx context.Context, ancestor uuid.UUID, person
 		return false, fmt.Errorf("checking circular ancestry: %w", err)
 	}
 	return is, nil
-}
-
-// resolveCitation points a citation at the source, owner and fact main has now,
-// and checks the ones the version asked for sets.
-func (p *restorePlan) resolveCitation(ctx context.Context, c *domain.CitationCreated) error {
-	if err := p.resolveCited(ctx, c); err != nil {
-		return err
-	}
-	target := *c
-	for field, set := range map[string]func(id uuid.UUID){
-		"source_id":     func(id uuid.UUID) { target.SourceID = id },
-		"fact_owner_id": func(id uuid.UUID) { target.FactOwnerID = id },
-		"fact_id":       func(id uuid.UUID) { target.FactID = &id },
-	} {
-		value, ok := p.changes[field]
-		if !ok {
-			continue
-		}
-		raw, _ := value.(string)
-		if raw == "" {
-			target.FactID = nil // the only one of them a citation may lack
-			continue
-		}
-		id, err := uuid.Parse(raw)
-		if err != nil {
-			return fmt.Errorf("%w: invalid %s in rollback changes: %w", ErrInvalidInput, field, err)
-		}
-		set(id)
-	}
-	if err := p.resolveCited(ctx, &target); err != nil {
-		return err
-	}
-	if _, ok := p.changes["source_id"]; ok {
-		p.changes["source_id"] = target.SourceID.String()
-	}
-	if _, ok := p.changes["fact_owner_id"]; ok {
-		p.changes["fact_owner_id"] = target.FactOwnerID.String()
-	}
-	if _, ok := p.changes["fact_id"]; ok && target.FactID != nil {
-		p.changes["fact_id"] = target.FactID.String()
-	}
-	return nil
-}
-
-// resolveCited follows a citation's owner and fact through person merges, and
-// refuses one whose source, owner or fact main no longer has.
-func (p *restorePlan) resolveCited(ctx context.Context, c *domain.CitationCreated) error {
-	main := domain.MainBranchID
-	if !p.isRestored("Source", c.SourceID) {
-		source, err := p.main.GetSource(ctx, main, c.SourceID)
-		if err != nil {
-			return err
-		}
-		if source == nil {
-			return p.missing(ctx, "source", c.SourceID)
-		}
-	}
-
-	owner := c.FactOwnerID
-	person, err := p.person(ctx, owner)
-	if err != nil {
-		return err
-	}
-	if person != nil {
-		c.FactOwnerID = *person
-	} else {
-		family, err := p.main.GetFamily(ctx, main, owner)
-		if err != nil {
-			return err
-		}
-		// A command does not check that a citation's owner exists, so one main
-		// never had is left as it was.
-		if end, had := p.main.streams[owner]; family == nil && had {
-			kind := "person"
-			if strings.EqualFold(end.streamType, "family") {
-				kind = "family"
-			}
-			return p.missing(ctx, kind, owner)
-		}
-	}
-
-	if c.FactID == nil {
-		return nil
-	}
-	// A fact held on the owner's own record (#1319) is the owner.
-	self := *c.FactID == c.FactOwnerID
-	if !self {
-		if person, err = p.person(ctx, *c.FactID); err != nil {
-			return err
-		}
-		self = person != nil && *person == c.FactOwnerID
-	}
-	if self {
-		fact := c.FactOwnerID
-		c.FactID = &fact
-		return nil
-	}
-	exists, err := p.factExists(ctx, *c.FactID)
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return p.missing(ctx, "fact", *c.FactID)
-	}
-	return nil
-}
-
-func (p *restorePlan) isRestored(entityType string, id uuid.UUID) bool {
-	return p.entityType == entityType && p.entityID == id
-}
-
-// factExists reports whether main has the life event, attribute, name or
-// association a citation cites.
-func (p *restorePlan) factExists(ctx context.Context, id uuid.UUID) (bool, error) {
-	main := domain.MainBranchID
-	for _, isGone := range []func() (bool, error){
-		func() (bool, error) { return gone(p.main.GetEvent(ctx, main, id)) },
-		func() (bool, error) { return gone(p.main.GetAttribute(ctx, main, id)) },
-		func() (bool, error) { return gone(p.main.GetPersonName(ctx, main, id)) },
-		func() (bool, error) { return gone(p.main.GetAssociation(ctx, main, id)) },
-	} {
-		if none, err := isGone(); err != nil || !none {
-			return !none, err
-		}
-	}
-	return false, nil
 }
 
 // restoreCitation plans a citation that went with its source, or leaves it

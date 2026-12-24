@@ -112,10 +112,10 @@ func checkMainHead(ctx context.Context, tx repository.DBTX, o repository.AppendO
 	if _, err := tx.ExecContext(ctx, "LOCK TABLE streams, events IN EXCLUSIVE MODE"); err != nil {
 		return fmt.Errorf("lock event log: %w", err)
 	}
-	var head int64
+	var head repository.MainHead
 	if err := tx.QueryRowContext(ctx,
-		"SELECT COALESCE(MAX(position), 0) FROM events WHERE branch_id = $1", domain.MainBranchID.UUID(),
-	).Scan(&head); err != nil {
+		"SELECT COALESCE(MAX(position), 0), COUNT(*) FROM events WHERE branch_id = $1", domain.MainBranchID.UUID(),
+	).Scan(&head.Position, &head.Events); err != nil {
 		return fmt.Errorf("get main head: %w", err)
 	}
 	return o.CheckMainHead(head)

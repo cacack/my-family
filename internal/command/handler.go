@@ -706,8 +706,38 @@ func (h *Handler) RollbackFamily(ctx context.Context, familyID uuid.UUID, target
 		}
 		return family == nil, nil
 	}, func(changes map[string]any) ([]streamWrite, error) {
+		if err := h.resolveFamilyRollback(ctx, familyID, changes); err != nil {
+			return nil, err
+		}
 		return nil, h.validateFamilyRollbackPartners(ctx, familyID, changes)
 	})
+}
+
+// resolveFamilyRollback points the partners a rollback of a family sets at the
+// people main has now (references).
+func (h *Handler) resolveFamilyRollback(ctx context.Context, familyID uuid.UUID, changes map[string]any) error {
+	family, err := h.readStore.GetFamily(ctx, domain.MainBranchID, familyID)
+	if err != nil {
+		return fmt.Errorf("getting family %s: %w", familyID, err)
+	}
+	if family == nil {
+		return repository.ErrConcurrencyConflict // gone since the rollback began
+	}
+	refs := h.liveReferences("Family", familyID)
+	partner1, err := refs.partnerAsked(ctx, changes, "partner1_id", family.Partner1ID)
+	if err != nil {
+		return err
+	}
+	partner2, err := refs.partnerAsked(ctx, changes, "partner2_id", family.Partner2ID)
+	if err != nil {
+		return err
+	}
+	_, sets1 := changes["partner1_id"]
+	_, sets2 := changes["partner2_id"]
+	if (sets1 || sets2) && partner1 != nil && partner2 != nil && *partner1 == *partner2 {
+		return ErrRestorePartnersMerged
+	}
+	return nil
 }
 
 func (h *Handler) validateFamilyRollbackPartners(ctx context.Context, familyID uuid.UUID, changes map[string]any) error {
@@ -762,7 +792,19 @@ func (h *Handler) RollbackCitation(ctx context.Context, citationID uuid.UUID, ta
 			return false, err
 		}
 		return citation == nil, nil
-	}, nil)
+	}, func(changes map[string]any) ([]streamWrite, error) {
+		citation, err := h.readStore.GetCitation(ctx, domain.MainBranchID, citationID)
+		if err != nil {
+			return nil, fmt.Errorf("getting citation %s: %w", citationID, err)
+		}
+		if citation == nil {
+			return nil, repository.ErrConcurrencyConflict // gone since the rollback began
+		}
+		refs := h.liveReferences("Citation", citationID)
+		return nil, refs.resolveCitationChanges(ctx, domain.CitationCreated{
+			SourceID: citation.SourceID, FactOwnerID: citation.FactOwnerID, FactID: citation.FactID,
+		}, changes)
+	})
 }
 
 // compensatingEvent is the update event of entityType that applies a

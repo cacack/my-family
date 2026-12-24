@@ -99,7 +99,7 @@ func TestReplayMain_ReadsTheLogOnce(t *testing.T) {
 	noDelete := func(*mainReplay, func() error) error { return errors.New("not reached") }
 
 	r, err := h.replayMain(ctx, 0, noDelete)
-	if err != nil || r.head != 101 {
+	if err != nil || r.head != (repository.MainHead{Position: 101, Events: 101}) {
 		t.Fatalf("replay = %v, want head 101", err)
 	}
 	if store.reads > 6 {
@@ -108,7 +108,7 @@ func TestReplayMain_ReadsTheLogOnce(t *testing.T) {
 
 	// Read in order when it comes last.
 	store.afterRead = func() { appendEvent(media()) }
-	if r, err = h.replayMain(ctx, 0, noDelete); err != nil || r.head != 102 {
+	if r, err = h.replayMain(ctx, 0, noDelete); err != nil || r.head != (repository.MainHead{Position: 102, Events: 102}) {
 		t.Errorf("replay = %v, want head 102", err)
 	}
 	// Refused when a later event was read before it.
