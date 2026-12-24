@@ -112,8 +112,10 @@ MEDIA_DIR/
 - A thumbnail is a file like any other, with its own hash. It is stored, not derived on demand, so
   that it stays the same bytes when the thumbnail code changes.
 - Directories are created `0700` and files `0600`.
-- **`files/` marks an initialized directory.** `serve` and `move-media` create it at start-up, only
-  while the log refers to no file (§3); a restore creates it too. Storing a file never does: if
+- **`files/` marks an initialized directory.** `serve` creates it at start-up, only while
+  the log refers to no file (§3); a restore creates it too. `move-media` refuses a directory without
+  it, since a one-off container run without the media volume would otherwise move the only copy of
+  every file into itself (#2248). Storing a file never creates it: if
   `files/` is gone, the upload fails. An unmounted volume usually leaves an empty, writable mount
   point, and an upload stored there would be hidden by the next mount or lost with the container.
 - **Reading:** one function turns a hash into a path, and refuses anything but 64 lowercase hex
@@ -209,22 +211,24 @@ Every event is whole before and after its own step, and mixed storage is served 
 interruption at any point leaves a working instance, and running the command again finishes the job. A
 write that fails or a hash that does not match stops it with that event untouched.
 
-This is a new exception to ES-002, which #2248 adds when it ships the command:
+This is a new exception to ES-002, which #2248 added with the command:
 
 > `myfamily move-media` replaces the file bytes in media events with the hash of the same bytes,
 > stored in the media directory and verified first; it changes nothing else (ADR-020 §4).
 
-The invariant's row also says that the two whole-log steps are the only exceptions, and that no step
-changes some events and keeps others. #2248 rewrites both statements, or the row would contradict
-itself.
+The invariant's row also said that the two whole-log steps were the only exceptions, and that no step
+changes some events and keeps others. #2248 reworded both statements to match.
 
 The exception is narrow because what an event says does not change: the hash identifies the same
 bytes. It does not go through `EventStore`, which still has no update method. It is not an ADR-011
 migration either: those run on their own and never rewrite an event's data, and this one is the
 operator's choice.
 
+As built, an event that records another `file_size` than its bytes have stops the command too, before
+it is changed: with a hash in place of the bytes, §5 would read the file as missing.
+
 Freed space goes back to the operating system only with a vacuum. On SQLite the command runs `VACUUM`
-last, and a failure there (it needs free space the size of the database) is a warning. On PostgreSQL
+last, and a failure there (it needs free space of about twice the size of the database) is a warning. On PostgreSQL
 the README gives `VACUUM FULL events`, which locks the table, for the operator to run.
 
 ### 5. When a file is missing

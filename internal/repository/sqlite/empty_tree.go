@@ -21,9 +21,9 @@ func treeTables() []string {
 // so the database is what a new instance is once its owner and settings are set
 // up. A failure rolls back and leaves the tree as it was.
 //
-// This is the one place outside a restore that writes the event log other than
-// through EventStore.Append, and the only one that removes events: emptying the
-// tree is the owner discarding it, not a change to it (ARCHITECTURAL-INVARIANTS,
+// Like a restore and `myfamily move-media`, this writes the event log other than
+// through EventStore.Append, and it is the only one that removes events:
+// emptying the tree is the owner discarding it, not a change to it (ARCHITECTURAL-INVARIANTS,
 // ES-002). SQLite runs one writer at a time, so no append interleaves with it.
 func EmptyTree(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)

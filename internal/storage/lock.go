@@ -16,8 +16,8 @@ type Access int
 const (
 	// AccessServe shares the lock: any number of servers may hold it at once.
 	AccessServe Access = iota
-	// AccessRebuild holds the lock alone. It is the only access under which
-	// Stores.RebuildReadModel runs.
+	// AccessRebuild holds the lock alone, for a rebuild, a restore or a media
+	// move. It is the only access under which Stores.RebuildReadModel runs.
 	AccessRebuild
 )
 
@@ -25,8 +25,9 @@ var (
 	// ErrServerRunning is returned by Open for AccessRebuild while a server
 	// holds the database.
 	ErrServerRunning = errors.New("a myfamily server is running against this database; stop it first")
-	// ErrRebuildRunning is returned by Open while a rebuild holds the database.
-	ErrRebuildRunning = errors.New("a myfamily rebuild is in progress on this database; wait for it to finish")
+	// ErrRebuildRunning is returned by Open while a rebuild, or another
+	// command that opens for AccessRebuild, holds the database.
+	ErrRebuildRunning = errors.New("a myfamily rebuild is in progress on this database, by itself or as part of a restore or move-media; wait for it to finish")
 	// ErrRebuildNotExclusive is returned by RebuildReadModel on stores not
 	// opened for AccessRebuild.
 	ErrRebuildNotExclusive = errors.New("the read model can only be rebuilt from stores opened for rebuild (storage.AccessRebuild)")

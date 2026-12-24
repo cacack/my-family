@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -11,7 +13,7 @@ import (
 	"github.com/cacack/my-family/internal/repository/sqlite"
 )
 
-// TestCommands_RefuseNewerStoreSchema: `serve`, `rebuild` and `user` all
+// TestCommands_RefuseNewerStoreSchema: `serve`, `rebuild`, `move-media` and `user` all
 // refuse a database a newer release migrated, naming both versions (ADR-011 §4).
 func TestCommands_RefuseNewerStoreSchema(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "myfamily.db")
@@ -32,11 +34,17 @@ func TestCommands_RefuseNewerStoreSchema(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	t.Setenv("DEMO_MODE", "")
 	t.Setenv("AUTH_MODE", "")
+	mediaDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(mediaDir, "files"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MEDIA_DIR", mediaDir)
 
 	for name, run := range map[string]func() error{
-		"serve":   runServer,
-		"rebuild": runRebuild,
-		"user":    func() error { return runUser([]string{"reset-password", "--username", "ada"}) },
+		"serve":      runServer,
+		"rebuild":    runRebuild,
+		"move-media": func() error { return runMoveMedia([]string{"--confirm"}, io.Discard) },
+		"user":       func() error { return runUser([]string{"reset-password", "--username", "ada"}) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := run()
