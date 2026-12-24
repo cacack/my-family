@@ -400,6 +400,49 @@ describe('RevertMergeDialog', () => {
 		expect(confirmButton()!.disabled).toBe(false);
 	});
 
+	it('lets taking back a decision clear a blocker found with it, about other records', async () => {
+		// Keeping Grace also keeps what cites the note; undoing her removes it.
+		const cited = { ...blocker, stream_id: NOTE, entity_type: 'note', entity_name: 'A note', message: 'It is cited.' };
+		const records = [...plan().records, record(NOTE, 'A note', 'deleted')];
+		onprecheck.mockResolvedValue(plan({ record_count: 3, records, conflicts: [attached] }));
+		onrevert.mockRejectedValueOnce({ code: 'merge_revert_blocked', message: 'Blocked', status: 409, blockers: [cited] });
+		renderDialog();
+		await ready();
+		await choose(GRACE, 'keep');
+		await fireEvent.click(confirmButton()!);
+		expect(await screen.findByText('It is cited.')).toBeDefined();
+		expect(confirmButton()).toBeNull();
+
+		await choose(GRACE, 'revert');
+		expect(screen.queryByText('It is cited.')).toBeNull();
+		expect(confirmButton()!.disabled).toBe(false);
+	});
+
+	it('keeps the choices open when a new plan has only the record left out', async () => {
+		onprecheck.mockResolvedValueOnce(plan({ blockers: [blocker] }));
+		onrevert
+			.mockRejectedValueOnce({ code: 'merge_revert_stale', message: 'Try again.', status: 409 })
+			.mockRejectedValueOnce({ code: 'merge_nothing_to_revert', message: 'x', status: 409 });
+		renderDialog();
+		await screen.findByText(blocker.message);
+		await fireEvent.click(keepBox(GRACE));
+		const onlyGrace = { record_count: 1, records: [record(GRACE, 'Grace Hopper', 'deleted')] };
+		onprecheck.mockResolvedValue(plan({ ...onlyGrace, blockers: [blocker] }));
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onprecheck).toHaveBeenCalledTimes(2));
+		await ready();
+		expect(screen.queryByText("This merge can't be reverted")).toBeNull();
+		expect(keepBox(GRACE).getAttribute('aria-checked')).toBe('true');
+
+		// No conflicts here: the records left out alone keep the choices open.
+		await fireEvent.click(confirmButton()!);
+		expect(await screen.findByText(/fix what stands in its way on the mainline/)).toBeDefined();
+		await fireEvent.click(keepBox(GRACE));
+		expect(screen.getByText(blocker.message)).toBeDefined();
+		expect(keepBox(GRACE).getAttribute('aria-checked')).toBe('false');
+		expect(confirmButton()).toBeNull();
+	});
+
 	it('keeps a record left out across a conflict and a new plan, unless it now needs a decision', async () => {
 		onprecheck.mockResolvedValue(plan({ blockers: [blocker] }));
 		onrevert

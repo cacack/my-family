@@ -113,6 +113,9 @@
 	let decisions: Map<string, MergeRevertResolution> = $state(new Map());
 	/** The decisions `blockers` were found with. */
 	let blockedWith: Map<string, MergeRevertResolution> = $state(new Map());
+	/** Whether there was no decision yet when `blockers` were taken. */
+	let blockedUndecided = $state(true);
+	/** Records offered to be left out. One that is has a `keep` in `decisions`. */
 	let leaveOuts: LeaveOut[] = $state([]);
 	let reason = $state('');
 	let deadEnd: DeadEnd | null = $state(null);
@@ -209,6 +212,7 @@
 		leaveOuts = [...offered.values()];
 		blockers = next;
 		blockedWith = foundWith;
+		blockedUndecided = decisions.size === 0;
 	}
 
 	/**
@@ -221,24 +225,26 @@
 	}
 
 	/**
-	 * Whether a choice about either record of a blocker has changed. The line that
-	 * makes a person their own ancestor runs through families the blocker does not
-	 * name, so any choice may clear that one. The server checks again on confirm.
+	 * Whether a choice that may have caused a blocker has changed: one about
+	 * either record it names, or any the server found it with, since keeping a
+	 * third record can cause it. The line that makes a person their own ancestor
+	 * runs through families the blocker does not name, so any choice may clear
+	 * that one. The server checks again on confirm.
 	 */
 	function mayBeCleared(blocker: MergeRevertBlocker): boolean {
-		if (blocker.kind === 'own_ancestor') {
-			return [...new Set([...decisions.keys(), ...blockedWith.keys()])].some(changedSince);
-		}
+		if ([...blockedWith.keys()].some(changedSince)) return true;
+		if (blocker.kind === 'own_ancestor') return [...decisions.keys()].some(changedSince);
 		return changedSince(blocker.stream_id) || changedSince(blocker.referenced_id);
 	}
 
 	/**
 	 * Whether keeping every record in the way would leave nothing to revert, so
-	 * only a change on the mainline helps. Judged on blockers found with no
-	 * decisions; when keeping another record might do instead, it is not.
+	 * only a change on the mainline helps. Judged only when there were no decisions
+	 * yet, so that those made stay open, and not when keeping another record might
+	 * do instead.
 	 */
 	function isBlockedForGood(): boolean {
-		if (!plan || blockers.length === 0 || blockedWith.size > 0) return false;
+		if (!plan || blockers.length === 0 || !blockedUndecided) return false;
 		const undone = new Set(
 			plan.records
 				.filter((r) => ['deleted', 'restored', 'changed'].includes(r.outcome))
@@ -404,7 +410,10 @@
 				return;
 			case 'merge_nothing_to_revert':
 				if (conflicts.length === 0 && leaveOuts.length === 0) break;
-				notice = 'With these choices nothing would be reverted. Undo at least one record, or cancel.';
+				notice =
+					leaveOuts.length > 0
+						? 'With these choices nothing would be reverted. Undo at least one record, or cancel and fix what stands in its way on the mainline first.'
+						: 'With these choices nothing would be reverted. Undo at least one record, or cancel.';
 				return;
 		}
 		refuse(e.code, e.message, e.unsupported);

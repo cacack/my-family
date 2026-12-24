@@ -300,7 +300,8 @@ would leave
 
 `keep` on the record the merge changed (`stream_id`) is always a way to clear one, or the user removes
 the reference first. The other record named may be one the merge did not change, which takes no decision.
-The dialog offers `keep` for each such record, unless keeping them would leave nothing to revert (#2255).
+The dialog offers `keep` on each blocker's `stream_id`. When the plan's blockers show that keeping those
+would leave nothing to revert, it says the merge can't be reverted instead (#2255).
 
 Undoing a name that `main` has made primary since gives the mark back to the last name left that had it.
 
