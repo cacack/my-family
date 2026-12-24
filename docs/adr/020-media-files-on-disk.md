@@ -303,7 +303,8 @@ This extends [ADR-010](./010-backup-archive-format.md). The archive stays one zi
 written, moved or deleted. A GEDCOM path could otherwise name a managed file, or the database with its
 password hashes, and show it to someone who may not see it. So `serve` refuses to start when either
 directory contains the other or is the same, or when the library contains the SQLite database in use.
-Both paths are compared with their symlinks resolved.
+Both paths are compared with their symlinks resolved. As built, each lookup compares them again, so a
+mount or symlink made after the start cannot open the way either.
 
 The folder may be a network share, so its absence is a normal state and never stops the server: while
 it is not mounted its items read as not stored, and they recover by themselves once it is.
@@ -314,7 +315,9 @@ it is not mounted its items read as not stored, and they recover by themselves o
   paths and URLs are not looked up. Matching is by path only.
 - **An attached file wins.** Attaching a file to an item the library serves is allowed, because the
   item stores nothing, and from then on the item shows the attached file. `MediaContentHolder` and
-  the stores' `HasContent` keep meaning *stored*, and the API adds the library's answer on top.
+  the stores' `HasContent` keep meaning *stored*, and the API adds the library's answer on top. A linked
+  copy whose group's file is stored on an item the reader may not see shows the library file its own
+  path names, if any; the hidden file is still not shown or hinted at (#2045).
 - **Safety.** Files are opened through `os.Root`, so neither `..` nor a symlink leaves the folder.
   The root is opened for each lookup, since one held open would miss a later mount. Only a regular
   file is served. A type an upload accepts is sent as that type, found from its content; any other is
@@ -324,7 +327,7 @@ it is not mounted its items read as not stored, and they recover by themselves o
 - **Size.** `MEDIA_MAX_FILE_SIZE_MB` is a limit on uploads and does not apply: archival scans are often
   larger. A library file is streamed from disk and never read whole to serve it. Only its thumbnail
   needs the image in memory, so a file over a fixed limit, by bytes or by the pixels its header
-  declares, is served without one. #2247 picks the limit.
+  declares, is served without one: 100 MiB, or the 50 megapixels an upload's thumbnail is held to.
 - **Privacy.** The item is checked first, as the reader sees it. Only then is the file looked up, by
   the original path, which readers below editor are still not shown
   ([ADR-008](./008-privacy-model.md), #1678). Files that no item names are never listed or served.
@@ -339,7 +342,9 @@ it is not mounted its items read as not stored, and they recover by themselves o
 - **Limits.** A decoded scan can take hundreds of megabytes, so only a few thumbnails are made at once
   and requests for the same one share the work. A stalled share must not stall the app: a lookup that
   takes longer than a few seconds reads as "no file", and only a bounded number may be outstanding,
-  since a blocked file call cannot be canceled. #2247 picks the numbers.
+  since a blocked file call cannot be canceled. As built: 2 thumbnails at once, each waited for up to 30
+  seconds, 64 MiB of them kept; 3 seconds for a lookup, or for a page of a list as a whole, and 16
+  outstanding.
 - **Backup, restore and export** never include library files: My Family does not own them, and they
   are already open files in the user's hands. The GEDCOM export keeps the original path. The README
   says that the folder needs its own backup.
