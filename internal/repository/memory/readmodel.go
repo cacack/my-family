@@ -1748,8 +1748,9 @@ func (s *ReadModelStore) ListCitationExternalIDs(ctx context.Context, branchID d
 // mediaRow is one stored media row (ADR-005, #759). Unlike the other
 // single-row maps, a tombstone is a row with deleted set rather than a nil
 // entry, because a MAIN tombstone must keep its bytes while a branch shadow
-// still borrows them (the blob rule on repository.ReadModelStore). FileData and
-// ThumbnailData on a branch shadow row of a mainline item are always nil.
+// still borrows them (the blob rule on repository.ReadModelStore). FileData,
+// ThumbnailData and their hashes on a branch shadow row of a mainline item are
+// always empty.
 type mediaRow struct {
 	m       repository.MediaReadModel
 	deleted bool
@@ -1784,11 +1785,13 @@ func (s *ReadModelStore) visibleMedia(branch domain.BranchID) []*mediaRow {
 	return out
 }
 
-// metadataOnly returns a copy of a stored row without its bytes.
+// metadataOnly returns a copy of a stored row without its bytes or hashes.
 func metadataOnly(r *mediaRow) *repository.MediaReadModel {
 	result := r.m
 	result.FileData = nil
 	result.ThumbnailData = nil
+	result.ContentHash = ""
+	result.ThumbnailHash = ""
 	return &result
 }
 
@@ -1805,16 +1808,25 @@ func (s *ReadModelStore) GetMedia(ctx context.Context, branchID domain.BranchID,
 	return s.mediaMetadata(r), nil
 }
 
-// sharedMediaBytes returns the bytes branch reads for the winning row w: w's
-// own, else main's (#759). Callers hold s.mu.
-func (s *ReadModelStore) sharedMediaBytes(w *mediaRow, id uuid.UUID) (file, thumb []byte) {
-	file, thumb = w.m.FileData, w.m.ThumbnailData
+// rowFile and rowThumbnail are the file and the thumbnail m itself stores.
+func rowFile(m *repository.MediaReadModel) repository.MediaContent {
+	return repository.MediaContent{Data: m.FileData, Hash: m.ContentHash}
+}
+
+func rowThumbnail(m *repository.MediaReadModel) repository.MediaContent {
+	return repository.MediaContent{Data: m.ThumbnailData, Hash: m.ThumbnailHash}
+}
+
+// sharedMediaBytes returns the file and the thumbnail branch reads for the
+// winning row w: w's own, else main's (#759). Callers hold s.mu.
+func (s *ReadModelStore) sharedMediaBytes(w *mediaRow, id uuid.UUID) (file, thumb repository.MediaContent) {
+	file, thumb = rowFile(&w.m), rowThumbnail(&w.m)
 	if main, ok := s.media[branchKey{domain.MainBranchID, id}]; ok && main != w {
-		if file == nil {
-			file = main.m.FileData
+		if file.Empty() {
+			file = rowFile(&main.m)
 		}
-		if thumb == nil {
-			thumb = main.m.ThumbnailData
+		if thumb.Empty() {
+			thumb = rowThumbnail(&main.m)
 		}
 	}
 	return file, thumb
@@ -1826,8 +1838,8 @@ func (s *ReadModelStore) sharedMediaBytes(w *mediaRow, id uuid.UUID) (file, thum
 func (s *ReadModelStore) mediaMetadata(w *mediaRow) *repository.MediaReadModel {
 	result := metadataOnly(w)
 	file, thumb := s.sharedMediaBytes(w, w.m.ID)
-	result.HasContent = len(file) > 0
-	result.HasThumbnail = len(thumb) > 0
+	result.HasContent = !file.Empty()
+	result.HasThumbnail = !thumb.Empty()
 	return result
 }
 
@@ -1842,21 +1854,23 @@ func (s *ReadModelStore) GetMediaWithData(ctx context.Context, branchID domain.B
 		return nil, nil
 	}
 	result := r.m
-	result.FileData, result.ThumbnailData = s.sharedMediaBytes(r, id)
-	result.HasContent = len(result.FileData) > 0
-	result.HasThumbnail = len(result.ThumbnailData) > 0
+	file, thumb := s.sharedMediaBytes(r, id)
+	result.FileData, result.ContentHash = file.Data, file.Hash
+	result.ThumbnailData, result.ThumbnailHash = thumb.Data, thumb.Hash
+	result.HasContent = !file.Empty()
+	result.HasThumbnail = !thumb.Empty()
 	return &result, nil
 }
 
-// GetMediaThumbnail retrieves just the thumbnail bytes of a media item visible
-// on branchID (#759).
-func (s *ReadModelStore) GetMediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) ([]byte, error) {
+// GetMediaThumbnail retrieves just the thumbnail of a media item visible on
+// branchID (#759): its bytes, or its hash.
+func (s *ReadModelStore) GetMediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (repository.MediaContent, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	r := s.mediaWinner(branchID, id)
 	if r == nil || r.deleted {
-		return nil, nil
+		return repository.MediaContent{}, nil
 	}
 	_, thumb := s.sharedMediaBytes(r, id)
 	return thumb, nil
@@ -1966,18 +1980,19 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 	// A byte-less branch save of an id with no row anywhere is a metadata edit
 	// of an item main has since deleted: store nothing rather than a shadow
 	// with no bytes (parity with the SQL backends).
-	if branchID != domain.MainBranchID && len(media.FileData) == 0 && !hasMain && !hasOwn {
+	if branchID != domain.MainBranchID && rowFile(media).Empty() && !hasMain && !hasOwn {
 		return nil
 	}
 	if branchID != domain.MainBranchID && hasMain {
 		row.m.FileData, row.m.ThumbnailData = nil, nil
+		row.m.ContentHash, row.m.ThumbnailHash = "", ""
 	}
 	if hasOwn {
-		if row.m.FileData == nil {
-			row.m.FileData = prev.m.FileData
+		if rowFile(&row.m).Empty() {
+			row.m.FileData, row.m.ContentHash = prev.m.FileData, prev.m.ContentHash
 		}
-		if row.m.ThumbnailData == nil {
-			row.m.ThumbnailData = prev.m.ThumbnailData
+		if rowThumbnail(&row.m).Empty() {
+			row.m.ThumbnailData, row.m.ThumbnailHash = prev.m.ThumbnailData, prev.m.ThumbnailHash
 		}
 	}
 	s.media[key] = row
@@ -1996,16 +2011,16 @@ func (s *ReadModelStore) releaseBranchMediaBytes(id uuid.UUID, main *mediaRow) {
 		if k.id != id || k.branch == domain.MainBranchID {
 			continue
 		}
-		if main.m.FileData != nil {
-			r.m.FileData = nil
+		if !rowFile(&main.m).Empty() {
+			r.m.FileData, r.m.ContentHash = nil, ""
 		}
-		if main.m.ThumbnailData != nil {
-			r.m.ThumbnailData = nil
+		if !rowThumbnail(&main.m).Empty() {
+			r.m.ThumbnailData, r.m.ThumbnailHash = nil, ""
 		}
 		// While main holds the bytes, a shadow carries main's content facts, so
 		// it describes the bytes it reads through the fallback even when a file
 		// was attached after the shadow was taken (#1504).
-		if main.m.FileData != nil {
+		if !rowFile(&main.m).Empty() {
 			r.m.MimeType, r.m.Filename, r.m.FileSize = main.m.MimeType, main.m.Filename, main.m.FileSize
 		}
 	}

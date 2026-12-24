@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+
+	"github.com/cacack/my-family/internal/mediafiles"
 )
 
 // Dialect names the database a backup reads, which decides how its read
@@ -55,7 +57,12 @@ var ErrReadModelUnstamped = errors.New("the database predates the read model's v
 // Write refuses a database it cannot copy whole (checkSource): one whose
 // tables an older release last shaped, or one that may hold values only in
 // its read model.
-func Write(ctx context.Context, db *sql.DB, dialect Dialect, w io.Writer, appVersion string) (*Manifest, error) {
+//
+// The files the log refers to are read from media, nil when MEDIA_DIR names no
+// directory; Write refuses with ErrMediaUnavailable when the log refers to any
+// and media cannot be used. The caller keeps Empty tree from deleting them
+// until Write returns (ADR-020 §1).
+func Write(ctx context.Context, db *sql.DB, dialect Dialect, media *mediafiles.Dir, w io.Writer, appVersion string) (*Manifest, error) {
 	opts := &sql.TxOptions{ReadOnly: true}
 	if dialect == Postgres {
 		opts.Isolation = sql.LevelRepeatableRead
@@ -68,9 +75,20 @@ func Write(ctx context.Context, db *sql.DB, dialect Dialect, w io.Writer, appVer
 	if err := checkSource(ctx, tx, dialect); err != nil {
 		return nil, err
 	}
+	hashes, err := mediaHashes(ctx, tx, dialect)
+	if err != nil {
+		return nil, err
+	}
+	formatVersion := baseFormatVersion
+	if len(hashes) > 0 {
+		if err := RequireMedia(media); err != nil {
+			return nil, err
+		}
+		formatVersion = mediaFormatVersion
+	}
 
 	manifest := &Manifest{
-		FormatVersion: FormatVersion,
+		FormatVersion: formatVersion,
 		AppVersion:    appVersion,
 		CreatedAt:     formatTime(time.Now()),
 		Entries:       []Entry{},
@@ -100,6 +118,17 @@ func Write(ctx context.Context, db *sql.DB, dialect Dialect, w io.Writer, appVer
 			return nil, err
 		}
 		manifest.Entries = append(manifest.Entries, Entry{Name: t.entry, SHA256: sum})
+	}
+
+	if len(hashes) > 0 {
+		// The files never change, so they need no snapshot; ending it lets the
+		// database clean up behind it while they are copied.
+		if err := tx.Rollback(); err != nil {
+			return nil, fmt.Errorf("end backup read: %w", err)
+		}
+		if manifest.Media, err = writeMedia(ctx, zw, media, hashes); err != nil {
+			return nil, err
+		}
 	}
 
 	encoded, err := json.MarshalIndent(manifest, "", "  ")

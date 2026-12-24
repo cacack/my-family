@@ -23,6 +23,7 @@ import (
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/exporter"
 	"github.com/cacack/my-family/internal/gedcom"
+	"github.com/cacack/my-family/internal/mediafiles"
 	"github.com/cacack/my-family/internal/query"
 	"github.com/cacack/my-family/internal/repository"
 )
@@ -2479,16 +2480,26 @@ func (ss *StrictServer) DownloadMedia(ctx context.Context, request DownloadMedia
 	// A GEDCOM-imported item holds file references but no bytes until a file
 	// is uploaded (#1477); an empty 200 would read as a broken file. Clients
 	// tell these apart by has_content, which the store derives from the same
-	// bytes (MediaReadModel.HasContent, #1732).
-	if len(media.FileData) == 0 {
+	// row (MediaReadModel.HasContent, #1732).
+	data, err := ss.mediaFileBytes(media)
+	if errors.Is(err, mediafiles.ErrMissing) {
+		return DownloadMedia404JSONResponse{NotFoundJSONResponse{
+			Code:    "file_missing",
+			Message: "The file of this media item is missing from the server's media directory",
+		}}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
 		return DownloadMedia404JSONResponse{NotFoundJSONResponse{
 			Code:    "no_content",
 			Message: "Media has no stored file content",
 		}}, nil
 	}
 
-	reader := io.NopCloser(strings.NewReader(string(media.FileData)))
-	contentLength := int64(len(media.FileData))
+	reader := io.NopCloser(bytes.NewReader(data))
+	contentLength := int64(len(data))
 
 	// Return appropriate response based on MIME type
 	switch media.MimeType {
@@ -2599,7 +2610,7 @@ func (ss *StrictServer) GetMediaThumbnail(ctx context.Context, request GetMediaT
 	}
 
 	return GetMediaThumbnail200ImagejpegResponse{
-		Body: io.NopCloser(strings.NewReader(string(thumbnail))),
+		Body: io.NopCloser(bytes.NewReader(thumbnail)),
 	}, nil
 }
 

@@ -91,8 +91,8 @@ func TestMergePersons_KeepsOneItemPerMediaGroup(t *testing.T) {
 				t.Fatalf("survivor's item = %v, %v; want it storing the uploaded file", kept, err)
 			}
 			thumb, err := lf.f.readStore.GetMediaThumbnail(ctx, domain.MainBranchID, keptID)
-			if err != nil || len(thumb) == 0 {
-				t.Errorf("survivor's item thumbnail = %d bytes, %v; want one", len(thumb), err)
+			if err != nil || len(thumb.Data) == 0 {
+				t.Errorf("survivor's item thumbnail = %d bytes, %v; want one", len(thumb.Data), err)
 			}
 		})
 	}

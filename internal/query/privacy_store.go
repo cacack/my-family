@@ -1251,11 +1251,11 @@ func (s *PrivacyStore) GetMediaWithData(ctx context.Context, branchID domain.Bra
 	return m, err
 }
 
-// GetMediaThumbnail returns bytes with no owner, so it checks the media row
+// GetMediaThumbnail returns a file with no owner, so it checks the media row
 // first (ADR-008 §5).
-func (s *PrivacyStore) GetMediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) ([]byte, error) {
+func (s *PrivacyStore) GetMediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (repository.MediaContent, error) {
 	if m, err := s.GetMedia(ctx, branchID, id); err != nil || m == nil {
-		return nil, err
+		return repository.MediaContent{}, err
 	}
 	return s.inner.GetMediaThumbnail(ctx, branchID, id)
 }

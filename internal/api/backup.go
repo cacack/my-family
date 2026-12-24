@@ -13,8 +13,9 @@ import (
 )
 
 // BackupChecker runs the checks a BackupWriter runs before it writes the
-// archive, and writes none (#1833), as storage.Stores.CheckBackup does.
-type BackupChecker func(ctx context.Context) error
+// archive, and writes none (#1833), as storage.Stores.CheckBackup does. It
+// returns how many media files the archive would lack.
+type BackupChecker func(ctx context.Context) (missingFiles int, err error)
 
 // BackupWriter writes a backup archive of the instance to w (ADR-010), as
 // storage.Stores.Backup does.
@@ -37,18 +38,20 @@ var backupUnavailable = BackupRefusedJSONResponse{
 
 // CheckBackup implements StrictServerInterface: it answers whether
 // DownloadBackup would refuse, with the same refusal, so the page can show the
-// reason and otherwise download the archive as a plain link (#1833).
+// reason and otherwise download the archive as a plain link (#1833). The
+// download has nowhere to report media files it lacks, so this does.
 func (ss *StrictServer) CheckBackup(ctx context.Context, _ CheckBackupRequestObject) (CheckBackupResponseObject, error) {
 	if ss.server.backupCheck == nil {
 		return CheckBackup409JSONResponse{backupUnavailable}, nil
 	}
-	if err := ss.server.backupCheck(ctx); err != nil {
+	missing, err := ss.server.backupCheck(ctx)
+	if err != nil {
 		if refusal, ok := backupRefusal(err); ok {
 			return CheckBackup409JSONResponse{refusal}, nil
 		}
 		return nil, fmt.Errorf("check backup: %w", err)
 	}
-	return CheckBackup204Response{}, nil
+	return CheckBackup200JSONResponse{MissingMediaFiles: missing}, nil
 }
 
 // DownloadBackup implements StrictServerInterface. The archive is written to
@@ -120,6 +123,11 @@ var backupRefusals = []struct {
 		Message: "This database holds coordinates, external IDs, brick walls or snapshots that its history " +
 			"does not record, so a backup would lose them. Stop every server and run \"myfamily rebuild\", " +
 			"which records them, then back up again.",
+	}},
+	{backup.ErrMediaUnavailable, BackupRefusedJSONResponse{
+		Code: "backup_media_unavailable",
+		Message: "This tree has media files, and the server's media directory is not available, so a backup " +
+			"would lack them. Check that MEDIA_DIR is set and that its volume is mounted, then back up again.",
 	}},
 }
 

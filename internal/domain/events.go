@@ -631,7 +631,12 @@ type MediaCreated struct {
 	FileSize      int64     `json:"file_size"`
 	FileData      []byte    `json:"file_data"`
 	ThumbnailData []byte    `json:"thumbnail_data,omitempty"`
-	GedcomXref    string    `json:"gedcom_xref,omitempty"`
+	// ContentHash and ThumbnailHash name the file and its thumbnail in the
+	// media directory (ADR-020 §2), each in place of its bytes: an event holds
+	// the bytes or the hash, never both.
+	ContentHash   string `json:"content_hash,omitempty"`
+	ThumbnailHash string `json:"thumbnail_hash,omitempty"`
+	GedcomXref    string `json:"gedcom_xref,omitempty"`
 	// The crop a GEDCOM import read from the owner's link (#1584), so the
 	// imported state is whole at version 1.
 	CropLeft   *int `json:"crop_left,omitempty"`
@@ -726,6 +731,9 @@ type MediaContentAttached struct {
 	FileSize      int64     `json:"file_size"`
 	FileData      []byte    `json:"file_data"`
 	ThumbnailData []byte    `json:"thumbnail_data,omitempty"`
+	// ContentHash and ThumbnailHash stand for the bytes, as on MediaCreated.
+	ContentHash   string `json:"content_hash,omitempty"`
+	ThumbnailHash string `json:"thumbnail_hash,omitempty"`
 }
 
 func (e MediaContentAttached) EventType() string      { return "MediaContentAttached" }
@@ -770,8 +778,8 @@ const MediaMergeDeleteReason = "person merge"
 
 // MediaRestored event brings back an item a person merge dropped (#2077). It
 // carries the item as a MediaCreated does, as it stood before the delete,
-// without its bytes: the file stays with the media group's item that stores
-// it. It is mainline-only, as rollback is.
+// without its bytes or their hashes: the file stays with the media group's item
+// that stores it. It is mainline-only, as rollback is.
 type MediaRestored struct {
 	MediaCreated
 }
@@ -782,6 +790,7 @@ func (e MediaRestored) EventType() string { return "MediaRestored" }
 func NewMediaRestored(item MediaCreated) MediaRestored {
 	item.BaseEvent = NewBaseEvent()
 	item.FileData, item.ThumbnailData = nil, nil
+	item.ContentHash, item.ThumbnailHash = "", ""
 	return MediaRestored{MediaCreated: item}
 }
 

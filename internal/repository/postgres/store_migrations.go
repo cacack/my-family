@@ -25,6 +25,8 @@ func StoreMigrations() []repository.StoreMigration {
 		{Name: "geocode_cache", Apply: migrateGeocodeCache},
 		// The report of each GEDCOM import, kept across restarts (#2120).
 		{Name: "gedcom_imports", Apply: migrateGedcomImports},
+		// Finds the events that refer to a file in the media directory (#100).
+		{Name: "media_file_events", Apply: migrateMediaFileEvents},
 	}
 }
 
@@ -314,6 +316,22 @@ func migrateGedcomImports(ctx context.Context, tx *sql.Tx) error {
 		CREATE INDEX idx_gedcom_imports_started_at ON gedcom_imports(started_at);
 	`); err != nil {
 		return fmt.Errorf("create gedcom_imports: %w", err)
+	}
+	return nil
+}
+
+// migrateMediaFileEvents is migration 4 (ADR-020 §2, §3): an index of the
+// events that hold a file's hash, which finds them without reading the events
+// that hold a file's bytes. It changes no table. Its stamp also keeps an older
+// release, which would show those files as missing content and back up without
+// them, from opening the database. backup's media queries repeat the condition,
+// as the index serves only a query that states it.
+func migrateMediaFileEvents(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		CREATE INDEX idx_events_media_file ON events(position)
+		WHERE COALESCE(NULLIF(data->>'content_hash', ''), NULLIF(data->>'thumbnail_hash', '')) IS NOT NULL
+	`); err != nil {
+		return fmt.Errorf("index the events that refer to media files: %w", err)
 	}
 	return nil
 }

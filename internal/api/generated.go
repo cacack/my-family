@@ -3251,6 +3251,16 @@ type AuthStatus struct {
 // set only from the server's environment.
 type AuthStatusMode string
 
+// BackupCheck defines model for BackupCheck.
+type BackupCheck struct {
+	// MissingMediaFiles How many files, thumbnails included, the tree refers to that are
+	// not in the server's media directory. A backup is made without them.
+	//
+	//
+	// Example: 0
+	MissingMediaFiles int `json:"missing_media_files"`
+}
+
 // BatchDismissRequest Request to dismiss multiple duplicate pairs
 type BatchDismissRequest struct {
 	// Dismissals List of duplicate pairs to dismiss
@@ -4519,10 +4529,19 @@ type EmptyTreeRequest struct {
 	Confirm string `json:"confirm"`
 }
 
-// EmptyTreeResult How many mainline records the emptied tree held.
+// EmptyTreeResult How many mainline records the emptied tree held, and what is left of
+// its media files.
 type EmptyTreeResult struct {
 	// Families Example: 437
 	Families int `json:"families"`
+
+	// MediaFilesLeft How many files in the server's media directory could not be
+	// deleted. The tree is empty all the same, and emptying it again
+	// deletes them.
+	//
+	//
+	// Example: 0
+	MediaFilesLeft int `json:"media_files_left"`
 
 	// Persons Example: 1204
 	Persons int `json:"persons"`
@@ -19328,12 +19347,18 @@ type CheckBackupResponseObject interface {
 	VisitCheckBackupResponse(w http.ResponseWriter) error
 }
 
-type CheckBackup204Response struct {
-}
+type CheckBackup200JSONResponse BackupCheck
 
-func (response CheckBackup204Response) VisitCheckBackupResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
+func (response CheckBackup200JSONResponse) VisitCheckBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CheckBackup401JSONResponse struct{ UnauthenticatedJSONResponse }

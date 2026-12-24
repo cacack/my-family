@@ -182,7 +182,11 @@ func (h *Handler) checkMediaTag(ctx context.Context, tag *domain.MediaTag) error
 			return fmt.Errorf("%w: person %s not found", ErrInvalidInput, *tag.PersonID)
 		}
 	}
-	if width, height, ok := media.ImageSize(photo.FileData); ok {
+	data, err := h.mediaBytes(photo)
+	if err != nil {
+		return fmt.Errorf("reading media %s: %w", photo.ID, err)
+	}
+	if width, height, ok := media.ImageSize(data); ok {
 		if err := tag.FitsImage(width, height); err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalidInput, err)
 		}

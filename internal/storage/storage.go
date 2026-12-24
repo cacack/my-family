@@ -37,6 +37,7 @@ import (
 
 	"github.com/cacack/my-family/internal/config"
 	"github.com/cacack/my-family/internal/geocode"
+	"github.com/cacack/my-family/internal/mediafiles"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
 	"github.com/cacack/my-family/internal/repository/postgres"
@@ -96,6 +97,9 @@ type Stores struct {
 	db     *sql.DB
 	lock   dbLock
 	access Access
+
+	media     *mediafiles.Dir // nil unless OpenMediaDir opened one
+	mediaLock *mediaLock      // nil only for BackendMemory
 }
 
 // Describe returns a one-line, log-safe description of the store in use.
@@ -262,6 +266,7 @@ func OpenSQLite(path string, access Access) (*Stores, error) {
 	s.Accounts = transactor.GuardAccounts(s.Accounts)
 	s.GeocodeCache = transactor.GuardGeocodeCache(s.GeocodeCache)
 	s.Transactor = transactor
+	s.mediaLock = sqliteMediaLock(path)
 	return s, nil
 }
 
@@ -330,6 +335,7 @@ func OpenPostgres(connStr string, access Access) (*Stores, error) {
 		return nil, err
 	}
 	s.Transactor = postgres.NewTreeTransactor(db, readModel)
+	s.mediaLock = postgresMediaLock(db)
 	return s, nil
 }
 
@@ -354,7 +360,7 @@ func lockPostgres(connStr string, access Access) (*sql.DB, dbLock, string, error
 	if err != nil {
 		return nil, nil, "", errors.Join(fmt.Errorf("open PostgreSQL database %s: lock connection: %w", location, scrubError(err, connStr)), db.Close())
 	}
-	lock := &advisoryLock{conn: conn}
+	lock := &advisoryLock{conn: conn, key: advisoryLockKey}
 	if err := acquire(lock, access); err != nil {
 		return nil, nil, "", errors.Join(fmt.Errorf("open PostgreSQL database %s: %w", location, err), lock.close(), db.Close())
 	}

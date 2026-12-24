@@ -63,6 +63,14 @@ func WithBranchStore(branchStore repository.BranchStore) ServerOption {
 	}
 }
 
+// WithMediaFiles stores uploads as files, and serves them (ADR-020). It is
+// optional: without it uploads are stored in the database.
+func WithMediaFiles(files command.MediaFiles) ServerOption {
+	return func(s *Server) {
+		s.mediaFiles = files
+	}
+}
+
 // Server wraps the Echo server with application dependencies.
 type Server struct {
 	echo    *echo.Echo
@@ -108,6 +116,7 @@ type Server struct {
 	emptyTree           TreeEmptier                  // nil unless WithEmptyTree supplied
 	importStore         repository.ImportStore       // WithImportStore; in memory without it
 	treeTransactor      repository.TreeTransactor    // WithTreeTransactor; the in-memory one without it
+	mediaFiles          command.MediaFiles           // WithMediaFiles; nil keeps uploads in the database
 	importSpool         string                       // WithImportSpool; empty without it
 	imports             *importJobs
 	// emptyTreeWait is how long the Empty tree action waits for running
@@ -195,6 +204,7 @@ func NewServer(
 		server.treeTransactor = memory.NewTreeTransactor(eventStore, readStore)
 	}
 	cmdHandler = cmdHandler.WithTreeTransactor(importGatedTransactor{TreeTransactor: server.treeTransactor, writes: &server.writes})
+	cmdHandler = cmdHandler.WithMediaFiles(server.mediaFiles)
 	// Every read from here on shows the requester only what they may see.
 	readStore = query.NewPrivacyStore(readStore)
 	server.readStore = readStore

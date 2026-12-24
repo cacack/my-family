@@ -209,6 +209,10 @@ type Handler struct {
 	// Nil runs it on the handler's own stores with no rollback, as the
 	// in-memory transactor does.
 	transactor repository.TreeTransactor
+
+	// mediaFiles stores the files new events carry (WithMediaFiles). Nil
+	// leaves their bytes in the events.
+	mediaFiles MediaFiles
 }
 
 type branchLockMap struct {
@@ -565,8 +569,14 @@ func (h *Handler) executeStreams(ctx context.Context, writes ...streamWrite) ([]
 		appends[i] = a
 	}
 
-	err := h.eventStore.AppendStreams(ctx, appends)
+	// A file is stored before the event that refers to it (ADR-020 §1).
+	release, err := h.storeEventFiles(ctx, appends)
 	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	if err := h.eventStore.AppendStreams(ctx, appends); err != nil {
 		return nil, err
 	}
 

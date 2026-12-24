@@ -14,6 +14,7 @@ import (
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 	pgstore "github.com/cacack/my-family/internal/repository/postgres"
+	"github.com/cacack/my-family/internal/testutil/mediahashtest"
 )
 
 // TestBranchScenario_EndToEnd drives the full ADR-005 branch lifecycle through the
@@ -1239,6 +1240,21 @@ func runBranchEvidenceScenario(t *testing.T, readStore repository.ReadModelStore
 // TestBranchScenario_MediaOverlay runs the #759 media scenario against the
 // PostgreSQL backend; the scenario body is identical across all three backends.
 func TestBranchScenario_MediaOverlay(t *testing.T) {
+	testBranchMediaOverlay(t, "file_data, thumbnail_data", func(s repository.ReadModelStore) repository.ReadModelStore { return s })
+}
+
+// TestBranchScenario_MediaOverlayHashes runs the same scenario with hashes of
+// files in the media directory in place of the bytes (ADR-020 §2).
+func TestBranchScenario_MediaOverlayHashes(t *testing.T) {
+	testBranchMediaOverlay(t, "content_hash, thumbnail_hash", func(s repository.ReadModelStore) repository.ReadModelStore {
+		return mediahashtest.Store{ReadModelStore: s}
+	})
+}
+
+// testBranchMediaOverlay runs the scenario on the store wrap returns, with
+// columns, of the media table, holding what the scenario expects to be bytes.
+func testBranchMediaOverlay(t *testing.T, columns string, wrap func(repository.ReadModelStore) repository.ReadModelStore) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
@@ -1257,7 +1273,7 @@ func TestBranchScenario_MediaOverlay(t *testing.T) {
 	stored := func(t *testing.T, branch domain.BranchID, id uuid.UUID) ([]byte, []byte, bool) {
 		t.Helper()
 		var file, thumb []byte
-		err := db.QueryRow(`SELECT file_data, thumbnail_data FROM media WHERE id = $1 AND branch_id = $2`,
+		err := db.QueryRow(`SELECT `+columns+` FROM media WHERE id = $1 AND branch_id = $2`,
 			id, branch.UUID()).Scan(&file, &thumb)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, false
@@ -1267,7 +1283,7 @@ func TestBranchScenario_MediaOverlay(t *testing.T) {
 		}
 		return file, thumb, true
 	}
-	runBranchMediaScenario(t, readStore, branchStore, stored)
+	runBranchMediaScenario(t, wrap(readStore), branchStore, stored)
 }
 
 // storedMediaBytes reports the bytes physically stored on the (id, branch) media
@@ -1359,8 +1375,8 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 			t.Errorf("%s: GetMedia = %+v (err=%v), want HasThumbnail %v and HasContent %v", label, meta, err, thumb != "", file != "")
 		}
 		th, err := readStore.GetMediaThumbnail(ctx, branchID, id)
-		if err != nil || string(th) != thumb {
-			t.Errorf("%s: GetMediaThumbnail = %q (err=%v), want %q", label, th, err, thumb)
+		if err != nil || string(th.Data) != thumb {
+			t.Errorf("%s: GetMediaThumbnail = %q (err=%v), want %q", label, th.Data, err, thumb)
 		}
 	}
 	wantGone := func(label string, branchID domain.BranchID, id uuid.UUID) {
@@ -1371,8 +1387,8 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 		if got, err := readStore.GetMediaWithData(ctx, branchID, id); err != nil || got != nil {
 			t.Errorf("%s: GetMediaWithData = %+v (err=%v), want absent", label, got, err)
 		}
-		if th, err := readStore.GetMediaThumbnail(ctx, branchID, id); err != nil || th != nil {
-			t.Errorf("%s: GetMediaThumbnail = %q (err=%v), want nil", label, th, err)
+		if th, err := readStore.GetMediaThumbnail(ctx, branchID, id); err != nil || !th.Empty() {
+			t.Errorf("%s: GetMediaThumbnail = %+v (err=%v), want none", label, th, err)
 		}
 	}
 	wantNoCopy := func(label string, branchID domain.BranchID, id uuid.UUID) {

@@ -12,6 +12,7 @@ import (
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
+	"github.com/cacack/my-family/internal/testutil/mediahashtest"
 )
 
 // TestBranchScenario_EndToEnd drives the full ADR-005 branch lifecycle through the
@@ -1184,6 +1185,17 @@ func TestBranchScenario_MediaOverlay(t *testing.T) {
 	runBranchMediaScenario(t, readStore, memory.NewBranchStore(), stored)
 }
 
+// TestBranchScenario_MediaOverlayHashes runs the same scenario with hashes of
+// files in the media directory in place of the bytes (ADR-020 §2).
+func TestBranchScenario_MediaOverlayHashes(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	stored := func(t *testing.T, branch domain.BranchID, id uuid.UUID) ([]byte, []byte, bool) {
+		t.Helper()
+		return memory.StoredMediaHashes(readStore, branch, id)
+	}
+	runBranchMediaScenario(t, mediahashtest.Store{ReadModelStore: readStore}, memory.NewBranchStore(), stored)
+}
+
 // storedMediaBytes reports the bytes physically stored on the (id, branch) media
 // row, and whether that row exists at all (tombstones included). It reads the
 // backend's storage directly, which is what lets the scenario prove the blob
@@ -1273,8 +1285,8 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 			t.Errorf("%s: GetMedia = %+v (err=%v), want HasThumbnail %v and HasContent %v", label, meta, err, thumb != "", file != "")
 		}
 		th, err := readStore.GetMediaThumbnail(ctx, branchID, id)
-		if err != nil || string(th) != thumb {
-			t.Errorf("%s: GetMediaThumbnail = %q (err=%v), want %q", label, th, err, thumb)
+		if err != nil || string(th.Data) != thumb {
+			t.Errorf("%s: GetMediaThumbnail = %q (err=%v), want %q", label, th.Data, err, thumb)
 		}
 	}
 	wantGone := func(label string, branchID domain.BranchID, id uuid.UUID) {
@@ -1285,8 +1297,8 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 		if got, err := readStore.GetMediaWithData(ctx, branchID, id); err != nil || got != nil {
 			t.Errorf("%s: GetMediaWithData = %+v (err=%v), want absent", label, got, err)
 		}
-		if th, err := readStore.GetMediaThumbnail(ctx, branchID, id); err != nil || th != nil {
-			t.Errorf("%s: GetMediaThumbnail = %q (err=%v), want nil", label, th, err)
+		if th, err := readStore.GetMediaThumbnail(ctx, branchID, id); err != nil || !th.Empty() {
+			t.Errorf("%s: GetMediaThumbnail = %+v (err=%v), want none", label, th, err)
 		}
 	}
 	wantNoCopy := func(label string, branchID domain.BranchID, id uuid.UUID) {

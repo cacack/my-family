@@ -351,8 +351,8 @@ func (m *mockReadModelStore) GetMedia(ctx context.Context, branchID domain.Branc
 func (m *mockReadModelStore) GetMediaWithData(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaReadModel, error) {
 	return nil, nil
 }
-func (m *mockReadModelStore) GetMediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) ([]byte, error) {
-	return nil, nil
+func (m *mockReadModelStore) GetMediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (repository.MediaContent, error) {
+	return repository.MediaContent{}, nil
 }
 func (m *mockReadModelStore) ListMediaForEntity(ctx context.Context, entityType string, entityID uuid.UUID, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
 	return nil, 0, nil
