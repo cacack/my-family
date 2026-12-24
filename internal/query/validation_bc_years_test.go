@@ -73,6 +73,24 @@ func TestValidatorDate_QualifiersAndEndDates(t *testing.T) {
 			&gedcom.Date{Year: 5510, Calendar: gedcom.CalendarHebrew},
 		},
 		{"INT 1850", domain.DateInt, gedcom.ModifierInterpreted, nil},
+		// A dual year is its later year before 25 March and its first year from
+		// then on.
+		{"1 FEB 1700/01", domain.DateExact, gedcom.ModifierNone, nil},
+		{"1 APR 1700/01", domain.DateExact, gedcom.ModifierNone, nil},
+		{"ABT 1700/01", domain.DateAbout, gedcom.ModifierAbout, nil},
+		{"45/44 BC", domain.DateExact, gedcom.ModifierNone, nil},
+		{
+			"BET 1 JAN 1700 AND 1 FEB 1700/01", domain.DateBet, gedcom.ModifierBetween,
+			&gedcom.Date{Year: 1700, Month: 2, Day: 1, DualYear: 1701},
+		},
+		{
+			"BET 1 JAN 1700 AND 1 APR 1700/01", domain.DateBet, gedcom.ModifierBetween,
+			&gedcom.Date{Year: 1700, Month: 4, Day: 1, DualYear: 1701},
+		},
+		{
+			"FROM 1 APR 1699/00 TO 1705", domain.DateFrom, gedcom.ModifierFromTo,
+			&gedcom.Date{Year: 1705},
+		},
 	}
 	covered := make(map[domain.DateQualifier]bool)
 	for _, tt := range tests {
