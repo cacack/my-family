@@ -304,21 +304,142 @@ describe('RevertMergeDialog', () => {
 		expect(!!screen.queryByRole('button', { name: 'Refresh' })).toBe(button === 'Refresh');
 	});
 
-	it('names what would be left dangling and offers no confirm, from the precheck or the refusal', async () => {
-		onprecheck.mockResolvedValue(plan({ blockers: [blocker] }));
+	it('names what would be left dangling and offers no confirm when keeping it leaves nothing to revert', async () => {
+		const onlyGrace = { record_count: 1, records: [record(GRACE, 'Grace Hopper', 'deleted')] };
+		onprecheck.mockResolvedValue(plan({ ...onlyGrace, blockers: [blocker] }));
 		const first = renderDialog();
 		expect(await screen.findByText(blocker.message)).toBeDefined();
 		expect(screen.getByText("This merge can't be reverted")).toBeDefined();
+		expect(screen.queryByRole('checkbox')).toBeNull();
 		expect(confirmButton()).toBeNull();
 		first.unmount();
 
-		onprecheck.mockResolvedValue(plan());
+		onprecheck.mockResolvedValue(plan(onlyGrace));
 		onrevert.mockRejectedValue({ code: 'merge_revert_blocked', message: 'Blocked', status: 409, blockers: [blocker] });
 		renderDialog();
 		await ready();
 		await fireEvent.click(confirmButton()!);
 		expect(await screen.findByText(blocker.message)).toBeDefined();
+		expect(screen.getByText("This merge can't be reverted")).toBeDefined();
 		expect(confirmButton()).toBeNull();
+	});
+
+	const keepBox = (streamId: string) => document.querySelector<HTMLElement>(`#revert-${streamId}-keep`)!;
+
+	it('offers to keep a record that blocks the revert, and sends that', async () => {
+		onprecheck.mockResolvedValue(plan({ blockers: [blocker] }));
+		renderDialog();
+		expect(await screen.findByText(blocker.message)).toBeDefined();
+		expect(screen.getByText('Revert the merge of Maternal Smith line?')).toBeDefined();
+		expect(screen.getByText(/changes up to 2 records/)).toBeDefined();
+		expect(confirmButton()).toBeNull();
+
+		const grace = screen.getByRole('group', { name: /Grace Hopper/ });
+		const box = within(grace).getByRole('checkbox', { name: /Keep it as it is now/ });
+		await fireEvent.click(box);
+		expect(screen.queryByText(blocker.message)).toBeNull();
+		expect(confirmButton()!.disabled).toBe(false);
+		// Taking it back puts the blocker back.
+		await fireEvent.click(box);
+		expect(screen.getByText(blocker.message)).toBeDefined();
+		expect(confirmButton()).toBeNull();
+
+		await fireEvent.click(box);
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onclose).toHaveBeenCalled());
+		expect(onrevert.mock.calls).toEqual([[{ resolutions: [{ stream_id: GRACE, resolution: 'keep' }] }]]);
+	});
+
+	it('offers each record a refusal finds in the way, and keeps the choices already made', async () => {
+		const ada: MergeRevertBlocker = { ...blocker, stream_id: ADA, entity_name: 'Ada Lovelace', message: 'Ada is needed.' };
+		const records = [...plan().records, record(NOTE, 'A note', 'deleted')];
+		onprecheck.mockResolvedValue(plan({ record_count: 3, records, blockers: [blocker] }));
+		const refusal = { code: 'merge_revert_blocked', message: 'Blocked', status: 409, blockers: [ada] };
+		onrevert.mockRejectedValueOnce(refusal);
+		renderDialog();
+		await screen.findByText(blocker.message);
+		await fireEvent.click(keepBox(GRACE));
+		await fireEvent.click(confirmButton()!);
+
+		expect(await screen.findByText('Ada is needed.')).toBeDefined();
+		expect(keepBox(GRACE).getAttribute('aria-checked')).toBe('true');
+		expect(keepBox(ADA).getAttribute('aria-checked')).toBe('false');
+		expect(confirmButton()).toBeNull();
+		await fireEvent.click(keepBox(ADA));
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onclose).toHaveBeenCalled());
+		expect(onrevert.mock.calls[1][0].resolutions).toEqual([
+			{ stream_id: GRACE, resolution: 'keep' },
+			{ stream_id: ADA, resolution: 'keep' }
+		]);
+	});
+
+	it('does not let a decision about another record clear a blocker', async () => {
+		onprecheck.mockResolvedValue(plan({ conflicts: [changed()], blockers: [blocker] }));
+		renderDialog();
+		await screen.findByText(blocker.message);
+		await choose(ADA, 'keep');
+		expect(screen.getByText(blocker.message)).toBeDefined();
+		expect(confirmButton()).toBeNull();
+		await fireEvent.click(keepBox(GRACE));
+		expect(confirmButton()!.disabled).toBe(false);
+	});
+
+	it.each([
+		{ how: 'the other record it names', extra: { referenced_id: ADA } },
+		{ how: 'any record, for a line of descent', extra: { kind: 'own_ancestor' as const } }
+	])('lets a decision about $how clear a blocker', async ({ extra }) => {
+		const mutual = { ...blocker, ...extra };
+		onprecheck.mockResolvedValue(plan({ conflicts: [changed()], blockers: [mutual, { ...mutual, stream_id: ADA }] }));
+		renderDialog();
+		// Both are in the way, but keeping one may do for both.
+		expect(await screen.findAllByText(blocker.message)).toHaveLength(2);
+		expect(screen.queryByText("This merge can't be reverted")).toBeNull();
+		await choose(ADA, 'keep');
+		expect(screen.queryByText(blocker.message)).toBeNull();
+		expect(confirmButton()!.disabled).toBe(false);
+	});
+
+	it('keeps a record left out across a conflict and a new plan, unless it now needs a decision', async () => {
+		onprecheck.mockResolvedValue(plan({ blockers: [blocker] }));
+		onrevert
+			.mockRejectedValueOnce(conflictRefusal([changed()]))
+			.mockRejectedValueOnce({ code: 'merge_revert_stale', message: 'Try again.', status: 409 })
+			.mockRejectedValueOnce(conflictRefusal([changed(), attached]));
+		renderDialog();
+		await screen.findByText(blocker.message);
+		await fireEvent.click(keepBox(GRACE));
+		await fireEvent.click(confirmButton()!);
+
+		await screen.findByRole('heading', { name: /Ada Lovelace/ });
+		expect(keepBox(GRACE).getAttribute('aria-checked')).toBe('true');
+		await choose(ADA, 'revert');
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onprecheck).toHaveBeenCalledTimes(2));
+		await ready();
+		expect(keepBox(GRACE).getAttribute('aria-checked')).toBe('true');
+		await fireEvent.click(confirmButton()!);
+
+		expect(await screen.findByText(/choose again for each one without a choice/)).toBeDefined();
+		expect(screen.queryByRole('checkbox')).toBeNull();
+		expect(document.querySelectorAll(`#revert-${GRACE}-keep`)).toHaveLength(1);
+		expect(keepBox(GRACE).getAttribute('aria-checked')).toBe('false');
+	});
+
+	it('forgets a record left out that a new plan does not have', async () => {
+		onprecheck.mockResolvedValueOnce(plan({ blockers: [blocker] }));
+		onrevert.mockRejectedValueOnce({ code: 'invalid_resolution', message: 'x', status: 400 });
+		renderDialog();
+		await screen.findByText(blocker.message);
+		await fireEvent.click(keepBox(GRACE));
+		onprecheck.mockResolvedValue(plan({ record_count: 1, records: [record(ADA, 'Ada Lovelace', 'changed')] }));
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onprecheck).toHaveBeenCalledTimes(2));
+		await ready();
+		expect(screen.queryByRole('checkbox')).toBeNull();
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onclose).toHaveBeenCalled());
+		expect(onrevert.mock.calls[1]).toEqual([{}]);
 	});
 
 	it('offers the confirm again once a blocked decision is changed', async () => {
