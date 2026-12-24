@@ -340,6 +340,12 @@ func TestLibrary_ThumbnailTimeout(t *testing.T) {
 			})
 		}
 		wg.Wait()
+		synctest.Wait()
+		l.mu.Lock()
+		if len(l.making) != maxThumbnailing {
+			t.Errorf("%d thumbnails are still being made, want only the %d that had their turn", len(l.making), maxThumbnailing)
+		}
+		l.mu.Unlock()
 		close(answer)
 		synctest.Wait()
 		for _, name := range names {

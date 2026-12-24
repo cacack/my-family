@@ -12434,6 +12434,13 @@ components:
             whose type, name and size the item then gives. When false the item
             is a reference only (imported from GEDCOM): its `files` name the
             referenced paths, and its content and thumbnail return 404.
+        from_library:
+          type: boolean
+          readOnly: true
+          description: >-
+            Whether the content is a file of the media library
+            (`MEDIA_LIBRARY_DIR`) rather than a stored one, so that the item
+            still accepts a file (`attachMediaContent`). Omitted when it is not.
         has_thumbnail:
           type: boolean
           description: Whether a thumbnail is available

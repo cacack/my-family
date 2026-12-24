@@ -158,7 +158,7 @@ func (f libraryFixture) wantServed(t *testing.T, file, name string, data []byte)
 	t.Helper()
 	for _, item := range f.shown(t, file) {
 		if item["has_content"] != true || item["has_thumbnail"] != true || item["mime_type"] != "image/jpeg" ||
-			item["filename"] != name || item["file_size"] != float64(len(data)) {
+			item["filename"] != name || item["file_size"] != float64(len(data)) || item["from_library"] != true {
 			t.Errorf("%q: item = %v, want %s, an image of %d bytes with a thumbnail", file, item, name, len(data))
 		}
 	}
@@ -324,7 +324,7 @@ func TestMediaLibrary_AttachedFileWins(t *testing.T) {
 	for _, id := range []string{f.ids["a.jpg"], copied["id"].(string)} {
 		path := "/api/v1/media/" + id
 		item := decodeJSON(t, do(t, f.server, http.MethodGet, path, ""))
-		if item["mime_type"] != "application/pdf" || item["filename"] != "better.pdf" || item["has_thumbnail"] != false {
+		if item["mime_type"] != "application/pdf" || item["filename"] != "better.pdf" || item["has_thumbnail"] != false || item["from_library"] != nil {
 			t.Errorf("item = %v, want the attached file", item)
 		}
 		if rec := do(t, f.server, http.MethodGet, path+"/content", ""); !bytes.Equal(rec.Body.Bytes(), pdf) {

@@ -7,7 +7,9 @@
 // file's, for an error: the file is just not found, and is looked for again the
 // next time. A share can also stall, and a blocked file call cannot be
 // canceled, so every one runs apart from the request that waits for it, for a
-// limited time and in a limited number.
+// limited time and in a limited number. Reading a found file to its end is not
+// limited so: a stalled read holds the download, or the thumbnail's turn, that
+// it is for.
 package medialibrary
 
 import (
@@ -141,6 +143,8 @@ func (l *Library) Find(ctx context.Context, refs []string) []*File {
 	ctx, cancel := context.WithTimeout(ctx, l.lookupTimeout)
 	defer cancel()
 	found := make([]*File, len(refs))
+	// Once for them all: it takes many file calls.
+	checkOverlap := sync.OnceValue(l.checkOverlap)
 	var wg sync.WaitGroup
 	for i, ref := range refs {
 		if len(candidates(ref)) == 0 {
@@ -148,7 +152,7 @@ func (l *Library) Find(ctx context.Context, refs []string) []*File {
 		}
 		wg.Go(func() {
 			found[i], _ = bounded(ctx, l, func() *File {
-				file, f := l.lookup(ref)
+				file, f := l.lookup(ref, checkOverlap)
 				if f != nil {
 					_ = f.Close()
 				}
@@ -169,7 +173,7 @@ func (l *Library) Open(ctx context.Context, ref string) (*File, io.ReadCloser) {
 		f    *os.File
 	}
 	o, _ := bounded(ctx, l, func() opened {
-		file, f := l.lookup(ref)
+		file, f := l.lookup(ref, l.checkOverlap)
 		return opened{file, f}
 	}, func(o opened) {
 		if o.f != nil {
@@ -222,9 +226,10 @@ func bounded[T any](ctx context.Context, l *Library, fn func() T, discard func(T
 }
 
 // lookup finds the file ref names and describes it. Both results are nil when
-// there is none, whatever the reason.
-func (l *Library) lookup(ref string) (*File, *os.File) {
-	if err := l.checkOverlap(); err != nil {
+// there is none, whatever the reason. checkOverlap is the method of that name,
+// or its result for a lookup that shares it.
+func (l *Library) lookup(ref string, checkOverlap func() error) (*File, *os.File) {
+	if err := checkOverlap(); err != nil {
 		l.logFailure("the media library is not used", err)
 		return nil, nil
 	}
@@ -277,6 +282,9 @@ func (l *Library) describe(f *os.File, name string) (*File, error) {
 	// An empty file is no content, as for a stored one.
 	if !info.Mode().IsRegular() || info.Size() == 0 {
 		return nil, fs.ErrNotExist
+	}
+	if err := l.checkOwn(name, info); err != nil {
+		return nil, err
 	}
 	v := version{name: name, size: info.Size(), modTime: info.ModTime().UnixNano()}
 	l.mu.Lock()

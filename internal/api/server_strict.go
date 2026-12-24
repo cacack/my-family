@@ -6104,6 +6104,9 @@ func convertMediaReadModelToGenerated(m repository.MediaReadModel) Media {
 		CreatedAt:    m.CreatedAt,
 	}
 
+	if m.FromLibrary {
+		resp.FromLibrary = &m.FromLibrary
+	}
 	if m.ProfilePhoto {
 		resp.ProfilePhoto = &m.ProfilePhoto
 	}

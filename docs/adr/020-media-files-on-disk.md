@@ -304,7 +304,10 @@ written, moved or deleted. A GEDCOM path could otherwise name a managed file, or
 password hashes, and show it to someone who may not see it. So `serve` refuses to start when either
 directory contains the other or is the same, or when the library contains the SQLite database in use.
 Both paths are compared with their symlinks resolved. As built, each lookup compares them again, so a
-mount or symlink made after the start cannot open the way either.
+mount or symlink made after the start cannot open the way either. A data volume that is on the host a
+subfolder of the library's folder escapes that comparison, since a container sees two separate mounts.
+So a library file that is itself the database, or an upload under its stored name, is not served; the
+two are compared by the identity the operating system gives a file.
 
 The folder may be a network share, so its absence is a normal state and never stops the server: while
 it is not mounted its items read as not stored, and they recover by themselves once it is.
@@ -315,7 +318,8 @@ it is not mounted its items read as not stored, and they recover by themselves o
   paths and URLs are not looked up. Matching is by path only.
 - **An attached file wins.** Attaching a file to an item the library serves is allowed, because the
   item stores nothing, and from then on the item shows the attached file. `MediaContentHolder` and
-  the stores' `HasContent` keep meaning *stored*, and the API adds the library's answer on top. A linked
+  the stores' `HasContent` keep meaning *stored*, and the API adds the library's answer on top, marked
+  `from_library`, by which the lightbox still offers **Attach file**. A linked
   copy whose group's file is stored on an item the reader may not see shows the library file its own
   path names, if any; the hidden file is still not shown or hinted at (#2045).
 - **Safety.** Files are opened through `os.Root`, so neither `..` nor a symlink leaves the folder.
@@ -344,7 +348,8 @@ it is not mounted its items read as not stored, and they recover by themselves o
   takes longer than a few seconds reads as "no file", and only a bounded number may be outstanding,
   since a blocked file call cannot be canceled. As built: 2 thumbnails at once, each waited for up to 30
   seconds, 64 MiB of them kept; 3 seconds for a lookup, or for a page of a list as a whole, and 16
-  outstanding.
+  outstanding. Reading a found file has no time limit: a read that stalls holds its download, or its
+  thumbnail's turn, until the share answers.
 - **Backup, restore and export** never include library files: My Family does not own them, and they
   are already open files in the user's hands. The GEDCOM export keeps the original path. The README
   says that the folder needs its own backup.

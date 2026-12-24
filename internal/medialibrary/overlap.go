@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/cacack/my-family/internal/mediafiles"
 )
 
 // ErrOverlap is why a library must not be used: a GEDCOM path could name an
@@ -26,6 +29,34 @@ func (l *Library) checkOverlap() error {
 	}
 	if l.database != "" && contains(library, resolve(l.database, maxLinks)) {
 		return fmt.Errorf("%w: the database (%s) is inside MEDIA_LIBRARY_DIR (%s)", ErrOverlap, l.database, l.path)
+	}
+	return nil
+}
+
+// databaseSuffixes are those of the files SQLite keeps for one database.
+var databaseSuffixes = []string{"", "-wal", "-shm", "-journal"}
+
+// checkOwn returns an error wrapping ErrOverlap when info, of the library's
+// file name, is the database or an upload. checkOverlap cannot see those when
+// a folder within the library is also mounted elsewhere, as a container's data
+// volume can be: no directory above them there is the library.
+func (l *Library) checkOwn(name string, info os.FileInfo) error {
+	var own []string
+	if l.database != "" {
+		for _, suffix := range databaseSuffixes {
+			own = append(own, l.database+suffix)
+		}
+	}
+	if l.mediaDir != "" {
+		// Lower case, as a file system may ignore it.
+		if file, ok := mediafiles.FilePath(l.mediaDir, strings.ToLower(filepath.Base(name))); ok {
+			own = append(own, file)
+		}
+	}
+	for _, file := range own {
+		if ownInfo, err := os.Stat(file); err == nil && os.SameFile(info, ownInfo) {
+			return fmt.Errorf("%w: %s in it is %s", ErrOverlap, name, file)
+		}
 	}
 	return nil
 }

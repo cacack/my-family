@@ -1663,13 +1663,16 @@ class ApiClient {
 	}
 
 	// URL builders for <img src> and download links, which bypass request(): they
-	// carry the active branch scope themselves (#759).
-	getMediaContentUrl(id: string): string {
-		return `${API_BASE}${withBranchScope('GET', `/media/${id}/content`)}`;
+	// carry the active branch scope themselves (#759). fromLibrary is the item's
+	// `from_library`: attaching a file to such an item changes its image, and a
+	// page shows an image it has already loaded again under the same URL, even one
+	// sent with no-store. The server ignores the parameter.
+	getMediaContentUrl(id: string, fromLibrary?: boolean): string {
+		return `${API_BASE}${withBranchScope('GET', `/media/${id}/content${fromLibrary ? '?library=1' : ''}`)}`;
 	}
 
-	getMediaThumbnailUrl(id: string): string {
-		return `${API_BASE}${withBranchScope('GET', `/media/${id}/thumbnail`)}`;
+	getMediaThumbnailUrl(id: string, fromLibrary?: boolean): string {
+		return `${API_BASE}${withBranchScope('GET', `/media/${id}/thumbnail${fromLibrary ? '?library=1' : ''}`)}`;
 	}
 
 	/**

@@ -6621,6 +6621,8 @@ export interface components {
             file_size: number;
             /** @description Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404. */
             has_content: boolean;
+            /** @description Whether the content is a file of the media library (`MEDIA_LIBRARY_DIR`) rather than a stored one, so that the item still accepts a file (`attachMediaContent`). Omitted when it is not. */
+            readonly from_library?: boolean;
             /** @description Whether a thumbnail is available */
             has_thumbnail?: boolean;
             crop_left?: number;

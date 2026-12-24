@@ -126,13 +126,16 @@ func ValidHash(hash string) bool {
 
 func (d *Dir) files() string { return filepath.Join(d.path, filesDir) }
 
-// filePath is the one place a hash becomes a path. ok is false for anything
-// but a valid hash.
-func (d *Dir) filePath(hash string) (path string, ok bool) {
+func (d *Dir) filePath(hash string) (path string, ok bool) { return FilePath(d.path, hash) }
+
+// FilePath returns where the media directory dir keeps the file named hash. It
+// is the one place a hash becomes a path. ok is false for anything but a valid
+// hash.
+func FilePath(dir, hash string) (path string, ok bool) {
 	if !ValidHash(hash) {
 		return "", false
 	}
-	return filepath.Join(d.files(), hash[:2], hash), true
+	return filepath.Join(dir, filesDir, hash[:2], hash), true
 }
 
 // Put stores data and returns its hash. When it returns, the file is flushed

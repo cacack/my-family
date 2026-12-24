@@ -6014,6 +6014,9 @@ type Media struct {
 	// Example: image/jpeg
 	Format *string `json:"format,omitempty"`
 
+	// FromLibrary Whether the content is a file of the media library (`MEDIA_LIBRARY_DIR`) rather than a stored one, so that the item still accepts a file (`attachMediaContent`). Omitted when it is not.
+	FromLibrary *bool `json:"from_library,omitempty"`
+
 	// HasContent Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404.
 	HasContent bool `json:"has_content"`
 

@@ -481,9 +481,10 @@ services:
 - **The folder needs its own backup.** It is never in a My Family backup, nor in an export.
 - An item shows the file that its first `FILE` names, relative to the folder: for
   `FILE photos/1900/wedding.jpg`, the file `photos/1900/wedding.jpg` in it. `\` works as `/`, and a
-  percent-encoded path is found too. Absolute paths, web links and paths or symlinks that lead out of
-  the folder are not followed. If the GEDCOM's paths start with a folder name, mount that folder's parent.
-- A file you attach or upload to an item wins over the folder's.
+  percent-encoded path is found too. Absolute paths, web links, paths or symlinks that lead out of
+  the folder, and symlinks to an absolute path are not followed. If the GEDCOM's paths start with a folder name, mount that folder's parent.
+- A file you attach to an item (**Attach file** in its lightbox, on the mainline) shows instead of the
+  folder's.
 - `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, or an image over 50 megapixels, is shown
   without a thumbnail. A file of a type an upload does not accept is offered as a download.
 - The folder may be a network share. While it is not mounted, does not answer within a few seconds, or

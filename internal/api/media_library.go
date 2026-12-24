@@ -38,7 +38,7 @@ func (ss *StrictServer) showMediaContent(ctx context.Context, branchID domain.Br
 		if file == nil {
 			continue
 		}
-		m.HasContent, m.HasThumbnail = true, file.HasThumbnail
+		m.HasContent, m.HasThumbnail, m.FromLibrary = true, file.HasThumbnail, true
 		m.MimeType, m.Filename, m.FileSize = file.MimeType, file.Name, file.Size
 	}
 	return nil

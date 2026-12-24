@@ -359,6 +359,10 @@ type MediaReadModel struct {
 	Format       string             `json:"format,omitempty"`       // Primary format/MIME type (FORM)
 	Translations []string           `json:"translations,omitempty"` // Translated titles (GEDCOM 7.0)
 
+	// FromLibrary reports that the content facts are those of a file in the
+	// media library (ADR-020 §7), which the API sets; the stores never do.
+	FromLibrary bool `json:"-"`
+
 	// libraryPath is what LibraryPath returns once Privacy.ShowMediaFiles has
 	// shortened Files. Unexported, so that no response can carry it.
 	libraryPath string
