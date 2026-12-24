@@ -267,7 +267,9 @@ for the bug classes that cut across them. A feature with a user interface also g
   table the claim covers, not row counts of some of them, and a stop-after-N helper states whether
   the Nth record is stored. (#2194) A test that our reading of a value matches gedcom-go's has a
   case for every form our parser accepts, not one per qualifier. (#2253: a dual year from 25 March
-  on, "1 APR 1700/01", reached the validator a year late.)
+  on, "1 APR 1700/01", reached the validator a year late.) A "this row is ignored" case is set up so
+  that using the row would change the result. (#2268: the ignored citation's source also had a
+  counted one, so the test passed either way.)
 - **Absent is not nil.** To test that a JSON field is omitted, decode into `map[string]json.RawMessage`
   and check the key; a nil pointer also matches `null`, so it passes without `omitempty`. (#2157)
 - **Assert all of it.** When a call returns several items, assert each one, not just the count or

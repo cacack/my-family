@@ -2212,7 +2212,7 @@ var occurrenceFlagFactTypes = func() map[domain.FactType]bool {
 // citations of that record event, imported or created before #1319 marked
 // those with the owner's ID.
 func toGedcomEvent(event repository.EventReadModel, fieldOwnsUnlinked bool, sourceXrefs map[uuid.UUID]string, citationAPIDs map[uuid.UUID]*gedcom.AncestryAPID, placed *placedMedia, assocs *eventAssociations, readStore repository.ReadModelStore, ctx context.Context) *gedcom.Event {
-	tagName := mapFactTypeToGedcomTag(event.FactType)
+	tagName := FactTypeTag(event.FactType)
 	if tagName == "" {
 		return nil // Skip unknown event types
 	}
@@ -2315,7 +2315,7 @@ func convertDomainAddressToGedcom(addr *domain.Address) *gedcom.Address {
 
 // toGedcomAttribute converts an AttributeReadModel to a gedcom.Attribute.
 func toGedcomAttribute(attr repository.AttributeReadModel, sourceXrefs map[uuid.UUID]string, citationAPIDs map[uuid.UUID]*gedcom.AncestryAPID, placed *placedMedia, assocs *eventAssociations, readStore repository.ReadModelStore, ctx context.Context) *gedcom.Attribute {
-	tagName := mapFactTypeToGedcomTag(attr.FactType)
+	tagName := FactTypeTag(attr.FactType)
 	if tagName == "" {
 		return nil // Skip unknown attribute types
 	}
@@ -2770,9 +2770,9 @@ func typeNames(doc *gedcom.Document, version gedcom.Version) {
 	}
 }
 
-// mapFactTypeToGedcomTag maps a FactType to its corresponding GEDCOM tag string.
+// FactTypeTag maps a FactType to its corresponding GEDCOM tag string.
 // Returns an empty string for unknown or unmappable types.
-func mapFactTypeToGedcomTag(factType domain.FactType) string {
+func FactTypeTag(factType domain.FactType) string {
 	switch factType {
 	// Person events
 	case domain.FactPersonBirth:

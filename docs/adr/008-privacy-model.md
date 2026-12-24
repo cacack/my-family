@@ -581,7 +581,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | Operation | Path | Returns | Source | Choke | Special handling |
 |-----------|------|---------|--------|-------|------------------|
 | getQualityOverview | GET /quality/overview | Totals, top issues, lowest-scoring people | RM | a | Lowest-scoring list excludes protected; totals may count them |
-| getQualityReport | GET /quality/report | Per-person report | RM | a | Protected excluded |
+| getQualityReport | GET /quality/report | Per-person report | RM | a | Protected excluded; source coverage counts only citations the principal sees |
 | getValidationIssues | GET /quality/validation | Issues naming records | RM | a | Issues about protected or private records dropped |
 | getStatistics | GET /statistics | Totals, birth date range, top surnames, gender split | RM | a | Totals may count protected; date range and top surnames exclude them |
 | getDiscoveryFeed | GET /analytics/discovery | Suggestions naming people (home page) | RM | a | Suggestions about protected or private records dropped |

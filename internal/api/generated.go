@@ -8220,7 +8220,9 @@ type QualityReport struct {
 	// InfoCount Total number of info-level issues
 	InfoCount int `json:"info_count"`
 
-	// SourceCoverage Fraction of individuals with at least one source citation (0.0-1.0)
+	// SourceCoverage Fraction of individuals with at least one source citation the
+	// caller may see on a name, event or attribute (0.0-1.0). Citations
+	// on their families, sex or associations do not count.
 	SourceCoverage float32 `json:"source_coverage"`
 
 	// TopIssues Most common issues by count

@@ -17,7 +17,7 @@ func TestPersonAttributeFactTypes_ExportUnderTheirOwnTag(t *testing.T) {
 		if !factType.IsValid() {
 			t.Errorf("%s: fact type %q is not a valid FactType", tag, factType)
 		}
-		if got := mapFactTypeToGedcomTag(factType); got != string(tag) {
+		if got := FactTypeTag(factType); got != string(tag) {
 			t.Errorf("%s: fact type %q exports as %q", tag, factType, got)
 		}
 	}

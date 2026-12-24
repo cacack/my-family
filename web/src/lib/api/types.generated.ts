@@ -7814,7 +7814,9 @@ export interface components {
             death_date_coverage: number;
             /**
              * Format: float
-             * @description Fraction of individuals with at least one source citation (0.0-1.0)
+             * @description Fraction of individuals with at least one source citation the
+             *     caller may see on a name, event or attribute (0.0-1.0). Citations
+             *     on their families, sex or associations do not count.
              */
             source_coverage: number;
             /** @description Total number of error-level issues */
