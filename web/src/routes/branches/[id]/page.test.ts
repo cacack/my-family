@@ -15,6 +15,7 @@ import type {
 	BranchMergeResult,
 	BranchMergeResumeRequest,
 	BranchMergeResumeResult,
+	BranchMergeRevertRequest,
 	MergeBlocker,
 	MergeConflict
 } from '#lib/api/client.js';
@@ -35,6 +36,8 @@ const {
 	mergeBranch,
 	precheckBranchMerge,
 	resumeBranchMerge,
+	precheckBranchMergeRevert,
+	revertBranchMerge,
 	getBranchEvidenceCoverage,
 	getBranchHealth,
 	switchBranch,
@@ -52,6 +55,8 @@ const {
 		mergeBranch: vi.fn(),
 		precheckBranchMerge: vi.fn(),
 		resumeBranchMerge: vi.fn(),
+		precheckBranchMergeRevert: vi.fn(),
+		revertBranchMerge: vi.fn(),
 		getBranchEvidenceCoverage: vi.fn(),
 		getBranchHealth: vi.fn(),
 		switchBranch: vi.fn().mockResolvedValue(undefined),
@@ -69,6 +74,8 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			precheckBranchMerge: (id: string, req: BranchMergePrecheckRequest) =>
 				precheckBranchMerge(id, req),
 			resumeBranchMerge: (id: string, req: BranchMergeResumeRequest) => resumeBranchMerge(id, req),
+			precheckBranchMergeRevert: (id: string) => precheckBranchMergeRevert(id),
+			revertBranchMerge: (id: string, req: BranchMergeRevertRequest) => revertBranchMerge(id, req),
 			getBranchEvidenceCoverage: (id: string) => getBranchEvidenceCoverage(id),
 			getBranchHealth: (id: string) => getBranchHealth(id),
 			getHomePerson: () => getHomePerson()
@@ -1404,7 +1411,7 @@ describe('Merged branch record (#832)', () => {
 		// The record replaces the recomputed verdict, which would describe a
 		// mainline the merge itself changed.
 		expect(screen.queryByRole('heading', { name: 'Conflicts' })).toBeNull();
-		expect(screen.queryByText(/merge/i, { selector: 'button' })).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Review & merge' })).toBeNull();
 	});
 
 	it('names who merged the branch (#1407)', async () => {
@@ -1483,6 +1490,106 @@ describe('Merged branch record (#832)', () => {
 			const effect = await screen.findByTestId('merge-effect');
 			expect(effect.textContent).toMatch(/No snapshot was taken before this merge/);
 			expect(screen.queryByTestId('merge-effect-link')).toBeNull();
+		});
+	});
+
+	describe('reverting the merge (#1614)', () => {
+		const revertButton = () => screen.queryByRole('button', { name: 'Revert merge' });
+		const revertedAt = '2026-03-05T12:00:00Z';
+
+		// Teardown must wait for bits-ui to release its body-scroll lock.
+		afterEach(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 30));
+		});
+
+		it('offers the action to an editor and not to a viewer', async () => {
+			compareBranch.mockResolvedValue(mergedComparison());
+			signInAs('viewer');
+			const { unmount } = render(Page);
+			await screen.findByTestId('merge-record');
+			expect(revertButton()).toBeNull();
+			unmount();
+
+			signInAs('editor');
+			render(Page);
+			await screen.findByTestId('merge-record');
+			expect(revertButton()).not.toBeNull();
+		});
+
+		it('shows the merge as reverted, with when and by whom, and takes the action away', async () => {
+			const base = mergedComparison();
+			const reverted: Branch = { ...merged, reverted_at: revertedAt };
+			let answer!: (value: BranchComparisonResult) => void;
+			compareBranch
+				.mockResolvedValueOnce(base)
+				.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+			precheckBranchMergeRevert.mockResolvedValue({
+				record_count: 1,
+				counts_by_type: { person: 1 },
+				records: [
+					{ stream_id: PERSON_ID, entity_type: 'person', entity_name: 'Ada Lovelace', outcome: 'changed' }
+				],
+				conflicts: [],
+				blockers: []
+			});
+			revertBranchMerge.mockResolvedValue({
+				branch: reverted,
+				reverted_at: revertedAt,
+				record_count: 1,
+				counts_by_type: { person: 1 },
+				records: []
+			});
+			render(Page);
+			await screen.findByTestId('merge-record');
+			expect(screen.queryByTestId('reverted-at')).toBeNull();
+
+			await fireEvent.click(revertButton()!);
+			const dialog = await screen.findByRole('alertdialog');
+			// Without a snapshot, the merge's changes are the ones this page lists.
+			const link = await within(dialog).findByRole('link', { name: /See what this merge changed/ });
+			expect(link.getAttribute('href')).toBe(`/branches/${BRANCH_ID}#branch-changes`);
+			expect(revertBranchMerge).not.toHaveBeenCalled();
+			await fireEvent.click(within(dialog).getByRole('button', { name: 'Revert merge' }));
+
+			const line = await screen.findByTestId('reverted-at');
+			expect(line.textContent).toContain('Mar 5, 2026');
+			expect(screen.getByText('Merge reverted')).toBeDefined();
+			expect(within(screen.getByTestId('merge-record')).getByText('Reverted')).toBeDefined();
+			await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+			expect(revertButton()).toBeNull();
+			await waitFor(() => expect(document.activeElement).toBe(line));
+
+			answer(
+				mergedComparison({
+					branch: reverted,
+					merge_record: {
+						...base.merge_record!,
+						reverted_at: revertedAt,
+						reverted_by: 'user-b',
+						reverted_by_name: 'Grace Hopper',
+						revert_reason: 'Wrong Ada'
+					}
+				})
+			);
+			expect(await screen.findByText('Grace Hopper')).toBeDefined();
+			expect(screen.getByText('Wrong Ada')).toBeDefined();
+		});
+
+		it('links the exact change list when the merge took a snapshot', async () => {
+			const base = mergedComparison();
+			compareBranch.mockResolvedValue(
+				mergedComparison({
+					merge_record: { ...base.merge_record!, pre_merge_snapshot_id: 'snap', replayed_through_position: 131 }
+				})
+			);
+			precheckBranchMergeRevert.mockResolvedValue({
+				record_count: 1, counts_by_type: {}, records: [], conflicts: [], blockers: []
+			});
+			render(Page);
+			await screen.findByTestId('merge-record');
+			await fireEvent.click(revertButton()!);
+			const link = await screen.findByRole('link', { name: /See what this merge changed/ });
+			expect(link.getAttribute('href')).toBe('/snapshots/compare?from=snap&to=current&until=131');
 		});
 	});
 
