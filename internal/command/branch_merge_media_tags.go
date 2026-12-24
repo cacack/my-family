@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
 )
 
 // isMediaTagStream reports whether a stream type is a photo tag's (ADR-015).
@@ -89,4 +90,27 @@ func (h *Handler) tagPhotoSurvives(ctx context.Context, mediaID uuid.UUID, plan 
 		return false, fmt.Errorf("checking media %s on main: %w", mediaID, err)
 	}
 	return item != nil, nil
+}
+
+// tagPhotoGone reports whether main no longer has the photo of the tag events
+// record: a photo's removal takes its tags' rows without writing to their
+// streams.
+func (h *Handler) tagPhotoGone(ctx context.Context, events []repository.StoredEvent, streamID uuid.UUID) (bool, error) {
+	for i := len(events) - 1; i >= 0; i-- {
+		if domain.CreatedEventType(events[i].EventType) != "MediaTagCreated" {
+			continue
+		}
+		var payload struct {
+			MediaID uuid.UUID `json:"media_id"`
+		}
+		if err := json.Unmarshal(events[i].Data, &payload); err != nil {
+			return false, fmt.Errorf("decoding media tag on stream %s: %w", streamID, err)
+		}
+		photo, err := h.readStore.GetMedia(ctx, domain.MainBranchID, payload.MediaID)
+		if err != nil {
+			return false, fmt.Errorf("reading main media %s for media tag %s: %w", payload.MediaID, streamID, err)
+		}
+		return photo == nil, nil
+	}
+	return false, nil
 }
