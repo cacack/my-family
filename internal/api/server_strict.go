@@ -1119,6 +1119,9 @@ func (ss *StrictServer) GetCitationRestorePoints(ctx context.Context, request Ge
 	}
 
 	_, err = ss.server.sourceService.GetCitation(ctx, domain.MainBranchID, request.Id)
+	if errors.Is(err, query.ErrNotFound) && ss.server.rollbackService.ShownDeleted(ctx, "Citation", request.Id) {
+		err = nil
+	}
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
 			return GetCitationRestorePoints404JSONResponse{NotFoundJSONResponse{
@@ -1166,24 +1169,11 @@ func (ss *StrictServer) RollbackCitation(ctx context.Context, request RollbackCi
 		return nil, err
 	}
 
-	if branch == nil {
-		_, err = ss.server.sourceService.GetCitation(ctx, domain.MainBranchID, request.Id)
-		if err != nil {
-			if errors.Is(err, query.ErrNotFound) {
-				return RollbackCitation404JSONResponse{NotFoundJSONResponse{
-					Code:    "not_found",
-					Message: "Citation not found",
-				}}, nil
-			}
-			return nil, err
-		}
-
-		if request.Body.TargetVersion < 1 {
-			return RollbackCitation400JSONResponse{BadRequestJSONResponse{
-				Code:    "bad_request",
-				Message: "target_version must be a positive integer",
-			}}, nil
-		}
+	if branch == nil && request.Body.TargetVersion < 1 {
+		return RollbackCitation400JSONResponse{BadRequestJSONResponse{
+			Code:    "bad_request",
+			Message: "target_version must be a positive integer",
+		}}, nil
 	}
 
 	result, err := ss.branchWriter(branch).RollbackCitation(ctx, request.Id, request.Body.TargetVersion)
@@ -1985,7 +1975,7 @@ func (ss *StrictServer) GetFamilyRestorePoints(ctx context.Context, request GetF
 	if err != nil {
 		return nil, err
 	}
-	if hidden {
+	if hidden && !ss.server.rollbackService.ShownDeleted(ctx, "Family", request.Id) {
 		return GetFamilyRestorePoints404JSONResponse{NotFoundJSONResponse{
 			Code:    "not_found",
 			Message: "Family not found",
@@ -2029,24 +2019,11 @@ func (ss *StrictServer) RollbackFamily(ctx context.Context, request RollbackFami
 		return nil, err
 	}
 
-	if branch == nil {
-		_, err = ss.server.familyService.GetFamily(ctx, domain.MainBranchID, request.Id)
-		if err != nil {
-			if errors.Is(err, query.ErrNotFound) {
-				return RollbackFamily404JSONResponse{NotFoundJSONResponse{
-					Code:    "not_found",
-					Message: "Family not found",
-				}}, nil
-			}
-			return nil, err
-		}
-
-		if request.Body.TargetVersion < 1 {
-			return RollbackFamily400JSONResponse{BadRequestJSONResponse{
-				Code:    "bad_request",
-				Message: "target_version must be a positive integer",
-			}}, nil
-		}
+	if branch == nil && request.Body.TargetVersion < 1 {
+		return RollbackFamily400JSONResponse{BadRequestJSONResponse{
+			Code:    "bad_request",
+			Message: "target_version must be a positive integer",
+		}}, nil
 	}
 
 	result, err := ss.branchWriter(branch).RollbackFamily(ctx, request.Id, request.Body.TargetVersion)
@@ -3911,7 +3888,7 @@ func (ss *StrictServer) GetPersonRestorePoints(ctx context.Context, request GetP
 	if err != nil {
 		return nil, err
 	}
-	if !personFound(person) {
+	if !personFound(person) && !ss.server.rollbackService.ShownDeleted(ctx, "Person", request.Id) {
 		return GetPersonRestorePoints404JSONResponse{NotFoundJSONResponse{
 			Code:    "not_found",
 			Message: "Person not found",
@@ -3955,24 +3932,11 @@ func (ss *StrictServer) RollbackPerson(ctx context.Context, request RollbackPers
 		return nil, err
 	}
 
-	if branch == nil {
-		person, err := ss.server.readStore.GetPerson(ctx, domain.MainBranchID, request.Id)
-		if err != nil {
-			return nil, err
-		}
-		if person == nil {
-			return RollbackPerson404JSONResponse{NotFoundJSONResponse{
-				Code:    "not_found",
-				Message: "Person not found",
-			}}, nil
-		}
-
-		if request.Body.TargetVersion < 1 {
-			return RollbackPerson400JSONResponse{BadRequestJSONResponse{
-				Code:    "bad_request",
-				Message: "target_version must be a positive integer",
-			}}, nil
-		}
+	if branch == nil && request.Body.TargetVersion < 1 {
+		return RollbackPerson400JSONResponse{BadRequestJSONResponse{
+			Code:    "bad_request",
+			Message: "target_version must be a positive integer",
+		}}, nil
 	}
 
 	result, err := ss.branchWriter(branch).RollbackPerson(ctx, request.Id, request.Body.TargetVersion)
@@ -5006,6 +4970,9 @@ func (ss *StrictServer) GetSourceRestorePoints(ctx context.Context, request GetS
 	}
 
 	_, err = ss.server.sourceService.GetSource(ctx, domain.MainBranchID, request.Id)
+	if errors.Is(err, query.ErrNotFound) && ss.server.rollbackService.ShownDeleted(ctx, "Source", request.Id) {
+		err = nil
+	}
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
 			return GetSourceRestorePoints404JSONResponse{NotFoundJSONResponse{
@@ -5053,24 +5020,11 @@ func (ss *StrictServer) RollbackSource(ctx context.Context, request RollbackSour
 		return nil, err
 	}
 
-	if branch == nil {
-		_, err = ss.server.sourceService.GetSource(ctx, domain.MainBranchID, request.Id)
-		if err != nil {
-			if errors.Is(err, query.ErrNotFound) {
-				return RollbackSource404JSONResponse{NotFoundJSONResponse{
-					Code:    "not_found",
-					Message: "Source not found",
-				}}, nil
-			}
-			return nil, err
-		}
-
-		if request.Body.TargetVersion < 1 {
-			return RollbackSource400JSONResponse{BadRequestJSONResponse{
-				Code:    "bad_request",
-				Message: "target_version must be a positive integer",
-			}}, nil
-		}
+	if branch == nil && request.Body.TargetVersion < 1 {
+		return RollbackSource400JSONResponse{BadRequestJSONResponse{
+			Code:    "bad_request",
+			Message: "target_version must be a positive integer",
+		}}, nil
 	}
 
 	result, err := ss.branchWriter(branch).RollbackSource(ctx, request.Id, request.Body.TargetVersion)
@@ -5148,13 +5102,31 @@ var errRollbackMainlineOnly = Error{
 	Message: "Rollback and restore points are mainline-only; switch to the mainline to restore a previous version",
 }
 
+// sentence capitalizes an error text's first letter, for a message.
+func sentence(text string) string {
+	if text == "" {
+		return text
+	}
+	return strings.ToUpper(text[:1]) + text[1:]
+}
+
 // handleRollbackErrorStrict handles rollback errors and returns appropriate response types.
 func handleRollbackErrorStrict[T any](err error, badReq func(Error) T, notFound func(Error) T, conflict func(Error) T) (T, error) {
+	var missing *command.RestoreReferenceError
+	var merged *command.MergedAwayError
 	switch {
 	case errors.Is(err, command.ErrRollbackNotBranchScoped):
 		return conflict(errRollbackMainlineOnly), nil
 	case errors.Is(err, command.ErrRollbackInvalidVersion):
 		return badReq(Error{Code: "bad_request", Message: "Invalid target version: must be positive and less than current version"}), nil
+	case errors.Is(err, repository.ErrMainMoved):
+		return conflict(Error{Code: CodeVersionConflict, Message: "The tree changed while the record was being restored. Nothing was changed; please try again."}), nil
+	case errors.As(err, &missing):
+		return conflict(Error{Code: CodeConflict, Message: sentence(missing.Error())}), nil
+	case errors.Is(err, command.ErrRestorePartnersMerged):
+		return conflict(Error{Code: CodeConflict, Message: sentence(command.ErrRestorePartnersMerged.Error())}), nil
+	case errors.As(err, &merged):
+		return conflict(Error{Code: CodeConflict, Message: sentence(merged.Error())}), nil
 	case errors.Is(err, command.ErrRollbackDeletedEntity):
 		return conflict(Error{Code: CodeConflict, Message: "Cannot rollback a deleted entity"}), nil
 	case errors.Is(err, command.ErrRollbackNoChanges):
@@ -6047,10 +6019,11 @@ func convertRestorePointsResult(result *query.RestorePointsResult) RestorePoints
 
 	for i, rp := range result.RestorePoints {
 		resp.Items[i] = RestorePoint{
-			Version:   rp.Version,
-			Timestamp: rp.Timestamp,
-			Action:    RestorePointAction(rp.Action),
-			Summary:   rp.Summary,
+			Version:      rp.Version,
+			Timestamp:    rp.Timestamp,
+			Action:       RestorePointAction(rp.Action),
+			Summary:      rp.Summary,
+			IsRestorable: rp.IsRestorable,
 		}
 	}
 
@@ -6059,12 +6032,22 @@ func convertRestorePointsResult(result *query.RestorePointsResult) RestorePoints
 
 // convertRollbackResult converts a command.RollbackResult to the generated RollbackResponse type.
 func convertRollbackResult(result *command.RollbackResult, message string) RollbackResponse {
+	var notRestored *[]NotRestored
+	if len(result.NotRestored) > 0 {
+		left := make([]NotRestored, len(result.NotRestored))
+		for i, r := range result.NotRestored {
+			left[i] = NotRestored{EntityType: r.EntityType, EntityId: r.EntityID, Reason: r.Reason}
+		}
+		notRestored = &left
+	}
 	return RollbackResponse{
 		EntityId:   result.EntityID,
 		EntityType: RollbackResponseEntityType(result.EntityType),
 		NewVersion: result.NewVersion,
 		Changes:    result.Changes,
 		Message:    message,
+
+		NotRestored: notRestored,
 	}
 }
 

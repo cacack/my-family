@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -163,6 +164,8 @@ type RollbackResult struct {
 	EntityType string         `json:"entity_type"`
 	NewVersion int64          `json:"new_version"`
 	Changes    map[string]any `json:"changes"`
+	// NotRestored lists what a restore of a deleted record left out.
+	NotRestored []NotRestored `json:"not_restored,omitempty"`
 }
 
 // Handler processes commands and returns resulting domain events.
@@ -201,6 +204,10 @@ type Handler struct {
 	// concurrent additions targeting different people cannot pass isAncestor
 	// together and persist a cycle. Held by pointer so WithBranch copies share it.
 	ancestryLocks *branchLockMap
+
+	// restores lets one restore of a deleted record run at a time (#1613). It
+	// is a channel, so WithBranch copies share it.
+	restores restoreGate
 
 	// Branch scope applied to every append and projection made through execute.
 	branchID domain.BranchID
@@ -328,7 +335,8 @@ func isAncestryAffectingEvent(eventType string) bool {
 	switch eventType {
 	case "FamilyCreated", "FamilyUpdated", "FamilyDeleted",
 		"ChildLinkedToFamily", "ChildUnlinkedFromFamily",
-		"PersonMerged", "PersonDeleted":
+		"PersonMerged", "PersonDeleted",
+		"PersonRestored", "FamilyRestored":
 		return true
 	default:
 		return false
@@ -369,6 +377,7 @@ func NewHandlerWithBranches(eventStore repository.EventStore, readStore reposito
 		branchService:   query.NewBranchService(branchStore, eventStore, query.NewHistoryService(eventStore, readStore)),
 		mergeStates:     newMergeStateCache(),
 		ancestryLocks:   newBranchLockMap(),
+		restores:        newRestoreGate(),
 	}
 }
 
@@ -383,6 +392,7 @@ func NewHandlerWithRollbackService(eventStore repository.EventStore, readStore r
 		rollbackService: rollbackService,
 		branchService:   query.NewBranchService(nil, eventStore, query.NewHistoryService(eventStore, readStore)),
 		ancestryLocks:   newBranchLockMap(),
+		restores:        newRestoreGate(),
 	}
 }
 
@@ -545,7 +555,8 @@ type streamWrite struct {
 //     DeleteSource (the delete and the files it hands on to the copies of the
 //     media it removes, #1868), CreateEvidenceAnalysis
 //     and UpdateEvidenceAnalysis (the analysis and any new evidence conflict
-//     it causes).
+//     it causes), and a rollback that restores a deleted record (the record,
+//     every record its delete removed and the links it took, #1613).
 //   - one call per stream, by design: PromoteBranchResearchLogs (each log is
 //     an independent promotion), ImportGedcom (a bulk import whose store step
 //     is one tree transaction, a savepoint per record, so it is all or
@@ -556,6 +567,12 @@ type streamWrite struct {
 //     through the event store directly, not through here, as do the
 //     single-stream branch and snapshot commands.
 func (h *Handler) executeStreams(ctx context.Context, writes ...streamWrite) ([]int64, error) {
+	return h.executeStreamsWith(ctx, nil, writes...)
+}
+
+// executeStreamsWith is executeStreams with options for the append, such as
+// the main head a plan was made at (repository.ExpectMainHead).
+func (h *Handler) executeStreamsWith(ctx context.Context, opts []repository.AppendOption, writes ...streamWrite) ([]int64, error) {
 	appends := make([]repository.StreamAppend, len(writes))
 	for i, w := range writes {
 		a, err := h.prepareAppend(ctx, w)
@@ -565,7 +582,7 @@ func (h *Handler) executeStreams(ctx context.Context, writes ...streamWrite) ([]
 		appends[i] = a
 	}
 
-	err := h.eventStore.AppendStreams(ctx, appends)
+	err := h.eventStore.AppendStreams(ctx, appends, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -645,7 +662,13 @@ func (h *Handler) prepareAppend(ctx context.Context, w streamWrite) (repository.
 
 // RollbackPerson rolls back a person to a specific version.
 // It computes the changes needed and generates a compensating PersonUpdated event.
+// A deleted person comes back first (restoreDeleted), as in every Rollback*.
 func (h *Handler) RollbackPerson(ctx context.Context, personID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
+	if deleted, err := h.restorableDelete(ctx, "Person", personID, targetVersion); err != nil {
+		return nil, err
+	} else if deleted != nil {
+		return h.restoreDeleted(ctx, "Person", deleted, targetVersion)
+	}
 	return h.rollbackEntity(ctx, "Person", personID, targetVersion, func(id uuid.UUID) (bool, error) {
 		person, err := h.readStore.GetPerson(ctx, domain.MainBranchID, id)
 		if err != nil {
@@ -662,6 +685,12 @@ func (h *Handler) RollbackFamily(ctx context.Context, familyID uuid.UUID, target
 	// callers receive ErrRollbackNotBranchScoped regardless of branch state.
 	if !h.branchID.IsMain() {
 		return nil, ErrRollbackNotBranchScoped
+	}
+
+	if deleted, err := h.restorableDelete(ctx, "Family", familyID, targetVersion); err != nil {
+		return nil, err
+	} else if deleted != nil {
+		return h.restoreDeleted(ctx, "Family", deleted, targetVersion)
 	}
 
 	unlock, err := h.beginBranchAncestryWrite(ctx)
@@ -705,6 +734,11 @@ func (h *Handler) validateFamilyRollbackPartners(ctx context.Context, familyID u
 // RollbackSource rolls back a source to a specific version.
 // It computes the changes needed and generates a compensating SourceUpdated event.
 func (h *Handler) RollbackSource(ctx context.Context, sourceID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
+	if deleted, err := h.restorableDelete(ctx, "Source", sourceID, targetVersion); err != nil {
+		return nil, err
+	} else if deleted != nil {
+		return h.restoreDeleted(ctx, "Source", deleted, targetVersion)
+	}
 	return h.rollbackEntity(ctx, "Source", sourceID, targetVersion, func(id uuid.UUID) (bool, error) {
 		source, err := h.readStore.GetSource(ctx, domain.MainBranchID, id)
 		if err != nil {
@@ -717,6 +751,11 @@ func (h *Handler) RollbackSource(ctx context.Context, sourceID uuid.UUID, target
 // RollbackCitation rolls back a citation to a specific version.
 // It computes the changes needed and generates a compensating CitationUpdated event.
 func (h *Handler) RollbackCitation(ctx context.Context, citationID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
+	if deleted, err := h.restorableDelete(ctx, "Citation", citationID, targetVersion); err != nil {
+		return nil, err
+	} else if deleted != nil {
+		return h.restoreDeleted(ctx, "Citation", deleted, targetVersion)
+	}
 	return h.rollbackEntity(ctx, "Citation", citationID, targetVersion, func(id uuid.UUID) (bool, error) {
 		citation, err := h.readStore.GetCitation(ctx, domain.MainBranchID, id)
 		if err != nil {
@@ -745,6 +784,57 @@ func compensatingEvent(entityType string, entityID uuid.UUID, changes map[string
 	}
 	return nil, errors.New("unsupported entity type for rollback: " + entityType)
 }
+
+// goneWithoutDelete is the refusal to roll back an entity main no longer has
+// though its stream ends in no restorable delete, naming the survivor of a
+// merged person.
+func (h *Handler) goneWithoutDelete(ctx context.Context, entityType string, entityID uuid.UUID) error {
+	events, err := h.mainStream(ctx, entityID)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(events[0].EventType, entityType) {
+		return query.ErrNoEvents // another type's id
+	}
+	if entityType != "Person" {
+		return ErrRollbackDeletedEntity
+	}
+	merges, err := h.mergedInto(ctx)
+	if err != nil {
+		return err
+	}
+	if _, merged := merges[entityID]; !merged {
+		return ErrRollbackDeletedEntity
+	}
+	survivor, err := h.livePerson(ctx, merges, &entityID)
+	if err != nil {
+		return err
+	}
+	if survivor == nil {
+		return ErrRollbackDeletedEntity
+	}
+	person, err := h.readStore.GetPerson(ctx, domain.MainBranchID, *survivor)
+	if err != nil {
+		return fmt.Errorf("getting survivor %s: %w", *survivor, err)
+	}
+	if person == nil {
+		return ErrRollbackDeletedEntity // gone since
+	}
+	return &MergedAwayError{SurvivorID: *survivor, SurvivorName: person.FullName}
+}
+
+// MergedAwayError is the ErrRollbackDeletedEntity of a person merged into
+// another, whom it names.
+type MergedAwayError struct {
+	SurvivorID   uuid.UUID
+	SurvivorName string
+}
+
+func (e *MergedAwayError) Error() string {
+	return fmt.Sprintf("cannot rollback a person merged into %s (%s)", e.SurvivorName, e.SurvivorID)
+}
+
+func (e *MergedAwayError) Unwrap() error { return ErrRollbackDeletedEntity }
 
 // rollbackEntity is a generic helper that handles the rollback logic for any entity type.
 // The isDeleted function checks if the entity is currently deleted in the read model.
@@ -777,6 +867,16 @@ func (h *Handler) rollbackEntity(ctx context.Context, entityType string, entityI
 		return nil, query.ErrNoEvents
 	}
 
+	// An entity gone with no restorable delete on its stream was merged away or
+	// removed with its owner (restoreDeleted handles the rest).
+	deleted, err := isDeleted(entityID)
+	if err != nil {
+		return nil, fmt.Errorf("checking if entity is deleted: %w", err)
+	}
+	if deleted {
+		return nil, h.goneWithoutDelete(ctx, entityType, entityID)
+	}
+
 	// Validate target version is less than current version
 	if targetVersion >= currentVersion {
 		if targetVersion == currentVersion {
@@ -785,13 +885,12 @@ func (h *Handler) rollbackEntity(ctx context.Context, entityType string, entityI
 		return nil, ErrRollbackInvalidVersion
 	}
 
-	// Check if entity is currently deleted (follow-up feature to handle recreation)
-	deleted, err := isDeleted(entityID)
+	target, err := h.rollbackService.GetStateAtVersion(ctx, entityType, entityID, targetVersion)
 	if err != nil {
-		return nil, fmt.Errorf("checking if entity is deleted: %w", err)
+		return nil, fmt.Errorf("getting target state: %w", err)
 	}
-	if deleted {
-		return nil, ErrRollbackDeletedEntity
+	if target.IsDeleted {
+		return nil, ErrRollbackInvalidVersion // a delete undone since is no state to go back to
 	}
 
 	// Compute rollback changes using RollbackService

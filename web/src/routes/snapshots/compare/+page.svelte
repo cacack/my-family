@@ -98,7 +98,8 @@
 		created: itemized.filter((e) => e.action === 'created').length,
 		updated: itemized.filter((e) => e.action === 'updated').length,
 		deleted: itemized.filter((e) => e.action === 'deleted').length,
-		merged: itemized.filter((e) => e.action === 'merged').length
+		merged: itemized.filter((e) => e.action === 'merged').length,
+		restored: itemized.filter((e) => e.action === 'restored').length
 	});
 	/** Entity types actually present, so the filter never offers an empty choice. */
 	const presentTypes = $derived(
@@ -118,7 +119,7 @@
 				: comparison?.newer === null
 					? 'No changes since this snapshot.'
 					: 'No changes between these snapshots.'
-			: `${plural(itemized.length, 'change')}: ${counts.created} created, ${counts.updated} updated, ${counts.deleted} deleted${counts.merged > 0 ? `, ${counts.merged} merged` : ''}.`
+			: `${plural(itemized.length, 'change')}: ${counts.created} created, ${counts.updated} updated, ${counts.deleted} deleted${counts.merged > 0 ? `, ${counts.merged} merged` : ''}${counts.restored > 0 ? `, ${counts.restored} restored` : ''}.`
 	);
 
 	function announce(message: string) {

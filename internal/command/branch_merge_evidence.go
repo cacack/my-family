@@ -40,7 +40,7 @@ func citationOutcomeOf(group streamGroup) (citationOutcome, error) {
 		if !sets {
 			continue
 		}
-		if evt.EventType == "CitationCreated" {
+		if domain.CreatedEventType(evt.EventType) == "CitationCreated" {
 			out = citationOutcome{}
 		}
 		out.repointed, out.sourceID = true, sourceID
@@ -49,10 +49,10 @@ func citationOutcomeOf(group streamGroup) (citationOutcome, error) {
 }
 
 // citedSource returns the source one citation event makes the citation cite:
-// a CitationCreated's source, or the source_id a CitationUpdated sets. sets is
+// a CitationCreated's or CitationRestored's source, or the source_id a CitationUpdated sets. sets is
 // false for any other event, and for an update that leaves the source alone.
 func citedSource(evt repository.StoredEvent) (sourceID uuid.UUID, sets bool, err error) {
-	switch evt.EventType {
+	switch domain.CreatedEventType(evt.EventType) {
 	case "CitationCreated":
 		var payload struct {
 			SourceID uuid.UUID `json:"source_id"`

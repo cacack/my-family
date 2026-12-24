@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -171,8 +170,10 @@ func (h *Handler) goneForLoggedReason(ctx context.Context, group streamGroup, ev
 	if !isAssociationStream(group.streamType) {
 		return false, nil
 	}
-	for i := range events {
-		if events[i].EventType != "AssociationCreated" {
+	// The last create or restore names the association's people as main last
+	// had them.
+	for i := len(events) - 1; i >= 0; i-- {
+		if domain.CreatedEventType(events[i].EventType) != "AssociationCreated" {
 			continue
 		}
 		personIDs, err := personReferences(events[i])
@@ -194,12 +195,17 @@ func (h *Handler) goneForLoggedReason(ctx context.Context, group streamGroup, ev
 }
 
 // lifeEventOwnerGone reports whether the person or family that owns the life
-// event a LifeEventCreated in events records is gone from main: an owner's
+// event the last LifeEventCreated or LifeEventRestored in events records is gone from main: an owner's
 // delete cascade removes its life events' rows without writing to their
 // streams (#757). A person merge moves them to the survivor, so their rows
 // stay.
 func (h *Handler) lifeEventOwnerGone(ctx context.Context, events []repository.StoredEvent, streamID uuid.UUID) (bool, error) {
-	i := slices.IndexFunc(events, func(e repository.StoredEvent) bool { return e.EventType == "LifeEventCreated" })
+	i := -1
+	for j := range events {
+		if domain.CreatedEventType(events[j].EventType) == "LifeEventCreated" {
+			i = j
+		}
+	}
 	if i < 0 {
 		return false, nil
 	}

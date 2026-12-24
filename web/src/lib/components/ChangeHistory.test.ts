@@ -147,8 +147,9 @@ describe("ChangeHistory global log (#739)", () => {
           action: "merged",
           changes: { merged_person: { new_value: "Ada Byron" } },
         }),
+        entry({ id: "r", action: "restored" }),
       ],
-      total: 4,
+      total: 5,
       limit: 20,
       offset: 0,
       has_more: false,
@@ -181,6 +182,8 @@ describe("ChangeHistory global log (#739)", () => {
     // A person merge offers its field changes like an update does.
     expect(screen.getByText("merged")).toBeDefined();
     expect(screen.getByRole("button", { name: /Show changes/ })).toBeDefined();
+    // A deleted record brought back reads as an addition does (#1613).
+    expect(screen.getByText("restored").className).toContain("bg-green-100");
   });
 
   it("offers every entity type in the filter", async () => {

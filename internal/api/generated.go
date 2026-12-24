@@ -424,10 +424,11 @@ func (e BranchValidationIssueSeverity) Valid() bool {
 
 // Defines values for ChangeEntryAction.
 const (
-	ChangeEntryActionCreated ChangeEntryAction = "created"
-	ChangeEntryActionDeleted ChangeEntryAction = "deleted"
-	ChangeEntryActionMerged  ChangeEntryAction = "merged"
-	ChangeEntryActionUpdated ChangeEntryAction = "updated"
+	ChangeEntryActionCreated  ChangeEntryAction = "created"
+	ChangeEntryActionDeleted  ChangeEntryAction = "deleted"
+	ChangeEntryActionMerged   ChangeEntryAction = "merged"
+	ChangeEntryActionRestored ChangeEntryAction = "restored"
+	ChangeEntryActionUpdated  ChangeEntryAction = "updated"
 )
 
 // Valid indicates whether the value is a known member of the ChangeEntryAction enum.
@@ -438,6 +439,8 @@ func (e ChangeEntryAction) Valid() bool {
 	case ChangeEntryActionDeleted:
 		return true
 	case ChangeEntryActionMerged:
+		return true
+	case ChangeEntryActionRestored:
 		return true
 	case ChangeEntryActionUpdated:
 		return true
@@ -1901,6 +1904,7 @@ const (
 	RestorePointActionDeleted  RestorePointAction = "deleted"
 	RestorePointActionLinked   RestorePointAction = "linked"
 	RestorePointActionMerged   RestorePointAction = "merged"
+	RestorePointActionRestored RestorePointAction = "restored"
 	RestorePointActionUnlinked RestorePointAction = "unlinked"
 	RestorePointActionUpdated  RestorePointAction = "updated"
 )
@@ -1915,6 +1919,8 @@ func (e RestorePointAction) Valid() bool {
 	case RestorePointActionLinked:
 		return true
 	case RestorePointActionMerged:
+		return true
+	case RestorePointActionRestored:
 		return true
 	case RestorePointActionUnlinked:
 		return true
@@ -6753,6 +6759,22 @@ type MergeSummary struct {
 // NameType defines model for NameType.
 type NameType string
 
+// NotRestored defines model for NotRestored.
+type NotRestored struct {
+	// EntityId The id of the record left out, or of the family of a child link
+	EntityId openapi_types.UUID `json:"entity_id"`
+
+	// EntityType The kind of record left out, such as `association`; `family` for a child link
+	//
+	// Example: association
+	EntityType string `json:"entity_type"`
+
+	// Reason Why it was left out
+	//
+	// Example: the other person no longer exists
+	Reason string `json:"reason"`
+}
+
 // Note A shared GEDCOM NOTE record that can be referenced by multiple entities
 type Note struct {
 	// GedcomXref GEDCOM cross-reference ID (e.g., "@N1@") for round-trip support
@@ -8015,6 +8037,11 @@ type RestorePoint struct {
 	// Example: updated
 	Action RestorePointAction `json:"action"`
 
+	// IsRestorable Whether a rollback to this version is possible: not the current
+	// version, nor a delete. The versions before the delete that ends a
+	// deleted record's history bring it back.
+	IsRestorable bool `json:"is_restorable"`
+
 	// Summary Human-readable summary of the changes
 	//
 	// Example: updated given_name, birth_date
@@ -8072,6 +8099,11 @@ type RollbackResponse struct {
 
 	// NewVersion The new version number after the rollback
 	NewVersion int64 `json:"new_version"`
+
+	// NotRestored What the rollback of a deleted record left out: records its delete
+	// had removed that depend on something gone since. Absent when
+	// everything came back.
+	NotRestored *[]NotRestored `json:"not_restored,omitempty"`
 }
 
 // RollbackResponseEntityType Type of entity that was rolled back
