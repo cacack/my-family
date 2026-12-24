@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.29.0](https://github.com/cacack/my-family/compare/v0.28.0...v0.29.0) (2026-12-23)
+
+
+### Features
+
+* **web:** lead the main navigation with the family tree ([5ba9b89](https://github.com/cacack/my-family/commit/5ba9b895ad3c763f70a3eb5fb7af2452b33ba401)), refs [#2152](https://github.com/cacack/my-family/issues/2152)
+* **web:** move Import to Admin and give Export its own page ([50608a7](https://github.com/cacack/my-family/commit/50608a7627d35cd6543a0c88f70351df01a84408)), refs [#2153](https://github.com/cacack/my-family/issues/2153)
+* **web:** open the family tree with the g a shortcut ([821f9eb](https://github.com/cacack/my-family/commit/821f9ebd9a8e8f35aa62275f61d59f0960b08e42)), refs [#2152](https://github.com/cacack/my-family/issues/2152)
+* **web:** show a breadcrumb trail on every page ([064d867](https://github.com/cacack/my-family/commit/064d867bb8a568d5149d6b34341f235813876b02)), refs [#2146](https://github.com/cacack/my-family/issues/2146)
+
+
+### Bug Fixes
+
+* **web:** keep Back off finished forms, redirects and reloads ([40bda57](https://github.com/cacack/my-family/commit/40bda57830c38569a9ab2dbaee5d4124e40da989)), refs [#2147](https://github.com/cacack/my-family/issues/2147)
+* **web:** keep late saves and re-rooted charts out of the wrong trail ([6231abd](https://github.com/cacack/my-family/commit/6231abd9c3dcdf484f9aa73be598ca1be0c3318c))
+* **web:** keep the breadcrumb and its docs true to the page ([7c30a7e](https://github.com/cacack/my-family/commit/7c30a7efa693c0b8a4eb8544f076f37301d4b91d)), refs [#2146](https://github.com/cacack/my-family/issues/2146)
+* **web:** move the branch pages' back link into the page header ([44840b7](https://github.com/cacack/my-family/commit/44840b7479ea206257909b66de4f8fb0057e2771)), refs [#1039](https://github.com/cacack/my-family/issues/1039)
+* **web:** name the page, not its parent, at the end of the breadcrumb ([16245b1](https://github.com/cacack/my-family/commit/16245b1417a0714896a624165829c1a33cc82007))
+* **web:** return the back link to the page the user came from ([e10b9ed](https://github.com/cacack/my-family/commit/e10b9edadbee657eb458f53beb91ddbc616d0226)), refs [#2147](https://github.com/cacack/my-family/issues/2147)
+
 ## [0.28.0](https://github.com/cacack/my-family/compare/v0.27.0...v0.28.0) (2026-12-22)
 
 
