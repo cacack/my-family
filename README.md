@@ -437,7 +437,8 @@ MEDIA_DIR/
 ```
 
 - **A copy of the database alone lacks these files.** `MEDIA_DIR` is data, as the database is.
-  `myfamily backup` copies both; a backup you make another way must cover both.
+  `myfamily backup` copies both, unless the owner has
+  [left uploads out of backups](#backups); a backup you make another way must cover both.
 - Setting `MEDIA_DIR` moves nothing: files already in the database stay there and are served as
   before, beside the new ones. To move them too, see
   [Moving uploads out of the database](#moving-uploads-out-of-the-database).
@@ -514,6 +515,15 @@ codes are in the API spec) or how many media files are not there, and otherwise 
 while the archive is written, such as a full temp disk, comes after that check, so it shows as a
 failed download in the browser rather than on the page.
 
+**Leaving uploads out.** To take small, quick backups, the owner can turn off "Include uploaded files
+in backups" on the Settings page (`PUT /api/v1/settings/backup`, `{"include_media": false}`). It is on
+by default, and `myfamily backup` and the Settings download both follow it. When it is off, a backup
+lacks every upload stored in `MEDIA_DIR`, so **that directory needs a backup of its own**: copy it
+after making the backup, so that the copy holds every file the backup refers to. Uploads stored in
+the database are in every backup. `backup`, `verify-backup` and `restore` each say when an archive was
+made without uploads. The "Download a backup first" button beside Empty tree always includes them
+(`GET /api/v1/backup?full=true`), since emptying the tree deletes the files.
+
 The archive holds the event log, every media file (in the log, or beside it when it is stored in
 `MEDIA_DIR`), and the accounts and settings
 that live outside it: users with their password hashes, tree memberships, site, tree and account
@@ -537,12 +547,14 @@ included, and every account's password hash, so store it as carefully as the dat
 1. Stop every server on the target database. Restore refuses while one runs, as `rebuild` does.
 2. Point `DATABASE_URL` or `SQLITE_PATH` at an empty database: a new SQLite path (the file is
    created) or a new PostgreSQL database (`CREATE DATABASE myfamily_restored`). If the backup's
-   uploads were stored in a `MEDIA_DIR`, also point `MEDIA_DIR` at an empty directory for them.
+   uploads were stored in a `MEDIA_DIR`, also point `MEDIA_DIR` at an empty directory for them. If the
+   backup was made without uploads, point it at a copy of the media directory instead.
 3. Run `myfamily restore backup.zip`. It verifies the archive first, as `verify-backup` does,
    loads the event log (every position kept) and the accounts and settings in one transaction,
    then replays the log into the read model, as `myfamily rebuild` does, and reports the
    database it restored into and the event count and last log position, which match the
-   archive's. Check the database is the one you meant: with neither variable set, restore uses
+   archive's. It also says how many media files the tree refers to that `MEDIA_DIR` lacks; their items
+   are still listed, and show again once the files are back under `files/`. Check the database is the one you meant: with neither variable set, restore uses
    `./myfamily.db`.
 4. Start `myfamily serve` on the same database, with the same `MEDIA_DIR`.
 
@@ -686,8 +698,9 @@ installed, then start the new one.
 - `GET /api/v1/export/tree` - Export complete tree as JSON, with each coordinate pair's origin (`birth_place_origin`, `marriage_place_origin`, and `place_origin` on life events and attributes)
 - `GET /api/v1/export/{persons,families,sources,citations,events,attributes}` - Export one entity type as JSON (default) or CSV (`?format=csv`); for CSV, `?fields=id,given_name,...` picks the columns. Unknown formats or fields return 400. CSV cells beginning with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so spreadsheets show them as text rather than evaluating a formula
 - `GET /api/v1/about` - The running release, shaped by who asks: nothing for a visitor, the `version` for any signed-in account, and for the owner (everyone, in open mode) a `build` block with the `commit`, `build_date`, `database` (`postgresql`, `sqlite` or `memory`) and the `update` check's `state` (`off`, `up_to_date`, `available` with the `latest_version` and its `url`, or `failed`) and `checked_at`. See `UPDATE_CHECK_ENABLED`
-- `GET /api/v1/backup` - Download a backup archive of the whole instance (owner only; see [Backups](#backups))
-- `GET /api/v1/backup/check` - Check that a backup can be made, without writing one: 200 with how many media files it would lack (`missing_media_files`), or the 409 refusal the download would give (owner only)
+- `GET /api/v1/backup` - Download a backup archive of the whole instance (owner only; see [Backups](#backups)). `?full=true` includes uploads whatever the backup setting
+- `GET`/`PUT /api/v1/settings/backup` - Whether backups include uploads stored in `MEDIA_DIR` (`include_media`, owner only)
+- `GET /api/v1/backup/check` - Check that a backup can be made, without writing one: 200 with how many media files it would lack (`missing_media_files`), or the 409 refusal the download would give (owner only). Takes `full` as the download does
 
 API documentation: http://localhost:8080/api/v1/docs
 
