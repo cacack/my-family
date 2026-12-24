@@ -82,6 +82,9 @@ type RevertRecord struct {
 	Outcome    RevertOutcome
 	// Reason says why nothing is done, when nothing is.
 	Reason string
+	// AddedTo are the records of the plan that the merge, which created this
+	// one, added it to. Keeping one of them does not keep this one.
+	AddedTo []uuid.UUID
 }
 
 // RevertConflictReason says why a record needs a decision.
