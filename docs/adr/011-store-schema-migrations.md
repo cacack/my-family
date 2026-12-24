@@ -173,8 +173,10 @@ The read model keeps ADR-006's scheme unchanged: stamp, refuse, rebuild.
 ### 3. `events` and `streams` follow the same answer
 
 They are migrated tables. A change to their shape keeps every row, position and id, and never
-rewrites an event's data: a change to what an event means is still an upcaster (ADR-006). The
-existing one-off migrations move into the baseline and stop running on their own.
+rewrites an event's data: a change to what an event means is still an upcaster (ADR-006), and moving
+media bytes out of the log is an operator's command, not a migration
+([ADR-020](./020-media-files-on-disk.md) §4). The existing one-off migrations move into the baseline
+and stop running on their own.
 
 ### 4. Start-up against an older or newer database
 

@@ -42,6 +42,7 @@ See [TEMPLATE.md](./TEMPLATE.md) for the ADR structure.
 - [016-historical-place-lookup.md](./016-historical-place-lookup.md) - Wikidata as an opt-in second geocoder provider for historical place names, chosen on a measured 56-name test set; fallback matching and date-aware ranking measured and dropped
 - [017-gedcom-import-shape.md](./017-gedcom-import-shape.md) - GEDCOM import in two passes over the spooled upload: the first checks and indexes the file with nothing written, the second converts and stores one record at a time; its prototype measured at 46 MB peak heap against 573 MB for 50,000 people
 - [018-gedcom-import-write-batching.md](./018-gedcom-import-write-batching.md) - Accepted, implemented by #2192: GEDCOM import's store step in one transaction across the event store and the read model, a savepoint per record, so a failed or stopped import leaves nothing; tree writes refused while it stores; 96 s against 198 s for 50,000 people on SQLite
+- [020-media-files-on-disk.md](./020-media-files-on-disk.md) - Uploads as immutable files named by SHA-256 in an optional media directory, media events carrying the hash, the one-time log rewrite, backup format 2, and a user's own read-only media folder
 
 ## Related
 

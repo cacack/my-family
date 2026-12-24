@@ -7,6 +7,7 @@
 [#15](https://github.com/cacack/my-family/issues/15) (write a backup),
 [#1642](https://github.com/cacack/my-family/issues/1642) (restore),
 [#1573](https://github.com/cacack/my-family/issues/1573) (complete tree export)
+**Extended by:** [ADR-020](./020-media-files-on-disk.md) §6 (media files stored on disk, `format_version` 2)
 
 ## Context
 
