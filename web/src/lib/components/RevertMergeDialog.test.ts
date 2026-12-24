@@ -55,6 +55,7 @@ function changed(now = 'King'): MergeRevertConflict {
 		entity_name: 'Ada Lovelace',
 		reason: 'changed',
 		supported_resolutions: ['revert', 'keep'],
+		state: `ada-${now}`,
 		fields: [
 			{ field: 'surname', label: 'Surname', before_value: 'Byron', after_value: 'Lovelace', now_value: now },
 			{ field: 'notes', label: 'Notes', before_value: null, after_value: 'x', now_value: null }
@@ -69,6 +70,7 @@ const attached: MergeRevertConflict = {
 	entity_name: 'Grace Hopper',
 	reason: 'attached',
 	supported_resolutions: ['revert', 'keep'],
+	state: 'grace-1',
 	attached: [{ stream_id: NOTE, entity_type: 'note', entity_name: 'Found a mooth' }]
 };
 
@@ -78,7 +80,8 @@ const mergedAway: MergeRevertConflict = {
 	entity_name: 'Ada Lovelace',
 	reason: 'merged_away',
 	detail: 'This person has since been merged into Augusta King.',
-	supported_resolutions: ['keep']
+	supported_resolutions: ['keep'],
+	state: 'ada-merged'
 };
 
 const blocker: MergeRevertBlocker = {
@@ -205,8 +208,8 @@ describe('RevertMergeDialog', () => {
 		expect(onrevert.mock.calls[1]).toEqual([
 			{
 				resolutions: [
-					{ stream_id: ADA, resolution: 'keep' },
-					{ stream_id: GRACE, resolution: 'revert' }
+					{ stream_id: ADA, resolution: 'keep', state: 'ada-King' },
+					{ stream_id: GRACE, resolution: 'revert', state: 'grace-1' }
 				]
 			}
 		]);
@@ -242,6 +245,34 @@ describe('RevertMergeDialog', () => {
 		const checked = screen.getAllByRole('radio').filter((r) => r.getAttribute('aria-checked') === 'true');
 		expect(checked.map((r) => r.id)).toEqual([`revert-${GRACE}-keep`]);
 		await waitFor(() => expect(confirmButton()!.disabled).toBe(true));
+		expect(screen.getByText(/Some records changed while you were deciding/)).toBeDefined();
+		expect(screen.getByText(/1\s+record still needs a decision/)).toBeDefined();
+
+		// Each request says what its decisions were made against.
+		await choose(ADA, 'keep');
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onclose).toHaveBeenCalled());
+		const sent = onrevert.mock.calls.map(([request]) => request.resolutions);
+		expect(sent).toEqual([
+			[
+				{ stream_id: ADA, resolution: 'revert', state: 'ada-King' },
+				{ stream_id: GRACE, resolution: 'keep', state: 'grace-1' }
+			],
+			[
+				{ stream_id: GRACE, resolution: 'keep', state: 'grace-1' },
+				{ stream_id: ADA, resolution: 'keep', state: 'ada-Noel' }
+			]
+		]);
+	});
+
+	it('asks again for a record whose change does not show in the values listed', async () => {
+		onprecheck.mockResolvedValue(plan({ conflicts: [attached] }));
+		onrevert.mockRejectedValueOnce(conflictRefusal([{ ...attached, state: 'grace-2' }]));
+		renderDialog();
+		await ready();
+		await choose(GRACE, 'revert');
+		await fireEvent.click(confirmButton()!);
+		expect(await screen.findByText(/1\s+record still needs a decision/)).toBeDefined();
 	});
 
 	it.each([
@@ -352,7 +383,7 @@ describe('RevertMergeDialog', () => {
 			expect(document.querySelector(`#revert-${GRACE}-keep`)!.getAttribute('aria-checked')).toBe('true');
 			await fireEvent.click(confirmButton()!);
 			await waitFor(() => expect(onclose).toHaveBeenCalled());
-			expect(onrevert.mock.calls[1]).toEqual([{ resolutions: [{ stream_id: GRACE, resolution: 'keep' }] }]);
+			expect(onrevert.mock.calls[1]).toEqual([{ resolutions: [{ stream_id: GRACE, resolution: 'keep', state: 'grace-1' }] }]);
 		}
 	);
 

@@ -103,6 +103,7 @@ export type BranchMergeRevertError = components['schemas']['BranchMergeRevertErr
 export type MergeRevertRecord = components['schemas']['MergeRevertRecord'];
 export type MergeRevertConflict = components['schemas']['MergeRevertConflict'];
 export type MergeRevertResolution = components['schemas']['MergeRevertResolution'];
+export type MergeRevertResolutionEntry = components['schemas']['MergeRevertResolutionEntry'];
 export type MergeRevertBlocker = components['schemas']['MergeRevertBlocker'];
 export type MergeRevertUnsupportedRecord = components['schemas']['MergeRevertUnsupportedRecord'];
 export type BranchEvidenceCoverage = components['schemas']['BranchEvidenceCoverage'];
@@ -2564,8 +2565,9 @@ class ApiClient {
 	/**
 	 * Undo a merge, all of it or nothing (#842). Records changed since the merge
 	 * need a decision in `req.resolutions`, or it is refused with
-	 * `409 merge_revert_conflicts`. A merge is reverted at most once. Narrow what
-	 * this throws with `isBranchMergeRevertRefusal()`.
+	 * `409 merge_revert_conflicts`; so is one whose record has left the `state`
+	 * it was sent with. A merge is reverted at most once. Narrow what this
+	 * throws with `isBranchMergeRevertRefusal()`.
 	 */
 	async revertBranchMerge(
 		id: string,
