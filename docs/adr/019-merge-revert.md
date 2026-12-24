@@ -274,12 +274,20 @@ two merges can be reverted newest first without a decision at each step. A name,
 media item's places each count as one field. The owner's profile photo is judged as the owner's: if
 another photo was chosen since, restoring the old mark is a conflict.
 
-**The decision** is an entry `{stream_id, resolution, rationale}` as in a merge's `resolutions`,
+**The decision** is an entry `{stream_id, resolution, rationale, state}` as in a merge's `resolutions`,
 with `revert` or `keep` as the resolution. The rationale is optional and recorded. An id that is not
 in the plan, or a resolution the record's conflict does not support, is a 400, as for a merge.
 `keep` leaves the record as it is now, all of it. It may also be given for a record without a
 conflict, which is how one is left out. Per record rather than per field because that is how a merge
 is decided, and a half-undone record is one nobody ever wrote.
+
+**What it was made against** (#2254). Each conflict carries a `state`: a digest of the record as it is
+now, of the records undoing it would delete, and of the profile photo it would replace. An entry
+sent back with that `state` holds only while it still matches. If it does not, the revert is a 409
+`merge_revert_conflicts` that lists the record with its current values, even one that no longer
+conflicts, and nothing is stored. A `state` per record rather than one `main` position, so that an
+edit to another record asks nothing again. Optional: an entry without one holds whatever the record
+is now.
 
 **Blockers.** The outcome is then checked as a merge's is, and refused naming both records if it
 would leave
@@ -333,6 +341,7 @@ What can still fail:
 | Failure | Outcome |
 |---|---|
 | `main` moved since the plan | nothing stored; 409 `merge_revert_stale`, try again |
+| A decided record changed since its decision | nothing stored; 409 `merge_revert_conflicts`, decide it again (§4) |
 | Any other append failure | nothing stored; 500, as for any command |
 | Two reverts at once | one wins; the other re-reads the branch's stream and gets 409 `merge_already_reverted` if the revert is there, else `merge_revert_stale` |
 | A projection, after the commit | reported and marked as for any command (#845); `myfamily rebuild` repairs it |

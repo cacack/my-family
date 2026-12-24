@@ -332,6 +332,24 @@ func TestRevertMerge_ProfilePhoto(t *testing.T) {
 			t.Errorf("marked = %v", got)
 		}
 	})
+	t.Run("yet another since it was decided", func(t *testing.T) {
+		f, first, second, third := setup(t)
+		f.write("Media", updateMedia(second, map[string]any{"profile_photo": nil}))
+		f.write("Media", updateMedia(third, map[string]any{"profile_photo": true}))
+		input := command.RevertMergeInput{
+			BranchID: f.branch.ID, Resolutions: decisions{first: command.RevertRevert},
+			States: map[uuid.UUID]string{first: f.precheck(nil).Conflicts[0].State},
+		}
+		f.write("Media", updateMedia(third, map[string]any{"profile_photo": nil}))
+		fourth := f.write("Media", newMedia(f.media(first).EntityID, "fourth"))
+		f.write("Media", updateMedia(fourth, map[string]any{"profile_photo": true}))
+		if _, err := f.h.RevertMerge(context.Background(), input); !errors.Is(err, command.ErrMergeRevertConflicts) {
+			t.Errorf("revert: err = %v, want ErrMergeRevertConflicts", err)
+		}
+		if got := marked(f, first, second, third, fourth); !slices.Equal(got, []uuid.UUID{fourth}) {
+			t.Errorf("marked = %v", got)
+		}
+	})
 	t.Run("the merge's choice kept", func(t *testing.T) {
 		f, first, second, third := setup(t)
 		if _, err := f.h.PrecheckRevert(context.Background(), command.PrecheckRevertInput{BranchID: f.branch.ID, Resolutions: decisions{second: command.RevertKeep}}); err != nil {

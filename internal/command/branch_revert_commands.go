@@ -112,6 +112,9 @@ type RevertConflict struct {
 	// Attached are the records that would be deleted with this one, or, for a
 	// tag on someone else's photo, no longer name it.
 	Attached []AttachedRecord
+	// State identifies the record as it is now and what is attached to it. A
+	// decision sent with it is asked for again once they have changed.
+	State string
 }
 
 // AttachedRecord is a record main attached to one the merge created.
@@ -223,6 +226,10 @@ type RevertMergeInput struct {
 	Resolutions map[uuid.UUID]RevertResolution
 	// Rationales optionally says why, per record in Resolutions.
 	Rationales map[uuid.UUID]string
+	// States optionally says what each decision was made against, as the
+	// record's RevertConflict.State then. A decision whose record has changed
+	// since counts as none, and the record as a conflict (#2254).
+	States map[uuid.UUID]string
 }
 
 // RevertMergeResult is what a revert did, or alongside an error, the plan that
@@ -238,17 +245,18 @@ type PrecheckRevertInput struct {
 	BranchID    uuid.UUID
 	Resolutions map[uuid.UUID]RevertResolution
 	Rationales  map[uuid.UUID]string
+	States      map[uuid.UUID]string
 }
 
 // PrecheckRevert returns what RevertMerge would do with the same decisions,
 // and writes nothing. A merge that cannot be reverted is a plan with a
 // Refusal, not an error.
 func (h *Handler) PrecheckRevert(ctx context.Context, input PrecheckRevertInput) (*RevertPlan, error) {
-	r, err := h.beginRevert(ctx, input.BranchID, input.Resolutions, input.Rationales)
+	r, err := h.beginRevert(ctx, input)
 	if err != nil {
 		return nil, err
 	}
-	if r.view.Refusal == nil && r.view.RecordCount == 0 && !r.plan.undecided(input.Resolutions) {
+	if r.view.Refusal == nil && r.view.RecordCount == 0 && !r.plan.undecided() {
 		r.view.Refusal = ErrMergeNothingToRevert
 	}
 	return r.view, nil
@@ -265,7 +273,8 @@ func (h *Handler) PrecheckRevert(ctx context.Context, input PrecheckRevertInput)
 // at all and never takes along a record attached meanwhile.
 //
 // What main has changed since is judged by value and never overwritten without
-// a decision (ErrMergeRevertConflicts), and an outcome that would leave main
+// a decision (ErrMergeRevertConflicts), nor on one made against an earlier
+// state of the record (RevertMergeInput.States), and an outcome that would leave main
 // inconsistent is refused (ErrMergeRevertBlocked). On both, and on
 // ErrMergeRevertUnsupported, the result carries the plan.
 func (h *Handler) RevertMerge(ctx context.Context, input RevertMergeInput) (*RevertMergeResult, error) {
@@ -273,7 +282,9 @@ func (h *Handler) RevertMerge(ctx context.Context, input RevertMergeInput) (*Rev
 	if utf8.RuneCountInString(reason) > MaxRevertReasonLength {
 		return nil, ErrRevertReasonTooLong
 	}
-	r, err := h.beginRevert(ctx, input.BranchID, input.Resolutions, input.Rationales)
+	r, err := h.beginRevert(ctx, PrecheckRevertInput{
+		BranchID: input.BranchID, Resolutions: input.Resolutions, Rationales: input.Rationales, States: input.States,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +292,7 @@ func (h *Handler) RevertMerge(ctx context.Context, input RevertMergeInput) (*Rev
 	switch {
 	case r.view.Refusal != nil:
 		return refused, r.view.Refusal
-	case r.plan.undecided(input.Resolutions):
+	case r.plan.undecided():
 		return refused, ErrMergeRevertConflicts
 	case len(r.view.Blockers) > 0:
 		return refused, ErrMergeRevertBlocked
@@ -327,21 +338,23 @@ func (r *mergeRevert) recordEvent(reason string, resolutions map[uuid.UUID]Rever
 
 // beginRevert reads the merge and plans its revert. A merge that cannot be
 // reverted at all is a view with a Refusal.
-func (h *Handler) beginRevert(ctx context.Context, branchID uuid.UUID, resolutions map[uuid.UUID]RevertResolution, rationales map[uuid.UUID]string) (*mergeRevert, error) {
+func (h *Handler) beginRevert(ctx context.Context, input PrecheckRevertInput) (*mergeRevert, error) {
 	if h.branchStore == nil {
 		return nil, ErrBranchStoreRequired
 	}
-	for id := range rationales {
-		if _, ok := resolutions[id]; !ok {
-			return nil, fmt.Errorf("%w: a rationale was given for record %s, which has no resolution", ErrUnknownResolution, id)
+	for what, given := range map[string]map[uuid.UUID]string{"rationale": input.Rationales, "state": input.States} {
+		for id := range given {
+			if _, ok := input.Resolutions[id]; !ok {
+				return nil, fmt.Errorf("%w: a %s was given for record %s, which has no resolution", ErrUnknownResolution, what, id)
+			}
 		}
 	}
-	branch, err := h.branchStore.Get(ctx, branchID)
+	branch, err := h.branchStore.Get(ctx, input.BranchID)
 	if err != nil {
 		return nil, err // includes repository.ErrBranchNotFound
 	}
 	r := &mergeRevert{branch: branch}
-	if r.rationales, err = domain.NormalizeResolutionRationales(rationales); err != nil {
+	if r.rationales, err = domain.NormalizeResolutionRationales(input.Rationales); err != nil {
 		return nil, err
 	}
 
@@ -380,7 +393,7 @@ func (h *Handler) beginRevert(ctx context.Context, branchID uuid.UUID, resolutio
 	if r.plan, err = h.newRevertPlan(ctx, main, tracker); err != nil {
 		return nil, err
 	}
-	if err := r.plan.decide(resolutions); err != nil {
+	if err := r.plan.decide(ctx, input.Resolutions, input.States); err != nil {
 		return nil, err
 	}
 	if err := r.plan.build(ctx); err != nil {

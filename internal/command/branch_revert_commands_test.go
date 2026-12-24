@@ -470,6 +470,7 @@ func TestRevertMerge_LaterEdits(t *testing.T) {
 			want  error
 		}{
 			"a rationale alone": {command.RevertMergeInput{Rationales: map[uuid.UUID]string{ada: "why"}}, command.ErrUnknownResolution},
+			"a state alone":     {command.RevertMergeInput{States: map[uuid.UUID]string{ada: "x"}}, command.ErrUnknownResolution},
 			"a long reason":     {command.RevertMergeInput{Reason: strings.Repeat("x", 1001)}, command.ErrRevertReasonTooLong},
 			"a long rationale":  {command.RevertMergeInput{Resolutions: decisions{ada: command.RevertRevert}, Rationales: map[uuid.UUID]string{ada: strings.Repeat("x", 1001)}}, domain.ErrResolutionRationaleTooLong},
 		} {
@@ -479,6 +480,124 @@ func TestRevertMerge_LaterEdits(t *testing.T) {
 			}
 		}
 	})
+}
+
+// TestRevertMerge_ChangedSinceDecided (#2254): a decision made against a state
+// its record is no longer in is asked for again, whatever changed, and one
+// whose record is as it was holds, whatever else did.
+func TestRevertMerge_ChangedSinceDecided(t *testing.T) {
+	ctx := context.Background()
+	note := func(f *revertFixture, id uuid.UUID, text any) {
+		f.write("Person", updatePerson(id, map[string]any{"notes": text}))
+	}
+	residence := func(person uuid.UUID) domain.LifeEventCreated {
+		return domain.LifeEventCreated{BaseEvent: domain.NewBaseEvent(), EventID: uuid.New(), PersonID: &person, FactType: domain.FactPersonResidence}
+	}
+	revertOrKeep, keep := []command.RevertResolution{command.RevertRevert, command.RevertKeep}, []command.RevertResolution{command.RevertKeep}
+	// The merge edits Ada's notes and creates Bob, who then gets a residence.
+	for name, tc := range map[string]struct {
+		change func(f *revertFixture, ada, bob, home uuid.UUID)
+		// again is the record to be decided again, if any: "ada" or "bob".
+		again     string
+		reason    command.RevertConflictReason
+		supported []command.RevertResolution
+	}{
+		"another record": {change: func(f *revertFixture, _, _, _ uuid.UUID) { f.person("Eve") }},
+		"changed and put back": {change: func(f *revertFixture, ada, _, _ uuid.UUID) {
+			note(f, ada, "Later")
+			note(f, ada, "Mine")
+		}},
+		"the value again": {
+			change: func(f *revertFixture, ada, _, _ uuid.UUID) { note(f, ada, "Later") },
+			again:  "ada", reason: command.RevertConflictChanged, supported: revertOrKeep,
+		},
+		"back to what the merge left": {
+			change: func(f *revertFixture, ada, _, _ uuid.UUID) { note(f, ada, "Merged") },
+			again:  "ada", reason: command.RevertConflictChanged, supported: revertOrKeep,
+		},
+		"back to what it was before the merge": {
+			change: func(f *revertFixture, ada, _, _ uuid.UUID) { note(f, ada, nil) },
+			again:  "ada", reason: command.RevertConflictChanged, supported: keep,
+		},
+		"another record attached": {
+			change: func(f *revertFixture, _, bob, _ uuid.UUID) { f.write("event", residence(bob)) },
+			again:  "bob", reason: command.RevertConflictAttached, supported: revertOrKeep,
+		},
+		"the attached record edited": {
+			change: func(f *revertFixture, _, _, home uuid.UUID) {
+				f.write("event", domain.NewLifeEventUpdated(home, map[string]any{"place": "Bath"}))
+			},
+			again: "bob", reason: command.RevertConflictAttached, supported: revertOrKeep,
+		},
+		"merged away": {
+			change: func(f *revertFixture, _, bob, _ uuid.UUID) {
+				eve := f.person("Eve")
+				if _, err := f.h.MergePersons(ctx, command.MergePersonsInput{
+					SurvivorID: eve, MergedID: bob, SurvivorVersion: f.version(eve), MergedVersion: f.version(bob),
+				}); err != nil {
+					f.t.Fatal(err)
+				}
+			},
+			again: "bob", reason: command.RevertConflictMergedAway, supported: keep,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newRevertFixture(t)
+			ada := f.person("Ada")
+			f.fork()
+			bob := f.change("Person", newPerson("Bob"))
+			f.change("Person", updatePerson(ada, map[string]any{"notes": "Merged"}))
+			f.mergeBranch()
+			note(f, ada, "Mine")
+			home := f.write("event", residence(bob))
+			ids := map[string]uuid.UUID{"ada": ada, "bob": bob}
+
+			statesOf := func(plan *command.RevertPlan) map[uuid.UUID]string {
+				states := map[uuid.UUID]string{}
+				for _, c := range plan.Conflicts {
+					states[c.StreamID] = c.State
+				}
+				return states
+			}
+			input := command.RevertMergeInput{
+				BranchID: f.branch.ID, Resolutions: decisions{ada: command.RevertRevert, bob: command.RevertRevert},
+				States: statesOf(f.precheck(nil)),
+			}
+			if len(input.States) != 2 {
+				t.Fatalf("states = %v, want Ada's and Bob's", input.States)
+			}
+			tc.change(f, ada, bob, home)
+
+			before := len(f.log())
+			res, err := f.h.RevertMerge(ctx, input)
+			if tc.again == "" {
+				if err != nil {
+					t.Fatalf("revert: %v", err)
+				}
+				return
+			}
+			if !errors.Is(err, command.ErrMergeRevertConflicts) || len(f.log()) != before {
+				t.Fatalf("revert: err = %v, want ErrMergeRevertConflicts and nothing stored", err)
+			}
+			for _, c := range res.Plan.Conflicts {
+				changed := c.StreamID == ids[tc.again]
+				if (c.State != input.States[c.StreamID]) != changed {
+					t.Errorf("%s has changed = %v", c.EntityName, !changed)
+				}
+				if changed && (c.Reason != tc.reason || !slices.Equal(c.SupportedResolutions, tc.supported)) {
+					t.Errorf("conflict = %+v", c)
+				}
+			}
+			input.States = statesOf(res.Plan)
+			if _, listed := input.States[ids[tc.again]]; !listed {
+				t.Fatalf("conflicts = %+v", res.Plan.Conflicts)
+			}
+			input.Resolutions[ids[tc.again]] = command.RevertKeep
+			if _, err := f.h.RevertMerge(ctx, input); err != nil && !errors.Is(err, command.ErrMergeNothingToRevert) {
+				t.Errorf("the revert decided again: %v", err)
+			}
+		})
+	}
 }
 
 // TestRevertMerge_CreatedSince: a record the merge created that has changed or

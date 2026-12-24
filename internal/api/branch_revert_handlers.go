@@ -21,7 +21,7 @@ func (ss *StrictServer) RevertBranchMerge(ctx context.Context, request RevertBra
 	input := command.RevertMergeInput{BranchID: request.Id}
 	if request.Body != nil {
 		var err error
-		if input.Resolutions, input.Rationales, err = convertRevertResolutions(request.Body.Resolutions); err != nil {
+		if input.Resolutions, input.Rationales, input.States, err = convertRevertResolutions(request.Body.Resolutions); err != nil {
 			return RevertBranchMerge400JSONResponse{BadRequestJSONResponse{Code: "invalid_resolution", Message: err.Error()}}, nil
 		}
 		if request.Body.Reason != nil {
@@ -67,7 +67,7 @@ func (ss *StrictServer) PrecheckBranchMergeRevert(ctx context.Context, request P
 	input := command.PrecheckRevertInput{BranchID: request.Id}
 	if request.Body != nil {
 		var err error
-		if input.Resolutions, input.Rationales, err = convertRevertResolutions(request.Body.Resolutions); err != nil {
+		if input.Resolutions, input.Rationales, input.States, err = convertRevertResolutions(request.Body.Resolutions); err != nil {
 			return PrecheckBranchMergeRevert400JSONResponse{BadRequestJSONResponse{Code: "invalid_resolution", Message: err.Error()}}, nil
 		}
 	}
@@ -161,23 +161,26 @@ func revertBadRequest(err error) (BadRequestJSONResponse, bool) {
 }
 
 // convertRevertResolutions turns the wire array into the command's map of
-// decisions and the rationales given with them. The same record twice is an
-// error, whatever the two say.
-func convertRevertResolutions(entries *[]MergeRevertResolutionEntry) (map[uuid.UUID]command.RevertResolution, map[uuid.UUID]string, error) {
-	resolutions, rationales := map[uuid.UUID]command.RevertResolution{}, map[uuid.UUID]string{}
+// decisions, and the rationales and states given with them. The same record
+// twice is an error, whatever the two say.
+func convertRevertResolutions(entries *[]MergeRevertResolutionEntry) (resolutions map[uuid.UUID]command.RevertResolution, rationales, states map[uuid.UUID]string, err error) {
+	resolutions, rationales, states = map[uuid.UUID]command.RevertResolution{}, map[uuid.UUID]string{}, map[uuid.UUID]string{}
 	if entries == nil {
-		return resolutions, rationales, nil
+		return resolutions, rationales, states, nil
 	}
 	for _, entry := range *entries {
 		if _, duplicate := resolutions[entry.StreamId]; duplicate {
-			return nil, nil, fmt.Errorf("resolutions contains record %s more than once", entry.StreamId)
+			return nil, nil, nil, fmt.Errorf("resolutions contains record %s more than once", entry.StreamId)
 		}
 		resolutions[entry.StreamId] = command.RevertResolution(entry.Resolution)
 		if entry.Rationale != nil {
 			rationales[entry.StreamId] = *entry.Rationale
 		}
+		if entry.State != nil {
+			states[entry.StreamId] = *entry.State
+		}
 	}
-	return resolutions, rationales, nil
+	return resolutions, rationales, states, nil
 }
 
 func convertRevertRecords(records []command.RevertRecord) []MergeRevertRecord {
@@ -196,7 +199,7 @@ func convertRevertConflicts(conflicts []command.RevertConflict) []MergeRevertCon
 	for i, c := range conflicts {
 		out[i] = MergeRevertConflict{
 			StreamId: c.StreamID, EntityType: c.EntityType, EntityName: c.EntityName,
-			Reason: MergeRevertConflictReason(c.Reason), Detail: strPtr(c.Detail),
+			Reason: MergeRevertConflictReason(c.Reason), Detail: strPtr(c.Detail), State: c.State,
 			SupportedResolutions: make([]MergeRevertResolution, len(c.SupportedResolutions)),
 		}
 		for j, r := range c.SupportedResolutions {

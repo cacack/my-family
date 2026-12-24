@@ -7081,9 +7081,14 @@ type MergeRevertConflict struct {
 	// - `attached` - the merge created the record, and the records in
 	//   `attached` were added to it since and would be deleted with it.
 	// - `merged_away` - the person has been merged into another since.
-	Reason               MergeRevertConflictReason `json:"reason"`
-	StreamId             openapi_types.UUID        `json:"stream_id"`
-	SupportedResolutions []MergeRevertResolution   `json:"supported_resolutions"`
+	Reason MergeRevertConflictReason `json:"reason"`
+
+	// State Identifies the record as it is now, with what is attached to it: an
+	// opaque value that is different once any of it has changed. Send it
+	// back with the decision, as `MergeRevertResolutionEntry.state`.
+	State                string                  `json:"state"`
+	StreamId             openapi_types.UUID      `json:"stream_id"`
+	SupportedResolutions []MergeRevertResolution `json:"supported_resolutions"`
 }
 
 // MergeRevertConflictReason - `changed` - a value the merge set has been changed since; `fields` lists them.
@@ -7157,6 +7162,11 @@ type MergeRevertResolutionEntry struct {
 	// Resolution - `revert` - undo what the merge did to the record, whatever changed it since.
 	// - `keep` - leave the record as it is now, all of it.
 	Resolution MergeRevertResolution `json:"resolution"`
+
+	// State The `MergeRevertConflict.state` the decision was made against. When
+	// the record is no longer in it, the decision is not applied and the
+	// record is a conflict again. Absent, nothing is compared.
+	State *string `json:"state,omitempty"`
 
 	// StreamId The record being decided. An id the merge did not change is a `400`.
 	StreamId openapi_types.UUID `json:"stream_id"`

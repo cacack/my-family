@@ -3,6 +3,8 @@ package command
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -41,8 +43,13 @@ type revertItem struct {
 	contested []string
 	// attached are the records on main that go with this one.
 	attached []recordKey
-	// keep is set by a decision to leave the record as it is.
-	keep bool
+	// rivals are the owner's other profile photos, which this one would replace.
+	rivals []uuid.UUID
+	// state is RevertConflict.State, set by decide.
+	state string
+	// decided is set by a decision that still holds, and keep by one to leave
+	// the record as it is.
+	decided, keep bool
 
 	outcome RevertOutcome
 	reason  string
@@ -343,6 +350,7 @@ func (p *revertPlan) judgeProfilePhoto(ctx context.Context, item *revertItem) er
 			Detail: "Another photo has been chosen as the profile photo since.",
 		}
 		item.contested = append(item.contested, "profile_photo")
+		item.rivals = others
 		return nil
 	}
 	return nil
@@ -392,37 +400,84 @@ func (p *revertPlan) otherProfilePhotos(ctx context.Context, item *revertItem) (
 }
 
 // decide applies the caller's decisions. It refuses one for a record the merge
-// did not change, or that the record's conflict does not support.
-func (p *revertPlan) decide(resolutions map[uuid.UUID]RevertResolution) error {
+// did not change, or that the record's conflict does not support. One made
+// against a state (states) the record is no longer in is not applied: the
+// record is a conflict with no decision.
+func (p *revertPlan) decide(ctx context.Context, resolutions map[uuid.UUID]RevertResolution, states map[uuid.UUID]string) error {
 	byID := make(map[uuid.UUID]*revertItem, len(p.items))
 	for _, item := range p.items {
 		byID[item.id] = item
+		if _, sent := states[item.id]; !sent && item.conflict == nil {
+			continue
+		}
+		var err error
+		if item.state, err = p.stateToken(ctx, item); err != nil {
+			return err
+		}
 	}
 	for _, id := range slices.SortedFunc(maps.Keys(resolutions), compareIDs) {
 		resolution, item := resolutions[id], byID[id]
+		state, sent := states[id]
 		switch {
 		case resolution != RevertRevert && resolution != RevertKeep:
 			return fmt.Errorf("%w: %q for record %s; use %q or %q", ErrUnknownResolution, resolution, id, RevertRevert, RevertKeep)
 		case item == nil:
 			return fmt.Errorf("%w: the merge did not change record %s", ErrUnknownResolution, id)
+		case sent && state != item.state:
+			item.askAgain()
+			continue
 		case item.conflict != nil && !slices.Contains(item.conflict.SupportedResolutions, resolution):
 			return fmt.Errorf("%w: record %s can only be kept", ErrUnsupportedResolution, id)
 		case resolution == RevertKeep && item.action != actNothing:
 			item.keep, item.action = true, actNothing
 			item.outcome, item.reason = RevertKept, ""
 		}
+		item.decided = true
 	}
 	return nil
+}
+
+// stateToken identifies everything on main a decision about the item is about:
+// the record, and the records undoing it would remove or replace. It is read
+// from the replay before the plan writes to it.
+func (p *revertPlan) stateToken(ctx context.Context, item *revertItem) (string, error) {
+	attached := make(map[string]recordState, len(item.attached))
+	for _, key := range item.attached {
+		state, err := readState(ctx, p.main, key)
+		if err != nil {
+			return "", err
+		}
+		attached[string(key.kind)+" "+key.id.String()] = state
+	}
+	rivals := slices.SortedFunc(slices.Values(item.rivals), compareIDs)
+	payload, err := json.Marshal([]any{item.now, p.survivors[item.id.String()], attached, rivals})
+	if err != nil {
+		return "", fmt.Errorf("encoding the state of %s %s: %w", item.kind, item.id, err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(payload)), nil
+}
+
+// askAgain makes a conflict of a record that has changed since it was decided,
+// also when nothing about it conflicts any more.
+func (item *revertItem) askAgain() {
+	if item.conflict != nil {
+		return
+	}
+	item.conflict = &RevertConflict{
+		Reason: RevertConflictChanged, SupportedResolutions: revertOrKeep(),
+		Detail: "It has been changed again, and now holds what the merge left.",
+	}
+	item.contested = slices.Clone(item.undo)
+	if item.action == actNothing {
+		item.conflict.SupportedResolutions, item.conflict.Detail = []RevertResolution{RevertKeep}, item.reason
+	}
 }
 
 func compareIDs(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) }
 
 // undecided reports whether a conflict still needs a decision.
-func (p *revertPlan) undecided(resolutions map[uuid.UUID]RevertResolution) bool {
-	return slices.ContainsFunc(p.items, func(item *revertItem) bool {
-		_, decided := resolutions[item.id]
-		return item.conflict != nil && !decided
-	})
+func (p *revertPlan) undecided() bool {
+	return slices.ContainsFunc(p.items, func(item *revertItem) bool { return item.conflict != nil && !item.decided })
 }
 
 // build plans the writes, in ADR-019 §1's order, and checks what they leave.
@@ -1074,7 +1129,7 @@ func (p *revertPlan) result(ctx context.Context) (*RevertPlan, error) {
 			continue
 		}
 		c := *item.conflict
-		c.StreamID, c.EntityType, c.EntityName = item.id, string(item.kind), names.of(item.recordKey)
+		c.StreamID, c.EntityType, c.EntityName, c.State = item.id, string(item.kind), names.of(item.recordKey), item.state
 		for _, key := range item.attached {
 			c.Attached = append(c.Attached, AttachedRecord{StreamID: key.id, EntityType: string(key.kind), EntityName: names.of(key)})
 		}
