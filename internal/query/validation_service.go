@@ -12,6 +12,7 @@ import (
 	"github.com/cacack/gedcom-go/v3/gedcom"
 	"github.com/cacack/gedcom-go/v3/validator"
 	"github.com/cacack/my-family/internal/domain"
+	gedcomfile "github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -275,8 +276,9 @@ func (s *ValidationService) ListDismissedDuplicatesOn(ctx context.Context, branc
 }
 
 // ValidationIssuesPage is the result of a paginated validation-issues query.
-// Counts always reflect the full unfiltered issue set; Total reflects the
-// post-severity-filter, pre-pagination count.
+// The severity counts ignore the severity filter; Total reflects the
+// post-severity-filter, pre-pagination count. Issues with a skipped code are in
+// none of them.
 type ValidationIssuesPage struct {
 	Issues       []ValidationIssueResult
 	Total        int
@@ -287,13 +289,14 @@ type ValidationIssuesPage struct {
 
 // GetValidationIssues returns the mainline's validation issues, optionally
 // filtered by severity and paginated. limit <= 0 means "no limit"; offset < 0
-// is treated as 0.
-func (s *ValidationService) GetValidationIssues(ctx context.Context, severityFilter string, limit, offset int) (*ValidationIssuesPage, error) {
-	return s.GetValidationIssuesOn(ctx, domain.MainBranchID, severityFilter, limit, offset)
+// is treated as 0. Issues whose code is in skipRules are left out of the list
+// and of every count.
+func (s *ValidationService) GetValidationIssues(ctx context.Context, severityFilter string, limit, offset int, skipRules ...string) (*ValidationIssuesPage, error) {
+	return s.GetValidationIssuesOn(ctx, domain.MainBranchID, severityFilter, limit, offset, skipRules...)
 }
 
 // GetValidationIssuesOn is GetValidationIssues over branchID's view of the tree.
-func (s *ValidationService) GetValidationIssuesOn(ctx context.Context, branchID domain.BranchID, severityFilter string, limit, offset int) (*ValidationIssuesPage, error) {
+func (s *ValidationService) GetValidationIssuesOn(ctx context.Context, branchID domain.BranchID, severityFilter string, limit, offset int, skipRules ...string) (*ValidationIssuesPage, error) {
 	view, err := s.buildGedcomDocument(ctx, branchID)
 	if err != nil {
 		return nil, err
@@ -304,10 +307,15 @@ func (s *ValidationService) GetValidationIssuesOn(ctx context.Context, branchID 
 		return nil, err
 	}
 
-	// Get all validation issues (unfiltered) so we can compute global counts
+	// Get the issues of every severity so we can compute global counts
 	// even when a severity filter is applied.
 	allIssues := view.withoutDismissedIssues(strictValidator().ValidateAll(view.doc), dismissed)
 	allIssues = append(allIssues, view.nameStyleIssues()...)
+	// Skipped here rather than by the validator's SkipRules, which would miss
+	// the name style issues: they come from a validator of their own.
+	allIssues = slices.DeleteFunc(allIssues, func(issue validator.Issue) bool {
+		return slices.Contains(skipRules, issue.Code)
+	})
 
 	page := &ValidationIssuesPage{
 		Issues: []ValidationIssueResult{},
@@ -649,7 +657,9 @@ func (s *ValidationService) gedcomViewOf(records *scopeRecords) *gedcomView {
 	}
 
 	// Add families, and give each listed member the FAMS or FAMC that points
-	// back: gedcom-go counts a family link only when both sides record it.
+	// back: gedcom-go counts a family link only when both sides record it. A FAMC
+	// carries the child's pedigree, so the parent/child date checks skip
+	// adopted, foster and other non-birth children (#2233).
 	// This must agree with memberXRef: a withheld member is not in individuals,
 	// so the family names the null pointer and no back-link is added.
 	for i := range families {
@@ -668,7 +678,10 @@ func (s *ValidationService) gedcomViewOf(records *scopeRecords) *gedcomView {
 		}
 		for _, child := range children {
 			if individual := individuals[child.PersonID]; individual != nil {
-				individual.ChildInFamilies = append(individual.ChildInFamilies, link)
+				individual.ChildInFamilies = append(individual.ChildInFamilies, gedcom.FamilyLink{
+					FamilyXRef: link.FamilyXRef,
+					Pedigree:   gedcomfile.ChildPedigree(child.RelationshipType),
+				})
 			}
 		}
 	}
@@ -772,35 +785,18 @@ func (s *ValidationService) personToIndividual(person repository.PersonReadModel
 // is no year 0 and 10 BC to AD 10 is 19 years, not 20; 1 BC is checked like
 // any other year.
 //
-// An ABT, CAL or EST qualifier is carried as the Modifier, which caps the
-// validator's date-ordering checks at a warning (gedcom-go#632). Range
-// qualifiers are not: the validator would also need their end dates, so they
-// are checked by their first date, as before.
+// The date's qualifier is carried as the Modifier, with the end date of a BET
+// or FROM ... TO range and the calendar of each end, so the validator reads
+// the date as it does in a GEDCOM file (#2235):
+//   - Duplicate detection rules a pair out on its dates only when both are
+//     exact, so "BEF 1850" does not contradict a death in 1880.
+//   - An ordering check is an error only when every reading of both dates
+//     proves it, and a warning when a range leaves it possible or either date
+//     is ABT, CAL or EST (gedcom-go#632).
+//   - An age is checked over the whole span the dates allow, not from a
+//     range's first date alone.
 func validatorDate(raw string) *gedcom.Date {
-	gd := domain.ParseGenDate(raw)
-	if gd.Year == nil {
-		return nil
-	}
-	year := *gd.Year
-	date := &gedcom.Date{Original: raw, Year: year, Modifier: approximateModifiers[gd.Qualifier]}
-	if year < 0 {
-		date.Year, date.IsBC = -year, true
-	}
-	if gd.Month != nil {
-		date.Month = *gd.Month
-	}
-	if gd.Day != nil {
-		date.Day = *gd.Day
-	}
-	return date
-}
-
-// approximateModifiers maps the approximate date qualifiers to their gedcom-go
-// modifier; any other qualifier maps to the zero value, ModifierNone.
-var approximateModifiers = map[domain.DateQualifier]gedcom.DateModifier{
-	domain.DateAbout: gedcom.ModifierAbout,
-	domain.DateCalc:  gedcom.ModifierCalculated,
-	domain.DateEst:   gedcom.ModifierEstimated,
+	return domain.ParseGenDate(raw).GedcomDate()
 }
 
 // familyToGedcomFamily converts a FamilyReadModel to a gedcom.Family, pointing
