@@ -673,7 +673,7 @@ test.describe('a viewer shown a placeholder', () => {
 			await expect(page.getByRole('heading', { name: 'Living', level: 1 })).toBeVisible();
 			await expect(page.getByTestId('redacted-notice')).toBeVisible();
 			await expect(page.getByRole('img', { name: 'Details hidden' })).toBeVisible();
-			for (const name of ['Edit', 'Delete']) {
+			for (const name of ['Edit', 'More actions']) {
 				await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
 			}
 			await expect(page.getByRole('heading', { name: 'Birth' })).toHaveCount(0);

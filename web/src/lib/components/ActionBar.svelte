@@ -46,9 +46,9 @@
 		margin-bottom: 1.5rem;
 	}
 
-	/* Wide enough for a short trail, yet a person's six actions still fit beside it on a detail page. */
+	/* Room for a trail with a typical name; the actions wrap below rather than squeeze it further. */
 	.wayfinding {
-		flex: 1 1 14rem;
+		flex: 1 1 20rem;
 		min-width: 0;
 	}
 

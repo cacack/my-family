@@ -29,6 +29,16 @@ const overflow = (page: Page) =>
 		);
 	});
 
+/** How many lines the trail takes: the rows its levels fall in, or the lines one level's 24px text takes. */
+const lines = (page: Page) =>
+	trail(page)
+		.locator('li :is(a, span)')
+		.evaluateAll((levels) => {
+			const rects = levels.map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0);
+			const rows = new Set(rects.map((r) => Math.round(r.top))).size;
+			return Math.max(rows, ...rects.map((r) => Math.round(r.height / 24)));
+		});
+
 for (const fontSize of ['normal', 'larger']) {
 	test.describe(`at 375px with the ${fontSize} font size`, () => {
 		test.use({ viewport: { width: 375, height: 900 } });
@@ -49,6 +59,7 @@ for (const fontSize of ['normal', 'larger']) {
 				}
 				long++;
 				expect(await visibleLevels(page), route).toEqual([all[0], all.at(-1)]);
+				expect(await lines(page), `${route}: collapsed`).toBe(1);
 				expect(await overflow(page), `${route}: collapsed`).toBeLessThanOrEqual(0);
 
 				await reveal(page).click();
@@ -85,6 +96,54 @@ test('a wide screen shows every level and no reveal button', async ({ page }) =>
 	await expect(trail(page).getByText(person.name)).toBeVisible();
 	await expect(reveal(page)).toBeHidden();
 	expect(await visibleLevels(page)).toEqual(['Browse', 'People', person.name]);
+});
+
+// #2220: the trail once broke onto a second line beside the person page's actions.
+test('from 640px a trail is one line, cutting a long name short', async ({ page, request }) => {
+	const given = 'Wilhelmina Alexandrina Charlotte Victoria Augusta Henrietta Theodora Josephine Margaretha Dorothea';
+	const surname = 'Schleswig-Holstein-Sonderburg-Augustenburg-Glucksburg';
+	const res = await request.post('/api/v1/persons', { data: { given_name: given, surname } });
+	expect(res.ok()).toBeTruthy();
+	const { id } = await res.json();
+	const last = trail(page).locator('[aria-current="page"]');
+
+	for (const width of [640, 1280]) {
+		await page.setViewportSize({ width, height: 900 });
+		for (const route of [`/persons/${id}`, `/ahnentafel/${id}`, `/pedigree/${id}`]) {
+			await page.goto(route);
+			await expect(trail(page).getByTitle(`${given} ${surname}`)).toBeVisible();
+			expect(await lines(page), `${route} at ${width}px`).toBe(1);
+			expect(await overflow(page), `${route} at ${width}px`).toBeLessThanOrEqual(0);
+		}
+		await page.goto(`/persons/${id}`);
+		await expect(last).toHaveText(`${given} ${surname}`);
+		expect(await last.evaluate((el) => el.scrollWidth > el.clientWidth), `cut short at ${width}px`).toBe(true);
+	}
+
+	await page.goto(`/persons/${readSeed().switcher.person.id}`);
+	await expect(last).toHaveText(readSeed().switcher.person.name);
+	expect(await last.evaluate((el) => el.scrollWidth > el.clientWidth), 'a usual name fits').toBe(false);
+});
+
+test('the action menus work from the keyboard, and a cancelled delete returns focus', async ({ page }) => {
+	const { person } = readSeed().switcher;
+	await page.goto(`/persons/${person.id}`);
+	const more = page.getByRole('button', { name: 'More actions' });
+	await more.focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('menuitem', { name: 'Delete' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('alertdialog')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('alertdialog')).toBeHidden();
+	await expect(more).toBeFocused();
+
+	await page.getByRole('button', { name: 'Charts', exact: true }).focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('menuitem', { name: 'Tree' })).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await page.keyboard.press('Enter');
+	await expect(page).toHaveURL(new RegExp(`/pedigree/${person.id}`));
 });
 
 test('the trail does not print, under an ActionBar or a PageHeader', async ({ page }) => {
