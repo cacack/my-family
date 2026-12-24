@@ -3335,6 +3335,13 @@ export interface paths {
          *     merge never set are never touched. Any other record the merge changed
          *     can be left out with `keep` too.
          *
+         *     **A decision is about what it was made against.** Send each one with
+         *     the `state` of the conflict it answers. If the record has changed since,
+         *     the decision is not applied: the revert is refused with
+         *     `409 merge_revert_conflicts`, listing the record with its current
+         *     values and `state` to decide again. Without a `state` the decision
+         *     holds whatever the record is now.
+         *
          *     `POST /branches/{id}/merge/revert/precheck` returns the same plan
          *     without writing anything.
          *
@@ -3370,8 +3377,10 @@ export interface paths {
          *     a `200` with a `refusal`, not an error.
          *
          *     Decisions change the records' outcomes and the blockers, but not which
-         *     records conflict. A conflict with no decision is planned as if it were
-         *     to be reverted, when it can be.
+         *     records conflict, except that one sent with a `state` always lists its
+         *     record. A conflict with no decision is planned as if it were to be
+         *     reverted, when it can be. So is one whose decision was sent with a
+         *     `state` the record is no longer in.
          */
         post: operations["precheckBranchMergeRevert"];
         delete?: never;
@@ -8905,6 +8914,12 @@ export interface components {
              */
             stream_id: string;
             resolution: components["schemas"]["MergeRevertResolution"];
+            /**
+             * @description The `MergeRevertConflict.state` the decision was made against. When
+             *     the record is no longer in it, the decision is not applied and the
+             *     record is a conflict again. Absent, nothing is compared.
+             */
+            state?: string;
             /** @description Why, recorded with the revert. Blank is the same as absent. */
             rationale?: string;
         };
@@ -8979,7 +8994,10 @@ export interface components {
             /** @description Its display name, or `""` when nothing names it. */
             entity_name: string;
             /**
-             * @description - `changed` - a value the merge set has been changed since; `fields` lists them.
+             * @description - `changed` - a value the merge set has been changed since; `fields`
+             *       lists them. Also a record decided with a `state` that nothing
+             *       conflicts with any more; `detail` says so, and `fields` holds what
+             *       undoing it would change, if anything.
              *     - `attached` - the merge created the record, and the records in
              *       `attached` were added to it since and would be deleted with it.
              *     - `merged_away` - the person has been merged into another since.
@@ -8989,8 +9007,14 @@ export interface components {
             /** @description More about the reason, ready to display. Absent when there is nothing to add. */
             detail?: string;
             supported_resolutions: components["schemas"]["MergeRevertResolution"][];
-            /** @description The values that differ. Absent when there are none. */
+            /** @description The values in question. Absent when there are none. */
             fields?: components["schemas"]["MergeRevertConflictField"][];
+            /**
+             * @description Identifies the record as it is now, with what is attached to it: an
+             *     opaque value that is different once any of it has changed. Send it
+             *     back with the decision, as `MergeRevertResolutionEntry.state`.
+             */
+            state: string;
             /**
              * @description The records undoing this one would delete with it, whatever the
              *     `reason`. A tag naming the person on someone else's photo stays,
@@ -16347,7 +16371,8 @@ export interface operations {
              *     - `merge_revert_unsupported` - the merge holds a change that can't
              *       be undone; `unsupported` names each record and says why.
              *     - `merge_revert_conflicts` - records need a decision; `conflicts`
-             *       lists them, decided or not.
+             *       lists them, decided or not. A decision whose `state` is not the
+             *       listed one was not applied.
              *     - `merge_revert_blocked` - the outcome would leave the tree
              *       inconsistent; `blockers` names both records of each problem.
              *       `keep` on the blocker's `stream_id` clears it. Its

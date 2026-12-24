@@ -102,6 +102,71 @@ test('a merge is reverted from its page, with a decision for the record edited s
 	await expect(card.getByText('Merge reverted').first()).toBeVisible();
 });
 
+test('a record edited while the dialog is open is shown and decided again', async ({ page, request }) => {
+	const stamp = Date.now();
+	const person = await post<Person>(request, '/persons', {
+		given_name: 'Ada',
+		surname: `Again${stamp}`,
+		birth_place: `First Town ${stamp}`
+	});
+	const branch = await post<{ id: string }>(request, '/branches', { name: `E2E Again ${stamp}` });
+	await setBirthPlace(request, person.id, `Second Town ${stamp}`, branch.id);
+	const merged = await request.post(`${API_BASE}/branches/${branch.id}/merge`, { data: {} });
+	expect(merged.status(), await merged.text()).toBe(200);
+	await setBirthPlace(request, person.id, `Third Town ${stamp}`);
+
+	await page.goto(`/branches/${branch.id}`);
+	await page.getByRole('button', { name: 'Revert merge' }).click();
+	const dialog = page.getByRole('alertdialog');
+	const undo = dialog.getByRole('radio', { name: /Undo the merge's change/ });
+	const confirm = dialog.getByRole('button', { name: 'Revert merge' });
+	await undo.click();
+	await setBirthPlace(request, person.id, `Fourth Town ${stamp}`);
+	await confirm.click();
+
+	await expect(dialog.getByText(/Some records changed while you were deciding/)).toBeVisible();
+	await expect(dialog.getByRole('cell', { name: `Fourth Town ${stamp}` })).toBeVisible();
+	await expect(undo).not.toBeChecked();
+	await expect(confirm).toBeDisabled();
+	await undo.click();
+	await confirm.click();
+	await expect(page.getByTestId('reverted-at')).toBeVisible();
+	await page.goto(`/persons/${person.id}`);
+	await expect(recordSection(page, 'Birth').getByText(`First Town ${stamp}`)).toBeVisible();
+});
+
+test('a person since linked to a family can be kept while the rest is reverted', async ({ page, request }) => {
+	const stamp = Date.now();
+	const branch = await post<{ id: string }>(request, '/branches', { name: `E2E Linked ${stamp}` });
+	const onBranch = `/persons?branch=${branch.id}`;
+	const linked = await post<Person>(request, onBranch, { given_name: 'Ada', surname: `Linked${stamp}` });
+	const loose = await post<Person>(request, onBranch, { given_name: 'Grace', surname: `Loose${stamp}` });
+	const merged = await request.post(`${API_BASE}/branches/${branch.id}/merge`, { data: {} });
+	expect(merged.status(), await merged.text()).toBe(200);
+	const parent = await post<Person>(request, '/persons', { given_name: 'Mary', surname: `Parent${stamp}` });
+	const family = await post<{ id: string }>(request, '/families', { partner1_id: parent.id });
+	await post(request, `/families/${family.id}/children`, { person_id: linked.id });
+
+	await page.goto(`/branches/${branch.id}`);
+	await page.getByRole('button', { name: 'Revert merge' }).click();
+	const dialog = page.getByRole('alertdialog');
+	const confirm = dialog.getByRole('button', { name: 'Revert merge' });
+	await expect(dialog.getByRole('alert')).toContainText(`Linked${stamp}`);
+	await expect(confirm).toHaveCount(0);
+	await dialog
+		.getByRole('group', { name: new RegExp(`Linked${stamp}`) })
+		.getByRole('checkbox', { name: /Keep it as it is now/ })
+		.click();
+	await confirm.click();
+	await expect(page.getByTestId('reverted-at')).toBeVisible();
+
+	// The linked one is still the family's child; the other is gone.
+	await page.goto(`/families/${family.id}`);
+	await expect(page.getByRole('link', { name: new RegExp(`Linked${stamp}`) }).first()).toBeVisible();
+	expect((await request.get(`${API_BASE}/persons/${linked.id}`)).status()).toBe(200);
+	expect((await request.get(`${API_BASE}/persons/${loose.id}`)).status()).toBe(404);
+});
+
 test('a long value leaves the other columns of a conflict readable', async ({ page, request }) => {
 	const stamp = Date.now();
 	const person = await post<Person>(request, '/persons', {

@@ -6071,6 +6071,13 @@ paths:
         merge never set are never touched. Any other record the merge changed
         can be left out with `keep` too.
 
+        **A decision is about what it was made against.** Send each one with
+        the `state` of the conflict it answers. If the record has changed since,
+        the decision is not applied: the revert is refused with
+        `409 merge_revert_conflicts`, listing the record with its current
+        values and `state` to decide again. Without a `state` the decision
+        holds whatever the record is now.
+
         `POST /branches/{id}/merge/revert/precheck` returns the same plan
         without writing anything.
 
@@ -6110,7 +6117,8 @@ paths:
             - `merge_revert_unsupported` - the merge holds a change that can't
               be undone; `unsupported` names each record and says why.
             - `merge_revert_conflicts` - records need a decision; `conflicts`
-              lists them, decided or not.
+              lists them, decided or not. A decision whose `state` is not the
+              listed one was not applied.
             - `merge_revert_blocked` - the outcome would leave the tree
               inconsistent; `blockers` names both records of each problem.
               `keep` on the blocker's `stream_id` clears it. Its
@@ -6141,8 +6149,10 @@ paths:
         a `200` with a `refusal`, not an error.
 
         Decisions change the records' outcomes and the blockers, but not which
-        records conflict. A conflict with no decision is planned as if it were
-        to be reverted, when it can be.
+        records conflict, except that one sent with a `state` always lists its
+        record. A conflict with no decision is planned as if it were to be
+        reverted, when it can be. So is one whose decision was sent with a
+        `state` the record is no longer in.
       tags: [branches]
       requestBody:
         required: false
@@ -16270,6 +16280,12 @@ components:
           description: The record being decided. An id the merge did not change is a `400`.
         resolution:
           $ref: '#/components/schemas/MergeRevertResolution'
+        state:
+          type: string
+          description: |
+            The `MergeRevertConflict.state` the decision was made against. When
+            the record is no longer in it, the decision is not applied and the
+            record is a conflict again. Absent, nothing is compared.
         rationale:
           type: string
           maxLength: 1000
@@ -16365,7 +16381,7 @@ components:
     MergeRevertConflict:
       type: object
       description: A record the mainline has changed since the merge changed it.
-      required: [stream_id, entity_type, entity_name, reason, supported_resolutions]
+      required: [stream_id, entity_type, entity_name, reason, supported_resolutions, state]
       properties:
         stream_id:
           type: string
@@ -16381,7 +16397,10 @@ components:
           type: string
           enum: [changed, attached, merged_away]
           description: |
-            - `changed` - a value the merge set has been changed since; `fields` lists them.
+            - `changed` - a value the merge set has been changed since; `fields`
+              lists them. Also a record decided with a `state` that nothing
+              conflicts with any more; `detail` says so, and `fields` holds what
+              undoing it would change, if anything.
             - `attached` - the merge created the record, and the records in
               `attached` were added to it since and would be deleted with it.
             - `merged_away` - the person has been merged into another since.
@@ -16396,7 +16415,13 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/MergeRevertConflictField'
-          description: The values that differ. Absent when there are none.
+          description: The values in question. Absent when there are none.
+        state:
+          type: string
+          description: |
+            Identifies the record as it is now, with what is attached to it: an
+            opaque value that is different once any of it has changed. Send it
+            back with the decision, as `MergeRevertResolutionEntry.state`.
         attached:
           type: array
           items:

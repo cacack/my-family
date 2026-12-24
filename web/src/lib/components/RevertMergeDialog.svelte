@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import type { BranchMergeRevertPlan, MergeRevertRecord } from '#lib/api/client.js';
+	import type { BranchMergeRevertPlan, MergeRevertRecord, MergeRevertResolution } from '#lib/api/client.js';
 
 	/** Mirrors the maxLength on `BranchMergeRevertRequest.reason` in openapi.yaml. */
 	export const REVERT_REASON_MAX_LENGTH = 1000;
@@ -8,17 +8,23 @@
 	export const SKIPPED_PREVIEW_LIMIT = 20;
 
 	/**
-	 * What a revert does, counted by outcome. Conflicts with no decision are
+	 * What a revert does, counted by outcome. Records with a choice to make are
 	 * planned as undone, so while there are any the count is an upper bound.
-	 * A refused revert can list conflicts the plan did not have.
+	 * A refused revert can list some the plan did not have. A record `decisions`
+	 * keeps is not counted.
 	 */
 	export function revertSummary(
 		plan: BranchMergeRevertPlan,
-		conflictCount = plan.conflicts.length
+		choices = plan.conflicts.length,
+		decisions: ReadonlyMap<string, MergeRevertResolution> = new Map()
 	): string {
+		const undone = plan.records.filter((record) => ['deleted', 'restored', 'changed'].includes(record.outcome));
+		const left = undone.filter((record) => decisions.get(record.stream_id) !== 'keep');
 		const count = (outcome: MergeRevertRecord['outcome']) =>
-			plan.records.filter((record) => record.outcome === outcome).length;
+			left.filter((record) => record.outcome === outcome).length;
 		const [deleted, restored, changed] = [count('deleted'), count('restored'), count('changed')];
+		const total = plan.record_count - (undone.length - left.length);
+		if (total === 0) return 'With these choices nothing on the mainline changes.';
 		const parts: string[] = [];
 		if (deleted > 0) parts.push(`${deleted} it created ${deleted === 1 ? 'is' : 'are'} deleted`);
 		if (restored > 0) parts.push(`${restored} it deleted ${restored === 1 ? 'comes' : 'come'} back`);
@@ -27,10 +33,10 @@
 		}
 		const detail =
 			parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
-		const upTo = conflictCount > 0 ? 'up to ' : '';
+		const upTo = choices > 0 ? 'up to ' : '';
 		return (
-			`Reverting this merge changes ${upTo}${plan.record_count} ` +
-			`${plan.record_count === 1 ? 'record' : 'records'} on the mainline${detail ? `: ${detail}` : ''}.`
+			`Reverting this merge changes ${upTo}${total} ` +
+			`${total === 1 ? 'record' : 'records'} on the mainline${detail ? `: ${detail}` : ''}.`
 		);
 	}
 </script>
@@ -45,8 +51,13 @@
 	 * decision, limited to what the server says the record supports. The page
 	 * owns both requests, as it does for `MergeConfirmDialog`.
 	 *
-	 * A decision is about the values it was made against: when the server comes
-	 * back with a conflict that no longer reads the same, it is asked again.
+	 * Where undoing a record would leave the tree inconsistent, `keep` on that
+	 * record is a way past it (ADR-019 section 4), so one that has no decision to
+	 * make can be left out of the revert here (#2255).
+	 *
+	 * A decision is about the record it was made against, whose `state` goes
+	 * with it (#2254): when the server comes back with a conflict that is no
+	 * longer the same, that one is asked again.
 	 */
 	import { tick, untrack } from 'svelte';
 	import {
@@ -56,12 +67,13 @@
 		type BranchMergeRevertRequest,
 		type MergeRevertBlocker,
 		type MergeRevertConflict,
-		type MergeRevertResolution,
+		type MergeRevertResolutionEntry,
 		type MergeRevertUnsupportedRecord
 	} from '#lib/api/client.js';
 	import LoadingState from '#lib/components/LoadingState.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { RadioGroup, RadioGroupItem } from '#lib/components/ui/radio-group/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -95,14 +107,24 @@
 		recovery: 'close' | 'retry' | 'refresh';
 	}
 
+	/** A record a blocker is about, that nothing else asks a decision for. */
+	type LeaveOut = Pick<MergeRevertBlocker, 'stream_id' | 'entity_type' | 'entity_name'>;
+
 	const CANNOT_REVERT = "This merge can't be reverted";
 
 	let plan: BranchMergeRevertPlan | null = $state(null);
 	let loading = $state(false);
 	let conflicts: MergeRevertConflict[] = $state([]);
+	/** What the server last found in the way, given `blockedWith`. */
 	let blockers: MergeRevertBlocker[] = $state([]);
 	/** Reassigned, never mutated: a plain `Map` does not repaint in place. */
 	let decisions: Map<string, MergeRevertResolution> = $state(new Map());
+	/** The decisions `blockers` were found with. */
+	let blockedWith: Map<string, MergeRevertResolution> = $state(new Map());
+	/** Whether there was no decision yet when `blockers` were taken. */
+	let blockedUndecided = $state(true);
+	/** Records offered to be left out. One that is has a `keep` in `decisions`. */
+	let leaveOuts: LeaveOut[] = $state([]);
 	let reason = $state('');
 	let deadEnd: DeadEnd | null = $state(null);
 	/** A refusal that leaves the user deciding, shown above the decisions. */
@@ -118,6 +140,7 @@
 		if (!open) return;
 		decisions = new Map();
 		conflicts = [];
+		leaveOuts = [];
 		reason = '';
 		notice = null;
 		showAllSkipped = false;
@@ -129,15 +152,17 @@
 	});
 
 	const undecided = $derived(conflicts.filter((c) => !decisions.has(c.stream_id)).length);
-	/** With nothing to decide, a blocker is only cleared on the mainline itself. */
-	const blockedForGood = $derived(blockers.length > 0 && conflicts.length === 0);
-	const confirmable = $derived.by(() => !loading && plan !== null && !deadEnd && blockers.length === 0);
+	const assumed = $derived(new Map(conflicts.map((c) => [c.stream_id, assumedResolution(c)])));
+	/** The blockers no choice made since they were found may have cleared. */
+	const standing = $derived(blockers.filter((blocker) => !mayBeCleared(blocker)));
+	const blockedForGood = $derived.by(isBlockedForGood);
+	const confirmable = $derived.by(() => !loading && plan !== null && !deadEnd && standing.length === 0);
 	const outcomes = $derived.by(
 		() => new Map((plan?.records ?? []).map((record) => [record.stream_id, record.outcome]))
 	);
 	/** Records the revert leaves alone by itself, each with the server's reason. */
 	const skipped = $derived.by(() => {
-		const deciding = new Set(conflicts.map((c) => c.stream_id));
+		const deciding = new Set([...conflicts, ...leaveOuts].map((c) => c.stream_id));
 		return (plan?.records ?? []).filter(
 			(record) =>
 				['kept', 'already_undone', 'staying_gone'].includes(record.outcome) &&
@@ -155,32 +180,112 @@
 		return record.entity_name || unnamedEntityLabel(record.entity_type);
 	}
 
-	/** Takes the server's conflicts, dropping each decision made about something else. */
+	/** Each decision with the state of the conflict it was made about. */
+	function resolutions(): MergeRevertResolutionEntry[] {
+		const states = new Map(conflicts.map((c) => [c.stream_id, c.state]));
+		return [...decisions].map(([stream_id, resolution]) => ({
+			stream_id,
+			resolution,
+			state: states.get(stream_id)
+		}));
+	}
+
+	/**
+	 * Takes the server's conflicts, dropping each decision made about something
+	 * else. A record left out stays so, unless it now needs a decision itself.
+	 */
 	function adoptConflicts(next: MergeRevertConflict[]) {
 		const seen = new Map(conflicts.map((c) => [c.stream_id, JSON.stringify(c)]));
 		const unchanged = new Set(
 			next.filter((c) => seen.get(c.stream_id) === JSON.stringify(c)).map((c) => c.stream_id)
 		);
-		decisions = new Map([...decisions].filter(([streamId]) => unchanged.has(streamId)));
+		const listed = new Set(next.map((c) => c.stream_id));
+		leaveOuts = leaveOuts.filter((r) => decisions.has(r.stream_id) && !listed.has(r.stream_id));
+		const leftOut = new Set(leaveOuts.map((r) => r.stream_id));
+		decisions = new Map([...decisions].filter(([id]) => unchanged.has(id) || leftOut.has(id)));
 		conflicts = next;
+	}
+
+	/** Takes the server's blockers, offering to leave out each record they are about. */
+	function adoptBlockers(next: MergeRevertBlocker[], foundWith: Map<string, MergeRevertResolution>) {
+		const listed = new Set(conflicts.map((c) => c.stream_id));
+		const offered = new Map(
+			leaveOuts.filter((r) => decisions.has(r.stream_id)).map((r) => [r.stream_id, r])
+		);
+		for (const blocker of next) {
+			if (!listed.has(blocker.stream_id) && !offered.has(blocker.stream_id)) {
+				offered.set(blocker.stream_id, blocker);
+			}
+		}
+		leaveOuts = [...offered.values()];
+		blockers = next;
+		blockedWith = foundWith;
+		blockedUndecided = decisions.size === 0;
+	}
+
+	/**
+	 * Whether the choice for a record is no longer the one the blockers were
+	 * found with. Without a choice it is undone, when it can be.
+	 */
+	function changedSince(streamId: string): boolean {
+		const otherwise = assumed.get(streamId) ?? 'revert';
+		return (decisions.get(streamId) ?? otherwise) !== (blockedWith.get(streamId) ?? otherwise);
+	}
+
+	/**
+	 * Whether a choice that may have caused a blocker has changed: one about
+	 * either record it names, or any the server found it with, since keeping a
+	 * third record can cause it. The line that makes a person their own ancestor
+	 * runs through families the blocker does not name, so any choice may clear
+	 * that one. The server checks again on confirm.
+	 */
+	function mayBeCleared(blocker: MergeRevertBlocker): boolean {
+		if ([...blockedWith.keys()].some(changedSince)) return true;
+		if (blocker.kind === 'own_ancestor') return [...decisions.keys()].some(changedSince);
+		return changedSince(blocker.stream_id) || changedSince(blocker.referenced_id);
+	}
+
+	/**
+	 * Whether keeping every record in the way would leave nothing to revert, so
+	 * only a change on the mainline helps. Judged only when there were no decisions
+	 * yet, so that those made stay open, and not when keeping another record might
+	 * do instead.
+	 */
+	function isBlockedForGood(): boolean {
+		if (!plan || blockers.length === 0 || !blockedUndecided) return false;
+		const undone = new Set(
+			plan.records
+				.filter((r) => ['deleted', 'restored', 'changed'].includes(r.outcome))
+				.map((r) => r.stream_id)
+		);
+		const inTheWay = new Set(blockers.map((b) => b.stream_id));
+		if ([...undone].some((id) => !inTheWay.has(id))) return false;
+		return !blockers.some(
+			(b) => undone.has(b.referenced_id) || (b.kind === 'own_ancestor' && undone.size > 1)
+		);
 	}
 
 	async function loadPlan() {
 		const request = ++planRequest;
 		plan = null;
 		deadEnd = null;
-		blockers = [];
+		adoptBlockers([], new Map());
 		loading = true;
 		try {
 			const next = await onprecheck();
 			if (request !== planRequest) return;
-			adoptConflicts(next.conflicts);
-			// A choice that outlived the last plan may already clear these.
-			const departs = next.conflicts.some((c) => {
-				const decided = decisions.get(c.stream_id);
-				return decided !== undefined && decided !== assumedResolution(c);
-			});
-			blockers = departs ? [] : next.blockers;
+			// The plan is asked for without the decisions, so it leaves out a decided
+			// record that conflicts no longer. The server compares its `state`.
+			const listed = new Set(next.conflicts.map((c) => c.stream_id));
+			const planned = new Set(next.records.map((r) => r.stream_id));
+			const decided = conflicts.filter(
+				(c) => decisions.has(c.stream_id) && planned.has(c.stream_id) && !listed.has(c.stream_id)
+			);
+			adoptConflicts([...next.conflicts, ...decided]);
+			// The server refuses a decision about a record the plan does not have.
+			const gone = new Set(leaveOuts.map((r) => r.stream_id).filter((id) => !planned.has(id)));
+			decisions = new Map([...decisions].filter(([id]) => !gone.has(id)));
+			adoptBlockers(next.blockers, new Map());
 			plan = next;
 			if (next.refusal) {
 				refuse(next.refusal.code, next.refusal.message, next.refusal.unsupported);
@@ -222,17 +327,22 @@
 
 	/**
 	 * How the server plans a record with no decision (`RevertPlan.Conflicts` in
-	 * internal/command/branch_revert_commands.go): undone, when it can be. A
-	 * plan's blockers assume it, so they are dropped once a decision says
-	 * otherwise; the server checks again on confirm.
+	 * internal/command/branch_revert_commands.go): undone, when it can be.
 	 */
 	function assumedResolution(conflict: MergeRevertConflict): MergeRevertResolution {
 		return conflict.supported_resolutions.includes('revert') ? 'revert' : 'keep';
 	}
 
 	function decide(conflict: MergeRevertConflict, resolution: MergeRevertResolution) {
-		if ((decisions.get(conflict.stream_id) ?? assumedResolution(conflict)) !== resolution) blockers = [];
 		decisions = new Map(decisions).set(conflict.stream_id, resolution);
+		notice = null;
+	}
+
+	function leaveOut(streamId: string, keep: boolean) {
+		const next = new Map(decisions);
+		if (keep) next.set(streamId, 'keep');
+		else next.delete(streamId);
+		decisions = next;
 		notice = null;
 	}
 
@@ -247,11 +357,7 @@
 		try {
 			await onrevert({
 				...(why ? { reason: why } : {}),
-				...(decisions.size > 0
-					? {
-							resolutions: [...decisions].map(([stream_id, resolution]) => ({ stream_id, resolution }))
-						}
-					: {})
+				...(decisions.size > 0 ? { resolutions: resolutions() } : {})
 			});
 			// The page has moved to another branch meanwhile: this dialog is gone.
 			if (session !== planRequest) return;
@@ -284,12 +390,19 @@
 			return;
 		}
 		switch (e.code) {
-			case 'merge_revert_conflicts':
+			case 'merge_revert_conflicts': {
+				const decided = decisions.size;
 				adoptConflicts(e.conflicts ?? []);
-				notice = e.message;
+				// Found before the records changed.
+				adoptBlockers([], new Map());
+				notice =
+					decisions.size < decided
+						? 'Some records changed while you were deciding. Nothing was reverted; choose again for each one without a choice.'
+						: e.message;
 				return;
+			}
 			case 'merge_revert_blocked':
-				blockers = e.blockers ?? [];
+				adoptBlockers(e.blockers ?? [], decisions);
 				if (blockers.length === 0) refuse(e.code, e.message);
 				return;
 			case 'merge_revert_stale':
@@ -304,8 +417,11 @@
 				notice = e.message;
 				return;
 			case 'merge_nothing_to_revert':
-				if (conflicts.length === 0) break;
-				notice = 'With these choices nothing would be reverted. Undo at least one record, or cancel.';
+				if (conflicts.length === 0 && leaveOuts.length === 0) break;
+				notice =
+					leaveOuts.length > 0
+						? 'With these choices nothing would be reverted. Undo at least one record, or cancel and fix what stands in its way on the mainline first.'
+						: 'With these choices nothing would be reverted. Undo at least one record, or cancel.';
 				return;
 		}
 		refuse(e.code, e.message, e.unsupported);
@@ -325,8 +441,12 @@
 		return resolution === 'revert' ? "Undo the merge's change" : 'Keep it as it is now';
 	}
 
+	/** Decisions are per record: a kept person's life events are undone all the same. */
+	const KEEP_HELP =
+		'Leaves this record as it is. Others the merge added to it, such as life events, are still undone.';
+
 	function optionHelp(conflict: MergeRevertConflict, resolution: MergeRevertResolution): string {
-		if (resolution === 'keep') return "Leaves the whole record alone, the merge's changes included.";
+		if (resolution === 'keep') return KEEP_HELP;
 		if (outcomes.get(conflict.stream_id) === 'deleted') {
 			return conflict.attached?.length
 				? 'The merge created this record, so undoing it deletes it, and what was added to it since.'
@@ -357,7 +477,7 @@
 
 {#snippet blockerList()}
 	<ul class="problem-list" aria-label="What stands in the way">
-		{#each blockers as blocker (`${blocker.kind}:${blocker.stream_id}:${blocker.referenced_id}`)}
+		{#each standing as blocker (`${blocker.kind}:${blocker.stream_id}:${blocker.referenced_id}`)}
 			<li>{blocker.message}</li>
 		{/each}
 	</ul>
@@ -388,7 +508,7 @@
 						Undoing it would leave the tree inconsistent. Nothing was changed. Fix what is named here on
 						the mainline first, then revert the merge.
 					{:else if plan}
-						{revertSummary(plan, conflicts.length)}
+						{revertSummary(plan, conflicts.length + leaveOuts.length, decisions)}
 					{:else}
 						Nothing is changed until you confirm.
 					{/if}
@@ -396,7 +516,7 @@
 			{/if}
 		</AlertDialog.Header>
 
-		{#if notice || deadEnd || blockers.length > 0}
+		{#if notice || deadEnd || standing.length > 0}
 			<div class="outcome" tabindex="-1" bind:this={outcomeEl}>
 				{#if notice}
 					<p class="notice" role="alert">{notice}</p>
@@ -413,12 +533,12 @@
 							{/each}
 						</ul>
 					{/if}
-				{:else if blockers.length > 0}
+				{:else if standing.length > 0}
 					<div class="problems" role="alert">
 						{#if !blockedForGood}
 							<p>
-								Undoing every record would leave the tree inconsistent. Keep a record named here if it is
-								listed below, or fix it on the mainline first.
+								Undoing every record would leave the tree inconsistent. Keep the record in question below
+								to revert the rest, or fix it on the mainline first.
 							</p>
 						{/if}
 						{@render blockerList()}
@@ -437,6 +557,39 @@
 					>See what this merge changed<span class="sr-only"> (opens in a new tab)</span></a
 				>
 			</p>
+
+			{#if leaveOuts.length > 0}
+				<section aria-labelledby="revert-leave-out-heading">
+					<h3 id="revert-leave-out-heading">Can be left out of the revert ({leaveOuts.length})</h3>
+					<p class="hint">Keep a record to revert the rest of the merge without it.</p>
+					<ul class="record-list">
+						{#each leaveOuts as record (record.stream_id)}
+							<li>
+								<div class="record-head">
+									<h4 id={headingId(record.stream_id)}>{@render recordName(record)}</h4>
+								</div>
+								<div class="option mt-3" role="group" aria-labelledby={headingId(record.stream_id)}>
+									<Checkbox
+										id={optionId(record.stream_id, 'keep')}
+										bind:checked={
+											() => decisions.has(record.stream_id), (checked) => leaveOut(record.stream_id, checked)
+										}
+										disabled={inFlight}
+										class="mt-1"
+									/>
+									<Label
+										for={optionId(record.stream_id, 'keep')}
+										class="cursor-pointer flex-col items-start gap-0.5 font-normal"
+									>
+										<span class="option-title">{optionTitle('keep')}</span>
+										<span class="hint">{KEEP_HELP}</span>
+									</Label>
+								</div>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
 
 			{#if conflicts.length > 0}
 				<section aria-labelledby="revert-decisions-heading">
