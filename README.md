@@ -439,7 +439,8 @@ MEDIA_DIR/
 - **A copy of the database alone lacks these files.** `MEDIA_DIR` is data, as the database is.
   `myfamily backup` copies both; a backup you make another way must cover both.
 - Setting `MEDIA_DIR` moves nothing: files already in the database stay there and are served as
-  before, beside the new ones.
+  before, beside the new ones. To move them too, see
+  [Moving uploads out of the database](#moving-uploads-out-of-the-database).
 - Mount the directory's volume before you set `MEDIA_DIR`; in Docker, for example,
   `-v myfamily_media:/media -e MEDIA_DIR=/media`. The server creates `files/` the first
   time it starts with it. Once the tree's history refers to a file, `serve` refuses to start while
@@ -454,6 +455,29 @@ MEDIA_DIR/
   photos in, or share it between instances. My Family manages `files/` and `tmp/` in it. Two servers on one database both need it mounted.
 - Once this release has opened a database, an older one refuses it, whether or not `MEDIA_DIR` is
   set (see [ADR-020](./docs/adr/020-media-files-on-disk.md)).
+
+#### Moving uploads out of the database
+
+Uploads made before `MEDIA_DIR` was set are in the database twice, once in the event log. One
+command moves them to `MEDIA_DIR` and removes them from the database. Nothing else does: not an
+upgrade, a server start or setting `MEDIA_DIR`. **It cannot be undone without a backup.**
+
+1. Stop every server on the database, and set `MEDIA_DIR` (see [Media files](#media-files)).
+2. Make a backup, `myfamily backup before-move.zip`, and check it with `myfamily verify-backup`.
+3. Run `myfamily move-media --confirm`, with the same `DATABASE_URL` / `SQLITE_PATH` and
+   `MEDIA_DIR` as the server. `MEDIA_DIR` needs room for every upload and thumbnail.
+4. Start the server with that `MEDIA_DIR`. Every item shows the same file as before.
+
+The command writes each file, flushes it and reads it back before it takes the bytes out of the
+change that recorded them, and puts the file's SHA-256 in their place; nothing else in the tree's
+history changes. It then rebuilds the read model. If it stops part way, no file is lost: fix the
+cause and run it again to finish. It refuses without `--confirm` or `MEDIA_DIR`, and while a server or
+a rebuild holds the database.
+
+**The freed space.** On SQLite the command compacts the database file (`VACUUM`) as its last step,
+which needs free disk space of about twice the size of the database. If that fails, it warns, and the
+move is still done; run it again to retry. On PostgreSQL, run `VACUUM FULL events` in the database
+yourself. It locks the table while it runs, so do it while the server is stopped.
 
 #### Backups
 
@@ -582,8 +606,8 @@ newer version asks for one rebuild.
 #### Upgrading
 
 The tables a rebuild does not re-create (the event log, accounts and settings) change shape
-through numbered migrations. The database records the last one applied, and `serve`, `rebuild`
-and `user` apply any newer ones at startup, logging each by name. A migration that fails changes
+through numbered migrations. The database records the last one applied, and `serve`, `rebuild`,
+`move-media` and `user` apply any newer ones at startup, logging each by name. A migration that fails changes
 nothing and stops startup with an error naming it. A database written by a newer release is
 refused with a message naming both versions; there is no downgrade, so restore the backup taken
 before the upgrade or run the newer release.

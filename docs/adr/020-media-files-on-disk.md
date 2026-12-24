@@ -223,6 +223,9 @@ bytes. It does not go through `EventStore`, which still has no update method. It
 migration either: those run on their own and never rewrite an event's data, and this one is the
 operator's choice.
 
+As built, an event that records another `file_size` than its bytes have stops the command too, before
+it is changed: with a hash in place of the bytes, §5 would read the file as missing.
+
 Freed space goes back to the operating system only with a vacuum. On SQLite the command runs `VACUUM`
 last, and a failure there (it needs free space the size of the database) is a warning. On PostgreSQL
 the README gives `VACUUM FULL events`, which locks the table, for the operator to run.

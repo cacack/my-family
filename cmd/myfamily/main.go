@@ -61,6 +61,10 @@ func main() {
 		if err := runRestore(os.Args[2:], os.Stdout); err != nil {
 			log.Fatal(err)
 		}
+	case "move-media":
+		if err := runMoveMedia(os.Args[2:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
 	case "user":
 		if err := runUser(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -92,6 +96,9 @@ Commands:
             Check that the backup archive at PATH is intact
   restore PATH
             Restore the backup archive at PATH into an empty database (refused while the server runs)
+  move-media --confirm
+            Move the uploads stored in the database to MEDIA_DIR (refused while the server runs).
+            It changes the event log and cannot be undone without a backup: make one first
   user create [--username NAME] [--display-name NAME]
             Create an owner account; asks for the password, or reads it from stdin
   user reset-password --username NAME [--url URL]

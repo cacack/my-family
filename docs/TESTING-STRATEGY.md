@@ -186,7 +186,7 @@ Quick reference for which tests verify which invariants.
 | Invariant | Test File(s) | Status |
 |-----------|--------------|--------|
 | ES-001 | `internal/command/*_test.go` - verify events emitted | Automated |
-| ES-002 | `internal/repository/eventstore_test.go` - no Update method | Automated |
+| ES-002 | `internal/repository/eventstore_test.go` - no Update method; `internal/storage/move_media_test.go` - `move-media` changes only the file bytes | Automated |
 | ES-003 | Schema inspection | Code review |
 | ES-004 | `internal/repository/projection_test.go` | Automated |
 | ES-005 | Compile-time check | Automated |
