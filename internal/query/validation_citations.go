@@ -25,6 +25,10 @@ type citedFact struct {
 // person as sourced as it does for a GEDCOM file, and finds the sources nothing
 // cites (#2234). A citation whose owner is not in the view is left out.
 //
+// gedcom-go asks only whether a person has a citation on a name, event or
+// attribute, not which of them holds it. Citations still go where a file has
+// them, not on the record, so that what counts as sourced stays its decision.
+//
 // The view holds only a person's primary name, birth and death and a family's
 // marriage. A citation of any other name goes under the one name, and any other
 // cited event or attribute is added with its type and citations alone: with no
