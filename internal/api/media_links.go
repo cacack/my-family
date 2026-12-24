@@ -167,7 +167,7 @@ func (ss *StrictServer) mediaOwnerName(ctx context.Context, branchID domain.Bran
 }
 
 // mediaShown returns the media item id as branchID shows it, with the content
-// of its group when it stores none (repository.ShowGroupContent, #1868), or
+// of its group or the media library when it stores none (showMediaContent), or
 // nil when it is not found.
 func (ss *StrictServer) mediaShown(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaReadModel, error) {
 	media, err := ss.server.readStore.GetMedia(ctx, branchID, id)
@@ -175,7 +175,7 @@ func (ss *StrictServer) mediaShown(ctx context.Context, branchID domain.BranchID
 		return nil, err
 	}
 	items := []repository.MediaReadModel{*media}
-	if err := repository.ShowGroupContent(ctx, ss.server.readStore, branchID, items); err != nil {
+	if err := ss.showMediaContent(ctx, branchID, items); err != nil {
 		return nil, err
 	}
 	return &items[0], nil
@@ -184,7 +184,7 @@ func (ss *StrictServer) mediaShown(ctx context.Context, branchID domain.BranchID
 // mediaWithContent returns the media item id as branchID shows it, with the
 // bytes or the hash of the file it shows: its own, else its group's
 // (repository.MediaContentHolder, #1868). It returns nil when the item is not
-// found, and the item with neither when it shows no file.
+// found, and the item with neither when it shows no stored file.
 func (ss *StrictServer) mediaWithContent(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaReadModel, error) {
 	media, err := ss.server.readStore.GetMediaWithData(ctx, branchID, id)
 	if err != nil || media == nil || media.HasContent {
@@ -244,11 +244,21 @@ func (ss *StrictServer) openMediaFile(media *repository.MediaReadModel) (io.Read
 
 // mediaThumbnail returns the thumbnail of the media item id as branchID shows
 // it: its own, else its group's (repository.MediaContentHolder, #1868). It
-// returns nil when there is none, or its file is missing.
+// returns nil when there is none, or its file is missing. An item that shows no
+// stored file has that of its file in the media library.
 func (ss *StrictServer) mediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) ([]byte, error) {
-	thumbnail, err := ss.mediaThumbnailContent(ctx, branchID, id)
-	if err != nil || len(thumbnail.Data) > 0 || thumbnail.Hash == "" {
-		return thumbnail.Data, err
+	thumbnail, libraryPath, err := ss.mediaThumbnailContent(ctx, branchID, id)
+	if err != nil {
+		return nil, err
+	}
+	if thumbnail.Empty() {
+		if ss.server.mediaLibrary == nil || libraryPath == "" {
+			return nil, nil
+		}
+		return ss.server.mediaLibrary.Thumbnail(ctx, libraryPath), nil
+	}
+	if thumbnail.Hash == "" {
+		return thumbnail.Data, nil
 	}
 	if ss.server.mediaFiles == nil {
 		_ = mediaFileMissing(id, errNoMediaDir)
@@ -262,26 +272,34 @@ func (ss *StrictServer) mediaThumbnail(ctx context.Context, branchID domain.Bran
 }
 
 // mediaThumbnailContent returns the thumbnail mediaThumbnail reads: its bytes,
-// or the hash of its file.
-func (ss *StrictServer) mediaThumbnailContent(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (repository.MediaContent, error) {
-	thumbnail, err := ss.server.readStore.GetMediaThumbnail(ctx, branchID, id)
+// or the hash of its file. When the item shows no stored file at all, it
+// returns the path to look up in the media library instead; a stored file
+// without a thumbnail has neither, as it wins over the library's.
+func (ss *StrictServer) mediaThumbnailContent(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (thumbnail repository.MediaContent, libraryPath string, err error) {
+	thumbnail, err = ss.server.readStore.GetMediaThumbnail(ctx, branchID, id)
 	if err != nil || !thumbnail.Empty() {
-		return thumbnail, err
+		return thumbnail, "", err
 	}
 	media, err := ss.server.readStore.GetMedia(ctx, branchID, id)
 	if err != nil || media == nil {
-		return repository.MediaContent{}, err
+		return repository.MediaContent{}, "", err
 	}
 	holder, err := ss.mediaContentHolder(ctx, branchID, media)
-	if err != nil || holder == nil || holder.ID == id {
-		return repository.MediaContent{}, err
+	if err != nil {
+		return repository.MediaContent{}, "", err
+	}
+	if holder == nil {
+		return repository.MediaContent{}, media.LibraryPath(), nil
+	}
+	if holder.ID == id {
+		return repository.MediaContent{}, "", nil
 	}
 	// The holder may be in main's view only (repository.MediaContentHolder).
 	thumbnail, err = ss.server.readStore.GetMediaThumbnail(ctx, branchID, holder.ID)
 	if err == nil && thumbnail.Empty() && branchID != domain.MainBranchID {
 		thumbnail, err = ss.server.readStore.GetMediaThumbnail(ctx, domain.MainBranchID, holder.ID)
 	}
-	return thumbnail, err
+	return thumbnail, "", err
 }
 
 // mediaContentHolder is repository.MediaContentHolder over the server's store.

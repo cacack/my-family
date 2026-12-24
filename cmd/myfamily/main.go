@@ -111,6 +111,9 @@ Environment Variables:
   SQLITE_PATH    SQLite database path, used when DATABASE_URL is unset (default: ./myfamily.db)
   MEDIA_DIR      Directory uploads are stored in as files; it must exist
                  (default: none, uploads are stored in the database)
+  MEDIA_LIBRARY_DIR
+                 Your own media folder, only read: imported media show the files their
+                 GEDCOM paths name in it (default: none)
   PORT           HTTP server port (default: 8080)
   LOG_LEVEL      Log level: debug, info, warn, error (default: info)
   LOG_FORMAT     Log format: text, json (default: text)
@@ -134,6 +137,12 @@ func runServer() error {
 	// Load configuration
 	cfg := config.Load()
 	if err := cfg.Validate(); err != nil {
+		return err
+	}
+
+	// Before the store, as opening it can create the database, and nothing may
+	// be written in the media library.
+	if _, err := storage.OpenMediaLibrary(context.Background(), cfg); err != nil {
 		return err
 	}
 
@@ -219,12 +228,17 @@ func importSpoolKey(cfg *config.Config, stores *storage.Stores) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// newAPIServer builds the server `serve` runs on stores: the media directory
-// and the check that it is the one the tree's files are in, the account service
+// newAPIServer builds the server `serve` runs on stores: the media library, the
+// media directory and the check that it is the one the tree's files are in, the
+// account service
 // and its start-up checks, then the API with every store wired in, seeded
 // with sample data in demo mode. It is everything `serve` does to the
 // database before the first request.
 func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, logger *log.Logger) (*api.Server, error) {
+	library, err := storage.OpenMediaLibrary(context.Background(), cfg)
+	if err != nil {
+		return nil, err
+	}
 	if err := stores.OpenMediaDir(context.Background(), cfg); err != nil {
 		return nil, err
 	}
@@ -250,6 +264,13 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 	if files := stores.MediaFiles(); files != nil {
 		serverOpts = append(serverOpts, api.WithMediaFiles(files))
 		logger.Printf("Media: uploads are stored as files in %s", cfg.MediaDir)
+	}
+	if library != nil {
+		serverOpts = append(serverOpts, api.WithMediaLibrary(library))
+		logger.Printf("Media library: imported media show their files in %s", cfg.MediaLibraryDir)
+		if there, _ := library.Check(context.Background()); !there {
+			logger.Printf("Warning: MEDIA_LIBRARY_DIR (%s) is not there now, or is not a folder; its files show once it is", cfg.MediaLibraryDir)
+		}
 	}
 	if cfg.DemoMode {
 		mem := stores.Memory

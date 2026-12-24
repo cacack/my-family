@@ -1229,14 +1229,8 @@ func (s *PrivacyStore) GetMedia(ctx context.Context, branchID domain.BranchID, i
 	if shown, err := s.mediaShown(ctx, v, branchID, m); err != nil || !shown {
 		return nil, err
 	}
-	publicFiles(v, m)
+	v.ShowMediaFiles(m)
 	return m, nil
-}
-
-// publicFiles gives m the file references v may see: a local path is its
-// base name for a reader below editor (Privacy.MediaFiles, #1678).
-func publicFiles(v repository.Privacy, m *repository.MediaReadModel) {
-	m.Files = v.MediaFiles(m.Files)
 }
 
 // GetMediaWithData checks the media row before reading its bytes.
@@ -1246,7 +1240,7 @@ func (s *PrivacyStore) GetMediaWithData(ctx context.Context, branchID domain.Bra
 	}
 	m, err := s.inner.GetMediaWithData(ctx, branchID, id)
 	if m != nil {
-		publicFiles(s.privacy(ctx), m)
+		s.privacy(ctx).ShowMediaFiles(m)
 	}
 	return m, err
 }
@@ -1272,7 +1266,7 @@ func (s *PrivacyStore) ListMediaForEntity(ctx context.Context, entityType string
 	opts.Privacy = v
 	items, total, err := s.inner.ListMediaForEntity(ctx, entityType, entityID, opts)
 	for i := range items {
-		publicFiles(v, &items[i])
+		v.ShowMediaFiles(&items[i])
 	}
 	return items, total, err
 }
@@ -1287,7 +1281,7 @@ func (s *PrivacyStore) ListAllMedia(ctx context.Context, branchID domain.BranchI
 	}
 	items = slices.DeleteFunc(items, func(m repository.MediaReadModel) bool { return v.Hides(m.Restriction) })
 	for i := range items {
-		publicFiles(v, &items[i])
+		v.ShowMediaFiles(&items[i])
 	}
 	return keepShown(ctx, s, v, branchID, items, func(m *repository.MediaReadModel) []owner {
 		return []owner{{m.EntityType, m.EntityID}}
@@ -1308,7 +1302,7 @@ func (s *PrivacyStore) ListMediaInGroup(ctx context.Context, branchID domain.Bra
 			return nil, err
 		}
 		if ok {
-			publicFiles(v, &items[i])
+			v.ShowMediaFiles(&items[i])
 			shown = append(shown, items[i])
 		}
 	}
@@ -1325,7 +1319,7 @@ func (s *PrivacyStore) ListProfilePhotos(ctx context.Context, branchID domain.Br
 	}
 	items = slices.DeleteFunc(items, func(m repository.MediaReadModel) bool { return v.Hides(m.Restriction) })
 	for i := range items {
-		publicFiles(v, &items[i])
+		v.ShowMediaFiles(&items[i])
 	}
 	return keepShown(ctx, s, v, branchID, items, func(m *repository.MediaReadModel) []owner {
 		return []owner{{m.EntityType, m.EntityID}}

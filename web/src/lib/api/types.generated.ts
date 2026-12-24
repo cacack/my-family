@@ -1808,8 +1808,12 @@ export interface paths {
          * @description Returns the media file. With `?branch=` the item is resolved through that
          *     branch's isolated view (a branch-deleted item is not found); the bytes
          *     themselves are shared with the mainline.
-         *     An item with no stored content (one imported from GEDCOM, which keeps
-         *     only file references) returns 404 with code `no_content`. An item whose
+         *     An item imported from GEDCOM keeps only file references. With no stored
+         *     content, it returns the file its first reference names in the media
+         *     library (`MEDIA_LIBRARY_DIR`, ADR-020 §7), sent with
+         *     `X-Content-Type-Options: nosniff`, and as an `application/octet-stream`
+         *     attachment when an upload does not accept its type. When there is no such
+         *     file either, it returns 404 with code `no_content`. An item whose
          *     file was stored in the server's media directory and is no longer there
          *     returns 404 with code `file_missing`; its `has_content` stays true.
          *     Sent with `Cache-Control: no-store`: what may be shown depends on who
@@ -1823,9 +1827,11 @@ export interface paths {
          *     item keeps its ID, title, owner, GEDCOM link, file references and
          *     private mark; its MIME type, filename and size become the uploaded
          *     file's, and an image gets a thumbnail. The file is checked as an
-         *     upload is (`uploadPersonMedia`). An item that already has content is
-         *     refused with 409 and code `has_content`; replacing content is not
-         *     supported.
+         *     upload is (`uploadPersonMedia`). An item that already has stored content
+         *     is refused with 409 and code `has_content`; replacing content is not
+         *     supported. One that shows a file of the media library
+         *     (`MEDIA_LIBRARY_DIR`) stores none, so it is accepted, and shows the
+         *     attached file from then on.
          *
          *     Attaching is mainline-only (ADR-005): with `?branch=` the request is
          *     refused with 409 `attach_mainline_only` and nothing is read or written.
@@ -6610,10 +6616,10 @@ export interface components {
             filename: string;
             /**
              * Format: int64
-             * @description File size in bytes. It does not say whether file content is stored; read `has_content` for that.
+             * @description File size in bytes. It does not say whether the item has file content; read `has_content` for that.
              */
             file_size: number;
-            /** @description Whether file content is stored. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404. */
+            /** @description Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404. */
             has_content: boolean;
             /** @description Whether a thumbnail is available */
             has_thumbnail?: boolean;

@@ -358,6 +358,21 @@ type MediaReadModel struct {
 	Files        []domain.MediaFile `json:"files,omitempty"`        // Multiple file references (GEDCOM 7.0)
 	Format       string             `json:"format,omitempty"`       // Primary format/MIME type (FORM)
 	Translations []string           `json:"translations,omitempty"` // Translated titles (GEDCOM 7.0)
+
+	// libraryPath is what LibraryPath returns once Privacy.ShowMediaFiles has
+	// shortened Files. Unexported, so that no response can carry it.
+	libraryPath string
+}
+
+// LibraryPath is the path of the item's first file as imported, whoever reads
+// it, for looking the file up in the media library (ADR-020 §7). It is "" for
+// an item that names none. Readers below editor may not see it (ADR-008 §4),
+// so it is not for a response, an error or a header.
+func (m *MediaReadModel) LibraryPath() string {
+	if m.libraryPath == "" && len(m.Files) > 0 {
+		return m.Files[0].Path
+	}
+	return m.libraryPath
 }
 
 // Places returns every place of m: its first, then MorePlaces.
