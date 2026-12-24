@@ -269,7 +269,7 @@ details.qs ol { padding-left: 20px; margin: 10px 0 0; display: grid; gap: 8px; m
   function personView() {
     const SECS = [['overview', 'Overview'], ['families', 'Families'], ['parents', 'Parents'], ['media', 'Media'], ['citations', 'Citations'], ['evidence', 'Evidence'], ['names', 'Names'], ...(at('viewer') ? [['history', 'History']] : [])];
     return `<div class="urlbar">/persons/7f3c2a10…#${state.sec}</div>
-      <div class="phead"><h1>Patrick Joseph Doyle</h1><div class="sub">Male · 1838–1901 (aged about 63) ${tag(1027)}</div></div>
+      <div class="phead"><h1>Patrick Joseph Doyle</h1><div class="sub">Male · 1838–1901 (about 63 years) ${tag(1027)}</div></div>
       <div class="scrollbox" id="pscroll">
         <nav class="secnav" aria-label="Sections">${SECS.map(([k, l]) => `<a href="#" data-sec="${k}" ${state.sec === k ? 'aria-current="true"' : ''}>${l}</a>`).join('')} <span style="margin-left:auto;align-self:center">${tag(1028)}</span></nav>
         <section class="psec" id="s-overview"><h2>Birth</h2><dl class="fields"><dt>Date</dt><dd>about 1838 <sup><a href="#" data-cite="1" aria-label="Citation 1: Passenger list, Emerald Isle, 1851">1</a></sup></dd><dt>Place</dt><dd>Skibbereen, County Cork, Ireland</dd></dl>

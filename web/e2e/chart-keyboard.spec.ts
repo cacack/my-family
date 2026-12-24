@@ -79,7 +79,8 @@ test('Back on a chart returns to the page it was opened from; opened directly it
 	page.on('pageerror', (e) => errors.push(e.message));
 
 	await page.goto(`/persons/${childId}`);
-	await page.getByRole('link', { name: 'Pedigree', exact: true }).click();
+	await page.getByRole('button', { name: 'Charts', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Pedigree', exact: true }).click();
 	await expect(selectedNode(page)).toContainText('Cal');
 	await page.getByRole('link', { name: '← Back', exact: true }).click();
 	await expect(page).toHaveURL(new RegExp(`/persons/${childId}$`));

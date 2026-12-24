@@ -5,6 +5,8 @@
 	 * reached (#2145). PageHeader and ActionBar render it; pages don't use it
 	 * directly. The home page has none. On a phone a trail of three or more
 	 * levels shows the first and last, with a `…` button that reveals the rest.
+	 * The trail keeps to one line, cutting record names short, except on a phone
+	 * once revealed, where the whole path is what was asked for.
 	 * See docs/DESIGN.md#wayfinding.
 	 */
 	import { tick } from 'svelte';
@@ -32,6 +34,9 @@
 
 	let list: HTMLOListElement | undefined = $state();
 
+	// The nav levels are short and keep their width; record names give way.
+	const navLevels = $derived(trail.length - 1 - parents.length);
+
 	/** Shows the middle levels, and moves focus to them from the button this removes. */
 	async function reveal() {
 		revealedOn = path;
@@ -47,7 +52,7 @@
 
 {#if trail.length > 0}
 	<nav class="breadcrumb" aria-label="Breadcrumb">
-		<ol bind:this={list}>
+		<ol bind:this={list} class:revealed={!collapsed}>
 			{#each trail as crumb, i (i)}
 				{@const last = i === trail.length - 1}
 				{#if collapsed && i === 1}
@@ -62,12 +67,12 @@
 						>
 					</li>
 				{/if}
-				<li class:hidden-level={collapsed && i > 0 && !last} tabindex="-1">
+				<li class:hidden-level={collapsed && i > 0 && !last} class:nav-level={i < navLevels} tabindex="-1">
 					{#if i > 0}{@render separator()}{/if}
 					{#if crumb.href && !last}
-						<a href={crumb.href}>{crumb.label}</a>
+						<a href={crumb.href} title={crumb.label}>{crumb.label}</a>
 					{:else}
-						<span aria-current={last ? 'page' : undefined}>{crumb.label}</span>
+						<span title={crumb.label} aria-current={last ? 'page' : undefined}>{crumb.label}</span>
 					{/if}
 				</li>
 			{/each}
@@ -84,7 +89,6 @@
 
 	ol {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
 		gap: 0 0.25rem;
 		margin: 0;
@@ -99,14 +103,19 @@
 		min-width: 0;
 	}
 
+	.nav-level,
+	.reveal {
+		flex-shrink: 0;
+	}
+
 	/* 24px tall, the minimum touch target (WCAG 2.5.8). */
 	a,
 	li > span {
-		display: inline-flex;
-		align-items: center;
 		min-width: 0;
-		min-height: 24px;
-		overflow-wrap: anywhere;
+		line-height: 24px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 
 	a {
@@ -134,6 +143,15 @@
 
 		.hidden-level {
 			display: none;
+		}
+
+		.revealed {
+			flex-wrap: wrap;
+		}
+
+		.revealed :is(a, li > span) {
+			white-space: normal;
+			overflow-wrap: anywhere;
 		}
 	}
 </style>

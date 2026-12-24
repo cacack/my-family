@@ -74,6 +74,8 @@ A breadcrumb trail above the title says where the page sits and leads up from it
   Chart`. The family tree is a nav destination, so any person's tree is just `Family Tree`.
 - Below 640px a trail of three or more levels shows the first and last with a `…` button between
   them that reveals the rest.
+- The trail stays on one line: a record name too long for the row is cut short with an ellipsis. Only
+  a trail revealed on a phone wraps.
 - The trail never prints, like the rest of the navigation.
 - The trail leads up; the `Back` link under it leads **back**, to the page the user came from with
   its filters and page intact. Every page below the main navigation shows it, in every archetype,
@@ -156,6 +158,15 @@ scrolling body follows **Scrolling dialog content**.
 - Hide the Add from roles that can't use it rather than showing it disabled.
 
 Button variants themselves are the **Buttons** rule.
+
+### Actions on a record
+
+- An `ActionBar` with more than three actions groups them: views of the record in a labeled menu
+  (**Charts**), **Edit** as its own button, and rarer or destructive actions in a **More actions**
+  (`⋯`) menu at the end. Delete is the menu's `destructive` item and still asks first.
+- With three or fewer, each action is a button.
+
+Example: `/persons/[id]`.
 
 ### Hide/show and other reversible toggles
 
@@ -313,7 +324,7 @@ The shadcn-svelte components live in `web/src/lib/components/ui/` (add one with
 | `Button` | Standard for every button (**Buttons**) |
 | `Badge` | Standard for status and count badges in new work; some older pages style their own |
 | `Dialog`, `AlertDialog` | Standard for dialogs. A plain confirmation goes through `ConfirmDialog`; only a confirmation with rich content of its own (merge, rollback) builds on `AlertDialog` directly |
-| `DropdownMenu` | Standard for menus (nav groups, account menu) |
+| `DropdownMenu` | Standard for menus (nav groups, account menu, a record's [actions](#actions-on-a-record)) |
 | `Tabs` | Standard for tabs within a page |
 | `Tooltip` | Standard for tooltips |
 | `Card`, `Label`, `Input`, `Textarea`, `Checkbox`, `RadioGroup`, `Separator` | In use, alongside native elements styled in scoped CSS. Either is accepted today; match the form being edited |

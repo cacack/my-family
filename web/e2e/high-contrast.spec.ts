@@ -66,11 +66,13 @@ for (const { name, path } of PAGES) {
 	});
 }
 
-test('links styled as buttons keep their button colours', async ({ page }) => {
+test('links in a menu keep their menu colours', async ({ page }) => {
 	await page.goto(`/persons/${readSeed().switcher.person.id}`);
 	await page.waitForLoadState('networkidle');
+	await page.getByRole('button', { name: 'Charts', exact: true }).click();
+	// Tree is left out: the menu opens with its first item highlighted.
 	for (const name of ['Pedigree', 'Descendants', 'Ahnentafel']) {
-		const style = await linkStyle(page.getByRole('link', { name, exact: true }));
+		const style = await linkStyle(page.getByRole('menuitem', { name, exact: true }));
 		expect(style, name).toEqual({ color: 'rgb(0, 0, 0)', decoration: 'none' });
 	}
 });
