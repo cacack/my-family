@@ -8825,6 +8825,53 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /settings/backup:
+    get:
+      operationId: getBackupSettings
+      x-min-role: owner
+      summary: Read what backups hold
+      tags: [settings]
+      responses:
+        '200':
+          description: The backup setting, on when none was saved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupSettings'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SettingsUnavailable'
+    put:
+      operationId: updateBackupSettings
+      x-min-role: owner
+      summary: Change what backups hold
+      description: |
+        Chooses whether backups, `myfamily backup` and `GET /backup` alike,
+        carry the uploads stored in the server's media directory
+        ([#2249](https://github.com/cacack/my-family/issues/2249), ADR-020).
+        `GET /backup?full=true` carries them either way.
+      tags: [settings]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BackupSettings'
+      responses:
+        '200':
+          description: The saved setting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupSettings'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SettingsUnavailable'
+
   /backup:
     get:
       operationId: downloadBackup
@@ -8841,7 +8888,11 @@ paths:
         password hash. `myfamily verify-backup` checks a downloaded file.
         Sent with `Cache-Control: no-store`, so no browser or proxy keeps a
         copy ([#1823](https://github.com/cacack/my-family/issues/1823)).
+        Uploads stored in the server's media directory are left out while the
+        owner's setting says so (`/settings/backup`), unless `full` is true.
       tags: [settings]
+      parameters:
+        - $ref: '#/components/parameters/fullBackup'
       responses:
         '200':
           description: The backup archive
@@ -8879,7 +8930,10 @@ paths:
         `GET /backup` as a plain link, streamed to disk. It also counts the
         media files the backup would lack, since they are missing from the
         server's media directory: a missing file does not stop a backup.
+        Pass the same `full` as to `GET /backup`.
       tags: [settings]
+      parameters:
+        - $ref: '#/components/parameters/fullBackup'
       responses:
         '200':
           description: A backup can be made
@@ -8907,9 +8961,11 @@ paths:
         sessions, API tokens, settings and the auth audit log are kept, so the
         tree is what a new instance is once its owner is set up, and a GEDCOM
         import right after gives the same records an import into a new
-        instance does. It cannot be undone: download a backup first
-        (`GET /backup`). The auth audit log records who emptied the tree and
-        when.
+        instance does. It cannot be undone, and it deletes the uploads stored
+        in the server's media directory: download a full backup first
+        (`GET /backup?full=true`), since any other backup leaves those uploads
+        out while the owner's setting says so (`/settings/backup`). The auth
+        audit log records who emptied the tree and when.
 
         `confirm` must be `empty tree`, so a request sent by mistake is
         refused. Changes sent while the tree is emptied wait for it to finish.
@@ -8945,6 +9001,17 @@ paths:
 
 components:
   parameters:
+    fullBackup:
+      name: full
+      in: query
+      description: |
+        True for a backup that carries every upload whatever the owner's
+        setting (`/settings/backup`), as the one offered before the tree is
+        emptied, which deletes them, does. Otherwise the setting decides.
+      schema:
+        type: boolean
+        default: false
+
     exportFormat:
       name: format
       in: query
@@ -9242,7 +9309,8 @@ components:
           database; back it up with that release.
         - `backup_media_unavailable`: the tree holds media files, and
           `MEDIA_DIR` is not set or has no `files/` directory, as when its
-          volume is not mounted.
+          volume is not mounted. Not given for a backup that leaves the
+          uploads out.
       content:
         application/json:
           schema:
@@ -9868,6 +9936,20 @@ components:
           description: The words `empty tree`, typed to confirm.
           example: empty tree
 
+    BackupSettings:
+      type: object
+      required: [include_media]
+      properties:
+        include_media:
+          type: boolean
+          # A pointer, so that a request without it is refused, not read as false.
+          x-go-type: "*bool"
+          description: >-
+            Whether backups carry the uploads stored in the server's media
+            directory (`MEDIA_DIR`). When false, that directory needs a backup
+            of its own. Uploads stored in the database are in every backup.
+            Default true.
+
     BackupCheck:
       type: object
       required: [missing_media_files]
@@ -9878,7 +9960,8 @@ components:
             How many files, thumbnails included, the tree refers to that are
             not in the server's media directory. A backup is made without them.
             Files are not read for this, so a damaged one, which a backup also
-            leaves out, is not counted; `verify-backup` counts both.
+            leaves out, is not counted; `verify-backup` counts both. It is 0
+            for a backup that leaves the uploads out by the owner's setting.
           example: 0
 
     EmptyTreeResult:

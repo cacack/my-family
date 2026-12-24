@@ -219,6 +219,14 @@ func (failingSettings) MoveHomePersons(context.Context, map[uuid.UUID]uuid.UUID)
 	return errSettingsBroken
 }
 
+func (failingSettings) BackupIncludesMedia(context.Context) (bool, error) {
+	return false, errSettingsBroken
+}
+
+func (failingSettings) SetBackupIncludesMedia(context.Context, bool) error {
+	return errSettingsBroken
+}
+
 func TestHomePerson_StoreErrors(t *testing.T) {
 	server := setupSettingsServer(failingSettings{})
 	personID := createTestPerson(t, server, "Ada", "Home")["id"].(string)

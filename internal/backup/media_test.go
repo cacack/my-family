@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -57,7 +58,7 @@ func logUpload(t *testing.T, f fixture, dir *mediafiles.Dir, file, thumb string)
 
 func write(f fixture, dir *mediafiles.Dir) ([]byte, *Manifest, error) {
 	var buf bytes.Buffer
-	m, err := Write(context.Background(), f.db, f.dialect, dir, &buf, "test-version")
+	m, err := Write(context.Background(), f.db, f.dialect, dir, true, &buf, "test-version")
 	return buf.Bytes(), m, err
 }
 
@@ -216,6 +217,50 @@ func TestMedia_MissingFiles(t *testing.T) {
 				}
 				if _, err := CountMissingMedia(ctx, f.db, f.dialect, media); !errors.Is(err, ErrMediaUnavailable) {
 					t.Errorf("%s: CountMissingMedia = %v, want ErrMediaUnavailable", name, err)
+				}
+			}
+		})
+	}
+}
+
+// TestMedia_LeftOut: an archive made without the media files holds none, says
+// so and how many the log refers to, needs no media directory, and still holds
+// the bytes the log does (ADR-020 §6).
+func TestMedia_LeftOut(t *testing.T) {
+	for _, b := range backends {
+		t.Run(b.name, func(t *testing.T) {
+			ctx := context.Background()
+			f := b.open(t)
+			dir, _ := mediaDir(t)
+			logUpload(t, f, dir, "FILE", "THUMB")
+			logUpload(t, f, nil, "IN-DATABASE", "IN-DATABASE-THUMB")
+			for name, media := range map[string]*mediafiles.Dir{"with a directory": dir, "without": nil} {
+				var buf bytes.Buffer
+				m, err := Write(ctx, f.db, f.dialect, media, false, &buf, "test-version")
+				if err != nil {
+					t.Fatalf("%s: Write: %v", name, err)
+				}
+				if m.FormatVersion != 2 || m.Media == nil || *m.Media != (MediaManifest{Missing: 2}) {
+					t.Errorf("%s: format %d, media %+v; want format 2, not included, 2 missing", name, m.FormatVersion, m.Media)
+				}
+				if !bytes.Contains(readEntry(t, buf.Bytes(), ManifestName), []byte(`"included": false`)) {
+					t.Errorf("%s: the manifest does not say included: false", name)
+				}
+				zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, entry := range zr.File {
+					if strings.HasPrefix(entry.Name, mediaPrefix) {
+						t.Errorf("%s: the archive holds %s", name, entry.Name)
+					}
+				}
+				inLog := base64.StdEncoding.EncodeToString([]byte("IN-DATABASE"))
+				if !bytes.Contains(readEntry(t, buf.Bytes(), EventsEntry), []byte(inLog)) {
+					t.Errorf("%s: the archive lacks the bytes held in the log", name)
+				}
+				if a := openArchive(t, buf.Bytes()); !a.RefersToMedia() {
+					t.Errorf("%s: RefersToMedia = false", name)
 				}
 			}
 		})

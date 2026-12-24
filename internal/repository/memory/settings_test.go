@@ -8,5 +8,11 @@ import (
 )
 
 func TestSettingsStore(t *testing.T) {
-	settingstest.Run(t, memory.NewSettingsStore())
+	store := memory.NewSettingsStore()
+	settingstest.Run(t, store)
+
+	store.Reset()
+	if include, err := store.BackupIncludesMedia(t.Context()); err != nil || !include {
+		t.Errorf("BackupIncludesMedia() after Reset = %v, %v; want the default, true", include, err)
+	}
 }

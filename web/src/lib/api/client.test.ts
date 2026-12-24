@@ -1256,4 +1256,12 @@ describe('checkBackup (#1833)', () => {
 	it('links the archive itself', () => {
 		expect(api.backupUrl()).toBe('/api/v1/backup');
 	});
+
+	it('asks for a full backup, with the uploads whatever the setting (#2249)', async () => {
+		const fetchMock = vi.fn().mockResolvedValue(Response.json({ missing_media_files: 0 }));
+		vi.stubGlobal('fetch', fetchMock);
+		await api.checkBackup(true);
+		expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/backup/check?full=true');
+		expect(api.backupUrl(true)).toBe('/api/v1/backup?full=true');
+	});
 });

@@ -4731,6 +4731,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read what backups hold */
+        get: operations["getBackupSettings"];
+        /**
+         * Change what backups hold
+         * @description Chooses whether backups, `myfamily backup` and `GET /backup` alike,
+         *     carry the uploads stored in the server's media directory
+         *     ([#2249](https://github.com/cacack/my-family/issues/2249), ADR-020).
+         *     `GET /backup?full=true` carries them either way.
+         */
+        put: operations["updateBackupSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup": {
         parameters: {
             query?: never;
@@ -4750,6 +4774,8 @@ export interface paths {
          *     password hash. `myfamily verify-backup` checks a downloaded file.
          *     Sent with `Cache-Control: no-store`, so no browser or proxy keeps a
          *     copy ([#1823](https://github.com/cacack/my-family/issues/1823)).
+         *     Uploads stored in the server's media directory are left out while the
+         *     owner's setting says so (`/settings/backup`), unless `full` is true.
          */
         get: operations["downloadBackup"];
         put?: never;
@@ -4775,6 +4801,7 @@ export interface paths {
          *     `GET /backup` as a plain link, streamed to disk. It also counts the
          *     media files the backup would lack, since they are missing from the
          *     server's media directory: a missing file does not stop a backup.
+         *     Pass the same `full` as to `GET /backup`.
          */
         get: operations["checkBackup"];
         put?: never;
@@ -4803,9 +4830,11 @@ export interface paths {
          *     sessions, API tokens, settings and the auth audit log are kept, so the
          *     tree is what a new instance is once its owner is set up, and a GEDCOM
          *     import right after gives the same records an import into a new
-         *     instance does. It cannot be undone: download a backup first
-         *     (`GET /backup`). The auth audit log records who emptied the tree and
-         *     when.
+         *     instance does. It cannot be undone, and it deletes the uploads stored
+         *     in the server's media directory: download a full backup first
+         *     (`GET /backup?full=true`), since any other backup leaves those uploads
+         *     out while the owner's setting says so (`/settings/backup`). The auth
+         *     audit log records who emptied the tree and when.
          *
          *     `confirm` must be `empty tree`, so a request sent by mistake is
          *     refused. Changes sent while the tree is emptied wait for it to finish.
@@ -5155,12 +5184,17 @@ export interface components {
              */
             confirm: string;
         };
+        BackupSettings: {
+            /** @description Whether backups carry the uploads stored in the server's media directory (`MEDIA_DIR`). When false, that directory needs a backup of its own. Uploads stored in the database are in every backup. Default true. */
+            include_media: boolean;
+        };
         BackupCheck: {
             /**
              * @description How many files, thumbnails included, the tree refers to that are
              *     not in the server's media directory. A backup is made without them.
              *     Files are not read for this, so a damaged one, which a backup also
-             *     leaves out, is not counted; `verify-backup` counts both.
+             *     leaves out, is not counted; `verify-backup` counts both. It is 0
+             *     for a backup that leaves the uploads out by the owner's setting.
              * @example 0
              */
             missing_media_files: number;
@@ -9856,7 +9890,8 @@ export interface components {
          *       database; back it up with that release.
          *     - `backup_media_unavailable`: the tree holds media files, and
          *       `MEDIA_DIR` is not set or has no `files/` directory, as when its
-         *       volume is not mounted.
+         *       volume is not mounted. Not given for a backup that leaves the
+         *       uploads out.
          */
         BackupRefused: {
             headers: {
@@ -9926,6 +9961,12 @@ export interface components {
         };
     };
     parameters: {
+        /**
+         * @description True for a backup that carries every upload whatever the owner's
+         *     setting (`/settings/backup`), as the one offered before the tree is
+         *     emptied, which deletes them, does. Otherwise the setting decides.
+         */
+        fullBackup: boolean;
         /** @description Output format. JSON returns the structured response; CSV returns one header row plus one row per record. */
         exportFormat: components["schemas"]["ExportFormat"];
         /**
@@ -18900,9 +18941,65 @@ export interface operations {
             503: components["responses"]["SetupRequired"];
         };
     };
-    downloadBackup: {
+    getBackupSettings: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup setting, on when none was saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SettingsUnavailable"];
+        };
+    };
+    updateBackupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupSettings"];
+            };
+        };
+        responses: {
+            /** @description The saved setting */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SettingsUnavailable"];
+        };
+    };
+    downloadBackup: {
+        parameters: {
+            query?: {
+                /**
+                 * @description True for a backup that carries every upload whatever the owner's
+                 *     setting (`/settings/backup`), as the one offered before the tree is
+                 *     emptied, which deletes them, does. Otherwise the setting decides.
+                 */
+                full?: components["parameters"]["fullBackup"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -18927,7 +19024,14 @@ export interface operations {
     };
     checkBackup: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description True for a backup that carries every upload whatever the owner's
+                 *     setting (`/settings/backup`), as the one offered before the tree is
+                 *     emptied, which deletes them, does. Otherwise the setting decides.
+                 */
+                full?: components["parameters"]["fullBackup"];
+            };
             header?: never;
             path?: never;
             cookie?: never;

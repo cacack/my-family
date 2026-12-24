@@ -22,7 +22,8 @@ const mediaPrefix = "media/"
 // MediaManifest is the part of the manifest about the files in the media
 // directory. The entries are not listed: each is named by its own checksum.
 type MediaManifest struct {
-	// Included is false for a backup that leaves the files out.
+	// Included is false for a backup that leaves the files out, as the owner
+	// chose; Missing then counts every file the log refers to.
 	Included bool `json:"included"`
 	// Files is how many media entries the archive holds.
 	Files int `json:"files"`

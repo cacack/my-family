@@ -76,8 +76,8 @@ func serveMedia(t *testing.T, cfg *config.Config) (*api.Server, *Stores) {
 func mediaServer(stores *Stores) *api.Server {
 	opts := []api.ServerOption{api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings),
 		api.WithTreeTransactor(stores.Transactor), api.WithEmptyTree(stores.EmptyTree),
-		api.WithBackup(stores.CheckBackup, func(ctx context.Context, w io.Writer) error {
-			_, err := stores.Backup(ctx, w, "test")
+		api.WithBackup(stores.CheckBackup, func(ctx context.Context, full bool, w io.Writer) error {
+			_, err := stores.Backup(ctx, full, w, "test")
 			return err
 		})}
 	if files := stores.MediaFiles(); files != nil {
@@ -643,7 +643,7 @@ func TestEmptyTree_MediaBusy(t *testing.T) {
 
 		// A backup holds it until its last file is written.
 		for label, run := range map[string]func(io.Writer) error{
-			"the server's backup":  func(w io.Writer) error { _, err := other.Backup(ctx, w, "test"); return err },
+			"the server's backup":  func(w io.Writer) error { _, err := other.Backup(ctx, false, w, "test"); return err },
 			"the command's backup": func(w io.Writer) error { _, err := Backup(ctx, cfg, w, "test"); return err },
 		} {
 			stalled := &stallingWriter{reached: make(chan struct{}), resume: make(chan struct{})}
@@ -824,4 +824,128 @@ func TestBackup_FormatOneRestoresWithMediaDirSet(t *testing.T) {
 	if entries, err := os.ReadDir(cfg.MediaDir); err != nil || len(entries) != 0 {
 		t.Errorf("MEDIA_DIR holds %d entries, %v; want none", len(entries), err)
 	}
+}
+
+// TestBackup_WithoutMedia: with the owner's setting off, the command's and the
+// server's backups leave the files out and need no media directory, a full
+// backup still carries them, and a restore of one without them counts what
+// MEDIA_DIR lacks: every file, or none once they are put back (#2249).
+func TestBackup_WithoutMedia(t *testing.T) {
+	eachMediaBackend(t, func(t *testing.T, cfg *config.Config) {
+		ctx := context.Background()
+		inDatabase, err := openMedia(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		server := mediaServer(inDatabase)
+		ada := createPerson(t, server, "Ada", "Media")
+		oldFile, newFile := photo(t, 1), photo(t, 2)
+		oldID := upload(t, server, ada, "", oldFile)["id"].(string)
+		if err := inDatabase.Close(); err != nil {
+			t.Fatal(err)
+		}
+		cfg.MediaDir = t.TempDir()
+		server, stores := serveMedia(t, cfg)
+		newID := upload(t, server, ada, "", newFile)["id"].(string)
+		mustDo(t, server, http.MethodPut, "/api/v1/settings/backup", `{"include_media":false}`, http.StatusOK)
+
+		archive := filepath.Join(t.TempDir(), "backup.zip")
+		f, err := os.Create(archive)
+		if err != nil {
+			t.Fatal(err)
+		}
+		commandManifest, err := Backup(ctx, cfg, f, "test")
+		if err := errors.Join(err, f.Close()); err != nil {
+			t.Fatalf("Backup: %v", err)
+		}
+		download := func(query string) *backup.Manifest {
+			t.Helper()
+			rec := fetch(server, "/api/v1/backup"+query)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET /backup%s = %d %s", query, rec.Code, rec.Body)
+			}
+			m, err := backup.Verify(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+			if err != nil {
+				t.Fatalf("GET /backup%s: %v", query, err)
+			}
+			return m
+		}
+		for label, m := range map[string]*backup.Manifest{"the command": commandManifest, "the download": download("")} {
+			if m.Media == nil || *m.Media != (backup.MediaManifest{Missing: 2}) {
+				t.Errorf("%s: media = %+v, want not included and 2 missing", label, m.Media)
+			}
+		}
+		if m := download("?full=true"); m.Media == nil || *m.Media != (backup.MediaManifest{Included: true, Files: 2}) {
+			t.Errorf("the full download: media = %+v, want 2 files", m.Media)
+		}
+
+		// Files that are not there concern a full backup only.
+		files := filepath.Join(cfg.MediaDir, "files")
+		aside := filepath.Join(cfg.MediaDir, "aside")
+		if err := os.Rename(files, aside); err != nil {
+			t.Fatal(err)
+		}
+		if check := mustDo(t, server, http.MethodGet, "/api/v1/backup/check", "", http.StatusOK); check["missing_media_files"] != float64(0) {
+			t.Errorf("check = %v, want none missing", check)
+		}
+		if check := mustDo(t, server, http.MethodGet, "/api/v1/backup/check?full=true", "", http.StatusConflict); check["code"] != "backup_media_unavailable" {
+			t.Errorf("full check = %v, want backup_media_unavailable", check)
+		}
+		if _, err := stores.Backup(ctx, false, io.Discard, "test"); err != nil {
+			t.Errorf("Backup without files/ = %v, want it made", err)
+		}
+		unset := *cfg
+		unset.MediaDir = ""
+		if _, err := Backup(ctx, &unset, io.Discard, "test"); err != nil {
+			t.Errorf("Backup without MEDIA_DIR = %v, want it made", err)
+		}
+		if err := os.Rename(aside, files); err != nil {
+			t.Fatal(err)
+		}
+
+		restoreInto := func(dir string) (RestoreResult, *api.Server) {
+			t.Helper()
+			target := mediaConfigs()[stores.Backend](t)
+			target.MediaDir = dir
+			result, err := Restore(ctx, target, archive)
+			if err != nil {
+				t.Fatalf("Restore: %v", err)
+			}
+			restored, restoredStores := serveMedia(t, target)
+			if include, err := restoredStores.Settings.BackupIncludesMedia(ctx); err != nil || include {
+				t.Errorf("the restored setting = %v, %v; want off", include, err)
+			}
+			if servedMedia(t, restored, oldID, "").content != string(oldFile) {
+				t.Error("the upload held in the database is not restored")
+			}
+			return result, restored
+		}
+		result, restored := restoreInto(t.TempDir())
+		if result.MissingFiles != 2 {
+			t.Errorf("Restore reports %d missing files, want 2", result.MissingFiles)
+		}
+		list := mustDo(t, restored, http.MethodGet, "/api/v1/persons/"+ada+"/media", "", http.StatusOK)
+		if items, _ := list["items"].([]any); len(items) != 2 {
+			t.Errorf("the restored person's media = %v, want both items", list)
+		}
+		if rec := fetch(restored, "/api/v1/media/"+newID+"/content"); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"file_missing"`) {
+			t.Errorf("content = %d %s, want 404 file_missing", rec.Code, rec.Body)
+		}
+		if rec := fetch(restored, "/api/v1/media/"+newID+"/thumbnail"); rec.Code != http.StatusNotFound {
+			t.Errorf("thumbnail = %d %s, want 404", rec.Code, rec.Body)
+		}
+
+		// The media directory's own backup, put in place first.
+		copied := t.TempDir()
+		if err := os.CopyFS(copied, os.DirFS(cfg.MediaDir)); err != nil {
+			t.Fatal(err)
+		}
+		result, restored = restoreInto(copied)
+		if result.MissingFiles != 0 {
+			t.Errorf("Restore beside the files reports %d missing, want none", result.MissingFiles)
+		}
+		if servedMedia(t, restored, newID, "").content != string(newFile) {
+			t.Error("the upload put back in MEDIA_DIR is not served")
+		}
+	})
 }

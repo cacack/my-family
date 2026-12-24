@@ -107,7 +107,7 @@ Environment variables:
 | `AUTH_MODE` | `accounts` | `accounts`: everyone signs in. `open`: every request is treated as the owner, with no sign-in; only for a trusted network. See [Accounts and sign-in](#accounts-and-sign-in) |
 | `TRUSTED_PROXIES` | (none) | Comma-separated addresses or CIDR ranges of your reverse proxies, e.g. `10.0.0.2,fd00::/64`. A request from one of them is attributed to the client its `X-Forwarded-For` names, for the per-client rate limits and the audit log, and its `X-Forwarded-Proto` and `X-Forwarded-Host` are believed. Unset, forwarded headers are ignored, so behind a proxy that terminates TLS or rewrites `Host` it must be set. See [Accounts and sign-in](#accounts-and-sign-in) |
 | `AUTH_AUDIT_RETENTION_DAYS` | `365` | Days the account audit log (**Users > Audit log**) keeps an entry. Older entries are removed at server start and at each successful sign-in, whatever the `AUTH_MODE`. A whole number from 1 to 36500 |
-| `MEDIA_MAX_FILE_SIZE_MB` | `10` | Largest file, in megabytes, a media upload accepts; a larger one is refused with 413. A whole number from 1 to 100. Raise it to keep high-resolution archival scans at full size. **A larger value costs storage**: unless `MEDIA_DIR` is set, each file is stored twice in the database, once in the event log (base64, about 4/3 its size) and once in the media table, so a file takes roughly 2.3 times its size there. Every backup archive carries each file once, either way. The server also holds each upload in memory while it is read |
+| `MEDIA_MAX_FILE_SIZE_MB` | `10` | Largest file, in megabytes, a media upload accepts; a larger one is refused with 413. A whole number from 1 to 100. Raise it to keep high-resolution archival scans at full size. **A larger value costs storage**: unless `MEDIA_DIR` is set, each file is stored twice in the database, once in the event log (base64, about 4/3 its size) and once in the media table, so a file takes roughly 2.3 times its size there. A backup carries each file once, either way, unless uploads in `MEDIA_DIR` are [left out](#backups). The server also holds each upload in memory while it is read |
 | `GEDCOM_MAX_IMPORT_MB` | `50` | Largest GEDCOM file, in megabytes, an import accepts; a larger one is refused with 413. The request body is bounded to this size plus the form's overhead, so a larger upload is cut off. A whole number from 1 to 2048. The uploaded file is spooled to the system's temporary directory (`TMPDIR` on Linux and macOS, `TMP` on Windows) as `myfamily-import-<key>-<n>.ged`, where `<key>` is derived from the database the server uses (in demo mode, from its `PORT`), until its import ends. One a killed or crashed server left there is removed when a server on the same database next starts; servers on other databases that share the directory leave it alone. **Size the host's memory to this value**: an import holds the whole decoded file in memory, about 18 times the file's size at its peak for a typical export (about 0.9 GB for a 50 MB file) and up to about 200 times for a file built to be expensive. The pass that reports what the import did not keep runs in the same import and roughly doubles that peak ([#1942](https://github.com/cacack/my-family/issues/1942)). The limit bounds the file's size, not that worst case. See gedcom-go's [untrusted-input guide](https://github.com/cacack/gedcom-go/blob/main/docs/guides/untrusted-input.md#sizing-iolimitreader) for the measurements |
 | `GEOCODER_ENABLED` | `false` | Turn on the place-name lookup (`GET /api/v1/geocode`). **Enabling it sends the tree's place names to the provider at `GEOCODER_URL`**, one name per lookup an editor makes, and nothing else from the tree. Off, the server makes no geocoding request. Needs `GEOCODER_CONTACT` |
 | `GEOCODER_URL` | `https://nominatim.openstreetmap.org` | Base URL of a Nominatim server. The public one allows one request a second and asks for results to be cached, which the server does: each answer is kept in the database for 90 days, across restarts (in memory for the run, in demo mode); run your own for heavy use ([usage policy](https://operations.osmfoundation.org/policies/nominatim/)) |
@@ -437,7 +437,8 @@ MEDIA_DIR/
 ```
 
 - **A copy of the database alone lacks these files.** `MEDIA_DIR` is data, as the database is.
-  `myfamily backup` copies both; a backup you make another way must cover both.
+  `myfamily backup` copies both, unless the owner has
+  [left uploads out of backups](#backups); a backup you make another way must cover both.
 - Setting `MEDIA_DIR` moves nothing: files already in the database stay there and are served as
   before, beside the new ones. To move them too, see
   [Moving uploads out of the database](#moving-uploads-out-of-the-database).
@@ -505,8 +506,8 @@ refuses a database it could not copy whole, naming the fix: one whose read model
 the event log lacks (coordinates, EXIDs, brick walls or snapshots an older release kept only
 there) or predates the read model's version stamp, which needs `myfamily rebuild` first; one whose
 tables an older release last shaped, which needs this release's `myfamily serve` started once; or
-one a newer release migrated, which needs that release. It also refuses when uploads are stored as
-files and `MEDIA_DIR` is unset or has no `files/`. A single file missing from `MEDIA_DIR` does not
+one a newer release migrated, which needs that release. Unless uploads are left out (below), it also
+refuses when they are stored as files and `MEDIA_DIR` is unset or has no `files/`. A single file missing from `MEDIA_DIR` does not
 stop it: the backup is made without that file, and says how many are missing. The owner can download the same
 file from the Settings page (`GET /api/v1/backup`), which first asks the server whether it can
 (`GET /api/v1/backup/check`), shows each of these refusals with its fix (a 409 response; the
@@ -514,8 +515,17 @@ codes are in the API spec) or how many media files are not there, and otherwise 
 while the archive is written, such as a full temp disk, comes after that check, so it shows as a
 failed download in the browser rather than on the page.
 
-The archive holds the event log, every media file (in the log, or beside it when it is stored in
-`MEDIA_DIR`), and the accounts and settings
+**Leaving uploads out.** To take small, quick backups, the owner can turn off "Include uploaded files
+in backups" on the Settings page (`PUT /api/v1/settings/backup`, `{"include_media": false}`). It is on
+by default, and `myfamily backup` and the Settings download both follow it. When it is off, a backup
+lacks every upload stored in `MEDIA_DIR`, so **that directory needs a backup of its own**: copy it
+after making the backup, so that the copy holds every file the backup refers to. Uploads stored in
+the database are in every backup. `backup`, `verify-backup` and `restore` each say when an archive was
+made without uploads. The "Download a backup first" button beside Empty tree always includes them
+(`GET /api/v1/backup?full=true`), since emptying the tree deletes the files.
+
+The archive holds the event log, the media files (in the log, or beside it when they are stored in
+`MEDIA_DIR` and not left out as above), and the accounts and settings
 that live outside it: users with their password hashes, tree memberships, site, tree and account
 settings, the auth audit log and the API tokens' hashes. It leaves out the read model, which is
 rebuilt from the log, and sessions, pending invites and password-reset links. A `manifest.json`
@@ -537,12 +547,14 @@ included, and every account's password hash, so store it as carefully as the dat
 1. Stop every server on the target database. Restore refuses while one runs, as `rebuild` does.
 2. Point `DATABASE_URL` or `SQLITE_PATH` at an empty database: a new SQLite path (the file is
    created) or a new PostgreSQL database (`CREATE DATABASE myfamily_restored`). If the backup's
-   uploads were stored in a `MEDIA_DIR`, also point `MEDIA_DIR` at an empty directory for them.
+   uploads were stored in a `MEDIA_DIR`, also point `MEDIA_DIR` at an empty directory for them. If the
+   backup was made without uploads, point it at a copy of the media directory instead.
 3. Run `myfamily restore backup.zip`. It verifies the archive first, as `verify-backup` does,
    loads the event log (every position kept) and the accounts and settings in one transaction,
    then replays the log into the read model, as `myfamily rebuild` does, and reports the
    database it restored into and the event count and last log position, which match the
-   archive's. Check the database is the one you meant: with neither variable set, restore uses
+   archive's. It also says how many media files the tree refers to that `MEDIA_DIR` lacks; their items
+   are still listed, and show again once the files are back under `files/`. Check the database is the one you meant: with neither variable set, restore uses
    `./myfamily.db`.
 4. Start `myfamily serve` on the same database, with the same `MEDIA_DIR`.
 
@@ -571,7 +583,9 @@ To start over from a fresh GEDCOM import, the owner can empty the tree from the 
 (`POST /api/v1/tree/empty`, with `{"confirm": "empty tree"}`). It removes every person, family,
 source, citation, note, media file, place, research branch and snapshot, the history of every
 change and the GEDCOM import reports, and keeps the accounts, sessions, API tokens and settings. The auth audit log records who
-emptied it and how much the tree held. It cannot be undone, so download a backup first. If a change
+emptied it and how much the tree held. It cannot be undone, so download a backup first, with the
+button beside it or `GET /api/v1/backup?full=true`: while uploads are [left out of backups](#backups),
+`myfamily backup` and the other download lack the files this deletes. If a change
 such as an import, or a backup of a tree with files in `MEDIA_DIR`, is still running, it waits for
 it briefly, then refuses with `tree_busy`. It also deletes every file My Family stored under `files/`
 and `tmp/` in `MEDIA_DIR`, and says how many it could not delete.
@@ -686,8 +700,9 @@ installed, then start the new one.
 - `GET /api/v1/export/tree` - Export complete tree as JSON, with each coordinate pair's origin (`birth_place_origin`, `marriage_place_origin`, and `place_origin` on life events and attributes)
 - `GET /api/v1/export/{persons,families,sources,citations,events,attributes}` - Export one entity type as JSON (default) or CSV (`?format=csv`); for CSV, `?fields=id,given_name,...` picks the columns. Unknown formats or fields return 400. CSV cells beginning with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so spreadsheets show them as text rather than evaluating a formula
 - `GET /api/v1/about` - The running release, shaped by who asks: nothing for a visitor, the `version` for any signed-in account, and for the owner (everyone, in open mode) a `build` block with the `commit`, `build_date`, `database` (`postgresql`, `sqlite` or `memory`) and the `update` check's `state` (`off`, `up_to_date`, `available` with the `latest_version` and its `url`, or `failed`) and `checked_at`. See `UPDATE_CHECK_ENABLED`
-- `GET /api/v1/backup` - Download a backup archive of the whole instance (owner only; see [Backups](#backups))
-- `GET /api/v1/backup/check` - Check that a backup can be made, without writing one: 200 with how many media files it would lack (`missing_media_files`), or the 409 refusal the download would give (owner only)
+- `GET /api/v1/backup` - Download a backup archive of the whole instance (owner only; see [Backups](#backups)). `?full=true` includes uploads whatever the backup setting
+- `GET`/`PUT /api/v1/settings/backup` - Whether backups include uploads stored in `MEDIA_DIR` (`include_media`, owner only)
+- `GET /api/v1/backup/check` - Check that a backup can be made, without writing one: 200 with how many media files it would lack (`missing_media_files`), or the 409 refusal the download would give (owner only). Takes `full` as the download does
 
 API documentation: http://localhost:8080/api/v1/docs
 

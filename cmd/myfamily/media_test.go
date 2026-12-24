@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log"
 	"mime/multipart"
@@ -135,5 +136,47 @@ func TestBackupRestore_MediaFiles(t *testing.T) {
 		if name == "restore" && !strings.Contains(out, "MEDIA_DIR lacks: 1.") {
 			t.Errorf("restore says %q, want what MEDIA_DIR lacks", out)
 		}
+	}
+}
+
+// TestBackupRestore_WithoutMedia: backup, verify-backup and restore each say
+// that an archive was made without the uploads, and restore says what
+// MEDIA_DIR lacks (#2249).
+func TestBackupRestore_WithoutMedia(t *testing.T) {
+	ctx := context.Background()
+	cfg := mediaDatabase(t)
+	stores, err := storage.Open(cfg, storage.AccessServe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(stores.Settings.SetBackupIncludesMedia(ctx, false), stores.Close()); err != nil {
+		t.Fatal(err)
+	}
+
+	archive := filepath.Join(t.TempDir(), "backup.zip")
+	var backedUp, verified, bare, beside bytes.Buffer
+	if err := writeBackup(ctx, cfg, archive, &backedUp); err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+	if err := runVerifyBackup([]string{archive}, &verified); err != nil {
+		t.Fatalf("verify-backup: %v", err)
+	}
+	for out, mediaDir := range map[*bytes.Buffer]string{&bare: t.TempDir(), &beside: cfg.MediaDir} {
+		target := &config.Config{SQLitePath: filepath.Join(t.TempDir(), "restored.db"), MediaDir: mediaDir}
+		if err := restoreBackup(ctx, target, archive, out); err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+	}
+	for name, out := range map[string]string{"backup": backedUp.String(), "verify-backup": verified.String(),
+		"restore": bare.String(), "restore beside the files": beside.String()} {
+		if !strings.Contains(out, "Uploaded files are NOT in it") || !strings.Contains(out, "refers to 1 media file") {
+			t.Errorf("%s says %q, want that the uploads are not in it", name, out)
+		}
+	}
+	if !strings.Contains(bare.String(), "MEDIA_DIR lacks: 1.") {
+		t.Errorf("restore says %q, want what MEDIA_DIR lacks", bare.String())
+	}
+	if !strings.Contains(beside.String(), "MEDIA_DIR holds every media file") {
+		t.Errorf("restore beside the files says %q, want that none is lacking", beside.String())
 	}
 }

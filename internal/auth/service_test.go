@@ -800,6 +800,14 @@ func (brokenSettings) MoveHomePersons(context.Context, map[uuid.UUID]uuid.UUID) 
 	return errors.New("settings table is locked")
 }
 
+func (brokenSettings) BackupIncludesMedia(context.Context) (bool, error) {
+	return false, errors.New("settings table is locked")
+}
+
+func (brokenSettings) SetBackupIncludesMedia(context.Context, bool) error {
+	return errors.New("settings table is locked")
+}
+
 // A settings failure does not undo or fail creating the first owner.
 func TestCreateOwner_SettingsFailureStillCreatesOwner(t *testing.T) {
 	ctx := context.Background()

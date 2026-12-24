@@ -38,6 +38,13 @@ type SettingsStore interface {
 	// every account whose home person is p, as when merges remove each p. It
 	// looks each home person up once, so a chain of merges is not followed.
 	MoveHomePersons(ctx context.Context, survivors map[uuid.UUID]uuid.UUID) error
+
+	// BackupIncludesMedia reports whether backups carry the uploads stored in
+	// the media directory (ADR-020 §6). They do until an owner turns it off.
+	BackupIncludesMedia(ctx context.Context) (bool, error)
+
+	// SetBackupIncludesMedia saves whether backups carry those uploads.
+	SetBackupIncludesMedia(ctx context.Context, include bool) error
 }
 
 // SiteWide is the account ID under which SettingsStore keeps the site's own
@@ -47,6 +54,11 @@ var SiteWide = uuid.Nil
 // SettingHomePerson is the settings key under which the SQL stores keep the
 // home person's ID.
 const SettingHomePerson = "home_person_id"
+
+// SettingBackupIncludeMedia is the site_settings key under which the SQL
+// stores keep whether backups carry the uploads in the media directory, as
+// "true" or "false". No row means they do.
+const SettingBackupIncludeMedia = "backup_include_media"
 
 // The range an owner may set the living threshold to. Below the minimum the
 // rule would presume people of working age dead and show them to the public;
