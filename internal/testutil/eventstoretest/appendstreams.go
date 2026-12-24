@@ -6,6 +6,7 @@ package eventstoretest
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -29,6 +30,48 @@ func RunAppendStreams(t *testing.T, store repository.EventStore) {
 	t.Run("a branch entry seeds from main as Append does", f.branchEntrySeedsFromMain)
 	t.Run("a branch entry seeds from main as it stood before the call", f.branchEntrySeedsFromPreCallMain)
 	t.Run("an empty batch is a no-op", f.emptyBatchIsNoOp)
+	t.Run("a main event after the expected head fails the append", f.movedMainHeadWritesNothing)
+	t.Run("a branch event leaves the expected head", f.branchEventKeepsMainHead)
+}
+
+// RunExpectedHeadRace checks that ExpectMainHead's check and write are one
+// step across two connections to one database (#1613): of two appends planned
+// from the same head, exactly one is stored.
+func RunExpectedHeadRace(t *testing.T, a, b repository.EventStore) {
+	t.Helper()
+	ctx := context.Background()
+	f := fixture{store: a, ctx: ctx}
+	f.seeded(t)
+	for round := range 20 {
+		head := f.mainHead(t)
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i, store := range []repository.EventStore{a, b} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				id := uuid.New()
+				errs[i] = store.AppendStreams(ctx, []repository.StreamAppend{
+					{StreamID: id, StreamType: "Person", Events: []domain.Event{person(id)}, ExpectedVersion: -1, Scope: repository.MainScope},
+				}, repository.ExpectMainHead(head))
+			}()
+		}
+		wg.Wait()
+		stored, moved := 0, 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				stored++
+			case errors.Is(err, repository.ErrMainMoved):
+				moved++
+			default:
+				t.Fatalf("round %d: %v", round, err)
+			}
+		}
+		if stored != 1 || moved != 1 {
+			t.Fatalf("round %d: %d appends stored and %d refused, want one of each", round, stored, moved)
+		}
+	}
 }
 
 type fixture struct {
@@ -191,5 +234,55 @@ func (f fixture) emptyBatchIsNoOp(t *testing.T) {
 	}
 	if got := len(f.log(t)); got != before {
 		t.Errorf("log grew from %d to %d events, want none", before, got)
+	}
+}
+
+// mainHead is the position of the last event on main.
+func (f fixture) mainHead(t *testing.T) int64 {
+	t.Helper()
+	var head int64
+	for _, e := range f.log(t) {
+		if e.BranchID.IsMain() {
+			head = e.Position
+		}
+	}
+	return head
+}
+
+// movedMainHeadWritesNothing: the append's own stream is as it expects, but an
+// event on another stream has moved main since the plan.
+func (f fixture) movedMainHeadWritesNothing(t *testing.T) {
+	a := f.seeded(t)
+	head := f.mainHead(t)
+	f.seeded(t)
+	before := len(f.log(t))
+	entry := []repository.StreamAppend{
+		{StreamID: a, StreamType: "Person", Events: []domain.Event{updated(a)}, ExpectedVersion: 1, Scope: repository.MainScope},
+	}
+	if err := f.store.AppendStreams(f.ctx, entry, repository.ExpectMainHead(head)); !errors.Is(err, repository.ErrMainMoved) {
+		t.Fatalf("AppendStreams = %v, want ErrMainMoved", err)
+	}
+	if got := len(f.log(t)); got != before {
+		t.Errorf("log grew from %d to %d events, want none from the refused append", before, got)
+	}
+	if err := f.store.AppendStreams(f.ctx, entry, repository.ExpectMainHead(f.mainHead(t))); err != nil {
+		t.Fatalf("AppendStreams at the current head: %v", err)
+	}
+	if got := f.version(t, a, domain.MainBranchID); got != 2 {
+		t.Errorf("a version = %d, want 2", got)
+	}
+}
+
+func (f fixture) branchEventKeepsMainHead(t *testing.T) {
+	a := f.seeded(t)
+	head := f.mainHead(t)
+	b := uuid.New()
+	if err := f.store.Append(f.ctx, b, "Person", []domain.Event{person(b)}, -1, repository.AppendScope{BranchID: domain.BranchID(uuid.New())}); err != nil {
+		t.Fatalf("branch append: %v", err)
+	}
+	if err := f.store.AppendStreams(f.ctx, []repository.StreamAppend{
+		{StreamID: a, StreamType: "Person", Events: []domain.Event{updated(a)}, ExpectedVersion: 1, Scope: repository.MainScope},
+	}, repository.ExpectMainHead(head)); err != nil {
+		t.Fatalf("AppendStreams: %v", err)
 	}
 }

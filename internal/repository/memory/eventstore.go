@@ -47,13 +47,19 @@ func (s *EventStore) Append(ctx context.Context, streamID uuid.UUID, streamType 
 // AppendStreams appends to several streams under one lock: every entry's
 // version is checked and every event encoded before anything is stored, so a
 // failure leaves the store untouched (ADR-014).
-func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	if err := repository.CheckStreamAppends(appends); err != nil {
 		return err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if o := repository.ResolveAppendOptions(opts); o.ExpectedMainHead != nil {
+		if err := o.CheckMainHead(s.mainHead()); err != nil {
+			return err
+		}
+	}
 
 	// Check every entry, then stage its events, before storing any of them.
 	type staged struct {
@@ -117,6 +123,16 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 	s.position = position
 
 	return nil
+}
+
+// mainHead is the position of main's last event, or 0. The caller holds s.mu.
+func (s *EventStore) mainHead() int64 {
+	for i := len(s.events) - 1; i >= 0; i-- {
+		if s.events[i].BranchID.IsMain() {
+			return s.events[i].Position
+		}
+	}
+	return 0
 }
 
 // currentVersion is the version an append to key checks its expected version

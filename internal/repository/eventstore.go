@@ -109,6 +109,48 @@ type StreamAppend struct {
 // events in one entry instead.
 var ErrDuplicateStreamAppend = errors.New("multi-stream append names the same stream twice")
 
+// ErrMainMoved is returned by an AppendStreams call made with ExpectMainHead
+// when main holds an event after the expected head. Nothing is stored.
+var ErrMainMoved = errors.New("main has changed since the append was planned")
+
+// AppendOptions are the optional checks of an AppendStreams call.
+type AppendOptions struct {
+	// ExpectedMainHead, when set, is the position main's last event must have.
+	ExpectedMainHead *int64
+}
+
+// AppendOption sets one optional check of an AppendStreams call.
+type AppendOption func(*AppendOptions)
+
+// ExpectMainHead makes an append fail with ErrMainMoved unless the last event
+// on main, whatever its stream, is at position (0 for a main with none). It
+// is for a write planned from the whole of main's log, such as a restore
+// (ADR-019 §2): the check and the write are one step, so no append, from this
+// process or another, comes between them. Events on other branches do not
+// count.
+func ExpectMainHead(position int64) AppendOption {
+	return func(o *AppendOptions) { o.ExpectedMainHead = &position }
+}
+
+// ResolveAppendOptions applies opts.
+func ResolveAppendOptions(opts []AppendOption) AppendOptions {
+	var o AppendOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
+}
+
+// CheckMainHead returns ErrMainMoved unless head, main's last position as the
+// store reads it inside the append, is the expected one. It is the one rule
+// every EventStore backend applies (DB-001).
+func (o AppendOptions) CheckMainHead(head int64) error {
+	if o.ExpectedMainHead != nil && head != *o.ExpectedMainHead {
+		return fmt.Errorf("%w: expected position %d, found %d", ErrMainMoved, *o.ExpectedMainHead, head)
+	}
+	return nil
+}
+
 // CheckStreamAppends rejects an AppendStreams batch that names a (stream,
 // branch) pair twice. It is the one batch rule every EventStore backend
 // applies before writing anything (DB-001).
@@ -145,12 +187,13 @@ type EventStore interface {
 	// fails the whole call with ErrConcurrencyConflict. Events take positions
 	// in entry order. An entry naming a (stream, branch) pair an earlier entry
 	// named fails the call with ErrDuplicateStreamAppend. Append is
-	// AppendStreams with one entry.
+	// AppendStreams with one entry. ExpectMainHead additionally fails the
+	// call with ErrMainMoved when main has moved past a planned position.
 	//
 	// A wrapper that intercepts writes must override BOTH methods: command
 	// handlers write through AppendStreams, while import, merge, branch,
 	// snapshot and research-log writes still call Append directly.
-	AppendStreams(ctx context.Context, appends []StreamAppend) error
+	AppendStreams(ctx context.Context, appends []StreamAppend, opts ...AppendOption) error
 
 	// ReadStream reads all events for a specific aggregate, across ALL branches.
 	// Branch-scoped writes reuse the same streamID as main (branch is carried on

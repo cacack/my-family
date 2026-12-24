@@ -24,7 +24,7 @@ func (m *rollbackMockEventStore) Append(ctx context.Context, streamID uuid.UUID,
 	return nil
 }
 
-func (m *rollbackMockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (m *rollbackMockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	return nil
 }
 

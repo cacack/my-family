@@ -33,13 +33,13 @@ func (s failingStreamTypeStore) Append(ctx context.Context, streamID uuid.UUID, 
 	return s.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
 }
 
-func (s failingStreamTypeStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s failingStreamTypeStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	for _, a := range appends {
 		if a.StreamType == s.streamType {
 			return errStreamTypeFailed
 		}
 	}
-	return s.EventStore.AppendStreams(ctx, appends)
+	return s.EventStore.AppendStreams(ctx, appends, opts...)
 }
 
 func logSize(t *testing.T, store repository.EventStore) int {

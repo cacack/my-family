@@ -43,13 +43,13 @@ func (s attributingEventStore) Append(ctx context.Context, streamID uuid.UUID, s
 
 // AppendStreams stamps every entry's events with the context's actor, then
 // appends them all in one transaction.
-func (s attributingEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s attributingEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	attributed := make([]repository.StreamAppend, len(appends))
 	for i, a := range appends {
 		a.Events = attribute(ctx, a.Events)
 		attributed[i] = a
 	}
-	return s.EventStore.AppendStreams(ctx, attributed)
+	return s.EventStore.AppendStreams(ctx, attributed, opts...)
 }
 
 // attribute returns events stamped with the context's actor: a copy when there

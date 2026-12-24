@@ -36,11 +36,11 @@ func (m *mockEventStore) Append(ctx context.Context, streamID uuid.UUID, streamT
 	return m.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
 }
 
-func (m *mockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (m *mockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	if m.appendError != nil {
 		return m.appendError
 	}
-	return m.EventStore.AppendStreams(ctx, appends)
+	return m.EventStore.AppendStreams(ctx, appends, opts...)
 }
 
 func TestNewHandler(t *testing.T) {
