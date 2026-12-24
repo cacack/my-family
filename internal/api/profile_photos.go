@@ -60,6 +60,7 @@ func (s photoSlots) addPedigree(node *PedigreeNode) {
 // addDescendancy adds node and its descendants.
 func (s photoSlots) addDescendancy(node *DescendancyNode) {
 	s.add(node.Id, node.Redacted, &node.ProfilePhotoId)
+	s.addSpouses(node.Spouses)
 	if node.Children == nil {
 		return
 	}
@@ -72,6 +73,41 @@ func (s photoSlots) addDescendancy(node *DescendancyNode) {
 func (s photoSlots) addSummary(p *PersonSummary) {
 	if p != nil {
 		s.add(p.Id, p.Redacted, &p.ProfilePhotoId)
+	}
+}
+
+// addPeople adds each of people.
+func (s photoSlots) addPeople(people []Person) {
+	for i := range people {
+		s.add(people[i].Id, people[i].Redacted, &people[i].ProfilePhotoId)
+	}
+}
+
+// addTree adds node, its spouses, its ancestors and its descendants.
+func (s photoSlots) addTree(node *TreeNode) {
+	if node == nil {
+		return
+	}
+	s.add(node.Id, node.Redacted, &node.ProfilePhotoId)
+	s.addSpouses(node.Spouses)
+	s.addTree(node.Father)
+	s.addTree(node.Mother)
+	if node.Children == nil {
+		return
+	}
+	for i := range *node.Children {
+		s.addTree(&(*node.Children)[i])
+	}
+}
+
+// addSpouses adds the spouses of a tree or descendancy node.
+func (s photoSlots) addSpouses(spouses *[]SpouseInfo) {
+	if spouses == nil {
+		return
+	}
+	for i := range *spouses {
+		sp := &(*spouses)[i]
+		s.add(sp.Id, sp.Redacted, &sp.ProfilePhotoId)
 	}
 }
 

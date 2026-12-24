@@ -281,6 +281,12 @@ func (ss *StrictServer) GetPersonsByPlace(ctx context.Context, request GetPerson
 		items[i] = convertQueryPersonToGenerated(p)
 	}
 
+	slots := photoSlots{}
+	slots.addPeople(items)
+	if err := ss.profilePhotoIDs(ctx, branchScopeID(branch), slots); err != nil {
+		return nil, err
+	}
+
 	limitVal := result.Limit
 	offsetVal := result.Offset
 	return GetPersonsByPlace200JSONResponse{
@@ -374,6 +380,12 @@ func (ss *StrictServer) GetPersonsBySurname(ctx context.Context, request GetPers
 		items[i] = convertQueryPersonToGenerated(p)
 	}
 
+	slots := photoSlots{}
+	slots.addPeople(items)
+	if err := ss.profilePhotoIDs(ctx, branchScopeID(branch), slots); err != nil {
+		return nil, err
+	}
+
 	limitVal := result.Limit
 	offsetVal := result.Offset
 	return GetPersonsBySurname200JSONResponse{
@@ -445,6 +457,12 @@ func (ss *StrictServer) GetPersonsByCemetery(ctx context.Context, request GetPer
 	items := make([]Person, len(result.Items))
 	for i, p := range result.Items {
 		items[i] = convertQueryPersonToGenerated(p)
+	}
+
+	slots := photoSlots{}
+	slots.addPeople(items)
+	if err := ss.profilePhotoIDs(ctx, branchScopeID(branch), slots); err != nil {
+		return nil, err
 	}
 
 	limitVal := result.Limit
@@ -2783,6 +2801,16 @@ func (ss *StrictServer) GetTree(ctx context.Context, request GetTreeRequestObjec
 		}
 		resp.Siblings = &siblings
 	}
+	slots := photoSlots{}
+	slots.addTree(&resp.Root)
+	if resp.Siblings != nil {
+		for i := range *resp.Siblings {
+			slots.addTree(&(*resp.Siblings)[i])
+		}
+	}
+	if err := ss.profilePhotoIDs(ctx, branchScopeID(branch), slots); err != nil {
+		return nil, err
+	}
 	return resp, nil
 }
 
@@ -2841,6 +2869,12 @@ func (ss *StrictServer) ListPersons(ctx context.Context, request ListPersonsRequ
 	items := make([]Person, len(result.Items))
 	for i, p := range result.Items {
 		items[i] = convertQueryPersonToGenerated(p)
+	}
+
+	slots := photoSlots{}
+	slots.addPeople(items)
+	if err := ss.profilePhotoIDs(ctx, branchScopeID(branch), slots); err != nil {
+		return nil, err
 	}
 
 	limitVal := result.Limit
@@ -6219,6 +6253,12 @@ func (ss *StrictServer) GetRelationship(ctx context.Context, request GetRelation
 	// Convert domain types to API types
 	personA := convertQueryPersonToGenerated(*result.PersonA)
 	personB := convertQueryPersonToGenerated(*result.PersonB)
+	slots := photoSlots{}
+	slots.add(personA.Id, personA.Redacted, &personA.ProfilePhotoId)
+	slots.add(personB.Id, personB.Redacted, &personB.ProfilePhotoId)
+	if err := ss.profilePhotoIDs(ctx, branchScopeID(branch), slots); err != nil {
+		return nil, err
+	}
 
 	paths := make([]RelationshipPath, len(result.Paths))
 	for i, p := range result.Paths {

@@ -283,9 +283,9 @@ programs mark in a photo come in as tags; when one person is the only one linkin
 stays the item's crop.
 An editor makes one of a person's own images their profile photo from its lightbox (**Make profile photo**, or
 `profile_photo` on `PUT /api/v1/media/{id}`), which replaces the one they had, and can clear it. Its thumbnail
-shows beside the person in their page header, search results, a family's partners and children and the pedigree
-and descendancy charts, with a silhouette for anyone who has none; a viewer who may not see the person in full,
-or the photo, sees the silhouette. Deleting the photo, or attaching a file that is not an image to it, leaves the
+shows beside the person in their page header, the home page, person lists, search results and pickers, a family's
+partners and children, the relationship calculator, the Family Tree and the pedigree and descendancy charts, with a
+silhouette for anyone who has none; a viewer who may not see the person in full, or the photo, sees the silhouette. Deleting the photo, or attaching a file that is not an image to it, leaves the
 person with none. GEDCOM import takes the image a person's link marks `_PRIM Y` (as Ancestry, RootsMagic and
 others write it) as their profile photo, and export writes `_PRIM Y` on that link only.
 An editor can crop (free or square) and rotate a photo in quarter turns before saving it as a new photo of the

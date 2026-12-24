@@ -8,7 +8,7 @@ const { searchPersons } = vi.hoisted(() => ({ searchPersons: vi.fn() }));
 
 vi.mock('#lib/api/client.js', async (importOriginal) => {
 	const actual = await importOriginal<typeof apiModule>();
-	return { ...actual, api: { searchPersons } };
+	return { ...actual, api: { searchPersons, getMediaThumbnailUrl: (id: string) => `/media/${id}/thumbnail` } };
 });
 
 const ann = { id: 'ann-id', given_name: 'Ann', surname: 'Smith', gender: 'female' as const };
@@ -36,6 +36,22 @@ describe('PersonSelector', () => {
 		const option = await screen.findByRole('option', { name: /John Smith/ });
 		await fireEvent.click(option);
 		expect(onSelect).toHaveBeenCalledWith(john);
+	});
+
+	it('shows profile photos in the results and on the pick, and a silhouette when there is none (#2277)', async () => {
+		const bea = { ...ann, id: 'bea-id', given_name: 'Bea', profile_photo_id: 'photo-1' };
+		searchPersons.mockResolvedValue({ items: [bea, john], total: 2 });
+		const { container, rerender } = render(PersonSelector, { label: 'Partner 1' });
+
+		await typeQuery(screen.getByRole('combobox', { name: 'Partner 1' }), 'Smith');
+		const option = await screen.findByRole('option', { name: /Bea Smith/ });
+		expect(option.querySelector('img')?.getAttribute('src')).toBe('/media/photo-1/thumbnail');
+		const none = screen.getByRole('option', { name: /John Smith/ });
+		expect(none.querySelector('img')).toBeNull();
+		expect(none.querySelector('.avatar svg')).not.toBeNull();
+
+		await rerender({ label: 'Partner 1', selectedPerson: bea });
+		expect(container.querySelector('.selected-person img')?.getAttribute('src')).toBe('/media/photo-1/thumbnail');
 	});
 
 	it('hides excluded people from the results', async () => {

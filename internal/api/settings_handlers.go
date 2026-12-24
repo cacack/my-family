@@ -59,6 +59,11 @@ func (ss *StrictServer) homePerson(ctx context.Context, id uuid.UUID) (HomePerso
 		return HomePerson{}, err
 	}
 	generated := convertQueryPersonToGenerated(*person)
+	slots := photoSlots{}
+	slots.add(generated.Id, generated.Redacted, &generated.ProfilePhotoId)
+	if err := ss.profilePhotoIDs(ctx, domain.MainBranchID, slots); err != nil {
+		return HomePerson{}, err
+	}
 	return HomePerson{Person: &generated}, nil
 }
 

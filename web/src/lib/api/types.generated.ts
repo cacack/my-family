@@ -5664,7 +5664,7 @@ export interface components {
             redacted?: boolean;
             /**
              * Format: uuid
-             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set on a person read by ID; omitted on the person list.
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full. Set wherever people are read to be shown; omitted from the responses to creating, updating and merging a person and from exports.
              */
             profile_photo_id?: string;
             /**
@@ -6203,6 +6203,11 @@ export interface components {
             redacted?: boolean;
             /**
              * Format: uuid
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full.
+             */
+            profile_photo_id?: string;
+            /**
+             * Format: uuid
              * @description The family where this person is linked as a child, if any.
              */
             child_family_id?: string;
@@ -6256,6 +6261,11 @@ export interface components {
             living?: boolean;
             /** @description Whether the spouse's record is private (ADR-008), as on Person. Omitted when it is not. */
             private?: boolean;
+            /**
+             * Format: uuid
+             * @description The ID of the image media item that is the person's profile photo, whose thumbnail shows them (/media/{id}/thumbnail). Omitted when they have none, or when the caller may not see the photo or the person in full.
+             */
+            profile_photo_id?: string;
             /** @description Set on the placeholder shown instead of a person the caller may not see (ADR-008 §3), as on Person. Omitted otherwise. */
             redacted?: boolean;
         };

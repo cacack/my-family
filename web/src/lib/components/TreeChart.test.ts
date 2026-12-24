@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, it, expect, vi, afterEach } from 'vitest
 import { render, cleanup, fireEvent } from '@testing-library/svelte';
 import TreeChart from './TreeChart.svelte';
 import type { FamilyTree } from '#lib/api/client.js';
-import { MIN_CARD_FONT_PX } from '#lib/utils/chart.js';
+import { CARD_PHOTO_SIZE, CARD_TEXT_INSET, MIN_CARD_FONT_PX } from '#lib/utils/chart.js';
 import { mockTextLength } from '#lib/test/textLength.js';
 
 let restoreTextLength: () => void;
@@ -88,6 +88,50 @@ describe('TreeChart', () => {
 			expect(size).toBeGreaterThanOrEqual(MIN_CARD_FONT_PX);
 		}
 	});
+
+	it.each(['compact', 'standard', 'wide'] as const)(
+		'shows profile photos on person and spouse cards with the text beside them (%s, #2277)',
+		(layout) => {
+			const root = sampleFamilyTree.root;
+			const { container } = render(TreeChart, {
+				layout,
+				data: {
+					...sampleFamilyTree,
+					root: {
+						...root,
+						given_name: 'Bartholomew Maximilian',
+						profile_photo_id: 'photo-1',
+						spouses: [{ ...root.spouses![0], name: 'Wilhelmina Featherstonehaugh', profile_photo_id: 'photo-2' }]
+					}
+				}
+			});
+
+			const focus = container.querySelector('.node[data-role="focus"]')!;
+			const spouse = container.querySelector('.spouse-group')!;
+			expect(focus.querySelector('image')?.getAttribute('href')).toContain('/media/photo-1/thumbnail');
+			expect(spouse.querySelector('image')?.getAttribute('href')).toContain('/media/photo-2/thumbnail');
+
+			const father = container.querySelector('.node[data-person-id="father-1"]')!;
+			expect(father.querySelector('image')).toBeNull();
+			expect(father.querySelector('.card-photo path')).not.toBeNull();
+
+			for (const [card, rect] of [
+				[focus, '.node-card'],
+				[spouse, '.spouse-card']
+			] as const) {
+				const right = Number(card.querySelector(rect)!.getAttribute('width')) / 2;
+				const photoRight = -right + CARD_TEXT_INSET + CARD_PHOTO_SIZE;
+				const lines = [...card.querySelectorAll<SVGTextElement>(':scope > text')];
+				expect(lines).toHaveLength(3);
+				for (const line of lines) {
+					const x = Number(line.getAttribute('x'));
+					const half = line.getComputedTextLength() / 2;
+					expect(x - half).toBeGreaterThanOrEqual(photoRight);
+					expect(x + half).toBeLessThanOrEqual(right);
+				}
+			}
+		}
+	);
 
 	it('fires onViewPerson when a card detail button is activated without triggering onPersonClick', async () => {
 		const onPersonClick = vi.fn();
