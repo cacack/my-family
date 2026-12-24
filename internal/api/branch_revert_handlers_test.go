@@ -196,6 +196,58 @@ func TestRevertBranchMerge_Conflicts(t *testing.T) {
 	}
 }
 
+// TestRevertBranchMerge_ChangedSinceDecided (#2254): a decision sent with the
+// state it was made against does not overwrite a newer value: the revert is a
+// 409 that shows it, and the decision made on that goes through.
+func TestRevertBranchMerge_ChangedSinceDecided(t *testing.T) {
+	server, store := setupBranchTestServerWithEventStore()
+	personID := createPerson(t, server, "Ada", "Lovelace")
+	editPerson(t, server, "", personID, map[string]any{"birth_place": "A"})
+	branchID := createBranch(t, server, "birth place")
+	editPerson(t, server, branchID, personID, map[string]any{"birth_place": "B"})
+	mergeBranch(t, server, branchID)
+	conflictIn := func(resp map[string]any, now string) map[string]any {
+		t.Helper()
+		conflicts := objects(t, resp, "conflicts")
+		if len(conflicts) != 1 || conflicts[0]["stream_id"] != personID || conflicts[0]["state"] == "" {
+			t.Fatalf("conflicts = %v", conflicts)
+		}
+		if fields := objects(t, conflicts[0], "fields"); len(fields) != 1 || fields[0]["before_value"] != "A" || fields[0]["now_value"] != now {
+			t.Errorf("fields = %v, want %s now", fields, now)
+		}
+		return conflicts[0]
+	}
+	decided := func(state any) string {
+		return fmt.Sprintf(`{"resolutions":[{"stream_id":%q,"resolution":"revert","state":%q}]}`, personID, state)
+	}
+
+	editPerson(t, server, "", personID, map[string]any{"birth_place": "C"})
+	shown := conflictIn(callJSON(t, server, http.MethodPost, revertPath(branchID)+"/precheck", "", http.StatusOK), "C")
+	editPerson(t, server, "", personID, map[string]any{"birth_place": "D"})
+
+	before := logLength(t, store)
+	var refusal map[string]any
+	for _, state := range []any{shown["state"], ""} {
+		refusal = callJSON(t, server, http.MethodPost, revertPath(branchID), decided(state), http.StatusConflict)
+		if refusal["code"] != "merge_revert_conflicts" {
+			t.Errorf("refusal = %v", refusal)
+		}
+		conflictIn(refusal, "D")
+	}
+	if got := callJSON(t, server, http.MethodGet, "/api/v1/persons/"+personID, "", http.StatusOK)["birth_place"]; got != "D" || logLength(t, store) != before {
+		t.Errorf("the refused revert stored something: birth place = %v", got)
+	}
+	plan := callJSON(t, server, http.MethodPost, revertPath(branchID)+"/precheck", decided(shown["state"]), http.StatusOK)
+	if !reflect.DeepEqual(plan["conflicts"], refusal["conflicts"]) {
+		t.Errorf("the precheck lists %v", plan["conflicts"])
+	}
+
+	callJSON(t, server, http.MethodPost, revertPath(branchID), decided(conflictIn(refusal, "D")["state"]), http.StatusOK)
+	if got := callJSON(t, server, http.MethodGet, "/api/v1/persons/"+personID, "", http.StatusOK)["birth_place"]; got != "A" {
+		t.Errorf("birth place = %v, want A", got)
+	}
+}
+
 // TestRevertBranchMerge_Unsupported: a merge that combined two people is
 // refused, naming the record and why, by the revert and its precheck.
 func TestRevertBranchMerge_Unsupported(t *testing.T) {

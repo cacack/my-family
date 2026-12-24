@@ -45,8 +45,9 @@
 	 * decision, limited to what the server says the record supports. The page
 	 * owns both requests, as it does for `MergeConfirmDialog`.
 	 *
-	 * A decision is about the values it was made against: when the server comes
-	 * back with a conflict that no longer reads the same, it is asked again.
+	 * A decision is about the record it was made against, whose `state` goes
+	 * with it (#2254): when the server comes back with a conflict that is no
+	 * longer the same, that one is asked again.
 	 */
 	import { tick, untrack } from 'svelte';
 	import {
@@ -57,6 +58,7 @@
 		type MergeRevertBlocker,
 		type MergeRevertConflict,
 		type MergeRevertResolution,
+		type MergeRevertResolutionEntry,
 		type MergeRevertUnsupportedRecord
 	} from '#lib/api/client.js';
 	import LoadingState from '#lib/components/LoadingState.svelte';
@@ -155,6 +157,16 @@
 		return record.entity_name || unnamedEntityLabel(record.entity_type);
 	}
 
+	/** Each decision with the state of the conflict it was made about. */
+	function resolutions(): MergeRevertResolutionEntry[] {
+		const states = new Map(conflicts.map((c) => [c.stream_id, c.state]));
+		return [...decisions].map(([stream_id, resolution]) => ({
+			stream_id,
+			resolution,
+			state: states.get(stream_id)
+		}));
+	}
+
 	/** Takes the server's conflicts, dropping each decision made about something else. */
 	function adoptConflicts(next: MergeRevertConflict[]) {
 		const seen = new Map(conflicts.map((c) => [c.stream_id, JSON.stringify(c)]));
@@ -174,9 +186,16 @@
 		try {
 			const next = await onprecheck();
 			if (request !== planRequest) return;
-			adoptConflicts(next.conflicts);
+			// The plan is asked for without the decisions, so it leaves out a decided
+			// record that conflicts no longer. The server compares its `state`.
+			const listed = new Set(next.conflicts.map((c) => c.stream_id));
+			const planned = new Set(next.records.map((r) => r.stream_id));
+			const decided = conflicts.filter(
+				(c) => decisions.has(c.stream_id) && planned.has(c.stream_id) && !listed.has(c.stream_id)
+			);
+			adoptConflicts([...next.conflicts, ...decided]);
 			// A choice that outlived the last plan may already clear these.
-			const departs = next.conflicts.some((c) => {
+			const departs = conflicts.some((c) => {
 				const decided = decisions.get(c.stream_id);
 				return decided !== undefined && decided !== assumedResolution(c);
 			});
@@ -247,11 +266,7 @@
 		try {
 			await onrevert({
 				...(why ? { reason: why } : {}),
-				...(decisions.size > 0
-					? {
-							resolutions: [...decisions].map(([stream_id, resolution]) => ({ stream_id, resolution }))
-						}
-					: {})
+				...(decisions.size > 0 ? { resolutions: resolutions() } : {})
 			});
 			// The page has moved to another branch meanwhile: this dialog is gone.
 			if (session !== planRequest) return;
@@ -284,10 +299,15 @@
 			return;
 		}
 		switch (e.code) {
-			case 'merge_revert_conflicts':
+			case 'merge_revert_conflicts': {
+				const decided = decisions.size;
 				adoptConflicts(e.conflicts ?? []);
-				notice = e.message;
+				notice =
+					decisions.size < decided
+						? 'Some records changed while you were deciding. Nothing was reverted; choose again for each one without a choice.'
+						: e.message;
 				return;
+			}
 			case 'merge_revert_blocked':
 				blockers = e.blockers ?? [];
 				if (blockers.length === 0) refuse(e.code, e.message);
