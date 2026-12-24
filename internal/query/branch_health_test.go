@@ -316,3 +316,24 @@ func TestBranchHealth_ReadsEachListOncePerScope(t *testing.T) {
 	assert.Equal(t, 2, store.sources, "sources")
 	assert.Equal(t, 2, store.links, "child links")
 }
+
+// Skipping a code on a branch leaves out the branch's own issues of that code,
+// from the list and from the counts (#498).
+func TestGetValidationIssuesOn_SkipRulesOnABranch(t *testing.T) {
+	f := newHealthFixture()
+	f.savePerson(t, domain.MainBranchID, uuid.New(), "Main", "1 JAN 1800", "")
+	f.savePerson(t, f.branch, uuid.New(), "Ann", "1 JAN 1910", "1 JAN 1905")
+	f.savePerson(t, f.branch, uuid.New(), "Old", "1 JAN 1700", "1 JAN 1900")
+
+	all, err := f.validation.GetValidationIssuesOn(f.ctx, f.branch, "", 0, 0)
+	require.NoError(t, err)
+	require.Equal(t, 2, all.Total)
+
+	page, err := f.validation.GetValidationIssuesOn(f.ctx, f.branch, "", 0, 0, "DEATH_BEFORE_BIRTH")
+	require.NoError(t, err)
+	require.Len(t, page.Issues, 1)
+	assert.Equal(t, "IMPOSSIBLE_AGE", page.Issues[0].Code)
+	assert.Equal(t, 1, page.Total)
+	assert.Zero(t, page.ErrorCount)
+	assert.Equal(t, 1, page.WarningCount)
+}

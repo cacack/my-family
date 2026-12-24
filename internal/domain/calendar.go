@@ -2,6 +2,7 @@ package domain
 
 import (
 	"fmt"
+	"strings"
 
 	gedcomlib "github.com/cacack/gedcom-go/v3/gedcom"
 )
@@ -93,6 +94,60 @@ func gedcomDate(cal gedcomlib.Calendar, year int, month, day *int) *gedcomlib.Da
 		d.Day = *day
 	}
 	return d
+}
+
+// gedcomModifiers maps each date qualifier to its gedcom-go modifier. DateFrom
+// is the open period (FROM <date>); GedcomDate gives one with an end
+// ModifierFromTo.
+var gedcomModifiers = map[DateQualifier]gedcomlib.DateModifier{
+	DateExact: gedcomlib.ModifierNone,
+	DateAbout: gedcomlib.ModifierAbout,
+	DateCalc:  gedcomlib.ModifierCalculated,
+	DateEst:   gedcomlib.ModifierEstimated,
+	DateBef:   gedcomlib.ModifierBefore,
+	DateAft:   gedcomlib.ModifierAfter,
+	DateBet:   gedcomlib.ModifierBetween,
+	DateFrom:  gedcomlib.ModifierFrom,
+	DateTo:    gedcomlib.ModifierTo,
+	DateInt:   gedcomlib.ModifierInterpreted,
+}
+
+// GedcomDate returns the date as gedcom-go reads it, with its modifier, its
+// calendar and, for a range or period, its end date in the end's own calendar.
+// A dual year ("1700/01") is passed as written, since which of its two years
+// is meant depends on the day. It returns nil when the date has no year. An INT
+// or trailing phrase is not carried.
+func (g GenDate) GedcomDate() *gedcomlib.Date {
+	cal, known := domainToGedcomCalendar(g.Calendar)
+	if !known || g.Year == nil {
+		return nil
+	}
+	date, _, _ := strings.Cut(g.Raw, "(")
+	start, end := splitAtRangeEnd(strings.ToUpper(date))
+	d := gedcomDate(cal, *g.Year, g.Month, g.Day)
+	setDualYear(d, *g.Year, start)
+	d.Original = g.Raw
+	d.Modifier = gedcomModifiers[g.Qualifier]
+	if endCal, known := domainToGedcomCalendar(g.endCalendar()); known && g.Year2 != nil {
+		d.EndDate = gedcomDate(endCal, *g.Year2, g.Month2, g.Day2)
+		setDualYear(d.EndDate, *g.Year2, end)
+		if g.Qualifier == DateFrom {
+			d.Modifier = gedcomlib.ModifierFromTo
+		}
+	}
+	return d
+}
+
+// setDualYear gives d both years of a dual year when text, the date as written,
+// has one. year is the later of the two, as ParseGenDate reads it. A first year
+// that would be 0 is left alone.
+func setDualYear(d *gedcomlib.Date, year int, text string) {
+	if !strings.Contains(text, "/") || year == 0 || year == 1 {
+		return
+	}
+	first := gedcomDate(d.Calendar, year-1, nil, nil)
+	d.DualYear = d.Year
+	d.Year, d.IsBC = first.Year, first.IsBC
 }
 
 // calendarName returns a domain calendar's name for messages.

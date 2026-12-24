@@ -712,6 +712,12 @@ var childPedigrees = map[domain.ChildRelationType]string{
 	domain.ChildOther:   "other",
 }
 
+// ChildPedigree returns the PEDI value of a child relationship: empty for a
+// biological one, which gedcom-go reads as birth.
+func ChildPedigree(rel domain.ChildRelationType) string {
+	return childPedigrees[rel]
+}
+
 // pedigreeOther is childPedigrees' value for domain.ChildOther.
 const pedigreeOther = "other"
 
@@ -729,7 +735,7 @@ func childFamilyLinks(children []repository.FamilyChildReadModel, familyXrefs ma
 		if xref == "" {
 			continue
 		}
-		link := gedcom.FamilyLink{FamilyXRef: xref, Pedigree: childPedigrees[c.RelationshipType], PedigreePhrase: c.PedigreePhrase}
+		link := gedcom.FamilyLink{FamilyXRef: xref, Pedigree: ChildPedigree(c.RelationshipType), PedigreePhrase: c.PedigreePhrase}
 		if link.Pedigree == "" && link.PedigreePhrase != "" {
 			link.Pedigree = "birth"
 		}

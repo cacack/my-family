@@ -8750,14 +8750,15 @@ type ValidationIssueRelatedRecordType string
 type ValidationIssueSeverity string
 
 // ValidationIssuesResponse Response containing validation issues categorized by severity.
-// Counts always cover the full unfiltered, unpaginated issue set;
-// `total` is the count of issues after the severity filter (if any)
-// but before pagination, suitable for driving page navigation.
+// The severity counts cover every page and every severity; `total` is
+// the count of issues after the severity filter (if any) but before
+// pagination, suitable for driving page navigation. Issues left out by
+// `skip_rules` are in none of them.
 type ValidationIssuesResponse struct {
-	// ErrorCount Total number of error-level issues (unfiltered)
+	// ErrorCount Total number of error-level issues, whatever the severity filter
 	ErrorCount int `json:"error_count"`
 
-	// InfoCount Total number of info-level issues (unfiltered)
+	// InfoCount Total number of info-level issues, whatever the severity filter
 	InfoCount int `json:"info_count"`
 
 	// Issues List of validation issues (paginated slice)
@@ -8766,7 +8767,7 @@ type ValidationIssuesResponse struct {
 	// Total Total number of issues matching the severity filter (pre-pagination)
 	Total int `json:"total"`
 
-	// WarningCount Total number of warning-level issues (unfiltered)
+	// WarningCount Total number of warning-level issues, whatever the severity filter
 	WarningCount int `json:"warning_count"`
 }
 
@@ -10631,10 +10632,16 @@ type GetValidationIssuesParams struct {
 	// Severity Filter by severity level
 	Severity *GetValidationIssuesParamsSeverity `form:"severity,omitempty" json:"severity,omitempty"`
 
-	// Limit Maximum number of issues to return (post-severity-filter)
+	// SkipRules Comma-separated issue codes to leave out of the list and of every
+	// count, such as `IMPOSSIBLE_AGE,NAME_ALL_CAPS`. A code is matched
+	// exactly, as an issue's `code` gives it; one that matches no issue
+	// changes nothing. At most 50 codes; more return 400.
+	SkipRules *[]string `form:"skip_rules,omitempty" json:"skip_rules,omitempty"`
+
+	// Limit Maximum number of issues to return (post-filter)
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Offset Number of issues to skip (post-severity-filter)
+	// Offset Number of issues to skip (post-filter)
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
@@ -16353,6 +16360,13 @@ func (w *ServerInterfaceWrapper) GetValidationIssues(ctx echo.Context) error {
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "severity", ctx.QueryParams(), &params.Severity, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter severity: %s", err))
+	}
+
+	// ------------- Optional query parameter "skip_rules" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", false, false, "skip_rules", ctx.QueryParams(), &params.SkipRules, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter skip_rules: %s", err))
 	}
 
 	// ------------- Optional query parameter "limit" -------------
@@ -31695,6 +31709,20 @@ func (response GetValidationIssues200JSONResponse) VisitGetValidationIssuesRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetValidationIssues400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response GetValidationIssues400JSONResponse) VisitGetValidationIssuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
 	_, err := buf.WriteTo(w)
 	return err
 }
