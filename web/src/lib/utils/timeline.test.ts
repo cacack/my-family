@@ -135,6 +135,7 @@ describe('timeline', () => {
 			['one less before the birthday', { year: 1850, month: 6, day: 10 }, { year: 1874, month: 6, day: 9 }, 23],
 			['the full count on the birthday', { year: 1850, month: 6, day: 10 }, { year: 1874, month: 6, day: 10 }, 24],
 			['zero in the birth year', { year: 1850 }, { year: 1850 }, 0],
+			['no year 0 from BC to AD', { year: -63, month: 9, day: 23 }, { year: 14, month: 8, day: 19 }, 75],
 			['none with no birth year', { raw: 'in Cork' }, { year: 1874 }, undefined],
 			['none with no birth', undefined, { year: 1874 }, undefined],
 			['none before the birth year', { year: 1850 }, { year: 1849 }, undefined],
