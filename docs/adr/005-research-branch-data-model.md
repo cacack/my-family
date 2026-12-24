@@ -1919,8 +1919,8 @@ it links to the snapshot compared with now and labels it "everything changed sin
 merge". The snapshot is a mainline one, so while a research branch is active the page says to return
 to the mainline first rather than lead to a scope refusal.
 
-A true revert-merge (compensating events for everything a merge replayed) remains out of scope and
-is tracked in the backlog.
+A true revert-merge (compensating events for everything a merge replayed) is designed in
+[ADR-019](./019-merge-revert.md).
 
 Verified by `TestMergeBranch_SnapshotBefore` and the refusal/discard tests (`internal/command`),
 `TestCompareSnapshotToPosition_AllBackends` and `TestCompareBranch_MergedBranchShowsItsRecord`
