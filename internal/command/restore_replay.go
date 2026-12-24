@@ -38,6 +38,9 @@ type mainReplay struct {
 	// merges maps each person main merged away to the person they were merged
 	// into.
 	merges map[uuid.UUID]uuid.UUID
+	// fileRefs is, by media item, the reference to the last event that carried
+	// its file.
+	fileRefs map[uuid.UUID][]byte
 }
 
 // streamEnd is the last event main has on a stream.
@@ -68,6 +71,7 @@ func (h *Handler) replayMainThrough(ctx context.Context, hook replayHook) (*main
 		ReadModelStore: memory.NewReadModelStore(),
 		streams:        make(map[uuid.UUID]streamEnd),
 		merges:         make(map[uuid.UUID]uuid.UUID),
+		fileRefs:       make(map[uuid.UUID][]byte),
 	}
 	projector := repository.NewProjector(r.ReadModelStore, nil)
 	log := newMainLogReader(h.eventStore)
@@ -95,6 +99,9 @@ func (h *Handler) replayMainThrough(ctx context.Context, hook replayHook) (*main
 			r.merges[merged.MergedID] = merged.SurvivorID
 		}
 		decoded = withFileRef(decoded, evt.Position)
+		if file, _ := domain.EventFileOf(decoded); len(file.Data) > 0 {
+			r.fileRefs[evt.StreamID] = file.Data
+		}
 		version := evt.Version
 		project := func() error { return projector.Project(ctx, decoded, version, domain.MainBranchID) }
 		if err := hook(r, evt, decoded, project); err != nil {

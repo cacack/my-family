@@ -143,19 +143,20 @@ func (s fileStorage) check(t *testing.T, events repository.EventStore, read repo
 		"read model": {Data: row.FileData, ContentHash: row.ContentHash, Thumbnail: thumb.Data, ThumbnailHash: thumb.Hash},
 		"last event": logged,
 	} {
-		for want, held := range map[string]struct {
-			data []byte
-			hash string
-		}{file: {got.Data, got.ContentHash}, thumbnail: {got.Thumbnail, got.ThumbnailHash}} {
+		for _, held := range []struct {
+			part, want string
+			data       []byte
+			hash       string
+		}{{"file", file, got.Data, got.ContentHash}, {"thumbnail", thumbnail, got.Thumbnail, got.ThumbnailHash}} {
 			data := held.data
 			if s.files != nil {
 				if len(held.data) > 0 {
-					t.Errorf("%s: the %s holds bytes, want a hash", row.Title, what)
+					t.Errorf("%s: the %s holds the %s's bytes, want a hash", row.Title, what, held.part)
 				}
 				data = s.files.files[held.hash]
 			}
-			if string(data) != want {
-				t.Errorf("%s: the %s has %q, want %q", row.Title, what, data, want)
+			if string(data) != held.want || (held.want == "" && held.hash != "") {
+				t.Errorf("%s: the %s has %s %q (hash %q), want %q", row.Title, what, held.part, data, held.hash, held.want)
 			}
 		}
 	}

@@ -360,6 +360,12 @@ func (out *removedRecords) readOwned(ctx context.Context, r *mainReplay, ownerTy
 
 // groupFileRef returns the reference to the file item shows, its own or its
 // media group's.
+//
+// When the replay has no item of the group storing one, it is the last file
+// logged for item, or for another item of the group. Main's row of a deleted
+// item keeps its file while a branch still shows the item, so an item restored
+// meanwhile stores the file with no event that says so, and deleting the item
+// that has it in the log hands nothing on.
 func (r *mainReplay) groupFileRef(ctx context.Context, item *repository.MediaReadModel) ([]byte, error) {
 	own, err := r.GetMediaWithData(ctx, domain.MainBranchID, item.ID)
 	if err != nil {
@@ -368,8 +374,9 @@ func (r *mainReplay) groupFileRef(ctx context.Context, item *repository.MediaRea
 	if own != nil && len(own.FileData) > 0 {
 		return own.FileData, nil
 	}
+	last := r.fileRefs[item.ID]
 	if item.GroupID == nil {
-		return nil, nil
+		return last, nil
 	}
 	group, err := r.ListMediaInGroup(ctx, domain.MainBranchID, *item.GroupID)
 	if err != nil {
@@ -383,8 +390,11 @@ func (r *mainReplay) groupFileRef(ctx context.Context, item *repository.MediaRea
 			}
 			return holder.FileData, nil
 		}
+		if last == nil {
+			last = r.fileRefs[group[i].ID]
+		}
 	}
-	return nil, nil
+	return last, nil
 }
 
 // removedFrom keeps the records the delete, now replayed, did remove.
