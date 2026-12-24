@@ -326,6 +326,21 @@ func TestChangeRedactor_OtherOutputs(t *testing.T) {
 		}
 	}
 
+	// The person merged in no longer resolves, so they are named as the
+	// placeholder, and the points passed in are left as they were.
+	merged := &RestorePointsResult{TotalCount: 2, RestorePoints: []RestorePoint{
+		{Version: 2, Action: actionMerged, Summary: "merged with Lena"}, {Version: 1, Action: actionCreated, Summary: "created Dora"},
+	}}
+	redacted, err := tr.redactor.restorePoints(ctx, entityTypePerson, tr.dead, merged)
+	if err != nil || len(redacted.RestorePoints) != 2 || redacted.TotalCount != 2 ||
+		redacted.RestorePoints[0].Summary != "merged with "+repository.PlaceholderGivenName ||
+		redacted.RestorePoints[1].Summary != "created Dora" {
+		t.Errorf("merge restore points = %+v, %v; want the merged person as the placeholder", redacted, err)
+	}
+	if merged.RestorePoints[0].Summary != "merged with Lena" {
+		t.Errorf("redaction changed its input: %+v", merged)
+	}
+
 	facts, err := tr.redactor.changedFacts(ctx, mainScope, []ChangedFact{
 		{SubjectType: entityTypePerson, SubjectID: tr.living}, {SubjectType: entityTypePerson, SubjectID: tr.dead},
 	})

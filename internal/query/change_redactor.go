@@ -706,17 +706,28 @@ func (r changeRedactor) streams(ctx context.Context, ids []uuid.UUID, shown ...[
 }
 
 // restorePoints empties the restore points of a record the principal may not
-// see on the mainline, where restore points live (ADR-005).
+// see on the mainline, where restore points live (ADR-005). On a record they
+// may see, it names a person merged in as the placeholder, as entries does.
 func (r changeRedactor) restorePoints(ctx context.Context, entityType string, entityID uuid.UUID, result *RestorePointsResult) (*RestorePointsResult, error) {
 	v, active := r.privacy(ctx)
 	if !active || !hidesRecords(v) {
 		return result, nil
 	}
 	shown, err := r.check(v, []domain.BranchID{domain.MainBranchID}).shown(ctx, entityType, entityID)
-	if err != nil || shown {
-		return result, err
+	if err != nil {
+		return nil, err
 	}
-	return &RestorePointsResult{RestorePoints: []RestorePoint{}, Limit: result.Limit, Offset: result.Offset}, nil
+	if !shown {
+		return &RestorePointsResult{RestorePoints: []RestorePoint{}, Limit: result.Limit, Offset: result.Offset}, nil
+	}
+	redacted := *result
+	redacted.RestorePoints = slices.Clone(result.RestorePoints)
+	for i := range redacted.RestorePoints {
+		if point := &redacted.RestorePoints[i]; point.Action == actionMerged {
+			point.Summary = mergeSummary(repository.PlaceholderGivenName)
+		}
+	}
+	return &redacted, nil
 }
 
 // changedFacts drops the changed facts whose subject the principal may not see.

@@ -48,7 +48,7 @@ func NewRollbackService(eventStore repository.EventStore, readStore repository.R
 type RestorePoint struct {
 	Version      int64     `json:"version"`
 	Timestamp    time.Time `json:"timestamp"`
-	Action       string    `json:"action"` // "created", "updated", "deleted", "linked", "unlinked"
+	Action       string    `json:"action"` // "created", "updated", "deleted", "linked", "unlinked", "merged"
 	Summary      string    `json:"summary"`
 	IsCurrent    bool      `json:"is_current"`
 	IsRestorable bool      `json:"is_restorable"` // false for deleted or current version
@@ -893,7 +893,9 @@ func (s *RollbackService) eventTypeToAction(eventType string) string {
 	switch eventType {
 	case "PersonCreated", "FamilyCreated", "SourceCreated", "CitationCreated", "MediaCreated", "MediaRestored", "HistoricalEventCreated":
 		return "created"
-	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated", "MediaUpdated", "MediaContentAttached", "HistoricalEventUpdated":
+	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated", "MediaUpdated", "MediaContentAttached", "HistoricalEventUpdated",
+		"NameAdded", "NameUpdated", "NameRemoved",
+		"BrickWallSet", "BrickWallResolved", "BrickWallBackfilled", "ImportedValuesBackfilled":
 		return "updated"
 	case "PersonDeleted", "FamilyDeleted", "SourceDeleted", "CitationDeleted", "MediaDeleted", "HistoricalEventDeleted":
 		return "deleted"
@@ -901,6 +903,8 @@ func (s *RollbackService) eventTypeToAction(eventType string) string {
 		return "linked"
 	case "ChildUnlinkedFromFamily":
 		return "unlinked"
+	case "PersonMerged":
+		return actionMerged
 	default:
 		return "unknown"
 	}
@@ -942,6 +946,23 @@ func (s *RollbackService) buildChangeSummary(evt repository.StoredEvent) string 
 			return fmt.Sprintf("deleted: %s", e.Reason)
 		}
 		return "deleted"
+	case domain.PersonMerged:
+		return mergeSummary(mergedPersonName(e.MergedPersonSnapshot))
+	case domain.NameAdded:
+		return nameSummary("added", evt)
+	case domain.NameUpdated:
+		return nameSummary("updated", evt)
+	case domain.NameRemoved:
+		return "removed a name"
+	// A brick wall's note is free text, so the summary leaves it out.
+	case domain.BrickWallSet:
+		return "marked as a brick wall"
+	case domain.BrickWallResolved:
+		return "resolved the brick wall"
+	case domain.BrickWallBackfilled:
+		return "recorded an earlier brick wall"
+	case domain.ImportedValuesBackfilled:
+		return "recorded values from an earlier import"
 
 	case domain.FamilyCreated:
 		return "created family"
@@ -978,6 +999,23 @@ func (s *RollbackService) buildChangeSummary(evt repository.StoredEvent) string 
 	default:
 		return "unknown change"
 	}
+}
+
+// mergeSummary summarizes a person merge on the survivor by the name of the
+// person merged in.
+func mergeSummary(name string) string {
+	if name == "" {
+		return "merged with another person"
+	}
+	return "merged with " + name
+}
+
+// nameSummary summarizes a NameAdded or NameUpdated by the name it carries.
+func nameSummary(action string, evt repository.StoredEvent) string {
+	if name := formatPersonNameFields(eventFields(&evt)); name != "" {
+		return fmt.Sprintf("%s name %s", action, name)
+	}
+	return action + " a name"
 }
 
 // summarizeChanges creates a summary of field changes.

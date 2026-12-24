@@ -1900,6 +1900,7 @@ const (
 	RestorePointActionCreated  RestorePointAction = "created"
 	RestorePointActionDeleted  RestorePointAction = "deleted"
 	RestorePointActionLinked   RestorePointAction = "linked"
+	RestorePointActionMerged   RestorePointAction = "merged"
 	RestorePointActionUnlinked RestorePointAction = "unlinked"
 	RestorePointActionUpdated  RestorePointAction = "updated"
 )
@@ -1912,6 +1913,8 @@ func (e RestorePointAction) Valid() bool {
 	case RestorePointActionDeleted:
 		return true
 	case RestorePointActionLinked:
+		return true
+	case RestorePointActionMerged:
 		return true
 	case RestorePointActionUnlinked:
 		return true
@@ -8007,7 +8010,7 @@ type ResolvedPlace struct {
 
 // RestorePoint defines model for RestorePoint.
 type RestorePoint struct {
-	// Action The action that created this version
+	// Action The action that created this version. `merged` is a person merge, on the surviving person.
 	//
 	// Example: updated
 	Action RestorePointAction `json:"action"`
@@ -8028,7 +8031,7 @@ type RestorePoint struct {
 	Version int64 `json:"version"`
 }
 
-// RestorePointAction The action that created this version
+// RestorePointAction The action that created this version. `merged` is a person merge, on the surviving person.
 //
 // Example: updated
 type RestorePointAction string
