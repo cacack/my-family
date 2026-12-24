@@ -195,9 +195,13 @@
 			}
 		} catch (e) {
 			if (request !== planRequest) return;
+			// Only a refusal's own words: a lost request says "Failed to fetch".
+			const status = (e as ApiError | null | undefined)?.status;
+			const refused = status !== undefined && status >= 400 && status < 500;
 			deadEnd = {
 				title: 'The revert could not be planned',
-				message: messageOf(e) ?? 'The server could not say what reverting this merge would change.',
+				message:
+					(refused && messageOf(e)) || 'The server could not say what reverting this merge would change.',
 				recovery: 'retry'
 			};
 		} finally {
@@ -705,8 +709,10 @@
 		gap: 0.25rem;
 	}
 
+	/* Fixed, or one long value squeezes the other columns to a letter's width. */
 	table {
 		width: 100%;
+		table-layout: fixed;
 		margin-top: 0.5rem;
 		border-collapse: collapse;
 		font-size: 0.8125rem;
@@ -719,6 +725,10 @@
 		text-align: left;
 		vertical-align: top;
 		overflow-wrap: anywhere;
+	}
+
+	thead th:first-child {
+		width: 32%;
 	}
 
 	thead th {

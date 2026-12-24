@@ -380,13 +380,23 @@ describe('RevertMergeDialog', () => {
 		await waitFor(() => expect(confirmButton()!.disabled).toBe(false));
 	});
 
-	it('offers to plan again when the plan failed', async () => {
-		onprecheck.mockRejectedValueOnce({ message: 'boom', status: 500 });
+	it.each([new TypeError('Failed to fetch'), { message: 'boom', status: 500 }])(
+		'offers to plan again when the plan failed, without the raw error',
+		async (error) => {
+			onprecheck.mockRejectedValueOnce(error);
+			renderDialog();
+			const said = await screen.findByText(/could not say what reverting this merge would change/);
+			expect(screen.queryByText(error.message)).toBeNull();
+			await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+			await ready();
+			expect(said.isConnected).toBe(false);
+		}
+	);
+
+	it('says why the server refused to plan', async () => {
+		onprecheck.mockRejectedValueOnce({ message: 'You may not do this.', status: 403 });
 		renderDialog();
-		expect(await screen.findByText('boom')).toBeDefined();
-		await fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-		await ready();
-		expect(screen.queryByText('boom')).toBeNull();
+		expect(await screen.findByText('You may not do this.')).toBeDefined();
 	});
 
 	it('lists what is left as it is, with why, all of it on request', async () => {

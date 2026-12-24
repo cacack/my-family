@@ -101,3 +101,25 @@ test('a merge is reverted from its page, with a decision for the record edited s
 	const card = page.locator('.branch-card').filter({ hasText: branchName });
 	await expect(card.getByText('Merge reverted').first()).toBeVisible();
 });
+
+test('a long value leaves the other columns of a conflict readable', async ({ page, request }) => {
+	const stamp = Date.now();
+	const person = await post<Person>(request, '/persons', {
+		given_name: 'Mary',
+		surname: `Long${stamp}`,
+		birth_place: 'First Town'
+	});
+	const branch = await post<{ id: string }>(request, '/branches', { name: `E2E Long ${stamp}` });
+	await setBirthPlace(request, person.id, 'Second Town', branch.id);
+	const merged = await request.post(`${API_BASE}/branches/${branch.id}/merge`, { data: {} });
+	expect(merged.status(), await merged.text()).toBe(200);
+	await setBirthPlace(request, person.id, 'A very long place name, '.repeat(18));
+
+	await page.goto(`/branches/${branch.id}`);
+	await page.getByRole('button', { name: 'Revert merge' }).click();
+	const dialog = page.getByRole('alertdialog');
+	for (const name of ['Field', 'Before the merge']) {
+		const box = await dialog.getByRole('columnheader', { name, exact: true }).boundingBox();
+		expect(box?.width, name).toBeGreaterThan(80);
+	}
+});
