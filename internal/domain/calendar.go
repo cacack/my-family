@@ -95,6 +95,43 @@ func gedcomDate(cal gedcomlib.Calendar, year int, month, day *int) *gedcomlib.Da
 	return d
 }
 
+// gedcomModifiers maps each date qualifier to its gedcom-go modifier. DateFrom
+// is the open period (FROM <date>); GedcomDate gives one with an end
+// ModifierFromTo.
+var gedcomModifiers = map[DateQualifier]gedcomlib.DateModifier{
+	DateExact: gedcomlib.ModifierNone,
+	DateAbout: gedcomlib.ModifierAbout,
+	DateCalc:  gedcomlib.ModifierCalculated,
+	DateEst:   gedcomlib.ModifierEstimated,
+	DateBef:   gedcomlib.ModifierBefore,
+	DateAft:   gedcomlib.ModifierAfter,
+	DateBet:   gedcomlib.ModifierBetween,
+	DateFrom:  gedcomlib.ModifierFrom,
+	DateTo:    gedcomlib.ModifierTo,
+	DateInt:   gedcomlib.ModifierInterpreted,
+}
+
+// GedcomDate returns the date as gedcom-go reads it, with its modifier, its
+// calendar and, for a range or period, its end date in the end's own calendar.
+// It returns nil when the date has no year. An INT or trailing phrase is not
+// carried.
+func (g GenDate) GedcomDate() *gedcomlib.Date {
+	cal, known := domainToGedcomCalendar(g.Calendar)
+	if !known || g.Year == nil {
+		return nil
+	}
+	d := gedcomDate(cal, *g.Year, g.Month, g.Day)
+	d.Original = g.Raw
+	d.Modifier = gedcomModifiers[g.Qualifier]
+	if endCal, known := domainToGedcomCalendar(g.endCalendar()); known && g.Year2 != nil {
+		d.EndDate = gedcomDate(endCal, *g.Year2, g.Month2, g.Day2)
+		if g.Qualifier == DateFrom {
+			d.Modifier = gedcomlib.ModifierFromTo
+		}
+	}
+	return d
+}
+
 // calendarName returns a domain calendar's name for messages.
 func calendarName(calendar string) string {
 	switch calendar {
