@@ -111,6 +111,35 @@ func Run(t *testing.T, store repository.SettingsStore) {
 	t.Run("a seed copies the site's choice only to an account that never made one", func(t *testing.T) {
 		runSeed(t, store)
 	})
+	t.Run("backups carry the media files until an owner says otherwise", func(t *testing.T) {
+		runBackupMedia(t, store)
+	})
+}
+
+// runBackupMedia exercises BackupIncludesMedia and SetBackupIncludesMedia.
+func runBackupMedia(t *testing.T, store repository.SettingsStore) {
+	t.Helper()
+	ctx := context.Background()
+	check := func(label string, want bool) {
+		t.Helper()
+		if got, err := store.BackupIncludesMedia(ctx); err != nil || got != want {
+			t.Errorf("%s: BackupIncludesMedia() = %v, %v; want %v", label, got, err, want)
+		}
+	}
+	check("new store", true)
+	site := uuid.New()
+	if err := store.SetHomePerson(ctx, repository.SiteWide, site); err != nil {
+		t.Fatal(err)
+	}
+	for _, include := range []bool{false, false, true, false} {
+		if err := store.SetBackupIncludesMedia(ctx, include); err != nil {
+			t.Fatalf("SetBackupIncludesMedia(%v) error = %v", include, err)
+		}
+		check("after a save", include)
+	}
+	if got, err := store.HomePerson(ctx, repository.SiteWide); err != nil || got != site {
+		t.Errorf("HomePerson(site) = %v, %v after the backup setting changed, want %v", got, err, site)
+	}
 }
 
 // runSeed exercises SeedHomePerson.

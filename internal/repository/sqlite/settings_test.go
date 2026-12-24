@@ -40,6 +40,12 @@ func TestSQLiteSettingsStore_CorruptValue(t *testing.T) {
 	if _, err := store.HomePerson(t.Context(), repository.SiteWide); err == nil {
 		t.Error("HomePerson() with a corrupt value: want error")
 	}
+	if _, err := db.Exec(`INSERT INTO site_settings (key, value) VALUES ('backup_include_media', 'maybe')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.BackupIncludesMedia(t.Context()); err == nil {
+		t.Error("BackupIncludesMedia() with a corrupt value: want error")
+	}
 	// A move skips the corrupt value and still moves the accounts it names.
 	merged, survivor, account := uuid.New(), uuid.New(), uuid.New()
 	if err := store.SetHomePerson(t.Context(), account, merged); err != nil {
@@ -76,6 +82,12 @@ func TestSQLiteSettingsStore_ClosedDB(t *testing.T) {
 	}
 	if err := store.SeedHomePerson(t.Context(), uuid.New()); err == nil {
 		t.Error("SeedHomePerson() on a closed database: want error")
+	}
+	if _, err := store.BackupIncludesMedia(t.Context()); err == nil {
+		t.Error("BackupIncludesMedia() on a closed database: want error")
+	}
+	if err := store.SetBackupIncludesMedia(t.Context(), false); err == nil {
+		t.Error("SetBackupIncludesMedia() on a closed database: want error")
 	}
 	if _, err := sqlite.NewSettingsStore(db); err == nil {
 		t.Error("NewSettingsStore() on a closed database: want error")

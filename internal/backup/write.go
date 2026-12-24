@@ -58,11 +58,12 @@ var ErrReadModelUnstamped = errors.New("the database predates the read model's v
 // tables an older release last shaped, or one that may hold values only in
 // its read model.
 //
-// The files the log refers to are read from media, nil when MEDIA_DIR names no
-// directory; Write refuses with ErrMediaUnavailable when the log refers to any
-// and media cannot be used. The caller keeps Empty tree from deleting them
-// until Write returns (ADR-020 §1).
-func Write(ctx context.Context, db *sql.DB, dialect Dialect, media *mediafiles.Dir, w io.Writer, appVersion string) (*Manifest, error) {
+// With includeMedia, the files the log refers to are read from media, nil when
+// MEDIA_DIR names no directory; Write refuses with ErrMediaUnavailable when the
+// log refers to any and media cannot be used. The caller keeps Empty tree from
+// deleting them until Write returns (ADR-020 §1). Without it, the archive
+// carries none of them and its manifest says so, and media is not used.
+func Write(ctx context.Context, db *sql.DB, dialect Dialect, media *mediafiles.Dir, includeMedia bool, w io.Writer, appVersion string) (*Manifest, error) {
 	opts := &sql.TxOptions{ReadOnly: true}
 	if dialect == Postgres {
 		opts.Isolation = sql.LevelRepeatableRead
@@ -81,8 +82,10 @@ func Write(ctx context.Context, db *sql.DB, dialect Dialect, media *mediafiles.D
 	}
 	formatVersion := baseFormatVersion
 	if len(hashes) > 0 {
-		if err := RequireMedia(media); err != nil {
-			return nil, err
+		if includeMedia {
+			if err := RequireMedia(media); err != nil {
+				return nil, err
+			}
 		}
 		formatVersion = mediaFormatVersion
 	}
@@ -120,7 +123,11 @@ func Write(ctx context.Context, db *sql.DB, dialect Dialect, media *mediafiles.D
 		manifest.Entries = append(manifest.Entries, Entry{Name: t.entry, SHA256: sum})
 	}
 
-	if len(hashes) > 0 {
+	switch {
+	case len(hashes) == 0:
+	case !includeMedia:
+		manifest.Media = &MediaManifest{Missing: len(hashes)}
+	default:
 		// The files never change, so they need no snapshot; ending it lets the
 		// database clean up behind it while they are copied.
 		if err := tx.Rollback(); err != nil {

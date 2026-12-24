@@ -14,12 +14,13 @@ import (
 
 // BackupChecker runs the checks a BackupWriter runs before it writes the
 // archive, and writes none (#1833), as storage.Stores.CheckBackup does. It
-// returns how many media files the archive would lack.
-type BackupChecker func(ctx context.Context) (missingFiles int, err error)
+// returns how many media files the archive would lack because they are missing.
+// A full backup carries the media files whatever the owner's setting says.
+type BackupChecker func(ctx context.Context, full bool) (missingFiles int, err error)
 
-// BackupWriter writes a backup archive of the instance to w (ADR-010), as
-// storage.Stores.Backup does.
-type BackupWriter func(ctx context.Context, w io.Writer) error
+// BackupWriter writes a backup archive of the instance to w (ADR-010), full or
+// not as for BackupChecker, as storage.Stores.Backup does.
+type BackupWriter func(ctx context.Context, full bool, w io.Writer) error
 
 // WithBackup supplies what checks and writes the owner's backup download
 // (#15). It is optional: without it, as in demo mode, the download and its
@@ -36,15 +37,18 @@ var backupUnavailable = BackupRefusedJSONResponse{
 	Message: "This server runs in memory (DEMO_MODE) and keeps nothing to back up",
 }
 
+// fullBackup reports whether a request asks for a full backup.
+func fullBackup(full *FullBackup) bool { return full != nil && *full }
+
 // CheckBackup implements StrictServerInterface: it answers whether
 // DownloadBackup would refuse, with the same refusal, so the page can show the
 // reason and otherwise download the archive as a plain link (#1833). The
 // download has nowhere to report media files it lacks, so this does.
-func (ss *StrictServer) CheckBackup(ctx context.Context, _ CheckBackupRequestObject) (CheckBackupResponseObject, error) {
+func (ss *StrictServer) CheckBackup(ctx context.Context, request CheckBackupRequestObject) (CheckBackupResponseObject, error) {
 	if ss.server.backupCheck == nil {
 		return CheckBackup409JSONResponse{backupUnavailable}, nil
 	}
-	missing, err := ss.server.backupCheck(ctx)
+	missing, err := ss.server.backupCheck(ctx, fullBackup(request.Params.Full))
 	if err != nil {
 		if refusal, ok := backupRefusal(err); ok {
 			return CheckBackup409JSONResponse{refusal}, nil
@@ -57,7 +61,7 @@ func (ss *StrictServer) CheckBackup(ctx context.Context, _ CheckBackupRequestObj
 // DownloadBackup implements StrictServerInterface. The archive is written to
 // a temporary file first, so a backup that fails is an error response rather
 // than a cut-off download, and the file is removed once it has been sent.
-func (ss *StrictServer) DownloadBackup(ctx context.Context, _ DownloadBackupRequestObject) (DownloadBackupResponseObject, error) {
+func (ss *StrictServer) DownloadBackup(ctx context.Context, request DownloadBackupRequestObject) (DownloadBackupResponseObject, error) {
 	if ss.server.backup == nil {
 		return DownloadBackup409JSONResponse{backupUnavailable}, nil
 	}
@@ -68,7 +72,7 @@ func (ss *StrictServer) DownloadBackup(ctx context.Context, _ DownloadBackupRequ
 	discard := func(err error) (DownloadBackupResponseObject, error) {
 		return nil, errors.Join(err, f.Close(), os.Remove(f.Name()))
 	}
-	if err := ss.server.backup(ctx, f); err != nil {
+	if err := ss.server.backup(ctx, fullBackup(request.Params.Full), f); err != nil {
 		if refusal, ok := backupRefusal(err); ok {
 			// The owner can fix it, so it is a refusal naming the fix (#1830,
 			// #1834), not a failed download.
@@ -148,6 +152,38 @@ func backupRefusal(err error) (BackupRefusedJSONResponse, bool) {
 		}
 	}
 	return BackupRefusedJSONResponse{}, false
+}
+
+// GetBackupSettings implements StrictServerInterface.
+func (ss *StrictServer) GetBackupSettings(ctx context.Context, _ GetBackupSettingsRequestObject) (GetBackupSettingsResponseObject, error) {
+	store := ss.server.settingsStore
+	if store == nil {
+		return GetBackupSettings503JSONResponse{SettingsUnavailableJSONResponse(errSettingsUnavailable)}, nil
+	}
+	include, err := store.BackupIncludesMedia(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return GetBackupSettings200JSONResponse{IncludeMedia: &include}, nil
+}
+
+// UpdateBackupSettings implements StrictServerInterface.
+func (ss *StrictServer) UpdateBackupSettings(ctx context.Context, request UpdateBackupSettingsRequestObject) (UpdateBackupSettingsResponseObject, error) {
+	store := ss.server.settingsStore
+	if store == nil {
+		return UpdateBackupSettings503JSONResponse{SettingsUnavailableJSONResponse(errSettingsUnavailable)}, nil
+	}
+	// Left out, it must not read as false: backups would lose the uploads.
+	if request.Body == nil || request.Body.IncludeMedia == nil {
+		return UpdateBackupSettings400JSONResponse{BadRequestJSONResponse{
+			Code:    CodeValidation,
+			Message: "include_media is required: true or false",
+		}}, nil
+	}
+	if err := store.SetBackupIncludesMedia(ctx, *request.Body.IncludeMedia); err != nil {
+		return nil, err
+	}
+	return UpdateBackupSettings200JSONResponse(*request.Body), nil
 }
 
 // removeOnClose is a temporary file that is deleted when it is closed.

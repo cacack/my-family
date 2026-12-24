@@ -90,8 +90,8 @@ Commands:
   serve     Start the HTTP server
   rebuild   Rebuild the read model from the event log (refused while the server runs)
   backup PATH
-            Write a backup archive of the database, and of the uploads in MEDIA_DIR,
-            to PATH; the server may keep running
+            Write a backup archive of the database, and of the uploads in MEDIA_DIR
+            unless the owner's setting leaves them out, to PATH; the server may keep running
   verify-backup PATH
             Check that the backup archive at PATH is intact
   restore PATH
@@ -255,9 +255,13 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 		mem := stores.Memory
 		serverOpts = append(serverOpts, api.WithDemoReset(mem.Events, mem.ReadModel, mem.Snapshots, mem.Branches, mem.Settings))
 	} else {
-		serverOpts = append(serverOpts, api.WithBackup(stores.CheckBackup, func(ctx context.Context, w io.Writer) error {
-			m, err := stores.Backup(ctx, w, version)
-			if err == nil && m.MissingMediaFiles() > 0 {
+		serverOpts = append(serverOpts, api.WithBackup(stores.CheckBackup, func(ctx context.Context, full bool, w io.Writer) error {
+			m, err := stores.Backup(ctx, full, w, version)
+			switch {
+			case err != nil || m.MissingMediaFiles() == 0:
+			case !m.Media.Included:
+				logger.Printf("Backup downloaded without the %d media files the tree refers to: the backup setting leaves uploads out", m.MissingMediaFiles())
+			default:
 				logger.Printf("Backup downloaded without %d media files that are missing from MEDIA_DIR", m.MissingMediaFiles())
 			}
 			return err

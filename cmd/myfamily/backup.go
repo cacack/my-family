@@ -71,9 +71,14 @@ func runVerifyBackup(args []string, out io.Writer) error {
 }
 
 // printMediaFiles reports the files of the media directory an archive holds
-// and lacks, if its log refers to any.
+// and lacks, if its log refers to any, or that it was made without them.
 func printMediaFiles(out io.Writer, m *backup.Manifest) {
 	if m.Media == nil {
+		return
+	}
+	if !m.Media.Included {
+		fmt.Fprintf(out, "Uploaded files are NOT in it: the backup setting left them out. The tree refers to %d media files, "+
+			"thumbnails included, so MEDIA_DIR needs a backup of its own.\n", m.Media.Missing)
 		return
 	}
 	fmt.Fprintf(out, "Media files in it: %d, thumbnails included.\n", m.Media.Files)

@@ -154,7 +154,7 @@ func seed(t *testing.T, f fixture) {
 func writeBackup(t *testing.T, f fixture) ([]byte, *Manifest) {
 	t.Helper()
 	var buf bytes.Buffer
-	m, err := Write(context.Background(), f.db, f.dialect, nil, &buf, "test-version")
+	m, err := Write(context.Background(), f.db, f.dialect, nil, true, &buf, "test-version")
 	if err != nil {
 		t.Fatalf("Write: %v", err)
 	}
@@ -315,7 +315,7 @@ func TestWrite_RefusesAnUnstampedLog(t *testing.T) {
 					t.Fatal(err)
 				}
 				var buf bytes.Buffer
-				_, err := Write(context.Background(), f.db, f.dialect, nil, &buf, "test-version")
+				_, err := Write(context.Background(), f.db, f.dialect, nil, true, &buf, "test-version")
 				if !errors.Is(err, ErrReadModelUnstamped) || !strings.Contains(err.Error(), "myfamily rebuild") {
 					t.Errorf("Write = %v, want ErrReadModelUnstamped naming myfamily rebuild", err)
 				}
@@ -373,7 +373,7 @@ func TestWrite_RefusesAnOlderShape(t *testing.T) {
 					t.Fatal(err)
 				}
 				var buf bytes.Buffer
-				_, err := Write(context.Background(), f.db, f.dialect, nil, &buf, "test-version")
+				_, err := Write(context.Background(), f.db, f.dialect, nil, true, &buf, "test-version")
 				if !errors.Is(err, ErrSourceShape) || !strings.Contains(err.Error(), tt.table) || !strings.Contains(err.Error(), "myfamily serve") {
 					t.Errorf("Write = %v, want ErrSourceShape naming %s and myfamily serve", err, tt.table)
 				}
