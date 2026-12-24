@@ -190,6 +190,9 @@ func convertRevertRecords(records []command.RevertRecord) []MergeRevertRecord {
 			StreamId: r.StreamID, EntityType: r.EntityType, EntityName: r.EntityName,
 			Outcome: MergeRevertRecordOutcome(r.Outcome), Reason: strPtr(r.Reason),
 		}
+		if len(r.AddedTo) > 0 {
+			out[i].AddedTo = &r.AddedTo
+		}
 	}
 	return out
 }

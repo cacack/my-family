@@ -6069,7 +6069,9 @@ paths:
         whatever came after, `keep` leaves the record as it is. Without one
         the revert is refused with `409 merge_revert_conflicts`. Fields the
         merge never set are never touched. Any other record the merge changed
-        can be left out with `keep` too.
+        can be left out with `keep` too. Keeping a record does not keep what
+        the merge added to it, such as a person's life events: each is a record
+        of its own, whose `added_to` names what it was added to.
 
         **A decision is about what it was made against.** Send each one with
         the `state` of the conflict it answers. If the record has changed since,
@@ -16398,6 +16400,20 @@ components:
         reason:
           type: string
           description: Why nothing is done, for the last three. Absent for a record kept by a decision.
+        added_to:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |
+            The `stream_id` of each other record in the list that the merge
+            added this one to when it created it: the person of a life event,
+            the source, the person or family and the fact of a citation. Only
+            direct ones: a tag names its photo, and the photo its person. A
+            person merged into another since is listed with who they are now.
+            Each record is decided on its own, so `keep` on one of those leaves
+            this one to be deleted unless it is kept too. Absent when there are
+            none.
 
     MergeRevertConflict:
       type: object

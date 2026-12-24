@@ -315,6 +315,37 @@ func TestRevertBranchMerge_Blocked(t *testing.T) {
 	}
 }
 
+// TestRevertBranchMerge_AddedTo (#2269): the plan says which person a life
+// event was added to, only where there is one, and keeping both keeps both.
+func TestRevertBranchMerge_AddedTo(t *testing.T) {
+	server := setupBranchTestServer()
+	branchID := createBranch(t, server, "a census")
+	person := func(name string) string {
+		return callJSON(t, server, http.MethodPost, "/api/v1/persons?branch="+branchID, fmt.Sprintf(`{"given_name":%q,"surname":"Byron"}`, name), http.StatusCreated)["id"].(string)
+	}
+	kept, undone := person("Allegra"), person("Clara")
+	event := callJSON(t, server, http.MethodPost, "/api/v1/persons/"+kept+"/life-events?branch="+branchID,
+		`{"fact_type":"person_census","date":"1881","place":"Norwich"}`, http.StatusCreated)["id"].(string)
+	mergeBranch(t, server, branchID)
+
+	plan := callJSON(t, server, http.MethodPost, revertPath(branchID)+"/precheck", "", http.StatusOK)
+	if got := recordFor(t, plan, event)["added_to"]; !reflect.DeepEqual(got, []any{kept}) {
+		t.Errorf("added_to = %v, want %s", got, kept)
+	}
+	if got, there := recordFor(t, plan, kept)["added_to"]; there {
+		t.Errorf("the person has added_to = %v", got)
+	}
+
+	callJSON(t, server, http.MethodPost, revertPath(branchID),
+		fmt.Sprintf(`{"resolutions":[{"stream_id":%q,"resolution":"keep"},{"stream_id":%q,"resolution":"keep"}]}`, kept, event), http.StatusOK)
+	if rec := do(t, server, http.MethodGet, "/api/v1/persons/"+kept+"/life-events", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), event) {
+		t.Errorf("life events = %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(t, server, http.MethodGet, "/api/v1/persons/"+undone, ""); rec.Code != http.StatusNotFound {
+		t.Errorf("the other person = %d, want 404", rec.Code)
+	}
+}
+
 // TestRevertBranchMerge_BadRequest covers the refusals of the request itself,
 // by both endpoints.
 func TestRevertBranchMerge_BadRequest(t *testing.T) {

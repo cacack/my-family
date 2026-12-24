@@ -167,6 +167,44 @@ test('a person since linked to a family can be kept while the rest is reverted',
 	expect((await request.get(`${API_BASE}/persons/${loose.id}`)).status()).toBe(404);
 });
 
+test('a kept person keeps the life event ticked with them, and loses the other', async ({ page, request }) => {
+	const stamp = Date.now();
+	const branch = await post<{ id: string }>(request, '/branches', { name: `E2E Census ${stamp}` });
+	const onBranch = `?branch=${branch.id}`;
+	const linked = await post<Person>(request, `/persons${onBranch}`, { given_name: 'Ada', surname: `Census${stamp}` });
+	const loose = await post<Person>(request, `/persons${onBranch}`, { given_name: 'Grace', surname: `Loose${stamp}` });
+	for (const [date, place] of [
+		['1881', 'Norwich'],
+		['1891', 'Ipswich']
+	]) {
+		await post(request, `/persons/${linked.id}/life-events${onBranch}`, { fact_type: 'person_census', date, place });
+	}
+	const merged = await request.post(`${API_BASE}/branches/${branch.id}/merge`, { data: {} });
+	expect(merged.status(), await merged.text()).toBe(200);
+	const parent = await post<Person>(request, '/persons', { given_name: 'Mary', surname: `Parent${stamp}` });
+	const family = await post<{ id: string }>(request, '/families', { partner1_id: parent.id });
+	await post(request, `/families/${family.id}/children`, { person_id: linked.id });
+
+	await page.goto(`/branches/${branch.id}`);
+	await page.getByRole('button', { name: 'Revert merge' }).click();
+	const dialog = page.getByRole('alertdialog');
+	await dialog.getByRole('checkbox', { name: /Keep it as it is now/ }).click();
+	const added = dialog.getByRole('group', { name: /The merge also added these/ });
+	await expect(added.getByRole('checkbox')).toHaveCount(2);
+	await added.getByRole('checkbox', { name: /Norwich/ }).click();
+	await dialog.getByRole('button', { name: 'Revert merge' }).click();
+	await expect(page.getByTestId('reverted-at')).toBeVisible();
+
+	await page.goto(`/persons/${linked.id}`);
+	await expect(page.getByText('Norwich').first()).toBeVisible();
+	const left = await request.get(`${API_BASE}/persons/${linked.id}/life-events`);
+	expect(left.status()).toBe(200);
+	const text = await left.text();
+	expect(text).toContain('Norwich');
+	expect(text).not.toContain('Ipswich');
+	expect((await request.get(`${API_BASE}/persons/${loose.id}`)).status()).toBe(404);
+});
+
 test('a long value leaves the other columns of a conflict readable', async ({ page, request }) => {
 	const stamp = Date.now();
 	const person = await post<Person>(request, '/persons', {

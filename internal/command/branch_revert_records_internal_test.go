@@ -167,3 +167,38 @@ func TestRefsOf_CoverEveryReference(t *testing.T) {
 		}
 	}
 }
+
+// TestBelongingFields_AreReferences: a field no reference of the kind has would
+// silently leave the record out of its owner's added_to (#2269).
+func TestBelongingFields_AreReferences(t *testing.T) {
+	for kind, fields := range belongingFields {
+		empty, err := recordSpecs[kind].decode([]byte("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		event := reflect.New(reflect.TypeOf(empty)).Elem()
+		event.Set(reflect.ValueOf(empty))
+		found := map[string]bool{}
+		for _, field := range reflect.VisibleFields(event.Type()) {
+			id := uuid.New()
+			switch field.Type {
+			case reflect.TypeFor[uuid.UUID]():
+				event.FieldByIndex(field.Index).Set(reflect.ValueOf(id))
+			case reflect.TypeFor[*uuid.UUID]():
+				event.FieldByIndex(field.Index).Set(reflect.ValueOf(&id))
+			default:
+				continue
+			}
+			// Each alone, as an association has either a person or a family.
+			for _, ref := range belongingRefs(kind, event.Interface().(domain.Event)) {
+				found[ref.field] = true
+			}
+			event.FieldByIndex(field.Index).SetZero()
+		}
+		for _, field := range fields {
+			if !found[field] {
+				t.Errorf("%s: no reference is named %q", kind, field)
+			}
+		}
+	}
+}

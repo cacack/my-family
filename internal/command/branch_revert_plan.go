@@ -43,6 +43,10 @@ type revertItem struct {
 	contested []string
 	// attached are the records on main that go with this one.
 	attached []recordKey
+	// addedTo is RevertRecord.AddedTo, set by judgeAddedTo from refs, what the
+	// merge made the record refer to as belonging to it.
+	addedTo []uuid.UUID
+	refs    []recordRef
 	// rivals are the owner's other profile photos, which this one would replace.
 	rivals []uuid.UUID
 	// state is RevertConflict.State, set by decide.
@@ -122,6 +126,7 @@ func (h *Handler) newRevertPlan(ctx context.Context, main *mainReplay, t *mergeT
 		if err := p.judgeProfilePhoto(ctx, item); err != nil {
 			return nil, err
 		}
+		p.judgeAddedTo(item)
 	}
 	return p, nil
 }
@@ -136,9 +141,13 @@ func (p *revertPlan) judge(ctx context.Context, rec *mergedRecord) (*revertItem,
 	if err != nil {
 		return nil, err
 	}
+	refs, err := p.refsAdded(rec)
+	if err != nil {
+		return nil, err
+	}
 	rec.before, rec.after, rec.atDelete = p.followed(rec.kind, rec.before), p.followed(rec.kind, rec.after), p.followed(rec.kind, rec.atDelete)
 	rec.cascaded = p.followedFields(rec.kind, rec.cascaded)
-	item := &revertItem{mergedRecord: rec, now: now}
+	item := &revertItem{mergedRecord: rec, now: now, refs: refs}
 
 	switch {
 	case !rec.existsAfter:
@@ -311,6 +320,74 @@ func (p *revertPlan) judgeAttached(ctx context.Context, item *revertItem) error 
 		item.conflict = &RevertConflict{Reason: RevertConflictAttached, SupportedResolutions: revertOrKeep()}
 	}
 	return nil
+}
+
+// belongingFields are the references that make a record part of another, which
+// is not all of them: an analysis uses citations, and a family names persons,
+// without being something added to them.
+var belongingFields = map[recordKind][]string{
+	kindLifeEvent:        {"person_id", "family_id"},
+	kindAttribute:        {"person_id"},
+	kindCitation:         {"source_id", "fact_owner_id", "fact_id"},
+	kindAssociation:      {"person_id", "family_id", "associate_id", "fact_id"},
+	kindMedia:            {"entity_id", domain.MediaPlacesChange},
+	kindMediaTag:         {"media_id", "person_id"},
+	kindEvidenceAnalysis: {"subject_id", "fact_id"},
+	kindEvidenceConflict: {"subject_id", "fact_id"},
+	kindResearchLog:      {"subject_id"},
+	kindProofSummary:     {"subject_id", "fact_id"},
+	kindDuplicatePair:    {"person1_id", "person2_id"},
+}
+
+// belongingRefs returns the references among belongingFields that event makes.
+func belongingRefs(kind recordKind, event domain.Event) []recordRef {
+	refs := refsOf(event)
+	if pair, ok := event.(domain.DuplicateDismissed); ok {
+		// Not in refsOf, whose references must exist: a dismissal outlives
+		// its persons.
+		refs = []recordRef{
+			{field: "person1_id", kinds: personKinds, id: pair.Person1ID},
+			{field: "person2_id", kinds: personKinds, id: pair.Person2ID},
+		}
+	}
+	return slices.DeleteFunc(refs, func(ref recordRef) bool {
+		return !slices.Contains(belongingFields[kind], ref.field)
+	})
+}
+
+// refsAdded returns what a record the merge created was made part of, for a
+// person merged away since both them and who they are now, but for a dismissed
+// pair, which keeps its own. It reads rec before judge has followed those
+// merges.
+func (p *revertPlan) refsAdded(rec *mergedRecord) ([]recordRef, error) {
+	if rec.existedBefore || !rec.existsAfter || belongingFields[rec.kind] == nil {
+		return nil, nil
+	}
+	var refs []recordRef
+	for _, state := range []recordState{rec.after, p.followed(rec.kind, rec.after)} {
+		event, err := restoreEvent(rec.kind, state)
+		if err != nil {
+			return nil, fmt.Errorf("reading what %s %s belongs to: %w", rec.kind, rec.id, err)
+		}
+		refs = append(refs, belongingRefs(rec.kind, event)...)
+	}
+	return refs, nil
+}
+
+// judgeAddedTo finds the records of the plan that the merge added item to.
+// Each is decided on its own (ADR-019 §4), so a caller that keeps one of them
+// has to be told that item still goes.
+func (p *revertPlan) judgeAddedTo(item *revertItem) {
+	if item.now == nil {
+		return
+	}
+	for _, ref := range item.refs {
+		for _, kind := range ref.kinds {
+			if p.byKey[recordKey{kind, ref.id}] != nil && !slices.Contains(item.addedTo, ref.id) {
+				item.addedTo = append(item.addedTo, ref.id)
+			}
+		}
+	}
 }
 
 // attachedSince reports whether key, which goes with item, is main's own: not
@@ -1125,7 +1202,7 @@ func (p *revertPlan) result(ctx context.Context) (*RevertPlan, error) {
 	for _, item := range p.items {
 		out.Records = append(out.Records, RevertRecord{
 			StreamID: item.id, EntityType: string(item.kind), EntityName: names.of(item.recordKey),
-			Outcome: item.outcome, Reason: item.reason,
+			Outcome: item.outcome, Reason: item.reason, AddedTo: item.addedTo,
 		})
 		if item.conflict == nil {
 			continue
