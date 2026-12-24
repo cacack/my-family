@@ -463,7 +463,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | getPersonHistoricalEvents | GET /persons/{id}/historical-events | Historical events of the person's lifetime and countries: bundled ones not hidden for the tree, and user-entered ones (#1893) | RM + bundled set | a | Matched only against the records shown (ADR-012 §3): a hidden record never causes a match; private → 404, as the person's own page; protected → no dates, so no lifetime and no events. Anonymous: limited (walks every place's facts) |
 | getPersonQuality | GET /quality/persons/{id} | Completeness score | RM | a | Protected or private → 404 |
 | getPersonHistory | GET /persons/{id}/history | Change entries | EL | b | Protected → empty; private → hidden. Anonymous: refused (sign-in required) |
-| getPersonRestorePoints | GET /persons/{id}/restore-points | Restore points | EL (+RM existence) | b | Protected → empty; private → hidden. Anonymous: refused (sign-in required) |
+| getPersonRestorePoints | GET /persons/{id}/restore-points | Restore points | EL (+RM existence) | b | Protected → empty; private → hidden; a person merged in is named as the placeholder. Anonymous: refused (sign-in required) |
 
 ### Families
 

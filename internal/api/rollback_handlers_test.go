@@ -2,10 +2,13 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/cacack/my-family/internal/api"
 )
 
 // Person rollback tests
@@ -75,6 +78,41 @@ func TestGetPersonRestorePoints_Success(t *testing.T) {
 	}
 	if firstPoint["summary"] == nil {
 		t.Error("Expected summary in restore point")
+	}
+}
+
+// The survivor of a merge lists it by the name of the person merged in, with
+// an action the API contract allows (#1487).
+func TestGetPersonRestorePoints_Merge(t *testing.T) {
+	server, _, _ := setupMergeTestServer()
+	survivorID, survivorVersion := createMergeTestPerson(t, server, "John", "Doe")
+	mergedID, mergedVersion := createMergeTestPerson(t, server, "Jane", "Roe")
+	rec := do(t, server, http.MethodPost, "/api/v1/persons/merge", fmt.Sprintf(
+		`{"survivor_id":%q,"merged_id":%q,"survivor_version":%d,"merged_version":%d}`,
+		survivorID, mergedID, survivorVersion, mergedVersion))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("merge: %d %s", rec.Code, rec.Body)
+	}
+
+	rec = do(t, server, http.MethodGet, "/api/v1/persons/"+survivorID+"/restore-points", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("restore points: %d %s", rec.Code, rec.Body)
+	}
+	var resp api.RestorePointsResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	var merges []api.RestorePoint
+	for _, point := range resp.Items {
+		if !point.Action.Valid() {
+			t.Errorf("version %d has action %q, not in the API contract", point.Version, point.Action)
+		}
+		if point.Action == api.RestorePointActionMerged {
+			merges = append(merges, point)
+		}
+	}
+	if len(merges) != 1 || merges[0].Summary != "merged with Jane Roe" {
+		t.Errorf("merge restore points = %+v, want one summarized as merged with Jane Roe", merges)
 	}
 }
 

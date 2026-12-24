@@ -6484,11 +6484,11 @@ export interface components {
              */
             timestamp: string;
             /**
-             * @description The action that created this version
+             * @description The action that created this version. `merged` is a person merge, on the surviving person.
              * @example updated
              * @enum {string}
              */
-            action: "created" | "updated" | "deleted" | "linked" | "unlinked";
+            action: "created" | "updated" | "deleted" | "linked" | "unlinked" | "merged";
             /**
              * @description Human-readable summary of the changes
              * @example updated given_name, birth_date

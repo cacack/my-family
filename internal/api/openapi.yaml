@@ -12212,8 +12212,8 @@ components:
           example: "2024-01-15T10:30:00Z"
         action:
           type: string
-          enum: [created, updated, deleted, linked, unlinked]
-          description: The action that created this version
+          enum: [created, updated, deleted, linked, unlinked, merged]
+          description: The action that created this version. `merged` is a person merge, on the surviving person.
           example: "updated"
         summary:
           type: string
