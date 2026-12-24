@@ -96,8 +96,22 @@ func newDatabaseMedia(t *testing.T, cfg *config.Config) databaseMedia {
 	if err := stores.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cfg.MediaDir = t.TempDir()
+	cfg.MediaDir = initializedMediaDir(t)
 	return before
+}
+
+// initializedMediaDir returns a media directory a server has used.
+func initializedMediaDir(t *testing.T) string {
+	t.Helper()
+	path := t.TempDir()
+	dir, err := mediafiles.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dir.Init(); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func servedItems(t *testing.T, server *api.Server, queries map[string]string) map[string]served {
@@ -287,8 +301,46 @@ func TestMoveMedia(t *testing.T) {
 	})
 }
 
-// TestMoveMedia_ShrinksSQLite: the command gives the freed space back.
+// TestMoveMedia_ShrinksSQLite: the command gives the freed space back, also
+// when an event does not replay, which fails the rebuild on every run.
 func TestMoveMedia_ShrinksSQLite(t *testing.T) {
+	t.Run("moved", func(t *testing.T) {
+		testShrinksSQLite(t, func(t *testing.T, cfg *config.Config) {
+			if result, err := MoveMedia(context.Background(), cfg, nil); err != nil || result.VacuumErr != nil {
+				t.Fatalf("MoveMedia = %+v, %v", result, err)
+			}
+		})
+	})
+	t.Run("rebuild failed", func(t *testing.T) {
+		testShrinksSQLite(t, func(t *testing.T, cfg *config.Config) {
+			stores, err := Open(cfg, AccessRebuild)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = stores.Close() }()
+			if err := stores.OpenMediaDir(context.Background(), cfg); err != nil {
+				t.Fatal(err)
+			}
+			stores.ReadModel = refusesPersons{stores.ReadModel}
+			result := MoveMediaResult{}
+			if err := stores.moveMedia(context.Background(), stores.media, nil, &result); !errors.Is(err, errRefused) || result.Rebuilt {
+				t.Fatalf("moveMedia = %+v, %v; want the rebuild to fail", result, err)
+			}
+		})
+	})
+}
+
+var errRefused = errors.New("refused")
+
+// refusesPersons is a read model a person's events do not project into.
+type refusesPersons struct{ repository.ReadModelStore }
+
+func (refusesPersons) SavePerson(context.Context, domain.BranchID, *repository.PersonReadModel) error {
+	return errRefused
+}
+
+func testShrinksSQLite(t *testing.T, move func(t *testing.T, cfg *config.Config)) {
+	t.Helper()
 	cfg := &config.Config{SQLitePath: filepath.Join(t.TempDir(), "myfamily.db")}
 	server, stores := serveMedia(t, cfg)
 	const size = 4 << 20
@@ -307,10 +359,8 @@ func TestMoveMedia_ShrinksSQLite(t *testing.T) {
 	if before := fileSize(); before < 2*size {
 		t.Fatalf("the database is %d bytes, want both copies in it", before)
 	}
-	cfg.MediaDir = t.TempDir()
-	if result, err := MoveMedia(context.Background(), cfg, nil); err != nil || result.VacuumErr != nil {
-		t.Fatalf("MoveMedia = %+v, %v", result, err)
-	}
+	cfg.MediaDir = initializedMediaDir(t)
+	move(t, cfg)
 	if after := fileSize(); after > size/2 {
 		t.Errorf("the database is still %d bytes", after)
 	}
@@ -516,6 +566,10 @@ func TestMoveMedia_Refusals(t *testing.T) {
 			t.Errorf("with a missing MEDIA_DIR: %v, want ErrNotExist", err)
 		}
 		cfg.MediaDir = t.TempDir()
+		if _, err := MoveMedia(ctx, cfg, nil); !errors.Is(err, mediafiles.ErrNoFilesDir) {
+			t.Errorf("with a MEDIA_DIR no server has used: %v, want ErrNoFilesDir", err)
+		}
+		cfg.MediaDir = initializedMediaDir(t)
 		for access, want := range map[Access]error{AccessServe: ErrServerRunning, AccessRebuild: ErrRebuildRunning} {
 			stores, err := Open(cfg, access)
 			if err != nil {
@@ -527,6 +581,31 @@ func TestMoveMedia_Refusals(t *testing.T) {
 			if err := stores.Close(); err != nil {
 				t.Fatal(err)
 			}
+		}
+	})
+}
+
+// TestMoveMedia_UnmovableEvent: an event that contradicts its bytes stops the
+// move unchanged, and the error names the item and suggests no useless rerun.
+func TestMoveMedia_UnmovableEvent(t *testing.T) {
+	eachMediaBackend(t, func(t *testing.T, cfg *config.Config) {
+		cfg.MediaDir = initializedMediaDir(t)
+		stores, err := openMedia(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := domain.NewMedia("Odd", "person", uuid.New())
+		m.FileData, m.FileSize = []byte("content"), 8
+		err = stores.Events.Append(context.Background(), m.ID, "media", []domain.Event{domain.NewMediaCreated(m)}, -1, repository.MainScope)
+		if err := errors.Join(err, stores.Close()); err != nil {
+			t.Fatal(err)
+		}
+		_, err = MoveMedia(context.Background(), cfg, nil)
+		if !errors.Is(err, errUnmovable) || !strings.Contains(err.Error(), m.ID.String()) || strings.Contains(err.Error(), "again to finish") {
+			t.Errorf("MoveMedia = %v, want it to name item %s and not suggest a rerun", err, m.ID)
+		}
+		if !holdsBytes(readLog(t, cfg)[0]) {
+			t.Error("the event lost its bytes")
 		}
 	})
 }

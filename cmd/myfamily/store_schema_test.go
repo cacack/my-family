@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,7 +34,11 @@ func TestCommands_RefuseNewerStoreSchema(t *testing.T) {
 	t.Setenv("DATABASE_URL", "")
 	t.Setenv("DEMO_MODE", "")
 	t.Setenv("AUTH_MODE", "")
-	t.Setenv("MEDIA_DIR", t.TempDir())
+	mediaDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(mediaDir, "files"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MEDIA_DIR", mediaDir)
 
 	for name, run := range map[string]func() error{
 		"serve":      runServer,

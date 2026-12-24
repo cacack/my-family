@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -18,9 +19,12 @@ import (
 )
 
 // uploadIntoDatabase stores one upload in cfg's database, as a server without
-// MEDIA_DIR does.
+// MEDIA_DIR does, and creates files/ in its MEDIA_DIR, as a server with it does.
 func uploadIntoDatabase(t *testing.T, cfg *config.Config) {
 	t.Helper()
+	if err := os.Mkdir(filepath.Join(cfg.MediaDir, "files"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	inDatabase := *cfg
 	inDatabase.MediaDir = ""
 	stores, err := storage.Open(&inDatabase, storage.AccessServe)

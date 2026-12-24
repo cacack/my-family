@@ -462,17 +462,33 @@ Uploads made before `MEDIA_DIR` was set are in the database twice, once in the e
 command moves them to `MEDIA_DIR` and removes them from the database. Nothing else does: not an
 upgrade, a server start or setting `MEDIA_DIR`. **It cannot be undone without a backup.**
 
-1. Stop every server on the database, and set `MEDIA_DIR` (see [Media files](#media-files)).
-2. Make a backup, `myfamily backup before-move.zip`, and check it with `myfamily verify-backup`.
+1. Set `MEDIA_DIR` (see [Media files](#media-files)), start the server with it once, which creates
+   `files/` in it, then stop every server on the database.
+2. Make a backup, `myfamily backup before-move.zip`, and check it with
+   `myfamily verify-backup before-move.zip`.
 3. Run `myfamily move-media --confirm`, with the same `DATABASE_URL` / `SQLITE_PATH` and
    `MEDIA_DIR` as the server. `MEDIA_DIR` needs room for every upload and thumbnail.
 4. Start the server with that `MEDIA_DIR`. Every item shows the same file as before.
 
+In Docker, run each command in a one-off container **with the same volumes and environment as the
+server**, and write the backup to a mounted directory: whatever a container writes elsewhere is
+deleted with it. With Docker Compose, add the media volume and `MEDIA_DIR` to the `myfamily` service
+in `docker-compose.yml`, which `docker compose run` then uses too:
+
+```bash
+docker compose up -d --wait && docker compose stop myfamily
+docker compose run --rm -v "$PWD:/backup" myfamily ./myfamily backup /backup/before-move.zip
+docker compose run --rm -v "$PWD:/backup" myfamily ./myfamily verify-backup /backup/before-move.zip
+docker compose run --rm myfamily ./myfamily move-media --confirm
+docker compose up -d
+```
+
 The command writes each file, flushes it and reads it back before it takes the bytes out of the
-change that recorded them, and puts the file's SHA-256 in their place; nothing else in the tree's
-history changes. It then rebuilds the read model. If it stops part way, no file is lost: fix the
-cause and run it again to finish. It refuses without `--confirm` or `MEDIA_DIR`, and while a server or
-a rebuild holds the database.
+change that recorded them, and puts the file's SHA-256 in their place; no other recorded change is
+touched. It then rebuilds the read model, as `myfamily rebuild` does. If it stops part way, no file
+is lost: fix the cause and run it again to finish. It refuses without `--confirm` or `MEDIA_DIR`,
+when `MEDIA_DIR` has no `files/`, as when its volume is not mounted, and while a server or a rebuild
+holds the database.
 
 **The freed space.** On SQLite the command compacts the database file (`VACUUM`) as its last step,
 which needs free disk space of about twice the size of the database. If that fails, it warns, and the

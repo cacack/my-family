@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/cacack/my-family/internal/config"
+	"github.com/cacack/my-family/internal/mediafiles"
 )
 
 var (
@@ -16,6 +17,10 @@ var (
 	ErrMoveMediaMemory = errors.New("the in-memory backend has no stored media to move; unset DEMO_MODE")
 	// ErrMoveMediaNoDir is returned by MoveMedia without a media directory.
 	ErrMoveMediaNoDir = errors.New("MEDIA_DIR is not set; set it to the directory to move the media files to")
+	// errUnmovable marks an event whose own data does not agree with its bytes.
+	// No release writes one, and no rerun gets past it.
+	errUnmovable = errors.New("this event cannot be moved, and running it again stops here too; please report it. " +
+		"Its file stays in the database and is served as before")
 )
 
 // MoveMediaResult is what MoveMedia did.
@@ -44,6 +49,10 @@ type MoveMediaResult struct {
 // and read back whole, and events that hold bytes are served beside those that
 // hold a hash, so stopping at any point loses nothing: running it again
 // finishes the job.
+//
+// Unlike a server it does not create files/, and refuses a directory without
+// it: a container run without the media volume would otherwise move the only
+// copy of every file into itself, and lose them when it is removed.
 func MoveMedia(ctx context.Context, cfg *config.Config, progress func(done, total int)) (MoveMediaResult, error) {
 	result := MoveMediaResult{Backend: Select(cfg)}
 	if result.Backend == BackendMemory {
@@ -51,6 +60,14 @@ func MoveMedia(ctx context.Context, cfg *config.Config, progress func(done, tota
 	}
 	if cfg.MediaDir == "" {
 		return result, ErrMoveMediaNoDir
+	}
+	dir, err := mediafiles.Open(cfg.MediaDir)
+	if err != nil {
+		return result, fmt.Errorf("MEDIA_DIR: %w", err)
+	}
+	if err := dir.CheckInitialized(); err != nil {
+		return result, fmt.Errorf("MEDIA_DIR: %w; mount it, or, if no server has used this directory yet, "+
+			"start one with it once and stop it again", err)
 	}
 	stores, err := Open(cfg, AccessRebuild)
 	if err != nil {
@@ -67,6 +84,9 @@ func MoveMedia(ctx context.Context, cfg *config.Config, progress func(done, tota
 
 func (s *Stores) moveMedia(ctx context.Context, files mediaFileStore, progress func(done, total int), result *MoveMediaResult) error {
 	if err := s.moveEventFiles(ctx, files, progress, &result.Events); err != nil {
+		if errors.Is(err, errUnmovable) {
+			return fmt.Errorf("moving the media files stopped, with no file lost: %w", err)
+		}
 		return fmt.Errorf("moving the media files stopped, with no file lost; fix the cause and run it again to finish: %w", err)
 	}
 	stale, err := s.readModelAwaitsMove(ctx)
@@ -75,7 +95,13 @@ func (s *Stores) moveMedia(ctx context.Context, files mediaFileStore, progress f
 	}
 	if stale || result.Events > 0 {
 		if _, err := s.RebuildReadModel(ctx); err != nil {
-			return fmt.Errorf("every media file is moved, but rebuilding the read model failed; fix the cause and run it again to finish: %w", err)
+			err = fmt.Errorf("every media file is moved, but rebuilding the read model failed; fix the cause and run it again to finish: %w", err)
+			// An event that never replays fails every rerun too, which must not
+			// keep the space the files took.
+			if s.Backend == BackendSQLite && ctx.Err() == nil {
+				err = errors.Join(err, s.vacuumSQLite(ctx))
+			}
+			return err
 		}
 		result.Rebuilt = true
 	}
@@ -96,7 +122,8 @@ type moveMediaQueries struct {
 	// find lists the events that hold a file's bytes, by the fields and not
 	// the event type.
 	find string
-	// load reads one event's data, and replace writes it.
+	// load reads one event's stream, which is its media item, and data, and
+	// replace writes the data.
 	load, replace string
 }
 
@@ -107,7 +134,7 @@ func (s *Stores) moveMediaQueries() moveMediaQueries {
 				WHERE (jsonb_typeof(data->'file_data') = 'string' AND data->>'file_data' <> '')
 				   OR (jsonb_typeof(data->'thumbnail_data') = 'string' AND data->>'thumbnail_data' <> '')
 				ORDER BY position`,
-			load:    `SELECT data FROM events WHERE id = $1`,
+			load:    `SELECT stream_id, data FROM events WHERE id = $1`,
 			replace: `UPDATE events SET data = $1 WHERE id = $2`,
 		}
 	}
@@ -116,7 +143,7 @@ func (s *Stores) moveMediaQueries() moveMediaQueries {
 			WHERE (json_type(data, '$.file_data') = 'text' AND json_extract(data, '$.file_data') <> '')
 			   OR (json_type(data, '$.thumbnail_data') = 'text' AND json_extract(data, '$.thumbnail_data') <> '')
 			ORDER BY position`,
-		load:    `SELECT data FROM events WHERE id = ?`,
+		load:    `SELECT stream_id, data FROM events WHERE id = ?`,
 		replace: `UPDATE events SET data = ? WHERE id = ?`,
 	}
 }
@@ -165,8 +192,9 @@ func (s *Stores) eventsHoldingBytes(ctx context.Context, find string) ([]string,
 // moveEvent stores one event's files, then replaces their bytes in the event.
 // The replacement is one statement, so the event is whole before and after it.
 func (s *Stores) moveEvent(ctx context.Context, files mediaFileStore, queries moveMediaQueries, id string) error {
+	var item string
 	var data []byte
-	if err := s.db.QueryRowContext(ctx, queries.load, id).Scan(&data); err != nil {
+	if err := s.db.QueryRowContext(ctx, queries.load, id).Scan(&item, &data); err != nil {
 		return fmt.Errorf("read: %w", err)
 	}
 	replaced, err := replaceFileBytes(data, func(content []byte) (string, error) {
@@ -180,7 +208,7 @@ func (s *Stores) moveEvent(ctx context.Context, files mediaFileStore, queries mo
 		return hash, nil
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("media item %s: %w", item, err)
 	}
 	written, err := s.db.ExecContext(ctx, queries.replace, string(replaced), id)
 	if err != nil {
@@ -241,7 +269,7 @@ func replaceFileBytes(data []byte, store func(content []byte) (hash string, err 
 		}
 	}
 	if content, ok := contents["content_hash"]; ok && size >= 0 && size != int64(len(content)) {
-		return nil, fmt.Errorf("it holds a file of %d bytes but records a size of %d, so it is left as it is", len(content), size)
+		return nil, fmt.Errorf("it holds a file of %d bytes but records a size of %d: %w", len(content), size, errUnmovable)
 	}
 	hashes := map[string]string{}
 	for field, content := range contents {
@@ -250,7 +278,7 @@ func replaceFileBytes(data []byte, store func(content []byte) (hash string, err 
 			return nil, err
 		}
 		if held[field] != "" && held[field] != hash {
-			return nil, fmt.Errorf("it holds bytes and a %s that is not theirs, so it is left as it is", field)
+			return nil, fmt.Errorf("it holds bytes and a %s that is not theirs: %w", field, errUnmovable)
 		}
 		hashes[field] = hash
 	}
