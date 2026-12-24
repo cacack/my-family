@@ -54,16 +54,17 @@ their data model as Phase 1 work.
   with branch, mainline and fork-point values side by side, per-entity and bulk decisions, merge
   blockers pre-checked with a suggested fix, evidence-coverage and branch-health warnings, an
   optional pre-merge snapshot, a persisted merge record, and a resumable merge that the UI can
-  finish after an interruption.
+  finish after an interruption. A merge can be undone as a whole from the branch's page, with a
+  decision for each record changed since; one that combined two people cannot
+  ([ADR-019](./adr/019-merge-revert.md)).
 - **Snapshots** on the mainline or a branch, compared with each other or with the current state,
   and a change history that covers every event type.
 - **Persistence**: `serve` stores everything in SQLite or PostgreSQL.
 
 Still open after v0.12: partial merge ([#684](https://github.com/cacack/my-family/issues/684)),
-the page action to revert a merge ([#1614](https://github.com/cacack/my-family/issues/1614), over the
-API of [#842](https://github.com/cacack/my-family/issues/842)), comparing two branches
-([#841](https://github.com/cacack/my-family/issues/841)), and branch-scoping brick walls, which
-are event-sourced since [#802](https://github.com/cacack/my-family/issues/802) (follow-up under
+comparing two branches ([#841](https://github.com/cacack/my-family/issues/841)), and
+branch-scoping brick walls, which are event-sourced since
+[#802](https://github.com/cacack/my-family/issues/802) (follow-up under
 [#676](https://github.com/cacack/my-family/issues/676)).
 
 ### Bringing History to Life
