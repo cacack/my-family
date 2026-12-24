@@ -828,7 +828,8 @@ func (e MediaRestored) WithFile(file EventFile) MediaRestored {
 type EventFile struct {
 	Data, Thumbnail            []byte
 	ContentHash, ThumbnailHash string
-	// Size is the file's size in bytes.
+	// Size is the file's size in bytes. It becomes the event's FileSize, so set
+	// it even when Data is.
 	Size int64
 }
 
@@ -837,11 +838,11 @@ type EventFile struct {
 func EventFileOf(event Event) (file EventFile, ok bool) {
 	switch e := event.(type) {
 	case MediaCreated:
-		file = EventFile{e.FileData, e.ThumbnailData, e.ContentHash, e.ThumbnailHash, e.FileSize}
+		file = EventFile{Data: e.FileData, Thumbnail: e.ThumbnailData, ContentHash: e.ContentHash, ThumbnailHash: e.ThumbnailHash, Size: e.FileSize}
 	case MediaRestored:
 		return EventFileOf(e.MediaCreated)
 	case MediaContentAttached:
-		file = EventFile{e.FileData, e.ThumbnailData, e.ContentHash, e.ThumbnailHash, e.FileSize}
+		file = EventFile{Data: e.FileData, Thumbnail: e.ThumbnailData, ContentHash: e.ContentHash, ThumbnailHash: e.ThumbnailHash, Size: e.FileSize}
 	default:
 		return EventFile{}, false
 	}

@@ -700,6 +700,7 @@ func (p *revertPlan) withGroup(ctx context.Context, item *revertItem, media doma
 		}
 	}
 	if !stored && len(item.file) > 0 {
+		// withFiles follows Data alone, and replaces the whole file.
 		media = media.WithFile(domain.EventFile{Data: item.file, Thumbnail: item.file, Size: media.FileSize})
 	}
 	if media.ProfilePhoto {
