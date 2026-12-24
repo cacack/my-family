@@ -336,14 +336,31 @@ var belongingFields = map[recordKind][]string{
 	kindEvidenceConflict: {"subject_id", "fact_id"},
 	kindResearchLog:      {"subject_id"},
 	kindProofSummary:     {"subject_id", "fact_id"},
+	kindDuplicatePair:    {"person1_id", "person2_id"},
+}
+
+// belongingRefs returns the references among belongingFields that event makes.
+func belongingRefs(kind recordKind, event domain.Event) []recordRef {
+	refs := refsOf(event)
+	if pair, ok := event.(domain.DuplicateDismissed); ok {
+		// Not in refsOf, whose references must exist: a dismissal outlives
+		// its persons.
+		refs = []recordRef{
+			{field: "person1_id", kinds: personKinds, id: pair.Person1ID},
+			{field: "person2_id", kinds: personKinds, id: pair.Person2ID},
+		}
+	}
+	return slices.DeleteFunc(refs, func(ref recordRef) bool {
+		return !slices.Contains(belongingFields[kind], ref.field)
+	})
 }
 
 // refsAdded returns what a record the merge created was made part of, for a
-// person merged away since both them and who they are now. It reads rec before
-// judge has followed those merges.
+// person merged away since both them and who they are now, but for a dismissed
+// pair, which keeps its own. It reads rec before judge has followed those
+// merges.
 func (p *revertPlan) refsAdded(rec *mergedRecord) ([]recordRef, error) {
-	fields := belongingFields[rec.kind]
-	if rec.existedBefore || !rec.existsAfter || fields == nil {
+	if rec.existedBefore || !rec.existsAfter || belongingFields[rec.kind] == nil {
 		return nil, nil
 	}
 	var refs []recordRef
@@ -352,11 +369,7 @@ func (p *revertPlan) refsAdded(rec *mergedRecord) ([]recordRef, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading what %s %s belongs to: %w", rec.kind, rec.id, err)
 		}
-		for _, ref := range refsOf(event) {
-			if slices.Contains(fields, ref.field) {
-				refs = append(refs, ref)
-			}
-		}
+		refs = append(refs, belongingRefs(rec.kind, event)...)
 	}
 	return refs, nil
 }

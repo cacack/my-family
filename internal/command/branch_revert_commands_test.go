@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -844,6 +845,7 @@ func TestRevertMerge_AddedTo(t *testing.T) {
 		return domain.LifeEventCreated{BaseEvent: domain.NewBaseEvent(), EventID: uuid.New(), PersonID: &person, FactType: domain.FactPersonCensus, Place: "Norwich"}
 	}
 
+	// But for an attribute, which no command creates on a branch.
 	t.Run("a person with records of every kind", func(t *testing.T) {
 		f := newRevertFixture(t)
 		ada, untouched := f.person("Ada"), f.person("Untouched")
@@ -862,6 +864,23 @@ func TestRevertMerge_AddedTo(t *testing.T) {
 		}))
 		family := domain.FamilyCreated{BaseEvent: domain.NewBaseEvent(), FamilyID: uuid.New(), Partner1ID: &bob}
 		f.change("Family", family)
+		tag := f.change("MediaTag", domain.NewMediaTagCreated(domain.NewMediaTag(photo, &carl, 2, 2, nil, nil)))
+		disagreement := domain.NewEvidenceConflict(domain.FactPersonCensus, bob, []uuid.UUID{analysis}, "Two places")
+		disagreement.FactID = &event
+		conflict := f.change("EvidenceConflict", domain.NewEvidenceConflictDetected(disagreement))
+		search := f.change("ResearchLog", domain.NewResearchLogCreated(domain.NewResearchLog(bob, "person", "Parish chest", "Burials",
+			domain.ResearchOutcomeFound, time.Date(2024, 4, 1, 0, 0, 0, 0, time.UTC))))
+		argued := domain.NewProofSummary(domain.FactPersonCensus, bob, "He lived there", "The register")
+		argued.FactID = &event
+		proof := f.change("ProofSummary", domain.NewProofSummaryCreated(argued))
+		pair := must(domain.NewDuplicatePair(bob, carl))
+		dismissed := f.change("DuplicatePair", domain.NewDuplicateDismissed(pair, "Different parents"))
+		wedding := f.change("event", domain.LifeEventCreated{
+			BaseEvent: domain.NewBaseEvent(), EventID: uuid.New(), FamilyID: &family.FamilyID, FactType: domain.FactFamilyMarriage, Place: "Norwich",
+		})
+		scan := newMedia(bob, "Register page")
+		scan.CitationID = &citation
+		page := f.change("Media", scan)
 		onMain := f.change("event", census(ada))
 		elsewhere := f.change("event", census(untouched))
 		f.mergeBranch()
@@ -869,6 +888,8 @@ func TestRevertMerge_AddedTo(t *testing.T) {
 		plan := f.precheck(nil)
 		for id, want := range map[uuid.UUID][]uuid.UUID{
 			event: {bob}, citation: {source, bob, event}, friend: {bob, carl}, photo: {bob}, analysis: {bob, event},
+			tag: {photo, carl}, conflict: {bob, event}, search: {bob}, proof: {bob, event},
+			dismissed: {pair.Person1ID, pair.Person2ID}, wedding: {family.FamilyID}, page: {bob, citation},
 			// Merely edited, or a record of its own.
 			ada: nil, bob: nil, source: nil, family.FamilyID: nil,
 			// A person main already had, whom the merge edited or left alone.
@@ -906,6 +927,26 @@ func TestRevertMerge_AddedTo(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("a dismissed pair kept with its persons", func(t *testing.T) {
+		f := newRevertFixture(t)
+		ada := f.person("Ada")
+		f.fork()
+		bob := f.change("Person", newPerson("Bob"))
+		f.change("Person", newPerson("Carl")) // something left to revert
+		pair := must(domain.NewDuplicatePair(ada, bob))
+		dismissed := f.change("DuplicatePair", domain.NewDuplicateDismissed(pair, "Different parents"))
+		f.mergeBranch()
+		plan := f.precheck(decisions{bob: command.RevertKeep})
+		addedTo(f, plan, dismissed, bob)
+		if got := outcomeOf(t, plan, dismissed); got != command.RevertDeleted {
+			t.Errorf("outcome = %s, want %s", got, command.RevertDeleted)
+		}
+		f.revert(decisions{bob: command.RevertKeep, dismissed: command.RevertKeep})
+		if must(f.read.GetDuplicateDismissal(ctx, main, dismissed)) == nil {
+			t.Error("the dismissal kept with its person is gone")
+		}
+	})
 
 	t.Run("a person merged into another since", func(t *testing.T) {
 		f := newRevertFixture(t)

@@ -7130,9 +7130,12 @@ type MergeRevertConflictField struct {
 type MergeRevertRecord struct {
 	// AddedTo The `stream_id` of each other record in the list that the merge
 	// added this one to when it created it: the person of a life event,
-	// the source and the fact of a citation. Each record is decided on
-	// its own, so `keep` on one of those leaves this one to be deleted
-	// unless it is kept too. Absent when there are none.
+	// the source, the person or family and the fact of a citation. Only
+	// direct ones: a tag names its photo, and the photo its person. A
+	// person merged into another since is listed with who they are now.
+	// Each record is decided on its own, so `keep` on one of those leaves
+	// this one to be deleted unless it is kept too. Absent when there are
+	// none.
 	AddedTo *[]openapi_types.UUID `json:"added_to,omitempty"`
 
 	// EntityName Its display name, or `""` when nothing names it.

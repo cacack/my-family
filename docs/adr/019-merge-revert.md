@@ -282,11 +282,11 @@ conflict, which is how one is left out. Per record rather than per field because
 is decided, and a half-undone record is one nobody ever wrote.
 
 **Records attached to a kept one** (#2269). Keeping a record does not keep what the merge added to it.
-A kept person's life events, attributes, citations, associations, media, tags and research records are
-records of their own, and one without a decision is undone. The plan says which they are: each record
+A kept person's life events, attributes, citations, associations, media, tags, research records and
+dismissed duplicate pairs are records of their own, and one without a decision is undone. The plan says which they are: each record
 the merge created carries `added_to`, the ids of the plan's records it was added to (the person of a
 life event; the source, the owner and the fact of a citation). For a person merged away since, it
-names them and who they are now. A family is not added to its members, nor a citation to an analysis
+names them and who they are now, except that a dismissed pair names only its own two. A family is not added to its members, nor a citation to an analysis
 that uses it, so neither is listed under the other. The dialog lists them under a kept record, unticked,
 where each one or all of them can be kept too. A `keep` by itself takes nothing along, because the
 user may want the person and not the claims. Keeping one may need another record kept, such as the

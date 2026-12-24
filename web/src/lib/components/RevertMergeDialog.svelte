@@ -507,7 +507,7 @@
 		return resolution === 'revert' ? "Undo the merge's change" : 'Keep it as it is now';
 	}
 
-	/** Decisions are per record: a kept person's life events are undone all the same. */
+	/** Decisions are per record. What the merge added to a kept one is mentioned only when there is some. */
 	function keepHelp(streamId: string): string {
 		return addedTo.has(streamId)
 			? 'Leaves this record as it is. What the merge added to it is still undone, unless you keep that too.'
