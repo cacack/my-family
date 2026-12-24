@@ -3,6 +3,7 @@ package eventstoretest
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -131,5 +132,55 @@ func checkSkipTotal(t *testing.T, store repository.EventStore, after *repository
 	}
 	if page.TotalCount != 0 || !page.HasMore || len(page.Events) != 2 {
 		t.Errorf("TotalCount=%d HasMore=%v events=%d, want 0, true, 2", page.TotalCount, page.HasMore, len(page.Events))
+	}
+}
+
+// RunReadBranchTypes is #1613's store contract for reading a branch's events
+// by type: only the branch's own events the filter selects, past a position,
+// in position order and capped. store must be empty.
+func RunReadBranchTypes(t *testing.T, store repository.EventStore) {
+	t.Helper()
+	ctx := context.Background()
+	branch := repository.AppendScope{BranchID: domain.BranchID(uuid.New())}
+	person, other := uuid.New(), uuid.New()
+	appendTo := func(id uuid.UUID, scope repository.AppendScope, events ...domain.Event) {
+		t.Helper()
+		if err := store.Append(ctx, id, "Person", events, -1, scope); err != nil {
+			t.Fatalf("append: %v", err)
+		}
+	}
+	created := func(id uuid.UUID) domain.Event {
+		return domain.NewPersonCreated(&domain.Person{ID: id, GivenName: "Ada", Surname: "Example"})
+	}
+	appendTo(person, repository.MainScope, created(person), domain.NewPersonUpdated(person, map[string]any{"notes": "a"}))
+	appendTo(uuid.New(), branch, created(uuid.New()))
+	appendTo(other, repository.MainScope, created(other), domain.NewPersonDeleted(other, ""))
+
+	read := func(filter repository.EventTypeFilter, from int64, limit int) (types []string, last int64) {
+		t.Helper()
+		events, err := store.ReadBranchTypes(ctx, domain.MainBranchID, filter, from, limit)
+		if err != nil {
+			t.Fatalf("ReadBranchTypes: %v", err)
+		}
+		for _, e := range events {
+			types, last = append(types, e.EventType), e.Position
+		}
+		return types, last
+	}
+	only := repository.EventTypeFilter{Types: []string{"PersonCreated", "PersonDeleted"}}
+	except := repository.EventTypeFilter{Types: []string{"PersonCreated", "PersonDeleted"}, Except: true}
+
+	if got, _ := read(only, 0, 100); !slices.Equal(got, []string{"PersonCreated", "PersonCreated", "PersonDeleted"}) {
+		t.Errorf("only = %v", got)
+	}
+	if got, _ := read(except, 0, 100); !slices.Equal(got, []string{"PersonUpdated"}) {
+		t.Errorf("except = %v", got)
+	}
+	first, last := read(only, 0, 1)
+	if !slices.Equal(first, []string{"PersonCreated"}) {
+		t.Errorf("first page = %v", first)
+	}
+	if got, _ := read(only, last, 100); !slices.Equal(got, []string{"PersonCreated", "PersonDeleted"}) {
+		t.Errorf("after the first page = %v", got)
 	}
 }

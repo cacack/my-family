@@ -43,9 +43,9 @@ func (s *stoppingEventStore) Append(ctx context.Context, streamID uuid.UUID, str
 	return s.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
 }
 
-func (s *stoppingEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s *stoppingEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	s.once.Do(s.stop)
-	return s.EventStore.AppendStreams(ctx, appends)
+	return s.EventStore.AppendStreams(ctx, appends, opts...)
 }
 
 // explodingEventStore panics on every append, as a bug in the import would.
@@ -55,7 +55,7 @@ func (s explodingEventStore) Append(context.Context, uuid.UUID, string, []domain
 	panic("append exploded")
 }
 
-func (s explodingEventStore) AppendStreams(context.Context, []repository.StreamAppend) error {
+func (s explodingEventStore) AppendStreams(context.Context, []repository.StreamAppend, ...repository.AppendOption) error {
 	panic("append exploded")
 }
 

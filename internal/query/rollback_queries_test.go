@@ -24,7 +24,7 @@ func (m *rollbackMockEventStore) Append(ctx context.Context, streamID uuid.UUID,
 	return nil
 }
 
-func (m *rollbackMockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (m *rollbackMockEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	return nil
 }
 
@@ -44,6 +44,10 @@ func (m *rollbackMockEventStore) ReadAll(ctx context.Context, fromPosition int64
 }
 
 func (m *rollbackMockEventStore) ReadBranch(ctx context.Context, branchID domain.BranchID, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
+	return nil, nil
+}
+
+func (m *rollbackMockEventStore) ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter repository.EventTypeFilter, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
 	return nil, nil
 }
 
@@ -1550,9 +1554,10 @@ func TestGetRestorePoints_DeletedEntity(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, len(result.RestorePoints))
 
-	// When deleted, no version should be restorable (can't update a deleted entity)
+	// The versions before the delete bring the entity back (#1613); the delete
+	// itself is no version to roll back to.
 	for _, point := range result.RestorePoints {
-		assert.False(t, point.IsRestorable, "version %d should not be restorable on deleted entity", point.Version)
+		assert.Equal(t, point.Version == 1, point.IsRestorable, "version %d", point.Version)
 	}
 }
 

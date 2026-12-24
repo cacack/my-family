@@ -1377,6 +1377,9 @@ export interface paths {
          * Get restore points for a person
          * @description Returns a list of versions to which the person can be rolled back.
          *
+         *     A deleted person has them too: a rollback to a version before the delete
+         *     restores it.
+         *
          *     Rollback is mainline-only (ADR-005): with `?branch=` the request is
          *     refused with 409 `rollback_mainline_only` and nothing is read or written.
          *
@@ -1429,6 +1432,9 @@ export interface paths {
         /**
          * Get restore points for a family
          * @description Returns a list of versions to which the family can be rolled back.
+         *
+         *     A deleted family has them too: a rollback to a version before the delete
+         *     restores it.
          *
          *     Rollback is mainline-only (ADR-005): with `?branch=` the request is
          *     refused with 409 `rollback_mainline_only` and nothing is read or written.
@@ -1483,6 +1489,9 @@ export interface paths {
          * Get restore points for a source
          * @description Returns a list of versions to which the source can be rolled back.
          *
+         *     A deleted source has them too: a rollback to a version before the delete
+         *     restores it.
+         *
          *     Rollback is mainline-only (ADR-005): with `?branch=` the request is
          *     refused with 409 `rollback_mainline_only` and nothing is read or written.
          *
@@ -1535,6 +1544,9 @@ export interface paths {
         /**
          * Get restore points for a citation
          * @description Returns a list of versions to which the citation can be rolled back.
+         *
+         *     A deleted citation has them too: a rollback to a version before the delete
+         *     restores it.
          *
          *     Rollback is mainline-only (ADR-005): with `?branch=` the request is
          *     refused with 409 `rollback_mainline_only` and nothing is read or written.
@@ -6377,7 +6389,7 @@ export interface components {
              *     research branch merged into the mainline.
              * @enum {string}
              */
-            action: "created" | "updated" | "deleted" | "merged";
+            action: "created" | "updated" | "deleted" | "merged" | "restored";
             /**
              * @description Field-level changes for updates and merges. `old_value` is the value
              *     the change replaced, derived from the entity's earlier events.
@@ -6488,12 +6500,18 @@ export interface components {
              * @example updated
              * @enum {string}
              */
-            action: "created" | "updated" | "deleted" | "linked" | "unlinked" | "merged";
+            action: "created" | "updated" | "deleted" | "linked" | "unlinked" | "merged" | "restored";
             /**
              * @description Human-readable summary of the changes
              * @example updated given_name, birth_date
              */
             summary: string;
+            /**
+             * @description Whether a rollback to this version is possible: not the current
+             *     version, nor a delete. The versions before the delete that ends a
+             *     deleted record's history bring it back.
+             */
+            is_restorable: boolean;
         };
         RestorePointsResponse: {
             items: components["schemas"]["RestorePoint"][];
@@ -6535,6 +6553,29 @@ export interface components {
              * @example Person rolled back successfully
              */
             message: string;
+            /**
+             * @description What the rollback of a deleted record left out: records its delete
+             *     had removed that depend on something gone since. Absent when
+             *     everything came back.
+             */
+            not_restored?: components["schemas"]["NotRestored"][];
+        };
+        NotRestored: {
+            /**
+             * @description The kind of record left out, such as `association`; `family` for a child link
+             * @example association
+             */
+            entity_type: string;
+            /**
+             * Format: uuid
+             * @description The id of the record left out, or of the family of a child link
+             */
+            entity_id: string;
+            /**
+             * @description Why it was left out
+             * @example the other person no longer exists
+             */
+            reason: string;
         };
         Media: {
             /** Format: uuid */
@@ -12226,19 +12267,22 @@ export interface operations {
                      *           "version": 3,
                      *           "timestamp": "2024-01-15T14:30:00Z",
                      *           "action": "updated",
-                     *           "summary": "updated given_name, surname"
+                     *           "summary": "updated given_name, surname",
+                     *           "is_restorable": false
                      *         },
                      *         {
                      *           "version": 2,
                      *           "timestamp": "2024-01-15T10:00:00Z",
                      *           "action": "updated",
-                     *           "summary": "updated birth_date"
+                     *           "summary": "updated birth_date",
+                     *           "is_restorable": true
                      *         },
                      *         {
                      *           "version": 1,
                      *           "timestamp": "2024-01-14T09:00:00Z",
                      *           "action": "created",
-                     *           "summary": "created John Smith"
+                     *           "summary": "created John Smith",
+                     *           "is_restorable": true
                      *         }
                      *       ],
                      *       "total": 3,
@@ -12322,7 +12366,11 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /**
-             * @description Cannot rollback a deleted entity; or a `?branch=` scope was supplied
+             * @description Nothing was changed: the record was merged into another (named in
+             *     the message) or removed with the record that owned it; restoring it
+             *     would leave it referring to a record that no longer exists (named in
+             *     the message); the tree changed while a deleted record was being
+             *     restored (`version_conflict`); or a `?branch=` scope was supplied
              *     (`rollback_mainline_only`), or the branch is not active
              */
             409: {
@@ -12427,7 +12475,11 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /**
-             * @description Cannot rollback a deleted entity; or a `?branch=` scope was supplied
+             * @description Nothing was changed: the record was merged into another (named in
+             *     the message) or removed with the record that owned it; restoring it
+             *     would leave it referring to a record that no longer exists (named in
+             *     the message); the tree changed while a deleted record was being
+             *     restored (`version_conflict`); or a `?branch=` scope was supplied
              *     (`rollback_mainline_only`), or the branch is not active
              */
             409: {
@@ -12532,7 +12584,11 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /**
-             * @description Cannot rollback a deleted entity; or a `?branch=` scope was supplied
+             * @description Nothing was changed: the record was merged into another (named in
+             *     the message) or removed with the record that owned it; restoring it
+             *     would leave it referring to a record that no longer exists (named in
+             *     the message); the tree changed while a deleted record was being
+             *     restored (`version_conflict`); or a `?branch=` scope was supplied
              *     (`rollback_mainline_only`), or the branch is not active
              */
             409: {
@@ -12637,7 +12693,11 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /**
-             * @description Cannot rollback a deleted entity; or a `?branch=` scope was supplied
+             * @description Nothing was changed: the record was merged into another (named in
+             *     the message) or removed with the record that owned it; restoring it
+             *     would leave it referring to a record that no longer exists (named in
+             *     the message); the tree changed while a deleted record was being
+             *     restored (`version_conflict`); or a `?branch=` scope was supplied
              *     (`rollback_mainline_only`), or the branch is not active
              */
             409: {

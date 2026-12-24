@@ -146,6 +146,34 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		return p.projectMediaDeleted(ctx, e, branchID)
 	case domain.MediaRestored:
 		return p.projectMediaRestored(ctx, e, version, branchID)
+	// The restores (ADR-019 §2): one that carries nothing beyond the record's
+	// created event is projected as that event.
+	case domain.PersonRestored:
+		return p.projectPersonRestored(ctx, e, version, branchID)
+	case domain.FamilyRestored:
+		return p.projectFamilyRestored(ctx, e, version, branchID)
+	case domain.SourceRestored:
+		return p.projectSourceCreated(ctx, e.SourceCreated, version, branchID)
+	case domain.CitationRestored:
+		return p.projectCitationCreated(ctx, e.CitationCreated, version, branchID)
+	case domain.MediaTagRestored:
+		return p.projectMediaTagCreated(ctx, e.MediaTagCreated, version, branchID)
+	case domain.LifeEventRestored:
+		return p.projectLifeEventCreated(ctx, e.LifeEventCreated, version, branchID)
+	case domain.AttributeRestored:
+		return p.projectAttributeCreated(ctx, e.AttributeCreated, version, branchID)
+	case domain.NoteRestored:
+		return p.projectNoteCreated(ctx, e.NoteCreated, version, branchID)
+	case domain.AssociationRestored:
+		return p.projectAssociationCreated(ctx, e.AssociationCreated, version, branchID)
+	case domain.EvidenceAnalysisRestored:
+		return p.projectEvidenceAnalysisCreated(ctx, e.EvidenceAnalysisCreated, version, branchID)
+	case domain.EvidenceConflictRestored:
+		return p.projectEvidenceConflictRestored(ctx, e, version, branchID)
+	case domain.ResearchLogRestored:
+		return p.projectResearchLogCreated(ctx, e.ResearchLogCreated, version, branchID)
+	case domain.ProofSummaryRestored:
+		return p.projectProofSummaryCreated(ctx, e.ProofSummaryCreated, version, branchID)
 	case domain.MediaTagCreated:
 		return p.projectMediaTagCreated(ctx, e, version, branchID)
 	case domain.MediaTagUpdated:
@@ -487,18 +515,24 @@ func (p *Projector) projectPersonCreated(ctx context.Context, e domain.PersonCre
 		return err
 	}
 
+	return p.saveCreatedPerson(ctx, person, e.ExternalIDs, branchID)
+}
+
+// saveCreatedPerson saves the row of a person who has just come to be, by a
+// create or a restore, and what is derived from it.
+func (p *Projector) saveCreatedPerson(ctx context.Context, person *PersonReadModel, externalIDs []domain.ExternalIdentifier, branchID domain.BranchID) error {
 	if err := p.readStore.SavePerson(ctx, branchID, person); err != nil {
 		return err
 	}
-	if err := p.refreshEdgesNamingPartner(ctx, branchID, e.PersonID); err != nil {
+	if err := p.refreshEdgesNamingPartner(ctx, branchID, person.ID); err != nil {
 		return err
 	}
-	if len(e.ExternalIDs) == 0 {
+	if len(externalIDs) == 0 {
 		return nil
 	}
-	return p.readStore.ReplacePersonExternalIDs(ctx, branchID, e.PersonID, externalIDRows(e.ExternalIDs,
+	return p.readStore.ReplacePersonExternalIDs(ctx, branchID, person.ID, externalIDRows(externalIDs,
 		func(seq int, x domain.ExternalIdentifier) PersonExternalIDReadModel {
-			return PersonExternalIDReadModel{PersonID: e.PersonID, Sequence: seq, Value: x.Value, Type: x.Type}
+			return PersonExternalIDReadModel{PersonID: person.ID, Sequence: seq, Value: x.Value, Type: x.Type}
 		}))
 }
 
@@ -527,29 +561,29 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 	for key, value := range e.Changes {
 		switch key {
 		case "given_name":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.GivenName = v
 				person.FullName = domain.JoinFullName(v, person.Surname)
 				nameChanged = true
 			}
 		case "surname":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.Surname = v
 				person.FullName = domain.JoinFullName(person.GivenName, v)
 				nameChanged = true
 			}
 		case "gender":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.Gender = domain.Gender(v)
 			}
 		case "birth_date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.BirthDateRaw = v
 				gd := domain.ParseGenDate(v)
 				person.BirthDateSort = SortTime(&gd)
 			}
 		case "birth_place":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.BirthPlace = v
 			}
 		case "birth_place_lat":
@@ -565,13 +599,13 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 				person.BirthPlaceOrigin = v
 			}
 		case "death_date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.DeathDateRaw = v
 				gd := domain.ParseGenDate(v)
 				person.DeathDateSort = SortTime(&gd)
 			}
 		case "death_place":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.DeathPlace = v
 			}
 		case "death_place_lat":
@@ -587,7 +621,7 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 				person.DeathPlaceOrigin = v
 			}
 		case "notes":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.Notes = v
 			}
 		case "birth_notes":
@@ -653,6 +687,11 @@ func (p *Projector) projectPersonDeleted(ctx context.Context, e domain.PersonDel
 }
 
 func (p *Projector) projectFamilyCreated(ctx context.Context, e domain.FamilyCreated, version int64, branchID domain.BranchID) error {
+	return p.saveCreatedFamily(ctx, familyReadModelFromCreated(e, version), e.ExternalIDs, branchID)
+}
+
+// familyReadModelFromCreated is the row a FamilyCreated makes, childless.
+func familyReadModelFromCreated(e domain.FamilyCreated, version int64) *FamilyReadModel {
 	var marriageDateSort *time.Time
 	var marriageDateRaw string
 
@@ -662,7 +701,7 @@ func (p *Projector) projectFamilyCreated(ctx context.Context, e domain.FamilyCre
 	}
 
 	// Partner names are not stored; reads resolve them from the persons (#1207).
-	family := &FamilyReadModel{
+	return &FamilyReadModel{
 		ID:                  e.FamilyID,
 		Partner1ID:          e.Partner1ID,
 		Partner2ID:          e.Partner2ID,
@@ -685,16 +724,20 @@ func (p *Projector) projectFamilyCreated(ctx context.Context, e domain.FamilyCre
 		Version:             version,
 		UpdatedAt:           e.OccurredAt(),
 	}
+}
 
+// saveCreatedFamily saves the row of a family that has just come to be, by a
+// create or a restore, and its external identifiers.
+func (p *Projector) saveCreatedFamily(ctx context.Context, family *FamilyReadModel, externalIDs []domain.ExternalIdentifier, branchID domain.BranchID) error {
 	if err := p.readStore.SaveFamily(ctx, branchID, family); err != nil {
 		return err
 	}
-	if len(e.ExternalIDs) == 0 {
+	if len(externalIDs) == 0 {
 		return nil
 	}
-	return p.readStore.ReplaceFamilyExternalIDs(ctx, branchID, e.FamilyID, externalIDRows(e.ExternalIDs,
+	return p.readStore.ReplaceFamilyExternalIDs(ctx, branchID, family.ID, externalIDRows(externalIDs,
 		func(seq int, x domain.ExternalIdentifier) FamilyExternalIDReadModel {
-			return FamilyExternalIDReadModel{FamilyID: e.FamilyID, Sequence: seq, Value: x.Value, Type: x.Type}
+			return FamilyExternalIDReadModel{FamilyID: family.ID, Sequence: seq, Value: x.Value, Type: x.Type}
 		}))
 }
 
@@ -722,11 +765,10 @@ func (p *Projector) projectFamilyUpdated(ctx context.Context, e domain.FamilyUpd
 		case "partner2_id":
 			family.Partner2ID = parseOptionalUUID(value)
 		case "relationship_type":
-			switch v := value.(type) {
-			case string:
-				family.RelationshipType = domain.RelationType(v)
-			case domain.RelationType:
+			if v, ok := value.(domain.RelationType); ok {
 				family.RelationshipType = v
+			} else if v, ok := ChangeText(value); ok {
+				family.RelationshipType = domain.RelationType(v)
 			}
 		case "marriage_date":
 			raw, ok := genDateChange(value)
@@ -740,7 +782,7 @@ func (p *Projector) projectFamilyUpdated(ctx context.Context, e domain.FamilyUpd
 				family.MarriageDateSort = SortTime(&gd)
 			}
 		case "marriage_place":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				family.MarriagePlace = v
 			}
 		case "marriage_place_lat":
@@ -856,19 +898,26 @@ func (p *Projector) projectChildLinked(ctx context.Context, e domain.ChildLinked
 		return err
 	}
 	if family != nil {
-		edge, err := p.readStore.GetPedigreeEdge(ctx, branchID, e.PersonID)
-		if err != nil {
+		if err := p.fillPedigreeEdge(ctx, branchID, e.PersonID, family); err != nil {
 			return err
-		}
-		if edge == nil || (edge.FatherID == nil && edge.MotherID == nil) {
-			if err := p.savePedigreeEdgeFromFamily(ctx, branchID, e.PersonID, family); err != nil {
-				return err
-			}
 		}
 		return p.saveFamilyAfterChildChange(ctx, branchID, family, version, e.OccurredAt())
 	}
 
 	return nil
+}
+
+// fillPedigreeEdge gives a child linked to family an edge naming its partners,
+// unless the child's edge already names a parent.
+func (p *Projector) fillPedigreeEdge(ctx context.Context, branchID domain.BranchID, childID uuid.UUID, family *FamilyReadModel) error {
+	edge, err := p.readStore.GetPedigreeEdge(ctx, branchID, childID)
+	if err != nil {
+		return err
+	}
+	if edge != nil && (edge.FatherID != nil || edge.MotherID != nil) {
+		return nil
+	}
+	return p.savePedigreeEdgeFromFamily(ctx, branchID, childID, family)
 }
 
 // releasePedigreeEdge re-derives the pedigree edge of a child leaving family,
@@ -1156,39 +1205,39 @@ func (p *Projector) projectSourceUpdated(ctx context.Context, e domain.SourceUpd
 				source.Title = v
 			}
 		case "author":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.Author = v
 			}
 		case "publisher":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.Publisher = v
 			}
 		case "publish_date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.PublishDateRaw = v
 				gd := domain.ParseGenDate(v)
 				source.PublishDateSort = SortTime(&gd)
 			}
 		case "url":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.URL = v
 			}
 		case "repository_id":
 			source.RepositoryID = parseOptionalUUID(value)
 		case "repository_name":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.RepositoryName = v
 			}
 		case "collection_name":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.CollectionName = v
 			}
 		case "call_number":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.CallNumber = v
 			}
 		case "notes":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.Notes = v
 			}
 		case "restriction":
@@ -1331,47 +1380,47 @@ func (p *Projector) projectCitationUpdated(ctx context.Context, e domain.Citatio
 				}
 			}
 		case "page":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.Page = v
 			}
 		case "volume":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.Volume = v
 			}
 		case "source_quality":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.SourceQuality = domain.SourceQuality(v)
 			}
 		case "informant_type":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.InformantType = domain.InformantType(v)
 			}
 		case "evidence_type":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.EvidenceType = domain.EvidenceType(v)
 			}
 		case "quoted_text":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.QuotedText = v
 			}
 		case "entry_date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.EntryDate = v
 			}
 		case "analysis":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.Analysis = v
 			}
 		case "template_id":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.TemplateID = v
 			}
 		case "fields":
-			b, err := json.Marshal(value)
+			text, err := changeJSON(value)
 			if err != nil {
 				return fmt.Errorf("marshal citation %s fields: %w", e.CitationID, err)
 			}
-			citation.FieldsJSON = string(b)
+			citation.FieldsJSON = text
 		case "restriction":
 			if v, ok := ChangeText(value); ok {
 				citation.Restriction = domain.Restriction(v)
@@ -1498,18 +1547,15 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 	for key, value := range e.Changes {
 		switch key {
 		case "title":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				media.Title = v
 			}
 		case "description":
-			// A rollback to before the item had one records nil.
-			if value == nil {
-				media.Description = ""
-			} else if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				media.Description = v
 			}
 		case "media_type":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				media.MediaType = domain.MediaType(v)
 			}
 		case "crop_left", "crop_top", "crop_width", "crop_height":
@@ -1536,7 +1582,7 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
 			}
 		case "format":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				media.Format = v
 			}
 		case "translations":
@@ -1682,6 +1728,19 @@ func decodeChangeValue[T any](value any, dst *T) error {
 	return nil
 }
 
+// changeJSON encodes a structured change value as the JSON text its read model
+// stores. nil clears it to the empty text a record created without one has.
+func changeJSON(value any) (string, error) {
+	if value == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
 // projectMediaDeleted removes the item and the tags on it (ADR-015 §2).
 func (p *Projector) projectMediaDeleted(ctx context.Context, e domain.MediaDeleted, branchID domain.BranchID) error {
 	if err := p.deletePhotoTags(ctx, branchID, e.MediaID); err != nil {
@@ -1691,8 +1750,9 @@ func (p *Projector) projectMediaDeleted(ctx context.Context, e domain.MediaDelet
 }
 
 // projectMediaRestored writes back the row of an item a person merge dropped
-// (#2077), with no bytes: its media group's item storing the file shows it. A
-// place under a life event gone since the drop is put on the owner's record,
+// (#2077) or its owner's delete took with it (#1613). It has bytes only when
+// no item of its media group stores the file, which that item otherwise shows.
+// A place under a life event gone since the drop is put on the owner's record,
 // as a life event delete moves it (#1945).
 func (p *Projector) projectMediaRestored(ctx context.Context, e domain.MediaRestored, version int64, branchID domain.BranchID) error {
 	first := domain.MediaPlace{FactType: e.FactType, FactID: e.FactID, CitationID: e.CitationID}
@@ -1969,13 +2029,13 @@ func (p *Projector) projectLifeEventUpdated(ctx context.Context, e domain.LifeEv
 				event.FactType = domain.FactType(v)
 			}
 		case "date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				event.DateRaw = v
 				gd := domain.ParseGenDate(v)
 				event.DateSort = SortTime(&gd)
 			}
 		case "place":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				event.Place = v
 			}
 		case "address":
@@ -1984,19 +2044,20 @@ func (p *Projector) projectLifeEventUpdated(ctx context.Context, e domain.LifeEv
 				return fmt.Errorf("life event %s change %q: %w", e.EventID, key, err)
 			}
 		case "description":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				event.Description = v
 			}
 		case "cause":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				event.Cause = v
 			}
 		case "age":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				event.Age = v
 			}
 		case "is_negated":
-			if v, ok := value.(bool); ok {
+			// A rollback to a version that does not state it clears it with nil.
+			if v, ok := value.(bool); ok || value == nil {
 				event.IsNegated = v
 			}
 		case "type_detail":
@@ -2047,17 +2108,17 @@ func (p *Projector) projectAttributeUpdated(ctx context.Context, e domain.Attrib
 				attribute.FactType = domain.FactType(v)
 			}
 		case "value":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				attribute.Value = v
 			}
 		case "date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				attribute.DateRaw = v
 				gd := domain.ParseGenDate(v)
 				attribute.DateSort = SortTime(&gd)
 			}
 		case "place":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				attribute.Place = v
 			}
 		default:
@@ -3028,7 +3089,7 @@ func (p *Projector) projectNoteUpdated(ctx context.Context, e domain.NoteUpdated
 	for key, value := range e.Changes {
 		switch key {
 		case "text":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				note.Text = v
 			}
 		case "restriction":
@@ -3230,15 +3291,15 @@ func (p *Projector) projectAssociationUpdated(ctx context.Context, e domain.Asso
 	for key, value := range e.Changes {
 		switch key {
 		case "role":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				association.Role = v
 			}
 		case "phrase":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				association.Phrase = v
 			}
 		case "notes":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				association.Notes = v
 			}
 		case "note_ids":
@@ -3438,23 +3499,23 @@ func (p *Projector) projectEvidenceAnalysisUpdated(ctx context.Context, e domain
 		case "fact_id":
 			analysis.FactID = changedFactID(value)
 		case "conclusion":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				analysis.Conclusion = v
 			}
 		case "notes":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				analysis.Notes = v
 			}
 		case "research_status":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				analysis.ResearchStatus = domain.ResearchStatus(v)
 			}
 		case "citation_ids":
-			b, err := json.Marshal(value)
+			text, err := changeJSON(value)
 			if err != nil {
 				return fmt.Errorf("encode citation ids of evidence analysis %s: %w", e.AnalysisID, err)
 			}
-			analysis.CitationIDsJSON = string(b)
+			analysis.CitationIDsJSON = text
 		default:
 			slog.Warn("projection: ignoring unknown change key", "event", "EvidenceAnalysisUpdated", "key", key)
 		}
@@ -3483,6 +3544,12 @@ func (p *Projector) projectEvidenceAnalysisDeleted(ctx context.Context, e domain
 }
 
 func (p *Projector) projectEvidenceConflictDetected(ctx context.Context, e domain.EvidenceConflictDetected, version int64, branchID domain.BranchID) error {
+	return p.saveDetectedConflict(ctx, e, "", version, branchID)
+}
+
+// saveDetectedConflict saves the row of a conflict that has just come to be, by
+// its detection or a restore, which carries the resolution it had.
+func (p *Projector) saveDetectedConflict(ctx context.Context, e domain.EvidenceConflictDetected, resolution string, version int64, branchID domain.BranchID) error {
 	analysisIDsJSON, err := marshalIDList(e.AnalysisIDs)
 	if err != nil {
 		return fmt.Errorf("encode analysis ids of evidence conflict %s: %w", e.ConflictID, err)
@@ -3495,6 +3562,7 @@ func (p *Projector) projectEvidenceConflictDetected(ctx context.Context, e domai
 		FactID:          e.FactID,
 		AnalysisIDsJSON: analysisIDsJSON,
 		Description:     e.Description,
+		Resolution:      resolution,
 		Status:          e.Status,
 		Version:         version,
 		CreatedAt:       e.OccurredAt(),
@@ -3551,19 +3619,19 @@ func (p *Projector) projectResearchLogUpdated(ctx context.Context, e domain.Rese
 	for key, value := range e.Changes {
 		switch key {
 		case "repository":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				log.Repository = v
 			}
 		case "search_description":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				log.SearchDescription = v
 			}
 		case "outcome":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				log.Outcome = domain.ResearchOutcome(v)
 			}
 		case "notes":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				log.Notes = v
 			}
 		case "subject_id":
@@ -3644,23 +3712,23 @@ func (p *Projector) projectProofSummaryUpdated(ctx context.Context, e domain.Pro
 		case "fact_id":
 			summary.FactID = changedFactID(value)
 		case "conclusion":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				summary.Conclusion = v
 			}
 		case "argument":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				summary.Argument = v
 			}
 		case "research_status":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				summary.ResearchStatus = domain.ResearchStatus(v)
 			}
 		case "analysis_ids":
-			b, err := json.Marshal(value)
+			text, err := changeJSON(value)
 			if err != nil {
 				return fmt.Errorf("encode analysis ids of proof summary %s: %w", e.SummaryID, err)
 			}
-			summary.AnalysisIDsJSON = string(b)
+			summary.AnalysisIDsJSON = text
 		default:
 			slog.Warn("projection: ignoring unknown change key", "event", "ProofSummaryUpdated", "key", key)
 		}

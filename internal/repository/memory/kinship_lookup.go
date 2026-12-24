@@ -44,9 +44,13 @@ func (s *ReadModelStore) GetFamiliesForPersons(ctx context.Context, branchID dom
 	isWanted := func(id *uuid.UUID) bool { return id != nil && wanted[*id] }
 
 	var results []repository.FamilyReadModel
-	for _, f := range resolveAllRows(s.families, branchID) {
-		if isWanted(f.Partner1ID) || isWanted(f.Partner2ID) {
-			results = append(results, *f)
+	seen := make(map[uuid.UUID]bool)
+	for id := range wanted {
+		for _, f := range resolveReferring(s.families, s.referrers, branchID, id) {
+			if !seen[f.ID] && (isWanted(f.Partner1ID) || isWanted(f.Partner2ID)) {
+				seen[f.ID] = true
+				results = append(results, *f)
+			}
 		}
 	}
 	slices.SortFunc(results, func(a, b repository.FamilyReadModel) int {

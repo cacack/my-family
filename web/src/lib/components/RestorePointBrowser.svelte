@@ -37,6 +37,7 @@
 	function getActionBadgeClass(action: string): string {
 		switch (action) {
 			case 'created':
+			case 'restored':
 				return 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400';
 			case 'updated':
 				return 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400';
@@ -132,7 +133,7 @@
 							{/if}
 						</div>
 						<div class="entry-summary">{point.summary}</div>
-						{#if !isCurrent}
+						{#if !isCurrent && point.is_restorable}
 							<Button
 								variant="warning"
 								size="sm"

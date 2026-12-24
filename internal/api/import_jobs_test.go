@@ -76,11 +76,11 @@ func (s *gatedEventStore) Append(ctx context.Context, streamID uuid.UUID, stream
 	return s.EventStore.Append(ctx, streamID, streamType, events, expectedVersion, scope)
 }
 
-func (s *gatedEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s *gatedEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	if err := s.wait(ctx); err != nil {
 		return err
 	}
-	return s.EventStore.AppendStreams(ctx, appends)
+	return s.EventStore.AppendStreams(ctx, appends, opts...)
 }
 
 // awaitReached fails the test unless an import reaches the gate.
@@ -588,7 +588,7 @@ func (s panickingEventStore) Append(context.Context, uuid.UUID, string, []domain
 	panic("append exploded")
 }
 
-func (s panickingEventStore) AppendStreams(context.Context, []repository.StreamAppend) error {
+func (s panickingEventStore) AppendStreams(context.Context, []repository.StreamAppend, ...repository.AppendOption) error {
 	panic("append exploded")
 }
 

@@ -1,0 +1,216 @@
+package command
+
+import (
+	"context"
+	"encoding/binary"
+	"fmt"
+
+	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
+)
+
+// replayFilePageSize is how many events that may carry a file mainReplay reads
+// at a time, so it never holds more than that many files.
+const replayFilePageSize = 8
+
+// fileEventTypes are the events that may carry a media item's file.
+var fileEventTypes = []string{"MediaCreated", "MediaContentAttached", "MediaRestored"}
+
+// mainReplay replays main's log, once, through the real projector into a
+// memory store (ADR-019 §2): the projector is the one authority on what a
+// delete cascades, and person merges move owners in ways no single stream
+// shows. When it is done the store is main as the log has it, which the live
+// read model may lag (#845).
+//
+// The store holds no file. An item that stores one holds a reference to the
+// event that carries it (fileRef), which the projections move as they would
+// the file, so readFile can fetch it afterwards.
+type mainReplay struct {
+	*memory.ReadModelStore
+
+	// head is where main stood when the replay ended.
+	head repository.MainHead
+	// streams is where each of main's streams ends.
+	streams map[uuid.UUID]streamEnd
+	// merges maps each person main merged away to the person they were merged
+	// into.
+	merges map[uuid.UUID]uuid.UUID
+}
+
+// streamEnd is the last event main has on a stream.
+type streamEnd struct {
+	streamType string
+	version    int64
+	eventType  string
+}
+
+// replayMain replays main's whole log. At the event at position at, it calls
+// around in place of projecting it, with the function that does.
+func (h *Handler) replayMain(ctx context.Context, at int64, around func(r *mainReplay, project func() error) error) (*mainReplay, error) {
+	r := &mainReplay{
+		ReadModelStore: memory.NewReadModelStore(),
+		streams:        make(map[uuid.UUID]streamEnd),
+		merges:         make(map[uuid.UUID]uuid.UUID),
+	}
+	projector := repository.NewProjector(r.ReadModelStore, nil)
+	log := newMainLogReader(h.eventStore)
+	for {
+		evt, err := log.next(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if evt == nil {
+			return r, nil
+		}
+		if evt.Position < r.head.Position {
+			// Another write committed while the two kinds of page were read.
+			return nil, fmt.Errorf("%w: read position %d after %d", repository.ErrMainMoved, evt.Position, r.head.Position)
+		}
+		r.head.Position = evt.Position
+		r.head.Events++
+		r.streams[evt.StreamID] = streamEnd{streamType: evt.StreamType, version: evt.Version, eventType: evt.EventType}
+
+		decoded, err := evt.DecodeEvent()
+		if err != nil {
+			return nil, fmt.Errorf("decoding %s at position %d: %w", evt.EventType, evt.Position, err)
+		}
+		if merged, ok := decoded.(domain.PersonMerged); ok {
+			r.merges[merged.MergedID] = merged.SurvivorID
+		}
+		decoded = withFileRef(decoded, evt.Position)
+		version := evt.Version
+		project := func() error { return projector.Project(ctx, decoded, version, domain.MainBranchID) }
+		if evt.Position == at {
+			err = around(r, project)
+		} else {
+			err = project()
+		}
+		if err != nil {
+			return nil, fmt.Errorf("replaying %s at position %d: %w", evt.EventType, evt.Position, err)
+		}
+	}
+}
+
+// mainLogReader reads main's events in position order, those that may carry a
+// file a few at a time and the rest in larger pages.
+type mainLogReader struct {
+	events repository.EventStore
+	files  mainLogPages
+	rest   mainLogPages
+}
+
+// mainLogPages pages through main's events of some types.
+type mainLogPages struct {
+	filter repository.EventTypeFilter
+	size   int
+	page   []repository.StoredEvent
+	after  int64
+	// done is set when the last read found nothing after what was read before.
+	done bool
+}
+
+// read reads the next page.
+func (p *mainLogPages) read(ctx context.Context, events repository.EventStore) error {
+	page, err := events.ReadBranchTypes(ctx, domain.MainBranchID, p.filter, p.after, p.size)
+	if err != nil {
+		return fmt.Errorf("reading main's events: %w", err)
+	}
+	p.page, p.done = page, len(page) == 0
+	if !p.done {
+		p.after = page[len(page)-1].Position
+	}
+	return nil
+}
+
+func newMainLogReader(events repository.EventStore) *mainLogReader {
+	return &mainLogReader{
+		events: events,
+		files:  mainLogPages{filter: repository.EventTypeFilter{Types: fileEventTypes}, size: replayFilePageSize},
+		rest:   mainLogPages{filter: repository.EventTypeFilter{Types: fileEventTypes, Except: true}, size: restorePageSize},
+	}
+}
+
+// next returns main's next event, or nil at the end of the log.
+func (l *mainLogReader) next(ctx context.Context) (*repository.StoredEvent, error) {
+	for _, pages := range []*mainLogPages{&l.files, &l.rest} {
+		if len(pages.page) == 0 && !pages.done {
+			if err := pages.read(ctx, l.events); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if len(l.files.page) == 0 && len(l.rest.page) == 0 {
+		// One kind ended before the other: read both once more, so an event
+		// committed meanwhile is not missed.
+		for _, pages := range []*mainLogPages{&l.files, &l.rest} {
+			if err := pages.read(ctx, l.events); err != nil {
+				return nil, err
+			}
+		}
+	}
+	from := &l.files
+	if len(from.page) == 0 || (len(l.rest.page) > 0 && l.rest.page[0].Position < from.page[0].Position) {
+		from = &l.rest
+	}
+	if len(from.page) == 0 {
+		return nil, nil
+	}
+	evt := from.page[0]
+	from.page[0] = repository.StoredEvent{} // let its payload go
+	from.page = from.page[1:]
+	return &evt, nil
+}
+
+// withFileRef replaces the file and thumbnail event carries by a reference to
+// the event at position.
+func withFileRef(event domain.Event, position int64) domain.Event {
+	ref := func(data []byte) []byte {
+		if len(data) == 0 {
+			return nil
+		}
+		return binary.BigEndian.AppendUint64(nil, uint64(position)) //nolint:gosec // a log position is never negative
+	}
+	switch e := event.(type) {
+	case domain.MediaCreated:
+		e.FileData, e.ThumbnailData = ref(e.FileData), ref(e.ThumbnailData)
+		return e
+	case domain.MediaRestored:
+		return e.WithFile(ref(e.FileData), ref(e.ThumbnailData))
+	case domain.MediaContentAttached:
+		e.FileData, e.ThumbnailData = ref(e.FileData), ref(e.ThumbnailData)
+		return e
+	}
+	return event
+}
+
+// readFile returns the file and thumbnail the event ref names carries, or none
+// for no ref.
+func (h *Handler) readFile(ctx context.Context, ref []byte) (file, thumbnail []byte, err error) {
+	if len(ref) == 0 {
+		return nil, nil, nil
+	}
+	position := int64(binary.BigEndian.Uint64(ref)) //nolint:gosec // withFileRef wrote it
+	events, err := h.eventStore.ReadBranch(ctx, domain.MainBranchID, position-1, 1)
+	if err != nil {
+		return nil, nil, fmt.Errorf("reading file event at position %d: %w", position, err)
+	}
+	if len(events) == 0 || events[0].Position != position {
+		return nil, nil, fmt.Errorf("reading file event at position %d: %w", position, repository.ErrEventNotFound)
+	}
+	decoded, err := events[0].DecodeEvent()
+	if err != nil {
+		return nil, nil, fmt.Errorf("decoding file event at position %d: %w", position, err)
+	}
+	switch e := decoded.(type) {
+	case domain.MediaCreated:
+		return e.FileData, e.ThumbnailData, nil
+	case domain.MediaRestored:
+		return e.FileData, e.ThumbnailData, nil
+	case domain.MediaContentAttached:
+		return e.FileData, e.ThumbnailData, nil
+	}
+	return nil, nil, fmt.Errorf("event at position %d is a %s, which carries no file", position, events[0].EventType)
+}

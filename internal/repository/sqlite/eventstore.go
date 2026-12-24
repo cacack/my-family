@@ -63,7 +63,7 @@ func (s *EventStore) Append(ctx context.Context, streamID uuid.UUID, streamType 
 
 // AppendStreams appends to several streams in one transaction, so a failure on
 // any entry rolls back every entry (ADR-014).
-func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	if err := repository.CheckStreamAppends(appends); err != nil {
 		return err
 	}
@@ -76,6 +76,12 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if o := repository.ResolveAppendOptions(opts); o.ExpectedMainHead != nil {
+		if err := checkMainHead(ctx, tx, o); err != nil {
+			return err
+		}
+	}
 
 	// Resolve and check every entry's version before writing any, so each
 	// check sees its stream as it stood before the call: a branch entry seeds
@@ -96,6 +102,24 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 	}
 
 	return tx.Commit()
+}
+
+// checkMainHead checks an append's expected main head inside tx. It first
+// takes the database's write lock, with a statement that changes no row, so no
+// other connection can append between the check and the commit. A plain read
+// first would take only a snapshot, and leave the write to fail as busy when
+// another connection had written since.
+func checkMainHead(ctx context.Context, tx repository.DBTX, o repository.AppendOptions) error {
+	if _, err := tx.ExecContext(ctx, "UPDATE events SET version = version WHERE 0"); err != nil {
+		return fmt.Errorf("lock event log: %w", err)
+	}
+	var head repository.MainHead
+	if err := tx.QueryRowContext(ctx,
+		"SELECT COALESCE(MAX(position), 0), COUNT(*) FROM events WHERE branch_id = ?", domain.MainBranchID.String(),
+	).Scan(&head.Position, &head.Events); err != nil {
+		return fmt.Errorf("get main head: %w", err)
+	}
+	return o.CheckMainHead(head)
 }
 
 // resolveVersion returns the version one entry of an AppendStreams call
@@ -281,6 +305,42 @@ func (s *EventStore) ReadBranch(ctx context.Context, branchID domain.BranchID, f
 	defer rows.Close()
 
 	return scanEvents(rows)
+}
+
+// ReadBranchTypes is ReadBranch keeping only the events filter selects.
+func (s *EventStore) ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter repository.EventTypeFilter, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
+	query, args := readBranchTypesSQL(branchID, filter, fromPosition, limit)
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query branch events by type: %w", err)
+	}
+	defer rows.Close()
+
+	return scanEvents(rows)
+}
+
+// readBranchTypesSQL returns ReadBranchTypes's query and its arguments. The +
+// keeps SQLite off the event_type index, whose matches it would have to sort:
+// idx_events_branch_position has them in order.
+func readBranchTypesSQL(branchID domain.BranchID, filter repository.EventTypeFilter, fromPosition int64, limit int) (string, []any) {
+	args := []any{branchID.String(), fromPosition}
+	marks := make([]string, len(filter.Types))
+	for i, t := range filter.Types {
+		marks[i] = "?"
+		args = append(args, t)
+	}
+	op := "IN"
+	if filter.Except {
+		op = "NOT IN"
+	}
+	//nolint:gosec // op and marks are constants; the types are bound.
+	return `
+		SELECT id, stream_id, stream_type, branch_id, version, event_type, data, metadata, timestamp, position
+		FROM events
+		WHERE branch_id = ? AND position > ? AND +event_type ` + op + ` (` + strings.Join(marks, ", ") + `)
+		ORDER BY position ASC
+		LIMIT ?
+	`, append(args, limit)
 }
 
 // sqliteMaxVariables is the conservative floor for SQLITE_MAX_VARIABLE_NUMBER.

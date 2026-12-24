@@ -62,7 +62,8 @@ func (r entityRefs) addEvent(entityType string, entityID uuid.UUID, evt *reposit
 	if evt == nil {
 		return
 	}
-	switch evt.EventType {
+	// A restore event holds the payload of its created event.
+	switch domain.CreatedEventType(evt.EventType) {
 	case "ChildLinkedToFamily", "ChildUnlinkedFromFamily":
 		var link struct {
 			PersonID uuid.UUID `json:"person_id"`
@@ -234,13 +235,13 @@ func (n *entityNames) name(entityType string, entityID uuid.UUID, evt *repositor
 }
 
 // personName returns a person's name from the read model, else from its
-// creation event, else its id.
+// creation or restore event, else its id.
 func (n *entityNames) personName(personID uuid.UUID, evt *repository.StoredEvent) string {
 	if person := n.persons[personID]; person != nil {
 		return person.FullName
 	}
 
-	if evt != nil && evt.EventType == "PersonCreated" {
+	if evt != nil && domain.CreatedEventType(evt.EventType) == "PersonCreated" {
 		var created domain.PersonCreated
 		if err := json.Unmarshal(evt.Data, &created); err == nil {
 			if created.GivenName != "" || created.Surname != "" {
@@ -253,7 +254,7 @@ func (n *entityNames) personName(personID uuid.UUID, evt *repository.StoredEvent
 }
 
 // familyName returns a family's partner names from the read model, else the
-// partners named by its creation event, else its id.
+// partners named by its creation or restore event, else its id.
 func (n *entityNames) familyName(familyID uuid.UUID, evt *repository.StoredEvent) string {
 	if family := n.families[familyID]; family != nil {
 		if name := family.PartnerNames(); name != "" {
@@ -261,7 +262,7 @@ func (n *entityNames) familyName(familyID uuid.UUID, evt *repository.StoredEvent
 		}
 	}
 
-	if evt != nil && evt.EventType == "FamilyCreated" {
+	if evt != nil && domain.CreatedEventType(evt.EventType) == "FamilyCreated" {
 		var created domain.FamilyCreated
 		if err := json.Unmarshal(evt.Data, &created); err == nil {
 			names := make([]string, 0, 2)
@@ -284,13 +285,13 @@ func (n *entityNames) familyName(familyID uuid.UUID, evt *repository.StoredEvent
 }
 
 // sourceName returns a source's title from the read model, else from its
-// creation event, else its id.
+// creation or restore event, else its id.
 func (n *entityNames) sourceName(sourceID uuid.UUID, evt *repository.StoredEvent) string {
 	if source := n.sources[sourceID]; source != nil {
 		return source.Title
 	}
 
-	if evt != nil && evt.EventType == "SourceCreated" {
+	if evt != nil && domain.CreatedEventType(evt.EventType) == "SourceCreated" {
 		var created domain.SourceCreated
 		if err := json.Unmarshal(evt.Data, &created); err == nil && created.Title != "" {
 			return created.Title

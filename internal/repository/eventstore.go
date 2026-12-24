@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -109,6 +110,59 @@ type StreamAppend struct {
 // events in one entry instead.
 var ErrDuplicateStreamAppend = errors.New("multi-stream append names the same stream twice")
 
+// ErrMainMoved is returned by an AppendStreams call made with ExpectMainHead
+// when main holds an event the expected head does not cover. Nothing is
+// stored.
+var ErrMainMoved = errors.New("main has changed since the append was planned")
+
+// MainHead is how far a read of the whole of main's log got.
+type MainHead struct {
+	// Position is that of the last event, or 0 for none.
+	Position int64
+	// Events is how many events there are up to it. PostgreSQL gives an event
+	// its position before its transaction commits, so an event may appear
+	// below a position already read; only the count shows it.
+	Events int64
+}
+
+// AppendOptions are the optional checks of an AppendStreams call.
+type AppendOptions struct {
+	// ExpectedMainHead, when set, is where main must stand.
+	ExpectedMainHead *MainHead
+}
+
+// AppendOption sets one optional check of an AppendStreams call.
+type AppendOption func(*AppendOptions)
+
+// ExpectMainHead makes an append fail with ErrMainMoved unless main, all its
+// streams together, holds just the events that head covers. It is for a write planned from the whole of main's log, such as a restore
+// (ADR-019 §2): the check and the write are one step, so no append, from this
+// process or another, comes between them. Events on other branches do not
+// count.
+func ExpectMainHead(head MainHead) AppendOption {
+	return func(o *AppendOptions) { o.ExpectedMainHead = &head }
+}
+
+// ResolveAppendOptions applies opts.
+func ResolveAppendOptions(opts []AppendOption) AppendOptions {
+	var o AppendOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
+}
+
+// CheckMainHead returns ErrMainMoved unless head, where main stands as the
+// store reads it inside the append, is the expected one. It is the one rule
+// every EventStore backend applies (DB-001).
+func (o AppendOptions) CheckMainHead(head MainHead) error {
+	if o.ExpectedMainHead != nil && head != *o.ExpectedMainHead {
+		return fmt.Errorf("%w: expected %d events up to position %d, found %d up to %d", ErrMainMoved,
+			o.ExpectedMainHead.Events, o.ExpectedMainHead.Position, head.Events, head.Position)
+	}
+	return nil
+}
+
 // CheckStreamAppends rejects an AppendStreams batch that names a (stream,
 // branch) pair twice. It is the one batch rule every EventStore backend
 // applies before writing anything (DB-001).
@@ -145,12 +199,13 @@ type EventStore interface {
 	// fails the whole call with ErrConcurrencyConflict. Events take positions
 	// in entry order. An entry naming a (stream, branch) pair an earlier entry
 	// named fails the call with ErrDuplicateStreamAppend. Append is
-	// AppendStreams with one entry.
+	// AppendStreams with one entry. ExpectMainHead additionally fails the
+	// call with ErrMainMoved when main has moved past a planned head.
 	//
 	// A wrapper that intercepts writes must override BOTH methods: command
 	// handlers write through AppendStreams, while import, merge, branch,
 	// snapshot and research-log writes still call Append directly.
-	AppendStreams(ctx context.Context, appends []StreamAppend) error
+	AppendStreams(ctx context.Context, appends []StreamAppend, opts ...AppendOption) error
 
 	// ReadStream reads all events for a specific aggregate, across ALL branches.
 	// Branch-scoped writes reuse the same streamID as main (branch is carried on
@@ -172,6 +227,11 @@ type EventStore interface {
 	// matching ReadAll), are ordered by position ascending, and are capped at limit.
 	// Pass domain.MainBranchID to read the mainline's own events.
 	ReadBranch(ctx context.Context, branchID domain.BranchID, fromPosition int64, limit int) ([]StoredEvent, error)
+
+	// ReadBranchTypes is ReadBranch keeping only the events filter selects by
+	// type, so a reader of a whole branch can read the events that carry file
+	// bytes in smaller pages than the rest.
+	ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter EventTypeFilter, fromPosition int64, limit int) ([]StoredEvent, error)
 
 	// ReadStreamsForBranch reads one branch's events for a SET of streams in a
 	// single query — the set-based counterpart to ReadStream, for callers that
@@ -229,6 +289,18 @@ type EventStore interface {
 	// merge (domain.MergeProvenance), so it sorts and filters by when it
 	// reached the mainline.
 	ReadGlobalHistory(ctx context.Context, q GlobalHistoryQuery) (*HistoryPage, error)
+}
+
+// EventTypeFilter selects events by type: those of Types, or every other
+// event when Except is set.
+type EventTypeFilter struct {
+	Types  []string
+	Except bool
+}
+
+// Keeps reports whether the filter selects events of eventType.
+func (f EventTypeFilter) Keeps(eventType string) bool {
+	return slices.Contains(f.Types, eventType) != f.Except
 }
 
 // GlobalHistoryQuery filters and paginates ReadGlobalHistory. Every filter is
@@ -473,6 +545,84 @@ func (e *StoredEvent) DecodeEvent() (domain.Event, error) {
 		return event, nil
 	case "MediaRestored":
 		var event domain.MediaRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "PersonRestored":
+		var event domain.PersonRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "FamilyRestored":
+		var event domain.FamilyRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "SourceRestored":
+		var event domain.SourceRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "CitationRestored":
+		var event domain.CitationRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "LifeEventRestored":
+		var event domain.LifeEventRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "AttributeRestored":
+		var event domain.AttributeRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "AssociationRestored":
+		var event domain.AssociationRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "NoteRestored":
+		var event domain.NoteRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "MediaTagRestored":
+		var event domain.MediaTagRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "EvidenceAnalysisRestored":
+		var event domain.EvidenceAnalysisRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "EvidenceConflictRestored":
+		var event domain.EvidenceConflictRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "ResearchLogRestored":
+		var event domain.ResearchLogRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "ProofSummaryRestored":
+		var event domain.ProofSummaryRestored
 		if err := json.Unmarshal(data, &event); err != nil {
 			return nil, err
 		}

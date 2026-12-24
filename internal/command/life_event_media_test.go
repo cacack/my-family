@@ -348,11 +348,11 @@ type failingStreamsStore struct {
 	fail bool
 }
 
-func (s *failingStreamsStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s *failingStreamsStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	if s.fail {
 		return errors.New("injected AppendStreams failure")
 	}
-	return s.EventStore.AppendStreams(ctx, appends)
+	return s.EventStore.AppendStreams(ctx, appends, opts...)
 }
 
 // assertMergeMovedOffEvent checks that main's log holds exactly one move of

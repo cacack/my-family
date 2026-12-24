@@ -29,7 +29,7 @@ type rivalChildLinkEventStore struct {
 }
 
 // AppendStreams is the path commands append through (ADR-014).
-func (s *rivalChildLinkEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend) error {
+func (s *rivalChildLinkEventStore) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
 	for _, a := range appends {
 		if s.rival && !a.Scope.BranchID.IsMain() && len(a.Events) == 1 && a.Events[0].EventType() == "ChildLinkedToFamily" {
 			s.rival = false
@@ -39,7 +39,7 @@ func (s *rivalChildLinkEventStore) AppendStreams(ctx context.Context, appends []
 			}
 		}
 	}
-	return s.EventStore.AppendStreams(ctx, appends)
+	return s.EventStore.AppendStreams(ctx, appends, opts...)
 }
 
 // branchChildLinkBackends builds a branch-capable server over each read-model
