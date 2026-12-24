@@ -602,18 +602,21 @@ func TestRevertMerge_ChangedSinceDecided(t *testing.T) {
 }
 
 // TestRevertMerge_CitationUnderAnAttachedEvent (#2271): a citation of a life
-// event attached to a person the merge created is never deleted or changed
-// without being shown. Where undoing a source the merge created would take the
-// citation, editing it asks about the source again. Where the citation would
-// stay, the revert is refused for as long as it cites the event.
+// event the revert would remove is never deleted or changed without being
+// shown. Where undoing a source the merge created would take the citation,
+// editing it asks about the source again. Where the citation would stay, the
+// revert is refused before and after the edit, even if the event is all it
+// cites that the revert removes.
 func TestRevertMerge_CitationUnderAnAttachedEvent(t *testing.T) {
 	ctx, main := context.Background(), domain.MainBranchID
 	for name, tc := range map[string]struct {
 		sourceOfMerge bool
+		eventOfMerge  bool // the merge adds the event, to a person of main's own
 		want          error
 	}{
-		"of a source the merge created": {sourceOfMerge: true, want: command.ErrMergeRevertConflicts},
-		"of a source of main's own":     {want: command.ErrMergeRevertBlocked},
+		"of a source the merge created":             {sourceOfMerge: true, want: command.ErrMergeRevertConflicts},
+		"of a source of main's own":                 {want: command.ErrMergeRevertBlocked},
+		"of an event the merge added to main's own": {eventOfMerge: true, want: command.ErrMergeRevertBlocked},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newRevertFixture(t)
@@ -625,10 +628,20 @@ func TestRevertMerge_CitationUnderAnAttachedEvent(t *testing.T) {
 			if tc.sourceOfMerge {
 				source = f.change("Source", domain.SourceCreated{BaseEvent: domain.NewBaseEvent(), SourceID: uuid.New(), SourceType: domain.SourceBook, Title: "Parish register"})
 			}
-			f.mergeBranch()
-			home := f.write("event", domain.LifeEventCreated{BaseEvent: domain.NewBaseEvent(), EventID: uuid.New(), PersonID: &bob, FactType: domain.FactPersonResidence})
+			owner, home := bob, uuid.New()
+			if tc.eventOfMerge {
+				owner = ada
+			}
+			residence := domain.LifeEventCreated{BaseEvent: domain.NewBaseEvent(), EventID: home, PersonID: &owner, FactType: domain.FactPersonResidence}
+			if tc.eventOfMerge {
+				f.change("event", residence)
+				f.mergeBranch()
+			} else {
+				f.mergeBranch()
+				f.write("event", residence)
+			}
 			citation := f.write("Citation", domain.CitationCreated{BaseEvent: domain.NewBaseEvent(), CitationID: uuid.New(), SourceID: source,
-				FactType: domain.FactPersonResidence, FactOwnerID: bob, FactID: &home, Page: "1"})
+				FactType: domain.FactPersonResidence, FactOwnerID: owner, FactID: &home, Page: "1"})
 
 			// Every conflict is decided as the precheck shows it.
 			input := command.RevertMergeInput{BranchID: f.branch.ID, Resolutions: decisions{}, States: map[uuid.UUID]string{}}
@@ -638,22 +651,35 @@ func TestRevertMerge_CitationUnderAnAttachedEvent(t *testing.T) {
 			if _, asked := input.Resolutions[source]; asked != tc.sourceOfMerge {
 				t.Fatalf("decisions = %v, want one about the source: %v", input.Resolutions, tc.sourceOfMerge)
 			}
+			removed := bob
+			if tc.eventOfMerge {
+				removed = home
+			}
+			wantBlocked := func(plan *command.RevertPlan) {
+				t.Helper()
+				if !slices.ContainsFunc(plan.Blockers, func(b command.RevertBlocker) bool {
+					return b.StreamID == removed && b.ReferencedID == citation && b.Kind == command.RevertBlockerStillReferenced
+				}) {
+					t.Errorf("blockers = %+v, want the citation's", plan.Blockers)
+				}
+			}
+			if !tc.sourceOfMerge {
+				wantBlocked(f.refusedWith(input.Resolutions, tc.want))
+			}
 			f.write("Citation", domain.NewCitationUpdated(citation, map[string]any{"page": "2"}))
 
 			before := len(f.log())
 			res, err := f.h.RevertMerge(ctx, input)
-			if !errors.Is(err, tc.want) || len(f.log()) != before {
-				t.Fatalf("revert: err = %v, want %v and nothing stored", err, tc.want)
+			if !errors.Is(err, tc.want) || res == nil || res.Plan == nil || len(f.log()) != before {
+				t.Fatalf("revert: err = %v (%+v), want %v, a plan and nothing stored", err, res, tc.want)
 			}
 			for _, c := range res.Plan.Conflicts {
 				if changed := c.StreamID == source; (c.State != input.States[c.StreamID]) != changed {
 					t.Errorf("%s has changed = %v", c.EntityName, !changed)
 				}
 			}
-			if !tc.sourceOfMerge && !slices.ContainsFunc(res.Plan.Blockers, func(b command.RevertBlocker) bool {
-				return b.StreamID == bob && b.ReferencedID == citation && b.Kind == command.RevertBlockerStillReferenced
-			}) {
-				t.Errorf("blockers = %+v, want the citation's", res.Plan.Blockers)
+			if !tc.sourceOfMerge {
+				wantBlocked(res.Plan)
 			}
 			if c := must(f.read.GetCitation(ctx, main, citation)); c == nil || c.Page != "2" || f.row(bob) == nil || must(f.read.GetEvent(ctx, main, home)) == nil {
 				t.Errorf("the refused revert changed something: citation = %+v", c)
