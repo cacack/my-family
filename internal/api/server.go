@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 	"github.com/cacack/my-family/internal/auth"
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/config"
+	"github.com/cacack/my-family/internal/medialibrary"
 	"github.com/cacack/my-family/internal/query"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
@@ -60,6 +62,32 @@ func WithDemoReset(eventStore, readStore, snapshotStore, branchStore, settingsSt
 func WithBranchStore(branchStore repository.BranchStore) ServerOption {
 	return func(s *Server) {
 		s.branchStore = branchStore
+	}
+}
+
+// MediaFiles is the media directory as the server uses it, as
+// storage.Stores.MediaFiles returns it.
+type MediaFiles interface {
+	command.MediaFiles
+	// Open returns the file hash names, for the caller to close, and its size,
+	// or an error wrapping mediafiles.ErrMissing when it is not there.
+	Open(hash string) (file io.ReadCloser, size int64, err error)
+}
+
+// WithMediaFiles stores uploads as files, and serves them (ADR-020). It is
+// optional: without it uploads are stored in the database.
+func WithMediaFiles(files MediaFiles) ServerOption {
+	return func(s *Server) {
+		s.mediaFiles = files
+	}
+}
+
+// WithMediaLibrary shows imported items the files their GEDCOM paths name in
+// the user's own media folder (ADR-020 §7). It is optional: without it an item
+// shows only a stored file.
+func WithMediaLibrary(library *medialibrary.Library) ServerOption {
+	return func(s *Server) {
+		s.mediaLibrary = library
 	}
 }
 
@@ -108,6 +136,8 @@ type Server struct {
 	emptyTree           TreeEmptier                  // nil unless WithEmptyTree supplied
 	importStore         repository.ImportStore       // WithImportStore; in memory without it
 	treeTransactor      repository.TreeTransactor    // WithTreeTransactor; the in-memory one without it
+	mediaFiles          MediaFiles                   // WithMediaFiles; nil keeps uploads in the database
+	mediaLibrary        *medialibrary.Library        // WithMediaLibrary; nil serves stored files only
 	importSpool         string                       // WithImportSpool; empty without it
 	imports             *importJobs
 	// emptyTreeWait is how long the Empty tree action waits for running
@@ -195,6 +225,7 @@ func NewServer(
 		server.treeTransactor = memory.NewTreeTransactor(eventStore, readStore)
 	}
 	cmdHandler = cmdHandler.WithTreeTransactor(importGatedTransactor{TreeTransactor: server.treeTransactor, writes: &server.writes})
+	cmdHandler = cmdHandler.WithMediaFiles(server.mediaFiles)
 	// Every read from here on shows the requester only what they may see.
 	readStore = query.NewPrivacyStore(readStore)
 	server.readStore = readStore

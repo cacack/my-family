@@ -59,7 +59,7 @@ func assertBackupWhileServing(t *testing.T, cfg *config.Config) {
 	// The server keeps writing, and its own backup sees the new event.
 	createPerson(t, server, "Late", "Backup")
 	buf.Reset()
-	again, err := stores.Backup(ctx, &buf, "test")
+	again, err := stores.Backup(ctx, false, &buf, "test")
 	if err != nil {
 		t.Fatalf("Stores.Backup: %v", err)
 	}
@@ -131,10 +131,10 @@ func TestBackup_Memory(t *testing.T) {
 	if _, err := Backup(context.Background(), &config.Config{DemoMode: true}, &bytes.Buffer{}, "test"); !errors.Is(err, ErrBackupMemory) {
 		t.Errorf("Backup = %v, want ErrBackupMemory", err)
 	}
-	if _, err := OpenMemory().Backup(context.Background(), &bytes.Buffer{}, "test"); !errors.Is(err, ErrBackupMemory) {
+	if _, err := OpenMemory().Backup(context.Background(), false, &bytes.Buffer{}, "test"); !errors.Is(err, ErrBackupMemory) {
 		t.Errorf("Stores.Backup = %v, want ErrBackupMemory", err)
 	}
-	if err := OpenMemory().CheckBackup(context.Background()); !errors.Is(err, ErrBackupMemory) {
+	if _, err := OpenMemory().CheckBackup(context.Background(), false); !errors.Is(err, ErrBackupMemory) {
 		t.Errorf("Stores.CheckBackup = %v, want ErrBackupMemory", err)
 	}
 }
@@ -197,8 +197,8 @@ func openWithReadModelOnly(t *testing.T, cfg *config.Config, write func(context.
 func backupServer(stores *Stores) *api.Server {
 	return api.NewServer(&config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen},
 		stores.Events, stores.ReadModel, stores.Snapshots, nil, api.WithBranchStore(stores.Branches),
-		api.WithSettingsStore(stores.Settings), api.WithBackup(stores.CheckBackup, func(ctx context.Context, w io.Writer) error {
-			_, err := stores.Backup(ctx, w, "test")
+		api.WithSettingsStore(stores.Settings), api.WithBackup(stores.CheckBackup, func(ctx context.Context, full bool, w io.Writer) error {
+			_, err := stores.Backup(ctx, full, w, "test")
 			return err
 		}))
 }
@@ -217,10 +217,10 @@ func assertBackupRefusesReadModelOnly(t *testing.T, newConfig func(*testing.T) *
 			refused := func(err error) bool {
 				return errors.Is(err, backup.ErrReadModelOnlyValues) && strings.Contains(err.Error(), "myfamily rebuild")
 			}
-			if _, err := stores.Backup(ctx, &bytes.Buffer{}, "test"); !refused(err) {
+			if _, err := stores.Backup(ctx, false, &bytes.Buffer{}, "test"); !refused(err) {
 				t.Errorf("Stores.Backup = %v, want ErrReadModelOnlyValues naming myfamily rebuild", err)
 			}
-			if err := stores.CheckBackup(ctx); !refused(err) {
+			if _, err := stores.CheckBackup(ctx, false); !refused(err) {
 				t.Errorf("Stores.CheckBackup = %v, want ErrReadModelOnlyValues naming myfamily rebuild", err)
 			}
 			if _, err := Backup(ctx, cfg, &bytes.Buffer{}, "test"); !refused(err) {
@@ -238,13 +238,13 @@ func assertBackupRefusesReadModelOnly(t *testing.T, newConfig func(*testing.T) *
 }
 
 // assertBackupCheckPasses expects the server's check of a database a backup
-// accepts to answer 204, as Stores.CheckBackup passes it (#1833).
+// accepts to answer 200, as Stores.CheckBackup passes it (#1833).
 func assertBackupCheckPasses(t *testing.T, cfg *config.Config) {
 	stores := openWithReadModelOnly(t, cfg, func(context.Context, *Stores, uuid.UUID) error { return nil })
-	if err := stores.CheckBackup(context.Background()); err != nil {
+	if _, err := stores.CheckBackup(context.Background(), false); err != nil {
 		t.Fatalf("Stores.CheckBackup = %v, want it accepted", err)
 	}
-	mustDo(t, backupServer(stores), http.MethodGet, "/api/v1/backup/check", "", http.StatusNoContent)
+	mustDo(t, backupServer(stores), http.MethodGet, "/api/v1/backup/check", "", http.StatusOK)
 }
 
 func TestBackup_SQLiteCheckPasses(t *testing.T) {

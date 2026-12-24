@@ -17,8 +17,11 @@ import (
 )
 
 // TreeEmptier removes every genealogy record and keeps the accounts, API
-// tokens and settings (#1869), as storage.Stores.EmptyTree does.
-type TreeEmptier func(ctx context.Context) error
+// tokens and settings (#1869), as storage.Stores.EmptyTree does. It returns
+// repository.ErrTreeBusy, with nothing changed, while the tree's media files
+// are in use. Otherwise it calls before and, if that succeeds, empties the
+// tree and returns how many media files it could not delete.
+type TreeEmptier func(ctx context.Context, before func() error) (filesLeft int, err error)
 
 // WithEmptyTree supplies what empties the tree for the owner's Empty tree
 // action (#1869). It is optional: without it the action is refused.
@@ -107,6 +110,12 @@ func (s *Server) gateTreeWrites(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
+// treeBusy refuses the Empty tree action while the tree is in use.
+var treeBusy = EmptyTree409JSONResponse{
+	Code:    "tree_busy",
+	Message: "Another change, such as an import, or a backup is still running. Try again once it finishes.",
+}
+
 // EmptyTree implements StrictServerInterface (#1869).
 func (ss *StrictServer) EmptyTree(ctx context.Context, request EmptyTreeRequestObject) (EmptyTreeResponseObject, error) {
 	if request.Body == nil || !strings.EqualFold(strings.TrimSpace(request.Body.Confirm), emptyTreeConfirmation) {
@@ -126,10 +135,7 @@ func (ss *StrictServer) EmptyTree(ctx context.Context, request EmptyTreeRequestO
 		wait = defaultEmptyTreeWait
 	}
 	if !ss.server.writes.lockExclusive(ctx, wait) {
-		return EmptyTree409JSONResponse{
-			Code:    "tree_busy",
-			Message: "Another change, such as an import, is still running. Try again once it finishes.",
-		}, nil
+		return treeBusy, nil
 	}
 	defer ss.server.writes.mu.Unlock()
 
@@ -139,10 +145,17 @@ func (ss *StrictServer) EmptyTree(ctx context.Context, request EmptyTreeRequestO
 	}
 	// The import reports go first: the empty cannot be undone, so a failure
 	// after it would leave an empty tree unaudited and answered as failed.
-	if err := ss.server.imports.removeAll(ctx); err != nil {
-		return nil, fmt.Errorf("remove the import reports: %w", err)
+	// They go only once nothing refuses the empty, or a refusal would lose them.
+	held.MediaFilesLeft, err = ss.server.emptyTree(ctx, func() error {
+		if err := ss.server.imports.removeAll(ctx); err != nil {
+			return fmt.Errorf("remove the import reports: %w", err)
+		}
+		return nil
+	})
+	if errors.Is(err, repository.ErrTreeBusy) {
+		return treeBusy, nil
 	}
-	if err := ss.server.emptyTree(ctx); err != nil {
+	if err != nil {
 		return nil, fmt.Errorf("empty the tree: %w", err)
 	}
 	detail := fmt.Sprintf("%d people, %d families, %d sources", held.Persons, held.Families, held.Sources)

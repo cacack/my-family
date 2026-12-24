@@ -15,8 +15,10 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		api: {
 			getPrivacySettings: vi.fn(),
 			updatePrivacySettings: vi.fn(),
+			getBackupSettings: vi.fn(),
+			updateBackupSettings: vi.fn(),
 			checkBackup: vi.fn(),
-			backupUrl: vi.fn(() => '/api/v1/backup'),
+			backupUrl: actual.api.backupUrl,
 			emptyTree: vi.fn(),
 			getHomePerson: vi.fn(async () => ({}))
 		}
@@ -30,6 +32,7 @@ describe('Settings page', () => {
 		vi.clearAllMocks();
 		signInAs('owner');
 		api.getPrivacySettings.mockResolvedValue({ living_threshold_years: 110, viewers_see_living: true, anonymous_access: 'none' });
+		api.getBackupSettings.mockResolvedValue({ include_media: true });
 	});
 
 	const threshold = () => screen.getByLabelText('Living threshold (years)') as HTMLInputElement;
@@ -208,7 +211,7 @@ describe('Settings page', () => {
 	});
 
 	it('empties the tree only once the owner types the confirmation, then says so (#1869)', async () => {
-		api.emptyTree.mockResolvedValue({ persons: 3, families: 1, sources: 2 });
+		api.emptyTree.mockResolvedValue({ persons: 3, families: 1, sources: 2, media_files_left: 0 });
 		render(SettingsPage);
 		const trigger = await screen.findByRole('button', { name: 'Empty tree...' });
 		const hint = document.getElementById(trigger.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
@@ -230,6 +233,17 @@ describe('Settings page', () => {
 			)
 		);
 		expect(screen.getByRole('link', { name: 'Import a GEDCOM file' }).getAttribute('href')).toBe('/import');
+		expect(screen.queryByText(/could not be deleted/)).toBeNull();
+	});
+
+	it('says how many media files an emptied tree left on the server (#100)', async () => {
+		api.emptyTree.mockResolvedValue({ persons: 1, families: 0, sources: 0, media_files_left: 2 });
+		render(SettingsPage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Empty tree...' }));
+		const dialog = await screen.findByRole('alertdialog');
+		await fireEvent.input(within(dialog).getByLabelText('Type empty tree to confirm'), { target: { value: 'empty tree' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Empty tree' }));
+		expect((await screen.findByText(/could not be deleted/)).textContent).toMatch(/2 media files could not be deleted/);
 	});
 
 	it('keeps the dialog open with the reason when the tree cannot be emptied (#1869)', async () => {
@@ -251,10 +265,12 @@ describe('Settings page', () => {
 		expect(hint).toMatch(/not encrypted/);
 		expect(hint).toMatch(/password hash/);
 		expect(hint).toMatch(/myfamily verify-backup/);
+		// Not every media file: those in the owner's own folder are not in it (#2247).
+		expect(hint).toMatch(/source and uploaded file/);
 	});
 
 	it('checks the backup, then streams the archive through a link without fetching it (#1833)', async () => {
-		api.checkBackup.mockResolvedValue(undefined);
+		api.checkBackup.mockResolvedValue({ missing_media_files: 0 });
 		const fetchSpy = vi.spyOn(globalThis, 'fetch');
 		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
 			expect(api.checkBackup).toHaveBeenCalledOnce();
@@ -271,6 +287,120 @@ describe('Settings page', () => {
 			click.mockRestore();
 			fetchSpy.mockRestore();
 		}
+	});
+
+	it('says how many media files a backup would lack before downloading it (#100)', async () => {
+		api.checkBackup.mockResolvedValue({ missing_media_files: 2 });
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+		try {
+			render(SettingsPage);
+			await fireEvent.click(await screen.findByRole('button', { name: 'Download backup' }));
+			expect((await screen.findByRole('alert')).textContent).toMatch(/2 media files are missing from the server/);
+			expect(click).not.toHaveBeenCalled();
+
+			// More went missing since: say so first, too.
+			api.checkBackup.mockResolvedValue({ missing_media_files: 3 });
+			await fireEvent.click(screen.getByRole('button', { name: 'Download backup as it is' }));
+			await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/3 media files are missing/));
+			expect(click).not.toHaveBeenCalled();
+
+			await fireEvent.click(await screen.findByRole('button', { name: 'Download backup as it is' }));
+			await waitFor(() => expect(click).toHaveBeenCalledOnce());
+		} finally {
+			click.mockRestore();
+		}
+	});
+
+	const includeUploads = () => screen.findByLabelText('Include uploaded files in backups') as Promise<HTMLInputElement>;
+
+	it('turns uploaded files in backups off and on, saying what off means (#2249)', async () => {
+		render(SettingsPage);
+		const checkbox = await includeUploads();
+		expect(checkbox.checked).toBe(true);
+		const hint = document.getElementById(checkbox.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+		expect(hint).toMatch(/MEDIA_DIR\), so that directory needs its own\s+backup/);
+		expect(hint).toMatch(/MEDIA_LIBRARY_DIR\) never are/);
+		expect(screen.queryByText(/other backups\s+lack them/)).toBeNull();
+
+		api.updateBackupSettings.mockResolvedValue({ include_media: false });
+		await fireEvent.click(checkbox);
+		expect(api.updateBackupSettings).toHaveBeenCalledWith({ include_media: false });
+		await waitFor(() => expect(screen.getByTestId('announcer').textContent).toContain('leave uploaded files out'));
+		expect(checkbox.checked).toBe(false);
+		expect(screen.getByText(/other backups\s+lack them/)).toBeTruthy();
+		expect(document.getElementById('backup-hint')?.textContent).not.toMatch(/uploaded file/);
+
+		api.updateBackupSettings.mockResolvedValue({ include_media: true });
+		await fireEvent.click(checkbox);
+		await waitFor(() => expect(screen.queryByText(/other backups\s+lack them/)).toBeNull());
+		expect(checkbox.checked).toBe(true);
+	});
+
+	it('puts the checkbox back when the backup setting is not saved (#2249)', async () => {
+		api.updateBackupSettings.mockRejectedValue({ status: 409, message: 'An import is storing its records.' });
+		render(SettingsPage);
+		const checkbox = await includeUploads();
+		await fireEvent.click(checkbox);
+		expect((await screen.findByRole('alert')).textContent).toContain('An import is storing its records.');
+		expect(checkbox.checked).toBe(true);
+		expect(checkbox.disabled).toBe(false);
+		expect(screen.queryByText(/other backups\s+lack them/)).toBeNull();
+	});
+
+	it('always includes uploads in the backup beside Empty tree, telling each button apart (#2249)', async () => {
+		api.getBackupSettings.mockResolvedValue({ include_media: false });
+		// Only the full backup reads the media directory, so only it lacks files.
+		api.checkBackup.mockImplementation(async (full) => ({ missing_media_files: full ? 2 : 0 }));
+		const hrefs: (string | null)[] = [];
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+			hrefs.push(this.getAttribute('href'));
+		});
+		try {
+			render(SettingsPage);
+			const beside = await screen.findByRole('button', { name: 'Download a backup first' });
+			expect(document.getElementById(beside.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(
+				/includes the uploaded files/
+			);
+			await fireEvent.click(beside);
+			expect((await screen.findByRole('alert')).textContent).toMatch(/2 media files are missing/);
+			await fireEvent.click(screen.getByRole('button', { name: 'Download backup' }));
+			await waitFor(() => expect(hrefs).toEqual(['/api/v1/backup']));
+			await fireEvent.click(await screen.findByRole('button', { name: 'Download a backup as it is' }));
+			await waitFor(() => expect(hrefs).toEqual(['/api/v1/backup', '/api/v1/backup?full=true']));
+		} finally {
+			click.mockRestore();
+		}
+	});
+
+	it('says the backup setting changed elsewhere before downloading by it (#2249)', async () => {
+		api.checkBackup.mockResolvedValue({ missing_media_files: 0 });
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+		try {
+			render(SettingsPage);
+			const checkbox = await includeUploads();
+			api.getBackupSettings.mockResolvedValue({ include_media: false });
+			await fireEvent.click(screen.getByRole('button', { name: 'Download backup' }));
+			expect((await screen.findByRole('alert')).textContent).toMatch(/backups now leave uploaded files out/);
+			expect(checkbox.checked).toBe(false);
+			expect(click).not.toHaveBeenCalled();
+			await fireEvent.click(screen.getByRole('button', { name: 'Download backup' }));
+			await waitFor(() => expect(click).toHaveBeenCalledOnce());
+			expect(screen.queryByRole('alert')).toBeNull();
+		} finally {
+			click.mockRestore();
+		}
+	});
+
+	it('keeps the backup setting as it is while a backup is checked (#2249)', async () => {
+		let answer: (check: { missing_media_files: number }) => void = () => {};
+		api.checkBackup.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+		render(SettingsPage);
+		const checkbox = await includeUploads();
+		await fireEvent.click(screen.getByRole('button', { name: 'Download backup' }));
+		expect(checkbox.disabled).toBe(true);
+		await waitFor(() => expect(api.checkBackup).toHaveBeenCalled());
+		answer({ missing_media_files: 1 });
+		await waitFor(() => expect(checkbox.disabled).toBe(false));
 	});
 
 	it('shows why a backup was refused instead of a failed download (#1830)', async () => {

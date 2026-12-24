@@ -545,6 +545,8 @@ export type UserUpdate = Schemas['UserUpdate'];
 export type PrivacySettings = Schemas['PrivacySettings'];
 export type About = Schemas['About'];
 export type UpdateStatus = Schemas['UpdateStatus'];
+export type BackupCheck = Schemas['BackupCheck'];
+export type BackupSettings = Schemas['BackupSettings'];
 export type EmptyTreeResult = Schemas['EmptyTreeResult'];
 export type LivingOverride = Schemas['LivingOverride'];
 export type AccountLink = Schemas['AccountLink'];
@@ -618,7 +620,7 @@ export type MediaTagUpdate = Schemas['MediaTagUpdate'];
 
 /**
  * Whether a media item is a reference only: it names files (`files`) but has
- * no stored content, as GEDCOM import creates it, so its content and
+ * no content, stored or in the server's media library, so its content and
  * thumbnail are not found (#1477). An upload always stores content.
  */
 export function isReferenceOnly(media: Media): boolean {
@@ -856,20 +858,31 @@ class ApiClient {
 		return this.request<PrivacySettings>('PUT', '/settings/privacy', settings);
 	}
 
+	/** What backups hold, as the owner chose (#2249). */
+	async getBackupSettings(): Promise<BackupSettings> {
+		return this.request<BackupSettings>('GET', '/settings/backup');
+	}
+
+	async updateBackupSettings(settings: BackupSettings): Promise<BackupSettings> {
+		return this.request<BackupSettings>('PUT', '/settings/backup', settings);
+	}
+
 	/**
 	 * Whether the owner's backup archive (#15) can be made: resolves when it
 	 * can, and rejects with the refusal's reason, such as a database that needs
-	 * `myfamily rebuild`, when it cannot (#1833). The archive itself is a plain
-	 * link (backupUrl), so the browser streams it to disk. Mainline only: the
-	 * operation takes no branch scope.
+	 * `myfamily rebuild`, when it cannot (#1833). It says how many media files
+	 * the archive would lack. The archive itself is a plain link (backupUrl), so
+	 * the browser streams it to disk. Mainline only: the operation takes no
+	 * branch scope. A `full` backup carries the uploads whatever the backup
+	 * settings say.
 	 */
-	async checkBackup(): Promise<void> {
-		return this.request<void>('GET', '/backup/check');
+	async checkBackup(full = false): Promise<BackupCheck> {
+		return this.request<BackupCheck>('GET', `/backup/check${full ? '?full=true' : ''}`);
 	}
 
-	/** The owner's backup archive, for a download link (#1833). */
-	backupUrl(): string {
-		return `${API_BASE}/backup`;
+	/** The owner's backup archive, `full` as for checkBackup, for a download link (#1833). */
+	backupUrl(full = false): string {
+		return `${API_BASE}/backup${full ? '?full=true' : ''}`;
 	}
 
 	/**
@@ -1661,13 +1674,30 @@ class ApiClient {
 	}
 
 	// URL builders for <img src> and download links, which bypass request(): they
-	// carry the active branch scope themselves (#759).
-	getMediaContentUrl(id: string): string {
-		return `${API_BASE}${withBranchScope('GET', `/media/${id}/content`)}`;
+	// carry the active branch scope themselves (#759). fromLibrary is the item's
+	// `from_library`: attaching a file to such an item changes its image, and a
+	// page shows an image it has already loaded again under the same URL, even one
+	// sent with no-store. The server ignores the parameter.
+	getMediaContentUrl(id: string, fromLibrary?: boolean): string {
+		return `${API_BASE}${withBranchScope('GET', `/media/${id}/content${fromLibrary ? '?library=1' : ''}`)}`;
 	}
 
-	getMediaThumbnailUrl(id: string): string {
-		return `${API_BASE}${withBranchScope('GET', `/media/${id}/thumbnail`)}`;
+	getMediaThumbnailUrl(id: string, fromLibrary?: boolean): string {
+		return `${API_BASE}${withBranchScope('GET', `/media/${id}/thumbnail${fromLibrary ? '?library=1' : ''}`)}`;
+	}
+
+	/**
+	 * Whether the server has lost the file of an item that stores one (404
+	 * `file_missing`, ADR-020 §5). An `<img>` or a link cannot tell that from
+	 * any other failure. The file itself is not read.
+	 */
+	async isMediaFileMissing(id: string): Promise<boolean> {
+		const response = await fetch(this.getMediaContentUrl(id));
+		if (response.ok) {
+			await response.body?.cancel();
+			return false;
+		}
+		return (await responseError(response)).code === 'file_missing';
 	}
 
 	// History endpoints

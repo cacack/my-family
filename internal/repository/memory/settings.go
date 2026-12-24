@@ -19,6 +19,9 @@ type SettingsStore struct {
 	// person. One that cleared its choice maps to uuid.Nil; one that never
 	// chose is absent.
 	homePersons map[uuid.UUID]uuid.UUID
+	// backupExcludesMedia is the backup setting, inverted so that the zero
+	// value is its default.
+	backupExcludesMedia bool
 }
 
 // NewSettingsStore creates a new in-memory settings store.
@@ -68,9 +71,26 @@ func (s *SettingsStore) MoveHomePersons(_ context.Context, survivors map[uuid.UU
 	return nil
 }
 
+// BackupIncludesMedia reports whether backups carry the uploads in the media
+// directory.
+func (s *SettingsStore) BackupIncludesMedia(context.Context) (bool, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return !s.backupExcludesMedia, nil
+}
+
+// SetBackupIncludesMedia saves whether backups carry those uploads.
+func (s *SettingsStore) SetBackupIncludesMedia(_ context.Context, include bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.backupExcludesMedia = !include
+	return nil
+}
+
 // Reset clears all settings (demo mode).
 func (s *SettingsStore) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	clear(s.homePersons)
+	s.backupExcludesMedia = false
 }

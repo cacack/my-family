@@ -301,13 +301,13 @@ func (d *historyDescription) registerRelated(refs entityRefs, entityType string,
 }
 
 // eventFields decodes an event's payload into a generic field map with the
-// envelope and binary fields dropped and dates collapsed to their raw text.
+// envelope and file content fields (bytes and hashes, ADR-020 §2) dropped and dates collapsed to their raw text.
 func eventFields(evt *repository.StoredEvent) map[string]any {
 	var fields map[string]any
 	if err := json.Unmarshal(evt.Data, &fields); err != nil || fields == nil {
 		return map[string]any{}
 	}
-	for _, key := range []string{"id", "timestamp", "file_data", "thumbnail_data"} {
+	for _, key := range []string{"id", "timestamp", "file_data", "thumbnail_data", "content_hash", "thumbnail_hash"} {
 		delete(fields, key)
 	}
 	for key, value := range fields {

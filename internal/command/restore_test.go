@@ -563,26 +563,38 @@ func TestRestore_RefusesWhatItCannotRestore(t *testing.T) {
 }
 
 // TestRestorePerson_FileAttachedLater: a restored item carries the file of the
-// event that brought it, whichever kind that is.
+// event that brought it, whichever kind that is and wherever the file is, and
+// can be restored again from that restore.
 func TestRestorePerson_FileAttachedLater(t *testing.T) {
-	ctx := context.Background()
-	f := newRestoreFixture(t)
-	person := f.person("Avery")
-	attached := f.write("Media", domain.MediaCreated{BaseEvent: domain.NewBaseEvent(), MediaID: uuid.New(), EntityType: "person", EntityID: person, Title: "Portrait", MimeType: "image/png"})
-	f.write("Media", domain.NewMediaContentAttached(attached, "image/png", "p.png", []byte("the file"), []byte("small")))
-	empty := f.write("Media", domain.MediaCreated{BaseEvent: domain.NewBaseEvent(), MediaID: uuid.New(), EntityType: "person", EntityID: person, Title: "Lost", MimeType: "image/png"})
-	f.write("Person", domain.NewPersonDeleted(person, ""))
+	for _, storage := range fileStorages() {
+		t.Run(storage.name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newRestoreFixture(t)
+			f.h = storage.handler(f.h)
+			person := f.person("Avery")
+			item := func(title string, file domain.EventFile) uuid.UUID {
+				return f.write("Media", storage.event(t, domain.WithEventFile(domain.MediaCreated{BaseEvent: domain.NewBaseEvent(), MediaID: uuid.New(),
+					EntityType: "person", EntityID: person, Title: title, MimeType: "image/png"}, file)))
+			}
+			attached := item("Portrait", domain.EventFile{})
+			f.write("Media", storage.event(t, domain.NewMediaContentAttached(attached, "image/png", "p.png", []byte("the file"), []byte("small"))))
+			uploaded := item("Upload", domain.EventFile{Data: []byte("uploaded"), Thumbnail: []byte("tiny"), Size: 8})
+			empty := item("Lost", domain.EventFile{})
 
-	result, err := f.h.RollbackPerson(ctx, person, 1)
-	f.restored(result, err)
-	for id, want := range map[uuid.UUID][2]string{attached: {"the file", "small"}, empty: {}} {
-		row, err := f.read.GetMediaWithData(ctx, domain.MainBranchID, id)
-		if err != nil || row == nil {
-			t.Fatalf("item = %v, %v, want it back", row, err)
-		}
-		if got := [2]string{string(row.FileData), string(row.ThumbnailData)}; got != want {
-			t.Errorf("%s: file and thumbnail = %q, want %q", row.Title, got, want)
-		}
+			for range 2 {
+				deleted := f.version(person) + 1
+				f.write("Person", domain.NewPersonDeleted(person, ""))
+				result, err := f.h.RollbackPerson(ctx, person, 1)
+				if deleted == 2 {
+					f.restored(result, err)
+				} else if err != nil {
+					t.Fatal(err)
+				}
+				storage.check(t, f.events, f.read, attached, "the file", "small")
+				storage.check(t, f.events, f.read, uploaded, "uploaded", "tiny")
+				storage.check(t, f.events, f.read, empty, "", "")
+			}
+		})
 	}
 }
 

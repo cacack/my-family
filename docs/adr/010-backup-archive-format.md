@@ -7,6 +7,7 @@
 [#15](https://github.com/cacack/my-family/issues/15) (write a backup),
 [#1642](https://github.com/cacack/my-family/issues/1642) (restore),
 [#1573](https://github.com/cacack/my-family/issues/1573) (complete tree export)
+**Extended by:** [ADR-020](./020-media-files-on-disk.md) §6 (media files stored on disk, `format_version` 2)
 
 ## Context
 
@@ -148,7 +149,7 @@ serial column on a carried table must also be added to restore step 4's sequence
 **Secrets.** Nothing outside the database is needed to use what the archive carries. Checked
 against the code:
 
-- `internal/config` reads `DATABASE_URL`, `SQLITE_PATH`, `PORT`, `LOG_LEVEL`, `LOG_FORMAT`,
+- `internal/config` reads `DATABASE_URL`, `SQLITE_PATH`, `MEDIA_DIR`, `PORT`, `LOG_LEVEL`, `LOG_FORMAT`,
   `DEMO_MODE`, `AUTH_MODE`, `TRUSTED_PROXIES` and `AUTH_AUDIT_RETENTION_DAYS`. None is a signing or
   encryption key. `DATABASE_URL` may hold the database password; it is the target's configuration,
   not data, and is not carried.
@@ -238,6 +239,12 @@ An archive from an older release restores into a newer one:
 - A non-additive change to a carried table's shape (a migration under ADR-011) bumps
   `format_version`, and the reader converts older entries to the new shape, as an upcaster does for
   an event.
+
+**Format 2 (2026-12, [ADR-020](./020-media-files-on-disk.md) §6, #100).** When the log refers to
+files in the media directory, `format_version` is 2: each file is an entry `media/<SHA-256>`,
+uncompressed and named by its checksum rather than listed in `entries`, and the manifest has
+`media` with `included`, `files` (the entries held) and `missing` (the files the log refers to that
+the archive lacks). A log that refers to none is still written as format 1.
 
 ### 6. A consistent copy while the server writes
 

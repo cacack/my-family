@@ -5,9 +5,11 @@
 	 * visitors may browse without signing in (ADR-007). The server keeps them
 	 * beside the accounts, so they survive restarts. From here the owner also
 	 * previews the tree as a viewer or a visitor sees it (#1413), downloads
-	 * a backup of the whole instance (#15), and empties the tree before a fresh
+	 * a backup of the whole instance (#15), chooses whether backups carry the
+	 * uploaded files (#2249), and empties the tree before a fresh
 	 * import (#1869).
 	 */
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ActionError from '#lib/components/ActionError.svelte';
@@ -43,6 +45,15 @@
 	let saveError: string | null = $state(null);
 	let downloading = $state(false);
 	let backupError: string | null = $state(null);
+	// Whether backups carry the uploaded files, as saved (#2249).
+	let backupIncludesMedia = $state(true);
+	let savingBackupSetting = $state(false);
+	let backupSettingError: string | null = $state(null);
+	// How many media files the owner has been told a backup would lack, for
+	// each of the two download buttons: the one beside Empty tree carries the
+	// uploads whatever the setting says, so the two can differ.
+	type BackupButton = 'backup' | 'empty-tree';
+	let missingFiles = $state<Record<BackupButton, number>>({ backup: 0, 'empty-tree': 0 });
 	// What the owner types to empty the tree; the server checks the same words.
 	const EMPTY_TREE_PHRASE = 'empty tree';
 	let confirmingEmpty = $state(false);
@@ -79,7 +90,9 @@
 	async function load() {
 		loading = true;
 		try {
-			show(await api.getPrivacySettings());
+			const [privacy, backup] = await Promise.all([api.getPrivacySettings(), api.getBackupSettings()]);
+			show(privacy);
+			backupIncludesMedia = backup.include_media;
 			loadError = null;
 		} catch (e) {
 			const apiError = e as ApiError;
@@ -123,6 +136,40 @@
 		}
 	}
 
+	/** Give focus back to a control that lost it by being disabled while its request ran. */
+	async function refocus(control: HTMLElement) {
+		await tick();
+		if (document.activeElement === document.body) control.focus();
+	}
+
+	/**
+	 * Save the backup setting as soon as it is changed, so the download beside
+	 * it always follows what the checkbox shows. A failed save puts the checkbox
+	 * back to the saved value.
+	 */
+	async function saveBackupSetting(event: Event & { currentTarget: HTMLInputElement }) {
+		const checkbox = event.currentTarget;
+		savingBackupSetting = true;
+		backupSettingError = null;
+		try {
+			backupIncludesMedia = (await api.updateBackupSettings({ include_media: checkbox.checked })).include_media;
+			missingFiles.backup = 0;
+			backupError = null;
+			liveRegion?.announce(
+				backupIncludesMedia ? 'Backups now include uploaded files' : 'Backups now leave uploaded files out'
+			);
+		} catch (e) {
+			const apiError = e as ApiError;
+			backupSettingError =
+				(apiError.status && apiError.status < 500 && apiError.message) ||
+				'Could not save the backup setting. Try again.';
+		} finally {
+			checkbox.checked = backupIncludesMedia;
+			savingBackupSetting = false;
+			void refocus(checkbox);
+		}
+	}
+
 	/**
 	 * Ask the server whether it can make a backup, then download the archive
 	 * through a plain link, so the browser streams it to disk rather than
@@ -132,12 +179,36 @@
 	 * is written (a full temp disk, an I/O error) or a database that changes
 	 * between the two requests; those reach the link, so the browser's
 	 * download list shows them, not this page.
+	 *
+	 * Media files missing on the server do not stop a backup, but nothing says
+	 * so once it is downloading. The first press therefore only says how many
+	 * the archive would lack, and the next one downloads it (ADR-020 §6).
+	 *
+	 * The backup offered beside Empty tree is a full one: emptying the tree
+	 * deletes the uploaded files, so it carries them whatever the setting says.
+	 * The other follows the setting, which another tab may have changed since
+	 * this page read it; then the page says so before it downloads anything.
 	 */
-	async function downloadBackup() {
+	async function downloadBackup(from: BackupButton, button: HTMLElement) {
+		const full = from === 'empty-tree';
 		downloading = true;
 		backupError = null;
 		try {
-			await api.checkBackup();
+			if (!full) {
+				const { include_media } = await api.getBackupSettings();
+				if (include_media !== backupIncludesMedia) {
+					backupIncludesMedia = include_media;
+					missingFiles.backup = 0;
+					backupError = `The backup setting was changed elsewhere: backups now ${
+						include_media ? 'include uploaded files' : 'leave uploaded files out'
+					}. Download again to make one.`;
+					return;
+				}
+			}
+			const missing = (await api.checkBackup(full)).missing_media_files;
+			const told = missing <= missingFiles[from];
+			missingFiles[from] = missing;
+			if (!told) return;
 		} catch (e) {
 			const apiError = e as ApiError;
 			// A proxy's 4xx can carry no message (an HTML body over HTTP/2), so
@@ -148,9 +219,10 @@
 			return;
 		} finally {
 			downloading = false;
+			void refocus(button);
 		}
 		const a = document.createElement('a');
-		a.href = api.backupUrl();
+		a.href = api.backupUrl(full);
 		// The server names the file; `download` keeps the page in place.
 		a.download = '';
 		a.click();
@@ -168,6 +240,7 @@
 	async function emptyTree() {
 		const held = await api.emptyTree(EMPTY_TREE_PHRASE);
 		emptied = held;
+		missingFiles = { backup: 0, 'empty-tree': 0 };
 		liveRegion?.announce(
 			`Tree emptied: ${plural(held.persons, 'person', 'people')}, ${plural(held.families, 'family', 'families')} and ${plural(held.sources, 'source', 'sources')} removed`
 		);
@@ -176,6 +249,16 @@
 		void revalidateActiveBranch();
 	}
 </script>
+
+{#snippet missingNotice(missing: number)}
+	{#if missing > 0}
+		<p class="missing-files" role="alert">
+			{plural(missing, 'media file is', 'media files are')} missing from the server, so a backup would not hold
+			{missing === 1 ? 'it' : 'them'}. Put {missing === 1 ? 'it' : 'them'} back in the server's media directory
+			first, or download the backup as it is.
+		</p>
+	{/if}
+{/snippet}
 
 <svelte:head>
 	<title>Settings | My Family</title>
@@ -314,24 +397,48 @@
 		<section class="panel" aria-labelledby="backup-heading">
 			<h2 id="backup-heading">Backup</h2>
 			<p id="backup-hint" class="hint backup-intro">
-				One file with the whole instance: every person, source and media file, the history of every change, the
-				accounts and the settings. It is not encrypted and holds living people, private records and every account's
+				One file with the whole instance: every person{backupIncludesMedia ? ', source and uploaded file' : ' and source'}, the
+				history of every change, the accounts and the settings. It is not encrypted and holds living people, private records and every account's
 				password hash, so keep it as safe as the database.
 				<code>myfamily verify-backup</code> checks that a saved file is intact.
 			</p>
+			<div class="field backup-setting">
+				<label class="check">
+					<input
+						type="checkbox"
+						checked={backupIncludesMedia}
+						disabled={savingBackupSetting || downloading}
+						onchange={saveBackupSetting}
+						aria-describedby="backup-media-hint"
+					/>
+					Include uploaded files in backups
+				</label>
+				<p id="backup-media-hint" class="hint">
+					Applies here and to <code>myfamily backup</code>, and is saved at once. When off, backups are smaller but lack
+					the uploads the server keeps in its media directory (<code>MEDIA_DIR</code>), so that directory needs its own
+					backup. Uploads stored in the database are always included; files shown from your own media folder
+					(<code>MEDIA_LIBRARY_DIR</code>) never are.
+				</p>
+			</div>
+			{#if backupSettingError}
+				<div class="backup-error">
+					<ActionError message={backupSettingError} />
+				</div>
+			{/if}
 			{#if backupError}
 				<div class="backup-error">
 					<ActionError message={backupError} />
 				</div>
 			{/if}
+			{@render missingNotice(missingFiles.backup)}
 			<Button
 				variant="outline"
-				disabled={downloading}
+				disabled={downloading || savingBackupSetting}
 				aria-describedby="backup-hint"
 				class="backup-action"
-				onclick={downloadBackup}
+				onclick={(e) => downloadBackup('backup', e.currentTarget)}
 			>
-				{downloading ? 'Preparing backup...' : 'Download backup'}
+				{downloading ? 'Preparing backup...' : missingFiles.backup > 0 ? 'Download backup as it is' : 'Download backup'}
 			</Button>
 		</section>
 		<section class="panel" aria-labelledby="empty-tree-heading">
@@ -344,11 +451,28 @@
 			{#if emptied}
 				<p class="empty-tree-done" tabindex="-1" bind:this={emptiedNotice}>
 					The tree is empty. <a href="/import">Import a GEDCOM file</a> to start again.
+					{#if emptied.media_files_left > 0}
+						{plural(emptied.media_files_left, 'media file', 'media files')} could not be deleted from the server's media
+						directory. Empty the tree again to delete {emptied.media_files_left === 1 ? 'it' : 'them'}; the server's log
+						says why.
+					{/if}
 				</p>
 			{/if}
+			{#if !backupIncludesMedia}
+				<p id="empty-tree-backup-hint" class="empty-tree-backup">
+					The backup offered here includes the uploaded files, which emptying the tree deletes. Your other backups
+					lack them while "Include uploaded files in backups" is off.
+				</p>
+			{/if}
+			{@render missingNotice(missingFiles['empty-tree'])}
 			<div class="empty-tree-actions">
-				<Button variant="outline" disabled={downloading} onclick={downloadBackup}>
-					{downloading ? 'Preparing backup...' : 'Download a backup first'}
+				<Button
+					variant="outline"
+					disabled={downloading}
+					aria-describedby={backupIncludesMedia ? undefined : 'empty-tree-backup-hint'}
+					onclick={(e) => downloadBackup('empty-tree', e.currentTarget)}
+				>
+					{downloading ? 'Preparing backup...' : missingFiles['empty-tree'] > 0 ? 'Download a backup as it is' : 'Download a backup first'}
 				</Button>
 				<Button
 					variant="destructive"
@@ -470,6 +594,11 @@
 		max-width: 32rem;
 	}
 
+	.backup-setting {
+		max-width: 32rem;
+		margin-top: 0.75rem;
+	}
+
 	.backup-error {
 		max-width: 32rem;
 		margin-top: 0.75rem;
@@ -481,6 +610,13 @@
 
 	.empty-tree-intro {
 		max-width: 32rem;
+	}
+
+	.empty-tree-backup,
+	.missing-files {
+		max-width: 32rem;
+		margin: 0.75rem 0 0;
+		font-size: 0.875rem;
 	}
 
 	.empty-tree-done {

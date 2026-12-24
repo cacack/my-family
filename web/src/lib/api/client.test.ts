@@ -411,6 +411,7 @@ describe('branch scope threading', () => {
 		expect(api.getMediaThumbnailUrl(NAME_ID)).toBe(`/api/v1/media/${NAME_ID}/thumbnail`);
 		setClientBranch(BRANCH_ID);
 		expect(api.getMediaContentUrl(NAME_ID)).toBe(`/api/v1/media/${NAME_ID}/content?branch=${BRANCH_ID}`);
+		expect(api.getMediaContentUrl(NAME_ID, true)).toBe(`/api/v1/media/${NAME_ID}/content?library=1&branch=${BRANCH_ID}`);
 		expect(api.getMediaThumbnailUrl(NAME_ID)).toBe(
 			`/api/v1/media/${NAME_ID}/thumbnail?branch=${BRANCH_ID}`
 		);
@@ -1235,13 +1236,29 @@ describe('unauthorized handler (#1408)', () => {
 	});
 });
 
+describe('isMediaFileMissing (#100)', () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it.each([
+		['a file that is there', () => new Response('bytes'), false],
+		['a lost file', () => Response.json({ code: 'file_missing', message: 'gone' }, { status: 404 }), true],
+		['an unknown item', () => Response.json({ code: 'not_found', message: 'none' }, { status: 404 }), false],
+		['a server error', () => Response.json({ code: 'INTERNAL_ERROR', message: 'oops' }, { status: 500 }), false]
+	])('tells %s', async (_, answer, missing) => {
+		const fetchMock = vi.fn().mockResolvedValue(answer());
+		vi.stubGlobal('fetch', fetchMock);
+		await expect(api.isMediaFileMissing('m-1')).resolves.toBe(missing);
+		expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/media/m-1/content');
+	});
+});
+
 describe('checkBackup (#1833)', () => {
 	afterEach(() => vi.unstubAllGlobals());
 
 	it('resolves when a backup can be made, fetching no archive', async () => {
-		const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+		const fetchMock = vi.fn().mockResolvedValue(Response.json({ missing_media_files: 2 }));
 		vi.stubGlobal('fetch', fetchMock);
-		await expect(api.checkBackup()).resolves.toBeUndefined();
+		await expect(api.checkBackup()).resolves.toEqual({ missing_media_files: 2 });
 		expect(fetchMock).toHaveBeenCalledOnce();
 		expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/backup/check');
 	});
@@ -1264,5 +1281,13 @@ describe('checkBackup (#1833)', () => {
 
 	it('links the archive itself', () => {
 		expect(api.backupUrl()).toBe('/api/v1/backup');
+	});
+
+	it('asks for a full backup, with the uploads whatever the setting (#2249)', async () => {
+		const fetchMock = vi.fn().mockResolvedValue(Response.json({ missing_media_files: 0 }));
+		vi.stubGlobal('fetch', fetchMock);
+		await api.checkBackup(true);
+		expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/backup/check?full=true');
+		expect(api.backupUrl(true)).toBe('/api/v1/backup?full=true');
 	});
 });

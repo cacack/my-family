@@ -173,53 +173,49 @@ func (l *mainLogReader) next(ctx context.Context) (*repository.StoredEvent, erro
 	return &evt, nil
 }
 
-// withFileRef replaces the file and thumbnail event carries by a reference to
-// the event at position.
+// withFileRef replaces the file and thumbnail event carries, as bytes or as
+// hashes, by a reference to the event at position.
 func withFileRef(event domain.Event, position int64) domain.Event {
-	ref := func(data []byte) []byte {
-		if len(data) == 0 {
+	file, ok := domain.EventFileOf(event)
+	if !ok {
+		return event
+	}
+	ref := func(data []byte, hash string) []byte {
+		if len(data) == 0 && hash == "" {
 			return nil
 		}
 		return binary.BigEndian.AppendUint64(nil, uint64(position)) // #nosec G115 -- a log position is never negative
 	}
-	switch e := event.(type) {
-	case domain.MediaCreated:
-		e.FileData, e.ThumbnailData = ref(e.FileData), ref(e.ThumbnailData)
-		return e
-	case domain.MediaRestored:
-		return e.WithFile(ref(e.FileData), ref(e.ThumbnailData))
-	case domain.MediaContentAttached:
-		e.FileData, e.ThumbnailData = ref(e.FileData), ref(e.ThumbnailData)
-		return e
-	}
-	return event
+	return domain.WithEventFile(event, domain.EventFile{
+		Data: ref(file.Data, file.ContentHash), Thumbnail: ref(file.Thumbnail, file.ThumbnailHash), Size: file.Size,
+	})
 }
 
 // readFile returns the file and thumbnail the event ref names carries, or none
-// for no ref.
-func (h *Handler) readFile(ctx context.Context, ref []byte) (file, thumbnail []byte, err error) {
+// for no ref. A file in the media directory comes back as its hash.
+func (h *Handler) readFile(ctx context.Context, ref []byte) (domain.EventFile, error) {
+	none := domain.EventFile{}
 	if len(ref) == 0 {
-		return nil, nil, nil
+		return none, nil
 	}
 	position := int64(binary.BigEndian.Uint64(ref)) // #nosec G115 -- withFileRef wrote it from an int64
 	events, err := h.eventStore.ReadBranch(ctx, domain.MainBranchID, position-1, 1)
 	if err != nil {
-		return nil, nil, fmt.Errorf("reading file event at position %d: %w", position, err)
+		return none, fmt.Errorf("reading file event at position %d: %w", position, err)
 	}
 	if len(events) == 0 || events[0].Position != position {
-		return nil, nil, fmt.Errorf("reading file event at position %d: %w", position, repository.ErrEventNotFound)
+		return none, fmt.Errorf("reading file event at position %d: %w", position, repository.ErrEventNotFound)
 	}
 	decoded, err := events[0].DecodeEvent()
 	if err != nil {
-		return nil, nil, fmt.Errorf("decoding file event at position %d: %w", position, err)
+		return none, fmt.Errorf("decoding file event at position %d: %w", position, err)
 	}
-	switch e := decoded.(type) {
-	case domain.MediaCreated:
-		return e.FileData, e.ThumbnailData, nil
-	case domain.MediaRestored:
-		return e.FileData, e.ThumbnailData, nil
-	case domain.MediaContentAttached:
-		return e.FileData, e.ThumbnailData, nil
+	file, ok := domain.EventFileOf(decoded)
+	if !ok {
+		return none, fmt.Errorf("event at position %d is a %s, which carries no file", position, events[0].EventType)
 	}
-	return nil, nil, fmt.Errorf("event at position %d is a %s, which carries no file", position, events[0].EventType)
+	if len(file.Data) > 0 {
+		file.Size = int64(len(file.Data))
+	}
+	return file, nil
 }

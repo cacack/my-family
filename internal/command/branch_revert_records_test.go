@@ -1,7 +1,6 @@
 package command_test
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -253,36 +252,37 @@ func TestRevertMerge_CascadeKeepsLaterValues(t *testing.T) {
 }
 
 // TestRevertMerge_MediaFiles: a photo the merge deleted comes back with its
-// file, read from the log, and as its owner's profile photo; the file of one
-// the merge added goes to the copy main has linked since.
+// file, wherever that is, and as its owner's profile photo; the file of one the
+// merge added goes to the copy main has linked since.
 func TestRevertMerge_MediaFiles(t *testing.T) {
-	ctx := context.Background()
-	f := newRevertFixture(t)
-	ada, bob := f.person("Ada"), f.person("Bob")
-	portrait := newMedia(ada, "portrait")
-	f.write("Media", portrait, updateMedia(portrait.MediaID, map[string]any{"profile_photo": true}))
-	f.fork()
-	f.change("Media", domain.NewMediaDeleted(portrait.MediaID, ""))
-	added := newMedia(ada, "added")
-	f.change("Media", added)
-	f.mergeBranch()
-	link, err := f.h.LinkMedia(ctx, command.LinkMediaInput{ID: added.MediaID, EntityType: "person", EntityID: bob})
-	if err != nil {
-		t.Fatal(err)
-	}
+	for _, storage := range fileStorages() {
+		t.Run(storage.name, func(t *testing.T) {
+			ctx := context.Background()
+			f := newRevertFixture(t)
+			f.h = storage.handler(f.h)
+			ada, bob := f.person("Ada"), f.person("Bob")
+			portrait := newMedia(ada, "portrait")
+			f.write("Media", storage.event(t, portrait), updateMedia(portrait.MediaID, map[string]any{"profile_photo": true}))
+			f.fork()
+			f.change("Media", domain.NewMediaDeleted(portrait.MediaID, ""))
+			added := newMedia(ada, "added")
+			f.change("Media", storage.event(t, added))
+			f.mergeBranch()
+			link, err := f.h.LinkMedia(ctx, command.LinkMediaInput{ID: added.MediaID, EntityType: "person", EntityID: bob})
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	f.wantAdded(f.revert(nil), "MediaContentAttached", "MediaDeleted", "MediaRestored")
-	if got := f.media(portrait.MediaID); got == nil || !bytes.Equal(got.FileData, []byte("portrait")) || !got.ProfilePhoto {
-		t.Errorf("portrait = %+v", got)
-	}
-	if thumbnail := must(f.read.GetMediaThumbnail(ctx, domain.MainBranchID, portrait.MediaID)); string(thumbnail) != "tportrait" {
-		t.Errorf("thumbnail = %q", thumbnail)
-	}
-	if got := f.media(added.MediaID); got != nil {
-		t.Errorf("added = %+v", got)
-	}
-	if got := f.media(link.ID); got == nil || !bytes.Equal(got.FileData, []byte("added")) {
-		t.Errorf("the linked copy lost the file: %+v", got)
+			f.wantAdded(f.revert(nil), "MediaContentAttached", "MediaDeleted", "MediaRestored")
+			if got := f.media(portrait.MediaID); got == nil || !got.ProfilePhoto {
+				t.Errorf("portrait = %+v", got)
+			}
+			storage.check(t, f.events, f.read, portrait.MediaID, "portrait", "tportrait")
+			if got := f.media(added.MediaID); got != nil {
+				t.Errorf("added = %+v", got)
+			}
+			storage.check(t, f.events, f.read, link.ID, "added", "tadded")
+		})
 	}
 }
 

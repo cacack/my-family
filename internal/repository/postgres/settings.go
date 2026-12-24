@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/google/uuid"
 
@@ -33,6 +34,13 @@ func NewSettingsStore(db *sql.DB) (*SettingsStore, error) {
 		return nil, fmt.Errorf("migrate store schema: %w", err)
 	}
 	return &SettingsStore{db: db}, nil
+}
+
+// ReadOnlySettingsStore returns the store over db without the migrations
+// NewSettingsStore runs, for the backup, which must write nothing (see
+// ReadOnlyStores). Only its reads may be used.
+func ReadOnlySettingsStore(db *sql.DB) *SettingsStore {
+	return &SettingsStore{db: db}
 }
 
 // HomePerson returns accountID's home person, or uuid.Nil when none is set.
@@ -164,6 +172,37 @@ func (s *SettingsStore) MoveHomePersons(ctx context.Context, survivors map[uuid.
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("move home person: %w", err)
+	}
+	return nil
+}
+
+// BackupIncludesMedia reports whether backups carry the uploads in the media
+// directory: true when no choice is stored.
+func (s *SettingsStore) BackupIncludesMedia(ctx context.Context) (bool, error) {
+	var value string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT value FROM site_settings WHERE key = $1`, repository.SettingBackupIncludeMedia,
+	).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read the backup setting: %w", err)
+	}
+	include, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("read the backup setting: %w", err)
+	}
+	return include, nil
+}
+
+// SetBackupIncludesMedia saves whether backups carry those uploads.
+func (s *SettingsStore) SetBackupIncludesMedia(ctx context.Context, include bool) error {
+	if _, err := s.db.ExecContext(ctx, `
+		INSERT INTO site_settings (key, value) VALUES ($1, $2)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+		repository.SettingBackupIncludeMedia, strconv.FormatBool(include)); err != nil {
+		return fmt.Errorf("save the backup setting: %w", err)
 	}
 	return nil
 }

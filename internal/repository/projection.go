@@ -1508,7 +1508,8 @@ func (p *Projector) projectCitationDeleted(ctx context.Context, e domain.Citatio
 }
 
 // projectMediaCreated writes the item's origin row on branchID, the only write
-// that ever carries its file bytes (the #759 blob rule on ReadModelStore).
+// that ever carries its file bytes or their hashes (the #759 blob rule on
+// ReadModelStore).
 func (p *Projector) projectMediaCreated(ctx context.Context, e domain.MediaCreated, version int64, branchID domain.BranchID) error {
 	media := &MediaReadModel{
 		ID:            e.MediaID,
@@ -1522,6 +1523,8 @@ func (p *Projector) projectMediaCreated(ctx context.Context, e domain.MediaCreat
 		FileSize:      e.FileSize,
 		FileData:      e.FileData,
 		ThumbnailData: e.ThumbnailData,
+		ContentHash:   e.ContentHash,
+		ThumbnailHash: e.ThumbnailHash,
 		GedcomXref:    e.GedcomXref,
 		CropLeft:      e.CropLeft,
 		CropTop:       e.CropTop,
@@ -1699,6 +1702,8 @@ func (p *Projector) projectMediaContentAttached(ctx context.Context, e domain.Me
 	media.FileSize = e.FileSize
 	media.FileData = e.FileData
 	media.ThumbnailData = e.ThumbnailData
+	media.ContentHash = e.ContentHash
+	media.ThumbnailHash = e.ThumbnailHash
 	media.Version = version
 	media.UpdatedAt = e.OccurredAt()
 

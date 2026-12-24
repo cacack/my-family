@@ -10,8 +10,11 @@ services:
       - LOG_FORMAT=json
       # Uncomment the following lines to use PostgreSQL instead of SQLite:
       # - DATABASE_URL=postgres://myfamily:myfamily@postgres:5432/myfamily?sslmode=disable
+      # Uncomment, with the mount below, to show imported media their files from your own folder:
+      # - MEDIA_LIBRARY_DIR=/library
     volumes:
       - myfamily_data:/data
+      # - /path/to/your/media:/library:ro
     # depends_on:
     #   postgres:
     #     condition: service_healthy

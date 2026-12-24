@@ -61,6 +61,10 @@ func main() {
 		if err := runRestore(os.Args[2:], os.Stdout); err != nil {
 			log.Fatal(err)
 		}
+	case "move-media":
+		if err := runMoveMedia(os.Args[2:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
 	case "user":
 		if err := runUser(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -86,11 +90,15 @@ Commands:
   serve     Start the HTTP server
   rebuild   Rebuild the read model from the event log (refused while the server runs)
   backup PATH
-            Write a backup archive of the database to PATH; the server may keep running
+            Write a backup archive of the database, and of the uploads in MEDIA_DIR
+            unless the owner's setting leaves them out, to PATH; the server may keep running
   verify-backup PATH
             Check that the backup archive at PATH is intact
   restore PATH
             Restore the backup archive at PATH into an empty database (refused while the server runs)
+  move-media --confirm
+            Move the uploads stored in the database to MEDIA_DIR (refused while the server runs).
+            It changes the event log and cannot be undone without a backup: make one first
   user create [--username NAME] [--display-name NAME]
             Create an owner account; asks for the password, or reads it from stdin
   user reset-password --username NAME [--url URL]
@@ -101,6 +109,11 @@ Commands:
 Environment Variables:
   DATABASE_URL   PostgreSQL connection string (if set, data is stored in PostgreSQL)
   SQLITE_PATH    SQLite database path, used when DATABASE_URL is unset (default: ./myfamily.db)
+  MEDIA_DIR      Directory uploads are stored in as files; it must exist
+                 (default: none, uploads are stored in the database)
+  MEDIA_LIBRARY_DIR
+                 Your own media folder, only read: imported media show the files their
+                 GEDCOM paths name in it (default: none)
   PORT           HTTP server port (default: 8080)
   LOG_LEVEL      Log level: debug, info, warn, error (default: info)
   LOG_FORMAT     Log format: text, json (default: text)
@@ -124,6 +137,12 @@ func runServer() error {
 	// Load configuration
 	cfg := config.Load()
 	if err := cfg.Validate(); err != nil {
+		return err
+	}
+
+	// Before the store, as opening it can create the database, and nothing may
+	// be written in the media library.
+	if _, err := storage.OpenMediaLibrary(context.Background(), cfg); err != nil {
 		return err
 	}
 
@@ -209,11 +228,20 @@ func importSpoolKey(cfg *config.Config, stores *storage.Stores) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// newAPIServer builds the server `serve` runs on stores: the account service
+// newAPIServer builds the server `serve` runs on stores: the media library, the
+// media directory and the check that it is the one the tree's files are in, the
+// account service
 // and its start-up checks, then the API with every store wired in, seeded
 // with sample data in demo mode. It is everything `serve` does to the
 // database before the first request.
 func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, logger *log.Logger) (*api.Server, error) {
+	library, err := storage.OpenMediaLibrary(context.Background(), cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := stores.OpenMediaDir(context.Background(), cfg); err != nil {
+		return nil, err
+	}
 	authService := auth.NewService(stores.Accounts, auth.WithSettings(stores.Settings),
 		auth.WithAuditRetention(cfg.AuthAuditRetention()))
 	if err := logAuthMode(cfg, authService, logger); err != nil {
@@ -233,12 +261,30 @@ func newAPIServer(cfg *config.Config, stores *storage.Stores, frontendFS fs.FS, 
 	// Build server options
 	serverOpts := []api.ServerOption{api.WithImportSpool(spool), api.WithBranchStore(stores.Branches), api.WithSettingsStore(stores.Settings), api.WithAuth(authService), api.WithTreeSettings(stores.Accounts),
 		api.WithEmptyTree(stores.EmptyTree), api.WithImportStore(stores.Imports), api.WithTreeTransactor(stores.Transactor), api.WithBuildInfo(api.BuildInfo{Version: version, Commit: commit, Date: date, Database: aboutDatabase(stores.Backend)})}
+	if files := stores.MediaFiles(); files != nil {
+		serverOpts = append(serverOpts, api.WithMediaFiles(files))
+		logger.Printf("Media: uploads are stored as files in %s", cfg.MediaDir)
+	}
+	if library != nil {
+		serverOpts = append(serverOpts, api.WithMediaLibrary(library))
+		logger.Printf("Media library: imported media show their files in %s", cfg.MediaLibraryDir)
+		if there, _ := library.Check(context.Background()); !there {
+			logger.Printf("Warning: MEDIA_LIBRARY_DIR (%s) is not there now, or is not a folder; its files show once it is", cfg.MediaLibraryDir)
+		}
+	}
 	if cfg.DemoMode {
 		mem := stores.Memory
 		serverOpts = append(serverOpts, api.WithDemoReset(mem.Events, mem.ReadModel, mem.Snapshots, mem.Branches, mem.Settings))
 	} else {
-		serverOpts = append(serverOpts, api.WithBackup(stores.CheckBackup, func(ctx context.Context, w io.Writer) error {
-			_, err := stores.Backup(ctx, w, version)
+		serverOpts = append(serverOpts, api.WithBackup(stores.CheckBackup, func(ctx context.Context, full bool, w io.Writer) error {
+			m, err := stores.Backup(ctx, full, w, version)
+			switch {
+			case err != nil || m.MissingMediaFiles() == 0:
+			case !m.Media.Included:
+				logger.Printf("Backup downloaded without the %d media files the tree refers to: the backup setting leaves uploads out", m.MissingMediaFiles())
+			default:
+				logger.Printf("Backup downloaded without %d media files that are missing from MEDIA_DIR", m.MissingMediaFiles())
+			}
 			return err
 		}))
 	}

@@ -272,7 +272,7 @@ func (ss *StrictServer) listPersonMedia(ctx context.Context, branch *domain.Bran
 		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), cmp.Compare(b.ID.String(), a.ID.String()))
 	})
 	page := merged[min(offset, len(merged)):min(offset+limit, len(merged))]
-	if err := repository.ShowGroupContent(ctx, ss.server.readStore, branchID, page); err != nil {
+	if err := ss.showMediaContent(ctx, branchID, page); err != nil {
 		return MediaList{}, err
 	}
 

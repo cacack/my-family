@@ -18,9 +18,12 @@ const emptyTreeBody = `{"confirm":"empty tree"}`
 
 func TestEmptyTree_OwnerOnly(t *testing.T) {
 	called := false
-	f := newAuthFixtureWith(t, accountsConfig, api.WithEmptyTree(func(context.Context) error {
+	f := newAuthFixtureWith(t, accountsConfig, api.WithEmptyTree(func(_ context.Context, before func() error) (int, error) {
+		if err := before(); err != nil {
+			return 0, err
+		}
 		called = true
-		return nil
+		return 0, nil
 	}))
 	f.createOwner(t)
 	for _, role := range []repository.Role{repository.RoleEditor, repository.RoleViewer} {
@@ -39,9 +42,12 @@ func TestEmptyTree_OwnerOnly(t *testing.T) {
 
 func TestEmptyTree_NeedsTheConfirmation(t *testing.T) {
 	called := false
-	f := newAuthFixtureWith(t, accountsConfig, api.WithEmptyTree(func(context.Context) error {
+	f := newAuthFixtureWith(t, accountsConfig, api.WithEmptyTree(func(_ context.Context, before func() error) (int, error) {
+		if err := before(); err != nil {
+			return 0, err
+		}
 		called = true
-		return nil
+		return 0, nil
 	}))
 	f.createOwner(t)
 	cookie := f.signIn(t)
@@ -68,10 +74,13 @@ func TestEmptyTree_Unavailable(t *testing.T) {
 func TestEmptyTree_EmptiesAndRecordsWho(t *testing.T) {
 	ctx := context.Background()
 	var f *authFixture
-	f = newAuthFixtureWith(t, accountsConfig, api.WithEmptyTree(func(context.Context) error {
+	f = newAuthFixtureWith(t, accountsConfig, api.WithEmptyTree(func(_ context.Context, before func() error) (int, error) {
+		if err := before(); err != nil {
+			return 0, err
+		}
 		f.read.Reset()
 		f.events.Reset()
-		return nil
+		return 0, nil
 	}))
 	f.createOwner(t)
 	cookie := f.signIn(t)
@@ -126,8 +135,11 @@ func TestEmptyTree_EmptiesAndRecordsWho(t *testing.T) {
 }
 
 func TestEmptyTree_Fails(t *testing.T) {
-	f := newAuthFixtureWith(t, accountsConfig, api.WithEmptyTree(func(context.Context) error {
-		return errors.New("disk full")
+	f := newAuthFixtureWith(t, accountsConfig, api.WithEmptyTree(func(_ context.Context, before func() error) (int, error) {
+		if err := before(); err != nil {
+			return 0, err
+		}
+		return 0, errors.New("disk full")
 	}))
 	f.createOwner(t)
 	rec := f.do(t, request{method: http.MethodPost, path: "/api/v1/tree/empty", body: emptyTreeBody, cookie: f.signIn(t)})

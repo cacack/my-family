@@ -36,6 +36,13 @@ func restoreBackup(ctx context.Context, cfg *config.Config, path string, out io.
 	m := result.Manifest
 	fmt.Fprintf(out, "Restored %s into %s, written by my-family %s at %s: %d events, last log position %d.\n",
 		path, result.Target, m.AppVersion, m.CreatedAt, m.EventCount, m.LastPosition)
+	printMediaFiles(out, m)
+	switch {
+	case result.MissingFiles > 0:
+		fmt.Fprintf(out, "WARNING: media files the tree refers to that MEDIA_DIR lacks: %d. Put them back under files/ if you have them.\n", result.MissingFiles)
+	case m.Media != nil && !m.Media.Included:
+		fmt.Fprintln(out, "MEDIA_DIR holds every media file the tree refers to.")
+	}
 	fmt.Fprintln(out, "Everyone signs in again; pending invites and password reset links were not kept and must be issued again.")
 	return nil
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/sqlite"
+	"github.com/cacack/my-family/internal/testutil/mediahashtest"
 )
 
 // TestBranchScenario_EndToEnd drives the full ADR-005 branch lifecycle through the
@@ -1218,6 +1219,21 @@ func runBranchEvidenceScenario(t *testing.T, readStore repository.ReadModelStore
 // TestBranchScenario_MediaOverlay runs the #759 media scenario against the
 // SQLite backend; the scenario body is identical across all three backends.
 func TestBranchScenario_MediaOverlay(t *testing.T) {
+	testBranchMediaOverlay(t, "file_data, thumbnail_data", func(s repository.ReadModelStore) repository.ReadModelStore { return s })
+}
+
+// TestBranchScenario_MediaOverlayHashes runs the same scenario with hashes of
+// files in the media directory in place of the bytes (ADR-020 §2).
+func TestBranchScenario_MediaOverlayHashes(t *testing.T) {
+	testBranchMediaOverlay(t, "content_hash, thumbnail_hash", func(s repository.ReadModelStore) repository.ReadModelStore {
+		return mediahashtest.Store{ReadModelStore: s}
+	})
+}
+
+// testBranchMediaOverlay runs the scenario on the store wrap returns, with
+// columns, of the media table, holding what the scenario expects to be bytes.
+func testBranchMediaOverlay(t *testing.T, columns string, wrap func(repository.ReadModelStore) repository.ReadModelStore) {
+	t.Helper()
 	tmpFile, err := os.CreateTemp("", "myfamily-media-scenario-*.db")
 	if err != nil {
 		t.Fatalf("create temp file: %v", err)
@@ -1242,7 +1258,7 @@ func TestBranchScenario_MediaOverlay(t *testing.T) {
 	stored := func(t *testing.T, branch domain.BranchID, id uuid.UUID) ([]byte, []byte, bool) {
 		t.Helper()
 		var file, thumb []byte
-		err := db.QueryRow(`SELECT file_data, thumbnail_data FROM media WHERE id = ? AND branch_id = ?`,
+		err := db.QueryRow(`SELECT `+columns+` FROM media WHERE id = ? AND branch_id = ?`,
 			id.String(), branch.String()).Scan(&file, &thumb)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil, false
@@ -1252,7 +1268,7 @@ func TestBranchScenario_MediaOverlay(t *testing.T) {
 		}
 		return file, thumb, true
 	}
-	runBranchMediaScenario(t, readStore, branchStore, stored)
+	runBranchMediaScenario(t, wrap(readStore), branchStore, stored)
 }
 
 // storedMediaBytes reports the bytes physically stored on the (id, branch) media
@@ -1344,8 +1360,8 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 			t.Errorf("%s: GetMedia = %+v (err=%v), want HasThumbnail %v and HasContent %v", label, meta, err, thumb != "", file != "")
 		}
 		th, err := readStore.GetMediaThumbnail(ctx, branchID, id)
-		if err != nil || string(th) != thumb {
-			t.Errorf("%s: GetMediaThumbnail = %q (err=%v), want %q", label, th, err, thumb)
+		if err != nil || string(th.Data) != thumb {
+			t.Errorf("%s: GetMediaThumbnail = %q (err=%v), want %q", label, th.Data, err, thumb)
 		}
 	}
 	wantGone := func(label string, branchID domain.BranchID, id uuid.UUID) {
@@ -1356,8 +1372,8 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 		if got, err := readStore.GetMediaWithData(ctx, branchID, id); err != nil || got != nil {
 			t.Errorf("%s: GetMediaWithData = %+v (err=%v), want absent", label, got, err)
 		}
-		if th, err := readStore.GetMediaThumbnail(ctx, branchID, id); err != nil || th != nil {
-			t.Errorf("%s: GetMediaThumbnail = %q (err=%v), want nil", label, th, err)
+		if th, err := readStore.GetMediaThumbnail(ctx, branchID, id); err != nil || !th.Empty() {
+			t.Errorf("%s: GetMediaThumbnail = %+v (err=%v), want none", label, th, err)
 		}
 	}
 	wantNoCopy := func(label string, branchID domain.BranchID, id uuid.UUID) {
@@ -1502,6 +1518,20 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 		if got := listIDs(b, drew.ID); len(got) != 1 || !got[ref.ID] {
 			t.Errorf("ListMediaForEntity(drew) after attach on %s = %v, want the reference", b, got)
 		}
+	}
+	// A branch edit that read the item before the attach saves its older content
+	// facts after it; the branch still gets the ones of the file it reads (#100).
+	stale, err := readStore.GetMedia(ctx, branchID, ref.ID)
+	if err != nil || stale == nil {
+		t.Fatalf("branch GetMedia(reference): %+v (err=%v)", stale, err)
+	}
+	stale.MimeType, stale.Filename, stale.FileSize = "", "", 0
+	if err := readStore.SaveMedia(ctx, branchID, stale); err != nil {
+		t.Fatalf("stale branch save: %v", err)
+	}
+	if got, err := readStore.GetMediaWithData(ctx, branchID, ref.ID); err != nil || got == nil ||
+		got.FileSize != int64(len("REF-FILE")) || got.MimeType != "image/jpeg" || got.Filename != "reference.jpg" {
+		t.Errorf("GetMediaWithData after a stale branch save = %+v (err=%v), want main's content facts", got, err)
 	}
 
 	// --- Step 4: re-link an item on the branch; the entity filter follows the

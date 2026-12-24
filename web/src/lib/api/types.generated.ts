@@ -1820,8 +1820,14 @@ export interface paths {
          * @description Returns the media file. With `?branch=` the item is resolved through that
          *     branch's isolated view (a branch-deleted item is not found); the bytes
          *     themselves are shared with the mainline.
-         *     An item with no stored content (one imported from GEDCOM, which keeps
-         *     only file references) returns 404 with code `no_content`.
+         *     An item imported from GEDCOM keeps only file references. With no stored
+         *     content, it returns the file its first reference names in the media
+         *     library (`MEDIA_LIBRARY_DIR`, ADR-020 §7), sent with
+         *     `X-Content-Type-Options: nosniff`, and as an `application/octet-stream`
+         *     attachment when an upload does not accept its type. When there is no such
+         *     file either, it returns 404 with code `no_content`. An item whose
+         *     file was stored in the server's media directory and is no longer there
+         *     returns 404 with code `file_missing`; its `has_content` stays true.
          *     Sent with `Cache-Control: no-store`: what may be shown depends on who
          *     asks, which the owner's preview changes under the same URL.
          */
@@ -1833,9 +1839,11 @@ export interface paths {
          *     item keeps its ID, title, owner, GEDCOM link, file references and
          *     private mark; its MIME type, filename and size become the uploaded
          *     file's, and an image gets a thumbnail. The file is checked as an
-         *     upload is (`uploadPersonMedia`). An item that already has content is
-         *     refused with 409 and code `has_content`; replacing content is not
-         *     supported.
+         *     upload is (`uploadPersonMedia`). An item that already has stored content
+         *     is refused with 409 and code `has_content`; replacing content is not
+         *     supported. One that shows a file of the media library
+         *     (`MEDIA_LIBRARY_DIR`) stores none, so it is accepted, and shows the
+         *     attached file from then on.
          *
          *     Attaching is mainline-only (ADR-005): with `?branch=` the request is
          *     refused with 409 `attach_mainline_only` and nothing is read or written.
@@ -4815,6 +4823,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read what backups hold */
+        get: operations["getBackupSettings"];
+        /**
+         * Change what backups hold
+         * @description Chooses whether backups, `myfamily backup` and `GET /backup` alike,
+         *     carry the uploads stored in the server's media directory
+         *     ([#2249](https://github.com/cacack/my-family/issues/2249), ADR-020).
+         *     `GET /backup?full=true` carries them either way.
+         */
+        put: operations["updateBackupSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup": {
         parameters: {
             query?: never;
@@ -4826,13 +4858,16 @@ export interface paths {
          * Download a backup archive of the whole instance
          * @description Writes a backup archive, as `myfamily backup` does, and returns it
          *     ([#15](https://github.com/cacack/my-family/issues/15), ADR-010): a zip
-         *     holding the event log, the accounts and the settings, with a manifest
-         *     that records a SHA-256 for every entry. The server keeps serving while
+         *     holding the event log, the media files, the accounts and the settings,
+         *     with a manifest that records a SHA-256 for every entry (a media file's
+         *     name is its SHA-256). The server keeps serving while
          *     it is written. The archive is not encrypted: it holds the whole tree,
          *     living people and private records included, and every account's
          *     password hash. `myfamily verify-backup` checks a downloaded file.
          *     Sent with `Cache-Control: no-store`, so no browser or proxy keeps a
          *     copy ([#1823](https://github.com/cacack/my-family/issues/1823)).
+         *     Uploads stored in the server's media directory are left out while the
+         *     owner's setting says so (`/settings/backup`), unless `full` is true.
          */
         get: operations["downloadBackup"];
         put?: never;
@@ -4855,7 +4890,10 @@ export interface paths {
          * @description Runs the checks `GET /backup` runs before it writes the archive, and
          *     writes none ([#1833](https://github.com/cacack/my-family/issues/1833)),
          *     so a page can show why a backup is refused and otherwise download
-         *     `GET /backup` as a plain link, streamed to disk.
+         *     `GET /backup` as a plain link, streamed to disk. It also counts the
+         *     media files the backup would lack, since they are missing from the
+         *     server's media directory: a missing file does not stop a backup.
+         *     Pass the same `full` as to `GET /backup`.
          */
         get: operations["checkBackup"];
         put?: never;
@@ -4884,9 +4922,11 @@ export interface paths {
          *     sessions, API tokens, settings and the auth audit log are kept, so the
          *     tree is what a new instance is once its owner is set up, and a GEDCOM
          *     import right after gives the same records an import into a new
-         *     instance does. It cannot be undone: download a backup first
-         *     (`GET /backup`). The auth audit log records who emptied the tree and
-         *     when.
+         *     instance does. It cannot be undone, and it deletes the uploads stored
+         *     in the server's media directory: download a full backup first
+         *     (`GET /backup?full=true`), since any other backup leaves those uploads
+         *     out while the owner's setting says so (`/settings/backup`). The auth
+         *     audit log records who emptied the tree and when.
          *
          *     `confirm` must be `empty tree`, so a request sent by mistake is
          *     refused. Changes sent while the tree is emptied wait for it to finish.
@@ -5236,8 +5276,33 @@ export interface components {
              */
             confirm: string;
         };
-        /** @description How many mainline records the emptied tree held. */
+        BackupSettings: {
+            /** @description Whether backups carry the uploads stored in the server's media directory (`MEDIA_DIR`). When false, that directory needs a backup of its own. Uploads stored in the database are in every backup. Default true. */
+            include_media: boolean;
+        };
+        BackupCheck: {
+            /**
+             * @description How many files, thumbnails included, the tree refers to that are
+             *     not in the server's media directory. A backup is made without them.
+             *     Files are not read for this, so a damaged one, which a backup also
+             *     leaves out, is not counted; `verify-backup` counts both. It is 0
+             *     for a backup that leaves the uploads out by the owner's setting.
+             * @example 0
+             */
+            missing_media_files: number;
+        };
+        /**
+         * @description How many mainline records the emptied tree held, and what is left of
+         *     its media files.
+         */
         EmptyTreeResult: {
+            /**
+             * @description How many files in the server's media directory could not be
+             *     deleted. The tree is empty all the same, and emptying it again
+             *     deletes them.
+             * @example 0
+             */
+            media_files_left: number;
             /** @example 1204 */
             persons: number;
             /** @example 437 */
@@ -6667,11 +6732,13 @@ export interface components {
             filename: string;
             /**
              * Format: int64
-             * @description File size in bytes. It does not say whether file content is stored; read `has_content` for that.
+             * @description File size in bytes. It does not say whether the item has file content; read `has_content` for that.
              */
             file_size: number;
-            /** @description Whether file content is stored. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404. */
+            /** @description Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404. */
             has_content: boolean;
+            /** @description Whether the content is a file of the media library (`MEDIA_LIBRARY_DIR`) rather than a stored one, so that the item still accepts a file (`attachMediaContent`). Omitted when it is not. */
+            readonly from_library?: boolean;
             /** @description Whether a thumbnail is available */
             has_thumbnail?: boolean;
             crop_left?: number;
@@ -10192,6 +10259,10 @@ export interface components {
          *       server upgrades it.
          *     - `backup_schema_newer`: a newer release has upgraded the
          *       database; back it up with that release.
+         *     - `backup_media_unavailable`: the tree holds media files, and
+         *       `MEDIA_DIR` is not set or has no `files/` directory, as when its
+         *       volume is not mounted. Not given for a backup that leaves the
+         *       uploads out.
          */
         BackupRefused: {
             headers: {
@@ -10261,6 +10332,12 @@ export interface components {
         };
     };
     parameters: {
+        /**
+         * @description True for a backup that carries every upload whatever the owner's
+         *     setting (`/settings/backup`), as the one offered before the tree is
+         *     emptied, which deletes them, does. Otherwise the setting decides.
+         */
+        fullBackup: boolean;
         /** @description Output format. JSON returns the structured response; CSV returns one header row plus one row per record. */
         exportFormat: components["schemas"]["ExportFormat"];
         /**
@@ -19368,9 +19445,65 @@ export interface operations {
             503: components["responses"]["SetupRequired"];
         };
     };
-    downloadBackup: {
+    getBackupSettings: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The backup setting, on when none was saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SettingsUnavailable"];
+        };
+    };
+    updateBackupSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupSettings"];
+            };
+        };
+        responses: {
+            /** @description The saved setting */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupSettings"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            503: components["responses"]["SettingsUnavailable"];
+        };
+    };
+    downloadBackup: {
+        parameters: {
+            query?: {
+                /**
+                 * @description True for a backup that carries every upload whatever the owner's
+                 *     setting (`/settings/backup`), as the one offered before the tree is
+                 *     emptied, which deletes them, does. Otherwise the setting decides.
+                 */
+                full?: components["parameters"]["fullBackup"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -19395,7 +19528,14 @@ export interface operations {
     };
     checkBackup: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description True for a backup that carries every upload whatever the owner's
+                 *     setting (`/settings/backup`), as the one offered before the tree is
+                 *     emptied, which deletes them, does. Otherwise the setting decides.
+                 */
+                full?: components["parameters"]["fullBackup"];
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -19403,11 +19543,13 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description A backup can be made */
-            204: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["BackupCheck"];
+                };
             };
             401: components["responses"]["Unauthenticated"];
             409: components["responses"]["BackupRefused"];
@@ -19440,8 +19582,8 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             /**
              * @description The tree was not emptied (`CONFLICT`). `tree_busy`: another
-             *     change, such as a GEDCOM import, is still running; try again once
-             *     it finishes.
+             *     change, such as a GEDCOM import, or a backup of the media files is
+             *     still running; try again once it finishes.
              */
             409: {
                 headers: {

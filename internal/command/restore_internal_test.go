@@ -46,13 +46,13 @@ func TestReadFile_RefusesWhatIsNoFile(t *testing.T) {
 	ref := func(position int64) []byte {
 		return withFileRef(domain.MediaCreated{FileData: []byte("file")}, position).(domain.MediaCreated).FileData
 	}
-	if file, thumbnail, err := h.readFile(ctx, nil); err != nil || file != nil || thumbnail != nil {
-		t.Errorf("no reference: %v, %v, %v, want nothing", file, thumbnail, err)
+	if file, err := h.readFile(ctx, nil); err != nil || file.Data != nil || file.Thumbnail != nil || file.ContentHash != "" {
+		t.Errorf("no reference: %+v, %v, want nothing", file, err)
 	}
-	if _, _, err := h.readFile(ctx, ref(1)); err == nil {
+	if _, err := h.readFile(ctx, ref(1)); err == nil {
 		t.Error("a PersonCreated was read as a file")
 	}
-	if _, _, err := h.readFile(ctx, ref(9)); !errors.Is(err, repository.ErrEventNotFound) {
+	if _, err := h.readFile(ctx, ref(9)); !errors.Is(err, repository.ErrEventNotFound) {
 		t.Errorf("an event that is gone: err = %v, want ErrEventNotFound", err)
 	}
 }

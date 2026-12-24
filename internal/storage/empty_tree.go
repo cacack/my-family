@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"log/slog"
 
 	"github.com/cacack/my-family/internal/repository/postgres"
 	"github.com/cacack/my-family/internal/repository/sqlite"
@@ -18,7 +19,38 @@ import (
 // The emptied database is what a new instance is once its owner and settings
 // are set up, so a GEDCOM import into it produces the same records as an
 // import into a new instance.
-func (s *Stores) EmptyTree(ctx context.Context) error {
+//
+// It then deletes the media files (ADR-020 §6). The media lock is held from
+// before the transaction until they are gone, and an upload or a backup that
+// keeps it waiting makes it return repository.ErrTreeBusy with nothing
+// changed. A file that cannot be deleted does not fail it, as the tree is
+// already gone: it is logged, and counted in filesLeft.
+//
+// before is called once nothing refuses the empty; its error stops it.
+func (s *Stores) EmptyTree(ctx context.Context, before func() error) (filesLeft int, err error) {
+	if s.media != nil {
+		release, err := s.mediaLock.lockAll(ctx)
+		if err != nil {
+			return 0, err
+		}
+		defer release()
+	}
+	if err := before(); err != nil {
+		return 0, err
+	}
+	if err := s.emptyDatabase(ctx); err != nil {
+		return 0, err
+	}
+	if s.media != nil {
+		if filesLeft, err = s.media.Clear(); err != nil {
+			slog.Warn("empty the tree: media files could not be deleted", "left", filesLeft, "error", err)
+		}
+	}
+	return filesLeft, nil
+}
+
+// emptyDatabase removes the tree from the stores.
+func (s *Stores) emptyDatabase(ctx context.Context) error {
 	switch s.Backend {
 	case BackendMemory:
 		s.Memory.Events.Reset()

@@ -4,11 +4,15 @@
 
 	interface Props {
 		mediaId: string;
+		/** The item's `from_library`. */
+		fromLibrary?: boolean;
 		/** The box to crop to, in pixels of the original image. */
 		tag: MediaTag;
+		/** Called when the image cannot be loaded. */
+		onerror?: () => void;
 	}
 
-	let { mediaId, tag }: Props = $props();
+	let { mediaId, fromLibrary, tag, onerror }: Props = $props();
 
 	let img: HTMLImageElement | undefined = $state();
 	/** The original image's size, which the box is measured in, once it has loaded. */
@@ -28,7 +32,8 @@
 <div class="face-frame">
 	<img
 		bind:this={img}
-		src={api.getMediaContentUrl(mediaId)}
+		{onerror}
+		src={api.getMediaContentUrl(mediaId, fromLibrary)}
 		alt=""
 		loading="lazy"
 		class="face-image"

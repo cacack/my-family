@@ -95,7 +95,7 @@ func mainRows(t *testing.T, rs repository.ReadModelStore) map[string]string {
 	}
 	for _, x := range must[[]repository.MediaReadModel](t)(rs.ListAllMedia(ctx, main)) {
 		add("media", x.ID, must[*repository.MediaReadModel](t)(rs.GetMediaWithData(ctx, main, x.ID)))
-		add("thumbnail", x.ID, must[[]byte](t)(rs.GetMediaThumbnail(ctx, main, x.ID)))
+		add("thumbnail", x.ID, must[repository.MediaContent](t)(rs.GetMediaThumbnail(ctx, main, x.ID)))
 		add("tags", x.ID, must[[]repository.MediaTagReadModel](t)(rs.ListMediaTagsForMedia(ctx, main, x.ID)))
 	}
 	for _, x := range must[[]repository.EventReadModel](t)(repository.ListAllOn(ctx, main, 100, rs.ListEvents)) {

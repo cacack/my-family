@@ -14,7 +14,7 @@ import (
 )
 
 // WithSettingsStore supplies the store of site and account settings backing
-// the /settings/home-person endpoints. Without it those endpoints return 503.
+// the /settings/home-person and /settings/backup endpoints. Without it those endpoints return 503.
 func WithSettingsStore(store repository.SettingsStore) ServerOption {
 	return func(s *Server) {
 		s.settingsStore = store

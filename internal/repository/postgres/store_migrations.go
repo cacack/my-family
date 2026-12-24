@@ -27,6 +27,8 @@ func StoreMigrations() []repository.StoreMigration {
 		{Name: "gedcom_imports", Apply: migrateGedcomImports},
 		// A branch's events in position order, for paging a whole log (#1613).
 		{Name: "events_branch_position", Apply: migrateEventsBranchPosition},
+		// Finds the events that refer to a file in the media directory (#100).
+		{Name: "media_file_events", Apply: migrateMediaFileEvents},
 	}
 }
 
@@ -330,6 +332,22 @@ func migrateEventsBranchPosition(ctx context.Context, tx *sql.Tx) error {
 		DROP INDEX IF EXISTS idx_events_branch;
 	`); err != nil {
 		return fmt.Errorf("index events by branch and position: %w", err)
+	}
+	return nil
+}
+
+// migrateMediaFileEvents is migration 5 (ADR-020 §2, §3): an index of the
+// events that hold a file's hash, which finds them without reading the events
+// that hold a file's bytes. It changes no table. Its stamp also keeps an older
+// release, which would show those files as missing content and back up without
+// them, from opening the database. backup's media queries repeat the condition,
+// as the index serves only a query that states it.
+func migrateMediaFileEvents(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `
+		CREATE INDEX idx_events_media_file ON events(position)
+		WHERE COALESCE(NULLIF(data->>'content_hash', ''), NULLIF(data->>'thumbnail_hash', '')) IS NOT NULL
+	`); err != nil {
+		return fmt.Errorf("index the events that refer to media files: %w", err)
 	}
 	return nil
 }

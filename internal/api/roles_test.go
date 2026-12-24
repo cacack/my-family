@@ -58,6 +58,8 @@ var (
 		"GET /api/v1/auth-audit",
 		"GET /api/v1/settings/privacy",
 		"PUT /api/v1/settings/privacy",
+		"GET /api/v1/settings/backup",
+		"PUT /api/v1/settings/backup",
 		"GET /api/v1/backup",
 		"GET /api/v1/backup/check",
 		"POST /api/v1/tree/empty",

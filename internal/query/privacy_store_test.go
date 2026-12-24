@@ -683,8 +683,8 @@ func TestPrivacyStore_Media(t *testing.T) {
 				if err != nil || err2 != nil || err3 != nil {
 					t.Fatalf("media %s: %v, %v, %v", id, err, err2, err3)
 				}
-				if (m != nil) != want || (data != nil) != want || (len(thumb) > 0) != want {
-					t.Errorf("media %s: metadata %v, bytes %v, thumbnail %v; want shown %v", id, m != nil, data != nil, len(thumb) > 0, want)
+				if (m != nil) != want || (data != nil) != want || thumb.Empty() == want {
+					t.Errorf("media %s: metadata %v, bytes %v, thumbnail %v; want shown %v", id, m != nil, data != nil, !thumb.Empty(), want)
 				}
 				checkPath("GetMedia", m)
 				checkPath("GetMediaWithData", data)

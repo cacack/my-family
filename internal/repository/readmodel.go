@@ -308,20 +308,36 @@ type CitationReadModel struct {
 	CreatedAt        time.Time                `json:"created_at"`
 }
 
+// MediaContent is one stored file of a media item: its bytes, or the hash that
+// names it in the media directory (ADR-020 §2). It is empty when none is
+// stored.
+type MediaContent struct {
+	Data []byte
+	Hash string
+}
+
+// Empty reports whether no file is stored.
+func (c MediaContent) Empty() bool { return len(c.Data) == 0 && c.Hash == "" }
+
 // MediaReadModel represents a media file in the read model.
 type MediaReadModel struct {
-	ID            uuid.UUID           `json:"id"`
-	EntityType    string              `json:"entity_type"`
-	EntityID      uuid.UUID           `json:"entity_id"`
-	Title         string              `json:"title"`
-	Description   string              `json:"description,omitempty"`
-	MimeType      string              `json:"mime_type"`
-	MediaType     domain.MediaType    `json:"media_type"`
-	Filename      string              `json:"filename"`
-	FileSize      int64               `json:"file_size"`
-	FileData      []byte              `json:"-"`             // Excluded from JSON by default
-	ThumbnailData []byte              `json:"-"`             // Excluded from JSON by default
-	HasContent    bool                `json:"has_content"`   // Whether file bytes are stored, derived on every read like HasThumbnail (#1732); not stored, so SaveMedia ignores it
+	ID            uuid.UUID        `json:"id"`
+	EntityType    string           `json:"entity_type"`
+	EntityID      uuid.UUID        `json:"entity_id"`
+	Title         string           `json:"title"`
+	Description   string           `json:"description,omitempty"`
+	MimeType      string           `json:"mime_type"`
+	MediaType     domain.MediaType `json:"media_type"`
+	Filename      string           `json:"filename"`
+	FileSize      int64            `json:"file_size"`
+	FileData      []byte           `json:"-"` // Excluded from JSON by default
+	ThumbnailData []byte           `json:"-"` // Excluded from JSON by default
+	// ContentHash and ThumbnailHash name files in the media directory
+	// (ADR-020 §2), in place of FileData and ThumbnailData. They are internal:
+	// GetMediaWithData alone returns them, and no API response carries one.
+	ContentHash   string              `json:"-"`
+	ThumbnailHash string              `json:"-"`
+	HasContent    bool                `json:"has_content"`   // Whether a file is stored, as bytes or a hash, derived on every read like HasThumbnail (#1732); not stored, so SaveMedia ignores it
 	HasThumbnail  bool                `json:"has_thumbnail"` // Derived on every read without loading bytes (#903); not stored, so SaveMedia ignores it
 	CropLeft      *int                `json:"crop_left,omitempty"`
 	CropTop       *int                `json:"crop_top,omitempty"`
@@ -342,6 +358,25 @@ type MediaReadModel struct {
 	Files        []domain.MediaFile `json:"files,omitempty"`        // Multiple file references (GEDCOM 7.0)
 	Format       string             `json:"format,omitempty"`       // Primary format/MIME type (FORM)
 	Translations []string           `json:"translations,omitempty"` // Translated titles (GEDCOM 7.0)
+
+	// FromLibrary reports that the content facts are those of a file in the
+	// media library (ADR-020 §7), which the API sets; the stores never do.
+	FromLibrary bool `json:"-"`
+
+	// libraryPath is what LibraryPath returns once Privacy.ShowMediaFiles has
+	// shortened Files. Unexported, so that no response can carry it.
+	libraryPath string
+}
+
+// LibraryPath is the path of the item's first file as imported, whoever reads
+// it, for looking the file up in the media library (ADR-020 §7). It is "" for
+// an item that names none. Readers below editor may not see it (ADR-008 §4),
+// so it is not for a response, an error or a header.
+func (m *MediaReadModel) LibraryPath() string {
+	if m.libraryPath == "" && len(m.Files) > 0 {
+		return m.Files[0].Path
+	}
+	return m.libraryPath
 }
 
 // Places returns every place of m: its first, then MorePlaces.
@@ -880,7 +915,10 @@ type ReadModelStore interface {
 	// under its new owner only.
 	//
 	// THE BLOB RULE — the file bytes (FileData, ThumbnailData) are shared, never
-	// copied per branch:
+	// copied per branch. A file kept in the media directory has a hash
+	// (ContentHash, ThumbnailHash) in place of its bytes, and the rule covers it
+	// alike: wherever it says bytes or a byte column, read "the bytes or their
+	// hash" (ADR-020 §2). No store reads the disk.
 	//   - The bytes are written once, by MediaCreated, onto the row that created the
 	//     item (its origin row: main for a mainline upload, the branch's row for an
 	//     item uploaded on a branch, which is a new id and so owns its bytes). The
@@ -928,8 +966,8 @@ type ReadModelStore interface {
 	// returns (Privacy.MediaFiles); a new read that returns media must do the
 	// same (#1678).
 	GetMedia(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*MediaReadModel, error)
-	GetMediaWithData(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*MediaReadModel, error) // Includes FileData
-	GetMediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) ([]byte, error)
+	GetMediaWithData(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*MediaReadModel, error) // Includes FileData or ContentHash
+	GetMediaThumbnail(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (MediaContent, error)
 	ListMediaForEntity(ctx context.Context, entityType string, entityID uuid.UUID, opts ListOptions) ([]MediaReadModel, int, error)
 	// ListMediaInGroup returns every media item branchID sees whose GroupID is
 	// groupID (the copies of one imported OBJE record, #1478), in no set order.

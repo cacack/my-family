@@ -1570,7 +1570,7 @@ func TestProjector_MediaContentAttached(t *testing.T) {
 		t.Errorf("content = %s %s %d %q v%d, want image/png wedding.png 5 \"bytes\" v2",
 			got.MimeType, got.Filename, got.FileSize, got.FileData, got.Version)
 	}
-	if thumb, _ := readStore.GetMediaThumbnail(ctx, domain.MainBranchID, media.ID); string(thumb) != "thumb" {
+	if thumb, _ := readStore.GetMediaThumbnail(ctx, domain.MainBranchID, media.ID); string(thumb.Data) != "thumb" {
 		t.Errorf("thumbnail = %q, want \"thumb\"", thumb)
 	}
 	if got.Title != "Wedding" || got.GedcomXref != "@M1@" || got.EntityID != media.EntityID ||

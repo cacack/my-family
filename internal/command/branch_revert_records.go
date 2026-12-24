@@ -344,7 +344,7 @@ func stateOf(kind recordKind, event domain.Event) (recordState, error) {
 	if err := json.Unmarshal(payload, &state); err != nil {
 		return nil, err
 	}
-	for _, key := range []string{"id", "timestamp", "file_data", "thumbnail_data"} {
+	for _, key := range []string{"id", "timestamp", "file_data", "thumbnail_data", "content_hash", "thumbnail_hash"} {
 		delete(state, key)
 	}
 	for _, field := range dateFields {

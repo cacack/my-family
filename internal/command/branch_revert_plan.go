@@ -700,7 +700,7 @@ func (p *revertPlan) withGroup(ctx context.Context, item *revertItem, media doma
 		}
 	}
 	if !stored && len(item.file) > 0 {
-		media = media.WithFile(item.file, item.file)
+		media = media.WithFile(domain.EventFile{Data: item.file, Thumbnail: item.file, Size: media.FileSize})
 	}
 	if media.ProfilePhoto {
 		if err := p.takeProfilePhoto(ctx, item); err != nil {
@@ -1016,27 +1016,15 @@ func (p *revertPlan) withFiles(ctx context.Context) ([]streamWrite, error) {
 	for i := range writes {
 		writes[i].events = slices.Clone(writes[i].events)
 		for j, event := range writes[i].events {
-			var ref []byte
-			switch e := event.(type) {
-			case domain.MediaRestored:
-				ref = e.FileData
-			case domain.MediaContentAttached:
-				ref = e.FileData
-			}
-			if len(ref) == 0 {
+			ref, _ := domain.EventFileOf(event)
+			if len(ref.Data) == 0 {
 				continue
 			}
-			file, thumbnail, err := p.h.readFile(ctx, ref)
+			file, err := p.h.readFile(ctx, ref.Data)
 			if err != nil {
 				return nil, err
 			}
-			switch e := event.(type) {
-			case domain.MediaRestored:
-				writes[i].events[j] = e.WithFile(file, thumbnail)
-			case domain.MediaContentAttached:
-				e.FileData, e.ThumbnailData, e.FileSize = file, thumbnail, int64(len(file))
-				writes[i].events[j] = e
-			}
+			writes[i].events[j] = domain.WithEventFile(event, file)
 		}
 	}
 	return writes, nil

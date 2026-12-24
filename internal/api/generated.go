@@ -3398,6 +3398,25 @@ type AuthStatus struct {
 // set only from the server's environment.
 type AuthStatusMode string
 
+// BackupCheck defines model for BackupCheck.
+type BackupCheck struct {
+	// MissingMediaFiles How many files, thumbnails included, the tree refers to that are
+	// not in the server's media directory. A backup is made without them.
+	// Files are not read for this, so a damaged one, which a backup also
+	// leaves out, is not counted; `verify-backup` counts both. It is 0
+	// for a backup that leaves the uploads out by the owner's setting.
+	//
+	//
+	// Example: 0
+	MissingMediaFiles int `json:"missing_media_files"`
+}
+
+// BackupSettings defines model for BackupSettings.
+type BackupSettings struct {
+	// IncludeMedia Whether backups carry the uploads stored in the server's media directory (`MEDIA_DIR`). When false, that directory needs a backup of its own. Uploads stored in the database are in every backup. Default true.
+	IncludeMedia *bool `json:"include_media"`
+}
+
 // BatchDismissRequest Request to dismiss multiple duplicate pairs
 type BatchDismissRequest struct {
 	// Dismissals List of duplicate pairs to dismiss
@@ -4749,10 +4768,19 @@ type EmptyTreeRequest struct {
 	Confirm string `json:"confirm"`
 }
 
-// EmptyTreeResult How many mainline records the emptied tree held.
+// EmptyTreeResult How many mainline records the emptied tree held, and what is left of
+// its media files.
 type EmptyTreeResult struct {
 	// Families Example: 437
 	Families int `json:"families"`
+
+	// MediaFilesLeft How many files in the server's media directory could not be
+	// deleted. The tree is empty all the same, and emptying it again
+	// deletes them.
+	//
+	//
+	// Example: 0
+	MediaFilesLeft int `json:"media_files_left"`
 
 	// Persons Example: 1204
 	Persons int `json:"persons"`
@@ -6204,7 +6232,7 @@ type Media struct {
 	EntityId    openapi_types.UUID `json:"entity_id"`
 	EntityType  MediaEntityType    `json:"entity_type"`
 
-	// FileSize File size in bytes. It does not say whether file content is stored; read `has_content` for that.
+	// FileSize File size in bytes. It does not say whether the item has file content; read `has_content` for that.
 	FileSize int64  `json:"file_size"`
 	Filename string `json:"filename"`
 
@@ -6216,7 +6244,10 @@ type Media struct {
 	// Example: image/jpeg
 	Format *string `json:"format,omitempty"`
 
-	// HasContent Whether file content is stored. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404.
+	// FromLibrary Whether the content is a file of the media library (`MEDIA_LIBRARY_DIR`) rather than a stored one, so that the item still accepts a file (`attachMediaContent`). Omitted when it is not.
+	FromLibrary *bool `json:"from_library,omitempty"`
+
+	// HasContent Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404.
 	HasContent bool `json:"has_content"`
 
 	// HasThumbnail Whether a thumbnail is available
@@ -9210,6 +9241,9 @@ type ExportFields = []string
 // FamilyId defines model for familyId.
 type FamilyId = openapi_types.UUID
 
+// FullBackup defines model for fullBackup.
+type FullBackup = bool
+
 // HistoricalEventId defines model for historicalEventId.
 type HistoricalEventId = openapi_types.UUID
 
@@ -9408,6 +9442,22 @@ type ListAuthAuditParams struct {
 	// given rather than building one; a value that is not a cursor is
 	// refused with 400.
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// DownloadBackupParams defines parameters for DownloadBackup.
+type DownloadBackupParams struct {
+	// Full True for a backup that carries every upload whatever the owner's
+	// setting (`/settings/backup`), as the one offered before the tree is
+	// emptied, which deletes them, does. Otherwise the setting decides.
+	Full *FullBackup `form:"full,omitempty" json:"full,omitempty"`
+}
+
+// CheckBackupParams defines parameters for CheckBackup.
+type CheckBackupParams struct {
+	// Full True for a backup that carries every upload whatever the owner's
+	// setting (`/settings/backup`), as the one offered before the tree is
+	// emptied, which deletes them, does. Otherwise the setting decides.
+	Full *FullBackup `form:"full,omitempty" json:"full,omitempty"`
 }
 
 // ListBranchesParams defines parameters for ListBranches.
@@ -11720,6 +11770,9 @@ type CreateResearchLogJSONRequestBody = ResearchLogCreate
 // UpdateResearchLogJSONRequestBody defines body for UpdateResearchLog for application/json ContentType.
 type UpdateResearchLogJSONRequestBody = ResearchLogUpdate
 
+// UpdateBackupSettingsJSONRequestBody defines body for UpdateBackupSettings for application/json ContentType.
+type UpdateBackupSettingsJSONRequestBody = BackupSettings
+
 // SetHomePersonJSONRequestBody defines body for SetHomePerson for application/json ContentType.
 type SetHomePersonJSONRequestBody = HomePersonUpdate
 
@@ -11817,10 +11870,10 @@ type ServerInterface interface {
 	GetAuthStatus(ctx echo.Context) error
 	// DownloadBackup Download a backup archive of the whole instance
 	// (GET /backup)
-	DownloadBackup(ctx echo.Context) error
+	DownloadBackup(ctx echo.Context, params DownloadBackupParams) error
 	// CheckBackup Check that a backup archive can be made
 	// (GET /backup/check)
-	CheckBackup(ctx echo.Context) error
+	CheckBackup(ctx echo.Context, params CheckBackupParams) error
 	// ListBranches List all branches
 	// (GET /branches)
 	ListBranches(ctx echo.Context, params ListBranchesParams) error
@@ -12358,6 +12411,12 @@ type ServerInterface interface {
 	// SearchPersons Search for persons
 	// (GET /search)
 	SearchPersons(ctx echo.Context, params SearchPersonsParams) error
+	// GetBackupSettings Read what backups hold
+	// (GET /settings/backup)
+	GetBackupSettings(ctx echo.Context) error
+	// UpdateBackupSettings Change what backups hold
+	// (PUT /settings/backup)
+	UpdateBackupSettings(ctx echo.Context) error
 	// ClearHomePerson Clear the home person
 	// (DELETE /settings/home-person)
 	ClearHomePerson(ctx echo.Context) error
@@ -12820,8 +12879,17 @@ func (w *ServerInterfaceWrapper) GetAuthStatus(ctx echo.Context) error {
 func (w *ServerInterfaceWrapper) DownloadBackup(ctx echo.Context) error {
 	var err error
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DownloadBackupParams
+	// ------------- Optional query parameter "full" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "full", ctx.QueryParams(), &params.Full, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter full: %s", err))
+	}
+
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.DownloadBackup(ctx)
+	err = w.Handler.DownloadBackup(ctx, params)
 	return err
 }
 
@@ -12829,8 +12897,17 @@ func (w *ServerInterfaceWrapper) DownloadBackup(ctx echo.Context) error {
 func (w *ServerInterfaceWrapper) CheckBackup(ctx echo.Context) error {
 	var err error
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CheckBackupParams
+	// ------------- Optional query parameter "full" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "full", ctx.QueryParams(), &params.Full, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter full: %s", err))
+	}
+
 	// Invoke the callback with all the unmarshaled arguments
-	err = w.Handler.CheckBackup(ctx)
+	err = w.Handler.CheckBackup(ctx, params)
 	return err
 }
 
@@ -17222,6 +17299,24 @@ func (w *ServerInterfaceWrapper) SearchPersons(ctx echo.Context) error {
 	return err
 }
 
+// GetBackupSettings converts echo context to params.
+func (w *ServerInterfaceWrapper) GetBackupSettings(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetBackupSettings(ctx)
+	return err
+}
+
+// UpdateBackupSettings converts echo context to params.
+func (w *ServerInterfaceWrapper) UpdateBackupSettings(ctx echo.Context) error {
+	var err error
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.UpdateBackupSettings(ctx)
+	return err
+}
+
 // ClearHomePerson converts echo context to params.
 func (w *ServerInterfaceWrapper) ClearHomePerson(ctx echo.Context) error {
 	var err error
@@ -18305,6 +18400,8 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.GET(options.BaseURL+"/settings/privacy", wrapper.GetPrivacySettings, options.OperationMiddlewares["getPrivacySettings"]...)
 	router.PUT(options.BaseURL+"/settings/privacy", wrapper.UpdatePrivacySettings, options.OperationMiddlewares["updatePrivacySettings"]...)
 	router.GET(options.BaseURL+"/auth-audit", wrapper.ListAuthAudit, options.OperationMiddlewares["listAuthAudit"]...)
+	router.GET(options.BaseURL+"/settings/backup", wrapper.GetBackupSettings, options.OperationMiddlewares["getBackupSettings"]...)
+	router.PUT(options.BaseURL+"/settings/backup", wrapper.UpdateBackupSettings, options.OperationMiddlewares["updateBackupSettings"]...)
 	router.GET(options.BaseURL+"/backup", wrapper.DownloadBackup, options.OperationMiddlewares["downloadBackup"]...)
 	router.GET(options.BaseURL+"/backup/check", wrapper.CheckBackup, options.OperationMiddlewares["checkBackup"]...)
 	router.POST(options.BaseURL+"/tree/empty", wrapper.EmptyTree, options.OperationMiddlewares["emptyTree"]...)
@@ -19752,6 +19849,7 @@ func (response GetAuthStatus200JSONResponse) VisitGetAuthStatusResponse(w http.R
 }
 
 type DownloadBackupRequestObject struct {
+	Params DownloadBackupParams
 }
 
 type DownloadBackupResponseObject interface {
@@ -19831,18 +19929,25 @@ func (response DownloadBackup503JSONResponse) VisitDownloadBackupResponse(w http
 }
 
 type CheckBackupRequestObject struct {
+	Params CheckBackupParams
 }
 
 type CheckBackupResponseObject interface {
 	VisitCheckBackupResponse(w http.ResponseWriter) error
 }
 
-type CheckBackup204Response struct {
-}
+type CheckBackup200JSONResponse BackupCheck
 
-func (response CheckBackup204Response) VisitCheckBackupResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
+func (response CheckBackup200JSONResponse) VisitCheckBackupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CheckBackup401JSONResponse struct{ UnauthenticatedJSONResponse }
@@ -33263,6 +33368,123 @@ func (response SearchPersons503JSONResponse) VisitSearchPersonsResponse(w http.R
 	return err
 }
 
+type GetBackupSettingsRequestObject struct {
+}
+
+type GetBackupSettingsResponseObject interface {
+	VisitGetBackupSettingsResponse(w http.ResponseWriter) error
+}
+
+type GetBackupSettings200JSONResponse BackupSettings
+
+func (response GetBackupSettings200JSONResponse) VisitGetBackupSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBackupSettings401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetBackupSettings401JSONResponse) VisitGetBackupSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBackupSettings503JSONResponse struct {
+	SettingsUnavailableJSONResponse
+}
+
+func (response GetBackupSettings503JSONResponse) VisitGetBackupSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBackupSettingsRequestObject struct {
+	Body *UpdateBackupSettingsJSONRequestBody
+}
+
+type UpdateBackupSettingsResponseObject interface {
+	VisitUpdateBackupSettingsResponse(w http.ResponseWriter) error
+}
+
+type UpdateBackupSettings200JSONResponse BackupSettings
+
+func (response UpdateBackupSettings200JSONResponse) VisitUpdateBackupSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBackupSettings400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response UpdateBackupSettings400JSONResponse) VisitUpdateBackupSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBackupSettings401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response UpdateBackupSettings401JSONResponse) VisitUpdateBackupSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateBackupSettings503JSONResponse struct {
+	SettingsUnavailableJSONResponse
+}
+
+func (response UpdateBackupSettings503JSONResponse) VisitUpdateBackupSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ClearHomePersonRequestObject struct {
 }
 
@@ -36531,6 +36753,12 @@ type StrictServerInterface interface {
 	// SearchPersons Search for persons
 	// (GET /search)
 	SearchPersons(ctx context.Context, request SearchPersonsRequestObject) (SearchPersonsResponseObject, error)
+	// GetBackupSettings Read what backups hold
+	// (GET /settings/backup)
+	GetBackupSettings(ctx context.Context, request GetBackupSettingsRequestObject) (GetBackupSettingsResponseObject, error)
+	// UpdateBackupSettings Change what backups hold
+	// (PUT /settings/backup)
+	UpdateBackupSettings(ctx context.Context, request UpdateBackupSettingsRequestObject) (UpdateBackupSettingsResponseObject, error)
 	// ClearHomePerson Clear the home person
 	// (DELETE /settings/home-person)
 	ClearHomePerson(ctx context.Context, request ClearHomePersonRequestObject) (ClearHomePersonResponseObject, error)
@@ -37320,8 +37548,10 @@ func (sh *strictHandler) GetAuthStatus(ctx echo.Context) error {
 }
 
 // DownloadBackup operation middleware
-func (sh *strictHandler) DownloadBackup(ctx echo.Context) error {
+func (sh *strictHandler) DownloadBackup(ctx echo.Context, params DownloadBackupParams) error {
 	var request DownloadBackupRequestObject
+
+	request.Params = params
 
 	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
 		return sh.ssi.DownloadBackup(ctx.Request().Context(), request.(DownloadBackupRequestObject))
@@ -37343,8 +37573,10 @@ func (sh *strictHandler) DownloadBackup(ctx echo.Context) error {
 }
 
 // CheckBackup operation middleware
-func (sh *strictHandler) CheckBackup(ctx echo.Context) error {
+func (sh *strictHandler) CheckBackup(ctx echo.Context, params CheckBackupParams) error {
 	var request CheckBackupRequestObject
+
+	request.Params = params
 
 	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
 		return sh.ssi.CheckBackup(ctx.Request().Context(), request.(CheckBackupRequestObject))
@@ -43210,6 +43442,75 @@ func (sh *strictHandler) SearchPersons(ctx echo.Context, params SearchPersonsPar
 		return err
 	} else if validResponse, ok := response.(SearchPersonsResponseObject); ok {
 		return validResponse.VisitSearchPersonsResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetBackupSettings operation middleware
+func (sh *strictHandler) GetBackupSettings(ctx echo.Context) error {
+	var request GetBackupSettingsRequestObject
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetBackupSettings(ctx.Request().Context(), request.(GetBackupSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBackupSettings")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetBackupSettingsResponseObject); ok {
+		return validResponse.VisitGetBackupSettingsResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// UpdateBackupSettings operation middleware
+func (sh *strictHandler) UpdateBackupSettings(ctx echo.Context) error {
+	var request UpdateBackupSettingsRequestObject
+
+	var body UpdateBackupSettingsJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateBackupSettings(ctx.Request().Context(), request.(UpdateBackupSettingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateBackupSettings")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(UpdateBackupSettingsResponseObject); ok {
+		return validResponse.VisitUpdateBackupSettingsResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

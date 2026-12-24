@@ -19,6 +19,13 @@ func TestLoad_Defaults(t *testing.T) {
 		t.Errorf("expected SQLitePath to be './myfamily.db', got %q", cfg.SQLitePath)
 	}
 
+	if cfg.MediaLibraryDir != "" {
+		t.Errorf("expected MediaLibraryDir to be empty, got %q", cfg.MediaLibraryDir)
+	}
+	if cfg.MediaDir != "" {
+		t.Errorf("expected MediaDir to be empty, got %q", cfg.MediaDir)
+	}
+
 	if cfg.Port != 8080 {
 		t.Errorf("expected Port to be 8080, got %d", cfg.Port)
 	}
@@ -40,6 +47,8 @@ func TestLoad_AllEnvVarsSet(t *testing.T) {
 	// Test Load() with all environment variables set
 	t.Setenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/mydb")
 	t.Setenv("SQLITE_PATH", "/custom/path/db.sqlite")
+	t.Setenv("MEDIA_DIR", "/custom/media")
+	t.Setenv("MEDIA_LIBRARY_DIR", "/custom/library")
 	t.Setenv("PORT", "3000")
 	t.Setenv("LOG_LEVEL", "debug")
 	t.Setenv("LOG_FORMAT", "json")
@@ -52,6 +61,13 @@ func TestLoad_AllEnvVarsSet(t *testing.T) {
 
 	if cfg.SQLitePath != "/custom/path/db.sqlite" {
 		t.Errorf("expected SQLitePath to be '/custom/path/db.sqlite', got %q", cfg.SQLitePath)
+	}
+
+	if cfg.MediaLibraryDir != "/custom/library" {
+		t.Errorf("expected MediaLibraryDir to be '/custom/library', got %q", cfg.MediaLibraryDir)
+	}
+	if cfg.MediaDir != "/custom/media" {
+		t.Errorf("expected MediaDir to be '/custom/media', got %q", cfg.MediaDir)
 	}
 
 	if cfg.Port != 3000 {

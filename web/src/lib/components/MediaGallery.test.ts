@@ -28,7 +28,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 			listMediaLinks: vi.fn(async () => []),
 			linkMedia: vi.fn(),
 			getMediaThumbnailUrl: (id: string) => `/api/v1/media/${id}/thumbnail`,
-			getMediaContentUrl: (id: string) => `/api/v1/media/${id}/content`
+			getMediaContentUrl: (id: string, fromLibrary?: boolean) => `/api/v1/media/${id}/content${fromLibrary ? '?library=1' : ''}`
 		}
 	};
 });
@@ -69,6 +69,16 @@ describe('MediaGallery', () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		branchState.id = null;
+	});
+
+	it('shows the file icon for an image that cannot be loaded (#100)', async () => {
+		const tag = { left: 0, top: 0, width: 10, height: 10 } as MediaTag;
+		list([media({}), media({ id: 'm-face', title: 'Group', tag })]);
+		const { container } = render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+		await screen.findByRole('button', { name: 'View Portrait' });
+		for (const img of container.querySelectorAll('.gallery-grid img')) await fireEvent.error(img);
+		await waitFor(() => expect(container.querySelectorAll('.gallery-grid img')).toHaveLength(0));
+		expect(container.querySelectorAll('.thumbnail-placeholder')).toHaveLength(2);
 	});
 
 	it('shows a reference-only item as a placeholder with its title and path, not an image', async () => {
@@ -541,6 +551,38 @@ describe('MediaGallery', () => {
 		it('is not offered on a research branch, as attaching is mainline-only', async () => {
 			branchState.id = 'b-1';
 			const dialog = await openReference();
+
+			expect(within(dialog).queryByRole('button', { name: 'Attach file' })).toBeNull();
+		});
+
+		it("replaces the media library's file, whose date is that of the import", async () => {
+			const served = media({ ...reference, mime_type: 'image/jpeg', filename: 'a.jpg', has_content: true, has_thumbnail: true, from_library: true });
+			vi.mocked(apiModule.api.attachMediaContent).mockResolvedValue({ ...served, from_library: undefined, version: 2 });
+			list([served]);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Wedding' }));
+			const dialog = await screen.findByRole('dialog');
+			expect(within(dialog).getByText('Imported')).toBeDefined();
+			expect(within(dialog).getByRole('button', { name: 'Attach file' })).toBeDefined();
+			const image = () => within(dialog).getByRole('img', { name: 'Wedding' }).getAttribute('src');
+			expect(image()).toBe('/api/v1/media/m-ref/content?library=1');
+
+			const file = new File(['jpeg'], 'better.jpg', { type: 'image/jpeg' });
+			await chooseFile(dialog, file);
+
+			expect(apiModule.api.attachMediaContent).toHaveBeenCalledWith('m-ref', file);
+			await waitFor(() => expect(within(dialog).queryByRole('button', { name: 'Attach file' })).toBeNull());
+			// Another URL, or the browser would keep showing the library's image.
+			expect(image()).toBe('/api/v1/media/m-ref/content');
+		});
+
+		it.each(['visitor', 'branch'])("does not offer to replace the media library's file: %s", async (reader) => {
+			if (reader === 'visitor') auth.phase = 'visitor';
+			else branchState.id = 'b-1';
+			list([media({ from_library: true })]);
+			render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+			await fireEvent.click(await screen.findByRole('button', { name: 'View Portrait' }));
+			const dialog = await screen.findByRole('dialog');
 
 			expect(within(dialog).queryByRole('button', { name: 'Attach file' })).toBeNull();
 		});

@@ -16,8 +16,8 @@ type Access int
 const (
 	// AccessServe shares the lock: any number of servers may hold it at once.
 	AccessServe Access = iota
-	// AccessRebuild holds the lock alone. It is the only access under which
-	// Stores.RebuildReadModel runs.
+	// AccessRebuild holds the lock alone, for a rebuild, a restore or a media
+	// move. It is the only access under which Stores.RebuildReadModel runs.
 	AccessRebuild
 )
 
@@ -25,8 +25,9 @@ var (
 	// ErrServerRunning is returned by Open for AccessRebuild while a server
 	// holds the database.
 	ErrServerRunning = errors.New("a myfamily server is running against this database; stop it first")
-	// ErrRebuildRunning is returned by Open while a rebuild holds the database.
-	ErrRebuildRunning = errors.New("a myfamily rebuild is in progress on this database; wait for it to finish")
+	// ErrRebuildRunning is returned by Open while a rebuild, or another
+	// command that opens for AccessRebuild, holds the database.
+	ErrRebuildRunning = errors.New("a myfamily rebuild is in progress on this database, by itself or as part of a restore or move-media; wait for it to finish")
 	// ErrRebuildNotExclusive is returned by RebuildReadModel on stores not
 	// opened for AccessRebuild.
 	ErrRebuildNotExclusive = errors.New("the read model can only be rebuilt from stores opened for rebuild (storage.AccessRebuild)")
@@ -92,10 +93,15 @@ func (l *fileLock) close() error {
 // ASCII of "myfamily". Advisory locks are scoped to the current database.
 const advisoryLockKey int64 = 0x6d7966616d696c79
 
+// mediaAdvisoryLockKey is the key of the media lock (mediaLock), the ASCII of
+// "mediafil".
+const mediaAdvisoryLockKey int64 = 0x6d6564696166696c
+
 // advisoryLock holds a PostgreSQL session-level advisory lock on a connection
 // set aside for it; the server releases it when that connection ends.
 type advisoryLock struct {
 	conn      *sql.Conn
+	key       int64
 	exclusive bool
 	held      bool
 }
@@ -106,7 +112,7 @@ func (l *advisoryLock) tryLock(exclusive bool) (bool, error) {
 		query = "SELECT pg_try_advisory_lock($1)"
 	}
 	var ok bool
-	if err := l.conn.QueryRowContext(context.Background(), query, advisoryLockKey).Scan(&ok); err != nil {
+	if err := l.conn.QueryRowContext(context.Background(), query, l.key).Scan(&ok); err != nil {
 		return false, err
 	}
 	if ok {
@@ -120,7 +126,7 @@ func (l *advisoryLock) unlock() error {
 	if l.exclusive {
 		query = "SELECT pg_advisory_unlock($1)"
 	}
-	if _, err := l.conn.ExecContext(context.Background(), query, advisoryLockKey); err != nil {
+	if _, err := l.conn.ExecContext(context.Background(), query, l.key); err != nil {
 		return err
 	}
 	l.held = false

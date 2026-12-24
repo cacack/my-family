@@ -650,7 +650,12 @@ type MediaCreated struct {
 	FileSize      int64     `json:"file_size"`
 	FileData      []byte    `json:"file_data"`
 	ThumbnailData []byte    `json:"thumbnail_data,omitempty"`
-	GedcomXref    string    `json:"gedcom_xref,omitempty"`
+	// ContentHash and ThumbnailHash name the file and its thumbnail in the
+	// media directory (ADR-020 §2), each in place of its bytes: an event holds
+	// the bytes or the hash, never both.
+	ContentHash   string `json:"content_hash,omitempty"`
+	ThumbnailHash string `json:"thumbnail_hash,omitempty"`
+	GedcomXref    string `json:"gedcom_xref,omitempty"`
 	// The crop a GEDCOM import read from the owner's link (#1584), so the
 	// imported state is whole at version 1.
 	CropLeft   *int `json:"crop_left,omitempty"`
@@ -745,6 +750,9 @@ type MediaContentAttached struct {
 	FileSize      int64     `json:"file_size"`
 	FileData      []byte    `json:"file_data"`
 	ThumbnailData []byte    `json:"thumbnail_data,omitempty"`
+	// ContentHash and ThumbnailHash stand for the bytes, as on MediaCreated.
+	ContentHash   string `json:"content_hash,omitempty"`
+	ThumbnailHash string `json:"thumbnail_hash,omitempty"`
 }
 
 func (e MediaContentAttached) EventType() string      { return "MediaContentAttached" }
@@ -798,18 +806,66 @@ type MediaRestored struct {
 
 func (e MediaRestored) EventType() string { return "MediaRestored" }
 
-// NewMediaRestored creates a MediaRestored event carrying item, less its bytes.
+// NewMediaRestored creates a MediaRestored event carrying item, less its file.
 func NewMediaRestored(item MediaCreated) MediaRestored {
 	item.BaseEvent = NewBaseEvent()
 	item.FileData, item.ThumbnailData = nil, nil
+	item.ContentHash, item.ThumbnailHash = "", ""
 	return MediaRestored{MediaCreated: item}
 }
 
-// WithFile returns the event carrying the item's file and thumbnail, for an
-// item whose media group no longer stores them.
-func (e MediaRestored) WithFile(file, thumbnail []byte) MediaRestored {
-	e.FileData, e.ThumbnailData = file, thumbnail
+// WithFile returns the event carrying file, for an item whose media group no
+// longer stores it.
+func (e MediaRestored) WithFile(file EventFile) MediaRestored {
+	e.FileData, e.ThumbnailData = file.Data, file.Thumbnail
+	e.ContentHash, e.ThumbnailHash = file.ContentHash, file.ThumbnailHash
+	e.FileSize = file.Size
 	return e
+}
+
+// EventFile is the file a media event carries and its thumbnail, each as bytes
+// or as the hash that names it in the media directory (ADR-020 §2).
+type EventFile struct {
+	Data, Thumbnail            []byte
+	ContentHash, ThumbnailHash string
+	// Size is the file's size in bytes.
+	Size int64
+}
+
+// EventFileOf returns the file event carries. ok is false for an event of a
+// type that carries none.
+func EventFileOf(event Event) (file EventFile, ok bool) {
+	switch e := event.(type) {
+	case MediaCreated:
+		file = EventFile{e.FileData, e.ThumbnailData, e.ContentHash, e.ThumbnailHash, e.FileSize}
+	case MediaRestored:
+		return EventFileOf(e.MediaCreated)
+	case MediaContentAttached:
+		file = EventFile{e.FileData, e.ThumbnailData, e.ContentHash, e.ThumbnailHash, e.FileSize}
+	default:
+		return EventFile{}, false
+	}
+	return file, true
+}
+
+// WithEventFile returns event carrying file in place of its own, or event
+// itself when its type carries none.
+func WithEventFile(event Event, file EventFile) Event {
+	switch e := event.(type) {
+	case MediaCreated:
+		e.FileData, e.ThumbnailData = file.Data, file.Thumbnail
+		e.ContentHash, e.ThumbnailHash = file.ContentHash, file.ThumbnailHash
+		e.FileSize = file.Size
+		return e
+	case MediaRestored:
+		return e.WithFile(file)
+	case MediaContentAttached:
+		e.FileData, e.ThumbnailData = file.Data, file.Thumbnail
+		e.ContentHash, e.ThumbnailHash = file.ContentHash, file.ThumbnailHash
+		e.FileSize = file.Size
+		return e
+	}
+	return event
 }
 
 // MediaTagCreated event is emitted when a box is drawn on a photo, naming the

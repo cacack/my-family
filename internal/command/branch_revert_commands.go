@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -466,10 +467,33 @@ func (h *Handler) appendRevert(ctx context.Context, r *mergeRevert, record domai
 		return err
 	}
 
-	appends := []repository.StreamAppend{{
-		StreamID: r.branch.ID, StreamType: branchStreamType, Events: []domain.Event{record},
-		ExpectedVersion: r.record.branchVersion, Scope: branchScope(r.branch),
-	}}
+	// Ancestry checks elsewhere must not run between this append and its
+	// projection.
+	if slices.ContainsFunc(writes, func(w streamWrite) bool {
+		return slices.ContainsFunc(w.events, func(e domain.Event) bool { return isAncestryAffectingEvent(e.EventType()) })
+	}) {
+		unlock, err := main.beginBranchAncestryWrite(ctx)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+
+	restored := make([]repository.StreamAppend, len(writes))
+	for i, w := range writes {
+		restored[i] = repository.StreamAppend{
+			StreamID: w.streamID, StreamType: w.streamType, Events: w.events,
+			ExpectedVersion: w.expectedVersion, Scope: repository.MainScope,
+		}
+	}
+	// This leaves a file's hash in place of its bytes in writes too, whose
+	// events it shares, so what is projected is what is appended.
+	release, err := h.storeEventFiles(ctx, restored)
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	metadata := domain.EventMetadata{
 		UserID: domain.ActorFromContext(ctx),
 		RevertsMerge: &domain.RevertProvenance{
@@ -477,27 +501,17 @@ func (h *Handler) appendRevert(ctx context.Context, r *mergeRevert, record domai
 			RevertID: record.ID, RevertedAt: record.Timestamp, Reason: record.Reason,
 		},
 	}
-	ancestry := false
-	for i := range writes {
-		stamped := make([]domain.Event, len(writes[i].events))
-		for j, event := range writes[i].events {
-			stamped[j] = domain.Stamp(event, metadata, time.Time{})
-			ancestry = ancestry || isAncestryAffectingEvent(event.EventType())
+	appends := []repository.StreamAppend{{
+		StreamID: r.branch.ID, StreamType: branchStreamType, Events: []domain.Event{record},
+		ExpectedVersion: r.record.branchVersion, Scope: branchScope(r.branch),
+	}}
+	for _, a := range restored {
+		stamped := make([]domain.Event, len(a.Events))
+		for i, event := range a.Events {
+			stamped[i] = domain.Stamp(event, metadata, time.Time{})
 		}
-		appends = append(appends, repository.StreamAppend{
-			StreamID: writes[i].streamID, StreamType: writes[i].streamType, Events: stamped,
-			ExpectedVersion: writes[i].expectedVersion, Scope: repository.MainScope,
-		})
-	}
-
-	// Ancestry checks elsewhere must not run between this append and its
-	// projection.
-	if ancestry {
-		unlock, err := main.beginBranchAncestryWrite(ctx)
-		if err != nil {
-			return err
-		}
-		defer unlock()
+		a.Events = stamped
+		appends = append(appends, a)
 	}
 	err = h.eventStore.AppendStreams(ctx, appends, repository.ExpectMainHead(r.plan.main.head))
 	if errors.Is(err, repository.ErrMainMoved) || errors.Is(err, repository.ErrConcurrencyConflict) {
