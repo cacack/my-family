@@ -44,11 +44,12 @@ replayed ones. Facts checked in the code at `6d181f4b`:
 1. A revert works on each record's **net effect**: how it stood before the merge's first event that
    affected it, and after the last. The inverse table maps each event type to what is appended.
 2. A deleted record comes back with a new `<Type>Restored` event carrying its whole state. Records
-   the delete cascaded away get their own.
+   the delete cascaded away get their own, except names and child links (§2).
 3. Merges are identified by claim id, and by payload id for merges older than #832. Both are
    revertible once the merge is complete.
 4. A record changed on `main` since the merge is a conflict, decided per record: `revert` or `keep`.
-5. The revert and its record, `BranchMergeReverted`, are one `AppendStreams` call: all or nothing.
+5. The revert and its record, `BranchMergeReverted`, are one append: all or nothing, and only if
+   `main` has not moved since the plan was made.
    A merge is reverted at most once, and the branch stays `merged`.
 6. The role is `editor`.
 
@@ -60,7 +61,7 @@ its row before and after:
 | Before | After | Append |
 |--------|-------|--------|
 | absent | present | its `*Deleted` event |
-| present | absent | its `*Restored` event, with the state before |
+| present | absent | its `*Restored` event, with the state before (for a name or a child link, see the table below) |
 | both, differing | | an `*Updated` event setting the fields the merge set to their values before |
 | absent | absent, or no difference | nothing |
 
@@ -69,8 +70,9 @@ one it created and then deleted gets nothing. A record a replayed delete cascade
 "present, absent" record although the merge wrote no event on its stream.
 
 "Earlier value" below means the value `main`'s read model held just before the merge's first event
-that set it. A field that was unset is written as `nil`, which every `*Updated` projection must
-accept as a clear (#1613 makes it so, as rollback needs it too).
+that set it. A field that was unset is written as `nil`, which the projection of every `*Updated`
+type in the table must accept as a clear. #1613 makes it so for all of them, not only the four record
+types rollback supports.
 
 Two payloads gain an optional field for this: `NameUpdated` a `gedcom_value`, which a name change drops
 today, and `MediaUpdated` a `places` change key.
@@ -154,7 +156,8 @@ entry. Entries, and so projections, run in this order whatever order the merge u
 `EvidenceAnalysisRestored`, `EvidenceConflictRestored`, `ResearchLogRestored` and
 `ProofSummaryRestored`. Each is appended to the record's own stream, keeps its id and carries its
 whole state just before the delete, so the projection needs nothing but the event. All are
-mainline-only, as rollback is, so none joins `branchAwareEventTypes`.
+mainline-only, as rollback is, so none joins `branchAwareEventTypes`. `DuplicateRestored` is not one
+of them: it removes a dismissal, so no reader may tell a restore by the suffix.
 
 The created payloads hold everything the read models keep, with these additions:
 
@@ -164,6 +167,12 @@ The created payloads hold everything the read models keep, with these additions:
 | `FamilyRestored` | its child links |
 | `EvidenceConflictRestored` | its resolution |
 | `MediaRestored` | the file and thumbnail, only when no item of its media group stores them |
+
+**A media item takes its group's current title, description and private mark**, not its own from
+before the delete, whether it was deleted itself or cascaded away. `takeGroupFields` does this for a
+rollback today (#2077). Without it, a copy marked private while the item was gone would be served
+again through the restored one. In a revert, "current" means as the revert leaves the group. An item
+whose group has none left on `main` keeps its own.
 
 Rejected:
 
@@ -175,13 +184,26 @@ Rejected:
 - *Recording the cascade on the delete event.* It cannot help deletes already in the log.
 
 **Where the state comes from.** `main`'s events are replayed through the real `Projector` into a
-memory store, stopping just before the delete, as `restoreScratch` does for media. The projector is
-the one authority on what a delete cascades, and person merges move owners in ways no single stream
-shows. File bytes are left out of the replay and read only for the items that need them. The cost is
-a pass over `main`'s log, accepted for a rare action.
+memory store, as `restoreScratch` does for media. The projector is the one authority on what a delete
+cascades, and person merges move owners in ways no single stream shows. *Now* in §4, and the checks
+on it, come from the end of the same replay and not from the live read model, which can lag the log
+after a failed projection (#845).
 
-**The cascade.** Every record the delete removed from the read model comes back with its own
-`*Restored` event, in the same append. A tag the delete turned into an unknown face gets a
+This replays the whole of `main`, where `restoreScratch` replays one item, so its cost is bounded:
+
+- **One replay per request.** The positions at which a state is needed (before each delete, before
+  and after the merge's events on a record) are collected first, and each state is copied out as the
+  replay passes its position.
+- **Time about linear in the log.** The memory store is not there yet: `ListEventsForPerson`, which
+  every `PersonCreated` calls, `GetFamiliesForPersons` and `GetPersonName` scan every row, so a replay
+  is quadratic. #1613 indexes the lookups the projector makes, and holds it with a benchmark.
+- **Memory of one tree without its files.** Events that carry file bytes are read a few at a time and
+  the bytes dropped before projecting; the items that need a file read it afterwards. A server runs
+  one such replay at a time.
+
+**The cascade.** Every record the delete removed from the read model comes back in the same append,
+with its own `*Restored` event. Names and child links have none: names are in `PersonRestored`, and
+child links in `FamilyRestored` or as below. A tag the delete turned into an unknown face gets a
 `MediaTagUpdated` naming the person again, if it still names no one. A child link a replayed person
 delete removed is linked again on the family's stream. Citations of a person's facts need nothing.
 
@@ -203,8 +225,13 @@ refusing, naming the survivor.
 
 - History: a new action `restored`, which `MediaRestored` takes too (it says `created` today).
 - `streamState`, `applyEventToState`: replace the state, as `MediaRestored` does.
-- Merge conflict detection (`summarizeStreams`): clears `deleted` and asserts no field, so a delete
-  and restore after a branch forked is no change. `MediaRestored` is missing there today.
+- Merge conflict detection (`summarizeStreams`): clears `deleted`, and gives each field `main`'s
+  earlier events had asserted the restored record's value, as a revert restores the state before the
+  merge's edits. It asserts no other field, so a delete and restore after a branch forked is no
+  change. `MediaRestored` is missing there today.
+- The merge's own folds, `gpsOutcomeOf` and `citationOutcomeOf`: a restore counts as a create, with
+  the subject or source it carries. Otherwise a resume takes restored research for deleted and skips
+  the blocker that protects it.
 - Restore points: read `main`'s events only (`ReadMainStream`). `GetRestorePoints` mixes in every
   branch's, and a record a merge deleted always has branch events.
 
@@ -247,10 +274,12 @@ two merges can be reverted newest first without a decision at each step. A name,
 media item's places each count as one field. The owner's profile photo is judged as the owner's: if
 another photo was chosen since, restoring the old mark is a conflict.
 
-**The decision** is `revert` or `keep` for each record's stream id, in the shape of a merge's
-`resolutions`. `keep` leaves the record as it is now, all of it. It may also be given for a record
-without a conflict, which is how one is left out. Per record rather than per field because that is
-how a merge is decided, and a half-undone record is one nobody ever wrote.
+**The decision** is an entry `{stream_id, resolution, rationale}` as in a merge's `resolutions`,
+with `revert` or `keep` as the resolution. The rationale is optional and recorded. An id that is not
+in the plan, or a resolution the record's conflict does not support, is a 400, as for a merge.
+`keep` leaves the record as it is now, all of it. It may also be given for a record without a
+conflict, which is how one is left out. Per record rather than per field because that is how a merge
+is decided, and a half-undone record is one nobody ever wrote.
 
 **Blockers.** The outcome is then checked as a merge's is, and refused naming both records if it
 would leave
@@ -269,22 +298,40 @@ The nameless-person rule does not apply: like a rollback (#1723), a revert resto
 **`BranchMergeReverted`** is appended to the branch's own stream, like the claim it answers. It
 carries the claim's id, the user's optional reason, the decisions, the records found already undone,
 and the number of records changed. Its projection sets `reverted_at` on the branch registry in all
-three stores, so the branch list shows it without reading the log. History maps it to the `branch`
-entity with a new action `reverted`.
+three stores, so the branch list shows it (`Branch.reverted_at`) without reading the log.
+`merge_record` gains `reverted_at`, `reverted_by`, `reverted_by_name` and `revert_reason`, read from
+the event. History maps it to the `branch` entity with a new action `reverted`.
 
 Every event the revert adds to `main` is stamped with `EventMetadata.reverts_merge` (branch id and
 name, claim id, the `BranchMergeReverted` id and time, the reason). A stamped event is not given the
-acting user (`domain.Stamp`), so the revert sets `UserID` itself.
+acting user (`domain.Stamp`), so the revert sets `UserID` itself. `EventMetadata.IsZero` must count
+the new field, or a revert with no acting user would store no link.
 
-**All or nothing.** The record and every compensating event go in **one `AppendStreams` call**, the
+**All or nothing.** The record and every compensating event go in **one multi-stream append**, the
 record first, each entry at the version the plan read. A revert therefore cannot stop partway and
 needs no resume. A merge needs one only because its claim and replay are separate appends (#2090).
+
+**The append also requires that `main`'s last event is still the one the plan read.** Entry versions
+are not enough: they cover only the streams the revert writes, and a citation, note or link added to
+a record is written on another stream. Added between the plan and the append, it would be cascaded
+away with no decision. So `AppendStreams` gains an optional expected `main` head, compared in the same
+transaction as the writes, or under the same lock in memory. On PostgreSQL that transaction first
+takes the lock `EmptyTree` takes on `streams` and `events`, so another server cannot append in
+between; on SQLite, whose appends are single-writer, the transaction is an immediate one. This is an
+exception to ADR-014's "no lock wider than a stream", for this rare call only: an append that expects
+no head is unchanged. The price is that any edit to `main` meanwhile, related or not, makes the
+revert stale. A rollback that restores a deleted record (#1613) uses the same check.
+
+One window stays, the one every delete has today: a command that checked a record just before the
+revert deleted it, and appends just after.
+
 What can still fail:
 
 | Failure | Outcome |
 |---|---|
-| Any append, or `main` moved on a record | nothing stored; 409, try again |
-| Two reverts at once | the branch stream's version lets one win; the other gets "already reverted" |
+| `main` moved since the plan | nothing stored; 409 `merge_revert_stale`, try again |
+| Any other append failure | nothing stored; 500, as for any command |
+| Two reverts at once | one wins; the other re-reads the branch's stream and gets 409 `merge_already_reverted` if the revert is there, else `merge_revert_stale` |
 | A projection, after the commit | reported and marked as for any command (#845); `myfamily rebuild` repairs it |
 
 **Once only.** A second revert is refused by the `BranchMergeReverted` in the log. The branch stays
@@ -295,15 +342,27 @@ cannot itself be reverted.
 
 **Readers of a merged branch.** `CompareBranch` must leave revert events out of the mainline's
 independent changes, as it does the merge's copies. `MergeCompleteness` must report a reverted merge
-as complete without looking for missing rows.
+as complete without looking for missing rows. `BranchMergeReverted` is in the branch's scope, as the
+resume's record is, so it joins `researchMetadataEventTypes`, or it would count as one of the
+branch's own changes. Both readers of the merge's markers (`internal/query/merge_record.go`,
+`internal/command/branch_merge_resume.go`) must know it.
 
 **API.**
 
 - `POST /branches/{id}/merge/revert` takes `reason` and `resolutions`.
 - `POST /branches/{id}/merge/revert/precheck` takes the same `resolutions`, writes nothing, and
-  returns the number of records by kind, the conflicts, the blockers and any refusal, from the same
-  plan. The confirmation needs that count before anything is sent, and no existing response has it:
-  a merge record counts events, not records.
+  returns the plan: the number of records by kind, the records, the conflicts, the blockers and any
+  refusal. The confirmation needs that count before anything is sent, and no existing response has
+  it: a merge record counts events, not records.
+- Each record in the plan has its stream id, kind, name and what happens to it: deleted, restored,
+  changed, kept, already undone, or staying gone (§2). So the user sees what will be skipped before
+  confirming, and a client has the ids it needs to leave a record out.
+- A successful revert returns the branch, the count and the same list of records.
+- Each conflict has the record's stream id, kind and name, a `reason` (`changed`, `attached` or
+  `merged_away`) and `supported_resolutions`, as a merge's conflicts have; `merged_away` supports only
+  `keep`. `changed` lists the fields' *before*, *after* and *now*, and `attached` the records attached.
+- Decisions change the blockers but not which records conflict, so a client need not call the precheck
+  again for each choice: the revert itself checks the blockers. Every call costs a replay (§2).
 
 | 409 code | When |
 |---|---|
@@ -312,16 +371,18 @@ as complete without looking for missing rows.
 | `merge_already_reverted` | also returned by `/merge/resume` |
 | `merge_nothing_to_revert` | no change would be made |
 | `merge_revert_unsupported` | lists each record and the reason from the inverse table |
-| `merge_revert_conflicts` | lists each record with its fields' *before*, *after* and *now* |
+| `merge_revert_conflicts` | lists the undecided conflicts, as the precheck does |
 | `merge_revert_blocked` | lists the blockers |
 | `merge_revert_stale` | `main` moved while the revert was planned |
 
 ## 6. Role
 
-**`editor`**, the role a merge needs. A revert can do nothing an editor cannot already do by hand,
-one record at a time: create, edit and delete. It reaches only what one merge changed and overrides
-a later edit only where the user says so. Requiring `owner` would let an editor make the largest
-change in the app and leave them unable to take it back.
+**`editor`**, the role a merge needs. Most of a revert is what an editor can already do by hand, one
+record at a time: create, edit and delete. Two things are not: bringing a deleted record back under
+its old id, with what was attached, and removing an evidence conflict. They are accepted because a
+revert reaches only what one merge changed, and an editor could make that merge, deletions included.
+It overrides a later edit only where the user says so. Requiring `owner` would let an editor make
+the largest change in the app and leave them unable to take it back.
 
 Record rollback stays `owner` ([ADR-007](./007-access-model.md)), and so does restoring a deleted
 record through it: it can discard any number of anyone's later edits, back to any version.
@@ -330,17 +391,23 @@ record through it: it can discard any number of anyone's later edits, back to an
 
 ### Positive
 
-- A merge without a person merge can be undone in full, including records it deleted.
+- A merge without a person merge can be reverted, including records it deleted. The exceptions are the
+  missing references (§2), the blockers (§4) and the limits under Negative.
 - A deletion becomes recoverable for every record type a merge can delete.
 - No partial state exists, so there is no revert-resume to build.
 
 ### Negative
 
-- Fourteen new event types with a payload, and `BranchMergeReverted`. Each needs `DecodeEvent`
-  (ES-007), the projector (PR-004), the catalog (ES-008) and its documentation row.
-  - Mitigation: thirteen are the created payload under another name, projected by the same handler.
+- Fifteen new event types: thirteen `*Restored`, `EvidenceConflictDeleted` and `BranchMergeReverted`.
+  Each needs `DecodeEvent` (ES-007), the projector (PR-004), the catalog (ES-008) and its
+  documentation row.
+  - Mitigation: the thirteen embed the created payload and reuse its projection. Person, family and
+    evidence conflict then need a further step for what §2 adds: names and brick wall, child links,
+    the resolution. Restored names replace the primary name the created projection derives.
 - A merge that contains a person merge cannot be reverted.
-- A restore or revert reads all of `main`'s log.
+- A restore or revert, and a precheck, reads all of `main`'s log and holds a second copy of the tree
+  in memory while it plans.
+- On a busy tree a revert may need a second try, as any edit to `main` makes its plan stale.
 - Restored and undone records get new versions and timestamps: `created_at` is the restore's.
 - A child of two families has one pedigree edge, from the first family linked (#1848). Unlinking and
   relinking can leave it on the other family.
