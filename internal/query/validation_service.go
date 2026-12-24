@@ -435,12 +435,21 @@ func (v *gedcomView) nameStyleIssues() []validator.Issue {
 	return issues
 }
 
+// messageUncitedSource words UNREFERENCED_RECORD, which in the view, whose only
+// records of a kind gedcom-go checks are sources, means a source no citation
+// shown to the reader names.
+const messageUncitedSource = "source has no citations"
+
 // issueResult maps a validator issue back onto record ids, kinds and names.
 func (v *gedcomView) issueResult(issue validator.Issue) ValidationIssueResult {
 	result := ValidationIssueResult{
 		Severity: severityConstToString(issue.Severity),
 		Code:     issue.Code,
 		Message:  issue.Message,
+	}
+	if issue.Code == validator.CodeUnreferencedRecord {
+		// gedcom-go's text speaks of a file and spells out the record's id.
+		result.Message = messageUncitedSource
 	}
 	if id, ok := v.xrefMap[issue.RecordXRef]; ok && issue.RecordXRef != "" {
 		label := v.labels[id]
@@ -510,7 +519,7 @@ func (v *gedcomView) duplicates() []DuplicateResult {
 
 // buildGedcomDocument reconstructs a gedcom.Document from branchID's view of
 // the read model (ADR-005). Every read is set-based: one paged list per record
-// type and one read of every child link, so the cost does not grow with a
+// type and one read of every child link and citation, so the cost does not grow with a
 // query per family.
 func (s *ValidationService) buildGedcomDocument(ctx context.Context, branchID domain.BranchID) (*gedcomView, error) {
 	records, err := loadScopeRecords(ctx, s.readStore, branchID)
@@ -527,14 +536,16 @@ type scopeRecords struct {
 	families []repository.FamilyReadModel
 	sources  []repository.SourceReadModel
 	links    []repository.FamilyChildReadModel
+	// citations is every citation of sources the principal may see (ADR-008).
+	citations []repository.CitationReadModel
 	// withheld is the people the families and child links point to that the
 	// store resolves but does not list: those the principal may not see
 	// (ADR-008).
 	withheld map[uuid.UUID]bool
 }
 
-// loadScopeRecords reads branchID's persons, families, sources and child links:
-// four set-based reads whatever the tree size.
+// loadScopeRecords reads branchID's persons, families, sources, child links and
+// citations, each with set-based reads whatever the tree size.
 func loadScopeRecords(ctx context.Context, readStore repository.ReadModelStore, branchID domain.BranchID) (*scopeRecords, error) {
 	// Load all persons using pagination to avoid truncation
 	persons, err := repository.ListAllOn(ctx, branchID, 1000, readStore.ListPersons)
@@ -559,7 +570,18 @@ func loadScopeRecords(ctx context.Context, readStore repository.ReadModelStore, 
 	if err != nil {
 		return nil, err
 	}
-	records := &scopeRecords{persons: persons, families: families, sources: sources, links: links}
+
+	// Every citation of those sources, in one read.
+	sourceIDs := make([]uuid.UUID, len(sources))
+	for i := range sources {
+		sourceIDs[i] = sources[i].ID
+	}
+	citations, err := readStore.GetCitationsForSources(ctx, branchID, sourceIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	records := &scopeRecords{persons: persons, families: families, sources: sources, links: links, citations: citations}
 	if err := records.findWithheld(ctx, readStore, branchID); err != nil {
 		return nil, err
 	}
@@ -656,6 +678,8 @@ func (s *ValidationService) gedcomViewOf(records *scopeRecords) *gedcomView {
 			recordLabel{kind: entityTypePerson, name: person.FullName})
 	}
 
+	gedFamilies := make(map[uuid.UUID]*gedcom.Family, len(families))
+
 	// Add families, and give each listed member the FAMS or FAMC that points
 	// back: gedcom-go counts a family link only when both sides record it. A FAMC
 	// carries the child's pedigree, so the parent/child date checks skip
@@ -665,7 +689,9 @@ func (s *ValidationService) gedcomViewOf(records *scopeRecords) *gedcomView {
 	for i := range families {
 		family := &families[i]
 		children := childrenByFamily[family.ID]
-		add(family.ID, gedcom.RecordTypeFamily, s.familyToGedcomFamily(*family, children, records.memberXRef),
+		gedFamily := s.familyToGedcomFamily(*family, children, records.memberXRef)
+		gedFamilies[family.ID] = gedFamily
+		add(family.ID, gedcom.RecordTypeFamily, gedFamily,
 			recordLabel{kind: entityTypeFamily, name: family.PartnerNames()})
 		link := gedcom.FamilyLink{FamilyXRef: familyXRef(family.ID)}
 		for _, partnerID := range []*uuid.UUID{family.Partner1ID, family.Partner2ID} {
@@ -691,6 +717,8 @@ func (s *ValidationService) gedcomViewOf(records *scopeRecords) *gedcomView {
 		add(source.ID, gedcom.RecordTypeSource, s.sourceToGedcomSource(source),
 			recordLabel{kind: entityTypeSource, name: source.Title})
 	}
+
+	attachCitations(records.citations, individuals, gedFamilies)
 
 	return view
 }

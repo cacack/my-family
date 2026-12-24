@@ -267,7 +267,7 @@ func slicesIndexOfPair(pairs [][]uuid.UUID, id uuid.UUID) int {
 // countingStore counts the whole-tree list reads a check makes.
 type countingStore struct {
 	repository.ReadModelStore
-	persons, families, sources, links int
+	persons, families, sources, links, citations int
 }
 
 func (c *countingStore) ListPersons(ctx context.Context, opts repository.ListOptions) ([]repository.PersonReadModel, int, error) {
@@ -288,6 +288,11 @@ func (c *countingStore) ListSources(ctx context.Context, opts repository.ListOpt
 func (c *countingStore) ListAllFamilyChildren(ctx context.Context, branchID domain.BranchID) ([]repository.FamilyChildReadModel, error) {
 	c.links++
 	return c.ReadModelStore.ListAllFamilyChildren(ctx, branchID)
+}
+
+func (c *countingStore) GetCitationsForSources(ctx context.Context, branchID domain.BranchID, sourceIDs []uuid.UUID) ([]repository.CitationReadModel, error) {
+	c.citations++
+	return c.ReadModelStore.GetCitationsForSources(ctx, branchID, sourceIDs)
 }
 
 // The validation view and the quality checks share one read of each list per
@@ -315,6 +320,7 @@ func TestBranchHealth_ReadsEachListOncePerScope(t *testing.T) {
 	assert.Equal(t, 2, store.families, "families")
 	assert.Equal(t, 2, store.sources, "sources")
 	assert.Equal(t, 2, store.links, "child links")
+	assert.Equal(t, 2, store.citations, "citations")
 }
 
 // Skipping a code on a branch leaves out the branch's own issues of that code,
