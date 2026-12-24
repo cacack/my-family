@@ -527,29 +527,29 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 	for key, value := range e.Changes {
 		switch key {
 		case "given_name":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.GivenName = v
 				person.FullName = domain.JoinFullName(v, person.Surname)
 				nameChanged = true
 			}
 		case "surname":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.Surname = v
 				person.FullName = domain.JoinFullName(person.GivenName, v)
 				nameChanged = true
 			}
 		case "gender":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.Gender = domain.Gender(v)
 			}
 		case "birth_date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.BirthDateRaw = v
 				gd := domain.ParseGenDate(v)
 				person.BirthDateSort = SortTime(&gd)
 			}
 		case "birth_place":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.BirthPlace = v
 			}
 		case "birth_place_lat":
@@ -565,13 +565,13 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 				person.BirthPlaceOrigin = v
 			}
 		case "death_date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.DeathDateRaw = v
 				gd := domain.ParseGenDate(v)
 				person.DeathDateSort = SortTime(&gd)
 			}
 		case "death_place":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.DeathPlace = v
 			}
 		case "death_place_lat":
@@ -587,7 +587,7 @@ func (p *Projector) projectPersonUpdated(ctx context.Context, e domain.PersonUpd
 				person.DeathPlaceOrigin = v
 			}
 		case "notes":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				person.Notes = v
 			}
 		case "birth_notes":
@@ -722,11 +722,10 @@ func (p *Projector) projectFamilyUpdated(ctx context.Context, e domain.FamilyUpd
 		case "partner2_id":
 			family.Partner2ID = parseOptionalUUID(value)
 		case "relationship_type":
-			switch v := value.(type) {
-			case string:
-				family.RelationshipType = domain.RelationType(v)
-			case domain.RelationType:
+			if v, ok := value.(domain.RelationType); ok {
 				family.RelationshipType = v
+			} else if v, ok := ChangeText(value); ok {
+				family.RelationshipType = domain.RelationType(v)
 			}
 		case "marriage_date":
 			raw, ok := genDateChange(value)
@@ -740,7 +739,7 @@ func (p *Projector) projectFamilyUpdated(ctx context.Context, e domain.FamilyUpd
 				family.MarriageDateSort = SortTime(&gd)
 			}
 		case "marriage_place":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				family.MarriagePlace = v
 			}
 		case "marriage_place_lat":
@@ -1156,39 +1155,39 @@ func (p *Projector) projectSourceUpdated(ctx context.Context, e domain.SourceUpd
 				source.Title = v
 			}
 		case "author":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.Author = v
 			}
 		case "publisher":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.Publisher = v
 			}
 		case "publish_date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.PublishDateRaw = v
 				gd := domain.ParseGenDate(v)
 				source.PublishDateSort = SortTime(&gd)
 			}
 		case "url":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.URL = v
 			}
 		case "repository_id":
 			source.RepositoryID = parseOptionalUUID(value)
 		case "repository_name":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.RepositoryName = v
 			}
 		case "collection_name":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.CollectionName = v
 			}
 		case "call_number":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.CallNumber = v
 			}
 		case "notes":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				source.Notes = v
 			}
 		case "restriction":
@@ -1331,47 +1330,47 @@ func (p *Projector) projectCitationUpdated(ctx context.Context, e domain.Citatio
 				}
 			}
 		case "page":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.Page = v
 			}
 		case "volume":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.Volume = v
 			}
 		case "source_quality":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.SourceQuality = domain.SourceQuality(v)
 			}
 		case "informant_type":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.InformantType = domain.InformantType(v)
 			}
 		case "evidence_type":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.EvidenceType = domain.EvidenceType(v)
 			}
 		case "quoted_text":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.QuotedText = v
 			}
 		case "entry_date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.EntryDate = v
 			}
 		case "analysis":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.Analysis = v
 			}
 		case "template_id":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				citation.TemplateID = v
 			}
 		case "fields":
-			b, err := json.Marshal(value)
+			text, err := changeJSON(value)
 			if err != nil {
 				return fmt.Errorf("marshal citation %s fields: %w", e.CitationID, err)
 			}
-			citation.FieldsJSON = string(b)
+			citation.FieldsJSON = text
 		case "restriction":
 			if v, ok := ChangeText(value); ok {
 				citation.Restriction = domain.Restriction(v)
@@ -1498,18 +1497,15 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 	for key, value := range e.Changes {
 		switch key {
 		case "title":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				media.Title = v
 			}
 		case "description":
-			// A rollback to before the item had one records nil.
-			if value == nil {
-				media.Description = ""
-			} else if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				media.Description = v
 			}
 		case "media_type":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				media.MediaType = domain.MediaType(v)
 			}
 		case "crop_left", "crop_top", "crop_width", "crop_height":
@@ -1536,7 +1532,7 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
 			}
 		case "format":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				media.Format = v
 			}
 		case "translations":
@@ -1680,6 +1676,19 @@ func decodeChangeValue[T any](value any, dst *T) error {
 	}
 	*dst = decoded
 	return nil
+}
+
+// changeJSON encodes a structured change value as the JSON text its read model
+// stores. nil clears it to the empty text a record created without one has.
+func changeJSON(value any) (string, error) {
+	if value == nil {
+		return "", nil
+	}
+	b, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 // projectMediaDeleted removes the item and the tags on it (ADR-015 §2).
@@ -1969,13 +1978,13 @@ func (p *Projector) projectLifeEventUpdated(ctx context.Context, e domain.LifeEv
 				event.FactType = domain.FactType(v)
 			}
 		case "date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				event.DateRaw = v
 				gd := domain.ParseGenDate(v)
 				event.DateSort = SortTime(&gd)
 			}
 		case "place":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				event.Place = v
 			}
 		case "address":
@@ -1984,19 +1993,20 @@ func (p *Projector) projectLifeEventUpdated(ctx context.Context, e domain.LifeEv
 				return fmt.Errorf("life event %s change %q: %w", e.EventID, key, err)
 			}
 		case "description":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				event.Description = v
 			}
 		case "cause":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				event.Cause = v
 			}
 		case "age":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				event.Age = v
 			}
 		case "is_negated":
-			if v, ok := value.(bool); ok {
+			// A rollback to a version that does not state it clears it with nil.
+			if v, ok := value.(bool); ok || value == nil {
 				event.IsNegated = v
 			}
 		case "type_detail":
@@ -2047,17 +2057,17 @@ func (p *Projector) projectAttributeUpdated(ctx context.Context, e domain.Attrib
 				attribute.FactType = domain.FactType(v)
 			}
 		case "value":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				attribute.Value = v
 			}
 		case "date":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				attribute.DateRaw = v
 				gd := domain.ParseGenDate(v)
 				attribute.DateSort = SortTime(&gd)
 			}
 		case "place":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				attribute.Place = v
 			}
 		default:
@@ -3028,7 +3038,7 @@ func (p *Projector) projectNoteUpdated(ctx context.Context, e domain.NoteUpdated
 	for key, value := range e.Changes {
 		switch key {
 		case "text":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				note.Text = v
 			}
 		case "restriction":
@@ -3230,15 +3240,15 @@ func (p *Projector) projectAssociationUpdated(ctx context.Context, e domain.Asso
 	for key, value := range e.Changes {
 		switch key {
 		case "role":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				association.Role = v
 			}
 		case "phrase":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				association.Phrase = v
 			}
 		case "notes":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				association.Notes = v
 			}
 		case "note_ids":
@@ -3438,23 +3448,23 @@ func (p *Projector) projectEvidenceAnalysisUpdated(ctx context.Context, e domain
 		case "fact_id":
 			analysis.FactID = changedFactID(value)
 		case "conclusion":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				analysis.Conclusion = v
 			}
 		case "notes":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				analysis.Notes = v
 			}
 		case "research_status":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				analysis.ResearchStatus = domain.ResearchStatus(v)
 			}
 		case "citation_ids":
-			b, err := json.Marshal(value)
+			text, err := changeJSON(value)
 			if err != nil {
 				return fmt.Errorf("encode citation ids of evidence analysis %s: %w", e.AnalysisID, err)
 			}
-			analysis.CitationIDsJSON = string(b)
+			analysis.CitationIDsJSON = text
 		default:
 			slog.Warn("projection: ignoring unknown change key", "event", "EvidenceAnalysisUpdated", "key", key)
 		}
@@ -3551,19 +3561,19 @@ func (p *Projector) projectResearchLogUpdated(ctx context.Context, e domain.Rese
 	for key, value := range e.Changes {
 		switch key {
 		case "repository":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				log.Repository = v
 			}
 		case "search_description":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				log.SearchDescription = v
 			}
 		case "outcome":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				log.Outcome = domain.ResearchOutcome(v)
 			}
 		case "notes":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				log.Notes = v
 			}
 		case "subject_id":
@@ -3644,23 +3654,23 @@ func (p *Projector) projectProofSummaryUpdated(ctx context.Context, e domain.Pro
 		case "fact_id":
 			summary.FactID = changedFactID(value)
 		case "conclusion":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				summary.Conclusion = v
 			}
 		case "argument":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				summary.Argument = v
 			}
 		case "research_status":
-			if v, ok := value.(string); ok {
+			if v, ok := ChangeText(value); ok {
 				summary.ResearchStatus = domain.ResearchStatus(v)
 			}
 		case "analysis_ids":
-			b, err := json.Marshal(value)
+			text, err := changeJSON(value)
 			if err != nil {
 				return fmt.Errorf("encode analysis ids of proof summary %s: %w", e.SummaryID, err)
 			}
-			summary.AnalysisIDsJSON = string(b)
+			summary.AnalysisIDsJSON = text
 		default:
 			slog.Warn("projection: ignoring unknown change key", "event", "ProofSummaryUpdated", "key", key)
 		}
