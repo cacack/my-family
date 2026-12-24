@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/cacack/my-family/internal/config"
 )
@@ -28,6 +29,9 @@ const (
 	filesDir = "files"
 	tmpDir   = "tmp"
 	dirMode  = 0o700
+
+	tempPrefix  = "upload-" // of a file being written, in tmp/
+	probePrefix = ".probe-" // of CheckWritable's file, in files/
 )
 
 // MaxFileSize is the largest file Get reads: no upload may be larger.
@@ -92,7 +96,7 @@ func (d *Dir) CheckWritable() error {
 	if err := f.Close(); err != nil {
 		return errors.Join(err, os.Remove(f.Name()))
 	}
-	probe := filepath.Join(d.files(), ".probe-"+filepath.Base(f.Name()))
+	probe := filepath.Join(d.files(), probePrefix+filepath.Base(f.Name()))
 	if err := os.Rename(f.Name(), probe); err != nil {
 		return errors.Join(err, os.Remove(f.Name()))
 	}
@@ -183,7 +187,7 @@ func (d *Dir) createTemp() (*os.File, error) {
 	if err := os.Mkdir(tmp, dirMode); err != nil && !errors.Is(err, fs.ErrExist) {
 		return nil, err
 	}
-	return os.CreateTemp(tmp, "upload-*") // mode 0600
+	return os.CreateTemp(tmp, tempPrefix+"*") // mode 0600
 }
 
 // syncDir flushes a directory, so a file renamed into it survives a power
@@ -200,20 +204,38 @@ func syncDir(path string) error {
 	return errors.Join(f.Sync(), f.Close())
 }
 
-// Get returns the file stored under hash, or an error wrapping ErrMissing when
-// it is not there. It does not check the content against the hash.
-func (d *Dir) Get(hash string) ([]byte, error) {
+// Open returns the file stored under hash, for the caller to read and close,
+// and its size, or an error wrapping ErrMissing when it is not there. It does
+// not check the content against the hash.
+func (d *Dir) Open(hash string) (file io.ReadCloser, size int64, err error) {
 	path, ok := d.filePath(hash)
 	if !ok {
-		return nil, fmt.Errorf("%w: malformed hash", ErrMissing)
+		return nil, 0, fmt.Errorf("%w: malformed hash", ErrMissing)
 	}
 	// #nosec G304 -- path is within the operator's MEDIA_DIR, built from a checked hash.
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, ErrMissing
+		return nil, 0, ErrMissing
 	}
 	if err != nil {
-		return nil, fmt.Errorf("read media file: %w", err)
+		return nil, 0, fmt.Errorf("read media file: %w", err)
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return nil, 0, fmt.Errorf("read media file: %w", errors.Join(err, f.Close()))
+	}
+	if !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, 0, fmt.Errorf("%w: what is in its place is not a file", ErrMissing)
+	}
+	return f, info.Size(), nil
+}
+
+// Get returns the content of the file Open opens.
+func (d *Dir) Get(hash string) ([]byte, error) {
+	f, _, err := d.Open(hash)
+	if err != nil {
+		return nil, err
 	}
 	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, MaxFileSize+1))
@@ -249,40 +271,56 @@ func (d *Dir) Has(hash string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// Clear deletes everything under files/ and tmp/, leaving both directories,
-// and returns how many files it could not delete, with the reasons.
+// Clear deletes the files Put, CheckWritable and a crash left under files/ and
+// tmp/, and returns how many it could not delete, with the reasons. Anything
+// else there is not this package's and stays, uncounted: MEDIA_DIR may name a
+// directory that already held folders of those names. Without files/ it cannot
+// see what is left, as when the volume is gone, and counts that as one.
 func (d *Dir) Clear() (left int, err error) {
 	var errs []error
-	for _, name := range []string{filesDir, tmpDir} {
-		root := filepath.Join(d.path, name)
-		entries, err := os.ReadDir(root)
-		if errors.Is(err, fs.ErrNotExist) {
+	failed := func(err error) {
+		errs = append(errs, err)
+		left++
+	}
+	remove := func(path string) {
+		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			failed(err)
+		}
+	}
+	entries, err := os.ReadDir(d.files())
+	if err != nil {
+		failed(err)
+	}
+	for _, entry := range entries {
+		path := filepath.Join(d.files(), entry.Name())
+		if strings.HasPrefix(entry.Name(), probePrefix) {
+			remove(path)
 			continue
 		}
+		if len(entry.Name()) != 2 || !entry.IsDir() {
+			continue
+		}
+		stored, err := os.ReadDir(path)
 		if err != nil {
-			errs = append(errs, err)
-			left++ // what it holds cannot be seen, so at least one
+			failed(err)
 			continue
 		}
-		for _, entry := range entries {
-			path := filepath.Join(root, entry.Name())
-			if err := os.RemoveAll(path); err != nil {
-				errs = append(errs, err)
-				left += max(1, countFiles(path))
+		for _, file := range stored {
+			if own, ok := d.filePath(file.Name()); ok && own == filepath.Join(path, file.Name()) {
+				remove(own)
 			}
+		}
+		_ = os.Remove(path) // fails while it holds something, which is left
+	}
+	tmp := filepath.Join(d.path, tmpDir)
+	entries, err = os.ReadDir(tmp)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		failed(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), tempPrefix) {
+			remove(filepath.Join(tmp, entry.Name()))
 		}
 	}
 	return left, errors.Join(errs...)
-}
-
-// countFiles counts what is not a directory at or under path.
-func countFiles(path string) int {
-	n := 0
-	_ = filepath.WalkDir(path, func(_ string, entry fs.DirEntry, err error) error {
-		if err == nil && !entry.IsDir() {
-			n++
-		}
-		return nil
-	})
-	return n
 }

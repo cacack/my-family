@@ -1844,7 +1844,8 @@ func (s *ReadModelStore) mediaMetadata(w *mediaRow) *repository.MediaReadModel {
 }
 
 // GetMediaWithData retrieves the full media record within the branch overlay:
-// the winning row's metadata and the shared bytes (#759).
+// the winning row's metadata, and the shared bytes with the content facts of the
+// row that holds them (#759).
 func (s *ReadModelStore) GetMediaWithData(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaReadModel, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -1855,6 +1856,9 @@ func (s *ReadModelStore) GetMediaWithData(ctx context.Context, branchID domain.B
 	}
 	result := r.m
 	file, thumb := s.sharedMediaBytes(r, id)
+	if main, ok := s.media[branchKey{domain.MainBranchID, id}]; ok && rowFile(&r.m).Empty() && !file.Empty() {
+		result.MimeType, result.Filename, result.FileSize = main.m.MimeType, main.m.Filename, main.m.FileSize
+	}
 	result.FileData, result.ContentHash = file.Data, file.Hash
 	result.ThumbnailData, result.ThumbnailHash = thumb.Data, thumb.Hash
 	result.HasContent = !file.Empty()

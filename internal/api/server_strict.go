@@ -2481,7 +2481,7 @@ func (ss *StrictServer) DownloadMedia(ctx context.Context, request DownloadMedia
 	// is uploaded (#1477); an empty 200 would read as a broken file. Clients
 	// tell these apart by has_content, which the store derives from the same
 	// row (MediaReadModel.HasContent, #1732).
-	data, err := ss.mediaFileBytes(media)
+	file, size, err := ss.openMediaFile(media)
 	if errors.Is(err, mediafiles.ErrMissing) {
 		return DownloadMedia404JSONResponse{NotFoundJSONResponse{
 			Code:    "file_missing",
@@ -2491,32 +2491,30 @@ func (ss *StrictServer) DownloadMedia(ctx context.Context, request DownloadMedia
 	if err != nil {
 		return nil, err
 	}
-	if len(data) == 0 {
+	if size == 0 {
+		_ = file.Close()
 		return DownloadMedia404JSONResponse{NotFoundJSONResponse{
 			Code:    "no_content",
 			Message: "Media has no stored file content",
 		}}, nil
 	}
 
-	reader := io.NopCloser(bytes.NewReader(data))
-	contentLength := int64(len(data))
-
-	// Return appropriate response based on MIME type
+	// Return appropriate response based on MIME type; writing it closes file.
 	switch media.MimeType {
 	case "image/jpeg":
-		return DownloadMedia200ImagejpegResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ImagejpegResponse{Body: file, ContentLength: size}, nil
 	case "image/png":
-		return DownloadMedia200ImagepngResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ImagepngResponse{Body: file, ContentLength: size}, nil
 	case "image/gif":
-		return DownloadMedia200ImagegifResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ImagegifResponse{Body: file, ContentLength: size}, nil
 	case "image/webp":
-		return DownloadMedia200ImagewebpResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ImagewebpResponse{Body: file, ContentLength: size}, nil
 	case "image/tiff":
-		return DownloadMedia200ImagetiffResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ImagetiffResponse{Body: file, ContentLength: size}, nil
 	case "application/pdf":
-		return DownloadMedia200ApplicationpdfResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ApplicationpdfResponse{Body: file, ContentLength: size}, nil
 	default:
-		return DownloadMedia200ApplicationoctetStreamResponse{Body: reader, ContentLength: contentLength}, nil
+		return DownloadMedia200ApplicationoctetStreamResponse{Body: file, ContentLength: size}, nil
 	}
 }
 

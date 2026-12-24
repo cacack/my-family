@@ -36,6 +36,10 @@ func (h *Handler) WithMediaFiles(files MediaFiles) *Handler {
 // Each file is stored when it returns, so appending the events afterwards never
 // logs a file that was not. The caller appends and then calls release, which is
 // never nil, so that Empty tree cannot delete a file between the two.
+//
+// executeStreams is its only caller, so an append that can carry new file bytes
+// must go through that: one straight to the event store logs the bytes. Merging
+// a branch does so on purpose, as a replay copies each event as it is (§8).
 func (h *Handler) storeEventFiles(ctx context.Context, appends []repository.StreamAppend) (release func(), err error) {
 	release = func() {}
 	if h.mediaFiles == nil {

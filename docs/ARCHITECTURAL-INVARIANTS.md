@@ -310,7 +310,7 @@ Rules that must hold true in the my-family codebase. Violations break architectu
 | ETHOS.md | DM-001 through DM-006, DI-001 through DI-006, QA-001 through QA-003 | 15 |
 | CONVENTIONS.md | API-001 through API-005 | 5 |
 | CONTRIBUTING.md | TS-001 through TS-003 | 3 |
-| **Total** | | **67** |
+| **Total** | | **68** |
 
 ---
 

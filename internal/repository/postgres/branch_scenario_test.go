@@ -1534,6 +1534,20 @@ func runBranchMediaScenario(t *testing.T, readStore repository.ReadModelStore, b
 			t.Errorf("ListMediaForEntity(drew) after attach on %s = %v, want the reference", b, got)
 		}
 	}
+	// A branch edit that read the item before the attach saves its older content
+	// facts after it; the branch still gets the ones of the file it reads (#100).
+	stale, err := readStore.GetMedia(ctx, branchID, ref.ID)
+	if err != nil || stale == nil {
+		t.Fatalf("branch GetMedia(reference): %+v (err=%v)", stale, err)
+	}
+	stale.MimeType, stale.Filename, stale.FileSize = "", "", 0
+	if err := readStore.SaveMedia(ctx, branchID, stale); err != nil {
+		t.Fatalf("stale branch save: %v", err)
+	}
+	if got, err := readStore.GetMediaWithData(ctx, branchID, ref.ID); err != nil || got == nil ||
+		got.FileSize != int64(len("REF-FILE")) || got.MimeType != "image/jpeg" || got.Filename != "reference.jpg" {
+		t.Errorf("GetMediaWithData after a stale branch save = %+v (err=%v), want main's content facts", got, err)
+	}
 
 	// --- Step 4: re-link an item on the branch; the entity filter follows the
 	// winning row. ---

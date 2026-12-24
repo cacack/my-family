@@ -4935,10 +4935,20 @@ const (
 		gedcom_xref, version, created_at, updated_at, files, format, translations, restriction, group_id,
 		fact_type, fact_id, citation_id, more_places, profile_photo`
 
+	// mediaFileFromMain holds when mediaWinnerJoin's winner w stores no file and
+	// main's row m does.
+	mediaFileFromMain = `(w.file_data IS NULL AND w.content_hash IS NULL
+		AND (m.file_data IS NOT NULL OR m.content_hash IS NOT NULL))`
+
 	// mediaWinnerCols is mediaSelectCols qualified by the w alias the byte reads
-	// join the winning row under.
-	mediaWinnerCols = `w.id, w.entity_type, w.entity_id, w.title, w.description, w.mime_type, w.media_type,
-		w.filename, w.file_size, w.crop_left, w.crop_top, w.crop_width, w.crop_height,
+	// join the winning row under. The content facts come from the row that holds
+	// the file, as a branch save racing a file attached on main can leave its
+	// shadow with older ones, and a size that is not the file's reads as a
+	// missing file (ADR-020 §5).
+	mediaWinnerCols = `w.id, w.entity_type, w.entity_id, w.title, w.description,
+		CASE WHEN ` + mediaFileFromMain + ` THEN m.mime_type ELSE w.mime_type END, w.media_type,
+		CASE WHEN ` + mediaFileFromMain + ` THEN m.filename ELSE w.filename END,
+		CASE WHEN ` + mediaFileFromMain + ` THEN m.file_size ELSE w.file_size END, w.crop_left, w.crop_top, w.crop_width, w.crop_height,
 		w.gedcom_xref, w.version, w.created_at, w.updated_at, w.files, w.format, w.translations, w.restriction, w.group_id,
 		w.fact_type, w.fact_id, w.citation_id, w.more_places, w.profile_photo`
 
@@ -5027,8 +5037,8 @@ func (s *ReadModelStore) GetMedia(ctx context.Context, branchID domain.BranchID,
 }
 
 // GetMediaWithData retrieves the full media record within the branch overlay:
-// the winning row's metadata, and the shared bytes from the winning row else the
-// main row (#759).
+// the winning row's metadata, and the shared bytes, with the content facts that
+// describe them, from the winning row else the main row (#759).
 func (s *ReadModelStore) GetMediaWithData(ctx context.Context, branchID domain.BranchID, id uuid.UUID) (*repository.MediaReadModel, error) {
 	// #nosec G202 -- the query is assembled from package constants; every value is a bound ? placeholder
 	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query

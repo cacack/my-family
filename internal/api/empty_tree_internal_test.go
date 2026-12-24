@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -228,6 +229,9 @@ var errDisk = errors.New("input/output error")
 func (unreadableMediaFiles) Hold(context.Context) (func(), error) { return func() {}, nil }
 func (unreadableMediaFiles) Put(data []byte) (string, error)      { return mediafiles.Hash(data), nil }
 func (unreadableMediaFiles) Get(string) ([]byte, error)           { return nil, errDisk }
+func (unreadableMediaFiles) Open(string) (io.ReadCloser, int64, error) {
+	return nil, 0, errDisk
+}
 
 // TestMedia_UnreadableFile: a file that is there and cannot be read is a server
 // error, not a missing file, and one the server has no directory for is missing

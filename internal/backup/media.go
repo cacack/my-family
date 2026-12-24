@@ -119,8 +119,9 @@ func mediaHashes(ctx context.Context, q querier, dialect Dialect) ([]string, err
 }
 
 // CountMissingMedia returns how many files db's log refers to that are not in
-// dir. It returns ErrMediaUnavailable when the log refers to any and dir
-// cannot be used.
+// dir. It reads none, so a damaged file, which writeMedia also leaves out, is
+// not counted. It returns ErrMediaUnavailable when the log refers to any and
+// dir cannot be used.
 func CountMissingMedia(ctx context.Context, db *sql.DB, dialect Dialect, dir *mediafiles.Dir) (int, error) {
 	hashes, err := mediaHashes(ctx, db, dialect)
 	if err != nil || len(hashes) == 0 {

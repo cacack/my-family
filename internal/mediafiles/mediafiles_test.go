@@ -3,6 +3,7 @@ package mediafiles
 import (
 	"bytes"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -244,6 +245,9 @@ func TestClear(t *testing.T) {
 	if err := os.WriteFile(keep, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(d.files(), ".probe-upload-crashed"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if left, err := d.Clear(); err != nil || left != 0 {
 		t.Fatalf("Clear = %d left, %v", left, err)
 	}
@@ -287,5 +291,83 @@ func TestClear_LeavesFiles(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(d.files(), 0o700) })
 	if left, err := d.Clear(); err == nil || left == 0 {
 		t.Errorf("Clear of an unreadable files/ = %d left, %v; want some and the reason", left, err)
+	}
+}
+
+// TestClear_KeepsWhatItDidNotWrite: files/ and tmp/ may have been there before
+// MEDIA_DIR was set, with someone's own files in them.
+func TestClear_KeepsWhatItDidNotWrite(t *testing.T) {
+	d := openInitialized(t)
+	hash, err := d.Put([]byte("stored"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	misplaced := "00"
+	if hash[:2] == misplaced {
+		misplaced = "01"
+	}
+	var foreign []string
+	for _, name := range []string{"files/scan.jpg", "files/1912/wedding.jpg", "files/" + hash[:2] + "/notes.txt",
+		"files/" + misplaced + "/" + hash, "tmp/draft.txt", "tmp/work/draft.txt"} {
+		path := filepath.Join(d.path, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("mine"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		foreign = append(foreign, path)
+	}
+	if left, err := d.Clear(); err != nil || left != 0 {
+		t.Errorf("Clear = %d left, %v; want 0", left, err)
+	}
+	if d.Has(hash) {
+		t.Error("Clear left the stored file")
+	}
+	for _, path := range foreign {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("Clear removed a file it did not write: %v", err)
+		}
+	}
+}
+
+// TestClear_VolumeGone: a directory without files/ has lost its volume, which
+// still holds the files, so Clear does not claim to have deleted them.
+func TestClear_VolumeGone(t *testing.T) {
+	d := openInitialized(t)
+	if err := os.Remove(d.files()); err != nil {
+		t.Fatal(err)
+	}
+	if left, err := d.Clear(); err == nil || left != 1 {
+		t.Errorf("Clear = %d left, %v; want 1 and the reason", left, err)
+	}
+}
+
+// TestOpenFile: Open returns a file with its size, and only a regular one.
+func TestOpenFile(t *testing.T) {
+	d := openInitialized(t)
+	hash, err := d.Put([]byte("content"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, size, err := d.Open(hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := io.ReadAll(f); err != nil || string(got) != "content" || size != int64(len(got)) {
+		t.Errorf("Open = %q of size %d, %v", got, size, err)
+	}
+	if err := f.Close(); err != nil {
+		t.Error(err)
+	}
+	dir := Hash([]byte("a directory"))
+	path, _ := d.filePath(dir)
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, missing := range []string{dir, Hash([]byte("absent")), "../etc/passwd"} {
+		if _, _, err := d.Open(missing); !errors.Is(err, ErrMissing) {
+			t.Errorf("Open(%q) = %v, want ErrMissing", missing, err)
+		}
 	}
 }

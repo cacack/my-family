@@ -280,8 +280,8 @@ This extends [ADR-010](./010-backup-archive-format.md). The archive stays one zi
   they are in the log.
 - **The complete export (#1573)** always carries the files, whatever the setting: without them,
   not everything comes out.
-- **Empty tree** deletes the contents of `files/` and `tmp/` once its transaction has committed, so the
-  discarded tree's photos do not stay on disk.
+- **Empty tree** deletes the files the app wrote under `files/` and `tmp/` once its transaction has
+  committed, so the discarded tree's photos do not stay on disk. Anything else there is left alone.
   - It holds the media lock exclusively from before the transaction until the files are deleted, and is
     refused with `tree_busy` if a backup or an upload keeps it waiting. So it never takes files from
     a backup being written, nor the file of an upload whose event lands in the new tree.

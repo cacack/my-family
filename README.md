@@ -99,7 +99,7 @@ Environment variables:
 |----------|---------|-------------|
 | `DATABASE_URL` | (none) | PostgreSQL connection string, e.g. `postgres://user:pass@host:5432/myfamily?sslmode=disable`. When set, all data is stored in PostgreSQL |
 | `SQLITE_PATH` | `./myfamily.db` | SQLite database file, used when `DATABASE_URL` is unset. Created if missing; its directory must exist |
-| `MEDIA_DIR` | (none) | Directory to keep uploaded files in, instead of in the database. It must already exist and be writable: **mount its volume before setting it**. Unset, uploads are stored in the database; demo mode ignores it. See [Media files](#media-files) |
+| `MEDIA_DIR` | (none) | Directory to keep uploaded files in, instead of in the database. It must already exist and be writable: **mount its volume before setting it**. Give it a directory of its own, not your photo folder. Unset, uploads are stored in the database; demo mode ignores it. See [Media files](#media-files) |
 | `PORT` | `8080` | HTTP server port |
 | `LOG_LEVEL` | `info` | Logging level (debug, info, warn, error) |
 | `LOG_FORMAT` | `text` | Log format (text, json) |
@@ -450,7 +450,8 @@ MEDIA_DIR/
 - When a file is missing, its item stays in the tree, the viewer says that the file is missing, and
   the server logs the item's ID. Put the file back under `files/`, or upload the same file again
   to any record.
-- The directory belongs to one database. Two servers on one database both need it mounted.
+- The directory is the app's own and belongs to one database: do not point it at a folder you keep
+  photos in, or share it between instances. My Family manages `files/` and `tmp/` in it. Two servers on one database both need it mounted.
 - Once this release has opened a database, an older one refuses it, whether or not `MEDIA_DIR` is
   set (see [ADR-020](./docs/adr/020-media-files-on-disk.md)).
 
@@ -469,7 +470,7 @@ files and `MEDIA_DIR` is unset or has no `files/`. A single file missing from `M
 stop it: the backup is made without that file, and says how many are missing. The owner can download the same
 file from the Settings page (`GET /api/v1/backup`), which first asks the server whether it can
 (`GET /api/v1/backup/check`), shows each of these refusals with its fix (a 409 response; the
-codes are in the API spec) or how many media files the backup would lack, and otherwise streams the archive straight to disk. A failure
+codes are in the API spec) or how many media files are not there, and otherwise streams the archive straight to disk. A failure
 while the archive is written, such as a full temp disk, comes after that check, so it shows as a
 failed download in the browser rather than on the page.
 
@@ -532,8 +533,8 @@ source, citation, note, media file, place, research branch and snapshot, the his
 change and the GEDCOM import reports, and keeps the accounts, sessions, API tokens and settings. The auth audit log records who
 emptied it and how much the tree held. It cannot be undone, so download a backup first. If a change
 such as an import, or a backup of a tree with files in `MEDIA_DIR`, is still running, it waits for
-it briefly, then refuses with `tree_busy`. It also deletes everything under `files/` and `tmp/` in
-`MEDIA_DIR`, and says how many files it could not delete.
+it briefly, then refuses with `tree_busy`. It also deletes every file My Family stored under `files/`
+and `tmp/` in `MEDIA_DIR`, and says how many it could not delete.
 
 #### Import log
 

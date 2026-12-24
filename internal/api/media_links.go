@@ -1,8 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -204,36 +207,39 @@ func (ss *StrictServer) mediaWithContent(ctx context.Context, branchID domain.Br
 	return media, nil
 }
 
-// readMediaFile returns the file of media item id that hash names in the media
-// directory. When it is not there it logs the item and returns an error
-// wrapping mediafiles.ErrMissing; any other error is a fault of the server
-// (ADR-020 §5).
-func (ss *StrictServer) readMediaFile(id uuid.UUID, hash string) ([]byte, error) {
-	if ss.server.mediaFiles == nil {
-		slog.Warn("media file missing: MEDIA_DIR is not set", "media_id", id)
-		return nil, mediafiles.ErrMissing
-	}
-	data, err := ss.server.mediaFiles.Get(hash)
+// errNoMediaDir is why a file cannot be there on a server without MEDIA_DIR.
+var errNoMediaDir = fmt.Errorf("%w: MEDIA_DIR is not set", mediafiles.ErrMissing)
+
+// mediaFileMissing returns err, and logs media item id if err wraps
+// mediafiles.ErrMissing; any other error is a fault of the server (ADR-020 §5).
+func mediaFileMissing(id uuid.UUID, err error) error {
 	if errors.Is(err, mediafiles.ErrMissing) {
 		slog.Warn("media file missing", "media_id", id, "error", err)
 	}
-	return data, err
+	return err
 }
 
-// mediaFileBytes returns the bytes of the file media, as mediaWithContent
-// returned it, shows. A file in the media directory whose size is not the one
-// recorded is as good as missing.
-func (ss *StrictServer) mediaFileBytes(media *repository.MediaReadModel) ([]byte, error) {
+// openMediaFile returns the file media, as mediaWithContent returned it, shows,
+// for the caller to close, and its size, 0 when it shows none. A file in the
+// media directory is not read here, so asking whether it is there is cheap. One
+// whose size is not the one recorded is as good as missing.
+func (ss *StrictServer) openMediaFile(media *repository.MediaReadModel) (io.ReadCloser, int64, error) {
 	if len(media.FileData) > 0 || media.ContentHash == "" {
-		return media.FileData, nil
+		return io.NopCloser(bytes.NewReader(media.FileData)), int64(len(media.FileData)), nil
 	}
-	data, err := ss.readMediaFile(media.ID, media.ContentHash)
-	if err == nil && int64(len(data)) != media.FileSize {
-		slog.Warn("media file missing: the file in its place has another size",
-			"media_id", media.ID, "size", len(data), "recorded", media.FileSize)
-		return nil, mediafiles.ErrMissing
+	if ss.server.mediaFiles == nil {
+		return nil, 0, mediaFileMissing(media.ID, errNoMediaDir)
 	}
-	return data, err
+	file, size, err := ss.server.mediaFiles.Open(media.ContentHash)
+	if err != nil {
+		return nil, 0, mediaFileMissing(media.ID, err)
+	}
+	if size != media.FileSize {
+		_ = file.Close()
+		return nil, 0, mediaFileMissing(media.ID, fmt.Errorf("%w: the file in its place is %d bytes, not the %d recorded",
+			mediafiles.ErrMissing, size, media.FileSize))
+	}
+	return file, size, nil
 }
 
 // mediaThumbnail returns the thumbnail of the media item id as branchID shows
@@ -244,8 +250,12 @@ func (ss *StrictServer) mediaThumbnail(ctx context.Context, branchID domain.Bran
 	if err != nil || len(thumbnail.Data) > 0 || thumbnail.Hash == "" {
 		return thumbnail.Data, err
 	}
-	data, err := ss.readMediaFile(id, thumbnail.Hash)
-	if errors.Is(err, mediafiles.ErrMissing) {
+	if ss.server.mediaFiles == nil {
+		_ = mediaFileMissing(id, errNoMediaDir)
+		return nil, nil
+	}
+	data, err := ss.server.mediaFiles.Get(thumbnail.Hash)
+	if errors.Is(mediaFileMissing(id, err), mediafiles.ErrMissing) {
 		return nil, nil
 	}
 	return data, err

@@ -3255,6 +3255,8 @@ type AuthStatusMode string
 type BackupCheck struct {
 	// MissingMediaFiles How many files, thumbnails included, the tree refers to that are
 	// not in the server's media directory. A backup is made without them.
+	// Files are not read for this, so a damaged one, which a backup also
+	// leaves out, is not counted; `verify-backup` counts both.
 	//
 	//
 	// Example: 0
