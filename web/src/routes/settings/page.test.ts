@@ -15,8 +15,10 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 		api: {
 			getPrivacySettings: vi.fn(),
 			updatePrivacySettings: vi.fn(),
+			getBackupSettings: vi.fn(),
+			updateBackupSettings: vi.fn(),
 			checkBackup: vi.fn(),
-			backupUrl: vi.fn(() => '/api/v1/backup'),
+			backupUrl: actual.api.backupUrl,
 			emptyTree: vi.fn(),
 			getHomePerson: vi.fn(async () => ({}))
 		}
@@ -30,6 +32,7 @@ describe('Settings page', () => {
 		vi.clearAllMocks();
 		signInAs('owner');
 		api.getPrivacySettings.mockResolvedValue({ living_threshold_years: 110, viewers_see_living: true, anonymous_access: 'none' });
+		api.getBackupSettings.mockResolvedValue({ include_media: true });
 	});
 
 	const threshold = () => screen.getByLabelText('Living threshold (years)') as HTMLInputElement;
@@ -301,6 +304,66 @@ describe('Settings page', () => {
 
 			await fireEvent.click(await screen.findByRole('button', { name: 'Download backup as it is' }));
 			await waitFor(() => expect(click).toHaveBeenCalledOnce());
+		} finally {
+			click.mockRestore();
+		}
+	});
+
+	const includeUploads = () => screen.findByLabelText('Include uploaded files in backups') as Promise<HTMLInputElement>;
+
+	it('turns uploaded files in backups off and on, saying what off means (#2249)', async () => {
+		render(SettingsPage);
+		const checkbox = await includeUploads();
+		expect(checkbox.checked).toBe(true);
+		const hint = document.getElementById(checkbox.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+		expect(hint).toMatch(/MEDIA_DIR\), so that directory needs its own\s+backup/);
+		expect(screen.queryByText(/other backups\s+lack them/)).toBeNull();
+
+		api.updateBackupSettings.mockResolvedValue({ include_media: false });
+		await fireEvent.click(checkbox);
+		expect(api.updateBackupSettings).toHaveBeenCalledWith({ include_media: false });
+		await waitFor(() => expect(screen.getByTestId('announcer').textContent).toContain('leave uploaded files out'));
+		expect(checkbox.checked).toBe(false);
+		expect(screen.getByText(/other backups\s+lack them/)).toBeTruthy();
+		expect(document.getElementById('backup-hint')?.textContent).not.toMatch(/media file/);
+
+		api.updateBackupSettings.mockResolvedValue({ include_media: true });
+		await fireEvent.click(checkbox);
+		await waitFor(() => expect(screen.queryByText(/other backups\s+lack them/)).toBeNull());
+		expect(checkbox.checked).toBe(true);
+	});
+
+	it('puts the checkbox back when the backup setting is not saved (#2249)', async () => {
+		api.updateBackupSettings.mockRejectedValue({ status: 409, message: 'An import is storing its records.' });
+		render(SettingsPage);
+		const checkbox = await includeUploads();
+		await fireEvent.click(checkbox);
+		expect((await screen.findByRole('alert')).textContent).toContain('An import is storing its records.');
+		expect(checkbox.checked).toBe(true);
+		expect(checkbox.disabled).toBe(false);
+		expect(screen.queryByText(/other backups\s+lack them/)).toBeNull();
+	});
+
+	it('always includes uploads in the backup beside Empty tree, telling each button apart (#2249)', async () => {
+		api.getBackupSettings.mockResolvedValue({ include_media: false });
+		// Only the full backup reads the media directory, so only it lacks files.
+		api.checkBackup.mockImplementation(async (full) => ({ missing_media_files: full ? 2 : 0 }));
+		const hrefs: (string | null)[] = [];
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+			hrefs.push(this.getAttribute('href'));
+		});
+		try {
+			render(SettingsPage);
+			const beside = await screen.findByRole('button', { name: 'Download a backup first' });
+			expect(document.getElementById(beside.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(
+				/includes the uploaded files/
+			);
+			await fireEvent.click(beside);
+			expect((await screen.findByRole('alert')).textContent).toMatch(/2 media files are missing/);
+			await fireEvent.click(screen.getByRole('button', { name: 'Download backup' }));
+			await waitFor(() => expect(hrefs).toEqual(['/api/v1/backup']));
+			await fireEvent.click(await screen.findByRole('button', { name: 'Download a backup as it is' }));
+			await waitFor(() => expect(hrefs).toEqual(['/api/v1/backup', '/api/v1/backup?full=true']));
 		} finally {
 			click.mockRestore();
 		}

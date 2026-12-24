@@ -535,6 +535,7 @@ export type PrivacySettings = Schemas['PrivacySettings'];
 export type About = Schemas['About'];
 export type UpdateStatus = Schemas['UpdateStatus'];
 export type BackupCheck = Schemas['BackupCheck'];
+export type BackupSettings = Schemas['BackupSettings'];
 export type EmptyTreeResult = Schemas['EmptyTreeResult'];
 export type LivingOverride = Schemas['LivingOverride'];
 export type AccountLink = Schemas['AccountLink'];
@@ -846,21 +847,31 @@ class ApiClient {
 		return this.request<PrivacySettings>('PUT', '/settings/privacy', settings);
 	}
 
+	/** What backups hold, as the owner chose (#2249). */
+	async getBackupSettings(): Promise<BackupSettings> {
+		return this.request<BackupSettings>('GET', '/settings/backup');
+	}
+
+	async updateBackupSettings(settings: BackupSettings): Promise<BackupSettings> {
+		return this.request<BackupSettings>('PUT', '/settings/backup', settings);
+	}
+
 	/**
 	 * Whether the owner's backup archive (#15) can be made: resolves when it
 	 * can, and rejects with the refusal's reason, such as a database that needs
 	 * `myfamily rebuild`, when it cannot (#1833). It says how many media files
 	 * the archive would lack. The archive itself is a plain link (backupUrl), so
 	 * the browser streams it to disk. Mainline only: the operation takes no
-	 * branch scope.
+	 * branch scope. A `full` backup carries the uploads whatever the backup
+	 * settings say.
 	 */
-	async checkBackup(): Promise<BackupCheck> {
-		return this.request<BackupCheck>('GET', '/backup/check');
+	async checkBackup(full = false): Promise<BackupCheck> {
+		return this.request<BackupCheck>('GET', `/backup/check${full ? '?full=true' : ''}`);
 	}
 
-	/** The owner's backup archive, for a download link (#1833). */
-	backupUrl(): string {
-		return `${API_BASE}/backup`;
+	/** The owner's backup archive, `full` as for checkBackup, for a download link (#1833). */
+	backupUrl(full = false): string {
+		return `${API_BASE}/backup${full ? '?full=true' : ''}`;
 	}
 
 	/**
