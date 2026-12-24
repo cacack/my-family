@@ -55,6 +55,12 @@
 	// A failed Show more keeps the items already shown (#899).
 	let loadMoreError: string | null = $state(null);
 	let error: string | null = $state(null);
+	/**
+	 * The items whose image could not be loaded, such as one whose file the server has lost.
+	 * They show the file icon. Attaching a file to a library item gives it a new image to try.
+	 */
+	let failedImages: Record<string, boolean> = $state({});
+	const imageKey = (media: Media) => `${media.id}${media.from_library ? ':library' : ''}`;
 	let lightboxMedia: Media | null = $state(null);
 	let deletingId: string | null = $state(null);
 	let deleteTarget: Media | null = $state(null);
@@ -362,11 +368,17 @@
 								{/each}
 								<span class="reference-note">File not stored</span>
 							</div>
-						{:else if media.tag && isBrowserImage(media.mime_type)}
-							<FaceThumbnail mediaId={media.id} fromLibrary={media.from_library} tag={media.tag} />
-						{:else if media.has_thumbnail}
+						{:else if media.tag && isBrowserImage(media.mime_type) && !failedImages[imageKey(media)]}
+							<FaceThumbnail
+								mediaId={media.id}
+								fromLibrary={media.from_library}
+								tag={media.tag}
+								onerror={() => (failedImages[imageKey(media)] = true)}
+							/>
+						{:else if media.has_thumbnail && !failedImages[imageKey(media)]}
 							<img
 								src={api.getMediaThumbnailUrl(media.id, media.from_library)}
+								onerror={() => (failedImages[imageKey(media)] = true)}
 								alt=""
 								class="thumbnail"
 							/>

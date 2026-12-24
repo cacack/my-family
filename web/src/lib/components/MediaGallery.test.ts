@@ -71,6 +71,16 @@ describe('MediaGallery', () => {
 		branchState.id = null;
 	});
 
+	it('shows the file icon for an image that cannot be loaded (#100)', async () => {
+		const tag = { left: 0, top: 0, width: 10, height: 10 } as MediaTag;
+		list([media({}), media({ id: 'm-face', title: 'Group', tag })]);
+		const { container } = render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+		await screen.findByRole('button', { name: 'View Portrait' });
+		for (const img of container.querySelectorAll('.gallery-grid img')) await fireEvent.error(img);
+		await waitFor(() => expect(container.querySelectorAll('.gallery-grid img')).toHaveLength(0));
+		expect(container.querySelectorAll('.thumbnail-placeholder')).toHaveLength(2);
+	});
+
 	it('shows a reference-only item as a placeholder with its title and path, not an image', async () => {
 		list([reference]);
 		render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });

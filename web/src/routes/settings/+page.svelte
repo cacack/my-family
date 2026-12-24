@@ -9,6 +9,7 @@
 	 * uploaded files (#2249), and empties the tree before a fresh
 	 * import (#1869).
 	 */
+	import { tick } from 'svelte';
 	import { goto } from '$app/navigation';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import ActionError from '#lib/components/ActionError.svelte';
@@ -135,6 +136,12 @@
 		}
 	}
 
+	/** Give focus back to a control that lost it by being disabled while its request ran. */
+	async function refocus(control: HTMLElement) {
+		await tick();
+		if (document.activeElement === document.body) control.focus();
+	}
+
 	/**
 	 * Save the backup setting as soon as it is changed, so the download beside
 	 * it always follows what the checkbox shows. A failed save puts the checkbox
@@ -159,6 +166,7 @@
 		} finally {
 			checkbox.checked = backupIncludesMedia;
 			savingBackupSetting = false;
+			void refocus(checkbox);
 		}
 	}
 
@@ -181,7 +189,7 @@
 	 * The other follows the setting, which another tab may have changed since
 	 * this page read it; then the page says so before it downloads anything.
 	 */
-	async function downloadBackup(from: BackupButton) {
+	async function downloadBackup(from: BackupButton, button: HTMLElement) {
 		const full = from === 'empty-tree';
 		downloading = true;
 		backupError = null;
@@ -211,6 +219,7 @@
 			return;
 		} finally {
 			downloading = false;
+			void refocus(button);
 		}
 		const a = document.createElement('a');
 		a.href = api.backupUrl(full);
@@ -388,7 +397,7 @@
 		<section class="panel" aria-labelledby="backup-heading">
 			<h2 id="backup-heading">Backup</h2>
 			<p id="backup-hint" class="hint backup-intro">
-				One file with the whole instance: every person{backupIncludesMedia ? ', source and media file' : ' and source'}, the
+				One file with the whole instance: every person{backupIncludesMedia ? ', source and uploaded file' : ' and source'}, the
 				history of every change, the accounts and the settings. It is not encrypted and holds living people, private records and every account's
 				password hash, so keep it as safe as the database.
 				<code>myfamily verify-backup</code> checks that a saved file is intact.
@@ -407,7 +416,8 @@
 				<p id="backup-media-hint" class="hint">
 					Applies here and to <code>myfamily backup</code>, and is saved at once. When off, backups are smaller but lack
 					the uploads the server keeps in its media directory (<code>MEDIA_DIR</code>), so that directory needs its own
-					backup. Uploads stored in the database are always included.
+					backup. Uploads stored in the database are always included; files shown from your own media folder
+					(<code>MEDIA_LIBRARY_DIR</code>) never are.
 				</p>
 			</div>
 			{#if backupSettingError}
@@ -426,7 +436,7 @@
 				disabled={downloading || savingBackupSetting}
 				aria-describedby="backup-hint"
 				class="backup-action"
-				onclick={() => downloadBackup('backup')}
+				onclick={(e) => downloadBackup('backup', e.currentTarget)}
 			>
 				{downloading ? 'Preparing backup...' : missingFiles.backup > 0 ? 'Download backup as it is' : 'Download backup'}
 			</Button>
@@ -460,7 +470,7 @@
 					variant="outline"
 					disabled={downloading}
 					aria-describedby={backupIncludesMedia ? undefined : 'empty-tree-backup-hint'}
-					onclick={() => downloadBackup('empty-tree')}
+					onclick={(e) => downloadBackup('empty-tree', e.currentTarget)}
 				>
 					{downloading ? 'Preparing backup...' : missingFiles['empty-tree'] > 0 ? 'Download a backup as it is' : 'Download a backup first'}
 				</Button>

@@ -265,6 +265,8 @@ describe('Settings page', () => {
 		expect(hint).toMatch(/not encrypted/);
 		expect(hint).toMatch(/password hash/);
 		expect(hint).toMatch(/myfamily verify-backup/);
+		// Not every media file: those in the owner's own folder are not in it (#2247).
+		expect(hint).toMatch(/source and uploaded file/);
 	});
 
 	it('checks the backup, then streams the archive through a link without fetching it (#1833)', async () => {
@@ -317,6 +319,7 @@ describe('Settings page', () => {
 		expect(checkbox.checked).toBe(true);
 		const hint = document.getElementById(checkbox.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
 		expect(hint).toMatch(/MEDIA_DIR\), so that directory needs its own\s+backup/);
+		expect(hint).toMatch(/MEDIA_LIBRARY_DIR\) never are/);
 		expect(screen.queryByText(/other backups\s+lack them/)).toBeNull();
 
 		api.updateBackupSettings.mockResolvedValue({ include_media: false });
@@ -325,7 +328,7 @@ describe('Settings page', () => {
 		await waitFor(() => expect(screen.getByTestId('announcer').textContent).toContain('leave uploaded files out'));
 		expect(checkbox.checked).toBe(false);
 		expect(screen.getByText(/other backups\s+lack them/)).toBeTruthy();
-		expect(document.getElementById('backup-hint')?.textContent).not.toMatch(/media file/);
+		expect(document.getElementById('backup-hint')?.textContent).not.toMatch(/uploaded file/);
 
 		api.updateBackupSettings.mockResolvedValue({ include_media: true });
 		await fireEvent.click(checkbox);

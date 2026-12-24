@@ -17,6 +17,19 @@ async function downloadedPath(page: Page, button: string): Promise<string> {
 	return pathname + search;
 }
 
+test('the backup setting keeps keyboard focus while it is saved', async ({ page }) => {
+	await page.goto('/settings');
+	const include = page.getByLabel('Include uploaded files in backups');
+	const notice = page.getByText('Your other backups lack them');
+	await include.focus();
+	await page.keyboard.press('Space');
+	await expect(notice).toBeVisible();
+	await expect(include).toBeFocused();
+	await page.keyboard.press('Space');
+	await expect(notice).toHaveCount(0);
+	await expect(include).toBeFocused();
+});
+
 test('uploads left out of backups are still in the one offered before emptying the tree', async ({ page }) => {
 	await page.goto('/settings');
 	const include = page.getByLabel('Include uploaded files in backups');
