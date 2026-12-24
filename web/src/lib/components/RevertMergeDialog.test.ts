@@ -188,6 +188,8 @@ describe('RevertMergeDialog', () => {
 		expect(within(grace).getByRole('list').textContent).toContain('Found a mooth');
 		expect(within(grace).getByText(/undoing it deletes it, and what was added to it since/)).toBeDefined();
 		expect(screen.getByText('Some records have been changed since the merge.')).toBeDefined();
+		// The plan had no conflicts, but its count is now only an upper bound.
+		expect(screen.getByText(/changes up to 2 records on the mainline/)).toBeDefined();
 		expect(onclose).not.toHaveBeenCalled();
 
 		// Nothing is chosen for the user, and the revert waits for both.
@@ -333,6 +335,26 @@ describe('RevertMergeDialog', () => {
 		expect(onprecheck).toHaveBeenCalledTimes(2);
 		expect(onrevert).toHaveBeenCalledTimes(1);
 	});
+
+	it.each(['merge_revert_stale', 'invalid_resolution'])(
+		'keeps a choice that clears a blocker when %s makes it plan again',
+		async (code) => {
+			onprecheck.mockResolvedValue(plan({ conflicts: [attached], blockers: [blocker] }));
+			onrevert.mockRejectedValueOnce({ code, message: 'Try again.', status: code === 'invalid_resolution' ? 400 : 409 });
+			renderDialog();
+			expect(await screen.findByText(blocker.message)).toBeDefined();
+			await choose(GRACE, 'keep');
+			await fireEvent.click(confirmButton()!);
+
+			await waitFor(() => expect(onprecheck).toHaveBeenCalledTimes(2));
+			await ready();
+			expect(screen.queryByText(blocker.message)).toBeNull();
+			expect(document.querySelector(`#revert-${GRACE}-keep`)!.getAttribute('aria-checked')).toBe('true');
+			await fireEvent.click(confirmButton()!);
+			await waitFor(() => expect(onclose).toHaveBeenCalled());
+			expect(onrevert.mock.calls[1]).toEqual([{ resolutions: [{ stream_id: GRACE, resolution: 'keep' }] }]);
+		}
+	);
 
 	it('does not offer to repeat a revert whose outcome is unknown', async () => {
 		onrevert.mockRejectedValue(new TypeError('Failed to fetch'));

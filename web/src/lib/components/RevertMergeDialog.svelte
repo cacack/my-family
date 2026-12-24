@@ -10,8 +10,12 @@
 	/**
 	 * What a revert does, counted by outcome. Conflicts with no decision are
 	 * planned as undone, so while there are any the count is an upper bound.
+	 * A refused revert can list conflicts the plan did not have.
 	 */
-	export function revertSummary(plan: BranchMergeRevertPlan): string {
+	export function revertSummary(
+		plan: BranchMergeRevertPlan,
+		conflictCount = plan.conflicts.length
+	): string {
 		const count = (outcome: MergeRevertRecord['outcome']) =>
 			plan.records.filter((record) => record.outcome === outcome).length;
 		const [deleted, restored, changed] = [count('deleted'), count('restored'), count('changed')];
@@ -23,7 +27,7 @@
 		}
 		const detail =
 			parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
-		const upTo = plan.conflicts.length > 0 ? 'up to ' : '';
+		const upTo = conflictCount > 0 ? 'up to ' : '';
 		return (
 			`Reverting this merge changes ${upTo}${plan.record_count} ` +
 			`${plan.record_count === 1 ? 'record' : 'records'} on the mainline${detail ? `: ${detail}` : ''}.`
@@ -171,7 +175,12 @@
 			const next = await onprecheck();
 			if (request !== planRequest) return;
 			adoptConflicts(next.conflicts);
-			blockers = next.blockers;
+			// A choice that outlived the last plan may already clear these.
+			const departs = next.conflicts.some((c) => {
+				const decided = decisions.get(c.stream_id);
+				return decided !== undefined && decided !== assumedResolution(c);
+			});
+			blockers = departs ? [] : next.blockers;
 			plan = next;
 			if (next.refusal) {
 				refuse(next.refusal.code, next.refusal.message, next.refusal.unsupported);
@@ -207,11 +216,18 @@
 		return typeof message === 'string' && message ? message : null;
 	}
 
+	/**
+	 * How the server plans a record with no decision (`RevertPlan.Conflicts` in
+	 * internal/command/branch_revert_commands.go): undone, when it can be. A
+	 * plan's blockers assume it, so they are dropped once a decision says
+	 * otherwise; the server checks again on confirm.
+	 */
+	function assumedResolution(conflict: MergeRevertConflict): MergeRevertResolution {
+		return conflict.supported_resolutions.includes('revert') ? 'revert' : 'keep';
+	}
+
 	function decide(conflict: MergeRevertConflict, resolution: MergeRevertResolution) {
-		// The blockers shown were worked out with an undecided record undone, when
-		// it can be; the server checks again once a decision says otherwise.
-		const assumed = conflict.supported_resolutions.includes('revert') ? 'revert' : 'keep';
-		if ((decisions.get(conflict.stream_id) ?? assumed) !== resolution) blockers = [];
+		if ((decisions.get(conflict.stream_id) ?? assumedResolution(conflict)) !== resolution) blockers = [];
 		decisions = new Map(decisions).set(conflict.stream_id, resolution);
 		notice = null;
 	}
@@ -368,7 +384,7 @@
 						Undoing it would leave the tree inconsistent. Nothing was changed. Fix what is named here on
 						the mainline first, then revert the merge.
 					{:else if plan}
-						{revertSummary(plan)}
+						{revertSummary(plan, conflicts.length)}
 					{:else}
 						Nothing is changed until you confirm.
 					{/if}
