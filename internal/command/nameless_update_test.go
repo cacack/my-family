@@ -194,3 +194,76 @@ func TestUpdateName_PromotingNamelessNameKeepsPersonNamed(t *testing.T) {
 		t.Errorf("person name = %q/%q, want John/Doe", got.GivenName, got.Surname)
 	}
 }
+
+// A rollback is exempt from the nameless-update rule: it restores recorded
+// history exactly, so a person rolled back to a version from before they were
+// named has no name again (#1723).
+func TestRollbackPerson_ToBeforeNamed(t *testing.T) {
+	given := "Jane"
+	surname := "Roe"
+	nameByUpdate := func(ctx context.Context, h *command.Handler, id uuid.UUID) error {
+		_, err := h.UpdatePerson(ctx, command.UpdatePersonInput{ID: id, GivenName: &given, Surname: command.Set(surname), Version: 1})
+		return err
+	}
+	tests := []struct {
+		name        string
+		nameThem    func(ctx context.Context, h *command.Handler, id uuid.UUID) error
+		deleteFirst bool
+	}{
+		{name: "named by editing the person", nameThem: nameByUpdate},
+		{
+			name: "named by adding a primary name",
+			nameThem: func(ctx context.Context, h *command.Handler, id uuid.UUID) error {
+				_, err := h.AddName(ctx, command.AddNameInput{PersonID: id, GivenName: given, Surname: surname, IsPrimary: true})
+				return err
+			},
+		},
+		{name: "named, then deleted", nameThem: nameByUpdate, deleteFirst: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			eventStore := memory.NewEventStore()
+			readStore := memory.NewReadModelStore()
+			handler := command.NewHandler(eventStore, readStore)
+			ctx := context.Background()
+
+			id := createPersonWithoutNames(t, eventStore, readStore, "", "")
+			if err := tt.nameThem(ctx, handler, id); err != nil {
+				t.Fatalf("name the person: %v", err)
+			}
+			named, err := readStore.GetPerson(ctx, domain.MainBranchID, id)
+			if err != nil || named == nil {
+				t.Fatalf("get named person: %v", err)
+			}
+			if named.GivenName != given || named.Surname != surname {
+				t.Fatalf("name before rollback = %q/%q, want %q/%q", named.GivenName, named.Surname, given, surname)
+			}
+			if tt.deleteFirst {
+				if err := handler.DeletePerson(ctx, command.DeletePersonInput{ID: id, Version: named.Version}); err != nil {
+					t.Fatalf("DeletePerson failed: %v", err)
+				}
+			}
+
+			if _, err := handler.RollbackPerson(ctx, id, 1); err != nil {
+				t.Fatalf("RollbackPerson failed: %v", err)
+			}
+
+			got, err := readStore.GetPerson(ctx, domain.MainBranchID, id)
+			if err != nil || got == nil {
+				t.Fatalf("get person after rollback: %v", err)
+			}
+			if got.GivenName != "" || got.Surname != "" || got.FullName != "" {
+				t.Errorf("name = %q/%q (full %q), want none", got.GivenName, got.Surname, got.FullName)
+			}
+			names, err := readStore.GetPersonNames(ctx, domain.MainBranchID, id)
+			if err != nil {
+				t.Fatalf("GetPersonNames failed: %v", err)
+			}
+			for _, n := range names {
+				if n.IsPrimary && (n.GivenName != "" || n.Surname != "") {
+					t.Errorf("primary name = %q/%q, want it to agree with the nameless person", n.GivenName, n.Surname)
+				}
+			}
+		})
+	}
+}
