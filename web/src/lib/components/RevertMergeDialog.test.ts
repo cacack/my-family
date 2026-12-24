@@ -13,6 +13,8 @@ import type {
 const ADA = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const GRACE = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const NOTE = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+const CENSUS = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
+const PHOTO = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
 const FAMILY = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 
 const branch: Branch = {
@@ -336,8 +338,6 @@ describe('RevertMergeDialog', () => {
 
 		const grace = screen.getByRole('group', { name: /Grace Hopper/ });
 		const box = within(grace).getByRole('checkbox', { name: /Keep it as it is now/ });
-		// Keeping a person does not keep the life events the merge gave them.
-		expect(within(grace).getByText(/such as life events, are still undone/)).toBeDefined();
 		await fireEvent.click(box);
 		expect(screen.queryByText(blocker.message)).toBeNull();
 		expect(confirmButton()!.disabled).toBe(false);
@@ -377,6 +377,133 @@ describe('RevertMergeDialog', () => {
 			{ stream_id: GRACE, resolution: 'keep' },
 			{ stream_id: ADA, resolution: 'keep' }
 		]);
+	});
+
+	/** Grace, blocked, to whom the merge added a census and a photo with a tag on it. */
+	const withAdditions = (overrides: Partial<BranchMergeRevertPlan> = {}) =>
+		plan({
+			record_count: 5,
+			records: [
+				...plan().records,
+				record(CENSUS, 'Census: Norwich', 'deleted', { entity_type: 'life_event', added_to: [GRACE] }),
+				record(PHOTO, 'Portrait', 'deleted', { entity_type: 'media', added_to: [GRACE] }),
+				record(NOTE, 'Tag on Portrait', 'deleted', { entity_type: 'media_tag', added_to: [PHOTO] })
+			],
+			blockers: [blocker],
+			...overrides
+		});
+	const addedList = () => screen.queryByRole('group', { name: /The merge also added these to Grace Hopper/ });
+	const sentLast = () =>
+		Object.fromEntries(
+			(onrevert.mock.lastCall![0].resolutions ?? []).map((r: { stream_id: string; resolution: string }) => [
+				r.stream_id,
+				r.resolution
+			])
+		);
+
+	it('names what the merge added to a kept record, and undoes it when only the record is kept', async () => {
+		onprecheck.mockResolvedValue(withAdditions());
+		renderDialog();
+		await screen.findByText(blocker.message);
+		expect(addedList()).toBeNull();
+		const grace = screen.getByRole('group', { name: /^Person Grace Hopper$/ });
+		expect(within(grace).getByText(/What the merge added to it is still undone/)).toBeDefined();
+		await fireEvent.click(keepBox(GRACE));
+
+		const boxes = within(addedList()!).getAllByRole('checkbox');
+		expect(boxes.map((box) => box.getAttribute('aria-checked'))).toEqual(['false', 'false']);
+		expect(within(addedList()!).getByRole('checkbox', { name: /Census: Norwich/ })).toBeDefined();
+		expect(within(addedList()!).getByRole('checkbox', { name: /Portrait/ })).toBeDefined();
+		expect(screen.getByText(/changes up to 4 records on the mainline: 3 it created are deleted/)).toBeDefined();
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onclose).toHaveBeenCalled());
+		expect(sentLast()).toEqual({ [GRACE]: 'keep' });
+	});
+
+	it('keeps what is ticked along with a record, and only while that is kept', async () => {
+		onprecheck.mockResolvedValue(withAdditions());
+		renderDialog();
+		await screen.findByText(blocker.message);
+		await fireEvent.click(keepBox(GRACE));
+		await fireEvent.click(within(addedList()!).getByRole('checkbox', { name: /Census: Norwich/ }));
+		expect(screen.getByText(/changes up to 3 records on the mainline: 2 it created are deleted/)).toBeDefined();
+
+		// Undoing Grace undoes it too.
+		await fireEvent.click(keepBox(GRACE));
+		expect(addedList()).toBeNull();
+		expect(screen.getByText(/changes up to 5 records/)).toBeDefined();
+
+		await fireEvent.click(keepBox(GRACE));
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onclose).toHaveBeenCalled());
+		expect(sentLast()).toEqual({ [GRACE]: 'keep', [CENSUS]: 'keep' });
+	});
+
+	it('names what was added to a record kept along with another, and keeps all of it at once', async () => {
+		onprecheck.mockResolvedValue(withAdditions());
+		renderDialog();
+		await screen.findByText(blocker.message);
+		await fireEvent.click(keepBox(GRACE));
+		await fireEvent.click(within(addedList()!).getByRole('checkbox', { name: /Portrait/ }));
+		expect(within(addedList()!).getByRole('checkbox', { name: /Tag on Portrait/ })).toBeDefined();
+
+		await fireEvent.click(within(addedList()!).getByRole('button', { name: 'Keep all 3' }));
+		const states = () => within(addedList()!).getAllByRole('checkbox').map((b) => b.getAttribute('aria-checked'));
+		expect(states()).toEqual(['true', 'true', 'true']);
+		await fireEvent.click(within(addedList()!).getByRole('button', { name: 'Keep none of these' }));
+		expect(states()).toEqual(['false', 'false']);
+		await fireEvent.click(within(addedList()!).getByRole('button', { name: 'Keep all 3' }));
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onclose).toHaveBeenCalled());
+		expect(sentLast()).toEqual({ [GRACE]: 'keep', [CENSUS]: 'keep', [PHOTO]: 'keep', [NOTE]: 'keep' });
+	});
+
+	it('leaves an added record with a conflict of its own to that choice', async () => {
+		const census: MergeRevertConflict = {
+			...changed(),
+			stream_id: CENSUS,
+			entity_type: 'life_event',
+			entity_name: 'Census: Norwich',
+			state: 'census-1'
+		};
+		onprecheck.mockResolvedValue(withAdditions({ conflicts: [attached, census], blockers: [] }));
+		renderDialog();
+		await ready();
+		await choose(GRACE, 'keep');
+		expect(within(addedList()!).queryByRole('checkbox', { name: /Census/ })).toBeNull();
+		expect(within(addedList()!).getByText(/Has a choice of its own/)).toBeDefined();
+		await fireEvent.click(within(addedList()!).getByRole('button', { name: 'Keep all 2' }));
+		expect(confirmButton()!.disabled).toBe(true);
+		await choose(CENSUS, 'revert');
+		await fireEvent.click(confirmButton()!);
+		await waitFor(() => expect(onclose).toHaveBeenCalled());
+		expect(sentLast()).toEqual({ [GRACE]: 'keep', [CENSUS]: 'revert', [PHOTO]: 'keep', [NOTE]: 'keep' });
+	});
+
+	it('lets giving up a record kept along with another clear the blocker it caused', async () => {
+		const source: MergeRevertBlocker = {
+			...blocker,
+			stream_id: ADA,
+			entity_type: 'source',
+			entity_name: 'Register',
+			referenced_id: CENSUS,
+			kind: 'deletes_kept',
+			message: 'Undoing it deletes the census too.'
+		};
+		onprecheck.mockResolvedValue(withAdditions());
+		onrevert.mockRejectedValueOnce({ code: 'merge_revert_blocked', message: 'Blocked', status: 409, blockers: [source] });
+		renderDialog();
+		await screen.findByText(blocker.message);
+		await fireEvent.click(keepBox(GRACE));
+		const census = () => within(addedList()!).getByRole('checkbox', { name: /Census: Norwich/ });
+		await fireEvent.click(census());
+		await fireEvent.click(confirmButton()!);
+		expect(await screen.findByText(source.message)).toBeDefined();
+		expect(census().getAttribute('aria-checked')).toBe('true');
+		expect(confirmButton()).toBeNull();
+		await fireEvent.click(census());
+		expect(screen.queryByText(source.message)).toBeNull();
+		expect(confirmButton()!.disabled).toBe(false);
 	});
 
 	it('does not let a decision about another record clear a blocker', async () => {

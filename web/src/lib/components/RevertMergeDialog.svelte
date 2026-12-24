@@ -55,6 +55,10 @@
 	 * record is a way past it (ADR-019 section 4), so one that has no decision to
 	 * make can be left out of the revert here (#2255).
 	 *
+	 * Decisions are per record, so what the merge added to a kept one, such as a
+	 * person's life events, is still undone. It is listed under the kept record,
+	 * where each can be kept too (#2269).
+	 *
 	 * A decision is about the record it was made against, whose `state` goes
 	 * with it (#2254): when the server comes back with a conflict that is no
 	 * longer the same, that one is asked again.
@@ -125,6 +129,11 @@
 	let blockedUndecided = $state(true);
 	/** Records offered to be left out. One that is has a `keep` in `decisions`. */
 	let leaveOuts: LeaveOut[] = $state([]);
+	/**
+	 * Records ticked to be kept along with one the merge added them to. Only
+	 * those still listed under a kept record count: see `choices`.
+	 */
+	let alongside: Set<string> = $state(new Set());
 	let reason = $state('');
 	let deadEnd: DeadEnd | null = $state(null);
 	/** A refusal that leaves the user deciding, shown above the decisions. */
@@ -141,6 +150,7 @@
 		decisions = new Map();
 		conflicts = [];
 		leaveOuts = [];
+		alongside = new Set();
 		reason = '';
 		notice = null;
 		showAllSkipped = false;
@@ -153,6 +163,30 @@
 
 	const undecided = $derived(conflicts.filter((c) => !decisions.has(c.stream_id)).length);
 	const assumed = $derived(new Map(conflicts.map((c) => [c.stream_id, assumedResolution(c)])));
+	/** What the revert would delete, by the records the merge added it to. */
+	const addedTo = $derived.by(() => {
+		const byOwner = new Map<string, MergeRevertRecord[]>();
+		for (const record of plan?.records ?? []) {
+			if (record.outcome !== 'deleted') continue;
+			for (const owner of record.added_to ?? []) {
+				byOwner.set(owner, [...(byOwner.get(owner) ?? []), record]);
+			}
+		}
+		return byOwner;
+	});
+	/** Records with a choice of their own in the dialog, which is the one that counts. */
+	const ownChoice = $derived(new Set([...conflicts, ...leaveOuts].map((r) => r.stream_id)));
+	/** Every decision the revert is sent with: those made, and what is kept alongside. */
+	const choices = $derived.by(() => {
+		const all = new Map(decisions);
+		for (const [id, resolution] of decisions) {
+			if (resolution !== 'keep') continue;
+			for (const record of addedUnder(id)) {
+				if (isKeptAlongside(record.stream_id)) all.set(record.stream_id, 'keep');
+			}
+		}
+		return all;
+	});
 	/** The blockers no choice made since they were found may have cleared. */
 	const standing = $derived(blockers.filter((blocker) => !mayBeCleared(blocker)));
 	const blockedForGood = $derived.by(isBlockedForGood);
@@ -180,10 +214,32 @@
 		return record.entity_name || unnamedEntityLabel(record.entity_type);
 	}
 
+	function isKeptAlongside(streamId: string): boolean {
+		return alongside.has(streamId) && !ownChoice.has(streamId);
+	}
+
+	/**
+	 * What the merge added to a record, and to each of those that is kept with
+	 * it: the tags on a photo are at stake once the photo stays.
+	 */
+	function addedUnder(streamId: string, keepingAll = false): MergeRevertRecord[] {
+		const found = new Map<string, MergeRevertRecord>();
+		const owners = [streamId];
+		for (const owner of owners) {
+			for (const record of addedTo.get(owner) ?? []) {
+				const id = record.stream_id;
+				if (id === streamId || found.has(id)) continue;
+				found.set(id, record);
+				if (isKeptAlongside(id) || (keepingAll && !ownChoice.has(id))) owners.push(id);
+			}
+		}
+		return [...found.values()];
+	}
+
 	/** Each decision with the state of the conflict it was made about. */
 	function resolutions(): MergeRevertResolutionEntry[] {
 		const states = new Map(conflicts.map((c) => [c.stream_id, c.state]));
-		return [...decisions].map(([stream_id, resolution]) => ({
+		return [...choices].map(([stream_id, resolution]) => ({
 			stream_id,
 			resolution,
 			state: states.get(stream_id)
@@ -229,7 +285,7 @@
 	 */
 	function changedSince(streamId: string): boolean {
 		const otherwise = assumed.get(streamId) ?? 'revert';
-		return (decisions.get(streamId) ?? otherwise) !== (blockedWith.get(streamId) ?? otherwise);
+		return (choices.get(streamId) ?? otherwise) !== (blockedWith.get(streamId) ?? otherwise);
 	}
 
 	/**
@@ -241,7 +297,7 @@
 	 */
 	function mayBeCleared(blocker: MergeRevertBlocker): boolean {
 		if ([...blockedWith.keys()].some(changedSince)) return true;
-		if (blocker.kind === 'own_ancestor') return [...decisions.keys()].some(changedSince);
+		if (blocker.kind === 'own_ancestor') return [...choices.keys()].some(changedSince);
 		return changedSince(blocker.stream_id) || changedSince(blocker.referenced_id);
 	}
 
@@ -346,6 +402,16 @@
 		notice = null;
 	}
 
+	function keepAlongside(streamIds: string[], keep: boolean) {
+		const next = new Set(alongside);
+		for (const id of streamIds) {
+			if (keep) next.add(id);
+			else next.delete(id);
+		}
+		alongside = next;
+		notice = null;
+	}
+
 	async function handleConfirm(event: Event) {
 		// Without this the AlertDialog closes on click, before the outcome.
 		event.preventDefault();
@@ -357,7 +423,7 @@
 		try {
 			await onrevert({
 				...(why ? { reason: why } : {}),
-				...(decisions.size > 0 ? { resolutions: resolutions() } : {})
+				...(choices.size > 0 ? { resolutions: resolutions() } : {})
 			});
 			// The page has moved to another branch meanwhile: this dialog is gone.
 			if (session !== planRequest) return;
@@ -402,7 +468,7 @@
 				return;
 			}
 			case 'merge_revert_blocked':
-				adoptBlockers(e.blockers ?? [], decisions);
+				adoptBlockers(e.blockers ?? [], choices);
 				if (blockers.length === 0) refuse(e.code, e.message);
 				return;
 			case 'merge_revert_stale':
@@ -442,11 +508,14 @@
 	}
 
 	/** Decisions are per record: a kept person's life events are undone all the same. */
-	const KEEP_HELP =
-		'Leaves this record as it is. Others the merge added to it, such as life events, are still undone.';
+	function keepHelp(streamId: string): string {
+		return addedTo.has(streamId)
+			? 'Leaves this record as it is. What the merge added to it is still undone, unless you keep that too.'
+			: 'Leaves this record as it is.';
+	}
 
 	function optionHelp(conflict: MergeRevertConflict, resolution: MergeRevertResolution): string {
-		if (resolution === 'keep') return KEEP_HELP;
+		if (resolution === 'keep') return keepHelp(conflict.stream_id);
 		if (outcomes.get(conflict.stream_id) === 'deleted') {
 			return conflict.attached?.length
 				? 'The merge created this record, so undoing it deletes it, and what was added to it since.'
@@ -473,6 +542,57 @@
 {#snippet recordName(record: { entity_type: string; entity_name: string })}
 	<span class="entity-type">{entityTypeLabel(record.entity_type)}</span>
 	<span class="entity-name">{nameOf(record)}</span>
+{/snippet}
+
+{#snippet addedRecords(owner: { stream_id: string; entity_type: string; entity_name: string })}
+	{@const added = addedUnder(owner.stream_id)}
+	{#if decisions.get(owner.stream_id) === 'keep' && added.length > 0}
+		{@const all = addedUnder(owner.stream_id, true).map((r) => r.stream_id)}
+		{@const offered = all.filter((id) => !ownChoice.has(id))}
+		<div class="added" role="group" aria-labelledby={`${headingId(owner.stream_id)}-added`}>
+			<p class="record-reason" id={`${headingId(owner.stream_id)}-added`}>
+				The merge also added these to {nameOf(owner)}. Each one is deleted unless you keep it too:
+			</p>
+			<ul>
+				{#each added as record (record.stream_id)}
+					<li>
+						{#if ownChoice.has(record.stream_id)}
+							{@render recordName(record)}
+							<span class="hint">Has a choice of its own in this dialog.</span>
+						{:else}
+							{@const id = `${optionId(owner.stream_id, 'with')}-${record.stream_id}`}
+							<div class="option">
+								<Checkbox
+									{id}
+									bind:checked={
+										() => alongside.has(record.stream_id),
+										(checked) => keepAlongside([record.stream_id], checked)
+									}
+									disabled={inFlight}
+									class="mt-0.5"
+								/>
+								<Label for={id} class="cursor-pointer flex-wrap gap-x-2 gap-y-0.5 font-normal">
+									{@render recordName(record)}
+								</Label>
+							</div>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+			{#if offered.length > 1}
+				<!-- Stays when all are kept, or the focus would be lost with it. -->
+				<Button
+					variant="outline"
+					size="sm"
+					class="mt-2"
+					disabled={inFlight}
+					onclick={() => keepAlongside(offered, !offered.every((id) => alongside.has(id)))}
+				>
+					{offered.every((id) => alongside.has(id)) ? 'Keep none of these' : `Keep all ${offered.length}`}
+				</Button>
+			{/if}
+		</div>
+	{/if}
 {/snippet}
 
 {#snippet blockerList()}
@@ -508,7 +628,7 @@
 						Undoing it would leave the tree inconsistent. Nothing was changed. Fix what is named here on
 						the mainline first, then revert the merge.
 					{:else if plan}
-						{revertSummary(plan, conflicts.length + leaveOuts.length, decisions)}
+						{revertSummary(plan, conflicts.length + leaveOuts.length, choices)}
 					{:else}
 						Nothing is changed until you confirm.
 					{/if}
@@ -582,9 +702,10 @@
 										class="cursor-pointer flex-col items-start gap-0.5 font-normal"
 									>
 										<span class="option-title">{optionTitle('keep')}</span>
-										<span class="hint">{KEEP_HELP}</span>
+										<span class="hint">{keepHelp(record.stream_id)}</span>
 									</Label>
 								</div>
+								{@render addedRecords(record)}
 							</li>
 						{/each}
 					</ul>
@@ -672,6 +793,7 @@
 										</div>
 									{/each}
 								</RadioGroup>
+								{@render addedRecords(conflict)}
 							</li>
 						{/each}
 					</ul>
@@ -860,6 +982,21 @@
 		display: flex;
 		flex-direction: column;
 		gap: 0.25rem;
+	}
+
+	/* Under the option it belongs to, past the checkbox or radio button. */
+	.added {
+		margin-top: 0.5rem;
+		padding-left: 1.5rem;
+	}
+
+	.added ul {
+		list-style: none;
+		margin: 0.375rem 0 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 0.375rem;
 	}
 
 	/* Fixed, or one long value squeezes the other columns to a letter's width. */
