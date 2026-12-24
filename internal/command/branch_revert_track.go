@@ -67,12 +67,23 @@ type mergeTracker struct {
 	updated map[uuid.UUID]bool
 	// names are the ids of every name main has had.
 	names map[uuid.UUID]bool
+	// primaries are the names that have been a person's primary one, by person,
+	// the latest last.
+	primaries map[uuid.UUID][]primaryName
+}
+
+// primaryName is a name that became its person's primary one, and the given
+// name and surname the person had until then.
+type primaryName struct {
+	id                           uuid.UUID
+	earlierGiven, earlierSurname string
 }
 
 func newMergeTracker(claim domain.BranchMerged, originals map[uuid.UUID]bool) *mergeTracker {
 	return &mergeTracker{
 		claimID: claim.ID, claimedAt: claim.MergedAtPosition, originals: originals,
 		records: map[recordKey]*mergedRecord{}, updated: map[uuid.UUID]bool{}, names: map[uuid.UUID]bool{},
+		primaries: map[uuid.UUID][]primaryName{},
 	}
 }
 
@@ -96,9 +107,19 @@ func (t *mergeTracker) through(ctx context.Context) replayHook {
 		switch e := event.(type) {
 		case domain.NameAdded:
 			t.names[e.NameID] = true
+			if err := t.notePrimary(ctx, r, e.PersonID, e.NameID, e.IsPrimary); err != nil {
+				return err
+			}
+		case domain.NameUpdated:
+			if err := t.notePrimary(ctx, r, e.PersonID, e.NameID, e.IsPrimary); err != nil {
+				return err
+			}
 		case domain.PersonRestored:
 			for _, n := range e.Names {
 				t.names[n.NameID] = true
+				if err := t.notePrimary(ctx, r, e.PersonID, n.NameID, n.IsPrimary); err != nil {
+					return err
+				}
 			}
 		}
 		if !t.owns(evt) {
@@ -122,6 +143,26 @@ func (t *mergeTracker) through(ctx context.Context) replayHook {
 		}
 		return t.track(ctx, r, key, evt, project)
 	}
+}
+
+// notePrimary records that a name is about to become its person's primary one.
+func (t *mergeTracker) notePrimary(ctx context.Context, r *mainReplay, person, name uuid.UUID, primary bool) error {
+	if !primary {
+		return nil
+	}
+	if stored, err := r.GetPersonName(ctx, domain.MainBranchID, name); err != nil {
+		return err
+	} else if stored != nil && stored.IsPrimary {
+		return nil // it already is
+	}
+	became := primaryName{id: name}
+	if row, err := r.GetPerson(ctx, domain.MainBranchID, person); err != nil {
+		return err
+	} else if row != nil {
+		became.earlierGiven, became.earlierSurname = row.GivenName, row.Surname
+	}
+	t.primaries[person] = append(t.primaries[person], became)
+	return nil
 }
 
 // refusalOf fills in the refusal with the names of the persons merged.
@@ -206,6 +247,11 @@ func (t *mergeTracker) fold(key recordKey, before, after recordState, file []byt
 		}
 		t.records[key] = rec
 		t.order = append(t.order, key)
+	}
+	if before == nil && after != nil && rec.atDelete != nil {
+		// The merge deleted it and makes it again: a pair dismissed anew. The
+		// fields differ from what the delete took.
+		before = rec.atDelete
 	}
 	rec.existsAfter = after != nil
 	if after == nil {

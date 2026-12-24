@@ -7,7 +7,8 @@ type mergeInverse struct {
 	// kind is the kind of the record on the event's stream.
 	kind recordKind
 	// undo is the event type that undoes it when it is the merge's only change
-	// to the record. The net effect of several can call for another: a record
+	// to the record: the table as ADR-019 has it, not what the plan reads, which
+	// is the kind's recordSpec. The net effect of several can call for another: a record
 	// the merge edited and then deleted is restored, not updated.
 	undo string
 	// refusal is why the merge cannot be reverted, for a type nothing undoes.

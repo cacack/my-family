@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/google/uuid"
@@ -15,6 +16,10 @@ import (
 
 // What a revert may not leave behind (ADR-019 §4 "Blockers"), checked on the
 // replay once the plan's own events are projected onto it.
+
+// wholeTable reads a table of the replay in one page: the memory store sorts
+// the whole table for each.
+const wholeTable = math.MaxInt32
 
 // check collects the plan's blockers.
 func (p *revertPlan) check(ctx context.Context) error {
@@ -125,7 +130,7 @@ func (p *revertPlan) checkLeftBehind(ctx context.Context) error {
 		}
 	}
 	main := domain.MainBranchID
-	families, err := repository.ListAllOn(ctx, main, restorePageSize, p.main.ListFamilies)
+	families, err := repository.ListAllOn(ctx, main, wholeTable, p.main.ListFamilies)
 	if err != nil {
 		return fmt.Errorf("listing families: %w", err)
 	}
@@ -139,7 +144,7 @@ func (p *revertPlan) checkLeftBehind(ctx context.Context) error {
 	for i := range children {
 		look(kindFamily, children[i].FamilyID, []recordRef{{kinds: personKinds, id: children[i].PersonID}})
 	}
-	citations, err := repository.ListAllOn(ctx, main, restorePageSize, p.main.ListCitations)
+	citations, err := repository.ListAllOn(ctx, main, wholeTable, p.main.ListCitations)
 	if err != nil {
 		return fmt.Errorf("listing citations: %w", err)
 	}
@@ -149,7 +154,7 @@ func (p *revertPlan) checkLeftBehind(ctx context.Context) error {
 			SourceID: c.SourceID, FactOwnerID: c.FactOwnerID, FactID: c.FactID,
 		}}))
 	}
-	associations, err := repository.ListAllOn(ctx, main, restorePageSize, p.main.ListAssociations)
+	associations, err := repository.ListAllOn(ctx, main, wholeTable, p.main.ListAssociations)
 	if err != nil {
 		return fmt.Errorf("listing associations: %w", err)
 	}
@@ -166,7 +171,7 @@ func (p *revertPlan) checkLeftBehind(ctx context.Context) error {
 	if err := p.lookAtResearch(ctx, look); err != nil {
 		return err
 	}
-	ordinances, err := repository.ListAllOn(ctx, main, restorePageSize, p.main.ListLDSOrdinances)
+	ordinances, err := repository.ListAllOn(ctx, main, wholeTable, p.main.ListLDSOrdinances)
 	if err != nil {
 		return fmt.Errorf("listing ordinances: %w", err)
 	}
@@ -185,7 +190,7 @@ func (p *revertPlan) checkLeftBehind(ctx context.Context) error {
 
 func (p *revertPlan) lookAtResearch(ctx context.Context, look func(recordKind, uuid.UUID, []recordRef)) error {
 	main := domain.MainBranchID
-	analyses, err := repository.ListAllOn(ctx, main, restorePageSize, p.main.ListEvidenceAnalyses)
+	analyses, err := repository.ListAllOn(ctx, main, wholeTable, p.main.ListEvidenceAnalyses)
 	if err != nil {
 		return fmt.Errorf("listing evidence analyses: %w", err)
 	}
@@ -196,7 +201,7 @@ func (p *revertPlan) lookAtResearch(ctx context.Context, look func(recordKind, u
 		}
 		look(kindEvidenceAnalysis, analyses[i].ID, refsOf(event))
 	}
-	conflicts, err := repository.ListAllOn(ctx, main, restorePageSize, p.main.ListEvidenceConflicts)
+	conflicts, err := repository.ListAllOn(ctx, main, wholeTable, p.main.ListEvidenceConflicts)
 	if err != nil {
 		return fmt.Errorf("listing evidence conflicts: %w", err)
 	}
@@ -207,7 +212,7 @@ func (p *revertPlan) lookAtResearch(ctx context.Context, look func(recordKind, u
 		}
 		look(kindEvidenceConflict, conflicts[i].ID, refsOf(event))
 	}
-	proofs, err := repository.ListAllOn(ctx, main, restorePageSize, p.main.ListProofSummaries)
+	proofs, err := repository.ListAllOn(ctx, main, wholeTable, p.main.ListProofSummaries)
 	if err != nil {
 		return fmt.Errorf("listing proof summaries: %w", err)
 	}

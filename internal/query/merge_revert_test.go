@@ -2,6 +2,7 @@ package query_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +11,7 @@ import (
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/query"
+	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
 )
 
@@ -94,6 +96,45 @@ func TestCompareBranch_AfterARevertedMerge(t *testing.T) {
 	require.NotNil(t, after.MergeRecord)
 	assert.NotNil(t, after.MergeRecord.RevertedAt)
 	assert.Equal(t, "Another parish", after.MergeRecord.RevertReason)
+}
+
+// TestCompareBranch_RevertedNameKeepsGedcomValue: a revert puts an imported
+// name back with its GEDCOM value, which an edit never carries. A branch that
+// holds the same name does not conflict with it.
+func TestCompareBranch_RevertedNameKeepsGedcomValue(t *testing.T) {
+	events, read, branches := memory.NewEventStore(), memory.NewReadModelStore(), memory.NewBranchStore()
+	history := query.NewHistoryService(events, read)
+	s := &revertScenario{
+		t: t, ctx: context.Background(), history: history,
+		branches: query.NewBranchService(branches, events, history),
+		h:        command.NewHandlerWithBranches(events, read, branches, memory.NewSnapshotStore(events)),
+	}
+	_, err := s.h.ImportGedcom(s.ctx, command.ImportGedcomInput{Filename: "a.ged", Reader: strings.NewReader(
+		"0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n0 @I1@ INDI\n1 NAME Ada  /Sample/\n2 GIVN Ada\n2 SURN Sample\n0 TRLR\n")})
+	require.NoError(t, err)
+	people, _, err := read.ListPersons(s.ctx, repository.ListOptions{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, people, 1)
+	names, err := read.GetPersonNames(s.ctx, domain.MainBranchID, people[0].ID)
+	require.NoError(t, err)
+	require.Len(t, names, 1)
+	require.NotEmpty(t, names[0].GedcomValue)
+
+	rename := func(h *command.Handler, given string) {
+		t.Helper()
+		_, err := h.UpdateName(s.ctx, command.UpdateNameInput{PersonID: people[0].ID, NameID: names[0].ID, GivenName: &given})
+		require.NoError(t, err)
+	}
+	open, merged := s.branch("still open"), s.branch("reverted")
+	rename(s.h.WithBranch(open), "Adah")
+	rename(s.h.WithBranch(open), "Ada")
+	rename(s.h.WithBranch(merged), "Augusta")
+	s.mergeAndRevert(merged)
+
+	back, err := read.GetPersonNames(s.ctx, domain.MainBranchID, people[0].ID)
+	require.NoError(t, err)
+	require.Equal(t, names[0].GedcomValue, back[0].GedcomValue)
+	assert.Empty(t, s.compare(open).Conflicts)
 }
 
 // TestHistory_RevertedMerge: the revert is an entry of the branch, with its

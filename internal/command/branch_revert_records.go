@@ -239,6 +239,8 @@ var recordSpecs = map[recordKind]recordSpec{
 	// A pair is there while it is marked not a duplicate (#1036).
 	kindDuplicatePair: {
 		read: restoredRow(repository.ReadModelStore.GetDuplicateDismissal, infallible(dismissedPair)), decode: decodeAs[domain.DuplicateDismissed],
+		// Set by dismissing the pair anew, as a branch does that restored it.
+		fields: []string{"reason"},
 		deleted: func(id uuid.UUID, now recordState, _ string) domain.Event {
 			person := func(field string) uuid.UUID {
 				raw, _ := now[field].(string)

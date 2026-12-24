@@ -133,6 +133,82 @@ func TestRevertMerge_Names(t *testing.T) {
 	}
 }
 
+// TestRevertMerge_PrimaryNameSince: main has since made primary a name the
+// merge added or edited. Undoing it gives the mark back to the name that had
+// it, so she is not left with the merge's name.
+func TestRevertMerge_PrimaryNameSince(t *testing.T) {
+	ctx, main := context.Background(), domain.MainBranchID
+	for _, tt := range []struct {
+		name string
+		// existed says the merge edits the name rather than adding it, and
+		// birthGone that main has removed the earlier primary name.
+		existed, birthGone bool
+		wantNames          int
+		wantPrimary        string
+		wantGiven          string
+	}{
+		{name: "an added name", wantNames: 1, wantPrimary: "Ada", wantGiven: "Ada"},
+		{name: "an edited name", existed: true, wantNames: 2, wantPrimary: "Ada", wantGiven: "Ada"},
+		{name: "an added name, the earlier one removed", birthGone: true, wantGiven: "Ada"},
+		{name: "an edited name, the earlier one removed", existed: true, birthGone: true, wantNames: 1, wantPrimary: "Addie", wantGiven: "Addie"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newRevertFixture(t)
+			ada := f.person("Ada")
+			birth := domain.NameAdded{BaseEvent: domain.NewBaseEvent(), PersonID: ada, NameID: uuid.New(), GivenName: "Ada", Surname: "Sample", IsPrimary: true}
+			nick := domain.NameAdded{BaseEvent: domain.NewBaseEvent(), PersonID: ada, NameID: uuid.New(), GivenName: "Addie", Surname: "Sample"}
+			f.write("Person", birth)
+			if tt.existed {
+				f.write("Person", nick)
+			}
+			f.fork()
+			if tt.existed {
+				f.change("Person", domain.NameUpdated{BaseEvent: domain.NewBaseEvent(), PersonID: ada, NameID: nick.NameID, GivenName: "Adelaide", Surname: "Sample"})
+			} else {
+				f.change("Person", nick)
+			}
+			f.mergeBranch()
+			yes := true
+			if _, err := f.h.UpdateName(ctx, command.UpdateNameInput{PersonID: ada, NameID: nick.NameID, IsPrimary: &yes}); err != nil {
+				t.Fatal(err)
+			}
+			if tt.birthGone {
+				f.write("Person", domain.NewNameRemoved(ada, birth.NameID))
+			}
+
+			f.revert(decisions{ada: command.RevertRevert})
+			names := must(f.read.GetPersonNames(ctx, main, ada))
+			var primary []string
+			for _, n := range names {
+				if n.IsPrimary {
+					primary = append(primary, n.GivenName)
+				}
+			}
+			if len(names) != tt.wantNames || strings.Join(primary, ",") != tt.wantPrimary {
+				t.Errorf("names = %+v, want %d with %q primary", names, tt.wantNames, tt.wantPrimary)
+			}
+			if got := f.row(ada); got.GivenName != tt.wantGiven || got.FullName != tt.wantGiven+" Sample" {
+				t.Errorf("she is %q (%q), want %q", got.GivenName, got.FullName, tt.wantGiven)
+			}
+		})
+	}
+}
+
+// TestRevertMerge_PairDismissedAnew: a pair the branch restored and dismissed
+// again gets its earlier reason back.
+func TestRevertMerge_PairDismissedAnew(t *testing.T) {
+	f := newRevertFixture(t)
+	pair := must(domain.NewDuplicatePair(f.person("Ada"), f.person("Bob")))
+	f.write("DuplicatePair", domain.NewDuplicateDismissed(pair, "Different parents"))
+	f.fork()
+	f.change("DuplicatePair", domain.NewDuplicateRestored(pair), domain.NewDuplicateDismissed(pair, "Different parish"))
+	f.mergeBranch()
+	f.wantAdded(f.revert(nil), "DuplicateDismissed")
+	if d := must(f.read.GetDuplicateDismissal(context.Background(), domain.MainBranchID, pair.ID())); d == nil || d.Reason != "Different parents" {
+		t.Errorf("dismissal = %+v", d)
+	}
+}
+
 // TestRevertMerge_CascadeKeepsLaterValues: what only a cascade of the merge
 // changed is put back while nothing replaced it, and left alone otherwise.
 func TestRevertMerge_CascadeKeepsLaterValues(t *testing.T) {

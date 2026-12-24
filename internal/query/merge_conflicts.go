@@ -755,9 +755,8 @@ func applyRestoredRecord(side *streamSide, evt repository.StoredEvent) {
 		value, ok := restored[field]
 		switch {
 		case ok:
-			// A NameUpdated carries no GEDCOM value, so one is not compared
-			// with it.
-			if name, isName := asserted.(map[string]any); isName && strings.HasPrefix(field, "names[") && name["gedcom_value"] == nil {
+			// As applyNameEvent leaves it out.
+			if strings.HasPrefix(field, "names[") {
 				if m, ok := value.(map[string]any); ok {
 					delete(m, "gedcom_value")
 				}
@@ -845,7 +844,8 @@ const nameRemovedValue = "removed"
 // rather than per-person, or two edits to different names of the same person
 // would collide.
 //
-// The compared value is the event's whole payload minus the envelope, so a new
+// The compared value is the event's whole payload minus the envelope and
+// the GEDCOM value, so a new
 // name field added to the domain is compared without touching this function.
 func applyNameEvent(side *streamSide, evt repository.StoredEvent) {
 	var envelope struct {
@@ -866,8 +866,10 @@ func applyNameEvent(side *streamSide, evt repository.StoredEvent) {
 	}
 	// Drop the envelope: the event id and timestamp differ on every event even
 	// when the asserted name is identical, and the person/name ids are the key
-	// rather than part of the value.
-	for _, key := range []string{"id", "timestamp", "person_id", "name_id"} {
+	// rather than part of the value. Only an import and a revert or restore
+	// carry the GEDCOM value, which spells the same name, so an edit's lack of
+	// one is no difference.
+	for _, key := range []string{"id", "timestamp", "person_id", "name_id", "gedcom_value"} {
 		delete(payload, key)
 	}
 	side.fields[nameFieldKey(envelope.NameID)] = payload

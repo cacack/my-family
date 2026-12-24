@@ -289,7 +289,10 @@ would leave
 - a person their own ancestor (the check `RollbackFamily` makes);
 - the items of one media group with different private marks (#1676).
 
-`keep` on the record named is always a way to clear one, or the user removes the reference first.
+`keep` on the record the merge changed (`stream_id`) is always a way to clear one, or the user removes
+the reference first. The other record named may be one the merge did not change, which takes no decision.
+
+Undoing a name that `main` has made primary since gives the mark back to the last name left that had it.
 
 The nameless-person rule does not apply: like a rollback (#1723), a revert restores recorded history.
 

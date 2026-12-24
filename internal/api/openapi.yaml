@@ -6088,7 +6088,9 @@ paths:
               lists them, decided or not.
             - `merge_revert_blocked` - the outcome would leave the tree
               inconsistent; `blockers` names both records of each problem.
-              `keep` on a record named is a way to clear one.
+              `keep` on the blocker's `stream_id` clears it. Its
+              `referenced_id` may be a record the merge did not change, which
+              `resolutions` does not accept.
             - `merge_revert_stale` - the mainline changed while the revert was
               being planned. Try again.
           content:

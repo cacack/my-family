@@ -60,6 +60,8 @@ type revertPlan struct {
 	names map[uuid.UUID]bool
 	// updated are the persons a PersonUpdated of the merge changed.
 	updated map[uuid.UUID]bool
+	// primaries are the names that have been each person's primary one.
+	primaries map[uuid.UUID][]primaryName
 	// survivors maps each person merged away on main to who they are now.
 	survivors map[string]string
 	reason    string
@@ -77,7 +79,7 @@ type revertPlan struct {
 
 func (h *Handler) newRevertPlan(ctx context.Context, main *mainReplay, t *mergeTracker) (*revertPlan, error) {
 	p := &revertPlan{
-		h: h, main: main, byKey: map[recordKey]*revertItem{}, names: t.names, updated: t.updated,
+		h: h, main: main, byKey: map[recordKey]*revertItem{}, names: t.names, updated: t.updated, primaries: t.primaries,
 		survivors: map[string]string{}, reason: "Merge reverted",
 		removed: map[recordKey]*revertItem{}, projector: repository.NewProjector(main.ReadModelStore, nil),
 		writeOf: map[uuid.UUID]int{},
@@ -134,7 +136,7 @@ func (p *revertPlan) judge(ctx context.Context, rec *mergedRecord) (*revertItem,
 	switch {
 	case !rec.existsAfter:
 		p.judgeDeleted(item)
-	case now == nil && rec.kind == kindPerson && p.survivors[rec.id.String()] != "":
+	case now == nil && rec.kind == kindPerson && p.survivors[rec.id.String()] != "" && (!rec.existedBefore || p.hasNetChange(rec)):
 		item.conflict = &RevertConflict{Reason: RevertConflictMergedAway, SupportedResolutions: []RevertResolution{RevertKeep}}
 		item.outcome, item.reason = RevertKept, "It has since been merged into another person."
 	case now == nil:
@@ -853,11 +855,7 @@ func childEvent(item *revertItem, field string) (domain.Event, error) {
 // changes go when only the primary name's own event changed them.
 func (p *revertPlan) nameEvents(item *revertItem, fields []string, changes map[string]any) ([]domain.Event, error) {
 	var updates, primary, removals []domain.Event
-	isPrimary := func(name any) bool {
-		fields, _ := name.(map[string]any)
-		mark, _ := fields["is_primary"].(bool)
-		return mark
-	}
+	promoted := p.promotedName(item, fields, changes)
 	event := func(name any, primaryMark bool, add bool) (domain.Event, error) {
 		payload := maps.Clone(name.(map[string]any))
 		payload["person_id"], payload["is_primary"] = item.id, primaryMark
@@ -877,15 +875,23 @@ func (p *revertPlan) nameEvents(item *revertItem, fields []string, changes map[s
 			removals = append(removals, domain.NewNameRemoved(item.id, id))
 			continue
 		}
-		restored, err := event(name, isPrimary(name), item.now[field] == nil)
+		mark := isPrimary(name) || field == promoted
+		restored, err := event(name, mark, item.now[field] == nil)
 		if err != nil {
 			return nil, err
 		}
-		if isPrimary(name) {
+		if mark {
 			primary = append(primary, restored)
 		} else {
 			updates = append(updates, restored)
 		}
+	}
+	if promoted != "" && !slices.Contains(fields, promoted) {
+		again, err := event(item.now[promoted], true, false)
+		if err != nil {
+			return nil, err
+		}
+		primary = append(primary, again)
 	}
 	if len(primary) > 0 {
 		if !p.updated[item.id] {
@@ -906,20 +912,78 @@ func (p *revertPlan) nameEvents(item *revertItem, fields []string, changes map[s
 	return slices.Concat(updates, primary, removals), nil
 }
 
+// isPrimary reports whether a name field's value is a primary name.
+func isPrimary(name any) bool {
+	fields, _ := name.(map[string]any)
+	mark, _ := fields["is_primary"].(bool)
+	return mark
+}
+
+// promotedName returns the field of the name to make primary when undoing
+// fields takes the mark from the one that has it and gives it to no other: a
+// name of the merge's that main made primary since. It is the last name left
+// that was primary before, else the one that is. With neither left, changes
+// takes back the given name and surname the person had before the merge's names.
+func (p *revertPlan) promotedName(item *revertItem, fields []string, changes map[string]any) string {
+	left := map[string]bool{}
+	var current string
+	for field, name := range item.now {
+		if !strings.HasPrefix(field, nameField) {
+			continue
+		}
+		left[field] = true
+		if isPrimary(name) {
+			current = field
+		}
+	}
+	if !slices.Contains(fields, current) {
+		return ""
+	}
+	for _, field := range fields {
+		if isPrimary(item.before[field]) {
+			return ""
+		}
+		left[field] = item.before[field] != nil
+	}
+	had := p.primaries[item.id]
+	for _, name := range slices.Backward(had) {
+		if field := nameFieldOf(name.id.String()); field != current && left[field] {
+			return field
+		}
+	}
+	if left[current] {
+		return current
+	}
+	var earlier *primaryName
+	for _, name := range slices.Backward(had) {
+		if stays, undone := left[nameFieldOf(name.id.String())]; stays || !undone {
+			break
+		}
+		earlier = &name
+	}
+	if earlier != nil {
+		for field, value := range map[string]string{"given_name": earlier.earlierGiven, "surname": earlier.earlierSurname} {
+			if _, set := changes[field]; !set && item.now[field] != value {
+				changes[field] = value
+			}
+		}
+	}
+	return ""
+}
+
 func (p *revertPlan) deleteRecords(ctx context.Context) error {
 	// The files go to the copies left before the items that store them do.
 	var removing []repository.MediaReadModel
-	for _, item := range p.items {
-		for key, by := range p.removed {
-			if by == item && key.kind == kindMedia {
-				media, err := p.main.GetMedia(ctx, domain.MainBranchID, key.id)
-				if err != nil {
-					return err
-				}
-				if media != nil {
-					removing = append(removing, *media)
-				}
-			}
+	for key := range p.removed {
+		if key.kind != kindMedia {
+			continue
+		}
+		media, err := p.main.GetMedia(ctx, domain.MainBranchID, key.id)
+		if err != nil {
+			return err
+		}
+		if media != nil {
+			removing = append(removing, *media)
 		}
 	}
 	slices.SortFunc(removing, func(a, b repository.MediaReadModel) int { return compareIDs(a.ID, b.ID) })

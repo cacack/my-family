@@ -108,7 +108,8 @@ type RevertConflict struct {
 	// Fields are the values that differ, for a changed record: before the
 	// merge, after it and now.
 	Fields []query.RevertFieldValues
-	// Attached are the records that would be deleted with this one.
+	// Attached are the records that would be deleted with this one, or, for a
+	// tag on someone else's photo, no longer name it.
 	Attached []AttachedRecord
 }
 
