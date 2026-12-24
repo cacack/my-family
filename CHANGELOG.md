@@ -1,5 +1,63 @@
 # Changelog
 
+## [0.30.0](https://github.com/cacack/my-family/compare/v0.29.0...v0.30.0) (2026-12-24)
+
+
+### Features
+
+* **backup:** let an owner leave uploaded files out of backups ([910b466](https://github.com/cacack/my-family/commit/910b466f0ff5218e931a995f86a6eac1490470b3)), refs [#2249](https://github.com/cacack/my-family/issues/2249)
+* **branches:** revert a merge with compensating events ([221adaf](https://github.com/cacack/my-family/commit/221adaf075dec02f8d61a5c0d90b778ec6017237)), refs [#842](https://github.com/cacack/my-family/issues/842)
+* **events:** add an event that restores each kind of deleted record ([a5650b7](https://github.com/cacack/my-family/commit/a5650b7e513289a96d1b1f47b53c27a7fb2ddc41)), refs [#1613](https://github.com/cacack/my-family/issues/1613)
+* **events:** record a merge's revert and what it needs to put back ([59fbead](https://github.com/cacack/my-family/commit/59fbead2d1fcfbb9e302b67f9dff0a971541c883)), refs [#842](https://github.com/cacack/my-family/issues/842)
+* **media:** add move-media to move stored uploads out of the database ([4688aeb](https://github.com/cacack/my-family/commit/4688aeb854346186a92ee386b5698241a80dc6e6)), refs [#2248](https://github.com/cacack/my-family/issues/2248)
+* **media:** serve imported media from a read-only folder ([b4e1396](https://github.com/cacack/my-family/commit/b4e139665a9f6588b008bb0de8732158a2575aa3)), refs [#2247](https://github.com/cacack/my-family/issues/2247)
+* **media:** store uploads as files when MEDIA_DIR is set ([1bf1663](https://github.com/cacack/my-family/commit/1bf1663b95632c21d2286d29913ef2e7e6502214)), refs [#100](https://github.com/cacack/my-family/issues/100)
+* **quality:** add a skip_rules filter to the validation issues endpoint ([8d4e4b4](https://github.com/cacack/my-family/commit/8d4e4b42d26cdcfb5112806a26b1422604a8b400)), refs [#498](https://github.com/cacack/my-family/issues/498)
+* **repository:** let an append expect where main stands ([dc9645c](https://github.com/cacack/my-family/commit/dc9645c769b51a58375a49f085823cf32bc8604a)), refs [#1613](https://github.com/cacack/my-family/issues/1613)
+* **rollback:** restore a deleted person, family, source or citation ([7be413e](https://github.com/cacack/my-family/commit/7be413e3832020df3f93fa209f27c9cbaa78945c)), refs [#1613](https://github.com/cacack/my-family/issues/1613)
+* **web:** add the dialog that reverts a merge ([e385e8f](https://github.com/cacack/my-family/commit/e385e8f2a858236623d42f9d1b6db688bc6ded1f)), refs [#1614](https://github.com/cacack/my-family/issues/1614)
+* **web:** add the uploaded files backup setting to Settings ([54b61ff](https://github.com/cacack/my-family/commit/54b61ff0c566271891c8f6d813f6129ba083f139)), refs [#2249](https://github.com/cacack/my-family/issues/2249)
+* **web:** revert a merge from the merged branch's page ([a618d66](https://github.com/cacack/my-family/commit/a618d662a3c94be47c576bd91b7c83ecbc6ed562)), refs [#1614](https://github.com/cacack/my-family/issues/1614)
+* **web:** say when a media file is missing from the server ([97620c2](https://github.com/cacack/my-family/commit/97620c25e4af34812706d352e17138d02cfc2432)), refs [#100](https://github.com/cacack/my-family/issues/100)
+* **web:** tidy the person page header and show years and age ([503a3e7](https://github.com/cacack/my-family/commit/503a3e7f53371bbb15729de56b9da98a21385ba2))
+
+
+### Bug Fixes
+
+* **api:** ask again for a revert decision whose record has changed ([810894c](https://github.com/cacack/my-family/commit/810894ce99bd1f59653c31849215ea70f61fba3e)), refs [#2254](https://github.com/cacack/my-family/issues/2254)
+* **api:** keep newer photo choices and repeated decisions in a merge revert ([6ca0061](https://github.com/cacack/my-family/commit/6ca0061bd0fa0b8fea2e6cb0e0f81007dca07397)), refs [#2254](https://github.com/cacack/my-family/issues/2254)
+* **branches:** keep a primary name and a pair's reason when reverting a merge ([3060b9d](https://github.com/cacack/my-family/commit/3060b9da06e68eaaea49d07dd640e2716a355474)), refs [#842](https://github.com/cacack/my-family/issues/842)
+* **branches:** settle a merge that replayed photo tags or duplicate pairs ([f9c4cf7](https://github.com/cacack/my-family/commit/f9c4cf716578bead4dd850da4f75e7ed5a458c03)), refs [#842](https://github.com/cacack/my-family/issues/842)
+* **media:** delete only stored files on Empty tree, and stream downloads ([002ef0e](https://github.com/cacack/my-family/commit/002ef0e99eeaca44915c4378ac86919153bc50d4)), refs [#100](https://github.com/cacack/my-family/issues/100)
+* **media:** keep a file as bytes or as a hash, never both ([0136fbb](https://github.com/cacack/my-family/commit/0136fbb3fcaf1650d6eba95b818539e2d37cb741)), refs [#2264](https://github.com/cacack/my-family/issues/2264)
+* **media:** keep Attach file for library items and refuse nested mounts ([3039645](https://github.com/cacack/my-family/commit/30396455419b6961f403c5eadc01b51333a8b655)), refs [#2247](https://github.com/cacack/my-family/issues/2247)
+* **media:** refuse move-media into a directory no server has used ([beeff83](https://github.com/cacack/my-family/commit/beeff831f247915430524807ce919bfdb6e8c144)), refs [#2248](https://github.com/cacack/my-family/issues/2248)
+* **quality:** check a parent's age against birth children only ([b21750f](https://github.com/cacack/my-family/commit/b21750f44743bd9db6754ee89a9b270ed3923c7b)), refs [#2233](https://github.com/cacack/my-family/issues/2233)
+* **quality:** count people with a cited name, event or attribute as sourced ([c21d1f3](https://github.com/cacack/my-family/commit/c21d1f31871d4625c4285172e9beea793b4c9b45)), refs [#2234](https://github.com/cacack/my-family/issues/2234)
+* **quality:** pass both years of a dual-year date to the validator ([dbb02f8](https://github.com/cacack/my-family/commit/dbb02f83fef5b1ee73b1ee7abcf83e3affb73a3b))
+* **quality:** read before, after and range dates as inexact in validation ([9f06852](https://github.com/cacack/my-family/commit/9f068527be7d69db2825ec171f36929d37102272)), refs [#2235](https://github.com/cacack/my-family/issues/2235)
+* **query:** name every restore point's change ([11cf08a](https://github.com/cacack/my-family/commit/11cf08a43eb4174e85d7af65af1030f0cb3d8d3a)), refs [#1487](https://github.com/cacack/my-family/issues/1487)
+* **repository:** clear a field an update sets to nil ([eb993a1](https://github.com/cacack/my-family/commit/eb993a115b3abd4c24e9d7ae40d6e7b2a9cea186)), refs [#1613](https://github.com/cacack/my-family/issues/1613)
+* **rollback:** bring back a photo's file that no event gave back ([60ea1e1](https://github.com/cacack/my-family/commit/60ea1e1a3409d07856d8d8c3e9bd948b633e4da1)), refs [#2264](https://github.com/cacack/my-family/issues/2264)
+* **rollback:** keep a rollback after a restore off records that are gone ([59642a4](https://github.com/cacack/my-family/commit/59642a4a870dc330e81baaf0ffc7110118a21644)), refs [#1613](https://github.com/cacack/my-family/issues/1613)
+* **rollback:** take the latest file of a photo's group, in a fixed order ([cc9c221](https://github.com/cacack/my-family/commit/cc9c2214a2fd92342e913dce7b308c65788c3a35)), refs [#2264](https://github.com/cacack/my-family/issues/2264)
+* **web:** blame the severity filter for an empty Quality list only when one is set ([1ef4a71](https://github.com/cacack/my-family/commit/1ef4a717e47ab954c171dfd182c4e01e095cc89b))
+* **web:** clear a revert blocker when the choice behind it is taken back ([ba4d879](https://github.com/cacack/my-family/commit/ba4d879b40273c4e49271594fd5396c776f9789f)), refs [#2255](https://github.com/cacack/my-family/issues/2255)
+* **web:** count no year 0 in an age that crosses from BC to AD ([f7b0cdd](https://github.com/cacack/my-family/commit/f7b0cdd2d2b970a92f698100d338ee354cd14903))
+* **web:** keep choices that clear a blocker when a revert is planned again ([dd3b082](https://github.com/cacack/my-family/commit/dd3b0820fd3dc77a1262a4ff7aeeaeba5fe586fe)), refs [#1614](https://github.com/cacack/my-family/issues/1614)
+* **web:** keep the backup setting and the download in step ([4909536](https://github.com/cacack/my-family/commit/49095360bd88d887177f40d35ae5c16f530dbebc)), refs [#2249](https://github.com/cacack/my-family/issues/2249)
+* **web:** keep the revert dialog readable with long values and lost requests ([4734d25](https://github.com/cacack/my-family/commit/4734d255f61ec74fc1dd5faeb07e6a6803ae53c5))
+* **web:** offer to keep a record that blocks a merge revert ([479d57f](https://github.com/cacack/my-family/commit/479d57f9b3f9e2b9122f37b7aca77c66df8bb671)), refs [#2255](https://github.com/cacack/my-family/issues/2255)
+* **web:** say what keeping a record in a merge revert really leaves ([07352f2](https://github.com/cacack/my-family/commit/07352f205d7426ea3aaf85a60a97c3082478d261))
+* **web:** send what each revert decision was made against ([62e5763](https://github.com/cacack/my-family/commit/62e5763fe2d047720fa085bc78665795763002d4)), refs [#2254](https://github.com/cacack/my-family/issues/2254)
+* **web:** show a file icon for a lost image and keep focus on the backup setting ([dd34bcb](https://github.com/cacack/my-family/commit/dd34bcb26566fbe98fcd393b116a78df43fd1230))
+* **web:** state no infant age from a year converted from another calendar ([16580e3](https://github.com/cacack/my-family/commit/16580e332a82963693985ef3be56b173a9f68e15))
+
+
+### Performance
+
+* **repository:** look rows up by reference in the memory store ([7ca572e](https://github.com/cacack/my-family/commit/7ca572e773b64191f469f0f74fd9fde5c94c0ede)), refs [#1613](https://github.com/cacack/my-family/issues/1613)
+
 ## [0.29.0](https://github.com/cacack/my-family/compare/v0.28.0...v0.29.0) (2026-12-23)
 
 
