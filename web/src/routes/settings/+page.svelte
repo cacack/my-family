@@ -43,6 +43,10 @@
 	let saveError: string | null = $state(null);
 	let downloading = $state(false);
 	let backupError: string | null = $state(null);
+	// How many media files the owner has been told a backup would lack, and
+	// beside which of the two download buttons.
+	let missingFiles = $state(0);
+	let missingShownAt = $state<'backup' | 'empty-tree'>('backup');
 	// What the owner types to empty the tree; the server checks the same words.
 	const EMPTY_TREE_PHRASE = 'empty tree';
 	let confirmingEmpty = $state(false);
@@ -132,12 +136,20 @@
 	 * is written (a full temp disk, an I/O error) or a database that changes
 	 * between the two requests; those reach the link, so the browser's
 	 * download list shows them, not this page.
+	 *
+	 * Media files missing on the server do not stop a backup, but nothing says
+	 * so once it is downloading. The first press therefore only says how many
+	 * the archive would lack, and the next one downloads it (ADR-020 §6).
 	 */
-	async function downloadBackup() {
+	async function downloadBackup(from: 'backup' | 'empty-tree') {
 		downloading = true;
 		backupError = null;
 		try {
-			await api.checkBackup();
+			const missing = (await api.checkBackup()).missing_media_files;
+			const told = missing <= missingFiles;
+			missingFiles = missing;
+			missingShownAt = from;
+			if (!told) return;
 		} catch (e) {
 			const apiError = e as ApiError;
 			// A proxy's 4xx can carry no message (an HTML body over HTTP/2), so
@@ -168,6 +180,7 @@
 	async function emptyTree() {
 		const held = await api.emptyTree(EMPTY_TREE_PHRASE);
 		emptied = held;
+		missingFiles = 0;
 		liveRegion?.announce(
 			`Tree emptied: ${plural(held.persons, 'person', 'people')}, ${plural(held.families, 'family', 'families')} and ${plural(held.sources, 'source', 'sources')} removed`
 		);
@@ -176,6 +189,16 @@
 		void revalidateActiveBranch();
 	}
 </script>
+
+{#snippet missingNotice(at: 'backup' | 'empty-tree')}
+	{#if missingFiles > 0 && missingShownAt === at}
+		<p class="missing-files" role="alert">
+			{plural(missingFiles, 'media file is', 'media files are')} missing from the server, so a backup would not hold
+			{missingFiles === 1 ? 'it' : 'them'}. Put {missingFiles === 1 ? 'it' : 'them'} back in the server's media directory
+			first, or download the backup as it is.
+		</p>
+	{/if}
+{/snippet}
 
 <svelte:head>
 	<title>Settings | My Family</title>
@@ -324,14 +347,15 @@
 					<ActionError message={backupError} />
 				</div>
 			{/if}
+			{@render missingNotice('backup')}
 			<Button
 				variant="outline"
 				disabled={downloading}
 				aria-describedby="backup-hint"
 				class="backup-action"
-				onclick={downloadBackup}
+				onclick={() => downloadBackup('backup')}
 			>
-				{downloading ? 'Preparing backup...' : 'Download backup'}
+				{downloading ? 'Preparing backup...' : missingFiles > 0 ? 'Download backup as it is' : 'Download backup'}
 			</Button>
 		</section>
 		<section class="panel" aria-labelledby="empty-tree-heading">
@@ -344,11 +368,17 @@
 			{#if emptied}
 				<p class="empty-tree-done" tabindex="-1" bind:this={emptiedNotice}>
 					The tree is empty. <a href="/import">Import a GEDCOM file</a> to start again.
+					{#if emptied.media_files_left > 0}
+						{plural(emptied.media_files_left, 'media file', 'media files')} could not be deleted from the server's media
+						directory. Empty the tree again to delete {emptied.media_files_left === 1 ? 'it' : 'them'}; the server's log
+						says why.
+					{/if}
 				</p>
 			{/if}
+			{@render missingNotice('empty-tree')}
 			<div class="empty-tree-actions">
-				<Button variant="outline" disabled={downloading} onclick={downloadBackup}>
-					{downloading ? 'Preparing backup...' : 'Download a backup first'}
+				<Button variant="outline" disabled={downloading} onclick={() => downloadBackup('empty-tree')}>
+					{downloading ? 'Preparing backup...' : missingFiles > 0 ? 'Download a backup as it is' : 'Download a backup first'}
 				</Button>
 				<Button
 					variant="destructive"
@@ -481,6 +511,12 @@
 
 	.empty-tree-intro {
 		max-width: 32rem;
+	}
+
+	.missing-files {
+		max-width: 32rem;
+		margin: 0.75rem 0 0;
+		font-size: 0.875rem;
 	}
 
 	.empty-tree-done {

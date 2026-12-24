@@ -208,7 +208,7 @@ describe('Settings page', () => {
 	});
 
 	it('empties the tree only once the owner types the confirmation, then says so (#1869)', async () => {
-		api.emptyTree.mockResolvedValue({ persons: 3, families: 1, sources: 2 });
+		api.emptyTree.mockResolvedValue({ persons: 3, families: 1, sources: 2, media_files_left: 0 });
 		render(SettingsPage);
 		const trigger = await screen.findByRole('button', { name: 'Empty tree...' });
 		const hint = document.getElementById(trigger.getAttribute('aria-describedby') ?? '')?.textContent ?? '';
@@ -230,6 +230,17 @@ describe('Settings page', () => {
 			)
 		);
 		expect(screen.getByRole('link', { name: 'Import a GEDCOM file' }).getAttribute('href')).toBe('/import');
+		expect(screen.queryByText(/could not be deleted/)).toBeNull();
+	});
+
+	it('says how many media files an emptied tree left on the server (#100)', async () => {
+		api.emptyTree.mockResolvedValue({ persons: 1, families: 0, sources: 0, media_files_left: 2 });
+		render(SettingsPage);
+		await fireEvent.click(await screen.findByRole('button', { name: 'Empty tree...' }));
+		const dialog = await screen.findByRole('alertdialog');
+		await fireEvent.input(within(dialog).getByLabelText('Type empty tree to confirm'), { target: { value: 'empty tree' } });
+		await fireEvent.click(within(dialog).getByRole('button', { name: 'Empty tree' }));
+		expect((await screen.findByText(/could not be deleted/)).textContent).toMatch(/2 media files could not be deleted/);
 	});
 
 	it('keeps the dialog open with the reason when the tree cannot be emptied (#1869)', async () => {
@@ -254,7 +265,7 @@ describe('Settings page', () => {
 	});
 
 	it('checks the backup, then streams the archive through a link without fetching it (#1833)', async () => {
-		api.checkBackup.mockResolvedValue(undefined);
+		api.checkBackup.mockResolvedValue({ missing_media_files: 0 });
 		const fetchSpy = vi.spyOn(globalThis, 'fetch');
 		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
 			expect(api.checkBackup).toHaveBeenCalledOnce();
@@ -270,6 +281,28 @@ describe('Settings page', () => {
 		} finally {
 			click.mockRestore();
 			fetchSpy.mockRestore();
+		}
+	});
+
+	it('says how many media files a backup would lack before downloading it (#100)', async () => {
+		api.checkBackup.mockResolvedValue({ missing_media_files: 2 });
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+		try {
+			render(SettingsPage);
+			await fireEvent.click(await screen.findByRole('button', { name: 'Download backup' }));
+			expect((await screen.findByRole('alert')).textContent).toMatch(/2 media files are missing from the server/);
+			expect(click).not.toHaveBeenCalled();
+
+			// More went missing since: say so first, too.
+			api.checkBackup.mockResolvedValue({ missing_media_files: 3 });
+			await fireEvent.click(screen.getByRole('button', { name: 'Download backup as it is' }));
+			await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/3 media files are missing/));
+			expect(click).not.toHaveBeenCalled();
+
+			await fireEvent.click(await screen.findByRole('button', { name: 'Download backup as it is' }));
+			await waitFor(() => expect(click).toHaveBeenCalledOnce());
+		} finally {
+			click.mockRestore();
 		}
 	});
 
