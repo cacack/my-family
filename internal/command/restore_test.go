@@ -651,3 +651,71 @@ func BenchmarkRestorePerson(b *testing.B) {
 		})
 	}
 }
+
+// TestRestore_FileOnlyMainsRowStores: while a branch shows a deleted photo,
+// main's row keeps its file, so once the photo is back that row stores the file
+// although no event gave it back. Deleting the linked copy that did get it hands
+// nothing on, and the log's last word is that no item has the file. The photo's
+// next restore, or the revert of a merge that deleted it, still brings it.
+func TestRestore_FileOnlyMainsRowStores(t *testing.T) {
+	for name, again := range map[string]func(t *testing.T, f *revertFixture, owner, photo uuid.UUID) (back uuid.UUID){
+		"its owner is deleted and restored": func(t *testing.T, f *revertFixture, owner, photo uuid.UUID) uuid.UUID {
+			f.deleteAndRestore(t, owner)
+			return photo
+		},
+		"the owner of a copy that never had it is deleted and restored": func(t *testing.T, f *revertFixture, _, photo uuid.UUID) uuid.UUID {
+			cy := f.person("Cy")
+			link, err := f.h.LinkMedia(context.Background(), command.LinkMediaInput{ID: photo, EntityType: "person", EntityID: cy})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.deleteAndRestore(t, cy)
+			return link.ID
+		},
+		"a merge that deleted it is reverted": func(_ *testing.T, f *revertFixture, _, photo uuid.UUID) uuid.UUID {
+			f.fork()
+			f.change("Media", domain.NewMediaDeleted(photo, ""))
+			f.mergeBranch()
+			f.revert(nil)
+			return photo
+		},
+	} {
+		for _, storage := range fileStorages() {
+			t.Run(name+", file "+storage.name, func(t *testing.T) {
+				ctx := context.Background()
+				f := newRevertFixture(t)
+				f.h = storage.handler(f.h)
+				ada, bob := f.person("Ada"), f.person("Bob")
+				portrait := newMedia(ada, "portrait")
+				photo := f.write("Media", storage.event(t, portrait))
+				link, err := f.h.LinkMedia(ctx, command.LinkMediaInput{ID: photo, EntityType: "person", EntityID: bob})
+				if err != nil {
+					t.Fatal(err)
+				}
+				f.fork()
+				f.change("Media", updateMedia(photo, map[string]any{"title": "On the branch"}))
+				f.deleteAndRestore(t, ada)
+				if err := f.h.DeleteMedia(ctx, link.ID, f.version(link.ID), ""); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.h.DeleteBranch(ctx, f.branch.ID); err != nil {
+					t.Fatal(err)
+				}
+
+				back := again(t, f, ada, photo)
+				storage.check(t, f.events, f.read, back, "portrait", "tportrait")
+			})
+		}
+	}
+}
+
+func (f *restoreFixture) deleteAndRestore(t *testing.T, person uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	if err := f.h.DeletePerson(ctx, command.DeletePersonInput{ID: person, Version: f.version(person)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.RollbackPerson(ctx, person, 1); err != nil {
+		t.Fatal(err)
+	}
+}
