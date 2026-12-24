@@ -72,6 +72,7 @@ internal/
 ├── gedcom/         # GEDCOM import/export
 ├── exporter/       # JSON/CSV export
 ├── media/          # Thumbnail generation
+├── mediafiles/     # Uploads stored as files (MEDIA_DIR)
 ├── config/         # Configuration
 └── web/            # Embedded frontend (embed.go for prod, embed_dev.go for dev)
 web/                # Svelte 5 frontend (SvelteKit)

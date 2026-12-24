@@ -134,6 +134,10 @@ Rules that must hold true in the my-family codebase. Violations break architectu
 > `TestBranchAwareEventTypes_LeaveMainUntouched` (`internal/command`), and the `?branch=` handler
 > tests in `internal/api/media_branch_handlers_test.go`.
 >
+> A row whose file is in the media directory holds its hash in place of the bytes, and the same rule
+> covers it ([ADR-020](./adr/020-media-files-on-disk.md) §2): `TestBranchScenario_MediaOverlayHashes`
+> runs the same scenario with hashes, on each backend.
+>
 > **Implementation status (#676 sub-issue E, [#760](https://github.com/cacack/my-family/issues/760)):**
 > BR-003 now also covers the GPS artifacts — EvidenceAnalysis, EvidenceConflict, ResearchLog and
 > ProofSummary — on all three backends. Every filtered read (per fact, per subject and
@@ -261,6 +265,7 @@ Rules that must hold true in the my-family codebase. Violations break architectu
 | **DI-003** | GEDCOM import/export is lossless for supported entities | Round-trip test |
 | **DI-004** | No data loss on standard operations | Event sourcing ensures (ES-001, ES-002) |
 | **DI-005** | A family has at least one partner, except one GEDCOM import keeps with only children (#1848): `CreateFamily` refuses a partnerless family, and `UpdateFamily` (including a `partnerN_id: null` clear) refuses to clear a family's last partner, both with `ErrInvalidFamilyInput` (400); a children-only family stays editable | `TestUpdateFamily_CannotClearLastPartner`, `TestCreateFamily_ValidationErrorsWrapSentinel`, `TestUpdateFamily_ChildrenOnlyFamily` |
+| **DI-006** | With `MEDIA_DIR` set, a file is stored before the event that names it is appended, and only Empty tree deletes one, under the media lock ([ADR-020](./adr/020-media-files-on-disk.md) §1, §6) | `TestUploadMedia_StoresFilesBeforeTheEvent` (`internal/command`), `TestMediaDir_FailedWriteAppendsNothing`, `TestEmptyTree_MediaBusy` (`internal/storage`) |
 
 ### API Invariants (API) - Source: [CONVENTIONS.md](./CONVENTIONS.md)
 
@@ -302,7 +307,7 @@ Rules that must hold true in the my-family codebase. Violations break architectu
 | ADR-007 (Access Model) | AC-001 through AC-005 | 5 |
 | ADR-008 (Privacy Model) | PV-001 through PV-003 | 3 |
 | ADR-009 (Place Data Model) | PL-001 through PL-006 | 6 |
-| ETHOS.md | DM-001 through DM-006, DI-001 through DI-005, QA-001 through QA-003 | 14 |
+| ETHOS.md | DM-001 through DM-006, DI-001 through DI-006, QA-001 through QA-003 | 15 |
 | CONVENTIONS.md | API-001 through API-005 | 5 |
 | CONTRIBUTING.md | TS-001 through TS-003 | 3 |
 | **Total** | | **67** |

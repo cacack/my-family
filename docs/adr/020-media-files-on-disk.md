@@ -166,7 +166,8 @@ the bytes: it would let a reader test whether the tree holds a file they have.
 **Older releases must not open such a database:** they would show the items as empty and write
 backups without the photos. #100 adds a store migration to both backends
 ([ADR-011](./011-store-schema-migrations.md)) that changes no table and moves the stamp, so an older
-binary refuses. As with every such migration, this holds for each upgraded instance, whether or not it
+binary refuses. (As built, it adds an index over the events that hold a hash, which answers the test
+in §3 without reading stored photos.) As with every such migration, this holds for each upgraded instance, whether or not it
 sets `MEDIA_DIR`: going back to an older release needs the backup made before the upgrade.
 
 ### 3. Mixed storage, and turning the setting on or off
