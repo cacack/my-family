@@ -48,6 +48,10 @@ func (m *mockEventStore) ReadBranch(ctx context.Context, branchID domain.BranchI
 	return nil, nil
 }
 
+func (m *mockEventStore) ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter repository.EventTypeFilter, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
+	return nil, nil
+}
+
 func (m *mockEventStore) GetStreamVersion(ctx context.Context, streamID uuid.UUID, branchID domain.BranchID) (int64, error) {
 	return 0, nil
 }

@@ -11,3 +11,9 @@ func TestEventStore_GlobalHistoryCursor(t *testing.T) {
 	defer cleanup()
 	eventstoretest.RunGlobalHistoryCursor(t, store)
 }
+
+func TestReadBranchTypes(t *testing.T) {
+	store, cleanup := setupTestDB(t)
+	defer cleanup()
+	eventstoretest.RunReadBranchTypes(t, store)
+}

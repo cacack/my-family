@@ -190,6 +190,10 @@ func (m *mockEventStoreExt) ReadBranch(ctx context.Context, branchID domain.Bran
 	return nil, nil
 }
 
+func (m *mockEventStoreExt) ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter repository.EventTypeFilter, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
+	return nil, nil
+}
+
 // branchReader mimics EventStore.ReadBranch over a fixed log: the events tagged
 // with branchID, after fromPosition, in position order, capped at limit.
 func branchReader(log []repository.StoredEvent) func(ctx context.Context, branchID domain.BranchID, fromPosition int64, limit int) ([]repository.StoredEvent, error) {

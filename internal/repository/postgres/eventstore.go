@@ -296,6 +296,23 @@ func (s *EventStore) ReadBranch(ctx context.Context, branchID domain.BranchID, f
 	return scanEvents(rows)
 }
 
+// ReadBranchTypes is ReadBranch keeping only the events filter selects.
+func (s *EventStore) ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter repository.EventTypeFilter, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, stream_id, stream_type, branch_id, version, event_type, data, metadata, timestamp, position
+		FROM events
+		WHERE branch_id = $1 AND position > $2 AND (event_type = ANY($3)) <> $4
+		ORDER BY position ASC
+		LIMIT $5
+	`, branchID.UUID(), fromPosition, pq.Array(filter.Types), filter.Except, limit)
+	if err != nil {
+		return nil, fmt.Errorf("query branch events by type: %w", err)
+	}
+	defer rows.Close()
+
+	return scanEvents(rows)
+}
+
 // ReadStreamsForBranch reads one branch's events for a set of streams.
 //
 // The whole set goes in one statement via = ANY(...), and ORDER BY / LIMIT are

@@ -48,7 +48,7 @@ func NewRollbackService(eventStore repository.EventStore, readStore repository.R
 type RestorePoint struct {
 	Version      int64     `json:"version"`
 	Timestamp    time.Time `json:"timestamp"`
-	Action       string    `json:"action"` // "created", "updated", "deleted", "linked", "unlinked", "merged"
+	Action       string    `json:"action"` // "created", "updated", "deleted", "linked", "unlinked", "merged", "restored"
 	Summary      string    `json:"summary"`
 	IsCurrent    bool      `json:"is_current"`
 	IsRestorable bool      `json:"is_restorable"` // false for deleted or current version
@@ -95,28 +95,16 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 		offset = 0
 	}
 
-	// Read all events for this entity
-	events, err := s.eventStore.ReadStream(ctx, entityID)
+	// A rollback is mainline-only, so only main's events are restore points.
+	events, err := ReadMainStream(ctx, s.eventStore, entityID)
 	if err != nil {
-		if errors.Is(err, repository.ErrStreamNotFound) {
-			return nil, ErrNoEvents
-		}
-		return nil, fmt.Errorf("reading event stream: %w", err)
+		return nil, err
 	}
-
-	if len(events) == 0 {
-		return nil, ErrNoEvents
-	}
-
-	// Sort events by version (ascending)
-	sort.Slice(events, func(i, j int) bool {
-		return events[i].Version < events[j].Version
-	})
 
 	totalCount := len(events)
 	currentVersion := events[len(events)-1].Version
-	// A deleted entity has no restore point, except an item a person merge
-	// dropped, which a rollback restores (#2077).
+	// A deleted entity's restore points are the versions before its delete,
+	// where a rollback restores it (IsRestorableDelete).
 	restorable := !s.isDeletedEvent(events[len(events)-1].EventType)
 	if !restorable {
 		if restorable, err = IsRestorableDelete(events[len(events)-1]); err != nil {
@@ -168,6 +156,18 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 		Limit:         limit,
 		Offset:        offset,
 	})
+}
+
+// ShownDeleted reports whether main has deleted the entity of the given stream
+// type and the principal on the context may see its restore points, so a
+// caller that does not find the entity can offer them.
+func (s *RollbackService) ShownDeleted(ctx context.Context, entityType string, entityID uuid.UUID) bool {
+	events, err := ReadMainStream(ctx, s.eventStore, entityID)
+	if err != nil || events[len(events)-1].EventType != entityType+"Deleted" {
+		return false // not deleted, or not readable, which reading its points reports
+	}
+	points, err := s.GetRestorePoints(ctx, entityType, entityID, 1, 0)
+	return err == nil && points.TotalCount > 0
 }
 
 // historyEntityType is the history's entity type for a rollback's stream
@@ -438,6 +438,20 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		return false, err
 	}
 
+	// A restore brings the record back as it stood before its delete, which
+	// its created event's fields describe whole.
+	if restored, ok := domainEvent.(domain.RestoredEvent); ok {
+		clear(state)
+		if family, ok := domainEvent.(domain.FamilyRestored); ok && len(family.Children) > 0 {
+			children := make([]string, len(family.Children))
+			for i, c := range family.Children {
+				children[i] = c.PersonID.String()
+			}
+			state["children"] = children
+		}
+		domainEvent = restored.Created()
+	}
+
 	switch e := domainEvent.(type) {
 	// Person events
 	case domain.PersonCreated:
@@ -476,6 +490,9 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		setRestrictionState(state, e.Restriction)
 		if e.LivingOverride != "" {
 			state["living_override"] = string(e.LivingOverride)
+		}
+		if e.ResearchStatus != "" {
+			state["research_status"] = string(e.ResearchStatus)
 		}
 		return false, nil
 
@@ -695,6 +712,9 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		if e.TemplateID != "" {
 			state["template_id"] = e.TemplateID
 		}
+		if len(e.Fields) > 0 {
+			state["fields"] = e.Fields
+		}
 		return false, nil
 
 	case domain.CitationUpdated:
@@ -713,12 +733,6 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 	// Media events
 	case domain.MediaCreated:
 		setMediaCreatedState(state, e)
-		return false, nil
-
-	// A restore brings the item back as it stood before its delete (#2077).
-	case domain.MediaRestored:
-		clear(state)
-		setMediaCreatedState(state, e.MediaCreated)
 		return false, nil
 
 	case domain.MediaUpdated:
@@ -891,7 +905,7 @@ func valuesEqual(a, b any) bool {
 // eventTypeToAction maps event types to user-friendly action names.
 func (s *RollbackService) eventTypeToAction(eventType string) string {
 	switch eventType {
-	case "PersonCreated", "FamilyCreated", "SourceCreated", "CitationCreated", "MediaCreated", "MediaRestored", "HistoricalEventCreated":
+	case "PersonCreated", "FamilyCreated", "SourceCreated", "CitationCreated", "MediaCreated", "HistoricalEventCreated":
 		return "created"
 	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated", "MediaUpdated", "MediaContentAttached", "HistoricalEventUpdated",
 		"NameAdded", "NameUpdated", "NameRemoved",
@@ -905,15 +919,22 @@ func (s *RollbackService) eventTypeToAction(eventType string) string {
 		return "unlinked"
 	case "PersonMerged":
 		return actionMerged
+	case "PersonRestored", "FamilyRestored", "SourceRestored", "CitationRestored", "MediaRestored":
+		return actionRestored
 	default:
 		return "unknown"
 	}
 }
 
-// IsRestorableDelete reports whether evt is a delete a rollback can undo: the
-// MediaDeleted of an item a person merge dropped (#2077).
+// IsRestorableDelete reports whether evt is a delete a rollback can undo: that
+// of a person, family, source or citation (#1613), or the MediaDeleted of an
+// item a person merge dropped (#2077).
 func IsRestorableDelete(evt repository.StoredEvent) (bool, error) {
-	if evt.EventType != "MediaDeleted" {
+	switch evt.EventType {
+	case "PersonDeleted", "FamilyDeleted", "SourceDeleted", "CitationDeleted":
+		return true, nil
+	case "MediaDeleted":
+	default:
 		return false, nil
 	}
 	decoded, err := evt.DecodeEvent()
@@ -937,6 +958,8 @@ func (s *RollbackService) buildChangeSummary(evt repository.StoredEvent) string 
 	}
 
 	switch e := domainEvent.(type) {
+	case domain.RestoredEvent:
+		return "restored"
 	case domain.PersonCreated, domain.PersonUpdated, domain.PersonDeleted, domain.PersonMerged,
 		domain.NameAdded, domain.NameUpdated, domain.NameRemoved,
 		domain.BrickWallSet, domain.BrickWallResolved, domain.BrickWallBackfilled:

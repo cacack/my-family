@@ -606,6 +606,8 @@ func summarizeStreams(events []repository.StoredEvent) map[uuid.UUID]*streamSide
 		switch conflictFoldFor(evt.EventType) {
 		case foldAggregateDelete:
 			side.deleted = true
+		case foldRestored:
+			applyRestoredRecord(side, evt)
 		case foldChildLinked:
 			applyChildRelation(side, evt, relationLinked)
 		case foldChildUnlinked:
@@ -643,6 +645,7 @@ const (
 	// foldIgnored asserts nothing comparable about an aggregate's state.
 	foldIgnored conflictFold = iota
 	foldAggregateDelete
+	foldRestored
 	foldChildLinked
 	foldChildUnlinked
 	foldPersonName
@@ -666,6 +669,8 @@ func conflictFoldFor(eventType string) conflictFold {
 	switch {
 	case isAggregateDelete(eventType):
 		return foldAggregateDelete
+	case domain.IsRestoredEventType(eventType):
+		return foldRestored
 	case eventType == "ChildLinkedToFamily":
 		return foldChildLinked
 	case eventType == "ChildUnlinkedFromFamily":
@@ -720,6 +725,75 @@ func isPersonNameEvent(eventType string) bool {
 // here keeps the rule true of the function on its own.
 func isAggregateDelete(eventType string) bool {
 	return strings.HasSuffix(eventType, "Deleted") && !researchMetadataEventTypes[eventType]
+}
+
+// applyRestoredRecord folds a restore of a deleted record (ADR-019 §2): the
+// side no longer deletes it, and each field the side had asserted now has the
+// restored record's value. It asserts no other field, so a record deleted and
+// restored since a branch forked is no change to it.
+func applyRestoredRecord(side *streamSide, evt repository.StoredEvent) {
+	side.deleted = false
+	if len(side.fields) == 0 {
+		return
+	}
+	restored := eventFields(&evt)
+	names, _ := restored["names"].([]any)
+	for _, n := range names {
+		if name, ok := n.(map[string]any); ok {
+			id, _ := name["name_id"].(string)
+			delete(name, "name_id")
+			restored["names["+id+"]"] = name
+		}
+	}
+	for id := range restoredChildren(&evt) {
+		restored[childFieldKey(id)] = relationLinked
+	}
+	for field, asserted := range side.fields {
+		if _, ok := placeChangeOf(field); ok {
+			continue // A move of its places is not a field the record holds.
+		}
+		value, ok := restored[field]
+		switch {
+		case ok:
+			// A NameUpdated carries no GEDCOM value, so one is not compared
+			// with it.
+			if name, isName := asserted.(map[string]any); isName && strings.HasPrefix(field, "names[") && name["gedcom_value"] == nil {
+				if m, ok := value.(map[string]any); ok {
+					delete(m, "gedcom_value")
+				}
+			}
+			side.fields[field] = value
+		case strings.HasPrefix(field, "names["):
+			side.fields[field] = nameRemovedValue
+		case strings.HasPrefix(field, "children["):
+			side.fields[field] = relationUnlinked
+		case !isEmptyFieldValue(asserted):
+			// The payload leaves an empty field out, so only a value the
+			// restored record does not have is replaced.
+			side.fields[field] = nil
+		}
+	}
+}
+
+// isEmptyFieldValue reports whether an asserted value is one a created event's
+// payload leaves out.
+func isEmptyFieldValue(value any) bool {
+	return value == nil || value == "" || value == false
+}
+
+// restoredChildren returns the persons a FamilyRestored links as children.
+func restoredChildren(evt *repository.StoredEvent) map[uuid.UUID]bool {
+	var payload struct {
+		Children []domain.RestoredChild `json:"children"`
+	}
+	if evt.EventType != "FamilyRestored" || json.Unmarshal(evt.Data, &payload) != nil {
+		return nil
+	}
+	ids := make(map[uuid.UUID]bool, len(payload.Children))
+	for _, c := range payload.Children {
+		ids[c.PersonID] = true
+	}
+	return ids
 }
 
 // The two directions a child-of-family relationship can be asserted in. They

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -216,6 +217,11 @@ type EventStore interface {
 	// Pass domain.MainBranchID to read the mainline's own events.
 	ReadBranch(ctx context.Context, branchID domain.BranchID, fromPosition int64, limit int) ([]StoredEvent, error)
 
+	// ReadBranchTypes is ReadBranch keeping only the events filter selects by
+	// type, so a reader of a whole branch can read the events that carry file
+	// bytes in smaller pages than the rest.
+	ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter EventTypeFilter, fromPosition int64, limit int) ([]StoredEvent, error)
+
 	// ReadStreamsForBranch reads one branch's events for a SET of streams in a
 	// single query — the set-based counterpart to ReadStream, for callers that
 	// would otherwise loop it once per aggregate (branch compare, merge conflict
@@ -272,6 +278,18 @@ type EventStore interface {
 	// merge (domain.MergeProvenance), so it sorts and filters by when it
 	// reached the mainline.
 	ReadGlobalHistory(ctx context.Context, q GlobalHistoryQuery) (*HistoryPage, error)
+}
+
+// EventTypeFilter selects events by type: those of Types, or every other
+// event when Except is set.
+type EventTypeFilter struct {
+	Types  []string
+	Except bool
+}
+
+// Keeps reports whether the filter selects events of eventType.
+func (f EventTypeFilter) Keeps(eventType string) bool {
+	return slices.Contains(f.Types, eventType) != f.Except
 }
 
 // GlobalHistoryQuery filters and paginates ReadGlobalHistory. Every filter is
@@ -516,6 +534,84 @@ func (e *StoredEvent) DecodeEvent() (domain.Event, error) {
 		return event, nil
 	case "MediaRestored":
 		var event domain.MediaRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "PersonRestored":
+		var event domain.PersonRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "FamilyRestored":
+		var event domain.FamilyRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "SourceRestored":
+		var event domain.SourceRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "CitationRestored":
+		var event domain.CitationRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "LifeEventRestored":
+		var event domain.LifeEventRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "AttributeRestored":
+		var event domain.AttributeRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "AssociationRestored":
+		var event domain.AssociationRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "NoteRestored":
+		var event domain.NoteRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "MediaTagRestored":
+		var event domain.MediaTagRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "EvidenceAnalysisRestored":
+		var event domain.EvidenceAnalysisRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "EvidenceConflictRestored":
+		var event domain.EvidenceConflictRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "ResearchLogRestored":
+		var event domain.ResearchLogRestored
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "ProofSummaryRestored":
+		var event domain.ProofSummaryRestored
 		if err := json.Unmarshal(data, &event); err != nil {
 			return nil, err
 		}

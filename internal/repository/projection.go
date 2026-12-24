@@ -146,6 +146,34 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		return p.projectMediaDeleted(ctx, e, branchID)
 	case domain.MediaRestored:
 		return p.projectMediaRestored(ctx, e, version, branchID)
+	// The restores (ADR-019 §2): one that carries nothing beyond the record's
+	// created event is projected as that event.
+	case domain.PersonRestored:
+		return p.projectPersonRestored(ctx, e, version, branchID)
+	case domain.FamilyRestored:
+		return p.projectFamilyRestored(ctx, e, version, branchID)
+	case domain.SourceRestored:
+		return p.projectSourceCreated(ctx, e.SourceCreated, version, branchID)
+	case domain.CitationRestored:
+		return p.projectCitationCreated(ctx, e.CitationCreated, version, branchID)
+	case domain.MediaTagRestored:
+		return p.projectMediaTagCreated(ctx, e.MediaTagCreated, version, branchID)
+	case domain.LifeEventRestored:
+		return p.projectLifeEventCreated(ctx, e.LifeEventCreated, version, branchID)
+	case domain.AttributeRestored:
+		return p.projectAttributeCreated(ctx, e.AttributeCreated, version, branchID)
+	case domain.NoteRestored:
+		return p.projectNoteCreated(ctx, e.NoteCreated, version, branchID)
+	case domain.AssociationRestored:
+		return p.projectAssociationCreated(ctx, e.AssociationCreated, version, branchID)
+	case domain.EvidenceAnalysisRestored:
+		return p.projectEvidenceAnalysisCreated(ctx, e.EvidenceAnalysisCreated, version, branchID)
+	case domain.EvidenceConflictRestored:
+		return p.projectEvidenceConflictRestored(ctx, e, version, branchID)
+	case domain.ResearchLogRestored:
+		return p.projectResearchLogCreated(ctx, e.ResearchLogCreated, version, branchID)
+	case domain.ProofSummaryRestored:
+		return p.projectProofSummaryCreated(ctx, e.ProofSummaryCreated, version, branchID)
 	case domain.MediaTagCreated:
 		return p.projectMediaTagCreated(ctx, e, version, branchID)
 	case domain.MediaTagUpdated:
@@ -487,18 +515,24 @@ func (p *Projector) projectPersonCreated(ctx context.Context, e domain.PersonCre
 		return err
 	}
 
+	return p.saveCreatedPerson(ctx, person, e.ExternalIDs, branchID)
+}
+
+// saveCreatedPerson saves the row of a person who has just come to be, by a
+// create or a restore, and what is derived from it.
+func (p *Projector) saveCreatedPerson(ctx context.Context, person *PersonReadModel, externalIDs []domain.ExternalIdentifier, branchID domain.BranchID) error {
 	if err := p.readStore.SavePerson(ctx, branchID, person); err != nil {
 		return err
 	}
-	if err := p.refreshEdgesNamingPartner(ctx, branchID, e.PersonID); err != nil {
+	if err := p.refreshEdgesNamingPartner(ctx, branchID, person.ID); err != nil {
 		return err
 	}
-	if len(e.ExternalIDs) == 0 {
+	if len(externalIDs) == 0 {
 		return nil
 	}
-	return p.readStore.ReplacePersonExternalIDs(ctx, branchID, e.PersonID, externalIDRows(e.ExternalIDs,
+	return p.readStore.ReplacePersonExternalIDs(ctx, branchID, person.ID, externalIDRows(externalIDs,
 		func(seq int, x domain.ExternalIdentifier) PersonExternalIDReadModel {
-			return PersonExternalIDReadModel{PersonID: e.PersonID, Sequence: seq, Value: x.Value, Type: x.Type}
+			return PersonExternalIDReadModel{PersonID: person.ID, Sequence: seq, Value: x.Value, Type: x.Type}
 		}))
 }
 
@@ -653,6 +687,11 @@ func (p *Projector) projectPersonDeleted(ctx context.Context, e domain.PersonDel
 }
 
 func (p *Projector) projectFamilyCreated(ctx context.Context, e domain.FamilyCreated, version int64, branchID domain.BranchID) error {
+	return p.saveCreatedFamily(ctx, familyReadModelFromCreated(e, version), e.ExternalIDs, branchID)
+}
+
+// familyReadModelFromCreated is the row a FamilyCreated makes, childless.
+func familyReadModelFromCreated(e domain.FamilyCreated, version int64) *FamilyReadModel {
 	var marriageDateSort *time.Time
 	var marriageDateRaw string
 
@@ -662,7 +701,7 @@ func (p *Projector) projectFamilyCreated(ctx context.Context, e domain.FamilyCre
 	}
 
 	// Partner names are not stored; reads resolve them from the persons (#1207).
-	family := &FamilyReadModel{
+	return &FamilyReadModel{
 		ID:                  e.FamilyID,
 		Partner1ID:          e.Partner1ID,
 		Partner2ID:          e.Partner2ID,
@@ -685,16 +724,20 @@ func (p *Projector) projectFamilyCreated(ctx context.Context, e domain.FamilyCre
 		Version:             version,
 		UpdatedAt:           e.OccurredAt(),
 	}
+}
 
+// saveCreatedFamily saves the row of a family that has just come to be, by a
+// create or a restore, and its external identifiers.
+func (p *Projector) saveCreatedFamily(ctx context.Context, family *FamilyReadModel, externalIDs []domain.ExternalIdentifier, branchID domain.BranchID) error {
 	if err := p.readStore.SaveFamily(ctx, branchID, family); err != nil {
 		return err
 	}
-	if len(e.ExternalIDs) == 0 {
+	if len(externalIDs) == 0 {
 		return nil
 	}
-	return p.readStore.ReplaceFamilyExternalIDs(ctx, branchID, e.FamilyID, externalIDRows(e.ExternalIDs,
+	return p.readStore.ReplaceFamilyExternalIDs(ctx, branchID, family.ID, externalIDRows(externalIDs,
 		func(seq int, x domain.ExternalIdentifier) FamilyExternalIDReadModel {
-			return FamilyExternalIDReadModel{FamilyID: e.FamilyID, Sequence: seq, Value: x.Value, Type: x.Type}
+			return FamilyExternalIDReadModel{FamilyID: family.ID, Sequence: seq, Value: x.Value, Type: x.Type}
 		}))
 }
 
@@ -855,19 +898,26 @@ func (p *Projector) projectChildLinked(ctx context.Context, e domain.ChildLinked
 		return err
 	}
 	if family != nil {
-		edge, err := p.readStore.GetPedigreeEdge(ctx, branchID, e.PersonID)
-		if err != nil {
+		if err := p.fillPedigreeEdge(ctx, branchID, e.PersonID, family); err != nil {
 			return err
-		}
-		if edge == nil || (edge.FatherID == nil && edge.MotherID == nil) {
-			if err := p.savePedigreeEdgeFromFamily(ctx, branchID, e.PersonID, family); err != nil {
-				return err
-			}
 		}
 		return p.saveFamilyAfterChildChange(ctx, branchID, family, version, e.OccurredAt())
 	}
 
 	return nil
+}
+
+// fillPedigreeEdge gives a child linked to family an edge naming its partners,
+// unless the child's edge already names a parent.
+func (p *Projector) fillPedigreeEdge(ctx context.Context, branchID domain.BranchID, childID uuid.UUID, family *FamilyReadModel) error {
+	edge, err := p.readStore.GetPedigreeEdge(ctx, branchID, childID)
+	if err != nil {
+		return err
+	}
+	if edge != nil && (edge.FatherID != nil || edge.MotherID != nil) {
+		return nil
+	}
+	return p.savePedigreeEdgeFromFamily(ctx, branchID, childID, family)
 }
 
 // releasePedigreeEdge re-derives the pedigree edge of a child leaving family,
@@ -1700,8 +1750,9 @@ func (p *Projector) projectMediaDeleted(ctx context.Context, e domain.MediaDelet
 }
 
 // projectMediaRestored writes back the row of an item a person merge dropped
-// (#2077), with no bytes: its media group's item storing the file shows it. A
-// place under a life event gone since the drop is put on the owner's record,
+// (#2077) or its owner's delete took with it (#1613). It has bytes only when
+// no item of its media group stores the file, which that item otherwise shows.
+// A place under a life event gone since the drop is put on the owner's record,
 // as a life event delete moves it (#1945).
 func (p *Projector) projectMediaRestored(ctx context.Context, e domain.MediaRestored, version int64, branchID domain.BranchID) error {
 	first := domain.MediaPlace{FactType: e.FactType, FactID: e.FactID, CitationID: e.CitationID}
@@ -3493,6 +3544,12 @@ func (p *Projector) projectEvidenceAnalysisDeleted(ctx context.Context, e domain
 }
 
 func (p *Projector) projectEvidenceConflictDetected(ctx context.Context, e domain.EvidenceConflictDetected, version int64, branchID domain.BranchID) error {
+	return p.saveDetectedConflict(ctx, e, "", version, branchID)
+}
+
+// saveDetectedConflict saves the row of a conflict that has just come to be, by
+// its detection or a restore, which carries the resolution it had.
+func (p *Projector) saveDetectedConflict(ctx context.Context, e domain.EvidenceConflictDetected, resolution string, version int64, branchID domain.BranchID) error {
 	analysisIDsJSON, err := marshalIDList(e.AnalysisIDs)
 	if err != nil {
 		return fmt.Errorf("encode analysis ids of evidence conflict %s: %w", e.ConflictID, err)
@@ -3505,6 +3562,7 @@ func (p *Projector) projectEvidenceConflictDetected(ctx context.Context, e domai
 		FactID:          e.FactID,
 		AnalysisIDsJSON: analysisIDsJSON,
 		Description:     e.Description,
+		Resolution:      resolution,
 		Status:          e.Status,
 		Version:         version,
 		CreatedAt:       e.OccurredAt(),

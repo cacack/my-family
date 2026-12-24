@@ -307,6 +307,34 @@ func (s *EventStore) ReadBranch(ctx context.Context, branchID domain.BranchID, f
 	return scanEvents(rows)
 }
 
+// ReadBranchTypes is ReadBranch keeping only the events filter selects.
+func (s *EventStore) ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter repository.EventTypeFilter, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
+	args := []any{branchID.String(), fromPosition}
+	marks := make([]string, len(filter.Types))
+	for i, t := range filter.Types {
+		marks[i] = "?"
+		args = append(args, t)
+	}
+	op := "IN"
+	if filter.Except {
+		op = "NOT IN"
+	}
+	//nolint:gosec // op and marks are constants; the types are bound.
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT id, stream_id, stream_type, branch_id, version, event_type, data, metadata, timestamp, position
+		FROM events
+		WHERE branch_id = ? AND position > ? AND event_type `+op+` (`+strings.Join(marks, ", ")+`)
+		ORDER BY position ASC
+		LIMIT ?
+	`, append(args, limit)...)
+	if err != nil {
+		return nil, fmt.Errorf("query branch events by type: %w", err)
+	}
+	defer rows.Close()
+
+	return scanEvents(rows)
+}
+
 // sqliteMaxVariables is the conservative floor for SQLITE_MAX_VARIABLE_NUMBER.
 // Modern SQLite defaults to 32766, but builds compiled against the historical
 // 999 are still in the wild, so set-based queries chunk to stay under it.

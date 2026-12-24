@@ -1185,6 +1185,8 @@ func TestStoredEvent_DecodeEvent_InvalidJSON_AllTypes(t *testing.T) {
 		"SourceCreated", "SourceUpdated", "SourceDeleted",
 		"CitationCreated", "CitationUpdated", "CitationDeleted",
 		"MediaCreated", "MediaUpdated", "MediaContentAttached", "MediaDeleted", "MediaRestored",
+		"PersonRestored", "FamilyRestored", "SourceRestored", "CitationRestored", "MediaTagRestored", "NoteRestored", "AssociationRestored",
+		"LifeEventRestored", "AttributeRestored", "EvidenceAnalysisRestored", "EvidenceConflictRestored", "ResearchLogRestored", "ProofSummaryRestored",
 		"NameAdded", "NameUpdated", "NameRemoved",
 		"SnapshotCreated", "SnapshotDeleted", "PersonMerged",
 		"BranchCreated", "BranchUpdated", "BranchDeleted", "BranchMerged", "BranchMergeResumed",

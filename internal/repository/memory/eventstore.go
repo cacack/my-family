@@ -185,15 +185,19 @@ func (s *EventStore) ReadAll(ctx context.Context, fromPosition int64, limit int)
 	defer s.mu.RUnlock()
 
 	var result []repository.StoredEvent
-	for _, event := range s.events {
-		if event.Position > fromPosition {
-			result = append(result, event)
-			if len(result) >= limit {
-				break
-			}
+	for _, event := range s.after(fromPosition) {
+		result = append(result, event)
+		if len(result) >= limit {
+			break
 		}
 	}
 	return result, nil
+}
+
+// after returns the events past position, which the log holds in position
+// order. Callers hold s.mu.
+func (s *EventStore) after(position int64) []repository.StoredEvent {
+	return s.events[sort.Search(len(s.events), func(i int) bool { return s.events[i].Position > position }):]
 }
 
 // ReadBranch reads a single branch's own events from a position.
@@ -201,9 +205,23 @@ func (s *EventStore) ReadBranch(ctx context.Context, branchID domain.BranchID, f
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	return s.branchPage(branchID, fromPosition, limit, func(string) bool { return true }), nil
+}
+
+// ReadBranchTypes is ReadBranch keeping only the events filter selects.
+func (s *EventStore) ReadBranchTypes(ctx context.Context, branchID domain.BranchID, filter repository.EventTypeFilter, fromPosition int64, limit int) ([]repository.StoredEvent, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.branchPage(branchID, fromPosition, limit, filter.Keeps), nil
+}
+
+// branchPage returns up to limit of the branch's events past fromPosition
+// whose type keep accepts. Callers hold s.mu.
+func (s *EventStore) branchPage(branchID domain.BranchID, fromPosition int64, limit int, keep func(eventType string) bool) []repository.StoredEvent {
 	var result []repository.StoredEvent
-	for _, event := range s.events {
-		if event.BranchID != branchID || event.Position <= fromPosition {
+	for _, event := range s.after(fromPosition) {
+		if event.BranchID != branchID || !keep(event.EventType) {
 			continue
 		}
 		result = append(result, event)
@@ -211,7 +229,7 @@ func (s *EventStore) ReadBranch(ctx context.Context, branchID domain.BranchID, f
 			break
 		}
 	}
-	return result, nil
+	return result
 }
 
 // ReadStreamsForBranch reads one branch's events for a set of streams.

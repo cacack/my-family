@@ -764,14 +764,15 @@ func NewMediaDeleted(mediaID uuid.UUID, reason string) MediaDeleted {
 }
 
 // MediaMergeDeleteReason is the reason of the MediaDeleted a person merge
-// writes for the item of a media group it drops (#2048): only such an item can
-// be restored (MediaRestored, #2077).
+// writes for the item of a media group it drops (#2048): the only item a
+// rollback of the item itself restores (MediaRestored, #2077).
 const MediaMergeDeleteReason = "person merge"
 
-// MediaRestored event brings back an item a person merge dropped (#2077). It
-// carries the item as a MediaCreated does, as it stood before the delete,
-// without its bytes: the file stays with the media group's item that stores
-// it. It is mainline-only, as rollback is.
+// MediaRestored event brings back an item a person merge dropped (#2077) or
+// its owner's delete took with it (#1613). It carries the item as a
+// MediaCreated does, as it stood before the delete. It has the file only when
+// no item of the media group stores it (WithFile): otherwise the file stays
+// with the item that does. It is mainline-only, as rollback is.
 type MediaRestored struct {
 	MediaCreated
 }
@@ -783,6 +784,13 @@ func NewMediaRestored(item MediaCreated) MediaRestored {
 	item.BaseEvent = NewBaseEvent()
 	item.FileData, item.ThumbnailData = nil, nil
 	return MediaRestored{MediaCreated: item}
+}
+
+// WithFile returns the event carrying the item's file and thumbnail, for an
+// item whose media group no longer stores them.
+func (e MediaRestored) WithFile(file, thumbnail []byte) MediaRestored {
+	e.FileData, e.ThumbnailData = file, thumbnail
+	return e
 }
 
 // MediaTagCreated event is emitted when a box is drawn on a photo, naming the
