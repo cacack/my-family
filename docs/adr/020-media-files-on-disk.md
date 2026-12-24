@@ -97,8 +97,8 @@ read-only setting that is resolved when read and never recorded.
 ### 1. The media directory
 
 `MEDIA_DIR` names the directory. It has no default, in the Docker image either: unset, uploads are
-stored in the database as today. Like the directory of `SQLITE_PATH`, it must already exist. `serve`
-refuses to start if it cannot write there.
+stored in the database as today. It must already exist, and `serve` refuses to start if it cannot
+write there.
 
 ```
 MEDIA_DIR/
@@ -112,10 +112,20 @@ MEDIA_DIR/
 - A thumbnail is a file like any other, with its own hash. It is stored, not derived on demand, so
   that it stays the same bytes when the thumbnail code changes.
 - Directories are created `0700` and files `0600`.
+- **`files/` marks an initialized directory.** `serve` and `move-media` create it at start-up, only
+  while the log refers to no file (§3); a restore creates it too. Storing a file never does: if
+  `files/` is gone, the upload fails. An unmounted volume usually leaves an empty, writable mount
+  point, and an upload stored there would be hidden by the next mount or lost with the container.
+- **Reading:** one function turns a hash into a path, and refuses anything but 64 lowercase hex
+  digits. A log can come from someone else's archive, so its hashes are not trusted to be hashes.
 - **Writing:** write to `tmp/`, flush, rename into place, flush the directory, and only then append
   the event. A crash or a refused append leaves at most a file nothing refers to, never an event
   whose file was not stored. Storing a hash that already exists writes and renames it again, which
-  repairs a missing or damaged file and refreshes its modification time.
+  repairs a missing or damaged file.
+- **The media lock** is held shared from before a file is stored until its event is appended, and by a
+  backup from its snapshot until it has read the last file. Empty tree holds it exclusively (§6). It
+  is built like the server lock (`internal/storage/lock.go`), so it works between servers and with the
+  command, and a crash releases it.
 - **Deleting:** deleting an item, or closing the branch it was uploaded on, leaves its file, exactly
   as its bytes stay in the log today: history, a restored item and a rebuild still refer to it. No
   garbage collection of unreferenced files is planned. Only Empty tree removes files (§6).
@@ -128,7 +138,8 @@ MEDIA_DIR/
 `MediaCreated` and `MediaContentAttached` gain `content_hash` and `thumbnail_hash`. With `MEDIA_DIR`
 set, a new event carries them and no `file_data` or `thumbnail_data`; without it, the reverse, as
 today. An event holds bytes or a hash for a file, never both. The added fields need no upcaster
-([ADR-006](./006-schema-evolution.md)). `MediaRestored` carries neither, as now.
+([ADR-006](./006-schema-evolution.md)). `MediaRestored` carries neither, as now. If it or another event
+comes to carry a file, as restoring a deleted item (#1613) plans to, it follows the same rule.
 
 The `media` table gains the same two columns, by the additive pass, with no `ReadModelSchemaVersion`
 bump. **The blob rule covers them:** wherever it says a byte column, read "the byte column or its
@@ -155,7 +166,8 @@ the bytes: it would let a reader test whether the tree holds a file they have.
 **Older releases must not open such a database:** they would show the items as empty and write
 backups without the photos. #100 adds a store migration to both backends
 ([ADR-011](./011-store-schema-migrations.md)) that changes no table and moves the stamp, so an older
-binary refuses.
+binary refuses. As with every such migration, this holds for each upgraded instance, whether or not it
+sets `MEDIA_DIR`: going back to an older release needs the backup made before the upgrade.
 
 ### 3. Mixed storage, and turning the setting on or off
 
@@ -163,9 +175,18 @@ Each event and row says for itself where its file is, so both kinds are served s
 the row has them, else the file. Turning `MEDIA_DIR` on moves nothing.
 
 Turning it off, or losing it from the configuration, would hide every file on disk and quietly send
-new uploads to the database. So `serve` refuses to start when `MEDIA_DIR` is unset and any row holds
-a hash, and names the setting. If the directory is set but `files/` is not there, as when a volume is
-not mounted, it starts and logs a warning.
+new uploads to the database. So when **the log refers to a file**, meaning that any event on any branch
+holds a hash, `serve` refuses to start if `MEDIA_DIR` is unset or has no `files/`, as when a volume is
+not mounted, and says which. An operator who has lost the directory for good creates an empty `files/`
+to start without the photos (§5).
+
+`serve`, `backup` and `restore` all use that one test. The rows are not enough: deleting the last item
+with a file, or closing its branch, leaves the hash only in the log. The test must not read every
+stored photo at each start, so #100 finds the answer without loading the events' bytes, or records it
+with the first event that holds a hash.
+
+A volume that is missing before the first file is ever stored cannot be told from a new directory. The
+README says to mount it before setting `MEDIA_DIR`.
 
 ### 4. Bytes already in the log (#2248)
 
@@ -173,12 +194,13 @@ not mounted, it starts and logs a warning.
 setting `MEDIA_DIR` never rewrite the log. It takes the exclusive lock `rebuild` takes, refuses
 without `MEDIA_DIR`, and needs `--confirm`, having said that it cannot be undone without a backup.
 
-1. For each event holding bytes, on any branch, write its files as in §1, read them back from disk
-   and compare the hash.
+1. For each event holding bytes, found by its fields and not its type, on any branch, write its
+   files as in §1, read them back from disk and compare the hash.
 2. Then, in a transaction, replace `file_data` with `content_hash` and `thumbnail_data` with
-   `thumbnail_hash` in that event's stored JSON. The edit is made on the JSON object, not by decoding
-   and re-encoding the Go struct, so fields this release does not know survive. ID, stream, branch,
-   version, position, timestamp, metadata and every other field are unchanged.
+   `thumbnail_hash` in that event's stored JSON. The edit is made on the JSON object, not by
+   decoding and re-encoding the Go struct, so fields this release does not know survive. ID, stream,
+   branch, version, position, timestamp, metadata and every other field are unchanged. Events are
+   selected by position and loaded one at a time, since each can hold a whole upload.
 3. Once no event holds bytes, rebuild the read model, which gives every row its hash. A rerun that
    finds only this step left does it.
 
@@ -191,9 +213,14 @@ This is a new exception to ES-002, which #2248 adds when it ships the command:
 > `myfamily move-media` replaces the file bytes in media events with the hash of the same bytes,
 > stored in the media directory and verified first; it changes nothing else (ADR-020 §4).
 
-It is narrow because what an event says does not change: the hash identifies the same bytes. It does
-not go through `EventStore`, which still has no update method. It is not an ADR-011 migration either:
-those run on their own and never rewrite an event's data, and this one is the operator's choice.
+The invariant's row also says that the two whole-log steps are the only exceptions, and that no step
+changes some events and keeps others. #2248 rewrites both statements, or the row would contradict
+itself.
+
+The exception is narrow because what an event says does not change: the hash identifies the same
+bytes. It does not go through `EventStore`, which still has no update method. It is not an ADR-011
+migration either: those run on their own and never rewrite an event's data, and this one is the
+operator's choice.
 
 Freed space goes back to the operating system only with a vacuum. On SQLite the command runs `VACUUM`
 last, and a failure there (it needs free space the size of the database) is a warning. On PostgreSQL
@@ -213,7 +240,8 @@ does record a file, and the server logs the media ID.
 - A command that measures the image (a face tag) goes on without the check, as it does for an item
   with no bytes.
 
-The repair is to put the file back under `files/`, or to upload the same file anywhere in the app.
+The repair is to put the file back under `files/`, or to upload the same file anywhere in the app. The
+upload brings the thumbnail back too, unless the thumbnail code has since changed what it produces.
 Attaching a different file stays refused with `has_content`.
 
 ### 6. Backup, restore, export and Empty tree
@@ -222,39 +250,53 @@ This extends [ADR-010](./010-backup-archive-format.md). The archive stays one zi
 
 - **Entries.** Each file the log refers to, thumbnails included, is an entry `media/<hash>`, stored
   uncompressed, since photos do not compress. Files nothing refers to are left out. The files are
-  the ones named by the log in the backup's read snapshot; they are written before their event and
-  never changed, so they agree with it without further locking.
-- **Manifest.** `format_version` becomes 2, so an older release refuses the archive rather than
-  restoring it without its photos. A `media` object records `included`, `files` (entries written) and
-  `missing` (files referred to but not carried). The files are not in `entries`: a name that is a
-  checksum verifies itself, and two entries per photo would pass the 1 MiB manifest limit at a few
-  thousand photos. Version 1 archives are still read; their files are in the log.
+  the ones named by the log in the backup's read snapshot. They are written before their event and
+  never changed, and the media lock (§1) keeps Empty tree from deleting them meanwhile.
+- **Manifest.** When the log refers to a file, `format_version` is 2, so an older release refuses
+  the archive rather than restoring it without its photos. Otherwise the archive is version 1,
+  exactly as today, so an instance that never set `MEDIA_DIR` sees no change. In version 2, a
+  `media` object records `included`, `files` (entries written) and `missing` (files referred to but
+  not carried). The files are not in `entries`: a name that is a checksum verifies itself, and two
+  entries per photo would pass the 1 MiB manifest limit at a few thousand photos. Version 1 archives
+  are still read; their files are in the log.
 - **Verify** checks that every `media/` entry hashes to its name and is no larger than an upload may
   be, that the log refers to it, and that the counts match the log and the manifest.
 - **A missing or damaged file does not stop a backup**, or one lost photo would end all backups. It
-  is counted as `missing` and reported by `backup` and `verify-backup`. A backup is refused when
-  `MEDIA_DIR` is unset while the log refers to files and uploads are included, since that is a
-  configuration error.
-- **Restore** needs `MEDIA_DIR` when the archive carries files, and says so before it opens the
-  database. It writes the files first, as in §1, then loads the log; a failure leaves files that the
-  next attempt reuses. A path is built from the checked hash, never from the entry's name. It then
+  is counted as `missing` and reported by `backup` and `verify-backup`. A browser download has nowhere
+  to report it, so the check that Settings makes first (`CheckBackup`) counts the files that are not
+  there, and the page says so beside the download; the server logs the final count. A backup is refused
+  when `MEDIA_DIR` is unset, or has no `files/`, while the log refers to files and uploads are
+  included, since that is a configuration error.
+- **Restore** needs `MEDIA_DIR` when the archive's log refers to files, carried or not (`files` or
+  `missing` is above 0), and says so before it opens the database: `serve` would refuse the result.
+  It writes the files first, as in §1, then loads the log; a failure leaves files that the next
+  attempt reuses. A path is built from the checked hash, never from the entry's name. It then
   reports how many files the log refers to that the directory does not hold.
 - **The owner setting (#2249)** is a `site_settings` key, `backup_include_media`, on by default,
-  changed by an owner, and followed by the command and the Settings download alike. Off, the archive
-  carries no `media/` entries and says `included: false`. Bytes still in the database are always in
-  the archive, because they are in the log.
+  changed by an owner, and followed by the command and the Settings download alike. The one
+  exception is the backup offered beside Empty tree, below. Off, the archive carries no `media/`
+  entries and says `included: false`. Bytes still in the database are always in the archive, because
+  they are in the log.
 - **The complete export (#1573)** always carries the files, whatever the setting: without them,
   not everything comes out.
-- **Empty tree** deletes the contents of `files/` once its transaction has committed, so the discarded
-  tree's photos do not stay on disk. It skips a file modified after the emptying began, which another
-  server on the same database may be storing. A failure to delete is logged and does not fail the
-  action, because the tree is already gone.
+- **Empty tree** deletes the contents of `files/` and `tmp/` once its transaction has committed, so the
+  discarded tree's photos do not stay on disk.
+  - It holds the media lock exclusively from before the transaction until the files are deleted, and is
+    refused with `tree_busy` if a backup or an upload keeps it waiting. So it never takes files from
+    a backup being written, nor the file of an upload whose event lands in the new tree.
+  - The "Download a backup first" button beside it always includes uploads, whatever the setting, and
+    the page says that other backups lack them while the setting is off. The page offers that backup as
+    the way back, and this is the one action that deletes the files.
+  - A failure to delete does not fail the action, because the tree is already gone. The result says
+    that files are left, and running Empty tree again deletes them.
 
 ### 7. The user's own folder (#2247)
 
 `MEDIA_LIBRARY_DIR` names it. It works with or without `MEDIA_DIR`, and nothing in it is ever
-written, moved or deleted. `serve` refuses to start when either directory contains the other: a
-GEDCOM path could otherwise name a managed file and show it to someone who may not see its item.
+written, moved or deleted. A GEDCOM path could otherwise name a managed file, or the database with its
+password hashes, and show it to someone who may not see it. So `serve` refuses to start when either
+directory contains the other or is the same, or when the library contains the SQLite database in use.
+Both paths are compared with their symlinks resolved.
 
 The folder may be a network share, so its absence is a normal state and never stops the server: while
 it is not mounted its items read as not stored, and they recover by themselves once it is.
@@ -279,13 +321,18 @@ it is not mounted its items read as not stored, and they recover by themselves o
 - **Privacy.** The item is checked first, as the reader sees it. Only then is the file looked up, by
   the original path, which readers below editor are still not shown
   ([ADR-008](./008-privacy-model.md), #1678). Files that no item names are never listed or served.
-  An editor can import a GEDCOM naming any path, though, so everything in the folder is in effect
-  readable by editors; the README says so.
+  Importing is for owners only, but whoever wrote the GEDCOM chose its paths, and each file it names
+  is shown to everyone who may see that item. The README says to mount only a folder that may be
+  shown that way.
 - **Flags and thumbnails.** Lists learn the flags from the file's size and header, remembered in
   memory by path, size and modification time, so a changed file shows without a restart. "Missing" is
   never remembered, so an added file or a new mount does too. Thumbnails are made on request and kept
   in a memory cache of bounded size, not on disk: the folder is read-only, `MEDIA_DIR` may be unset,
   and a disk cache would need its own cleanup and its own answer in backup and Empty tree.
+- **Limits.** A decoded scan can take hundreds of megabytes, so only a few thumbnails are made at once
+  and requests for the same one share the work. A stalled share must not stall the app: a lookup that
+  takes longer than a few seconds reads as "no file", and only a bounded number may be outstanding,
+  since a blocked file call cannot be canceled. #2247 picks the numbers.
 - **Backup, restore and export** never include library files: My Family does not own them, and they
   are already open files in the user's hands. The GEDCOM export keeps the original path. The README
   says that the folder needs its own backup.
@@ -323,7 +370,8 @@ added event field; nothing here has to be migrated for it.
 - #2248 cannot be undone.
   - Mitigation: explicit, confirmed, and verified file by file before anything is removed.
 - With a library on a slow share, media lists wait for one file lookup per imported item.
-  - Mitigation: only items with no stored file are looked up, and headers are read once per version.
+  - Mitigation: only items with no stored file are looked up, headers are read once per version, and a
+    lookup has a time limit (§7).
 - `files/` cannot be browsed by name.
   - Mitigation: the app and the API serve each file under its recorded filename.
 
