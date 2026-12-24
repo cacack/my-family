@@ -778,35 +778,18 @@ func (s *ValidationService) personToIndividual(person repository.PersonReadModel
 // is no year 0 and 10 BC to AD 10 is 19 years, not 20; 1 BC is checked like
 // any other year.
 //
-// An ABT, CAL or EST qualifier is carried as the Modifier, which caps the
-// validator's date-ordering checks at a warning (gedcom-go#632). Range
-// qualifiers are not: the validator would also need their end dates, so they
-// are checked by their first date, as before.
+// The date's qualifier is carried as the Modifier, with the end date of a BET
+// or FROM ... TO range and the calendar of each end, so the validator reads
+// the date as it does in a GEDCOM file (#2235):
+//   - Duplicate detection rules a pair out on its dates only when both are
+//     exact, so "BEF 1850" does not contradict a death in 1880.
+//   - An ordering check is an error only when every reading of both dates
+//     proves it, and a warning when a range leaves it possible or either date
+//     is ABT, CAL or EST (gedcom-go#632).
+//   - An age is checked over the whole span the dates allow, not from a
+//     range's first date alone.
 func validatorDate(raw string) *gedcom.Date {
-	gd := domain.ParseGenDate(raw)
-	if gd.Year == nil {
-		return nil
-	}
-	year := *gd.Year
-	date := &gedcom.Date{Original: raw, Year: year, Modifier: approximateModifiers[gd.Qualifier]}
-	if year < 0 {
-		date.Year, date.IsBC = -year, true
-	}
-	if gd.Month != nil {
-		date.Month = *gd.Month
-	}
-	if gd.Day != nil {
-		date.Day = *gd.Day
-	}
-	return date
-}
-
-// approximateModifiers maps the approximate date qualifiers to their gedcom-go
-// modifier; any other qualifier maps to the zero value, ModifierNone.
-var approximateModifiers = map[domain.DateQualifier]gedcom.DateModifier{
-	domain.DateAbout: gedcom.ModifierAbout,
-	domain.DateCalc:  gedcom.ModifierCalculated,
-	domain.DateEst:   gedcom.ModifierEstimated,
+	return domain.ParseGenDate(raw).GedcomDate()
 }
 
 // familyToGedcomFamily converts a FamilyReadModel to a gedcom.Family, pointing
