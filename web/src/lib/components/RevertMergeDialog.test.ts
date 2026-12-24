@@ -336,11 +336,16 @@ describe('RevertMergeDialog', () => {
 
 		const grace = screen.getByRole('group', { name: /Grace Hopper/ });
 		const box = within(grace).getByRole('checkbox', { name: /Keep it as it is now/ });
+		// Keeping a person does not keep the life events the merge gave them.
+		expect(within(grace).getByText(/such as life events, are still undone/)).toBeDefined();
 		await fireEvent.click(box);
 		expect(screen.queryByText(blocker.message)).toBeNull();
 		expect(confirmButton()!.disabled).toBe(false);
+		// The one kept is no longer said to be deleted.
+		expect(screen.getByText(/changes up to 1 record on the mainline: 1 it edited gets/)).toBeDefined();
 		// Taking it back puts the blocker back.
 		await fireEvent.click(box);
+		expect(screen.getByText(/changes up to 2 records/)).toBeDefined();
 		expect(screen.getByText(blocker.message)).toBeDefined();
 		expect(confirmButton()).toBeNull();
 
@@ -628,6 +633,14 @@ describe('RevertMergeDialog', () => {
 });
 
 describe('revertSummary', () => {
+	it('says so when the choices leave nothing to change', () => {
+		const kept = new Map([
+			[ADA, 'keep' as const],
+			[GRACE, 'keep' as const]
+		]);
+		expect(revertSummary(plan(), 2, kept)).toBe('With these choices nothing on the mainline changes.');
+	});
+
 	it('counts each kind of change', () => {
 		const records = [
 			record('1', 'a', 'deleted'),

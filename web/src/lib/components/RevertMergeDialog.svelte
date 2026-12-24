@@ -1,5 +1,5 @@
 <script lang="ts" module>
-	import type { BranchMergeRevertPlan, MergeRevertRecord } from '#lib/api/client.js';
+	import type { BranchMergeRevertPlan, MergeRevertRecord, MergeRevertResolution } from '#lib/api/client.js';
 
 	/** Mirrors the maxLength on `BranchMergeRevertRequest.reason` in openapi.yaml. */
 	export const REVERT_REASON_MAX_LENGTH = 1000;
@@ -10,12 +10,21 @@
 	/**
 	 * What a revert does, counted by outcome. Records with a choice to make are
 	 * planned as undone, so while there are any the count is an upper bound.
-	 * A refused revert can list some the plan did not have.
+	 * A refused revert can list some the plan did not have. A record `decisions`
+	 * keeps is not counted.
 	 */
-	export function revertSummary(plan: BranchMergeRevertPlan, choices = plan.conflicts.length): string {
+	export function revertSummary(
+		plan: BranchMergeRevertPlan,
+		choices = plan.conflicts.length,
+		decisions: ReadonlyMap<string, MergeRevertResolution> = new Map()
+	): string {
+		const undone = plan.records.filter((record) => ['deleted', 'restored', 'changed'].includes(record.outcome));
+		const left = undone.filter((record) => decisions.get(record.stream_id) !== 'keep');
 		const count = (outcome: MergeRevertRecord['outcome']) =>
-			plan.records.filter((record) => record.outcome === outcome).length;
+			left.filter((record) => record.outcome === outcome).length;
 		const [deleted, restored, changed] = [count('deleted'), count('restored'), count('changed')];
+		const total = plan.record_count - (undone.length - left.length);
+		if (total === 0) return 'With these choices nothing on the mainline changes.';
 		const parts: string[] = [];
 		if (deleted > 0) parts.push(`${deleted} it created ${deleted === 1 ? 'is' : 'are'} deleted`);
 		if (restored > 0) parts.push(`${restored} it deleted ${restored === 1 ? 'comes' : 'come'} back`);
@@ -26,8 +35,8 @@
 			parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}` : parts[0];
 		const upTo = choices > 0 ? 'up to ' : '';
 		return (
-			`Reverting this merge changes ${upTo}${plan.record_count} ` +
-			`${plan.record_count === 1 ? 'record' : 'records'} on the mainline${detail ? `: ${detail}` : ''}.`
+			`Reverting this merge changes ${upTo}${total} ` +
+			`${total === 1 ? 'record' : 'records'} on the mainline${detail ? `: ${detail}` : ''}.`
 		);
 	}
 </script>
@@ -58,7 +67,6 @@
 		type BranchMergeRevertRequest,
 		type MergeRevertBlocker,
 		type MergeRevertConflict,
-		type MergeRevertResolution,
 		type MergeRevertResolutionEntry,
 		type MergeRevertUnsupportedRecord
 	} from '#lib/api/client.js';
@@ -433,7 +441,9 @@
 		return resolution === 'revert' ? "Undo the merge's change" : 'Keep it as it is now';
 	}
 
-	const KEEP_HELP = "Leaves the whole record alone, the merge's changes included.";
+	/** Decisions are per record: a kept person's life events are undone all the same. */
+	const KEEP_HELP =
+		'Leaves this record as it is. Others the merge added to it, such as life events, are still undone.';
 
 	function optionHelp(conflict: MergeRevertConflict, resolution: MergeRevertResolution): string {
 		if (resolution === 'keep') return KEEP_HELP;
@@ -498,7 +508,7 @@
 						Undoing it would leave the tree inconsistent. Nothing was changed. Fix what is named here on
 						the mainline first, then revert the merge.
 					{:else if plan}
-						{revertSummary(plan, conflicts.length + leaveOuts.length)}
+						{revertSummary(plan, conflicts.length + leaveOuts.length, decisions)}
 					{:else}
 						Nothing is changed until you confirm.
 					{/if}
