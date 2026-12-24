@@ -281,8 +281,9 @@ This extends [ADR-010](./010-backup-archive-format.md). The archive stays one zi
   changed by an owner, and followed by the command and the Settings download alike. The one
   exception is the backup offered beside Empty tree, below. Off, the archive carries no `media/`
   entries and says `included: false`. Bytes still in the database are always in the archive, because
-  they are in the log. As built, such an archive counts every file the log refers to as `missing`, the
-  backup needs no `MEDIA_DIR`, and `full=true` on the download and its check is the exception below.
+  they are in the log. As built, such an archive counts every file the log refers to as `missing`, and
+  the backup needs no `MEDIA_DIR`. `full=true` on the download and its check asks for the Empty tree
+  exception.
 - **The complete export (#1573)** always carries the files, whatever the setting: without them,
   not everything comes out.
 - **Empty tree** deletes the files the app wrote under `files/` and `tmp/` once its transaction has

@@ -4830,9 +4830,11 @@ export interface paths {
          *     sessions, API tokens, settings and the auth audit log are kept, so the
          *     tree is what a new instance is once its owner is set up, and a GEDCOM
          *     import right after gives the same records an import into a new
-         *     instance does. It cannot be undone: download a backup first
-         *     (`GET /backup`). The auth audit log records who emptied the tree and
-         *     when.
+         *     instance does. It cannot be undone, and it deletes the uploads stored
+         *     in the server's media directory: download a full backup first
+         *     (`GET /backup?full=true`), since any other backup leaves those uploads
+         *     out while the owner's setting says so (`/settings/backup`). The auth
+         *     audit log records who emptied the tree and when.
          *
          *     `confirm` must be `empty tree`, so a request sent by mistake is
          *     refused. Changes sent while the tree is emptied wait for it to finish.

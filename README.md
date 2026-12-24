@@ -107,7 +107,7 @@ Environment variables:
 | `AUTH_MODE` | `accounts` | `accounts`: everyone signs in. `open`: every request is treated as the owner, with no sign-in; only for a trusted network. See [Accounts and sign-in](#accounts-and-sign-in) |
 | `TRUSTED_PROXIES` | (none) | Comma-separated addresses or CIDR ranges of your reverse proxies, e.g. `10.0.0.2,fd00::/64`. A request from one of them is attributed to the client its `X-Forwarded-For` names, for the per-client rate limits and the audit log, and its `X-Forwarded-Proto` and `X-Forwarded-Host` are believed. Unset, forwarded headers are ignored, so behind a proxy that terminates TLS or rewrites `Host` it must be set. See [Accounts and sign-in](#accounts-and-sign-in) |
 | `AUTH_AUDIT_RETENTION_DAYS` | `365` | Days the account audit log (**Users > Audit log**) keeps an entry. Older entries are removed at server start and at each successful sign-in, whatever the `AUTH_MODE`. A whole number from 1 to 36500 |
-| `MEDIA_MAX_FILE_SIZE_MB` | `10` | Largest file, in megabytes, a media upload accepts; a larger one is refused with 413. A whole number from 1 to 100. Raise it to keep high-resolution archival scans at full size. **A larger value costs storage**: unless `MEDIA_DIR` is set, each file is stored twice in the database, once in the event log (base64, about 4/3 its size) and once in the media table, so a file takes roughly 2.3 times its size there. Every backup archive carries each file once, either way. The server also holds each upload in memory while it is read |
+| `MEDIA_MAX_FILE_SIZE_MB` | `10` | Largest file, in megabytes, a media upload accepts; a larger one is refused with 413. A whole number from 1 to 100. Raise it to keep high-resolution archival scans at full size. **A larger value costs storage**: unless `MEDIA_DIR` is set, each file is stored twice in the database, once in the event log (base64, about 4/3 its size) and once in the media table, so a file takes roughly 2.3 times its size there. A backup carries each file once, either way, unless uploads in `MEDIA_DIR` are [left out](#backups). The server also holds each upload in memory while it is read |
 | `GEDCOM_MAX_IMPORT_MB` | `50` | Largest GEDCOM file, in megabytes, an import accepts; a larger one is refused with 413. The request body is bounded to this size plus the form's overhead, so a larger upload is cut off. A whole number from 1 to 2048. The uploaded file is spooled to the system's temporary directory (`TMPDIR` on Linux and macOS, `TMP` on Windows) as `myfamily-import-<key>-<n>.ged`, where `<key>` is derived from the database the server uses (in demo mode, from its `PORT`), until its import ends. One a killed or crashed server left there is removed when a server on the same database next starts; servers on other databases that share the directory leave it alone. **Size the host's memory to this value**: an import holds the whole decoded file in memory, about 18 times the file's size at its peak for a typical export (about 0.9 GB for a 50 MB file) and up to about 200 times for a file built to be expensive. The pass that reports what the import did not keep runs in the same import and roughly doubles that peak ([#1942](https://github.com/cacack/my-family/issues/1942)). The limit bounds the file's size, not that worst case. See gedcom-go's [untrusted-input guide](https://github.com/cacack/gedcom-go/blob/main/docs/guides/untrusted-input.md#sizing-iolimitreader) for the measurements |
 | `GEOCODER_ENABLED` | `false` | Turn on the place-name lookup (`GET /api/v1/geocode`). **Enabling it sends the tree's place names to the provider at `GEOCODER_URL`**, one name per lookup an editor makes, and nothing else from the tree. Off, the server makes no geocoding request. Needs `GEOCODER_CONTACT` |
 | `GEOCODER_URL` | `https://nominatim.openstreetmap.org` | Base URL of a Nominatim server. The public one allows one request a second and asks for results to be cached, which the server does: each answer is kept in the database for 90 days, across restarts (in memory for the run, in demo mode); run your own for heavy use ([usage policy](https://operations.osmfoundation.org/policies/nominatim/)) |
@@ -506,8 +506,8 @@ refuses a database it could not copy whole, naming the fix: one whose read model
 the event log lacks (coordinates, EXIDs, brick walls or snapshots an older release kept only
 there) or predates the read model's version stamp, which needs `myfamily rebuild` first; one whose
 tables an older release last shaped, which needs this release's `myfamily serve` started once; or
-one a newer release migrated, which needs that release. It also refuses when uploads are stored as
-files and `MEDIA_DIR` is unset or has no `files/`. A single file missing from `MEDIA_DIR` does not
+one a newer release migrated, which needs that release. Unless uploads are left out (below), it also
+refuses when they are stored as files and `MEDIA_DIR` is unset or has no `files/`. A single file missing from `MEDIA_DIR` does not
 stop it: the backup is made without that file, and says how many are missing. The owner can download the same
 file from the Settings page (`GET /api/v1/backup`), which first asks the server whether it can
 (`GET /api/v1/backup/check`), shows each of these refusals with its fix (a 409 response; the
@@ -524,8 +524,8 @@ the database are in every backup. `backup`, `verify-backup` and `restore` each s
 made without uploads. The "Download a backup first" button beside Empty tree always includes them
 (`GET /api/v1/backup?full=true`), since emptying the tree deletes the files.
 
-The archive holds the event log, every media file (in the log, or beside it when it is stored in
-`MEDIA_DIR`), and the accounts and settings
+The archive holds the event log, the media files (in the log, or beside it when they are stored in
+`MEDIA_DIR` and not left out as above), and the accounts and settings
 that live outside it: users with their password hashes, tree memberships, site, tree and account
 settings, the auth audit log and the API tokens' hashes. It leaves out the read model, which is
 rebuilt from the log, and sessions, pending invites and password-reset links. A `manifest.json`
@@ -583,7 +583,9 @@ To start over from a fresh GEDCOM import, the owner can empty the tree from the 
 (`POST /api/v1/tree/empty`, with `{"confirm": "empty tree"}`). It removes every person, family,
 source, citation, note, media file, place, research branch and snapshot, the history of every
 change and the GEDCOM import reports, and keeps the accounts, sessions, API tokens and settings. The auth audit log records who
-emptied it and how much the tree held. It cannot be undone, so download a backup first. If a change
+emptied it and how much the tree held. It cannot be undone, so download a backup first, with the
+button beside it or `GET /api/v1/backup?full=true`: while uploads are [left out of backups](#backups),
+`myfamily backup` and the other download lack the files this deletes. If a change
 such as an import, or a backup of a tree with files in `MEDIA_DIR`, is still running, it waits for
 it briefly, then refuses with `tree_busy`. It also deletes every file My Family stored under `files/`
 and `tmp/` in `MEDIA_DIR`, and says how many it could not delete.

@@ -147,6 +147,7 @@
 		try {
 			backupIncludesMedia = (await api.updateBackupSettings({ include_media: checkbox.checked })).include_media;
 			missingFiles.backup = 0;
+			backupError = null;
 			liveRegion?.announce(
 				backupIncludesMedia ? 'Backups now include uploaded files' : 'Backups now leave uploaded files out'
 			);
@@ -177,12 +178,25 @@
 	 *
 	 * The backup offered beside Empty tree is a full one: emptying the tree
 	 * deletes the uploaded files, so it carries them whatever the setting says.
+	 * The other follows the setting, which another tab may have changed since
+	 * this page read it; then the page says so before it downloads anything.
 	 */
 	async function downloadBackup(from: BackupButton) {
 		const full = from === 'empty-tree';
 		downloading = true;
 		backupError = null;
 		try {
+			if (!full) {
+				const { include_media } = await api.getBackupSettings();
+				if (include_media !== backupIncludesMedia) {
+					backupIncludesMedia = include_media;
+					missingFiles.backup = 0;
+					backupError = `The backup setting was changed elsewhere: backups now ${
+						include_media ? 'include uploaded files' : 'leave uploaded files out'
+					}. Download again to make one.`;
+					return;
+				}
+			}
 			const missing = (await api.checkBackup(full)).missing_media_files;
 			const told = missing <= missingFiles[from];
 			missingFiles[from] = missing;
@@ -384,7 +398,7 @@
 					<input
 						type="checkbox"
 						checked={backupIncludesMedia}
-						disabled={savingBackupSetting}
+						disabled={savingBackupSetting || downloading}
 						onchange={saveBackupSetting}
 						aria-describedby="backup-media-hint"
 					/>

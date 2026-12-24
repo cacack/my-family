@@ -369,6 +369,37 @@ describe('Settings page', () => {
 		}
 	});
 
+	it('says the backup setting changed elsewhere before downloading by it (#2249)', async () => {
+		api.checkBackup.mockResolvedValue({ missing_media_files: 0 });
+		const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+		try {
+			render(SettingsPage);
+			const checkbox = await includeUploads();
+			api.getBackupSettings.mockResolvedValue({ include_media: false });
+			await fireEvent.click(screen.getByRole('button', { name: 'Download backup' }));
+			expect((await screen.findByRole('alert')).textContent).toMatch(/backups now leave uploaded files out/);
+			expect(checkbox.checked).toBe(false);
+			expect(click).not.toHaveBeenCalled();
+			await fireEvent.click(screen.getByRole('button', { name: 'Download backup' }));
+			await waitFor(() => expect(click).toHaveBeenCalledOnce());
+			expect(screen.queryByRole('alert')).toBeNull();
+		} finally {
+			click.mockRestore();
+		}
+	});
+
+	it('keeps the backup setting as it is while a backup is checked (#2249)', async () => {
+		let answer: (check: { missing_media_files: number }) => void = () => {};
+		api.checkBackup.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+		render(SettingsPage);
+		const checkbox = await includeUploads();
+		await fireEvent.click(screen.getByRole('button', { name: 'Download backup' }));
+		expect(checkbox.disabled).toBe(true);
+		await waitFor(() => expect(api.checkBackup).toHaveBeenCalled());
+		answer({ missing_media_files: 1 });
+		await waitFor(() => expect(checkbox.disabled).toBe(false));
+	});
+
 	it('shows why a backup was refused instead of a failed download (#1830)', async () => {
 		const reason = 'This database holds coordinates ... Stop every server and run "myfamily rebuild", which records them, then back up again.';
 		api.checkBackup.mockRejectedValue({ status: 409, code: 'backup_needs_rebuild', message: reason });
