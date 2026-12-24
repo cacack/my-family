@@ -4792,7 +4792,8 @@ func (s *ReadModelStore) ListAllMedia(ctx context.Context, branchID domain.Branc
 // A save always clears any prior tombstone. It enforces the blob rule in the
 // statement itself: on a non-main branch, an id that has a main row gets NULL
 // bytes whatever the caller passes (the shadow borrows main's), and nil bytes
-// never overwrite stored ones. A byte-less save on a non-main branch of an id
+// never overwrite stored ones; a file saved as a hash replaces the bytes, and
+// the reverse, so a row never holds both. A byte-less save on a non-main branch of an id
 // that has no row there and none on main (a metadata edit of an item main
 // deleted meanwhile) is a no-op, so it can never leave a shadow with no bytes.
 // It runs under lockMediaBlobs, so those checks cannot interleave with a
@@ -4859,10 +4860,14 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 			media_type = EXCLUDED.media_type,
 			filename = EXCLUDED.filename,
 			file_size = EXCLUDED.file_size,
-			file_data = COALESCE(EXCLUDED.file_data, media.file_data),
-			thumbnail_data = COALESCE(EXCLUDED.thumbnail_data, media.thumbnail_data),
-			content_hash = COALESCE(EXCLUDED.content_hash, media.content_hash),
-			thumbnail_hash = COALESCE(EXCLUDED.thumbnail_hash, media.thumbnail_hash),
+			file_data = CASE WHEN EXCLUDED.content_hash IS NOT NULL THEN NULL
+				ELSE COALESCE(EXCLUDED.file_data, media.file_data) END,
+			thumbnail_data = CASE WHEN EXCLUDED.thumbnail_hash IS NOT NULL THEN NULL
+				ELSE COALESCE(EXCLUDED.thumbnail_data, media.thumbnail_data) END,
+			content_hash = CASE WHEN EXCLUDED.file_data IS NOT NULL THEN EXCLUDED.content_hash
+				ELSE COALESCE(EXCLUDED.content_hash, media.content_hash) END,
+			thumbnail_hash = CASE WHEN EXCLUDED.thumbnail_data IS NOT NULL THEN EXCLUDED.thumbnail_hash
+				ELSE COALESCE(EXCLUDED.thumbnail_hash, media.thumbnail_hash) END,
 			crop_left = EXCLUDED.crop_left,
 			crop_top = EXCLUDED.crop_top,
 			crop_width = EXCLUDED.crop_width,

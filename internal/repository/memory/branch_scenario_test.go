@@ -2342,3 +2342,8 @@ func runListAllMediaScenario(t *testing.T, readStore repository.ReadModelStore, 
 	wantIDs("main after delete", sameAsPerOwner("main after delete", main), portrait, letter, deed, page)
 	wantIDs("branch after main delete", sameAsPerOwner("branch after main delete", branchID), portrait, letter, page, scan)
 }
+
+// TestSaveMedia_OneFormOfFile: a row holds bytes or hashes, never both (ADR-020 §2).
+func TestSaveMedia_OneFormOfFile(t *testing.T) {
+	mediahashtest.CheckOneForm(t, memory.NewReadModelStore())
+}

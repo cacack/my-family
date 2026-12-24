@@ -4,6 +4,7 @@ package mediahashtest
 
 import (
 	"context"
+	"testing"
 
 	"github.com/google/uuid"
 
@@ -49,4 +50,47 @@ func bytesOf(hash string) []byte {
 		return nil
 	}
 	return []byte(hash)
+}
+
+// CheckOneForm checks that main's row of an item holds its file and thumbnail
+// in the form they were last saved in, as bytes or as hashes and never both,
+// and that a save with neither keeps them.
+func CheckOneForm(t *testing.T, store repository.ReadModelStore) {
+	t.Helper()
+	ctx := context.Background()
+	id, owner := uuid.New(), uuid.New()
+	for _, step := range []struct {
+		name       string
+		data, hash string // saved
+		wantData   string
+		wantHash   string
+	}{
+		{name: "bytes", data: "file", wantData: "file"},
+		{name: "a hash over bytes", hash: "hash", wantHash: "hash"},
+		{name: "neither over a hash", wantHash: "hash"},
+		{name: "bytes over a hash", data: "again", wantData: "again"},
+		{name: "neither over bytes", wantData: "again"},
+	} {
+		err := store.SaveMedia(ctx, domain.MainBranchID, &repository.MediaReadModel{
+			ID: id, EntityType: "person", EntityID: owner, Title: "Photo", MimeType: "image/png", MediaType: domain.MediaPhoto,
+			FileData: bytesOf(step.data), ThumbnailData: bytesOf(step.data), ContentHash: step.hash, ThumbnailHash: step.hash,
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		row, err := store.GetMediaWithData(ctx, domain.MainBranchID, id)
+		if err != nil || row == nil {
+			t.Fatalf("%s: item = %v, %v", step.name, row, err)
+		}
+		thumb, err := store.GetMediaThumbnail(ctx, domain.MainBranchID, id)
+		if err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if string(row.FileData) != step.wantData || row.ContentHash != step.wantHash {
+			t.Errorf("%s: file = %q, hash %q, want %q, %q", step.name, row.FileData, row.ContentHash, step.wantData, step.wantHash)
+		}
+		if string(thumb.Data) != step.wantData || thumb.Hash != step.wantHash {
+			t.Errorf("%s: thumbnail = %q, hash %q, want %q, %q", step.name, thumb.Data, thumb.Hash, step.wantData, step.wantHash)
+		}
+	}
 }
