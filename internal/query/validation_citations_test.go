@@ -125,13 +125,15 @@ func TestQualityReport_FamilyCitationsSourceNoPerson(t *testing.T) {
 			}))
 			register := f.saveSource(t, domain.MainBranchID, "Example Register")
 			f.cite(t, domain.MainBranchID, register, factType, family, nil)
-			f.cite(t, domain.MainBranchID, register, factType, uuid.New(), nil)
+			// Only a citation of a record not in the view: it cites nothing shown.
+			orphaned := f.saveSource(t, domain.MainBranchID, "Orphaned Register")
+			f.cite(t, domain.MainBranchID, orphaned, factType, uuid.New(), nil)
 
 			report, err := f.validation.GetQualityReport(f.ctx)
 			require.NoError(t, err)
 			assert.Zero(t, report.SourceCoverage)
 			assert.Equal(t, 1, issueCount(report, noSources))
-			assert.Zero(t, issueCount(report, uncitedCode))
+			assert.Equal(t, 1, issueCount(report, uncitedCode), "only the orphaned register")
 		})
 	}
 }
