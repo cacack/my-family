@@ -180,7 +180,7 @@ func withFileRef(event domain.Event, position int64) domain.Event {
 		if len(data) == 0 {
 			return nil
 		}
-		return binary.BigEndian.AppendUint64(nil, uint64(position)) //nolint:gosec // a log position is never negative
+		return binary.BigEndian.AppendUint64(nil, uint64(position)) // #nosec G115 -- a log position is never negative
 	}
 	switch e := event.(type) {
 	case domain.MediaCreated:
@@ -201,7 +201,7 @@ func (h *Handler) readFile(ctx context.Context, ref []byte) (file, thumbnail []b
 	if len(ref) == 0 {
 		return nil, nil, nil
 	}
-	position := int64(binary.BigEndian.Uint64(ref)) //nolint:gosec // withFileRef wrote it
+	position := int64(binary.BigEndian.Uint64(ref)) // #nosec G115 -- withFileRef wrote it from an int64
 	events, err := h.eventStore.ReadBranch(ctx, domain.MainBranchID, position-1, 1)
 	if err != nil {
 		return nil, nil, fmt.Errorf("reading file event at position %d: %w", position, err)
