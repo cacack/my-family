@@ -15,6 +15,7 @@ describe('ageInYears', () => {
 		['singular', { year: 1840 }, { year: 1841 }, 'about 1 year'],
 		['an infant', { year: 1840 }, { year: 1840 }, 'under 1 year'],
 		['none for an infant by an estimated date', { year: 1840, qualifier: 'abt' }, { year: 1840 }, ''],
+		['none for an infant by a converted year', { year: 1849, month: 1, day: 1 }, { year: 5610, calendar: 'DHEBREW', gregorian_year: 1849 }, ''],
 		['none with no birth', undefined, died, ''],
 		['none with no end', born, undefined, ''],
 		['none with no year', { raw: 'in Cork' }, died, ''],

@@ -9,6 +9,9 @@ const NO_AGE_QUALIFIERS = new Set(['bef', 'aft', 'bet', 'from', 'to']);
 
 const isFullDate = (date: GenDate) => date.month != null && date.day != null;
 
+/** A year alone converted from another calendar, which spans two Gregorian years. */
+const isConvertedYear = (date: GenDate) => date.gregorian_year != null && date.gregorian_month == null;
+
 /**
  * The length of the life from `birth` to `end`: "72 years" when both dates are
  * exact to the day, "about 72 years" when either is not, and empty when they
@@ -20,7 +23,7 @@ export function ageInYears(birth: GenDate | undefined, end: GenDate | undefined)
 	const age = ageAt(birth, end);
 	if (age === undefined) return '';
 	const estimated = isApproximate(birth) || isApproximate(end);
-	if (age === 0) return estimated ? '' : 'under 1 year';
+	if (age === 0) return estimated || isConvertedYear(birth) || isConvertedYear(end) ? '' : 'under 1 year';
 	const years = `${age} ${age === 1 ? 'year' : 'years'}`;
 	return estimated || !isFullDate(birth) || !isFullDate(end) ? `about ${years}` : years;
 }
