@@ -12,6 +12,7 @@ import (
 	"github.com/cacack/gedcom-go/v3/gedcom"
 	"github.com/cacack/gedcom-go/v3/validator"
 	"github.com/cacack/my-family/internal/domain"
+	gedcomfile "github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -649,7 +650,9 @@ func (s *ValidationService) gedcomViewOf(records *scopeRecords) *gedcomView {
 	}
 
 	// Add families, and give each listed member the FAMS or FAMC that points
-	// back: gedcom-go counts a family link only when both sides record it.
+	// back: gedcom-go counts a family link only when both sides record it. A FAMC
+	// carries the child's pedigree, so the parent/child date checks skip
+	// adopted, foster and other non-birth children (#2233).
 	// This must agree with memberXRef: a withheld member is not in individuals,
 	// so the family names the null pointer and no back-link is added.
 	for i := range families {
@@ -668,7 +671,10 @@ func (s *ValidationService) gedcomViewOf(records *scopeRecords) *gedcomView {
 		}
 		for _, child := range children {
 			if individual := individuals[child.PersonID]; individual != nil {
-				individual.ChildInFamilies = append(individual.ChildInFamilies, link)
+				individual.ChildInFamilies = append(individual.ChildInFamilies, gedcom.FamilyLink{
+					FamilyXRef: link.FamilyXRef,
+					Pedigree:   gedcomfile.ChildPedigree(child.RelationshipType),
+				})
 			}
 		}
 	}
