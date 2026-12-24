@@ -346,6 +346,6 @@ func TestIsReplayedCopy_MetadataDecides(t *testing.T) {
 
 	unreadable := repository.StoredEvent{Data: data, Metadata: []byte("{")}
 	assert.True(t, isReplayedCopy(branchID, originals, &unreadable), "falls back to the payload id")
-	_, ok := payloadID(&repository.StoredEvent{Data: []byte("{")})
+	_, ok := PayloadID(&repository.StoredEvent{Data: []byte("{")})
 	assert.False(t, ok)
 }

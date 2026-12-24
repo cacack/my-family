@@ -240,6 +240,8 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		return p.projectEvidenceConflictDetected(ctx, e, version, branchID)
 	case domain.EvidenceConflictResolved:
 		return p.projectEvidenceConflictResolved(ctx, e, version, branchID)
+	case domain.EvidenceConflictDeleted:
+		return p.readStore.DeleteEvidenceConflict(ctx, branchID, e.ConflictID)
 	case domain.ResearchLogCreated:
 		return p.projectResearchLogCreated(ctx, e, version, branchID)
 	case domain.ResearchLogUpdated:
@@ -312,6 +314,8 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		// appended — so there is nothing to project. The explicit case keeps
 		// PR-004 honest: it is handled, not silently unknown.
 		return nil
+	case domain.BranchMergeReverted:
+		return p.projectBranchMergeReverted(ctx, e)
 	case domain.GedcomImported:
 		return p.projectGedcomImported(ctx, e)
 	case domain.SnapshotCreated:
@@ -411,6 +415,18 @@ func (p *Projector) projectBranchMerged(ctx context.Context, e domain.BranchMerg
 		return err
 	}
 	return p.readStore.PurgeBranch(ctx, domain.BranchID(e.BranchID))
+}
+
+// projectBranchMergeReverted records on the registry that the branch's merge
+// was undone (#842). The branch stays merged; the mainline events that undo it
+// are projected on their own streams.
+func (p *Projector) projectBranchMergeReverted(ctx context.Context, e domain.BranchMergeReverted) error {
+	if p.branchStore == nil {
+		slog.Warn("projection: dropping branch lifecycle event, no BranchStore wired",
+			"event", "BranchMergeReverted", "branch_id", e.BranchID)
+		return nil
+	}
+	return p.branchStore.MarkMergeReverted(ctx, e.BranchID, e.OccurredAt())
 }
 
 // projectSnapshotCreated upserts the snapshot registry row from the event. Like
@@ -1623,6 +1639,21 @@ func (p *Projector) projectMediaUpdated(ctx context.Context, e domain.MediaUpdat
 			if all, added := domain.WithPlaces(media.Places(), places); added {
 				media.MorePlaces = all[1:]
 			}
+		case domain.MediaPlacesChange:
+			// A merge revert puts an item's earlier places back (#842).
+			var places []domain.MediaPlace
+			if err := decodeChangeValue(value, &places); err != nil {
+				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
+			}
+			places, err := p.unplaceGoneFacts(ctx, branchID, media.EntityID, places)
+			if err != nil {
+				return fmt.Errorf("media %s change %q: %w", e.MediaID, key, err)
+			}
+			if len(places) == 0 {
+				places = []domain.MediaPlace{{}}
+			}
+			media.FactType, media.FactID, media.CitationID = places[0].FactType, places[0].FactID, places[0].CitationID
+			media.MorePlaces = places[1:]
 		case "restriction":
 			if v, ok := ChangeText(value); ok {
 				media.Restriction = domain.Restriction(v)
@@ -2430,13 +2461,14 @@ func (p *Projector) projectNameUpdated(ctx context.Context, e domain.NameUpdated
 		NameTypePhrase: e.NameTypePhrase,
 		IsPrimary:      e.IsPrimary,
 		Notes:          e.Notes,
+		GedcomValue:    e.GedcomValue,
 		UpdatedAt:      e.OccurredAt(),
 	}
 	stored, err := p.readStore.GetPersonName(ctx, branchID, e.NameID)
 	if err != nil {
 		return fmt.Errorf("get name for update: %w", err)
 	}
-	if stored != nil && sameNameParts(stored, name) {
+	if name.GedcomValue == "" && stored != nil && sameNameParts(stored, name) {
 		name.GedcomValue = stored.GedcomValue
 	}
 

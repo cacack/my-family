@@ -705,6 +705,12 @@ func (e *StoredEvent) DecodeEvent() (domain.Event, error) {
 			return nil, err
 		}
 		return event, nil
+	case "BranchMergeReverted":
+		var event domain.BranchMergeReverted
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
 	case "PersonMerged":
 		var event domain.PersonMerged
 		if err := json.Unmarshal(data, &event); err != nil {
@@ -863,6 +869,12 @@ func (e *StoredEvent) DecodeEvent() (domain.Event, error) {
 		return event, nil
 	case "EvidenceConflictResolved":
 		var event domain.EvidenceConflictResolved
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "EvidenceConflictDeleted":
+		var event domain.EvidenceConflictDeleted
 		if err := json.Unmarshal(data, &event); err != nil {
 			return nil, err
 		}

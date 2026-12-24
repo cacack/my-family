@@ -104,6 +104,7 @@ var nonAppendingMethods = map[string]string{
 	"WithTreeTransactor": "returns a copy of the handler whose imports use a transactor",
 	"MergeCompleteness":  "reads a branch's merge state",
 	"PrecheckMerge":      "reads a merge's blockers",
+	"PrecheckRevert":     "plans a merge's revert",
 	"RecordedImport":     "reads an import's GedcomImported event",
 }
 
@@ -923,6 +924,14 @@ func failureCases() map[string]failureCase {
 			}
 			return func(ctx context.Context) error {
 				return ignoreResult(e.handler.ResumeMerge(ctx, command.ResumeMergeInput{BranchID: b.ID}))
+			}
+		},
+		"RevertMerge": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			b := seedBranchEdits(t, e)
+			must(e.handler.WithBranch(b).CreatePerson(context.Background(), command.CreatePersonInput{GivenName: "Joan"}))
+			must(e.handler.MergeBranch(context.Background(), command.MergeBranchInput{BranchID: b.ID}))
+			return func(ctx context.Context) error {
+				return ignoreResult(e.handler.RevertMerge(ctx, command.RevertMergeInput{BranchID: b.ID}))
 			}
 		},
 		"CreateSnapshot": func(t *testing.T, e *failureEnv) func(context.Context) error {

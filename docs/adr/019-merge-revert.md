@@ -1,6 +1,6 @@
 # ADR-019: Reverting a Merge and Restoring Deleted Records
 
-**Status:** Accepted. Restoring a deleted record (§2) is implemented (#1613); the revert is not yet (#842, #1614)
+**Status:** Accepted. Restoring a deleted record (§2, #1613) and the revert (#842) are implemented; its page action is not yet (#1614)
 **Date:** 2026-12-23
 **Decision Makers:** The [#1612](https://github.com/cacack/my-family/issues/1612) design spike
 **Related Features:** [#1613](https://github.com/cacack/my-family/issues/1613) (restore a deleted
@@ -289,7 +289,10 @@ would leave
 - a person their own ancestor (the check `RollbackFamily` makes);
 - the items of one media group with different private marks (#1676).
 
-`keep` on the record named is always a way to clear one, or the user removes the reference first.
+`keep` on the record the merge changed (`stream_id`) is always a way to clear one, or the user removes
+the reference first. The other record named may be one the merge did not change, which takes no decision.
+
+Undoing a name that `main` has made primary since gives the mark back to the last name left that had it.
 
 The nameless-person rule does not apply: like a rollback (#1723), a revert restores recorded history.
 

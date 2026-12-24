@@ -125,7 +125,8 @@ export function changeEntryLink(entry: LinkableEntry): string | null {
 /**
  * The action as the entry's reader would say it. A deleted research branch is
  * closed when the event recorded a close outcome (#836), else archived (its
- * events and record are kept); everything else reads as the server's action.
+ * events and record are kept). A branch is "reverted" when its merge was undone
+ * (#842). Everything else reads as the server's action.
  */
 export function changeActionLabel(
   entry: Pick<Entry, "entity_type" | "action"> & { changes?: Entry["changes"] },
@@ -134,6 +135,7 @@ export function changeActionLabel(
     // A close (#836) records its outcome; a delete from before it does not.
     return entry.changes?.outcome ? "closed" : "archived";
   }
+  if (entry.action === "reverted") return "merge reverted";
   // A duplicate pair is created by marking it not a duplicate and deleted by
   // restoring it (#1036).
   if (entry.entity_type === "duplicate_pair") {

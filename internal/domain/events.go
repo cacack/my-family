@@ -2,6 +2,7 @@ package domain
 
 import (
 	"encoding/json"
+	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -351,11 +352,14 @@ type EventMetadata struct {
 	// research branch (#832): which branch, which merge, and why. Absent on
 	// every other event, including replays written before #832.
 	MergedFromBranch *MergeProvenance `json:"merged_from_branch,omitempty"`
+	// RevertsMerge is set on a mainline event a revert wrote to undo a merge
+	// (#842): which merge, and which revert. Absent on every other event.
+	RevertsMerge *RevertProvenance `json:"reverts_merge,omitempty"`
 }
 
 // IsZero reports whether the metadata carries nothing worth storing.
 func (m EventMetadata) IsZero() bool {
-	return m.CorrelationID == "" && m.CausationID == "" && m.UserID == "" && m.MergedFromBranch == nil
+	return m.CorrelationID == "" && m.CausationID == "" && m.UserID == "" && m.MergedFromBranch == nil && m.RevertsMerge == nil
 }
 
 // MergeProvenance links a replayed mainline event to the merge that wrote it
@@ -376,6 +380,21 @@ type MergeProvenance struct {
 	MergedAt time.Time `json:"merged_at"`
 	// Note is the merge note: the "why" of the promotion.
 	Note string `json:"note,omitempty"`
+}
+
+// RevertProvenance links a mainline event to the merge it undoes and to the
+// BranchMergeReverted that records the revert (#842, ADR-019 §5).
+type RevertProvenance struct {
+	// BranchID and BranchName name the research branch whose merge is undone.
+	BranchID   uuid.UUID `json:"id"`
+	BranchName string    `json:"name"`
+	// ClaimID is the BranchMerged event's id, which identifies the merge.
+	ClaimID uuid.UUID `json:"claim_id"`
+	// RevertID is the BranchMergeReverted event's id, and RevertedAt its time.
+	RevertID   uuid.UUID `json:"revert_id"`
+	RevertedAt time.Time `json:"reverted_at"`
+	// Reason is why the merge was reverted, when one was given.
+	Reason string `json:"reason,omitempty"`
 }
 
 // StampedEvent carries envelope data for the event store alongside an event:
@@ -1129,8 +1148,7 @@ type NameAdded struct {
 	Notes          string `json:"notes,omitempty"`
 	// GedcomValue is the GEDCOM NAME value the name was imported with, kept so
 	// an export writes it back even where it and the parts disagree (#1850).
-	// NameUpdated has none: the projection keeps the stored value while the
-	// parts are unchanged.
+	// NameUpdated carries one only to bring an earlier value back.
 	GedcomValue string `json:"gedcom_value,omitempty"`
 }
 
@@ -1174,6 +1192,11 @@ type NameUpdated struct {
 	NameTypePhrase string `json:"name_type_phrase,omitempty"`
 	IsPrimary      bool   `json:"is_primary"`
 	Notes          string `json:"notes,omitempty"`
+	// GedcomValue is the GEDCOM NAME value the name was imported with, set
+	// only when the update brings back a name that had one (a merge revert,
+	// #842). Without it the projection keeps the stored value while the parts
+	// are unchanged and drops it otherwise.
+	GedcomValue string `json:"gedcom_value,omitempty"`
 }
 
 func (e NameUpdated) EventType() string      { return "NameUpdated" }
@@ -1609,6 +1632,50 @@ func NewBranchMergeResumed(branchID uuid.UUID, mergedAtPosition int64, replayStr
 		MergedAtPosition:     mergedAtPosition,
 		ReplayStreamVersions: plan,
 		Resolutions:          decided,
+	}
+}
+
+// BranchMergeReverted records that a branch's merge was undone (#842, ADR-019
+// §5). It is appended to the branch's OWN stream, in the same append as the
+// mainline events that undo the merge (each stamped with RevertProvenance), so
+// the record and the undoing are stored together or not at all. A merge is
+// reverted at most once, and the branch stays merged. Like BranchMerged it is
+// a marker and is never replayed onto main.
+type BranchMergeReverted struct {
+	BaseEvent
+	BranchID uuid.UUID `json:"branch_id"`
+	// ClaimID is the id of the BranchMerged event it answers.
+	ClaimID uuid.UUID `json:"claim_id"`
+	// Reason is why the merge was reverted, when one was given.
+	Reason string `json:"reason,omitempty"`
+	// Resolutions are the decisions taken, by record ("revert" or "keep"), and
+	// Rationales the optional reasoning given for them.
+	Resolutions map[uuid.UUID]string `json:"resolutions"`
+	Rationales  map[uuid.UUID]string `json:"rationales,omitempty"`
+	// AlreadyUndoneStreamIDs are the records the merge had changed that no
+	// longer needed undoing.
+	AlreadyUndoneStreamIDs []uuid.UUID `json:"already_undone_stream_ids"`
+	// RevertedRecordCount is how many records the revert changed.
+	RevertedRecordCount int `json:"reverted_record_count"`
+}
+
+func (e BranchMergeReverted) EventType() string      { return "BranchMergeReverted" }
+func (e BranchMergeReverted) AggregateID() uuid.UUID { return e.BranchID }
+
+// NewBranchMergeReverted creates a BranchMergeReverted event. A nil map or
+// slice is stored as empty.
+func NewBranchMergeReverted(branchID, claimID uuid.UUID, reason string, resolutions, rationales map[uuid.UUID]string, alreadyUndone []uuid.UUID, revertedRecords int) BranchMergeReverted {
+	decided := make(map[uuid.UUID]string, len(resolutions))
+	maps.Copy(decided, resolutions)
+	return BranchMergeReverted{
+		BaseEvent:              NewBaseEvent(),
+		BranchID:               branchID,
+		ClaimID:                claimID,
+		Reason:                 reason,
+		Resolutions:            decided,
+		Rationales:             rationales,
+		AlreadyUndoneStreamIDs: append([]uuid.UUID{}, alreadyUndone...),
+		RevertedRecordCount:    revertedRecords,
 	}
 }
 
@@ -2068,6 +2135,22 @@ func NewEvidenceConflictResolved(conflictID uuid.UUID, resolution string, status
 		Resolution: resolution,
 		Status:     status,
 	}
+}
+
+// EvidenceConflictDeleted event is emitted when a merge revert undoes the
+// detection of an evidence conflict (#842). No command deletes one by hand.
+type EvidenceConflictDeleted struct {
+	BaseEvent
+	ConflictID uuid.UUID `json:"conflict_id"`
+	Reason     string    `json:"reason,omitempty"`
+}
+
+func (e EvidenceConflictDeleted) EventType() string      { return "EvidenceConflictDeleted" }
+func (e EvidenceConflictDeleted) AggregateID() uuid.UUID { return e.ConflictID }
+
+// NewEvidenceConflictDeleted creates an EvidenceConflictDeleted event.
+func NewEvidenceConflictDeleted(conflictID uuid.UUID, reason string) EvidenceConflictDeleted {
+	return EvidenceConflictDeleted{BaseEvent: NewBaseEvent(), ConflictID: conflictID, Reason: reason}
 }
 
 // ResearchLogCreated event is emitted when a new research log entry is created.

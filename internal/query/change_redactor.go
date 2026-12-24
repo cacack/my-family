@@ -616,8 +616,8 @@ func maskConflictSSNs(fields []MergeConflictField) []MergeConflictField {
 }
 
 // mergeRecord drops the decisions, exclusions and skipped streams about
-// records the principal may not see, and who merged the branch from an
-// anonymous principal. A skipped stream is checked by its own record, not by
+// records the principal may not see, and who merged the branch and reverted the
+// merge from an anonymous principal. A skipped stream is checked by its own record, not by
 // whether the comparison's capped change list shows it (#1590).
 func (r changeRedactor) mergeRecord(ctx context.Context, scopes []domain.BranchID, record *MergeRecord) error {
 	return r.redaction(ctx, scopes).mergeRecord(ctx, record)
@@ -631,6 +631,7 @@ func (x redaction) mergeRecord(ctx context.Context, record *MergeRecord) error {
 	}
 	if v.HideAttribution {
 		record.MergedBy, record.MergedByName = "", ""
+		record.RevertedBy, record.RevertedByName = "", ""
 	}
 	if !hidesRecords(v) {
 		return nil

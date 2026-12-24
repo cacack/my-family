@@ -3298,6 +3298,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{id}/merge/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Branch UUID */
+                id: components["parameters"]["branchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a merge
+         * @description Undoes what a merge did to the mainline, by appending the changes that
+         *     reverse it (#842): a record the merge created is deleted, one it
+         *     deleted is restored, and one it edited gets its earlier values back.
+         *     Nothing is rewritten, so the merge and its revert both stay in the
+         *     history (ES-002). The whole revert happens or none of it does.
+         *
+         *     **Later changes are kept unless told otherwise.** A record the mainline
+         *     has changed since the merge, where the merge had changed it too, needs
+         *     a decision in `resolutions`: `revert` undoes the merge's change
+         *     whatever came after, `keep` leaves the record as it is. Without one
+         *     the revert is refused with `409 merge_revert_conflicts`. Fields the
+         *     merge never set are never touched. Any other record the merge changed
+         *     can be left out with `keep` too.
+         *
+         *     `POST /branches/{id}/merge/revert/precheck` returns the same plan
+         *     without writing anything.
+         *
+         *     **Once only.** The branch stays `merged`, gets `reverted_at`, and
+         *     cannot be merged, resumed or reverted again. To bring the changes
+         *     back, start a new branch.
+         */
+        post: operations["revertBranchMerge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{id}/merge/revert/precheck": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Branch UUID */
+                id: components["parameters"]["branchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * List what undoing a merge would do
+         * @description Returns what `POST /branches/{id}/merge/revert` would do with the same
+         *     `resolutions`, **writing nothing** (#842): how many records it would
+         *     change, every record with what happens to it, the records that need a
+         *     decision, and what would block it. A merge that cannot be reverted is
+         *     a `200` with a `refusal`, not an error.
+         *
+         *     Decisions change the records' outcomes and the blockers, but not which
+         *     records conflict. A conflict with no decision is planned as if it were
+         *     to be reverted, when it can be.
+         */
+        post: operations["precheckBranchMergeRevert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/branches/{id}/evidence-coverage": {
         parameters: {
             query?: never;
@@ -6386,10 +6459,11 @@ export interface components {
             entity_name?: string;
             /**
              * @description `merged` is a person merge, reported on the surviving person, or a
-             *     research branch merged into the mainline.
+             *     research branch merged into the mainline. `reverted` is a research
+             *     branch whose merge was undone.
              * @enum {string}
              */
-            action: "created" | "updated" | "deleted" | "merged" | "restored";
+            action: "created" | "updated" | "deleted" | "merged" | "restored" | "reverted";
             /**
              * @description Field-level changes for updates and merges. `old_value` is the value
              *     the change replaced, derived from the entity's earlier events.
@@ -8072,6 +8146,12 @@ export interface components {
              */
             merge_note?: string;
             /**
+             * Format: date-time
+             * @description When the merge was undone (`POST /branches/{id}/merge/revert`). The
+             *     branch stays `merged`. Absent for a merge that stands.
+             */
+            reverted_at?: string;
+            /**
              * @description Whether the merge finished (#830). Present on `GET /branches`,
              *     `GET /branches/{id}` and the comparison's `branch`, and only when
              *     `status` is `merged`.
@@ -8417,6 +8497,17 @@ export interface components {
              *     the merge's plan replays.
              */
             replayed_through_position?: number;
+            /**
+             * Format: date-time
+             * @description When the merge was undone (#842). Absent for a merge that stands.
+             */
+            reverted_at?: string;
+            /** @description Opaque ID of the user who undid it; absent as `merged_by` is. */
+            reverted_by?: string;
+            /** @description Display name of the user `reverted_by` names; absent as `merged_by_name` is. */
+            reverted_by_name?: string;
+            /** @description Why the merge was undone. Absent when no reason was given. */
+            revert_reason?: string;
         };
         /** @description One decision a merge (or a resume of it) recorded. */
         MergeRecordDecision: {
@@ -8713,6 +8804,235 @@ export interface components {
             /** @description Every merge blocker, in replay order. `[]`, never `null`, when the merge is clear. */
             blockers: components["schemas"]["MergeBlocker"][];
         };
+        /** @description Why a merge is undone, and what to do with the records changed since. */
+        BranchMergeRevertRequest: {
+            /**
+             * @description Why the merge is undone. Recorded with the revert and returned as
+             *     the merge record's `revert_reason`.
+             */
+            reason?: string;
+            /**
+             * @description One entry per record being decided; a `stream_id` may appear at
+             *     most once. Every conflict needs one.
+             */
+            resolutions?: components["schemas"]["MergeRevertResolutionEntry"][];
+        };
+        /** @description The decisions a revert would be sent with. */
+        BranchMergeRevertPrecheckRequest: {
+            /** @description As for `BranchMergeRevertRequest.resolutions`. */
+            resolutions?: components["schemas"]["MergeRevertResolutionEntry"][];
+        };
+        /**
+         * @description - `revert` - undo what the merge did to the record, whatever changed it since.
+         *     - `keep` - leave the record as it is now, all of it.
+         * @enum {string}
+         */
+        MergeRevertResolution: "revert" | "keep";
+        /** @description The decision about one record a merge changed. */
+        MergeRevertResolutionEntry: {
+            /**
+             * Format: uuid
+             * @description The record being decided. An id the merge did not change is a `400`.
+             */
+            stream_id: string;
+            resolution: components["schemas"]["MergeRevertResolution"];
+            /** @description Why, recorded with the revert. Blank is the same as absent. */
+            rationale?: string;
+        };
+        /** @description What undoing a merge would do. */
+        BranchMergeRevertPlan: {
+            /** @description How many records would be deleted, restored or changed. */
+            record_count: number;
+            /**
+             * @description `record_count` by `entity_type`.
+             * @example {
+             *       "person": 2,
+             *       "citation": 1
+             *     }
+             */
+            counts_by_type: {
+                [key: string]: number;
+            };
+            /** @description Every record the merge changed, and what happens to it. */
+            records: components["schemas"]["MergeRevertRecord"][];
+            /** @description The records that need a decision, decided or not. */
+            conflicts: components["schemas"]["MergeRevertConflict"][];
+            blockers: components["schemas"]["MergeRevertBlocker"][];
+            refusal?: components["schemas"]["BranchMergeRevertError"];
+        };
+        /** @description What undoing the merge did. */
+        BranchMergeRevertResult: {
+            branch: components["schemas"]["Branch"];
+            /** Format: date-time */
+            reverted_at: string;
+            /** @description How many records were deleted, restored or changed. */
+            record_count: number;
+            /** @description `record_count` by `entity_type`. */
+            counts_by_type: {
+                [key: string]: number;
+            };
+            /** @description Every record the merge changed, and what happened to it, as the precheck lists them. */
+            records: components["schemas"]["MergeRevertRecord"][];
+        };
+        /** @description One record a merge changed, and what its revert does with it. */
+        MergeRevertRecord: {
+            /** Format: uuid */
+            stream_id: string;
+            /**
+             * @description Its type, in the change-entry vocabulary (`person`, `citation`, ...).
+             * @example person
+             */
+            entity_type: string;
+            /** @description Its display name, or `""` when nothing names it. */
+            entity_name: string;
+            /**
+             * @description - `deleted` - the merge created it.
+             *     - `restored` - the merge deleted it, or took it along with something it deleted.
+             *     - `changed` - the merge edited it, and its earlier values come back.
+             *     - `kept` - it stays as it is.
+             *     - `already_undone` - it no longer needs undoing.
+             *     - `staying_gone` - the merge deleted it, and it does not come back.
+             * @enum {string}
+             */
+            outcome: "deleted" | "restored" | "changed" | "kept" | "already_undone" | "staying_gone";
+            /** @description Why nothing is done, for the last three. Absent for a record kept by a decision. */
+            reason?: string;
+        };
+        /** @description A record the mainline has changed since the merge changed it. */
+        MergeRevertConflict: {
+            /** Format: uuid */
+            stream_id: string;
+            /**
+             * @description Its type, in the change-entry vocabulary (`person`, `citation`, ...).
+             * @example person
+             */
+            entity_type: string;
+            /** @description Its display name, or `""` when nothing names it. */
+            entity_name: string;
+            /**
+             * @description - `changed` - a value the merge set has been changed since; `fields` lists them.
+             *     - `attached` - the merge created the record, and the records in
+             *       `attached` were added to it since and would be deleted with it.
+             *     - `merged_away` - the person has been merged into another since.
+             * @enum {string}
+             */
+            reason: "changed" | "attached" | "merged_away";
+            /** @description More about the reason, ready to display. Absent when there is nothing to add. */
+            detail?: string;
+            supported_resolutions: components["schemas"]["MergeRevertResolution"][];
+            /** @description The values that differ. Absent when there are none. */
+            fields?: components["schemas"]["MergeRevertConflictField"][];
+            /**
+             * @description The records undoing this one would delete with it, whatever the
+             *     `reason`. A tag naming the person on someone else's photo stays,
+             *     naming no one. Absent when there are none.
+             */
+            attached?: components["schemas"]["MergeRevertAttachedRecord"][];
+        };
+        /** @description One field of a record changed since the merge. */
+        MergeRevertConflictField: {
+            /**
+             * @description The raw field key, as in `MergeConflictField.field`.
+             * @example surname
+             */
+            field: string;
+            /**
+             * @description The field's readable name.
+             * @example Surname
+             */
+            label: string;
+            /** @description The value before the merge, which `revert` puts back. `null` when it was not set. */
+            before_value: string | null;
+            /** @description The value the merge left. `null` when it was not set, or the merge deleted the record. */
+            after_value: string | null;
+            /** @description The value on the mainline now, which `keep` leaves. `null` when it is not set. */
+            now_value: string | null;
+        };
+        /** @description A record added to one a merge created. */
+        MergeRevertAttachedRecord: {
+            /** Format: uuid */
+            stream_id: string;
+            /**
+             * @description Its type, in the change-entry vocabulary (`person`, `citation`, ...).
+             * @example person
+             */
+            entity_type: string;
+            /** @description Its display name, or `""` when nothing names it. */
+            entity_name: string;
+        };
+        /**
+         * @description One way undoing a merge would leave the tree inconsistent, naming both
+         *     records.
+         */
+        MergeRevertBlocker: {
+            /** Format: uuid */
+            stream_id: string;
+            /**
+             * @description Its type, in the change-entry vocabulary (`person`, `citation`, ...).
+             * @example person
+             */
+            entity_type: string;
+            /** @description Its display name, or `""` when nothing names it. */
+            entity_name: string;
+            /**
+             * Format: uuid
+             * @description The other record.
+             */
+            referenced_id: string;
+            /** @example citation */
+            referenced_type: string;
+            /** @description Its display name, or `""` when nothing names it. */
+            referenced_name: string;
+            /**
+             * @description - `still_referenced` - undoing the merge removes the record, or a
+             *       name of it, and the other one refers to that.
+             *     - `missing_reference` - the record would refer to the other one,
+             *       which is gone.
+             *     - `deletes_kept` - undoing the merge deletes the record and, with
+             *       it, the other one, which is to be kept.
+             *     - `own_ancestor` - the other one, a person, would be their own ancestor.
+             *     - `splits_private` - the two are copies of one file, and only one
+             *       would be private.
+             * @enum {string}
+             */
+            kind: "still_referenced" | "missing_reference" | "deletes_kept" | "own_ancestor" | "splits_private";
+            /** @description What is wrong, naming both, ready to display. */
+            message: string;
+        };
+        /** @description A record a merge changed in a way that can't be undone. */
+        MergeRevertUnsupportedRecord: {
+            /** Format: uuid */
+            stream_id: string;
+            /**
+             * @description Its type, in the change-entry vocabulary (`person`, `citation`, ...).
+             * @example person
+             */
+            entity_type: string;
+            /** @description Its display name, or `""` when nothing names it. */
+            entity_name: string;
+            /** @description Why it can't be undone, ready to display. */
+            reason: string;
+        };
+        /**
+         * @description Why a revert was refused - see `POST /branches/{id}/merge/revert`.
+         * @enum {string}
+         */
+        BranchMergeRevertErrorCode: "branch_not_merged" | "merge_incomplete" | "merge_already_reverted" | "merge_nothing_to_revert" | "merge_revert_unsupported" | "merge_revert_conflicts" | "merge_revert_blocked" | "merge_revert_stale";
+        /**
+         * @description A refused revert. Shares `code`/`message` with the standard `Error`
+         *     shape and adds what the refusal is about.
+         */
+        BranchMergeRevertError: {
+            code: components["schemas"]["BranchMergeRevertErrorCode"];
+            /** @description Human-readable explanation */
+            message: string;
+            /** @description Present only for `merge_revert_unsupported`. */
+            unsupported?: components["schemas"]["MergeRevertUnsupportedRecord"][];
+            /** @description Present only for `merge_revert_conflicts`. */
+            conflicts?: components["schemas"]["MergeRevertConflict"][];
+            /** @description Present only for `merge_revert_blocked`. */
+            blockers?: components["schemas"]["MergeRevertBlocker"][];
+        };
         /**
          * @description The evidence-coverage warning of a branch (#838): how many facts and
          *     relationships it changed, and which of them have no evidence analysis
@@ -8949,7 +9269,7 @@ export interface components {
              * @example merge_resume_needs_resolution
              * @enum {string}
              */
-            code: "merge_not_claimed" | "merge_resume_needs_resolution" | "merge_dangling_reference" | "branch_too_large" | "merge_resume_concurrent";
+            code: "merge_not_claimed" | "merge_resume_needs_resolution" | "merge_dangling_reference" | "branch_too_large" | "merge_resume_concurrent" | "merge_already_reverted";
             /** @description Human-readable explanation */
             message: string;
             /**
@@ -15872,6 +16192,8 @@ export interface operations {
              *       merge recorded its resolutions first (the entities it decided
              *       are no longer pending), or the branch's outcome was edited.
              *       Nothing was replayed; resume again.
+             *     - `merge_already_reverted` - the merge has been undone
+             *       (`POST /branches/{id}/merge/revert`), so there is nothing to finish.
              */
             409: {
                 headers: {
@@ -15893,6 +16215,110 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["BranchesUnavailable"];
+        };
+    };
+    revertBranchMerge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Branch UUID */
+                id: components["parameters"]["branchId"];
+            };
+            cookie?: never;
+        };
+        /** @description Optional. An empty body reverts a merge that needs no decisions. */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BranchMergeRevertRequest"];
+            };
+        };
+        responses: {
+            /** @description The merge was undone */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchMergeRevertResult"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description The revert was refused and nothing was written. `code` says why:
+             *
+             *     - `branch_not_merged` - the branch is active or closed.
+             *     - `merge_incomplete` - the merge did not finish; finish it with
+             *       `POST /branches/{id}/merge/resume` first.
+             *     - `merge_already_reverted` - the merge was reverted before.
+             *     - `merge_nothing_to_revert` - no record would change.
+             *     - `merge_revert_unsupported` - the merge holds a change that can't
+             *       be undone; `unsupported` names each record and says why.
+             *     - `merge_revert_conflicts` - records need a decision; `conflicts`
+             *       lists them, decided or not.
+             *     - `merge_revert_blocked` - the outcome would leave the tree
+             *       inconsistent; `blockers` names both records of each problem.
+             *       `keep` on the blocker's `stream_id` clears it. Its
+             *       `referenced_id` may be a record the merge did not change, which
+             *       `resolutions` does not accept.
+             *     - `merge_revert_stale` - the mainline changed while the revert was
+             *       being planned. Try again.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchMergeRevertError"];
+                };
+            };
+            503: components["responses"]["BranchesUnavailable"];
+        };
+    };
+    precheckBranchMergeRevert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Branch UUID */
+                id: components["parameters"]["branchId"];
+            };
+            cookie?: never;
+        };
+        /** @description Optional. An empty body plans a revert with no decisions. */
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BranchMergeRevertPrecheckRequest"];
+            };
+        };
+        responses: {
+            /** @description The plan */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchMergeRevertPlan"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description `merge_revert_stale` - the mainline changed while it was being
+             *     read. Try again.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchMergeRevertError"];
                 };
             };
             503: components["responses"]["BranchesUnavailable"];

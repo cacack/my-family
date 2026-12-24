@@ -2673,6 +2673,7 @@ const BRANCH_MERGE_RESUME_REFUSAL_CODES = [
 	'merge_dangling_reference',
 	'branch_too_large',
 	'merge_resume_concurrent',
+	'merge_already_reverted',
 	'merge_partially_applied',
 	'invalid_resolution',
 	'validation_error'

@@ -60,7 +60,8 @@ their data model as Phase 1 work.
 - **Persistence**: `serve` stores everything in SQLite or PostgreSQL.
 
 Still open after v0.12: partial merge ([#684](https://github.com/cacack/my-family/issues/684)),
-reverting a merge ([#842](https://github.com/cacack/my-family/issues/842)), comparing two branches
+the page action to revert a merge ([#1614](https://github.com/cacack/my-family/issues/1614), over the
+API of [#842](https://github.com/cacack/my-family/issues/842)), comparing two branches
 ([#841](https://github.com/cacack/my-family/issues/841)), and branch-scoping brick walls, which
 are event-sourced since [#802](https://github.com/cacack/my-family/issues/802) (follow-up under
 [#676](https://github.com/cacack/my-family/issues/676)).

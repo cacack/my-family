@@ -292,6 +292,10 @@ func (h *Handler) readMergeCompleteness(ctx context.Context, branch *domain.Bran
 	if err != nil {
 		return nil, err
 	}
+	if record.reverted {
+		// What the merge replayed is undone: nothing of it is missing (#842).
+		return &MergeCompleteness{State: MergeStateComplete, Pending: []PendingMergeEntity{}}, nil
+	}
 	groups, err := h.resumeReplayGroups(ctx, branch, record.claim)
 	if err != nil {
 		return nil, err

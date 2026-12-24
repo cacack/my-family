@@ -238,6 +238,8 @@ finalized in implementation:
 - **`BranchMergeResumed`** — `{ BranchID, MergedAtPosition, ReplayStreamVersions, Resolutions,
   OccurredAt }`. Added by #685: records the decisions a resumed merge made, and the replay plan
   they produce (see "Resuming an interrupted merge" in the merge implementation note).
+- **`BranchMergeReverted`** — added by #842: the branch's merge was undone, with the decisions taken.
+  The branch stays `merged` ([ADR-019 §5](./019-merge-revert.md)).
 
 All of them satisfy the existing `Event` interface (ES-005) and must be added to `DecodeEvent()`
 (ES-007) and to projection handling (PR-004) when implemented.
@@ -1919,8 +1921,8 @@ it links to the snapshot compared with now and labels it "everything changed sin
 merge". The snapshot is a mainline one, so while a research branch is active the page says to return
 to the mainline first rather than lead to a scope refusal.
 
-A true revert-merge (compensating events for everything a merge replayed) is designed in
-[ADR-019](./019-merge-revert.md).
+A true revert-merge (compensating events for everything a merge replayed) is
+`POST /branches/{id}/merge/revert` (#842), described in [ADR-019](./019-merge-revert.md).
 
 Verified by `TestMergeBranch_SnapshotBefore` and the refusal/discard tests (`internal/command`),
 `TestCompareSnapshotToPosition_AllBackends` and `TestCompareBranch_MergedBranchShowsItsRecord`
@@ -2051,7 +2053,7 @@ metadata column on append (it existed but was never written) and `DecodeEvent` i
 events without metadata — every event written before #832 — read exactly as before. The provenance
 is built from the branch and the claim alone, so a resume stamps what the merge would have.
 
-**Lifecycle in the mainline's history.** `BranchCreated`, `BranchMerged` and `BranchDeleted` are
+**Lifecycle in the mainline's history.** `BranchCreated`, `BranchMerged`, `BranchMergeReverted` and `BranchDeleted` are
 mapped to `branch` entries in the history catalog (`BranchMergeResumed` stays excluded, as part of
 the merge it finishes). They live on each branch's own scope, so the global history keeps them from
 every branch (`GlobalHistoryQuery.AnyBranchEventTypes`); SQLite answers that page with an ordered

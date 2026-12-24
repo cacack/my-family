@@ -291,6 +291,24 @@ func TestBranchStore_MarkMerged(t *testing.T) {
 	if retrieved.MergeNote != "verified against the 1880 census" {
 		t.Errorf("MergeNote = %q, want the note", retrieved.MergeNote)
 	}
+	if retrieved.RevertedAt != nil {
+		t.Errorf("RevertedAt = %v before any revert", retrieved.RevertedAt)
+	}
+
+	reverted := time.Now().UTC().Truncate(time.Millisecond)
+	if err := store.MarkMergeReverted(ctx, branch.ID, reverted); err != nil {
+		t.Fatalf("MarkMergeReverted() error = %v", err)
+	}
+	retrieved, err = store.Get(ctx, branch.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if retrieved.Status != domain.BranchStatusMerged || retrieved.RevertedAt == nil || !retrieved.RevertedAt.Equal(reverted) {
+		t.Errorf("after a revert = %+v, want merged and reverted at %v", retrieved, reverted)
+	}
+	if err := store.MarkMergeReverted(ctx, uuid.New(), reverted); err != repository.ErrBranchNotFound {
+		t.Errorf("MarkMergeReverted() of no branch = %v, want %v", err, repository.ErrBranchNotFound)
+	}
 }
 
 // TestBranchStore_MarkMerged_NotFound covers the missing-row contract.

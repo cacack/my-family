@@ -1324,6 +1324,8 @@ func TestBranches_NoBranchStore(t *testing.T) {
 		{"merge", http.MethodPost, "/api/v1/branches/" + unknownUUID + "/merge", `{}`, http.StatusServiceUnavailable},
 		{"resume merge", http.MethodPost, "/api/v1/branches/" + unknownUUID + "/merge/resume", `{}`, http.StatusServiceUnavailable},
 		{"precheck merge", http.MethodPost, "/api/v1/branches/" + unknownUUID + "/merge/precheck", `{}`, http.StatusServiceUnavailable},
+		{"revert merge", http.MethodPost, "/api/v1/branches/" + unknownUUID + "/merge/revert", `{}`, http.StatusServiceUnavailable},
+		{"precheck revert", http.MethodPost, "/api/v1/branches/" + unknownUUID + "/merge/revert/precheck", `{}`, http.StatusServiceUnavailable},
 		{"close", http.MethodPost, "/api/v1/branches/" + unknownUUID + "/close", `{"outcome":"abandoned"}`, http.StatusServiceUnavailable},
 		{"research", http.MethodGet, "/api/v1/branches/" + unknownUUID + "/research", "", http.StatusServiceUnavailable},
 		{"promote", http.MethodPost, "/api/v1/branches/" + unknownUUID + "/research-logs/promote", `{}`, http.StatusServiceUnavailable},

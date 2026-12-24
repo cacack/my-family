@@ -44,7 +44,7 @@ func (t importGatedTransactor) InTreeTransaction(ctx context.Context, fn func(re
 // that changes something, may run while an import stores its records: the
 // account and sign-in routes, which do not change the tree; the routes that
 // start an import or empty the tree, which refuse for themselves; and the
-// two that only compute an answer.
+// ones that only compute an answer.
 func allowedDuringImport(method, path string) bool {
 	for _, prefix := range []string{"/auth/", "/users/", "/invites", "/password-resets/"} {
 		if strings.HasPrefix(path, apiBase+prefix) {
@@ -58,7 +58,8 @@ func allowedDuringImport(method, path string) bool {
 	case emptyTreeRoute,
 		routeKey(http.MethodPost, apiBase+"/demo/reset"),
 		routeKey(http.MethodPost, apiBase+"/citation-templates/:id/preview"),
-		routeKey(http.MethodPost, apiBase+"/branches/:id/merge/precheck"):
+		routeKey(http.MethodPost, apiBase+"/branches/:id/merge/precheck"),
+		routeKey(http.MethodPost, apiBase+"/branches/:id/merge/revert/precheck"):
 		return true
 	}
 	return false

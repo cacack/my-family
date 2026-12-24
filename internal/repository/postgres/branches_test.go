@@ -347,6 +347,24 @@ func TestPostgresBranchStore_MarkMerged(t *testing.T) {
 	if retrieved.MergeNote != "verified against the 1880 census" {
 		t.Errorf("MergeNote = %q, want the note", retrieved.MergeNote)
 	}
+	if retrieved.RevertedAt != nil {
+		t.Errorf("RevertedAt = %v before any revert", retrieved.RevertedAt)
+	}
+
+	reverted := time.Now().UTC().Truncate(time.Millisecond)
+	if err := store.MarkMergeReverted(ctx, branch.ID, reverted); err != nil {
+		t.Fatalf("MarkMergeReverted() error = %v", err)
+	}
+	retrieved, err = store.Get(ctx, branch.ID)
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if retrieved.Status != domain.BranchStatusMerged || retrieved.RevertedAt == nil || !retrieved.RevertedAt.Equal(reverted) {
+		t.Errorf("after a revert = %+v, want merged and reverted at %v", retrieved, reverted)
+	}
+	if err := store.MarkMergeReverted(ctx, uuid.New(), reverted); err != repository.ErrBranchNotFound {
+		t.Errorf("MarkMergeReverted() of no branch = %v, want %v", err, repository.ErrBranchNotFound)
+	}
 
 	list, err := store.List(ctx)
 	if err != nil {
@@ -480,5 +498,11 @@ func TestPostgresBranchStore_MigrationIsIdempotent(t *testing.T) {
 	}
 	if got.MergedAt == nil || !got.MergedAt.Equal(mergedAt) {
 		t.Errorf("MergedAt = %v, want %v", got.MergedAt, mergedAt)
+	}
+	if err := store.MarkMergeReverted(ctx, existing, mergedAt); err != nil {
+		t.Fatalf("MarkMergeReverted after migration: %v", err)
+	}
+	if got, err = store.Get(ctx, existing); err != nil || got.RevertedAt == nil {
+		t.Errorf("after MarkMergeReverted = %+v, %v, want RevertedAt set", got, err)
 	}
 }

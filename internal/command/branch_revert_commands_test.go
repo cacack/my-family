@@ -1,0 +1,677 @@
+package command_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
+)
+
+// revertFixture writes a tree on main (restoreFixture.write) and on a branch
+// event by event, merges the branch and reverts the merge.
+type revertFixture struct {
+	*restoreFixture
+	branches *memory.BranchStore
+	branch   *domain.Branch
+}
+
+func newRevertFixture(t *testing.T) *revertFixture {
+	f := &revertFixture{
+		restoreFixture: &restoreFixture{t: t, events: &restoreStore{EventStore: memory.NewEventStore()}, read: memory.NewReadModelStore()},
+		branches:       memory.NewBranchStore(),
+	}
+	f.h = command.NewHandlerWithBranches(f.events, f.read, f.branches, memory.NewSnapshotStore(f.events.EventStore))
+	return f
+}
+
+func (f *revertFixture) fork() {
+	f.t.Helper()
+	f.branch = f.newBranch("hypothesis")
+}
+
+func (f *revertFixture) newBranch(name string) *domain.Branch {
+	f.t.Helper()
+	branch, err := f.h.CreateBranch(context.Background(), name, "")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return branch
+}
+
+// change appends events to their stream on the branch and projects them.
+func (f *revertFixture) change(streamType string, events ...domain.Event) uuid.UUID {
+	f.t.Helper()
+	ctx, scope := context.Background(), domain.BranchID(f.branch.ID)
+	projector := repository.NewProjector(f.read, nil)
+	id := events[0].AggregateID()
+	for _, event := range events {
+		if err := f.events.Append(ctx, id, streamType, []domain.Event{event}, -1, repository.AppendScope{BranchID: scope}); err != nil {
+			f.t.Fatalf("append %s: %v", event.EventType(), err)
+		}
+		version, err := f.events.GetStreamVersion(ctx, id, scope)
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		if err := projector.Project(ctx, event, version, scope); err != nil {
+			f.t.Fatalf("project %s: %v", event.EventType(), err)
+		}
+	}
+	return id
+}
+
+func (f *revertFixture) mergeBranch() {
+	f.t.Helper()
+	if res, err := f.h.MergeBranch(context.Background(), command.MergeBranchInput{BranchID: f.branch.ID}); err != nil {
+		f.t.Fatalf("merge: %v (%+v)", err, res)
+	}
+}
+
+func (f *revertFixture) log() []repository.StoredEvent {
+	f.t.Helper()
+	events, err := f.events.ReadAll(context.Background(), 0, 100000)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return events
+}
+
+type decisions = map[uuid.UUID]command.RevertResolution
+
+func (f *revertFixture) precheck(d decisions) *command.RevertPlan {
+	f.t.Helper()
+	before := len(f.log())
+	plan, err := f.h.PrecheckRevert(context.Background(), command.PrecheckRevertInput{BranchID: f.branch.ID, Resolutions: d})
+	if err != nil {
+		f.t.Fatalf("precheck: %v", err)
+	}
+	if len(f.log()) != before {
+		f.t.Fatal("the precheck wrote to the log")
+	}
+	return plan
+}
+
+// revert reverts the merge and returns the event types it added, sorted.
+func (f *revertFixture) revert(d decisions) []string {
+	f.t.Helper()
+	before := len(f.log())
+	planned := f.precheck(d)
+	res, err := f.h.RevertMerge(context.Background(), command.RevertMergeInput{BranchID: f.branch.ID, Resolutions: d})
+	if err != nil {
+		f.t.Fatalf("revert: %v (%+v)", err, res)
+	}
+	if !slices.Equal(res.Plan.Records, planned.Records) {
+		f.t.Errorf("the revert lists\n%+v\nand the precheck listed\n%+v", res.Plan.Records, planned.Records)
+	}
+	var added []string
+	for _, evt := range f.log()[before:] {
+		added = append(added, evt.EventType)
+	}
+	if added[0] != "BranchMergeReverted" {
+		f.t.Errorf("the revert's first event is %s, want its record", added[0])
+	}
+	added = added[1:]
+	slices.Sort(added)
+	return added
+}
+
+// refused checks that the revert is refused with want and writes nothing.
+func (f *revertFixture) refusedWith(d decisions, want error) *command.RevertPlan {
+	f.t.Helper()
+	before := len(f.log())
+	res, err := f.h.RevertMerge(context.Background(), command.RevertMergeInput{BranchID: f.branch.ID, Resolutions: d})
+	if !errors.Is(err, want) {
+		f.t.Fatalf("revert: err = %v, want %v", err, want)
+	}
+	if len(f.log()) != before {
+		f.t.Error("a refused revert wrote to the log")
+	}
+	if res == nil {
+		return nil
+	}
+	return res.Plan
+}
+
+func (f *revertFixture) wantAdded(got []string, want ...string) {
+	f.t.Helper()
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		f.t.Errorf("the revert wrote %v, want %v", got, want)
+	}
+}
+
+func (f *revertFixture) row(id uuid.UUID) *repository.PersonReadModel {
+	f.t.Helper()
+	return must(f.read.GetPerson(context.Background(), domain.MainBranchID, id))
+}
+
+func outcomeOf(t *testing.T, plan *command.RevertPlan, id uuid.UUID) command.RevertOutcome {
+	t.Helper()
+	for _, r := range plan.Records {
+		if r.StreamID == id {
+			return r.Outcome
+		}
+	}
+	t.Fatalf("the plan has no record %s: %+v", id, plan.Records)
+	return ""
+}
+
+func newPerson(given string) domain.PersonCreated {
+	return domain.NewPersonCreated(domain.NewPerson(given, "Sample"))
+}
+
+func newSource(title string) domain.SourceCreated {
+	return domain.NewSourceCreated(domain.NewSource(title, domain.SourceBook))
+}
+
+func newCitation(source, owner uuid.UUID) domain.CitationCreated {
+	return domain.NewCitationCreated(domain.NewCitation(source, domain.FactPersonBirth, owner))
+}
+
+func updatePerson(id uuid.UUID, changes map[string]any) domain.Event {
+	return domain.NewPersonUpdated(id, changes)
+}
+
+// TestRevertMerge_AppendOnly (#842, ES-002): a revert adds events and rewrites
+// none, and each one says which merge it reverts, by whom and why.
+func TestRevertMerge_AppendOnly(t *testing.T) {
+	f := newRevertFixture(t)
+	ada := f.person("Ada")
+	f.fork()
+	bob := f.change("Person", newPerson("Bob"))
+	f.change("Person", updatePerson(ada, map[string]any{"notes": "From the register"}))
+	f.mergeBranch()
+	before := f.log()
+
+	ctx := domain.ContextWithActor(context.Background(), "user-7")
+	res, err := f.h.RevertMerge(ctx, command.RevertMergeInput{BranchID: f.branch.ID, Reason: "  Another parish  "})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := f.log()
+	for i := range before {
+		a, b := after[i], before[i]
+		if a.ID != b.ID || a.Position != b.Position || a.Version != b.Version || a.EventType != b.EventType ||
+			!a.Timestamp.Equal(b.Timestamp) || !bytes.Equal(a.Data, b.Data) || !bytes.Equal(a.Metadata, b.Metadata) {
+			t.Errorf("event %d was rewritten:\nbefore %+v\nafter  %+v", i, b, a)
+		}
+	}
+
+	added := after[len(before):]
+	record, ok := must(added[0].DecodeEvent()).(domain.BranchMergeReverted)
+	if !ok || added[0].StreamID != f.branch.ID || added[0].BranchID != domain.BranchID(f.branch.ID) {
+		t.Fatalf("the first event is %+v, want the record on the branch's stream", added[0])
+	}
+	if record.Reason != "Another parish" || record.RevertedRecordCount != 2 || must(added[0].DecodeMetadata()).UserID != "user-7" {
+		t.Errorf("record = %+v", record)
+	}
+	if len(added) != 3 {
+		t.Fatalf("the revert added %d events, want 3", len(added))
+	}
+	for _, evt := range added[1:] {
+		meta := must(evt.DecodeMetadata())
+		if meta.UserID != "user-7" || meta.RevertsMerge == nil {
+			t.Fatalf("%s metadata = %+v", evt.EventType, meta)
+		}
+		if p := meta.RevertsMerge; p.BranchID != f.branch.ID || p.BranchName != "hypothesis" || p.ClaimID != record.ClaimID ||
+			p.RevertID != record.ID || !p.RevertedAt.Equal(record.Timestamp) || p.Reason != "Another parish" {
+			t.Errorf("%s names the revert as %+v", evt.EventType, p)
+		}
+	}
+	if f.row(bob) != nil || f.row(ada).Notes != "" {
+		t.Error("the merge was not undone")
+	}
+	if res.Branch.Status != domain.BranchStatusMerged || res.Branch.RevertedAt == nil || !res.Branch.RevertedAt.Equal(res.RevertedAt) {
+		t.Errorf("branch = %+v", res.Branch)
+	}
+	if want := map[string]int{"person": 2}; res.Plan.RecordCount != 2 || !maps.Equal(res.Plan.CountsByType, want) {
+		t.Errorf("counts = %d, %v", res.Plan.RecordCount, res.Plan.CountsByType)
+	}
+}
+
+// TestRevertMerge_OnceOnly: a reverted merge is complete, and can be neither
+// reverted again nor resumed; a branch never merged and one that did not
+// finish are refused too.
+func TestRevertMerge_OnceOnly(t *testing.T) {
+	ctx := context.Background()
+	f := newRevertFixture(t)
+	ada := f.person("Ada")
+	f.fork()
+	f.change("Person", updatePerson(ada, map[string]any{"notes": "New"}))
+	f.refusedWith(nil, command.ErrMergeNotClaimed)
+	if plan := f.precheck(nil); !errors.Is(plan.Refusal, command.ErrMergeNotClaimed) {
+		t.Errorf("precheck of an active branch: refusal = %v", plan.Refusal)
+	}
+	f.mergeBranch()
+	f.revert(nil)
+
+	f.refusedWith(nil, command.ErrMergeAlreadyReverted)
+	if plan := f.precheck(nil); !errors.Is(plan.Refusal, command.ErrMergeAlreadyReverted) {
+		t.Errorf("precheck of a reverted merge: refusal = %v", plan.Refusal)
+	}
+	if _, err := f.h.ResumeMerge(ctx, command.ResumeMergeInput{BranchID: f.branch.ID}); !errors.Is(err, command.ErrMergeAlreadyReverted) {
+		t.Errorf("resume: err = %v, want ErrMergeAlreadyReverted", err)
+	}
+	state, err := f.h.MergeCompleteness(ctx, must(f.branches.Get(ctx, f.branch.ID)))
+	if err != nil || state.State != command.MergeStateComplete {
+		t.Errorf("completeness = %+v, %v, want complete", state, err)
+	}
+
+	if _, err := f.h.RevertMerge(ctx, command.RevertMergeInput{BranchID: uuid.New()}); !errors.Is(err, repository.ErrBranchNotFound) {
+		t.Errorf("no such branch: err = %v", err)
+	}
+	if _, err := command.NewHandler(f.events, f.read).PrecheckRevert(ctx, command.PrecheckRevertInput{}); !errors.Is(err, command.ErrBranchStoreRequired) {
+		t.Errorf("no branch store: err = %v", err)
+	}
+}
+
+// TestRevertMerge_Incomplete: a merge a resume still has work to do for is
+// refused, whether its replay or only its claim's projection was cut short.
+func TestRevertMerge_Incomplete(t *testing.T) {
+	ctx := context.Background()
+	e := newFailureEnv()
+	branch := seedBranchEdits(t, e)
+	e.store.FailAt(3)
+	if _, err := e.handler.MergeBranch(ctx, command.MergeBranchInput{BranchID: branch.ID}); !errors.Is(err, command.ErrMergePartiallyApplied) {
+		t.Fatalf("merge: err = %v, want ErrMergePartiallyApplied", err)
+	}
+	e.store.FailAt(0)
+	if _, err := e.handler.RevertMerge(ctx, command.RevertMergeInput{BranchID: branch.ID}); !errors.Is(err, command.ErrMergeIncomplete) {
+		t.Errorf("revert: err = %v, want ErrMergeIncomplete", err)
+	}
+	if _, err := e.handler.ResumeMerge(ctx, command.ResumeMergeInput{BranchID: branch.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.handler.RevertMerge(ctx, command.RevertMergeInput{BranchID: branch.ID}); err != nil {
+		t.Errorf("revert of the finished merge: %v", err)
+	}
+}
+
+// TestRevertMerge_BeforeProvenance: a merge from before #832 stamped nothing
+// on what it replayed, which is known by the branch events' own ids.
+func TestRevertMerge_BeforeProvenance(t *testing.T) {
+	ctx := context.Background()
+	f := newRevertFixture(t)
+	ada := f.person("Ada")
+	f.fork()
+	edit := updatePerson(ada, map[string]any{"notes": "New", "gender": "female"})
+	f.change("Person", edit)
+	created := newPerson("Bob")
+	bob := f.change("Person", created)
+
+	claim := domain.NewBranchMerged(f.branch.ID, f.branch.BasePosition, f.log()[len(f.log())-1].Position, "", map[uuid.UUID]int64{ada: f.version(ada), bob: 0})
+	version := must(f.events.GetStreamVersion(ctx, f.branch.ID, domain.BranchID(f.branch.ID)))
+	mustDo(f.events.Append(ctx, f.branch.ID, "branch", []domain.Event{claim}, version, repository.AppendScope{BranchID: domain.BranchID(f.branch.ID)}))
+	mustDo(repository.NewProjector(f.read, f.branches).Project(ctx, claim, version+1, domain.BranchID(f.branch.ID)))
+	f.write("Person", edit)
+	f.write("Person", created)
+	// Main's own edit afterwards is not the merge's.
+	f.write("Person", updatePerson(ada, map[string]any{"gender": "female", "birth_place": "Leeds"}))
+
+	f.wantAdded(f.revert(nil), "PersonUpdated", "PersonDeleted")
+	if got := f.row(ada); got.Notes != "" || got.Gender != domain.GenderUnknown && got.Gender != "" || got.BirthPlace != "Leeds" {
+		t.Errorf("Ada = %+v", got)
+	}
+	if f.row(bob) != nil {
+		t.Error("Bob is still there")
+	}
+}
+
+// TestRevertMerge_Stale (ADR-019 §5): a record attached between the plan and
+// the append would go with one the revert deletes, with no one asked, so the
+// revert is refused; and of two reverts at once, the second is told so.
+func TestRevertMerge_Stale(t *testing.T) {
+	ctx := context.Background()
+	f := newRevertFixture(t)
+	ada := f.person("Ada")
+	f.fork()
+	source := newSource("Register")
+	f.change("Source", source)
+	f.mergeBranch()
+
+	var citation uuid.UUID
+	f.events.beforeAppend = func() { citation = f.write("Citation", newCitation(source.SourceID, ada)) }
+	before := len(f.log())
+	_, err := f.h.RevertMerge(ctx, command.RevertMergeInput{BranchID: f.branch.ID})
+	if !errors.Is(err, command.ErrMergeRevertStale) {
+		t.Fatalf("revert: err = %v, want ErrMergeRevertStale", err)
+	}
+	if len(f.log()) != before+1 || must(f.branches.Get(ctx, f.branch.ID)).RevertedAt != nil {
+		t.Error("the stale revert stored something")
+	}
+	if must(f.read.GetCitation(ctx, domain.MainBranchID, citation)) == nil || must(f.read.GetSource(ctx, domain.MainBranchID, source.SourceID)) == nil {
+		t.Error("the stale revert removed something")
+	}
+
+	f.events.beforeAppend = func() {
+		if _, err := f.h.RevertMerge(ctx, command.RevertMergeInput{BranchID: f.branch.ID, Resolutions: decisions{source.SourceID: command.RevertRevert}}); err != nil {
+			t.Errorf("the revert that wins: %v", err)
+		}
+	}
+	_, err = f.h.RevertMerge(ctx, command.RevertMergeInput{BranchID: f.branch.ID, Resolutions: decisions{source.SourceID: command.RevertRevert}})
+	if !errors.Is(err, command.ErrMergeAlreadyReverted) {
+		t.Errorf("the revert that loses: err = %v, want ErrMergeAlreadyReverted", err)
+	}
+}
+
+// TestRevertMerge_LaterEdits (ADR-019 §4): what main changed since is judged
+// by value, field by field, and decided record by record.
+func TestRevertMerge_LaterEdits(t *testing.T) {
+	setup := func(t *testing.T) (*revertFixture, uuid.UUID) {
+		f := newRevertFixture(t)
+		ada := f.person("Ada")
+		f.write("Person", updatePerson(ada, map[string]any{"birth_place": "York", "notes": "Before"}))
+		f.fork()
+		f.change("Person", updatePerson(ada, map[string]any{"birth_place": "Hull", "notes": "Merged", "birth_date": "1815"}))
+		f.mergeBranch()
+		return f, ada
+	}
+
+	t.Run("a field the merge did not set is kept", func(t *testing.T) {
+		f, ada := setup(t)
+		f.write("Person", updatePerson(ada, map[string]any{"death_place": "Bath"}))
+		f.wantAdded(f.revert(nil), "PersonUpdated")
+		if p := f.row(ada); p.BirthPlace != "York" || p.Notes != "Before" || p.BirthDateRaw != "" || p.DeathPlace != "Bath" {
+			t.Errorf("Ada = %+v", p)
+		}
+	})
+	t.Run("a value changed and put back is no conflict", func(t *testing.T) {
+		f, ada := setup(t)
+		f.write("Person", updatePerson(ada, map[string]any{"birth_place": "Leeds"}), updatePerson(ada, map[string]any{"birth_place": "Hull"}))
+		f.revert(nil)
+		if p := f.row(ada); p.BirthPlace != "York" {
+			t.Errorf("birth place = %q", p.BirthPlace)
+		}
+	})
+	t.Run("a value already undone needs nothing", func(t *testing.T) {
+		f, ada := setup(t)
+		f.write("Person", updatePerson(ada, map[string]any{"birth_place": "York", "notes": "Before", "birth_date": nil}))
+		plan := f.refusedWith(nil, command.ErrMergeNothingToRevert)
+		if got := outcomeOf(t, plan, ada); got != command.RevertAlreadyUndone {
+			t.Errorf("outcome = %s", got)
+		}
+		if plan := f.precheck(nil); !errors.Is(plan.Refusal, command.ErrMergeNothingToRevert) {
+			t.Errorf("precheck refusal = %v", plan.Refusal)
+		}
+	})
+	t.Run("another value needs a decision", func(t *testing.T) {
+		f, ada := setup(t)
+		f.write("Person", updatePerson(ada, map[string]any{"birth_place": "Leeds", "birth_date": "1816"}))
+		plan := f.refusedWith(nil, command.ErrMergeRevertConflicts)
+		if len(plan.Conflicts) != 1 {
+			t.Fatalf("conflicts = %+v", plan.Conflicts)
+		}
+		c := plan.Conflicts[0]
+		if c.StreamID != ada || c.EntityName != "Ada Sample" || c.Reason != command.RevertConflictChanged ||
+			!slices.Equal(c.SupportedResolutions, []command.RevertResolution{command.RevertRevert, command.RevertKeep}) {
+			t.Errorf("conflict = %+v", c)
+		}
+		text := func(s *string) string {
+			if s == nil {
+				return "-"
+			}
+			return *s
+		}
+		var fields []string
+		for _, v := range c.Fields {
+			fields = append(fields, fmt.Sprintf("%s: %s, %s, %s", v.Label, text(v.Before), text(v.After), text(v.Now)))
+		}
+		if want := []string{"Birth date: -, 1815, 1816", "Birth place: York, Hull, Leeds"}; !slices.Equal(fields, want) {
+			t.Errorf("fields = %q, want %q", fields, want)
+		}
+	})
+	t.Run("revert takes the earlier value", func(t *testing.T) {
+		f, ada := setup(t)
+		f.write("Person", updatePerson(ada, map[string]any{"birth_place": "Leeds"}))
+		f.revert(decisions{ada: command.RevertRevert})
+		if p := f.row(ada); p.BirthPlace != "York" || p.Notes != "Before" {
+			t.Errorf("Ada = %+v", p)
+		}
+	})
+	t.Run("keep leaves the whole record", func(t *testing.T) {
+		f := newRevertFixture(t)
+		ada := f.person("Ada")
+		bob := f.person("Bob")
+		f.fork()
+		f.change("Person", updatePerson(ada, map[string]any{"notes": "Merged", "birth_place": "Hull"}))
+		f.change("Person", updatePerson(bob, map[string]any{"notes": "Merged"}))
+		f.mergeBranch()
+		f.write("Person", updatePerson(ada, map[string]any{"birth_place": "Leeds"}))
+		f.wantAdded(f.revert(decisions{ada: command.RevertKeep}), "PersonUpdated")
+		if p := f.row(ada); p.Notes != "Merged" || p.BirthPlace != "Leeds" || f.row(bob).Notes != "" {
+			t.Errorf("Ada = %+v, Bob = %+v", p, f.row(bob))
+		}
+	})
+	t.Run("a record without a conflict can be kept", func(t *testing.T) {
+		f, ada := setup(t)
+		plan := f.precheck(decisions{ada: command.RevertKeep})
+		if got := outcomeOf(t, plan, ada); got != command.RevertKept || plan.RecordCount != 0 {
+			t.Errorf("outcome = %s, count = %d", got, plan.RecordCount)
+		}
+		f.refusedWith(decisions{ada: command.RevertKeep}, command.ErrMergeNothingToRevert)
+	})
+	t.Run("decisions the plan has no use for are refused", func(t *testing.T) {
+		f, ada := setup(t)
+		f.refusedWith(decisions{uuid.New(): command.RevertKeep}, command.ErrUnknownResolution)
+		f.refusedWith(decisions{ada: "branch"}, command.ErrUnknownResolution)
+		ctx := context.Background()
+		for name, tc := range map[string]struct {
+			input command.RevertMergeInput
+			want  error
+		}{
+			"a rationale alone": {command.RevertMergeInput{Rationales: map[uuid.UUID]string{ada: "why"}}, command.ErrUnknownResolution},
+			"a long reason":     {command.RevertMergeInput{Reason: strings.Repeat("x", 1001)}, command.ErrRevertReasonTooLong},
+			"a long rationale":  {command.RevertMergeInput{Resolutions: decisions{ada: command.RevertRevert}, Rationales: map[uuid.UUID]string{ada: strings.Repeat("x", 1001)}}, domain.ErrResolutionRationaleTooLong},
+		} {
+			tc.input.BranchID = f.branch.ID
+			if _, err := f.h.RevertMerge(ctx, tc.input); !errors.Is(err, tc.want) {
+				t.Errorf("%s: err = %v, want %v", name, err, tc.want)
+			}
+		}
+	})
+}
+
+// TestRevertMerge_CreatedSince: a record the merge created that has changed or
+// had records attached since needs a decision, one deleted since does not, and
+// one merged away can only be kept.
+func TestRevertMerge_CreatedSince(t *testing.T) {
+	ctx, main := context.Background(), domain.MainBranchID
+	setup := func(t *testing.T) (f *revertFixture, ada, bob uuid.UUID) {
+		f = newRevertFixture(t)
+		ada = f.person("Ada")
+		f.fork()
+		bob = f.change("Person", newPerson("Bob"))
+		f.change("Person", updatePerson(ada, map[string]any{"notes": "Merged"}))
+		f.mergeBranch()
+		return f, ada, bob
+	}
+	t.Run("changed", func(t *testing.T) {
+		f, _, bob := setup(t)
+		f.write("Person", updatePerson(bob, map[string]any{"notes": "Mine"}))
+		plan := f.refusedWith(nil, command.ErrMergeRevertConflicts)
+		if c := plan.Conflicts[0]; c.StreamID != bob || c.Reason != command.RevertConflictChanged || len(c.Fields) != 1 {
+			t.Errorf("conflict = %+v", c)
+		}
+		f.wantAdded(f.revert(decisions{bob: command.RevertRevert}), "PersonDeleted", "PersonUpdated")
+	})
+	t.Run("attached", func(t *testing.T) {
+		f, _, bob := setup(t)
+		residence := f.write("event", domain.LifeEventCreated{BaseEvent: domain.NewBaseEvent(), EventID: uuid.New(), PersonID: &bob, FactType: domain.FactPersonResidence})
+		plan := f.refusedWith(nil, command.ErrMergeRevertConflicts)
+		c := plan.Conflicts[0]
+		if c.StreamID != bob || c.Reason != command.RevertConflictAttached || len(c.Attached) != 1 || c.Attached[0].StreamID != residence || c.Attached[0].EntityName == "" {
+			t.Errorf("conflict = %+v", c)
+		}
+		f.revert(decisions{bob: command.RevertRevert})
+		if must(f.read.GetEvent(ctx, main, residence)) != nil {
+			t.Error("the life event outlived its person")
+		}
+	})
+	t.Run("deleted since", func(t *testing.T) {
+		f, ada, bob := setup(t)
+		f.write("Person", domain.NewPersonDeleted(bob, ""))
+		if got := outcomeOf(t, f.precheck(nil), bob); got != command.RevertAlreadyUndone {
+			t.Errorf("outcome = %s", got)
+		}
+		f.wantAdded(f.revert(nil), "PersonUpdated")
+		record := must(f.log()[len(f.log())-2].DecodeEvent()).(domain.BranchMergeReverted)
+		if !slices.Equal(record.AlreadyUndoneStreamIDs, []uuid.UUID{bob}) || f.row(ada).Notes != "" {
+			t.Errorf("record = %+v", record)
+		}
+	})
+	t.Run("merged away", func(t *testing.T) {
+		f, ada, bob := setup(t)
+		if _, err := f.h.MergePersons(ctx, command.MergePersonsInput{
+			SurvivorID: ada, MergedID: bob, SurvivorVersion: f.version(ada), MergedVersion: f.version(bob),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		plan := f.refusedWith(nil, command.ErrMergeRevertConflicts)
+		c := plan.Conflicts[0]
+		if c.StreamID != bob || c.Reason != command.RevertConflictMergedAway || !slices.Equal(c.SupportedResolutions, []command.RevertResolution{command.RevertKeep}) ||
+			!strings.Contains(c.Detail, "Ada Sample") {
+			t.Errorf("conflict = %+v", c)
+		}
+		f.refusedWith(decisions{bob: command.RevertRevert}, command.ErrUnsupportedResolution)
+		f.revert(decisions{bob: command.RevertKeep})
+	})
+	t.Run("another person merged into it", func(t *testing.T) {
+		f, ada, bob := setup(t)
+		if _, err := f.h.MergePersons(ctx, command.MergePersonsInput{
+			SurvivorID: bob, MergedID: ada, SurvivorVersion: f.version(bob), MergedVersion: f.version(ada),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		plan := f.precheck(nil)
+		i := slices.IndexFunc(plan.Conflicts, func(c command.RevertConflict) bool { return c.StreamID == bob })
+		if i < 0 || !slices.ContainsFunc(plan.Conflicts[i].Attached, func(a command.AttachedRecord) bool { return a.StreamID == ada }) {
+			t.Errorf("conflicts = %+v", plan.Conflicts)
+		}
+	})
+}
+
+// TestRevertMerge_DeletedSince: a record the merge deleted comes back with
+// what went with it, unless it was restored or deleted again, or something
+// else it depends on has gone since.
+func TestRevertMerge_DeletedSince(t *testing.T) {
+	ctx, main := context.Background(), domain.MainBranchID
+	f := newRevertFixture(t)
+	ada := f.person("Ada")
+	friend := f.person("Friend")
+	other := f.person("Other")
+	godparent := domain.NewAssociationCreated(domain.NewAssociation(ada, friend, "godparent"))
+	witness := domain.NewAssociationCreated(domain.NewAssociation(ada, other, "witness"))
+	f.write("Association", godparent)
+	f.write("Association", witness)
+	note := domain.NewNoteCreated(domain.NewNote("Restored by hand"))
+	f.write("Note", note)
+	f.fork()
+	f.change("Person", domain.NewPersonDeleted(ada, ""))
+	f.change("Note", domain.NewNoteDeleted(note.NoteID, ""))
+	f.mergeBranch()
+
+	f.write("Note", domain.NewNoteRestored(note))
+	f.write("Person", domain.NewPersonDeleted(friend, ""))
+	plan := f.precheck(nil)
+	for id, want := range map[uuid.UUID]command.RevertOutcome{
+		ada: command.RevertRestored, witness.AssociationID: command.RevertRestored,
+		godparent.AssociationID: command.RevertStayingGone, note.NoteID: command.RevertAlreadyUndone,
+	} {
+		if got := outcomeOf(t, plan, id); got != want {
+			t.Errorf("%s: outcome = %s, want %s", id, got, want)
+		}
+	}
+	f.wantAdded(f.revert(nil), "PersonRestored", "AssociationRestored")
+	if f.row(ada) == nil || must(f.read.GetAssociation(ctx, main, witness.AssociationID)) == nil {
+		t.Error("the deleted records did not come back")
+	}
+}
+
+// TestRevertMerge_Blockers (ADR-019 §4): an outcome that would leave main
+// inconsistent is refused, naming both records.
+func TestRevertMerge_Blockers(t *testing.T) {
+	blocked := func(f *revertFixture, d decisions, kind command.RevertBlockerKind, record, other uuid.UUID) {
+		f.t.Helper()
+		plan := f.refusedWith(d, command.ErrMergeRevertBlocked)
+		for _, b := range plan.Blockers {
+			if b.Kind == kind && b.StreamID == record && b.ReferencedID == other && b.EntityName != "" && b.ReferencedName != "" &&
+				strings.Contains(b.Message, b.EntityName) && strings.Contains(b.Message, b.ReferencedName) {
+				return
+			}
+		}
+		f.t.Errorf("blockers = %+v, want %s of %s and %s", plan.Blockers, kind, record, other)
+	}
+
+	t.Run("a family of main's links a person the merge created", func(t *testing.T) {
+		f := newRevertFixture(t)
+		ada := f.person("Ada")
+		f.fork()
+		bob := f.change("Person", newPerson("Bob"))
+		f.mergeBranch()
+		family := domain.FamilyCreated{BaseEvent: domain.NewBaseEvent(), FamilyID: uuid.New(), Partner1ID: &ada}
+		f.write("Family", family, domain.NewChildLinkedToFamily(domain.NewFamilyChild(family.FamilyID, bob, domain.ChildBiological)))
+		blocked(f, nil, command.RevertBlockerStillReferenced, bob, family.FamilyID)
+	})
+	t.Run("a kept citation of a source that goes", func(t *testing.T) {
+		f := newRevertFixture(t)
+		ada := f.person("Ada")
+		f.fork()
+		source := newSource("Register")
+		f.change("Source", source)
+		citation := newCitation(source.SourceID, ada)
+		f.change("Citation", citation)
+		f.mergeBranch()
+		blocked(f, decisions{citation.CitationID: command.RevertKeep}, command.RevertBlockerDeletesKept, source.SourceID, citation.CitationID)
+	})
+	t.Run("a restored citation whose source is gone", func(t *testing.T) {
+		f := newRevertFixture(t)
+		ada := f.person("Ada")
+		source := newSource("Register")
+		f.write("Source", source)
+		citation := newCitation(source.SourceID, ada)
+		f.write("Citation", citation)
+		f.fork()
+		f.change("Citation", domain.NewCitationDeleted(citation.CitationID, ""))
+		f.mergeBranch()
+		f.write("Source", domain.NewSourceDeleted(source.SourceID, ""))
+		blocked(f, nil, command.RevertBlockerMissingReference, citation.CitationID, source.SourceID)
+	})
+	t.Run("a person their own ancestor", func(t *testing.T) {
+		f := newRevertFixture(t)
+		ada := f.person("Ada")
+		bob := f.person("Bob")
+		link := func(family, child uuid.UUID) domain.Event {
+			return domain.NewChildLinkedToFamily(domain.NewFamilyChild(family, child, domain.ChildBiological))
+		}
+		first := domain.FamilyCreated{BaseEvent: domain.NewBaseEvent(), FamilyID: uuid.New(), Partner1ID: &ada}
+		second := domain.FamilyCreated{BaseEvent: domain.NewBaseEvent(), FamilyID: uuid.New(), Partner1ID: &bob}
+		f.write("Family", first, link(first.FamilyID, bob))
+		f.write("Family", second)
+		f.fork()
+		f.change("Family", domain.NewChildUnlinkedFromFamily(first.FamilyID, bob))
+		f.mergeBranch()
+		f.write("Family", link(second.FamilyID, ada))
+		blocked(f, nil, command.RevertBlockerOwnAncestor, first.FamilyID, bob)
+	})
+	t.Run("a note main's records point to", func(t *testing.T) {
+		f := newRevertFixture(t)
+		ada := f.person("Ada")
+		f.fork()
+		created := domain.NewNoteCreated(domain.NewNote("Baptism"))
+		created.GedcomXref = "@N9@"
+		f.change("Note", created)
+		f.mergeBranch()
+		f.write("Person", updatePerson(ada, map[string]any{"notes": "@N9@"}))
+		blocked(f, nil, command.RevertBlockerStillReferenced, created.NoteID, ada)
+	})
+}
