@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.31.0](https://github.com/cacack/my-family/compare/v0.30.0...v0.31.0) (2026-12-25)
+
+
+### Features
+
+* **api:** add media restore points and rollback ([20c6f09](https://github.com/cacack/my-family/commit/20c6f09799b5f6f65b7f25d839dd35e14a590792)), refs [#2081](https://github.com/cacack/my-family/issues/2081)
+* **api:** say what a merge added each record to in its revert plan ([4debded](https://github.com/cacack/my-family/commit/4debdedfe95d0dcfed3f5850d311ddcba2a192ef)), refs [#2269](https://github.com/cacack/my-family/issues/2269)
+* **web:** restore a media item from the change history ([3f414a3](https://github.com/cacack/my-family/commit/3f414a38c5fe346d30d9612bf9166a6cf0ebc171)), refs [#2081](https://github.com/cacack/my-family/issues/2081)
+
+
+### Bug Fixes
+
+* **api:** keep the note separator character out of submitted notes ([17858f7](https://github.com/cacack/my-family/commit/17858f7cdaf093c97c32d6a1bdc03f1911b0e02d)), refs [#1940](https://github.com/cacack/my-family/issues/1940)
+* **api:** return 404 from the relationship calculator for a private person ([8654bfc](https://github.com/cacack/my-family/commit/8654bfc7d10922814c00e20aa2cdebda0613b659)), refs [#2187](https://github.com/cacack/my-family/issues/2187)
+* **api:** return birth, death and life event notes without the separator ([856a2f5](https://github.com/cacack/my-family/commit/856a2f5e1d889b8203f0d3e92ba349095b18b248)), refs [#1940](https://github.com/cacack/my-family/issues/1940)
+* **api:** show history and rollback notes without the note separator ([ebcc6f3](https://github.com/cacack/my-family/commit/ebcc6f3e968544367fea00d4b661a23f64062175)), refs [#1941](https://github.com/cacack/my-family/issues/1941)
+* **branches:** name a dismissed duplicate pair under a person kept in a revert ([0cdfd3e](https://github.com/cacack/my-family/commit/0cdfd3e40a1335d9f26b20541a62eb710cb52138)), refs [#2269](https://github.com/cacack/my-family/issues/2269)
+* **command:** keep a restored media item's file when its group's owner is deleted ([ac5a939](https://github.com/cacack/my-family/commit/ac5a939d112002c147e8b54b1e353520051a19b3)), refs [#2081](https://github.com/cacack/my-family/issues/2081)
+* **command:** refuse a media restore when its owner or group changed meanwhile ([e83403e](https://github.com/cacack/my-family/commit/e83403ee1a93c7f480f62455e016e0e4390038a7)), refs [#2081](https://github.com/cacack/my-family/issues/2081)
+* **merge:** ask for a rebuild so earlier merges regain child link details ([23c049d](https://github.com/cacack/my-family/commit/23c049d94ef29838d8899333474399ee7e23f5fc)), refs [#1935](https://github.com/cacack/my-family/issues/1935)
+* **merge:** count a merged person's external IDs as logged ([a9f9129](https://github.com/cacack/my-family/commit/a9f91299d66ddf893811a57dd233a2b14565872d)), refs [#1937](https://github.com/cacack/my-family/issues/1937)
+* **merge:** keep a child link's details when a person merge moves it ([978f45d](https://github.com/cacack/my-family/commit/978f45d7cc1ef91b45beeb01b6ec20dad5f5566b)), refs [#1935](https://github.com/cacack/my-family/issues/1935)
+* **merge:** keep the merged person's REFNs, UIDs and external IDs ([76232a3](https://github.com/cacack/my-family/commit/76232a335c99145e5d9d72b61c9aaa6d93bb752a)), refs [#1937](https://github.com/cacack/my-family/issues/1937)
+* **query:** keep a merge's notes separate when a rollback restores them ([c9c6235](https://github.com/cacack/my-family/commit/c9c623576538b23fbcc52a9dffe70ce1661faa72)), refs [#1941](https://github.com/cacack/my-family/issues/1941)
+* **query:** keep an attached file's fields when a media item rolls back ([1805291](https://github.com/cacack/my-family/commit/1805291237b9f772aba114fffe98cbf7581d5562)), refs [#1771](https://github.com/cacack/my-family/issues/1771)
+* save a merge's private mark with the identifiers it moves ([48f1b15](https://github.com/cacack/my-family/commit/48f1b15c3668605a9fc3d2595c7663aa05e4178b))
+* show profile photos on the home page, person lists and Family Tree ([ca8b90d](https://github.com/cacack/my-family/commit/ca8b90d28c696e6c71a01fd2ca5dbb3073e3174f)), refs [#2277](https://github.com/cacack/my-family/issues/2277)
+* **web:** keep blank lines in the history diff and color the rollback dialog ([d5cd3bd](https://github.com/cacack/my-family/commit/d5cd3bddb5d12cde09f4ae35177c2a6bfb1721c8))
+* **web:** offer to keep what a merge added to a record kept in its revert ([6a3ef68](https://github.com/cacack/my-family/commit/6a3ef680906be99c8a779a4b6a778687c40d1b8e)), refs [#2269](https://github.com/cacack/my-family/issues/2269)
+
 ## [0.30.0](https://github.com/cacack/my-family/compare/v0.29.0...v0.30.0) (2026-12-24)
 
 
