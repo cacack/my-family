@@ -306,8 +306,8 @@ func (h *Handler) UpdatePerson(ctx context.Context, input UpdatePersonInput) (*U
 	}
 	recordChange(changes, "notes", keepSeparateNotes(input.Notes, current.Notes), &testPerson.Notes)
 	birthNotes, deathNotes := current.BirthNotes, current.DeathNotes
-	recordChange(changes, "birth_notes", input.BirthNotes, &birthNotes)
-	recordChange(changes, "death_notes", input.DeathNotes, &deathNotes)
+	recordChange(changes, "birth_notes", keepSeparateNotes(input.BirthNotes, current.BirthNotes), &birthNotes)
+	recordChange(changes, "death_notes", keepSeparateNotes(input.DeathNotes, current.DeathNotes), &deathNotes)
 	// A clear leaves the status unset (""), recorded as nil: an empty string
 	// in a stored event has always meant "unknown" (ParseResearchStatus).
 	if input.ResearchStatus.Cleared() {

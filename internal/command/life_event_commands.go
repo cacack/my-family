@@ -185,7 +185,7 @@ func (h *Handler) UpdateLifeEvent(ctx context.Context, input UpdateLifeEventInpu
 	}
 	typeDetail, notes := current.TypeDetail, current.Notes
 	recordChange(changes, "type_detail", input.TypeDetail, &typeDetail)
-	recordChange(changes, "notes", input.Notes, &notes)
+	recordChange(changes, "notes", keepSeparateNotes(input.Notes, current.Notes), &notes)
 	place, description, cause, age := current.Place, current.Description, current.Cause, current.Age
 	recordChange(changes, "place", input.Place, &place)
 	recordChange(changes, "description", input.Description, &description)
