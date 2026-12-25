@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -453,6 +455,31 @@ func TestPrivacyRedaction_ChartPlaceholders(t *testing.T) {
 				if rec := p.get(t, f, "/api/v1/"+chart+"/"+tr.private); (rec.Code == http.StatusOK) != p.seesPrivate ||
 					(!p.seesPrivate && rec.Code != http.StatusNotFound) {
 					t.Errorf("%s(private): %d, want shown %v", chart, rec.Code, p.seesPrivate)
+				}
+			}
+			// Nor is a private person on either side of the relationship
+			// calculator: the answer is the one an unknown ID gets.
+			relationshipPaths := func(id string) []string {
+				var paths []string
+				for _, pair := range []string{id + "/" + tr.dead, tr.dead + "/" + id, id + "/" + gus, gus + "/" + id, id + "/" + id} {
+					paths = append(paths, "/api/v1/relationship/"+pair)
+				}
+				return paths
+			}
+			unknown := relationshipPaths(uuid.NewString())
+			for i, path := range relationshipPaths(tr.private) {
+				if p.seesPrivate {
+					body := p.getJSON(t, f, path)
+					for _, key := range []string{"personA", "personB"} {
+						if person := body[key].(map[string]any); redacted(person) || (person["id"] == tr.private && person["given_name"] != "Petra") {
+							t.Errorf("%s: %s = %v, want them in full", path, key, person)
+						}
+					}
+					continue
+				}
+				got, want := p.get(t, f, path), p.get(t, f, unknown[i])
+				if got.Code != http.StatusNotFound || want.Code != http.StatusNotFound || got.Body.String() != want.Body.String() {
+					t.Errorf("%s: %d %s, want 404 as for an unknown ID: %d %s", path, got.Code, got.Body, want.Code, want.Body)
 				}
 			}
 			gusTree := p.getJSON(t, f, "/api/v1/tree/"+gus)["root"].(map[string]any)

@@ -487,7 +487,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | getDescendancy | GET /descendancy/{id} | Descendant tree | RM | a | As getPedigree |
 | getTree | GET /tree/{id} | Unified ancestor, sibling and descendant tree | RM | a | As getPedigree |
 | getAhnentafel | GET /ahnentafel/{id} | Numbered ancestor report | RM | a | Private root → 404; numbering kept; placeholder entries carry no facts and are marked redacted; the text format marks them "(details hidden)", and living and private entries "(living)" and "(private)" |
-| getRelationship | GET /relationship/{personId1}/{personId2} | Paths, labels, summary | RM | a | Path nodes and summary built from placeholder names; no path through a private family |
+| getRelationship | GET /relationship/{personId1}/{personId2} | Paths, labels, summary | RM | a | Either person private → 404; path nodes and summary built from placeholder names; no path through a private family |
 
 ### Search, browse and map
 
