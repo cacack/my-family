@@ -6120,7 +6120,7 @@ func convertRollbackResult(result *command.RollbackResult, message string) Rollb
 		EntityId:   result.EntityID,
 		EntityType: RollbackResponseEntityType(result.EntityType),
 		NewVersion: result.NewVersion,
-		Changes:    result.Changes,
+		Changes:    changedValues(result.Changes),
 		Message:    message,
 
 		NotRestored: notRestored,
