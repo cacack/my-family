@@ -5297,6 +5297,8 @@ func handleRollbackErrorStrict[T any](err error, badReq func(Error) T, notFound 
 		return conflict(Error{Code: CodeConflict, Message: sentence(command.ErrRestoreGroupGone.Error())}), nil
 	case errors.As(err, &merged):
 		return conflict(Error{Code: CodeConflict, Message: sentence(merged.Error())}), nil
+	case errors.Is(err, command.ErrRollbackDeletedMedia):
+		return conflict(Error{Code: CodeConflict, Message: "This media item was deleted and cannot be restored; only one removed by merging two people can be"}), nil
 	case errors.Is(err, command.ErrRollbackDeletedEntity):
 		return conflict(Error{Code: CodeConflict, Message: "This record went with another one, which was deleted; restore that record instead"}), nil
 	case errors.Is(err, command.ErrRollbackNoChanges):

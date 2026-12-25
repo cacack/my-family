@@ -841,7 +841,8 @@ func compensatingEvent(entityType string, entityID uuid.UUID, changes map[string
 
 // goneWithoutDelete is the refusal to roll back an entity main no longer has
 // though its stream ends in no restorable delete, naming the survivor of a
-// merged person.
+// merged person and telling a media item deleted itself from one that went
+// with its owner.
 func (h *Handler) goneWithoutDelete(ctx context.Context, entityType string, entityID uuid.UUID) error {
 	events, err := h.mainStream(ctx, entityID)
 	if err != nil {
@@ -849,6 +850,9 @@ func (h *Handler) goneWithoutDelete(ctx context.Context, entityType string, enti
 	}
 	if events[0].EventType != entityType+"Created" {
 		return query.ErrNoEvents // another type's id
+	}
+	if entityType == "Media" && events[len(events)-1].EventType == "MediaDeleted" {
+		return ErrRollbackDeletedMedia
 	}
 	if entityType != "Person" {
 		return ErrRollbackDeletedEntity

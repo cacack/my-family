@@ -387,6 +387,51 @@ func TestRollbackMedia_GroupChangeRacesRestore(t *testing.T) {
 	}
 }
 
+// TestRollbackMedia_OwnerDeleteRacesRestore (#2081): the delete of the person
+// who owns the group's last item, planned before a restore and written after
+// it, conflicts, and a second try hands the file to the restored item.
+func TestRollbackMedia_OwnerDeleteRacesRestore(t *testing.T) {
+	ctx := context.Background()
+	lf, events := newRacingLinkFixture(t)
+	version := lf.droppedCopy(t)
+	ann, err := lf.f.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Ann", Surname: "Roe"})
+	if err != nil {
+		t.Fatalf("CreatePerson: %v", err)
+	}
+	annsCopy, err := lf.f.handler.LinkMedia(ctx, command.LinkMediaInput{ID: lf.upload, EntityType: "person", EntityID: ann.ID})
+	if err != nil {
+		t.Fatalf("LinkMedia: %v", err)
+	}
+	if err := lf.f.handler.DeleteMedia(ctx, lf.upload, lf.get(t, lf.upload).Version, "unlink"); err != nil {
+		t.Fatalf("DeleteMedia: %v", err)
+	}
+	events.beforeAppend = func() {
+		if _, err := lf.f.handler.RollbackMedia(ctx, lf.copied, version); err != nil {
+			t.Errorf("RollbackMedia: %v", err)
+		}
+	}
+	deleteAnn := func() error {
+		return lf.f.handler.DeletePerson(ctx, command.DeletePersonInput{ID: ann.ID, Version: ann.Version})
+	}
+	if err := deleteAnn(); !errors.Is(err, repository.ErrConcurrencyConflict) {
+		t.Fatalf("DeletePerson = %v, want ErrConcurrencyConflict", err)
+	}
+	if err := deleteAnn(); err != nil {
+		t.Fatalf("DeletePerson again: %v", err)
+	}
+	if !lf.get(t, lf.copied).HasContent {
+		t.Error("the restored copy lost the group's file")
+	}
+
+	// Her restore brings her item back to the group.
+	if _, err := lf.f.handler.RollbackPerson(ctx, ann.ID, ann.Version); err != nil {
+		t.Fatalf("RollbackPerson: %v", err)
+	}
+	if m, restored := lf.get(t, annsCopy.ID), lf.get(t, lf.copied); m.EntityID != ann.ID || m.GroupID == nil || *m.GroupID != *restored.GroupID {
+		t.Errorf("Ann's item = %+v, want it hers and in the group", m)
+	}
+}
+
 // TestRollbackMedia_RestoreReadsTheLog (#2081): a delete of the group's last
 // item that the read model has not caught up with still refuses the restore.
 func TestRollbackMedia_RestoreReadsTheLog(t *testing.T) {

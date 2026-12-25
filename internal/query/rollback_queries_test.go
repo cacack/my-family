@@ -2421,7 +2421,7 @@ func TestBuildChangeSummary_Media(t *testing.T) {
 		{domain.MediaCreated{MediaID: id, Filename: "p.png"}, "added media: p.png"},
 		{domain.MediaCreated{MediaID: id}, "added media"},
 		{domain.NewMediaUpdated(id, map[string]any{"title": "Wedding", "group_id": id.String()}), "updated title"},
-		{domain.NewMediaUpdated(id, map[string]any{"group_id": id.String()}), "linked to another record"},
+		{domain.NewMediaUpdated(id, map[string]any{"group_id": id.String()}), "updated linked copies"},
 		{domain.NewMediaUpdated(id, map[string]any{domain.MediaUnplaceFactChange: id.String()}), "updated places"},
 		{domain.NewMediaContentAttached(id, "image/png", "p.png", []byte{1}, nil), "attached a file"},
 		{domain.NewMediaDeleted(id, domain.MediaMergeDeleteReason), "removed by merging two people"},

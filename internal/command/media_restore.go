@@ -22,6 +22,11 @@ var ErrRestoreOwnerMissing = errors.New("cannot restore the media item: the pers
 // left: the group's file and shared fields went with it (#2077).
 var ErrRestoreGroupGone = errors.New("cannot restore the media item: no copy of it is left to take its file from")
 
+// ErrRollbackDeletedMedia is the ErrRollbackDeletedEntity of a media item that
+// was deleted itself, not with its owner nor by a person merge: no other
+// record's restore brings it back.
+var ErrRollbackDeletedMedia = fmt.Errorf("%w: only a media item removed by merging two people can be restored", ErrRollbackDeletedEntity)
+
 // restoreMedia restores an item a person merge dropped (#2077): a rollback of
 // it to targetVersion, a version before the delete. The item comes back as it
 // stood before the delete (MediaRestored), then takes targetVersion's fields
@@ -38,7 +43,8 @@ var ErrRestoreGroupGone = errors.New("cannot restore the media item: no copy of 
 // The owner and the group are read from a replay of main's log, and the append
 // is refused with repository.ErrMainMoved when main has moved since (as
 // restoreDeleted's is), so no change to either comes between the check and the
-// write.
+// write. The restore points offer a restore by the same two conditions
+// (mediaRestorable in the query package): change them together.
 func (h *Handler) restoreMedia(ctx context.Context, deleted *repository.StoredEvent, targetVersion int64) (*RollbackResult, error) {
 	mediaID := deleted.StreamID
 	changes, err := h.rollbackService.ComputeRollbackChanges(ctx, "Media", mediaID, targetVersion)
@@ -124,8 +130,9 @@ func (h *Handler) restoreMedia(ctx context.Context, deleted *repository.StoredEv
 // holdMediaGroup returns writes with one to the item of group that stores its
 // file, unless they have one: it records the group on that item again, as
 // every link does (LinkMedia). A change to the group that was planned before
-// the restore, such as the item's delete or a new private mark, then conflicts
-// on the item's version instead of missing the restored one.
+// the restore, such as the delete of the item or its owner (ownerDeleteWrites)
+// or a new private mark, then conflicts on the item's version instead of
+// missing the restored one.
 func holdMediaGroup(group []repository.MediaReadModel, writes []streamWrite) []streamWrite {
 	holder := group[0]
 	if i := slices.IndexFunc(group, func(m repository.MediaReadModel) bool { return m.HasContent }); i >= 0 {
@@ -134,11 +141,18 @@ func holdMediaGroup(group []repository.MediaReadModel, writes []streamWrite) []s
 	if slices.ContainsFunc(writes, func(w streamWrite) bool { return w.streamID == holder.ID }) {
 		return writes
 	}
-	return append(writes, streamWrite{
-		streamID: holder.ID, streamType: "Media",
-		events:          []domain.Event{domain.NewMediaUpdated(holder.ID, map[string]any{"group_id": holder.GroupID.String()})},
-		expectedVersion: holder.Version,
-	})
+	return append(writes, holdGroupWrite(holder))
+}
+
+// holdGroupWrite returns a write that records on item, which has a media
+// group, the group it is already in. It changes no field, but any other write
+// planned on item's version conflicts with it.
+func holdGroupWrite(item repository.MediaReadModel) streamWrite {
+	return streamWrite{
+		streamID: item.ID, streamType: "Media",
+		events:          []domain.Event{domain.NewMediaUpdated(item.ID, map[string]any{"group_id": item.GroupID.String()})},
+		expectedVersion: item.Version,
+	}
 }
 
 // mainStream returns the stream's main events in version order.

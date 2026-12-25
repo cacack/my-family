@@ -105,7 +105,7 @@ func TestRollbackMedia_NotRestorable(t *testing.T) {
 			_, kept, _ := droppedMedia(t, server)
 			deleteRecord(t, server, "/media/"+kept)
 			return kept, 1
-		}, "This record went with another one"},
+		}, "only one removed by merging two people"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			server := setupTestServer()
@@ -119,6 +119,19 @@ func TestRollbackMedia_NotRestorable(t *testing.T) {
 			}
 			callError(t, server, http.MethodGet, "/media/"+id, "", http.StatusNotFound)
 		})
+	}
+}
+
+// TestRollbackMedia_GoneWithOwner: the refusal to roll back an item that its
+// owner's delete took points to the owner.
+func TestRollbackMedia_GoneWithOwner(t *testing.T) {
+	server := setupTestServer()
+	ann := createPerson(t, server, "Ann", "Roe")
+	id := uploadPortrait(t, server, ann, createTestJPEGImage())["id"].(string)
+	deleteRecord(t, server, "/persons/"+ann)
+	refusal := callError(t, server, http.MethodPost, "/media/"+id+"/rollback", rollbackBody(1), http.StatusConflict)
+	if refusal.Code != api.CodeConflict || !strings.Contains(refusal.Message, "This record went with another one") {
+		t.Errorf("refusal = %+v, want %s naming the other record", refusal, api.CodeConflict)
 	}
 }
 

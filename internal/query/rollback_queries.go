@@ -1104,7 +1104,8 @@ func (s *RollbackService) mediaChangeSummary(domainEvent domain.Event) string {
 		for field, value := range e.Changes {
 			switch field {
 			case "group_id":
-				// A link or a restore records the group, no field of the item's.
+				// A link, a restore or an owner's delete records the group, no
+				// field of the item's.
 			case domain.MediaUnplaceFactChange, domain.MediaAddPlacesChange, domain.MediaPlacesChange:
 				fields["places"] = value
 			default:
@@ -1112,7 +1113,7 @@ func (s *RollbackService) mediaChangeSummary(domainEvent domain.Event) string {
 			}
 		}
 		if len(fields) == 0 {
-			return "linked to another record"
+			return "updated linked copies"
 		}
 		return s.summarizeChanges("updated", fields)
 	case domain.MediaContentAttached:
