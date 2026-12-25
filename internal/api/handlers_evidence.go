@@ -89,9 +89,7 @@ func (ss *StrictServer) CreateEvidenceAnalysis(ctx context.Context, request Crea
 	if request.Body.ResearchStatus != nil {
 		input.ResearchStatus = string(*request.Body.ResearchStatus)
 	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
+	input.Notes = notesInput(request.Body.Notes)
 
 	result, err := ss.branchWriter(branch).CreateEvidenceAnalysis(ctx, input)
 	if err != nil {
@@ -151,7 +149,7 @@ func (ss *StrictServer) UpdateEvidenceAnalysis(ctx context.Context, request Upda
 		FactID:         patchOf(request.Body.FactId),
 		CitationIDs:    patchOf(request.Body.CitationIds),
 		ResearchStatus: patchString(request.Body.ResearchStatus),
-		Notes:          patchOf(request.Body.Notes),
+		Notes:          notesPatch(request.Body.Notes),
 		Version:        request.Body.Version,
 	}
 	if request.Body.FactType != nil {
@@ -455,9 +453,7 @@ func (ss *StrictServer) CreateResearchLog(ctx context.Context, request CreateRes
 		Outcome:           string(request.Body.Outcome),
 		SearchDate:        request.Body.SearchDate,
 	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
+	input.Notes = notesInput(request.Body.Notes)
 
 	result, err := ss.branchWriter(branch).CreateResearchLog(ctx, input)
 	if err != nil {
@@ -529,7 +525,7 @@ func (ss *StrictServer) UpdateResearchLog(ctx context.Context, request UpdateRes
 		o := string(*request.Body.Outcome)
 		input.Outcome = &o
 	}
-	input.Notes = patchOf(request.Body.Notes)
+	input.Notes = notesPatch(request.Body.Notes)
 	if request.Body.SearchDate != nil {
 		input.SearchDate = request.Body.SearchDate
 	}

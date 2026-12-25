@@ -13,6 +13,7 @@ import (
 
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
 )
 
 // rollbackMockEventStore implements repository.EventStore for rollback testing.
@@ -1961,7 +1962,7 @@ func TestRestorePoints_NameEveryEventType(t *testing.T) {
 	// Not on a listed stream: the API lists a user-entered historical event's
 	// restore points, not a bundled one's.
 	unlisted := []string{"BundledHistoricalEventHidden", "BundledHistoricalEventShown"}
-	listed := []string{entityTypePerson, entityTypeFamily, entityTypeSource, entityTypeCitation, entityTypeHistoricalEvent}
+	listed := []string{entityTypePerson, entityTypeFamily, entityTypeSource, entityTypeCitation, entityTypeMedia, entityTypeHistoricalEvent}
 
 	for eventType, class := range historyEventCatalog {
 		if slices.Contains(unlisted, eventType) ||
@@ -2124,16 +2125,71 @@ func TestComputeRollbackChanges_KeepsAMergesNotes(t *testing.T) {
 	state, err := service.GetStateAtVersion(context.Background(), "person", id, 2)
 	require.NoError(t, err)
 	assert.Equal(t, "Baptized 1850", state.State["birth_notes"])
-	assert.Equal(t, "Buried\n\nWill proved", state.State["death_notes"])
+	assert.Equal(t, "Buried"+domain.NoteSeparator+"Will proved", state.State["death_notes"])
 
 	changes, err := service.ComputeRollbackChanges(context.Background(), "person", id, 2)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Buried\n\nWill proved"}, changes.Changes)
+	assert.Equal(t, map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Buried" + domain.NoteSeparator + "Will proved"}, changes.Changes)
 
 	changes, err = service.ComputeRollbackChanges(context.Background(), "person", id, 1)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Buried\n\nWill proved"}, changes.Changes,
+	assert.Equal(t, map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Buried" + domain.NoteSeparator + "Will proved"}, changes.Changes,
 		"a rollback to before the merge keeps the notes it added")
+}
+
+// Several notes stored in one field stay apart in the state and the changes a
+// rollback restores them from, for each record's notes and analysis (#1941).
+func TestComputeRollbackChanges_KeepsSeparateNotes(t *testing.T) {
+	id := uuid.New()
+	several := "First.\n\nStill first." + domain.NoteSeparator + "Second."
+	tests := []struct {
+		name       string
+		entityType string
+		field      string
+		created    domain.Event
+		updated    func(changes map[string]any) domain.Event
+	}{
+		{"person notes", "Person", "notes", domain.PersonCreated{PersonID: id, GivenName: "A", Notes: several},
+			func(c map[string]any) domain.Event { return domain.NewPersonUpdated(id, c) }},
+		{"person birth notes", "Person", "birth_notes", domain.PersonCreated{PersonID: id, GivenName: "A", BirthNotes: several},
+			func(c map[string]any) domain.Event { return domain.NewPersonUpdated(id, c) }},
+		{"person death notes", "Person", "death_notes", domain.PersonCreated{PersonID: id, GivenName: "A", DeathNotes: several},
+			func(c map[string]any) domain.Event { return domain.NewPersonUpdated(id, c) }},
+		{"source notes", "Source", "notes", domain.SourceCreated{SourceID: id, Title: "A", Notes: several},
+			func(c map[string]any) domain.Event { return domain.NewSourceUpdated(id, c) }},
+		{"citation analysis", "Citation", "analysis", domain.CitationCreated{CitationID: id, SourceID: uuid.New(), Analysis: several},
+			func(c map[string]any) domain.Event { return domain.NewCitationUpdated(id, c) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var events []repository.StoredEvent
+			for i, e := range []domain.Event{
+				tt.created,
+				tt.updated(map[string]any{tt.field: "Edited."}),
+				tt.updated(map[string]any{tt.field: several}),
+				tt.updated(map[string]any{tt.field: nil}),
+			} {
+				data, err := json.Marshal(e)
+				require.NoError(t, err)
+				n := int64(i + 1)
+				events = append(events, repository.StoredEvent{ID: uuid.New(), StreamID: id, StreamType: tt.entityType, EventType: e.EventType(), Data: data, Version: n, Position: n})
+			}
+			service := NewRollbackService(&rollbackMockEventStore{
+				readStreamFunc: func(context.Context, uuid.UUID) ([]repository.StoredEvent, error) { return events, nil },
+			}, &mockReadModelStore{})
+
+			// Version 1 holds the notes from the create, version 3 from an update.
+			for _, version := range []int64{1, 3} {
+				state, err := service.GetStateAtVersion(context.Background(), tt.entityType, id, version)
+				require.NoError(t, err)
+				assert.Equal(t, several, state.State[tt.field])
+
+				changes, err := service.ComputeRollbackChanges(context.Background(), tt.entityType, id, version)
+				require.NoError(t, err)
+				assert.Equal(t, map[string]any{tt.field: several}, changes.Changes)
+			}
+		})
+	}
 }
 
 // A merge on the survivor's stream sets the fields it resolved, the privacy
@@ -2241,6 +2297,36 @@ func TestComputeRollbackChanges_AcrossAMergeKeepsTheMoreProtectiveMarks(t *testi
 	}
 }
 
+// A restore logs the fields of a file attached before it, and a rollback of
+// the restored item to before the attach leaves them alone (#1771).
+func TestComputeRollbackChanges_RestoredMediaKeepsItsFileFields(t *testing.T) {
+	mediaID := uuid.New()
+	created := domain.MediaCreated{MediaID: mediaID, EntityType: "person", EntityID: uuid.New(), Title: "Portrait"}
+	attached := created
+	attached.Title, attached.MimeType, attached.Filename, attached.FileSize = "Wedding", "image/png", "p.png", 3
+	var events []repository.StoredEvent
+	for i, e := range []domain.Event{
+		created,
+		domain.NewMediaContentAttached(mediaID, "image/png", "p.png", []byte{1, 2, 3}, nil),
+		domain.NewMediaDeleted(mediaID, domain.MediaMergeDeleteReason),
+		domain.NewMediaRestored(attached),
+	} {
+		data, err := json.Marshal(e)
+		require.NoError(t, err)
+		events = append(events, repository.StoredEvent{
+			ID: uuid.New(), StreamID: mediaID, StreamType: "Media", EventType: e.EventType(),
+			Data: data, Version: int64(i + 1), Position: int64(i + 1),
+		})
+	}
+	service := NewRollbackService(&rollbackMockEventStore{
+		readStreamFunc: func(context.Context, uuid.UUID) ([]repository.StoredEvent, error) { return events, nil },
+	}, &mockReadModelStore{})
+
+	changes, err := service.ComputeRollbackChanges(context.Background(), "Media", mediaID, 1)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"title": "Portrait"}, changes.Changes)
+}
+
 // TestGetRestorePoints_MergeDroppedMedia: the versions of a media item before
 // a person merge's delete are restorable (#2077); any other delete leaves
 // none, and a restored item's state is what it carries.
@@ -2254,8 +2340,14 @@ func TestGetRestorePoints_MergeDroppedMedia(t *testing.T) {
 			Data: data, Version: version, Position: version, Timestamp: time.Now(),
 		}
 	}
-	created := domain.MediaCreated{BaseEvent: domain.NewBaseEvent(), MediaID: mediaID, EntityType: "person", EntityID: uuid.New(), Title: "Portrait"}
-	updated := domain.NewMediaUpdated(mediaID, map[string]any{"title": "Wedding"})
+	// Its owner and the group a link put it in are still there; when they are
+	// not is TestRollbackMedia_NotRestorable's (internal/api).
+	owner, group := uuid.New(), uuid.New()
+	reads := memory.NewReadModelStore()
+	require.NoError(t, reads.SavePerson(context.Background(), domain.MainBranchID, &repository.PersonReadModel{ID: owner}))
+	require.NoError(t, reads.SaveMedia(context.Background(), domain.MainBranchID, &repository.MediaReadModel{ID: uuid.New(), EntityType: "person", EntityID: owner, GroupID: &group}))
+	created := domain.MediaCreated{BaseEvent: domain.NewBaseEvent(), MediaID: mediaID, EntityType: "person", EntityID: owner, Title: "Portrait"}
+	updated := domain.NewMediaUpdated(mediaID, map[string]any{"title": "Wedding", "group_id": group.String()})
 	tests := []struct {
 		name           string
 		reason         string
@@ -2269,7 +2361,7 @@ func TestGetRestorePoints_MergeDroppedMedia(t *testing.T) {
 			events := []repository.StoredEvent{stored(1, created), stored(2, updated), stored(3, domain.NewMediaDeleted(mediaID, tt.reason))}
 			service := NewRollbackService(&rollbackMockEventStore{
 				readStreamFunc: func(context.Context, uuid.UUID) ([]repository.StoredEvent, error) { return events, nil },
-			}, &mockReadModelStore{})
+			}, reads)
 			result, err := service.GetRestorePoints(context.Background(), "Media", mediaID, 20, 0)
 			require.NoError(t, err)
 			require.Len(t, result.RestorePoints, 3)
@@ -2316,4 +2408,28 @@ func TestGetRestorePoints_MergeDroppedMedia(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), changes.CurrentVersion)
 	assert.Equal(t, map[string]any{"description": "Page 4"}, changes.Changes, "the branch's title is not rolled back")
+}
+
+func TestBuildChangeSummary_Media(t *testing.T) {
+	id := uuid.New()
+	service := NewRollbackService(&rollbackMockEventStore{}, &mockReadModelStore{})
+	for _, tt := range []struct {
+		event domain.Event
+		want  string
+	}{
+		{domain.MediaCreated{MediaID: id, Title: "Portrait", Filename: "p.png"}, "added media: Portrait"},
+		{domain.MediaCreated{MediaID: id, Filename: "p.png"}, "added media: p.png"},
+		{domain.MediaCreated{MediaID: id}, "added media"},
+		{domain.NewMediaUpdated(id, map[string]any{"title": "Wedding", "group_id": id.String()}), "updated title"},
+		{domain.NewMediaUpdated(id, map[string]any{"group_id": id.String()}), "updated linked copies"},
+		{domain.NewMediaUpdated(id, map[string]any{domain.MediaUnplaceFactChange: id.String()}), "updated places"},
+		{domain.NewMediaContentAttached(id, "image/png", "p.png", []byte{1}, nil), "attached a file"},
+		{domain.NewMediaDeleted(id, domain.MediaMergeDeleteReason), "removed by merging two people"},
+		{domain.NewMediaDeleted(id, "unlink"), "deleted"},
+	} {
+		data, err := json.Marshal(tt.event)
+		require.NoError(t, err)
+		evt := repository.StoredEvent{StreamID: id, StreamType: "Media", EventType: tt.event.EventType(), Data: data}
+		assert.Equal(t, tt.want, service.buildChangeSummary(evt))
+	}
 }

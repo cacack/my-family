@@ -1588,6 +1588,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/media/{id}/restore-points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get restore points for a media item
+         * @description Returns a list of versions to which the media item can be rolled back.
+         *
+         *     A deleted item has them too. Only an item that merging two people
+         *     dropped, because the person kept had a copy of the same file, can be
+         *     restored, by a rollback to a version before the delete, and only while
+         *     its owner (the person kept) and another item of its group remain
+         *     (#2077). Otherwise none of a deleted item's versions is marked
+         *     restorable.
+         *
+         *     Rollback is mainline-only (ADR-005): with `?branch=` the request is
+         *     refused with 409 `rollback_mainline_only` and nothing is read or written.
+         *
+         *     Requires a signed-in user: an anonymous visitor is refused with 401,
+         *     since change records name who made each change (ADR-008 §4).
+         */
+        get: operations["getMediaRestorePoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rollback a media item to a previous version
+         * @description Restores the media item's data to match the state at the specified
+         *     version. Its file and owner are not rolled back, and a title,
+         *     description or private mark that changes changes for every item of its
+         *     group (#1868).
+         *
+         *     An item that merging two people dropped comes back first, owned by the
+         *     person kept (#2077). It takes its group's current private mark.
+         *
+         *     Rollback is mainline-only (ADR-005): with `?branch=` the request is
+         *     refused with 409 `rollback_mainline_only` and nothing is read or written.
+         */
+        post: operations["rollbackMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/citation-templates": {
         parameters: {
             query?: never;
@@ -2535,7 +2601,8 @@ export interface paths {
          * Merge two person records
          * @description Merges two person records, consolidating data from the merged person into the survivor.
          *     The merged person is deleted after the merge. All relationships (families, citations,
-         *     alternate names, events, media) are transferred to the survivor.
+         *     alternate names, events, media) are transferred to the survivor, which also gains the
+         *     merged person's REFNs, UIDs and external IDs.
          *
          *     With `branch`, the merge is made on that research branch only (#834): both persons are
          *     read through the branch's view, the survivor and the versions are checked there, and the
@@ -3481,9 +3548,10 @@ export interface paths {
         };
         /**
          * Calculate relationship between two people
-         * @description A person on the path the caller may not see is a placeholder (see
-         *     Person.redacted). A private family's parentage is left out, so no path
-         *     runs through it (ADR-008 §3).
+         * @description If either person is private and the caller may not see them, the
+         *     answer is 404, as for an unknown ID. A person on the path the caller
+         *     may not see is a placeholder (see Person.redacted). A private family's
+         *     parentage is left out, so no path runs through it (ADR-008 §3).
          */
         get: operations["getRelationship"];
         put?: never;
@@ -5647,9 +5715,9 @@ export interface components {
             notes?: string;
             /** @description The person's notes, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
             note_items?: string[];
-            /** @description Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. */
+            /** @description Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note. */
             birth_notes?: string;
-            /** @description Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. */
+            /** @description Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note. */
             death_notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             brick_wall_note?: string | null;
@@ -5696,10 +5764,11 @@ export interface components {
             death_place_longitude?: string;
             /** @description How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
             death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string;
-            /** @description Notes on the birth. Written as the GEDCOM BIRT's NOTEs. */
+            /** @description Notes on the birth. Written as the GEDCOM BIRT's NOTEs. A U+001E character is stored as a blank line. */
             birth_notes?: string;
-            /** @description Notes on the death. Written as the GEDCOM DEAT's NOTEs. */
+            /** @description Notes on the death. Written as the GEDCOM DEAT's NOTEs. A U+001E character is stored as a blank line. */
             death_notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             /** @description Override the living rule for the new person. Omitted or auto, the rule decides. An unknown value is rejected with 400. */
@@ -5730,10 +5799,11 @@ export interface components {
             death_place_longitude?: string | null;
             /** @description How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
             death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string | null;
-            /** @description Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs. */
+            /** @description Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs. A U+001E character is stored as a blank line. */
             birth_notes?: string | null;
-            /** @description Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs. */
+            /** @description Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs. A U+001E character is stored as a blank line. */
             death_notes?: string | null;
             research_status?: components["schemas"]["ResearchStatus"] | null;
             /** @description Override the living rule for this person; auto or null resets it to the rule. Omit it to leave the override unchanged. */
@@ -6671,6 +6741,8 @@ export interface components {
              * @description Whether a rollback to this version is possible: not the current
              *     version, nor a delete. The versions before the delete that ends a
              *     deleted record's history bring it back.
+             *     A deleted media item's are restorable only as
+             *     `getMediaRestorePoints` describes.
              */
             is_restorable: boolean;
         };
@@ -6699,7 +6771,7 @@ export interface components {
              * @description Type of entity that was rolled back
              * @enum {string}
              */
-            entity_type: "Person" | "Family" | "Source" | "Citation";
+            entity_type: "Person" | "Family" | "Source" | "Citation" | "Media";
             /**
              * Format: int64
              * @description The new version number after the rollback
@@ -7399,6 +7471,7 @@ export interface components {
             repository_name?: string;
             collection_name?: string;
             call_number?: string;
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string;
             /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
             private?: boolean;
@@ -7415,6 +7488,7 @@ export interface components {
             repository_name?: string | null;
             collection_name?: string | null;
             call_number?: string | null;
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string | null;
             /** @description Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged. */
             private?: boolean;
@@ -7475,7 +7549,7 @@ export interface components {
             name_type_phrase?: string;
             /** @default false */
             is_primary?: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line. */
             notes?: string;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. An update may leave given_name and surname both empty only when the name already had neither; one that would make a named name nameless is rejected with 400. */
@@ -7490,7 +7564,7 @@ export interface components {
             /** @description Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE). */
             name_type_phrase?: string | null;
             is_primary?: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line. */
             notes?: string | null;
         };
         PersonNameList: {
@@ -7522,7 +7596,7 @@ export interface components {
             cause?: string;
             /** @description Age at event */
             age?: string;
-            /** @description The event's own notes; omitted when it has none */
+            /** @description The event's own notes; omitted when it has none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note. */
             notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             /** @description Whether this is a negative assertion (the event did NOT occur) */
@@ -7552,6 +7626,7 @@ export interface components {
             cause?: string;
             /** @description Age at the event, as written (e.g. "30y") */
             age?: string;
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string;
         };
         /** @description Partial update. A field left out stays unchanged; a field sent as null is cleared. The owner and fact_type cannot be changed. */
@@ -7567,6 +7642,7 @@ export interface components {
             description?: string | null;
             cause?: string | null;
             age?: string | null;
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string | null;
             /**
              * Format: int64
@@ -7657,6 +7733,7 @@ export interface components {
             quoted_text?: string;
             /** @description When the cited entry was recorded in the source, as written */
             entry_date?: string;
+            /** @description A U+001E character is stored as a blank line. */
             analysis?: string;
             template_id?: string;
             /** @description Template-specific field values */
@@ -7677,6 +7754,7 @@ export interface components {
             evidence_type?: components["schemas"]["EvidenceType"] | null;
             quoted_text?: string | null;
             entry_date?: string | null;
+            /** @description A U+001E character is stored as a blank line. */
             analysis?: string | null;
             template_id?: string | null;
             /** @description Template-specific field values */
@@ -9694,7 +9772,7 @@ export interface components {
             /** @description Repository's name */
             name: string;
             address?: components["schemas"]["Address"];
-            /** @description Free-form notes about the repository */
+            /** @description Free-form notes about the repository. A U+001E character is stored as a blank line. */
             notes?: string;
             /** @description Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @. */
             gedcom_xref?: string;
@@ -9704,7 +9782,7 @@ export interface components {
             /** @description Updated repository name */
             name?: string;
             address?: components["schemas"]["Address"] | null;
-            /** @description Updated notes */
+            /** @description Updated notes. A U+001E character is stored as a blank line. */
             notes?: string | null;
             /** @description Updated GEDCOM cross-reference ID. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @. */
             gedcom_xref?: string | null;
@@ -9791,7 +9869,7 @@ export interface components {
             role: string;
             /** @description Human-readable description (GEDCOM 7.0 PHRASE) */
             phrase?: string;
-            /** @description Inline note text */
+            /** @description Inline note text. A U+001E character is stored as a blank line. */
             notes?: string;
             /** @description References to Note entities */
             note_ids?: string[];
@@ -9802,7 +9880,7 @@ export interface components {
             role?: string;
             /** @description Updated phrase */
             phrase?: string | null;
-            /** @description Updated notes */
+            /** @description Updated notes. A U+001E character is stored as a blank line. */
             notes?: string | null;
             /** @description Updated note references */
             note_ids?: string[] | null;
@@ -10024,6 +10102,7 @@ export interface components {
             citation_ids?: string[];
             conclusion: string;
             research_status?: components["schemas"]["ResearchStatus"];
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
@@ -10041,6 +10120,7 @@ export interface components {
             citation_ids?: string[] | null;
             conclusion?: string;
             research_status?: components["schemas"]["ResearchStatus"] | null;
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string | null;
             /** Format: int64 */
             version: number;
@@ -10121,6 +10201,7 @@ export interface components {
             repository: string;
             search_description: string;
             outcome: components["schemas"]["ResearchOutcome"];
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string;
             /** Format: date-time */
             search_date: string;
@@ -10133,6 +10214,7 @@ export interface components {
             repository?: string;
             search_description?: string;
             outcome?: components["schemas"]["ResearchOutcome"];
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string | null;
             /** Format: date-time */
             search_date?: string;
@@ -13146,6 +13228,114 @@ export interface operations {
              *     would leave it referring to a record that no longer exists (named in
              *     the message); the tree changed while a deleted record was being
              *     restored (`version_conflict`); or a `?branch=` scope was supplied
+             *     (`rollback_mainline_only`), or the branch is not active
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getMediaRestorePoints: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["limitParam"];
+                offset?: components["parameters"]["offsetParam"];
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of restore points */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestorePointsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description A `?branch=` scope was supplied (`rollback_mainline_only`): restore
+             *     points are mainline-only
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    rollbackMedia: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Rollback successful */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RollbackResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description Nothing was changed: the item was deleted other than by merging two
+             *     people; the item's owner no longer exists, or no item of its group
+             *     is left to hold its file (the message says which); the tree changed
+             *     while a deleted item was being restored (`version_conflict`); or a `?branch=` scope was supplied
              *     (`rollback_mainline_only`), or the branch is not active
              */
             409: {

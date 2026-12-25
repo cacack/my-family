@@ -43,3 +43,21 @@ func TestNotesText(t *testing.T) {
 		t.Errorf("NotesText = %q, want %q", got, want)
 	}
 }
+
+func TestJoinNotes(t *testing.T) {
+	tests := []struct{ name, a, b, want string }{
+		{"both empty", "", "", ""},
+		{"first empty", "", "B", "B"},
+		{"second empty", "A", "", "A"},
+		{"one each", "A\n\nstill A", "B", "A\n\nstill A" + NoteSeparator + "B"},
+		{"several each", "A" + NoteSeparator + "B", "C" + NoteSeparator + "D", "A" + NoteSeparator + "B" + NoteSeparator + "C" + NoteSeparator + "D"},
+		{"older pointers", "@N1@\n\nA", "B", "@N1@" + NoteSeparator + "A" + NoteSeparator + "B"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := JoinNotes(tt.a, tt.b); got != tt.want {
+				t.Errorf("JoinNotes = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

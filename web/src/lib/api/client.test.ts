@@ -270,10 +270,9 @@ describe('isBranchScopedRequest', () => {
 		// GET /citations has no list operation, and /sources/search takes no writes.
 		expect(isBranchScopedRequest('GET', '/citations')).toBe(false);
 		expect(isBranchScopedRequest('POST', '/sources/search')).toBe(false);
-		// Media history and rollback stay mainline (#759 scopes the metadata, not
-		// its audit trail), and the thumbnail read takes no writes.
+		// Media history stays mainline (#759 scopes the metadata, not its audit
+		// trail), and the thumbnail read takes no writes.
 		expect(isBranchScopedRequest('GET', `/media/${NAME_ID}/history`)).toBe(false);
-		expect(isBranchScopedRequest('POST', `/media/${NAME_ID}/rollback`)).toBe(false);
 		expect(isBranchScopedRequest('PUT', `/media/${NAME_ID}/thumbnail`)).toBe(false);
 	});
 
@@ -289,7 +288,7 @@ describe('isBranchScopedRequest', () => {
 	});
 
 	it('forwards the scope to restore points and rollback so the server refuses them (#824)', () => {
-		for (const kind of ['persons', 'families', 'sources', 'citations']) {
+		for (const kind of ['persons', 'families', 'sources', 'citations', 'media']) {
 			expect(isBranchScopedRequest('GET', `/${kind}/${PERSON_ID}/restore-points`)).toBe(true);
 			expect(isBranchScopedRequest('POST', `/${kind}/${PERSON_ID}/rollback`)).toBe(true);
 			expect(isBranchScopedRequest('GET', `/${kind}/${PERSON_ID}/rollback`)).toBe(false);

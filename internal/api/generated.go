@@ -2073,6 +2073,7 @@ func (e RestorePointAction) Valid() bool {
 const (
 	RollbackResponseEntityTypeCitation RollbackResponseEntityType = "Citation"
 	RollbackResponseEntityTypeFamily   RollbackResponseEntityType = "Family"
+	RollbackResponseEntityTypeMedia    RollbackResponseEntityType = "Media"
 	RollbackResponseEntityTypePerson   RollbackResponseEntityType = "Person"
 	RollbackResponseEntityTypeSource   RollbackResponseEntityType = "Source"
 )
@@ -2083,6 +2084,8 @@ func (e RollbackResponseEntityType) Valid() bool {
 	case RollbackResponseEntityTypeCitation:
 		return true
 	case RollbackResponseEntityTypeFamily:
+		return true
+	case RollbackResponseEntityTypeMedia:
 		return true
 	case RollbackResponseEntityTypePerson:
 		return true
@@ -3268,7 +3271,7 @@ type AssociationCreate struct {
 	// NoteIds References to Note entities
 	NoteIds *[]openapi_types.UUID `json:"note_ids,omitempty"`
 
-	// Notes Inline note text
+	// Notes Inline note text. A U+001E character is stored as a blank line.
 	Notes *string `json:"notes,omitempty"`
 
 	// PersonId The person who has the association
@@ -3296,7 +3299,7 @@ type AssociationUpdate struct {
 	// NoteIds Updated note references
 	NoteIds nullable.Nullable[[]openapi_types.UUID] `json:"note_ids,omitempty"`
 
-	// Notes Updated notes
+	// Notes Updated notes. A U+001E character is stored as a blank line.
 	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Phrase Updated phrase
@@ -4389,6 +4392,7 @@ type Citation struct {
 
 // CitationCreate defines model for CitationCreate.
 type CitationCreate struct {
+	// Analysis A U+001E character is stored as a blank line.
 	Analysis *string `json:"analysis,omitempty"`
 
 	// EntryDate When the cited entry was recorded in the source, as written
@@ -4482,6 +4486,7 @@ type CitationTemplateList struct {
 
 // CitationUpdate Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null.
 type CitationUpdate struct {
+	// Analysis A U+001E character is stored as a blank line.
 	Analysis     nullable.Nullable[string]       `json:"analysis,omitempty"`
 	EntryDate    nullable.Nullable[string]       `json:"entry_date,omitempty"`
 	EvidenceType nullable.Nullable[EvidenceType] `json:"evidence_type,omitempty"`
@@ -4911,7 +4916,9 @@ type EvidenceAnalysisCreate struct {
 
 	// FactType The fact a citation, analysis, conflict or proof summary is about
 	FactType FactType `json:"fact_type"`
-	Notes    *string  `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes *string `json:"notes,omitempty"`
 
 	// ResearchStatus Confidence level of genealogical data per GPS standards
 	//
@@ -4939,7 +4946,9 @@ type EvidenceAnalysisUpdate struct {
 	FactId nullable.Nullable[openapi_types.UUID] `json:"fact_id,omitempty"`
 
 	// FactType The fact a citation, analysis, conflict or proof summary is about
-	FactType       *FactType                         `json:"fact_type,omitempty"`
+	FactType *FactType `json:"fact_type,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
 	Notes          nullable.Nullable[string]         `json:"notes,omitempty"`
 	ResearchStatus nullable.Nullable[ResearchStatus] `json:"research_status,omitempty"`
 	SubjectId      *openapi_types.UUID               `json:"subject_id,omitempty"`
@@ -6064,7 +6073,7 @@ type LifeEvent struct {
 	// IsNegated Whether this is a negative assertion (the event did NOT occur)
 	IsNegated bool `json:"is_negated"`
 
-	// Notes The event's own notes; omitted when it has none
+	// Notes The event's own notes; omitted when it has none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	Notes   *string            `json:"notes,omitempty"`
 	OwnerId openapi_types.UUID `json:"owner_id"`
 
@@ -6132,8 +6141,10 @@ type LifeEventCreate struct {
 
 	// FactType The fact a citation, analysis, conflict or proof summary is about
 	FactType FactType `json:"fact_type"`
-	Notes    *string  `json:"notes,omitempty"`
-	Place    *string  `json:"place,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes *string `json:"notes,omitempty"`
+	Place *string `json:"place,omitempty"`
 
 	// PlaceLatitude Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a place is rejected with 400. Stored trimmed, with an upper-case letter.
 	PlaceLatitude *string `json:"place_latitude,omitempty"`
@@ -6157,7 +6168,9 @@ type LifeEventUpdate struct {
 	Cause       nullable.Nullable[string]    `json:"cause,omitempty"`
 	Date        nullable.Nullable[DateInput] `json:"date,omitempty"`
 	Description nullable.Nullable[string]    `json:"description,omitempty"`
-	Notes       nullable.Nullable[string]    `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Place Null or "" clears the place name and with it the place_latitude and place_longitude pair, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair.
 	Place nullable.Nullable[string] `json:"place,omitempty"`
@@ -7425,7 +7438,7 @@ type Person struct {
 	// BirthDate Genealogical date with flexible precision
 	BirthDate *GenDate `json:"birth_date,omitempty"`
 
-	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none.
+	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	BirthNotes *string `json:"birth_notes,omitempty"`
 	BirthPlace *string `json:"birth_place,omitempty"`
 
@@ -7447,7 +7460,7 @@ type Person struct {
 	// DeathDate Genealogical date with flexible precision
 	DeathDate *GenDate `json:"death_date,omitempty"`
 
-	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none.
+	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	DeathNotes *string `json:"death_notes,omitempty"`
 	DeathPlace *string `json:"death_place,omitempty"`
 
@@ -7531,7 +7544,7 @@ type PersonCreate struct {
 	// Example: 1 JAN 1850
 	BirthDate *DateInput `json:"birth_date,omitempty"`
 
-	// BirthNotes Notes on the birth. Written as the GEDCOM BIRT's NOTEs.
+	// BirthNotes Notes on the birth. Written as the GEDCOM BIRT's NOTEs. A U+001E character is stored as a blank line.
 	BirthNotes *string `json:"birth_notes,omitempty"`
 	BirthPlace *string `json:"birth_place,omitempty"`
 
@@ -7576,7 +7589,7 @@ type PersonCreate struct {
 	// Example: 1 JAN 1850
 	DeathDate *DateInput `json:"death_date,omitempty"`
 
-	// DeathNotes Notes on the death. Written as the GEDCOM DEAT's NOTEs.
+	// DeathNotes Notes on the death. Written as the GEDCOM DEAT's NOTEs. A U+001E character is stored as a blank line.
 	DeathNotes *string `json:"death_notes,omitempty"`
 	DeathPlace *string `json:"death_place,omitempty"`
 
@@ -7593,7 +7606,9 @@ type PersonCreate struct {
 
 	// LivingOverride Override the living rule for the new person. Omitted or auto, the rule decides. An unknown value is rejected with 400.
 	LivingOverride *LivingOverride `json:"living_override,omitempty"`
-	Notes          *string         `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes *string `json:"notes,omitempty"`
 
 	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
 	Private *bool `json:"private,omitempty"`
@@ -7610,7 +7625,7 @@ type PersonDetail struct {
 	// BirthDate Genealogical date with flexible precision
 	BirthDate *GenDate `json:"birth_date,omitempty"`
 
-	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none.
+	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	BirthNotes *string `json:"birth_notes,omitempty"`
 	BirthPlace *string `json:"birth_place,omitempty"`
 
@@ -7632,7 +7647,7 @@ type PersonDetail struct {
 	// DeathDate Genealogical date with flexible precision
 	DeathDate *GenDate `json:"death_date,omitempty"`
 
-	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none.
+	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	DeathNotes *string `json:"death_notes,omitempty"`
 	DeathPlace *string `json:"death_place,omitempty"`
 
@@ -7769,7 +7784,7 @@ type PersonNameCreate struct {
 	NameTypePhrase *string `json:"name_type_phrase,omitempty"`
 	Nickname       *string `json:"nickname,omitempty"`
 
-	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
+	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
 	Notes         *string `json:"notes,omitempty"`
 	Surname       string  `json:"surname"`
 	SurnamePrefix *string `json:"surname_prefix,omitempty"`
@@ -7793,7 +7808,7 @@ type PersonNameUpdate struct {
 	NameTypePhrase nullable.Nullable[string] `json:"name_type_phrase,omitempty"`
 	Nickname       nullable.Nullable[string] `json:"nickname,omitempty"`
 
-	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
+	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
 	Notes         nullable.Nullable[string] `json:"notes,omitempty"`
 	Surname       *string                   `json:"surname,omitempty"`
 	SurnamePrefix nullable.Nullable[string] `json:"surname_prefix,omitempty"`
@@ -7850,7 +7865,7 @@ type PersonSummary struct {
 type PersonUpdate struct {
 	BirthDate nullable.Nullable[DateInput] `json:"birth_date,omitempty"`
 
-	// BirthNotes Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs.
+	// BirthNotes Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs. A U+001E character is stored as a blank line.
 	BirthNotes nullable.Nullable[string] `json:"birth_notes,omitempty"`
 
 	// BirthPlace Null or "" clears the place name and with it the birth_place_latitude and birth_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty.
@@ -7866,7 +7881,7 @@ type PersonUpdate struct {
 	BirthPlaceLongitude nullable.Nullable[string]    `json:"birth_place_longitude,omitempty"`
 	DeathDate           nullable.Nullable[DateInput] `json:"death_date,omitempty"`
 
-	// DeathNotes Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs.
+	// DeathNotes Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs. A U+001E character is stored as a blank line.
 	DeathNotes nullable.Nullable[string] `json:"death_notes,omitempty"`
 
 	// DeathPlace Null or "" clears the place name and with it the death_place_latitude and death_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty.
@@ -7885,7 +7900,9 @@ type PersonUpdate struct {
 
 	// LivingOverride Override the living rule for this person; auto or null resets it to the rule. Omit it to leave the override unchanged.
 	LivingOverride nullable.Nullable[LivingOverride] `json:"living_override,omitempty"`
-	Notes          nullable.Nullable[string]         `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Private Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged.
 	Private        *bool                             `json:"private,omitempty"`
@@ -8348,7 +8365,7 @@ type RepositoryCreate struct {
 	// Name Repository's name
 	Name string `json:"name"`
 
-	// Notes Free-form notes about the repository
+	// Notes Free-form notes about the repository. A U+001E character is stored as a blank line.
 	Notes *string `json:"notes,omitempty"`
 }
 
@@ -8395,7 +8412,7 @@ type RepositoryUpdate struct {
 	// Name Updated repository name
 	Name *string `json:"name,omitempty"`
 
-	// Notes Updated notes
+	// Notes Updated notes. A U+001E character is stored as a blank line.
 	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Version Current version for optimistic locking
@@ -8427,6 +8444,7 @@ type ResearchLog struct {
 
 // ResearchLogCreate defines model for ResearchLogCreate.
 type ResearchLogCreate struct {
+	// Notes A U+001E character is stored as a blank line.
 	Notes *string `json:"notes,omitempty"`
 
 	// Outcome Outcome of a research log entry
@@ -8453,6 +8471,7 @@ type ResearchLogSubjectType string
 
 // ResearchLogUpdate Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null.
 type ResearchLogUpdate struct {
+	// Notes A U+001E character is stored as a blank line.
 	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Outcome Outcome of a research log entry
@@ -8514,6 +8533,8 @@ type RestorePoint struct {
 	// IsRestorable Whether a rollback to this version is possible: not the current
 	// version, nor a delete. The versions before the delete that ends a
 	// deleted record's history bring it back.
+	// A deleted media item's are restorable only as
+	// `getMediaRestorePoints` describes.
 	IsRestorable bool `json:"is_restorable"`
 
 	// Summary Human-readable summary of the changes
@@ -8755,7 +8776,9 @@ type SourceCreate struct {
 	Author         *string `json:"author,omitempty"`
 	CallNumber     *string `json:"call_number,omitempty"`
 	CollectionName *string `json:"collection_name,omitempty"`
-	Notes          *string `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes *string `json:"notes,omitempty"`
 
 	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
 	Private *bool `json:"private,omitempty"`
@@ -8861,7 +8884,9 @@ type SourceUpdate struct {
 	Author         nullable.Nullable[string] `json:"author,omitempty"`
 	CallNumber     nullable.Nullable[string] `json:"call_number,omitempty"`
 	CollectionName nullable.Nullable[string] `json:"collection_name,omitempty"`
-	Notes          nullable.Nullable[string] `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Private Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged.
 	Private        *bool                        `json:"private,omitempty"`
@@ -10402,6 +10427,35 @@ type LinkMediaParams struct {
 	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
 }
 
+// GetMediaRestorePointsParams defines parameters for GetMediaRestorePoints.
+type GetMediaRestorePointsParams struct {
+	Limit  *LimitParam  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
+// RollbackMediaParams defines parameters for RollbackMedia.
+type RollbackMediaParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+}
+
 // ListMediaTagsParams defines parameters for ListMediaTags.
 type ListMediaTagsParams struct {
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
@@ -11727,6 +11781,9 @@ type AttachMediaContentMultipartRequestBody AttachMediaContentMultipartBody
 // LinkMediaJSONRequestBody defines body for LinkMedia for application/json ContentType.
 type LinkMediaJSONRequestBody = MediaLinkCreate
 
+// RollbackMediaJSONRequestBody defines body for RollbackMedia for application/json ContentType.
+type RollbackMediaJSONRequestBody = RollbackRequest
+
 // CreateMediaTagJSONRequestBody defines body for CreateMediaTag for application/json ContentType.
 type CreateMediaTagJSONRequestBody = MediaTagCreate
 
@@ -12224,6 +12281,12 @@ type ServerInterface interface {
 	// LinkMedia Link a media item to another owner
 	// (POST /media/{id}/links)
 	LinkMedia(ctx echo.Context, id openapi_types.UUID, params LinkMediaParams) error
+	// GetMediaRestorePoints Get restore points for a media item
+	// (GET /media/{id}/restore-points)
+	GetMediaRestorePoints(ctx echo.Context, id openapi_types.UUID, params GetMediaRestorePointsParams) error
+	// RollbackMedia Rollback a media item to a previous version
+	// (POST /media/{id}/rollback)
+	RollbackMedia(ctx echo.Context, id openapi_types.UUID, params RollbackMediaParams) error
 	// ListMediaTags List the people tagged in a photo
 	// (GET /media/{id}/tags)
 	ListMediaTags(ctx echo.Context, id openapi_types.UUID, params ListMediaTagsParams) error
@@ -15337,6 +15400,70 @@ func (w *ServerInterfaceWrapper) LinkMedia(ctx echo.Context) error {
 	return err
 }
 
+// GetMediaRestorePoints converts echo context to params.
+func (w *ServerInterfaceWrapper) GetMediaRestorePoints(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMediaRestorePointsParams
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", ctx.QueryParams(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter limit: %s", err))
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", ctx.QueryParams(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter offset: %s", err))
+	}
+
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.GetMediaRestorePoints(ctx, id, params)
+	return err
+}
+
+// RollbackMedia converts echo context to params.
+func (w *ServerInterfaceWrapper) RollbackMedia(ctx echo.Context) error {
+	var err error
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", ctx.Param("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: ctx.Request().URL.RawPath == ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter id: %s", err))
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RollbackMediaParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.RollbackMedia(ctx, id, params)
+	return err
+}
+
 // ListMediaTags converts echo context to params.
 func (w *ServerInterfaceWrapper) ListMediaTags(ctx echo.Context) error {
 	var err error
@@ -18267,6 +18394,8 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.POST(options.BaseURL+"/sources/:id/rollback", wrapper.RollbackSource, options.OperationMiddlewares["rollbackSource"]...)
 	router.GET(options.BaseURL+"/citations/:id/restore-points", wrapper.GetCitationRestorePoints, options.OperationMiddlewares["getCitationRestorePoints"]...)
 	router.POST(options.BaseURL+"/citations/:id/rollback", wrapper.RollbackCitation, options.OperationMiddlewares["rollbackCitation"]...)
+	router.GET(options.BaseURL+"/media/:id/restore-points", wrapper.GetMediaRestorePoints, options.OperationMiddlewares["getMediaRestorePoints"]...)
+	router.POST(options.BaseURL+"/media/:id/rollback", wrapper.RollbackMedia, options.OperationMiddlewares["rollbackMedia"]...)
 	router.GET(options.BaseURL+"/citation-templates", wrapper.ListCitationTemplates, options.OperationMiddlewares["listCitationTemplates"]...)
 	router.GET(options.BaseURL+"/citation-templates/:id", wrapper.GetCitationTemplate, options.OperationMiddlewares["getCitationTemplate"]...)
 	router.POST(options.BaseURL+"/citation-templates/:id/preview", wrapper.PreviewCitationTemplate, options.OperationMiddlewares["previewCitationTemplate"]...)
@@ -28012,6 +28141,179 @@ func (response LinkMedia503JSONResponse) VisitLinkMediaResponse(w http.ResponseW
 	return err
 }
 
+type GetMediaRestorePointsRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params GetMediaRestorePointsParams
+}
+
+type GetMediaRestorePointsResponseObject interface {
+	VisitGetMediaRestorePointsResponse(w http.ResponseWriter) error
+}
+
+type GetMediaRestorePoints200JSONResponse RestorePointsResponse
+
+func (response GetMediaRestorePoints200JSONResponse) VisitGetMediaRestorePointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMediaRestorePoints401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response GetMediaRestorePoints401JSONResponse) VisitGetMediaRestorePointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMediaRestorePoints404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response GetMediaRestorePoints404JSONResponse) VisitGetMediaRestorePointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMediaRestorePoints409JSONResponse Error
+
+func (response GetMediaRestorePoints409JSONResponse) VisitGetMediaRestorePointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMediaRestorePoints503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response GetMediaRestorePoints503JSONResponse) VisitGetMediaRestorePointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollbackMediaRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params RollbackMediaParams
+	Body   *RollbackMediaJSONRequestBody
+}
+
+type RollbackMediaResponseObject interface {
+	VisitRollbackMediaResponse(w http.ResponseWriter) error
+}
+
+type RollbackMedia200JSONResponse RollbackResponse
+
+func (response RollbackMedia200JSONResponse) VisitRollbackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollbackMedia400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RollbackMedia400JSONResponse) VisitRollbackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollbackMedia401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RollbackMedia401JSONResponse) VisitRollbackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollbackMedia404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RollbackMedia404JSONResponse) VisitRollbackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollbackMedia409JSONResponse Error
+
+func (response RollbackMedia409JSONResponse) VisitRollbackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RollbackMedia503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response RollbackMedia503JSONResponse) VisitRollbackMediaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMediaTagsRequestObject struct {
 	Id     openapi_types.UUID `json:"id"`
 	Params ListMediaTagsParams
@@ -36566,6 +36868,12 @@ type StrictServerInterface interface {
 	// LinkMedia Link a media item to another owner
 	// (POST /media/{id}/links)
 	LinkMedia(ctx context.Context, request LinkMediaRequestObject) (LinkMediaResponseObject, error)
+	// GetMediaRestorePoints Get restore points for a media item
+	// (GET /media/{id}/restore-points)
+	GetMediaRestorePoints(ctx context.Context, request GetMediaRestorePointsRequestObject) (GetMediaRestorePointsResponseObject, error)
+	// RollbackMedia Rollback a media item to a previous version
+	// (POST /media/{id}/rollback)
+	RollbackMedia(ctx context.Context, request RollbackMediaRequestObject) (RollbackMediaResponseObject, error)
 	// ListMediaTags List the people tagged in a photo
 	// (GET /media/{id}/tags)
 	ListMediaTags(ctx context.Context, request ListMediaTagsRequestObject) (ListMediaTagsResponseObject, error)
@@ -41004,6 +41312,81 @@ func (sh *strictHandler) LinkMedia(ctx echo.Context, id openapi_types.UUID, para
 		return err
 	} else if validResponse, ok := response.(LinkMediaResponseObject); ok {
 		return validResponse.VisitLinkMediaResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// GetMediaRestorePoints operation middleware
+func (sh *strictHandler) GetMediaRestorePoints(ctx echo.Context, id openapi_types.UUID, params GetMediaRestorePointsParams) error {
+	var request GetMediaRestorePointsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMediaRestorePoints(ctx.Request().Context(), request.(GetMediaRestorePointsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMediaRestorePoints")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(GetMediaRestorePointsResponseObject); ok {
+		return validResponse.VisitGetMediaRestorePointsResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// RollbackMedia operation middleware
+func (sh *strictHandler) RollbackMedia(ctx echo.Context, id openapi_types.UUID, params RollbackMediaParams) error {
+	var request RollbackMediaRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body RollbackMediaJSONRequestBody
+	var err error
+	if binder, ok := ctx.Echo().Binder.(*echo.DefaultBinder); ok {
+		// A request validator built on kin-openapi's openapi3filter with
+		// KeepValidatedValue leaves the value it validated on the body. Bind
+		// that value, matching member names exactly, so the handler receives
+		// what was validated instead of a second, case-insensitive decode.
+		// Otherwise bind only the request body, so that path and query
+		// parameters are not also bound into the body struct.
+		if vb, ok := ctx.Request().Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+			err = binder.BindBody(ctx, &body)
+		}
+	} else {
+		// A custom binder is installed on the Echo instance; defer to it
+		// entirely, since echo.Binder does not expose body-only binding and
+		// the binder may do more than decode (for example call ctx.Validate).
+		err = ctx.Bind(&body)
+	}
+	if err != nil {
+		return err
+	}
+	request.Body = &body
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.RollbackMedia(ctx.Request().Context(), request.(RollbackMediaRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RollbackMedia")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(RollbackMediaResponseObject); ok {
+		return validResponse.VisitRollbackMediaResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

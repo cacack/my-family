@@ -62,6 +62,19 @@ func SplitNotes(v string) []string {
 	return notes
 }
 
+// JoinNotes returns the notes of a, then those of b, as one stored value: each
+// note of either (SplitNotes) stays a note of its own, joined with
+// NoteSeparator. When one is empty it returns the other as it is.
+func JoinNotes(a, b string) string {
+	switch {
+	case b == "":
+		return a
+	case a == "":
+		return b
+	}
+	return strings.Join(append(SplitNotes(a), SplitNotes(b)...), NoteSeparator)
+}
+
 // NotesText returns v as one text to show or edit: its notes separated by a
 // blank line.
 func NotesText(v string) string {

@@ -113,7 +113,8 @@ for the bug classes that cut across them. A feature with a user interface also g
   deleted life events both moved to the owner's record, which a restored item then held twice.)
 - **Import and export keep every field on every path.** A field a merge or a selection path drops
   is lost on round trip. (#1897, #1922: births with coordinates or detail-only records lost data on
-  export; a marriage's address and descriptor were dropped.)
+  export; a marriage's address and descriptor were dropped; #2287: turning a NOTE into a 7.0 SNOTE
+  dropped its private mark.)
 
 ## Privacy
 
@@ -125,6 +126,10 @@ for the bug classes that cut across them. A feature with a user interface also g
   stream by ID, so a protected person's history came back through them.)
 - **Redaction clears the whole record.** A redacted copy must not keep fields from an earlier,
   unredacted read. (#1919: a redacted spouse kept their name and marriage date.)
+- **Protected data and its protection arrive together.** When a projection moves data onto another
+  record, the record's private mark is saved with the data or before it, not in a later write a
+  failure can skip. (#2287: a person merge put a private person's identifiers on a survivor not yet
+  marked private.)
 - **The UI doesn't offer an action privacy will refuse.** (#1919: private spouse cards offered a
   re-root that returned 404.)
 - **A refusal on a public route names nothing private.** The 409 an anonymous caller can trigger
@@ -160,7 +165,9 @@ for the bug classes that cut across them. A feature with a user interface also g
   a save that finished closed a newer form; #2215: a save that finished after the user moved on
   marked the page they had moved to as done.) What the page derives from the held response counts
   too: once the route names another record, a label or link built from the old one is stale.
-  (#2215: a re-rooted chart's breadcrumb still named and linked to the previous person.) A local mask that guards against such a read (an item
+  (#2215: a re-rooted chart's breadcrumb still named and linked to the previous person.) A completion
+  closes only what it opened. (#2287: a finished media restore closed the restore points opened for
+  another item meanwhile.) A local mask that guards against such a read (an item
   hidden from here) lasts only until a read that started after the write lands; after that the
   server decides, or a later change made elsewhere never shows. (#2109: a timeline hide masked the
   event for the component's life, so a Show from another page never reached it, and its undo

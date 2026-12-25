@@ -362,12 +362,12 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	{
 		methods: ['GET'],
 		pattern: new RegExp(
-			`^/(persons|families|sources|citations)/${UUID_SEGMENT}/restore-points$`
+			`^/(persons|families|sources|citations|media)/${UUID_SEGMENT}/restore-points$`
 		)
 	},
 	{
 		methods: ['POST'],
-		pattern: new RegExp(`^/(persons|families|sources|citations)/${UUID_SEGMENT}/rollback$`)
+		pattern: new RegExp(`^/(persons|families|sources|citations|media)/${UUID_SEGMENT}/rollback$`)
 	},
 	// Research snapshots (#839): a snapshot marks (branch, position), so every
 	// snapshot operation answers for the active branch's snapshots only, and a
@@ -2028,6 +2028,32 @@ class ApiClient {
 	/** Mainline-only: on an active branch the server refuses it (409 `rollback_mainline_only`). */
 	async rollbackCitation(citationId: string, targetVersion: number): Promise<RollbackResponse> {
 		return this.request<RollbackResponse>('POST', `/citations/${citationId}/rollback`, {
+			target_version: targetVersion
+		});
+	}
+
+	/** Mainline-only: on an active branch the server refuses it (409 `rollback_mainline_only`). */
+	async getMediaRestorePoints(
+		mediaId: string,
+		params?: { limit?: number; offset?: number }
+	): Promise<RestorePointsResponse> {
+		const searchParams = new URLSearchParams();
+		if (params?.limit) searchParams.set('limit', params.limit.toString());
+		if (params?.offset) searchParams.set('offset', params.offset.toString());
+
+		const query = searchParams.toString();
+		return this.request<RestorePointsResponse>(
+			'GET',
+			`/media/${mediaId}/restore-points${query ? `?${query}` : ''}`
+		);
+	}
+
+	/**
+	 * Restores an item a person merge dropped, too (#2077).
+	 * Mainline-only: on an active branch the server refuses it (409 `rollback_mainline_only`).
+	 */
+	async rollbackMedia(mediaId: string, targetVersion: number): Promise<RollbackResponse> {
+		return this.request<RollbackResponse>('POST', `/media/${mediaId}/rollback`, {
 			target_version: targetVersion
 		});
 	}

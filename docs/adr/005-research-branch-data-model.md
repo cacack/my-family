@@ -1682,10 +1682,11 @@ different operation from undoing a branch edit. Research on a branch is already 
 the branch, or fork a new one), so the cost is not justified yet. The decision is enforced twice:
 
 - **UI.** On a branch the person and family pages withdraw the Restore tab and do not mount
-  `RollbackConfirmDialog`, and explain why in their place; the change log stays. No other page
-  renders `RestorePointBrowser` or `RollbackConfirmDialog`.
-- **API backstop.** The eight restore-point and rollback operations (person, family, source,
-  citation) declare `branchScope` so the scope reaches the handler instead of being dropped. A
+  `RollbackConfirmDialog`, and explain why in their place; the change log stays. The only other page
+  that renders `RestorePointBrowser` or `RollbackConfirmDialog` is the global change log, whose media
+  entries offer them on the mainline only (#2081).
+- **API backstop.** The restore-point and rollback operations (person, family, source, citation, and
+  since #2081 media) declare `branchScope` so the scope reaches the handler instead of being dropped. A
   rollback resolves the scope as a write and hands it to the branch-scoped command handler, whose
   `ErrRollbackNotBranchScoped` — previously unreachable over HTTP — now fires before anything is
   read or written; a restore-point read refuses outright. Both answer 409 `rollback_mainline_only`

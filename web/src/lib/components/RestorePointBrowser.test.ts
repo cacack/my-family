@@ -5,7 +5,7 @@ import * as apiModule from "#lib/api/client.js";
 
 vi.mock("#lib/api/client.js", async (importOriginal) => {
   const actual = await importOriginal<typeof apiModule>();
-  return { ...actual, api: { getPersonRestorePoints: vi.fn() } };
+  return { ...actual, api: { getPersonRestorePoints: vi.fn(), getMediaRestorePoints: vi.fn() } };
 });
 
 describe("RestorePointBrowser", () => {
@@ -73,5 +73,27 @@ describe("RestorePointBrowser", () => {
     expect(badge.className).toContain("bg-green-100");
     await fireEvent.click(screen.getByRole("button", { name: "Restore to this version" }));
     expect(onSelectVersion).toHaveBeenCalledWith(1, "created");
+  });
+
+  it("says why a deleted media item cannot be restored (#2081)", async () => {
+    const point = { timestamp: "2026-01-17T10:30:00Z", is_restorable: false };
+    vi.mocked(apiModule.api.getMediaRestorePoints).mockResolvedValue({
+      items: [
+        { ...point, version: 2, action: "deleted", summary: "deleted" },
+        { ...point, version: 1, action: "created", summary: "created" },
+      ],
+      total: 2,
+      has_more: false,
+    });
+
+    render(RestorePointBrowser, {
+      entityType: "media",
+      entityId: "11111111-1111-1111-1111-111111111111",
+      onSelectVersion: vi.fn(),
+    });
+
+    expect(await screen.findByText(/This media item cannot be restored/)).toBeDefined();
+    expect(screen.getByText("Current")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Restore to this version" })).toBeNull();
   });
 });

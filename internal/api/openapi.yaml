@@ -2841,6 +2841,121 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /media/{id}/restore-points:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+
+    get:
+      operationId: getMediaRestorePoints
+      x-min-role: viewer
+      summary: Get restore points for a media item
+      description: |
+        Returns a list of versions to which the media item can be rolled back.
+
+        A deleted item has them too. Only an item that merging two people
+        dropped, because the person kept had a copy of the same file, can be
+        restored, by a rollback to a version before the delete, and only while
+        its owner (the person kept) and another item of its group remain
+        (#2077). Otherwise none of a deleted item's versions is marked
+        restorable.
+
+        Rollback is mainline-only (ADR-005): with `?branch=` the request is
+        refused with 409 `rollback_mainline_only` and nothing is read or written.
+
+        Requires a signed-in user: an anonymous visitor is refused with 401,
+        since change records name who made each change (ADR-008 §4).
+      tags: [rollback]
+      parameters:
+        - $ref: '#/components/parameters/limitParam'
+        - $ref: '#/components/parameters/offsetParam'
+        - $ref: '#/components/parameters/branchScope'
+      responses:
+        '200':
+          description: List of restore points
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestorePointsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            A `?branch=` scope was supplied (`rollback_mainline_only`): restore
+            points are mainline-only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /media/{id}/rollback:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+
+    post:
+      operationId: rollbackMedia
+      x-min-role: owner
+      summary: Rollback a media item to a previous version
+      description: |
+        Restores the media item's data to match the state at the specified
+        version. Its file and owner are not rolled back, and a title,
+        description or private mark that changes changes for every item of its
+        group (#1868).
+
+        An item that merging two people dropped comes back first, owned by the
+        person kept (#2077). It takes its group's current private mark.
+
+        Rollback is mainline-only (ADR-005): with `?branch=` the request is
+        refused with 409 `rollback_mainline_only` and nothing is read or written.
+      tags: [rollback]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackRequest'
+      responses:
+        '200':
+          description: Rollback successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RollbackResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Nothing was changed: the item was deleted other than by merging two
+            people; the item's owner no longer exists, or no item of its group
+            is left to hold its file (the message says which); the tree changed
+            while a deleted item was being restored (`version_conflict`); or a `?branch=` scope was supplied
+            (`rollback_mainline_only`), or the branch is not active
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   # Citation template endpoints
   /citation-templates:
     get:
@@ -4748,7 +4863,8 @@ paths:
       description: |
         Merges two person records, consolidating data from the merged person into the survivor.
         The merged person is deleted after the merge. All relationships (families, citations,
-        alternate names, events, media) are transferred to the survivor.
+        alternate names, events, media) are transferred to the survivor, which also gains the
+        merged person's REFNs, UIDs and external IDs.
 
         With `branch`, the merge is made on that research branch only (#834): both persons are
         read through the branch's view, the survivor and the versions are checked there, and the
@@ -6279,9 +6395,10 @@ paths:
       security: [{session: []}, {apiToken: []}, {}]
       summary: Calculate relationship between two people
       description: |
-        A person on the path the caller may not see is a placeholder (see
-        Person.redacted). A private family's parentage is left out, so no path
-        runs through it (ADR-008 §3).
+        If either person is private and the caller may not see them, the
+        answer is 404, as for an unknown ID. A person on the path the caller
+        may not see is a placeholder (see Person.redacted). A private family's
+        parentage is left out, so no path runs through it (ADR-008 §3).
       tags:
         - relationships
       parameters:
@@ -10717,12 +10834,14 @@ components:
           type: string
           description: >-
             Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted
-            when there are none.
+            when there are none. Several notes are one text, separated by a
+            blank line; saving an edited text stores it as one note.
         death_notes:
           type: string
           description: >-
             Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted
-            when there are none.
+            when there are none. Several notes are one text, separated by a
+            blank line; saving an edited text stores it as one note.
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
         brick_wall_note:
@@ -10841,12 +10960,15 @@ components:
             or precision on any other source, is rejected with 400.
         notes:
           type: string
+          description: A U+001E character is stored as a blank line.
         birth_notes:
           type: string
-          description: Notes on the birth. Written as the GEDCOM BIRT's NOTEs.
+          description: >-
+            Notes on the birth. Written as the GEDCOM BIRT's NOTEs. A U+001E character is stored as a blank line.
         death_notes:
           type: string
-          description: Notes on the death. Written as the GEDCOM DEAT's NOTEs.
+          description: >-
+            Notes on the death. Written as the GEDCOM DEAT's NOTEs. A U+001E character is stored as a blank line.
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
         living_override:
@@ -10960,14 +11082,17 @@ components:
         notes:
           nullable: true
           type: string
+          description: A U+001E character is stored as a blank line.
         birth_notes:
           nullable: true
           type: string
-          description: Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs.
+          description: >-
+            Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs. A U+001E character is stored as a blank line.
         death_notes:
           nullable: true
           type: string
-          description: Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs.
+          description: >-
+            Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs. A U+001E character is stored as a blank line.
         research_status:
           allOf:
             - $ref: '#/components/schemas/ResearchStatus'
@@ -12556,6 +12681,8 @@ components:
             Whether a rollback to this version is possible: not the current
             version, nor a delete. The versions before the delete that ends a
             deleted record's history bring it back.
+            A deleted media item's are restorable only as
+            `getMediaRestorePoints` describes.
 
     RestorePointsResponse:
       type: object
@@ -12593,7 +12720,7 @@ components:
           description: ID of the entity that was rolled back
         entity_type:
           type: string
-          enum: [Person, Family, Source, Citation]
+          enum: [Person, Family, Source, Citation, Media]
           description: Type of entity that was rolled back
         new_version:
           type: integer
@@ -13896,6 +14023,7 @@ components:
           type: string
         notes:
           type: string
+          description: A U+001E character is stored as a blank line.
         private:
           type: boolean
           description: >-
@@ -13941,6 +14069,7 @@ components:
         notes:
           nullable: true
           type: string
+          description: A U+001E character is stored as a blank line.
         private:
           type: boolean
           description: >-
@@ -14080,7 +14209,8 @@ components:
           default: false
         notes:
           type: string
-          description: Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
+          description: >-
+            Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
 
     PersonNameUpdate:
       description: >-
@@ -14120,7 +14250,8 @@ components:
         notes:
           nullable: true
           type: string
-          description: Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
+          description: >-
+            Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
 
     PersonNameList:
       type: object
@@ -14178,7 +14309,10 @@ components:
           description: Age at event
         notes:
           type: string
-          description: The event's own notes; omitted when it has none
+          description: >-
+            The event's own notes; omitted when it has none. Several notes are
+            one text, separated by a blank line; saving an edited text stores
+            it as one note.
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
         is_negated:
@@ -14232,6 +14366,7 @@ components:
           description: Age at the event, as written (e.g. "30y")
         notes:
           type: string
+          description: A U+001E character is stored as a blank line.
 
     LifeEventUpdate:
       description: >-
@@ -14283,6 +14418,7 @@ components:
         notes:
           nullable: true
           type: string
+          description: A U+001E character is stored as a blank line.
         version:
           type: integer
           format: int64
@@ -14415,6 +14551,7 @@ components:
           description: When the cited entry was recorded in the source, as written
         analysis:
           type: string
+          description: A U+001E character is stored as a blank line.
         template_id:
           type: string
         fields:
@@ -14469,6 +14606,7 @@ components:
         analysis:
           nullable: true
           type: string
+          description: A U+001E character is stored as a blank line.
         template_id:
           nullable: true
           type: string
@@ -17486,7 +17624,8 @@ components:
           $ref: '#/components/schemas/Address'
         notes:
           type: string
-          description: Free-form notes about the repository
+          description: >-
+            Free-form notes about the repository. A U+001E character is stored as a blank line.
         gedcom_xref:
           type: string
           description: Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @.
@@ -17512,7 +17651,8 @@ components:
         notes:
           nullable: true
           type: string
-          description: Updated notes
+          description: >-
+            Updated notes. A U+001E character is stored as a blank line.
         gedcom_xref:
           nullable: true
           type: string
@@ -17626,7 +17766,8 @@ components:
           description: Human-readable description (GEDCOM 7.0 PHRASE)
         notes:
           type: string
-          description: Inline note text
+          description: >-
+            Inline note text. A U+001E character is stored as a blank line.
         note_ids:
           type: array
           items:
@@ -17651,7 +17792,8 @@ components:
         notes:
           nullable: true
           type: string
-          description: Updated notes
+          description: >-
+            Updated notes. A U+001E character is stored as a blank line.
         note_ids:
           nullable: true
           type: array
@@ -18009,6 +18151,7 @@ components:
           $ref: '#/components/schemas/ResearchStatus'
         notes:
           type: string
+          description: A U+001E character is stored as a blank line.
 
     EvidenceAnalysisUpdate:
       description: >-
@@ -18045,6 +18188,7 @@ components:
         notes:
           nullable: true
           type: string
+          description: A U+001E character is stored as a blank line.
         version:
           type: integer
           format: int64
@@ -18190,6 +18334,7 @@ components:
           $ref: '#/components/schemas/ResearchOutcome'
         notes:
           type: string
+          description: A U+001E character is stored as a blank line.
         search_date:
           type: string
           format: date-time
@@ -18215,6 +18360,7 @@ components:
         notes:
           nullable: true
           type: string
+          description: A U+001E character is stored as a blank line.
         search_date:
           type: string
           format: date-time

@@ -836,9 +836,7 @@ func (ss *StrictServer) CreateCitation(ctx context.Context, request CreateCitati
 	if request.Body.EntryDate != nil {
 		input.EntryDate = *request.Body.EntryDate
 	}
-	if request.Body.Analysis != nil {
-		input.Analysis = *request.Body.Analysis
-	}
+	input.Analysis = notesInput(request.Body.Analysis)
 	if request.Body.TemplateId != nil {
 		input.TemplateID = *request.Body.TemplateId
 	}
@@ -900,7 +898,7 @@ func (ss *StrictServer) UpdateCitation(ctx context.Context, request UpdateCitati
 		EvidenceType:  patchString(request.Body.EvidenceType),
 		QuotedText:    patchOf(request.Body.QuotedText),
 		EntryDate:     patchOf(request.Body.EntryDate),
-		Analysis:      patchOf(request.Body.Analysis),
+		Analysis:      notesPatch(request.Body.Analysis),
 		TemplateID:    patchOf(request.Body.TemplateId),
 		Fields:        patchOf(request.Body.Fields),
 		Private:       request.Body.Private,
@@ -1590,7 +1588,7 @@ func convertLifeEvent(e repository.EventReadModel) LifeEvent {
 		Description:    nonEmptyString(&e.Description),
 		Cause:          nonEmptyString(&e.Cause),
 		Age:            nonEmptyString(&e.Age),
-		Notes:          nonEmptyString(&e.Notes),
+		Notes:          notesText(e.Notes),
 		Address:        convertDomainAddressToGenerated(e.Address),
 		IsNegated:      e.IsNegated,
 		Version:        e.Version,
@@ -2405,6 +2403,96 @@ func (ss *StrictServer) GetMedia(ctx context.Context, request GetMediaRequestObj
 	return GetMedia200JSONResponse(convertMediaReadModelToGenerated(*media)), nil
 }
 
+// GetMediaRestorePoints implements StrictServerInterface.
+//
+// Restore points are mainline-only (ADR-005): a ?branch= scope is refused with
+// 409 rollback_mainline_only.
+func (ss *StrictServer) GetMediaRestorePoints(ctx context.Context, request GetMediaRestorePointsRequestObject) (GetMediaRestorePointsResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+	if branch != nil {
+		return GetMediaRestorePoints409JSONResponse(errRollbackMainlineOnly), nil
+	}
+
+	media, err := ss.server.readStore.GetMedia(ctx, domain.MainBranchID, request.Id)
+	if err != nil {
+		return nil, err
+	}
+	shown := media != nil
+	if !shown {
+		if shown, err = ss.server.rollbackService.ShownDeleted(ctx, "Media", request.Id); err != nil {
+			return nil, err
+		}
+	}
+	if !shown {
+		return GetMediaRestorePoints404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Media not found",
+		}}, nil
+	}
+
+	limit := 20
+	offset := 0
+	if request.Params.Limit != nil {
+		limit = *request.Params.Limit
+	}
+	if request.Params.Offset != nil {
+		offset = *request.Params.Offset
+	}
+
+	result, err := ss.server.rollbackService.GetRestorePoints(ctx, "Media", request.Id, limit, offset)
+	if err != nil {
+		if errors.Is(err, query.ErrNoEvents) {
+			return GetMediaRestorePoints404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "No history found for this entity",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	return GetMediaRestorePoints200JSONResponse(convertRestorePointsResult(result)), nil
+}
+
+// RollbackMedia implements StrictServerInterface.
+//
+// Rollback is mainline-only (ADR-005). A ?branch= scope reaches the
+// branch-scoped command handler, which refuses with
+// command.ErrRollbackNotBranchScoped before reading or writing anything; that
+// maps to 409 rollback_mainline_only. The mainline pre-checks are skipped on a
+// branch so the refusal is what the client sees, even for an entity that
+// exists only on the branch.
+func (ss *StrictServer) RollbackMedia(ctx context.Context, request RollbackMediaRequestObject) (RollbackMediaResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
+	if err != nil {
+		return nil, err
+	}
+
+	if branch == nil && request.Body.TargetVersion < 1 {
+		return RollbackMedia400JSONResponse{BadRequestJSONResponse{
+			Code:    "bad_request",
+			Message: "target_version must be a positive integer",
+		}}, nil
+	}
+
+	result, err := ss.branchWriter(branch).RollbackMedia(ctx, request.Id, request.Body.TargetVersion)
+	if err != nil {
+		return handleRollbackErrorStrict[RollbackMediaResponseObject](err,
+			func(e Error) RollbackMediaResponseObject {
+				return RollbackMedia400JSONResponse{BadRequestJSONResponse(e)}
+			},
+			func(e Error) RollbackMediaResponseObject {
+				return RollbackMedia404JSONResponse{NotFoundJSONResponse(e)}
+			},
+			func(e Error) RollbackMediaResponseObject { return RollbackMedia409JSONResponse(e) },
+		)
+	}
+
+	return RollbackMedia200JSONResponse(convertRollbackResult(result, "Media rolled back successfully")), nil
+}
+
 // UpdateMedia implements StrictServerInterface. With ?branch= the metadata edit
 // lands on that branch only; the file bytes stay shared (#759).
 func (ss *StrictServer) UpdateMedia(ctx context.Context, request UpdateMediaRequestObject) (UpdateMediaResponseObject, error) {
@@ -2907,11 +2995,9 @@ func personCreateInputFromGenerated(body PersonCreate) command.CreatePersonInput
 	if body.DeathPlace != nil {
 		input.DeathPlace = *body.DeathPlace
 	}
-	if body.Notes != nil {
-		input.Notes = *body.Notes
-	}
-	input.BirthNotes = stringValue(body.BirthNotes)
-	input.DeathNotes = stringValue(body.DeathNotes)
+	input.Notes = notesInput(body.Notes)
+	input.BirthNotes = notesInput(body.BirthNotes)
+	input.DeathNotes = notesInput(body.DeathNotes)
 	if body.ResearchStatus != nil {
 		input.ResearchStatus = string(*body.ResearchStatus)
 	}
@@ -3084,9 +3170,9 @@ func (ss *StrictServer) UpdatePerson(ctx context.Context, request UpdatePersonRe
 		Longitude: patchOf(request.Body.DeathPlaceLongitude),
 		Origin:    coordinateOriginFromGenerated(request.Body.DeathPlaceCoordinatesOrigin),
 	}
-	input.Notes = patchOf(request.Body.Notes)
-	input.BirthNotes = patchOf(request.Body.BirthNotes)
-	input.DeathNotes = patchOf(request.Body.DeathNotes)
+	input.Notes = notesPatch(request.Body.Notes)
+	input.BirthNotes = notesPatch(request.Body.BirthNotes)
+	input.DeathNotes = notesPatch(request.Body.DeathNotes)
 	input.ResearchStatus = patchString(request.Body.ResearchStatus)
 	input.LivingOverride = patchString(request.Body.LivingOverride)
 	input.Private = request.Body.Private
@@ -3694,7 +3780,7 @@ func (ss *StrictServer) createLifeEvent(ctx context.Context, branchParam *Branch
 	input.Description = stringValue(body.Description)
 	input.Cause = stringValue(body.Cause)
 	input.Age = stringValue(body.Age)
-	input.Notes = stringValue(body.Notes)
+	input.Notes = notesInput(body.Notes)
 
 	result, err := ss.branchWriter(branch).CreateLifeEvent(ctx, input)
 	if err != nil {
@@ -3720,7 +3806,7 @@ func (ss *StrictServer) UpdateLifeEvent(ctx context.Context, request UpdateLifeE
 		Description:    patchOf(body.Description),
 		Cause:          patchOf(body.Cause),
 		Age:            patchOf(body.Age),
-		Notes:          patchOf(body.Notes),
+		Notes:          notesPatch(body.Notes),
 		Version:        body.Version,
 	})
 	if errors.Is(err, command.ErrLifeEventNotFound) {
@@ -3826,9 +3912,7 @@ func (ss *StrictServer) AddPersonName(ctx context.Context, request AddPersonName
 	if request.Body.IsPrimary != nil {
 		input.IsPrimary = *request.Body.IsPrimary
 	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
+	input.Notes = notesInput(request.Body.Notes)
 
 	result, err := ss.branchWriter(branch).AddName(ctx, input)
 	if err != nil {
@@ -3874,7 +3958,7 @@ func (ss *StrictServer) UpdatePersonName(ctx context.Context, request UpdatePers
 		NameType:       nameType,
 		NameTypePhrase: patchOf(request.Body.NameTypePhrase),
 		IsPrimary:      request.Body.IsPrimary,
-		Notes:          patchOf(request.Body.Notes),
+		Notes:          notesPatch(request.Body.Notes),
 	}
 
 	_, err = ss.branchWriter(branch).UpdateName(ctx, input)
@@ -4829,9 +4913,7 @@ func (ss *StrictServer) CreateSource(ctx context.Context, request CreateSourceRe
 	if request.Body.CallNumber != nil {
 		input.CallNumber = *request.Body.CallNumber
 	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
+	input.Notes = notesInput(request.Body.Notes)
 	input.Private = request.Body.Private != nil && *request.Body.Private
 
 	result, err := ss.branchWriter(branch).CreateSource(ctx, input)
@@ -4929,7 +5011,7 @@ func (ss *StrictServer) UpdateSource(ctx context.Context, request UpdateSourceRe
 	input.RepositoryName = patchOf(request.Body.RepositoryName)
 	input.CollectionName = patchOf(request.Body.CollectionName)
 	input.CallNumber = patchOf(request.Body.CallNumber)
-	input.Notes = patchOf(request.Body.Notes)
+	input.Notes = notesPatch(request.Body.Notes)
 	input.Private = request.Body.Private
 
 	_, err = ss.branchWriter(branch).UpdateSource(ctx, input)
@@ -5209,8 +5291,14 @@ func handleRollbackErrorStrict[T any](err error, badReq func(Error) T, notFound 
 		return conflict(Error{Code: CodeConflict, Message: sentence(missing.Error())}), nil
 	case errors.Is(err, command.ErrRestorePartnersMerged):
 		return conflict(Error{Code: CodeConflict, Message: sentence(command.ErrRestorePartnersMerged.Error())}), nil
+	case errors.Is(err, command.ErrRestoreOwnerMissing):
+		return conflict(Error{Code: CodeConflict, Message: sentence(command.ErrRestoreOwnerMissing.Error())}), nil
+	case errors.Is(err, command.ErrRestoreGroupGone):
+		return conflict(Error{Code: CodeConflict, Message: sentence(command.ErrRestoreGroupGone.Error())}), nil
 	case errors.As(err, &merged):
 		return conflict(Error{Code: CodeConflict, Message: sentence(merged.Error())}), nil
+	case errors.Is(err, command.ErrRollbackDeletedMedia):
+		return conflict(Error{Code: CodeConflict, Message: "This media item was deleted and cannot be restored; only one removed by merging two people can be"}), nil
 	case errors.Is(err, command.ErrRollbackDeletedEntity):
 		return conflict(Error{Code: CodeConflict, Message: "This record went with another one, which was deleted; restore that record instead"}), nil
 	case errors.Is(err, command.ErrRollbackNoChanges):
@@ -5262,8 +5350,8 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	resp.BirthPlaceResolved = resolvedPlaceToGenerated(p.BirthPlaceResolved)
 	resp.DeathPlaceResolved = resolvedPlaceToGenerated(p.DeathPlaceResolved)
 	resp.Notes, resp.NoteItems = notesFields(stringValue(p.Notes))
-	resp.BirthNotes = p.BirthNotes
-	resp.DeathNotes = p.DeathNotes
+	resp.BirthNotes = notesText(stringValue(p.BirthNotes))
+	resp.DeathNotes = notesText(stringValue(p.DeathNotes))
 	if p.ResearchStatus != nil {
 		rs := ResearchStatus(*p.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -5318,8 +5406,8 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	resp.BirthPlaceResolved = resolvedPlaceToGenerated(pd.BirthPlaceResolved)
 	resp.DeathPlaceResolved = resolvedPlaceToGenerated(pd.DeathPlaceResolved)
 	resp.Notes, resp.NoteItems = notesFields(stringValue(pd.Notes))
-	resp.BirthNotes = pd.BirthNotes
-	resp.DeathNotes = pd.DeathNotes
+	resp.BirthNotes = notesText(stringValue(pd.BirthNotes))
+	resp.DeathNotes = notesText(stringValue(pd.DeathNotes))
 	if pd.ResearchStatus != nil {
 		rs := ResearchStatus(*pd.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -6128,7 +6216,7 @@ func convertRollbackResult(result *command.RollbackResult, message string) Rollb
 		EntityId:   result.EntityID,
 		EntityType: RollbackResponseEntityType(result.EntityType),
 		NewVersion: result.NewVersion,
-		Changes:    result.Changes,
+		Changes:    changedValues(result.Changes),
 		Message:    message,
 
 		NotRestored: notRestored,
@@ -6856,9 +6944,7 @@ func (ss *StrictServer) CreateRepository(ctx context.Context, request CreateRepo
 	if request.Body.Address != nil {
 		input.Address = convertGeneratedAddressToDomain(request.Body.Address)
 	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
+	input.Notes = notesInput(request.Body.Notes)
 	if request.Body.GedcomXref != nil {
 		input.GedcomXref = *request.Body.GedcomXref
 	}
@@ -6909,7 +6995,7 @@ func (ss *StrictServer) UpdateRepository(ctx context.Context, request UpdateRepo
 		input.Name = request.Body.Name
 	}
 	input.Address = addressPatch(request.Body.Address)
-	input.Notes = patchOf(request.Body.Notes)
+	input.Notes = notesPatch(request.Body.Notes)
 	input.GedcomXref = patchOf(request.Body.GedcomXref)
 
 	_, err := ss.server.commandHandler.UpdateRepository(ctx, input)
@@ -7068,9 +7154,7 @@ func (ss *StrictServer) CreateAssociation(ctx context.Context, request CreateAss
 	if request.Body.Phrase != nil {
 		input.Phrase = *request.Body.Phrase
 	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
+	input.Notes = notesInput(request.Body.Notes)
 	if request.Body.NoteIds != nil {
 		input.NoteIDs = make([]uuid.UUID, len(*request.Body.NoteIds))
 		copy(input.NoteIDs, *request.Body.NoteIds)
@@ -7135,7 +7219,7 @@ func (ss *StrictServer) UpdateAssociation(ctx context.Context, request UpdateAss
 		input.Role = request.Body.Role
 	}
 	input.Phrase = patchOf(request.Body.Phrase)
-	input.Notes = patchOf(request.Body.Notes)
+	input.Notes = notesPatch(request.Body.Notes)
 	input.NoteIDs = patchOf(request.Body.NoteIds)
 
 	_, err = ss.branchWriter(branch).UpdateAssociation(ctx, input)
@@ -7664,8 +7748,8 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 	resp.BirthPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.BirthPlaceLat, rm.BirthPlaceLong, rm.BirthPlaceOrigin))
 	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.DeathPlaceLat, rm.DeathPlaceLong, rm.DeathPlaceOrigin))
 	resp.Notes, resp.NoteItems = notesFields(rm.Notes)
-	resp.BirthNotes = nonEmptyString(&rm.BirthNotes)
-	resp.DeathNotes = nonEmptyString(&rm.DeathNotes)
+	resp.BirthNotes = notesText(rm.BirthNotes)
+	resp.DeathNotes = notesText(rm.DeathNotes)
 	if rm.ResearchStatus != "" {
 		rs := ResearchStatus(rm.ResearchStatus)
 		resp.ResearchStatus = &rs

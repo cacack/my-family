@@ -59,7 +59,7 @@ Completed features in my-family genealogy software.
 
 - **Change History** - Browse every change to the tree, or to one person or family: what changed and when, field by field
 - **Snapshots (Tags)** - Mark research milestones ("Pre-DNA results", "After courthouse trip") on the mainline or on a branch, and compare two snapshots or a snapshot with the current state
-- **Restore Points and Rollback** - Roll a person or family back to an earlier version from its history panel (the API also covers sources and citations); rollback works on the mainline only
+- **Restore Points and Rollback** - Roll a person or family back to an earlier version from its history panel, or a media item from its entries in the change history, which also bring back one that merging two people removed (the API also covers sources and citations); rollback works on the mainline only
 
 ## Data Validation & Cleanup
 

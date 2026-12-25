@@ -862,14 +862,14 @@ func phraseDate(date *string, parsed **gedcom.Date) {
 }
 
 // shareNoteRecords turns each plain NOTE record into an SNOTE record with the
-// same xref and text. GEDCOM 7.0 has no NOTE record, and its NOTE takes text,
+// same xref, text and extension tags (its _RESN). GEDCOM 7.0 has no NOTE record, and its NOTE takes text,
 // so a pointer left as "NOTE @N1@" is read as the text "@N1@" (#622). The
 // encoder writes a 7.0 pointer to an SNOTE record as SNOTE.
 func shareNoteRecords(doc *gedcom.Document) {
 	for _, rec := range doc.Records {
 		if note, ok := rec.Entity.(*gedcom.Note); ok && rec.Type == gedcom.RecordTypeNote {
 			rec.Type = gedcom.RecordTypeSharedNote
-			rec.Entity = &gedcom.SharedNote{XRef: rec.XRef, Text: note.Text}
+			rec.Entity = &gedcom.SharedNote{XRef: rec.XRef, Text: note.Text, Tags: note.Tags}
 		}
 	}
 }
@@ -977,8 +977,11 @@ func citationAncestryAPID(ids []repository.CitationExternalIDReadModel) *gedcom.
 }
 
 // requiresGEDCOM7 reports whether doc needs GEDCOM 7.0 for anything other
-// than FamilySearch EXIDs on individuals, which the converter maps losslessly
-// to the 5.5.x vendor tag _FSFTID. doc itself is not modified.
+// than a FamilySearch EXID on an individual, which the converter maps
+// losslessly to the 5.5.x vendor tag _FSFTID. An individual with several, as
+// after a person merge (#1937), does need 7.0: gedcom-go reads one _FSFTID per
+// person (cacack/gedcom-go#1173), so a re-import would lose the others. doc
+// itself is not modified.
 func requiresGEDCOM7(doc *gedcom.Document) bool {
 	view := *doc
 	view.Records = make([]*gedcom.Record, len(doc.Records))
@@ -990,10 +993,13 @@ func requiresGEDCOM7(doc *gedcom.Document) bool {
 		}
 		indiView := *indi
 		indiView.ExternalIDs = nil
+		skipped := false
 		for _, ext := range indi.ExternalIDs {
-			if !isFamilySearchExternalIDType(ext.Type) {
-				indiView.ExternalIDs = append(indiView.ExternalIDs, ext)
+			if !skipped && isFamilySearchExternalIDType(ext.Type) {
+				skipped = true
+				continue
 			}
+			indiView.ExternalIDs = append(indiView.ExternalIDs, ext)
 		}
 		recView := *rec
 		recView.Entity = &indiView

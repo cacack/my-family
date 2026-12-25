@@ -4,20 +4,29 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 
 	interface Props {
-		entityType: 'person' | 'family' | 'source' | 'citation';
+		entityType: 'person' | 'family' | 'source' | 'citation' | 'media';
 		entityId: string;
-		currentVersion: number;
+		/** The record's version. A caller that does not have it can bind it: it is set to the newest one listed. */
+		currentVersion?: number;
 		onSelectVersion: (version: number, summary: string) => void;
 	}
 
-	let { entityType, entityId, currentVersion, onSelectVersion }: Props = $props();
+	let { entityType, entityId, currentVersion = $bindable(), onSelectVersion }: Props = $props();
 
-	let restorePoints: RestorePointsResponse | null = $state(null);
+	let restorePoints = $state<RestorePointsResponse | null>(null);
 	let loading = $state(true);
 	let loadingMore = $state(false);
 	let error: string | null = $state(null);
 
 	const PAGE_SIZE = 20;
+
+	const entityLabel = $derived(entityType === 'media' ? 'media item' : entityType);
+	/** A deleted media item with nothing to restore: only a person merge's drop can be undone (#2077). */
+	const notRestorable = $derived(
+		entityType === 'media' &&
+			restorePoints?.items[0]?.action === 'deleted' &&
+			!restorePoints.items.some((point) => point.is_restorable)
+	);
 
 	function formatTimestamp(iso: string): string {
 		const date = new Date(iso);
@@ -61,6 +70,8 @@
 				return api.getSourceRestorePoints(id, params);
 			case 'citation':
 				return api.getCitationRestorePoints(id, params);
+			case 'media':
+				return api.getMediaRestorePoints(id, params);
 			default:
 				throw new Error('Unknown entity type: ' + type);
 		}
@@ -71,6 +82,7 @@
 		error = null;
 		try {
 			restorePoints = await fetchRestorePoints(entityType, entityId);
+			currentVersion ??= restorePoints.items[0]?.version;
 		} catch (e) {
 			error = (e as { message?: string }).message || 'Failed to load restore points';
 			restorePoints = null;
@@ -112,8 +124,13 @@
 		<div class="error" role="alert">{error}</div>
 	{:else if restorePoints && restorePoints.items.length > 0}
 		<p class="description">
-			Select a version to restore this {entityType} to a previous state.
-			A new version will be created with the restored data.
+			{#if notRestorable}
+				This media item cannot be restored. Only one that was removed by merging two people can
+				be, while the person it belongs to and another copy of it are still in the tree.
+			{:else}
+				Select a version to restore this {entityLabel} to a previous state.
+				A new version will be created with the restored data.
+			{/if}
 		</p>
 
 		<div class="timeline">

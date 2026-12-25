@@ -49,8 +49,8 @@ func convertQueryChangeEntryToGenerated(entry query.ChangeEntry) ChangeEntry {
 		changes := make(map[string]FieldChange)
 		for field, change := range entry.Changes {
 			changes[field] = FieldChange{
-				OldValue: change.OldValue,
-				NewValue: change.NewValue,
+				OldValue: changedValue(change.OldValue),
+				NewValue: changedValue(change.NewValue),
 			}
 		}
 		resp.Changes = &changes
