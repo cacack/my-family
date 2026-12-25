@@ -134,6 +134,7 @@ How to add an optional update field:
 
 - **Spec:** mark it `nullable: true`. Wrap a `$ref` as `allOf: [{$ref: ...}]` with `nullable: true`, since OpenAPI 3.0 ignores a sibling of a plain `$ref`. With `nullable-type` on, oapi-codegen makes it a `nullable.Nullable[T]`, which tells absent, null and a value apart.
 - **API:** map it with `patchOf`, `patchString` or `patchMap` (`internal/api/patch.go`).
+- **API, notes fields:** map a `notes` or `analysis` field with `notesInput` (create) and `notesPatch` (update) in `internal/api/notes.go`, which keep the internal note separator out (#1940), and pass the update through `keepSeparateNotes` in the command when a GEDCOM import can store several notes there.
 - **Command:** the `Update*Input` field is a `command.Patch[T]`, built with `Set(v)` or `Clear[T]()`; the zero value means omitted. A required field stays a `*T`. Don't add `**T` or clear flags.
 - **Event:** the clear goes into the `*Updated` changes map, so it survives `myfamily rebuild`. Text, enums and lists record their zero value (`""`, `[]`); a field the read model stores as optional records `nil`. The projection applies the clear on every backend (`TestUpdateClears_SurviveRebuild`).
 - **Frontend:** an edit form that empties an optional non-text field sends `null`.

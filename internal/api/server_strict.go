@@ -836,9 +836,7 @@ func (ss *StrictServer) CreateCitation(ctx context.Context, request CreateCitati
 	if request.Body.EntryDate != nil {
 		input.EntryDate = *request.Body.EntryDate
 	}
-	if request.Body.Analysis != nil {
-		input.Analysis = *request.Body.Analysis
-	}
+	input.Analysis = notesInput(request.Body.Analysis)
 	if request.Body.TemplateId != nil {
 		input.TemplateID = *request.Body.TemplateId
 	}
@@ -900,7 +898,7 @@ func (ss *StrictServer) UpdateCitation(ctx context.Context, request UpdateCitati
 		EvidenceType:  patchString(request.Body.EvidenceType),
 		QuotedText:    patchOf(request.Body.QuotedText),
 		EntryDate:     patchOf(request.Body.EntryDate),
-		Analysis:      patchOf(request.Body.Analysis),
+		Analysis:      notesPatch(request.Body.Analysis),
 		TemplateID:    patchOf(request.Body.TemplateId),
 		Fields:        patchOf(request.Body.Fields),
 		Private:       request.Body.Private,
@@ -1590,7 +1588,7 @@ func convertLifeEvent(e repository.EventReadModel) LifeEvent {
 		Description:    nonEmptyString(&e.Description),
 		Cause:          nonEmptyString(&e.Cause),
 		Age:            nonEmptyString(&e.Age),
-		Notes:          nonEmptyString(&e.Notes),
+		Notes:          notesText(e.Notes),
 		Address:        convertDomainAddressToGenerated(e.Address),
 		IsNegated:      e.IsNegated,
 		Version:        e.Version,
@@ -2907,11 +2905,9 @@ func personCreateInputFromGenerated(body PersonCreate) command.CreatePersonInput
 	if body.DeathPlace != nil {
 		input.DeathPlace = *body.DeathPlace
 	}
-	if body.Notes != nil {
-		input.Notes = *body.Notes
-	}
-	input.BirthNotes = stringValue(body.BirthNotes)
-	input.DeathNotes = stringValue(body.DeathNotes)
+	input.Notes = notesInput(body.Notes)
+	input.BirthNotes = notesInput(body.BirthNotes)
+	input.DeathNotes = notesInput(body.DeathNotes)
 	if body.ResearchStatus != nil {
 		input.ResearchStatus = string(*body.ResearchStatus)
 	}
@@ -3084,9 +3080,9 @@ func (ss *StrictServer) UpdatePerson(ctx context.Context, request UpdatePersonRe
 		Longitude: patchOf(request.Body.DeathPlaceLongitude),
 		Origin:    coordinateOriginFromGenerated(request.Body.DeathPlaceCoordinatesOrigin),
 	}
-	input.Notes = patchOf(request.Body.Notes)
-	input.BirthNotes = patchOf(request.Body.BirthNotes)
-	input.DeathNotes = patchOf(request.Body.DeathNotes)
+	input.Notes = notesPatch(request.Body.Notes)
+	input.BirthNotes = notesPatch(request.Body.BirthNotes)
+	input.DeathNotes = notesPatch(request.Body.DeathNotes)
 	input.ResearchStatus = patchString(request.Body.ResearchStatus)
 	input.LivingOverride = patchString(request.Body.LivingOverride)
 	input.Private = request.Body.Private
@@ -3694,7 +3690,7 @@ func (ss *StrictServer) createLifeEvent(ctx context.Context, branchParam *Branch
 	input.Description = stringValue(body.Description)
 	input.Cause = stringValue(body.Cause)
 	input.Age = stringValue(body.Age)
-	input.Notes = stringValue(body.Notes)
+	input.Notes = notesInput(body.Notes)
 
 	result, err := ss.branchWriter(branch).CreateLifeEvent(ctx, input)
 	if err != nil {
@@ -3720,7 +3716,7 @@ func (ss *StrictServer) UpdateLifeEvent(ctx context.Context, request UpdateLifeE
 		Description:    patchOf(body.Description),
 		Cause:          patchOf(body.Cause),
 		Age:            patchOf(body.Age),
-		Notes:          patchOf(body.Notes),
+		Notes:          notesPatch(body.Notes),
 		Version:        body.Version,
 	})
 	if errors.Is(err, command.ErrLifeEventNotFound) {
@@ -3826,9 +3822,7 @@ func (ss *StrictServer) AddPersonName(ctx context.Context, request AddPersonName
 	if request.Body.IsPrimary != nil {
 		input.IsPrimary = *request.Body.IsPrimary
 	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
+	input.Notes = notesInput(request.Body.Notes)
 
 	result, err := ss.branchWriter(branch).AddName(ctx, input)
 	if err != nil {
@@ -3874,7 +3868,7 @@ func (ss *StrictServer) UpdatePersonName(ctx context.Context, request UpdatePers
 		NameType:       nameType,
 		NameTypePhrase: patchOf(request.Body.NameTypePhrase),
 		IsPrimary:      request.Body.IsPrimary,
-		Notes:          patchOf(request.Body.Notes),
+		Notes:          notesPatch(request.Body.Notes),
 	}
 
 	_, err = ss.branchWriter(branch).UpdateName(ctx, input)
@@ -4829,9 +4823,7 @@ func (ss *StrictServer) CreateSource(ctx context.Context, request CreateSourceRe
 	if request.Body.CallNumber != nil {
 		input.CallNumber = *request.Body.CallNumber
 	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
+	input.Notes = notesInput(request.Body.Notes)
 	input.Private = request.Body.Private != nil && *request.Body.Private
 
 	result, err := ss.branchWriter(branch).CreateSource(ctx, input)
@@ -4929,7 +4921,7 @@ func (ss *StrictServer) UpdateSource(ctx context.Context, request UpdateSourceRe
 	input.RepositoryName = patchOf(request.Body.RepositoryName)
 	input.CollectionName = patchOf(request.Body.CollectionName)
 	input.CallNumber = patchOf(request.Body.CallNumber)
-	input.Notes = patchOf(request.Body.Notes)
+	input.Notes = notesPatch(request.Body.Notes)
 	input.Private = request.Body.Private
 
 	_, err = ss.branchWriter(branch).UpdateSource(ctx, input)
@@ -5262,8 +5254,8 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	resp.BirthPlaceResolved = resolvedPlaceToGenerated(p.BirthPlaceResolved)
 	resp.DeathPlaceResolved = resolvedPlaceToGenerated(p.DeathPlaceResolved)
 	resp.Notes, resp.NoteItems = notesFields(stringValue(p.Notes))
-	resp.BirthNotes = p.BirthNotes
-	resp.DeathNotes = p.DeathNotes
+	resp.BirthNotes = notesText(stringValue(p.BirthNotes))
+	resp.DeathNotes = notesText(stringValue(p.DeathNotes))
 	if p.ResearchStatus != nil {
 		rs := ResearchStatus(*p.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -5318,8 +5310,8 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	resp.BirthPlaceResolved = resolvedPlaceToGenerated(pd.BirthPlaceResolved)
 	resp.DeathPlaceResolved = resolvedPlaceToGenerated(pd.DeathPlaceResolved)
 	resp.Notes, resp.NoteItems = notesFields(stringValue(pd.Notes))
-	resp.BirthNotes = pd.BirthNotes
-	resp.DeathNotes = pd.DeathNotes
+	resp.BirthNotes = notesText(stringValue(pd.BirthNotes))
+	resp.DeathNotes = notesText(stringValue(pd.DeathNotes))
 	if pd.ResearchStatus != nil {
 		rs := ResearchStatus(*pd.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -6856,9 +6848,7 @@ func (ss *StrictServer) CreateRepository(ctx context.Context, request CreateRepo
 	if request.Body.Address != nil {
 		input.Address = convertGeneratedAddressToDomain(request.Body.Address)
 	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
+	input.Notes = notesInput(request.Body.Notes)
 	if request.Body.GedcomXref != nil {
 		input.GedcomXref = *request.Body.GedcomXref
 	}
@@ -6909,7 +6899,7 @@ func (ss *StrictServer) UpdateRepository(ctx context.Context, request UpdateRepo
 		input.Name = request.Body.Name
 	}
 	input.Address = addressPatch(request.Body.Address)
-	input.Notes = patchOf(request.Body.Notes)
+	input.Notes = notesPatch(request.Body.Notes)
 	input.GedcomXref = patchOf(request.Body.GedcomXref)
 
 	_, err := ss.server.commandHandler.UpdateRepository(ctx, input)
@@ -7068,9 +7058,7 @@ func (ss *StrictServer) CreateAssociation(ctx context.Context, request CreateAss
 	if request.Body.Phrase != nil {
 		input.Phrase = *request.Body.Phrase
 	}
-	if request.Body.Notes != nil {
-		input.Notes = *request.Body.Notes
-	}
+	input.Notes = notesInput(request.Body.Notes)
 	if request.Body.NoteIds != nil {
 		input.NoteIDs = make([]uuid.UUID, len(*request.Body.NoteIds))
 		copy(input.NoteIDs, *request.Body.NoteIds)
@@ -7135,7 +7123,7 @@ func (ss *StrictServer) UpdateAssociation(ctx context.Context, request UpdateAss
 		input.Role = request.Body.Role
 	}
 	input.Phrase = patchOf(request.Body.Phrase)
-	input.Notes = patchOf(request.Body.Notes)
+	input.Notes = notesPatch(request.Body.Notes)
 	input.NoteIDs = patchOf(request.Body.NoteIds)
 
 	_, err = ss.branchWriter(branch).UpdateAssociation(ctx, input)
@@ -7664,8 +7652,8 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 	resp.BirthPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.BirthPlaceLat, rm.BirthPlaceLong, rm.BirthPlaceOrigin))
 	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.DeathPlaceLat, rm.DeathPlaceLong, rm.DeathPlaceOrigin))
 	resp.Notes, resp.NoteItems = notesFields(rm.Notes)
-	resp.BirthNotes = nonEmptyString(&rm.BirthNotes)
-	resp.DeathNotes = nonEmptyString(&rm.DeathNotes)
+	resp.BirthNotes = notesText(rm.BirthNotes)
+	resp.DeathNotes = notesText(rm.DeathNotes)
 	if rm.ResearchStatus != "" {
 		rs := ResearchStatus(rm.ResearchStatus)
 		resp.ResearchStatus = &rs

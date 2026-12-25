@@ -3268,7 +3268,7 @@ type AssociationCreate struct {
 	// NoteIds References to Note entities
 	NoteIds *[]openapi_types.UUID `json:"note_ids,omitempty"`
 
-	// Notes Inline note text
+	// Notes Inline note text. A U+001E character is stored as a blank line.
 	Notes *string `json:"notes,omitempty"`
 
 	// PersonId The person who has the association
@@ -3296,7 +3296,7 @@ type AssociationUpdate struct {
 	// NoteIds Updated note references
 	NoteIds nullable.Nullable[[]openapi_types.UUID] `json:"note_ids,omitempty"`
 
-	// Notes Updated notes
+	// Notes Updated notes. A U+001E character is stored as a blank line.
 	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Phrase Updated phrase
@@ -4389,6 +4389,7 @@ type Citation struct {
 
 // CitationCreate defines model for CitationCreate.
 type CitationCreate struct {
+	// Analysis A U+001E character is stored as a blank line.
 	Analysis *string `json:"analysis,omitempty"`
 
 	// EntryDate When the cited entry was recorded in the source, as written
@@ -4482,6 +4483,7 @@ type CitationTemplateList struct {
 
 // CitationUpdate Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null.
 type CitationUpdate struct {
+	// Analysis A U+001E character is stored as a blank line.
 	Analysis     nullable.Nullable[string]       `json:"analysis,omitempty"`
 	EntryDate    nullable.Nullable[string]       `json:"entry_date,omitempty"`
 	EvidenceType nullable.Nullable[EvidenceType] `json:"evidence_type,omitempty"`
@@ -4911,7 +4913,9 @@ type EvidenceAnalysisCreate struct {
 
 	// FactType The fact a citation, analysis, conflict or proof summary is about
 	FactType FactType `json:"fact_type"`
-	Notes    *string  `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes *string `json:"notes,omitempty"`
 
 	// ResearchStatus Confidence level of genealogical data per GPS standards
 	//
@@ -4939,7 +4943,9 @@ type EvidenceAnalysisUpdate struct {
 	FactId nullable.Nullable[openapi_types.UUID] `json:"fact_id,omitempty"`
 
 	// FactType The fact a citation, analysis, conflict or proof summary is about
-	FactType       *FactType                         `json:"fact_type,omitempty"`
+	FactType *FactType `json:"fact_type,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
 	Notes          nullable.Nullable[string]         `json:"notes,omitempty"`
 	ResearchStatus nullable.Nullable[ResearchStatus] `json:"research_status,omitempty"`
 	SubjectId      *openapi_types.UUID               `json:"subject_id,omitempty"`
@@ -6064,7 +6070,7 @@ type LifeEvent struct {
 	// IsNegated Whether this is a negative assertion (the event did NOT occur)
 	IsNegated bool `json:"is_negated"`
 
-	// Notes The event's own notes; omitted when it has none
+	// Notes The event's own notes; omitted when it has none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	Notes   *string            `json:"notes,omitempty"`
 	OwnerId openapi_types.UUID `json:"owner_id"`
 
@@ -6132,8 +6138,10 @@ type LifeEventCreate struct {
 
 	// FactType The fact a citation, analysis, conflict or proof summary is about
 	FactType FactType `json:"fact_type"`
-	Notes    *string  `json:"notes,omitempty"`
-	Place    *string  `json:"place,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes *string `json:"notes,omitempty"`
+	Place *string `json:"place,omitempty"`
 
 	// PlaceLatitude Latitude in GEDCOM form (e.g., "N42.3601"): N or S, then decimal degrees within 90. Give it with place_longitude: one half of the pair alone, the wrong axis letter, a value out of range or a pair without a place is rejected with 400. Stored trimmed, with an upper-case letter.
 	PlaceLatitude *string `json:"place_latitude,omitempty"`
@@ -6157,7 +6165,9 @@ type LifeEventUpdate struct {
 	Cause       nullable.Nullable[string]    `json:"cause,omitempty"`
 	Date        nullable.Nullable[DateInput] `json:"date,omitempty"`
 	Description nullable.Nullable[string]    `json:"description,omitempty"`
-	Notes       nullable.Nullable[string]    `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Place Null or "" clears the place name and with it the place_latitude and place_longitude pair, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair.
 	Place nullable.Nullable[string] `json:"place,omitempty"`
@@ -7425,7 +7435,7 @@ type Person struct {
 	// BirthDate Genealogical date with flexible precision
 	BirthDate *GenDate `json:"birth_date,omitempty"`
 
-	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none.
+	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	BirthNotes *string `json:"birth_notes,omitempty"`
 	BirthPlace *string `json:"birth_place,omitempty"`
 
@@ -7447,7 +7457,7 @@ type Person struct {
 	// DeathDate Genealogical date with flexible precision
 	DeathDate *GenDate `json:"death_date,omitempty"`
 
-	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none.
+	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	DeathNotes *string `json:"death_notes,omitempty"`
 	DeathPlace *string `json:"death_place,omitempty"`
 
@@ -7531,7 +7541,7 @@ type PersonCreate struct {
 	// Example: 1 JAN 1850
 	BirthDate *DateInput `json:"birth_date,omitempty"`
 
-	// BirthNotes Notes on the birth. Written as the GEDCOM BIRT's NOTEs.
+	// BirthNotes Notes on the birth. Written as the GEDCOM BIRT's NOTEs. A U+001E character is stored as a blank line.
 	BirthNotes *string `json:"birth_notes,omitempty"`
 	BirthPlace *string `json:"birth_place,omitempty"`
 
@@ -7576,7 +7586,7 @@ type PersonCreate struct {
 	// Example: 1 JAN 1850
 	DeathDate *DateInput `json:"death_date,omitempty"`
 
-	// DeathNotes Notes on the death. Written as the GEDCOM DEAT's NOTEs.
+	// DeathNotes Notes on the death. Written as the GEDCOM DEAT's NOTEs. A U+001E character is stored as a blank line.
 	DeathNotes *string `json:"death_notes,omitempty"`
 	DeathPlace *string `json:"death_place,omitempty"`
 
@@ -7593,7 +7603,9 @@ type PersonCreate struct {
 
 	// LivingOverride Override the living rule for the new person. Omitted or auto, the rule decides. An unknown value is rejected with 400.
 	LivingOverride *LivingOverride `json:"living_override,omitempty"`
-	Notes          *string         `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes *string `json:"notes,omitempty"`
 
 	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
 	Private *bool `json:"private,omitempty"`
@@ -7610,7 +7622,7 @@ type PersonDetail struct {
 	// BirthDate Genealogical date with flexible precision
 	BirthDate *GenDate `json:"birth_date,omitempty"`
 
-	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none.
+	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	BirthNotes *string `json:"birth_notes,omitempty"`
 	BirthPlace *string `json:"birth_place,omitempty"`
 
@@ -7632,7 +7644,7 @@ type PersonDetail struct {
 	// DeathDate Genealogical date with flexible precision
 	DeathDate *GenDate `json:"death_date,omitempty"`
 
-	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none.
+	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	DeathNotes *string `json:"death_notes,omitempty"`
 	DeathPlace *string `json:"death_place,omitempty"`
 
@@ -7769,7 +7781,7 @@ type PersonNameCreate struct {
 	NameTypePhrase *string `json:"name_type_phrase,omitempty"`
 	Nickname       *string `json:"nickname,omitempty"`
 
-	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
+	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
 	Notes         *string `json:"notes,omitempty"`
 	Surname       string  `json:"surname"`
 	SurnamePrefix *string `json:"surname_prefix,omitempty"`
@@ -7793,7 +7805,7 @@ type PersonNameUpdate struct {
 	NameTypePhrase nullable.Nullable[string] `json:"name_type_phrase,omitempty"`
 	Nickname       nullable.Nullable[string] `json:"nickname,omitempty"`
 
-	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref.
+	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
 	Notes         nullable.Nullable[string] `json:"notes,omitempty"`
 	Surname       *string                   `json:"surname,omitempty"`
 	SurnamePrefix nullable.Nullable[string] `json:"surname_prefix,omitempty"`
@@ -7850,7 +7862,7 @@ type PersonSummary struct {
 type PersonUpdate struct {
 	BirthDate nullable.Nullable[DateInput] `json:"birth_date,omitempty"`
 
-	// BirthNotes Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs.
+	// BirthNotes Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs. A U+001E character is stored as a blank line.
 	BirthNotes nullable.Nullable[string] `json:"birth_notes,omitempty"`
 
 	// BirthPlace Null or "" clears the place name and with it the birth_place_latitude and birth_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty.
@@ -7866,7 +7878,7 @@ type PersonUpdate struct {
 	BirthPlaceLongitude nullable.Nullable[string]    `json:"birth_place_longitude,omitempty"`
 	DeathDate           nullable.Nullable[DateInput] `json:"death_date,omitempty"`
 
-	// DeathNotes Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs.
+	// DeathNotes Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs. A U+001E character is stored as a blank line.
 	DeathNotes nullable.Nullable[string] `json:"death_notes,omitempty"`
 
 	// DeathPlace Null or "" clears the place name and with it the death_place_latitude and death_place_longitude pair and its origin, so a pair does not outlive its name; a pair set beside the clear is rejected with 400. Renaming the place keeps the pair, as does an update to a record whose place was already empty.
@@ -7885,7 +7897,9 @@ type PersonUpdate struct {
 
 	// LivingOverride Override the living rule for this person; auto or null resets it to the rule. Omit it to leave the override unchanged.
 	LivingOverride nullable.Nullable[LivingOverride] `json:"living_override,omitempty"`
-	Notes          nullable.Nullable[string]         `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Private Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged.
 	Private        *bool                             `json:"private,omitempty"`
@@ -8348,7 +8362,7 @@ type RepositoryCreate struct {
 	// Name Repository's name
 	Name string `json:"name"`
 
-	// Notes Free-form notes about the repository
+	// Notes Free-form notes about the repository. A U+001E character is stored as a blank line.
 	Notes *string `json:"notes,omitempty"`
 }
 
@@ -8395,7 +8409,7 @@ type RepositoryUpdate struct {
 	// Name Updated repository name
 	Name *string `json:"name,omitempty"`
 
-	// Notes Updated notes
+	// Notes Updated notes. A U+001E character is stored as a blank line.
 	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Version Current version for optimistic locking
@@ -8427,6 +8441,7 @@ type ResearchLog struct {
 
 // ResearchLogCreate defines model for ResearchLogCreate.
 type ResearchLogCreate struct {
+	// Notes A U+001E character is stored as a blank line.
 	Notes *string `json:"notes,omitempty"`
 
 	// Outcome Outcome of a research log entry
@@ -8453,6 +8468,7 @@ type ResearchLogSubjectType string
 
 // ResearchLogUpdate Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null.
 type ResearchLogUpdate struct {
+	// Notes A U+001E character is stored as a blank line.
 	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Outcome Outcome of a research log entry
@@ -8755,7 +8771,9 @@ type SourceCreate struct {
 	Author         *string `json:"author,omitempty"`
 	CallNumber     *string `json:"call_number,omitempty"`
 	CollectionName *string `json:"collection_name,omitempty"`
-	Notes          *string `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes *string `json:"notes,omitempty"`
 
 	// Private Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private.
 	Private *bool `json:"private,omitempty"`
@@ -8861,7 +8879,9 @@ type SourceUpdate struct {
 	Author         nullable.Nullable[string] `json:"author,omitempty"`
 	CallNumber     nullable.Nullable[string] `json:"call_number,omitempty"`
 	CollectionName nullable.Nullable[string] `json:"collection_name,omitempty"`
-	Notes          nullable.Nullable[string] `json:"notes,omitempty"`
+
+	// Notes A U+001E character is stored as a blank line.
+	Notes nullable.Nullable[string] `json:"notes,omitempty"`
 
 	// Private Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged.
 	Private        *bool                        `json:"private,omitempty"`

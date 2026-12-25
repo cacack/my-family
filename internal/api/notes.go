@@ -1,6 +1,24 @@
 package api
 
-import "github.com/cacack/my-family/internal/domain"
+import (
+	"github.com/oapi-codegen/nullable"
+
+	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/domain"
+)
+
+// notesInput returns a create request's notes field as the command stores it:
+// one text, any domain.NoteSeparator in it replaced by a blank line, so only a
+// GEDCOM import or a merge stores several notes (#1940).
+func notesInput(notes *string) string {
+	return domain.NotesText(stringValue(notes))
+}
+
+// notesPatch is notesInput for an update request's notes field. Several
+// stored notes sent back unchanged stay apart (command.keepSeparateNotes).
+func notesPatch(notes nullable.Nullable[string]) command.Patch[string] {
+	return patchMap(notes, domain.NotesText)
+}
 
 // notesFields returns a stored notes value as a response gives it: as one
 // text (notesText) and as its notes one item each (noteItems), so notes a

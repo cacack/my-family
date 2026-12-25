@@ -5649,9 +5649,9 @@ export interface components {
             notes?: string;
             /** @description The person's notes, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
             note_items?: string[];
-            /** @description Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. */
+            /** @description Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note. */
             birth_notes?: string;
-            /** @description Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. */
+            /** @description Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note. */
             death_notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             brick_wall_note?: string | null;
@@ -5698,10 +5698,11 @@ export interface components {
             death_place_longitude?: string;
             /** @description How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
             death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string;
-            /** @description Notes on the birth. Written as the GEDCOM BIRT's NOTEs. */
+            /** @description Notes on the birth. Written as the GEDCOM BIRT's NOTEs. A U+001E character is stored as a blank line. */
             birth_notes?: string;
-            /** @description Notes on the death. Written as the GEDCOM DEAT's NOTEs. */
+            /** @description Notes on the death. Written as the GEDCOM DEAT's NOTEs. A U+001E character is stored as a blank line. */
             death_notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             /** @description Override the living rule for the new person. Omitted or auto, the rule decides. An unknown value is rejected with 400. */
@@ -5732,10 +5733,11 @@ export interface components {
             death_place_longitude?: string | null;
             /** @description How the death place coordinates were obtained, given only with both halves set (400 otherwise). Left out, a pair that changes is manual and one left as it is keeps its origin. geocoded without a provider or precision, or a provider or precision on any other source, is rejected with 400. */
             death_place_coordinates_origin?: components["schemas"]["CoordinateOrigin"];
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string | null;
-            /** @description Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs. */
+            /** @description Notes on the birth; null or "" clears them. Written as the GEDCOM BIRT's NOTEs. A U+001E character is stored as a blank line. */
             birth_notes?: string | null;
-            /** @description Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs. */
+            /** @description Notes on the death; null or "" clears them. Written as the GEDCOM DEAT's NOTEs. A U+001E character is stored as a blank line. */
             death_notes?: string | null;
             research_status?: components["schemas"]["ResearchStatus"] | null;
             /** @description Override the living rule for this person; auto or null resets it to the rule. Omit it to leave the override unchanged. */
@@ -7401,6 +7403,7 @@ export interface components {
             repository_name?: string;
             collection_name?: string;
             call_number?: string;
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string;
             /** @description Create the record private: its GEDCOM restriction notice (RESN) is confidential from the start, so no reader without the right to see private records ever sees it (ADR-008 §2). Omitted or false, the record is not private. */
             private?: boolean;
@@ -7417,6 +7420,7 @@ export interface components {
             repository_name?: string | null;
             collection_name?: string | null;
             call_number?: string | null;
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string | null;
             /** @description Mark the record private, which adds confidential to its GEDCOM restriction notice (RESN), or not, which removes confidential and privacy. Other RESN values, such as locked, are kept. Omit it to leave the mark unchanged. */
             private?: boolean;
@@ -7477,7 +7481,7 @@ export interface components {
             name_type_phrase?: string;
             /** @default false */
             is_primary?: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line. */
             notes?: string;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. An update may leave given_name and surname both empty only when the name already had neither; one that would make a named name nameless is rejected with 400. */
@@ -7492,7 +7496,7 @@ export interface components {
             /** @description Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE). */
             name_type_phrase?: string | null;
             is_primary?: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line. */
             notes?: string | null;
         };
         PersonNameList: {
@@ -7524,7 +7528,7 @@ export interface components {
             cause?: string;
             /** @description Age at event */
             age?: string;
-            /** @description The event's own notes; omitted when it has none */
+            /** @description The event's own notes; omitted when it has none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note. */
             notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             /** @description Whether this is a negative assertion (the event did NOT occur) */
@@ -7554,6 +7558,7 @@ export interface components {
             cause?: string;
             /** @description Age at the event, as written (e.g. "30y") */
             age?: string;
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string;
         };
         /** @description Partial update. A field left out stays unchanged; a field sent as null is cleared. The owner and fact_type cannot be changed. */
@@ -7569,6 +7574,7 @@ export interface components {
             description?: string | null;
             cause?: string | null;
             age?: string | null;
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string | null;
             /**
              * Format: int64
@@ -7659,6 +7665,7 @@ export interface components {
             quoted_text?: string;
             /** @description When the cited entry was recorded in the source, as written */
             entry_date?: string;
+            /** @description A U+001E character is stored as a blank line. */
             analysis?: string;
             template_id?: string;
             /** @description Template-specific field values */
@@ -7679,6 +7686,7 @@ export interface components {
             evidence_type?: components["schemas"]["EvidenceType"] | null;
             quoted_text?: string | null;
             entry_date?: string | null;
+            /** @description A U+001E character is stored as a blank line. */
             analysis?: string | null;
             template_id?: string | null;
             /** @description Template-specific field values */
@@ -9696,7 +9704,7 @@ export interface components {
             /** @description Repository's name */
             name: string;
             address?: components["schemas"]["Address"];
-            /** @description Free-form notes about the repository */
+            /** @description Free-form notes about the repository. A U+001E character is stored as a blank line. */
             notes?: string;
             /** @description Optional GEDCOM cross-reference ID for import. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @. */
             gedcom_xref?: string;
@@ -9706,7 +9714,7 @@ export interface components {
             /** @description Updated repository name */
             name?: string;
             address?: components["schemas"]["Address"] | null;
-            /** @description Updated notes */
+            /** @description Updated notes. A U+001E character is stored as a blank line. */
             notes?: string | null;
             /** @description Updated GEDCOM cross-reference ID. Empty, or one @-delimited pointer (e.g. "@R1@") with no whitespace or interior @. */
             gedcom_xref?: string | null;
@@ -9793,7 +9801,7 @@ export interface components {
             role: string;
             /** @description Human-readable description (GEDCOM 7.0 PHRASE) */
             phrase?: string;
-            /** @description Inline note text */
+            /** @description Inline note text. A U+001E character is stored as a blank line. */
             notes?: string;
             /** @description References to Note entities */
             note_ids?: string[];
@@ -9804,7 +9812,7 @@ export interface components {
             role?: string;
             /** @description Updated phrase */
             phrase?: string | null;
-            /** @description Updated notes */
+            /** @description Updated notes. A U+001E character is stored as a blank line. */
             notes?: string | null;
             /** @description Updated note references */
             note_ids?: string[] | null;
@@ -10026,6 +10034,7 @@ export interface components {
             citation_ids?: string[];
             conclusion: string;
             research_status?: components["schemas"]["ResearchStatus"];
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. */
@@ -10043,6 +10052,7 @@ export interface components {
             citation_ids?: string[] | null;
             conclusion?: string;
             research_status?: components["schemas"]["ResearchStatus"] | null;
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string | null;
             /** Format: int64 */
             version: number;
@@ -10123,6 +10133,7 @@ export interface components {
             repository: string;
             search_description: string;
             outcome: components["schemas"]["ResearchOutcome"];
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string;
             /** Format: date-time */
             search_date: string;
@@ -10135,6 +10146,7 @@ export interface components {
             repository?: string;
             search_description?: string;
             outcome?: components["schemas"]["ResearchOutcome"];
+            /** @description A U+001E character is stored as a blank line. */
             notes?: string | null;
             /** Format: date-time */
             search_date?: string;
