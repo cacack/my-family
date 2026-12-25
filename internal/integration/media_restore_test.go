@@ -1,6 +1,7 @@
 package integration_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -172,6 +173,65 @@ func TestRollbackMedia_RestoresMergeDroppedItem(t *testing.T) {
 			tagList := mustDo(t, server, http.MethodGet, "/api/v1/media/"+janeItem.ID.String()+"/tags", "", http.StatusOK)
 			if n := len(jsonArray(t, tagList, "items")); n != 2 {
 				t.Errorf("GET media tags = %v, want 2", tagList)
+			}
+		})
+	}
+}
+
+// TestRollbackMedia_KeepsAttachedFile (#1771): rolling an imported reference
+// back to version 1, before a file was attached and the title edited, restores
+// the title and keeps the file, with the type, filename and size that describe
+// it, live and rebuilt from the log, on every backend.
+func TestRollbackMedia_KeepsAttachedFile(t *testing.T) {
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := backend.setup(t)
+			h := command.NewHandlerWithBranches(st.events, st.read, st.branches, st.snapshots)
+			if _, err := h.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(attachGedcom)}); err != nil {
+				t.Fatalf("import: %v", err)
+			}
+			items, err := st.read.ListAllMedia(ctx, domain.MainBranchID)
+			if err != nil || len(items) != 1 {
+				t.Fatalf("imported media = %v, %v; want one", items, err)
+			}
+			id := items[0].ID
+			if items[0].Version != 1 || items[0].FileSize != 0 {
+				t.Fatalf("imported item = version %d, size %d; want a reference with no file at version 1", items[0].Version, items[0].FileSize)
+			}
+			png := parityPNG(t)
+			attached, err := h.AttachMediaContent(ctx, command.AttachMediaContentInput{ID: id, Filename: "scan.png", FileData: png})
+			if err != nil {
+				t.Fatalf("attach: %v", err)
+			}
+			// An edit since makes the rollback write a MediaUpdated.
+			title := "Wedding, 1902"
+			if _, err := h.UpdateMedia(ctx, command.UpdateMediaInput{ID: id, Title: &title, Version: attached.Version}); err != nil {
+				t.Fatalf("edit title: %v", err)
+			}
+
+			res, err := h.RollbackMedia(ctx, id, 1)
+			if err != nil {
+				t.Fatalf("RollbackMedia: %v", err)
+			}
+			if len(res.Changes) != 1 || res.Changes["title"] != "Wedding" {
+				t.Errorf("rollback changes = %v, want only the title", res.Changes)
+			}
+
+			fresh := backend.setup(t)
+			replayLog(t, ctx, st.events, fresh.read)
+			for name, served := range map[string]stores{"live": st, "rebuilt": fresh} {
+				server := newServer(t, served)
+				path := "/api/v1/media/" + id.String()
+				got := mustDo(t, server, http.MethodGet, path, "", http.StatusOK)
+				if got["title"] != "Wedding" || got["has_content"] != true || got["mime_type"] != "image/png" ||
+					got["filename"] != "scan.png" || got["file_size"] != float64(len(png)) {
+					t.Errorf("%s: GET media = %v, want Wedding with scan.png, image/png, %d bytes", name, got, len(png))
+				}
+				rec := do(t, server, http.MethodGet, path+"/content", "")
+				if rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), png) || rec.Header().Get("Content-Type") != "image/png" {
+					t.Errorf("%s: GET content = %d, %d bytes, %q; want the attached PNG", name, rec.Code, rec.Body.Len(), rec.Header().Get("Content-Type"))
+				}
 			}
 		})
 	}

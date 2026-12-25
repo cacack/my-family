@@ -2296,6 +2296,36 @@ func TestComputeRollbackChanges_AcrossAMergeKeepsTheMoreProtectiveMarks(t *testi
 	}
 }
 
+// A restore logs the fields of a file attached before it, and a rollback of
+// the restored item to before the attach leaves them alone (#1771).
+func TestComputeRollbackChanges_RestoredMediaKeepsItsFileFields(t *testing.T) {
+	mediaID := uuid.New()
+	created := domain.MediaCreated{MediaID: mediaID, EntityType: "person", EntityID: uuid.New(), Title: "Portrait"}
+	attached := created
+	attached.Title, attached.MimeType, attached.Filename, attached.FileSize = "Wedding", "image/png", "p.png", 3
+	var events []repository.StoredEvent
+	for i, e := range []domain.Event{
+		created,
+		domain.NewMediaContentAttached(mediaID, "image/png", "p.png", []byte{1, 2, 3}, nil),
+		domain.NewMediaDeleted(mediaID, domain.MediaMergeDeleteReason),
+		domain.NewMediaRestored(attached),
+	} {
+		data, err := json.Marshal(e)
+		require.NoError(t, err)
+		events = append(events, repository.StoredEvent{
+			ID: uuid.New(), StreamID: mediaID, StreamType: "Media", EventType: e.EventType(),
+			Data: data, Version: int64(i + 1), Position: int64(i + 1),
+		})
+	}
+	service := NewRollbackService(&rollbackMockEventStore{
+		readStreamFunc: func(context.Context, uuid.UUID) ([]repository.StoredEvent, error) { return events, nil },
+	}, &mockReadModelStore{})
+
+	changes, err := service.ComputeRollbackChanges(context.Background(), "Media", mediaID, 1)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"title": "Portrait"}, changes.Changes)
+}
+
 // TestGetRestorePoints_MergeDroppedMedia: the versions of a media item before
 // a person merge's delete are restorable (#2077); any other delete leaves
 // none, and a restored item's state is what it carries.

@@ -300,10 +300,15 @@ func (s *RollbackService) ComputeRollbackChanges(ctx context.Context, entityType
 	// Compute diff: what values from target state differ from current state
 	changes := s.computeStateDiff(currentState.State, targetState.State)
 	// A media item's owner is not rolled back: a restore gives it to the
-	// person its merge left (#2077), and no update changes it.
+	// person its merge left (#2077), and no update changes it. Nor are the
+	// fields describing its file, which a rollback keeps (#1771): a restore
+	// logs those of a file attached since the target.
 	if entityType == "Media" {
 		delete(changes, "entity_type")
 		delete(changes, "entity_id")
+		for _, field := range mediaContentFields {
+			delete(changes, field)
+		}
 	}
 	if err := keepBackfilledCoordinates(events, targetVersion, changes); err != nil {
 		return nil, err
@@ -792,7 +797,8 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		return false, nil
 
 	case domain.MediaContentAttached:
-		// The attached file is not rolled back: no command removes content.
+		// A rollback keeps an attached file, with its type, filename and size:
+		// no command removes content (#1771).
 		return false, nil
 
 	case domain.MediaDeleted:
