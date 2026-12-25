@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { page } from '$app/state';
-	import { api, type ApiError, type ChangeEntry, type GlobalChangeHistoryResponse } from '#lib/api/client.js';
+	import { api, type ApiError, type ChangeEntry, type GlobalChangeHistoryResponse, type RollbackResponse } from '#lib/api/client.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import DiffView from './DiffView.svelte';
@@ -11,13 +11,18 @@
 		ENTITY_TYPE_LABELS,
 		changeActionLabel,
 		changeEntryLink,
-		entityTypeLabel
+		entityTypeLabel,
+		unnamedEntityLabel
 	} from '#lib/utils/changeEntries.js';
 	import { readEnum, setQuery } from '#lib/utils/urlState.js';
 	import ErrorState from './ErrorState.svelte';
 	import LoadingState from './LoadingState.svelte';
 	import EmptyState from './EmptyState.svelte';
 	import ActionError from './ActionError.svelte';
+	import MediaRestorePoints from './MediaRestorePoints.svelte';
+	import RollbackSuccessBanner from './RollbackSuccessBanner.svelte';
+	import { can } from '#lib/stores/access.svelte.js';
+	import { activeBranch } from '#lib/stores/activeBranch.svelte.js';
 
 	interface Props {
 		entityType?: string;
@@ -33,6 +38,12 @@
 	// A failed "Load more" keeps the entries already shown (#899).
 	let loadMoreError: string | null = $state(null);
 	let expandedEntries: Set<string> = $state(new Set());
+	// Rolling back needs the owner (ADR-007) and the mainline (ADR-005).
+	const canRollback = $derived(can('owner') && activeBranch.id === null);
+	/** The media entry whose item's restore points are open. */
+	let restoringEntry: string | null = $state(null);
+	/** The last restore made here, reported on the entry it was made from. */
+	let restored: { entryId: string; response: RollbackResponse } | null = $state(null);
 
 	// The global view's entity-type filter lives in the URL (see urlState.ts),
 	// so Back, reload and a copied link keep it. It refines the view, so it
@@ -121,6 +132,23 @@
 			history = null;
 		} finally {
 			loading = false;
+		}
+	}
+
+	/**
+	 * Report a restore on the entry it was made from, keeping the reader's
+	 * place. The log is oldest first, so the restore's own entry is read only
+	 * when the log had been read to its end.
+	 */
+	async function handleRestored(entryId: string, response: RollbackResponse) {
+		restoringEntry = null;
+		restored = { entryId, response };
+		await tick();
+		// The button that opened the dialog went with the restore points.
+		document.getElementById(`restore-points-${entryId}`)?.focus();
+		if (history && !history.has_more) {
+			history = { ...history, has_more: true };
+			await loadMore();
 		}
 	}
 
@@ -249,6 +277,35 @@
 						<div class="changes-container">
 							<DiffView changes={entry.changes} />
 						</div>
+					{/if}
+
+					<!-- A media item has no page to hold its versions, and one a merge dropped shows nowhere else. -->
+					{#if entry.entity_type === 'media' && canRollback}
+						{@const restoring = restoringEntry === entry.id}
+						{@const name = entry.entity_name || unnamedEntityLabel(entry.entity_type)}
+						<Button
+							id="restore-points-{entry.id}"
+							variant="outline"
+							size="sm"
+							class="mt-3"
+							aria-expanded={restoring}
+							aria-label="Restore points for {name}"
+							onclick={() => (restoringEntry = restoring ? null : entry.id)}>Restore points</Button
+						>
+						{#if restoring}
+							<div class="changes-container">
+								<MediaRestorePoints mediaId={entry.entity_id} {name} onRestored={(response) => handleRestored(entry.id, response)} />
+							</div>
+						{/if}
+						{#if restored?.entryId === entry.id}
+							<div class="mt-3">
+								<RollbackSuccessBanner
+									message={restored.response.message}
+									changes={restored.response.changes}
+									onDismiss={() => (restored = null)}
+								/>
+							</div>
+						{/if}
 					{/if}
 				</div>
 			{/each}

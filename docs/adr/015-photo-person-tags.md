@@ -199,7 +199,10 @@ size, so the window size and zoom never change a stored box (#1845).
   merged person's record moved to the survivor's, and with its group's current title, description
   and private mark (edits since the drop reached only the items left), then takes the target
   version's fields as any rollback does. It is refused with `ErrRestoreGroupGone` when no item of
-  its group is left to hold the file. The tags the drop removed come back as new tags on it, each person merged away
+  its group is left to hold the file. The owner and group are read from a replay of `main`'s log, and
+  the append is refused when `main` has moved since (`ErrMainMoved`, ADR-019 §5); it also records the
+  group again on the item storing the file, so a change to the group planned before the restore
+  conflicts (#2081). The tags the drop removed come back as new tags on it, each person merged away
   named by their survivor and each person deleted since an unknown face; only tags made since the
   item's previous drop, so a second restore does not bring back those the first already did. The item the merge kept
   **keeps** the places and tags it took: the restore does not take them back, so a box can then
