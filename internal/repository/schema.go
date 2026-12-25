@@ -32,7 +32,8 @@ import (
 //   - 7: a field an update sets to nil, as a rollback does, is cleared; before,
 //     most kept their old value (#1613).
 //   - 8: a child link a person merge moves to the survivor keeps its
-//     relationship type and details (#1935).
+//     relationship type and details (#1935), and the survivor also gets the
+//     merged person's REFNs, UIDs and EXIDs (#1937).
 const ReadModelSchemaVersion = 8
 
 // ErrReadModelSchemaMismatch is returned by CheckReadModelSchema when the

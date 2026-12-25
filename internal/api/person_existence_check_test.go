@@ -75,7 +75,8 @@ func TestPersonExistenceChecks_SkipDetailAssembly(t *testing.T) {
 // merge answer with the person's own fields only, so they read the person row
 // rather than assembling a full PersonDetail (#612). Commands read names and
 // families themselves, so the guard counts external-ID reads, which only
-// detail assembly makes.
+// detail assembly makes, apart from a merge's projection: it reads the
+// survivor's and the merged person's, once each (#1937).
 func TestPersonWriteResponses_SkipDetailAssembly(t *testing.T) {
 	cfg := &config.Config{Port: 8080, LogFormat: "text", AuthMode: config.AuthModeOpen}
 	events := memory.NewEventStore()
@@ -89,13 +90,14 @@ func TestPersonWriteResponses_SkipDetailAssembly(t *testing.T) {
 	tests := []struct {
 		name, method, path, body string
 		want                     int
+		wantExternalIDReads      int
 	}{
-		{"create", http.MethodPost, "/api/v1/persons", `{"given_name":"Mary","surname":"Somerville"}`, http.StatusCreated},
-		{"update", http.MethodPut, "/api/v1/persons/" + personID, `{"given_name":"Augusta","version":` + intToString(version) + `}`, http.StatusOK},
+		{"create", http.MethodPost, "/api/v1/persons", `{"given_name":"Mary","surname":"Somerville"}`, http.StatusCreated, 0},
+		{"update", http.MethodPut, "/api/v1/persons/" + personID, `{"given_name":"Augusta","version":` + intToString(version) + `}`, http.StatusOK, 0},
 		{"merge", http.MethodPost, "/api/v1/persons/merge", `{"survivor_id":"` + survivorID + `","merged_id":"` + mergedID +
-			`","survivor_version":` + intToString(survivorVersion) + `,"merged_version":` + intToString(mergedVersion) + `}`, http.StatusOK},
-		{"delete", http.MethodDelete, "/api/v1/persons/" + personID, "", http.StatusNoContent},
-		{"delete unknown", http.MethodDelete, "/api/v1/persons/" + uuid.New().String(), "", http.StatusNotFound},
+			`","survivor_version":` + intToString(survivorVersion) + `,"merged_version":` + intToString(mergedVersion) + `}`, http.StatusOK, 2},
+		{"delete", http.MethodDelete, "/api/v1/persons/" + personID, "", http.StatusNoContent, 0},
+		{"delete unknown", http.MethodDelete, "/api/v1/persons/" + uuid.New().String(), "", http.StatusNotFound, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -104,8 +106,8 @@ func TestPersonWriteResponses_SkipDetailAssembly(t *testing.T) {
 			if rec.Code != tt.want {
 				t.Fatalf("status = %d, want %d. Body: %s", rec.Code, tt.want, rec.Body.String())
 			}
-			if reads.externalIDReads != 0 {
-				t.Errorf("external-ID reads = %d, want 0: response built from full PersonDetail", reads.externalIDReads)
+			if reads.externalIDReads != tt.wantExternalIDReads {
+				t.Errorf("external-ID reads = %d, want %d: response built from full PersonDetail", reads.externalIDReads, tt.wantExternalIDReads)
 			}
 		})
 	}
