@@ -10,6 +10,7 @@ import (
 
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/storage"
 )
 
 // identifiers are the REFNs, UIDs and EXIDs of one person.
@@ -46,14 +47,14 @@ func personIdentifiers(t *testing.T, store repository.ReadModelStore, branchID d
 type failSurvivorSaveStore struct {
 	repository.ReadModelStore
 	version int64
-	failed  bool
+	armed   bool
 }
 
 var errInjectedSave = errors.New("injected save failure")
 
 func (s *failSurvivorSaveStore) SavePerson(ctx context.Context, branchID domain.BranchID, person *repository.PersonReadModel) error {
-	if !s.failed && person.Version == s.version {
-		s.failed = true
+	if s.armed && person.Version == s.version {
+		s.armed = false
 		return errInjectedSave
 	}
 	return s.ReadModelStore.SavePerson(ctx, branchID, person)
@@ -104,7 +105,7 @@ func TestProjector_PersonMerged_KeepsIdentifiers(t *testing.T) {
 					t.Run(tc.name+" "+scope.name, func(t *testing.T) {
 						ctx := context.Background()
 						const mergeVersion = 2
-						store := &failSurvivorSaveStore{ReadModelStore: open(t), version: mergeVersion, failed: !scope.rerun}
+						store := &failSurvivorSaveStore{ReadModelStore: open(t), version: mergeVersion, armed: scope.rerun}
 						projector := repository.NewProjector(store, nil)
 
 						create := func(surname string, ids identifiers) uuid.UUID {
@@ -149,6 +150,92 @@ func TestProjector_PersonMerged_KeepsIdentifiers(t *testing.T) {
 					})
 				}
 			}
+		})
+	}
+}
+
+// appendProjected logs events on a person's stream after version and projects
+// them, as a command does.
+func appendProjected(t *testing.T, st *storage.Stores, id uuid.UUID, version int64, events ...domain.Event) {
+	t.Helper()
+	ctx := context.Background()
+	expected := version
+	if expected == 0 {
+		expected = -1
+	}
+	mustRebuildSetup(t, st.Events.Append(ctx, id, "person", events, expected, repository.MainScope))
+	projector := repository.NewProjector(st.ReadModel, nil)
+	for i, e := range events {
+		mustRebuildSetup(t, projector.Project(ctx, e, version+int64(i)+1, domain.MainBranchID))
+	}
+}
+
+// TestRebuildReadModel_MergedExternalIDs proves the EXIDs a person merge added
+// to its survivor count as logged, so a backup is not refused and a rebuild
+// logs nothing, while an EXID of the survivor that no event carries is still
+// backfilled beside them (#1937).
+func TestRebuildReadModel_MergedExternalIDs(t *testing.T) {
+	exid := func(value string) domain.ExternalIdentifier {
+		return domain.ExternalIdentifier{Value: value, Type: "urn:x"}
+	}
+	merge := func(survivorID, mergedID uuid.UUID) domain.Event {
+		return domain.NewPersonMerged(survivorID, mergedID, map[string]any{}, map[string]any{}, nil, nil, nil, nil, nil)
+	}
+	for _, tc := range []struct {
+		name string
+		// chained merges a third person into the merged one first.
+		chained bool
+		// row is what the survivor's row holds before the rebuild, if not
+		// what the merge left there.
+		row        []domain.ExternalIdentifier
+		backfilled int
+		want       []domain.ExternalIdentifier
+	}{
+		{name: "merged EXID", want: []domain.ExternalIdentifier{exid("M")}},
+		{name: "chained merge", chained: true, want: []domain.ExternalIdentifier{exid("M"), exid("C")}},
+		{name: "survivor's own is unlogged", row: []domain.ExternalIdentifier{exid("S"), exid("M")}, backfilled: 1,
+			want: []domain.ExternalIdentifier{exid("S"), exid("M")}},
+		// The read model of schema 7 has only the survivor's own.
+		{name: "survivor's own is unlogged, row built before #1937", row: []domain.ExternalIdentifier{exid("S")}, backfilled: 1,
+			want: []domain.ExternalIdentifier{exid("S"), exid("M")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			forEachRebuildBackend(t, func(t *testing.T, st *storage.Stores) {
+				ctx := context.Background()
+				create := func(surname string, ids ...domain.ExternalIdentifier) uuid.UUID {
+					t.Helper()
+					event := domain.NewPersonCreated(domain.NewPerson("John", surname))
+					event.ExternalIDs = ids
+					appendProjected(t, st, event.PersonID, 0, event)
+					return event.PersonID
+				}
+				survivorID, mergedID := create("Doe"), create("Roe", exid("M"))
+				if tc.chained {
+					appendProjected(t, st, mergedID, 1, merge(mergedID, create("Poe", exid("C"))))
+				}
+				appendProjected(t, st, survivorID, 1, merge(survivorID, mergedID))
+				if tc.row != nil {
+					rows := make([]repository.PersonExternalIDReadModel, len(tc.row))
+					for i, x := range tc.row {
+						rows[i] = repository.PersonExternalIDReadModel{PersonID: survivorID, Sequence: i, Value: x.Value, Type: x.Type}
+					}
+					mustRebuildSetup(t, st.ReadModel.ReplacePersonExternalIDs(ctx, domain.MainBranchID, survivorID, rows))
+				}
+
+				pending, err := repository.PendingBackfills(ctx, st.Events, st.ReadModel, st.Branches, st.Snapshots)
+				if err != nil || pending.Len() != tc.backfilled {
+					t.Errorf("pending = %+v, %v; want %d", pending, err, tc.backfilled)
+				}
+				for i, want := range []int{tc.backfilled, 0} {
+					result, err := repository.RebuildReadModel(ctx, st.Events, st.ReadModel, st.Branches, st.Snapshots)
+					if err != nil || result.Backfilled != want || result.DroppedImported != 0 {
+						t.Errorf("rebuild %d = %+v, %v; want %d backfilled, none dropped", i+1, result, err, want)
+					}
+					if got := personIdentifiers(t, st.ReadModel, domain.MainBranchID, survivorID).exids; !reflect.DeepEqual(got, tc.want) {
+						t.Errorf("survivor's EXIDs after rebuild %d = %+v, want %+v", i+1, got, tc.want)
+					}
+				}
+			})
 		})
 	}
 }

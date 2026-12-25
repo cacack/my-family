@@ -854,13 +854,16 @@ func toExternalIDs[T any](rows []T, valueType func(T) (string, string)) []domain
 // and reports its version and whether its events carry every value the
 // backfill holds. A created event or backfill that sets any carries them all
 // (#1225); an update that sets or clears coordinates (#1604) carries only the
-// pair it names, so a backfill still logs the imported values beside it.
+// pair it names, so a backfill still logs the imported values beside it. The
+// EXIDs a person merge added to its survivor are on the merged person's stream
+// (#1937).
 func mainStreamCarriesImportedValues(ctx context.Context, events EventStore, backfill domain.ImportedValuesBackfilled) (version int64, carried bool, err error) {
 	stored, err := events.ReadStream(ctx, backfill.EntityID)
 	if err != nil {
 		return 0, false, fmt.Errorf("read stream %s: %w", backfill.EntityID, err)
 	}
 	updated := map[string]bool{}
+	var mergedIDs []uuid.UUID
 	for i := range stored {
 		s := &stored[i]
 		if !s.BranchID.IsMain() {
@@ -875,13 +878,70 @@ func mainStreamCarriesImportedValues(ctx context.Context, events EventStore, bac
 		for _, key := range updatedCoordinateKeys(decoded) {
 			updated[key] = true
 		}
+		if merge, ok := decoded.(domain.PersonMerged); ok {
+			mergedIDs = append(mergedIDs, merge.MergedID)
+		}
+	}
+	if !carried && len(backfill.ExternalIDs) > 0 && len(mergedIDs) > 0 {
+		merged, err := mergedExternalIDs(ctx, events, backfill.EntityID, mergedIDs)
+		if err != nil {
+			return 0, false, err
+		}
+		backfill.ExternalIDs = slices.DeleteFunc(slices.Clone(backfill.ExternalIDs), func(x domain.ExternalIdentifier) bool {
+			return merged[x]
+		})
 	}
 	return version, carried || updatesCarry(backfill, updated), nil
 }
 
+// mergedExternalIDs returns the EXIDs that the main streams of the persons
+// merged into a survivor carry, and those of the persons merged into them.
+func mergedExternalIDs(ctx context.Context, events EventStore, survivorID uuid.UUID, mergedIDs []uuid.UUID) (map[domain.ExternalIdentifier]bool, error) {
+	ids := map[domain.ExternalIdentifier]bool{}
+	seen := map[uuid.UUID]bool{survivorID: true}
+	for queue := slices.Clone(mergedIDs); len(queue) > 0; {
+		id := queue[0]
+		queue = queue[1:]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		stored, err := events.ReadStream(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("read stream %s: %w", id, err)
+		}
+		for i := range stored {
+			s := &stored[i]
+			if !s.BranchID.IsMain() {
+				continue
+			}
+			decoded, err := s.DecodeEvent()
+			if err != nil {
+				return nil, fmt.Errorf("decode %s at position %d: %w", s.EventType, s.Position, err)
+			}
+			if restored, ok := decoded.(domain.RestoredEvent); ok {
+				decoded = restored.Created()
+			}
+			var carried []domain.ExternalIdentifier
+			switch e := decoded.(type) {
+			case domain.PersonCreated:
+				carried = e.ExternalIDs
+			case domain.ImportedValuesBackfilled:
+				carried = e.ExternalIDs
+			case domain.PersonMerged:
+				queue = append(queue, e.MergedID)
+			}
+			for _, x := range carried {
+				ids[x] = true
+			}
+		}
+	}
+	return ids, nil
+}
+
 // updatesCarry reports whether updates set every value the backfill holds:
 // each of its coordinates is under a key in updated, and it holds no EXIDs,
-// which no update sets.
+// which no update sets; the caller leaves out those a person merge added.
 func updatesCarry(backfill domain.ImportedValuesBackfilled, updated map[string]bool) bool {
 	if len(backfill.ExternalIDs) > 0 {
 		return false

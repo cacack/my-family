@@ -3992,10 +3992,13 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 		}); err != nil || person == nil || len(e.ExternalIDs) == 0 {
 			return err
 		}
-		return p.readStore.ReplacePersonExternalIDs(ctx, branchID, e.EntityID, externalIDRows(e.ExternalIDs,
-			func(seq int, x domain.ExternalIdentifier) PersonExternalIDReadModel {
-				return PersonExternalIDReadModel{PersonID: e.EntityID, Sequence: seq, Value: x.Value, Type: x.Type}
-			}))
+		// A person merge earlier in the log may have added EXIDs that the
+		// backfill, logged from a read model built before #1937, lacks.
+		current, err := p.personExternalIDs(ctx, branchID, e.EntityID)
+		if err != nil {
+			return err
+		}
+		return p.replacePersonExternalIDs(ctx, branchID, e.EntityID, appendMissing(e.ExternalIDs, current))
 	case domain.BackfillLifeEvent:
 		event, err := p.readStore.GetEvent(ctx, branchID, e.EntityID)
 		if err != nil {
