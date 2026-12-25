@@ -841,3 +841,36 @@ func TestExport_ChildLinkAndOrdinanceNotePointersRemapped(t *testing.T) {
 		})
 	}
 }
+
+// A person with two FamilySearch IDs, as a person merge leaves, keeps both
+// through a default export and re-import (#1937): 5.5 would read back one.
+func TestExport_SeveralFamilySearchIDsRoundTrip(t *testing.T) {
+	const ark = "https://www.familysearch.org/ark"
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	person := &repository.PersonReadModel{ID: uuid.New(), GivenName: "John", Surname: "Doe"}
+	if err := readStore.SavePerson(ctx, domain.MainBranchID, person); err != nil {
+		t.Fatal(err)
+	}
+	if err := readStore.ReplacePersonExternalIDs(ctx, domain.MainBranchID, person.ID, []repository.PersonExternalIDReadModel{
+		{PersonID: person.ID, Sequence: 0, Value: "KWCJ-QN7", Type: ark},
+		{PersonID: person.ID, Sequence: 1, Value: "ABCD-123", Type: ark},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	buf := &bytes.Buffer{}
+	if _, err := gedcom.NewExporter(readStore).Export(ctx, buf); err != nil {
+		t.Fatalf("Export failed: %v", err)
+	}
+	output := buf.String()
+	_, persons, _, _, _, _, _, _, _, _, _, _, _, err := gedcom.NewImporter().Import(ctx, buf)
+	if err != nil || len(persons) != 1 {
+		t.Fatalf("re-import = %d persons, %v; want 1", len(persons), err)
+	}
+	if got, want := externalIDs(persons[0].ExternalIDs), externalIDs([]domain.ExternalIdentifier{
+		{Value: "KWCJ-QN7", Type: ark}, {Value: "ABCD-123", Type: ark},
+	}); got != want {
+		t.Errorf("re-imported IDs = %q, want %q, from:\n%s", got, want, output)
+	}
+}

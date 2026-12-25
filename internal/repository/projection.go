@@ -546,9 +546,14 @@ func (p *Projector) saveCreatedPerson(ctx context.Context, person *PersonReadMod
 	if len(externalIDs) == 0 {
 		return nil
 	}
-	return p.readStore.ReplacePersonExternalIDs(ctx, branchID, person.ID, externalIDRows(externalIDs,
+	return p.replacePersonExternalIDs(ctx, branchID, person.ID, externalIDs)
+}
+
+// replacePersonExternalIDs saves a person's whole list of EXIDs.
+func (p *Projector) replacePersonExternalIDs(ctx context.Context, branchID domain.BranchID, personID uuid.UUID, externalIDs []domain.ExternalIdentifier) error {
+	return p.readStore.ReplacePersonExternalIDs(ctx, branchID, personID, externalIDRows(externalIDs,
 		func(seq int, x domain.ExternalIdentifier) PersonExternalIDReadModel {
-			return PersonExternalIDReadModel{PersonID: person.ID, Sequence: seq, Value: x.Value, Type: x.Type}
+			return PersonExternalIDReadModel{PersonID: personID, Sequence: seq, Value: x.Value, Type: x.Type}
 		}))
 }
 
@@ -2995,6 +3000,12 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		return err
 	}
 
+	// 12c. Add the merged person's REFNs, UIDs and EXIDs to the survivor's
+	// (#1937), before step 13 deletes them.
+	if err := p.mergeIdentifiers(ctx, branchID, e.MergedID, survivor); err != nil {
+		return err
+	}
+
 	// 13. Delete merged person from read model
 	if err := p.readStore.DeletePerson(ctx, branchID, e.MergedID); err != nil {
 		return fmt.Errorf("delete merged person %s: %w", e.MergedID, err)
@@ -3006,6 +3017,80 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		return err
 	}
 	return p.readStore.SavePerson(ctx, branchID, survivor)
+}
+
+// mergeIdentifiers adds to the survivor of a person merge each REFN, UID and
+// EXID of the merged person that the survivor does not have, after their own.
+//
+// The REFNs and UIDs are on the survivor's row, which projectPersonMerged
+// saves only after it deletes the merged person. They are therefore also saved
+// here, on the row as stored and so at its old version: a re-run of a merge
+// that failed between the two finds no merged person to read them from.
+func (p *Projector) mergeIdentifiers(ctx context.Context, branchID domain.BranchID, mergedID uuid.UUID, survivor *PersonReadModel) error {
+	merged, err := p.readStore.GetPerson(ctx, branchID, mergedID)
+	if err != nil {
+		return fmt.Errorf("fetch merged person %s: %w", mergedID, err)
+	}
+	if merged == nil {
+		return nil
+	}
+
+	mergedIDs, err := p.personExternalIDs(ctx, branchID, mergedID)
+	if err != nil {
+		return err
+	}
+	survivorIDs, err := p.personExternalIDs(ctx, branchID, survivor.ID)
+	if err != nil {
+		return err
+	}
+	if all := appendMissing(survivorIDs, mergedIDs); len(all) > len(survivorIDs) {
+		if err := p.replacePersonExternalIDs(ctx, branchID, survivor.ID, all); err != nil {
+			return fmt.Errorf("save external IDs of survivor %s: %w", survivor.ID, err)
+		}
+	}
+
+	refs, uids := appendMissing(survivor.ReferenceNumbers, merged.ReferenceNumbers), appendMissing(survivor.UIDs, merged.UIDs)
+	if len(refs) == len(survivor.ReferenceNumbers) && len(uids) == len(survivor.UIDs) {
+		return nil
+	}
+	survivor.ReferenceNumbers, survivor.UIDs = refs, uids
+	stored, err := p.readStore.GetPerson(ctx, branchID, survivor.ID)
+	if err != nil {
+		return fmt.Errorf("fetch survivor %s: %w", survivor.ID, err)
+	}
+	if stored == nil {
+		return nil
+	}
+	stored.ReferenceNumbers, stored.UIDs = refs, uids
+	if err := p.readStore.SavePerson(ctx, branchID, stored); err != nil {
+		return fmt.Errorf("save identifiers of survivor %s: %w", survivor.ID, err)
+	}
+	return nil
+}
+
+// personExternalIDs returns a person's EXIDs in order.
+func (p *Projector) personExternalIDs(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) ([]domain.ExternalIdentifier, error) {
+	rows, err := p.readStore.GetPersonExternalIDs(ctx, branchID, personID)
+	if err != nil {
+		return nil, fmt.Errorf("fetch external IDs of person %s: %w", personID, err)
+	}
+	ids := make([]domain.ExternalIdentifier, len(rows))
+	for i, row := range rows {
+		ids[i] = domain.ExternalIdentifier{Value: row.Value, Type: row.Type}
+	}
+	return ids, nil
+}
+
+// appendMissing returns a new slice of have followed by each value of more it
+// does not already hold.
+func appendMissing[T comparable](have, more []T) []T {
+	all := slices.Clone(have)
+	for _, v := range more {
+		if !slices.Contains(all, v) {
+			all = append(all, v)
+		}
+	}
+	return all
 }
 
 // recountFamilyChildren saves a family with its child count recomputed from
@@ -3907,10 +3992,13 @@ func (p *Projector) projectImportedValuesBackfilled(ctx context.Context, e domai
 		}); err != nil || person == nil || len(e.ExternalIDs) == 0 {
 			return err
 		}
-		return p.readStore.ReplacePersonExternalIDs(ctx, branchID, e.EntityID, externalIDRows(e.ExternalIDs,
-			func(seq int, x domain.ExternalIdentifier) PersonExternalIDReadModel {
-				return PersonExternalIDReadModel{PersonID: e.EntityID, Sequence: seq, Value: x.Value, Type: x.Type}
-			}))
+		// A person merge earlier in the log may have added EXIDs that the
+		// backfill, logged from a read model built before #1937, lacks.
+		current, err := p.personExternalIDs(ctx, branchID, e.EntityID)
+		if err != nil {
+			return err
+		}
+		return p.replacePersonExternalIDs(ctx, branchID, e.EntityID, appendMissing(e.ExternalIDs, current))
 	case domain.BackfillLifeEvent:
 		event, err := p.readStore.GetEvent(ctx, branchID, e.EntityID)
 		if err != nil {
