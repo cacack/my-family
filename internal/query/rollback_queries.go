@@ -360,17 +360,15 @@ func keepBackfilledCoordinates(events []repository.StoredEvent, targetVersion in
 }
 
 // addMergedNotes adds a merge's birth and death notes to the survivor's, as
-// the projection does: they are not resolved fields, so neither is lost (#1250).
+// the projection does: they are not resolved fields, so neither is lost (#1250),
+// and each stays a note of its own (#1941).
 func addMergedNotes(state map[string]any, e domain.PersonMerged) {
 	for _, field := range []string{"birth_notes", "death_notes"} {
 		merged, _ := e.MergedPersonSnapshot[field].(string)
 		if merged == "" {
 			continue
 		}
-		if survivor := stateString(state, field); survivor != "" {
-			merged = survivor + "\n\n" + merged
-		}
-		state[field] = merged
+		state[field] = domain.JoinNotes(stateString(state, field), merged)
 	}
 }
 
