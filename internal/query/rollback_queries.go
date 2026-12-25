@@ -51,7 +51,7 @@ type RestorePoint struct {
 	Action       string    `json:"action"` // "created", "updated", "deleted", "linked", "unlinked", "merged", "restored"
 	Summary      string    `json:"summary"`
 	IsCurrent    bool      `json:"is_current"`
-	IsRestorable bool      `json:"is_restorable"` // false for deleted or current version
+	IsRestorable bool      `json:"is_restorable"` // false for deleted or current version, or when a restore would be refused
 }
 
 // RestorePointsResult contains paginated restore points.
@@ -109,6 +109,11 @@ func (s *RollbackService) GetRestorePoints(ctx context.Context, entityType strin
 	if !restorable {
 		if restorable, err = IsRestorableDelete(events[len(events)-1]); err != nil {
 			return nil, err
+		}
+		if restorable && entityType == "Media" {
+			if restorable, err = s.mediaRestorable(ctx, events); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -978,6 +983,52 @@ func IsRestorableDelete(evt repository.StoredEvent) (bool, error) {
 	return ok && deleted.Reason == domain.MediaMergeDeleteReason, nil
 }
 
+// mediaRestorable reports whether main still has what restoring a media item
+// a person merge dropped needs: the person its owner is now, and an item of
+// its group, which holds its file. events are the item's own. A rollback
+// checks both again, against the log (command.ErrRestoreOwnerMissing,
+// command.ErrRestoreGroupGone).
+func (s *RollbackService) mediaRestorable(ctx context.Context, events []repository.StoredEvent) (bool, error) {
+	var item domain.MediaCreated
+	for _, evt := range events {
+		decoded, err := evt.DecodeEvent()
+		if err != nil {
+			return false, fmt.Errorf("decoding %s: %w", evt.EventType, err)
+		}
+		switch e := decoded.(type) {
+		case domain.MediaCreated:
+			item = e
+		case domain.MediaRestored:
+			item = e.MediaCreated
+		case domain.MediaUpdated:
+			// Linking an item that had no group starts one (#1868).
+			if value, ok := e.Changes["group_id"].(string); ok {
+				group, err := uuid.Parse(value)
+				if err != nil {
+					return false, fmt.Errorf("reading group of media %s: %w", e.MediaID, err)
+				}
+				item.GroupID = &group
+			}
+		}
+	}
+	if item.EntityType != "person" || item.GroupID == nil {
+		return false, nil
+	}
+	group, err := s.readStore.ListMediaInGroup(ctx, domain.MainBranchID, *item.GroupID)
+	if err != nil {
+		return false, fmt.Errorf("listing media group: %w", err)
+	}
+	if len(group) == 0 {
+		return false, nil
+	}
+	merges, err := MergedInto(ctx, s.eventStore)
+	if err != nil {
+		return false, err
+	}
+	owner, err := LivePerson(ctx, s.readStore, merges, &item.EntityID)
+	return owner != nil, err
+}
+
 // isDeletedEvent checks if an event type represents deletion.
 func (s *RollbackService) isDeletedEvent(eventType string) bool {
 	return strings.HasSuffix(eventType, "Deleted")
@@ -1032,6 +1083,45 @@ func (s *RollbackService) buildChangeSummary(evt repository.StoredEvent) string 
 	case domain.CitationDeleted:
 		return "deleted"
 
+	case domain.MediaCreated, domain.MediaUpdated, domain.MediaContentAttached, domain.MediaDeleted:
+		return s.mediaChangeSummary(domainEvent)
+
+	default:
+		return "unknown change"
+	}
+}
+
+// mediaChangeSummary is buildChangeSummary for the events of a media item.
+func (s *RollbackService) mediaChangeSummary(domainEvent domain.Event) string {
+	switch e := domainEvent.(type) {
+	case domain.MediaCreated:
+		if name := cmp.Or(e.Title, e.Filename); name != "" {
+			return fmt.Sprintf("added media: %s", truncate(name, 40))
+		}
+		return "added media"
+	case domain.MediaUpdated:
+		fields := make(map[string]any, len(e.Changes))
+		for field, value := range e.Changes {
+			switch field {
+			case "group_id":
+				// A link or a restore records the group, no field of the item's.
+			case domain.MediaUnplaceFactChange, domain.MediaAddPlacesChange, domain.MediaPlacesChange:
+				fields["places"] = value
+			default:
+				fields[field] = value
+			}
+		}
+		if len(fields) == 0 {
+			return "linked to another record"
+		}
+		return s.summarizeChanges("updated", fields)
+	case domain.MediaContentAttached:
+		return "attached a file"
+	case domain.MediaDeleted:
+		if e.Reason == domain.MediaMergeDeleteReason {
+			return "removed by merging two people"
+		}
+		return "deleted"
 	default:
 		return "unknown change"
 	}

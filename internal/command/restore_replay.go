@@ -12,6 +12,10 @@ import (
 	"github.com/cacack/my-family/internal/repository/memory"
 )
 
+// restorePageSize is the page size a restore or a merge revert reads the log
+// in.
+const restorePageSize = 500
+
 // replayFilePageSize is how many events that may carry a file mainReplay reads
 // at a time, so it never holds more than that many files.
 const replayFilePageSize = 8

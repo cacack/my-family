@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"strings"
 	"sync"
 	"time"
 
@@ -848,7 +847,7 @@ func (h *Handler) goneWithoutDelete(ctx context.Context, entityType string, enti
 	if err != nil {
 		return err
 	}
-	if !strings.HasPrefix(events[0].EventType, entityType) {
+	if events[0].EventType != entityType+"Created" {
 		return query.ErrNoEvents // another type's id
 	}
 	if entityType != "Person" {
@@ -861,7 +860,7 @@ func (h *Handler) goneWithoutDelete(ctx context.Context, entityType string, enti
 	if _, merged := merges[entityID]; !merged {
 		return ErrRollbackDeletedEntity
 	}
-	survivor, err := h.livePerson(ctx, merges, &entityID)
+	survivor, err := query.LivePerson(ctx, h.readStore, merges, &entityID)
 	if err != nil {
 		return err
 	}

@@ -664,17 +664,17 @@ func (h *Handler) mediaHandoffWrites(ctx context.Context, removing []repository.
 // in the same transaction. An item a person merge dropped is restored
 // (restoreMedia, #2077).
 func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
+	if deleted, err := h.restorableDelete(ctx, "Media", mediaID, targetVersion); err != nil {
+		return nil, err
+	} else if deleted != nil {
+		return h.restoreMedia(ctx, deleted, targetVersion)
+	}
 	isDeleted := func(id uuid.UUID) (bool, error) {
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, id)
 		if err != nil {
 			return false, err
 		}
 		return m == nil, nil
-	}
-	if deleted, err := isDeleted(mediaID); err != nil {
-		return nil, fmt.Errorf("checking if entity is deleted: %w", err)
-	} else if deleted {
-		return h.restoreMedia(ctx, mediaID, targetVersion)
 	}
 	groupWrites := func(changes map[string]any) ([]streamWrite, error) {
 		if !mediaRollbackRelated(changes) {

@@ -91,7 +91,7 @@ func (r *references) person(ctx context.Context, id uuid.UUID) (*uuid.UUID, erro
 	if err != nil {
 		return nil, err
 	}
-	return livePersonIn(ctx, r.store, merges, &id)
+	return query.LivePerson(ctx, r.store, merges, &id)
 }
 
 // referred returns the person on main that id, a reference of the entity
