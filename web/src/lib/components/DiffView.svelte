@@ -84,6 +84,13 @@
 		flex-wrap: wrap;
 	}
 
+	/* Several notes are one text, a blank line apart (#1941). */
+	.old-value,
+	.new-value {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
 	.old-value {
 		background: #fecaca;
 		color: #991b1b;

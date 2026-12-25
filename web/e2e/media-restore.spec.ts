@@ -68,7 +68,10 @@ test('a media item dropped by a person merge is restored from the change log', a
 	const dropped = (await deletedEntries(page, title)).first();
 	await dropped.getByRole('button', { name: `Restore points for ${title}` }).click();
 	await dropped.getByRole('button', { name: 'Restore to this version' }).click();
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Confirm Rollback' }).click();
+	const dialog = page.getByRole('alertdialog');
+	// An invalid color, such as hsl() around a token, drops the declaration.
+	await expect(dialog.locator('.detail-card')).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	await dialog.getByRole('button', { name: 'Confirm Rollback' }).click();
 
 	await expect(dropped.getByText('Media rolled back successfully')).toBeVisible();
 	await expect(dropped.getByRole('button', { name: `Restore points for ${title}` })).toBeFocused();

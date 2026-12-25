@@ -76,7 +76,7 @@
 		<AlertDialog.Header>
 			<AlertDialog.Title>Confirm Rollback</AlertDialog.Title>
 			<AlertDialog.Description>
-				You are about to rollback <strong>{entityName}</strong> from
+				You are about to roll back <strong>{entityName}</strong> from
 				version {currentVersion} to version {targetVersion}.
 			</AlertDialog.Description>
 		</AlertDialog.Header>
@@ -124,8 +124,8 @@
 
 <style>
 	.detail-card {
-		background: hsl(var(--muted));
-		border: 1px solid hsl(var(--border));
+		background: var(--muted);
+		border: 1px solid var(--border);
 		border-radius: 8px;
 		padding: 0.75rem 1rem;
 	}
@@ -137,17 +137,17 @@
 	}
 
 	.detail-row + .detail-row {
-		border-top: 1px solid hsl(var(--border));
+		border-top: 1px solid var(--border);
 	}
 
 	.detail-label {
 		font-size: 0.8125rem;
-		color: hsl(var(--muted-foreground));
+		color: var(--muted-foreground);
 	}
 
 	.detail-value {
 		font-size: 0.8125rem;
-		color: hsl(var(--foreground));
+		color: var(--foreground);
 		font-weight: 500;
 		text-align: right;
 		max-width: 60%;
@@ -160,17 +160,17 @@
 	.info-text {
 		margin: 0;
 		font-size: 0.75rem;
-		color: hsl(var(--muted-foreground));
+		color: var(--muted-foreground);
 		line-height: 1.5;
 		text-align: center;
 	}
 
 	.error {
 		padding: 0.75rem;
-		background: hsl(var(--destructive) / 0.1);
-		border: 1px solid hsl(var(--destructive) / 0.3);
+		background: color-mix(in oklab, var(--destructive) 10%, transparent);
+		border: 1px solid color-mix(in oklab, var(--destructive) 30%, transparent);
 		border-radius: 6px;
-		color: hsl(var(--destructive));
+		color: var(--destructive);
 		font-size: 0.8125rem;
 	}
 </style>
