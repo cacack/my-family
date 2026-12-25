@@ -53,3 +53,24 @@ func nameNotesText(notes string) *string {
 	text := domain.NotesText(notes)
 	return &text
 }
+
+// changedValue returns a field value of a recorded change as a response shows
+// it: a text as notesText gives it, any other value as it is. Only a notes or
+// analysis field holds a domain.NoteSeparator, so other texts are unchanged.
+func changedValue(value any) any {
+	if text, ok := value.(string); ok {
+		return domain.NotesText(text)
+	}
+	return value
+}
+
+// changedValues returns a rollback's changes with each value as changedValue
+// gives it. It copies the map: the event the rollback wrote shares the
+// original, whose notes stay apart (#1941).
+func changedValues(changes map[string]any) map[string]any {
+	shown := make(map[string]any, len(changes))
+	for field, value := range changes {
+		shown[field] = changedValue(value)
+	}
+	return shown
+}

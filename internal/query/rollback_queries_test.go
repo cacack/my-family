@@ -2124,16 +2124,71 @@ func TestComputeRollbackChanges_KeepsAMergesNotes(t *testing.T) {
 	state, err := service.GetStateAtVersion(context.Background(), "person", id, 2)
 	require.NoError(t, err)
 	assert.Equal(t, "Baptized 1850", state.State["birth_notes"])
-	assert.Equal(t, "Buried\n\nWill proved", state.State["death_notes"])
+	assert.Equal(t, "Buried"+domain.NoteSeparator+"Will proved", state.State["death_notes"])
 
 	changes, err := service.ComputeRollbackChanges(context.Background(), "person", id, 2)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Buried\n\nWill proved"}, changes.Changes)
+	assert.Equal(t, map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Buried" + domain.NoteSeparator + "Will proved"}, changes.Changes)
 
 	changes, err = service.ComputeRollbackChanges(context.Background(), "person", id, 1)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Buried\n\nWill proved"}, changes.Changes,
+	assert.Equal(t, map[string]any{"birth_notes": "Baptized 1850", "death_notes": "Buried" + domain.NoteSeparator + "Will proved"}, changes.Changes,
 		"a rollback to before the merge keeps the notes it added")
+}
+
+// Several notes stored in one field stay apart in the state and the changes a
+// rollback restores them from, for each record's notes and analysis (#1941).
+func TestComputeRollbackChanges_KeepsSeparateNotes(t *testing.T) {
+	id := uuid.New()
+	several := "First.\n\nStill first." + domain.NoteSeparator + "Second."
+	tests := []struct {
+		name       string
+		entityType string
+		field      string
+		created    domain.Event
+		updated    func(changes map[string]any) domain.Event
+	}{
+		{"person notes", "Person", "notes", domain.PersonCreated{PersonID: id, GivenName: "A", Notes: several},
+			func(c map[string]any) domain.Event { return domain.NewPersonUpdated(id, c) }},
+		{"person birth notes", "Person", "birth_notes", domain.PersonCreated{PersonID: id, GivenName: "A", BirthNotes: several},
+			func(c map[string]any) domain.Event { return domain.NewPersonUpdated(id, c) }},
+		{"person death notes", "Person", "death_notes", domain.PersonCreated{PersonID: id, GivenName: "A", DeathNotes: several},
+			func(c map[string]any) domain.Event { return domain.NewPersonUpdated(id, c) }},
+		{"source notes", "Source", "notes", domain.SourceCreated{SourceID: id, Title: "A", Notes: several},
+			func(c map[string]any) domain.Event { return domain.NewSourceUpdated(id, c) }},
+		{"citation analysis", "Citation", "analysis", domain.CitationCreated{CitationID: id, SourceID: uuid.New(), Analysis: several},
+			func(c map[string]any) domain.Event { return domain.NewCitationUpdated(id, c) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var events []repository.StoredEvent
+			for i, e := range []domain.Event{
+				tt.created,
+				tt.updated(map[string]any{tt.field: "Edited."}),
+				tt.updated(map[string]any{tt.field: several}),
+				tt.updated(map[string]any{tt.field: nil}),
+			} {
+				data, err := json.Marshal(e)
+				require.NoError(t, err)
+				n := int64(i + 1)
+				events = append(events, repository.StoredEvent{ID: uuid.New(), StreamID: id, StreamType: tt.entityType, EventType: e.EventType(), Data: data, Version: n, Position: n})
+			}
+			service := NewRollbackService(&rollbackMockEventStore{
+				readStreamFunc: func(context.Context, uuid.UUID) ([]repository.StoredEvent, error) { return events, nil },
+			}, &mockReadModelStore{})
+
+			// Version 1 holds the notes from the create, version 3 from an update.
+			for _, version := range []int64{1, 3} {
+				state, err := service.GetStateAtVersion(context.Background(), tt.entityType, id, version)
+				require.NoError(t, err)
+				assert.Equal(t, several, state.State[tt.field])
+
+				changes, err := service.ComputeRollbackChanges(context.Background(), tt.entityType, id, version)
+				require.NoError(t, err)
+				assert.Equal(t, map[string]any{tt.field: several}, changes.Changes)
+			}
+		})
+	}
 }
 
 // A merge on the survivor's stream sets the fields it resolved, the privacy
