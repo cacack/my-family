@@ -137,8 +137,8 @@ func TestNoteInput_ImportedNotesSentBack(t *testing.T) {
 		t.Helper()
 		body := map[string]any{"version": record["version"]}
 		for _, f := range fields {
-			if text, _ := record[f].(string); !strings.Contains(text, "one.") {
-				t.Fatalf("%s %s = %q, want the imported notes", path, f, text)
+			if text, _ := record[f].(string); !strings.Contains(text, "one.\n\n") || strings.Contains(text, domain.NoteSeparator) {
+				t.Fatalf("%s %s = %q, want the imported notes separated by a blank line", path, f, text)
 			}
 			body[f] = record[f]
 		}
@@ -149,6 +149,14 @@ func TestNoteInput_ImportedNotesSentBack(t *testing.T) {
 		}
 		if got := decodeJSON(t, rec)["version"]; got != record["version"] {
 			t.Errorf("PUT %s: version = %v, want it unchanged at %v", path, got, record["version"])
+		}
+	}
+
+	// The person list converts its own read model.
+	listed := readRecord(t, server, "/api/v1/persons")["items"].([]any)[0].(map[string]any)
+	for field, want := range map[string]string{"birth_notes": "Birth one.\n\nBirth two.", "death_notes": "Death one.\n\nDeath two."} {
+		if listed[field] != want {
+			t.Errorf("listed %s = %q, want %q", field, listed[field], want)
 		}
 	}
 

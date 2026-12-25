@@ -1588,7 +1588,7 @@ func convertLifeEvent(e repository.EventReadModel) LifeEvent {
 		Description:    nonEmptyString(&e.Description),
 		Cause:          nonEmptyString(&e.Cause),
 		Age:            nonEmptyString(&e.Age),
-		Notes:          nonEmptyString(&e.Notes),
+		Notes:          notesText(e.Notes),
 		Address:        convertDomainAddressToGenerated(e.Address),
 		IsNegated:      e.IsNegated,
 		Version:        e.Version,
@@ -5254,8 +5254,8 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	resp.BirthPlaceResolved = resolvedPlaceToGenerated(p.BirthPlaceResolved)
 	resp.DeathPlaceResolved = resolvedPlaceToGenerated(p.DeathPlaceResolved)
 	resp.Notes, resp.NoteItems = notesFields(stringValue(p.Notes))
-	resp.BirthNotes = p.BirthNotes
-	resp.DeathNotes = p.DeathNotes
+	resp.BirthNotes = notesText(stringValue(p.BirthNotes))
+	resp.DeathNotes = notesText(stringValue(p.DeathNotes))
 	if p.ResearchStatus != nil {
 		rs := ResearchStatus(*p.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -5310,8 +5310,8 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	resp.BirthPlaceResolved = resolvedPlaceToGenerated(pd.BirthPlaceResolved)
 	resp.DeathPlaceResolved = resolvedPlaceToGenerated(pd.DeathPlaceResolved)
 	resp.Notes, resp.NoteItems = notesFields(stringValue(pd.Notes))
-	resp.BirthNotes = pd.BirthNotes
-	resp.DeathNotes = pd.DeathNotes
+	resp.BirthNotes = notesText(stringValue(pd.BirthNotes))
+	resp.DeathNotes = notesText(stringValue(pd.DeathNotes))
 	if pd.ResearchStatus != nil {
 		rs := ResearchStatus(*pd.ResearchStatus)
 		resp.ResearchStatus = &rs
@@ -7652,8 +7652,8 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 	resp.BirthPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.BirthPlaceLat, rm.BirthPlaceLong, rm.BirthPlaceOrigin))
 	resp.DeathPlaceCoordinatesOrigin = coordinateOriginToGenerated(domain.EffectiveCoordinateOrigin(rm.DeathPlaceLat, rm.DeathPlaceLong, rm.DeathPlaceOrigin))
 	resp.Notes, resp.NoteItems = notesFields(rm.Notes)
-	resp.BirthNotes = nonEmptyString(&rm.BirthNotes)
-	resp.DeathNotes = nonEmptyString(&rm.DeathNotes)
+	resp.BirthNotes = notesText(rm.BirthNotes)
+	resp.DeathNotes = notesText(rm.DeathNotes)
 	if rm.ResearchStatus != "" {
 		rs := ResearchStatus(rm.ResearchStatus)
 		resp.ResearchStatus = &rs

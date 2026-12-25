@@ -5649,9 +5649,9 @@ export interface components {
             notes?: string;
             /** @description The person's notes, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
             note_items?: string[];
-            /** @description Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. */
+            /** @description Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note. */
             birth_notes?: string;
-            /** @description Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. */
+            /** @description Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note. */
             death_notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             brick_wall_note?: string | null;
@@ -7528,7 +7528,7 @@ export interface components {
             cause?: string;
             /** @description Age at event */
             age?: string;
-            /** @description The event's own notes; omitted when it has none */
+            /** @description The event's own notes; omitted when it has none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note. */
             notes?: string;
             research_status?: components["schemas"]["ResearchStatus"];
             /** @description Whether this is a negative assertion (the event did NOT occur) */

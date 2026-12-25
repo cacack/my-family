@@ -10719,12 +10719,14 @@ components:
           type: string
           description: >-
             Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted
-            when there are none.
+            when there are none. Several notes are one text, separated by a
+            blank line; saving an edited text stores it as one note.
         death_notes:
           type: string
           description: >-
             Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted
-            when there are none.
+            when there are none. Several notes are one text, separated by a
+            blank line; saving an edited text stores it as one note.
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
         brick_wall_note:
@@ -14190,7 +14192,10 @@ components:
           description: Age at event
         notes:
           type: string
-          description: The event's own notes; omitted when it has none
+          description: >-
+            The event's own notes; omitted when it has none. Several notes are
+            one text, separated by a blank line; saving an edited text stores
+            it as one note.
         research_status:
           $ref: '#/components/schemas/ResearchStatus'
         is_negated:

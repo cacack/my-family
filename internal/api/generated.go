@@ -6070,7 +6070,7 @@ type LifeEvent struct {
 	// IsNegated Whether this is a negative assertion (the event did NOT occur)
 	IsNegated bool `json:"is_negated"`
 
-	// Notes The event's own notes; omitted when it has none
+	// Notes The event's own notes; omitted when it has none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	Notes   *string            `json:"notes,omitempty"`
 	OwnerId openapi_types.UUID `json:"owner_id"`
 
@@ -7435,7 +7435,7 @@ type Person struct {
 	// BirthDate Genealogical date with flexible precision
 	BirthDate *GenDate `json:"birth_date,omitempty"`
 
-	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none.
+	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	BirthNotes *string `json:"birth_notes,omitempty"`
 	BirthPlace *string `json:"birth_place,omitempty"`
 
@@ -7457,7 +7457,7 @@ type Person struct {
 	// DeathDate Genealogical date with flexible precision
 	DeathDate *GenDate `json:"death_date,omitempty"`
 
-	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none.
+	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	DeathNotes *string `json:"death_notes,omitempty"`
 	DeathPlace *string `json:"death_place,omitempty"`
 
@@ -7622,7 +7622,7 @@ type PersonDetail struct {
 	// BirthDate Genealogical date with flexible precision
 	BirthDate *GenDate `json:"birth_date,omitempty"`
 
-	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none.
+	// BirthNotes Notes on the birth, such as the NOTEs under a GEDCOM BIRT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	BirthNotes *string `json:"birth_notes,omitempty"`
 	BirthPlace *string `json:"birth_place,omitempty"`
 
@@ -7644,7 +7644,7 @@ type PersonDetail struct {
 	// DeathDate Genealogical date with flexible precision
 	DeathDate *GenDate `json:"death_date,omitempty"`
 
-	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none.
+	// DeathNotes Notes on the death, such as the NOTEs under a GEDCOM DEAT; omitted when there are none. Several notes are one text, separated by a blank line; saving an edited text stores it as one note.
 	DeathNotes *string `json:"death_notes,omitempty"`
 	DeathPlace *string `json:"death_place,omitempty"`
 
