@@ -2535,7 +2535,8 @@ export interface paths {
          * Merge two person records
          * @description Merges two person records, consolidating data from the merged person into the survivor.
          *     The merged person is deleted after the merge. All relationships (families, citations,
-         *     alternate names, events, media) are transferred to the survivor.
+         *     alternate names, events, media) are transferred to the survivor, which also gains the
+         *     merged person's REFNs, UIDs and external IDs.
          *
          *     With `branch`, the merge is made on that research branch only (#834): both persons are
          *     read through the branch's view, the survivor and the versions are checked there, and the

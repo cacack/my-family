@@ -487,7 +487,8 @@ widened branch writes to every entity type that is not main-only by decision, an
 `mergePersons` / `batchMergePersons` take `?branch=`, so two duplicates can be merged on a branch
 as a hypothesis. The merge's projection re-links the merged person's names, life events,
 attributes, citations, media, GPS artifacts, family partner slots, child link and the pedigree
-edges of their children to the survivor, and tombstones the merged person, all through the
+edges of their children to the survivor, gives the survivor the merged person's REFNs, UIDs and
+external IDs, and tombstones the merged person, all through the
 overlay; main keeps both persons until the branch merges. The branch merge replays the
 `PersonMerged` after every stream that mentions the merged person (and after the creation of a
 survivor the branch created), refuses a merge whose merged person main has merged elsewhere or
