@@ -2841,6 +2841,121 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /media/{id}/restore-points:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+
+    get:
+      operationId: getMediaRestorePoints
+      x-min-role: viewer
+      summary: Get restore points for a media item
+      description: |
+        Returns a list of versions to which the media item can be rolled back.
+
+        A deleted item has them too. Only an item that merging two people
+        dropped, because the person kept had a copy of the same file, can be
+        restored, by a rollback to a version before the delete, and only while
+        its owner (the person kept) and another item of its group remain
+        (#2077). Otherwise none of a deleted item's versions is marked
+        restorable.
+
+        Rollback is mainline-only (ADR-005): with `?branch=` the request is
+        refused with 409 `rollback_mainline_only` and nothing is read or written.
+
+        Requires a signed-in user: an anonymous visitor is refused with 401,
+        since change records name who made each change (ADR-008 §4).
+      tags: [rollback]
+      parameters:
+        - $ref: '#/components/parameters/limitParam'
+        - $ref: '#/components/parameters/offsetParam'
+        - $ref: '#/components/parameters/branchScope'
+      responses:
+        '200':
+          description: List of restore points
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RestorePointsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            A `?branch=` scope was supplied (`rollback_mainline_only`): restore
+            points are mainline-only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
+  /media/{id}/rollback:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+
+    post:
+      operationId: rollbackMedia
+      x-min-role: owner
+      summary: Rollback a media item to a previous version
+      description: |
+        Restores the media item's data to match the state at the specified
+        version. Its file and owner are not rolled back, and a title,
+        description or private mark that changes changes for every item of its
+        group (#1868).
+
+        An item that merging two people dropped comes back first, owned by the
+        person kept (#2077). It takes its group's current private mark.
+
+        Rollback is mainline-only (ADR-005): with `?branch=` the request is
+        refused with 409 `rollback_mainline_only` and nothing is read or written.
+      tags: [rollback]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackRequest'
+      responses:
+        '200':
+          description: Rollback successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RollbackResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            Nothing was changed: the item was deleted other than by merging two
+            people; the item's owner no longer exists, or no item of its group
+            is left to hold its file (the message says which); the tree changed
+            while a deleted item was being restored (`version_conflict`); or a `?branch=` scope was supplied
+            (`rollback_mainline_only`), or the branch is not active
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   # Citation template endpoints
   /citation-templates:
     get:
@@ -12566,6 +12681,8 @@ components:
             Whether a rollback to this version is possible: not the current
             version, nor a delete. The versions before the delete that ends a
             deleted record's history bring it back.
+            A deleted media item's are restorable only as
+            `getMediaRestorePoints` describes.
 
     RestorePointsResponse:
       type: object
@@ -12603,7 +12720,7 @@ components:
           description: ID of the entity that was rolled back
         entity_type:
           type: string
-          enum: [Person, Family, Source, Citation]
+          enum: [Person, Family, Source, Citation, Media]
           description: Type of entity that was rolled back
         new_version:
           type: integer

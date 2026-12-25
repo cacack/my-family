@@ -1588,6 +1588,72 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/media/{id}/restore-points": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get restore points for a media item
+         * @description Returns a list of versions to which the media item can be rolled back.
+         *
+         *     A deleted item has them too. Only an item that merging two people
+         *     dropped, because the person kept had a copy of the same file, can be
+         *     restored, by a rollback to a version before the delete, and only while
+         *     its owner (the person kept) and another item of its group remain
+         *     (#2077). Otherwise none of a deleted item's versions is marked
+         *     restorable.
+         *
+         *     Rollback is mainline-only (ADR-005): with `?branch=` the request is
+         *     refused with 409 `rollback_mainline_only` and nothing is read or written.
+         *
+         *     Requires a signed-in user: an anonymous visitor is refused with 401,
+         *     since change records name who made each change (ADR-008 §4).
+         */
+        get: operations["getMediaRestorePoints"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/media/{id}/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rollback a media item to a previous version
+         * @description Restores the media item's data to match the state at the specified
+         *     version. Its file and owner are not rolled back, and a title,
+         *     description or private mark that changes changes for every item of its
+         *     group (#1868).
+         *
+         *     An item that merging two people dropped comes back first, owned by the
+         *     person kept (#2077). It takes its group's current private mark.
+         *
+         *     Rollback is mainline-only (ADR-005): with `?branch=` the request is
+         *     refused with 409 `rollback_mainline_only` and nothing is read or written.
+         */
+        post: operations["rollbackMedia"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/citation-templates": {
         parameters: {
             query?: never;
@@ -6675,6 +6741,8 @@ export interface components {
              * @description Whether a rollback to this version is possible: not the current
              *     version, nor a delete. The versions before the delete that ends a
              *     deleted record's history bring it back.
+             *     A deleted media item's are restorable only as
+             *     `getMediaRestorePoints` describes.
              */
             is_restorable: boolean;
         };
@@ -6703,7 +6771,7 @@ export interface components {
              * @description Type of entity that was rolled back
              * @enum {string}
              */
-            entity_type: "Person" | "Family" | "Source" | "Citation";
+            entity_type: "Person" | "Family" | "Source" | "Citation" | "Media";
             /**
              * Format: int64
              * @description The new version number after the rollback
@@ -13160,6 +13228,114 @@ export interface operations {
              *     would leave it referring to a record that no longer exists (named in
              *     the message); the tree changed while a deleted record was being
              *     restored (`version_conflict`); or a `?branch=` scope was supplied
+             *     (`rollback_mainline_only`), or the branch is not active
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    getMediaRestorePoints: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["limitParam"];
+                offset?: components["parameters"]["offsetParam"];
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of restore points */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestorePointsResponse"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description A `?branch=` scope was supplied (`rollback_mainline_only`): restore
+             *     points are mainline-only
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    rollbackMedia: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Rollback successful */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RollbackResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthenticated"];
+            404: components["responses"]["NotFound"];
+            /**
+             * @description Nothing was changed: the item was deleted other than by merging two
+             *     people; the item's owner no longer exists, or no item of its group
+             *     is left to hold its file (the message says which); the tree changed
+             *     while a deleted item was being restored (`version_conflict`); or a `?branch=` scope was supplied
              *     (`rollback_mainline_only`), or the branch is not active
              */
             409: {
