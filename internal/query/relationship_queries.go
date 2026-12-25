@@ -78,14 +78,16 @@ const maxRelationshipGenerations = 15
 // GetRelationship calculates the relationship between two people on branchID's
 // view of the tree (#829): both persons and every pedigree edge walked resolve
 // through the branch overlay, so a relationship the branch asserts (or removes)
-// is the one reported. The zero value (MainBranchID) reads the mainline.
+// is the one reported. The zero value (MainBranchID) reads the mainline. A
+// private person the caller may not see is not found, as on their own page
+// (ADR-008 §3).
 func (s *RelationshipService) GetRelationship(ctx context.Context, branchID domain.BranchID, personID1, personID2 uuid.UUID) (*RelationshipResult, error) {
 	// Get person A
 	personARM, err := s.readStore.GetPerson(ctx, branchID, personID1)
 	if err != nil {
 		return nil, err
 	}
-	if personARM == nil {
+	if personARM == nil || personARM.Visibility == repository.Hidden {
 		return nil, ErrNotFound
 	}
 	personA := convertReadModelToPerson(*personARM, livingCutoff(ctx))
@@ -95,7 +97,7 @@ func (s *RelationshipService) GetRelationship(ctx context.Context, branchID doma
 	if err != nil {
 		return nil, err
 	}
-	if personBRM == nil {
+	if personBRM == nil || personBRM.Visibility == repository.Hidden {
 		return nil, ErrNotFound
 	}
 	personB := convertReadModelToPerson(*personBRM, livingCutoff(ctx))

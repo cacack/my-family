@@ -3481,9 +3481,10 @@ export interface paths {
         };
         /**
          * Calculate relationship between two people
-         * @description A person on the path the caller may not see is a placeholder (see
-         *     Person.redacted). A private family's parentage is left out, so no path
-         *     runs through it (ADR-008 §3).
+         * @description If either person is private and the caller may not see them, the
+         *     answer is 404, as for an unknown ID. A person on the path the caller
+         *     may not see is a placeholder (see Person.redacted). A private family's
+         *     parentage is left out, so no path runs through it (ADR-008 §3).
          */
         get: operations["getRelationship"];
         put?: never;

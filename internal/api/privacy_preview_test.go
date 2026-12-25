@@ -38,6 +38,7 @@ func previewPaths(tr redactionTree) []string {
 		"/api/v1/pedigree/" + tr.kid,
 		"/api/v1/descendancy/" + tr.dead,
 		"/api/v1/relationship/" + tr.dead + "/" + tr.kid,
+		"/api/v1/relationship/" + tr.dead + "/" + tr.private,
 		"/api/v1/browse/surnames",
 		"/api/v1/browse/places/" + springfieldPlaceID + "/persons",
 		"/api/v1/map/locations",
