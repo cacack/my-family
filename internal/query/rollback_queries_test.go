@@ -13,6 +13,7 @@ import (
 
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
 )
 
 // rollbackMockEventStore implements repository.EventStore for rollback testing.
@@ -1961,7 +1962,7 @@ func TestRestorePoints_NameEveryEventType(t *testing.T) {
 	// Not on a listed stream: the API lists a user-entered historical event's
 	// restore points, not a bundled one's.
 	unlisted := []string{"BundledHistoricalEventHidden", "BundledHistoricalEventShown"}
-	listed := []string{entityTypePerson, entityTypeFamily, entityTypeSource, entityTypeCitation, entityTypeHistoricalEvent}
+	listed := []string{entityTypePerson, entityTypeFamily, entityTypeSource, entityTypeCitation, entityTypeMedia, entityTypeHistoricalEvent}
 
 	for eventType, class := range historyEventCatalog {
 		if slices.Contains(unlisted, eventType) ||
@@ -2339,8 +2340,14 @@ func TestGetRestorePoints_MergeDroppedMedia(t *testing.T) {
 			Data: data, Version: version, Position: version, Timestamp: time.Now(),
 		}
 	}
-	created := domain.MediaCreated{BaseEvent: domain.NewBaseEvent(), MediaID: mediaID, EntityType: "person", EntityID: uuid.New(), Title: "Portrait"}
-	updated := domain.NewMediaUpdated(mediaID, map[string]any{"title": "Wedding"})
+	// Its owner and the group a link put it in are still there; when they are
+	// not is TestRollbackMedia_NotRestorable's (internal/api).
+	owner, group := uuid.New(), uuid.New()
+	reads := memory.NewReadModelStore()
+	require.NoError(t, reads.SavePerson(context.Background(), domain.MainBranchID, &repository.PersonReadModel{ID: owner}))
+	require.NoError(t, reads.SaveMedia(context.Background(), domain.MainBranchID, &repository.MediaReadModel{ID: uuid.New(), EntityType: "person", EntityID: owner, GroupID: &group}))
+	created := domain.MediaCreated{BaseEvent: domain.NewBaseEvent(), MediaID: mediaID, EntityType: "person", EntityID: owner, Title: "Portrait"}
+	updated := domain.NewMediaUpdated(mediaID, map[string]any{"title": "Wedding", "group_id": group.String()})
 	tests := []struct {
 		name           string
 		reason         string
@@ -2354,7 +2361,7 @@ func TestGetRestorePoints_MergeDroppedMedia(t *testing.T) {
 			events := []repository.StoredEvent{stored(1, created), stored(2, updated), stored(3, domain.NewMediaDeleted(mediaID, tt.reason))}
 			service := NewRollbackService(&rollbackMockEventStore{
 				readStreamFunc: func(context.Context, uuid.UUID) ([]repository.StoredEvent, error) { return events, nil },
-			}, &mockReadModelStore{})
+			}, reads)
 			result, err := service.GetRestorePoints(context.Background(), "Media", mediaID, 20, 0)
 			require.NoError(t, err)
 			require.Len(t, result.RestorePoints, 3)
@@ -2401,4 +2408,28 @@ func TestGetRestorePoints_MergeDroppedMedia(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(4), changes.CurrentVersion)
 	assert.Equal(t, map[string]any{"description": "Page 4"}, changes.Changes, "the branch's title is not rolled back")
+}
+
+func TestBuildChangeSummary_Media(t *testing.T) {
+	id := uuid.New()
+	service := NewRollbackService(&rollbackMockEventStore{}, &mockReadModelStore{})
+	for _, tt := range []struct {
+		event domain.Event
+		want  string
+	}{
+		{domain.MediaCreated{MediaID: id, Title: "Portrait", Filename: "p.png"}, "added media: Portrait"},
+		{domain.MediaCreated{MediaID: id, Filename: "p.png"}, "added media: p.png"},
+		{domain.MediaCreated{MediaID: id}, "added media"},
+		{domain.NewMediaUpdated(id, map[string]any{"title": "Wedding", "group_id": id.String()}), "updated title"},
+		{domain.NewMediaUpdated(id, map[string]any{"group_id": id.String()}), "updated linked copies"},
+		{domain.NewMediaUpdated(id, map[string]any{domain.MediaUnplaceFactChange: id.String()}), "updated places"},
+		{domain.NewMediaContentAttached(id, "image/png", "p.png", []byte{1}, nil), "attached a file"},
+		{domain.NewMediaDeleted(id, domain.MediaMergeDeleteReason), "removed by merging two people"},
+		{domain.NewMediaDeleted(id, "unlink"), "deleted"},
+	} {
+		data, err := json.Marshal(tt.event)
+		require.NoError(t, err)
+		evt := repository.StoredEvent{StreamID: id, StreamType: "Media", EventType: tt.event.EventType(), Data: data}
+		assert.Equal(t, tt.want, service.buildChangeSummary(evt))
+	}
 }

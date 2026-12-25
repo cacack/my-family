@@ -5,7 +5,7 @@
 
 	interface Props {
 		open: boolean;
-		entityType: 'person' | 'family' | 'source' | 'citation';
+		entityType: 'person' | 'family' | 'source' | 'citation' | 'media';
 		entityId: string;
 		entityName: string;
 		currentVersion: number;
@@ -55,6 +55,9 @@
 					break;
 				case 'citation':
 					response = await api.rollbackCitation(entityId, targetVersion);
+					break;
+				case 'media':
+					response = await api.rollbackMedia(entityId, targetVersion);
 					break;
 				default:
 					throw new Error('Unknown entity type');

@@ -2403,6 +2403,96 @@ func (ss *StrictServer) GetMedia(ctx context.Context, request GetMediaRequestObj
 	return GetMedia200JSONResponse(convertMediaReadModelToGenerated(*media)), nil
 }
 
+// GetMediaRestorePoints implements StrictServerInterface.
+//
+// Restore points are mainline-only (ADR-005): a ?branch= scope is refused with
+// 409 rollback_mainline_only.
+func (ss *StrictServer) GetMediaRestorePoints(ctx context.Context, request GetMediaRestorePointsRequestObject) (GetMediaRestorePointsResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
+	if err != nil {
+		return nil, err
+	}
+	if branch != nil {
+		return GetMediaRestorePoints409JSONResponse(errRollbackMainlineOnly), nil
+	}
+
+	media, err := ss.server.readStore.GetMedia(ctx, domain.MainBranchID, request.Id)
+	if err != nil {
+		return nil, err
+	}
+	shown := media != nil
+	if !shown {
+		if shown, err = ss.server.rollbackService.ShownDeleted(ctx, "Media", request.Id); err != nil {
+			return nil, err
+		}
+	}
+	if !shown {
+		return GetMediaRestorePoints404JSONResponse{NotFoundJSONResponse{
+			Code:    "not_found",
+			Message: "Media not found",
+		}}, nil
+	}
+
+	limit := 20
+	offset := 0
+	if request.Params.Limit != nil {
+		limit = *request.Params.Limit
+	}
+	if request.Params.Offset != nil {
+		offset = *request.Params.Offset
+	}
+
+	result, err := ss.server.rollbackService.GetRestorePoints(ctx, "Media", request.Id, limit, offset)
+	if err != nil {
+		if errors.Is(err, query.ErrNoEvents) {
+			return GetMediaRestorePoints404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "No history found for this entity",
+			}}, nil
+		}
+		return nil, err
+	}
+
+	return GetMediaRestorePoints200JSONResponse(convertRestorePointsResult(result)), nil
+}
+
+// RollbackMedia implements StrictServerInterface.
+//
+// Rollback is mainline-only (ADR-005). A ?branch= scope reaches the
+// branch-scoped command handler, which refuses with
+// command.ErrRollbackNotBranchScoped before reading or writing anything; that
+// maps to 409 rollback_mainline_only. The mainline pre-checks are skipped on a
+// branch so the refusal is what the client sees, even for an entity that
+// exists only on the branch.
+func (ss *StrictServer) RollbackMedia(ctx context.Context, request RollbackMediaRequestObject) (RollbackMediaResponseObject, error) {
+	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeWrite)
+	if err != nil {
+		return nil, err
+	}
+
+	if branch == nil && request.Body.TargetVersion < 1 {
+		return RollbackMedia400JSONResponse{BadRequestJSONResponse{
+			Code:    "bad_request",
+			Message: "target_version must be a positive integer",
+		}}, nil
+	}
+
+	result, err := ss.branchWriter(branch).RollbackMedia(ctx, request.Id, request.Body.TargetVersion)
+	if err != nil {
+		return handleRollbackErrorStrict[RollbackMediaResponseObject](err,
+			func(e Error) RollbackMediaResponseObject {
+				return RollbackMedia400JSONResponse{BadRequestJSONResponse(e)}
+			},
+			func(e Error) RollbackMediaResponseObject {
+				return RollbackMedia404JSONResponse{NotFoundJSONResponse(e)}
+			},
+			func(e Error) RollbackMediaResponseObject { return RollbackMedia409JSONResponse(e) },
+		)
+	}
+
+	return RollbackMedia200JSONResponse(convertRollbackResult(result, "Media rolled back successfully")), nil
+}
+
 // UpdateMedia implements StrictServerInterface. With ?branch= the metadata edit
 // lands on that branch only; the file bytes stay shared (#759).
 func (ss *StrictServer) UpdateMedia(ctx context.Context, request UpdateMediaRequestObject) (UpdateMediaResponseObject, error) {
@@ -5201,8 +5291,14 @@ func handleRollbackErrorStrict[T any](err error, badReq func(Error) T, notFound 
 		return conflict(Error{Code: CodeConflict, Message: sentence(missing.Error())}), nil
 	case errors.Is(err, command.ErrRestorePartnersMerged):
 		return conflict(Error{Code: CodeConflict, Message: sentence(command.ErrRestorePartnersMerged.Error())}), nil
+	case errors.Is(err, command.ErrRestoreOwnerMissing):
+		return conflict(Error{Code: CodeConflict, Message: sentence(command.ErrRestoreOwnerMissing.Error())}), nil
+	case errors.Is(err, command.ErrRestoreGroupGone):
+		return conflict(Error{Code: CodeConflict, Message: sentence(command.ErrRestoreGroupGone.Error())}), nil
 	case errors.As(err, &merged):
 		return conflict(Error{Code: CodeConflict, Message: sentence(merged.Error())}), nil
+	case errors.Is(err, command.ErrRollbackDeletedMedia):
+		return conflict(Error{Code: CodeConflict, Message: "This media item was deleted and cannot be restored; only one removed by merging two people can be"}), nil
 	case errors.Is(err, command.ErrRollbackDeletedEntity):
 		return conflict(Error{Code: CodeConflict, Message: "This record went with another one, which was deleted; restore that record instead"}), nil
 	case errors.Is(err, command.ErrRollbackNoChanges):

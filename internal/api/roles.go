@@ -47,6 +47,7 @@ var signedInRoutes = map[string]bool{
 	routeKey(http.MethodGet, apiBase+"/families/:id/restore-points"):          true,
 	routeKey(http.MethodGet, apiBase+"/sources/:id/restore-points"):           true,
 	routeKey(http.MethodGet, apiBase+"/citations/:id/restore-points"):         true,
+	routeKey(http.MethodGet, apiBase+"/media/:id/restore-points"):             true,
 	routeKey(http.MethodGet, apiBase+"/historical-events/:id/restore-points"): true,
 	routeKey(http.MethodGet, apiBase+"/snapshots"):                            true,
 	routeKey(http.MethodGet, apiBase+"/snapshots/:id"):                        true,

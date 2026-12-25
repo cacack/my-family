@@ -22,8 +22,13 @@ type linkFixture struct {
 
 func newLinkFixture(t *testing.T) *linkFixture {
 	t.Helper()
+	return newLinkFixtureWith(t, branchFixtureDeps{})
+}
+
+func newLinkFixtureWith(t *testing.T, deps branchFixtureDeps) *linkFixture {
+	t.Helper()
 	ctx := context.Background()
-	f := newBranchFixture()
+	f := newBranchFixtureWith(deps)
 	lf := &linkFixture{f: f}
 	for _, p := range []*uuid.UUID{&lf.john, &lf.jane} {
 		res, err := f.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Person", Surname: "Doe"})

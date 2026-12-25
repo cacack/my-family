@@ -169,7 +169,7 @@ The created payloads hold everything the read models keep, with these additions:
 | `MediaRestored` | the file and thumbnail, only when no item of its media group stores them |
 
 **A media item takes its group's current title, description and private mark**, not its own from
-before the delete, whether it was deleted itself or cascaded away. `takeGroupFields` does this for a
+before the delete, whether it was deleted itself or cascaded away. `restoreMedia` does this for a
 rollback today (#2077). Without it, a copy marked private while the item was gone would be served
 again through the restored one. In a revert, "current" means as the revert leaves the group. An item
 whose group has none left on `main` keeps its own.

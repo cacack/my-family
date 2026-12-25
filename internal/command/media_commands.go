@@ -576,7 +576,11 @@ func (h *Handler) LinkMedia(ctx context.Context, input LinkMediaInput) (*UploadM
 // ownerDeleteWrites returns the writes of a command that deletes an owner of
 // media, write, followed by those that hand on the files its media store to
 // the copies linked from other owners (mediaHandoffWrites, #1868), as the
-// owner's delete removes its media from the read model.
+// owner's delete removes its media from the read model. That removal writes
+// nothing to the media's own streams, so before it come writes that hold each
+// file of a group (holdGroupWrite): a restore or a link that gave the group
+// another item since the delete was planned then makes it conflict, rather
+// than lose the file that item shows (#2081).
 func (h *Handler) ownerDeleteWrites(ctx context.Context, ownerType string, write streamWrite) ([]streamWrite, error) {
 	if h.branchID != domain.MainBranchID {
 		return []streamWrite{write}, nil
@@ -591,7 +595,13 @@ func (h *Handler) ownerDeleteWrites(ctx context.Context, ownerType string, write
 	if err != nil {
 		return nil, err
 	}
-	return append([]streamWrite{write}, handoff...), nil
+	var writes []streamWrite
+	for _, m := range items {
+		if m.HasContent && m.GroupID != nil {
+			writes = append(writes, holdGroupWrite(m))
+		}
+	}
+	return append(append(writes, write), handoff...), nil
 }
 
 // mediaHandoffWrites returns the writes that hand the file of each item of
@@ -664,17 +674,17 @@ func (h *Handler) mediaHandoffWrites(ctx context.Context, removing []repository.
 // in the same transaction. An item a person merge dropped is restored
 // (restoreMedia, #2077).
 func (h *Handler) RollbackMedia(ctx context.Context, mediaID uuid.UUID, targetVersion int64) (*RollbackResult, error) {
+	if deleted, err := h.restorableDelete(ctx, "Media", mediaID, targetVersion); err != nil {
+		return nil, err
+	} else if deleted != nil {
+		return h.restoreMedia(ctx, deleted, targetVersion)
+	}
 	isDeleted := func(id uuid.UUID) (bool, error) {
 		m, err := h.readStore.GetMedia(ctx, domain.MainBranchID, id)
 		if err != nil {
 			return false, err
 		}
 		return m == nil, nil
-	}
-	if deleted, err := isDeleted(mediaID); err != nil {
-		return nil, fmt.Errorf("checking if entity is deleted: %w", err)
-	} else if deleted {
-		return h.restoreMedia(ctx, mediaID, targetVersion)
 	}
 	groupWrites := func(changes map[string]any) ([]streamWrite, error) {
 		if !mediaRollbackRelated(changes) {

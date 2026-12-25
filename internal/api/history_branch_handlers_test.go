@@ -270,6 +270,7 @@ func TestRollback_RefusedOnBranch(t *testing.T) {
 	familyID := createFamily(t, server, personID, createPerson(t, server, "William", "King"))
 	sourceID := createSource(t, server, "Parish register")
 	citationID := createCitation(t, server, sourceID, personID)
+	mediaID := uploadPortrait(t, server, personID, createTestJPEGImage())["id"].(string)
 	branchID := createBranch(t, server, "Research")
 	onBranch := "?branch=" + branchID
 
@@ -288,6 +289,7 @@ func TestRollback_RefusedOnBranch(t *testing.T) {
 		{"families", familyID},
 		{"sources", sourceID},
 		{"citations", citationID},
+		{"media", mediaID},
 	} {
 		base := "/api/v1/" + tc.kind + "/" + tc.id
 		rec := do(t, server, http.MethodGet, base+"/restore-points"+onBranch, "")
