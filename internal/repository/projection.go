@@ -2745,6 +2745,15 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		if err != nil {
 			return err
 		}
+		// Read every link before the first write, so a failed read leaves the
+		// transfer whole for a re-run.
+		mergedLinks := make([]*FamilyChildReadModel, len(mergedChildFamilies))
+		for i := range mergedChildFamilies {
+			mergedLinks[i], err = p.childLink(ctx, branchID, mergedChildFamilies[i].ID, e.MergedID)
+			if err != nil {
+				return err
+			}
+		}
 		if len(mergedChildFamilies) > 0 {
 			// Delete old pedigree edge
 			if err := p.readStore.DeletePedigreeEdge(ctx, branchID, e.MergedID); err != nil {
@@ -2753,10 +2762,6 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		}
 		for i := range mergedChildFamilies {
 			mergedChildFamily := &mergedChildFamilies[i]
-			link, err := p.childLink(ctx, branchID, mergedChildFamily.ID, e.MergedID)
-			if err != nil {
-				return err
-			}
 			// Delete old family-child record
 			if err := p.readStore.DeleteFamilyChild(ctx, branchID, mergedChildFamily.ID, e.MergedID); err != nil {
 				return err
@@ -2765,6 +2770,7 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 				// Survivor doesn't have a child-family, transfer the relationship
 				// with everything the link holds (#1935). The names are the
 				// merged person's, and are resolved on read.
+				link := mergedLinks[i]
 				link.PersonID = e.SurvivorID
 				link.PersonGivenName, link.PersonSurname = "", ""
 				if err := p.readStore.SaveFamilyChild(ctx, branchID, link); err != nil {

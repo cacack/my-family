@@ -31,7 +31,9 @@ import (
 //     may be NULL, a constraint SQLite cannot drop in place (#1981).
 //   - 7: a field an update sets to nil, as a rollback does, is cleared; before,
 //     most kept their old value (#1613).
-const ReadModelSchemaVersion = 7
+//   - 8: a child link a person merge moves to the survivor keeps its
+//     relationship type and details (#1935).
+const ReadModelSchemaVersion = 8
 
 // ErrReadModelSchemaMismatch is returned by CheckReadModelSchema when the
 // database's read model is not at ReadModelSchemaVersion.
