@@ -923,6 +923,20 @@ func (p *Projector) projectChildLinked(ctx context.Context, e domain.ChildLinked
 	return nil
 }
 
+// childLink returns the link of a child known to be in the family.
+func (p *Projector) childLink(ctx context.Context, branchID domain.BranchID, familyID, childID uuid.UUID) (*FamilyChildReadModel, error) {
+	children, err := p.readStore.GetFamilyChildren(ctx, branchID, familyID)
+	if err != nil {
+		return nil, fmt.Errorf("fetch children of family %s: %w", familyID, err)
+	}
+	for i := range children {
+		if children[i].PersonID == childID {
+			return &children[i], nil
+		}
+	}
+	return nil, fmt.Errorf("family %s has no link to child %s", familyID, childID)
+}
+
 // fillPedigreeEdge gives a child linked to family an edge naming its partners,
 // unless the child's edge already names a parent.
 func (p *Projector) fillPedigreeEdge(ctx context.Context, branchID domain.BranchID, childID uuid.UUID, family *FamilyReadModel) error {
@@ -2739,18 +2753,21 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		}
 		for i := range mergedChildFamilies {
 			mergedChildFamily := &mergedChildFamilies[i]
+			link, err := p.childLink(ctx, branchID, mergedChildFamily.ID, e.MergedID)
+			if err != nil {
+				return err
+			}
 			// Delete old family-child record
 			if err := p.readStore.DeleteFamilyChild(ctx, branchID, mergedChildFamily.ID, e.MergedID); err != nil {
 				return err
 			}
 			if len(survivorChildFamilies) == 0 {
 				// Survivor doesn't have a child-family, transfer the relationship
-				fc := &FamilyChildReadModel{
-					FamilyID:         mergedChildFamily.ID,
-					PersonID:         e.SurvivorID,
-					RelationshipType: domain.ChildBiological, // Default, could be improved
-				}
-				if err := p.readStore.SaveFamilyChild(ctx, branchID, fc); err != nil {
+				// with everything the link holds (#1935). The names are the
+				// merged person's, and are resolved on read.
+				link.PersonID = e.SurvivorID
+				link.PersonGivenName, link.PersonSurname = "", ""
+				if err := p.readStore.SaveFamilyChild(ctx, branchID, link); err != nil {
 					return err
 				}
 
