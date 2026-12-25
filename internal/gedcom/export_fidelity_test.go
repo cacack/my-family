@@ -874,3 +874,23 @@ func TestExport_SeveralFamilySearchIDsRoundTrip(t *testing.T) {
 		t.Errorf("re-imported IDs = %q, want %q, from:\n%s", got, want, output)
 	}
 }
+
+// A plain note becomes an SNOTE in a 7.0 export, which a person with several
+// FamilySearch IDs now selects by default (#1937). It keeps its private mark.
+func TestExport_SharedNoteKeepsItsRestriction(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	if err := readStore.SaveNote(ctx, domain.MainBranchID, &repository.NoteReadModel{
+		ID: uuid.New(), Text: "One\nTwo", Restriction: domain.RestrictionConfidential,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	buf := &bytes.Buffer{}
+	if _, err := gedcom.NewExporter(readStore).ExportWithOptions(ctx, buf, gedcom.ExportOptions{TargetVersion: gcgedcom.Version70}); err != nil {
+		t.Fatalf("Export failed: %v", err)
+	}
+	if output := buf.String(); !strings.Contains(output, " SNOTE One\n1 CONT Two\n1 _RESN ") {
+		t.Errorf("want the note's _RESN under its SNOTE, got:\n%s", output)
+	}
+}

@@ -89,6 +89,34 @@ describe('ChangeHistory media restore', () => {
 		expect(document.activeElement).toBe(open);
 	});
 
+	it('keeps restore points opened while a restore was running', async () => {
+		vi.mocked(apiModule.api.getGlobalHistory).mockResolvedValue({
+			...log({}, { entity_id: '33333333-3333-3333-3333-333333333333', entity_name: 'Census page' }),
+			has_more: true
+		});
+		vi.mocked(apiModule.api.getMediaRestorePoints).mockResolvedValue({
+			items: [
+				{ timestamp: '2026-01-15T10:30:00Z', version: 2, action: 'deleted', summary: 'deleted', is_restorable: false },
+				{ timestamp: '2026-01-15T10:30:00Z', version: 1, action: 'created', summary: 'created', is_restorable: true }
+			],
+			total: 2,
+			has_more: false
+		});
+		let finish: (response: apiModule.RollbackResponse) => void = () => {};
+		vi.mocked(apiModule.api.rollbackMedia).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+		render(ChangeHistory);
+
+		await fireEvent.click(await screen.findByRole('button', { name: 'Restore points for City directory' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Restore to this version' }));
+		await fireEvent.click(await screen.findByRole('button', { name: 'Confirm Rollback' }));
+		const other = screen.getByRole('button', { name: 'Restore points for Census page', hidden: true });
+		await fireEvent.click(other);
+		finish({ entity_id: MEDIA_ID, entity_type: 'Media', new_version: 3, changes: {}, message: 'Media rolled back successfully' });
+
+		expect(await screen.findByText('Media rolled back successfully')).toBeDefined();
+		expect(other.getAttribute('aria-expanded')).toBe('true');
+	});
+
 	it('offers it to the owner only, on the mainline only, and for media only', async () => {
 		const restorePoints = () => screen.queryByRole('button', { name: /^Restore points/ });
 		auth.phase = 'visitor';

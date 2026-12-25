@@ -141,11 +141,13 @@
 	 * when the log had been read to its end.
 	 */
 	async function handleRestored(entryId: string, response: RollbackResponse) {
-		restoringEntry = null;
+		// The reader may have opened another entry's while the restore ran: leave them there.
+		const stillHere = restoringEntry === entryId;
+		if (stillHere) restoringEntry = null;
 		restored = { entryId, response };
 		await tick();
 		// The button that opened the dialog went with the restore points.
-		document.getElementById(`restore-points-${entryId}`)?.focus();
+		if (stillHere) document.getElementById(`restore-points-${entryId}`)?.focus();
 		if (history && !history.has_more) {
 			history = { ...history, has_more: true };
 			await loadMore();

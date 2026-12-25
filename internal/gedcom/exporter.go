@@ -862,14 +862,14 @@ func phraseDate(date *string, parsed **gedcom.Date) {
 }
 
 // shareNoteRecords turns each plain NOTE record into an SNOTE record with the
-// same xref and text. GEDCOM 7.0 has no NOTE record, and its NOTE takes text,
+// same xref, text and extension tags (its _RESN). GEDCOM 7.0 has no NOTE record, and its NOTE takes text,
 // so a pointer left as "NOTE @N1@" is read as the text "@N1@" (#622). The
 // encoder writes a 7.0 pointer to an SNOTE record as SNOTE.
 func shareNoteRecords(doc *gedcom.Document) {
 	for _, rec := range doc.Records {
 		if note, ok := rec.Entity.(*gedcom.Note); ok && rec.Type == gedcom.RecordTypeNote {
 			rec.Type = gedcom.RecordTypeSharedNote
-			rec.Entity = &gedcom.SharedNote{XRef: rec.XRef, Text: note.Text}
+			rec.Entity = &gedcom.SharedNote{XRef: rec.XRef, Text: note.Text, Tags: note.Tags}
 		}
 	}
 }

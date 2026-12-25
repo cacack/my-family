@@ -154,6 +154,61 @@ func TestProjector_PersonMerged_KeepsIdentifiers(t *testing.T) {
 	}
 }
 
+// survivorAtEXIDsStore records the private mark on a person's row when their
+// EXIDs are replaced.
+type survivorAtEXIDsStore struct {
+	repository.ReadModelStore
+	marks map[uuid.UUID]domain.Restriction
+}
+
+func (s *survivorAtEXIDsStore) ReplacePersonExternalIDs(ctx context.Context, branchID domain.BranchID, personID uuid.UUID, ids []repository.PersonExternalIDReadModel) error {
+	if row, err := s.GetPerson(ctx, branchID, personID); err == nil && row != nil {
+		s.marks[personID] = row.Restriction
+	}
+	return s.ReadModelStore.ReplacePersonExternalIDs(ctx, branchID, personID, ids)
+}
+
+// TestProjector_PersonMerged_IdentifiersArriveProtected proves the merged
+// person's identifiers are never on a survivor without the private mark the
+// merge gives them, even when the merge fails before its last save (#1937).
+func TestProjector_PersonMerged_IdentifiersArriveProtected(t *testing.T) {
+	for backend, open := range fullNameStores() {
+		t.Run(backend, func(t *testing.T) {
+			ctx := context.Background()
+			seen := &survivorAtEXIDsStore{ReadModelStore: open(t), marks: map[uuid.UUID]domain.Restriction{}}
+			store := &failSurvivorSaveStore{ReadModelStore: seen, version: 2, armed: true}
+			projector := repository.NewProjector(store, nil)
+
+			survivor := domain.NewPersonCreated(domain.NewPerson("John", "Doe"))
+			merged := domain.NewPersonCreated(domain.NewPerson("John", "Roe"))
+			merged.Restriction = domain.RestrictionConfidential
+			merged.UIDs = []string{"uid"}
+			merged.ExternalIDs = []domain.ExternalIdentifier{{Value: "A-1"}}
+			for _, e := range []domain.PersonCreated{survivor, merged} {
+				if err := projector.Project(ctx, e, 1, domain.MainBranchID); err != nil {
+					t.Fatalf("Project PersonCreated: %v", err)
+				}
+			}
+
+			merge := domain.NewPersonMerged(survivor.PersonID, merged.PersonID, map[string]any{},
+				map[string]any{"restriction": string(domain.RestrictionConfidential)}, nil, nil, nil, nil, nil)
+			if err := projector.Project(ctx, merge, 2, domain.MainBranchID); !errors.Is(err, errInjectedSave) {
+				t.Fatalf("error = %v, want the injected failure", err)
+			}
+			if got := seen.marks[survivor.PersonID]; !got.IsPrivate() {
+				t.Errorf("survivor's mark when the EXIDs arrive = %q, want private", got)
+			}
+			row, err := store.GetPerson(ctx, domain.MainBranchID, survivor.PersonID)
+			if err != nil || row == nil {
+				t.Fatalf("survivor = %v, %v", row, err)
+			}
+			if len(row.UIDs) != 1 || !row.Restriction.IsPrivate() {
+				t.Errorf("survivor after the failed merge has UIDs %q and mark %q, want the UID and private", row.UIDs, row.Restriction)
+			}
+		})
+	}
+}
+
 // appendProjected logs events on a person's stream after version and projects
 // them, as a command does.
 func appendProjected(t *testing.T, st *storage.Stores, id uuid.UUID, version int64, events ...domain.Event) {

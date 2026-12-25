@@ -3024,7 +3024,10 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 // The REFNs and UIDs are on the survivor's row, which projectPersonMerged
 // saves only after it deletes the merged person. They are therefore also saved
 // here, on the row as stored and so at its old version: a re-run of a merge
-// that failed between the two finds no merged person to read them from.
+// that failed between the two finds no merged person to read them from. That
+// save carries the merge's private mark and living override and comes before
+// the EXIDs, so a read never finds the identifiers on a survivor the merge is
+// about to protect.
 func (p *Projector) mergeIdentifiers(ctx context.Context, branchID domain.BranchID, mergedID uuid.UUID, survivor *PersonReadModel) error {
 	merged, err := p.readStore.GetPerson(ctx, branchID, mergedID)
 	if err != nil {
@@ -3042,14 +3045,10 @@ func (p *Projector) mergeIdentifiers(ctx context.Context, branchID domain.Branch
 	if err != nil {
 		return err
 	}
-	if all := appendMissing(survivorIDs, mergedIDs); len(all) > len(survivorIDs) {
-		if err := p.replacePersonExternalIDs(ctx, branchID, survivor.ID, all); err != nil {
-			return fmt.Errorf("save external IDs of survivor %s: %w", survivor.ID, err)
-		}
-	}
-
+	exids := appendMissing(survivorIDs, mergedIDs)
 	refs, uids := appendMissing(survivor.ReferenceNumbers, merged.ReferenceNumbers), appendMissing(survivor.UIDs, merged.UIDs)
-	if len(refs) == len(survivor.ReferenceNumbers) && len(uids) == len(survivor.UIDs) {
+	newEXIDs := len(exids) > len(survivorIDs)
+	if !newEXIDs && len(refs) == len(survivor.ReferenceNumbers) && len(uids) == len(survivor.UIDs) {
 		return nil
 	}
 	survivor.ReferenceNumbers, survivor.UIDs = refs, uids
@@ -3061,8 +3060,14 @@ func (p *Projector) mergeIdentifiers(ctx context.Context, branchID domain.Branch
 		return nil
 	}
 	stored.ReferenceNumbers, stored.UIDs = refs, uids
+	stored.Restriction, stored.LivingOverride = survivor.Restriction, survivor.LivingOverride
 	if err := p.readStore.SavePerson(ctx, branchID, stored); err != nil {
 		return fmt.Errorf("save identifiers of survivor %s: %w", survivor.ID, err)
+	}
+	if newEXIDs {
+		if err := p.replacePersonExternalIDs(ctx, branchID, survivor.ID, exids); err != nil {
+			return fmt.Errorf("save external IDs of survivor %s: %w", survivor.ID, err)
+		}
 	}
 	return nil
 }
