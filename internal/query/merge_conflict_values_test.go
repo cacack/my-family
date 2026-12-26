@@ -554,6 +554,7 @@ func TestFormatConflictScalar(t *testing.T) {
 	assert.Equal(t, ptr("2.5"), formatConflictScalar(2.5))
 	assert.Equal(t, ptr(`["a","b"]`), formatConflictScalar([]any{"a", "b"}))
 	assert.Equal(t, ptr("text"), formatConflictScalar("text"))
+	assert.Equal(t, ptr("One.\n\nTwo."), formatConflictScalar("One."+domain.NoteSeparator+"Two."))
 }
 
 func TestBracketID(t *testing.T) {

@@ -16226,7 +16226,8 @@ components:
             mainline's (`main_value`). Ids of referenced entities (people,
             families, sources, citations, evidence analyses, notes, media, a
             subject or a fact owner) are resolved to their names; a list of ids
-            is rendered as its names joined with `; `.
+            is rendered as its names joined with `; `, and several notes as one
+            text, each separated from the next by a blank line.
 
             - `edit_edit` - one entry per entry of `fields`, in the same order.
             - `delete_edit` - one entry per field the editing side changed; the
@@ -16662,7 +16663,9 @@ components:
 
     MergeRevertConflictField:
       type: object
-      description: One field of a record changed since the merge.
+      description: >-
+        One field of a record changed since the merge. Its values read as those
+        of `MergeConflict.field_values`.
       required: [field, label, before_value, after_value, now_value]
       properties:
         field:
@@ -17931,7 +17934,9 @@ components:
           $ref: '#/components/schemas/LDSOrdinanceStatus'
         notes:
           type: string
-          description: The ordinance's notes (GEDCOM NOTE). Read-only, from GEDCOM import.
+          description: >-
+            The ordinance's notes (GEDCOM NOTE) as one text, each separated from
+            the next by a blank line. Read-only, from GEDCOM import.
         version:
           type: integer
           format: int64
