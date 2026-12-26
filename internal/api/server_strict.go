@@ -4433,17 +4433,33 @@ func (ss *StrictServer) MergePersons(ctx context.Context, request MergePersonsRe
 	}
 
 	return MergePersons200JSONResponse{
-		Person: convertQueryPersonToGenerated(*person),
-		MergeSummary: MergeSummary{
-			MergedPersonName:     result.Summary.MergedPersonName,
-			FieldsUpdated:        result.Summary.FieldsUpdated,
-			FamiliesUpdated:      result.Summary.FamiliesUpdated,
-			CitationsTransferred: result.Summary.CitationsTransferred,
-			NamesTransferred:     result.Summary.NamesTransferred,
-			EventsTransferred:    result.Summary.EventsTransferred,
-			MediaTransferred:     result.Summary.MediaTransferred,
-		},
+		Person:       convertQueryPersonToGenerated(*person),
+		MergeSummary: convertMergeSummary(result.Summary),
 	}, nil
+}
+
+// convertMergeSummary converts a person merge's summary to its API form.
+func convertMergeSummary(s command.MergeSummary) MergeSummary {
+	dropped := make([]DroppedChildLinkValue, len(s.DroppedChildLinkValues))
+	for i, d := range s.DroppedChildLinkValues {
+		dropped[i] = DroppedChildLinkValue{
+			FamilyId:   d.FamilyID,
+			FamilyName: strPtr(d.FamilyName),
+			Field:      DroppedChildLinkValueField(d.Field),
+			Value:      domain.NotesText(d.Value),
+			KeptValue:  domain.NotesText(d.Kept),
+		}
+	}
+	return MergeSummary{
+		MergedPersonName:       s.MergedPersonName,
+		FieldsUpdated:          append([]string{}, s.FieldsUpdated...), // [] rather than null when none
+		FamiliesUpdated:        s.FamiliesUpdated,
+		CitationsTransferred:   s.CitationsTransferred,
+		NamesTransferred:       s.NamesTransferred,
+		EventsTransferred:      s.EventsTransferred,
+		MediaTransferred:       s.MediaTransferred,
+		DroppedChildLinkValues: dropped,
+	}
 }
 
 // DismissDuplicate implements StrictServerInterface.
@@ -4584,15 +4600,7 @@ func (ss *StrictServer) BatchMergePersons(ctx context.Context, request BatchMerg
 			successful++
 			results[i].Success = true
 			ss.followHomePersonMerge(ctx, branch, mergeReq.MergedId, result.SurvivorID)
-			summary := MergeSummary{
-				MergedPersonName:     result.Summary.MergedPersonName,
-				FieldsUpdated:        result.Summary.FieldsUpdated,
-				FamiliesUpdated:      result.Summary.FamiliesUpdated,
-				CitationsTransferred: result.Summary.CitationsTransferred,
-				NamesTransferred:     result.Summary.NamesTransferred,
-				EventsTransferred:    result.Summary.EventsTransferred,
-				MediaTransferred:     result.Summary.MediaTransferred,
-			}
+			summary := convertMergeSummary(result.Summary)
 			results[i].MergeSummary = &summary
 		}
 	}

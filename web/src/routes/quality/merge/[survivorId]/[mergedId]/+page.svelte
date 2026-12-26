@@ -11,6 +11,7 @@
 		formatGenDate,
 		formatPersonName,
 		type GenDate,
+		type DroppedChildLinkValue,
 		type MergePersonsRequest,
 		type MergePersonsResponse,
 		type PersonDetail
@@ -62,6 +63,13 @@
 	// reshape the URL we hand to goto() or the API client. Permissive enough to
 	// accept UUIDs, opaque IDs, and test fixtures like "p-survivor".
 	const SAFE_ID_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+	const CHILD_LINK_FIELDS: Record<DroppedChildLinkValue['field'], string> = {
+		relationship_type: 'Relationship to the family',
+		pedigree_phrase: 'Relationship description',
+		notes: 'Notes',
+		gedcom_extension: 'GEDCOM extension'
+	};
 
 	let survivor = $state<PersonDetail | null>(null);
 	let merged = $state<PersonDetail | null>(null);
@@ -247,9 +255,12 @@
 			finishPage(visit);
 			// "Me" follows a merge that removes them (#1444).
 			loadHomePerson();
-			setTimeout(() => {
-				goto(`/persons/${encodeURIComponent(survivorTarget)}`);
-			}, MERGE_REDIRECT_DELAY_MS);
+			// Dropped values are shown only here, so the reader decides when to go.
+			if (result.merge_summary.dropped_child_link_values.length === 0) {
+				setTimeout(() => {
+					goto(`/persons/${encodeURIComponent(survivorTarget)}`);
+				}, MERGE_REDIRECT_DELAY_MS);
+			}
 		} catch (e) {
 			error = truncateError(e, 'Merge failed');
 		} finally {
@@ -343,6 +354,7 @@
 			onRetry={() => loadPersons(page.params.survivorId ?? '', page.params.mergedId ?? '')}
 		/>
 	{:else if result}
+		{@const dropped = result.merge_summary.dropped_child_link_values}
 		<Card class="border-green-300 bg-green-50">
 			<CardHeader>
 				<CardTitle class="text-green-900">Merged successfully</CardTitle>
@@ -381,14 +393,42 @@
 						<span class="font-medium">{result.merge_summary.families_updated}</span>
 					</li>
 				</ul>
+				{#if dropped.length > 0}
+					<section
+						aria-labelledby="dropped-child-link-values"
+						class="rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900"
+					>
+						<h2 id="dropped-child-link-values" class="font-semibold">Values not kept</h2>
+						<p class="mt-1">
+							Both people were children of the same family, with different details. The survivor's
+							were kept, and these of the merged person's were dropped.
+						</p>
+						<ul class="mt-2 space-y-2">
+							{#each dropped as d, i (i)}
+								<li>
+									<span class="font-medium">{CHILD_LINK_FIELDS[d.field]}</span>
+									{#if d.family_name}(family of {d.family_name}){/if}
+									<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
+										<dt>Dropped:</dt>
+										<dd class="break-words whitespace-pre-wrap">{d.value}</dd>
+										<dt>Kept:</dt>
+										<dd class="break-words whitespace-pre-wrap">{d.kept_value || '—'}</dd>
+									</dl>
+								</li>
+							{/each}
+						</ul>
+					</section>
+				{/if}
 				{#if survivor && routeSurvivorId}
 					<p class="pt-2">
-						Redirecting to {formatPersonName(survivor)}&hellip;
+						{#if dropped.length === 0}
+							Redirecting to {formatPersonName(survivor)}&hellip;
+						{/if}
 						<a
-							class="ml-1 underline hover:no-underline"
+							class="underline hover:no-underline {dropped.length === 0 ? 'ml-1' : ''}"
 							href={`/persons/${encodeURIComponent(routeSurvivorId)}`}
 						>
-							Go now
+							{dropped.length === 0 ? 'Go now' : `Go to ${formatPersonName(survivor)}`}
 						</a>
 					</p>
 				{/if}

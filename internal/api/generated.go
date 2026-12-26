@@ -761,6 +761,30 @@ func (e DiscoverySuggestionType) Valid() bool {
 	}
 }
 
+// Defines values for DroppedChildLinkValueField.
+const (
+	DroppedChildLinkValueFieldGedcomExtension  DroppedChildLinkValueField = "gedcom_extension"
+	DroppedChildLinkValueFieldNotes            DroppedChildLinkValueField = "notes"
+	DroppedChildLinkValueFieldPedigreePhrase   DroppedChildLinkValueField = "pedigree_phrase"
+	DroppedChildLinkValueFieldRelationshipType DroppedChildLinkValueField = "relationship_type"
+)
+
+// Valid indicates whether the value is a known member of the DroppedChildLinkValueField enum.
+func (e DroppedChildLinkValueField) Valid() bool {
+	switch e {
+	case DroppedChildLinkValueFieldGedcomExtension:
+		return true
+	case DroppedChildLinkValueFieldNotes:
+		return true
+	case DroppedChildLinkValueFieldPedigreePhrase:
+		return true
+	case DroppedChildLinkValueFieldRelationshipType:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EvidenceType.
 const (
 	EvidenceTypeDirect   EvidenceType = "direct"
@@ -4723,6 +4747,26 @@ type DismissedDuplicatesResponse struct {
 	Total int `json:"total"`
 }
 
+// DroppedChildLinkValue A value of the merged person's link to a family that the merge dropped for the survivor's
+type DroppedChildLinkValue struct {
+	FamilyId openapi_types.UUID `json:"family_id"`
+
+	// FamilyName The family's partners; absent when it has none
+	FamilyName *string `json:"family_name,omitempty"`
+
+	// Field Which detail of the link the value is
+	Field DroppedChildLinkValueField `json:"field"`
+
+	// KeptValue The survivor's value, in the same form. Empty when their relationship type has no pedigree phrase.
+	KeptValue string `json:"kept_value"`
+
+	// Value The merged person's value, now dropped. A GEDCOM extension reads as its tag and value, its subordinate lines indented on lines of their own.
+	Value string `json:"value"`
+}
+
+// DroppedChildLinkValueField Which detail of the link the value is
+type DroppedChildLinkValueField string
+
 // DuplicatePair A pair of potentially duplicate persons
 type DuplicatePair struct {
 	// Confidence Confidence score that these are duplicates (0.0-1.0)
@@ -7221,6 +7265,9 @@ type MergeRevertUnsupportedRecord struct {
 type MergeSummary struct {
 	// CitationsTransferred Number of citations transferred to survivor
 	CitationsTransferred int `json:"citations_transferred"`
+
+	// DroppedChildLinkValues What the merged person's links to families both persons are children of said that the survivor's say otherwise. The survivor's values were kept. Empty when nothing was dropped.
+	DroppedChildLinkValues []DroppedChildLinkValue `json:"dropped_child_link_values"`
 
 	// EventsTransferred Number of life events transferred
 	EventsTransferred int `json:"events_transferred"`

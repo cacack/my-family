@@ -2604,6 +2604,15 @@ export interface paths {
          *     alternate names, events, media) are transferred to the survivor, which also gains the
          *     merged person's REFNs, UIDs and external IDs.
          *
+         *     When both persons are children of the same family, the survivor's link to it takes the
+         *     relationship type, pedigree phrase, notes and GEDCOM extensions (`_FREL`, `_MREL`) that only
+         *     the merged person's link has. Where both links have different values, the survivor's is kept
+         *     and `merge_summary.dropped_child_link_values` lists the merged person's. The rules:
+         *     `biological` with no pedigree phrase counts as no relationship type, so it gives way to any
+         *     other type and is never listed; a relationship type and its phrase are kept or dropped
+         *     together; notes are one value; extensions are compared tag by tag; and the survivor's birth
+         *     order is kept, unless they have none, without being listed.
+         *
          *     With `branch`, the merge is made on that research branch only (#834): both persons are
          *     read through the branch's view, the survivor and the versions are checked there, and the
          *     mainline is untouched until the branch itself is merged.
@@ -8016,6 +8025,24 @@ export interface components {
             events_transferred: number;
             /** @description Number of media files transferred */
             media_transferred: number;
+            /** @description What the merged person's links to families both persons are children of said that the survivor's say otherwise. The survivor's values were kept. Empty when nothing was dropped. */
+            dropped_child_link_values: components["schemas"]["DroppedChildLinkValue"][];
+        };
+        /** @description A value of the merged person's link to a family that the merge dropped for the survivor's */
+        DroppedChildLinkValue: {
+            /** Format: uuid */
+            family_id: string;
+            /** @description The family's partners; absent when it has none */
+            family_name?: string;
+            /**
+             * @description Which detail of the link the value is
+             * @enum {string}
+             */
+            field: "relationship_type" | "pedigree_phrase" | "notes" | "gedcom_extension";
+            /** @description The merged person's value, now dropped. A GEDCOM extension reads as its tag and value, its subordinate lines indented on lines of their own. */
+            value: string;
+            /** @description The survivor's value, in the same form. Empty when their relationship type has no pedigree phrase. */
+            kept_value: string;
         };
         /** @description Request to mark a duplicate pair as not a duplicate */
         DismissDuplicateRequest: {
