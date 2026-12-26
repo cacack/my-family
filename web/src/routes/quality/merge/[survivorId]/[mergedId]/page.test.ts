@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/svelte';
 import Page from './+page.svelte';
 import * as apiModule from '#lib/api/client.js';
@@ -95,7 +95,8 @@ describe('Merge Picker Page', () => {
 				citations_transferred: 1,
 				names_transferred: 0,
 				events_transferred: 0,
-				media_transferred: 0
+				media_transferred: 0,
+				dropped_child_link_values: []
 			}
 		});
 	});
@@ -241,6 +242,74 @@ describe('Merge Picker Page', () => {
 			expect(screen.getByText('Merged successfully')).toBeDefined();
 		});
 		expect(screen.queryByText('Merging on Same-person hypothesis')).toBeNull();
+	});
+
+	describe('after the merge', () => {
+		beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+		afterEach(() => vi.useRealTimers());
+
+		it('goes to the survivor by itself when nothing was dropped', async () => {
+			const { goto } = await import('$app/navigation');
+			render(Page);
+			await fireEvent.click(await screen.findByRole('button', { name: 'Merge persons' }));
+			await screen.findByText(/Redirecting to/);
+			expect(screen.queryByText('Values not kept')).toBeNull();
+
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(goto).toHaveBeenCalledWith('/persons/p-survivor');
+		});
+
+		// Both people were children of one family (#2283).
+		it('lists the dropped child link values and stays until the reader leaves', async () => {
+			const { goto } = await import('$app/navigation');
+			const family = { family_id: 'f-1', family_name: 'Paul Smith & Ann Lee' };
+			vi.mocked(apiModule.api.mergePersons).mockResolvedValue({
+				person: { ...mergedPerson, id: 'p-survivor' },
+				merge_summary: {
+					merged_person_name: 'Jane Smith',
+					fields_updated: [],
+					families_updated: 0,
+					citations_transferred: 0,
+					names_transferred: 0,
+					events_transferred: 0,
+					media_transferred: 0,
+					dropped_child_link_values: [
+						{
+							...family,
+							field: 'relationship_type',
+							dropped_from: 'survivor',
+							value: 'biological',
+							kept_value: 'adopted'
+						},
+						{
+							...family,
+							field: 'pedigree_phrase',
+							dropped_from: 'merged',
+							value: 'Ward of the husband',
+							kept_value: ''
+						}
+					]
+				}
+			});
+			render(Page);
+			await fireEvent.click(await screen.findByRole('button', { name: 'Merge persons' }));
+
+			const section = (await screen.findByText('Values not kept')).closest('section')!;
+			const items = [...section.querySelectorAll('li')].map((li) =>
+				li.textContent?.replace(/\s+/g, ' ').trim()
+			);
+			expect(items).toEqual([
+				'Relationship to the family, the survivor\'s (family of Paul Smith & Ann Lee) Dropped: biological Kept: adopted',
+				'Relationship description, the merged person\'s (family of Paul Smith & Ann Lee) Dropped: Ward of the husband Kept: —'
+			]);
+			expect(screen.queryByText(/Redirecting to/)).toBeNull();
+			expect(screen.getByRole('link', { name: 'Go to Jane Smith' }).getAttribute('href')).toBe(
+				'/persons/p-survivor'
+			);
+
+			await vi.advanceTimersByTimeAsync(5000);
+			expect(goto).not.toHaveBeenCalled();
+		});
 	});
 
 	it('names the branch generically until its record has loaded', async () => {

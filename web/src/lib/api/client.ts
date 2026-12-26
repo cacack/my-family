@@ -34,6 +34,7 @@ export type DuplicatePair = components['schemas']['DuplicatePair'];
 export type DuplicatesResponse = components['schemas']['DuplicatesResponse'];
 export type MergePersonsRequest = components['schemas']['MergePersonsRequest'];
 export type MergePersonsResponse = components['schemas']['MergePersonsResponse'];
+export type DroppedChildLinkValue = components['schemas']['DroppedChildLinkValue'];
 export type MergeSummary = components['schemas']['MergeSummary'];
 export type DismissDuplicateRequest = components['schemas']['DismissDuplicateRequest'];
 export type DismissedDuplicate = components['schemas']['DismissedDuplicate'];

@@ -489,7 +489,9 @@ as a hypothesis. The merge's projection re-links the merged person's names, life
 attributes, citations, media, GPS artifacts, family partner slots, child link and the pedigree
 edges of their children to the survivor, gives the survivor the merged person's REFNs, UIDs and
 external IDs, and tombstones the merged person, all through the
-overlay; main keeps both persons until the branch merges. The branch merge replays the
+overlay; main keeps both persons until the branch merges. When both are children of one family,
+the survivor's child link takes the details only the merged person's has, and the merge summary
+lists the values dropped (`MergeChildLinks`, #2283). The branch merge replays the
 `PersonMerged` after every stream that mentions the merged person (and after the creation of a
 survivor the branch created), refuses a merge whose merged person main has merged elsewhere or
 given a different child family than the survivor's, reports main's later edits of
