@@ -313,7 +313,7 @@ func mergeTestPersonVersion(t *testing.T, server *api.Server, personID string) i
 }
 
 // Merging two children of one family keeps the survivor's child link values
-// and reports the merged person's that differ, alone and in a batch (#2283).
+// and reports what it drops, alone and in a batch (#2283).
 func TestMergePersons_ReportsDroppedChildLinkValues(t *testing.T) {
 	for _, batch := range []bool{false, true} {
 		t.Run(map[bool]string{false: "single", true: "batch"}[batch], func(t *testing.T) {
@@ -362,14 +362,21 @@ func TestMergePersons_ReportsDroppedChildLinkValues(t *testing.T) {
 
 			want := map[string]any{"type": "adopted", "fields": []any{}, "dropped": []any{map[string]any{
 				"family_id": familyID, "family_name": "Paul Doe",
-				"field": "relationship_type", "value": "foster", "kept_value": "adopted",
+				"field": "relationship_type", "dropped_from": "merged", "value": "foster", "kept_value": "adopted",
 			}}}
 			if got := merge("adopted", "foster"); !reflect.DeepEqual(got, want) {
 				t.Errorf("both differ: got %v, want %v", got, want)
 			}
-			want = map[string]any{"type": "foster", "fields": []any{}, "dropped": []any{}}
+			want = map[string]any{"type": "foster", "fields": []any{}, "dropped": []any{map[string]any{
+				"family_id": familyID, "family_name": "Paul Doe",
+				"field": "relationship_type", "dropped_from": "survivor", "value": "biological", "kept_value": "foster",
+			}}}
 			if got := merge("biological", "foster"); !reflect.DeepEqual(got, want) {
-				t.Errorf("only the merged person's: got %v, want %v", got, want)
+				t.Errorf("the survivor's biological: got %v, want %v", got, want)
+			}
+			want = map[string]any{"type": "foster", "fields": []any{}, "dropped": []any{}}
+			if got := merge("foster", "foster"); !reflect.DeepEqual(got, want) {
+				t.Errorf("same type: got %v, want %v", got, want)
 			}
 		})
 	}

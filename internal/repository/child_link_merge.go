@@ -18,52 +18,45 @@ const (
 	ChildLinkGedcomExtension  ChildLinkField = "gedcom_extension"
 )
 
-// DroppedChildLinkValue is a value of the merged person's child link that a
-// person merge does not keep, as the survivor's link holds another.
+// DroppedChildLinkValue is a value of one of two child links that a person merge
+// does not keep, as the other link holds another.
 type DroppedChildLinkValue struct {
 	Field ChildLinkField
-	Value string // the merged person's, dropped
-	Kept  string // the survivor's
+	Value string // the dropped value
+	Kept  string // the other link's, which the survivor's link now has
+	// FromSurvivor is set when the dropped value was the survivor's own, which
+	// only a biological type without a phrase can be; else it was the merged
+	// person's.
+	FromSurvivor bool
 }
 
 // MergeChildLinks returns the survivor's link to a family once a person merge
-// folds the merged person's link to the same family into it, and the merged
-// person's values it does not keep (#2283). The survivor's link takes what only
-// the merged person's holds; where both hold different values the survivor's
-// stays:
+// folds the merged person's link to the same family into it, and the values it
+// does not keep (#2283). The survivor's link takes what only the merged person's
+// holds; where both hold different values the survivor's stays:
 //
 //   - The relationship type and its PEDI phrase are one value, as a phrase
-//     describes its type. Biological without a phrase is what a link that
-//     states no type holds, so it gives way to any other type and is never
-//     reported as dropped.
+//     describes its type. Biological without a phrase is also what a link
+//     that states no type holds, so it gives way to any other type, whichever
+//     person's it is. As it may have been meant, it is reported as dropped.
 //   - The notes are one value.
 //   - Each extension is a value of its own, told apart by its tag (_FREL).
+//     It does not follow the type: _FREL and _MREL are about one parent each,
+//     so they can rightly differ from it.
 //   - The birth order is taken when the survivor's link has none. A different
 //     one is not reported: it was the merged person's place among the children.
 //
 // Merging a link in again changes nothing, so a projection can be re-run.
+//
+// PersonMerged does not record the result: a replay derives it again. Changing
+// a rule here therefore changes merges already made, and needs a new
+// ReadModelSchemaVersion.
 func MergeChildLinks(survivor, merged FamilyChildReadModel) (FamilyChildReadModel, []DroppedChildLinkValue) {
 	kept := survivor
 	var dropped []DroppedChildLinkValue
+	kept.RelationshipType, kept.PedigreePhrase, dropped = mergeRelationship(survivor, merged)
 	drop := func(field ChildLinkField, value, keptValue string) {
 		dropped = append(dropped, DroppedChildLinkValue{Field: field, Value: value, Kept: keptValue})
-	}
-
-	survivorType := cmp.Or(survivor.RelationshipType, domain.ChildBiological)
-	mergedType := cmp.Or(merged.RelationshipType, domain.ChildBiological)
-	survivorStates := survivorType != domain.ChildBiological || survivor.PedigreePhrase != ""
-	mergedStates := mergedType != domain.ChildBiological || merged.PedigreePhrase != ""
-	switch {
-	case !mergedStates:
-	case !survivorStates, survivorType == mergedType && survivor.PedigreePhrase == "":
-		kept.RelationshipType, kept.PedigreePhrase = mergedType, merged.PedigreePhrase
-	default:
-		if mergedType != survivorType {
-			drop(ChildLinkRelationshipType, string(mergedType), string(survivorType))
-		}
-		if merged.PedigreePhrase != "" && merged.PedigreePhrase != survivor.PedigreePhrase {
-			drop(ChildLinkPedigreePhrase, merged.PedigreePhrase, survivor.PedigreePhrase)
-		}
 	}
 
 	switch {
@@ -98,6 +91,36 @@ func MergeChildLinks(survivor, merged FamilyChildReadModel) (FamilyChildReadMode
 		kept.Sequence = merged.Sequence
 	}
 	return kept, dropped
+}
+
+// mergeRelationship returns the relationship type and PEDI phrase MergeChildLinks
+// keeps, and what it drops of them.
+func mergeRelationship(survivor, merged FamilyChildReadModel) (domain.ChildRelationType, string, []DroppedChildLinkValue) {
+	survivorType := cmp.Or(survivor.RelationshipType, domain.ChildBiological)
+	mergedType := cmp.Or(merged.RelationshipType, domain.ChildBiological)
+	survivorStates := survivorType != domain.ChildBiological || survivor.PedigreePhrase != ""
+	mergedStates := mergedType != domain.ChildBiological || merged.PedigreePhrase != ""
+
+	var dropped []DroppedChildLinkValue
+	if mergedStates && (!survivorStates || survivorType == mergedType && survivor.PedigreePhrase == "") {
+		if mergedType != survivorType {
+			dropped = append(dropped, DroppedChildLinkValue{
+				Field: ChildLinkRelationshipType, Value: string(survivorType), Kept: string(mergedType), FromSurvivor: true,
+			})
+		}
+		return mergedType, merged.PedigreePhrase, dropped
+	}
+	if mergedType != survivorType {
+		dropped = append(dropped, DroppedChildLinkValue{
+			Field: ChildLinkRelationshipType, Value: string(mergedType), Kept: string(survivorType),
+		})
+	}
+	if merged.PedigreePhrase != "" && merged.PedigreePhrase != survivor.PedigreePhrase {
+		dropped = append(dropped, DroppedChildLinkValue{
+			Field: ChildLinkPedigreePhrase, Value: merged.PedigreePhrase, Kept: survivor.PedigreePhrase,
+		})
+	}
+	return survivor.RelationshipType, survivor.PedigreePhrase, dropped
 }
 
 // extensionTag returns the tag of the extension's own line.

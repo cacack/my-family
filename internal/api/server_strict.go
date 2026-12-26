@@ -4442,12 +4442,17 @@ func (ss *StrictServer) MergePersons(ctx context.Context, request MergePersonsRe
 func convertMergeSummary(s command.MergeSummary) MergeSummary {
 	dropped := make([]DroppedChildLinkValue, len(s.DroppedChildLinkValues))
 	for i, d := range s.DroppedChildLinkValues {
+		from := DroppedChildLinkValueDroppedFromMerged
+		if d.FromSurvivor {
+			from = DroppedChildLinkValueDroppedFromSurvivor
+		}
 		dropped[i] = DroppedChildLinkValue{
-			FamilyId:   d.FamilyID,
-			FamilyName: strPtr(d.FamilyName),
-			Field:      DroppedChildLinkValueField(d.Field),
-			Value:      domain.NotesText(d.Value),
-			KeptValue:  domain.NotesText(d.Kept),
+			FamilyId:    d.FamilyID,
+			FamilyName:  strPtr(d.FamilyName),
+			Field:       DroppedChildLinkValueField(d.Field),
+			Value:       domain.NotesText(d.Value),
+			KeptValue:   domain.NotesText(d.Kept),
+			DroppedFrom: from,
 		}
 	}
 	return MergeSummary{

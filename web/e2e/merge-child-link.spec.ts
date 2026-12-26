@@ -1,7 +1,7 @@
 /**
  * Two children of one family merged into one (#2283): the merge page says which
- * of the merged person's child link values were dropped and waits for the
- * reader, and the survivor's page shows the kept one.
+ * child link values were dropped and waits for the reader, and the survivor's
+ * page shows the kept one.
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { API_BASE } from './seed';
@@ -36,7 +36,7 @@ test('merging two children of a family reports the dropped relationship', async 
 	await page.getByRole('button', { name: 'Merge persons' }).click();
 
 	const dropped = page.getByRole('region', { name: 'Values not kept' });
-	await expect(dropped).toContainText(`family of Paul ${surname}`);
+	await expect(dropped).toContainText(`the merged person's (family of Paul ${surname})`);
 	await expect(dropped).toContainText(/Dropped:\s*foster\s*Kept:\s*adopted/);
 	await expect(page.getByText(/Redirecting to/)).toHaveCount(0);
 

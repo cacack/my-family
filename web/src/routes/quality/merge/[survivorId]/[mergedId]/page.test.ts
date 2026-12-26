@@ -274,8 +274,20 @@ describe('Merge Picker Page', () => {
 					events_transferred: 0,
 					media_transferred: 0,
 					dropped_child_link_values: [
-						{ ...family, field: 'relationship_type', value: 'foster', kept_value: 'adopted' },
-						{ ...family, field: 'pedigree_phrase', value: 'Ward of the husband', kept_value: '' }
+						{
+							...family,
+							field: 'relationship_type',
+							dropped_from: 'survivor',
+							value: 'biological',
+							kept_value: 'adopted'
+						},
+						{
+							...family,
+							field: 'pedigree_phrase',
+							dropped_from: 'merged',
+							value: 'Ward of the husband',
+							kept_value: ''
+						}
 					]
 				}
 			});
@@ -287,8 +299,8 @@ describe('Merge Picker Page', () => {
 				li.textContent?.replace(/\s+/g, ' ').trim()
 			);
 			expect(items).toEqual([
-				'Relationship to the family (family of Paul Smith & Ann Lee) Dropped: foster Kept: adopted',
-				'Relationship description (family of Paul Smith & Ann Lee) Dropped: Ward of the husband Kept: —'
+				'Relationship to the family, the survivor\'s (family of Paul Smith & Ann Lee) Dropped: biological Kept: adopted',
+				'Relationship description, the merged person\'s (family of Paul Smith & Ann Lee) Dropped: Ward of the husband Kept: —'
 			]);
 			expect(screen.queryByText(/Redirecting to/)).toBeNull();
 			expect(screen.getByRole('link', { name: 'Go to Jane Smith' }).getAttribute('href')).toBe(

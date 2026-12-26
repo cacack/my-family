@@ -400,13 +400,14 @@
 					>
 						<h2 id="dropped-child-link-values" class="font-semibold">Values not kept</h2>
 						<p class="mt-1">
-							Both people were children of the same family, with different details. The survivor's
-							were kept, and these of the merged person's were dropped.
+							Both people were children of the same family, with different details. These were
+							dropped. This list is not shown again, so copy anything you want to add back.
 						</p>
 						<ul class="mt-2 space-y-2">
 							{#each dropped as d, i (i)}
 								<li>
-									<span class="font-medium">{CHILD_LINK_FIELDS[d.field]}</span>
+									<span class="font-medium">{CHILD_LINK_FIELDS[d.field]}</span>,
+									{d.dropped_from === 'survivor' ? "the survivor's" : "the merged person's"}
 									{#if d.family_name}(family of {d.family_name}){/if}
 									<dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2">
 										<dt>Dropped:</dt>

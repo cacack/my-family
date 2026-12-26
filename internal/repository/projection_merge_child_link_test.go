@@ -235,37 +235,41 @@ func (s *survivorAtChildLinkStore) SaveFamilyChild(ctx context.Context, branchID
 
 // TestProjector_PersonMerged_ChildLinkArrivesProtected proves a private
 // person's link details are never on a survivor without the private mark the
-// merge gives them (#2283).
+// merge gives them, whether the survivor has a link of their own that takes
+// them (#2283) or the whole link moves (#1935).
 func TestProjector_PersonMerged_ChildLinkArrivesProtected(t *testing.T) {
 	for backend, open := range fullNameStores() {
 		t.Run(backend, func(t *testing.T) {
-			ctx := context.Background()
-			store := &survivorAtChildLinkStore{ReadModelStore: open(t), marks: map[uuid.UUID]domain.Restriction{}}
-			projector := repository.NewProjector(store, nil)
-			family := domain.NewFamily()
-			survivor := domain.NewPersonCreated(domain.NewPerson("John", "Doe"))
-			merged := domain.NewPersonCreated(domain.NewPerson("Johnny", "Doe"))
-			merged.Restriction = domain.RestrictionConfidential
-			mergedLink := domain.NewFamilyChild(family.ID, merged.PersonID, domain.ChildAdopted)
-			mergedLink.Notes = "Adopted in 1901"
-			for _, e := range []struct {
-				event   domain.Event
-				version int64
-			}{
-				{domain.NewFamilyCreated(family), 1},
-				{survivor, 1},
-				{merged, 1},
-				{domain.NewChildLinkedToFamily(domain.NewFamilyChild(family.ID, survivor.PersonID, domain.ChildBiological)), 2},
-				{domain.NewChildLinkedToFamily(mergedLink), 3},
-				{domain.NewPersonMerged(survivor.PersonID, merged.PersonID, map[string]any{},
-					map[string]any{"restriction": string(domain.RestrictionConfidential)}, nil, nil, nil, nil, nil), 2},
-			} {
-				if err := projector.Project(ctx, e.event, e.version, domain.MainBranchID); err != nil {
-					t.Fatalf("Project %s: %v", e.event.EventType(), err)
-				}
-			}
-			if got := store.marks[survivor.PersonID]; !got.IsPrivate() {
-				t.Errorf("survivor's mark when the link details arrive = %q, want private", got)
+			for _, survivorLinked := range []bool{true, false} {
+				t.Run(map[bool]string{true: "same family", false: "moved link"}[survivorLinked], func(t *testing.T) {
+					ctx := context.Background()
+					store := &survivorAtChildLinkStore{ReadModelStore: open(t), marks: map[uuid.UUID]domain.Restriction{}}
+					projector := repository.NewProjector(store, nil)
+					project := func(event domain.Event, version int64) {
+						t.Helper()
+						if err := projector.Project(ctx, event, version, domain.MainBranchID); err != nil {
+							t.Fatalf("Project %s: %v", event.EventType(), err)
+						}
+					}
+					family := domain.NewFamily()
+					survivor := domain.NewPersonCreated(domain.NewPerson("John", "Doe"))
+					merged := domain.NewPersonCreated(domain.NewPerson("Johnny", "Doe"))
+					merged.Restriction = domain.RestrictionConfidential
+					mergedLink := domain.NewFamilyChild(family.ID, merged.PersonID, domain.ChildAdopted)
+					mergedLink.Notes = "Adopted in 1901"
+					project(domain.NewFamilyCreated(family), 1)
+					project(survivor, 1)
+					project(merged, 1)
+					project(domain.NewChildLinkedToFamily(mergedLink), 2)
+					if survivorLinked {
+						project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(family.ID, survivor.PersonID, domain.ChildBiological)), 3)
+					}
+					project(domain.NewPersonMerged(survivor.PersonID, merged.PersonID, map[string]any{},
+						map[string]any{"restriction": string(domain.RestrictionConfidential)}, nil, nil, nil, nil, nil), 2)
+					if got := store.marks[survivor.PersonID]; !got.IsPrivate() {
+						t.Errorf("survivor's mark when the link details arrive = %q, want private", got)
+					}
+				})
 			}
 		})
 	}

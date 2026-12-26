@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,10 +148,18 @@ func TestMergePersons_SameFamilyChildLinksReachTheExport(t *testing.T) {
 			if err != nil {
 				t.Fatalf("merge: %v", err)
 			}
-			dropped := result.Summary.DroppedChildLinkValues
-			if len(dropped) != 1 || dropped[0].FamilyName != "Paul Doe" || dropped[0].DroppedChildLinkValue !=
-				(repository.DroppedChildLinkValue{Field: repository.ChildLinkGedcomExtension, Value: "_MREL Natural", Kept: "_MREL Unknown"}) {
-				t.Errorf("dropped = %+v, want only the merged person's _MREL", dropped)
+			var dropped []repository.DroppedChildLinkValue
+			for _, d := range result.Summary.DroppedChildLinkValues {
+				if d.FamilyName != "Paul Doe" {
+					t.Errorf("family name = %q, want Paul Doe", d.FamilyName)
+				}
+				dropped = append(dropped, d.DroppedChildLinkValue)
+			}
+			if want := []repository.DroppedChildLinkValue{
+				{Field: repository.ChildLinkRelationshipType, Value: "biological", Kept: "other", FromSurvivor: true},
+				{Field: repository.ChildLinkGedcomExtension, Value: "_MREL Natural", Kept: "_MREL Unknown"},
+			}; !slices.Equal(dropped, want) {
+				t.Errorf("dropped = %+v, want %+v", dropped, want)
 			}
 
 			fresh := backend.setup(t).read

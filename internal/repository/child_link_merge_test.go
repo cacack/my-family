@@ -8,8 +8,8 @@ import (
 	"github.com/cacack/my-family/internal/repository"
 )
 
-// TestMergeChildLinks covers which value of each detail is kept and which of
-// the merged person's are reported as dropped (#2283), and that merging the
+// TestMergeChildLinks covers which value of each detail is kept and which
+// values are reported as dropped (#2283), and that merging the
 // same link in again changes nothing.
 func TestMergeChildLinks(t *testing.T) {
 	type link = repository.FamilyChildReadModel
@@ -36,12 +36,30 @@ func TestMergeChildLinks(t *testing.T) {
 			survivor: link{RelationshipType: domain.ChildBiological},
 			merged:   link{RelationshipType: domain.ChildOther, PedigreePhrase: "Stepchild"},
 			want:     link{RelationshipType: domain.ChildOther, PedigreePhrase: "Stepchild"},
+			dropped:  []dropped{{Field: repository.ChildLinkRelationshipType, Value: "biological", Kept: "other", FromSurvivor: true}},
 		},
 		{
-			name:     "biological without a phrase is not reported",
+			name:     "the merged person's biological without a phrase is reported",
 			survivor: link{RelationshipType: domain.ChildAdopted},
 			merged:   link{RelationshipType: domain.ChildBiological},
 			want:     link{RelationshipType: domain.ChildAdopted},
+			dropped:  []dropped{{Field: repository.ChildLinkRelationshipType, Value: "biological", Kept: "adopted"}},
+		},
+		{
+			name:     "a link that holds no type is biological",
+			survivor: link{},
+			merged:   link{RelationshipType: domain.ChildBiological},
+			want:     link{},
+		},
+		{
+			name:     "extensions do not follow the type",
+			survivor: link{RelationshipType: domain.ChildAdopted, GedcomExtensions: exts(mrel("Adopted"))},
+			merged:   link{RelationshipType: domain.ChildFoster, GedcomExtensions: exts(frel("Foster"), mrel("Foster"))},
+			want:     link{RelationshipType: domain.ChildAdopted, GedcomExtensions: exts(mrel("Adopted"), frel("Foster"))},
+			dropped: []dropped{
+				{Field: repository.ChildLinkRelationshipType, Value: "foster", Kept: "adopted"},
+				{Field: repository.ChildLinkGedcomExtension, Value: "_MREL Foster", Kept: "_MREL Adopted"},
+			},
 		},
 		{
 			name:     "biological with a phrase is kept",

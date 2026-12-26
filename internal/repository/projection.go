@@ -2707,6 +2707,12 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 	// midway looking finished; saving it last makes a partial projection read
 	// as behind, so the repair re-runs the whole merge. Every step below is an
 	// upsert, a re-link or a delete, so re-running it is safe.
+	//
+	// Only the private mark and living override are saved now, ahead of
+	// everything the merge moves.
+	if err := p.protectMergeSurvivor(ctx, branchID, survivor); err != nil {
+		return err
+	}
 
 	// 2. Update families where merged person is a partner, and the pedigree
 	// edges of their children, which name the partner as father or mother.
@@ -2774,9 +2780,6 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 			kept, _ := MergeChildLinks(*own, *mergedLink)
 			if reflect.DeepEqual(kept, *own) {
 				continue
-			}
-			if err := p.protectMergeSurvivor(ctx, branchID, survivor); err != nil {
-				return err
 			}
 			if err := p.readStore.SaveFamilyChild(ctx, branchID, &kept); err != nil {
 				return fmt.Errorf("merge child link of %s into survivor %s: %w", e.MergedID, e.SurvivorID, err)

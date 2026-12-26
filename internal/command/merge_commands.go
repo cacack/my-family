@@ -37,13 +37,13 @@ type MergeSummary struct {
 	NamesTransferred     int
 	EventsTransferred    int
 	MediaTransferred     int
-	// DroppedChildLinkValues are what the merged person's links to families
-	// both people are children of said that the survivor's say otherwise.
+	// DroppedChildLinkValues are what the two people's links to families both
+	// are children of said that the survivor's links no longer say.
 	DroppedChildLinkValues []DroppedChildLinkValue
 }
 
-// DroppedChildLinkValue is a value of the merged person's link to a family that
-// a merge dropped for the survivor's.
+// DroppedChildLinkValue is a value of either person's link to a family that a
+// merge dropped for the other's.
 type DroppedChildLinkValue struct {
 	FamilyID   uuid.UUID
 	FamilyName string // its partners, empty when it has none
@@ -198,10 +198,10 @@ func (h *Handler) validateMergeRelationships(ctx context.Context, survivorID, me
 	return nil
 }
 
-// droppedChildLinkValues returns what the merge's projection will not keep of
-// the merged person's links to families the survivor is a child of too
-// (repository.MergeChildLinks, #2283). The dropped values stay in the log, on
-// the events that linked the merged person.
+// droppedChildLinkValues returns what the merge's projection
+// (projectPersonMerged) will not keep of the two people's links to families both
+// are children of (repository.MergeChildLinks, #2283). The dropped values stay
+// in the log, on the child link events they came from.
 func (h *Handler) droppedChildLinkValues(ctx context.Context, survivorID, mergedID uuid.UUID) ([]DroppedChildLinkValue, error) {
 	families, err := h.readStore.GetChildFamilies(ctx, h.branchID, mergedID)
 	if err != nil {
