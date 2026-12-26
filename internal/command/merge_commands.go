@@ -83,7 +83,7 @@ func (h *Handler) MergePersons(ctx context.Context, input MergePersonsInput) (*M
 	}
 
 	// Read before the merge, whose projection deletes the merged person's links.
-	droppedLinkValues, err := h.droppedChildLinkValues(ctx, input.SurvivorID, input.MergedID)
+	droppedLinkValues, familyChecks, err := h.droppedChildLinkValues(ctx, input.SurvivorID, input.MergedID)
 	if err != nil {
 		return nil, fmt.Errorf("comparing child links: %w", err)
 	}
@@ -103,10 +103,13 @@ func (h *Handler) MergePersons(ctx context.Context, input MergePersonsInput) (*M
 	event.TransferredMediaIDs = slices.DeleteFunc(event.TransferredMediaIDs, func(id uuid.UUID) bool { return dropped[id] })
 
 	// 5. Execute command (append + project)
-	versions, err := h.executeStreams(ctx, append([]streamWrite{{
+	writes := []streamWrite{{
 		streamID: input.SurvivorID, streamType: "Person",
 		events: []domain.Event{event}, expectedVersion: input.SurvivorVersion,
-	}}, mediaWrites...)...)
+	}}
+	writes = append(writes, mediaWrites...)
+	writes = append(writes, familyChecks...)
+	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
 		return nil, fmt.Errorf("executing merge persons command: %w", err)
 	}
@@ -202,16 +205,22 @@ func (h *Handler) validateMergeRelationships(ctx context.Context, survivorID, me
 // (projectPersonMerged) will not keep of the two people's links to families both
 // are children of (repository.MergeChildLinks, #2283). The dropped values stay
 // in the log, on the child link events they came from.
-func (h *Handler) droppedChildLinkValues(ctx context.Context, survivorID, mergedID uuid.UUID) ([]DroppedChildLinkValue, error) {
+//
+// It also returns a write without events for each of those families, which makes
+// the merge's append check that the family is still at the version read here. A
+// link changed in between has moved the family's stream, not either person's,
+// and would make the report wrong.
+func (h *Handler) droppedChildLinkValues(ctx context.Context, survivorID, mergedID uuid.UUID) ([]DroppedChildLinkValue, []streamWrite, error) {
 	families, err := h.readStore.GetChildFamilies(ctx, h.branchID, mergedID)
 	if err != nil {
-		return nil, fmt.Errorf("getting merged child families: %w", err)
+		return nil, nil, fmt.Errorf("getting merged child families: %w", err)
 	}
 	var all []DroppedChildLinkValue
+	var checks []streamWrite
 	for i := range families {
 		children, err := h.readStore.GetFamilyChildren(ctx, h.branchID, families[i].ID)
 		if err != nil {
-			return nil, fmt.Errorf("getting children of family %s: %w", families[i].ID, err)
+			return nil, nil, fmt.Errorf("getting children of family %s: %w", families[i].ID, err)
 		}
 		linkOf := func(id uuid.UUID) int {
 			return slices.IndexFunc(children, func(c repository.FamilyChildReadModel) bool { return c.PersonID == id })
@@ -220,6 +229,9 @@ func (h *Handler) droppedChildLinkValues(ctx context.Context, survivorID, merged
 		if survivor < 0 || merged < 0 {
 			continue
 		}
+		checks = append(checks, streamWrite{
+			streamID: families[i].ID, streamType: familyStreamType, expectedVersion: families[i].Version,
+		})
 		_, dropped := repository.MergeChildLinks(children[survivor], children[merged])
 		for _, d := range dropped {
 			all = append(all, DroppedChildLinkValue{
@@ -227,7 +239,7 @@ func (h *Handler) droppedChildLinkValues(ctx context.Context, survivorID, merged
 			})
 		}
 	}
-	return all, nil
+	return all, checks, nil
 }
 
 // buildMergeEvent constructs the PersonMerged event with all affected entities.

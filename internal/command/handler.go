@@ -532,7 +532,8 @@ func (h *Handler) execute(ctx context.Context, streamID string, streamType strin
 }
 
 // streamWrite is one stream's share of a command's events: execute's
-// arguments for that stream.
+// arguments for that stream. One without events stores nothing, and only fails
+// the command when the stream is not at expectedVersion.
 type streamWrite struct {
 	streamID        uuid.UUID
 	streamType      string

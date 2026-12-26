@@ -51,7 +51,10 @@ for the bug classes that cut across them. A feature with a user interface also g
   from the event stream, not the read model, which lags a failed projection. (#2074: the API token
   limit was held only by a per-process mutex; demoting a member decided link revocation from a role
   read before the write; #2100: showing a bundled historical event read a projection that missed
-  its hide, so the show appended nothing and a rebuild hid it again.)
+  its hide, so the show appended nothing and a rebuild hid it again.) A result reported to the user
+  counts as a check: when it is worked out from another stream, the append checks that stream's
+  version too, with an entry that has no events. (#2291: a person merge's list of dropped child
+  link values missed a link changed while it ran.)
 - **A credential is issued only while the authority behind it still holds, checked in its
   insert.** When a revocation ends a session or role, a credential minted through that authority
   concurrently must be refused by the store or removed by the revocation, never land just after
@@ -76,6 +79,9 @@ for the bug classes that cut across them. A feature with a user interface also g
   new token limit's docs did not say what a user already over it must do; #2078: a death row an
   old import left as a life event has a record fact type, so a check keyed on the type alone
   took it for the person's record.)
+- **A projection change bumps `ReadModelSchemaVersion`, even when the last bump is unreleased.** A
+  database built from `main` in between already carries that version and is not told to rebuild.
+  (#2291)
 - **Replaying events gives the same result as the first run.** A projection change must hold when
   events replay in order, including merges and transfers. (#1922: a replayed merge cleared a
   transferred record-detail marker.)
@@ -128,8 +134,10 @@ for the bug classes that cut across them. A feature with a user interface also g
   unredacted read. (#1919: a redacted spouse kept their name and marriage date.)
 - **Protected data and its protection arrive together.** When a projection moves data onto another
   record, the record's private mark is saved with the data or before it, not in a later write a
-  failure can skip. (#2287: a person merge put a private person's identifiers on a survivor not yet
-  marked private.)
+  failure can skip. Read the mark from the source record as it stands, not only from the event: a
+  branch merge replays the event onto a main that may have marked the record since. (#2287: a person
+  merge put a private person's identifiers on a survivor not yet marked private; #2291: a replayed
+  one ignored a mark main had added.)
 - **The UI doesn't offer an action privacy will refuse.** (#1919: private spouse cards offered a
   re-root that returned 404.)
 - **A refusal on a public route names nothing private.** The 409 an anonymous caller can trigger

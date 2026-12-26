@@ -240,8 +240,17 @@ func (s *survivorAtChildLinkStore) SaveFamilyChild(ctx context.Context, branchID
 func TestProjector_PersonMerged_ChildLinkArrivesProtected(t *testing.T) {
 	for backend, open := range fullNameStores() {
 		t.Run(backend, func(t *testing.T) {
-			for _, survivorLinked := range []bool{true, false} {
-				t.Run(map[bool]string{true: "same family", false: "moved link"}[survivorLinked], func(t *testing.T) {
+			for _, tc := range []struct {
+				name           string
+				survivorLinked bool
+				resolved       map[string]any
+			}{
+				{"same family", true, map[string]any{"restriction": string(domain.RestrictionConfidential)}},
+				{"moved link", false, map[string]any{"restriction": string(domain.RestrictionConfidential)}},
+				// The merge was recorded on a branch before main marked the merged person.
+				{"marked since the merge was recorded", true, map[string]any{}},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
 					ctx := context.Background()
 					store := &survivorAtChildLinkStore{ReadModelStore: open(t), marks: map[uuid.UUID]domain.Restriction{}}
 					projector := repository.NewProjector(store, nil)
@@ -255,19 +264,27 @@ func TestProjector_PersonMerged_ChildLinkArrivesProtected(t *testing.T) {
 					survivor := domain.NewPersonCreated(domain.NewPerson("John", "Doe"))
 					merged := domain.NewPersonCreated(domain.NewPerson("Johnny", "Doe"))
 					merged.Restriction = domain.RestrictionConfidential
+					merged.LivingOverride = domain.LivingOverrideLiving
 					mergedLink := domain.NewFamilyChild(family.ID, merged.PersonID, domain.ChildAdopted)
 					mergedLink.Notes = "Adopted in 1901"
 					project(domain.NewFamilyCreated(family), 1)
 					project(survivor, 1)
 					project(merged, 1)
 					project(domain.NewChildLinkedToFamily(mergedLink), 2)
-					if survivorLinked {
+					if tc.survivorLinked {
 						project(domain.NewChildLinkedToFamily(domain.NewFamilyChild(family.ID, survivor.PersonID, domain.ChildBiological)), 3)
 					}
 					project(domain.NewPersonMerged(survivor.PersonID, merged.PersonID, map[string]any{},
-						map[string]any{"restriction": string(domain.RestrictionConfidential)}, nil, nil, nil, nil, nil), 2)
+						tc.resolved, nil, nil, nil, nil, nil), 2)
 					if got := store.marks[survivor.PersonID]; !got.IsPrivate() {
 						t.Errorf("survivor's mark when the link details arrive = %q, want private", got)
+					}
+					row, err := store.GetPerson(ctx, domain.MainBranchID, survivor.PersonID)
+					if err != nil || row == nil {
+						t.Fatalf("GetPerson = %v, %v", row, err)
+					}
+					if !row.Restriction.IsPrivate() || row.LivingOverride != domain.LivingOverrideLiving {
+						t.Errorf("survivor = restriction %q, living override %q; want the merged person's marks", row.Restriction, row.LivingOverride)
 					}
 				})
 			}

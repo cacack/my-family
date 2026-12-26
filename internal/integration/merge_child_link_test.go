@@ -3,6 +3,7 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	gcgedcom "github.com/cacack/gedcom-go/v3/gedcom"
 
 	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository"
 )
@@ -182,6 +184,83 @@ func TestMergePersons_SameFamilyChildLinksReachTheExport(t *testing.T) {
 				if n := strings.Count(out, "\n1 CHIL "); n != 1 {
 					t.Errorf("%s: %d CHIL lines, want 1 in:\n%s", name, n, out)
 				}
+			}
+		})
+	}
+}
+
+// relinkBeforeAppend is an event store where another request changes a child
+// link just before the first multi-stream append made once armed.
+type relinkBeforeAppend struct {
+	repository.EventStore
+	relink func()
+}
+
+func (s *relinkBeforeAppend) AppendStreams(ctx context.Context, appends []repository.StreamAppend, opts ...repository.AppendOption) error {
+	if relink := s.relink; relink != nil {
+		s.relink = nil
+		relink()
+	}
+	return s.EventStore.AppendStreams(ctx, appends, opts...)
+}
+
+// A child link changed while a merge of two children of one family is under way
+// refuses the merge, as its report of dropped values would be wrong; nothing is
+// stored, and a second try reports the new value (#2283).
+func TestMergePersons_ChildLinkChangedMeanwhile(t *testing.T) {
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := backend.setup(t)
+			events := &relinkBeforeAppend{EventStore: st.events}
+			h := command.NewHandlerWithBranches(events, st.read, st.branches, st.snapshots)
+			other := command.NewHandlerWithBranches(st.events, st.read, st.branches, st.snapshots)
+			person := func(name string) command.MergePersonsInput {
+				t.Helper()
+				p, err := h.CreatePerson(ctx, command.CreatePersonInput{GivenName: name, Surname: "Doe"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return command.MergePersonsInput{SurvivorID: p.ID, SurvivorVersion: p.Version}
+			}
+			father, survivor, merged := person("Paul"), person("John"), person("Johnny")
+			family, err := h.CreateFamily(ctx, command.CreateFamilyInput{Partner1ID: &father.SurvivorID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			link := func(child command.MergePersonsInput, relation domain.ChildRelationType) {
+				t.Helper()
+				if _, err := other.LinkChild(ctx, command.LinkChildInput{
+					FamilyID: family.ID, ChildID: child.SurvivorID, RelationType: string(relation),
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			link(survivor, domain.ChildAdopted)
+			link(merged, domain.ChildAdopted)
+			events.relink = func() {
+				if err := other.UnlinkChild(ctx, command.UnlinkChildInput{FamilyID: family.ID, ChildID: merged.SurvivorID}); err != nil {
+					t.Fatal(err)
+				}
+				link(merged, domain.ChildFoster)
+			}
+
+			input := command.MergePersonsInput{
+				SurvivorID: survivor.SurvivorID, SurvivorVersion: survivor.SurvivorVersion,
+				MergedID: merged.SurvivorID, MergedVersion: merged.SurvivorVersion,
+			}
+			if _, err := h.MergePersons(ctx, input); !errors.Is(err, repository.ErrConcurrencyConflict) {
+				t.Fatalf("merge over a changed link = %v, want ErrConcurrencyConflict", err)
+			}
+			if p, err := st.read.GetPerson(ctx, domain.MainBranchID, merged.SurvivorID); err != nil || p == nil {
+				t.Fatalf("merged person after the refusal = %v, %v; want them kept", p, err)
+			}
+			result, err := h.MergePersons(ctx, input)
+			if err != nil {
+				t.Fatalf("second try: %v", err)
+			}
+			if d := result.Summary.DroppedChildLinkValues; len(d) != 1 || d[0].Value != "foster" || d[0].Kept != "adopted" {
+				t.Errorf("dropped = %+v, want foster for adopted", d)
 			}
 		})
 	}

@@ -4909,9 +4909,10 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Conflict - version mismatch (`VERSION_CONFLICT`), or a refused merge
-            (`CONFLICT`): circular merge (ancestor/descendant relationship), or
-            both persons are children in different families
+            Conflict - version mismatch (`VERSION_CONFLICT`), of either person or
+            of a family both are children of that changed during the merge, or a
+            refused merge (`CONFLICT`): circular merge (ancestor/descendant
+            relationship), or both persons are children in different families
           content:
             application/json:
               schema:

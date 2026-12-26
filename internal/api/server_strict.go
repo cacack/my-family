@@ -4407,7 +4407,7 @@ func (ss *StrictServer) MergePersons(ctx context.Context, request MergePersonsRe
 		if errors.Is(err, repository.ErrConcurrencyConflict) {
 			return MergePersons409JSONResponse{
 				Code:    CodeVersionConflict,
-				Message: "Version conflict - one or both persons were modified",
+				Message: "Version conflict - one or both persons, or a family they are children of, were modified",
 			}, nil
 		}
 		if errors.Is(err, command.ErrCircularMerge) {

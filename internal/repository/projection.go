@@ -2698,6 +2698,24 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 	survivor.BirthNotes = joinMergedNotes(survivor.BirthNotes, e.MergedPersonSnapshot["birth_notes"])
 	survivor.DeathNotes = joinMergedNotes(survivor.DeathNotes, e.MergedPersonSnapshot["death_notes"])
 
+	// The event holds the marks as the merge saw them. The merged person's row
+	// can be more protected by now: a branch merge replays the event onto a main
+	// that marked them after the fork. What moves to the survivor takes that
+	// protection with it (ADR-008). A re-run after the row is deleted finds the
+	// marks on the survivor, where protectMergeSurvivor saved them.
+	merged, err := p.readStore.GetPerson(ctx, branchID, e.MergedID)
+	if err != nil {
+		return fmt.Errorf("fetch merged person %s: %w", e.MergedID, err)
+	}
+	if merged != nil {
+		if merged.Restriction.IsPrivate() && !survivor.Restriction.IsPrivate() {
+			survivor.Restriction = survivor.Restriction.WithPrivate(true)
+		}
+		if merged.LivingOverride.Protection() > survivor.LivingOverride.Protection() {
+			survivor.LivingOverride = merged.LivingOverride
+		}
+	}
+
 	survivor.Version = version
 	survivor.UpdatedAt = e.OccurredAt()
 	// The survivor row — and with it the version — is saved LAST (step 14), not

@@ -15469,9 +15469,10 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             /**
-             * @description Conflict - version mismatch (`VERSION_CONFLICT`), or a refused merge
-             *     (`CONFLICT`): circular merge (ancestor/descendant relationship), or
-             *     both persons are children in different families
+             * @description Conflict - version mismatch (`VERSION_CONFLICT`), of either person or
+             *     of a family both are children of that changed during the merge, or a
+             *     refused merge (`CONFLICT`): circular merge (ancestor/descendant
+             *     relationship), or both persons are children in different families
              */
             409: {
                 headers: {
