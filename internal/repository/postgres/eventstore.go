@@ -126,6 +126,17 @@ func checkMainHead(ctx context.Context, tx repository.DBTX, o repository.AppendO
 func resolveVersion(ctx context.Context, tx repository.DBTX, a repository.StreamAppend) (int64, error) {
 	streamID, expectedVersion, scope := a.StreamID, a.ExpectedVersion, a.Scope
 
+	// An entry without events writes nothing whose unique version would clash
+	// with an append another server makes between this check and the commit, so
+	// it locks the stream's row instead. An event's foreign key holds that row
+	// until its transaction ends: this waits for an append under way, reads the
+	// version it left, and keeps later ones out until the commit.
+	if len(a.Events) == 0 {
+		if _, err := tx.ExecContext(ctx, "SELECT 1 FROM streams WHERE id = $1 FOR UPDATE", streamID); err != nil {
+			return 0, fmt.Errorf("lock stream: %w", err)
+		}
+	}
+
 	// Get current version for this stream ON THIS BRANCH
 	var currentVersion int64
 	err := tx.QueryRowContext(ctx,
