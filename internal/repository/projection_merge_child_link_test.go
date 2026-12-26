@@ -2,6 +2,7 @@ package repository_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -87,6 +88,184 @@ func TestProjector_PersonMerged_KeepsChildLinkDetails(t *testing.T) {
 						}
 					}
 				})
+			}
+		})
+	}
+}
+
+// failChildLinkSaveStore fails the save of a child link, once.
+type failChildLinkSaveStore struct {
+	repository.ReadModelStore
+	armed bool
+}
+
+func (s *failChildLinkSaveStore) SaveFamilyChild(ctx context.Context, branchID domain.BranchID, child *repository.FamilyChildReadModel) error {
+	if s.armed {
+		s.armed = false
+		return errInjectedSave
+	}
+	return s.ReadModelStore.SaveFamilyChild(ctx, branchID, child)
+}
+
+// TestProjector_PersonMerged_SameFamilyChildLinks proves that when both people
+// are children of one family, the survivor's link takes what only the merged
+// person's holds and keeps its own values otherwise (#2283): on main, on a
+// branch, where main keeps both links, and on a re-run after the merge failed.
+func TestProjector_PersonMerged_SameFamilyChildLinks(t *testing.T) {
+	first, second := 1, 2
+	ext := func(tag, value string) domain.GedcomExtension {
+		return domain.GedcomExtension{Lines: []domain.GedcomLine{{Level: 1, Tag: tag, Value: value}}}
+	}
+	plain := domain.ChildLinkedToFamily{RelationshipType: domain.ChildBiological}
+	adopted := domain.ChildLinkedToFamily{
+		RelationshipType: domain.ChildAdopted, Sequence: &second,
+		PedigreePhrase: "Adopted by the husband", Notes: "Adopted in 1901",
+		GedcomExtensions: []domain.GedcomExtension{ext("_FREL", "Adopted"), ext("_MREL", "Natural")},
+	}
+	foster := domain.ChildLinkedToFamily{
+		RelationshipType: domain.ChildFoster, Sequence: &first, Notes: "Placed in 1899",
+		GedcomExtensions: []domain.GedcomExtension{ext("_FREL", "Foster")},
+	}
+	fosterWins := foster
+	fosterWins.GedcomExtensions = []domain.GedcomExtension{ext("_FREL", "Foster"), ext("_MREL", "Natural")}
+
+	for backend, open := range fullNameStores() {
+		t.Run(backend, func(t *testing.T) {
+			for _, tc := range []struct {
+				name                   string
+				survivor, merged, want domain.ChildLinkedToFamily
+				onBranch, rerun        bool
+			}{
+				{name: "only the merged person's", survivor: plain, merged: adopted, want: adopted},
+				{name: "only the survivor's", survivor: adopted, merged: plain, want: adopted},
+				{name: "both differ", survivor: foster, merged: adopted, want: fosterWins},
+				{name: "on a branch", survivor: plain, merged: adopted, want: adopted, onBranch: true},
+				{name: "re-run after a failure", survivor: plain, merged: adopted, want: adopted, rerun: true},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					ctx := context.Background()
+					readStore := &failChildLinkSaveStore{ReadModelStore: open(t)}
+					projector := repository.NewProjector(readStore, nil)
+					project := func(event domain.Event, version int64) {
+						t.Helper()
+						if err := projector.Project(ctx, event, version, domain.MainBranchID); err != nil {
+							t.Fatalf("Project %s: %v", event.EventType(), err)
+						}
+					}
+
+					family := domain.NewFamily()
+					project(domain.NewFamilyCreated(family), 1)
+					link := func(name string, l domain.ChildLinkedToFamily, version int64) repository.FamilyChildReadModel {
+						t.Helper()
+						person := domain.NewPerson(name, "Doe")
+						project(domain.NewPersonCreated(person), 1)
+						l.BaseEvent, l.FamilyID, l.PersonID = domain.NewBaseEvent(), family.ID, person.ID
+						project(l, version)
+						return repository.FamilyChildReadModel{
+							FamilyID: family.ID, PersonID: person.ID, PersonGivenName: name, PersonSurname: "Doe",
+							RelationshipType: l.RelationshipType, Sequence: l.Sequence,
+							PedigreePhrase: l.PedigreePhrase, Notes: l.Notes, GedcomExtensions: l.GedcomExtensions,
+						}
+					}
+					survivor, merged := link("John", tc.survivor, 2), link("Johnny", tc.merged, 3)
+
+					branchID := domain.MainBranchID
+					if tc.onBranch {
+						branchID = domain.BranchID(uuid.New())
+					}
+					merge := domain.NewPersonMerged(survivor.PersonID, merged.PersonID, map[string]any{}, map[string]any{},
+						nil, nil, nil, nil, nil)
+					readStore.armed = tc.rerun
+					err := projector.Project(ctx, merge, 2, branchID)
+					if tc.rerun {
+						if !errors.Is(err, errInjectedSave) {
+							t.Fatalf("error = %v, want the injected failure", err)
+						}
+						err = projector.Project(ctx, merge, 2, branchID)
+					}
+					if err != nil {
+						t.Fatalf("Project PersonMerged: %v", err)
+					}
+
+					want := survivor
+					want.RelationshipType, want.Sequence = tc.want.RelationshipType, tc.want.Sequence
+					want.PedigreePhrase, want.Notes = tc.want.PedigreePhrase, tc.want.Notes
+					want.GedcomExtensions = tc.want.GedcomExtensions
+					linksOf := func(branchID domain.BranchID) map[uuid.UUID]repository.FamilyChildReadModel {
+						t.Helper()
+						children, err := readStore.GetFamilyChildren(ctx, branchID, family.ID)
+						if err != nil {
+							t.Fatalf("GetFamilyChildren: %v", err)
+						}
+						links := make(map[uuid.UUID]repository.FamilyChildReadModel, len(children))
+						for _, c := range children {
+							links[c.PersonID] = c
+						}
+						return links
+					}
+					wantLinks := map[uuid.UUID]repository.FamilyChildReadModel{survivor.PersonID: want}
+					if got := linksOf(branchID); !reflect.DeepEqual(got, wantLinks) {
+						t.Errorf("links = %+v, want %+v", got, wantLinks)
+					}
+					if tc.onBranch {
+						both := map[uuid.UUID]repository.FamilyChildReadModel{survivor.PersonID: survivor, merged.PersonID: merged}
+						if got := linksOf(domain.MainBranchID); !reflect.DeepEqual(got, both) {
+							t.Errorf("main's links = %+v, want %+v", got, both)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+// survivorAtChildLinkStore records the private mark on a person's row when
+// their child link is saved.
+type survivorAtChildLinkStore struct {
+	repository.ReadModelStore
+	marks map[uuid.UUID]domain.Restriction
+}
+
+func (s *survivorAtChildLinkStore) SaveFamilyChild(ctx context.Context, branchID domain.BranchID, child *repository.FamilyChildReadModel) error {
+	if row, err := s.GetPerson(ctx, branchID, child.PersonID); err == nil && row != nil {
+		s.marks[child.PersonID] = row.Restriction
+	}
+	return s.ReadModelStore.SaveFamilyChild(ctx, branchID, child)
+}
+
+// TestProjector_PersonMerged_ChildLinkArrivesProtected proves a private
+// person's link details are never on a survivor without the private mark the
+// merge gives them (#2283).
+func TestProjector_PersonMerged_ChildLinkArrivesProtected(t *testing.T) {
+	for backend, open := range fullNameStores() {
+		t.Run(backend, func(t *testing.T) {
+			ctx := context.Background()
+			store := &survivorAtChildLinkStore{ReadModelStore: open(t), marks: map[uuid.UUID]domain.Restriction{}}
+			projector := repository.NewProjector(store, nil)
+			family := domain.NewFamily()
+			survivor := domain.NewPersonCreated(domain.NewPerson("John", "Doe"))
+			merged := domain.NewPersonCreated(domain.NewPerson("Johnny", "Doe"))
+			merged.Restriction = domain.RestrictionConfidential
+			mergedLink := domain.NewFamilyChild(family.ID, merged.PersonID, domain.ChildAdopted)
+			mergedLink.Notes = "Adopted in 1901"
+			for _, e := range []struct {
+				event   domain.Event
+				version int64
+			}{
+				{domain.NewFamilyCreated(family), 1},
+				{survivor, 1},
+				{merged, 1},
+				{domain.NewChildLinkedToFamily(domain.NewFamilyChild(family.ID, survivor.PersonID, domain.ChildBiological)), 2},
+				{domain.NewChildLinkedToFamily(mergedLink), 3},
+				{domain.NewPersonMerged(survivor.PersonID, merged.PersonID, map[string]any{},
+					map[string]any{"restriction": string(domain.RestrictionConfidential)}, nil, nil, nil, nil, nil), 2},
+			} {
+				if err := projector.Project(ctx, e.event, e.version, domain.MainBranchID); err != nil {
+					t.Fatalf("Project %s: %v", e.event.EventType(), err)
+				}
+			}
+			if got := store.marks[survivor.PersonID]; !got.IsPrivate() {
+				t.Errorf("survivor's mark when the link details arrive = %q, want private", got)
 			}
 		})
 	}
