@@ -608,7 +608,8 @@ func (d *historyDescription) referenceLabel(types []string, hint string, id uuid
 }
 
 // formatConflictScalar renders a folded field value as text: strings as they
-// are, booleans as Yes/No, numbers without exponent noise, anything else as
+// are, but several notes a blank line apart (domain.NotesText, #2284; no other
+// text holds a domain.NoteSeparator), booleans as Yes/No, numbers without exponent noise, anything else as
 // compact JSON. An empty string is no value.
 func formatConflictScalar(value any) *string {
 	switch v := value.(type) {
@@ -618,7 +619,7 @@ func formatConflictScalar(value any) *string {
 		if strings.TrimSpace(v) == "" {
 			return nil
 		}
-		return &v
+		return strPtr(domain.NotesText(v))
 	case bool:
 		if v {
 			return strPtr("Yes")

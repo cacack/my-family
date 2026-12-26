@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -309,6 +310,76 @@ func mergeTestPersonVersion(t *testing.T, server *api.Server, personID string) i
 		t.Fatalf("GetPerson: status = %d. Body: %s", rec.Code, rec.Body.String())
 	}
 	return int64(decodeJSON(t, rec)["version"].(float64))
+}
+
+// Merging two children of one family keeps the survivor's child link values
+// and reports what it drops, alone and in a batch (#2283).
+func TestMergePersons_ReportsDroppedChildLinkValues(t *testing.T) {
+	for _, batch := range []bool{false, true} {
+		t.Run(map[bool]string{false: "single", true: "batch"}[batch], func(t *testing.T) {
+			server, _, _ := setupMergeTestServer()
+			fatherID, _ := createMergeTestPerson(t, server, "Paul", "Doe")
+			rec := do(t, server, http.MethodPost, "/api/v1/families", `{"partner1_id":"`+fatherID+`"}`)
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("CreateFamily: status = %d. Body: %s", rec.Code, rec.Body.String())
+			}
+			familyID := decodeJSON(t, rec)["id"].(string)
+			// Each pair is a survivor and a merged child, by relationship type.
+			merge := func(survivorType, mergedType string) map[string]any {
+				t.Helper()
+				survivorID, _ := createMergeTestPerson(t, server, "John", "Doe")
+				mergedID, _ := createMergeTestPerson(t, server, "Johnny", "Doe")
+				for id, relType := range map[string]string{survivorID: survivorType, mergedID: mergedType} {
+					rec := do(t, server, http.MethodPost, "/api/v1/families/"+familyID+"/children",
+						`{"person_id":"`+id+`","relationship_type":"`+relType+`"}`)
+					if rec.Code != http.StatusCreated {
+						t.Fatalf("AddChild: status = %d. Body: %s", rec.Code, rec.Body.String())
+					}
+				}
+				body := `{"survivor_id":"` + survivorID + `","merged_id":"` + mergedID +
+					`","survivor_version":` + intToString(mergeTestPersonVersion(t, server, survivorID)) +
+					`,"merged_version":` + intToString(mergeTestPersonVersion(t, server, mergedID)) + `}`
+				path := "/api/v1/persons/merge"
+				if batch {
+					path, body = path+"/batch", `{"merges":[`+body+`]}`
+				}
+				rec := do(t, server, http.MethodPost, path, body)
+				if rec.Code != http.StatusOK {
+					t.Fatalf("Merge: status = %d. Body: %s", rec.Code, rec.Body.String())
+				}
+				result := decodeJSON(t, rec)
+				if batch {
+					result = result["results"].([]any)[0].(map[string]any)
+				}
+				person := decodeJSON(t, do(t, server, http.MethodGet, "/api/v1/persons/"+survivorID, ""))
+				summary, _ := result["merge_summary"].(map[string]any)
+				return map[string]any{
+					"type":    person["family_as_child"].(map[string]any)["child_relationship_type"],
+					"dropped": summary["dropped_child_link_values"],
+					"fields":  summary["fields_updated"],
+				}
+			}
+
+			want := map[string]any{"type": "adopted", "fields": []any{}, "dropped": []any{map[string]any{
+				"family_id": familyID, "family_name": "Paul Doe",
+				"field": "relationship_type", "dropped_from": "merged", "value": "foster", "kept_value": "adopted",
+			}}}
+			if got := merge("adopted", "foster"); !reflect.DeepEqual(got, want) {
+				t.Errorf("both differ: got %v, want %v", got, want)
+			}
+			want = map[string]any{"type": "foster", "fields": []any{}, "dropped": []any{map[string]any{
+				"family_id": familyID, "family_name": "Paul Doe",
+				"field": "relationship_type", "dropped_from": "survivor", "value": "biological", "kept_value": "foster",
+			}}}
+			if got := merge("biological", "foster"); !reflect.DeepEqual(got, want) {
+				t.Errorf("the survivor's biological: got %v, want %v", got, want)
+			}
+			want = map[string]any{"type": "foster", "fields": []any{}, "dropped": []any{}}
+			if got := merge("foster", "foster"); !reflect.DeepEqual(got, want) {
+				t.Errorf("same type: got %v, want %v", got, want)
+			}
+		})
+	}
 }
 
 // TestDismissDuplicate_Success tests successful dismissal

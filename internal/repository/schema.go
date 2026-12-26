@@ -34,7 +34,11 @@ import (
 //   - 8: a child link a person merge moves to the survivor keeps its
 //     relationship type and details (#1935), and the survivor also gets the
 //     merged person's REFNs, UIDs and EXIDs (#1937).
-const ReadModelSchemaVersion = 8
+//   - 9: where both people of a person merge are children of one family, the
+//     survivor's link takes what only the merged person's says, and the survivor
+//     takes a private mark or living override the merged person got after the
+//     merge was recorded on a branch (#2283).
+const ReadModelSchemaVersion = 9
 
 // ErrReadModelSchemaMismatch is returned by CheckReadModelSchema when the
 // database's read model is not at ReadModelSchemaVersion.

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"reflect"
 	"slices"
 	"time"
 
@@ -2697,6 +2698,24 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 	survivor.BirthNotes = joinMergedNotes(survivor.BirthNotes, e.MergedPersonSnapshot["birth_notes"])
 	survivor.DeathNotes = joinMergedNotes(survivor.DeathNotes, e.MergedPersonSnapshot["death_notes"])
 
+	// The event holds the marks as the merge saw them. The merged person's row
+	// can be more protected by now: a branch merge replays the event onto a main
+	// that marked them after the fork. What moves to the survivor takes that
+	// protection with it (ADR-008). A re-run after the row is deleted finds the
+	// marks on the survivor, where protectMergeSurvivor saved them.
+	merged, err := p.readStore.GetPerson(ctx, branchID, e.MergedID)
+	if err != nil {
+		return fmt.Errorf("fetch merged person %s: %w", e.MergedID, err)
+	}
+	if merged != nil {
+		if merged.Restriction.IsPrivate() && !survivor.Restriction.IsPrivate() {
+			survivor.Restriction = survivor.Restriction.WithPrivate(true)
+		}
+		if merged.LivingOverride.Protection() > survivor.LivingOverride.Protection() {
+			survivor.LivingOverride = merged.LivingOverride
+		}
+	}
+
 	survivor.Version = version
 	survivor.UpdatedAt = e.OccurredAt()
 	// The survivor row — and with it the version — is saved LAST (step 14), not
@@ -2706,6 +2725,12 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 	// midway looking finished; saving it last makes a partial projection read
 	// as behind, so the repair re-runs the whole merge. Every step below is an
 	// upsert, a re-link or a delete, so re-running it is safe.
+	//
+	// Only the private mark and living override are saved now, ahead of
+	// everything the merge moves.
+	if err := p.protectMergeSurvivor(ctx, branchID, survivor); err != nil {
+		return err
+	}
 
 	// 2. Update families where merged person is a partner, and the pedigree
 	// edges of their children, which name the partner as father or mother.
@@ -2758,6 +2783,26 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 				return err
 			}
 		}
+		// The survivor's own link to each of those families they are a child of
+		// too takes what only the merged person's holds (#2283). It is saved
+		// before anything of the merged person's is deleted, so a re-run after
+		// a failure still finds their link.
+		for _, mergedLink := range mergedLinks {
+			if !slices.ContainsFunc(survivorChildFamilies, func(f FamilyReadModel) bool { return f.ID == mergedLink.FamilyID }) {
+				continue
+			}
+			own, err := p.childLink(ctx, branchID, mergedLink.FamilyID, e.SurvivorID)
+			if err != nil {
+				return err
+			}
+			kept, _ := MergeChildLinks(*own, *mergedLink)
+			if reflect.DeepEqual(kept, *own) {
+				continue
+			}
+			if err := p.readStore.SaveFamilyChild(ctx, branchID, &kept); err != nil {
+				return fmt.Errorf("merge child link of %s into survivor %s: %w", e.MergedID, e.SurvivorID, err)
+			}
+		}
 		if len(mergedChildFamilies) > 0 {
 			// Delete old pedigree edge
 			if err := p.readStore.DeletePedigreeEdge(ctx, branchID, e.MergedID); err != nil {
@@ -2795,8 +2840,9 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 			// survivor is a child of too (ErrChildFamilyConflict), and a branch
 			// merge refuses to replay one onto a main where they have become
 			// children of different families (collectPersonMergeBlockers), so
-			// this is one of the survivor's families, or a log written before
-			// those guards. Either way the merged person's link is gone:
+			// this is one of the survivor's families, whose link has taken the
+			// merged person's details above, or a log written before those
+			// guards. Either way the merged person's link is gone:
 			// recount the family's children rather than leave its child count
 			// counting them.
 			if !slices.ContainsFunc(survivorChildFamilies, func(f FamilyReadModel) bool { return f.ID == mergedChildFamily.ID }) {
@@ -3016,6 +3062,25 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		return err
 	}
 	return p.readStore.SavePerson(ctx, branchID, survivor)
+}
+
+// protectMergeSurvivor saves the private mark and living override a person merge
+// gives the survivor on their row as stored, at its old version, so what the
+// merged person's record protected is never on a survivor not yet protected
+// (ADR-008).
+func (p *Projector) protectMergeSurvivor(ctx context.Context, branchID domain.BranchID, survivor *PersonReadModel) error {
+	stored, err := p.readStore.GetPerson(ctx, branchID, survivor.ID)
+	if err != nil {
+		return fmt.Errorf("fetch survivor %s: %w", survivor.ID, err)
+	}
+	if stored == nil || (stored.Restriction == survivor.Restriction && stored.LivingOverride == survivor.LivingOverride) {
+		return nil
+	}
+	stored.Restriction, stored.LivingOverride = survivor.Restriction, survivor.LivingOverride
+	if err := p.readStore.SavePerson(ctx, branchID, stored); err != nil {
+		return fmt.Errorf("protect survivor %s: %w", survivor.ID, err)
+	}
+	return nil
 }
 
 // mergeIdentifiers adds to the survivor of a person merge each REFN, UID and

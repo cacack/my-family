@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/svelte';
 import MergeConflictResolver from './MergeConflictResolver.svelte';
+import conflictValuesSource from './ConflictValues.svelte?raw';
 import type { MergeConflict, MergeResolution } from '#lib/api/client.js';
 import { signInAs } from '#lib/test/roles.js';
 
@@ -255,6 +256,16 @@ describe('MergeConflictResolver', () => {
 			expect(screen.queryByText(/children\[/)).toBeNull();
 			// The values replace the bare field list.
 			expect(screen.queryByText(/Contested fields:/)).toBeNull();
+		});
+
+		it('keeps the blank line between several notes (#2284)', () => {
+			const notes = { field: 'notes', label: 'Notes', base_value: 'One.\n\nTwo.', branch_value: 'One.', main_value: 'Two.' };
+			renderResolver([{ ...EDIT_EDIT, field_values: [notes] }]);
+
+			const row = screen.getByRole('rowheader', { name: 'Notes' }).closest('tr')!;
+			expect(row.querySelector('td.base')?.textContent?.trim()).toBe('One.\n\nTwo.');
+			// Component styles are blank in Vitest, so the rule is read from the source.
+			expect(conflictValuesSource).toMatch(/\.conflict-values td \{[^}]*white-space: pre-line/);
 		});
 
 		it("says 'Deleted' for the side that deleted the entity", () => {

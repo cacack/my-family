@@ -761,6 +761,48 @@ func (e DiscoverySuggestionType) Valid() bool {
 	}
 }
 
+// Defines values for DroppedChildLinkValueDroppedFrom.
+const (
+	DroppedChildLinkValueDroppedFromMerged   DroppedChildLinkValueDroppedFrom = "merged"
+	DroppedChildLinkValueDroppedFromSurvivor DroppedChildLinkValueDroppedFrom = "survivor"
+)
+
+// Valid indicates whether the value is a known member of the DroppedChildLinkValueDroppedFrom enum.
+func (e DroppedChildLinkValueDroppedFrom) Valid() bool {
+	switch e {
+	case DroppedChildLinkValueDroppedFromMerged:
+		return true
+	case DroppedChildLinkValueDroppedFromSurvivor:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DroppedChildLinkValueField.
+const (
+	DroppedChildLinkValueFieldGedcomExtension  DroppedChildLinkValueField = "gedcom_extension"
+	DroppedChildLinkValueFieldNotes            DroppedChildLinkValueField = "notes"
+	DroppedChildLinkValueFieldPedigreePhrase   DroppedChildLinkValueField = "pedigree_phrase"
+	DroppedChildLinkValueFieldRelationshipType DroppedChildLinkValueField = "relationship_type"
+)
+
+// Valid indicates whether the value is a known member of the DroppedChildLinkValueField enum.
+func (e DroppedChildLinkValueField) Valid() bool {
+	switch e {
+	case DroppedChildLinkValueFieldGedcomExtension:
+		return true
+	case DroppedChildLinkValueFieldNotes:
+		return true
+	case DroppedChildLinkValueFieldPedigreePhrase:
+		return true
+	case DroppedChildLinkValueFieldRelationshipType:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EvidenceType.
 const (
 	EvidenceTypeDirect   EvidenceType = "direct"
@@ -4723,6 +4765,31 @@ type DismissedDuplicatesResponse struct {
 	Total int `json:"total"`
 }
 
+// DroppedChildLinkValue A value of one person's link to a family that the merge dropped for the other's
+type DroppedChildLinkValue struct {
+	// DroppedFrom Whose link the dropped value was on. `survivor` only for a `biological` relationship type that gave way to the merged person's.
+	DroppedFrom DroppedChildLinkValueDroppedFrom `json:"dropped_from"`
+	FamilyId    openapi_types.UUID               `json:"family_id"`
+
+	// FamilyName The family's partners; absent when it has none
+	FamilyName *string `json:"family_name,omitempty"`
+
+	// Field Which detail of the link the value is
+	Field DroppedChildLinkValueField `json:"field"`
+
+	// KeptValue The value the survivor's link has, in the same form. Empty when the kept relationship type has no pedigree phrase.
+	KeptValue string `json:"kept_value"`
+
+	// Value The dropped value. A GEDCOM extension reads as its tag and value, its subordinate lines indented on lines of their own.
+	Value string `json:"value"`
+}
+
+// DroppedChildLinkValueDroppedFrom Whose link the dropped value was on. `survivor` only for a `biological` relationship type that gave way to the merged person's.
+type DroppedChildLinkValueDroppedFrom string
+
+// DroppedChildLinkValueField Which detail of the link the value is
+type DroppedChildLinkValueField string
+
 // DuplicatePair A pair of potentially duplicate persons
 type DuplicatePair struct {
 	// Confidence Confidence score that these are duplicates (0.0-1.0)
@@ -5906,7 +5973,7 @@ type LDSOrdinance struct {
 	FamilyId *openapi_types.UUID `json:"family_id,omitempty"`
 	Id       openapi_types.UUID  `json:"id"`
 
-	// Notes The ordinance's notes (GEDCOM NOTE). Read-only, from GEDCOM import.
+	// Notes The ordinance's notes (GEDCOM NOTE) as one text, each separated from the next by a blank line. Read-only, from GEDCOM import.
 	Notes *string `json:"notes,omitempty"`
 
 	// PersonId Person ID (for individual ordinances BAPL, CONL, ENDL, SLGC)
@@ -6648,7 +6715,8 @@ type MergeConflict struct {
 	// mainline's (`main_value`). Ids of referenced entities (people,
 	// families, sources, citations, evidence analyses, notes, media, a
 	// subject or a fact owner) are resolved to their names; a list of ids
-	// is rendered as its names joined with `; `.
+	// is rendered as its names joined with `; `, and several notes as one
+	// text, each separated from the next by a blank line.
 	//
 	// - `edit_edit` - one entry per entry of `fields`, in the same order.
 	// - `delete_edit` - one entry per field the editing side changed; the
@@ -7117,7 +7185,7 @@ type MergeRevertConflict struct {
 //	  - `merged_away` - the person has been merged into another since.
 type MergeRevertConflictReason string
 
-// MergeRevertConflictField One field of a record changed since the merge.
+// MergeRevertConflictField One field of a record changed since the merge. Its values read as those of `MergeConflict.field_values`.
 type MergeRevertConflictField struct {
 	// AfterValue The value the merge left. `null` when it was not set, or the merge deleted the record.
 	AfterValue nullable.Nullable[string] `json:"after_value"`
@@ -7221,6 +7289,9 @@ type MergeRevertUnsupportedRecord struct {
 type MergeSummary struct {
 	// CitationsTransferred Number of citations transferred to survivor
 	CitationsTransferred int `json:"citations_transferred"`
+
+	// DroppedChildLinkValues What the merged person's links to families both persons are children of said that the survivor's say otherwise, and a survivor's `biological` that gave way to the merged person's type. Empty when nothing was dropped.
+	DroppedChildLinkValues []DroppedChildLinkValue `json:"dropped_child_link_values"`
 
 	// EventsTransferred Number of life events transferred
 	EventsTransferred int `json:"events_transferred"`
