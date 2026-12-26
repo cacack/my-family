@@ -306,6 +306,9 @@ describe('Merge Picker Page', () => {
 			expect(screen.getByRole('link', { name: 'Go to Jane Smith' }).getAttribute('href')).toBe(
 				'/persons/p-survivor'
 			);
+			// The Merge button that held focus is gone, and so is its instruction.
+			await waitFor(() => expect(document.activeElement?.textContent?.trim()).toBe('Values not kept'));
+			expect(screen.queryByText(/Choose which value to keep/)).toBeNull();
 
 			await vi.advanceTimersByTimeAsync(5000);
 			expect(goto).not.toHaveBeenCalled();

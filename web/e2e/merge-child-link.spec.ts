@@ -40,7 +40,11 @@ test('merging two children of a family reports the dropped relationship', async 
 	await expect(dropped).toContainText(/Dropped:\s*foster\s*Kept:\s*adopted/);
 	await expect(page.getByText(/Redirecting to/)).toHaveCount(0);
 
-	await page.getByRole('link', { name: `Go to John ${surname}` }).click();
+	await expect(dropped.getByRole('heading', { name: 'Values not kept' })).toBeFocused();
+	const onward = page.getByRole('link', { name: `Go to John ${surname}` });
+	expect((await onward.boundingBox())!.height).toBeGreaterThanOrEqual(24);
+
+	await onward.click();
 	await expect(page).toHaveURL(new RegExp(`/persons/${survivor.id}$`));
 	await expect(page.getByText('adopted', { exact: true })).toBeVisible();
 });

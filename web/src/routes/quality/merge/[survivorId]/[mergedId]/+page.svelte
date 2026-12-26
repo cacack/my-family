@@ -2,6 +2,7 @@
 	import { can } from '#lib/stores/access.svelte.js';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { tick } from 'svelte';
 	import { currentVisit, finishPage } from '#lib/utils/backLink.svelte.js';
 	import {
 		api,
@@ -81,6 +82,7 @@
 	let dismissing = $state(false);
 	let result = $state<MergePersonsResponse | null>(null);
 	let resolution = $state<Record<string, Side>>({});
+	let droppedHeading = $state<HTMLHeadingElement>();
 	// Captured at load time so both the merge request payload and the post-merge
 	// redirect bind to the trusted route params, not the IDs in the API response
 	// body (which could be tampered with upstream).
@@ -260,6 +262,10 @@
 				setTimeout(() => {
 					goto(`/persons/${encodeURIComponent(survivorTarget)}`);
 				}, MERGE_REDIRECT_DELAY_MS);
+			} else {
+				// The Merge button that held focus is gone with the form.
+				await tick();
+				droppedHeading?.focus();
 			}
 		} catch (e) {
 			error = truncateError(e, 'Merge failed');
@@ -299,7 +305,9 @@
 <div class="mx-auto max-w-page-list space-y-6 p-6">
 	<PageHeader title="Merge Persons">
 		<p class="mt-1 max-w-[46rem] text-sm text-muted-foreground">
-			{#if can('editor')}
+			{#if result}
+				The two records are now one.
+			{:else if can('editor')}
 				Choose which value to keep for each field. The merged record will be deleted. If these are
 				different people, choose <strong>Not a duplicate</strong> and the pair will no longer be
 				suggested.
@@ -398,7 +406,14 @@
 						aria-labelledby="dropped-child-link-values"
 						class="rounded-md border border-amber-200 bg-amber-50 p-3 text-amber-900"
 					>
-						<h2 id="dropped-child-link-values" class="font-semibold">Values not kept</h2>
+						<h2
+							bind:this={droppedHeading}
+							id="dropped-child-link-values"
+							tabindex="-1"
+							class="font-semibold"
+						>
+							Values not kept
+						</h2>
 						<p class="mt-1">
 							Both people were children of the same family, with different details. These were
 							dropped. This list is not shown again, so copy anything you want to add back.
@@ -421,17 +436,19 @@
 					</section>
 				{/if}
 				{#if survivor && routeSurvivorId}
-					<p class="pt-2">
-						{#if dropped.length === 0}
+					{@const survivorHref = `/persons/${encodeURIComponent(routeSurvivorId)}`}
+					{#if dropped.length === 0}
+						<p class="pt-2">
 							Redirecting to {formatPersonName(survivor)}&hellip;
-						{/if}
-						<a
-							class="underline hover:no-underline {dropped.length === 0 ? 'ml-1' : ''}"
-							href={`/persons/${encodeURIComponent(routeSurvivorId)}`}
-						>
-							{dropped.length === 0 ? 'Go now' : `Go to ${formatPersonName(survivor)}`}
-						</a>
-					</p>
+							<a class="ml-1 underline hover:no-underline" href={survivorHref}>Go now</a>
+						</p>
+					{:else}
+						<div class="pt-2">
+							<Button href={survivorHref} class="h-auto min-h-9 max-w-full whitespace-normal">
+								Go to {formatPersonName(survivor)}
+							</Button>
+						</div>
+					{/if}
 				{/if}
 			</CardContent>
 		</Card>
