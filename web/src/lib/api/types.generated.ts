@@ -8828,7 +8828,8 @@ export interface components {
              *     mainline's (`main_value`). Ids of referenced entities (people,
              *     families, sources, citations, evidence analyses, notes, media, a
              *     subject or a fact owner) are resolved to their names; a list of ids
-             *     is rendered as its names joined with `; `.
+             *     is rendered as its names joined with `; `, and several notes as one
+             *     text, each separated from the next by a blank line.
              *
              *     - `edit_edit` - one entry per entry of `fields`, in the same order.
              *     - `delete_edit` - one entry per field the editing side changed; the
@@ -9164,7 +9165,7 @@ export interface components {
              */
             attached?: components["schemas"]["MergeRevertAttachedRecord"][];
         };
-        /** @description One field of a record changed since the merge. */
+        /** @description One field of a record changed since the merge. Its values read as those of `MergeConflict.field_values`. */
         MergeRevertConflictField: {
             /**
              * @description The raw field key, as in `MergeConflictField.field`.
@@ -9977,7 +9978,7 @@ export interface components {
             /** @description Temple code (GEDCOM TEMP tag) */
             temple?: string;
             status?: components["schemas"]["LDSOrdinanceStatus"];
-            /** @description The ordinance's notes (GEDCOM NOTE). Read-only, from GEDCOM import. */
+            /** @description The ordinance's notes (GEDCOM NOTE) as one text, each separated from the next by a blank line. Read-only, from GEDCOM import. */
             notes?: string;
             /** Format: int64 */
             version: number;

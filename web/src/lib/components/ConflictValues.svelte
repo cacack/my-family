@@ -113,6 +113,11 @@
 		color: #334155;
 	}
 
+	/* Several notes arrive with a blank line between them. */
+	.conflict-values td {
+		white-space: pre-line;
+	}
+
 	.conflict-values td.base {
 		color: var(--color-text-muted);
 	}

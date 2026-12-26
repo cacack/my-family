@@ -1017,6 +1017,11 @@
 		overflow-wrap: anywhere;
 	}
 
+	/* Several notes arrive with a blank line between them. */
+	td {
+		white-space: pre-line;
+	}
+
 	thead th:first-child {
 		width: 32%;
 	}

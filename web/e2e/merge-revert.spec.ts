@@ -21,17 +21,20 @@ async function post<T>(request: APIRequestContext, path: string, data: unknown):
 	return (await response.json()) as T;
 }
 
-/** Sets a person's birth place, on the branch when one is given. */
-async function setBirthPlace(request: APIRequestContext, id: string, place: string, branch?: string) {
+/** Sets fields of a person, on the branch when one is given. */
+async function setFields(request: APIRequestContext, id: string, fields: Record<string, string>, branch?: string) {
 	const scope = branch ? `?branch=${branch}` : '';
 	const read = await request.get(`${API_BASE}/persons/${id}${scope}`);
 	expect(read.status(), await read.text()).toBe(200);
 	const { version } = (await read.json()) as Person;
 	const response = await request.put(`${API_BASE}/persons/${id}${scope}`, {
-		data: { birth_place: place, version }
+		data: { ...fields, version }
 	});
 	expect(response.status(), await response.text()).toBe(200);
 }
+
+const setBirthPlace = (request: APIRequestContext, id: string, place: string, branch?: string) =>
+	setFields(request, id, { birth_place: place }, branch);
 
 test('a merge is reverted from its page, with a decision for the record edited since', async ({
 	page,
@@ -225,4 +228,43 @@ test('a long value leaves the other columns of a conflict readable', async ({ pa
 		const box = await dialog.getByRole('columnheader', { name, exact: true }).boundingBox();
 		expect(box?.width, name).toBeGreaterThan(80);
 	}
+});
+
+test('several notes read a blank line apart in a merge conflict and in a revert', async ({ page, request }) => {
+	const stamp = Date.now();
+	const person = (xref: string, surname: string) =>
+		`0 @${xref}@ INDI\n1 NAME Ada /${surname}${stamp}/\n1 NOTE One.\n1 NOTE Two.\n`;
+	const gedcom = `0 HEAD\n1 GEDC\n2 VERS 7.0\n${person('I1', 'Contested')}${person('I2', 'Later')}0 TRLR\n`;
+	const imported = await request.post(`${API_BASE}/gedcom/import`, {
+		multipart: { file: { name: 'notes.ged', mimeType: 'text/plain', buffer: Buffer.from(gedcom) } }
+	});
+	expect(imported.ok(), await imported.text()).toBe(true);
+	const idOf = async (surname: string) => {
+		const found = await request.get(`${API_BASE}/search?q=${surname}${stamp}`);
+		expect(found.ok(), await found.text()).toBe(true);
+		return (await found.json()).items[0].id as string;
+	};
+	const contested = await idOf('Contested');
+	const later = await idOf('Later');
+	const branch = await post<{ id: string }>(request, '/branches', { name: `E2E Notes ${stamp}` });
+	await setFields(request, contested, { notes: 'From the branch.' }, branch.id);
+	await setFields(request, later, { notes: 'From the branch.' }, branch.id);
+	await setFields(request, contested, { notes: 'From the mainline.' });
+
+	// innerText, unlike toHaveText, keeps the line breaks as they are shown.
+	await page.goto(`/branches/${branch.id}`);
+	const values = page.locator('.verdict').getByRole('row').filter({ hasText: 'From the mainline.' }).getByRole('cell');
+	await expect(values).toHaveCount(3);
+	expect(await values.first().innerText()).toBe('One.\n\nTwo.');
+
+	const merged = await request.post(`${API_BASE}/branches/${branch.id}/merge`, {
+		data: { resolutions: [{ stream_id: contested, resolution: 'branch' }] }
+	});
+	expect(merged.status(), await merged.text()).toBe(200);
+	await setFields(request, later, { notes: 'Since the merge.' });
+	await page.reload();
+	await page.getByRole('button', { name: 'Revert merge' }).click();
+	const states = page.getByRole('alertdialog').getByRole('row').filter({ hasText: 'Since the merge.' }).getByRole('cell');
+	await expect(states).toHaveCount(2);
+	expect(await states.first().innerText()).toBe('One.\n\nTwo.');
 });

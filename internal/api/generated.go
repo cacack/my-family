@@ -5973,7 +5973,7 @@ type LDSOrdinance struct {
 	FamilyId *openapi_types.UUID `json:"family_id,omitempty"`
 	Id       openapi_types.UUID  `json:"id"`
 
-	// Notes The ordinance's notes (GEDCOM NOTE). Read-only, from GEDCOM import.
+	// Notes The ordinance's notes (GEDCOM NOTE) as one text, each separated from the next by a blank line. Read-only, from GEDCOM import.
 	Notes *string `json:"notes,omitempty"`
 
 	// PersonId Person ID (for individual ordinances BAPL, CONL, ENDL, SLGC)
@@ -6715,7 +6715,8 @@ type MergeConflict struct {
 	// mainline's (`main_value`). Ids of referenced entities (people,
 	// families, sources, citations, evidence analyses, notes, media, a
 	// subject or a fact owner) are resolved to their names; a list of ids
-	// is rendered as its names joined with `; `.
+	// is rendered as its names joined with `; `, and several notes as one
+	// text, each separated from the next by a blank line.
 	//
 	// - `edit_edit` - one entry per entry of `fields`, in the same order.
 	// - `delete_edit` - one entry per field the editing side changed; the
@@ -7184,7 +7185,7 @@ type MergeRevertConflict struct {
 //	  - `merged_away` - the person has been merged into another since.
 type MergeRevertConflictReason string
 
-// MergeRevertConflictField One field of a record changed since the merge.
+// MergeRevertConflictField One field of a record changed since the merge. Its values read as those of `MergeConflict.field_values`.
 type MergeRevertConflictField struct {
 	// AfterValue The value the merge left. `null` when it was not set, or the merge deleted the record.
 	AfterValue nullable.Nullable[string] `json:"after_value"`
