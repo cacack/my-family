@@ -33,6 +33,9 @@ const (
 	// CodeNoteInUse marks a 409 refusing to delete a note that records still
 	// point to (#1376).
 	CodeNoteInUse = "NOTE_IN_USE"
+	// CodeMediaLibraryTimeout marks a 503 for a media library that did not
+	// answer in time, so whether an item is an image is not known (#2261).
+	CodeMediaLibraryTimeout = "MEDIA_LIBRARY_TIMEOUT"
 )
 
 // customErrorHandler handles errors and returns consistent JSON responses.
@@ -75,6 +78,11 @@ func mapKnownAPIError(err error) (int, APIError, bool) {
 		return code, apiErr, true
 	}
 	switch {
+	case errors.Is(err, command.ErrMediaLibraryTimeout):
+		return http.StatusServiceUnavailable, APIError{
+			Code:    CodeMediaLibraryTimeout,
+			Message: "The media library did not answer in time, so the file could not be checked. Nothing was changed; please try again.",
+		}, true
 	case errors.Is(err, http.ErrNotMultipart), errors.Is(err, http.ErrMissingBoundary):
 		// The generated adapter of a multipart route fails with these
 		// before the handler runs.

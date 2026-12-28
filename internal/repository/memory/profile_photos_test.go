@@ -43,10 +43,11 @@ func runProfilePhotoScenario(t *testing.T, readStore repository.ReadModelStore, 
 		e.Timestamp = at
 		return e
 	}
-	mediaCreated := func(ownerType string, ownerID uuid.UUID, mimeType string, marked bool) uuid.UUID {
+	mediaCreated := func(ownerType string, ownerID uuid.UUID, mimeType string, data []byte, marked bool) uuid.UUID {
 		m := domain.NewMedia("Photo", ownerType, ownerID)
 		m.MimeType = mimeType
 		m.ProfilePhoto = marked
+		m.FileData, m.FileSize = data, int64(len(data))
 		e := domain.NewMediaCreated(m)
 		at = at.Add(time.Minute)
 		e.Timestamp = at
@@ -75,11 +76,16 @@ func runProfilePhotoScenario(t *testing.T, readStore repository.ReadModelStore, 
 	}
 
 	ada, bea, family := uuid.New(), uuid.New(), uuid.New()
-	portrait := mediaCreated("person", ada, "image/jpeg", true)
-	other := mediaCreated("person", ada, "image/jpeg", false)
-	mediaCreated("person", bea, "application/pdf", true) // not an image: never a profile photo
-	mediaCreated("family", family, "image/jpeg", true)   // not a person's
+	file := []byte("file")
+	portrait := mediaCreated("person", ada, "image/jpeg", file, true)
+	other := mediaCreated("person", ada, "image/jpeg", file, false)
+	mediaCreated("person", bea, "application/pdf", file, true) // not an image: never a profile photo
+	mediaCreated("family", family, "image/jpeg", file, true)   // not a person's
 	people := []uuid.UUID{ada, bea, family}
+	// Without a stored file, the type does not say it is no image (#2261).
+	cleo := uuid.New()
+	fileless := mediaCreated("person", cleo, "photo", nil, true)
+	assertPhotos("no stored file", main, []uuid.UUID{cleo}, fileless)
 	assertPhotos("main after import", main, people, portrait)
 	assertPhotos("no people", main, nil)
 	if got, err := readStore.GetMedia(ctx, main, portrait); err != nil || got == nil || !got.ProfilePhoto {

@@ -94,7 +94,7 @@ func TestLibrary_Find(t *testing.T) {
 	l := newLibrary(t, dir)
 
 	jpegFacts := func(name string) *File {
-		return &File{Name: name, Size: int64(len(photo)), MimeType: "image/jpeg", HasThumbnail: true}
+		return &File{Name: name, Size: int64(len(photo)), MimeType: "image/jpeg", DetectedType: "image/jpeg", HasThumbnail: true}
 	}
 	tests := []struct {
 		ref  string
@@ -104,8 +104,8 @@ func TestLibrary_Find(t *testing.T) {
 		{`photos\1900\a b.jpg`, jpegFacts("a b.jpg")},
 		{"photos/1900/a%20b.jpg", jpegFacts("a b.jpg")},
 		{"literal%20name.jpg", jpegFacts("literal%20name.jpg")},
-		{"page.html", &File{Name: "page.html", Size: 38, MimeType: "application/octet-stream"}},
-		{"deed.pdf", &File{Name: "deed.pdf", Size: 9, MimeType: "application/pdf"}},
+		{"page.html", &File{Name: "page.html", Size: 38, MimeType: "application/octet-stream", DetectedType: "text/html; charset=utf-8"}},
+		{"deed.pdf", &File{Name: "deed.pdf", Size: 9, MimeType: "application/pdf", DetectedType: "application/pdf"}},
 		{"empty.jpg", nil},
 		{"photos", nil},
 		{"missing.jpg", nil},

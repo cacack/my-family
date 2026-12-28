@@ -104,6 +104,7 @@ var nonAppendingMethods = map[string]string{
 	"WithBranch":         "returns a branch-scoped copy of the handler",
 	"WithTreeTransactor": "returns a copy of the handler whose imports use a transactor",
 	"WithMediaFiles":     "returns a copy of the handler that stores files in the media directory",
+	"WithMediaLibrary":   "returns a copy of the handler that finds imported items' files in the media library",
 	"MergeCompleteness":  "reads a branch's merge state",
 	"PrecheckMerge":      "reads a merge's blockers",
 	"PrecheckRevert":     "plans a merge's revert",

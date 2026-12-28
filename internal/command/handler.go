@@ -219,6 +219,10 @@ type Handler struct {
 	// mediaFiles stores the files new events carry (WithMediaFiles). Nil
 	// leaves their bytes in the events.
 	mediaFiles MediaFiles
+
+	// mediaLibrary finds the files imported items show (WithMediaLibrary). Nil
+	// leaves each item judged by its own type.
+	mediaLibrary MediaLibrary
 }
 
 type branchLockMap struct {

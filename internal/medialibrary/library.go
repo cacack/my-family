@@ -41,6 +41,9 @@ const (
 	// logInterval is how often at most a failure to read the folder is logged,
 	// as one page of a gallery can meet a hundred of them.
 	logInterval = time.Minute
+	// unknownType is the type of content media.DetectMimeType does not know,
+	// and the one every file an upload would refuse is served as.
+	unknownType = "application/octet-stream"
 )
 
 // Library is a media folder. Its methods are safe for concurrent use.
@@ -75,6 +78,7 @@ type version struct {
 // facts are what the content of a file says about it.
 type facts struct {
 	mimeType     string
+	detectedType string
 	hasThumbnail bool
 }
 
@@ -85,6 +89,11 @@ type File struct {
 	// MimeType is a type an upload accepts, found from the content, or
 	// "application/octet-stream" for every other file.
 	MimeType string
+	// DetectedType is the type found from the content whether or not an upload
+	// accepts it, "" when the content is of no known type. It may have
+	// parameters, as "text/plain; charset=utf-8" does. It says what the file is,
+	// not what it may be served as: that is MimeType.
+	DetectedType string
 	// HasThumbnail reports whether Thumbnail makes one, as far as the file's
 	// header tells.
 	HasThumbnail bool
@@ -305,7 +314,7 @@ func (l *Library) describe(f *os.File, name string) (*File, error) {
 		}
 		l.remember(v, known)
 	}
-	return &File{Name: path.Base(name), Size: v.size, MimeType: known.mimeType, HasThumbnail: known.hasThumbnail, version: v}, nil
+	return &File{Name: path.Base(name), Size: v.size, MimeType: known.mimeType, DetectedType: known.detectedType, HasThumbnail: known.hasThumbnail, version: v}, nil
 }
 
 func (l *Library) remember(v version, known facts) {
@@ -329,8 +338,12 @@ func readFacts(f io.ReaderAt, size int64) (known facts, err error) {
 		return facts{}, err
 	}
 	known.mimeType = media.DetectMimeType(head)
+	if known.mimeType != unknownType {
+		known.detectedType = known.mimeType
+	}
 	if !media.UploadMimeTypes[known.mimeType] {
-		return facts{mimeType: "application/octet-stream"}, nil
+		known.mimeType = unknownType
+		return known, nil
 	}
 	reads := &readErrors{r: f}
 	known.hasThumbnail = media.CanThumbnail(reads, size, known.mimeType)

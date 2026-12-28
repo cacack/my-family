@@ -145,7 +145,17 @@ We chose **Option 1A** (a tag record with its own stream) with **Option 2A** (pi
 GEDCOM import stores `FORM` verbatim (`jpg`, `jpeg`, `png`, `gif`, `bmp`, `tif`, `tiff`, `webp`,
 any case), or, with no type, its file path ends in one of those extensions. One function makes
 this test, and both the tag command and the GEDCOM import use it, so a tag imported onto a 5.5.1
-photo stays editable.
+photo stays editable. An item that shows a file of the media library
+([ADR-020](./020-media-files-on-disk.md) §7) is judged by the type found from that file's content
+instead (#2261), since a `FORM` may be anything (`photo`) and a path may end in `.jfif`. When the
+library has no such file, or cannot tell its type, the item's own type decides. When it does not
+answer in time, an item that is an image by its own type is taken for one, and the command refuses
+any other with 503 `MEDIA_LIBRARY_TIMEOUT`, to be tried again. A copy whose media group stores the
+file (#1868) is judged by that file. The command makes this check when it tags or marks the item.
+Reads and the GEDCOM export do not look in the library again: an item that stores no file keeps its
+mark and tags. Attaching a file that is not an image clears the mark on every item of the group, and
+the export leaves out the group's tags. The import does not look in the library either, so what
+only the library shows to be a photo does not survive a round trip (§3).
 
 **The pixel frame** (#2024) is the image as displayed: its stored pixels turned and mirrored by the
 EXIF Orientation of a JPEG or PNG, the frame a browser draws and reports in `naturalWidth` and
@@ -332,7 +342,10 @@ to the record in place of the record-level link the item already has there.
 and crops for any photo whose tags all name an exported person and that either has no crop of its
 own or is linked by no record but its owner's (#2025). Unknown faces, tags
 whose person is not exported (or was deleted, which makes the tag an unknown face), and boxes in a
-5.5.1 export do not survive, and the export report counts them. An item that has both its own crop
+5.5.1 export do not survive, and the export report counts them. Nor do the tags and the profile
+photo mark of a photo that is one only by its file in the media library (§1, #2261), which the
+report does not count: the export keeps its `FORM` (`photo`), by which the import takes it for no
+image, so it drops `_PRIM` and makes each tagged person an owner with the box as crop. An item that has both its own crop
 and tags of other people (a cropped portrait tagged later) comes back with that crop as a tag on
 its owner, and the item is owned by whichever tagged person comes first in the file, which may not
 be the original owner; the second round trip is then stable. Groups

@@ -145,7 +145,8 @@ type AttachMediaContentInput struct {
 // none, such as a GEDCOM-imported reference (#1504). Only the content fields
 // change: the item keeps its title, owner, GEDCOM link, file references and
 // private mark. It keeps its profile photo mark when the new file is an image,
-// and clears it otherwise. It is mainline-only, like GEDCOM import:
+// and clears it otherwise, as do the other items of its group, which show the
+// file too. It is mainline-only, like GEDCOM import:
 // MediaContentAttached is not branch-aware, so a branch handler refuses it.
 func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaContentInput) (*UpdateMediaResult, error) {
 	current, err := h.readStore.GetMedia(ctx, h.branchID, input.ID)
@@ -174,7 +175,8 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 	events := []domain.Event{domain.NewMediaContentAttached(input.ID, mimeType, input.Filename, input.FileData, thumbnail)}
 	// Only an image can be a profile photo, so a file that is not one clears
 	// the mark (#1871).
-	if current.ProfilePhoto && !domain.MediaIsImage(mimeType, input.Filename, nil) {
+	image := domain.MediaIsImage(mimeType, input.Filename, nil)
+	if current.ProfilePhoto && !image {
 		events = append(events, domain.NewMediaUpdated(input.ID, map[string]any{"profile_photo": false}))
 	}
 	writes := []streamWrite{{streamID: input.ID, streamType: "Media", events: events, expectedVersion: current.Version}}
@@ -198,7 +200,13 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 		if !found {
 			return nil, ErrMediaNotFound
 		}
-		writes = joinWrites(writes, append(checkMedia(items), owner))
+		checks := checkMedia(items)
+		for i, item := range items {
+			if item.ID != input.ID && item.ProfilePhoto && !image {
+				checks[i].events = []domain.Event{domain.NewMediaUpdated(item.ID, map[string]any{"profile_photo": false})}
+			}
+		}
+		writes = joinWrites(writes, append(checks, owner))
 	}
 	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
@@ -248,7 +256,13 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 		return nil, repository.ErrConcurrencyConflict
 	}
 
-	changes, err := mediaChanges(input, current)
+	mimeType := current.MimeType
+	if input.ProfilePhoto != nil && *input.ProfilePhoto && !current.ProfilePhoto {
+		if mimeType, err = h.imageTestType(ctx, current); err != nil {
+			return nil, err
+		}
+	}
+	changes, err := mediaChanges(input, current, mimeType)
 	if err != nil {
 		return nil, err
 	}
@@ -308,8 +322,9 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 
 // mediaChanges returns the changes input makes to current, validated. A
 // field equal to its current value is not a change (the edit form sends every
-// field), so only differing fields are recorded.
-func mediaChanges(input UpdateMediaInput, current *repository.MediaReadModel) (map[string]any, error) {
+// field), so only differing fields are recorded. mimeType is the type a new
+// profile photo is judged by (imageTestType).
+func mediaChanges(input UpdateMediaInput, current *repository.MediaReadModel, mimeType string) (map[string]any, error) {
 	changes := make(map[string]any)
 	testMedia := domain.Media{
 		ID:         current.ID,
@@ -318,7 +333,7 @@ func mediaChanges(input UpdateMediaInput, current *repository.MediaReadModel) (m
 		Title:      current.Title,
 		MediaType:  current.MediaType,
 		FileSize:   current.FileSize,
-		MimeType:   current.MimeType,
+		MimeType:   mimeType,
 		Filename:   current.Filename,
 		Files:      current.Files,
 	}
@@ -848,9 +863,15 @@ func (h *Handler) mediaRollbackWrites(ctx context.Context, m *repository.MediaRe
 	// Only a person's image can be a profile photo, and an attached file is
 	// not rolled back, so the mark is not restored onto what is no longer
 	// one (#1871).
-	if profilePhoto && (m.EntityType != "person" || !m.IsImage()) {
-		delete(changes, "profile_photo")
-		profilePhoto = false
+	if profilePhoto {
+		image, err := h.isImage(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		if m.EntityType != "person" || !image {
+			delete(changes, "profile_photo")
+			profilePhoto = false
+		}
 	}
 	var writes []streamWrite
 	if m.GroupID != nil {

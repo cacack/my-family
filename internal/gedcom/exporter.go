@@ -1224,7 +1224,8 @@ type taggedMedia struct {
 // (personXrefs) and not redacted, so it is never a placeholder. Each link
 // carries the tag's box as CROP when boxes is set. An item's tags are taken
 // by their box, so an export does not depend on the order they were made in.
-// Only an image can be tagged (ADR-015 §1), so no other item's tags are read.
+// Only an image can be tagged (ADR-015 §1), so the tags of an item that stores
+// another file, or whose group does, are not read.
 //
 // The link of an owner tagged in their own item whose first place is under
 // an event or citation goes in placed, after that place's link: at record
@@ -1232,8 +1233,14 @@ type taggedMedia struct {
 // record-level links first, and come back as the item's crop (#2030).
 func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.MediaReadModel, itemRecords map[uuid.UUID]string, personXrefs map[uuid.UUID]string, boxes bool, placed *placedMedia) (*taggedMedia, error) {
 	tagged := &taggedMedia{links: make(map[uuid.UUID][]*gedcom.MediaLink)}
+	otherFile := make(map[uuid.UUID]bool) // groups whose stored file is not an image
 	for _, m := range media {
-		if !m.IsImage() {
+		if m.GroupID != nil && !m.MayBeImage() {
+			otherFile[*m.GroupID] = true
+		}
+	}
+	for _, m := range media {
+		if !m.MayBeImage() || (m.GroupID != nil && otherFile[*m.GroupID]) {
 			continue
 		}
 		tags, err := exp.readStore.ListMediaTagsForMedia(ctx, domain.MainBranchID, m.ID)

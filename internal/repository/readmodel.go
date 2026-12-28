@@ -394,6 +394,16 @@ func (m MediaReadModel) IsImage() bool {
 	return domain.MediaIsImage(m.MimeType, m.Filename, m.Files)
 }
 
+// MayBeImage reports whether the tags and the profile photo mark m has are to
+// be used: not when it stores a file that is not an image. An item without a
+// stored file may show an image of the media library whatever its GEDCOM type
+// says (#2261). The stores cannot look there: the commands did before they
+// marked or tagged it, and the import went by the GEDCOM type. m is as a store
+// returned it, before ShowGroupContent or the library's facts are set on it.
+func (m MediaReadModel) MayBeImage() bool {
+	return !m.HasContent || m.IsImage()
+}
+
 // MediaTagReadModel is a box on a photo, optionally naming the person in it
 // (domain.MediaTag, ADR-015). PersonID nil is an unknown face.
 type MediaTagReadModel struct {
