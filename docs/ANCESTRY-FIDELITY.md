@@ -85,7 +85,7 @@ the kind, except where a row says that the tag in it varies.
 
 | Warning | About | The data is |
 |---|---|---|
-| `NONSTANDARD_DATE: non-standard value for DATE` | A date in words that can still be read, such as `1 June 1925`. | Kept as written |
+| `NONSTANDARD_DATE: non-standard value for DATE` | A date in words that can still be read, such as `1 June 1925`. | Kept as written, but a month spelled out is not used for sorting yet ([#2313](https://github.com/cacack/my-family/issues/2313)) |
 | `INVALID_VALUE: invalid value for DATE` | A date that cannot be read, such as `1917-1923`, or text that is no date. | Kept as written, but not used for sorting |
 | `is not a GEDCOM date` | The dates of the two rows above, checked a second time, and such a date on a media item. | Kept as written; import only for a media item |
 | `MISPLACED_TAG: DATE is not allowed under OBJE` | The date of a media item. | Import only |
