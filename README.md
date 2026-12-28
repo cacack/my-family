@@ -490,8 +490,8 @@ services:
 - An item whose file is a photo can be tagged and made a profile photo whatever format the GEDCOM gives
   it, and one whose file is something else cannot. When the file's content is of no type My Family
   knows (HEIC, for one), the GEDCOM's format decides, or without one the path's extension. A GEDCOM
-  import goes by those alone, so a photo with another format, such as `photo`, loses its profile photo
-  mark when an export is imported again, and the people tagged in it come back as owners of a copy.
+  import does not look in the folder: it keeps tags and profile photo marks unless the format or the
+  extension is a known one of something other than a photo, such as `pdf`.
 - A file you attach to an item (**Attach file** in its lightbox, on the mainline) shows instead of the
   folder's.
 - `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, except an RGB or grayscale TIFF
@@ -500,6 +500,15 @@ services:
 - The folder may be a network share. While it is not mounted, does not answer within a few seconds, or
   lacks a file, the item reads "File not stored"; it shows the file again as soon as it is there,
   without a restart. The server logs when a file is there but cannot be read, such as for its permissions.
+- In Docker on Linux, mount the share on the host before the container starts. With `:ro`, a container
+  started first never sees the share: restart it once the share is mounted. To have a later mount show
+  without a restart, use `:ro,rslave`, and mount the share read-only on the host too, since `:ro` does not
+  cover a share mounted later. Docker Desktop on a Mac refuses `rslave` for a folder of the Mac.
+  - `rslave` shows only a share mounted at the folder you give Docker, or inside it. If your media is in a
+    subfolder of the share, give Docker the folder where the share is mounted (`/mnt/nas:/library:ro,rslave`)
+    and set `MEDIA_LIBRARY_DIR` to the subfolder (`/library/photos`).
+  - With either option, a share mounted before the container started stays visible in it after you unmount
+    it on the host. Restart the container to drop it, or to show a different share mounted there.
 
 #### Thumbnails of large images
 

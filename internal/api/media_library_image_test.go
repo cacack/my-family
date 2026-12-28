@@ -7,6 +7,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository/memory"
 )
 
 // tag draws a box naming the tree's person on the item of file.
@@ -166,6 +172,81 @@ func TestMediaLibrary_ImageOnBranchRollbackAndExport(t *testing.T) {
 		if !strings.Contains(export, want) {
 			t.Errorf("export lacks %q:\n%s", want, export)
 		}
+	}
+}
+
+// TestMediaLibrary_ImageRoundTrip: the tag, its box and the profile photo mark
+// a photo was given for its library file come back from a GEDCOM 7.0 export
+// imported on a server without the library, whatever its FORM and path say,
+// unless the FORM names another format (#2300).
+func TestMediaLibrary_ImageRoundTrip(t *testing.T) {
+	tests := []struct {
+		name, file, form string
+		want             bool
+	}{
+		{"FORM photo", "wedding.jpg", "photo", true},
+		{"jfif path without FORM", "wedding.jfif", "", true},
+		{"FORM pdf", "wedding.jpg", "pdf", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeLibraryFile(t, dir, tt.file, createTestJPEGImage())
+			f := newLibraryFixtureOf(t, dir, withForm(t, libraryGedcom(tt.file), tt.file, tt.form), tt.file)
+			bea := decodeJSON(t, do(t, f.server, http.MethodPost, "/api/v1/persons", `{"given_name":"Bea","surname":"Library"}`))["id"]
+			box := fmt.Sprintf(`{"person_id":%q,"left":1,"top":2,"width":3,"height":4}`, bea)
+			if rec := do(t, f.server, http.MethodPost, "/api/v1/media/"+f.ids[tt.file]+"/tags", box); rec.Code != http.StatusCreated {
+				t.Fatalf("tag = %d %s, want 201", rec.Code, rec.Body)
+			}
+			if rec := f.setProfilePhoto(t, tt.file, true); rec.Code != http.StatusOK {
+				t.Fatalf("mark = %d %s, want 200", rec.Code, rec.Body)
+			}
+			export := do(t, f.server, http.MethodGet, "/api/v1/gedcom/export?version=7.0", "").Body.String()
+
+			ctx := context.Background()
+			read := memory.NewReadModelStore()
+			if _, err := command.NewHandler(memory.NewEventStore(), read).ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(export)}); err != nil {
+				t.Fatalf("re-import: %v", err)
+			}
+			name := func(id uuid.UUID) string {
+				p, err := read.GetPerson(ctx, domain.MainBranchID, id)
+				if err != nil || p == nil {
+					t.Fatalf("GetPerson(%s) = %v, %v", id, p, err)
+				}
+				return p.GivenName
+			}
+			media, err := read.ListAllMedia(ctx, domain.MainBranchID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tt.want {
+				if len(media) != 2 {
+					t.Errorf("media = %+v, want an item of each person", media)
+				}
+				owners := make(map[string]bool)
+				for _, m := range media {
+					owners[name(m.EntityID)] = true
+					tags, err := read.ListMediaTagsForMedia(ctx, domain.MainBranchID, m.ID)
+					if err != nil || len(tags) != 0 || m.ProfilePhoto {
+						t.Errorf("%s's item: tags %+v, %v, profile photo %t; want neither", name(m.EntityID), tags, err, m.ProfilePhoto)
+					}
+				}
+				if !owners["Ada"] || !owners["Bea"] {
+					t.Errorf("owners = %v, want Ada and Bea", owners)
+				}
+				return
+			}
+			if len(media) != 1 || name(media[0].EntityID) != "Ada" || !media[0].ProfilePhoto || media[0].CropLeft != nil {
+				t.Fatalf("media = %+v, want Ada's one profile photo, uncropped, from\n%s", media, export)
+			}
+			tags, err := read.ListMediaTagsForMedia(ctx, domain.MainBranchID, media[0].ID)
+			if err != nil || len(tags) != 1 || tags[0].PersonID == nil || tags[0].Width == nil || tags[0].Height == nil {
+				t.Fatalf("tags = %+v, %v; want one, of a person, with a full box", tags, err)
+			}
+			if tag := tags[0]; name(*tag.PersonID) != "Bea" || tag.Left != 1 || tag.Top != 2 || *tag.Width != 3 || *tag.Height != 4 {
+				t.Errorf("tag = %+v, want Bea's 3x4 box at (1,2)", tag)
+			}
+		})
 	}
 }
 
