@@ -106,6 +106,15 @@ describe('an item of several files', () => {
 		expect(dialog.getByText('File 3 of 4')).toBeDefined();
 	});
 
+	it('draws the pager with icons from the icon set (DESIGN.md, Icons)', async () => {
+		const { dialog } = await openViewer();
+		for (const [name, icon] of [['Previous file', 'lucide-chevron-left'], ['Next file', 'lucide-chevron-right']]) {
+			const svg = dialog.getByRole('button', { name }).querySelector('svg');
+			expect(svg?.classList.contains(icon), name).toBe(true);
+			expect(svg?.getAttribute('aria-hidden')).toBe('true');
+		}
+	});
+
 	it('pages by Page Up and Page Down', async () => {
 		const { dialog } = await openViewer();
 		await fireEvent.keyDown(window, { key: 'PageUp' });

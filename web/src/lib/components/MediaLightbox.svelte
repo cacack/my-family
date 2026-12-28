@@ -14,6 +14,8 @@
 		type MediaTag,
 		type MediaType
 	} from '#lib/api/client.js';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import ActionError from '#lib/components/ActionError.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
@@ -645,9 +647,7 @@
 							aria-disabled={onFirstFile}
 							onclick={() => goToFile(fileIndex - 1)}
 						>
-							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-								<polyline points="15 18 9 12 15 6" />
-							</svg>
+							<ChevronLeft aria-hidden="true" />
 						</Button>
 						<p aria-live="polite">
 							File {fileIndex + 1} of {fileCount}{#if fileTitle}<span class="file-title">{fileTitle}</span>{/if}
@@ -661,9 +661,7 @@
 							aria-disabled={fileIndex === fileCount - 1}
 							onclick={() => goToFile(fileIndex + 1)}
 						>
-							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-								<polyline points="9 18 15 12 9 6" />
-							</svg>
+							<ChevronRight aria-hidden="true" />
 						</Button>
 					</div>
 				{/if}
