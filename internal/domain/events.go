@@ -771,6 +771,29 @@ func NewMediaContentAttached(mediaID uuid.UUID, mimeType, filename string, fileD
 	}
 }
 
+// MediaThumbnailRegenerated event replaces the thumbnail of an item, made again
+// from the file it stores (#2029), and changes nothing else about it. It is
+// mainline-only, as MediaContentAttached is.
+type MediaThumbnailRegenerated struct {
+	BaseEvent
+	MediaID       uuid.UUID `json:"media_id"`
+	ThumbnailData []byte    `json:"thumbnail_data,omitempty"`
+	// ThumbnailHash stands for the bytes, as on MediaCreated.
+	ThumbnailHash string `json:"thumbnail_hash,omitempty"`
+}
+
+func (e MediaThumbnailRegenerated) EventType() string      { return "MediaThumbnailRegenerated" }
+func (e MediaThumbnailRegenerated) AggregateID() uuid.UUID { return e.MediaID }
+
+// NewMediaThumbnailRegenerated creates a MediaThumbnailRegenerated event.
+func NewMediaThumbnailRegenerated(mediaID uuid.UUID, thumbnailData []byte) MediaThumbnailRegenerated {
+	return MediaThumbnailRegenerated{
+		BaseEvent:     NewBaseEvent(),
+		MediaID:       mediaID,
+		ThumbnailData: thumbnailData,
+	}
+}
+
 // MediaDeleted event is emitted when a media is deleted.
 type MediaDeleted struct {
 	BaseEvent
@@ -833,8 +856,9 @@ type EventFile struct {
 	Size int64
 }
 
-// EventFileOf returns the file event carries. ok is false for an event of a
-// type that carries none.
+// EventFileOf returns the file event carries, which is a thumbnail alone for a
+// MediaThumbnailRegenerated. ok is false for an event of a type that carries
+// none.
 func EventFileOf(event Event) (file EventFile, ok bool) {
 	switch e := event.(type) {
 	case MediaCreated:
@@ -843,6 +867,8 @@ func EventFileOf(event Event) (file EventFile, ok bool) {
 		return EventFileOf(e.MediaCreated)
 	case MediaContentAttached:
 		file = EventFile{Data: e.FileData, Thumbnail: e.ThumbnailData, ContentHash: e.ContentHash, ThumbnailHash: e.ThumbnailHash, Size: e.FileSize}
+	case MediaThumbnailRegenerated:
+		file = EventFile{Thumbnail: e.ThumbnailData, ThumbnailHash: e.ThumbnailHash}
 	default:
 		return EventFile{}, false
 	}
@@ -864,6 +890,9 @@ func WithEventFile(event Event, file EventFile) Event {
 		e.FileData, e.ThumbnailData = file.Data, file.Thumbnail
 		e.ContentHash, e.ThumbnailHash = file.ContentHash, file.ThumbnailHash
 		e.FileSize = file.Size
+		return e
+	case MediaThumbnailRegenerated:
+		e.ThumbnailData, e.ThumbnailHash = file.Thumbnail, file.ThumbnailHash
 		return e
 	}
 	return event

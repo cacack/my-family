@@ -16,7 +16,7 @@ import { defineConfig, devices } from '@playwright/test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { BASE_URL, BINARY, E2E_PORT, OUTPUT_DIR } from './e2e/seed';
+import { BASE_URL, BINARY, DB_DIR_ENV, E2E_PORT, OUTPUT_DIR, mediaLibraryDir } from './e2e/seed';
 
 if (!existsSync(BINARY)) {
 	throw new Error(
@@ -35,7 +35,6 @@ if (!existsSync(BINARY)) {
  * which the workers inherit, so there is exactly one database per run. The
  * runner removes it on exit.
  */
-const DB_DIR_ENV = 'MYFAMILY_E2E_DB_DIR';
 if (!process.env[DB_DIR_ENV]) {
 	const dir = mkdtempSync(join(tmpdir(), 'myfamily-e2e-'));
 	process.env[DB_DIR_ENV] = dir;
@@ -98,7 +97,15 @@ export default defineConfig({
 		// API tests and the auth component tests cover (ADR-007). The specs that
 		// need sign-in (sign-in.spec.ts and others) start an accounts-mode server
 		// of their own on E2E_ACCOUNTS_PORT (default E2E_PORT + 1; accounts-server.ts).
-		env: { PORT: String(E2E_PORT), SQLITE_PATH, DATABASE_URL: '', DEMO_MODE: '', AUTH_MODE: 'open' },
+		// MEDIA_LIBRARY_DIR: a folder that does not exist until a spec puts a file in it (seed.ts).
+		env: {
+			PORT: String(E2E_PORT),
+			SQLITE_PATH,
+			DATABASE_URL: '',
+			DEMO_MODE: '',
+			AUTH_MODE: 'open',
+			MEDIA_LIBRARY_DIR: mediaLibraryDir()
+		},
 		// Never reuse a server already on this port: it would keep its own
 		// database, so global setup and the specs would write into it. A
 		// listener here fails the run; set E2E_PORT to pick another port.

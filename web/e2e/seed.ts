@@ -7,7 +7,7 @@
  * memory here would be `undefined` by the time a spec looked at it.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,6 +29,14 @@ export const BINARY = fileURLToPath(new URL('../../myfamily', import.meta.url));
 /** Playwright's `outputDir`. It is wiped once *before* global setup, never after. */
 export const OUTPUT_DIR = resolve(here, '..', 'test-results');
 const SEED_FILE = resolve(OUTPUT_DIR, 'seed.json');
+
+/** The environment variable that names the run's own directory, which playwright.config.ts creates. */
+export const DB_DIR_ENV = 'MYFAMILY_E2E_DB_DIR';
+
+/** The server's MEDIA_LIBRARY_DIR: an imported FILE path shows the file a spec writes there. */
+export function mediaLibraryDir(): string {
+	return join(process.env[DB_DIR_ENV] as string, 'library');
+}
 
 /** A person seeded on main and then edited on a branch. */
 export interface SeededPerson {

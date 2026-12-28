@@ -219,6 +219,10 @@ type Handler struct {
 	// mediaFiles stores the files new events carry (WithMediaFiles). Nil
 	// leaves their bytes in the events.
 	mediaFiles MediaFiles
+
+	// mediaLibrary finds the files imported items show (WithMediaLibrary). Nil
+	// leaves each item judged by its own type.
+	mediaLibrary MediaLibrary
 }
 
 type branchLockMap struct {
@@ -532,8 +536,10 @@ func (h *Handler) execute(ctx context.Context, streamID string, streamType strin
 }
 
 // streamWrite is one stream's share of a command's events: execute's
-// arguments for that stream. One without events stores nothing, and only fails
-// the command when the stream is not at expectedVersion.
+// arguments for that stream. One without events is check-only (ADR-014): it
+// stores nothing, and only fails the command when the stream is not at
+// expectedVersion. A command adds one for each stream it relies on but does
+// not write.
 type streamWrite struct {
 	streamID        uuid.UUID
 	streamType      string
@@ -565,7 +571,8 @@ type streamWrite struct {
 //     merge, #842), which appends on two scopes and so calls AppendStreams
 //     itself.
 //   - one call per stream, by design: PromoteBranchResearchLogs (each log is
-//     an independent promotion), ImportGedcom (a bulk import whose store step
+//     an independent promotion), RegenerateSidewaysThumbnails (each photo's
+//     thumbnail stands alone, and a rerun does the rest, #2029), ImportGedcom (a bulk import whose store step
 //     is one tree transaction, a savepoint per record, so it is all or
 //     nothing: a record that fails is rolled back alone and reported, and an
 //     import that fails or is stopped leaves the tree as it was, ADR-018), and

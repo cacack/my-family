@@ -1,6 +1,7 @@
 package repository_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1580,6 +1581,47 @@ func TestProjector_MediaContentAttached(t *testing.T) {
 
 	// An item no longer in the read model is skipped, as for MediaUpdated.
 	if err := projector.Project(ctx, domain.NewMediaContentAttached(uuid.New(), "image/png", "x.png", []byte("x"), nil), 1, domain.MainBranchID); err != nil {
+		t.Errorf("Project for a missing item = %v, want nil", err)
+	}
+}
+
+// TestProjector_MediaThumbnailRegenerated replaces an item's thumbnail, held as
+// bytes or as a hash, and keeps its file and everything else (#2029).
+func TestProjector_MediaThumbnailRegenerated(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	projector := repository.NewProjector(readStore, nil)
+	m := domain.NewMedia("Porch", "person", uuid.New())
+	m.MimeType, m.Filename, m.FileSize = "image/jpeg", "porch.jpg", 4
+	m.FileData, m.ThumbnailData = []byte("file"), []byte("sideways")
+	created := domain.NewMediaCreated(m)
+	if err := projector.Project(ctx, created, 1, domain.MainBranchID); err != nil {
+		t.Fatal(err)
+	}
+
+	inBytes := domain.NewMediaThumbnailRegenerated(m.ID, []byte("upright"))
+	inBytes.Timestamp = created.OccurredAt().Add(time.Hour)
+	inDirectory := domain.NewMediaThumbnailRegenerated(m.ID, nil)
+	inDirectory.ThumbnailHash = "hash"
+	for i, event := range []domain.MediaThumbnailRegenerated{inBytes, inDirectory} {
+		version := int64(i + 2)
+		if err := projector.Project(ctx, event, version, domain.MainBranchID); err != nil {
+			t.Fatal(err)
+		}
+		thumb, err := readStore.GetMediaThumbnail(ctx, domain.MainBranchID, m.ID)
+		if err != nil || !bytes.Equal(thumb.Data, event.ThumbnailData) || thumb.Hash != event.ThumbnailHash {
+			t.Errorf("thumbnail = %+v, %v, want that of %+v", thumb, err, event)
+		}
+		got, err := readStore.GetMediaWithData(ctx, domain.MainBranchID, m.ID)
+		if err != nil || got == nil {
+			t.Fatalf("GetMediaWithData = %v, %v", got, err)
+		}
+		if string(got.FileData) != "file" || got.FileSize != 4 || got.Title != "Porch" || got.Version != version || !got.UpdatedAt.Equal(created.OccurredAt()) {
+			t.Errorf("item = %+v, want only its version changed, to %d", got, version)
+		}
+	}
+
+	if err := projector.Project(ctx, domain.NewMediaThumbnailRegenerated(uuid.New(), []byte("x")), 1, domain.MainBranchID); err != nil {
 		t.Errorf("Project for a missing item = %v, want nil", err)
 	}
 }

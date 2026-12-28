@@ -199,7 +199,11 @@ type EventStore interface {
 	// fails the whole call with ErrConcurrencyConflict. Events take positions
 	// in entry order. An entry naming a (stream, branch) pair an earlier entry
 	// named fails the call with ErrDuplicateStreamAppend. An entry without
-	// events stores nothing but still has its version checked. Append is
+	// events is a check-only guard: it stores nothing, but its stream must be
+	// at its expected version (0 for a stream with no events) when the other
+	// entries are stored, whichever process appends to it. One exception: on
+	// PostgreSQL a stream that has never had an event has no row to lock, so
+	// another server can still start it meanwhile. Append is
 	// AppendStreams with one entry. ExpectMainHead additionally fails the
 	// call with ErrMainMoved when main has moved past a planned head.
 	//
@@ -534,6 +538,12 @@ func (e *StoredEvent) DecodeEvent() (domain.Event, error) {
 		return event, nil
 	case "MediaContentAttached":
 		var event domain.MediaContentAttached
+		if err := json.Unmarshal(data, &event); err != nil {
+			return nil, err
+		}
+		return event, nil
+	case "MediaThumbnailRegenerated":
+		var event domain.MediaThumbnailRegenerated
 		if err := json.Unmarshal(data, &event); err != nil {
 			return nil, err
 		}

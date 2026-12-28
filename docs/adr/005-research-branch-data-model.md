@@ -750,7 +750,7 @@ detection is the usual payload-id scan, and a media stream's `main` row is read 
 never the bytes. The read-model repair follows the version rule — every media projection writes the
 row, version included, in one save — and cannot copy or lose file bytes: it projects `main`'s own
 events onto `main` only, the only events carrying bytes are `MediaCreated` and the mainline-only
-`MediaContentAttached` (whose bytes are `main`'s own, in `main`'s log), `MediaUpdated` re-saves metadata with nil bytes (which keep what is stored),
+`MediaContentAttached` and `MediaThumbnailRegenerated` (whose bytes are `main`'s own, in `main`'s log), `MediaUpdated` re-saves metadata with nil bytes (which keep what is stored),
 and no branch row is written beyond the byte release every mainline save of a merged upload makes
 (the branch's origin row drops its now-duplicate copy) and the content-fact copy onto branch rows
 while `main` holds the bytes (see the media note below). A missing media row counts as removed for a reason the log
@@ -1312,9 +1312,12 @@ The first was chosen because it keeps the invariant both simpler and directly te
 - The bytes are written exactly once, by `MediaCreated`, onto the row that created the item — its
   *origin row*: main for a mainline upload, the branch's own row for an item uploaded on a branch
   (a new id, which owns its bytes). `MediaUpdated` edits metadata only, and `projectMediaUpdated`
-  reads the item with `GetMedia`, never `GetMediaWithData`. The one later event that carries
-  bytes, `MediaContentAttached` (#1504), fills an item created with none (a GEDCOM reference); it
-  is mainline-only, so it too writes main's row, the origin row. The content facts that describe
+  reads the item with `GetMedia`, never `GetMediaWithData`. Two later events carry
+  bytes: `MediaContentAttached` (#1504), which fills an item created with none (a GEDCOM reference),
+  and `MediaThumbnailRegenerated` (#2029), which replaces the thumbnail alone and is research
+  metadata for merge and drift, as `ImportedValuesBackfilled` is (but it moves the stream's version,
+  so a resumed merge that has yet to replay the item asks about it). Both are mainline-only, so they
+  too write main's row. The content facts that describe
   the bytes (`mime_type`, `filename`, `file_size`) follow them: while main's row holds the bytes, a
   mainline `SaveMedia` copies those three columns onto every branch row of the id, so a shadow
   taken before the attach does not keep saying "no content" while serving main's file.

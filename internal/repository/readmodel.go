@@ -363,20 +363,24 @@ type MediaReadModel struct {
 	// media library (ADR-020 §7), which the API sets; the stores never do.
 	FromLibrary bool `json:"-"`
 
-	// libraryPath is what LibraryPath returns once Privacy.ShowMediaFiles has
+	// importedFiles is what LibraryPath reads once Privacy.ShowMediaFiles has
 	// shortened Files. Unexported, so that no response can carry it.
-	libraryPath string
+	importedFiles []domain.MediaFile
 }
 
-// LibraryPath is the path of the item's first file as imported, whoever reads
-// it, for looking the file up in the media library (ADR-020 §7). It is "" for
-// an item that names none. Readers below editor may not see it (ADR-008 §4),
-// so it is not for a response, an error or a header.
-func (m *MediaReadModel) LibraryPath() string {
-	if m.libraryPath == "" && len(m.Files) > 0 {
-		return m.Files[0].Path
+// LibraryPath is the path of Files[i] as imported, whoever reads it, for
+// looking the file up in the media library (ADR-020 §7). It is "" when there is
+// no such file, or it names no path. Readers below editor may not see it
+// (ADR-008 §4), so it is not for a response, an error or a header.
+func (m *MediaReadModel) LibraryPath(i int) string {
+	files := m.importedFiles
+	if files == nil {
+		files = m.Files
 	}
-	return m.libraryPath
+	if i < 0 || i >= len(files) {
+		return ""
+	}
+	return files[i].Path
 }
 
 // Places returns every place of m: its first, then MorePlaces.
@@ -388,6 +392,16 @@ func (m MediaReadModel) Places() []domain.MediaPlace {
 // stored file name, else its first file reference's path.
 func (m MediaReadModel) IsImage() bool {
 	return domain.MediaIsImage(m.MimeType, m.Filename, m.Files)
+}
+
+// MayBeImage reports whether the tags and the profile photo mark m has are to
+// be used: not when it stores a file that is not an image. An item without a
+// stored file may show an image of the media library whatever its GEDCOM type
+// says (#2261). The stores cannot look there: the commands did before they
+// marked or tagged it, and the import went by the GEDCOM type. m is as a store
+// returned it, before ShowGroupContent or the library's facts are set on it.
+func (m MediaReadModel) MayBeImage() bool {
+	return !m.HasContent || m.IsImage()
 }
 
 // MediaTagReadModel is a box on a photo, optionally naming the person in it
@@ -921,10 +935,11 @@ type ReadModelStore interface {
 	// hash" (ADR-020 §2). No store reads the disk.
 	//   - The bytes are written once, by MediaCreated, onto the row that created the
 	//     item (its origin row: main for a mainline upload, the branch's row for an
-	//     item uploaded on a branch, which is a new id and so owns its bytes). The
-	//     one later event that carries bytes is MediaContentAttached, which fills
-	//     an item created with none (a GEDCOM reference, #1504); it is
-	//     mainline-only, so it too writes main's row, the origin row. While main's
+	//     item uploaded on a branch, which is a new id and so owns its bytes). Two
+	//     later events carry bytes: MediaContentAttached, which fills an item
+	//     created with none (a GEDCOM reference, #1504), and
+	//     MediaThumbnailRegenerated, which replaces the thumbnail alone (#2029).
+	//     Both are mainline-only, so they too write main's row. While main's
 	//     row holds the bytes, a mainline SaveMedia copies its content facts
 	//     (MimeType, Filename, FileSize) onto every branch row of that id, so a
 	//     shadow taken before the attach describes the bytes it falls back to.

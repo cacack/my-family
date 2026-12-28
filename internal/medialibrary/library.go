@@ -41,6 +41,9 @@ const (
 	// logInterval is how often at most a failure to read the folder is logged,
 	// as one page of a gallery can meet a hundred of them.
 	logInterval = time.Minute
+	// unknownType is the type of content media.DetectMimeType does not know,
+	// and the one every file an upload would refuse is served as.
+	unknownType = "application/octet-stream"
 )
 
 // Library is a media folder. Its methods are safe for concurrent use.
@@ -75,6 +78,7 @@ type version struct {
 // facts are what the content of a file says about it.
 type facts struct {
 	mimeType     string
+	detectedType string
 	hasThumbnail bool
 }
 
@@ -85,6 +89,11 @@ type File struct {
 	// MimeType is a type an upload accepts, found from the content, or
 	// "application/octet-stream" for every other file.
 	MimeType string
+	// DetectedType is the type found from the content whether or not an upload
+	// accepts it, "" when the content is of no known type. It may have
+	// parameters, as "text/plain; charset=utf-8" does. It says what the file is,
+	// not what it may be served as: that is MimeType.
+	DetectedType string
 	// HasThumbnail reports whether Thumbnail makes one, as far as the file's
 	// header tells.
 	HasThumbnail bool
@@ -138,11 +147,12 @@ func (l *Library) Check(ctx context.Context) (available bool, err error) {
 
 // Find describes the file each of refs, the FILE values of a GEDCOM, names in
 // the library: element i is that of refs[i], nil when there is none. All of
-// them together take no longer than one lookup may.
-func (l *Library) Find(ctx context.Context, refs []string) []*File {
+// them together take no longer than one lookup may; timedOut[i] reports that
+// the folder did not answer for refs[i] by then, so that its file may be there.
+func (l *Library) Find(ctx context.Context, refs []string) (found []*File, timedOut []bool) {
 	ctx, cancel := context.WithTimeout(ctx, l.lookupTimeout)
 	defer cancel()
-	found := make([]*File, len(refs))
+	found, timedOut = make([]*File, len(refs)), make([]bool, len(refs))
 	// Once for them all: it takes many file calls.
 	checkOverlap := sync.OnceValue(l.checkOverlap)
 	var wg sync.WaitGroup
@@ -151,23 +161,34 @@ func (l *Library) Find(ctx context.Context, refs []string) []*File {
 			continue
 		}
 		wg.Go(func() {
-			found[i], _ = bounded(ctx, l, func() *File {
+			file, answered := bounded(ctx, l, func() *File {
 				file, f := l.lookup(ref, checkOverlap)
 				if f != nil {
 					_ = f.Close()
 				}
 				return file
 			}, func(*File) {})
+			found[i], timedOut[i] = file, !answered
 		})
 	}
 	wg.Wait()
-	return found
+	return found, timedOut
 }
 
 // Open returns the file ref names, for the caller to read and close, or nil
 // when there is none. Its size does not matter: nothing is read here but its
 // first bytes.
 func (l *Library) Open(ctx context.Context, ref string) (*File, io.ReadCloser) {
+	file, f := l.openFile(ctx, ref)
+	if file == nil {
+		return nil, nil
+	}
+	return file, f
+}
+
+// openFile is Open, for a caller that needs more of the file than to read it
+// through.
+func (l *Library) openFile(ctx context.Context, ref string) (*File, *os.File) {
 	type opened struct {
 		file *File
 		f    *os.File
@@ -180,9 +201,6 @@ func (l *Library) Open(ctx context.Context, ref string) (*File, io.ReadCloser) {
 			_ = o.f.Close()
 		}
 	})
-	if o.file == nil {
-		return nil, nil
-	}
 	return o.file, o.f
 }
 
@@ -296,7 +314,7 @@ func (l *Library) describe(f *os.File, name string) (*File, error) {
 		}
 		l.remember(v, known)
 	}
-	return &File{Name: path.Base(name), Size: v.size, MimeType: known.mimeType, HasThumbnail: known.hasThumbnail, version: v}, nil
+	return &File{Name: path.Base(name), Size: v.size, MimeType: known.mimeType, DetectedType: known.detectedType, HasThumbnail: known.hasThumbnail, version: v}, nil
 }
 
 func (l *Library) remember(v version, known facts) {
@@ -315,30 +333,40 @@ func readFacts(f io.ReaderAt, size int64) (known facts, err error) {
 			err = fmt.Errorf("reading the header: %v", r)
 		}
 	}()
+	reads := &readErrors{r: f, size: size}
 	head := make([]byte, min(size, media.SniffLen))
-	if _, err := f.ReadAt(head, 0); err != nil && !errors.Is(err, io.EOF) {
-		return facts{}, err
+	if _, _ = reads.ReadAt(head, 0); reads.err != nil {
+		return facts{}, reads.err
 	}
 	known.mimeType = media.DetectMimeType(head)
-	if !media.UploadMimeTypes[known.mimeType] {
-		return facts{mimeType: "application/octet-stream"}, nil
+	if known.mimeType != unknownType {
+		known.detectedType = known.mimeType
 	}
-	reads := &readErrors{r: f}
+	if !media.UploadMimeTypes[known.mimeType] {
+		known.mimeType = unknownType
+		return known, nil
+	}
 	known.hasThumbnail = media.CanThumbnail(reads, size, known.mimeType)
 	return known, reads.err
 }
 
-// readErrors keeps the last failure to read r, so that a share failing for a
-// moment is not remembered as an image without a thumbnail.
+// readErrors keeps the last failure to read r, a file of size bytes, so that a
+// share failing for a moment is not remembered as an image without a thumbnail.
+// A file that ends before size is one too: it is being written, or cut short.
 type readErrors struct {
-	r   io.ReaderAt
-	err error
+	r    io.ReaderAt
+	size int64
+	err  error
 }
 
 func (e *readErrors) ReadAt(p []byte, off int64) (int, error) {
 	n, err := e.r.ReadAt(p, off)
-	if err != nil && !errors.Is(err, io.EOF) {
+	switch {
+	case err == nil:
+	case !errors.Is(err, io.EOF):
 		e.err = err
+	case off+int64(n) < e.size:
+		e.err = io.ErrUnexpectedEOF
 	}
 	return n, err
 }

@@ -29,6 +29,11 @@ for the bug classes that cut across them. A feature with a user interface also g
   earlier findings.) A refusal on a resume must not suggest leaving out a stream that already
   landed; ask for the other side of the pair instead. (#2082: a resume's "main" resolution of a
   kept media item lost the places that a drop already on main had carried to it.)
+- **A replacement reader keeps what the library did.** When own code replaces a library's decoder
+  or reader for some inputs, compare the two on files that change state midway (a table defined
+  again between scans), on headers that disagree with the content, and on input that ends early.
+  (#2304: a reduced JPEG used the last quantization table for every scan, a GIF was scaled by its
+  screen and not its frame, and a file cut short was remembered as having no thumbnail.)
 - **Every state reaches an outcome.** Walk each branch of a gate or state machine, including the
   ones the author didn't plan for (a CI fix after approval, a rebase, a rate limit), and check that
   each one can finish or stop with a stated reason. (#1972: the merge gate could never pass after a
@@ -54,7 +59,10 @@ for the bug classes that cut across them. A feature with a user interface also g
   its hide, so the show appended nothing and a rebuild hid it again.) A result reported to the user
   counts as a check: when it is worked out from another stream, the append checks that stream's
   version too, with an entry that has no events. (#2291: a person merge's list of dropped child
-  link values missed a link changed while it ran.)
+  link values missed a link changed while it ran.) Two reads of one stream in a command join into
+  one check on the older version, and a record that is gone since an earlier read in the command
+  is read again before it is passed over. (#2304: a merge kept the newer of two versions; a delete
+  took a copy a merge had just moved for one without an owner, and lost its file.)
 - **A credential is issued only while the authority behind it still holds, checked in its
   insert.** When a revocation ends a session or role, a credential minted through that authority
   concurrently must be refused by the store or removed by the revocation, never land just after
@@ -167,7 +175,8 @@ for the bug classes that cut across them. A feature with a user interface also g
   re-rendered), it must be cancelled or ignored, and so must the follow-up work its completion
   starts. A list read that began before a write it does not include must not land over that write,
   and a per-item busy state tracks each item, not only the last one pressed. (#2049: a link
-  finished after the lightbox moved on loaded the old item's owners; #1919: an old family lookup
+  finished after the lightbox moved on loaded the old item's owners; #2304: a check by item ID
+  alone let an older read of the same item land over a newer one; #1919: an old family lookup
   overwrote a later dialog session; a stale drag moved the replacement chart; #2100: a list read
   started before a hide undid it on screen, one pending ID re-enabled an earlier item's button, and
   a save that finished closed a newer form; #2215: a save that finished after the user moved on
@@ -227,7 +236,9 @@ for the bug classes that cut across them. A feature with a user interface also g
 - **A byte limit does not bound decoded size.** When uploaded data reaches a decoder that
   allocates from its header (images, archives), check the declared dimensions or entry sizes
   before decoding. (#2038: a sub-10 MB TIFF could declare 900 megapixels; thumbnails now refuse
-  images over `media.MaxDecodePixels` after reading only the header.)
+  images over the limits by `media.MaxDecodePixels` after reading only the header.) A pixel count
+  does not bound the steps after decoding: try the extreme shapes, one pixel wide and one high.
+  (#2304: scaling a 25 KB PNG of 1 x 6,500,000 took over 600 MB.)
 - **A limit counts exactly what it names, and fits what the app itself writes.** A per-row limit
   must not count read-ahead or separators, and a size cap on a reader must sit above anything the
   writer can produce. A character limit counts runes, not bytes, and truncation cuts at a rune. A

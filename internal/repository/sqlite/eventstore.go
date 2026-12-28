@@ -77,7 +77,15 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	if o := repository.ResolveAppendOptions(opts); o.ExpectedMainHead != nil {
+	o := repository.ResolveAppendOptions(opts)
+	// One entry's unique version is check enough; several, one of which may
+	// only check its stream, need the checks and the writes to be one step.
+	if len(appends) > 1 || o.ExpectedMainHead != nil {
+		if err := lockLog(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if o.ExpectedMainHead != nil {
 		if err := checkMainHead(ctx, tx, o); err != nil {
 			return err
 		}
@@ -104,15 +112,20 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 	return tx.Commit()
 }
 
-// checkMainHead checks an append's expected main head inside tx. It first
-// takes the database's write lock, with a statement that changes no row, so no
-// other connection can append between the check and the commit. A plain read
-// first would take only a snapshot, and leave the write to fail as busy when
-// another connection had written since.
-func checkMainHead(ctx context.Context, tx repository.DBTX, o repository.AppendOptions) error {
+// lockLog takes the database's write lock in tx, with a statement that changes
+// no row, so no other connection can append between the checks that follow and
+// the commit. A plain read first would take only a snapshot, and leave the
+// write to fail as busy when another connection had written since.
+func lockLog(ctx context.Context, tx repository.DBTX) error {
 	if _, err := tx.ExecContext(ctx, "UPDATE events SET version = version WHERE 0"); err != nil {
 		return fmt.Errorf("lock event log: %w", err)
 	}
+	return nil
+}
+
+// checkMainHead checks an append's expected main head inside tx, whose log is
+// locked (lockLog).
+func checkMainHead(ctx context.Context, tx repository.DBTX, o repository.AppendOptions) error {
 	var head repository.MainHead
 	if err := tx.QueryRowContext(ctx,
 		"SELECT COALESCE(MAX(position), 0), COUNT(*) FROM events WHERE branch_id = ?", domain.MainBranchID.String(),
@@ -166,6 +179,9 @@ func resolveVersion(ctx context.Context, tx repository.DBTX, a repository.Stream
 // from currentVersion (see resolveVersion).
 func writeStream(ctx context.Context, tx repository.DBTX, a repository.StreamAppend, currentVersion int64) error {
 	streamID, streamType, events, scope := a.StreamID, a.StreamType, a.Events, a.Scope
+	if len(events) == 0 {
+		return nil // only checked; a stream without events is not created
+	}
 	var err error
 
 	// Ensure stream exists. Keyed on currentVersion alone, NOT on

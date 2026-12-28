@@ -1894,6 +1894,9 @@ export interface paths {
          *     file either, it returns 404 with code `no_content`. An item whose
          *     file was stored in the server's media directory and is no longer there
          *     returns 404 with code `file_missing`; its `has_content` stays true.
+         *     `file` asks for another of the files the item names, by its position. A
+         *     file after the first is always the media library's, sent as above, or 404
+         *     `no_content`; a position the item does not have is 404 `not_found`.
          *     Sent with `Cache-Control: no-store`: what may be shown depends on who
          *     asks, which the owner's preview changes under the same URL.
          */
@@ -2045,7 +2048,8 @@ export interface paths {
          *     that branch's isolated view; the bytes themselves are shared with the
          *     mainline.
          *     An item without a thumbnail (a non-image, or one with no stored
-         *     content) returns 404 with code `not_found`.
+         *     content) returns 404 with code `not_found`, and so does a file without
+         *     one that `file` asks for.
          *     Sent with `Cache-Control: no-store`: what may be shown depends on who
          *     asks, which the owner's preview changes under the same URL.
          */
@@ -6844,7 +6848,7 @@ export interface components {
              * @description File size in bytes. It does not say whether the item has file content; read `has_content` for that.
              */
             file_size: number;
-            /** @description Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404. */
+            /** @description Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404. That is for the first of its `files`; each later one has its own `has_content` when the item is read by itself (`GET /media/{id}`). */
             has_content: boolean;
             /** @description Whether the content is a file of the media library (`MEDIA_LIBRARY_DIR`) rather than a stored one, so that the item still accepts a file (`attachMediaContent`). Omitted when it is not. */
             readonly from_library?: boolean;
@@ -6904,6 +6908,19 @@ export interface components {
             media_phrase?: string;
             /** @description Title for this specific file */
             title?: string;
+            /** @description Whether the file can be read, at the `file` position it has in the list (`downloadMedia`). Given, with the facts below, only when one item is read (`GET /media/{id}`), and not for a file the media library did not answer for in time, which a later read may give. Omitted, it does not say that there is none. */
+            readonly has_content?: boolean;
+            /** @description Whether the file has a thumbnail (`getMediaThumbnail`). Omitted without content. */
+            readonly has_thumbnail?: boolean;
+            /** @description The type found from the file's content, where `format` is what the GEDCOM says. Omitted without content. */
+            readonly mime_type?: string;
+            /** @description The file's name. Omitted without content. */
+            readonly filename?: string;
+            /**
+             * Format: int64
+             * @description The file's size in bytes. Omitted without content.
+             */
+            readonly file_size?: number;
             /** @description Alternate versions (transcripts, thumbnails, different formats) */
             translations?: components["schemas"]["MediaTranslation"][];
         };
@@ -10391,6 +10408,19 @@ export interface components {
             };
         };
         /**
+         * @description The tree has no owner yet (`SETUP_REQUIRED`), or the media library did
+         *     not answer in time to tell whether the item is an image
+         *     (`MEDIA_LIBRARY_TIMEOUT`): nothing was changed, so try again
+         */
+        MediaLibraryTimeout: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
          * @description The tree has no owner yet (`SETUP_REQUIRED`), or the branch registry
          *     is not configured on this server
          */
@@ -10509,6 +10539,12 @@ export interface components {
          *     emptied, which deletes them, does. Otherwise the setting decides.
          */
         fullBackup: boolean;
+        /**
+         * @description The position, counted from 1, of the file wanted among the item's
+         *     `files`, for an item imported from a GEDCOM record that names several.
+         *     Omitted, it is the first.
+         */
+        mediaFilePosition: number;
         /** @description Output format. JSON returns the structured response; CSV returns one header row plus one row per record. */
         exportFormat: components["schemas"]["ExportFormat"];
         /**
@@ -13386,7 +13422,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            503: components["responses"]["SetupRequired"];
+            503: components["responses"]["MediaLibraryTimeout"];
         };
     };
     listCitationTemplates: {
@@ -13862,7 +13898,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            503: components["responses"]["SetupRequired"];
+            503: components["responses"]["MediaLibraryTimeout"];
         };
     };
     deleteMedia: {
@@ -13910,6 +13946,12 @@ export interface operations {
     downloadMedia: {
         parameters: {
             query?: {
+                /**
+                 * @description The position, counted from 1, of the file wanted among the item's
+                 *     `files`, for an item imported from a GEDCOM record that names several.
+                 *     Omitted, it is the first.
+                 */
+                file?: components["parameters"]["mediaFilePosition"];
                 /**
                  * @description Branch scope; omit for the mainline. Reads return the branch's isolated
                  *     view and writes land on the branch only (ADR-005). A malformed branch id
@@ -14202,7 +14244,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
-            503: components["responses"]["SetupRequired"];
+            503: components["responses"]["MediaLibraryTimeout"];
         };
     };
     updateMediaTag: {
@@ -14248,7 +14290,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            503: components["responses"]["SetupRequired"];
+            503: components["responses"]["MediaLibraryTimeout"];
         };
     };
     deleteMediaTag: {
@@ -14296,6 +14338,12 @@ export interface operations {
     getMediaThumbnail: {
         parameters: {
             query?: {
+                /**
+                 * @description The position, counted from 1, of the file wanted among the item's
+                 *     `files`, for an item imported from a GEDCOM record that names several.
+                 *     Omitted, it is the first.
+                 */
+                file?: components["parameters"]["mediaFilePosition"];
                 /**
                  * @description Branch scope; omit for the mainline. Reads return the branch's isolated
                  *     view and writes land on the branch only (ADR-005). A malformed branch id

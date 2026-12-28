@@ -21,7 +21,7 @@ const restorePageSize = 500
 const replayFilePageSize = 8
 
 // fileEventTypes are the events that may carry a media item's file.
-var fileEventTypes = []string{"MediaCreated", "MediaContentAttached", "MediaRestored"}
+var fileEventTypes = []string{"MediaCreated", "MediaContentAttached", "MediaRestored", "MediaThumbnailRegenerated"}
 
 // mainReplay replays main's log, once, through the real projector into a
 // memory store (ADR-019 §2): the projector is the one authority on what a
@@ -45,6 +45,9 @@ type mainReplay struct {
 	// fileRefs is, by media item, the reference to the last event that carried
 	// its file.
 	fileRefs map[uuid.UUID][]byte
+	// thumbnailRefs is, by the reference to a file, the reference to the last
+	// event that made its thumbnail again (#2029), if any did.
+	thumbnailRefs map[string][]byte
 }
 
 // streamEnd is the last event main has on a stream.
@@ -76,6 +79,7 @@ func (h *Handler) replayMainThrough(ctx context.Context, hook replayHook) (*main
 		streams:        make(map[uuid.UUID]streamEnd),
 		merges:         make(map[uuid.UUID]uuid.UUID),
 		fileRefs:       make(map[uuid.UUID][]byte),
+		thumbnailRefs:  make(map[string][]byte),
 	}
 	projector := repository.NewProjector(r.ReadModelStore, nil)
 	log := newMainLogReader(h.eventStore)
@@ -105,6 +109,8 @@ func (h *Handler) replayMainThrough(ctx context.Context, hook replayHook) (*main
 		decoded = withFileRef(decoded, evt.Position)
 		if file, _ := domain.EventFileOf(decoded); len(file.Data) > 0 {
 			r.fileRefs[evt.StreamID] = file.Data
+		} else if _, ok := decoded.(domain.MediaThumbnailRegenerated); ok {
+			r.thumbnailRefs[string(r.fileRefs[evt.StreamID])] = file.Thumbnail
 		}
 		version := evt.Version
 		project := func() error { return projector.Project(ctx, decoded, version, domain.MainBranchID) }
@@ -202,13 +208,30 @@ func withFileRef(event domain.Event, position int64) domain.Event {
 	})
 }
 
-// readFile returns the file and thumbnail the event ref names carries, or none
-// for no ref. A file in the media directory comes back as its hash.
-func (h *Handler) readFile(ctx context.Context, ref []byte) (domain.EventFile, error) {
-	none := domain.EventFile{}
+// readFile returns the file ref names and its thumbnail, as main had them when
+// the replay ended, or none for no ref. A file in the media directory comes
+// back as its hash.
+func (r *mainReplay) readFile(ctx context.Context, h *Handler, ref []byte) (domain.EventFile, error) {
 	if len(ref) == 0 {
-		return none, nil
+		return domain.EventFile{}, nil
 	}
+	file, err := h.readEventFile(ctx, ref)
+	if err != nil {
+		return domain.EventFile{}, err
+	}
+	if newer := r.thumbnailRefs[string(ref)]; len(newer) > 0 {
+		regenerated, err := h.readEventFile(ctx, newer)
+		if err != nil {
+			return domain.EventFile{}, err
+		}
+		file.Thumbnail, file.ThumbnailHash = regenerated.Thumbnail, regenerated.ThumbnailHash
+	}
+	return file, nil
+}
+
+// readEventFile returns what the event ref names carries.
+func (h *Handler) readEventFile(ctx context.Context, ref []byte) (domain.EventFile, error) {
+	none := domain.EventFile{}
 	position := int64(binary.BigEndian.Uint64(ref)) // #nosec G115 -- withFileRef wrote it from an int64
 	events, err := h.eventStore.ReadBranch(ctx, domain.MainBranchID, position-1, 1)
 	if err != nil {

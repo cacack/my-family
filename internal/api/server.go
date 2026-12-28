@@ -226,6 +226,9 @@ func NewServer(
 	}
 	cmdHandler = cmdHandler.WithTreeTransactor(importGatedTransactor{TreeTransactor: server.treeTransactor, writes: &server.writes})
 	cmdHandler = cmdHandler.WithMediaFiles(server.mediaFiles)
+	if server.mediaLibrary != nil { // a nil *Library is not a nil interface
+		cmdHandler = cmdHandler.WithMediaLibrary(server.mediaLibrary)
+	}
 	// Every read from here on shows the requester only what they may see.
 	readStore = query.NewPrivacyStore(readStore)
 	server.readStore = readStore

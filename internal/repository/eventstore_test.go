@@ -515,6 +515,20 @@ func TestStoredEvent_DecodeEvent_AllTypes(t *testing.T) {
 			},
 		},
 		{
+			name:      "MediaThumbnailRegenerated",
+			event:     domain.NewMediaThumbnailRegenerated(uuid.New(), []byte{1, 2}),
+			eventType: "MediaThumbnailRegenerated",
+			validate: func(t *testing.T, decoded domain.Event) {
+				e, ok := decoded.(domain.MediaThumbnailRegenerated)
+				if !ok {
+					t.Fatalf("Expected MediaThumbnailRegenerated, got %T", decoded)
+				}
+				if len(e.ThumbnailData) != 2 {
+					t.Errorf("decoded = %+v, want its 2 bytes", e)
+				}
+			},
+		},
+		{
 			name:      "MediaDeleted",
 			event:     domain.NewMediaDeleted(uuid.New(), "user request"),
 			eventType: "MediaDeleted",
@@ -1211,7 +1225,7 @@ func TestStoredEvent_DecodeEvent_InvalidJSON_AllTypes(t *testing.T) {
 		"GedcomImported",
 		"SourceCreated", "SourceUpdated", "SourceDeleted",
 		"CitationCreated", "CitationUpdated", "CitationDeleted",
-		"MediaCreated", "MediaUpdated", "MediaContentAttached", "MediaDeleted", "MediaRestored",
+		"MediaCreated", "MediaUpdated", "MediaContentAttached", "MediaThumbnailRegenerated", "MediaDeleted", "MediaRestored",
 		"PersonRestored", "FamilyRestored", "SourceRestored", "CitationRestored", "MediaTagRestored", "NoteRestored", "AssociationRestored",
 		"LifeEventRestored", "AttributeRestored", "EvidenceAnalysisRestored", "EvidenceConflictRestored", "ResearchLogRestored", "ProofSummaryRestored",
 		"NameAdded", "NameUpdated", "NameRemoved",

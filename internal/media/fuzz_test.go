@@ -9,6 +9,8 @@ import (
 	"image/jpeg"
 	"image/png"
 	"testing"
+
+	"github.com/cacack/my-family/internal/testutil/exiftest"
 )
 
 // makeJPEG creates a minimal valid JPEG image.
@@ -48,6 +50,7 @@ func FuzzGenerateThumbnail(f *testing.F) {
 	f.Add(makeGIF(100, 100))
 	f.Add(withOrientation(makeJPEG(30, 20), 6, binary.BigEndian))
 	f.Add(withOrientation(makeJPEG(30, 20), 3, binary.LittleEndian))
+	f.Add(exiftest.PNG(f, 30, 20, 6))
 
 	// Edge cases
 	f.Add([]byte{})

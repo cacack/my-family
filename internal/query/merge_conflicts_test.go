@@ -665,6 +665,17 @@ func TestClassifyConflicts_ImportBackfillOnMainIsClean(t *testing.T) {
 	assert.True(t, driftExcludedEventTypes["ImportedValuesBackfilled"], "a backfill must not count as main drift")
 }
 
+// TestClassifyConflicts_RegeneratedThumbnailOnMainIsClean: a thumbnail made
+// again on main is no edit of the photo a branch deleted (#2029).
+func TestClassifyConflicts_RegeneratedThumbnailOnMainIsClean(t *testing.T) {
+	photo := uuid.New()
+	branch := newEventLog(t).add(photo, "Media", domain.NewMediaDeleted(photo, "duplicate"))
+	main := newEventLog(t).add(photo, "Media", domain.NewMediaThumbnailRegenerated(photo, []byte{1}))
+
+	assert.Empty(t, classifyConflicts(branch.events, withoutBranchLifecycleEvents(main.events), nil))
+	assert.True(t, driftExcludedEventTypes["MediaThumbnailRegenerated"], "a new thumbnail must not count as main drift")
+}
+
 // TestClassifyConflicts_BrickWallBackfillOnMainIsClean covers a rebuild's log
 // of a pre-#802 brick wall (#802): it changes no data on main, so a branch that
 // deleted the person merges clean, as for an import backfill.

@@ -6,13 +6,13 @@ import (
 )
 
 // OneProfilePhotoEach returns the profile photo of each person among items,
-// the marked items a store read for ListProfilePhotos (#1871): an image owned
-// by a person. A person has at most one, but a branch merge can leave two
-// marked, so where there are several the most recently updated wins, then the
-// greater ID. The result is ordered by owner.
+// the marked items a store read for ListProfilePhotos (#1871): an image
+// (MediaReadModel.MayBeImage) owned by a person. A person has at most one, but
+// a branch merge can leave two marked, so where there are several the most
+// recently updated wins, then the greater ID. The result is ordered by owner.
 func OneProfilePhotoEach(items []MediaReadModel) []MediaReadModel {
 	items = slices.DeleteFunc(slices.Clone(items), func(m MediaReadModel) bool {
-		return !m.ProfilePhoto || m.EntityType != "person" || !m.IsImage()
+		return !m.ProfilePhoto || m.EntityType != "person" || !m.MayBeImage()
 	})
 	slices.SortFunc(items, func(a, b MediaReadModel) int {
 		return cmp.Or(

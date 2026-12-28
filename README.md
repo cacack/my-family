@@ -244,7 +244,7 @@ note's text without markup); the item
 keeps no link to the note, so a later edit to the note does not change it. A private note's text is left out, and a
 pointer to no note record is dropped, each with a warning; export writes the description as the
 record's `NOTE` and the crop on the owner's link, as GEDCOM 7.0; where items of one record differ in title or
-description, each one's own is written on its link, so a re-import keeps them one record. An item keeps where its link sat: under an event or attribute, or under a citation of one of them or of a name, and export writes the link there again; a link under an association, or under a citation that is not imported, sits at record level, as does one whose event or citation was since deleted, or whose record death or marriage no longer holds anything. Where a record links one `OBJE` more than once (on the record, under an event, under each citation it supports), its one item keeps the place of every link and export writes a link at each; the first link, record-level links first, gives the item its title, notes and crop, and two links in one place are written back as one. A file's media type phrase (`PHRASE` under `MEDI`, as with `MEDI OTHER`) is kept and exported as GEDCOM 7.0. The items of one record share
+description, each one's own is written on its link, so a re-import keeps them one record. An item keeps where its link sat: under an event or attribute, or under a citation of one of them or of a name, and export writes the link there again; a link under an association, or under a citation that is not imported, sits at record level, as does one whose event or citation was since deleted, or whose record death or marriage no longer holds anything. Where a record links one `OBJE` more than once (on the record, under an event, under each citation it supports), its one item keeps the place of every link and export writes a link at each; the first link, record-level links first, gives the item its title, notes and crop, and two links in one place are written back as one. Where the places of an item are in another order than its links would be read in, export numbers the links with `_LINK_ORDER`, and import reads numbered links first, in that order. A file's media type phrase (`PHRASE` under `MEDI`, as with `MEDI OTHER`) is kept and exported as GEDCOM 7.0. The items of one record share
 their `private` mark: marking one private marks them all (items imported by an earlier version
 are not grouped; if an update fails part way, sending the mark again marks the rest). Editing the title or
 description of one item changes it on every item of the record too; an edit that leaves them unchanged keeps each
@@ -483,13 +483,40 @@ services:
   `FILE photos/1900/wedding.jpg`, the file `photos/1900/wedding.jpg` in it. `\` works as `/`, and a
   percent-encoded path is found too. Absolute paths, web links, paths or symlinks that lead out of
   the folder, and symlinks to an absolute path are not followed. If the GEDCOM's paths start with a folder name, mount that folder's parent.
+- An item that names several files, such as the pages of a letter, is one item in the gallery, marked
+  with their number. Its lightbox pages through them in the GEDCOM's order, with **Previous file** and
+  **Next file** or the Page Up and Page Down keys. A file that is not in the folder reads "File not
+  stored" in its place. Tagging, editing the photo and attaching a file are for the first file only.
+- An item whose file is a photo can be tagged and made a profile photo whatever format the GEDCOM gives
+  it, and one whose file is something else cannot. When the file's content is of no type My Family
+  knows (HEIC, for one), the GEDCOM's format decides, or without one the path's extension. A GEDCOM
+  import goes by those alone, so a photo with another format, such as `photo`, loses its profile photo
+  mark when an export is imported again, and the people tagged in it come back as owners of a copy.
 - A file you attach to an item (**Attach file** in its lightbox, on the mainline) shows instead of the
   folder's.
-- `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, or an image over 50 megapixels, is shown
-  without a thumbnail. A file of a type an upload does not accept is offered as a download.
+- `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, except an RGB or grayscale TIFF
+  of the kinds [listed below](#thumbnails-of-large-images), is shown without a thumbnail, and so is an
+  image over the limits there. A file of a type an upload does not accept is offered as a download.
 - The folder may be a network share. While it is not mounted, does not answer within a few seconds, or
   lacks a file, the item reads "File not stored"; it shows the file again as soon as it is there,
   without a restart. The server logs when a file is there but cannot be read, such as for its permissions.
+
+#### Thumbnails of large images
+
+An uploaded image, or one in the media folder, gets a thumbnail up to these sizes. A larger one is
+stored or served without a thumbnail; for a TIFF, which most browsers cannot show, that means no picture.
+
+| Image | Largest that gets a thumbnail |
+|-------|-------------------------------|
+| JPEG | 250 megapixels |
+| TIFF, RGB or grayscale, of 8 or 16 bits a color, uncompressed or with LZW, Deflate or PackBits compression | 250 megapixels |
+| PNG, GIF, and TIFF with a palette or of 1 bit a pixel | 50 megapixels (25 for an interlaced PNG of 16 bits a color) |
+
+A TIFF in another form, such as CMYK or JPEG-compressed, gets none. Making one thumbnail takes less
+than 600 MB of memory, whatever the image, and 30 MB or so beside the file for a JPEG or TIFF of 150
+megapixels. At most two are made at once for uploads and two for the media folder; others wait. An
+item uploaded without a thumbnail does not get one by an upgrade: upload the file again, or, for a
+photo stored sideways, run `myfamily regenerate-thumbnails`.
 
 #### Moving uploads out of the database
 
@@ -525,10 +552,28 @@ is lost: fix the cause and run it again to finish. It refuses without `--confirm
 when `MEDIA_DIR` has no `files/`, as when its volume is not mounted, and while a server or a rebuild
 holds the database.
 
-**The freed space.** On SQLite the command compacts the database file (`VACUUM`) as its last step,
-which needs free disk space of about twice the size of the database. If that fails, it warns, and the
-move is still done; run it again to retry. On PostgreSQL, run `VACUUM FULL events` in the database
+**The freed space.** On SQLite the command compacts the database file (`VACUUM`) as its last step. That
+needs free disk space of about the size the database has once the files are out of it, in two places at
+once: beside the database, and in the temporary directory (`SQLITE_TMPDIR` if set, else `TMPDIR`, else
+`/var/tmp`; `TMP` on Windows). In a container that directory is the container's own unless you mount one, so it
+takes space on Docker's disk and not on the data volume. If compacting fails, the command warns, and
+the move is still done; run it again to retry. On PostgreSQL, run `VACUUM FULL events` in the database
 yourself. It locks the table while it runs, so do it while the server is stopped.
+
+#### Turning sideways thumbnails upright
+
+A phone often stores a portrait photo sideways, with a note in the file that turns it. Versions
+before this was handled made such a photo's thumbnail sideways, and it stays so after an upgrade. To
+fix them, stop every server on the database and run `myfamily regenerate-thumbnails`, with the same
+`DATABASE_URL` / `SQLITE_PATH` and `MEDIA_DIR` as the server. It makes the thumbnail of every JPEG,
+PNG and TIFF stored sideways again and records each one that changed as a new event; the photos themselves
+are not touched. Running it again with the same version changes nothing. It lists the photos it could not
+check, because their file is missing from `MEDIA_DIR` or damaged there, and refuses while the read
+model needs a `myfamily rebuild`.
+
+Two kinds of photo keep a sideways thumbnail until you run the command again. One is a photo uploaded
+on an open research branch: run it again once the branch is merged. The other is a photo that was
+deleted when you ran it: run it again after restoring the photo.
 
 #### Backups
 
@@ -671,7 +716,7 @@ newer version asks for one rebuild.
 
 The tables a rebuild does not re-create (the event log, accounts and settings) change shape
 through numbered migrations. The database records the last one applied, and `serve`, `rebuild`,
-`move-media` and `user` apply any newer ones at startup, logging each by name. A migration that fails changes
+`move-media`, `regenerate-thumbnails` and `user` apply any newer ones at startup, logging each by name. A migration that fails changes
 nothing and stops startup with an error naming it. A database written by a newer release is
 refused with a message naming both versions; there is no downgrade, so restore the backup taken
 before the upgrade or run the newer release.
