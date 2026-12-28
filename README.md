@@ -536,8 +536,8 @@ A phone often stores a portrait photo sideways, with a note in the file that tur
 before this was handled made such a photo's thumbnail sideways, and it stays so after an upgrade. To
 fix them, stop every server on the database and run `myfamily regenerate-thumbnails`, with the same
 `DATABASE_URL` / `SQLITE_PATH` and `MEDIA_DIR` as the server. It makes the thumbnail of every JPEG
-stored sideways again and records each one that changed as a new event; the photos themselves are
-not touched. Running it again with the same version changes nothing. It lists the photos it could not
+and PNG stored sideways again and records each one that changed as a new event; the photos themselves
+are not touched. Running it again with the same version changes nothing. It lists the photos it could not
 check, because their file is missing from `MEDIA_DIR` or damaged there, and refuses while the read
 model needs a `myfamily rebuild`.
 
