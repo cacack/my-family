@@ -237,6 +237,7 @@ var anonymousCostlyRoutes = map[string]bool{
 	routeKey(http.MethodGet, apiBase+"/quality/validation"):                 true,
 	routeKey(http.MethodGet, apiBase+"/persons/duplicates"):                 true,
 	routeKey(http.MethodGet, apiBase+"/branches/:id/drift"):                 true,
+	routeKey(http.MethodGet, apiBase+"/media/awaiting-file"):                true,
 	routeKey(http.MethodGet, apiBase+"/media/:id/content"):                  true,
 	routeKey(http.MethodGet, apiBase+"/media/:id/thumbnail"):                true,
 }

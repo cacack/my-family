@@ -177,6 +177,23 @@ func TestMediaGroup_HiddenHolderFailsClosed(t *testing.T) {
 				listed[0].(map[string]any)["file_size"] != float64(0) {
 				t.Errorf("viewer gallery = %v, want the copy without content", listed)
 			}
+			// So the copy is on the viewer's list of media without a file, and no
+			// item is on the owner's.
+			rec = get(viewer, "/api/v1/media/awaiting-file")
+			awaiting := decode[map[string]any](t, rec)
+			if awaiting["total"] != float64(1) || len(awaiting["items"].([]any)) != 1 {
+				t.Fatalf("viewer awaiting a file = %v, want the copy", awaiting)
+			}
+			entry := awaiting["items"].([]any)[0].(map[string]any)
+			if m := entry["media"].(map[string]any); m["id"] != copyID || m["file_size"] != float64(0) || entry["owner_name"] != "Dora Shown" {
+				t.Errorf("viewer awaiting a file = %v, want the copy, of Dora Shown, with no file size", entry)
+			}
+			if body := rec.Body.String(); strings.Contains(body, holderOwner) || strings.Contains(body, holder) || strings.Contains(body, "Hidden") {
+				t.Errorf("viewer list names the hidden holder or its owner: %s", body)
+			}
+			if got := decode[map[string]any](t, get(owner, "/api/v1/media/awaiting-file")); got["total"] != float64(0) {
+				t.Errorf("owner awaiting a file = %v, want none", got)
+			}
 			if rec := get(viewer, "/api/v1/media/"+copyID+"/content"); rec.Code != http.StatusNotFound || errorCodeOf(rec) != "no_content" {
 				t.Errorf("viewer content = %d %s, want 404 no_content", rec.Code, rec.Body)
 			}

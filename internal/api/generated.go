@@ -6416,6 +6416,24 @@ type Media struct {
 // MediaEntityType defines model for Media.EntityType.
 type MediaEntityType string
 
+// MediaAwaitingFile A media item that shows no file (#1579), and the name of the owner its entity_type and entity_id give.
+type MediaAwaitingFile struct {
+	Media Media `json:"media"`
+
+	// OwnerName The owner's name: a person's full name, a family's partners, a source's title. Empty when it has none.
+	//
+	// Example: John Doe
+	OwnerName string `json:"owner_name"`
+}
+
+// MediaAwaitingFileList defines model for MediaAwaitingFileList.
+type MediaAwaitingFileList struct {
+	Items []MediaAwaitingFile `json:"items"`
+
+	// Total Total number of media items without a file
+	Total int `json:"total"`
+}
+
 // MediaFile A single file reference within a media object (GEDCOM 7.0 FILE structure)
 type MediaFile struct {
 	// DeclaredHeight Height in pixels the imported GEDCOM file gives for this file (`_HGHT`). Omitted when not given.
@@ -10470,6 +10488,21 @@ type GetMapLocationsParams struct {
 	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
 }
 
+// ListMediaAwaitingFileParams defines parameters for ListMediaAwaitingFile.
+type ListMediaAwaitingFileParams struct {
+	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
+	// view and writes land on the branch only (ADR-005). A malformed branch id
+	// returns 400 at parameter binding, before the operation runs. An unknown
+	// branch id returns 404. Writes to a non-active (merged or archived) branch
+	// return 409; reads of one return 404, because its overlay rows are purged
+	// on archive and it therefore has no view to return. An anonymous visitor
+	// is refused with 401 whatever the branch: a visitor reads the mainline
+	// only (ADR-008 §4).
+	Branch *BranchScope `form:"branch,omitempty" json:"branch,omitempty"`
+	Limit  *LimitParam  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *OffsetParam `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // DeleteMediaParams defines parameters for DeleteMedia.
 type DeleteMediaParams struct {
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
@@ -12406,6 +12439,9 @@ type ServerInterface interface {
 	// GetMapLocations Get geographic locations for map visualization
 	// (GET /map/locations)
 	GetMapLocations(ctx echo.Context, params GetMapLocationsParams) error
+	// ListMediaAwaitingFile List the media items that have no file yet
+	// (GET /media/awaiting-file)
+	ListMediaAwaitingFile(ctx echo.Context, params ListMediaAwaitingFileParams) error
 	// DeleteMedia Delete media
 	// (DELETE /media/{id})
 	DeleteMedia(ctx echo.Context, id openapi_types.UUID, params DeleteMediaParams) error
@@ -15354,6 +15390,38 @@ func (w *ServerInterfaceWrapper) GetMapLocations(ctx echo.Context) error {
 
 	// Invoke the callback with all the unmarshaled arguments
 	err = w.Handler.GetMapLocations(ctx, params)
+	return err
+}
+
+// ListMediaAwaitingFile converts echo context to params.
+func (w *ServerInterfaceWrapper) ListMediaAwaitingFile(ctx echo.Context) error {
+	var err error
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMediaAwaitingFileParams
+	// ------------- Optional query parameter "branch" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter branch: %s", err))
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", ctx.QueryParams(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter limit: %s", err))
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", ctx.QueryParams(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter offset: %s", err))
+	}
+
+	// Invoke the callback with all the unmarshaled arguments
+	err = w.Handler.ListMediaAwaitingFile(ctx, params)
 	return err
 }
 
@@ -18557,6 +18625,7 @@ func RegisterHandlersWithOptions(router EchoRouter, si ServerInterface, options 
 	router.PUT(options.BaseURL+"/media/:id", wrapper.UpdateMedia, options.OperationMiddlewares["updateMedia"]...)
 	router.GET(options.BaseURL+"/media/:id/content", wrapper.DownloadMedia, options.OperationMiddlewares["downloadMedia"]...)
 	router.PUT(options.BaseURL+"/media/:id/content", wrapper.AttachMediaContent, options.OperationMiddlewares["attachMediaContent"]...)
+	router.GET(options.BaseURL+"/media/awaiting-file", wrapper.ListMediaAwaitingFile, options.OperationMiddlewares["listMediaAwaitingFile"]...)
 	router.GET(options.BaseURL+"/media/:id/links", wrapper.ListMediaLinks, options.OperationMiddlewares["listMediaLinks"]...)
 	router.POST(options.BaseURL+"/media/:id/links", wrapper.LinkMedia, options.OperationMiddlewares["linkMedia"]...)
 	router.GET(options.BaseURL+"/media/:id/tags", wrapper.ListMediaTags, options.OperationMiddlewares["listMediaTags"]...)
@@ -27572,6 +27641,56 @@ func (response GetMapLocations401JSONResponse) VisitGetMapLocationsResponse(w ht
 type GetMapLocations503JSONResponse struct{ SetupRequiredJSONResponse }
 
 func (response GetMapLocations503JSONResponse) VisitGetMapLocationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMediaAwaitingFileRequestObject struct {
+	Params ListMediaAwaitingFileParams
+}
+
+type ListMediaAwaitingFileResponseObject interface {
+	VisitListMediaAwaitingFileResponse(w http.ResponseWriter) error
+}
+
+type ListMediaAwaitingFile200JSONResponse MediaAwaitingFileList
+
+func (response ListMediaAwaitingFile200JSONResponse) VisitListMediaAwaitingFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMediaAwaitingFile401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response ListMediaAwaitingFile401JSONResponse) VisitListMediaAwaitingFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMediaAwaitingFile503JSONResponse struct{ SetupRequiredJSONResponse }
+
+func (response ListMediaAwaitingFile503JSONResponse) VisitListMediaAwaitingFileResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -36993,6 +37112,9 @@ type StrictServerInterface interface {
 	// GetMapLocations Get geographic locations for map visualization
 	// (GET /map/locations)
 	GetMapLocations(ctx context.Context, request GetMapLocationsRequestObject) (GetMapLocationsResponseObject, error)
+	// ListMediaAwaitingFile List the media items that have no file yet
+	// (GET /media/awaiting-file)
+	ListMediaAwaitingFile(ctx context.Context, request ListMediaAwaitingFileRequestObject) (ListMediaAwaitingFileResponseObject, error)
 	// DeleteMedia Delete media
 	// (DELETE /media/{id})
 	DeleteMedia(ctx context.Context, request DeleteMediaRequestObject) (DeleteMediaResponseObject, error)
@@ -41224,6 +41346,31 @@ func (sh *strictHandler) GetMapLocations(ctx echo.Context, params GetMapLocation
 		return err
 	} else if validResponse, ok := response.(GetMapLocationsResponseObject); ok {
 		return validResponse.VisitGetMapLocationsResponse(ctx.Response())
+	} else if response != nil {
+		return fmt.Errorf("unexpected response type: %T", response)
+	}
+	return nil
+}
+
+// ListMediaAwaitingFile operation middleware
+func (sh *strictHandler) ListMediaAwaitingFile(ctx echo.Context, params ListMediaAwaitingFileParams) error {
+	var request ListMediaAwaitingFileRequestObject
+
+	request.Params = params
+
+	handler := func(ctx echo.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMediaAwaitingFile(ctx.Request().Context(), request.(ListMediaAwaitingFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMediaAwaitingFile")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		return err
+	} else if validResponse, ok := response.(ListMediaAwaitingFileResponseObject); ok {
+		return validResponse.VisitListMediaAwaitingFileResponse(ctx.Response())
 	} else if response != nil {
 		return fmt.Errorf("unexpected response type: %T", response)
 	}

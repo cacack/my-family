@@ -3571,6 +3571,39 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /media/awaiting-file:
+    get:
+      operationId: listMediaAwaitingFile
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: List the media items that have no file yet
+      description: |
+        Returns every media item that shows no file (#1579), its
+        `has_content` false, of all people, families and sources, newest
+        first, each with its owner's name. Such items come from a GEDCOM
+        import, which names files without containing them. `total` counts the
+        items the caller may see. An item linked to several owners is listed
+        once for each. An item whose file is found in the server's media
+        library is not listed; a library that does not answer in time counts as
+        having no files. With `?branch=` the list is read from that branch's
+        isolated view.
+      tags: [media]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+        - $ref: '#/components/parameters/limitParam'
+        - $ref: '#/components/parameters/offsetParam'
+      responses:
+        '200':
+          description: The media items without a file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAwaitingFileList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   /media/{id}/links:
     parameters:
       - name: id
@@ -12993,6 +13026,34 @@ components:
         total:
           type: integer
           description: Total number of media items
+
+    MediaAwaitingFile:
+      type: object
+      description: >-
+        A media item that shows no file (#1579), and the name of the owner its
+        entity_type and entity_id give.
+      required: [media, owner_name]
+      properties:
+        media:
+          $ref: '#/components/schemas/Media'
+        owner_name:
+          type: string
+          description: >-
+            The owner's name: a person's full name, a family's partners, a
+            source's title. Empty when it has none.
+          example: "John Doe"
+
+    MediaAwaitingFileList:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaAwaitingFile'
+        total:
+          type: integer
+          description: Total number of media items without a file
 
     MediaLink:
       type: object

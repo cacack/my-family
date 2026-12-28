@@ -339,6 +339,13 @@ branch only as the person's does:
 | `listSourceMedia` | GET | `/sources/{id}/media` |
 | `uploadSourceMedia` | POST | `/sources/{id}/media` |
 
+[#1579](https://github.com/cacack/my-family/issues/1579) added the list of the media items that show
+no file, across all owners, read from the branch's view:
+
+| operationId | Method | Path |
+|---|---|---|
+| `listMediaAwaitingFile` | GET | `/media/awaiting-file` |
+
 Sub-issue E ([#760](https://github.com/cacack/my-family/issues/760)) added twenty-two for the GPS
 artifacts:
 

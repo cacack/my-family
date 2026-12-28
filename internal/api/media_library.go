@@ -23,8 +23,15 @@ func (ss *StrictServer) showMediaContent(ctx context.Context, branchID domain.Br
 	if err := repository.ShowGroupContent(ctx, ss.server.readStore, branchID, items); err != nil {
 		return err
 	}
+	ss.showLibraryContent(ctx, items)
+	return nil
+}
+
+// showLibraryContent sets on each of items without content the content facts of
+// its file in the media library, if it has one there.
+func (ss *StrictServer) showLibraryContent(ctx context.Context, items []repository.MediaReadModel) {
 	if ss.server.mediaLibrary == nil {
-		return nil
+		return
 	}
 	paths := make([]string, len(items)) // "" finds no file
 	for i := range items {
@@ -41,7 +48,6 @@ func (ss *StrictServer) showMediaContent(ctx context.Context, branchID domain.Br
 		m.HasContent, m.HasThumbnail, m.FromLibrary = true, file.HasThumbnail, true
 		m.MimeType, m.Filename, m.FileSize = file.MimeType, file.Name, file.Size
 	}
-	return nil
 }
 
 // libraryDownload is the response that streams the library's file for media, as
