@@ -333,9 +333,10 @@ func readFacts(f io.ReaderAt, size int64) (known facts, err error) {
 			err = fmt.Errorf("reading the header: %v", r)
 		}
 	}()
+	reads := &readErrors{r: f, size: size}
 	head := make([]byte, min(size, media.SniffLen))
-	if _, err := f.ReadAt(head, 0); err != nil && !errors.Is(err, io.EOF) {
-		return facts{}, err
+	if _, _ = reads.ReadAt(head, 0); reads.err != nil {
+		return facts{}, reads.err
 	}
 	known.mimeType = media.DetectMimeType(head)
 	if known.mimeType != unknownType {
@@ -345,22 +346,27 @@ func readFacts(f io.ReaderAt, size int64) (known facts, err error) {
 		known.mimeType = unknownType
 		return known, nil
 	}
-	reads := &readErrors{r: f}
 	known.hasThumbnail = media.CanThumbnail(reads, size, known.mimeType)
 	return known, reads.err
 }
 
-// readErrors keeps the last failure to read r, so that a share failing for a
-// moment is not remembered as an image without a thumbnail.
+// readErrors keeps the last failure to read r, a file of size bytes, so that a
+// share failing for a moment is not remembered as an image without a thumbnail.
+// A file that ends before size is one too: it is being written, or cut short.
 type readErrors struct {
-	r   io.ReaderAt
-	err error
+	r    io.ReaderAt
+	size int64
+	err  error
 }
 
 func (e *readErrors) ReadAt(p []byte, off int64) (int, error) {
 	n, err := e.r.ReadAt(p, off)
-	if err != nil && !errors.Is(err, io.EOF) {
+	switch {
+	case err == nil:
+	case !errors.Is(err, io.EOF):
 		e.err = err
+	case off+int64(n) < e.size:
+		e.err = io.ErrUnexpectedEOF
 	}
 	return n, err
 }

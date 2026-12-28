@@ -380,6 +380,37 @@ func TestLibrary_DamagedImage(t *testing.T) {
 	}
 }
 
+// TestLibrary_CutShort: a file that ends early while its thumbnail is made, as
+// on a share that is being written, is tried again rather than remembered as
+// one without a thumbnail.
+func TestLibrary_CutShort(t *testing.T) {
+	dir := t.TempDir()
+	whole := jpegFile(t, 600, 400)
+	writeFile(t, dir, "a.jpg", whole)
+	name := filepath.Join(dir, "a.jpg")
+	was, err := os.Stat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := newLibrary(t, dir)
+	l.beforeRead = func() {
+		if err := os.Truncate(name, 700); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := l.Thumbnail(context.Background(), "a.jpg"); got != nil {
+		t.Fatalf("made a thumbnail of %d bytes from a file cut short", len(got))
+	}
+	l.beforeRead = nil
+	writeFile(t, dir, "a.jpg", whole)
+	if err := os.Chtimes(name, was.ModTime(), was.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if l.Thumbnail(context.Background(), "a.jpg") == nil {
+		t.Error("no thumbnail once the file is whole again")
+	}
+}
+
 // TestLibrary_LargeFile: a file too large for a thumbnail is opened whole, and
 // describing it reads none of it into memory.
 func TestLibrary_LargeFile(t *testing.T) {

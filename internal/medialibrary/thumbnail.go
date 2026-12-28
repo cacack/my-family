@@ -106,7 +106,7 @@ func (l *Library) makeInTurn(ctx context.Context, ref string, v version) (data [
 	if l.beforeRead != nil {
 		l.beforeRead()
 	}
-	reads := &readErrors{r: f}
+	reads := &readErrors{r: f, size: v.size}
 	thumbnail, err := generate(reads, v.size)
 	if reads.err != nil {
 		l.logUnreadable(reads.err)

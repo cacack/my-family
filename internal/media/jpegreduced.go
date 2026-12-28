@@ -44,6 +44,7 @@ type jpegComponent struct {
 	stride int     // blocks in a row
 	dc     []int16 // each block's DC coefficient, still quantized
 	seen   bool    // whether a scan held its DC coefficients
+	scale  int32   // the DC value of its quantization table
 }
 
 // reducedJPEG decodes the DC coefficients of a JPEG.
@@ -104,9 +105,13 @@ func (d *reducedJPEG) decode() error {
 	if len(d.comps) == 0 {
 		return errJPEGShort
 	}
-	for _, c := range d.comps {
+	for i := range d.comps {
+		c := &d.comps[i]
 		if !c.seen {
 			return errJPEGShort
+		}
+		if d.progressive {
+			c.scale = d.quantDC[c.quant]
 		}
 	}
 	return nil
@@ -375,6 +380,10 @@ func (d *reducedJPEG) scan(s []byte) error {
 	}
 	for i := range comps {
 		comps[i].seen = true
+		// A file may replace the table for a later scan. As in image/jpeg, a
+		// sequential scan takes the table it finds, and a progressive picture
+		// the last one, since its scans refine each other.
+		comps[i].scale = d.quantDC[comps[i].quant]
 	}
 	return nil
 }
@@ -474,7 +483,7 @@ func (d *reducedJPEG) image() (image.Image, error) {
 				c := &d.comps[i]
 				dc := int32(c.dc[y*c.v/d.maxV*c.stride+x*c.h/d.maxH])
 				// The DC coefficient is 8 times the average, which is stored less 128.
-				s[i] = byte(min(max(dc*d.quantDC[c.quant]/8+128, 0), 255)) // #nosec G115 -- clamped
+				s[i] = byte(min(max(dc*c.scale/8+128, 0), 255)) // #nosec G115 -- clamped
 			}
 			r, g, b := d.rgb(s)
 			copy(row[4*x:], []byte{r, g, b, 0xFF})

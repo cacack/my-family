@@ -471,8 +471,74 @@ func TestMergePersons_HandsFileToAFamilyItChecks(t *testing.T) {
 	if _, err := f.handler.LinkMedia(ctx, command.LinkMediaInput{ID: up.ID, EntityType: "person", EntityID: lf.jane}); err != nil {
 		t.Fatal(err)
 	}
+
+	// The family changes after the merge compared its child links and before it
+	// reads the family again as the copy's owner: the older read decides.
+	jane, _ := f.readStore.GetPerson(ctx, domain.MainBranchID, lf.jane)
+	john, _ := f.readStore.GetPerson(ctx, domain.MainBranchID, lf.john)
+	hook := &afterGroupRead{ReadModelStore: f.readStore, then: func() {
+		fam, err := f.readStore.GetFamily(ctx, domain.MainBranchID, family.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.handler.UpdateFamily(ctx, command.UpdateFamilyInput{ID: family.ID, MarriagePlace: command.Set("Lyon"), Version: fam.Version}); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	_, err = command.NewHandler(f.eventStore, hook).MergePersons(ctx, command.MergePersonsInput{
+		SurvivorID: lf.jane, MergedID: lf.john, SurvivorVersion: jane.Version, MergedVersion: john.Version,
+	})
+	if !errors.Is(err, repository.ErrConcurrencyConflict) {
+		t.Errorf("merge around a change of the family = %v, want ErrConcurrencyConflict", err)
+	}
+
 	lf.mergeLinked(t, f.handler, domain.MainBranchID, lf.jane, lf.john)
 	if !lf.get(t, familys.ID).HasContent {
 		t.Error("the family's copy does not store the file")
 	}
+}
+
+// TestDeletePerson_HeirMovedByAMerge: a merge that moves the last copy to
+// another person, after a delete of the file's owner read the group and before
+// it looks the copy's owner up, makes the delete conflict, not take the copy
+// for one without an owner and lose its file.
+func TestDeletePerson_HeirMovedByAMerge(t *testing.T) {
+	ctx := context.Background()
+	lf := newLinkFixture(t)
+	mary, err := lf.f.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Mary", Surname: "Doe"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := &afterGroupRead{ReadModelStore: lf.f.readStore, then: func() {
+		lf.mergeLinked(t, lf.f.handler, domain.MainBranchID, mary.ID, lf.jane)
+	}}
+	john, err := lf.f.readStore.GetPerson(ctx, domain.MainBranchID, lf.john)
+	if err != nil {
+		t.Fatal(err)
+	}
+	del := command.DeletePersonInput{ID: lf.john, Version: john.Version}
+	if err := command.NewHandler(lf.f.eventStore, hook).DeletePerson(ctx, del); !errors.Is(err, repository.ErrConcurrencyConflict) {
+		t.Fatalf("DeletePerson = %v, want ErrConcurrencyConflict", err)
+	}
+	if err := lf.f.handler.DeletePerson(ctx, del); err != nil {
+		t.Fatalf("second try: %v", err)
+	}
+	if !lf.get(t, lf.copied).HasContent {
+		t.Error("the copy that is left does not store the file")
+	}
+}
+
+// afterGroupRead runs then once, after the first listing of a media group.
+type afterGroupRead struct {
+	repository.ReadModelStore
+	then func()
+}
+
+func (s *afterGroupRead) ListMediaInGroup(ctx context.Context, branchID domain.BranchID, groupID uuid.UUID) ([]repository.MediaReadModel, error) {
+	items, err := s.ReadModelStore.ListMediaInGroup(ctx, branchID, groupID)
+	if then := s.then; then != nil {
+		s.then = nil
+		then()
+	}
+	return items, err
 }

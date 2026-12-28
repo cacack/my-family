@@ -219,6 +219,32 @@ func TestRegenerateThumbnails_Refusals(t *testing.T) {
 	})
 }
 
+// TestRegenerateThumbnails_UnprojectedEvent: an event a stopped server stored
+// and did not project leaves no failure on record, so the conflict says that a
+// rebuild is needed first, and with it the command finishes.
+func TestRegenerateThumbnails_UnprojectedEvent(t *testing.T) {
+	cfg := &config.Config{SQLitePath: filepath.Join(t.TempDir(), "myfamily.db")}
+	id, _ := uploadSideways(t, cfg)
+	withStores(t, cfg, func(ctx context.Context, stores *storage.Stores) {
+		ahead := domain.NewMediaUpdated(id, map[string]any{"title": "Not projected"})
+		if err := stores.Events.Append(ctx, id, "Media", []domain.Event{ahead}, 1, repository.MainScope); err != nil {
+			t.Fatal(err)
+		}
+	})
+	err := regenerateThumbnails(context.Background(), cfg, io.Discard)
+	if !errors.Is(err, repository.ErrConcurrencyConflict) || !strings.Contains(err.Error(), "myfamily rebuild") {
+		t.Errorf("err = %v, want a conflict that asks for a rebuild", err)
+	}
+	withStores(t, cfg, func(ctx context.Context, stores *storage.Stores) {
+		if _, err := stores.RebuildReadModel(ctx); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if err := regenerateThumbnails(context.Background(), cfg, io.Discard); err != nil {
+		t.Errorf("after a rebuild: %v", err)
+	}
+}
+
 // TestListMedia names the items an operator has to look at.
 func TestListMedia(t *testing.T) {
 	var out bytes.Buffer

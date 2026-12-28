@@ -785,6 +785,8 @@ func (h *Handler) mediaHandoffWrites(ctx context.Context, removing []repository.
 // group, that keeps the group's file: the oldest that stores one, else the
 // oldest. With it come the check-only writes of that item and its owner. It
 // passes over an item whose owner is gone, and returns nil when none is left.
+// One that a person merge has moved to another owner since remaining was read
+// is a conflict, as the merge writes nothing to the item's stream.
 func (h *Handler) mediaHeir(ctx context.Context, remaining []repository.MediaReadModel) (*repository.MediaReadModel, []streamWrite, error) {
 	repository.SortMediaGroup(remaining)
 	slices.SortStableFunc(remaining, func(a, b repository.MediaReadModel) int {
@@ -804,6 +806,13 @@ func (h *Handler) mediaHeir(ctx context.Context, remaining []repository.MediaRea
 		}
 		if found {
 			return &remaining[i], append(checkMedia(remaining[i:i+1]), owner), nil
+		}
+		now, err := h.readStore.GetMedia(ctx, h.branchID, remaining[i].ID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("getting media %s: %w", remaining[i].ID, err)
+		}
+		if now != nil && now.EntityID != remaining[i].EntityID {
+			return nil, nil, repository.ErrConcurrencyConflict
 		}
 	}
 	return nil, nil, nil

@@ -3266,17 +3266,17 @@ func importedMediaLinks(links []*gedcom.MediaLink) []*gedcom.MediaLink {
 // (placedMedia.numberLinks, #2032).
 const linkOrderTag = "_LINK_ORDER"
 
-// linkOrder is the number linkOrderTag gives link, or math.MaxInt, after any
-// number, when it gives none.
-func linkOrder(link *gedcom.MediaLink) int {
+// linkOrder is the number linkOrderTag gives link, or math.MaxUint64, after
+// any number it accepts, when it gives none.
+func linkOrder(link *gedcom.MediaLink) uint64 {
 	for _, t := range link.Tags {
 		if t != nil && t.Level == 1 && t.Tag == linkOrderTag {
-			if n, err := strconv.Atoi(strings.TrimSpace(t.Value)); err == nil && n > 0 {
+			if n, err := strconv.ParseUint(strings.TrimSpace(t.Value), 10, 63); err == nil && n > 0 {
 				return n
 			}
 		}
 	}
-	return math.MaxInt
+	return math.MaxUint64
 }
 
 // itemMediaLinks returns the links of importedMediaLinks whose title, notes

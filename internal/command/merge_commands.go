@@ -768,17 +768,20 @@ func sameCrop(a, b repository.MediaReadModel) bool {
 }
 
 // addStreamEvents adds w to writes, onto the write already on its stream if
-// there is one, so each stream has one write.
+// there is one, so each stream has one write. That write expects the older of
+// the two versions: a stream that changed between the reads they come from has
+// moved past it, and the command conflicts.
 func addStreamEvents(writes []streamWrite, w streamWrite) []streamWrite {
 	if i := slices.IndexFunc(writes, func(o streamWrite) bool { return o.streamID == w.streamID }); i >= 0 {
 		writes[i].events = append(writes[i].events, w.events...)
+		writes[i].expectedVersion = min(writes[i].expectedVersion, w.expectedVersion)
 		return writes
 	}
 	return append(writes, w)
 }
 
 // joinWrites adds each of more to writes (addStreamEvents). A check-only write
-// of a stream writes already names adds nothing: that write checks it.
+// of a stream writes already names adds no write: that write checks it.
 func joinWrites(writes, more []streamWrite) []streamWrite {
 	for _, w := range more {
 		writes = addStreamEvents(writes, w)

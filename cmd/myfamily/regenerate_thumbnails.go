@@ -74,6 +74,11 @@ func regenerateThumbnails(ctx context.Context, cfg *config.Config, out io.Writer
 	if result.OnBranches > 0 {
 		fmt.Fprintf(out, "%d photo(s) that only an open research branch shows need a new thumbnail: run this again if a merge brings them to main.\n", result.OnBranches)
 	}
+	if errors.Is(err, repository.ErrConcurrencyConflict) {
+		// A server or an earlier run was stopped after storing a photo's event
+		// and before projecting it, which leaves no failure on record.
+		return fmt.Errorf("regenerating thumbnails stopped, as the read model is behind the event log; run \"myfamily rebuild\", then this again to finish: %w", err)
+	}
 	if err != nil {
 		return fmt.Errorf("regenerating thumbnails stopped; fix the cause and run it again to finish: %w", err)
 	}

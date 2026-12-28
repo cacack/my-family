@@ -115,6 +115,27 @@ describe('an item of several files', () => {
 		}
 	});
 
+	it('drops a late reply to an earlier read of the same item', async () => {
+		const there: Media = { ...letter, files: [letterRead.files![0], { ...letter.files![1], ...image, filename: 'p2.jpg' }] };
+		let answerSecond = (_: Media) => {};
+		getMedia
+			.mockResolvedValueOnce(there)
+			.mockReturnValueOnce(new Promise<Media>((resolve) => (answerSecond = resolve)));
+		const { dialog, next } = await openViewer();
+		await next();
+		const page = await dialog.findByRole('img', { name: 'Second page' });
+		await fireEvent.error(page);
+		await fireEvent.error(page);
+		expect(await dialog.findByText(/^File not stored/)).toBeDefined();
+		expect(getMedia).toHaveBeenCalledTimes(3);
+
+		// The second read's lookup timed out: it does not say which files are there.
+		answerSecond(letter);
+		await new Promise((resolve) => setTimeout(resolve));
+		expect(dialog.getByText(/^File not stored/)).toBeDefined();
+		expect(dialog.queryByRole('button', { name: 'Retry' })).toBeNull();
+	});
+
 	it('pages by Page Up and Page Down', async () => {
 		const { dialog } = await openViewer();
 		await fireEvent.keyDown(window, { key: 'PageUp' });

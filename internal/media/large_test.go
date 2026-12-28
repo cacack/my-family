@@ -9,7 +9,9 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"image/gif"
 	"image/jpeg"
+	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -551,6 +553,28 @@ func TestDecodeReducedJPEG_Exact(t *testing.T) {
 	}
 }
 
+// TestDecodeReducedJPEG_TableReplaced: a sequential scan is read by the
+// quantization table it finds, also when a later scan has another.
+func TestDecodeReducedJPEG_TableReplaced(t *testing.T) {
+	scan := func(component byte, bits string) []byte {
+		return append([]byte{0xFF, 0xDA, 0, 8, 1, component, 0, 0, 63, 0}, jpegBits(bits)...)
+	}
+	coarse := append([]byte{0xFF, 0xDB, 0, 67, 0}, bytes.Repeat([]byte{128}, 64)...)
+	data := jpegOf(0xC0, 8, 3, scan(1, "01 110 0"), coarse, scan(2, "00 0"), scan(3, "00 0"), []byte{0xFF, 0xD9})
+	whole, err := jpeg.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("image/jpeg: %v", err)
+	}
+	got, err := decodeReducedJPEG(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compareReduced(t, got, whole, 8, 1)
+	want := image.NewRGBA(got.Bounds())
+	want.SetRGBA(0, 0, color.RGBA{R: 134, G: 134, B: 134})
+	compareReduced(t, got, want, 1, 1)
+}
+
 // TestDecodeReducedJPEG_ScanComponents: a scan of no components, which would
 // cost time without using up data, or of one twice is refused.
 func TestDecodeReducedJPEG_ScanComponents(t *testing.T) {
@@ -682,4 +706,51 @@ func BenchmarkGenerateThumbnail(b *testing.B) {
 	run("JPEG_150MP", int64(len(photo)), func() ([]byte, error) { return GenerateThumbnail(photo, opts) })
 	deep := encodeTestImagePNG(image.NewNRGBA64(image.Rect(0, 0, 7071, 7071)))
 	run("PNG_50MP_16bit", int64(len(deep)), func() ([]byte, error) { return GenerateThumbnail(deep, opts) })
+}
+
+// TestGenerateThumbnail_Sliver: a picture one pixel wide and millions long,
+// a small file, gets a thumbnail without the memory scaling every row takes.
+func TestGenerateThumbnail_Sliver(t *testing.T) {
+	for _, size := range []image.Point{{X: 1, Y: 6_500_000}, {X: 6_500_000, Y: 1}} {
+		var file bytes.Buffer
+		if err := png.Encode(&file, image.NewGray(image.Rect(0, 0, size.X, size.Y))); err != nil {
+			t.Fatal(err)
+		}
+		var thumbnail []byte
+		used := allocated(func() {
+			var err error
+			if thumbnail, err = GenerateThumbnail(file.Bytes(), DefaultThumbnailOptions()); err != nil {
+				t.Error(err)
+			}
+		})
+		cfg, _, err := image.DecodeConfig(bytes.NewReader(thumbnail))
+		if err != nil || max(cfg.Width, cfg.Height) != 300 || min(cfg.Width, cfg.Height) != 1 {
+			t.Errorf("%v: thumbnail is %dx%d, %v; want a line of 300", size, cfg.Width, cfg.Height, err)
+		}
+		if used > 60_000_000 {
+			t.Errorf("%v: allocated %d bytes", size, used)
+		}
+	}
+}
+
+// TestGenerateThumbnail_GIFFrame: the thumbnail of a GIF has the shape of its
+// first frame, not of a larger screen.
+func TestGenerateThumbnail_GIFFrame(t *testing.T) {
+	frame := image.NewPaletted(image.Rect(0, 0, 100, 100), color.Palette{color.Black, color.White})
+	var file bytes.Buffer
+	err := gif.EncodeAll(&file, &gif.GIF{
+		Image: []*image.Paletted{frame}, Delay: []int{0},
+		Config: image.Config{ColorModel: frame.Palette, Width: 600, Height: 400},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	thumbnail, err := GenerateThumbnail(file.Bytes(), DefaultThumbnailOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(thumbnail))
+	if err != nil || cfg.Width != 100 || cfg.Height != 100 {
+		t.Errorf("thumbnail is %dx%d, %v; want 100x100", cfg.Width, cfg.Height, err)
+	}
 }

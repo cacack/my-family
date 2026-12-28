@@ -145,13 +145,20 @@ func IsImageMimeType(mimeType string) bool {
 
 // fitImage resizes img, the picture of width x height pixels or a reduced copy
 // of it, to fit within maxWidth x maxHeight while preserving the picture's aspect ratio.
-// Uses CatmullRom interpolation for high-quality results.
+// Uses CatmullRom interpolation for high-quality results. That takes memory for
+// each row and column of img, so a sliver longer than maxScaledSide, whose
+// thumbnail is a line, is first thinned out to that.
 func fitImage(img image.Image, width, height, maxWidth, maxHeight int) *image.RGBA {
 	// Calculate scale factor to fit within maxWidth × maxHeight
 	scale := min(float64(maxWidth)/float64(width), float64(maxHeight)/float64(height))
 	newW := max(1, int(float64(width)*scale))
 	newH := max(1, int(float64(height)*scale))
 
+	if size := img.Bounds().Size(); max(size.X, size.Y) > maxScaledSide {
+		thin := image.NewRGBA(image.Rect(0, 0, min(size.X, thinnedSide), min(size.Y, thinnedSide)))
+		draw.NearestNeighbor.Scale(thin, thin.Rect, img, img.Bounds(), draw.Src, nil)
+		img = thin
+	}
 	dst := image.NewRGBA(image.Rect(0, 0, newW, newH))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), img, img.Bounds(), draw.Src, nil)
 	return dst
@@ -188,6 +195,10 @@ const (
 	// one byte a pixel that cannot be read in pieces: a larger one gets no
 	// thumbnail.
 	maxWholeTIFF = 8_000_000
+	// maxScaledSide is the longest side scaled as it is; the longest a JPEG
+	// can have. A longer one is thinned out to thinnedSide.
+	maxScaledSide = 1<<16 - 1
+	thinnedSide   = 1 << 12
 
 	// MaxThumbnailFileSize is the largest file, in bytes, a thumbnail is made
 	// from when that holds the whole file in memory. A TIFF read in pieces may
@@ -223,6 +234,9 @@ func decodeImage(data []byte) (picture, error) {
 	}
 	if err != nil {
 		return picture{}, fmt.Errorf("decode image: %w", err)
+	}
+	if format == "gif" { // Its first frame, which may not fill the screen the header gives.
+		p.width, p.height = p.img.Bounds().Dx(), p.img.Bounds().Dy()
 	}
 	return p, nil
 }

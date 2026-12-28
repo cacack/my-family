@@ -162,6 +162,7 @@ func TestImportGedcom_LinkOrderNumbers(t *testing.T) {
 		want                        []string
 	}{
 		{"one link numbered", "", "3 _LINK_ORDER 1\n", []string{"person_death", "record", "person_birth"}},
+		{"the largest number", "", "3 _LINK_ORDER 9223372036854775807\n", []string{"person_death", "record", "person_birth"}},
 		{"not a number", "2 _LINK_ORDER last\n", "3 _LINK_ORDER 0\n", []string{"record", "person_birth", "person_death"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

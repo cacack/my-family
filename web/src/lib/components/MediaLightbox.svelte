@@ -301,16 +301,19 @@
 	let shownLabel = $derived((!onFirstFile && fileTitle) || mediaLabel(currentMedia));
 	let contentUrl = $derived(api.getMediaContentUrl(currentId, currentMedia.from_library, fileIndex + 1));
 
-	/** Read which of the item's files are there; a reply for an earlier item is dropped. */
+	let lastRead = 0;
+
+	/** Read which of the item's files are there; a reply for an earlier item, or to an earlier read, is dropped. */
 	async function loadFiles() {
 		const id = currentId;
+		const read = ++lastRead;
 		try {
 			const files = (await api.getMedia(id)).files ?? [];
-			if (id !== currentId) return;
+			if (id !== currentId || read !== lastRead) return;
 			loadedFiles = { mediaId: id, files };
 			filesError = null;
 		} catch (e) {
-			if (id !== currentId) return;
+			if (id !== currentId || read !== lastRead) return;
 			loadedFiles = null; // what was read before may no longer hold
 			filesError = (e as { message?: string }).message || 'Failed to load the file';
 		}
