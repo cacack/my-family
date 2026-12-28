@@ -27,17 +27,19 @@ var everyLevel1Tag = map[string][]string{
 	"SOUR": {"DATA", "AUTH", "TITL", "ABBR", "PUBL", "TEXT", "REPO", "UID", "EXID", "REFN", "NOTE", "SNOTE", "OBJE", "CHAN", "CREA"},
 }
 
-// textTagPaths counts a GEDCOM file's record lines by tag path from its text,
-// apart from the importer, the way #1861 was observed: HEAD and TRLR, and CONT
-// and CONC lines, are left out.
-func textTagPaths(t *testing.T, text []byte) map[string]int {
+// gedcomLine is a line of a GEDCOM file: its tag path from the record down,
+// such as "INDI.BIRT.DATE", and its value.
+type gedcomLine struct{ path, value string }
+
+// gedcomLines reads the lines of a GEDCOM file from its text, apart from the
+// importer. CONT and CONC lines are left out.
+func gedcomLines(t *testing.T, text []byte) []gedcomLine {
 	t.Helper()
-	counts := make(map[string]int)
+	var lines []gedcomLine
 	var path []string
-	skip := false
 	sc := bufio.NewScanner(bytes.NewReader(text))
 	for sc.Scan() {
-		fields := strings.Fields(strings.TrimPrefix(sc.Text(), "\uFEFF"))
+		fields := strings.SplitN(strings.TrimPrefix(sc.Text(), "\uFEFF"), " ", 3)
 		if len(fields) < 2 {
 			continue
 		}
@@ -45,18 +47,31 @@ func textTagPaths(t *testing.T, text []byte) map[string]int {
 		if err != nil {
 			t.Fatalf("line %q has no level", sc.Text())
 		}
-		tag := fields[1]
-		if level == 0 && strings.HasPrefix(tag, "@") && len(fields) > 2 {
-			tag = fields[2]
+		tag, value := fields[1], strings.Join(fields[2:], "")
+		if level == 0 && strings.HasPrefix(tag, "@") {
+			tag, value, _ = strings.Cut(value, " ")
 		}
-		if level == 0 {
-			skip = tag == "HEAD" || tag == "TRLR"
-		}
-		if skip || tag == "CONT" || tag == "CONC" {
+		if tag == "CONT" || tag == "CONC" {
 			continue
 		}
 		path = append(path[:level], tag)
-		counts[strings.Join(path, ".")]++
+		lines = append(lines, gedcomLine{path: strings.Join(path, "."), value: value})
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return lines
+}
+
+// textTagPaths counts a GEDCOM file's record lines by tag path from its text,
+// the way #1861 was observed: HEAD and TRLR are left out too.
+func textTagPaths(t *testing.T, text []byte) map[string]int {
+	t.Helper()
+	counts := make(map[string]int)
+	for _, l := range gedcomLines(t, text) {
+		if record, _, _ := strings.Cut(l.path, "."); record != "HEAD" && record != "TRLR" {
+			counts[l.path]++
+		}
 	}
 	return counts
 }
