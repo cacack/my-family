@@ -112,7 +112,9 @@ events) when the other entries are stored. The check and the writes are one step
 - SQLite takes the database's write lock before the checks when a call has several entries.
 - PostgreSQL locks the rows of all the call's streams in id order before the checks when a call has
   several entries or only checks one. Two calls that each write a stream the other checks then queue
-  up, so the second conflicts instead of deadlocking.
+  up, so the second conflicts instead of deadlocking. A stream that has never had an event has no
+  row to lock, so another server can still start it between the check and the commit; no command
+  relies on that case.
 
 A command adds a guard for each stream it relies on but does not write:
 
@@ -120,13 +122,17 @@ A command adds a guard for each stream it relies on but does not write:
 |---------|--------|
 | `DeletePerson`, `DeleteFamily`, `DeleteSource` | Every media item the delete removes. |
 | Those, `DeleteMedia` and `MergePersons`, when they remove an item that stores a group's file | The item that keeps the file (the heir, or another that stores it) and that item's owner. |
-| `LinkMedia` | The item's owner and the other items of its group. |
+| `LinkMedia` | The item's owner, the owner it links to and the other items of its group. |
 | `AttachMediaContent` to an item of a group | The item's owner and the other items of its group. |
 | `MergePersons` | The families whose child links it reads (#2283). |
 
 The owner is guarded because its delete leaves no mark on the item's stream. A guard can refuse a
 command that would have been harmless, such as a link made while the item's owner is being renamed;
 the user tries again, as after any version conflict.
+
+The replay of a branch merge has no such guards. It appends one stream at a time, so a link made on
+`main` between the merge's check for media files (`collectMediaFileBlockers`) and the replay of an
+owner's delete can still leave the new copy without its file.
 
 **Rejected: a stream per media group.** It needs a new event type through every layer (decoding,
 projection, history, rollback, branch merge), whose only content would be "something changed". An

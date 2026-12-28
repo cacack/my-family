@@ -201,7 +201,9 @@ type EventStore interface {
 	// named fails the call with ErrDuplicateStreamAppend. An entry without
 	// events is a check-only guard: it stores nothing, but its stream must be
 	// at its expected version (0 for a stream with no events) when the other
-	// entries are stored, whichever process appends to it. Append is
+	// entries are stored, whichever process appends to it. One exception: on
+	// PostgreSQL a stream that has never had an event has no row to lock, so
+	// another server can still start it meanwhile. Append is
 	// AppendStreams with one entry. ExpectMainHead additionally fails the
 	// call with ErrMainMoved when main has moved past a planned head.
 	//

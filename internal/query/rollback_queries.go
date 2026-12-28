@@ -1108,8 +1108,8 @@ func (s *RollbackService) mediaChangeSummary(domainEvent domain.Event) string {
 		for field, value := range e.Changes {
 			switch field {
 			case "group_id":
-				// A link, a restore or an owner's delete records the group, no
-				// field of the item's.
+				// A link or a restore records the group, no field of the
+				// item's.
 			case domain.MediaUnplaceFactChange, domain.MediaAddPlacesChange, domain.MediaPlacesChange:
 				fields["places"] = value
 			default:

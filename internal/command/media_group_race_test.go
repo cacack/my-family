@@ -218,11 +218,86 @@ func TestLinkMedia_RacesOwnerDelete(t *testing.T) {
 						t.Fatalf("second delete: %v", err)
 					}
 				}
-				for _, m := range rf.personMedia(t, domain.MainBranchID, rf.jane) {
+				items := rf.personMedia(t, domain.MainBranchID, rf.jane)
+				want := 2 // the fixture's copy and the new one
+				if deleteFirst {
+					want = 1
+				}
+				if len(items) != want {
+					t.Errorf("Jane has %d items, want %d", len(items), want)
+				}
+				for _, m := range items {
 					rf.showsFile(t, m.ID)
 				}
 			})
 		}
+	}
+}
+
+// TestLinkMedia_RacesDeleteOfTheNewOwner (#2047): of a link and the delete of
+// the owner it links to, no copy is left on an owner that is gone, whichever
+// lands first.
+func TestLinkMedia_RacesDeleteOfTheNewOwner(t *testing.T) {
+	ctx := context.Background()
+	setup := func(t *testing.T) (rf *raceFixture, ann uuid.UUID, link, del func() error) {
+		rf = newRaceFixture(t)
+		p, err := rf.f.handler.CreatePerson(ctx, command.CreatePersonInput{GivenName: "Ann", Surname: "Roe"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rf, p.ID,
+			func() error { return rf.link(rf.upload, "person", p.ID) },
+			func() error { return rf.deletePerson(p.ID) }
+	}
+	noCopy := func(t *testing.T, rf *raceFixture, ann uuid.UUID) {
+		t.Helper()
+		if items := rf.personMedia(t, domain.MainBranchID, ann); len(items) != 0 {
+			t.Errorf("the deleted owner has %d items, want none", len(items))
+		}
+		rf.showsFile(t, rf.third)
+	}
+	t.Run("delete lands first", func(t *testing.T) {
+		rf, ann, link, del := setup(t)
+		rf.race(t, link, del)
+		noCopy(t, rf, ann)
+		if err := link(); !errors.Is(err, command.ErrMediaOwnerNotFound) {
+			t.Errorf("second try = %v, want ErrMediaOwnerNotFound", err)
+		}
+	})
+	t.Run("delete lands second", func(t *testing.T) {
+		rf, ann, link, del := setup(t)
+		rf.events.beforeAppend = func() {
+			if err := link(); err != nil {
+				t.Errorf("link: %v", err)
+			}
+		}
+		if err := del(); err != nil {
+			t.Fatalf("delete: %v", err)
+		}
+		noCopy(t, rf, ann)
+	})
+}
+
+// TestMedia_OfAnOwnerThatIsGone: an item left behind by a deleted owner is not
+// found, rather than in a conflict no retry can clear.
+func TestMedia_OfAnOwnerThatIsGone(t *testing.T) {
+	ctx := context.Background()
+	rf := newRaceFixture(t)
+	stray := rf.get(t, rf.copied)
+	if err := rf.deletePerson(rf.jane); err != nil {
+		t.Fatal(err)
+	}
+	group := uuid.New()
+	stray.GroupID = &group // of its own, so that no item stores a file
+	if err := rf.f.readStore.SaveMedia(ctx, domain.MainBranchID, stray); err != nil {
+		t.Fatal(err)
+	}
+	if err := rf.link(stray.ID, "person", rf.john); !errors.Is(err, command.ErrMediaNotFound) {
+		t.Errorf("LinkMedia = %v, want ErrMediaNotFound", err)
+	}
+	_, err := rf.f.handler.AttachMediaContent(ctx, command.AttachMediaContentInput{ID: stray.ID, Filename: "a.jpg", FileData: createTestJPEG()})
+	if !errors.Is(err, command.ErrMediaNotFound) {
+		t.Errorf("AttachMediaContent = %v, want ErrMediaNotFound", err)
 	}
 }
 
@@ -257,6 +332,28 @@ func TestLinkMedia_RacesLinkOfAnotherItem(t *testing.T) {
 	}
 }
 
+// groupWithoutFile adds a group of an item of John's and one of Jane's that
+// store no file, as an import of a file it did not find makes.
+func (rf *raceFixture) groupWithoutFile(t *testing.T) []uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	group := uuid.New()
+	var items []uuid.UUID
+	for _, owner := range []uuid.UUID{rf.john, rf.jane} {
+		m := domain.NewMedia("Portrait", "person", owner)
+		e := domain.NewMediaCreated(m)
+		e.GroupID = &group
+		if err := rf.f.eventStore.Append(ctx, m.ID, "Media", []domain.Event{e}, -1, repository.MainScope); err != nil {
+			t.Fatal(err)
+		}
+		if err := repository.NewProjector(rf.f.readStore, nil).Project(ctx, e, 1, domain.MainBranchID); err != nil {
+			t.Fatal(err)
+		}
+		items = append(items, m.ID)
+	}
+	return items
+}
+
 // TestAttachMediaContent_RacesTheGroup (#2047): a file attached to an item of
 // a group that has none conflicts with one attached to another item, and with
 // the delete of the item's owner.
@@ -268,20 +365,7 @@ func TestAttachMediaContent_RacesTheGroup(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			rf := newRaceFixture(t)
-			group := uuid.New()
-			var items []uuid.UUID
-			for _, owner := range []uuid.UUID{rf.john, rf.jane} {
-				m := domain.NewMedia("Portrait", "person", owner)
-				e := domain.NewMediaCreated(m) // as an import of a file it did not find
-				e.GroupID = &group
-				if err := rf.f.eventStore.Append(ctx, m.ID, "Media", []domain.Event{e}, -1, repository.MainScope); err != nil {
-					t.Fatal(err)
-				}
-				if err := repository.NewProjector(rf.f.readStore, nil).Project(ctx, e, 1, domain.MainBranchID); err != nil {
-					t.Fatal(err)
-				}
-				items = append(items, m.ID)
-			}
+			items := rf.groupWithoutFile(t)
 			rf.copied = items[1]
 			attach := func(id uuid.UUID) error {
 				_, err := rf.f.handler.AttachMediaContent(ctx, command.AttachMediaContentInput{ID: id, Filename: "a.jpg", FileData: createTestJPEG()})
@@ -289,6 +373,45 @@ func TestAttachMediaContent_RacesTheGroup(t *testing.T) {
 			}
 			rf.race(t, func() error { return attach(items[0]) }, func() error { return won(rf, attach) })
 		})
+	}
+}
+
+// groupReadHook runs beforeList ahead of the second listing of a media group.
+type groupReadHook struct {
+	repository.ReadModelStore
+	lists      int
+	beforeList func()
+}
+
+func (s *groupReadHook) ListMediaInGroup(ctx context.Context, branchID domain.BranchID, groupID uuid.UUID) ([]repository.MediaReadModel, error) {
+	s.lists++
+	if s.lists == 2 {
+		s.beforeList()
+	}
+	return s.ReadModelStore.ListMediaInGroup(ctx, branchID, groupID)
+}
+
+// TestAttachMediaContent_FileTakenBeforeTheCheck (#2047): a file another item
+// of the group takes after the attach found none, and before it reads the
+// versions it checks, refuses the attach, so the group stores one file.
+func TestAttachMediaContent_FileTakenBeforeTheCheck(t *testing.T) {
+	ctx := context.Background()
+	rf := newRaceFixture(t)
+	items := rf.groupWithoutFile(t)
+	attach := func(h *command.Handler, id uuid.UUID) error {
+		_, err := h.AttachMediaContent(ctx, command.AttachMediaContentInput{ID: id, Filename: "a.jpg", FileData: createTestJPEG()})
+		return err
+	}
+	hook := &groupReadHook{ReadModelStore: rf.f.readStore, beforeList: func() {
+		if err := attach(rf.f.handler, items[1]); err != nil {
+			t.Errorf("the attach that lands first: %v", err)
+		}
+	}}
+	if err := attach(command.NewHandler(rf.f.eventStore, hook), items[0]); !errors.Is(err, command.ErrMediaHasContent) {
+		t.Errorf("the attach that lands second = %v, want ErrMediaHasContent", err)
+	}
+	if rf.get(t, items[0]).HasContent || !rf.get(t, items[1]).HasContent {
+		t.Error("want the file on the item that took it first only")
 	}
 }
 

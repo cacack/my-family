@@ -16,6 +16,9 @@ import (
 // Media command errors.
 var (
 	ErrMediaNotFound = errors.New("media not found")
+	// ErrMediaOwnerNotFound refuses linking an item to an owner main does not
+	// have.
+	ErrMediaOwnerNotFound = errors.New("media owner not found")
 	// ErrMediaHasContent refuses attaching a file to an item that already
 	// stores one (#1504): replacing content is not supported.
 	ErrMediaHasContent = errors.New("media already has content")
@@ -183,9 +186,17 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 		if err != nil {
 			return nil, fmt.Errorf("listing media group: %w", err)
 		}
-		owner, _, err := h.checkMediaOwner(ctx, *current)
+		// The versions checked are the ones just read, so a file another item
+		// took since the holder was looked up must show here.
+		if slices.ContainsFunc(items, func(m repository.MediaReadModel) bool { return m.HasContent }) {
+			return nil, ErrMediaHasContent
+		}
+		owner, found, err := h.checkMediaOwner(ctx, *current)
 		if err != nil {
 			return nil, err
+		}
+		if !found {
+			return nil, ErrMediaNotFound
 		}
 		writes = joinWrites(writes, append(checkMedia(items), owner))
 	}
@@ -529,7 +540,9 @@ type LinkMediaInput struct {
 // and profile photo mark are each owner's own and start empty. The group is
 // recorded on the item, starting one for an item with none, with the copy in
 // one transaction. It is
-// mainline-only (ErrMediaLinkNotBranchScoped). The caller has found the owner.
+// mainline-only (ErrMediaLinkNotBranchScoped). An owner main does not have is
+// refused (ErrMediaOwnerNotFound), and an item whose own owner is gone is not
+// found.
 func (h *Handler) LinkMedia(ctx context.Context, input LinkMediaInput) (*UploadMediaResult, error) {
 	if h.branchID != domain.MainBranchID {
 		return nil, ErrMediaLinkNotBranchScoped
@@ -575,12 +588,26 @@ func (h *Handler) LinkMedia(ctx context.Context, input LinkMediaInput) (*UploadM
 	// It checks the rest of the group too, so that links of two of its items
 	// conflict as well, and the item's owner, whose delete removes the item
 	// without writing to it and would leave the copy without a file (#2047).
+	// It checks the owner linked to as well, so that no copy is added to one
+	// deleted meanwhile; a delete that lands after the link removes the copy.
 	event := domain.NewMediaCreated(copied)
 	event.Restriction = current.Restriction
 	event.GroupID = group
-	owner, _, err := h.checkMediaOwner(ctx, *current)
+	owner, found, err := h.checkMediaOwner(ctx, *current)
 	if err != nil {
 		return nil, err
+	}
+	if !found {
+		return nil, ErrMediaNotFound
+	}
+	newOwner, found, err := h.checkMediaOwner(ctx, repository.MediaReadModel{
+		ID: copied.ID, EntityType: copied.EntityType, EntityID: copied.EntityID,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, ErrMediaOwnerNotFound
 	}
 	writes := joinWrites([]streamWrite{
 		{
@@ -589,7 +616,7 @@ func (h *Handler) LinkMedia(ctx context.Context, input LinkMediaInput) (*UploadM
 			expectedVersion: current.Version,
 		},
 		{streamID: copied.ID, streamType: "Media", events: []domain.Event{event}, expectedVersion: -1},
-	}, append(checkMedia(items), owner))
+	}, append(checkMedia(items), owner, newOwner))
 	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
 		return nil, fmt.Errorf("executing link media command: %w", err)

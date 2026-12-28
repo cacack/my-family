@@ -57,6 +57,8 @@ func (ss *StrictServer) LinkMedia(ctx context.Context, request LinkMediaRequestO
 		switch {
 		case isMediaNotFound(err):
 			return LinkMedia404JSONResponse{Code: "not_found", Message: "Media not found"}, nil
+		case errors.Is(err, command.ErrMediaOwnerNotFound): // deleted since it was found above
+			return LinkMedia404JSONResponse{Code: "not_found", Message: "Owner not found"}, nil
 		case errors.Is(err, command.ErrMediaAlreadyLinked):
 			return LinkMedia409JSONResponse{Code: "already_linked", Message: "The owner already shows this media"}, nil
 		case errors.Is(err, repository.ErrConcurrencyConflict):
