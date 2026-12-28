@@ -141,9 +141,11 @@ func (v Privacy) MediaFiles(files []domain.MediaFile) []domain.MediaFile {
 }
 
 // ShowMediaFiles gives m the file references v may see (MediaFiles), keeping
-// its LibraryPath.
+// each one's LibraryPath.
 func (v Privacy) ShowMediaFiles(m *MediaReadModel) {
-	m.libraryPath = m.LibraryPath()
+	if m.importedFiles == nil {
+		m.importedFiles = m.Files
+	}
 	m.Files = v.MediaFiles(m.Files)
 }
 

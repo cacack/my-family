@@ -19,8 +19,8 @@ import (
 // only — never the bytes), and a row behind main's log is re-projected from
 // main's own events. That repair cannot copy or lose file bytes: every event
 // it re-projects is projected onto MAIN, the only events that carry bytes are
-// MediaCreated and the mainline-only MediaContentAttached (whose bytes are
-// main's own copy, in main's log), and
+// MediaCreated and the mainline-only MediaContentAttached and
+// MediaThumbnailRegenerated (whose bytes are main's own, in main's log), and
 // MediaUpdated/MediaDeleted re-read and re-save metadata only — a save with
 // nil bytes keeps the bytes already stored, and a main delete of an item a
 // branch still shows keeps main's row as a byte-holding tombstone. No branch

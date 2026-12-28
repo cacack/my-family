@@ -1666,6 +1666,11 @@ func TestEventFile_RoundTrip(t *testing.T) {
 			t.Errorf("%s: file = %+v, %v, want %+v", event.EventType(), got, ok, file)
 		}
 	}
+	// A regenerated thumbnail comes without the file.
+	thumbnail := EventFile{Thumbnail: file.Thumbnail, ThumbnailHash: file.ThumbnailHash}
+	if got, ok := EventFileOf(WithEventFile(MediaThumbnailRegenerated{}, file)); !ok || !reflect.DeepEqual(got, thumbnail) {
+		t.Errorf("MediaThumbnailRegenerated: file = %+v, %v, want %+v", got, ok, thumbnail)
+	}
 	other := MediaDeleted{Reason: "gone"}
 	if got, ok := EventFileOf(other); ok || !reflect.DeepEqual(got, EventFile{}) {
 		t.Errorf("MediaDeleted: file = %+v, %v, want none", got, ok)

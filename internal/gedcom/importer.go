@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -3281,12 +3282,12 @@ type mediaLinkUse struct {
 
 // mediaLinks follows every OBJE link in the person, family and source records:
 // at record level and under their names, events, attributes, associations and
-// citations. It returns, per OBJE xref, every link to it in file order
-// (mediaOwnersAndTags makes them owners and tags), and an item for each
-// inline link that names a file, owned by the record that contains it. Each
-// link carries its position in positions (#1753, #1973), so the
-// extractCitationsFrom* and extractNameCitations calls that fill positions
-// must run first.
+// citations. It returns, per OBJE xref, every link to it in file order, a
+// record's numbered links first (importedMediaLinks; mediaOwnersAndTags makes
+// them owners and tags), and an item for each inline link that names a file,
+// owned by the record that contains it. Each link carries its position in
+// positions (#1753, #1973), so the extractCitationsFrom* and
+// extractNameCitations calls that fill positions must run first.
 func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[string]NoteData, result *ImportResult) (map[string][]mediaLinkUse, []MediaData) {
 	uses := make(map[string][]mediaLinkUse)
 	var inline []MediaData
@@ -3386,10 +3387,33 @@ func (o *MediaOwner) addPosition(pos MediaPosition) {
 // importedMediaLinks returns the links of one record that the import keeps:
 // each pointer link, the first to an OBJE record giving its item and the
 // others its places (#1973), and each inline link that names a file (#1479).
+// Links an export numbered (linkOrder) come first, in that order; the others
+// stay in the order read.
 func importedMediaLinks(links []*gedcom.MediaLink) []*gedcom.MediaLink {
-	return slices.DeleteFunc(slices.Clone(links), func(link *gedcom.MediaLink) bool {
+	kept := slices.DeleteFunc(slices.Clone(links), func(link *gedcom.MediaLink) bool {
 		return link == nil || (link.MediaXRef == "" && !slices.ContainsFunc(link.Files, hasFileRef))
 	})
+	slices.SortStableFunc(kept, func(a, b *gedcom.MediaLink) int { return cmp.Compare(linkOrder(a), linkOrder(b)) })
+	return kept
+}
+
+// linkOrderTag is the extension under an OBJE link that gives its number
+// among its record's links to that OBJE record, from 1. An export writes it
+// where the order of an item's places is not the order its links are read in
+// (placedMedia.numberLinks, #2032).
+const linkOrderTag = "_LINK_ORDER"
+
+// linkOrder is the number linkOrderTag gives link, or math.MaxUint64, after
+// any number it accepts, when it gives none.
+func linkOrder(link *gedcom.MediaLink) uint64 {
+	for _, t := range link.Tags {
+		if t != nil && t.Level == 1 && t.Tag == linkOrderTag {
+			if n, err := strconv.ParseUint(strings.TrimSpace(t.Value), 10, 63); err == nil && n > 0 {
+				return n
+			}
+		}
+	}
+	return math.MaxUint64
 }
 
 // itemMediaLinks returns the links of importedMediaLinks whose title, notes

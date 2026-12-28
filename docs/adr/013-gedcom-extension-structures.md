@@ -114,7 +114,7 @@ A GEDCOM 7.0 file says what each extension tag means with a `2 TAG <tag> <URI>` 
 projection stores them in the main-only `gedcom_schema_tags` table, a later import's URI for a tag
 replacing an earlier one. A 7.0 export writes a `SCHMA` straight after `GEDC` with one `TAG` line
 for each extension tag its records are written with, kept or written by the app of its own accord
-(`_APID`, `_RESN`, `_FREL`, ...), and for no other tag. A tag takes the URI an import gave it; one
+(`_APID`, `_RESN`, `_FREL`, `_LINK_ORDER`, ...), and for no other tag. A tag takes the URI an import gave it; one
 no import declared takes the documented default,
 `https://github.com/cacack/my-family/blob/main/docs/adr/013-gedcom-extension-structures.md#<tag>`:
 this record, which says how the app keeps and writes such tags. An export with no extension tag

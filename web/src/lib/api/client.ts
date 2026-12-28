@@ -609,6 +609,7 @@ export type Association = Schemas['Association'];
 
 // Media
 export type Media = Schemas['Media'];
+export type MediaFile = Schemas['MediaFile'];
 export type MediaLink = Schemas['MediaLink'];
 export type MediaListResponse = Schemas['MediaList'];
 /** A media item that shows no file, with its owner's name (#1579). */
@@ -655,6 +656,17 @@ export function mediaLabel(media: Pick<Media, 'title' | 'filename' | 'files'>): 
 	if (media.title) return media.title;
 	const path = media.filename || media.files?.[0]?.path || '';
 	return path.split(/[\\/]/).pop() || 'Untitled';
+}
+
+/** How many files an item has: more than one only for an imported record that names several (#2250). */
+export function mediaFileCount(media: Pick<Media, 'files'>): number {
+	return Math.max(media.files?.length ?? 0, 1);
+}
+
+/** The query that picks a file of a media item. A file after the first is always the media library's. */
+function mediaFileQuery(fromLibrary?: boolean, file = 1): string {
+	if (file > 1) return `?file=${file}`;
+	return fromLibrary ? '?library=1' : '';
 }
 
 /** The owners of media links named as a list, "A, B and C" (#1868). */
@@ -1690,12 +1702,14 @@ class ApiClient {
 	// `from_library`: attaching a file to such an item changes its image, and a
 	// page shows an image it has already loaded again under the same URL, even one
 	// sent with no-store. The server ignores the parameter.
-	getMediaContentUrl(id: string, fromLibrary?: boolean): string {
-		return `${API_BASE}${withBranchScope('GET', `/media/${id}/content${fromLibrary ? '?library=1' : ''}`)}`;
+	/** `file` is the position, from 1, of one of an item's several files (#2250); omitted, the first. */
+	getMediaContentUrl(id: string, fromLibrary?: boolean, file?: number): string {
+		return `${API_BASE}${withBranchScope('GET', `/media/${id}/content${mediaFileQuery(fromLibrary, file)}`)}`;
 	}
 
-	getMediaThumbnailUrl(id: string, fromLibrary?: boolean): string {
-		return `${API_BASE}${withBranchScope('GET', `/media/${id}/thumbnail${fromLibrary ? '?library=1' : ''}`)}`;
+	/** `file` is as for `getMediaContentUrl`. */
+	getMediaThumbnailUrl(id: string, fromLibrary?: boolean, file?: number): string {
+		return `${API_BASE}${withBranchScope('GET', `/media/${id}/thumbnail${mediaFileQuery(fromLibrary, file)}`)}`;
 	}
 
 	/**

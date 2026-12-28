@@ -6381,7 +6381,7 @@ type Media struct {
 	// FromLibrary Whether the content is a file of the media library (`MEDIA_LIBRARY_DIR`) rather than a stored one, so that the item still accepts a file (`attachMediaContent`). Omitted when it is not.
 	FromLibrary *bool `json:"from_library,omitempty"`
 
-	// HasContent Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404.
+	// HasContent Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404. That is for the first of its `files`; each later one has its own `has_content` when the item is read by itself (`GET /media/{id}`).
 	HasContent bool `json:"has_content"`
 
 	// HasThumbnail Whether a thumbnail is available
@@ -6448,10 +6448,22 @@ type MediaFile struct {
 	// DeclaredWidth Width in pixels the imported GEDCOM file gives for this file (`_WDTH`). Omitted when not given.
 	DeclaredWidth *int `json:"declared_width,omitempty"`
 
+	// FileSize The file's size in bytes. Omitted without content.
+	FileSize *int64 `json:"file_size,omitempty"`
+
+	// Filename The file's name. Omitted without content.
+	Filename *string `json:"filename,omitempty"`
+
 	// Format MIME type (FORM tag)
 	//
 	// Example: image/jpeg
 	Format *string `json:"format,omitempty"`
+
+	// HasContent Whether the file can be read, at the `file` position it has in the list (`downloadMedia`). Given, with the facts below, only when one item is read (`GET /media/{id}`), and not for a file the media library did not answer for in time, which a later read may give. Omitted, it does not say that there is none.
+	HasContent *bool `json:"has_content,omitempty"`
+
+	// HasThumbnail Whether the file has a thumbnail (`getMediaThumbnail`). Omitted without content.
+	HasThumbnail *bool `json:"has_thumbnail,omitempty"`
 
 	// MediaPhrase Free text that goes with the media type (MEDI's PHRASE), as with MEDI OTHER
 	MediaPhrase *string `json:"media_phrase,omitempty"`
@@ -6460,6 +6472,9 @@ type MediaFile struct {
 	//
 	// Example: PHOTO
 	MediaType *string `json:"media_type,omitempty"`
+
+	// MimeType The type found from the file's content, where `format` is what the GEDCOM says. Omitted without content.
+	MimeType *string `json:"mime_type,omitempty"`
 
 	// Path File path or URL
 	Path *string `json:"path,omitempty"`
@@ -9486,6 +9501,9 @@ type LimitParam = int
 // LinkId defines model for linkId.
 type LinkId = string
 
+// MediaFilePosition defines model for mediaFilePosition.
+type MediaFilePosition = int
+
 // NoteId defines model for noteId.
 type NoteId = openapi_types.UUID
 
@@ -9536,6 +9554,9 @@ type Conflict = Error
 
 // ImportRunning defines model for ImportRunning.
 type ImportRunning = Error
+
+// MediaLibraryTimeout defines model for MediaLibraryTimeout.
+type MediaLibraryTimeout = Error
 
 // NotFound defines model for NotFound.
 type NotFound = Error
@@ -10553,6 +10574,11 @@ type UpdateMediaParams struct {
 
 // DownloadMediaParams defines parameters for DownloadMedia.
 type DownloadMediaParams struct {
+	// File The position, counted from 1, of the file wanted among the item's
+	// `files`, for an item imported from a GEDCOM record that names several.
+	// Omitted, it is the first.
+	File *MediaFilePosition `form:"file,omitempty" json:"file,omitempty"`
+
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
 	// view and writes land on the branch only (ADR-005). A malformed branch id
 	// returns 400 at parameter binding, before the operation runs. An unknown
@@ -10695,6 +10721,11 @@ type UpdateMediaTagParams struct {
 
 // GetMediaThumbnailParams defines parameters for GetMediaThumbnail.
 type GetMediaThumbnailParams struct {
+	// File The position, counted from 1, of the file wanted among the item's
+	// `files`, for an item imported from a GEDCOM record that names several.
+	// Omitted, it is the first.
+	File *MediaFilePosition `form:"file,omitempty" json:"file,omitempty"`
+
 	// Branch Branch scope; omit for the mainline. Reads return the branch's isolated
 	// view and writes land on the branch only (ADR-005). A malformed branch id
 	// returns 400 at parameter binding, before the operation runs. An unknown
@@ -15530,6 +15561,13 @@ func (w *ServerInterfaceWrapper) DownloadMedia(ctx echo.Context) error {
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params DownloadMediaParams
+	// ------------- Optional query parameter "file" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "file", ctx.QueryParams(), &params.File, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter file: %s", err))
+	}
+
 	// ------------- Optional query parameter "branch" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
@@ -15817,6 +15855,13 @@ func (w *ServerInterfaceWrapper) GetMediaThumbnail(ctx echo.Context) error {
 
 	// Parameter object where we will unmarshal all parameters from the context
 	var params GetMediaThumbnailParams
+	// ------------- Optional query parameter "file" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "file", ctx.QueryParams(), &params.File, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, fmt.Sprintf("Invalid format for parameter file: %s", err))
+	}
+
 	// ------------- Optional query parameter "branch" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "branch", ctx.QueryParams(), &params.Branch, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
@@ -18801,6 +18846,8 @@ type BranchesUnavailableJSONResponse Error
 type ConflictJSONResponse Error
 
 type ImportRunningJSONResponse Error
+
+type MediaLibraryTimeoutJSONResponse Error
 
 type NotFoundJSONResponse Error
 
@@ -27937,7 +27984,9 @@ func (response UpdateMedia409JSONResponse) VisitUpdateMediaResponse(w http.Respo
 	return err
 }
 
-type UpdateMedia503JSONResponse struct{ SetupRequiredJSONResponse }
+type UpdateMedia503JSONResponse struct {
+	MediaLibraryTimeoutJSONResponse
+}
 
 func (response UpdateMedia503JSONResponse) VisitUpdateMediaResponse(w http.ResponseWriter) error {
 
@@ -28568,7 +28617,9 @@ func (response RollbackMedia409JSONResponse) VisitRollbackMediaResponse(w http.R
 	return err
 }
 
-type RollbackMedia503JSONResponse struct{ SetupRequiredJSONResponse }
+type RollbackMedia503JSONResponse struct {
+	MediaLibraryTimeoutJSONResponse
+}
 
 func (response RollbackMedia503JSONResponse) VisitRollbackMediaResponse(w http.ResponseWriter) error {
 
@@ -28713,7 +28764,9 @@ func (response CreateMediaTag404JSONResponse) VisitCreateMediaTagResponse(w http
 	return err
 }
 
-type CreateMediaTag503JSONResponse struct{ SetupRequiredJSONResponse }
+type CreateMediaTag503JSONResponse struct {
+	MediaLibraryTimeoutJSONResponse
+}
 
 func (response CreateMediaTag503JSONResponse) VisitCreateMediaTagResponse(w http.ResponseWriter) error {
 
@@ -28896,7 +28949,9 @@ func (response UpdateMediaTag409JSONResponse) VisitUpdateMediaTagResponse(w http
 	return err
 }
 
-type UpdateMediaTag503JSONResponse struct{ SetupRequiredJSONResponse }
+type UpdateMediaTag503JSONResponse struct {
+	MediaLibraryTimeoutJSONResponse
+}
 
 func (response UpdateMediaTag503JSONResponse) VisitUpdateMediaTagResponse(w http.ResponseWriter) error {
 

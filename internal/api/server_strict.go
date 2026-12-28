@@ -2400,7 +2400,11 @@ func (ss *StrictServer) GetMedia(ctx context.Context, request GetMediaRequestObj
 		}}, nil
 	}
 
-	return GetMedia200JSONResponse(convertMediaReadModelToGenerated(*media)), nil
+	resp := convertMediaReadModelToGenerated(*media)
+	if resp.Files != nil {
+		ss.showFileContents(ctx, media, *resp.Files)
+	}
+	return GetMedia200JSONResponse(resp), nil
 }
 
 // GetMediaRestorePoints implements StrictServerInterface.
@@ -2559,6 +2563,23 @@ func (ss *StrictServer) DownloadMedia(ctx context.Context, request DownloadMedia
 		return nil, err
 	}
 
+	if isLaterFile(request.Params.File) {
+		path, found, err := ss.laterFilePath(ctx, branchScopeID(branch), request.Id, *request.Params.File)
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return DownloadMedia404JSONResponse{NotFoundJSONResponse{
+				Code:    "not_found",
+				Message: "Media file not found",
+			}}, nil
+		}
+		if response := ss.openLibraryFile(ctx, path); response != nil {
+			return response, nil
+		}
+		return downloadNoContent, nil
+	}
+
 	media, err := ss.mediaWithContent(ctx, branchScopeID(branch), request.Id)
 	if err != nil {
 		return nil, err
@@ -2588,14 +2609,18 @@ func (ss *StrictServer) DownloadMedia(ctx context.Context, request DownloadMedia
 	}
 	if size == 0 {
 		_ = file.Close()
-		return DownloadMedia404JSONResponse{NotFoundJSONResponse{
-			Code:    "no_content",
-			Message: "Media has no stored file content",
-		}}, nil
+		return downloadNoContent, nil
 	}
 
 	return mediaDownload(media.MimeType, file, size), nil
 }
+
+// downloadNoContent answers for a file that is neither stored nor in the media
+// library.
+var downloadNoContent = DownloadMedia404JSONResponse{NotFoundJSONResponse{
+	Code:    "no_content",
+	Message: "Media has no stored file content",
+}}
 
 // mediaDownload is the response that sends file, of size bytes, as mimeType,
 // or as application/octet-stream when that is not a type an upload accepts.
@@ -2697,7 +2722,16 @@ func (ss *StrictServer) GetMediaThumbnail(ctx context.Context, request GetMediaT
 		return nil, err
 	}
 
-	thumbnail, err := ss.mediaThumbnail(ctx, branchScopeID(branch), request.Id)
+	var thumbnail []byte
+	if isLaterFile(request.Params.File) {
+		var path string
+		path, _, err = ss.laterFilePath(ctx, branchScopeID(branch), request.Id, *request.Params.File)
+		if err == nil && path != "" && ss.server.mediaLibrary != nil {
+			thumbnail = ss.server.mediaLibrary.Thumbnail(ctx, path)
+		}
+	} else {
+		thumbnail, err = ss.mediaThumbnail(ctx, branchScopeID(branch), request.Id)
+	}
 	if err != nil {
 		return nil, err
 	}

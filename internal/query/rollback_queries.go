@@ -806,6 +806,10 @@ func (s *RollbackService) applyEventToState(evt repository.StoredEvent, state ma
 		// no command removes content (#1771).
 		return false, nil
 
+	case domain.MediaThumbnailRegenerated:
+		// The thumbnail is no field: a rollback keeps the new one (#2029).
+		return false, nil
+
 	case domain.MediaDeleted:
 		return true, nil
 
@@ -945,7 +949,7 @@ func (s *RollbackService) eventTypeToAction(eventType string) string {
 	switch eventType {
 	case "PersonCreated", "FamilyCreated", "SourceCreated", "CitationCreated", "MediaCreated", "HistoricalEventCreated":
 		return "created"
-	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated", "MediaUpdated", "MediaContentAttached", "HistoricalEventUpdated",
+	case "PersonUpdated", "FamilyUpdated", "SourceUpdated", "CitationUpdated", "MediaUpdated", "MediaContentAttached", "MediaThumbnailRegenerated", "HistoricalEventUpdated",
 		"NameAdded", "NameUpdated", "NameRemoved",
 		"BrickWallSet", "BrickWallResolved", "BrickWallBackfilled", "ImportedValuesBackfilled":
 		return "updated"
@@ -1083,7 +1087,7 @@ func (s *RollbackService) buildChangeSummary(evt repository.StoredEvent) string 
 	case domain.CitationDeleted:
 		return "deleted"
 
-	case domain.MediaCreated, domain.MediaUpdated, domain.MediaContentAttached, domain.MediaDeleted:
+	case domain.MediaCreated, domain.MediaUpdated, domain.MediaContentAttached, domain.MediaThumbnailRegenerated, domain.MediaDeleted:
 		return s.mediaChangeSummary(domainEvent)
 
 	default:
@@ -1104,8 +1108,8 @@ func (s *RollbackService) mediaChangeSummary(domainEvent domain.Event) string {
 		for field, value := range e.Changes {
 			switch field {
 			case "group_id":
-				// A link, a restore or an owner's delete records the group, no
-				// field of the item's.
+				// A link or a restore records the group, no field of the
+				// item's.
 			case domain.MediaUnplaceFactChange, domain.MediaAddPlacesChange, domain.MediaPlacesChange:
 				fields["places"] = value
 			default:
@@ -1118,6 +1122,8 @@ func (s *RollbackService) mediaChangeSummary(domainEvent domain.Event) string {
 		return s.summarizeChanges("updated", fields)
 	case domain.MediaContentAttached:
 		return "attached a file"
+	case domain.MediaThumbnailRegenerated:
+		return "regenerated the thumbnail"
 	case domain.MediaDeleted:
 		if e.Reason == domain.MediaMergeDeleteReason {
 			return "removed by merging two people"

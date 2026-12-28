@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/cacack/my-family/internal/api"
+	"github.com/cacack/my-family/internal/testutil/exiftest"
 )
 
 // uploadTestPhoto uploads the 100x100 test JPEG to a person and returns its
@@ -203,9 +204,15 @@ func sidewaysPortraitJPEG() []byte {
 // stored portrait, in the displayed frame the browser measures (ADR-015 §1),
 // and reads the same box back.
 func TestMediaTag_EXIFRotatedPhoto(t *testing.T) {
+	t.Run("JPEG", func(t *testing.T) { testRotatedPhotoTag(t, "portrait.jpg", sidewaysPortraitJPEG()) })
+	t.Run("PNG", func(t *testing.T) { testRotatedPhotoTag(t, "portrait.png", exiftest.PNG(t, 300, 200, 6)) })
+}
+
+func testRotatedPhotoTag(t *testing.T, filename string, file []byte) {
+	t.Helper()
 	server := setupBranchTestServer()
 	ada := createPerson(t, server, "Ada", "Lovelace")
-	req, err := createMultipartRequest("/api/v1/persons/"+ada+"/media", "file", "portrait.jpg", sidewaysPortraitJPEG(),
+	req, err := createMultipartRequest("/api/v1/persons/"+ada+"/media", "file", filename, file,
 		map[string]string{"title": "Portrait", "media_type": "photo"})
 	if err != nil {
 		t.Fatal(err)

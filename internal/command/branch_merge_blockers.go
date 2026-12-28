@@ -401,10 +401,18 @@ func leavesEntityInExistence(group streamGroup) bool {
 	return false
 }
 
-// firstMainWritesAfter returns, for each of streamIDs main wrote to after
-// position, main's first such event — one per offending stream, found with a
-// limit-one read per offender so the check never materializes a stream's
-// history (a media item's carries its file bytes). Naming the blockers found
+// changesNoRecord reports whether eventType is upkeep that leaves what its item
+// records as it was, so a branch that deletes the item missed nothing: a photo's
+// thumbnail made again from the same photo (#2029).
+func changesNoRecord(eventType string) bool {
+	return eventType == "MediaThumbnailRegenerated"
+}
+
+// firstMainWritesAfter returns, for each of streamIDs main changed after
+// position, main's first such event (changesNoRecord ones are passed over) —
+// one per offending stream, found with a limit-one read per offender so the
+// check never materializes a stream's history (a media item's carries its file
+// bytes). Naming the blockers found
 // reads media metadata from the read model, not the history (NameEntities).
 func (h *Handler) firstMainWritesAfter(ctx context.Context, streamIDs []uuid.UUID, after int64) ([]repository.StoredEvent, error) {
 	remaining := slices.Clone(streamIDs)
@@ -417,12 +425,16 @@ func (h *Handler) firstMainWritesAfter(ctx context.Context, streamIDs []uuid.UUI
 		if len(later) == 0 {
 			break
 		}
-		found = append(found, later[0])
-		before := len(remaining)
-		remaining = slices.DeleteFunc(remaining, func(id uuid.UUID) bool { return id == later[0].StreamID })
-		if len(remaining) == before {
+		if !slices.Contains(remaining, later[0].StreamID) {
 			return nil, fmt.Errorf("reading main writes after position %d: got stream %s, which was not asked for", after, later[0].StreamID)
 		}
+		// The read is in position order, so nothing asked for lies before it.
+		after = later[0].Position
+		if changesNoRecord(later[0].EventType) {
+			continue
+		}
+		found = append(found, later[0])
+		remaining = slices.DeleteFunc(remaining, func(id uuid.UUID) bool { return id == later[0].StreamID })
 	}
 	return found, nil
 }

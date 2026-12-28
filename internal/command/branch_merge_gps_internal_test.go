@@ -66,6 +66,16 @@ func TestMainWriteAfterLanding(t *testing.T) {
 	if err != nil || got == nil || got.Position != 12 {
 		t.Errorf("write after landing: got %v, err %v; want the event at position 12", got, err)
 	}
+	upkeep := evt(uuid.New(), 9)
+	upkeep.EventType = "MediaThumbnailRegenerated"
+	got, err = mainWriteAfterLanding(group, []repository.StoredEvent{evt(ours1, 7), evt(ours2, 8), upkeep})
+	if err != nil || got != nil {
+		t.Errorf("only a new thumbnail after landing: got %v, err %v; want nil, nil", got, err)
+	}
+	got, err = mainWriteAfterLanding(group, []repository.StoredEvent{evt(ours1, 7), evt(ours2, 8), upkeep, evt(after, 12)})
+	if err != nil || got == nil || got.Position != 12 {
+		t.Errorf("write after a new thumbnail: got %v, err %v; want the event at position 12", got, err)
+	}
 	if _, err := mainWriteAfterLanding(group, []repository.StoredEvent{evt(before, 3)}); err == nil {
 		t.Error("landed events missing from main: err = nil, want an error")
 	}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cacack/my-family/internal/media"
+	"github.com/cacack/my-family/internal/testutil/tifftest"
 )
 
 func jpegFile(t *testing.T, width, height int) []byte {
@@ -51,7 +52,8 @@ func newLibrary(t *testing.T, path string) *Library {
 }
 
 func find(l *Library, ref string) *File {
-	return l.Find(context.Background(), []string{ref})[0]
+	files, _ := l.Find(context.Background(), []string{ref})
+	return files[0]
 }
 
 func TestCandidates(t *testing.T) {
@@ -92,7 +94,7 @@ func TestLibrary_Find(t *testing.T) {
 	l := newLibrary(t, dir)
 
 	jpegFacts := func(name string) *File {
-		return &File{Name: name, Size: int64(len(photo)), MimeType: "image/jpeg", HasThumbnail: true}
+		return &File{Name: name, Size: int64(len(photo)), MimeType: "image/jpeg", DetectedType: "image/jpeg", HasThumbnail: true}
 	}
 	tests := []struct {
 		ref  string
@@ -102,8 +104,8 @@ func TestLibrary_Find(t *testing.T) {
 		{`photos\1900\a b.jpg`, jpegFacts("a b.jpg")},
 		{"photos/1900/a%20b.jpg", jpegFacts("a b.jpg")},
 		{"literal%20name.jpg", jpegFacts("literal%20name.jpg")},
-		{"page.html", &File{Name: "page.html", Size: 38, MimeType: "application/octet-stream"}},
-		{"deed.pdf", &File{Name: "deed.pdf", Size: 9, MimeType: "application/pdf"}},
+		{"page.html", &File{Name: "page.html", Size: 38, MimeType: "application/octet-stream", DetectedType: "text/html; charset=utf-8"}},
+		{"deed.pdf", &File{Name: "deed.pdf", Size: 9, MimeType: "application/pdf", DetectedType: "application/pdf"}},
 		{"empty.jpg", nil},
 		{"photos", nil},
 		{"missing.jpg", nil},
@@ -114,7 +116,11 @@ func TestLibrary_Find(t *testing.T) {
 		refs[i] = tt.ref
 	}
 	for range 2 { // again, from the remembered facts
-		for i, got := range l.Find(context.Background(), refs) {
+		found, timedOut := l.Find(context.Background(), refs)
+		if slices.Contains(timedOut, true) {
+			t.Errorf("timedOut = %v, want none", timedOut)
+		}
+		for i, got := range found {
 			want := tests[i].want
 			if (got == nil) != (want == nil) {
 				t.Errorf("Find(%q) = %+v, want %+v", refs[i], got, want)
@@ -256,9 +262,10 @@ func TestLibrary_Stalled(t *testing.T) {
 		}
 		start := time.Now()
 		refs := slices.Repeat([]string{"a.jpg"}, 3*maxLookups)
-		for i, file := range l.Find(context.Background(), refs) {
-			if file != nil {
-				t.Errorf("lookup %d found a file in a stalled folder", i)
+		found, timedOut := l.Find(context.Background(), refs)
+		for i, file := range found {
+			if file != nil || !timedOut[i] {
+				t.Errorf("lookup %d = %v, timed out %v; want no file in a stalled folder, for want of time", i, file, timedOut[i])
 			}
 		}
 		if file, _ := l.Open(context.Background(), "a.jpg"); file != nil {
@@ -426,6 +433,37 @@ func TestLibrary_DamagedImage(t *testing.T) {
 	}
 }
 
+// TestLibrary_CutShort: a file that ends early while its thumbnail is made, as
+// on a share that is being written, is tried again rather than remembered as
+// one without a thumbnail.
+func TestLibrary_CutShort(t *testing.T) {
+	dir := t.TempDir()
+	whole := jpegFile(t, 600, 400)
+	writeFile(t, dir, "a.jpg", whole)
+	name := filepath.Join(dir, "a.jpg")
+	was, err := os.Stat(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := newLibrary(t, dir)
+	l.beforeRead = func() {
+		if err := os.Truncate(name, 700); err != nil {
+			t.Error(err)
+		}
+	}
+	if got := l.Thumbnail(context.Background(), "a.jpg"); got != nil {
+		t.Fatalf("made a thumbnail of %d bytes from a file cut short", len(got))
+	}
+	l.beforeRead = nil
+	writeFile(t, dir, "a.jpg", whole)
+	if err := os.Chtimes(name, was.ModTime(), was.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+	if l.Thumbnail(context.Background(), "a.jpg") == nil {
+		t.Error("no thumbnail once the file is whole again")
+	}
+}
+
 // TestLibrary_LargeFile: a file too large for a thumbnail is opened whole, and
 // describing it reads none of it into memory.
 func TestLibrary_LargeFile(t *testing.T) {
@@ -455,6 +493,34 @@ func TestLibrary_LargeFile(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	if used := after.TotalAlloc - before.TotalAlloc; used > 10<<20 {
 		t.Errorf("allocated %d bytes, want the file streamed", used)
+	}
+}
+
+// TestLibrary_LargeTIFF (#2251): a TIFF of more bytes and pixels than are held
+// in memory gets a thumbnail, read piece by piece.
+func TestLibrary_LargeTIFF(t *testing.T) {
+	dir := t.TempDir()
+	const width, height = 7000, 7200
+	format := tifftest.Format{Width: width, Height: height, Photometric: tifftest.RGB, Samples: 3}
+	size := width * height * 3
+	header := format.Header([]int{size})
+	writeFile(t, dir, "scan.tif", header)
+	if err := os.Truncate(filepath.Join(dir, "scan.tif"), int64(len(header)+size)); err != nil { // sparse
+		t.Fatal(err)
+	}
+	l := newLibrary(t, dir)
+	if file := find(l, "scan.tif"); file == nil || !file.HasThumbnail || file.Size <= media.MaxThumbnailFileSize {
+		t.Fatalf("Find = %+v, want a large file with a thumbnail", file)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	thumbnail := l.Thumbnail(context.Background(), "scan.tif")
+	runtime.ReadMemStats(&after)
+	if w, h, ok := media.ImageSize(thumbnail); !ok || w != 291 || h != 300 {
+		t.Errorf("thumbnail = %dx%d, %v; want 291x300", w, h, ok)
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 40<<20 {
+		t.Errorf("allocated %d bytes, want the file read in pieces", used)
 	}
 }
 

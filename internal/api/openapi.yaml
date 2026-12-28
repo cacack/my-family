@@ -2954,7 +2954,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          $ref: '#/components/responses/SetupRequired'
+          $ref: '#/components/responses/MediaLibraryTimeout'
 
   # Citation template endpoints
   /citation-templates:
@@ -3389,7 +3389,7 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
         '503':
-          $ref: '#/components/responses/SetupRequired'
+          $ref: '#/components/responses/MediaLibraryTimeout'
 
     delete:
       operationId: deleteMedia
@@ -3457,10 +3457,14 @@ paths:
         file either, it returns 404 with code `no_content`. An item whose
         file was stored in the server's media directory and is no longer there
         returns 404 with code `file_missing`; its `has_content` stays true.
+        `file` asks for another of the files the item names, by its position. A
+        file after the first is always the media library's, sent as above, or 404
+        `no_content`; a position the item does not have is 404 `not_found`.
         Sent with `Cache-Control: no-store`: what may be shown depends on who
         asks, which the owner's preview changes under the same URL.
       tags: [media]
       parameters:
+        - $ref: '#/components/parameters/mediaFilePosition'
         - $ref: '#/components/parameters/branchScope'
       responses:
         '200':
@@ -3768,7 +3772,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
-          $ref: '#/components/responses/SetupRequired'
+          $ref: '#/components/responses/MediaLibraryTimeout'
 
   /media/{id}/tags/{tagId}:
     parameters:
@@ -3820,7 +3824,7 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
         '503':
-          $ref: '#/components/responses/SetupRequired'
+          $ref: '#/components/responses/MediaLibraryTimeout'
 
     delete:
       operationId: deleteMediaTag
@@ -3866,11 +3870,13 @@ paths:
         that branch's isolated view; the bytes themselves are shared with the
         mainline.
         An item without a thumbnail (a non-image, or one with no stored
-        content) returns 404 with code `not_found`.
+        content) returns 404 with code `not_found`, and so does a file without
+        one that `file` asks for.
         Sent with `Cache-Control: no-store`: what may be shown depends on who
         asks, which the owner's preview changes under the same URL.
       tags: [media]
       parameters:
+        - $ref: '#/components/parameters/mediaFilePosition'
         - $ref: '#/components/parameters/branchScope'
       responses:
         '200':
@@ -9375,6 +9381,18 @@ components:
         type: boolean
         default: false
 
+    mediaFilePosition:
+      name: file
+      in: query
+      description: |
+        The position, counted from 1, of the file wanted among the item's
+        `files`, for an item imported from a GEDCOM record that names several.
+        Omitted, it is the first.
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+
     exportFormat:
       name: format
       in: query
@@ -9630,6 +9648,16 @@ components:
         Another import is running (`import_running`); the message names its
         file. One import runs at a time: wait for it to finish, then start
         this one again.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    MediaLibraryTimeout:
+      description: |
+        The tree has no owner yet (`SETUP_REQUIRED`), or the media library did
+        not answer in time to tell whether the item is an image
+        (`MEDIA_LIBRARY_TIMEOUT`): nothing was changed, so try again
       content:
         application/json:
           schema:
@@ -12858,7 +12886,9 @@ components:
             first reference names in the media library (`MEDIA_LIBRARY_DIR`),
             whose type, name and size the item then gives. When false the item
             is a reference only (imported from GEDCOM): its `files` name the
-            referenced paths, and its content and thumbnail return 404.
+            referenced paths, and its content and thumbnail return 404. That is
+            for the first of its `files`; each later one has its own
+            `has_content` when the item is read by itself (`GET /media/{id}`).
         from_library:
           type: boolean
           readOnly: true
@@ -12999,6 +13029,32 @@ components:
           type: integer
           readOnly: true
           description: Height in pixels the imported GEDCOM file gives for this file (`_HGHT`). Omitted when not given.
+        has_content:
+          type: boolean
+          readOnly: true
+          description: >-
+            Whether the file can be read, at the `file` position it has in the
+            list (`downloadMedia`). Given, with the facts below, only when one
+            item is read (`GET /media/{id}`), and not for a file the media
+            library did not answer for in time, which a later read may give.
+            Omitted, it does not say that there is none.
+        has_thumbnail:
+          type: boolean
+          readOnly: true
+          description: Whether the file has a thumbnail (`getMediaThumbnail`). Omitted without content.
+        mime_type:
+          type: string
+          readOnly: true
+          description: The type found from the file's content, where `format` is what the GEDCOM says. Omitted without content.
+        filename:
+          type: string
+          readOnly: true
+          description: The file's name. Omitted without content.
+        file_size:
+          type: integer
+          format: int64
+          readOnly: true
+          description: The file's size in bytes. Omitted without content.
         translations:
           type: array
           description: Alternate versions (transcripts, thumbnails, different formats)

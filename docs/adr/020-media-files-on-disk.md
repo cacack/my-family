@@ -143,6 +143,8 @@ today. An event holds bytes or a hash for a file, never both. The added fields n
 ([ADR-006](./006-schema-evolution.md)). Any event that carries a file follows the same rule:
 `MediaRestored` does when no item of its media group stores the file (#1613), and so do the events
 that revert a merge (#842). Both take the file from the event that last carried it, bytes or hash.
+`MediaThumbnailRegenerated` (#2029) carries a thumbnail alone, by `thumbnail_data` or
+`thumbnail_hash`, and a restore or revert after one takes the thumbnail from it.
 
 The `media` table gains the same two columns, by the additive pass, with no `ReadModelSchemaVersion`
 bump. **The blob rule covers them:** wherever it says a byte column, read "the byte column or its
@@ -229,8 +231,9 @@ As built, an event that records another `file_size` than its bytes have stops th
 it is changed: with a hash in place of the bytes, §5 would read the file as missing.
 
 Freed space goes back to the operating system only with a vacuum. On SQLite the command runs `VACUUM`
-last, and a failure there (it needs free space of about twice the size of the database) is a warning. On PostgreSQL
-the README gives `VACUUM FULL events`, which locks the table, for the operator to run.
+last, and a failure there (it needs free space of about the size the database shrinks to, both beside it
+and in the temporary directory) is a warning. On PostgreSQL the README gives `VACUUM FULL events`,
+which locks the table, for the operator to run.
 
 ### 5. When a file is missing
 
@@ -317,6 +320,14 @@ it is not mounted its items read as not stored, and they recover by themselves o
   its first `FILE` names. The path is relative to the library, with `\` read as `/`; if there is no
   such file, it is tried again percent-decoded, since GEDCOM 7.0 writes `FILE` as a URI. Absolute
   paths and URLs are not looked up. Matching is by path only.
+- **The other files (#2250).** A record may name several files. The item stays one item, and
+  `?file=N` on its content and thumbnail addresses asks for the file at position N, counted from 1.
+  Without it they answer for the first, as before. A file after the first is only ever the library's,
+  since attaching fills the first position, and it is found, checked, limited and hidden by the same
+  rules. Lists give only the names of the files; `GET /media/{id}` also says which of them are there,
+  because a list would have to look up dozens of files for each item in one page's time. Of a later
+  file the library did not answer for in time (*Limits*) it says nothing, and the lightbox offers to
+  look again.
 - **An attached file wins.** Attaching a file to an item the library serves is allowed, because the
   item stores nothing, and from then on the item shows the attached file. `MediaContentHolder` and
   the stores' `HasContent` keep meaning *stored*, and the API adds the library's answer on top, marked
@@ -330,9 +341,15 @@ it is not mounted its items read as not stored, and they recover by themselves o
   browser never runs it. A file that is missing or unreadable is "no file": 404 `no_content`,
   `has_content` false, and nothing is flagged as lost, since My Family never held it.
 - **Size.** `MEDIA_MAX_FILE_SIZE_MB` is a limit on uploads and does not apply: archival scans are often
-  larger. A library file is streamed from disk and never read whole to serve it. Only its thumbnail
-  needs the image in memory, so a file over a fixed limit, by bytes or by the pixels its header
-  declares, is served without one: 100 MiB, or the 50 megapixels an upload's thumbnail is held to.
+  larger. A library file is streamed from disk and never read whole to serve it. A
+  thumbnail is held to the limits of an upload's, by the pixels the header declares, and a file over
+  them is served without one (#2251). A JPEG or TIFF may have 250 megapixels: over 16 (JPEG) or 8
+  (TIFF) it is never decoded whole. A JPEG is decoded at an eighth of its size, from the average it
+  stores of each 8 x 8 block, and a TIFF's strips or tiles are averaged down a row at a time, so the
+  file may be of any size. Everything else is decoded whole, up to 50 megapixels and a file of 100 MiB.
+  Making one thumbnail stays under 600 MB. Allocated in all, which is at least the peak, by
+  `BenchmarkGenerateThumbnail`: 13 MB for an uncompressed TIFF and 30 MB for a JPEG of 150
+  megapixels, and 469 MB for a 16-bit PNG of 50 megapixels, the worst case, the file not counted.
 - **Privacy.** The item is checked first, as the reader sees it. Only then is the file looked up, by
   the original path, which readers below editor are still not shown
   ([ADR-008](./008-privacy-model.md), #1678). Files that no item names are never listed or served.
@@ -344,7 +361,7 @@ it is not mounted its items read as not stored, and they recover by themselves o
   never remembered, so an added file or a new mount does too. Thumbnails are made on request and kept
   in a memory cache of bounded size, not on disk: the folder is read-only, `MEDIA_DIR` may be unset,
   and a disk cache would need its own cleanup and its own answer in backup and Empty tree.
-- **Limits.** A decoded scan can take hundreds of megabytes, so only a few thumbnails are made at once
+- **Limits.** A decoded image can take hundreds of megabytes, so only a few thumbnails are made at once
   and requests for the same one share the work. A stalled share must not stall the app: a lookup that
   takes longer than a few seconds reads as "no file", and only a bounded number may be outstanding,
   since a blocked file call cannot be canceled. As built: 2 thumbnails at once, each waited for up to 30

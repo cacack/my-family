@@ -17,6 +17,7 @@ vi.mock('#lib/api/client.js', async (importOriginal) => {
 	return {
 		...actual,
 		api: {
+			uploadPersonMedia: vi.fn(),
 			listMediaTags: vi.fn().mockResolvedValue([]),
 			getMediaContentUrl: (id: string) => `/api/v1/media/${id}/content`,
 			getMediaThumbnailUrl: (id: string) => `/api/v1/media/${id}/thumbnail`
@@ -76,6 +77,27 @@ describe('a TIFF in the viewer', () => {
 		expect(within(dialog).queryByRole('button', { name: 'Make profile photo' })).toBeNull();
 	});
 
+	// The API reports the type of the library's file, whatever the GEDCOM says (#2261).
+	it.each(['application/pdf', 'application/octet-stream'])('offers none on a media library file of type %s', async (mime_type) => {
+		const dialog = await openViewer({ ...jpeg, mime_type, has_thumbnail: false, from_library: true, files: [{ path: 'reunion.jpg' }] });
+		for (const name of PHOTO_ACTIONS) {
+			expect(within(dialog).queryByRole('button', { name })).toBeNull();
+		}
+	});
+
+	it('offers them on a media library JPEG whatever its path says', async () => {
+		const dialog = await openViewer({ ...jpeg, filename: 'a.jfif', from_library: true, files: [{ path: 'a.jfif' }] });
+		for (const name of PHOTO_ACTIONS) {
+			expect(within(dialog).getByRole('button', { name })).toBeTruthy();
+		}
+	});
+
+	it('lets one be picked to attach where the system knows no TIFF type (#2087)', async () => {
+		await openViewer({ ...tiff, mime_type: '', has_content: false, has_thumbnail: false, files: [{ path: 'scan.tif' }] });
+		const accept = document.querySelector<HTMLInputElement>('input[type="file"]')?.accept.split(',');
+		expect(accept).toEqual(expect.arrayContaining(['image/tiff', '.tif', '.tiff']));
+	});
+
 	it('still offers them on a JPEG', async () => {
 		const dialog = await openViewer(jpeg);
 		for (const name of PHOTO_ACTIONS) {
@@ -96,5 +118,41 @@ describe('uploading a TIFF', () => {
 		expect(await screen.findByDisplayValue('smith-john_census_1900')).toBeTruthy();
 		expect(screen.queryByRole('alert')).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Edit photo' })).toBeNull();
+	});
+
+	it.each([
+		['scan.tif', ''],
+		['scan.tiff', ''],
+		['scan.tif', 'image/x-tiff'],
+		['scan.tiff', 'image/x-tiff'],
+		['SCAN.TIF', '']
+	])('uploads %s reported as type "%s" as a photo that cannot be edited (#2087)', async (name, type) => {
+		const upload = vi.mocked(apiModule.api.uploadPersonMedia);
+		upload.mockReset().mockResolvedValue(tiff);
+		const { container } = render(MediaUpload, { ownerType: 'person', ownerId: 'p1' });
+		const file = new File(['II*\0'], name, { type });
+		await fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+
+		const title = name.replace(/\.[^.]+$/, '');
+		expect(await screen.findByDisplayValue(title)).toBeTruthy();
+		expect(screen.queryByText(/File type not supported/)).toBeNull();
+		expect(screen.queryByRole('button', { name: 'Edit photo' })).toBeNull();
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+		expect(await screen.findByText('Media uploaded successfully!')).toBeTruthy();
+		expect(upload.mock.calls).toEqual([['p1', file, title, undefined, 'photo']]);
+	});
+
+	it.each([
+		['notes.exe', ''],
+		['scan.tif.exe', ''],
+		['notes.tif', 'application/x-msdownload']
+	])('refuses %s reported as type "%s"', async (name, type) => {
+		const { container } = render(MediaUpload, { ownerType: 'person', ownerId: 'p1' });
+		const file = new File(['MZ'], name, { type });
+		await fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [file] } });
+
+		expect((await screen.findByRole('alert')).textContent).toContain('File type not supported');
+		expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
 	});
 });

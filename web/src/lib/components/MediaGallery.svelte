@@ -6,6 +6,7 @@
 		isReferenceOnly,
 		isStaleVersion,
 		linkOwnerNames,
+		mediaFileCount,
 		mediaLabel,
 		type Media,
 		type MediaLink
@@ -169,7 +170,8 @@
 	}
 
 	function openLightbox(media: Media) {
-		lightboxMedia = media;
+		// A copy: the lightbox writes the item it moves to over it, which must not reach the list.
+		lightboxMedia = { ...media };
 	}
 
 	function closeLightbox() {
@@ -361,12 +363,13 @@
 							<div class="reference-card">
 								<span class="sr-only">View</span>
 								<span class="reference-title">{mediaLabel(media)}</span>
-								{#each media.files ?? [] as file, i (i)}
-									{#if file.path}
-										<span class="reference-path">{file.path}</span>
-									{/if}
-								{/each}
-								<span class="reference-note">File not stored</span>
+								{#if media.files?.[0]?.path}
+									<span class="reference-path">{media.files[0].path}</span>
+								{/if}
+								<!-- The list says nothing of the later files, which may be there; the lightbox does. -->
+								<span class="reference-note"
+									>{mediaFileCount(media) > 1 ? `First of ${mediaFileCount(media)} files not stored` : 'File not stored'}</span
+								>
 							</div>
 						{:else if media.tag && isBrowserImage(media.mime_type) && !failedImages[imageKey(media)]}
 							<FaceThumbnail
@@ -398,13 +401,16 @@
 						{/if}
 					</button>
 
-					{#if media.private || media.profile_photo}
+					{#if media.private || media.profile_photo || (mediaFileCount(media) > 1 && !isReferenceOnly(media))}
 						<span class="card-marks">
+							{#if mediaFileCount(media) > 1 && !isReferenceOnly(media)}
+								<span class="text-mark">{mediaFileCount(media)} files</span>
+							{/if}
 							{#if media.private}
 								<span class="private-mark"><PrivacyBadges private noun="media item" /></span>
 							{/if}
 							{#if media.profile_photo}
-								<span class="profile-mark">Profile photo</span>
+								<span class="text-mark">Profile photo</span>
 							{/if}
 						</span>
 					{/if}
@@ -632,7 +638,10 @@
 		position: absolute;
 		top: 0.5rem;
 		left: 0.5rem;
+		/* Clear of the delete button or Tagged mark on the right. */
+		max-width: calc(100% - 3.25rem);
 		display: flex;
+		flex-wrap: wrap;
 		gap: 0.25rem;
 		pointer-events: none;
 	}
@@ -642,7 +651,7 @@
 		background: white;
 	}
 
-	.profile-mark {
+	.text-mark {
 		padding: 0.125rem 0.5rem;
 		border-radius: 9999px;
 		background: white;

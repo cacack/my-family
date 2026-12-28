@@ -145,23 +145,49 @@ We chose **Option 1A** (a tag record with its own stream) with **Option 2A** (pi
 GEDCOM import stores `FORM` verbatim (`jpg`, `jpeg`, `png`, `gif`, `bmp`, `tif`, `tiff`, `webp`,
 any case), or, with no type, its file path ends in one of those extensions. One function makes
 this test, and both the tag command and the GEDCOM import use it, so a tag imported onto a 5.5.1
-photo stays editable.
+photo stays editable. An item that shows a file of the media library
+([ADR-020](./020-media-files-on-disk.md) §7) is judged by the type found from that file's content
+instead (#2261), since a `FORM` may be anything (`photo`) and a path may end in `.jfif`. When the
+library has no such file, or cannot tell its type, the item's own type decides. When it does not
+answer in time, an item that is an image by its own type is taken for one, and the command refuses
+any other with 503 `MEDIA_LIBRARY_TIMEOUT`, to be tried again. A copy whose media group stores the
+file (#1868) is judged by that file. The command makes this check when it tags or marks the item.
+Reads and the GEDCOM export do not look in the library again: an item that stores no file keeps its
+mark and tags. Attaching a file that is not an image clears the mark on every item of the group, and
+the export leaves out the group's tags. The import does not look in the library either, so what
+only the library shows to be a photo does not survive a round trip (§3).
 
-**The pixel frame** (#2024) is the image as displayed: its stored pixels turned and mirrored by a
-JPEG's EXIF Orientation, the frame a browser draws and reports in `naturalWidth` and
+**The pixel frame** (#2024) is the image as displayed: its stored pixels turned and mirrored by the
+EXIF Orientation of a JPEG or PNG, the frame a browser draws and reports in `naturalWidth` and
 `naturalHeight`. For a phone portrait stored as a landscape JPEG with Orientation 6, the width is
 the stored height. Tag boxes and media crops are in this frame everywhere: the browser's boxes,
 face crops and crop editor, `media.ImageSize` and `MediaTag.FitsImage`, and GEDCOM `CROP`, whose
-numbers are copied as they are. Stored originals are never rewritten. Only a JPEG's Orientation is
-read: an image with none, or one that is not a JPEG, is measured as stored.
+numbers are copied as they are. Stored originals are never rewritten. A TIFF, which
+most browsers do not draw, is turned by its own Orientation tag, in `media.ImageSize` as in its
+thumbnail (#2251). An image with no Orientation, or in another format, is measured as stored.
+
+A PNG's Orientation is in its `eXIf` chunk (#2036). Chromium 160, Firefox 162 and WebKit 27.2 all
+apply the first one before the image data and ignore one after it or one with a wrong checksum, and
+so does the server. WebKit alone also applies an orientation found only in a PNG's text chunks (XMP,
+or a "Raw profile type exif"). The server follows the other two, so a box drawn in WebKit on such a
+PNG is in a turned frame, and the server may refuse it.
 
 Boxes and crops made in the browser need no migration: the browser always drew and saved them in
 displayed pixels, so they are already in this frame. A box sent straight to the API before #2024
 was checked against stored pixels instead, so on a rotated JPEG it may not fit the displayed frame,
-and the next update of that tag is refused until the box is corrected. Thumbnails are made once,
+and the next update of that tag is refused until the box is corrected. The same goes for a box on a
+TIFF with Orientation 5 to 8 saved before #2251, which was checked against its stored pixels. Thumbnails are made once,
 at upload or attach, and kept in the event, so only thumbnails made from #2024 on are turned
-upright; a rotated photo uploaded earlier keeps its sideways thumbnail until it is regenerated,
-which needs a new event.
+upright by themselves. `myfamily regenerate-thumbnails` (#2029) does it for the photos uploaded
+earlier: for each JPEG, PNG and TIFF on main with Orientation 5 to 8 it makes the thumbnail again from the
+stored file and, when the one shown has its sides swapped, appends a `MediaThumbnailRegenerated` with the
+new one. A square thumbnail's sides say nothing, so there the bytes are compared. The upload's event
+and the stored file are not touched, a rebuild replays to the same thumbnail, and running it again
+appends nothing, except that a release whose image code encodes a picture differently makes square
+thumbnails again once. It is run by hand with the server stopped; no upgrade runs it. The event is
+mainline-only, so a photo uploaded on a research branch that is still open is counted and left until
+the branch is merged and the command runs again. A photo deleted before the run and restored after it
+comes back with its old thumbnail, until the command runs again.
 
 The command checks that the photo and the person exist (a 4xx otherwise) and, when the app holds
 the file's bytes, that the box lies inside the image (`media.ImageSize`, in the frame above, a 4xx
@@ -202,9 +228,9 @@ size, so the window size and zoom never change a stored box (#1845).
   its group is left to hold the file. The owner and group are read from a replay of `main`'s log, and
   the append is refused when `main` has moved since (`ErrMainMoved`, ADR-019 §5); it also records the
   group again on the item storing the file, so a change to the group planned before the restore
-  conflicts (#2081); the delete of that item's owner records it too, as its cascade writes nothing
-  else to the item. The tags the drop removed come back as new tags on it, each person merged away
-  named by their survivor and each person deleted since an unknown face; only tags made since the
+  conflicts (#2081); the delete of that item's owner checks the item's version, as its cascade
+  writes nothing to the item (ADR-014, #2047). The tags the drop removed come back as new tags on
+  it, each person merged away named by their survivor and each person deleted since an unknown face; only tags made since the
   item's previous drop, so a second restore does not bring back those the first already did. The item the merge kept
   **keeps** the places and tags it took: the restore does not take them back, so a box can then
   show on both items. Taking them back was rejected: the kept item may have been edited since,
@@ -294,22 +320,32 @@ A 5.5.1 file has no `CROP`, so it imports as today.
 A link with `CROP` from a photo's only linking record is either the item's crop or a tag of its
 owner, and GEDCOM does not say which. An export writes the item's crop on its first place's link
 and tag links after the person's record-level links, and an import reads record-level links before
-those under events and citations, so the first link in file order decides it. An owner's tag on
+those under events and citations, so the first link read decides it. An owner's tag on
 their own item whose first place is under an event or citation is therefore linked there, after
 that place's link, so the first link carries no tag box; when that event or citation is not
-written, both links go to the record, the place's first unless the record already links the item
-(the shape below), and the tag is kept (#2030). So an owner tagged in their own uncropped photo
+written, both links go to the record, the place's first, and the tag is kept (#2030). So an owner tagged in their own uncropped photo
 first placed under an event or citation round-trips, as do a cropped photo
 first placed at record level and also under an event (#2025) and a photo with a record-level place
-whose owner is tagged in it. One shape still does not: an item first placed under an event or
-citation that its record also links at record level (another place) comes back with the
-record-level place first, and its own crop, if any, no longer the item's crop (#1973).
+whose owner is tagged in it.
+
+Where an item's places are in another order than an import would read its links in, as when its
+first place is under an event or citation and its record also links it at record level, the export
+numbers the item's links with an extension tag, `_LINK_ORDER 1` on the first place's link and so
+on. An import reads a record's numbered links first, in that order, then the others in file order,
+so the item keeps its first place, its crop and the order of its places (#2032). Tag links get no
+number, and an item whose links are read in the order of its places gets none, so most files carry
+no such tag. A program that drops extension tags loses the order: the file then imports as an
+unnumbered one. A first place whose event or citation is not written gives its link, crop and all,
+to the record in place of the record-level link the item already has there.
 
 **Round trip.** For a 7.0 export, export, re-import and export again give the same records, links
 and crops for any photo whose tags all name an exported person and that either has no crop of its
-own or is linked by no record but its owner's (#2025), except the shape above. Unknown faces, tags
+own or is linked by no record but its owner's (#2025). Unknown faces, tags
 whose person is not exported (or was deleted, which makes the tag an unknown face), and boxes in a
-5.5.1 export do not survive, and the export report counts them. An item that has both its own crop
+5.5.1 export do not survive, and the export report counts them. Nor do the tags and the profile
+photo mark of a photo that is one only by its file in the media library (§1, #2261), which the
+report does not count: the export keeps its `FORM` (`photo`), by which the import takes it for no
+image, so it drops `_PRIM` and makes each tagged person an owner with the box as crop. An item that has both its own crop
 and tags of other people (a cropped portrait tagged later) comes back with that crop as a tag on
 its owner, and the item is owned by whichever tagged person comes first in the file, which may not
 be the original owner; the second round trip is then stable. Groups

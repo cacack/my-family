@@ -1154,7 +1154,7 @@ func (p *revertPlan) withFiles(ctx context.Context) ([]streamWrite, error) {
 			if len(ref.Data) == 0 {
 				continue
 			}
-			file, err := p.h.readFile(ctx, ref.Data)
+			file, err := p.main.readFile(ctx, p.h, ref.Data)
 			if err != nil {
 				return nil, err
 			}

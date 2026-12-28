@@ -142,6 +142,8 @@ func (p *Projector) Project(ctx context.Context, event domain.Event, version int
 		return p.projectMediaUpdated(ctx, e, version, branchID)
 	case domain.MediaContentAttached:
 		return p.projectMediaContentAttached(ctx, e, version, branchID)
+	case domain.MediaThumbnailRegenerated:
+		return p.projectMediaThumbnailRegenerated(ctx, e, version, branchID)
 	case domain.MediaDeleted:
 		return p.projectMediaDeleted(ctx, e, branchID)
 	case domain.MediaRestored:
@@ -1526,9 +1528,8 @@ func (p *Projector) projectCitationDeleted(ctx context.Context, e domain.Citatio
 	return p.readStore.DeleteCitation(ctx, branchID, e.CitationID)
 }
 
-// projectMediaCreated writes the item's origin row on branchID, the only write
-// that ever carries its file bytes or their hashes (the #759 blob rule on
-// ReadModelStore).
+// projectMediaCreated writes the item's origin row on branchID, with its file
+// bytes or their hashes (the #759 blob rule on ReadModelStore).
 func (p *Projector) projectMediaCreated(ctx context.Context, e domain.MediaCreated, version int64, branchID domain.BranchID) error {
 	media := &MediaReadModel{
 		ID:            e.MediaID,
@@ -1729,6 +1730,26 @@ func (p *Projector) projectMediaContentAttached(ctx context.Context, e domain.Me
 	media.ThumbnailHash = e.ThumbnailHash
 	media.Version = version
 	media.UpdatedAt = e.OccurredAt()
+
+	return p.readStore.SaveMedia(ctx, branchID, media)
+}
+
+// projectMediaThumbnailRegenerated replaces an item's thumbnail (#2029). It is
+// mainline-only, so this writes main's row, the item's origin row. The file is
+// kept, as a save without one keeps it, and so is UpdatedAt, since nobody
+// edited the item.
+func (p *Projector) projectMediaThumbnailRegenerated(ctx context.Context, e domain.MediaThumbnailRegenerated, version int64, branchID domain.BranchID) error {
+	media, err := p.readStore.GetMedia(ctx, branchID, e.MediaID)
+	if err != nil {
+		return err
+	}
+	if media == nil {
+		return nil // Media doesn't exist in read model, skip
+	}
+
+	media.ThumbnailData = e.ThumbnailData
+	media.ThumbnailHash = e.ThumbnailHash
+	media.Version = version
 
 	return p.readStore.SaveMedia(ctx, branchID, media)
 }

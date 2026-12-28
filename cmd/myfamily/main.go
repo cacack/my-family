@@ -65,6 +65,10 @@ func main() {
 		if err := runMoveMedia(os.Args[2:], os.Stdout); err != nil {
 			log.Fatal(err)
 		}
+	case "regenerate-thumbnails":
+		if err := runRegenerateThumbnails(os.Args[2:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
 	case "user":
 		if err := runUser(os.Args[2:]); err != nil {
 			log.Fatal(err)
@@ -99,6 +103,9 @@ Commands:
   move-media --confirm
             Move the uploads stored in the database to MEDIA_DIR (refused while the server runs).
             It changes the event log and cannot be undone without a backup: make one first
+  regenerate-thumbnails
+            Make the thumbnails of photos stored sideways again, turned upright as uploads
+            now are (refused while the server runs); the photos themselves are unchanged
   user create [--username NAME] [--display-name NAME]
             Create an owner account; asks for the password, or reads it from stdin
   user reset-password --username NAME [--url URL]
