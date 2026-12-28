@@ -314,7 +314,9 @@ So a library file that is itself the database, or an upload under its stored nam
 two are compared by the identity the operating system gives a file.
 
 The folder may be a network share, so its absence is a normal state and never stops the server: while
-it is not mounted its items read as not stored, and they recover by themselves once it is.
+it is not mounted its items read as not stored, and they recover by themselves once it is. A
+container does not see a share mounted on its host after it started, unless its volume has the `rslave`
+option, and it keeps one mounted before it started until it restarts. The README has the limits (#2263).
 
 - **Which file.** An item with no stored file, its own or its group's, shows the library file that
   its first `FILE` names. The path is relative to the library, with `\` read as `/`; if there is no

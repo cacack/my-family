@@ -500,6 +500,15 @@ services:
 - The folder may be a network share. While it is not mounted, does not answer within a few seconds, or
   lacks a file, the item reads "File not stored"; it shows the file again as soon as it is there,
   without a restart. The server logs when a file is there but cannot be read, such as for its permissions.
+- In Docker on Linux, mount the share on the host before the container starts. With `:ro`, a container
+  started first never sees the share: restart it once the share is mounted. To have a later mount show
+  without a restart, use `:ro,rslave`, and mount the share read-only on the host too, since `:ro` does not
+  cover a share mounted later. Docker Desktop on a Mac refuses `rslave` for a folder of the Mac.
+  - `rslave` shows only a share mounted at the folder you give Docker, or inside it. If your media is in a
+    subfolder of the share, give Docker the folder where the share is mounted (`/mnt/nas:/library:ro,rslave`)
+    and set `MEDIA_LIBRARY_DIR` to the subfolder (`/library/photos`).
+  - With either option, a share mounted before the container started stays visible in it after you unmount
+    it on the host. Restart the container to drop it, or to show a different share mounted there.
 
 #### Thumbnails of large images
 
