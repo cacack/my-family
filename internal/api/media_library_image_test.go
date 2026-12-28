@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -168,29 +169,22 @@ func TestMediaLibrary_ImageOnBranchRollbackAndExport(t *testing.T) {
 	}
 }
 
-// TestMediaLibrary_StoredFileDecides: a stored file, the item's own or its
-// group's, is what the item shows, so the library's does not count (#2261).
-func TestMediaLibrary_StoredFileDecides(t *testing.T) {
-	const file = "will.jpg"
-	dir := t.TempDir()
-	writeLibraryFile(t, dir, file, createTestJPEGImage())
-	f := newLibraryFixtureOf(t, dir, withForm(t, libraryGedcom(file), file, "photo"), file)
-
-	// A copy for another person, made while nothing is stored.
-	other := decodeJSON(t, do(t, f.server, http.MethodPost, "/api/v1/persons", `{"given_name":"Bea","surname":"Library"}`))["id"]
-	linked := do(t, f.server, http.MethodPost, "/api/v1/media/"+f.ids[file]+"/links", fmt.Sprintf(`{"entity_type":"person","entity_id":%q}`, other))
+// linkToAnother copies the item of file to a new person, and returns the
+// person's and the copy's IDs.
+func (f libraryFixture) linkToAnother(t *testing.T, file string) (person, copied string) {
+	t.Helper()
+	person = decodeJSON(t, do(t, f.server, http.MethodPost, "/api/v1/persons", `{"given_name":"Bea","surname":"Library"}`))["id"].(string)
+	linked := do(t, f.server, http.MethodPost, "/api/v1/media/"+f.ids[file]+"/links", fmt.Sprintf(`{"entity_type":"person","entity_id":%q}`, person))
 	if linked.Code != http.StatusCreated {
 		t.Fatalf("link = %d %s, want 201", linked.Code, linked.Body)
 	}
-	copied := decodeJSON(t, linked)["id"].(string)
-	tagCopy := func() *httptest.ResponseRecorder {
-		return do(t, f.server, http.MethodPost, "/api/v1/media/"+copied+"/tags", `{"left":1,"top":2}`)
-	}
-	if rec := tagCopy(); rec.Code != http.StatusCreated {
-		t.Errorf("tag the copy = %d %s, want 201", rec.Code, rec.Body)
-	}
+	return person, decodeJSON(t, linked)["id"].(string)
+}
 
-	req, err := createMultipartRequest("/api/v1/media/"+f.ids[file]+"/content", "file", "will.pdf", []byte("%PDF-1.4\n"), nil)
+// attach stores data, a file named name, in the item of file.
+func (f libraryFixture) attach(t *testing.T, file, name string, data []byte) {
+	t.Helper()
+	req, err := createMultipartRequest("/api/v1/media/"+f.ids[file]+"/content", "file", name, data, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,13 +194,116 @@ func TestMediaLibrary_StoredFileDecides(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("attach = %d %s, want 200", rec.Code, rec.Body)
 	}
-	if rec := f.tag(t, file); rec.Code != http.StatusBadRequest {
-		t.Errorf("tag an item that stores a PDF = %d %s, want 400", rec.Code, rec.Body)
+}
+
+// TestMediaLibrary_StoredFileDecides: a stored file, the item's own or its
+// group's, is what the item shows, so neither the library's file nor the
+// GEDCOM type counts (#2261). One that is not an image takes the marks and the
+// exported tags of the whole group with it.
+func TestMediaLibrary_StoredFileDecides(t *testing.T) {
+	for _, tt := range []struct {
+		name, form, attached string
+		data                 []byte
+		want                 int
+	}{
+		{"PDF, FORM photo", "photo", "will.pdf", []byte("%PDF-1.4\n"), http.StatusBadRequest},
+		{"PDF, FORM jpg", "jpg", "will.pdf", []byte("%PDF-1.4\n"), http.StatusBadRequest},
+		{"JPEG, FORM photo", "photo", "will.jpg", createTestJPEGImage(), http.StatusOK},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			const file = "will.jpg"
+			dir := t.TempDir()
+			writeLibraryFile(t, dir, file, createTestJPEGImage())
+			gedcom := libraryGedcom(file)
+			if tt.form != "jpg" {
+				gedcom = withForm(t, gedcom, file, tt.form)
+			}
+			f := newLibraryFixtureOf(t, dir, gedcom, file)
+			// A copy for another person, made while nothing is stored.
+			other, copied := f.linkToAnother(t, file)
+			f.ids["copy"] = copied
+			otherPhoto := func() any {
+				return decodeJSON(t, do(t, f.server, http.MethodGet, "/api/v1/persons/"+other, ""))["profile_photo_id"]
+			}
+			check := func(when string, want int) {
+				t.Helper()
+				for _, item := range []string{file, "copy"} {
+					wantTag := want
+					if want == http.StatusOK {
+						wantTag = http.StatusCreated
+					}
+					if rec := f.tag(t, item); rec.Code != wantTag {
+						t.Errorf("%s, tag %s = %d %s, want %d", when, item, rec.Code, rec.Body, wantTag)
+					}
+					if rec := f.setProfilePhoto(t, item, true); rec.Code != want {
+						t.Errorf("%s, mark %s = %d %s, want %d", when, item, rec.Code, rec.Body, want)
+					}
+				}
+			}
+			check("before the attach", http.StatusOK)
+			f.attach(t, file, tt.attached, tt.data)
+
+			wantPhoto, wantOther := any(f.ids[file]), any(copied)
+			if tt.want != http.StatusOK {
+				wantPhoto, wantOther = nil, nil
+			}
+			if got := f.profilePhoto(t); got != wantPhoto {
+				t.Errorf("profile photo = %v, want %v", got, wantPhoto)
+			}
+			if got := otherPhoto(); got != wantOther {
+				t.Errorf("the copy's owner's profile photo = %v, want %v", got, wantOther)
+			}
+			export := do(t, f.server, http.MethodGet, "/api/v1/gedcom/export?version=7.0", "").Body.String()
+			for _, line := range []string{"_PRIM Y\n", "CROP\n"} {
+				if got := strings.Contains(export, line); got != (tt.want == http.StatusOK) {
+					t.Errorf("export has %q = %v:\n%s", line, got, export)
+				}
+			}
+			check("after the attach", tt.want)
+		})
 	}
-	if rec := f.setProfilePhoto(t, file, true); rec.Code != http.StatusBadRequest {
-		t.Errorf("mark an item that stores a PDF = %d %s, want 400", rec.Code, rec.Body)
+}
+
+// TestMediaLibrary_ImageTestTimedOut: when the library does not answer in time,
+// an item that its own type does not call an image is not refused as none, and
+// a rollback does not drop its mark, but both answer 503 (#2261). A request
+// that has ended stands for the wait.
+func TestMediaLibrary_ImageTestTimedOut(t *testing.T) {
+	dir := t.TempDir()
+	files := []string{"a.jfif", "b.jpg"}
+	for _, file := range files {
+		writeLibraryFile(t, dir, file, createTestJPEGImage())
 	}
-	if rec := tagCopy(); rec.Code != http.StatusBadRequest {
-		t.Errorf("tag a copy whose group stores a PDF = %d %s, want 400", rec.Code, rec.Body)
+	f := newLibraryFixtureOf(t, dir, withForm(t, libraryGedcom(files...), "a.jfif", "photo"), files...)
+	for _, on := range []bool{true, false} {
+		if rec := f.setProfilePhoto(t, "a.jfif", on); rec.Code != http.StatusOK {
+			t.Fatalf("mark %v = %d %s, want 200", on, rec.Code, rec.Body)
+		}
+	}
+	version := int(decodeJSON(t, f.get(t, "a.jfif", ""))["version"].(float64))
+	stalled := func(method, path, body string) *httptest.ResponseRecorder {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		req := httptest.NewRequest(method, "/api/v1/media/"+path, strings.NewReader(body)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		f.server.Echo().ServeHTTP(rec, req)
+		return rec
+	}
+	item := f.ids["a.jfif"]
+	for name, rec := range map[string]*httptest.ResponseRecorder{
+		"tag":      stalled(http.MethodPost, item+"/tags", `{"left":1,"top":2}`),
+		"mark":     stalled(http.MethodPut, item, fmt.Sprintf(`{"profile_photo":true,"version":%d}`, version)),
+		"rollback": stalled(http.MethodPost, item+"/rollback", fmt.Sprintf(`{"target_version":%d}`, version-1)),
+	} {
+		if rec.Code != http.StatusServiceUnavailable || errorCodeOf(rec) != "MEDIA_LIBRARY_TIMEOUT" {
+			t.Errorf("%s = %d %s, want 503 MEDIA_LIBRARY_TIMEOUT", name, rec.Code, rec.Body)
+		}
+	}
+	if got := int(decodeJSON(t, f.get(t, "a.jfif", ""))["version"].(float64)); got != version {
+		t.Errorf("version = %d, want %d: nothing was changed", got, version)
+	}
+	if rec := stalled(http.MethodPost, f.ids["b.jpg"]+"/tags", `{"left":1,"top":2}`); rec.Code != http.StatusCreated {
+		t.Errorf("tag a FORM jpg item = %d %s, want 201", rec.Code, rec.Body)
 	}
 }

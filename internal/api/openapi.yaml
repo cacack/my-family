@@ -2954,7 +2954,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
         '503':
-          $ref: '#/components/responses/SetupRequired'
+          $ref: '#/components/responses/MediaLibraryTimeout'
 
   # Citation template endpoints
   /citation-templates:
@@ -3389,7 +3389,7 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
         '503':
-          $ref: '#/components/responses/SetupRequired'
+          $ref: '#/components/responses/MediaLibraryTimeout'
 
     delete:
       operationId: deleteMedia
@@ -3738,7 +3738,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '503':
-          $ref: '#/components/responses/SetupRequired'
+          $ref: '#/components/responses/MediaLibraryTimeout'
 
   /media/{id}/tags/{tagId}:
     parameters:
@@ -3790,7 +3790,7 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
         '503':
-          $ref: '#/components/responses/SetupRequired'
+          $ref: '#/components/responses/MediaLibraryTimeout'
 
     delete:
       operationId: deleteMediaTag
@@ -9614,6 +9614,16 @@ components:
         Another import is running (`import_running`); the message names its
         file. One import runs at a time: wait for it to finish, then start
         this one again.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+
+    MediaLibraryTimeout:
+      description: |
+        The tree has no owner yet (`SETUP_REQUIRED`), or the media library did
+        not answer in time to tell whether the item is an image
+        (`MEDIA_LIBRARY_TIMEOUT`): nothing was changed, so try again
       content:
         application/json:
           schema:

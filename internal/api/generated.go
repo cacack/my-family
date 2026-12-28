@@ -9459,6 +9459,9 @@ type Conflict = Error
 // ImportRunning defines model for ImportRunning.
 type ImportRunning = Error
 
+// MediaLibraryTimeout defines model for MediaLibraryTimeout.
+type MediaLibraryTimeout = Error
+
 // NotFound defines model for NotFound.
 type NotFound = Error
 
@@ -18697,6 +18700,8 @@ type ConflictJSONResponse Error
 
 type ImportRunningJSONResponse Error
 
+type MediaLibraryTimeoutJSONResponse Error
+
 type NotFoundJSONResponse Error
 
 type RateLimitedResponseHeaders struct {
@@ -27782,7 +27787,9 @@ func (response UpdateMedia409JSONResponse) VisitUpdateMediaResponse(w http.Respo
 	return err
 }
 
-type UpdateMedia503JSONResponse struct{ SetupRequiredJSONResponse }
+type UpdateMedia503JSONResponse struct {
+	MediaLibraryTimeoutJSONResponse
+}
 
 func (response UpdateMedia503JSONResponse) VisitUpdateMediaResponse(w http.ResponseWriter) error {
 
@@ -28413,7 +28420,9 @@ func (response RollbackMedia409JSONResponse) VisitRollbackMediaResponse(w http.R
 	return err
 }
 
-type RollbackMedia503JSONResponse struct{ SetupRequiredJSONResponse }
+type RollbackMedia503JSONResponse struct {
+	MediaLibraryTimeoutJSONResponse
+}
 
 func (response RollbackMedia503JSONResponse) VisitRollbackMediaResponse(w http.ResponseWriter) error {
 
@@ -28558,7 +28567,9 @@ func (response CreateMediaTag404JSONResponse) VisitCreateMediaTagResponse(w http
 	return err
 }
 
-type CreateMediaTag503JSONResponse struct{ SetupRequiredJSONResponse }
+type CreateMediaTag503JSONResponse struct {
+	MediaLibraryTimeoutJSONResponse
+}
 
 func (response CreateMediaTag503JSONResponse) VisitCreateMediaTagResponse(w http.ResponseWriter) error {
 
@@ -28741,7 +28752,9 @@ func (response UpdateMediaTag409JSONResponse) VisitUpdateMediaTagResponse(w http
 	return err
 }
 
-type UpdateMediaTag503JSONResponse struct{ SetupRequiredJSONResponse }
+type UpdateMediaTag503JSONResponse struct {
+	MediaLibraryTimeoutJSONResponse
+}
 
 func (response UpdateMediaTag503JSONResponse) VisitUpdateMediaTagResponse(w http.ResponseWriter) error {
 

@@ -10408,6 +10408,19 @@ export interface components {
             };
         };
         /**
+         * @description The tree has no owner yet (`SETUP_REQUIRED`), or the media library did
+         *     not answer in time to tell whether the item is an image
+         *     (`MEDIA_LIBRARY_TIMEOUT`): nothing was changed, so try again
+         */
+        MediaLibraryTimeout: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Error"];
+            };
+        };
+        /**
          * @description The tree has no owner yet (`SETUP_REQUIRED`), or the branch registry
          *     is not configured on this server
          */
@@ -13409,7 +13422,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            503: components["responses"]["SetupRequired"];
+            503: components["responses"]["MediaLibraryTimeout"];
         };
     };
     listCitationTemplates: {
@@ -13885,7 +13898,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            503: components["responses"]["SetupRequired"];
+            503: components["responses"]["MediaLibraryTimeout"];
         };
     };
     deleteMedia: {
@@ -14231,7 +14244,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
-            503: components["responses"]["SetupRequired"];
+            503: components["responses"]["MediaLibraryTimeout"];
         };
     };
     updateMediaTag: {
@@ -14277,7 +14290,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
-            503: components["responses"]["SetupRequired"];
+            503: components["responses"]["MediaLibraryTimeout"];
         };
     };
     deleteMediaTag: {

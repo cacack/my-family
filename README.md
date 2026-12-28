@@ -488,7 +488,10 @@ services:
   **Next file** or the Page Up and Page Down keys. A file that is not in the folder reads "File not
   stored" in its place. Tagging, editing the photo and attaching a file are for the first file only.
 - An item whose file is a photo can be tagged and made a profile photo whatever format the GEDCOM gives
-  it, and one whose file is something else cannot.
+  it, and one whose file is something else cannot. When the file's content is of no type My Family
+  knows (HEIC, for one), the GEDCOM's format decides, or without one the path's extension. A GEDCOM
+  import goes by those alone, so a photo with another format, such as `photo`, loses its profile photo
+  mark when an export is imported again, and the people tagged in it come back as owners of a copy.
 - A file you attach to an item (**Attach file** in its lightbox, on the mainline) shows instead of the
   folder's.
 - `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, except an RGB or grayscale TIFF

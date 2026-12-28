@@ -145,7 +145,8 @@ type AttachMediaContentInput struct {
 // none, such as a GEDCOM-imported reference (#1504). Only the content fields
 // change: the item keeps its title, owner, GEDCOM link, file references and
 // private mark. It keeps its profile photo mark when the new file is an image,
-// and clears it otherwise. It is mainline-only, like GEDCOM import:
+// and clears it otherwise, as do the other items of its group, which show the
+// file too. It is mainline-only, like GEDCOM import:
 // MediaContentAttached is not branch-aware, so a branch handler refuses it.
 func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaContentInput) (*UpdateMediaResult, error) {
 	current, err := h.readStore.GetMedia(ctx, h.branchID, input.ID)
@@ -174,7 +175,8 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 	events := []domain.Event{domain.NewMediaContentAttached(input.ID, mimeType, input.Filename, input.FileData, thumbnail)}
 	// Only an image can be a profile photo, so a file that is not one clears
 	// the mark (#1871).
-	if current.ProfilePhoto && !domain.MediaIsImage(mimeType, input.Filename, nil) {
+	image := domain.MediaIsImage(mimeType, input.Filename, nil)
+	if current.ProfilePhoto && !image {
 		events = append(events, domain.NewMediaUpdated(input.ID, map[string]any{"profile_photo": false}))
 	}
 	writes := []streamWrite{{streamID: input.ID, streamType: "Media", events: events, expectedVersion: current.Version}}
@@ -198,7 +200,13 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 		if !found {
 			return nil, ErrMediaNotFound
 		}
-		writes = joinWrites(writes, append(checkMedia(items), owner))
+		checks := checkMedia(items)
+		for i, item := range items {
+			if item.ID != input.ID && item.ProfilePhoto && !image {
+				checks[i].events = []domain.Event{domain.NewMediaUpdated(item.ID, map[string]any{"profile_photo": false})}
+			}
+		}
+		writes = joinWrites(writes, append(checks, owner))
 	}
 	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
