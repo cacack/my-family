@@ -11,6 +11,7 @@ func TestExternalIdentifierLabel(t *testing.T) {
 		{"familysearch ark", "http://www.familysearch.org/ark", "FamilySearch"},
 		{"findagrave", "https://www.findagrave.com/", "Find a Grave"},
 		{"ancestry", "https://www.ancestry.com/", "Ancestry"},
+		{"ancestry media object", AncestryOIDType, "Ancestry"},
 		{"wikitree", "https://www.wikitree.com/", "WikiTree"},
 		{"geni", "https://www.geni.com/", "Geni"},
 		{"case insensitive", "HTTPS://WWW.FINDAGRAVE.COM/", "Find a Grave"},
@@ -38,6 +39,7 @@ func TestExternalIdentifierURL(t *testing.T) {
 		{"familysearch", "KWCJ-QN7", "http://www.familysearch.org/ark", "https://www.familysearch.org/tree/person/details/KWCJ-QN7", true},
 		{"findagrave", "12345", "https://www.findagrave.com/", "https://www.findagrave.com/memorial/12345", true},
 		{"unknown type", "abc", "https://example.com/custom", "", false},
+		{"ancestry media object has no page", "0dcb35cc", AncestryOIDType, "", false},
 		{"empty value", "", "http://www.familysearch.org/ark", "", false},
 		// The identifier value is attacker-controlled (verbatim from GEDCOM), so
 		// structural URL characters must be escaped for the context they land in.

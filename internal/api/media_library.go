@@ -26,16 +26,28 @@ func (ss *StrictServer) showMediaContent(ctx context.Context, branchID domain.Br
 	if err := repository.ShowGroupContent(ctx, ss.server.readStore, branchID, items); err != nil {
 		return err
 	}
-	if ss.server.mediaLibrary == nil {
-		return nil
+	if ss.server.mediaLibrary != nil {
+		files, _ := ss.server.mediaLibrary.Find(ctx, libraryPaths(items))
+		showLibraryFiles(items, files)
 	}
+	return nil
+}
+
+// libraryPaths returns the path to look each of items up by in the media
+// library, "" for one that has content.
+func libraryPaths(items []repository.MediaReadModel) []string {
 	paths := make([]string, len(items)) // "" finds no file
 	for i := range items {
 		if !items[i].HasContent {
 			paths[i] = items[i].LibraryPath(0)
 		}
 	}
-	files, _ := ss.server.mediaLibrary.Find(ctx, paths)
+	return paths
+}
+
+// showLibraryFiles sets on each of items the content facts of its file among
+// files, those the media library found for libraryPaths(items).
+func showLibraryFiles(items []repository.MediaReadModel, files []*medialibrary.File) {
 	for i := range items {
 		m, file := &items[i], files[i]
 		if file == nil {
@@ -44,7 +56,6 @@ func (ss *StrictServer) showMediaContent(ctx context.Context, branchID domain.Br
 		m.HasContent, m.HasThumbnail, m.FromLibrary = true, file.HasThumbnail, true
 		m.MimeType, m.Filename, m.FileSize = file.MimeType, file.Name, file.Size
 	}
-	return nil
 }
 
 // libraryDownload is the response that streams the library's file for media, as

@@ -472,12 +472,16 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		p.DeathNotes = notePointers.remapNotes(p.DeathNotes, noteJoin, "INDI "+xref)
 		indi := toGedcomIndividual(p, names, sourceXrefs, nameCitations, birthCitations, deathCitations, events, attributes, assocs, externalIDs.citationAPIDs, placed, exp.readStore, ctx)
 		indi.LDSOrdinances = toGedcomIndividualLDSOrdinances(ldsOrdinances, familyXrefs)
+		// The citations of the person as a whole (#1581)
+		generalCitations, _ := exp.readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactPersonGeneral, p.ID)
+		indi.SourceCitations = toGedcomSourceCitations(generalCitations, sourceXrefs, externalIDs.citationAPIDs, placed)
 		indi.ExternalIDs = externalIDs.persons[p.ID]
 		indi.RefNumbers, indi.UIDs = toGedcomRefNumbers(p.ReferenceNumbers), p.UIDs
 		indi.Tags = extensionTags(p.GedcomExtensions, "") // written after the typed fields (#1858)
 		indi.ChildInFamilies = childLinks[p.ID]
 		indi.SpouseInFamilies = spouseFamilies[p.ID]
-		// After toGedcomIndividual, which takes the links it writes in place.
+		// After toGedcomIndividual and the record's citations, which take the
+		// links they write in place.
 		indi.Media = append(placed.withLeftover(mediaLinks[p.ID], p.ID), tagged.links[p.ID]...)
 		placed.numberLinks(p.ID, individualMediaLinks(indi))
 		citations := individualCitations(indi)
@@ -528,10 +532,14 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		assocs := newEventAssociations(f.ID, familyAssocs, assocCitations, personXrefs, sourceXrefs, externalIDs.citationAPIDs, placed)
 
 		fam := toGedcomFamily(f, personXrefs, sourceXrefs, children, marriageCitations, familyEvents, familyLDSOrdinances, assocs, externalIDs.citationAPIDs, placed, exp.readStore, ctx)
+		// The citations of the family as a whole (#1581)
+		generalCitations, _ := exp.readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactFamilyGeneral, f.ID)
+		fam.SourceCitations = toGedcomSourceCitations(generalCitations, sourceXrefs, externalIDs.citationAPIDs, placed)
 		fam.ExternalIDs = externalIDs.families[f.ID]
 		fam.RefNumbers, fam.UIDs = toGedcomRefNumbers(f.ReferenceNumbers), f.UIDs
 		fam.Tags = extensionTags(f.GedcomExtensions, "") // written after the typed fields (#1858)
-		// After toGedcomFamily, which takes the links it writes in place.
+		// After toGedcomFamily and the record's citations, which take the
+		// links they write in place.
 		fam.Media = placed.withLeftover(mediaLinks[f.ID], f.ID)
 		placed.numberLinks(f.ID, familyMediaLinks(fam))
 		citations := familyCitations(fam)
@@ -1588,6 +1596,11 @@ var gedcomMediaTypes = map[domain.MediaType]string{
 // the export upgrade to 7.0.
 func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	obj := &gedcom.MediaObject{Tags: extensionRestrictionTags(m.Restriction)}
+	for _, id := range m.ExternalIDs {
+		if id.Type == domain.AncestryOIDType {
+			obj.Tags = append(obj.Tags, &gedcom.Tag{Level: 1, Tag: ancestryOIDTag, Value: id.Value})
+		}
+	}
 	for _, f := range m.Files {
 		file := &gedcom.MediaFile{FileRef: f.Path, Form: mediaForm(f.Path, f.Format), MediaType: f.MediaType, MediaPhrase: f.MediaPhrase, Title: f.Title}
 		for _, t := range f.Translations {
@@ -1603,13 +1616,21 @@ func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	first.Title = m.Title
 	// A document is written with no MEDI: mapGedcomMediaType("") reads it back
 	// as one, so the overwrite below leaves its MediaType empty.
-	if mapGedcomMediaType(first.MediaType) != m.MediaType {
+	if mapGedcomMediaType(first.MediaType) != m.MediaType && !importedImageAsDocument(m, first.MediaType) {
 		first.MediaType = gedcomMediaTypes[m.MediaType]
 	}
 	if m.Description != "" {
 		obj.InlineNotes = []string{m.Description}
 	}
 	return obj
+}
+
+// importedImageAsDocument reports whether m, whose first file has the MEDI value
+// medi, is an image that a version before #1569 imported as a document, not one
+// the user made a document: those versions kept no external ID, which every
+// Ancestry record, the source of this MEDI value, now brings.
+func importedImageAsDocument(m repository.MediaReadModel, medi string) bool {
+	return m.MediaType == domain.MediaDocument && strings.EqualFold(medi, "image") && len(m.ExternalIDs) == 0
 }
 
 // mediaForm is the FORM written for the file at path: form, or, when form is

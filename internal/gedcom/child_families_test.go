@@ -11,6 +11,7 @@ import (
 
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/gedcom"
+	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
 )
 
@@ -57,6 +58,14 @@ func importAndExport70(t *testing.T, data string) (*command.ImportGedcomResult, 
 // version given.
 func importAndExportVersion(t *testing.T, data string, version gedcomgo.Version) (*command.ImportGedcomResult, string) {
 	t.Helper()
+	result, exported, _ := importAndExportStore(t, data, version)
+	return result, exported
+}
+
+// importAndExportStore is importAndExportVersion, returning also the read model
+// the import filled.
+func importAndExportStore(t *testing.T, data string, version gedcomgo.Version) (*command.ImportGedcomResult, string, repository.ReadModelStore) {
+	t.Helper()
 	ctx := context.Background()
 	readStore := memory.NewReadModelStore()
 	result, err := command.NewHandler(memory.NewEventStore(), readStore).ImportGedcom(ctx, command.ImportGedcomInput{
@@ -69,7 +78,7 @@ func importAndExportVersion(t *testing.T, data string, version gedcomgo.Version)
 	if _, err := gedcom.NewExporter(readStore).ExportWithOptions(ctx, buf, gedcom.ExportOptions{TargetVersion: version}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	return result, buf.String()
+	return result, buf.String(), readStore
 }
 
 // gedcomRecords returns each level-0 record of out as its lines.

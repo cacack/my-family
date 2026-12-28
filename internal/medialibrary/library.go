@@ -24,6 +24,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cacack/my-family/internal/media"
@@ -36,6 +37,11 @@ const (
 	// maxLookups is how many lookups may be outstanding, stalled ones
 	// included.
 	maxLookups = 16
+	// findAllTimeout is how long FindAll may take.
+	findAllTimeout = 30 * time.Second
+	// findAllLookups is how many of the maxLookups one FindAll has outstanding,
+	// so that a long list leaves some for the other requests.
+	findAllLookups = maxLookups / 2
 	// maxFacts is how many files' facts are remembered.
 	maxFacts = 20_000
 	// logInterval is how often at most a failure to read the folder is logged,
@@ -161,18 +167,56 @@ func (l *Library) Find(ctx context.Context, refs []string) (found []*File, timed
 			continue
 		}
 		wg.Go(func() {
-			file, answered := bounded(ctx, l, func() *File {
-				file, f := l.lookup(ref, checkOverlap)
-				if f != nil {
-					_ = f.Close()
-				}
-				return file
-			}, func(*File) {})
+			file, answered := l.find(ctx, ref, checkOverlap)
 			found[i], timedOut[i] = file, !answered
 		})
 	}
 	wg.Wait()
 	return found, timedOut
+}
+
+// FindAll is Find for any number of refs, such as those of a whole tree: each
+// lookup has its own time limit. The first that exceeds it ends them all, as
+// the folder does not answer, and so does findAllTimeout; complete is then
+// false, and the files not reached are nil.
+func (l *Library) FindAll(ctx context.Context, refs []string) (found []*File, complete bool) {
+	ctx, cancel := context.WithTimeout(ctx, findAllTimeout)
+	defer cancel()
+	found = make([]*File, len(refs))
+	checkOverlap := sync.OnceValue(l.checkOverlap)
+	var next atomic.Int64
+	var stopped atomic.Bool
+	var wg sync.WaitGroup
+	for range min(findAllLookups, len(refs)) {
+		wg.Go(func() {
+			for i := int(next.Add(1)) - 1; i < len(refs) && !stopped.Load(); i = int(next.Add(1)) - 1 {
+				if len(candidates(refs[i])) == 0 {
+					continue
+				}
+				file, ok := l.find(ctx, refs[i], checkOverlap)
+				if !ok {
+					stopped.Store(true)
+					cancel()
+					return
+				}
+				found[i] = file
+			}
+		})
+	}
+	wg.Wait()
+	return found, !stopped.Load()
+}
+
+// find describes the file ref names, nil when there is none. ok is false when
+// the folder did not answer in time. checkOverlap is as for lookup.
+func (l *Library) find(ctx context.Context, ref string, checkOverlap func() error) (file *File, ok bool) {
+	return bounded(ctx, l, func() *File {
+		file, f := l.lookup(ref, checkOverlap)
+		if f != nil {
+			_ = f.Close()
+		}
+		return file
+	}, func(*File) {})
 }
 
 // Open returns the file ref names, for the caller to read and close, or nil

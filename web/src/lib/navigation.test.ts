@@ -34,6 +34,7 @@ const sections: [string, string][] = [
 	['/repositories/abc', 'Research'],
 	['/browse/citation-templates', 'Research'],
 	['/browse/brick-walls', 'Research'],
+	['/media/awaiting-file', 'Research'],
 	['/quality/merge/a/b', 'Research'],
 	['/analytics', 'Research'],
 	['/history', 'History'],
@@ -60,6 +61,7 @@ describe('main navigation', () => {
 					'Brick Walls',
 					'Historical Events',
 					'Join Places',
+					'Media Without Files',
 					'Quality',
 					'Completeness'
 				]

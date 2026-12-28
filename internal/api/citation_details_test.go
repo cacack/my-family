@@ -125,3 +125,70 @@ func TestCitation_EntryDateCreateAndUpdate(t *testing.T) {
 		t.Errorf("updated entry_date = %v, want it cleared", updated["entry_date"])
 	}
 }
+
+// TestImportGedcom_RecordCitation_API checks that the API lists an imported
+// citation of a person as a whole under its own fact type, and accepts one
+// (#1581).
+func TestImportGedcom_RecordCitation_API(t *testing.T) {
+	server := setupDescendancyTestServer(t)
+	serve := func(method, path, contentType string, body io.Reader) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, path, body)
+		req.Header.Set("Content-Type", contentType)
+		rec := httptest.NewRecorder()
+		server.Echo().ServeHTTP(rec, req)
+		return rec
+	}
+
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, _ := writer.CreateFormFile("file", "record.ged")
+	_, _ = io.WriteString(part, "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n0 @I1@ INDI\n1 NAME John /Example/\n"+
+		"1 SOUR @S1@\n2 PAGE person page\n0 @S1@ SOUR\n1 TITL Register\n0 TRLR\n")
+	_ = writer.Close()
+	if rec := serve(http.MethodPost, "/api/v1/gedcom/import", writer.FormDataContentType(), body); rec.Code != http.StatusOK {
+		t.Fatalf("import: %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var persons struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	rec := serve(http.MethodGet, "/api/v1/persons", "", http.NoBody)
+	if err := json.Unmarshal(rec.Body.Bytes(), &persons); err != nil || len(persons.Items) != 1 {
+		t.Fatalf("persons = %s (%v), want 1", rec.Body.String(), err)
+	}
+	type citation struct {
+		SourceID string  `json:"source_id"`
+		FactType string  `json:"fact_type"`
+		FactID   *string `json:"fact_id"`
+		Page     string  `json:"page"`
+	}
+	list := func() []citation {
+		t.Helper()
+		var got struct {
+			Citations []citation `json:"citations"`
+		}
+		rec := serve(http.MethodGet, "/api/v1/persons/"+persons.Items[0].ID+"/citations", "", http.NoBody)
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("citations = %s: %v", rec.Body.String(), err)
+		}
+		return got.Citations
+	}
+	got := list()
+	if len(got) != 1 {
+		t.Fatalf("citations = %+v, want 1", got)
+	}
+	if got[0].FactType != "person_general" || got[0].FactID != nil || got[0].Page != "person page" {
+		t.Errorf("citation = %+v, want person_general, no fact_id and its page", got[0])
+	}
+
+	created := serve(http.MethodPost, "/api/v1/citations", "application/json", strings.NewReader(fmt.Sprintf(
+		`{"source_id":%q,"fact_type":"person_general","fact_owner_id":%q}`, got[0].SourceID, persons.Items[0].ID)))
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d: %s", created.Code, created.Body.String())
+	}
+	if got := list(); len(got) != 2 {
+		t.Errorf("citations after create = %+v, want 2", got)
+	}
+}

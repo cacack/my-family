@@ -190,6 +190,8 @@ func TestFormatHelpers(t *testing.T) {
 	}))
 	assert.Empty(t, formatPersonNameFields(nil))
 	assert.Equal(t, "Marriage", factLabel("family_marriage"))
+	assert.Equal(t, "Person as a Whole", factLabel("person_general"))
+	assert.Equal(t, "Family as a Whole", factLabel("family_general"))
 	assert.Equal(t, "Short note", excerpt("  Short\n note "))
 	assert.Nil(t, emptyToNil(""))
 	assert.Empty(t, parenthesize(""))

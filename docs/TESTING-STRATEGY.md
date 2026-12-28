@@ -265,6 +265,7 @@ Location: `testdata/`
 | `gedcom-5.5/comprehensive.ged` | Broad feature coverage: multiple families, adoption, sources |
 | `gedcom-5.5/555SAMPLE.GED` | Official GEDCOM 5.5.5 specification sample |
 | `gedcom-5.5/ancestry-sample.ged` | Ancestry.com export with `_APID` vendor tags |
+| `gedcom-5.5/ancestry-dialect.ged` | Every vendor tag and non-standard structure of an Ancestry export; [ANCESTRY-FIDELITY.md](./ANCESTRY-FIDELITY.md) says what an import does with each, and a test holds the two together (#1571) |
 | `gedcom-5.5/familysearch-sample.ged` | FamilySearch export with `_FSFTID` vendor tags |
 | `gedcom-5.5/royal92.ged` | Large public-domain royal genealogy for realistic-volume tests |
 | `map-test.ged` | Place/coordinate data for geographic map tests |

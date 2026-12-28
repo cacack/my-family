@@ -21,13 +21,13 @@ type citedFact struct {
 }
 
 // attachCitations puts each citation under the name, event or attribute it
-// cites in the validator's individuals and families, so the validator counts a
+// cites, or on the record for one of the person or family as a whole, in the validator's individuals and families, so the validator counts a
 // person as sourced as it does for a GEDCOM file, and finds the sources nothing
 // cites (#2234). A citation whose owner is not in the view is left out.
 //
-// gedcom-go asks only whether a person has a citation on a name, event or
-// attribute, not which of them holds it. Citations still go where a file has
-// them, not on the record, so that what counts as sourced stays its decision.
+// gedcom-go asks only whether a person has a citation on the record, a name, an
+// event or an attribute, not which of them holds it. Citations still go where a
+// file has them, not all on the record, so that what counts as sourced stays its decision.
 //
 // The view holds only a person's primary name, birth and death and a family's
 // marriage. A citation of any other name goes under the one name, and any other
@@ -60,6 +60,8 @@ func attachCitations(citations []repository.CitationReadModel, individuals map[u
 // adding the structure that holds it when the view has none.
 func individualCitationSlot(individual *gedcom.Individual, fact citedFact) *[]*gedcom.SourceCitation {
 	switch {
+	case fact.factType.IsGeneralFact():
+		return &individual.SourceCitations
 	case fact.factType == domain.FactPersonName:
 		if len(individual.Names) == 0 {
 			individual.Names = []*gedcom.PersonalName{{}}
@@ -82,7 +84,10 @@ func individualCitationSlot(individual *gedcom.Individual, fact citedFact) *[]*g
 
 // familyCitationSlot is individualCitationSlot for a family.
 func familyCitationSlot(family *gedcom.Family, fact citedFact) *[]*gedcom.SourceCitation {
-	if fact.factType.IsAssociationFact() {
+	switch {
+	case fact.factType.IsGeneralFact():
+		return &family.SourceCitations
+	case fact.factType.IsAssociationFact():
 		return associationCitationSlot(&family.Associations)
 	}
 	return eventCitationSlot(&family.Events, fact)

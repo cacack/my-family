@@ -294,3 +294,22 @@ describe('Source detail page: media gallery (#1505, #1538)', () => {
 		expect(document.querySelector('input[type="file"]')).toBeNull();
 	});
 });
+
+describe('Source detail page: citations (#1581)', () => {
+	it('links each citation to the person or family it is of', async () => {
+		vi.mocked(apiModule.api.getSource).mockResolvedValue(
+			source({
+				citations: [
+					{ id: 'c-1', source_id: 'src-1', fact_type: 'person_general', fact_owner_id: 'p-1', version: 1 },
+					{ id: 'c-2', source_id: 'src-1', fact_type: 'family_general', fact_owner_id: 'f-1', version: 1 }
+				] as apiModule.Citation[]
+			})
+		);
+		render(SourcePage);
+
+		const person = await screen.findByRole('link', { name: 'View Person' });
+		expect(person.getAttribute('href')).toBe('/persons/p-1');
+		const family = screen.getByRole('link', { name: 'View Family' });
+		expect(family.getAttribute('href')).toBe('/families/f-1');
+	});
+});

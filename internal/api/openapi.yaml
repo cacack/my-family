@@ -3575,6 +3575,40 @@ paths:
         '503':
           $ref: '#/components/responses/SetupRequired'
 
+  /media/awaiting-file:
+    get:
+      operationId: listMediaAwaitingFile
+      x-min-role: viewer
+      security: [{session: []}, {apiToken: []}, {}]
+      summary: List the media items that have no file yet
+      description: |
+        Returns every media item that shows no file (#1579), its
+        `has_content` false, of all people, families and sources, newest
+        first, each with its owner's name. Such items come from a GEDCOM
+        import, which names files without containing them. `total` counts the
+        items the caller may see. An item linked to several owners is listed
+        once for each. An item whose file is found in the server's media
+        library is not listed; when the library does not answer in time,
+        `library_timed_out` is true and items may be listed whose file is
+        there. With `?branch=` the list is read from that branch's
+        isolated view.
+      tags: [media]
+      parameters:
+        - $ref: '#/components/parameters/branchScope'
+        - $ref: '#/components/parameters/limitParam'
+        - $ref: '#/components/parameters/offsetParam'
+      responses:
+        '200':
+          description: The media items without a file
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MediaAwaitingFileList'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '503':
+          $ref: '#/components/responses/SetupRequired'
+
   /media/{id}/links:
     parameters:
       - name: id
@@ -10608,7 +10642,11 @@ components:
 
     FactType:
       type: string
-      description: The fact a citation, analysis, conflict or proof summary is about
+      description: |
+        The fact a citation, analysis, conflict or proof summary is about.
+        `person_general` and `family_general` mean the person or family as a
+        whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+        or `FAM` record does; they take no `fact_id`.
       enum:
         - person_birth
         - person_death
@@ -10663,6 +10701,8 @@ components:
         - family_generic_event
         - person_association
         - family_association
+        - person_general
+        - family_general
 
     DateInput:
       type: string
@@ -11307,8 +11347,9 @@ components:
       type: object
       required: [value, type, label]
       description: >-
-        A GEDCOM 7.0 external identifier (EXID) with a resolved display label and,
-        for recognized systems, a browsable URL.
+        An external identifier: a GEDCOM 7.0 EXID or one read from a vendor tag, such
+        as Ancestry's _OID on a media record. It has a resolved display label and,
+        for recognized systems with a page for it, a browsable URL.
       properties:
         value:
           type: string
@@ -11327,7 +11368,8 @@ components:
         url:
           type: string
           description: >-
-            Browsable URL for the identifier; omitted when the system is unrecognized.
+            Browsable URL for the identifier; omitted when the system is unrecognized
+            or has no page for it.
             The identifier value is URL-escaped for its position in the template.
           example: https://www.familysearch.org/tree/person/details/KWCJ-QN7
 
@@ -12909,6 +12951,22 @@ components:
             a link at each. Set only by import.
           items:
             $ref: '#/components/schemas/MediaPlace'
+        external_ids:
+          type: array
+          readOnly: true
+          description: >-
+            The item's identifiers in other systems, such as the object ID
+            (`_OID`) Ancestry gives each media record. Omitted when it has
+            none. Set only by import.
+          items:
+            $ref: '#/components/schemas/ExternalLink'
+        date:
+          allOf:
+            - $ref: '#/components/schemas/GenDate'
+          readOnly: true
+          description: >-
+            The date the imported GEDCOM media record gives (`DATE`). Omitted
+            when it gives none. Set only by import.
         tag:
           allOf:
             - $ref: '#/components/schemas/MediaTag'
@@ -12955,6 +13013,22 @@ components:
         title:
           type: string
           description: Title for this specific file
+        declared_size:
+          type: integer
+          format: int64
+          readOnly: true
+          description: >-
+            Size in bytes the imported GEDCOM file gives for this file (`_SIZE`,
+            as Ancestry writes), whether or not the item has file content; the
+            item's `file_size` is that of its content. Omitted when not given.
+        declared_width:
+          type: integer
+          readOnly: true
+          description: Width in pixels the imported GEDCOM file gives for this file (`_WDTH`). Omitted when not given.
+        declared_height:
+          type: integer
+          readOnly: true
+          description: Height in pixels the imported GEDCOM file gives for this file (`_HGHT`). Omitted when not given.
         has_content:
           type: boolean
           readOnly: true
@@ -13009,6 +13083,39 @@ components:
         total:
           type: integer
           description: Total number of media items
+
+    MediaAwaitingFile:
+      type: object
+      description: >-
+        A media item that shows no file (#1579), and the name of the owner its
+        entity_type and entity_id give.
+      required: [media, owner_name]
+      properties:
+        media:
+          $ref: '#/components/schemas/Media'
+        owner_name:
+          type: string
+          description: >-
+            The owner's name: a person's full name, a family's partners, a
+            source's title. Empty when it has none.
+          example: "John Doe"
+
+    MediaAwaitingFileList:
+      type: object
+      required: [items, total, library_timed_out]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaAwaitingFile'
+        total:
+          type: integer
+          description: Total number of media items without a file
+        library_timed_out:
+          type: boolean
+          description: >-
+            Whether the media library did not answer for every item, so that
+            some items may be listed, and counted, whose file is there
 
     MediaLink:
       type: object

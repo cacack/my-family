@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"maps"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -219,6 +221,10 @@ func TestImportGedcom_MediaBelowRecordLevelAndInline(t *testing.T) {
 	if err != nil || len(residence) != 1 {
 		t.Fatalf("residence citations = %+v, %v; want 1", residence, err)
 	}
+	familyCitations, err := readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactFamilyGeneral, familyID)
+	if err != nil || len(familyCitations) != 1 {
+		t.Fatalf("family citations = %+v, %v; want 1", familyCitations, err)
+	}
 	attributes, err := readStore.ListAttributesForPerson(ctx, domain.MainBranchID, personID)
 	if err != nil || len(attributes) != 1 {
 		t.Fatalf("attributes = %+v, %v; want 1", attributes, err)
@@ -240,7 +246,7 @@ func TestImportGedcom_MediaBelowRecordLevelAndInline(t *testing.T) {
 		{"Portrait", person["Portrait"], position{}},
 		{"John at ten", person["John at ten"], position{}},
 		{"Marriage record", family["Marriage record"], position{domain.FactFamilyMarriage, &familyID, nil}},
-		{"Banns", family["Banns"], position{}}, // a family record's SOUR is not imported as a citation
+		{"Banns", family["Banns"], position{"", nil, &familyCitations[0].ID}}, // under the family record's own SOUR (#1581)
 	} {
 		if got := at(tc.item); got.factType != tc.want.factType || !equalID(got.factID, tc.want.factID) || !equalID(got.citationID, tc.want.citationID) {
 			t.Errorf("%s position = %+v, want %+v", tc.title, got, tc.want)
@@ -1429,5 +1435,62 @@ func TestRollbackMedia_FailedGroupMarkWritesNothing(t *testing.T) {
 		if m.Restriction.IsPrivate() {
 			t.Errorf("item of %s has restriction %q, want none private after the failed rollback", m.EntityType, m.Restriction)
 		}
+	}
+}
+
+// Ancestry's export names each media item without carrying its file. The import
+// keeps what it says of the item on every copy: the object ID, the declared
+// size and dimensions, and the date; and reads its TYPE image as a photo (#1569).
+func TestImportGedcom_AncestryMediaDetails(t *testing.T) {
+	ctx := context.Background()
+	file, err := os.Open("../../testdata/gedcom-5.5/ancestry-media-sample.ged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "a.ged", Reader: file}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	items, err := readStore.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil {
+		t.Fatalf("ListAllMedia: %v", err)
+	}
+
+	type details struct {
+		oid           string
+		size          int64
+		width, height int
+		date          string
+	}
+	want := map[string]details{
+		"IMG_0001.PNG": {"11111111-2222-4333-8444-555555555501", 423904, 1242, 2208, "22 Jun 2018"},
+		"IMG_0002.JPG": {"11111111-2222-4333-8444-555555555502", 476571, 1784, 2048, "3 Mar 2018"},
+		"register.jpg": {"11111111-2222-4333-8444-555555555503", 865099, 3000, 2000, ""},
+	}
+	copies := map[string]int{}
+	for _, m := range items {
+		copies[m.Title]++
+		if len(m.ExternalIDs) != 1 || len(m.Files) != 1 {
+			t.Fatalf("%s: external IDs = %+v, files = %+v, want one of each", m.Title, m.ExternalIDs, m.Files)
+		}
+		if m.ExternalIDs[0].Type != domain.AncestryOIDType {
+			t.Errorf("%s: external ID type = %q, want %q", m.Title, m.ExternalIDs[0].Type, domain.AncestryOIDType)
+		}
+		f := m.Files[0]
+		if got := (details{m.ExternalIDs[0].Value, f.DeclaredSize, f.DeclaredWidth, f.DeclaredHeight, m.DateRaw}); got != want[m.Title] {
+			t.Errorf("%s = %+v, want %+v", m.Title, got, want[m.Title])
+		}
+		if m.MediaType != domain.MediaPhoto {
+			t.Errorf("%s: media type = %q, want photo", m.Title, m.MediaType)
+		}
+		if m.FileSize != 0 || m.HasContent {
+			t.Errorf("%s: file size = %d, has content = %v, want no content", m.Title, m.FileSize, m.HasContent)
+		}
+	}
+	// @O1@ is linked from a person and a family.
+	if want := map[string]int{"IMG_0001.PNG": 2, "IMG_0002.JPG": 1, "register.jpg": 1}; !maps.Equal(copies, want) {
+		t.Errorf("items by title = %v, want %v", copies, want)
 	}
 }

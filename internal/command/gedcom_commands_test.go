@@ -3,6 +3,7 @@ package command_test
 import (
 	"context"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -983,8 +984,9 @@ func TestImportGedcom_CitationWithUnknownSource(t *testing.T) {
 	}
 
 	// Should have a warning about unknown source
-	if len(result.Warnings) == 0 {
-		t.Error("Expected warnings about unknown source reference")
+	want := `Individual @I1@: SOUR under BIRT not imported: no source "@S999@" in the file`
+	if !slices.Contains(result.Warnings, want) {
+		t.Errorf("warnings = %q, want %q", result.Warnings, want)
 	}
 	if result.CitationsImported != 0 {
 		t.Errorf("CitationsImported = %d, want 0 (citation references unknown source)", result.CitationsImported)

@@ -54,6 +54,7 @@ const LIST_PAGES = [
 	'/history',
 	'/map',
 	'/places/unmapped',
+	'/media/awaiting-file',
 	'/search?q=nobody'
 ];
 

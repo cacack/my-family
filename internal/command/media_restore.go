@@ -206,7 +206,8 @@ func restoredItem(item *repository.MediaReadModel, owner uuid.UUID) domain.Media
 		Files: item.Files, Format: item.Format, Translations: item.Translations,
 		Restriction: item.Restriction, GroupID: item.GroupID,
 		FactType: places[0].FactType, FactID: places[0].FactID, CitationID: places[0].CitationID,
-		MorePlaces: places[1:],
+		MorePlaces:  places[1:],
+		ExternalIDs: item.ExternalIDs, Date: genDateOf(item.DateRaw),
 	})
 }
 

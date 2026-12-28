@@ -54,6 +54,7 @@ export const mainNav: NavEntry[] = [
 			{ href: '/browse/brick-walls', label: 'Brick Walls' },
 			{ href: '/historical-events', label: 'Historical Events' },
 			{ href: '/places/join', label: 'Join Places', minRole: 'editor' },
+			{ href: '/media/awaiting-file', label: 'Media Without Files' },
 			{ href: '/quality', label: 'Quality' },
 			{ href: '/analytics', label: 'Completeness' }
 		]

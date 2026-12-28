@@ -25,6 +25,12 @@ type MediaFile struct {
 	MediaPhrase  string             `json:"media_phrase,omitempty"` // MEDI's PHRASE, the free text that goes with MEDI OTHER (GEDCOM 7.0, #1976)
 	Title        string             `json:"title,omitempty"`        // Title for this specific file (TITL)
 	Translations []MediaTranslation `json:"translations,omitempty"` // GEDCOM 7.0 FILE-TRAN translations
+	// What the GEDCOM file says of the file it names but does not carry, from
+	// Ancestry's _SIZE, _WDTH and _HGHT under FORM (#1569): bytes and pixels, 0
+	// when it does not say. Media.FileSize is the size of a stored file.
+	DeclaredSize   int64 `json:"declared_size,omitempty"`
+	DeclaredWidth  int   `json:"declared_width,omitempty"`
+	DeclaredHeight int   `json:"declared_height,omitempty"`
 }
 
 // MediaTranslation represents an alternate version of a file (GEDCOM 7.0 FILE-TRAN).
@@ -65,8 +71,12 @@ type Media struct {
 	MorePlaces []MediaPlace `json:"more_places,omitempty"`
 	// ProfilePhoto marks the image that shows its owner, a person (#1871): a
 	// GEDCOM _PRIM Y on the person's link. A person has at most one.
-	ProfilePhoto bool  `json:"profile_photo,omitempty"`
-	Version      int64 `json:"version"` // Optimistic locking version
+	ProfilePhoto bool `json:"profile_photo,omitempty"`
+	// ExternalIDs are the record's identifiers in other systems, such as
+	// Ancestry's _OID, and Date its DATE (#1569). Only an import sets them.
+	ExternalIDs []ExternalIdentifier `json:"external_ids,omitempty"`
+	Date        *GenDate             `json:"date,omitempty"`
+	Version     int64                `json:"version"` // Optimistic locking version
 	// GEDCOM 7.0 enhanced fields
 	Files        []MediaFile `json:"files,omitempty"`        // Multiple file references (GEDCOM 7.0)
 	Format       string      `json:"format,omitempty"`       // Primary format/MIME type (FORM)
@@ -325,6 +335,27 @@ func UnmarshalFilesFromJSON(data []byte) ([]MediaFile, error) {
 		return nil, fmt.Errorf("unmarshal media files: %w", err)
 	}
 	return files, nil
+}
+
+// MarshalExternalIDsToJSON serializes a media item's external IDs to JSON for
+// database storage.
+func MarshalExternalIDsToJSON(ids []ExternalIdentifier) ([]byte, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(ids)
+}
+
+// UnmarshalExternalIDsFromJSON deserializes JSON to external IDs.
+func UnmarshalExternalIDsFromJSON(data []byte) ([]ExternalIdentifier, error) {
+	if len(data) == 0 {
+		return nil, nil
+	}
+	var ids []ExternalIdentifier
+	if err := json.Unmarshal(data, &ids); err != nil {
+		return nil, fmt.Errorf("unmarshal external ids: %w", err)
+	}
+	return ids, nil
 }
 
 // MarshalTranslationsToJSON serializes the Translations slice to JSON for database storage.

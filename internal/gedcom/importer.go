@@ -16,7 +16,6 @@ import (
 	gedcomgo "github.com/cacack/gedcom-go/v3"
 	"github.com/cacack/gedcom-go/v3/decoder"
 	"github.com/cacack/gedcom-go/v3/gedcom"
-	"github.com/cacack/gedcom-go/v3/validator"
 	"github.com/google/uuid"
 	"golang.org/x/text/unicode/norm"
 
@@ -65,7 +64,9 @@ type ImportResult struct {
 
 	// TagPathCounts counts the file's record lines by tag path, such as
 	// INDI.BIRT.DATE, for NotKeptStructures (#1861). HEAD and TRLR describe
-	// the file rather than the tree, so they are not counted.
+	// the file rather than the tree, so they are not counted. A family event
+	// written on a person is counted under the family it is moved to
+	// (moveFamilyEvents).
 	TagPathCounts map[string]int
 
 	// Places are the forms and EXIDs the file states on its records' PLAC
@@ -292,6 +293,10 @@ type MediaData struct {
 	Files        []domain.MediaFile // Multiple file references (GEDCOM 7.0)
 	Format       string             // Primary format/MIME type (FORM)
 	Translations []string           // Translated titles (GEDCOM 7.0)
+	// ExternalIDs holds the record's Ancestry _OID, and Date its DATE as
+	// written (#1569).
+	ExternalIDs []domain.ExternalIdentifier
+	Date        string
 	// Tags are the people the record's links mark in the photo, in file
 	// order (ADR-015 §3, mediaOwnersAndTags). They attach to the record's
 	// first item.
@@ -344,7 +349,7 @@ type MediaPosition = domain.MediaPlace
 
 // mediaPositions maps each OBJE link under an imported event, attribute or
 // citation to its position; extractCitationsFromIndividual,
-// extractNameCitations and extractCitationsFromFamily fill it.
+// extractNameCitations, extractCitationsFromFamily and citationsOf fill it.
 type mediaPositions map[*gedcom.MediaLink]MediaPosition
 
 // place records links as sitting at pos.
@@ -600,8 +605,8 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	// Run gedcom-go validation to catch structural issues, leaving out the
 	// findings the decoder already reported (a redefined xref) so each
 	// appears once. Validation issues are warnings; they don't fail import.
-	issues := gedcomgo.WithoutDiagnosed(validator.New().ValidateAll(doc), decodeResult.Diagnostics)
-	for _, issue := range issues {
+	issues, duplicateWarnings := validateImport(doc)
+	for _, issue := range gedcomgo.WithoutDiagnosed(issues, decodeResult.Diagnostics) {
 		result.Warnings = append(result.Warnings, issue.Error())
 	}
 
@@ -610,6 +615,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	if doc.Header != nil {
 		result.Version = doc.Header.Version
 	}
+	moveFamilyEvents(doc, result) // before anything reads the records' events or lines
 	result.TagPathCounts = tagPathCounts(doc.Records)
 
 	// Capture GEDCOM 7.0 schema definitions (SCHMA) so vendor extension tags can
@@ -668,6 +674,8 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		personCitations := extractCitationsFromIndividual(indi, person.ID, personEventIDs, personAttributeIDs, positions, result)
 		citations = append(citations, personCitations...)
 		citations = append(citations, extractNameCitations(indi, person, positions)...)
+		// Those on the record itself cite the person as a whole (#1581)
+		citations = append(citations, citationsOf(indi.SourceCitations, domain.FactPersonGeneral, person.ID, nil, positions)...)
 	}
 
 	// Fourth pass: create family mappings and resolve person references
@@ -690,6 +698,8 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 		// it sits under (#1294)
 		familyCitations := extractCitationsFromFamily(fam, family.ID, familyEventIDs, positions, result)
 		citations = append(citations, familyCitations...)
+		// Those on the record itself cite the family as a whole (#1581)
+		citations = append(citations, citationsOf(fam.SourceCitations, domain.FactFamilyGeneral, family.ID, nil, positions)...)
 	}
 
 	// Fifth pass: parse shared (top-level) NOTE records
@@ -746,7 +756,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	citations = withKnownSources(citations, result)
 
 	warnDroppedNestedNotes(doc, result)
-	warnDroppedSexCitations(doc, result)
+	warnDroppedCitations(doc, result)
 	warnReplacedChangeDates(doc, result)
 
 	// Eighth pass: parse LDS ordinance records from individuals and families
@@ -794,19 +804,20 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	result.LDSOrdinancesImported = len(ldsOrdinances)
 	result.MediaImported = len(mediaObjects)
 
+	// Last, so they don't bury the warnings about what the import left out.
+	result.Warnings = append(result.Warnings, duplicateWarnings...)
+
 	return result, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, mediaObjects, nil
 }
 
 // withKnownSources returns citations without those whose source is not in
-// the file, warning of each, so no citation returned names a source the
-// import does not hold, as no family names a missing partner (#1646).
+// the file, which warnDroppedCitations warns of, so no citation returned names
+// a source the import does not hold, as no family names a missing partner
+// (#1646).
 func withKnownSources(citations []CitationData, result *ImportResult) []CitationData {
 	return slices.DeleteFunc(citations, func(c CitationData) bool {
-		if _, ok := result.SourceXrefToID[c.SourceXref]; ok {
-			return false
-		}
-		result.Warnings = append(result.Warnings, fmt.Sprintf("Citation references unknown source %s; not imported", c.SourceXref))
-		return true
+		_, ok := result.SourceXrefToID[c.SourceXref]
+		return !ok
 	})
 }
 
@@ -1337,8 +1348,24 @@ var recordKeepsNotes = map[gedcom.RecordType]bool{
 	gedcom.RecordTypeMedia:      true,
 }
 
-// droppedNoteMaxLen caps how much of a dropped note a warning quotes.
+// droppedNoteMaxLen caps how much of a file's own text a warning about a
+// dropped note or citation repeats.
 const droppedNoteMaxLen = 60
+
+// CutText cuts text to droppedNoteMaxLen. A warning given once per line of a
+// file cuts everything it repeats from the file, record pointers and tags
+// included: a line can be 1 MiB long, so a small file could otherwise make
+// gigabytes of warnings.
+func CutText(text string) string {
+	n := 0
+	for i := range text {
+		if n == droppedNoteMaxLen {
+			return text[:i] + "..."
+		}
+		n++
+	}
+	return text
+}
 
 // droppedNotesPerPath caps the dropped notes warned about one by one under
 // the same record type and path (e.g. INDI.BIRT.SOUR); the rest are counted
@@ -1351,7 +1378,7 @@ const droppedNotesPerPath = 5
 // types in recordKeepsNotes, and the NOTEs directly under an individual's ASSO, NAME,
 // events and imported attributes and a family's imported events, MARR among
 // them, the NOTEs directly under an LDS ordinance (#1982), the NOTEs directly under the source citations the import keeps on
-// those (keptCitationNotes, #1853), and the NOTEs directly under the OBJE
+// those (keptCitationNotes, #1853) or on a person or family record (#1581), and the NOTEs directly under the OBJE
 // links the import keeps (keptLinkNotes).
 func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 	counts := map[string]int{}
@@ -1361,8 +1388,8 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 		if label == "" {
 			label = string(rec.Type)
 		}
-		keepsExtensions := rec.Type == gedcom.RecordTypeIndividual || rec.IsFamily()
-		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], keepsExtensions, keptEventNotes(doc, rec), keptFacts(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
+		personOrFamily := rec.Type == gedcom.RecordTypeIndividual || rec.IsFamily()
+		for _, d := range droppedNotes(rec.Tags, recordKeepsNotes[rec.Type], personOrFamily, keptEventNotes(doc, rec), keptFacts(rec), keptCitationNotes(rec), keptLinkNotes(doc, rec)) {
 			key := strings.Join(append([]string{string(rec.Type)}, d.path...), ".")
 			if counts[key] == 0 {
 				paths = append(paths, key)
@@ -1386,26 +1413,93 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 	}
 }
 
-// warnDroppedSexCitations adds a warning for each SOUR citation under an
-// individual's SEX, naming the record and the source: gedcom-go keeps a sex
-// as a bare string, so the citation has nowhere to go and is not imported
-// (#1853).
-func warnDroppedSexCitations(doc *gedcom.Document, result *ImportResult) {
+// warnDroppedCitations adds a warning for each SOUR line the import makes no
+// citation of, naming the record, the substructure it sits under and the
+// source, so no source link is lost silently (#1581): one under a structure
+// the import keeps no citations of (keptCitations), such as a SEX or an LDS
+// ordinance, one to a source that is not in the file (withKnownSources), or
+// one that describes its source in place of pointing to a record. Unlike
+// dropped notes they are not summed up past droppedNotesPerPath, since each
+// link left out is to be named.
+func warnDroppedCitations(doc *gedcom.Document, result *ImportResult) {
 	for _, rec := range doc.Records {
-		if rec.Type != gedcom.RecordTypeIndividual {
-			continue
+		label := recordLabels[rec.Type]
+		if label == "" {
+			label = string(rec.Type)
 		}
-		inSex := false
+		kept := keptCitations(rec, result)
+		var open []*gedcom.Tag // open[l-1] is the open level-l substructure
 		for _, tag := range rec.Tags {
-			if tag.Level <= 1 {
-				inSex = tag.Level == 1 && tag.Tag == "SEX"
+			if tag.Level < 1 {
+				open = open[:0]
 				continue
 			}
-			if inSex && tag.Level == 2 && tag.Tag == "SOUR" {
-				result.Warnings = append(result.Warnings,
-					fmt.Sprintf("Individual %s: SOUR under SEX not imported: %q", rec.XRef, tag.Value))
+			open = open[:min(len(open), tag.Level-1)]
+			if tag.Tag == "SOUR" {
+				source := strings.TrimSpace(tag.Value)
+				_, inFile := result.SourceXrefToID[source]
+				if !inFile || !kept(open) {
+					result.Warnings = append(result.Warnings,
+						fmt.Sprintf("%s %s: %s", label, CutText(rec.XRef), droppedCitation(open, source, inFile)))
+				}
+			}
+			open = append(open, tag)
+		}
+	}
+}
+
+// droppedCitation words the warning about a SOUR to source under open that is
+// not imported. An extension structure can be kept as written, the SOUR in it
+// included (#1858), so there only the citation is said to be missing.
+func droppedCitation(open []*gedcom.Tag, source string, inFile bool) string {
+	where, what := "", "not imported"
+	if len(open) > 0 {
+		path := make([]string, len(open))
+		for i, tag := range open {
+			path[i] = CutText(blockName(tag))
+			if isExtensionTag(tag.Tag) {
+				what = "not imported as a citation"
 			}
 		}
+		where = " under " + CutText(strings.Join(path, "."))
+	}
+	if gedcom.IsPointerXRef(source) && !inFile {
+		return fmt.Sprintf("SOUR%s %s: no source %q in the file", where, what, CutText(source))
+	}
+	return fmt.Sprintf("SOUR%s %s: %q", where, what, CutText(source))
+}
+
+// keptCitations reports, for a record, whether a SOUR pointer directly under
+// the open substructures is imported as a citation: one on a person or family
+// record (#1581), one in a level-1 block keptCitationNotes names, or one under
+// an ASSO that extractAssociations imports (#1981). It restates which
+// structures' citations go through citationsOf, so change it with the callers
+// of that; TestImport_AccountsForEverySourceLink checks the two agree.
+func keptCitations(rec *gedcom.Record, result *ImportResult) func(open []*gedcom.Tag) bool {
+	inBlock, facts := keptCitationNotes(rec), keptFacts(rec)
+	indi, isIndividual := rec.GetIndividual()
+	importedAsso := func(tag *gedcom.Tag) bool {
+		_, ok := result.PersonXrefToID[strings.TrimSpace(tag.Value)]
+		return tag.Tag == "ASSO" && ok
+	}
+	return func(open []*gedcom.Tag) bool {
+		switch len(open) {
+		case 0:
+			return isIndividual || rec.IsFamily()
+		case 1:
+			if open[0].Tag == "ASSO" {
+				return isIndividual && importedAsso(open[0])
+			}
+			return inBlock(blockName(open[0]))
+		case 2:
+			// A person's ASSO under an attribute that is not imported goes on
+			// the record (extractAssociationsFromIndividual).
+			return importedAsso(open[1]) && (facts(blockName(open[0])) ||
+				isIndividual && slices.ContainsFunc(indi.Attributes, func(a *gedcom.Attribute) bool {
+					return a != nil && string(a.Type) == open[0].Tag
+				}))
+		}
+		return false
 	}
 }
 
@@ -1544,29 +1638,32 @@ type droppedNote struct {
 	text string
 }
 
+// blockName names a substructure by its tag, a 7.0 negative assertion as
+// "NO <event>".
+func blockName(tag *gedcom.Tag) string {
+	if tag.Tag == "NO" {
+		return "NO " + strings.TrimSpace(tag.Value)
+	}
+	return tag.Tag
+}
+
 // droppedNotes returns the non-empty NOTE and SNOTE lines in a record's tags
 // that the import does not keep: a level-1 line unless keepsOwn, a line
 // directly under an OBJE link unless keptLink reports true for its text, a
-// level-2 line unless kept reports true for its level-1 block, a level-3 line
+// level-2 line unless it is under a person's or family's own SOUR pointer
+// (personOrFamily, #1581) or kept reports true for its level-1 block, a level-3 line
 // directly under a level-2 SOUR pointer unless keptCitation reports true for
 // its level-1 block, a level-3 line directly under a level-2 ASSO, or a
 // level-4 one directly under a SOUR pointer in it, unless keptFact reports
 // true for its level-1 block (#1981), and any deeper one. A line inside an extension structure
 // the import keeps as written (keptInExtension) is kept: one on the record
-// when keepsExtensions, one on or in the DATA of a citation keptCitation
-// reports true for, or one directly under a level-1 block keptFact reports
+// when personOrFamily, one on or in the DATA of a kept citation, or one directly under a level-1 block keptFact reports
 // true for. A level-1 block is named by its tag, a 7.0 negative assertion as
 // "NO <event>".
-func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, keptFact, keptCitation func(block string) bool, keptLink func(text string) bool) []droppedNote {
-	blockName := func(tag *gedcom.Tag) string {
-		if tag.Tag == "NO" {
-			return "NO " + strings.TrimSpace(tag.Value)
-		}
-		return tag.Tag
-	}
-
+func droppedNotes(tags []*gedcom.Tag, keepsOwn, personOrFamily bool, kept, keptFact, keptCitation func(block string) bool, keptLink func(text string) bool) []droppedNote {
 	var dropped []droppedNote
 	var path []string    // path[l-1] names the open level-l substructure
+	ownCites := false    // whether the open level-1 substructure is a SOUR pointer the import keeps (#1581)
 	citesRecord := false // whether the open level-2 substructure is a SOUR pointer
 	assoCites := false   // whether the open level-3 substructure is a SOUR pointer under a level-2 ASSO
 	for i, tag := range tags {
@@ -1575,6 +1672,9 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, kept
 			continue
 		}
 		path = path[:min(len(path), tag.Level-1)]
+		if tag.Level == 1 {
+			ownCites = personOrFamily && tag.Tag == "SOUR" && gedcom.IsPointerXRef(strings.TrimSpace(tag.Value))
+		}
 		if tag.Level == 2 {
 			citesRecord = tag.Tag == "SOUR" && gedcom.IsPointerXRef(strings.TrimSpace(tag.Value))
 		}
@@ -1583,16 +1683,23 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, kept
 		}
 		if tag.Tag == "NOTE" || tag.Tag == "SNOTE" {
 			text := noteText(tags, i)
+			var inCitation []string // the path below the kept citation the note is in, if any
+			switch {
+			case ownCites && len(path) > 0:
+				inCitation = path[1:]
+			case citesRecord && len(path) > 1 && keptCitation(path[0]):
+				inCitation = path[2:]
+			}
 			var keep bool
 			switch {
 			case tag.Level == 1:
 				keep = keepsOwn
-			case keptInExtension(path, keepsExtensions, len(path) > 1 && keptFact(path[0]), citesRecord && len(path) > 1 && keptCitation(path[0])):
+			case keptInExtension(path, personOrFamily, len(path) > 1 && keptFact(path[0]), inCitation):
 				keep = true
 			case len(path) > 0 && path[len(path)-1] == "OBJE":
 				keep = keptLink(text)
 			case tag.Level == 2 && len(path) == 1:
-				keep = kept(path[0])
+				keep = ownCites || kept(path[0])
 			case tag.Level == 3 && len(path) == 2 && citesRecord:
 				keep = keptCitation(path[0])
 			case tag.Level == 3 && len(path) == 2 && path[1] == "ASSO",
@@ -1600,10 +1707,7 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, kept
 				keep = keptFact(path[0]) // an event's ASSO and its citations (#1981)
 			}
 			if !keep && text != "" {
-				if r := []rune(text); len(r) > droppedNoteMaxLen {
-					text = string(r[:droppedNoteMaxLen]) + "..."
-				}
-				dropped = append(dropped, droppedNote{tag: tag.Tag, path: slices.Clone(path), text: text})
+				dropped = append(dropped, droppedNote{tag: tag.Tag, path: slices.Clone(path), text: CutText(text)})
 			}
 		}
 		name := tag.Tag
@@ -1619,23 +1723,23 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn, keepsExtensions bool, kept, kept
 // extension structure the import keeps as written (#1858): one on the record
 // or under a CHIL, when the record keeps them, one under the event or
 // attribute at path[0], when it is kept (factKept), or one on or in the DATA
-// of the level-2 SOUR citation at path[1], when that citation is kept. It
+// of a citation the import keeps, inCitation being the path below it. It
 // follows extensionBlocks, childLinkExtensions, placeEventExtensions and
 // citationExtensions.
-func keptInExtension(path []string, recordKeeps, factKept, citationKept bool) bool {
+func keptInExtension(path []string, recordKeeps, factKept bool, inCitation []string) bool {
 	if recordKeeps && len(path) > 0 && isExtensionTag(path[0]) && !recordFieldExtensions[path[0]] {
 		return true
 	}
 	if len(path) > 1 && isExtensionTag(path[1]) && (factKept || recordKeeps && path[0] == "CHIL") {
 		return true
 	}
-	if !citationKept || len(path) < 3 {
+	if len(inCitation) == 0 {
 		return false
 	}
-	if isExtensionTag(path[2]) {
-		return !citationFieldExtensions[path[2]]
+	if isExtensionTag(inCitation[0]) {
+		return !citationFieldExtensions[inCitation[0]]
 	}
-	return path[2] == dataSubstructure && len(path) > 3 && isExtensionTag(path[3])
+	return inCitation[0] == dataSubstructure && len(inCitation) > 1 && isExtensionTag(inCitation[1])
 }
 
 // eventNotes joins an event's NOTE values with noteJoin: its NOTE pointers,
@@ -2092,9 +2196,11 @@ func ValidateImportData(persons []PersonData, families []FamilyData) error {
 
 // individualEventFactTypes maps each individual event tag gedcom-go decodes to
 // its fact type. A tag not listed (EVEN, or a negated attribute such as
-// "NO OCCU") is a generic event. The exporter writes the "Y" occurrence flag
-// for every tag here but RESI (occurrenceFlagFactTypes), so a tag whose value
-// is not that flag must be excluded there too.
+// "NO OCCU") is a generic event; a family's event such as MARR never gets here,
+// as moveFamilyEvents takes it off the individual first. The exporter writes
+// the "Y" occurrence flag for every tag here but RESI
+// (occurrenceFlagFactTypes), so a tag whose value is not that flag must be
+// excluded there too.
 var individualEventFactTypes = map[gedcom.EventType]domain.FactType{
 	gedcom.EventBirth:            domain.FactPersonBirth,
 	gedcom.EventDeath:            domain.FactPersonDeath,
@@ -2748,8 +2854,17 @@ func associationCitations(assoc *gedcom.Association, a AssociationData, position
 	if a.FamilyID != nil {
 		factType, ownerID = domain.FactFamilyAssociation, *a.FamilyID
 	}
+	return citationsOf(assoc.SourceCitations, factType, ownerID, &a.ID, positions)
+}
+
+// citationsOf converts the citations under one structure, each citing the
+// factType of ownerID that factID names. It leaves out those that point to no
+// source record, and records in positions the OBJE links under the others. A
+// new caller also needs its structure named in keptCitations, or the import
+// warns that citations it kept were dropped.
+func citationsOf(srcCits []*gedcom.SourceCitation, factType domain.FactType, ownerID uuid.UUID, factID *uuid.UUID, positions mediaPositions) []CitationData {
 	var citations []CitationData
-	for _, srcCit := range assoc.SourceCitations {
+	for _, srcCit := range srcCits {
 		if srcCit.SourceXRef == "" {
 			continue
 		}
@@ -2758,7 +2873,7 @@ func associationCitations(assoc *gedcom.Association, a AssociationData, position
 			SourceXref:  srcCit.SourceXRef,
 			FactType:    string(factType),
 			FactOwnerID: ownerID,
-			FactID:      &a.ID,
+			FactID:      factID,
 			Page:        srcCit.Page,
 			Quality:     mapGedcomQualityToGPS(srcCit.Quality),
 		}
@@ -3027,6 +3142,10 @@ func parseMediaObject(media *gedcom.MediaObject, noteTexts map[string]NoteData, 
 		mediaData.Restriction = extensionRestriction(media.Tags)
 	}
 	applyRecordLevelTitleAndForm(&mediaData, media.Tags)
+	if oid := levelOneTagValue(media.Tags, ancestryOIDTag); oid != "" {
+		mediaData.ExternalIDs = []domain.ExternalIdentifier{{Value: oid, Type: domain.AncestryOIDType}}
+	}
+	mediaData.Date = levelOneTagValue(media.Tags, "DATE")
 	warnEmptyMediaForms("Media "+media.XRef, mediaData.Files, result)
 	return mediaData
 }
@@ -3073,6 +3192,20 @@ func applyRecordLevelTitleAndForm(mediaData *MediaData, tags []*gedcom.Tag) {
 	}
 }
 
+// ancestryOIDTag is the extension under which Ancestry gives a media record its
+// own ID for the item (#1569).
+const ancestryOIDTag = "_OID"
+
+// declaredNumber returns the first level-1 tag named name as a whole number of
+// at most bits bits, or 0 when there is none or it is not a positive one.
+func declaredNumber(tags []*gedcom.Tag, name string, bits int) int64 {
+	n, err := strconv.ParseInt(levelOneTagValue(tags, name), 10, bits)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
 // levelOneTagValue returns the trimmed value of the first level-1 tag named
 // name, or "" if there is none.
 func levelOneTagValue(tags []*gedcom.Tag, name string) string {
@@ -3109,6 +3242,10 @@ func parseMediaFiles(files []*gedcom.MediaFile) MediaData {
 			MediaType:   file.MediaType,
 			MediaPhrase: file.MediaPhrase,
 			Title:       file.Title,
+			// 54 bits is the largest size JSON readers keep exact.
+			DeclaredSize:   declaredNumber(file.FormTags, "_SIZE", 54),
+			DeclaredWidth:  int(declaredNumber(file.FormTags, "_WDTH", 32)),
+			DeclaredHeight: int(declaredNumber(file.FormTags, "_HGHT", 32)),
 		}
 
 		// Parse translations for this file
@@ -3506,7 +3643,7 @@ func citationMediaLinks(citations []*gedcom.SourceCitation) []*gedcom.MediaLink 
 // MANUSCRIPT, MAP, NEWSPAPER, PHOTO, TOMBSTONE, VIDEO
 func mapGedcomMediaType(medi string) domain.MediaType {
 	switch strings.ToUpper(medi) {
-	case "PHOTO", "PHOTOGRAPH":
+	case "PHOTO", "PHOTOGRAPH", "IMAGE": // Ancestry writes image (#1569)
 		return domain.MediaPhoto
 	case "AUDIO":
 		return domain.MediaAudio
