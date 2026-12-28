@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/cacack/gedcom-go/v3/converter"
@@ -305,9 +306,10 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// of its record (shareMediaText), as an import gives each item its first
 	// link's (#1584). An item is linked in each of its places: on its owner's
 	// record, or under the event, attribute or citation an import found the
-	// link under (placedMedia, #1753, #1973). A person's profile photo is
-	// marked _PRIM Y on its first link, and no other link is (#1871), and is
-	// linked first on the person (ownedMedia, #1924).
+	// link under (placedMedia, #1753, #1973), and its links are numbered when
+	// an import would read them in another order (numberLinks, #2032). A
+	// person's profile photo is marked _PRIM Y on its first link, and no other
+	// link is (#1871), and is linked first on the person (ownedMedia, #1924).
 	media, err := ownedMedia(ctx, exp.readStore, persons, families, sources)
 	if err != nil {
 		return nil, err
@@ -357,6 +359,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 				}
 				recordItems[rec] = append(recordItems[rec], linkedMedia{m, link})
 			}
+			placed.order[m.EntityID] = append(placed.order[m.EntityID], link)
 			if below {
 				placed.add(slot, link)
 			} else {
@@ -476,6 +479,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		indi.SpouseInFamilies = spouseFamilies[p.ID]
 		// After toGedcomIndividual, which takes the links it writes in place.
 		indi.Media = append(placed.withLeftover(mediaLinks[p.ID], p.ID), tagged.links[p.ID]...)
+		placed.numberLinks(p.ID, individualMediaLinks(indi))
 		citations := individualCitations(indi)
 		notePointers.remapCitations(citations, "INDI "+xref)
 		result.CitationsExported += len(citations)
@@ -529,6 +533,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		fam.Tags = extensionTags(f.GedcomExtensions, "") // written after the typed fields (#1858)
 		// After toGedcomFamily, which takes the links it writes in place.
 		fam.Media = placed.withLeftover(mediaLinks[f.ID], f.ID)
+		placed.numberLinks(f.ID, familyMediaLinks(fam))
 		citations := familyCitations(fam)
 		notePointers.remapCitations(citations, "FAM "+xref)
 		result.CitationsExported += len(citations)
@@ -1413,10 +1418,13 @@ type placedMedia struct {
 	links map[mediaSlot][]*gedcom.MediaLink
 	slots map[uuid.UUID][]mediaSlot  // each owner's slots, in the order added
 	tags  map[*gedcom.MediaLink]bool // the links that are tags (addTag)
+	// order is each owner's links, record-level ones included and tags left
+	// out, item by item in the order of the item's places (numberLinks).
+	order map[uuid.UUID][]*gedcom.MediaLink
 }
 
 func newPlacedMedia() *placedMedia {
-	return &placedMedia{links: make(map[mediaSlot][]*gedcom.MediaLink), slots: make(map[uuid.UUID][]mediaSlot), tags: make(map[*gedcom.MediaLink]bool)}
+	return &placedMedia{links: make(map[mediaSlot][]*gedcom.MediaLink), slots: make(map[uuid.UUID][]mediaSlot), tags: make(map[*gedcom.MediaLink]bool), order: make(map[uuid.UUID][]*gedcom.MediaLink)}
 }
 
 // placeSlot is the slot of place on owner; below reports that it is under an
@@ -1474,16 +1482,49 @@ func (p *placedMedia) leftover(owner uuid.UUID) []*gedcom.MediaLink {
 // withLeftover returns owner's record-level links followed by its leftover
 // placed links (leftover), less those to a record the owner already links at
 // record level: an item placed there and under a deleted event is linked
-// there once (#1973). A tag link (addTag) is always kept, so the owner's tag
+// there once (#1973), by the link of the earlier place, so the item keeps
+// the order of its places and its first link's details, such as its crop
+// (#2032). A tag link (addTag) is always kept, so the owner's tag
 // survives the event or citation it was placed under not being written
 // (#2030).
 func (p *placedMedia) withLeftover(links []*gedcom.MediaLink, owner uuid.UUID) []*gedcom.MediaLink {
 	for _, link := range p.leftover(owner) {
-		if p.tags[link] || !slices.ContainsFunc(links, func(l *gedcom.MediaLink) bool { return l.MediaXRef == link.MediaXRef }) {
+		at := slices.IndexFunc(links, func(l *gedcom.MediaLink) bool { return l.MediaXRef == link.MediaXRef })
+		switch {
+		case p.tags[link] || at < 0:
 			links = append(links, link)
+		case slices.Index(p.order[owner], link) < slices.Index(p.order[owner], links[at]):
+			links[at] = link
 		}
 	}
 	return links
+}
+
+// numberLinks numbers (linkOrderTag) owner's links to each OBJE record that
+// an import would otherwise read in another order than their item's places,
+// which would change its first place and so its crop (#2032). read is every
+// link of owner's finished record in the order an import reads them
+// (individualMediaLinks, familyMediaLinks); a link left out of the record
+// (withLeftover) is not in it. Tag links get no number.
+func (p *placedMedia) numberLinks(owner uuid.UUID, read []*gedcom.MediaLink) {
+	readAt := make(map[*gedcom.MediaLink]int, len(read))
+	for i, link := range read {
+		readAt[link] = i
+	}
+	byRecord := make(map[string][]*gedcom.MediaLink)
+	for _, link := range p.order[owner] {
+		if _, written := readAt[link]; written {
+			byRecord[link.MediaXRef] = append(byRecord[link.MediaXRef], link)
+		}
+	}
+	for _, links := range byRecord {
+		if slices.IsSortedFunc(links, func(a, b *gedcom.MediaLink) int { return cmp.Compare(readAt[a], readAt[b]) }) {
+			continue
+		}
+		for i, link := range links {
+			link.Tags = append(link.Tags, &gedcom.Tag{Level: 1, Tag: linkOrderTag, Value: strconv.Itoa(i + 1)})
+		}
+	}
 }
 
 // shareMediaText writes on rec, the record of items, the notes the items

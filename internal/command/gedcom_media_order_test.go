@@ -1,0 +1,178 @@
+package command_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/command"
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
+)
+
+// placeOrderGedcom is John, with a birth and a death, his marriage, and a
+// photo that neither record links yet.
+const placeOrderGedcom = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @M1@ OBJE
+1 FILE photos/portrait.jpg
+2 FORM image/jpeg
+0 @I1@ INDI
+1 NAME John /Doe/
+1 BIRT
+2 DATE 1900
+1 DEAT
+2 DATE 1970
+1 FAMS @F1@
+0 @F1@ FAM
+1 HUSB @I1@
+1 MARR
+2 DATE 1925
+0 TRLR
+`
+
+// oneMedia returns the only media item of readStore.
+func oneMedia(t *testing.T, readStore *memory.ReadModelStore) repository.MediaReadModel {
+	t.Helper()
+	media, err := readStore.ListAllMedia(context.Background(), domain.MainBranchID)
+	if err != nil || len(media) != 1 {
+		t.Fatalf("media = %+v, %v; want one item", media, err)
+	}
+	return media[0]
+}
+
+// placeNames names each of m's places: its fact type, or "record".
+func placeNames(m repository.MediaReadModel) []string {
+	var names []string
+	for _, place := range m.Places() {
+		switch {
+		case place.CitationID != nil:
+			names = append(names, "citation")
+		case place.FactID != nil:
+			names = append(names, string(place.FactType))
+		default:
+			names = append(names, "record")
+		}
+	}
+	return names
+}
+
+// A photo keeps the order of its places and its own crop through export,
+// re-import and export again, whichever place is first; its links are
+// numbered only when they would be read in another order (ADR-015 §3, #2032).
+func TestImportGedcom_PhotoPlaceOrderRoundTrip(t *testing.T) {
+	const (
+		record   = "record"
+		birth    = string(domain.FactPersonBirth)
+		death    = string(domain.FactPersonDeath)
+		burial   = string(domain.FactPersonBurial) // John has none: an event since deleted
+		marriage = string(domain.FactFamilyMarriage)
+	)
+	for _, tc := range []struct {
+		name     string
+		owner    string // the record linking the photo
+		places   []string
+		cropped  bool
+		tagged   bool     // John is tagged in the photo
+		want     []string // the re-imported places; nil for places
+		numbered int      // links the export numbers
+	}{
+		{name: "cropped, birth then record", owner: "INDI", places: []string{birth, record}, cropped: true, numbered: 2},
+		{name: "uncropped, birth then record", owner: "INDI", places: []string{birth, record}, numbered: 2},
+		{name: "cropped, record between events out of file order", owner: "INDI", places: []string{death, record, birth}, cropped: true, numbered: 3},
+		{name: "cropped, events out of file order", owner: "INDI", places: []string{death, birth}, cropped: true, numbered: 2},
+		{name: "cropped, record then birth", owner: "INDI", places: []string{record, birth}, cropped: true},
+		{name: "uncropped, birth then record, owner tagged", owner: "INDI", places: []string{birth, record}, tagged: true, numbered: 2},
+		{name: "cropped, birth then record, owner tagged", owner: "INDI", places: []string{birth, record}, cropped: true, tagged: true, numbered: 2},
+		{name: "cropped, deleted event then record", owner: "INDI", places: []string{burial, record}, cropped: true, want: []string{record}},
+		{name: "cropped, deleted event then record, owner tagged", owner: "INDI", places: []string{burial, record}, cropped: true, tagged: true, want: []string{record}},
+		{name: "uncropped, record then birth then deleted event", owner: "INDI", places: []string{record, birth, burial}, want: []string{record, birth}},
+		{name: "uncropped, deleted event then birth then record", owner: "INDI", places: []string{burial, birth, record}, want: []string{record, birth}},
+		{name: "uncropped, deleted event then birth then deleted event", owner: "INDI", places: []string{burial, birth, burial}, want: []string{record, birth}},
+		{name: "cropped, birth then deleted event then record", owner: "INDI", places: []string{birth, burial, record}, cropped: true, want: []string{birth, record}, numbered: 2},
+		{name: "cropped, marriage then record", owner: "FAM", places: []string{marriage, record}, cropped: true, numbered: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			name := map[string]string{"INDI": "1 NAME John /Doe/\n", "FAM": "1 HUSB @I1@\n"}[tc.owner]
+			readStore := importGedcom(t, strings.Replace(placeOrderGedcom, name, name+"1 OBJE @M1@\n", 1))
+			photo := oneMedia(t, readStore)
+			places := make([]domain.MediaPlace, len(tc.places))
+			for i, place := range tc.places {
+				switch place {
+				case record:
+				case burial:
+					places[i] = domain.MediaPlace{FactType: domain.FactPersonBurial, FactID: new(uuid.New())}
+				default:
+					places[i] = domain.MediaPlace{FactType: domain.FactType(place), FactID: &photo.EntityID}
+				}
+			}
+			photo.FactType, photo.FactID, photo.MorePlaces = places[0].FactType, places[0].FactID, places[1:]
+			crop := [4]*int{}
+			if tc.cropped {
+				photo.CropTop, photo.CropLeft, photo.CropHeight, photo.CropWidth = new(11), new(22), new(33), new(44)
+				crop = cropOf(photo)
+			}
+			if err := readStore.SaveMedia(ctx, domain.MainBranchID, &photo); err != nil {
+				t.Fatalf("SaveMedia: %v", err)
+			}
+			if tc.tagged {
+				handler := command.NewHandler(memory.NewEventStore(), readStore)
+				if _, err := handler.CreateMediaTag(ctx, command.CreateMediaTagInput{MediaID: photo.ID, PersonID: &photo.EntityID, Left: 20, Top: 10, Width: new(80), Height: new(100)}); err != nil {
+					t.Fatalf("CreateMediaTag: %v", err)
+				}
+			}
+
+			first := exportGedcom(t, readStore)
+			if n := strings.Count(mediaLines(first), " _LINK_ORDER "); n != tc.numbered {
+				t.Errorf("export numbers %d links, want %d:\n%s", n, tc.numbered, first)
+			}
+			again := importGedcom(t, first)
+			got := oneMedia(t, again)
+			want := tc.want
+			if want == nil {
+				want = tc.places
+			}
+			if names := placeNames(got); !slices.Equal(names, want) {
+				t.Errorf("re-imported places = %q, want %q; exported:\n%s", names, want, first)
+			}
+			wantCrop(t, "re-imported photo", got, crop)
+			if tc.tagged {
+				wantOwnerTag(t, again, got)
+			} else if tags, err := again.ListMediaTagsForMedia(ctx, domain.MainBranchID, got.ID); err != nil || len(tags) != 0 {
+				t.Errorf("re-imported tags = %+v, %v; want none", tags, err)
+			}
+			if second := exportGedcom(t, again); mediaLines(second) != mediaLines(first) {
+				t.Errorf("second export's media =\n%s\nwant the first's\n%s", mediaLines(second), mediaLines(first))
+			}
+		})
+	}
+}
+
+// An import reads a record's numbered links before its others, and ignores a
+// number that is not one from 1 up (#2032).
+func TestImportGedcom_LinkOrderNumbers(t *testing.T) {
+	for _, tc := range []struct {
+		name, recordLink, deathLink string
+		want                        []string
+	}{
+		{"one link numbered", "", "3 _LINK_ORDER 1\n", []string{"person_death", "record", "person_birth"}},
+		{"not a number", "2 _LINK_ORDER last\n", "3 _LINK_ORDER 0\n", []string{"record", "person_birth", "person_death"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ged := strings.NewReplacer(
+				"1 NAME John /Doe/\n", "1 NAME John /Doe/\n1 OBJE @M1@\n"+tc.recordLink,
+				"2 DATE 1900\n", "2 DATE 1900\n2 OBJE @M1@\n",
+				"2 DATE 1970\n", "2 DATE 1970\n2 OBJE @M1@\n"+tc.deathLink,
+			).Replace(placeOrderGedcom)
+			if got := placeNames(oneMedia(t, importGedcom(t, ged))); !slices.Equal(got, tc.want) {
+				t.Errorf("places = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
