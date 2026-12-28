@@ -1315,7 +1315,8 @@ The first was chosen because it keeps the invariant both simpler and directly te
   reads the item with `GetMedia`, never `GetMediaWithData`. Two later events carry
   bytes: `MediaContentAttached` (#1504), which fills an item created with none (a GEDCOM reference),
   and `MediaThumbnailRegenerated` (#2029), which replaces the thumbnail alone and is research
-  metadata for merge and drift, as `ImportedValuesBackfilled` is. Both are mainline-only, so they
+  metadata for merge and drift, as `ImportedValuesBackfilled` is (but it moves the stream's version,
+  so a resumed merge that has yet to replay the item asks about it). Both are mainline-only, so they
   too write main's row. The content facts that describe
   the bytes (`mime_type`, `filename`, `file_size`) follow them: while main's row holds the bytes, a
   mainline `SaveMedia` copies those three columns onto every branch row of the id, so a shadow

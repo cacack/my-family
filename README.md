@@ -537,10 +537,13 @@ before this was handled made such a photo's thumbnail sideways, and it stays so 
 fix them, stop every server on the database and run `myfamily regenerate-thumbnails`, with the same
 `DATABASE_URL` / `SQLITE_PATH` and `MEDIA_DIR` as the server. It makes the thumbnail of every JPEG
 stored sideways again and records each one that changed as a new event; the photos themselves are
-not touched. Running it again changes nothing. It lists the photos it could not check, because their
-file is missing from `MEDIA_DIR`, and refuses while the read model needs a `myfamily rebuild`.
-Photos uploaded on an open research branch are left: run it again once the branch is merged, or
-after restoring a deleted photo from before the first run.
+not touched. Running it again with the same version changes nothing. It lists the photos it could not
+check, because their file is missing from `MEDIA_DIR` or damaged there, and refuses while the read
+model needs a `myfamily rebuild`.
+
+Two kinds of photo keep a sideways thumbnail until you run the command again. One is a photo uploaded
+on an open research branch: run it again once the branch is merged. The other is a photo that was
+deleted when you ran it: run it again after restoring the photo.
 
 #### Backups
 

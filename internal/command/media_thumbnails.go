@@ -40,8 +40,10 @@ const (
 // RegenerateSidewaysThumbnails makes the thumbnail of every JPEG on main that
 // is stored sideways (EXIF Orientation 5 to 8) again from its file, turned
 // upright, as an upload has done since #2024 (#2029). It appends a
-// MediaThumbnailRegenerated to each item whose thumbnail differs, so running it
-// again appends nothing and finishes a run that stopped.
+// MediaThumbnailRegenerated to each item whose thumbnail is not upright, so
+// running it again appends nothing and finishes a run that stopped. (Only a
+// square thumbnail can be made again by a build that encodes it differently;
+// see thumbnailUpright.)
 //
 // It decides from the read model, so the caller makes sure that is in step with
 // the log, and that nothing else writes meanwhile. An item only a branch shows
@@ -117,8 +119,22 @@ func (h *Handler) countStaleOnBranches(ctx context.Context, onMain map[uuid.UUID
 	return count, nil
 }
 
-// checkThumbnail compares item's thumbnail with the one its file gives now, and
-// returns that one when they differ. Only a JPEG stored sideways is compared.
+// thumbnailUpright reports whether shown, the thumbnail of a JPEG stored
+// sideways, is as upright as want, which its file gives now. The two have the
+// same sides then, and swapped ones otherwise. Equal bytes would ask too much:
+// another build may encode the same picture differently. They have to decide
+// for a square, whose sides say nothing.
+func thumbnailUpright(shown, want []byte) bool {
+	shownW, shownH, _ := media.ImageSize(shown)
+	wantW, wantH, _ := media.ImageSize(want)
+	if wantW != wantH {
+		return shownW == wantW && shownH == wantH
+	}
+	return bytes.Equal(shown, want)
+}
+
+// checkThumbnail looks whether item's thumbnail is upright, and returns the one
+// its file gives now when it is not. Only a JPEG stored sideways is looked at.
 func (h *Handler) checkThumbnail(ctx context.Context, branchID domain.BranchID, item *repository.MediaReadModel) (thumbnailState, []byte, error) {
 	if err := ctx.Err(); err != nil {
 		return thumbnailCurrent, nil, err
@@ -151,7 +167,11 @@ func (h *Handler) checkThumbnail(ctx context.Context, branchID domain.BranchID, 
 	if err != nil {
 		return thumbnailCurrent, nil, fmt.Errorf("reading the thumbnail of media %s: %w", item.ID, err)
 	}
-	if bytes.Equal(shown.Data, thumbnail) || shown.Hash == mediafiles.Hash(thumbnail) {
+	current, err := h.mediaBytes(&repository.MediaReadModel{FileData: shown.Data, ContentHash: shown.Hash})
+	if err != nil {
+		return thumbnailCurrent, nil, fmt.Errorf("reading the thumbnail of media %s: %w", item.ID, err)
+	}
+	if thumbnailUpright(current, thumbnail) || shown.Hash == mediafiles.Hash(thumbnail) {
 		return thumbnailCurrent, nil, nil
 	}
 	return thumbnailStale, thumbnail, nil

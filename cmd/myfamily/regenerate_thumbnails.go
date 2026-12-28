@@ -72,7 +72,7 @@ func regenerateThumbnails(ctx context.Context, cfg *config.Config, out io.Writer
 	listMedia(out, "The file of %d photo(s) is missing from MEDIA_DIR or damaged, so they were not checked:", result.MissingFiles)
 	listMedia(out, "No thumbnail could be made of %d photo(s), which stay as they were:", result.Failed)
 	if result.OnBranches > 0 {
-		fmt.Fprintf(out, "%d photo(s) uploaded on an open research branch still have a sideways thumbnail: run this again once the branch is merged.\n", result.OnBranches)
+		fmt.Fprintf(out, "%d photo(s) that only an open research branch shows need a new thumbnail: run this again if a merge brings them to main.\n", result.OnBranches)
 	}
 	if err != nil {
 		return fmt.Errorf("regenerating thumbnails stopped; fix the cause and run it again to finish: %w", err)

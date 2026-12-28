@@ -218,6 +218,69 @@ func TestRegenerateSidewaysThumbnails_LeftAlone(t *testing.T) {
 	}
 }
 
+// TestRegenerateSidewaysThumbnails_OtherEncoder: an upright thumbnail another
+// build encoded differently is left as it is.
+func TestRegenerateSidewaysThumbnails_OtherEncoder(t *testing.T) {
+	for _, storage := range fileStorages() {
+		t.Run(storage.name, func(t *testing.T) {
+			f := newRestoreFixture(t)
+			f.h = storage.handler(f.h)
+			e := earlierUpload(t, f.person("Avery"), 640, 480, 6)
+			opts := media.DefaultThumbnailOptions()
+			opts.Quality = 40
+			var err error
+			if e.ThumbnailData, err = media.GenerateThumbnail(e.FileData, opts); err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Equal(e.ThumbnailData, thumbnailOf(t, e.FileData)) {
+				t.Fatal("the encodings are the same, want them to differ")
+			}
+			f.write("Media", storage.event(t, e))
+			if result := f.regenerate(); result.Regenerated != 0 {
+				t.Errorf("result = %+v, want the upright thumbnail left", result)
+			}
+		})
+	}
+}
+
+// TestRegenerateSidewaysThumbnails_OwnerDeletedOnBranch: a new thumbnail on
+// main is not a change the branch missed, so its delete of the owner still
+// merges, and a revert brings the photo back upright. A real change after it
+// still refuses the merge.
+func TestRegenerateSidewaysThumbnails_OwnerDeletedOnBranch(t *testing.T) {
+	ctx := context.Background()
+	setUp := func() (f *revertFixture, uploaded domain.MediaCreated) {
+		f = newRevertFixture(t)
+		person := f.person("Avery")
+		uploaded = earlierUpload(t, person, 640, 480, 6)
+		f.write("Media", uploaded)
+		f.fork()
+		f.change("Person", domain.NewPersonDeleted(person, ""))
+		if result := f.regenerate(); result.Regenerated != 1 {
+			t.Fatalf("result = %+v, want the photo regenerated", result)
+		}
+		return f, uploaded
+	}
+
+	f, uploaded := setUp()
+	f.mergeBranch()
+	if row, err := f.read.GetMedia(ctx, domain.MainBranchID, uploaded.MediaID); err != nil || row != nil {
+		t.Fatalf("after the merge the photo is %v, %v, want it gone with its owner", row, err)
+	}
+	f.revert(nil)
+	thumbnail, err := f.read.GetMediaThumbnail(ctx, domain.MainBranchID, uploaded.MediaID)
+	if err != nil || !bytes.Equal(thumbnail.Data, thumbnailOf(t, uploaded.FileData)) {
+		t.Errorf("after the revert the thumbnail is not the upright one (%v)", err)
+	}
+
+	f, uploaded = setUp()
+	f.write("Media", domain.NewMediaUpdated(uploaded.MediaID, map[string]any{"title": "Renamed on main"}))
+	blockers, err := f.h.PrecheckMerge(ctx, command.PrecheckMergeInput{BranchID: f.branch.ID})
+	if err != nil || len(blockers) != 1 || blockers[0].Kind != command.BlockerOwnerDeleteOrphansMedia {
+		t.Errorf("with a change after the new thumbnail: blockers = %+v, %v, want the photo's", blockers, err)
+	}
+}
+
 // failingMediaReads fails the read named fail.
 type failingMediaReads struct {
 	repository.ReadModelStore

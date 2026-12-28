@@ -745,7 +745,8 @@ func (h *Handler) checkOwnerDeleteOrphansNoMedia(ctx context.Context, group stre
 
 // mainWriteAfterLanding returns main's first event on a landed stream that
 // follows the landed replay's own events (matched by payload event id, which a
-// replay preserves), or nil when main has not written the stream since. A
+// replay preserves), or nil when main has not changed the stream since
+// (changesNoRecord events do not count). A
 // landed stream none of whose replayed events main's log holds is an error:
 // the caller's landed view and the log disagree.
 func mainWriteAfterLanding(group streamGroup, mainEvents []repository.StoredEvent) (*repository.StoredEvent, error) {
@@ -771,7 +772,7 @@ func mainWriteAfterLanding(group streamGroup, mainEvents []repository.StoredEven
 		return nil, fmt.Errorf("checking landed stream %s: main's log holds none of its replayed events", group.streamID)
 	}
 	for i := range mainEvents {
-		if mainEvents[i].Position > landedAt {
+		if mainEvents[i].Position > landedAt && !changesNoRecord(mainEvents[i].EventType) {
 			return &mainEvents[i], nil
 		}
 	}
