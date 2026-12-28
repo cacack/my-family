@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/medialibrary"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -23,23 +24,27 @@ func (ss *StrictServer) showMediaContent(ctx context.Context, branchID domain.Br
 	if err := repository.ShowGroupContent(ctx, ss.server.readStore, branchID, items); err != nil {
 		return err
 	}
-	ss.showLibraryContent(ctx, items)
+	if ss.server.mediaLibrary != nil {
+		showLibraryFiles(items, ss.server.mediaLibrary.Find(ctx, libraryPaths(items)))
+	}
 	return nil
 }
 
-// showLibraryContent sets on each of items without content the content facts of
-// its file in the media library, if it has one there.
-func (ss *StrictServer) showLibraryContent(ctx context.Context, items []repository.MediaReadModel) {
-	if ss.server.mediaLibrary == nil {
-		return
-	}
+// libraryPaths returns the path to look each of items up by in the media
+// library, "" for one that has content.
+func libraryPaths(items []repository.MediaReadModel) []string {
 	paths := make([]string, len(items)) // "" finds no file
 	for i := range items {
 		if !items[i].HasContent {
 			paths[i] = items[i].LibraryPath()
 		}
 	}
-	files := ss.server.mediaLibrary.Find(ctx, paths)
+	return paths
+}
+
+// showLibraryFiles sets on each of items the content facts of its file among
+// files, those the media library found for libraryPaths(items).
+func showLibraryFiles(items []repository.MediaReadModel, files []*medialibrary.File) {
 	for i := range items {
 		m, file := &items[i], files[i]
 		if file == nil {

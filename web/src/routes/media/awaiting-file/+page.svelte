@@ -22,6 +22,7 @@
 
 	let items: MediaAwaitingFile[] = $state([]);
 	let total = $state(0);
+	let libraryTimedOut = $state(false);
 	let loading = $state(true);
 	let error: string | null = $state(null);
 
@@ -42,6 +43,7 @@
 			if (clampPageToTotal(page.url, requestedPage, result.total, PAGE_SIZE)) return;
 			items = result.items;
 			total = result.total;
+			libraryTimedOut = result.library_timed_out;
 		} catch (e) {
 			if (seq !== loadSeq) return;
 			console.error('Failed to load media without files:', e);
@@ -78,6 +80,12 @@
 		<EmptyState message="No media is waiting for a file." />
 	{:else}
 		<p class="summary">{total.toLocaleString()} media {total === 1 ? 'item' : 'items'} without a file</p>
+		{#if libraryTimedOut}
+			<p class="notice" role="note">
+				The media folder did not answer in time, so some items may be listed whose file is there. Reload the page to
+				check again.
+			</p>
+		{/if}
 		<ul class="awaiting-list" aria-label="Media without files">
 			{#each items as { media, owner_name } (media.id)}
 				{@const owner = OWNERS[media.entity_type]}
@@ -117,6 +125,12 @@
 		margin: 0 0 1rem;
 		font-size: 0.875rem;
 		color: var(--color-text-muted);
+	}
+
+	.notice {
+		margin: 0 0 1rem;
+		font-size: 0.875rem;
+		color: var(--color-text);
 	}
 
 	.awaiting-list {

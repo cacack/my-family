@@ -1598,8 +1598,7 @@ func DefaultListOptions() ListOptions {
 // that match in Go and page the matches afterwards.
 func Page[T any](items []T, offset, limit int) []T {
 	start := min(max(offset, 0), len(items))
-	end := min(start+max(limit, 0), len(items))
-	return items[start:end]
+	return items[start : start+min(max(limit, 0), len(items)-start)]
 }
 
 // ListAll fetches all records using pagination to avoid truncation from hard-coded limits.

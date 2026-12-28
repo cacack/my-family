@@ -1937,8 +1937,9 @@ export interface paths {
          *     import, which names files without containing them. `total` counts the
          *     items the caller may see. An item linked to several owners is listed
          *     once for each. An item whose file is found in the server's media
-         *     library is not listed; a library that does not answer in time counts as
-         *     having no files. With `?branch=` the list is read from that branch's
+         *     library is not listed; when the library does not answer in time,
+         *     `library_timed_out` is true and items may be listed whose file is
+         *     there. With `?branch=` the list is read from that branch's
          *     isolated view.
          */
         get: operations["listMediaAwaitingFile"];
@@ -6976,6 +6977,8 @@ export interface components {
             items: components["schemas"]["MediaAwaitingFile"][];
             /** @description Total number of media items without a file */
             total: number;
+            /** @description Whether the media library did not answer for every item, so that some items may be listed, and counted, whose file is there */
+            library_timed_out: boolean;
         };
         /** @description An owner that shows a media item (#1868), and the ID of the item in that owner's gallery. */
         MediaLink: {

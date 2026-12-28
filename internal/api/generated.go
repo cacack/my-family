@@ -6430,6 +6430,9 @@ type MediaAwaitingFile struct {
 type MediaAwaitingFileList struct {
 	Items []MediaAwaitingFile `json:"items"`
 
+	// LibraryTimedOut Whether the media library did not answer for every item, so that some items may be listed, and counted, whose file is there
+	LibraryTimedOut bool `json:"library_timed_out"`
+
 	// Total Total number of media items without a file
 	Total int `json:"total"`
 }

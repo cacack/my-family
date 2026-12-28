@@ -48,7 +48,8 @@ describe('Media Without Files page', () => {
 				entry('3', 'Parish register', { entity_type: 'source' }),
 				entry('4', '', { entity_type: 'family', title: '', files: [{ path: 'C:\\scans\\deed.jpg' }] })
 			],
-			total: 4
+			total: 4,
+			library_timed_out: false
 		});
 		render(Page);
 
@@ -69,18 +70,25 @@ describe('Media Without Files page', () => {
 		]);
 		expect(within(rows[0]).getByText('photos/portrait.jpg')).toBeDefined();
 		expect(screen.queryByTestId('empty-state')).toBeNull();
+		expect(screen.queryByRole('note')).toBeNull();
 		expect(screen.queryByRole('button', { name: 'Next' })).toBeNull();
 	});
 
+	it('says when the media library did not answer in time', async () => {
+		list.mockResolvedValue({ items: [entry('1', 'Ada')], total: 1, library_timed_out: true });
+		render(Page);
+		expect((await screen.findByRole('note')).textContent).toContain('The media folder did not answer in time');
+	});
+
 	it('shows an empty state when no item is waiting (#1579)', async () => {
-		list.mockResolvedValue({ items: [], total: 0 });
+		list.mockResolvedValue({ items: [], total: 0, library_timed_out: false });
 		render(Page);
 		expect((await screen.findByTestId('empty-state')).textContent).toContain('No media is waiting for a file.');
 		expect(screen.queryByText(/without a file$/)).toBeNull();
 	});
 
 	it('pages through the URL', async () => {
-		list.mockImplementation(async ({ offset }) => ({ items: [entry(`at-${offset}`, 'Ada')], total: 51 }));
+		list.mockImplementation(async ({ offset }) => ({ items: [entry(`at-${offset}`, 'Ada')], total: 51, library_timed_out: false }));
 		render(Page);
 		await screen.findByText('Item at-0');
 		expect(list).toHaveBeenCalledWith({ limit: 50, offset: 0 });
@@ -95,7 +103,7 @@ describe('Media Without Files page', () => {
 
 	it('moves off a page past the last, as when files were attached meanwhile', async () => {
 		resetRouter('/media/awaiting-file?page=3');
-		list.mockImplementation(async ({ offset }) => ({ items: offset > 0 ? [] : [entry('1', 'Ada')], total: 1 }));
+		list.mockImplementation(async ({ offset }) => ({ items: offset > 0 ? [] : [entry('1', 'Ada')], total: 1, library_timed_out: false }));
 		render(Page);
 		await screen.findByText('Item 1');
 		await waitFor(() => expect(currentPath()).toBe('/media/awaiting-file'));
@@ -105,7 +113,7 @@ describe('Media Without Files page', () => {
 	it('offers a retry when the list cannot be read', async () => {
 		vi.spyOn(console, 'error').mockImplementation(() => {});
 		list.mockRejectedValueOnce(new Error('boom'));
-		list.mockResolvedValue({ items: [entry('1', 'Ada')], total: 1 });
+		list.mockResolvedValue({ items: [entry('1', 'Ada')], total: 1, library_timed_out: false });
 		render(Page);
 		await screen.findByText('Failed to load media without files. Please try again.');
 		await fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

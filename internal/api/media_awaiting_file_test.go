@@ -44,7 +44,7 @@ func titlesOf(entries []awaitingFile) []string {
 }
 
 // TestListMediaAwaitingFile lists an import's references on a person, a family
-// and a source, but not an uploaded file, until each has its own file.
+// and a source, but not an uploaded file, in pages and on a branch.
 func TestListMediaAwaitingFile(t *testing.T) {
 	server := setupBranchTestServer()
 	send := func(req *http.Request) *httptest.ResponseRecorder {
@@ -135,6 +135,13 @@ func TestListMediaAwaitingFile(t *testing.T) {
 	}
 	if !slices.Equal(paged, entries) {
 		t.Errorf("pages = %+v, want %+v", paged, entries)
+	}
+
+	// Paging values outside the spec's bounds are held to them.
+	for query, want := range map[string]int{"?limit=0": 1, "?limit=-1": 1, "?offset=-1": 3, "?limit=9223372036854775807&offset=1": 2, "?offset=9223372036854775807": 0} {
+		if page, total := listAwaitingFile(t, server, query); total != 3 || len(page) != want {
+			t.Errorf("%s = %d of %v, want %d of 3", query, len(page), total, want)
+		}
 	}
 
 	// A branch lists its own view, and the mainline stays as it was.
