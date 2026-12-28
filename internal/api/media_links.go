@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -124,46 +125,60 @@ func (ss *StrictServer) ListMediaLinks(ctx context.Context, request ListMediaLin
 			}
 		}
 	}
+	names, err := ss.mediaOwnerNames(ctx, branchID, items)
+	if err != nil {
+		return nil, err
+	}
 	links := make([]MediaLink, 0, len(items))
 	for _, m := range items {
-		name, err := ss.mediaOwnerName(ctx, branchID, m.EntityType, m.EntityID)
-		if err != nil {
-			return nil, err
-		}
 		links = append(links, MediaLink{
 			MediaId:    m.ID,
 			EntityType: MediaLinkEntityType(m.EntityType),
 			EntityId:   m.EntityID,
-			Name:       name,
+			Name:       names[m.EntityID],
 		})
 	}
 	return ListMediaLinks200JSONResponse(MediaLinkList{Items: links}), nil
 }
 
-// mediaOwnerName names the owner ownerType/id: a person's full name, a
-// family's partners ("A & B"), a source's title.
-func (ss *StrictServer) mediaOwnerName(ctx context.Context, branchID domain.BranchID, ownerType string, id uuid.UUID) (string, error) {
-	switch ownerType {
-	case "person":
-		person, err := ss.server.readStore.GetPerson(ctx, branchID, id)
-		if err != nil || person == nil {
-			return "", err
+// mediaOwnerNames names the owner of each of items, by its ID: a person's full
+// name, a family's partners ("A & B"), a source's title. One not found has none.
+func (ss *StrictServer) mediaOwnerNames(ctx context.Context, branchID domain.BranchID, items []repository.MediaReadModel) (map[uuid.UUID]string, error) {
+	owners := make(map[string][]uuid.UUID)
+	for _, m := range items {
+		if !slices.Contains(owners[m.EntityType], m.EntityID) {
+			owners[m.EntityType] = append(owners[m.EntityType], m.EntityID)
 		}
-		return person.FullName, nil
-	case "family":
-		family, err := ss.server.readStore.GetFamily(ctx, branchID, id)
-		if err != nil || family == nil {
-			return "", err
-		}
-		return family.PartnerNames(), nil
-	case "source":
-		source, err := ss.server.readStore.GetSource(ctx, branchID, id)
-		if err != nil || source == nil {
-			return "", err
-		}
-		return source.Title, nil
 	}
-	return "", nil
+	names := make(map[uuid.UUID]string, len(items))
+	if ids := owners["person"]; len(ids) > 0 {
+		people, err := ss.server.readStore.GetPersonsByIDs(ctx, branchID, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range people {
+			names[p.ID] = p.FullName
+		}
+	}
+	if ids := owners["family"]; len(ids) > 0 {
+		families, err := ss.server.readStore.GetFamiliesByIDs(ctx, branchID, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range families {
+			names[f.ID] = f.PartnerNames()
+		}
+	}
+	if ids := owners["source"]; len(ids) > 0 {
+		sources, err := ss.server.readStore.GetSourcesByIDs(ctx, branchID, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, s := range sources {
+			names[s.ID] = s.Title
+		}
+	}
+	return names, nil
 }
 
 // mediaShown returns the media item id as branchID shows it, with the content

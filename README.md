@@ -255,7 +255,9 @@ and its content and thumbnail return 404 (`no_content` for the content), unless 
 [your own media folder](#your-own-media-folder). An editor attaches the file to the
 reference itself from its lightbox (**Attach file**, or `PUT /api/v1/media/{id}/content`, on the mainline): the
 item keeps its title, owner, GEDCOM link, file paths and `private` mark, and now shows the file. Each item of a
-record is attached on its own, and an item that already has a file is refused. People, families and
+record is attached on its own, and an item that already has a file is refused.
+**Research > Media Without Files** (`GET /api/v1/media/awaiting-file`) counts and lists every item still without a
+file, each linking to its owner. People, families and
 sources show their media in the same gallery (`GET /api/v1/persons/{id}/media`, and the same under
 `/families` and `/sources`), 20 items at a time with **Show more** for the rest, and each takes an upload: uploading a file to a person, family or source
 from its gallery (`POST` to the same path) creates a new media item it owns. One file can show in several

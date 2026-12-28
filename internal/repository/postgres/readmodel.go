@@ -4571,10 +4571,18 @@ const (
 	// selected. File bytes count only when non-empty, as GET /media/{id}/content
 	// decides. A hash counts as the bytes it stands for (ADR-020 §2). It correlates on the overlay alias md; %[1]d numbers the branch
 	// placeholder, %[2]d main's.
-	mediaHasBytes = `EXISTS (SELECT 1 FROM media c
-		WHERE c.id = md.id AND c.branch_id IN ($%[1]d, $%[2]d) AND (octet_length(c.file_data) > 0 OR c.content_hash IS NOT NULL)),
+	mediaHasBytes = mediaHasFile + `,
 		EXISTS (SELECT 1 FROM media t
 		WHERE t.id = md.id AND t.branch_id IN ($%[1]d, $%[2]d) AND (t.thumbnail_data IS NOT NULL OR t.thumbnail_hash IS NOT NULL))`
+
+	// mediaHasFile is mediaHasBytes' HasContent column, numbered alike.
+	mediaHasFile = `EXISTS (SELECT 1 FROM media c
+		WHERE c.id = md.id AND c.branch_id IN ($%[1]d, $%[2]d) AND (octet_length(c.file_data) > 0 OR c.content_hash IS NOT NULL))`
+
+	// mainGroupsWithFile selects the media groups of which main shows an item
+	// that stores a file; %[1]d numbers main's placeholder.
+	mainGroupsWithFile = `SELECT group_id FROM media
+		WHERE branch_id = $%[1]d AND NOT deleted AND group_id IS NOT NULL AND (octet_length(file_data) > 0 OR content_hash IS NOT NULL)`
 
 	// Per-owner media filters. %[1]d is the placeholder number of the owner id,
 	// which the caller binds after overlayArgs.
@@ -4588,6 +4596,8 @@ const (
 	mediaIDFilter = `id = $%[1]d`
 	// mediaGroupFilter backs ListMediaInGroup: %[1]d numbers the group id.
 	mediaGroupFilter = `group_id = $%[1]d`
+	// groupedMediaFilter selects the items that are in a media group.
+	groupedMediaFilter = `group_id IS NOT NULL`
 	// profilePhotoFilter backs ListProfilePhotos: %[1]d numbers the owners'
 	// ids, bound as one uuid[] (see idSetFilter).
 	profilePhotoFilter = `entity_type = 'person' AND profile_photo AND entity_id = ANY($%[1]d::uuid[])`
@@ -4789,6 +4799,58 @@ func (s *ReadModelStore) ListAllMedia(ctx context.Context, branchID domain.Branc
 		items = append(items, *m)
 	}
 	return items, rows.Err()
+}
+
+// awaitingFileSQL returns the condition, over the overlay alias md, that keeps
+// the media items branchID sees that show no stored file, their own or their
+// group's in branchID's view or main's (repository.MediaContentHolder). It
+// reads the scope and main from the args overlayArgs binds.
+func awaitingFileSQL(branchID domain.BranchID) string {
+	_, next := overlayArgs(branchID)
+	hasFile := fmt.Sprintf(mediaHasFile, 1, next-1) // main is the last of them
+	groups := "md.group_id NOT IN (" + fmt.Sprintf(mainGroupsWithFile, next-1) + ")"
+	if !branchID.IsMain() {
+		// #nosec G202 -- built from package constants carrying only $-placeholders
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		groups += " AND md.group_id NOT IN (SELECT md.group_id FROM " +
+			overlaySrc("media", "id, group_id", groupedMediaFilter, branchID) + " md WHERE " + hasFile + ")"
+	}
+	return "NOT " + hasFile + " AND (md.group_id IS NULL OR (" + groups + "))"
+}
+
+// ListMediaAwaitingFile returns a page of the media items opts.BranchID sees
+// that show no stored file, newest first (#1579). No byte column is read.
+func (s *ReadModelStore) ListMediaAwaitingFile(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+	args, n := overlayArgs(opts.BranchID)
+	// #nosec G202 -- built from package constants carrying only $-placeholders
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	from := " FROM " + overlaySrc("media", mediaSelectCols, "", opts.BranchID) + " md WHERE " + awaitingFileSQL(opts.BranchID)
+
+	var total int
+	// #nosec G202 -- from is built from package constants carrying only $-placeholders
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*)"+from, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count media awaiting a file: %w", err)
+	}
+
+	// #nosec G202 -- from is built from package constants carrying only $-placeholders
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+fmt.Sprintf(mediaHasBytes, 1, n-1)+from+
+		fmt.Sprintf(" ORDER BY created_at DESC, id DESC LIMIT $%d OFFSET $%d", n, n+1), append(args, opts.Limit, opts.Offset)...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("query media awaiting a file: %w", err)
+	}
+	defer rows.Close()
+
+	var items []repository.MediaReadModel
+	for rows.Next() {
+		m, err := scanMediaRow(rows, false)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *m)
+	}
+	return items, total, rows.Err()
 }
 
 // SaveMedia saves or updates a media record on the given branch (ADR-005, #759).

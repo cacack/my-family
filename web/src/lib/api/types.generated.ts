@@ -1922,6 +1922,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/media/awaiting-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the media items that have no file yet
+         * @description Returns every media item that shows no file (#1579), its
+         *     `has_content` false, of all people, families and sources, newest
+         *     first, each with its owner's name. Such items come from a GEDCOM
+         *     import, which names files without containing them. `total` counts the
+         *     items the caller may see. An item linked to several owners is listed
+         *     once for each. An item whose file is found in the server's media
+         *     library is not listed; when the library does not answer in time,
+         *     `library_timed_out` is true and items may be listed whose file is
+         *     there. With `?branch=` the list is read from that branch's
+         *     isolated view.
+         */
+        get: operations["listMediaAwaitingFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/media/{id}/links": {
         parameters: {
             query?: never;
@@ -6934,6 +6963,22 @@ export interface components {
             items: components["schemas"]["Media"][];
             /** @description Total number of media items */
             total: number;
+        };
+        /** @description A media item that shows no file (#1579), and the name of the owner its entity_type and entity_id give. */
+        MediaAwaitingFile: {
+            media: components["schemas"]["Media"];
+            /**
+             * @description The owner's name: a person's full name, a family's partners, a source's title. Empty when it has none.
+             * @example John Doe
+             */
+            owner_name: string;
+        };
+        MediaAwaitingFileList: {
+            items: components["schemas"]["MediaAwaitingFile"][];
+            /** @description Total number of media items without a file */
+            total: number;
+            /** @description Whether the media library did not answer for every item, so that some items may be listed, and counted, whose file is there */
+            library_timed_out: boolean;
         };
         /** @description An owner that shows a media item (#1868), and the ID of the item in that owner's gallery. */
         MediaLink: {
@@ -14035,6 +14080,42 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    listMediaAwaitingFile: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+                limit?: components["parameters"]["limitParam"];
+                offset?: components["parameters"]["offsetParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The media items without a file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAwaitingFileList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["SetupRequired"];
         };
     };

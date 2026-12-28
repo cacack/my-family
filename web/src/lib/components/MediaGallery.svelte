@@ -432,6 +432,10 @@
 			{/each}
 		</div>
 
+		{#if mediaItems.some(isReferenceOnly)}
+			<p class="without-files"><a href="/media/awaiting-file">All media without files</a></p>
+		{/if}
+
 		{#if total > mediaItems.length}
 			<div class="show-more">
 				<p>Showing {mediaItems.length} of {total}</p>
@@ -581,6 +585,15 @@
 		line-clamp: 3;
 		overflow: hidden;
 		flex-shrink: 0;
+	}
+
+	.without-files {
+		margin: 0;
+		font-size: 0.875rem;
+	}
+
+	.without-files a {
+		color: var(--color-link);
 	}
 
 	.reference-note {

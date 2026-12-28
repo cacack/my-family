@@ -94,3 +94,25 @@ func ShowGroupContent(ctx context.Context, store MediaGroupLister, branchID doma
 	}
 	return nil
 }
+
+// MediaAwaitingFile returns those of items, all the media of one view, that
+// show no stored file: neither they nor an item of their media group store
+// one. mainItems is all the media of main's view, where a group's file may be
+// when the view does not show it (MediaContentHolder).
+func MediaAwaitingFile(items, mainItems []MediaReadModel) []MediaReadModel {
+	stored := make(map[uuid.UUID]bool) // the groups that store a file
+	for _, view := range [][]MediaReadModel{items, mainItems} {
+		for i := range view {
+			if view[i].HasContent && view[i].GroupID != nil {
+				stored[*view[i].GroupID] = true
+			}
+		}
+	}
+	var awaiting []MediaReadModel
+	for i := range items {
+		if !items[i].HasContent && (items[i].GroupID == nil || !stored[*items[i].GroupID]) {
+			awaiting = append(awaiting, items[i])
+		}
+	}
+	return awaiting
+}

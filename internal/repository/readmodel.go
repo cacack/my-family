@@ -984,6 +984,11 @@ type ReadModelStore interface {
 	// in ListMediaForEntity's order (newest first, then id descending), so
 	// grouping it by owner gives each owner's ListMediaForEntity (#1480).
 	ListAllMedia(ctx context.Context, branchID domain.BranchID) ([]MediaReadModel, error)
+	// ListMediaAwaitingFile returns a page of the media items opts.BranchID sees
+	// that show no stored file, across all owners, newest first, and how many
+	// there are in all (#1579). An item whose media group stores a file shows
+	// that one (MediaContentHolder), so it is not listed. No byte column is read.
+	ListMediaAwaitingFile(ctx context.Context, opts ListOptions) ([]MediaReadModel, int, error)
 	SaveMedia(ctx context.Context, branchID domain.BranchID, media *MediaReadModel) error
 	DeleteMedia(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error
 
@@ -1593,8 +1598,7 @@ func DefaultListOptions() ListOptions {
 // that match in Go and page the matches afterwards.
 func Page[T any](items []T, offset, limit int) []T {
 	start := min(max(offset, 0), len(items))
-	end := min(start+max(limit, 0), len(items))
-	return items[start:end]
+	return items[start : start+min(max(limit, 0), len(items)-start)]
 }
 
 // ListAll fetches all records using pagination to avoid truncation from hard-coded limits.

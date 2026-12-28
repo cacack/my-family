@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 )
@@ -19,6 +20,7 @@ func TestPage(t *testing.T) {
 		{"past the end", 9, 2, []int{}},
 		{"negative offset is zero", -3, 2, []int{0, 1}},
 		{"zero limit is empty", 1, 0, []int{}},
+		{"limit that would overflow", 1, math.MaxInt, []int{1, 2, 3, 4}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
