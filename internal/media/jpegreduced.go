@@ -174,7 +174,7 @@ func (d *reducedJPEG) startOfFrame(s []byte) error {
 	if d.width == 0 || d.height == 0 {
 		return errJPEGData
 	}
-	comps := make([]jpegComponent, n)
+	comps := new([4]jpegComponent)[:n]
 	for i := range comps {
 		c := &comps[i]
 		c.id, c.h, c.v, c.quant = s[6+3*i], int(s[7+3*i]>>4), int(s[7+3*i]&15), s[8+3*i]
@@ -207,21 +207,23 @@ func (d *reducedJPEG) startOfFrame(s []byte) error {
 }
 
 func (d *reducedJPEG) quantTables(s []byte) error {
-	for len(s) > 0 {
-		size, id := 1+64, s[0]&15
-		wide := s[0]>>4 != 0
-		if wide {
-			size = 1 + 128
+	const narrow, wide = 1 + 64, 1 + 128 // One byte to a value, or two.
+	for len(s) >= narrow {
+		id, size, dc := s[0]&15, narrow, int32(s[1])
+		if s[0]>>4 != 0 {
+			if len(s) < wide {
+				return errJPEGData
+			}
+			size, dc = wide, int32(binary.BigEndian.Uint16(s[1:]))
 		}
-		if id > 3 || len(s) < size {
+		if id > 3 {
 			return errJPEGData
 		}
-		if wide {
-			d.quantDC[id] = int32(binary.BigEndian.Uint16(s[1:]))
-		} else {
-			d.quantDC[id] = int32(s[1])
-		}
+		d.quantDC[id] = dc
 		s = s[size:]
+	}
+	if len(s) > 0 {
+		return errJPEGData
 	}
 	return nil
 }
@@ -380,7 +382,7 @@ func (d *reducedJPEG) scan(s []byte) error {
 // scanComponents returns the components a scan names, two bytes to each.
 func (d *reducedJPEG) scanComponents(s []byte, refine bool) ([]scanComponent, error) {
 	var comps []scanComponent
-	for ; len(s) > 0; s = s[2:] {
+	for ; len(s) >= 2; s = s[2:] {
 		i := slices.IndexFunc(d.comps, func(c jpegComponent) bool { return c.id == s[0] })
 		dc, ac := s[1]>>4, s[1]&15
 		if i < 0 || dc > 3 || ac > 3 {
