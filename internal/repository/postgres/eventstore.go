@@ -83,6 +83,9 @@ func (s *EventStore) AppendStreams(ctx context.Context, appends []repository.Str
 			return err
 		}
 	}
+	if err := lockStreams(ctx, tx, appends); err != nil {
+		return err
+	}
 
 	// Resolve and check every entry's version before writing any, so each
 	// check sees its stream as it stood before the call: a branch entry seeds
@@ -121,21 +124,34 @@ func checkMainHead(ctx context.Context, tx repository.DBTX, o repository.AppendO
 	return o.CheckMainHead(head)
 }
 
+// lockStreams locks the rows of the streams of appends, in id order, when the
+// batch names several streams or only checks one. An event's foreign key holds
+// its stream's row until its transaction ends, so this waits for an append
+// another server has under way, the checks then read the version it left, and
+// later appends stay out until the commit. An entry without events needs it, as
+// it writes nothing whose unique version would clash; the entries beside it are
+// locked too, so that two batches that each write a stream the other checks
+// queue up instead of deadlocking (#2047). One entry with events skips it: its
+// unique version is enough.
+func lockStreams(ctx context.Context, tx repository.DBTX, appends []repository.StreamAppend) error {
+	if len(appends) == 0 || (len(appends) == 1 && len(appends[0].Events) > 0) {
+		return nil
+	}
+	ids := make([]string, len(appends))
+	for i, a := range appends {
+		ids[i] = a.StreamID.String()
+	}
+	if _, err := tx.ExecContext(ctx,
+		"SELECT 1 FROM streams WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE", pq.Array(ids)); err != nil {
+		return fmt.Errorf("lock streams: %w", err)
+	}
+	return nil
+}
+
 // resolveVersion returns the version one entry of an AppendStreams call
 // continues from, after its optimistic-concurrency check.
 func resolveVersion(ctx context.Context, tx repository.DBTX, a repository.StreamAppend) (int64, error) {
 	streamID, expectedVersion, scope := a.StreamID, a.ExpectedVersion, a.Scope
-
-	// An entry without events writes nothing whose unique version would clash
-	// with an append another server makes between this check and the commit, so
-	// it locks the stream's row instead. An event's foreign key holds that row
-	// until its transaction ends: this waits for an append under way, reads the
-	// version it left, and keeps later ones out until the commit.
-	if len(a.Events) == 0 {
-		if _, err := tx.ExecContext(ctx, "SELECT 1 FROM streams WHERE id = $1 FOR UPDATE", streamID); err != nil {
-			return 0, fmt.Errorf("lock stream: %w", err)
-		}
-	}
 
 	// Get current version for this stream ON THIS BRANCH
 	var currentVersion int64
@@ -176,6 +192,9 @@ func resolveVersion(ctx context.Context, tx repository.DBTX, a repository.Stream
 // from currentVersion (see resolveVersion).
 func writeStream(ctx context.Context, tx repository.DBTX, a repository.StreamAppend, currentVersion int64) error {
 	streamID, streamType, events, scope := a.StreamID, a.StreamType, a.Events, a.Scope
+	if len(events) == 0 {
+		return nil // only checked; a stream without events is not created
+	}
 	var err error
 
 	// Ensure stream exists. Keyed on currentVersion alone, NOT on
