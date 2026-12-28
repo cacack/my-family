@@ -1,18 +1,21 @@
 <script lang="ts">
 	import { can } from '#lib/stores/access.svelte.js';
 	import { activeBranch } from '#lib/stores/activeBranch.svelte.js';
-	import { tick } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import {
 		api,
 		isBrowserImage,
 		isReferenceOnly,
 		isStaleVersion,
+		mediaFileCount,
 		mediaLabel,
 		type Media,
+		type MediaFile,
 		type MediaTag,
 		type MediaType
 	} from '#lib/api/client.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import ActionError from '#lib/components/ActionError.svelte';
 	import ConfirmDialog from '#lib/components/ConfirmDialog.svelte';
 	import PhotoTagLabels from '#lib/components/PhotoTagLabels.svelte';
 	import PhotoTagOverlay from '#lib/components/PhotoTagOverlay.svelte';
@@ -254,27 +257,96 @@
 	let titleTooLong = $derived(mediaTitleTooLong(editTitle));
 	/** Tagging, photo editing and choosing a profile photo need an image the browser can draw. */
 	let isImage = $derived(isBrowserImage(currentMedia.mime_type));
-	let isPdf = $derived(currentMedia.mime_type === 'application/pdf');
 	let referenceOnly = $derived(isReferenceOnly(currentMedia));
+
+	// An imported record may name several files, such as the pages of a letter (#2250). The item's own
+	// facts are its first file's; a later one's are read for the item shown, as the gallery's list
+	// lacks them. Tags, photo editing and an attached file belong to the first file only.
+	let currentId = $derived(currentMedia.id);
+	let fileCount = $derived(mediaFileCount(currentMedia));
+	/** The file paged to, kept with its item so that another item starts at its first. */
+	let paged = $state({ mediaId: '', index: 0 });
+	let fileIndex = $derived(paged.mediaId === currentId ? Math.min(paged.index, fileCount - 1) : 0);
+	let onFirstFile = $derived(fileIndex === 0);
+	let loadedFiles: { mediaId: string; files: MediaFile[] } | null = $state(null);
+	let filesError: string | null = $state(null);
+
+	type ShownFile = Pick<Media, 'mime_type' | 'filename' | 'file_size' | 'has_thumbnail' | 'has_content'>;
+	/** The file shown, or null while it is not known whether a later one is there. */
+	let shownFile: ShownFile | null = $derived.by(() => {
+		if (onFirstFile) return currentMedia;
+		if (loadedFiles?.mediaId !== currentId) return null;
+		const file = loadedFiles.files[fileIndex];
+		return {
+			has_content: !!file?.has_content,
+			has_thumbnail: !!file?.has_thumbnail,
+			mime_type: file?.mime_type ?? '',
+			filename: file?.filename ?? '',
+			file_size: file?.file_size ?? 0
+		};
+	});
+	let shownPath = $derived(currentMedia.files?.[fileIndex]?.path);
+	/** The first file's title is the item's, which an edit changes; the GEDCOM is written the same way. */
+	let fileTitle = $derived.by(() => {
+		const title = fileCount > 1 ? currentMedia.files?.[fileIndex]?.title : '';
+		return title && onFirstFile ? currentMedia.title : title;
+	});
+	let shownLabel = $derived((!onFirstFile && fileTitle) || mediaLabel(currentMedia));
+	let contentUrl = $derived(api.getMediaContentUrl(currentId, currentMedia.from_library, fileIndex + 1));
+
+	/** Read which of the item's files are there; a reply for an earlier item is dropped. */
+	async function loadFiles() {
+		const id = currentId;
+		try {
+			const files = (await api.getMedia(id)).files ?? [];
+			if (id !== currentId) return;
+			loadedFiles = { mediaId: id, files };
+			filesError = null;
+		} catch (e) {
+			if (id === currentId) filesError = (e as { message?: string }).message || 'Failed to load the file';
+		}
+	}
+	$effect(() => {
+		if (!open || !currentId || fileCount < 2) return;
+		filesError = null;
+		untrack(loadFiles);
+	});
+
+	let previousFileButton: HTMLElement | null = $state(null);
+
+	/** Retry leaves with the error once the files are read, so the focus moves to the pager. */
+	async function retryFiles() {
+		await loadFiles();
+		await tick();
+		if (!filesError) previousFileButton?.focus();
+	}
+
+	function goToFile(index: number) {
+		// As for the items: moving on would drop the form, or the box being tagged.
+		if (editing || tagEditor || confirmingDelete) return;
+		if (index >= 0 && index < fileCount) paged = { mediaId: currentId, index };
+	}
+
 	/** Mainline only: the attach operation takes no branch scope. */
-	let canReplaceLibraryFile = $derived(can('editor') && !activeBranch.id && !!currentMedia.from_library);
+	let canReplaceLibraryFile = $derived(onFirstFile && can('editor') && !activeBranch.id && !!currentMedia.from_library);
 	/** The item whose file the server has lost, as found when it was shown (ADR-020 §5). */
 	let missingId: string | null = $state(null);
-	let fileMissing = $derived(missingId === currentMedia.id);
-	let canTag = $derived(can('editor') && isImage && !referenceOnly && !fileMissing);
+	let fileMissing = $derived(onFirstFile && missingId === currentMedia.id);
+	let canTag = $derived(onFirstFile && can('editor') && isImage && !referenceOnly && !fileMissing);
 	/**
 	 * Only the person's own image can be their profile photo, not one they are tagged in.
 	 * A TIFF is not offered, but one already chosen (before #2038) can still be cleared.
 	 */
 	let canChooseProfile = $derived(
-		can('editor') &&
+		onFirstFile &&
+			can('editor') &&
 			(isImage || !!currentMedia.profile_photo) &&
 			!!profileOwnerId &&
 			currentMedia.entity_type === 'person' &&
 			currentMedia.entity_id === profileOwnerId
 	);
 	/** Any image on the person's page, theirs or one they are tagged in, can be edited into a photo of them. */
-	let canEditPhoto = $derived(can('editor') && isImage && !referenceOnly && !fileMissing && !!profileOwnerId && !!onEditPhoto);
+	let canEditPhoto = $derived(onFirstFile && can('editor') && isImage && !referenceOnly && !fileMissing && !!profileOwnerId && !!onEditPhoto);
 
 	/** Show the item as missing its file if the server says so; any other failure is left as it is. */
 	async function checkFile(id: string) {
@@ -316,10 +388,6 @@
 			current = false;
 		};
 	});
-	let referencePaths = $derived(
-		(currentMedia.files ?? []).map((f) => f.path).filter((p): p is string => !!p)
-	);
-
 	// The delete-everywhere confirmation is open: it names this item's owners.
 	let confirmingDelete = $state(false);
 
@@ -345,6 +413,7 @@
 			retryMark = null;
 			attachError = null;
 			profileError = null;
+			paged = { mediaId: '', index: 0 };
 			Object.assign(media, newMedia);
 		}
 	}
@@ -357,6 +426,9 @@
 			goToPrevious();
 		} else if (e.key === 'ArrowRight') {
 			goToNext();
+		} else if (fileCount > 1 && (e.key === 'PageUp' || e.key === 'PageDown')) {
+			e.preventDefault(); // they would scroll the details
+			goToFile(fileIndex + (e.key === 'PageUp' ? -1 : 1));
 		}
 	}
 
@@ -433,18 +505,26 @@
 			{/snippet}
 
 			<div class="media-container">
-				{#if referenceOnly}
+				{#if !shownFile}
+					<div class="document-preview">
+						{#if filesError}
+							<ActionError message={filesError} action={{ label: 'Retry', onclick: retryFiles }} />
+						{:else}
+							<p class="reference-note" role="status">Loading file...</p>
+						{/if}
+					</div>
+				{:else if !shownFile.has_content}
 					<div class="document-preview">
 						<svg class="document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
 							<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
 							<polyline points="14 2 14 8 20 8" />
 						</svg>
-						{#each referencePaths as path, i (i)}
-							<p class="document-name">{path}</p>
-						{/each}
-						<p class="reference-note">The file is not stored here; this item only records where it was.</p>
+						{#if shownPath}
+							<p class="document-name">{shownPath}</p>
+						{/if}
+						<p class="reference-note">File not stored. This item only records where it was.</p>
 						<!-- Mainline only: the attach operation takes no branch scope. -->
-						{#if can('editor') && !activeBranch.id}
+						{#if onFirstFile && can('editor') && !activeBranch.id}
 							<div class="attach-action">
 								{@render attachFileInput()}
 								<Button
@@ -472,20 +552,23 @@
 							{#if can('editor')}Uploading the same file again, to any record, brings it back.{/if}
 						</p>
 					</div>
-				{:else if isImage}
-					<img
-						onerror={() => checkFile(currentMedia.id)}
-						bind:this={imageEl}
-						src={api.getMediaContentUrl(currentMedia.id, currentMedia.from_library)}
-						alt={mediaLabel(currentMedia)}
-						class="media-image"
-					/>
+				{:else if isBrowserImage(shownFile.mime_type)}
+					<!-- A new element for each file, so that the last one is not shown while the next loads. -->
+					{#key fileIndex}
+						<img
+							onerror={() => (onFirstFile ? checkFile(currentMedia.id) : loadFiles())}
+							bind:this={imageEl}
+							src={contentUrl}
+							alt={shownLabel}
+							class="media-image"
+						/>
+					{/key}
 					{#if tagEditor && imageEl}
 						<PhotoTagOverlay img={imageEl} editor={tagEditor} />
-					{:else if showTags && imageEl && shownTags.length > 0}
+					{:else if onFirstFile && showTags && imageEl && shownTags.length > 0}
 						<PhotoTagLabels img={imageEl} tags={shownTags} onNavigate={onClose} />
 					{/if}
-				{:else if isPdf}
+				{:else if shownFile.mime_type === 'application/pdf'}
 					<div class="document-preview">
 						<svg class="document-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
 							<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -494,9 +577,9 @@
 							<line x1="16" y1="17" x2="8" y2="17" />
 							<polyline points="10 9 9 9 8 9" />
 						</svg>
-						<p class="document-name">{currentMedia.filename}</p>
+						<p class="document-name">{shownFile.filename}</p>
 						<Button
-							href={api.getMediaContentUrl(currentMedia.id)}
+							href={contentUrl}
 							target="_blank"
 							rel="noopener noreferrer"
 						>
@@ -511,10 +594,10 @@
 				{:else}
 					<div class="document-preview">
 						<!-- A file the browser cannot draw, such as a TIFF scan, is previewed by its thumbnail (#2038). -->
-						{#if currentMedia.has_thumbnail}
+						{#if shownFile.has_thumbnail}
 							<img
-								src={api.getMediaThumbnailUrl(currentMedia.id, currentMedia.from_library)}
-								alt={mediaLabel(currentMedia)}
+								src={api.getMediaThumbnailUrl(currentMedia.id, currentMedia.from_library, fileIndex + 1)}
+								alt={shownLabel}
 								class="file-thumbnail"
 							/>
 						{:else}
@@ -523,10 +606,10 @@
 								<polyline points="14 2 14 8 20 8" />
 							</svg>
 						{/if}
-						<p class="document-name">{currentMedia.filename}</p>
+						<p class="document-name">{shownFile.filename}</p>
 						<Button
-							href={api.getMediaContentUrl(currentMedia.id)}
-							download={currentMedia.filename}
+							href={contentUrl}
+							download={shownFile.filename}
 						>
 							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
 								<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -541,6 +624,42 @@
 
 			<div class="metadata-panel">
 				<h3>{mediaLabel(currentMedia)}</h3>
+
+				{#if fileCount > 1 && !editing && !tagEditor}
+					<!-- aria-disabled, not disabled, keeps the focus on the button at either end. -->
+					<div class="file-pager" role="group" aria-label="Files of this item">
+						<Button
+							bind:ref={previousFileButton}
+							variant="ghost"
+							size="icon"
+							class="text-white hover:bg-white/20 hover:text-white aria-disabled:opacity-40"
+							aria-label="Previous file"
+							aria-keyshortcuts="PageUp"
+							aria-disabled={onFirstFile}
+							onclick={() => goToFile(fileIndex - 1)}
+						>
+							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+								<polyline points="15 18 9 12 15 6" />
+							</svg>
+						</Button>
+						<p aria-live="polite">
+							File {fileIndex + 1} of {fileCount}{#if fileTitle}<span class="file-title">{fileTitle}</span>{/if}
+						</p>
+						<Button
+							variant="ghost"
+							size="icon"
+							class="text-white hover:bg-white/20 hover:text-white aria-disabled:opacity-40"
+							aria-label="Next file"
+							aria-keyshortcuts="PageDown"
+							aria-disabled={fileIndex === fileCount - 1}
+							onclick={() => goToFile(fileIndex + 1)}
+						>
+							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+								<polyline points="9 18 15 12 9 6" />
+							</svg>
+						</Button>
+					</div>
+				{/if}
 
 				<!-- Under the title, so it is in view on a phone, where the panel scrolls (#1550). -->
 				{#if can('editor')}
@@ -688,7 +807,7 @@
 					/>
 				{/if}
 
-				{#if !tagEditor && shownTags.length > 0}
+				{#if onFirstFile && !tagEditor && shownTags.length > 0}
 					<Button
 						variant="outline"
 						size="sm"
@@ -703,15 +822,15 @@
 				{/if}
 
 				<dl class="metadata-list">
-					{#if referenceOnly}
-						<dt>File</dt>
-						<dd>Not stored (reference only)</dd>
-					{:else}
+					{#if shownFile?.has_content}
 						<dt>Filename</dt>
-						<dd>{currentMedia.filename}</dd>
+						<dd>{shownFile.filename}</dd>
 
 						<dt>Size</dt>
-						<dd>{formatFileSize(currentMedia.file_size)}</dd>
+						<dd>{formatFileSize(shownFile.file_size)}</dd>
+					{:else if shownFile}
+						<dt>File</dt>
+						<dd>Not stored (reference only)</dd>
 					{/if}
 
 					{#if currentMedia.media_type}
@@ -826,6 +945,26 @@
 		overflow-wrap: anywhere;
 		font-size: 1.125rem;
 		font-weight: 600;
+	}
+
+	.file-pager {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		margin-bottom: 0.75rem;
+	}
+
+	.file-pager p {
+		margin: 0;
+		min-width: 0;
+		text-align: center;
+		font-size: 0.875rem;
+	}
+
+	.file-title {
+		display: block;
+		overflow-wrap: anywhere;
 	}
 
 	.description {
