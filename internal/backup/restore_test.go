@@ -291,9 +291,11 @@ func TestLoad_ArchiveSwappedAfterOpen(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Load: %v", err)
 			}
+			// The JSON-quoted name, since SQLite's LIKE ignores case and a bare
+			// %ada% also matches a random UUID's hex.
 			for name, want := range map[string]int{"Ada": 1, "Eve": 0} {
 				var n int
-				if err := target.db.QueryRow("SELECT COUNT(*) FROM events WHERE CAST(data AS TEXT) LIKE ?", "%"+name+"%").Scan(&n); err != nil {
+				if err := target.db.QueryRow("SELECT COUNT(*) FROM events WHERE CAST(data AS TEXT) LIKE ?", `%"`+name+`"%`).Scan(&n); err != nil {
 					t.Fatal(err)
 				}
 				if n != want {
