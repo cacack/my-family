@@ -14,6 +14,7 @@ import (
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
+	"github.com/cacack/my-family/internal/testutil/tifftest"
 )
 
 // createTestJPEG creates a small test JPEG image.
@@ -437,6 +438,26 @@ func TestUploadMedia_WithPDF(t *testing.T) {
 	}
 	if len(media.ThumbnailData) > 0 {
 		t.Error("PDFs should not have thumbnails generated")
+	}
+}
+
+// TestUploadMedia_OverThumbnailLimit (#2251): an image too large for a thumbnail
+// is stored without one.
+func TestUploadMedia_OverThumbnailLimit(t *testing.T) {
+	f := newRestoreFixture(t)
+	file := tifftest.Format{Width: 50_000, Height: 5_001, Photometric: tifftest.RGB, Samples: 3}.Header([]int{0})
+	result, err := f.h.UploadMedia(context.Background(), command.UploadMediaInput{
+		EntityType: "person", EntityID: f.person("Avery"), Title: "Map", Filename: "map.tif", FileData: file,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := f.read.GetMediaWithData(context.Background(), domain.MainBranchID, result.ID)
+	if err != nil || stored == nil {
+		t.Fatalf("item = %v, %v", stored, err)
+	}
+	if !bytes.Equal(stored.FileData, file) || len(stored.ThumbnailData) != 0 {
+		t.Errorf("stored %d bytes with a thumbnail of %d, want the file without one", len(stored.FileData), len(stored.ThumbnailData))
 	}
 }
 

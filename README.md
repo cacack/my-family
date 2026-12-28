@@ -485,11 +485,27 @@ services:
   the folder, and symlinks to an absolute path are not followed. If the GEDCOM's paths start with a folder name, mount that folder's parent.
 - A file you attach to an item (**Attach file** in its lightbox, on the mainline) shows instead of the
   folder's.
-- `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, or an image over 50 megapixels, is shown
-  without a thumbnail. A file of a type an upload does not accept is offered as a download.
+- `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, except a TIFF, is shown without a
+  thumbnail, and so is an image over the [limits for thumbnails](#thumbnails-of-large-images). A file of a type an upload does not accept is offered as a download.
 - The folder may be a network share. While it is not mounted, does not answer within a few seconds, or
   lacks a file, the item reads "File not stored"; it shows the file again as soon as it is there,
   without a restart. The server logs when a file is there but cannot be read, such as for its permissions.
+
+#### Thumbnails of large images
+
+An uploaded image, or one in the media folder, gets a thumbnail up to these sizes. A larger one is
+stored or served without a thumbnail; for a TIFF, which most browsers cannot show, that means no picture.
+
+| Image | Largest that gets a thumbnail |
+|-------|-------------------------------|
+| JPEG | 250 megapixels |
+| TIFF, RGB or grayscale, of 8 or 16 bits a color, uncompressed or with LZW, Deflate or PackBits compression | 250 megapixels |
+| PNG, GIF, and TIFF with a palette or of 1 bit a pixel | 50 megapixels (25 for an interlaced PNG of 16 bits a color) |
+
+A TIFF in another form, such as CMYK or JPEG-compressed, gets none. Making one thumbnail takes less
+than 600 MB of memory, whatever the image, and 30 MB or so beside the file for a JPEG or TIFF of 150
+megapixels. At most two are made at once for uploads and two for the media folder; others wait. An
+item uploaded without a thumbnail does not get one by an upgrade: upload the file again.
 
 #### Moving uploads out of the database
 
@@ -535,8 +551,8 @@ yourself. It locks the table while it runs, so do it while the server is stopped
 A phone often stores a portrait photo sideways, with a note in the file that turns it. Versions
 before this was handled made such a photo's thumbnail sideways, and it stays so after an upgrade. To
 fix them, stop every server on the database and run `myfamily regenerate-thumbnails`, with the same
-`DATABASE_URL` / `SQLITE_PATH` and `MEDIA_DIR` as the server. It makes the thumbnail of every JPEG
-and PNG stored sideways again and records each one that changed as a new event; the photos themselves
+`DATABASE_URL` / `SQLITE_PATH` and `MEDIA_DIR` as the server. It makes the thumbnail of every JPEG,
+PNG and TIFF stored sideways again and records each one that changed as a new event; the photos themselves
 are not touched. Running it again with the same version changes nothing. It lists the photos it could not
 check, because their file is missing from `MEDIA_DIR` or damaged there, and refuses while the read
 model needs a `myfamily rebuild`.

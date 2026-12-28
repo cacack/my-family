@@ -4,15 +4,14 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"time"
 
 	"github.com/cacack/my-family/internal/media"
 )
 
 const (
-	// maxThumbnailing is how many thumbnails are made at once: a scan can take
-	// hundreds of megabytes decoded.
+	// maxThumbnailing is how many thumbnails are made at once: each can take up
+	// to media.MaxThumbnailMemory.
 	maxThumbnailing = 2
 	// thumbnailTimeout is how long a request waits for a thumbnail, and how
 	// long making one waits for its turn.
@@ -95,7 +94,7 @@ func (l *Library) makeInTurn(ctx context.Context, ref string, v version) (data [
 	case <-turn.Done():
 		return nil, false
 	}
-	file, f := l.Open(ctx, ref)
+	file, f := l.openFile(ctx, ref)
 	if file == nil {
 		return nil, false
 	}
@@ -106,25 +105,25 @@ func (l *Library) makeInTurn(ctx context.Context, ref string, v version) (data [
 	if l.beforeRead != nil {
 		l.beforeRead()
 	}
-	content := make([]byte, v.size) // at most media.MaxThumbnailFileSize
-	if _, err := io.ReadFull(f, content); err != nil {
-		l.logUnreadable(&os.PathError{Op: "read", Path: v.name, Err: err})
+	reads := &readErrors{r: f}
+	thumbnail, err := generate(reads, v.size)
+	if reads.err != nil {
+		l.logUnreadable(reads.err)
 		return nil, false
 	}
-	thumbnail, err := generate(content)
 	if err != nil {
 		l.logUnreadable(fmt.Errorf("thumbnail of %s: %w", v.name, err))
 	}
 	return thumbnail, true
 }
 
-// generate is media.GenerateThumbnail, with a panic of an image decoder as an
+// generate is media.GenerateThumbnailFromFile, with a panic of an image decoder as an
 // error, since this does not run in a request's goroutine.
-func generate(content []byte) (thumbnail []byte, err error) {
+func generate(file io.ReaderAt, size int64) (thumbnail []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			thumbnail, err = nil, fmt.Errorf("decoding the image: %v", r)
 		}
 	}()
-	return media.GenerateThumbnail(content, media.DefaultThumbnailOptions())
+	return media.GenerateThumbnailFromFile(file, size, media.DefaultThumbnailOptions())
 }

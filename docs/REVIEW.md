@@ -227,7 +227,7 @@ for the bug classes that cut across them. A feature with a user interface also g
 - **A byte limit does not bound decoded size.** When uploaded data reaches a decoder that
   allocates from its header (images, archives), check the declared dimensions or entry sizes
   before decoding. (#2038: a sub-10 MB TIFF could declare 900 megapixels; thumbnails now refuse
-  images over `media.MaxDecodePixels` after reading only the header.)
+  images over the limits by `media.MaxDecodePixels` after reading only the header.)
 - **A limit counts exactly what it names, and fits what the app itself writes.** A per-row limit
   must not count read-ahead or separators, and a size cap on a reader must sit above anything the
   writer can produce. A character limit counts runes, not bytes, and truncation cuts at a rune. A

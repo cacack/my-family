@@ -152,8 +152,9 @@ EXIF Orientation of a JPEG or PNG, the frame a browser draws and reports in `nat
 `naturalHeight`. For a phone portrait stored as a landscape JPEG with Orientation 6, the width is
 the stored height. Tag boxes and media crops are in this frame everywhere: the browser's boxes,
 face crops and crop editor, `media.ImageSize` and `MediaTag.FitsImage`, and GEDCOM `CROP`, whose
-numbers are copied as they are. Stored originals are never rewritten. Only a JPEG's or PNG's
-Orientation is read: an image with none, or one in another format, is measured as stored.
+numbers are copied as they are. Stored originals are never rewritten. A TIFF, which
+most browsers do not draw, is turned by its own Orientation tag, in `media.ImageSize` as in its
+thumbnail (#2251). An image with no Orientation, or in another format, is measured as stored.
 
 A PNG's Orientation is in its `eXIf` chunk (#2036). Chromium 160, Firefox 162 and WebKit 27.2 all
 apply the first one before the image data and ignore one after it or one with a wrong checksum, and
@@ -167,7 +168,7 @@ was checked against stored pixels instead, so on a rotated JPEG it may not fit t
 and the next update of that tag is refused until the box is corrected. Thumbnails are made once,
 at upload or attach, and kept in the event, so only thumbnails made from #2024 on are turned
 upright by themselves. `myfamily regenerate-thumbnails` (#2029) does it for the photos uploaded
-earlier: for each JPEG and PNG on main with Orientation 5 to 8 it makes the thumbnail again from the
+earlier: for each JPEG, PNG and TIFF on main with Orientation 5 to 8 it makes the thumbnail again from the
 stored file and, when the one shown has its sides swapped, appends a `MediaThumbnailRegenerated` with the
 new one. A square thumbnail's sides say nothing, so there the bytes are compared. The upload's event
 and the stored file are not touched, a rebuild replays to the same thumbnail, and running it again
