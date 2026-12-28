@@ -159,7 +159,8 @@ an image when it is one by the test above, or **may be one** (#2300): it names a
 its `FORM` nor its path's extension is a known format of something else (`pdf`, `mp3`, any MIME type
 but `image/*`). `application/octet-stream`, which the export writes for an unknown format, counts as
 no `FORM`. So tags and the mark given to a photo for its library file survive a round trip. Tags
-imported onto an item that only may be an image can be edited while the library shows it is one.
+imported onto an item that only may be an image can be edited while the library shows it is one, and
+without that a mark cleared there cannot be set again, by an edit or a rollback.
 
 **The pixel frame** (#2024) is the image as displayed: its stored pixels turned and mirrored by the
 EXIF Orientation of a JPEG or PNG, the frame a browser draws and reports in `naturalWidth` and
@@ -348,7 +349,8 @@ and crops for any photo whose tags all name an exported person and that either h
 own or is linked by no record but its owner's (#2025). Unknown faces, tags
 whose person is not exported (or was deleted, which makes the tag an unknown face), and boxes in a
 5.5.1 export do not survive, and the export report counts them. A photo whose `FORM` or extension
-wrongly names another format (`pdf`) is taken at its word by the import (§1). An item that has both its own crop
+wrongly names another format (`pdf`) is taken at its word by the import (§1), so
+its tags and mark do not survive either, which the report does not count. An item that has both its own crop
 and tags of other people (a cropped portrait tagged later) comes back with that crop as a tag on
 its owner, and the item is owned by whichever tagged person comes first in the file, which may not
 be the original owner; the second round trip is then stable. Groups

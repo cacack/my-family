@@ -326,6 +326,8 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 // profile photo is judged by (imageTestType).
 func mediaChanges(input UpdateMediaInput, current *repository.MediaReadModel, mimeType string) (map[string]any, error) {
 	changes := make(map[string]any)
+	// testMedia leaves out the mark current has: an import keeps one on what
+	// only may be an image, which Validate refuses (#2300).
 	testMedia := domain.Media{
 		ID:         current.ID,
 		EntityType: current.EntityType,

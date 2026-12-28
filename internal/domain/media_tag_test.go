@@ -131,6 +131,7 @@ func TestMayBeImage(t *testing.T) {
 		{"application/pdf", "photos/reunion.jpg", false},
 		{"audio/mpeg", "photos/reunion.jfif", false},
 		{"mp3", "reunion", false},
+		{"ole", "scans/will", false},
 		{"photo", "scans/letter.pdf", false},
 		{"", `C:\scans\letter.PDF`, false},
 		{"application/octet-stream", "clips/reunion.mp4", false},

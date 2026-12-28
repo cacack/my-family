@@ -134,6 +134,7 @@ func IsImage(mimeType, filePath string) bool {
 var otherFormats = map[string]bool{
 	// Documents, text, data and archives
 	"pdf": true, "ps": true, "doc": true, "docx": true, "odt": true, "rtf": true, "pages": true,
+	"wpd": true, "wps": true, "ole": true, // ole: an embedded object, a GEDCOM 5.5 format
 	"txt": true, "text": true, "md": true, "htm": true, "html": true, "xhtml": true, "url": true,
 	"xls": true, "xlsx": true, "ods": true, "csv": true, "ppt": true, "pptx": true, "odp": true,
 	"xml": true, "json": true, "epub": true, "mobi": true, "ged": true, "gedcom": true,
@@ -150,7 +151,9 @@ var otherFormats = map[string]bool{
 // be an image (ADR-015 §1): it is one (IsImage), or it names a file and
 // neither its type nor the path names another format. A type that says nothing
 // is a word that is no known format, such as a GEDCOM FORM of photo, or
-// application/octet-stream, which an export writes for an unknown one.
+// application/octet-stream, which an export writes for an unknown one. It is
+// the import's test; repository.MediaReadModel.MayBeImage, for items
+// already imported, is true of any that stores no file, whatever its type.
 func MayBeImage(mimeType, filePath string) bool {
 	if IsImage(mimeType, filePath) {
 		return true

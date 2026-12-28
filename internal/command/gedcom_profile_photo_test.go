@@ -225,6 +225,41 @@ func TestImportGedcom_ProfilePhotoOfUnknownFormat(t *testing.T) {
 	}
 }
 
+// An item whose imported mark Validate would refuse can still be edited, and
+// keeps the mark (#2300).
+func TestUpdateMedia_ImportedMarkOfUnknownFormat(t *testing.T) {
+	const ged = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @O1@ OBJE
+1 FILE photos/john.jpg
+2 FORM photo
+0 @I1@ INDI
+1 NAME John /Doe/
+1 OBJE @O1@
+2 _PRIM Y
+0 TRLR
+`
+	ctx := context.Background()
+	events, readStore := memory.NewEventStore(), memory.NewReadModelStore()
+	handler := command.NewHandler(events, readStore)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(ged)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	media, err := readStore.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(media) != 1 || !media[0].ProfilePhoto {
+		t.Fatalf("media = %+v, %v; want one marked item", media, err)
+	}
+	title := "John at the lake"
+	if _, err := handler.UpdateMedia(ctx, command.UpdateMediaInput{ID: media[0].ID, Title: &title, Version: media[0].Version}); err != nil {
+		t.Fatalf("UpdateMedia: %v", err)
+	}
+	got, err := readStore.GetMedia(ctx, domain.MainBranchID, media[0].ID)
+	if err != nil || got == nil || got.Title != title || !got.ProfilePhoto {
+		t.Errorf("media = %+v, %v; want title %q and the mark", got, err, title)
+	}
+}
+
 // Every link a person has to one record counts: _PRIM Y on the second marks
 // the item (#1871).
 func TestImportGedcom_ProfilePhotoOnLaterLink(t *testing.T) {

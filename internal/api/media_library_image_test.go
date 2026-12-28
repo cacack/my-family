@@ -223,11 +223,16 @@ func TestMediaLibrary_ImageRoundTrip(t *testing.T) {
 				if len(media) != 2 {
 					t.Errorf("media = %+v, want an item of each person", media)
 				}
+				owners := make(map[string]bool)
 				for _, m := range media {
+					owners[name(m.EntityID)] = true
 					tags, err := read.ListMediaTagsForMedia(ctx, domain.MainBranchID, m.ID)
 					if err != nil || len(tags) != 0 || m.ProfilePhoto {
 						t.Errorf("%s's item: tags %+v, %v, profile photo %t; want neither", name(m.EntityID), tags, err, m.ProfilePhoto)
 					}
+				}
+				if !owners["Ada"] || !owners["Bea"] {
+					t.Errorf("owners = %v, want Ada and Bea", owners)
 				}
 				return
 			}
