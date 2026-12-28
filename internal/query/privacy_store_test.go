@@ -743,11 +743,81 @@ func TestPrivacyStore_Media(t *testing.T) {
 	}
 }
 
+// A reader's list of media without a file leaves out private items and those of
+// owners hidden from them, in its total too, and holds a copy whose file is
+// stored on an item hidden from them, which shows them none (#1579, #2045).
+func TestPrivacyStore_ListMediaAwaitingFile(t *testing.T) {
+	tr := newPrivacyTree(t)
+	main, branch := domain.MainBranchID, domain.BranchID(uuid.New())
+	created := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	add := func(title string, owner uuid.UUID, restriction domain.Restriction, group *uuid.UUID, data []byte) *repository.MediaReadModel {
+		t.Helper()
+		created = created.Add(time.Hour)
+		m := &repository.MediaReadModel{ID: uuid.New(), EntityType: "person", EntityID: owner,
+			Title: title, MimeType: "image/png", FileData: data, Files: []domain.MediaFile{{Path: privacyMediaPath}},
+			Restriction: restriction, GroupID: group, Version: 1, CreatedAt: created, UpdatedAt: created}
+		if err := tr.raw.SaveMedia(context.Background(), main, m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	hiddenHolder, shownHolder := uuid.New(), uuid.New()
+	dead := add("dead", tr.dead, "", nil, nil)
+	add("dead, private", tr.dead, "confidential", nil, nil)
+	add("living", tr.living, "", nil, nil)
+	add("private person", tr.private, "", nil, nil)
+	add("hidden holder", tr.private, "", &hiddenHolder, []byte{1})
+	add("copy of a hidden file", tr.dead, "", &hiddenHolder, nil)
+	add("shown holder", tr.dead, "", &shownHolder, []byte{1})
+	add("copy of a shown file", tr.dead, "", &shownHolder, nil)
+	// The branch marks one item private.
+	dead.Restriction = "confidential"
+	if err := tr.raw.SaveMedia(context.Background(), branch, dead); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name     string
+		ctx      context.Context
+		want     []string // on main; the branch hides its last from all but the owner
+		filePath string
+	}{
+		{"owner", ownerCtx, []string{"private person", "living", "dead, private", "dead"}, privacyMediaPath},
+		{"viewer", viewerCtx, []string{"copy of a hidden file", "living", "dead"}, "p.png"},
+		{"viewer without living", strictViewerCtx, []string{"copy of a hidden file", "dead"}, "p.png"},
+		{"anonymous", visitorCtx, []string{"copy of a hidden file", "dead"}, "p.png"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			onBranch := tt.want
+			if tt.name != "owner" {
+				onBranch = tt.want[:len(tt.want)-1]
+			}
+			for on, want := range map[domain.BranchID][]string{main: tt.want, branch: onBranch} {
+				var titles []string
+				for offset := range want {
+					items, total, err := tr.store.ListMediaAwaitingFile(tt.ctx, repository.ListOptions{Limit: 1, Offset: offset, BranchID: on})
+					if err != nil || total != len(want) || len(items) != 1 {
+						t.Fatalf("item %d = %v of %d, %v; want one of %d", offset, items, total, err, len(want))
+					}
+					titles = append(titles, items[0].Title)
+					if len(items[0].Files) != 1 || items[0].Files[0].Path != tt.filePath {
+						t.Errorf("%q files = %+v, want path %q", items[0].Title, items[0].Files, tt.filePath)
+					}
+				}
+				if !slices.Equal(titles, want) {
+					t.Errorf("branch %s = %q, want %q", on, titles, want)
+				}
+			}
+		})
+	}
+}
+
 // Every store method that returns media file references is one
-// TestPrivacyStore_Media checks reduces local paths, so a new one cannot
+// TestPrivacyStore_Media or TestPrivacyStore_ListMediaAwaitingFile checks reduces local paths, so a new one cannot
 // leak them unnoticed (#1678).
 func TestPrivacyStore_MediaReadsAreChecked(t *testing.T) {
-	checked := []string{"GetMedia", "GetMediaWithData", "ListAllMedia", "ListMediaForEntity", "ListMediaInGroup", "ListProfilePhotos"}
+	checked := []string{"GetMedia", "GetMediaWithData", "ListAllMedia", "ListMediaAwaitingFile", "ListMediaForEntity", "ListMediaInGroup", "ListProfilePhotos"}
 	media := reflect.TypeOf(repository.MediaReadModel{})
 	iface := reflect.TypeOf((*repository.ReadModelStore)(nil)).Elem()
 	var returning []string

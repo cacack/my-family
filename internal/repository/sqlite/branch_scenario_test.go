@@ -2457,3 +2457,11 @@ func TestSaveMedia_ImportedDetails(t *testing.T) {
 	defer cleanup()
 	mediatest.CheckImportedDetails(t, store)
 }
+
+// TestListMediaAwaitingFile: the paged list of the items that show no stored
+// file, on main and on a branch (#1579).
+func TestListMediaAwaitingFile(t *testing.T) {
+	store, cleanup := newMediaCascadeStore(t)
+	defer cleanup()
+	mediatest.CheckAwaitingFile(t, store)
+}

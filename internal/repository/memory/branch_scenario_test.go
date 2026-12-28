@@ -2354,3 +2354,9 @@ func TestSaveMedia_OneFormOfFile(t *testing.T) {
 func TestSaveMedia_ImportedDetails(t *testing.T) {
 	mediatest.CheckImportedDetails(t, memory.NewReadModelStore())
 }
+
+// TestListMediaAwaitingFile: the paged list of the items that show no stored
+// file, on main and on a branch (#1579).
+func TestListMediaAwaitingFile(t *testing.T) {
+	mediatest.CheckAwaitingFile(t, memory.NewReadModelStore())
+}

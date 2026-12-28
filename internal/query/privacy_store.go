@@ -1288,6 +1288,27 @@ func (s *PrivacyStore) ListAllMedia(ctx context.Context, branchID domain.BranchI
 	})
 }
 
+// ListMediaAwaitingFile works from the items a viewer may see (ListAllMedia),
+// so a copy whose file is stored on an item hidden from them is listed, as it
+// shows them no file (repository.MediaContentHolder, #2045).
+func (s *PrivacyStore) ListMediaAwaitingFile(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+	if v := s.privacy(ctx); v.SeesAll() {
+		return s.inner.ListMediaAwaitingFile(ctx, opts)
+	}
+	items, err := s.ListAllMedia(ctx, opts.BranchID)
+	if err != nil {
+		return nil, 0, err
+	}
+	mainItems := items
+	if !opts.BranchID.IsMain() {
+		if mainItems, err = s.ListAllMedia(ctx, domain.MainBranchID); err != nil {
+			return nil, 0, err
+		}
+	}
+	awaiting := repository.MediaAwaitingFile(items, mainItems)
+	return repository.Page(awaiting, opts.Offset, opts.Limit), len(awaiting), nil
+}
+
 // ListMediaInGroup drops the items a viewer may not see.
 func (s *PrivacyStore) ListMediaInGroup(ctx context.Context, branchID domain.BranchID, groupID uuid.UUID) ([]repository.MediaReadModel, error) {
 	items, err := s.inner.ListMediaInGroup(ctx, branchID, groupID)
