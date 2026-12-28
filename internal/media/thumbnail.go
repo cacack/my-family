@@ -74,7 +74,8 @@ func GenerateThumbnail(data []byte, opts ThumbnailOptions) ([]byte, error) {
 // GenerateThumbnailFromFile is GenerateThumbnail for the file r of size bytes.
 // It reads a large TIFF piece by piece and any other file whole. It does not
 // wait for its turn: r may stall, which must not hold up uploads, so the caller
-// limits how many it makes at once.
+// limits how many it makes at once. An error of r gives no thumbnail and no
+// error, so a caller that must know of it watches r.
 func GenerateThumbnailFromFile(r io.ReaderAt, size int64, opts ThumbnailOptions) ([]byte, error) {
 	return makeThumbnail(opts, func() (picture, error) {
 		var head [4]byte
@@ -173,7 +174,8 @@ const (
 	// thumbnail.
 	MaxImagePixels = 250_000_000
 	// MaxDecodePixels is the lower cap of an image that is decoded whole: a
-	// PNG, a GIF, or a TIFF in a form tiffPieces does not read. Decoders
+	// PNG, a GIF, or a TIFF of one byte a pixel, such as a palette's, in a form
+	// tiffPieces does not read. Decoders
 	// allocate the whole raster from the header before reading pixels, so a
 	// small, highly compressed file could otherwise demand gigabytes.
 	MaxDecodePixels = 50_000_000
@@ -182,7 +184,9 @@ const (
 	maxWholeJPEG = 16_000_000
 	// maxWholeTIFF is the most pixels a TIFF that can be read in pieces is
 	// decoded whole at. x/image/tiff takes 8 bytes a pixel, and several times
-	// that for a compressed strip.
+	// that for a compressed strip. It is also the cap of a TIFF of more than
+	// one byte a pixel that cannot be read in pieces: a larger one gets no
+	// thumbnail.
 	maxWholeTIFF = 8_000_000
 
 	// MaxThumbnailFileSize is the largest file, in bytes, a thumbnail is made

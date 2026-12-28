@@ -323,7 +323,9 @@ type scanComponent struct {
 
 // scan decodes the DC coefficients of a scan, or leaves one that holds none.
 func (d *reducedJPEG) scan(s []byte) error {
-	if len(d.comps) == 0 || len(s) < 4 || len(s) != 4+2*int(s[0]) || int(s[0]) > len(d.comps) {
+	// A scan of no components would pass over the whole picture without using
+	// up any data, so a small file could repeat it for hours.
+	if len(s) < 4 || s[0] < 1 || len(s) != 4+2*int(s[0]) || int(s[0]) > len(d.comps) {
 		return errJPEGData
 	}
 	low, refine := 0, false
@@ -382,6 +384,9 @@ func (d *reducedJPEG) scanComponents(s []byte, refine bool) ([]scanComponent, er
 		i := slices.IndexFunc(d.comps, func(c jpegComponent) bool { return c.id == s[0] })
 		dc, ac := s[1]>>4, s[1]&15
 		if i < 0 || dc > 3 || ac > 3 {
+			return nil, errJPEGData
+		}
+		if slices.ContainsFunc(comps, func(c scanComponent) bool { return c.jpegComponent == &d.comps[i] }) {
 			return nil, errJPEGData
 		}
 		c := scanComponent{jpegComponent: &d.comps[i], dcTable: d.huff[0][dc], acTable: d.huff[1][ac]}

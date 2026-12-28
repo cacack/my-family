@@ -485,8 +485,9 @@ services:
   the folder, and symlinks to an absolute path are not followed. If the GEDCOM's paths start with a folder name, mount that folder's parent.
 - A file you attach to an item (**Attach file** in its lightbox, on the mainline) shows instead of the
   folder's.
-- `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, except a TIFF, is shown without a
-  thumbnail, and so is an image over the [limits for thumbnails](#thumbnails-of-large-images). A file of a type an upload does not accept is offered as a download.
+- `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, except an RGB or grayscale TIFF
+  of the kinds [listed below](#thumbnails-of-large-images), is shown without a thumbnail, and so is an
+  image over the limits there. A file of a type an upload does not accept is offered as a download.
 - The folder may be a network share. While it is not mounted, does not answer within a few seconds, or
   lacks a file, the item reads "File not stored"; it shows the file again as soon as it is there,
   without a restart. The server logs when a file is there but cannot be read, such as for its permissions.
@@ -505,7 +506,8 @@ stored or served without a thumbnail; for a TIFF, which most browsers cannot sho
 A TIFF in another form, such as CMYK or JPEG-compressed, gets none. Making one thumbnail takes less
 than 600 MB of memory, whatever the image, and 30 MB or so beside the file for a JPEG or TIFF of 150
 megapixels. At most two are made at once for uploads and two for the media folder; others wait. An
-item uploaded without a thumbnail does not get one by an upgrade: upload the file again.
+item uploaded without a thumbnail does not get one by an upgrade: upload the file again, or, for a
+photo stored sideways, run `myfamily regenerate-thumbnails`.
 
 #### Moving uploads out of the database
 

@@ -43,6 +43,9 @@ const (
 	// maxTIFFPieces is the most strips or tiles read. Beginning each takes
 	// time, whatever it holds.
 	maxTIFFPieces = 1 << 18
+	// maxTIFFStored is the most pixels read, with the padding that tiles have
+	// past the picture's edge. Tiles no wider than the picture stay under it.
+	maxTIFFStored = 2 * MaxImagePixels
 	// tiffReadAhead is how much is read of a file at once.
 	tiffReadAhead = 256 << 10
 )
@@ -242,6 +245,10 @@ func openTIFFPieces(dir *tiffDirectory) (*tiffPieces, error) {
 		t.width <= 0, t.height <= 0, t.pieceWidth <= 0, t.pieceHeight <= 0,
 		int64(t.pieceWidth) > maxTIFFRow, t.rowSize() > maxTIFFRow:
 		return nil, errTIFFForm
+	}
+	// Tiles far wider than the picture could make a small file take minutes.
+	if stored := int64(ceilDiv(t.width, t.pieceWidth)) * int64(t.pieceWidth); stored > maxTIFFStored/int64(t.height) {
+		return nil, errors.New("tiff: tiles are too wide for the picture")
 	}
 	return t, nil
 }

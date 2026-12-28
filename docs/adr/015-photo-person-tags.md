@@ -165,7 +165,8 @@ PNG is in a turned frame, and the server may refuse it.
 Boxes and crops made in the browser need no migration: the browser always drew and saved them in
 displayed pixels, so they are already in this frame. A box sent straight to the API before #2024
 was checked against stored pixels instead, so on a rotated JPEG it may not fit the displayed frame,
-and the next update of that tag is refused until the box is corrected. Thumbnails are made once,
+and the next update of that tag is refused until the box is corrected. The same goes for a box on a
+TIFF with Orientation 5 to 8 saved before #2251, which was checked against its stored pixels. Thumbnails are made once,
 at upload or attach, and kept in the event, so only thumbnails made from #2024 on are turned
 upright by themselves. `myfamily regenerate-thumbnails` (#2029) does it for the photos uploaded
 earlier: for each JPEG, PNG and TIFF on main with Orientation 5 to 8 it makes the thumbnail again from the

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -224,7 +225,7 @@ func TestGenerateThumbnail_ClaimedSize(t *testing.T) {
 		name string
 		data []byte
 		mime string
-		can  bool // whether the header alone shows it cannot
+		can  bool // what CanThumbnail, which reads only the header, reports
 	}{
 		{"JPEG over the limit", claimJPEG(16000, 15626), "image/jpeg", false},
 		{"JPEG within it", claimJPEG(15000, 15000), "image/jpeg", true},
@@ -240,6 +241,7 @@ func TestGenerateThumbnail_ClaimedSize(t *testing.T) {
 		{"TIFF of one empty strip", claimTIFF(tifftest.Format{Width: 15_000, Height: 15_000}), "image/tiff", true},
 		{"TIFF of a huge row", claimTIFF(tifftest.Format{Width: 200_000_000, Height: 1}), "image/tiff", false},
 		{"TIFF of tiny tiles", claimTIFF(tifftest.Format{Width: 15_000, Height: 15_000, TileWidth: 8, TileHeight: 8}), "image/tiff", true},
+		{"TIFF of a tile far wider than it", claimTIFF(tifftest.Format{Width: 16_000, Height: 512, TileWidth: 4 << 20, TileHeight: 512}), "image/tiff", false},
 		{"planar TIFF", claimTIFF(tifftest.Format{Width: 5_000, Height: 5_000, Planar: 2}), "image/tiff", false},
 	}
 	for _, tt := range tests {
@@ -469,6 +471,119 @@ func TestDecodeReducedJPEG(t *testing.T) {
 				t.Errorf("%v: decoded a picture cut short", size)
 			}
 		}
+	}
+}
+
+// jpegBits packs a string of 0s and 1s as the data of a scan. Spaces are left out.
+func jpegBits(bits string) []byte {
+	bits = strings.ReplaceAll(bits, " ", "")
+	var out []byte
+	for len(bits)%8 != 0 {
+		bits += "1"
+	}
+	for i := 0; i < len(bits); i += 8 {
+		b := byte(0)
+		for _, bit := range bits[i : i+8] {
+			b = b<<1 | byte(bit-'0')
+		}
+		if out = append(out, b); b == 0xFF {
+			out = append(out, 0)
+		}
+	}
+	return out
+}
+
+// jpegOf returns a JPEG of width x 8 pixels with the components 1 to n, up to
+// its first scan, and then rest. Each DC coefficient counts for one shade. The
+// DC codes 00, 01 and 10 are for 0, 3 and 7 bits; the AC code 0 ends a block.
+func jpegOf(frame byte, width, n int, rest ...[]byte) []byte {
+	quant := append([]byte{0xFF, 0xDB, 0, 67, 0}, bytes.Repeat([]byte{8}, 64)...)
+	sof := []byte{0xFF, frame, 0, byte(8 + 3*n), 8, 0, 8, byte(width >> 8), byte(width), byte(n)}
+	for i := range n {
+		sof = append(sof, byte(i+1), 0x11, 0)
+	}
+	dc := append([]byte{0xFF, 0xC4, 0, 22, 0x00, 0, 3}, append(make([]byte, 14), 0, 3, 7)...)
+	ac := append([]byte{0xFF, 0xC4, 0, 20, 0x10, 1}, make([]byte, 16)...)
+	return slices.Concat(append([][]byte{{0xFF, 0xD8}, quant, sof, dc, ac}, rest...)...)
+}
+
+// TestDecodeReducedJPEG_Exact checks flat blocks of known values against what
+// they stand for and image/jpeg, where the pictures below are too lenient: the
+// bit a progressive scan adds, and black.
+func TestDecodeReducedJPEG_Exact(t *testing.T) {
+	end := []byte{0xFF, 0xD9}
+	adobe := func(transform byte) []byte {
+		return append([]byte("\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00"), transform)
+	}
+	// 200, 128, 192 and 200, each with an empty rest of its block.
+	four := slices.Concat([]byte{0xFF, 0xDA, 0, 14, 4, 1, 0, 2, 0, 3, 0, 4, 0, 0, 63, 0},
+		jpegBits("10 1001000 0  00 0  10 1000000 0  10 1001000 0"))
+	tests := []struct {
+		name string
+		data []byte
+		want []color.RGBA // of each block
+	}{
+		{"refined", jpegOf(0xC2, 16, 1,
+			// 6<<4 in both blocks, then 1<<3 in the first alone.
+			[]byte{0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 0, 0x04}, jpegBits("01 110  00"),
+			[]byte{0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 0, 0x43}, jpegBits("1 0"), end),
+			[]color.RGBA{{R: 232, G: 232, B: 232}, {R: 224, G: 224, B: 224}}},
+		{"YCbCrK", jpegOf(0xC0, 8, 4, adobe(2), four, end), []color.RGBA{{R: 0, G: 79, B: 43}}},
+		{"CMYK", jpegOf(0xC0, 8, 4, adobe(0), four, end), []color.RGBA{{R: 156, G: 100, B: 150}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			whole, err := jpeg.Decode(bytes.NewReader(tt.data))
+			if err != nil {
+				t.Fatalf("image/jpeg: %v", err)
+			}
+			got, err := decodeReducedJPEG(tt.data)
+			if err != nil {
+				t.Fatal(err)
+			}
+			compareReduced(t, got, whole, 8, 1)
+			want := image.NewRGBA(got.Bounds())
+			for x, c := range tt.want {
+				want.SetRGBA(x, 0, c)
+			}
+			compareReduced(t, got, want, 1, 1)
+		})
+	}
+}
+
+// TestDecodeReducedJPEG_ScanComponents: a scan of no components, which would
+// cost time without using up data, or of one twice is refused.
+func TestDecodeReducedJPEG_ScanComponents(t *testing.T) {
+	good := slices.Concat([]byte{0xFF, 0xDA, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 63, 0}, jpegBits("00 0 00 0 00 0"))
+	if _, err := decodeReducedJPEG(jpegOf(0xC0, 8, 3, good)); err != nil {
+		t.Fatal(err)
+	}
+	for name, scan := range map[string][]byte{
+		"none":  {0xFF, 0xDA, 0, 6, 0, 0, 63, 0},
+		"twice": append([]byte{0xFF, 0xDA, 0, 10, 2, 1, 0, 1, 0, 0, 63, 0}, jpegBits("00 0 00 0")...),
+	} {
+		if _, err := decodeReducedJPEG(jpegOf(0xC0, 8, 3, scan, good)); err == nil {
+			t.Errorf("%s: decoded", name)
+		}
+	}
+}
+
+// TestGenerateThumbnail_WholeTIFF: a form not read in pieces is decoded whole,
+// up to the limit for its bytes a pixel.
+func TestGenerateThumbnail_WholeTIFF(t *testing.T) {
+	var buf bytes.Buffer
+	img := image.NewPaletted(image.Rect(0, 0, 3000, 2700), color.Palette{color.White, color.Black})
+	if err := tiff.Encode(&buf, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	if n := img.Rect.Dx() * img.Rect.Dy(); n <= maxWholeTIFF {
+		t.Fatalf("%d pixels are too few to tell the limits apart", n)
+	}
+	if !CanThumbnail(bytes.NewReader(buf.Bytes()), int64(buf.Len()), "image/tiff") {
+		t.Error("CanThumbnail = false")
+	}
+	if got, err := GenerateThumbnail(buf.Bytes(), DefaultThumbnailOptions()); err != nil || len(got) == 0 {
+		t.Errorf("thumbnail = %d bytes, %v", len(got), err)
 	}
 }
 
