@@ -308,20 +308,27 @@ A 5.5.1 file has no `CROP`, so it imports as today.
 A link with `CROP` from a photo's only linking record is either the item's crop or a tag of its
 owner, and GEDCOM does not say which. An export writes the item's crop on its first place's link
 and tag links after the person's record-level links, and an import reads record-level links before
-those under events and citations, so the first link in file order decides it. An owner's tag on
+those under events and citations, so the first link read decides it. An owner's tag on
 their own item whose first place is under an event or citation is therefore linked there, after
 that place's link, so the first link carries no tag box; when that event or citation is not
-written, both links go to the record, the place's first unless the record already links the item
-(the shape below), and the tag is kept (#2030). So an owner tagged in their own uncropped photo
+written, both links go to the record, the place's first, and the tag is kept (#2030). So an owner tagged in their own uncropped photo
 first placed under an event or citation round-trips, as do a cropped photo
 first placed at record level and also under an event (#2025) and a photo with a record-level place
-whose owner is tagged in it. One shape still does not: an item first placed under an event or
-citation that its record also links at record level (another place) comes back with the
-record-level place first, and its own crop, if any, no longer the item's crop (#1973).
+whose owner is tagged in it.
+
+Where an item's places are in another order than an import would read its links in, as when its
+first place is under an event or citation and its record also links it at record level, the export
+numbers the item's links with an extension tag, `_LINK_ORDER 1` on the first place's link and so
+on. An import reads a record's numbered links first, in that order, then the others in file order,
+so the item keeps its first place, its crop and the order of its places (#2032). Tag links get no
+number, and an item whose links are read in the order of its places gets none, so most files carry
+no such tag. A program that drops extension tags loses the order: the file then imports as an
+unnumbered one. A first place whose event or citation is not written gives its link, crop and all,
+to the record in place of the record-level link the item already has there.
 
 **Round trip.** For a 7.0 export, export, re-import and export again give the same records, links
 and crops for any photo whose tags all name an exported person and that either has no crop of its
-own or is linked by no record but its owner's (#2025), except the shape above. Unknown faces, tags
+own or is linked by no record but its owner's (#2025). Unknown faces, tags
 whose person is not exported (or was deleted, which makes the tag an unknown face), and boxes in a
 5.5.1 export do not survive, and the export report counts them. An item that has both its own crop
 and tags of other people (a cropped portrait tagged later) comes back with that crop as a tag on
