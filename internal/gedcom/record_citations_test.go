@@ -183,3 +183,34 @@ func sourceLinks(t *testing.T, file string) int {
 	}
 	return links
 }
+
+// A warning repeats only the start of a long record pointer, tag or source, so
+// a small file cannot make a very large import result (#1581).
+func TestImport_DroppedCitationWarningsAreShort(t *testing.T) {
+	const lines = 50
+	long := strings.Repeat("X", 100_000)
+	for name, sour := range map[string]string{
+		"record":        strings.Repeat("1 SOUR\n", lines),
+		"missing":       "1 SOUR @" + long + "@\n",
+		"substructures": "1 _" + long + "\n2 _" + long + "\n" + strings.Repeat("3 SOUR @S1@\n", lines),
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n" +
+				"0 @I" + long + "@ INDI\n1 NAME John /Example/\n" + sour +
+				"0 @S1@ SOUR\n1 TITL Register\n0 TRLR\n"
+			result, _, _, _, _, _, _, _, _, _, _, _, _, err := gedcom.NewImporter().Import(context.Background(), strings.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := citationWarnings(result.Warnings)
+			if want := strings.Count(sour, " SOUR"); len(got) != want {
+				t.Fatalf("%d citation warnings, want %d", len(got), want)
+			}
+			for _, w := range got {
+				if len(w) > 300 {
+					t.Fatalf("a warning is %d bytes long: %.300q...", len(w), w)
+				}
+			}
+		})
+	}
+}

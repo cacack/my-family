@@ -349,7 +349,8 @@ const (
 	FactFamilyAssociation FactType = "family_association"
 
 	// The person or family as a whole rather than one fact about it: a SOUR
-	// directly under the INDI or FAM record (#1581).
+	// directly under the INDI or FAM record (#1581). Not to be confused with
+	// the generic types above, which are one EVEN or FACT of the owner.
 	FactPersonGeneral FactType = "person_general"
 	FactFamilyGeneral FactType = "family_general"
 )

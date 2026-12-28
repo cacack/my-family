@@ -12,7 +12,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import PrivacyBadges from '#lib/components/PrivacyBadges.svelte';
 	import PrivacyFields from '#lib/components/PrivacyFields.svelte';
-	import { formatFactType } from '#lib/utils/evidence.js';
+	import { formatFactType, subjectRoute, subjectTypeOf } from '#lib/utils/evidence.js';
 	import { SOURCE_TYPES } from '#lib/utils/sourceTypes.js';
 	import ErrorState from '#lib/components/ErrorState.svelte';
 	import LoadingState from '#lib/components/LoadingState.svelte';
@@ -421,8 +421,8 @@
 							{#each getCitations() as citation}
 								<li class="citation-item">
 									<div class="citation-header">
-										<a href="/persons/{citation.fact_owner_id}" class="person-link">
-											View Person
+										<a href="/{subjectRoute(citation.fact_type)}/{citation.fact_owner_id}" class="person-link">
+											{subjectTypeOf(citation.fact_type) === 'family' ? 'View Family' : 'View Person'}
 										</a>
 										<span class="fact-type">{formatFactType(citation.fact_type)}</span>
 									</div>

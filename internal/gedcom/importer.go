@@ -1337,14 +1337,21 @@ var recordKeepsNotes = map[gedcom.RecordType]bool{
 	gedcom.RecordTypeMedia:      true,
 }
 
-// droppedNoteMaxLen caps how much of a dropped note or citation a warning
-// quotes.
+// droppedNoteMaxLen caps how much of a file's own text a warning about a
+// dropped note or citation repeats.
 const droppedNoteMaxLen = 60
 
-// cutText cuts text to droppedNoteMaxLen.
-func cutText(text string) string {
-	if r := []rune(text); len(r) > droppedNoteMaxLen {
-		return string(r[:droppedNoteMaxLen]) + "..."
+// CutText cuts text to droppedNoteMaxLen. A warning given once per line of a
+// file cuts everything it repeats from the file, record pointers and tags
+// included: a line can be 1 MiB long, so a small file could otherwise make
+// gigabytes of warnings.
+func CutText(text string) string {
+	n := 0
+	for i := range text {
+		if n == droppedNoteMaxLen {
+			return text[:i] + "..."
+		}
+		n++
 	}
 	return text
 }
@@ -1400,7 +1407,9 @@ func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
 // source, so no source link is lost silently (#1581): one under a structure
 // the import keeps no citations of (keptCitations), such as a SEX or an LDS
 // ordinance, one to a source that is not in the file (withKnownSources), or
-// one that describes its source in place of pointing to a record.
+// one that describes its source in place of pointing to a record. Unlike
+// dropped notes they are not summed up past droppedNotesPerPath, since each
+// link left out is to be named.
 func warnDroppedCitations(doc *gedcom.Document, result *ImportResult) {
 	for _, rec := range doc.Records {
 		label := recordLabels[rec.Type]
@@ -1420,7 +1429,7 @@ func warnDroppedCitations(doc *gedcom.Document, result *ImportResult) {
 				_, inFile := result.SourceXrefToID[source]
 				if !inFile || !kept(open) {
 					result.Warnings = append(result.Warnings,
-						fmt.Sprintf("%s %s: %s", label, rec.XRef, droppedCitation(open, source, inFile)))
+						fmt.Sprintf("%s %s: %s", label, CutText(rec.XRef), droppedCitation(open, source, inFile)))
 				}
 			}
 			open = append(open, tag)
@@ -1436,23 +1445,25 @@ func droppedCitation(open []*gedcom.Tag, source string, inFile bool) string {
 	if len(open) > 0 {
 		path := make([]string, len(open))
 		for i, tag := range open {
-			path[i] = blockName(tag)
+			path[i] = CutText(blockName(tag))
 			if isExtensionTag(tag.Tag) {
 				what = "not imported as a citation"
 			}
 		}
-		where = " under " + strings.Join(path, ".")
+		where = " under " + CutText(strings.Join(path, "."))
 	}
 	if gedcom.IsPointerXRef(source) && !inFile {
-		return fmt.Sprintf("SOUR%s %s: no source %q in the file", where, what, source)
+		return fmt.Sprintf("SOUR%s %s: no source %q in the file", where, what, CutText(source))
 	}
-	return fmt.Sprintf("SOUR%s %s: %q", where, what, cutText(source))
+	return fmt.Sprintf("SOUR%s %s: %q", where, what, CutText(source))
 }
 
 // keptCitations reports, for a record, whether a SOUR pointer directly under
 // the open substructures is imported as a citation: one on a person or family
 // record (#1581), one in a level-1 block keptCitationNotes names, or one under
-// an ASSO that extractAssociations imports (#1981).
+// an ASSO that extractAssociations imports (#1981). It restates which
+// structures' citations go through citationsOf, so change it with the callers
+// of that; TestImport_AccountsForEverySourceLink checks the two agree.
 func keptCitations(rec *gedcom.Record, result *ImportResult) func(open []*gedcom.Tag) bool {
 	inBlock, facts := keptCitationNotes(rec), keptFacts(rec)
 	indi, isIndividual := rec.GetIndividual()
@@ -1685,7 +1696,7 @@ func droppedNotes(tags []*gedcom.Tag, keepsOwn, personOrFamily bool, kept, keptF
 				keep = keptFact(path[0]) // an event's ASSO and its citations (#1981)
 			}
 			if !keep && text != "" {
-				dropped = append(dropped, droppedNote{tag: tag.Tag, path: slices.Clone(path), text: cutText(text)})
+				dropped = append(dropped, droppedNote{tag: tag.Tag, path: slices.Clone(path), text: CutText(text)})
 			}
 		}
 		name := tag.Tag
@@ -2835,7 +2846,9 @@ func associationCitations(assoc *gedcom.Association, a AssociationData, position
 
 // citationsOf converts the citations under one structure, each citing the
 // factType of ownerID that factID names. It leaves out those that point to no
-// source record, and records in positions the OBJE links under the others.
+// source record, and records in positions the OBJE links under the others. A
+// new caller also needs its structure named in keptCitations, or the import
+// warns that citations it kept were dropped.
 func citationsOf(srcCits []*gedcom.SourceCitation, factType domain.FactType, ownerID uuid.UUID, factID *uuid.UUID, positions mediaPositions) []CitationData {
 	var citations []CitationData
 	for _, srcCit := range srcCits {

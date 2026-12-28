@@ -587,7 +587,8 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, savepoint savepointFunc
 		// it goes with the record (#1581).
 		if notImported[c.FactOwnerID] {
 			result.Warnings = append(result.Warnings,
-				fmt.Sprintf("Citation of source %s not imported: %s, which it cites, was not", c.SourceXref, ownerXrefs[c.FactOwnerID]))
+				fmt.Sprintf("Citation of source %s not imported: %s, which it cites, was not",
+					gedcom.CutText(c.SourceXref), gedcom.CutText(ownerXrefs[c.FactOwnerID])))
 			continue
 		}
 		// The importer already drops and warns of citations whose source is
