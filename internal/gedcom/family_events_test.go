@@ -148,6 +148,29 @@ func TestImport_FamilyEventCopies(t *testing.T) {
 		{"two families, told apart by the other spouse",
 			person("@I1@", "1 MARR\n2 DATE 1920\n") + person("@I2@", "") + person("@I3@", "1 MARR\n2 DATE 1920\n") + couple + second,
 			[]string{" ", "1920 "}, nil, nil},
+		{"the date in another case",
+			person("@I1@", "1 MARR\n2 DATE 5 Sep 1900\n") + person("@I2@", "") + couple + "1 MARR\n2 DATE 5 SEP 1900\n",
+			[]string{"5 SEP 1900 "}, nil, nil},
+		{"other coordinates of the place",
+			person("@I1@", "1 MARR\n2 PLAC Boston\n3 MAP\n4 LATI N42\n4 LONG W71\n") + person("@I2@", "") +
+				couple + "1 MARR\n2 PLAC Boston\n3 MAP\n4 LATI N52\n4 LONG W0\n",
+			[]string{" Boston"}, []string{"family family_marriage  Boston"}, nil},
+		{"two families, one with it but for the coordinates",
+			person("@I1@", "1 MARR\n2 PLAC Boston\n3 MAP\n4 LATI N42\n4 LONG W71\n") + person("@I2@", "") + person("@I3@", "") +
+				couple + second + "1 MARR\n2 PLAC Boston\n2 TYPE Civil\n",
+			[]string{" ", " Boston"}, nil, nil},
+		{"each spouse with two families, one of them shared",
+			person("@I1@", "1 MARR\n2 DATE 1920\n") + person("@I2@", "1 MARR\n2 DATE 1920\n") + person("@I3@", "") + person("@I4@", "") +
+				couple + second + "0 @F3@ FAM\n1 HUSB @I4@\n1 WIFE @I2@\n",
+			[]string{"1920 ", " ", " "}, nil, nil},
+		{"the other spouse's copy is of another family",
+			person("@I1@", "1 MARR\n2 DATE 1920\n") + person("@I2@", "1 MARR\n2 DATE 1920\n") + person("@I3@", "") + person("@I4@", "") +
+				couple + second + "0 @F3@ FAM\n1 HUSB @I4@\n1 WIFE @I2@\n1 MARR\n2 DATE 1920\n",
+			[]string{" ", " ", "1920 "}, nil, []string{ambiguous}},
+		{"both other spouses with it, each with two families",
+			person("@I1@", "1 MARR\n2 DATE 1920\n") + person("@I2@", "1 MARR\n2 DATE 1920\n") + person("@I3@", "1 MARR\n2 DATE 1920\n") + person("@I4@", "") +
+				couple + second + "0 @F3@ FAM\n1 HUSB @I4@\n1 WIFE @I2@\n0 @F4@ FAM\n1 HUSB @I4@\n1 WIFE @I3@\n",
+			[]string{"1920 ", "1920 ", " ", " "}, nil, []string{ambiguous}},
 		{"two families, neither with it",
 			person("@I1@", "1 MARR\n2 DATE 1920\n") + person("@I2@", "") + person("@I3@", "") + couple + second,
 			[]string{" ", " "}, nil, []string{ambiguous}},
@@ -220,6 +243,34 @@ func TestRoundTrip_FamilyEventOnIndividual(t *testing.T) {
 	marriage := marriageBlocks(out)
 	for _, want := range []string{"2 DATE 5 SEP 1875", "2 PLAC Chicago", "4 LATI N41.8781", "3 PAGE Shared page", "3 _APID 1,5678::87654321",
 		"3 PAGE Own page", "3 NOTE On the citation", "2 NOTE In church", "2 OBJE @", "2 ASSO @", "2 PHON 555 0100", "2 _FLAG x\n3 _SUB y"} {
+		if strings.Count(marriage, want) != 1 {
+			t.Errorf("MARR has %d %q, want 1:\n%s", strings.Count(marriage, want), want, marriage)
+		}
+	}
+}
+
+// What only one copy has under the DATE or PLAC both give is added there: the
+// copies are one event, and no line of either is reported as not kept (#1967).
+// The birthplace, which has no FORM, keeps the export from moving the
+// marriage's to the header.
+func TestRoundTrip_FamilyEventDetailOnIndividual(t *testing.T) {
+	const file = "0 HEAD\n1 GEDC\n2 VERS 7.0\n" +
+		"0 @I1@ INDI\n1 NAME John /Example/\n1 BIRT\n2 PLAC Boston\n1 MARR\n2 DATE 5 SEP 1875\n3 PHRASE Michaelmas term\n" +
+		"2 PLAC Chicago, Illinois\n3 FORM City, State\n3 MAP\n4 LATI N41.8781\n4 LONG W87.6298\n" +
+		"3 EXID 1\n4 TYPE https://example.com/a\n3 EXID 2\n4 TYPE https://example.com/a\n1 FAMS @F1@\n" +
+		"0 @F1@ FAM\n1 HUSB @I1@\n1 MARR\n2 DATE 5 SEP 1875\n2 PLAC Chicago, Illinois\n3 EXID 1\n4 TYPE https://example.com/a\n" +
+		"2 NOTE In church\n0 TRLR\n"
+
+	result, out := importAndExportVersion(t, file, gedcomgo.Version70)
+	if len(result.NotKept) != 0 {
+		t.Errorf("NotKept = %v, want none", result.NotKept)
+	}
+	if n := strings.Count(out, "1 MARR"); n != 1 {
+		t.Errorf("export has %d MARR, want 1:\n%s", n, out)
+	}
+	marriage := marriageBlocks(out)
+	for _, want := range []string{"5 SEP 1875", "Michaelmas term", "2 PLAC Chicago, Illinois", "3 FORM City, State", "4 LATI N41.8781", "4 LONG W87.6298",
+		"3 EXID 1\n", "3 EXID 2\n", "2 NOTE In church"} {
 		if strings.Count(marriage, want) != 1 {
 			t.Errorf("MARR has %d %q, want 1:\n%s", strings.Count(marriage, want), want, marriage)
 		}
