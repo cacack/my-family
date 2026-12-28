@@ -505,7 +505,7 @@
 				<input
 					bind:this={attachInput}
 					type="file"
-					accept="image/jpeg,image/png,image/gif,image/webp,image/tiff,application/pdf"
+					accept="image/jpeg,image/png,image/gif,image/webp,image/tiff,.tif,.tiff,application/pdf"
 					class="sr-only"
 					tabindex="-1"
 					aria-hidden="true"

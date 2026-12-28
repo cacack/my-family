@@ -92,6 +92,12 @@ describe('a TIFF in the viewer', () => {
 		}
 	});
 
+	it('lets one be picked to attach where the system knows no TIFF type (#2087)', async () => {
+		await openViewer({ ...tiff, mime_type: '', has_content: false, has_thumbnail: false, files: [{ path: 'scan.tif' }] });
+		const accept = document.querySelector<HTMLInputElement>('input[type="file"]')?.accept.split(',');
+		expect(accept).toEqual(expect.arrayContaining(['image/tiff', '.tif', '.tiff']));
+	});
+
 	it('still offers them on a JPEG', async () => {
 		const dialog = await openViewer(jpeg);
 		for (const name of PHOTO_ACTIONS) {
