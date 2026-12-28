@@ -500,6 +500,10 @@ services:
 - The folder may be a network share. While it is not mounted, does not answer within a few seconds, or
   lacks a file, the item reads "File not stored"; it shows the file again as soon as it is there,
   without a restart. The server logs when a file is there but cannot be read, such as for its permissions.
+- In Docker on Linux, mount the share on the host before the container starts. With `:ro`, a container
+  started first never sees the share: restart it once the share is mounted. To have a later mount show
+  without a restart, use `:ro,rslave`, and mount the share read-only on the host too, since `:ro` does not
+  cover a share mounted later. Docker Desktop on a Mac refuses `rslave` for a folder of the Mac.
 
 #### Thumbnails of large images
 
