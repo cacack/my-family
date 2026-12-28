@@ -3,6 +3,7 @@ package command_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
 )
 
 // linkFixture is an upload to John, linked to Jane (#1868).
@@ -372,5 +374,59 @@ func TestMergeBranch_DeleteOfLinkedFileIsRefused(t *testing.T) {
 				t.Errorf("main's upload lost its file after a refused merge")
 			}
 		})
+	}
+}
+
+// The copy a link adds keeps the item's external IDs, date and declared
+// details, so the group stays one record on export (#1569).
+func TestLinkMedia_CopyKeepsImportedDetails(t *testing.T) {
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	ged := `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+0 @I1@ INDI
+1 NAME Ann /Lee/
+1 OBJE @M1@
+0 @I2@ INDI
+1 NAME Bob /Lee/
+0 @M1@ OBJE
+1 FILE
+2 FORM jpg
+3 TYPE image
+3 _SIZE 100
+2 TITL Photo
+1 _OID abc
+1 DATE 22 Jun 2018
+0 TRLR
+`
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(ged)}); err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	items, err := readStore.ListAllMedia(ctx, domain.MainBranchID)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("media = %+v, %v, want one item", items, err)
+	}
+	persons, _, err := readStore.ListPersons(ctx, repository.DefaultListOptions())
+	if err != nil || len(persons) != 2 {
+		t.Fatalf("persons = %+v, %v, want two", persons, err)
+	}
+	other := persons[0].ID
+	if other == items[0].EntityID {
+		other = persons[1].ID
+	}
+	linked, err := handler.LinkMedia(ctx, command.LinkMediaInput{ID: items[0].ID, EntityType: "person", EntityID: other})
+	if err != nil {
+		t.Fatalf("LinkMedia: %v", err)
+	}
+	copied, err := readStore.GetMedia(ctx, domain.MainBranchID, linked.ID)
+	if err != nil || copied == nil {
+		t.Fatalf("GetMedia = %v, %v", copied, err)
+	}
+	want := []domain.ExternalIdentifier{{Value: "abc", Type: domain.AncestryOIDType}}
+	if !slices.Equal(copied.ExternalIDs, want) || copied.DateRaw != "22 Jun 2018" ||
+		len(copied.Files) != 1 || copied.Files[0].DeclaredSize != 100 {
+		t.Errorf("copy = %+v, want the item's external ID, date and declared size", copied)
 	}
 }

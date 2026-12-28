@@ -684,6 +684,9 @@ type MediaCreated struct {
 	// (Media.ProfilePhoto, #1871); a MediaUpdated "profile_photo" change
 	// sets or clears it later.
 	ProfilePhoto bool `json:"profile_photo,omitempty"`
+	// ExternalIDs and Date are the record's (Media.ExternalIDs, #1569).
+	ExternalIDs []ExternalIdentifier `json:"external_ids,omitempty"`
+	Date        *GenDate             `json:"date,omitempty"`
 }
 
 func (e MediaCreated) EventType() string      { return "MediaCreated" }
@@ -714,6 +717,8 @@ func NewMediaCreated(m *Media) MediaCreated {
 		CitationID:    m.CitationID,
 		MorePlaces:    m.MorePlaces,
 		ProfilePhoto:  m.ProfilePhoto,
+		ExternalIDs:   m.ExternalIDs,
+		Date:          m.Date,
 		Files:         m.Files,
 		Format:        m.Format,
 		Translations:  m.Translations,

@@ -325,6 +325,8 @@ const BRANCH_SCOPED_OPERATIONS: ReadonlyArray<{
 	// branch as the person's do.
 	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/families/${UUID_SEGMENT}/media$`) },
 	{ methods: ['GET', 'POST'], pattern: new RegExp(`^/sources/${UUID_SEGMENT}/media$`) },
+	// The media items that show no file, of every owner (#1579).
+	{ methods: ['GET'], pattern: new RegExp('^/media/awaiting-file$') },
 	{ methods: ['GET', 'PUT', 'DELETE'], pattern: new RegExp(`^/media/${UUID_SEGMENT}$`) },
 	// PUT declares the scope only so the server can REFUSE it (409
 	// `attach_mainline_only`): an attach stays mainline-only.
@@ -610,6 +612,9 @@ export type Media = Schemas['Media'];
 export type MediaFile = Schemas['MediaFile'];
 export type MediaLink = Schemas['MediaLink'];
 export type MediaListResponse = Schemas['MediaList'];
+/** A media item that shows no file, with its owner's name (#1579). */
+export type MediaAwaitingFile = Schemas['MediaAwaitingFile'];
+export type MediaAwaitingFileList = Schemas['MediaAwaitingFileList'];
 export type MediaUpdate = Schemas['MediaUpdate'];
 /** An upload's marks (MediaUpload): create it private, or as the person's profile photo (#1924). */
 export interface MediaUploadOptions {
@@ -1557,6 +1562,11 @@ class ApiClient {
 
 		const query = searchParams.toString();
 		return this.request<MediaListResponse>('GET', `/${collection}/${ownerId}/media${query ? `?${query}` : ''}`);
+	}
+
+	/** The media items of every owner that show no file (#1579). Branch-scoped: honors the active branch. */
+	async listMediaAwaitingFile(params: { limit: number; offset: number }): Promise<MediaAwaitingFileList> {
+		return this.request<MediaAwaitingFileList>('GET', `/media/awaiting-file?limit=${params.limit}&offset=${params.offset}`);
 	}
 
 	async uploadPersonMedia(

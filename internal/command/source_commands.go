@@ -367,9 +367,13 @@ func (h *Handler) CreateCitation(ctx context.Context, input CreateCitationInput)
 // or an evidence analysis or proof summary (#1304) linked to it is listed with
 // it and with no other fact, or, for a person_name fact, that it is one of the
 // owner's names (#1165), or for an association fact type, that it is one of
-// the owner's associations (#1981). A factID equal to factOwnerID names the
+// the owner's associations (#1981). The owner as a whole has no instance, so it
+// takes no factID (#1581). A factID equal to factOwnerID names the
 // birth, death or marriage held on the owner's own record (#1319).
 func (h *Handler) checkFactInstance(ctx context.Context, factID uuid.UUID, factType domain.FactType, factOwnerID uuid.UUID) error {
+	if factType.IsGeneralFact() {
+		return fmt.Errorf("%w: %s is about the owner as a whole; leave fact_id out", ErrInvalidInput, factType)
+	}
 	if factID == factOwnerID {
 		// The birth, death or marriage held on the owner's own record (#1319).
 		if !factType.IsRecordFact() {

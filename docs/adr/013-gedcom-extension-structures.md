@@ -81,7 +81,7 @@ Where extensions may sit, and so are kept:
 | Owner | Position | Read from | Written back through |
 | --- | --- | --- | --- |
 | Person, family record | directly under the record | `Individual.Tags`, `Family.Tags` | the entity's `Tags` |
-| Source citation (on an event, attribute or name) | directly under the `SOUR` | `SourceCitation.Tags` | `SourceCitation.Tags` |
+| Source citation (on a person or family record, an event, an attribute or a name) | directly under the `SOUR` | `SourceCitation.Tags` | `SourceCitation.Tags` |
 | Source citation | in its `DATA` (`Under: "DATA"`) | `SourceCitationData.Tags` | `SourceCitationData.Tags`; a `DATA` is written for it |
 | A family's `CHIL` | `_FREL` and `_MREL` | `Family.ChildLinks` | `Family.ChildLinks` |
 | A family's `CHIL` | any other extension | `Family.ChildExtensions` | `Family.ChildExtensions` |
@@ -94,11 +94,13 @@ tag. An export that writes a life event into the record's event (its age, cause 
 bare birth or death) writes that event's extensions there too.
 
 An extension the app keeps in a field of its own is not kept again as written: `_UID` and
-`_FSFTID` on a record, `_APID` and `_RESN` on a citation. Values are kept as written, pointers
+`_FSFTID` on a record, `_APID` and `_RESN` on a citation. A media record keeps its Ancestry `_OID`
+as an external ID, written back as `_OID`, and `_SIZE`, `_WDTH` and `_HGHT` under its `FORM` as the
+file's declared size and dimensions, which export does not write yet. Values are kept as written, pointers
 included. Extensions are set only by an import; no edit in the app changes them. A `NOTE` inside a
 kept extension is kept with it and draws no "not imported" warning.
 
-Not kept yet: an extension on a source, repository, note or media record, or under a name or an
+Not kept yet: any other extension on a source, repository, note or media record, or one under a name or an
 association; they need the same column on their tables. Only the first `CHIL` of a child keeps
 its extensions, as the read model keeps one link per child.
 

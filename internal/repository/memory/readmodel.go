@@ -1975,12 +1975,27 @@ func (s *ReadModelStore) ListAllMedia(ctx context.Context, branchID domain.Branc
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	return s.allMedia(branchID), nil
+}
+
+// allMedia is ListAllMedia. Callers hold s.mu.
+func (s *ReadModelStore) allMedia(branchID domain.BranchID) []repository.MediaReadModel {
 	var results []repository.MediaReadModel
 	for _, r := range s.visibleMedia(branchID) {
 		results = append(results, *s.mediaMetadata(r))
 	}
 	sortMediaNewestFirst(results)
-	return results, nil
+	return results
+}
+
+// ListMediaAwaitingFile returns a page of the media items opts.BranchID sees
+// that show no stored file, newest first (#1579).
+func (s *ReadModelStore) ListMediaAwaitingFile(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	awaiting := repository.MediaAwaitingFile(s.allMedia(opts.BranchID), s.allMedia(domain.MainBranchID))
+	return repository.Page(awaiting, opts.Offset, opts.Limit), len(awaiting), nil
 }
 
 // SaveMedia saves or updates a media record on the given branch (ADR-005,

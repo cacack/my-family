@@ -1925,6 +1925,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/media/awaiting-file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the media items that have no file yet
+         * @description Returns every media item that shows no file (#1579), its
+         *     `has_content` false, of all people, families and sources, newest
+         *     first, each with its owner's name. Such items come from a GEDCOM
+         *     import, which names files without containing them. `total` counts the
+         *     items the caller may see. An item linked to several owners is listed
+         *     once for each. An item whose file is found in the server's media
+         *     library is not listed; when the library does not answer in time,
+         *     `library_timed_out` is true and items may be listed whose file is
+         *     there. With `?branch=` the list is read from that branch's
+         *     isolated view.
+         */
+        get: operations["listMediaAwaitingFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/media/{id}/links": {
         parameters: {
             query?: never;
@@ -5606,10 +5635,13 @@ export interface components {
          */
         ResearchOutcome: "found" | "not_found" | "inconclusive";
         /**
-         * @description The fact a citation, analysis, conflict or proof summary is about
+         * @description The fact a citation, analysis, conflict or proof summary is about.
+         *     `person_general` and `family_general` mean the person or family as a
+         *     whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+         *     or `FAM` record does; they take no `fact_id`.
          * @enum {string}
          */
-        FactType: "person_birth" | "person_death" | "person_name" | "person_gender" | "person_burial" | "person_cremation" | "person_baptism" | "person_christening" | "person_emigration" | "person_immigration" | "person_naturalization" | "person_census" | "person_adoption" | "person_bar_mitzvah" | "person_bas_mitzvah" | "person_blessing" | "person_adult_christening" | "person_confirmation" | "person_first_communion" | "person_graduation" | "person_retirement" | "person_ordination" | "person_probate" | "person_will" | "person_generic_event" | "person_occupation" | "person_residence" | "person_education" | "person_religion" | "person_title" | "person_physical_description" | "person_nationality" | "person_caste" | "person_property" | "person_social_security_number" | "person_identification_number" | "person_children_count" | "person_marriage_count" | "person_generic_fact" | "family_marriage" | "family_divorce" | "family_marriage_bann" | "family_marriage_contract" | "family_marriage_license" | "family_marriage_settlement" | "family_annulment" | "family_engagement" | "family_divorce_filing" | "family_census" | "family_residence" | "family_generic_event" | "person_association" | "family_association";
+        FactType: "person_birth" | "person_death" | "person_name" | "person_gender" | "person_burial" | "person_cremation" | "person_baptism" | "person_christening" | "person_emigration" | "person_immigration" | "person_naturalization" | "person_census" | "person_adoption" | "person_bar_mitzvah" | "person_bas_mitzvah" | "person_blessing" | "person_adult_christening" | "person_confirmation" | "person_first_communion" | "person_graduation" | "person_retirement" | "person_ordination" | "person_probate" | "person_will" | "person_generic_event" | "person_occupation" | "person_residence" | "person_education" | "person_religion" | "person_title" | "person_physical_description" | "person_nationality" | "person_caste" | "person_property" | "person_social_security_number" | "person_identification_number" | "person_children_count" | "person_marriage_count" | "person_generic_fact" | "family_marriage" | "family_divorce" | "family_marriage_bann" | "family_marriage_contract" | "family_marriage_license" | "family_marriage_settlement" | "family_annulment" | "family_engagement" | "family_divorce_filing" | "family_census" | "family_residence" | "family_generic_event" | "person_association" | "family_association" | "person_general" | "family_general";
         /**
          * @description A date as entered, stored in GEDCOM form. Accepted forms:
          *
@@ -5892,7 +5924,7 @@ export interface components {
              */
             type?: string;
         };
-        /** @description A GEDCOM 7.0 external identifier (EXID) with a resolved display label and, for recognized systems, a browsable URL. */
+        /** @description An external identifier: a GEDCOM 7.0 EXID or one read from a vendor tag, such as Ancestry's _OID on a media record. It has a resolved display label and, for recognized systems with a page for it, a browsable URL. */
         ExternalLink: {
             /**
              * @description The external identifier value (the EXID payload).
@@ -5910,7 +5942,7 @@ export interface components {
              */
             label: string;
             /**
-             * @description Browsable URL for the identifier; omitted when the system is unrecognized. The identifier value is URL-escaped for its position in the template.
+             * @description Browsable URL for the identifier; omitted when the system is unrecognized or has no page for it. The identifier value is URL-escaped for its position in the template.
              * @example https://www.familysearch.org/tree/person/details/KWCJ-QN7
              */
             url?: string;
@@ -6879,6 +6911,10 @@ export interface components {
             translations?: string[];
             /** @description Where else on its owner a GEDCOM import found the item's link, in file order, when the owner linked it more than once. Export writes a link at each. Set only by import. */
             readonly more_places?: components["schemas"]["MediaPlace"][];
+            /** @description The item's identifiers in other systems, such as the object ID (`_OID`) Ancestry gives each media record. Omitted when it has none. Set only by import. */
+            readonly external_ids?: components["schemas"]["ExternalLink"][];
+            /** @description The date the imported GEDCOM media record gives (`DATE`). Omitted when it gives none. Set only by import. */
+            readonly date?: components["schemas"]["GenDate"];
             /** @description Set only in a person's media list (listPersonMedia), when that person is tagged in this photo: their box in it, the first when they have several (ADR-015). */
             readonly tag?: components["schemas"]["MediaTag"];
         };
@@ -6908,6 +6944,15 @@ export interface components {
             media_phrase?: string;
             /** @description Title for this specific file */
             title?: string;
+            /**
+             * Format: int64
+             * @description Size in bytes the imported GEDCOM file gives for this file (`_SIZE`, as Ancestry writes), whether or not the item has file content; the item's `file_size` is that of its content. Omitted when not given.
+             */
+            readonly declared_size?: number;
+            /** @description Width in pixels the imported GEDCOM file gives for this file (`_WDTH`). Omitted when not given. */
+            readonly declared_width?: number;
+            /** @description Height in pixels the imported GEDCOM file gives for this file (`_HGHT`). Omitted when not given. */
+            readonly declared_height?: number;
             /** @description Whether the file can be read, at the `file` position it has in the list (`downloadMedia`). Given, with the facts below, only when one item is read (`GET /media/{id}`), and not for a file the media library did not answer for in time, which a later read may give. Omitted, it does not say that there is none. */
             readonly has_content?: boolean;
             /** @description Whether the file has a thumbnail (`getMediaThumbnail`). Omitted without content. */
@@ -6935,6 +6980,22 @@ export interface components {
             items: components["schemas"]["Media"][];
             /** @description Total number of media items */
             total: number;
+        };
+        /** @description A media item that shows no file (#1579), and the name of the owner its entity_type and entity_id give. */
+        MediaAwaitingFile: {
+            media: components["schemas"]["Media"];
+            /**
+             * @description The owner's name: a person's full name, a family's partners, a source's title. Empty when it has none.
+             * @example John Doe
+             */
+            owner_name: string;
+        };
+        MediaAwaitingFileList: {
+            items: components["schemas"]["MediaAwaitingFile"][];
+            /** @description Total number of media items without a file */
+            total: number;
+            /** @description Whether the media library did not answer for every item, so that some items may be listed, and counted, whose file is there */
+            library_timed_out: boolean;
         };
         /** @description An owner that shows a media item (#1868), and the ID of the item in that owner's gallery. */
         MediaLink: {
@@ -14061,6 +14122,42 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
+            503: components["responses"]["SetupRequired"];
+        };
+    };
+    listMediaAwaitingFile: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Branch scope; omit for the mainline. Reads return the branch's isolated
+                 *     view and writes land on the branch only (ADR-005). A malformed branch id
+                 *     returns 400 at parameter binding, before the operation runs. An unknown
+                 *     branch id returns 404. Writes to a non-active (merged or archived) branch
+                 *     return 409; reads of one return 404, because its overlay rows are purged
+                 *     on archive and it therefore has no view to return. An anonymous visitor
+                 *     is refused with 401 whatever the branch: a visitor reads the mainline
+                 *     only (ADR-008 §4).
+                 */
+                branch?: components["parameters"]["branchScope"];
+                limit?: components["parameters"]["limitParam"];
+                offset?: components["parameters"]["offsetParam"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The media items without a file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MediaAwaitingFileList"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
             503: components["responses"]["SetupRequired"];
         };
     };

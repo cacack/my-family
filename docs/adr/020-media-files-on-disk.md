@@ -406,7 +406,10 @@ added event field; nothing here has to be migrated for it.
   - Mitigation: no worse than the log today; the README says so.
 - #2248 cannot be undone.
   - Mitigation: explicit, confirmed, and verified file by file before anything is removed.
-- With a library on a slow share, media lists wait for one file lookup per imported item.
+- With a library on a slow share, media lists wait for one file lookup per imported item. The list of
+  media without files (#1579) looks up every such item for each page, half the lookup slots at a
+  time. It stops at the first lookup that exceeds its time limit, or after 30 seconds, and then says
+  that items may be listed whose file is there.
   - Mitigation: only items with no stored file are looked up, headers are read once per version, and a
     lookup has a time limit (§7).
 - `files/` cannot be browsed by name.

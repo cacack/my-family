@@ -16,7 +16,8 @@ import (
 // An import accounts for every line of its file (#1861): a line is kept when
 // an export of what the import stored writes it back at the same tag path,
 // and is not kept otherwise. Both sides are counted from parsed files, so a
-// structure no one anticipated is counted like any other.
+// structure no one anticipated is counted like any other. A family event
+// written on a person counts at the path it is moved to (moveFamilyEvents).
 
 // NotKept is a structure of an imported file that the import did not keep:
 // Count of the file's lines at Path are missing from an export of what it

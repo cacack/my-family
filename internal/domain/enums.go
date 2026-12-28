@@ -347,6 +347,12 @@ const (
 	// citation under an ASSO names the association's ID as its fact_id.
 	FactPersonAssociation FactType = "person_association"
 	FactFamilyAssociation FactType = "family_association"
+
+	// The person or family as a whole rather than one fact about it: a SOUR
+	// directly under the INDI or FAM record (#1581). Not to be confused with
+	// the generic types above, which are one EVEN or FACT of the owner.
+	FactPersonGeneral FactType = "person_general"
+	FactFamilyGeneral FactType = "family_general"
 )
 
 // AllFactTypes returns every valid FactType value.
@@ -375,6 +381,8 @@ func AllFactTypes() []FactType {
 		FactFamilyDivorceFiling, FactFamilyCensus, FactFamilyResidence, FactFamilyGenericEvent,
 		// Associations (#1981)
 		FactPersonAssociation, FactFamilyAssociation,
+		// The person or family as a whole (#1581)
+		FactPersonGeneral, FactFamilyGeneral,
 	}
 }
 
@@ -382,6 +390,12 @@ func AllFactTypes() []FactType {
 // citation names by the association's ID (#1981).
 func (f FactType) IsAssociationFact() bool {
 	return f == FactPersonAssociation || f == FactFamilyAssociation
+}
+
+// IsGeneralFact reports whether the fact is the person or family as a whole,
+// which has no instance for a fact_id to name (#1581).
+func (f FactType) IsGeneralFact() bool {
+	return f == FactPersonGeneral || f == FactFamilyGeneral
 }
 
 // IsRecordFact reports whether the fact is held on its owner's own record:

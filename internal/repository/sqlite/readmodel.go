@@ -956,6 +956,9 @@ func (s *ReadModelStore) runMigrations() {
 	// The files' names in the media directory, in place of their bytes (ADR-020, issue #100).
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN content_hash TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN thumbnail_hash TEXT`)
+	// The record's identifiers in other systems, as JSON, and its DATE (issue #1569).
+	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN external_ids TEXT`)
+	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN date_raw TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN living_override TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN death_evidence INTEGER NOT NULL DEFAULT 0`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN living_ref_date TEXT`)
@@ -4933,7 +4936,7 @@ const (
 	mediaSelectCols = `id, entity_type, entity_id, title, description, mime_type, media_type,
 		filename, file_size, crop_left, crop_top, crop_width, crop_height,
 		gedcom_xref, version, created_at, updated_at, files, format, translations, restriction, group_id,
-		fact_type, fact_id, citation_id, more_places, profile_photo`
+		fact_type, fact_id, citation_id, more_places, profile_photo, external_ids, date_raw`
 
 	// mediaFileFromMain holds when mediaWinnerJoin's winner w stores no file and
 	// main's row m does.
@@ -4950,7 +4953,7 @@ const (
 		CASE WHEN ` + mediaFileFromMain + ` THEN m.filename ELSE w.filename END,
 		CASE WHEN ` + mediaFileFromMain + ` THEN m.file_size ELSE w.file_size END, w.crop_left, w.crop_top, w.crop_width, w.crop_height,
 		w.gedcom_xref, w.version, w.created_at, w.updated_at, w.files, w.format, w.translations, w.restriction, w.group_id,
-		w.fact_type, w.fact_id, w.citation_id, w.more_places, w.profile_photo`
+		w.fact_type, w.fact_id, w.citation_id, w.more_places, w.profile_photo, w.external_ids, w.date_raw`
 
 	// mediaWinnerJoin resolves the winning row of one media id WITHOUT reading
 	// its bytes (o ranks the rows by (id, branch_id) alone), joins it back as w,
@@ -4972,10 +4975,18 @@ const (
 	// selected. File bytes count only when non-empty, as GET /media/{id}/content
 	// decides. A hash counts as the bytes it stands for (ADR-020 §2). It correlates on the overlay alias md and binds
 	// mediaHasBytesArgs.
-	mediaHasBytes = `EXISTS (SELECT 1 FROM media c
-		WHERE c.id = md.id AND c.branch_id IN (?, ?) AND (length(c.file_data) > 0 OR c.content_hash IS NOT NULL)),
+	mediaHasBytes = mediaHasFile + `,
 		EXISTS (SELECT 1 FROM media t
 		WHERE t.id = md.id AND t.branch_id IN (?, ?) AND (t.thumbnail_data IS NOT NULL OR t.thumbnail_hash IS NOT NULL))`
+
+	// mediaHasFile is mediaHasBytes' HasContent column; it binds (branch, main).
+	mediaHasFile = `EXISTS (SELECT 1 FROM media c
+		WHERE c.id = md.id AND c.branch_id IN (?, ?) AND (length(c.file_data) > 0 OR c.content_hash IS NOT NULL))`
+
+	// mainGroupsWithFile selects the media groups of which main shows an item
+	// that stores a file; it binds main.
+	mainGroupsWithFile = `SELECT group_id FROM media
+		WHERE branch_id = ? AND deleted = 0 AND group_id IS NOT NULL AND (length(file_data) > 0 OR content_hash IS NOT NULL)`
 
 	// Per-owner media filters; each binds the owner id once.
 	personMediaFilter = `entity_type = 'person' AND entity_id = ?`
@@ -4987,6 +4998,8 @@ const (
 	mediaIDFilter = `id = ?`
 	// mediaGroupFilter backs ListMediaInGroup; it binds the group id.
 	mediaGroupFilter = `group_id = ?`
+	// groupedMediaFilter selects the items that are in a media group.
+	groupedMediaFilter = `group_id IS NOT NULL`
 	// profilePhotoFilter backs ListProfilePhotos; it binds the owners' ids as
 	// one JSON array (see idSetFilter).
 	profilePhotoFilter = `entity_type = 'person' AND profile_photo = 1 AND entity_id IN (SELECT value FROM json_each(?))`
@@ -5199,6 +5212,58 @@ func (s *ReadModelStore) ListAllMedia(ctx context.Context, branchID domain.Branc
 	return items, rows.Err()
 }
 
+// awaitingFileSQL returns the condition, over the overlay alias md, that keeps
+// the media items branchID sees that show no stored file, their own or their
+// group's in branchID's view or main's (repository.MediaContentHolder), and the
+// args it binds.
+func awaitingFileSQL(branchID domain.BranchID) (string, []any) {
+	groups := "md.group_id NOT IN (" + mainGroupsWithFile + ")"
+	args := []any{branchID.String(), mainBranchID, mainBranchID}
+	if !branchID.IsMain() {
+		sub, subArgs := overlayColsSubquery("media", "id, group_id", groupedMediaFilter, nil, branchID)
+		// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
+		// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+		groups += " AND md.group_id NOT IN (SELECT md.group_id FROM " + sub + " md WHERE " + mediaHasFile + ")"
+		args = append(append(args, subArgs...), branchID.String(), mainBranchID)
+	}
+	return "NOT " + mediaHasFile + " AND (md.group_id IS NULL OR (" + groups + "))", args
+}
+
+// ListMediaAwaitingFile returns a page of the media items opts.BranchID sees
+// that show no stored file, newest first (#1579). No byte column is read.
+func (s *ReadModelStore) ListMediaAwaitingFile(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+	sub, args := overlayColsSubquery("media", mediaSelectCols, "", nil, opts.BranchID)
+	where, whereArgs := awaitingFileSQL(opts.BranchID)
+	args = append(args, whereArgs...)
+
+	var total int
+	// #nosec G202 -- sub and where are built from package constants; every value is a bound ? placeholder
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+sub+" md WHERE "+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count media awaiting a file: %w", err)
+	}
+
+	queryArgs := append(mediaHasBytesArgs(opts.BranchID), args...)
+	// #nosec G202 -- sub and where are built from package constants; every value is a bound ? placeholder
+	// nosemgrep: go.lang.security.audit.database.string-formatted-query.string-formatted-query
+	rows, err := s.db.QueryContext(ctx, "SELECT "+mediaSelectCols+", "+mediaHasBytes+" FROM "+sub+" md WHERE "+where+
+		" ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?", append(queryArgs, opts.Limit, opts.Offset)...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("query media awaiting a file: %w", err)
+	}
+	defer rows.Close()
+
+	var items []repository.MediaReadModel
+	for rows.Next() {
+		m, err := scanMediaRow(rows, false)
+		if err != nil {
+			return nil, 0, err
+		}
+		items = append(items, *m)
+	}
+	return items, total, rows.Err()
+}
+
 // SaveMedia saves or updates a media record on the given branch (ADR-005, #759).
 // A save always clears any prior tombstone. It enforces the blob rule in the
 // statement itself: on a non-main branch, an id that has a main row gets NULL
@@ -5228,6 +5293,10 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 	if err != nil {
 		return fmt.Errorf("marshal more places: %w", err)
 	}
+	externalIDsJSON, err := domain.MarshalExternalIDsToJSON(media.ExternalIDs)
+	if err != nil {
+		return fmt.Errorf("marshal external ids: %w", err)
+	}
 
 	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
@@ -5236,7 +5305,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 	defer func() { _ = tx.Rollback() }()
 
 	// Numbered parameters: ?1 id, ?2 branch, ?3 main, ?4 file bytes, ?5 thumbnail
-	// bytes, then the metadata columns in order, ?32 file hash, ?33 thumbnail hash.
+	// bytes, then the metadata columns in order, ?32 file hash, ?33 thumbnail
+	// hash, ?34 external IDs, ?35 date.
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO media (id, branch_id, file_data, thumbnail_data,
 						  entity_type, entity_id, title, description, mime_type, media_type,
@@ -5245,7 +5315,7 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 						  gedcom_xref, version, created_at, updated_at,
 						  files, format, translations, restriction, group_id,
 						  fact_type, fact_id, citation_id, more_places, profile_photo, deleted,
-						  content_hash, thumbnail_hash)
+						  content_hash, thumbnail_hash, external_ids, date_raw)
 		SELECT ?1, ?2,
 			CASE WHEN ?2 <> ?3 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id = ?3) THEN NULL
 				ELSE COALESCE(?4, (SELECT file_data FROM media WHERE id = ?1 AND branch_id = ?2)) END,
@@ -5255,7 +5325,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 			CASE WHEN ?2 <> ?3 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id = ?3) THEN NULL
 				ELSE ?32 END,
 			CASE WHEN ?2 <> ?3 AND EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id = ?3) THEN NULL
-				ELSE ?33 END
+				ELSE ?33 END,
+			?34, ?35
 		WHERE NOT (?2 <> ?3 AND ?4 IS NULL AND ?32 IS NULL
 			AND NOT EXISTS (SELECT 1 FROM media WHERE id = ?1 AND branch_id IN (?2, ?3)))
 		ON CONFLICT(id, branch_id) DO UPDATE SET
@@ -5292,6 +5363,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 			citation_id = excluded.citation_id,
 			more_places = excluded.more_places,
 			profile_photo = excluded.profile_photo,
+			external_ids = excluded.external_ids,
+			date_raw = excluded.date_raw,
 			deleted = 0
 	`, media.ID.String(), branchID.String(), mainBranchID,
 		nullableBlob(media.FileData), nullableBlob(media.ThumbnailData),
@@ -5306,7 +5379,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 		string(media.Restriction), nullableUUID(media.GroupID),
 		nullableString(string(media.FactType)), nullableUUID(media.FactID), nullableUUID(media.CitationID),
 		nullableBytes(placesJSON), media.ProfilePhoto,
-		nullableString(media.ContentHash), nullableString(media.ThumbnailHash))
+		nullableString(media.ContentHash), nullableString(media.ThumbnailHash),
+		nullableBytes(externalIDsJSON), nullableString(media.DateRaw))
 	if err != nil {
 		return fmt.Errorf("save media: %w", err)
 	}
@@ -5442,6 +5516,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		format, restriction, groupID  sql.NullString
 		factType, factID, citationID  sql.NullString
 		placesJSON                    sql.NullString
+		externalIDsJSON, dateRaw      sql.NullString
 		contentHash, thumbnailHash    sql.NullString
 	)
 
@@ -5450,7 +5525,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		&cropLeft, &cropTop, &cropWidth, &cropHeight,
 		&gedcomXref, &m.Version, &createdAt, &updatedAt,
 		&filesJSON, &format, &translationsJSON, &restriction, &groupID,
-		&factType, &factID, &citationID, &placesJSON, &m.ProfilePhoto}
+		&factType, &factID, &citationID, &placesJSON, &m.ProfilePhoto, &externalIDsJSON, &dateRaw}
 	if withData {
 		dest = append(dest, &m.FileData, &m.ThumbnailData, &contentHash, &thumbnailHash)
 	} else {
@@ -5498,6 +5573,11 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		return nil, err
 	}
 
+	if m.ExternalIDs, err = domain.UnmarshalExternalIDsFromJSON([]byte(externalIDsJSON.String)); err != nil {
+		return nil, err
+	}
+
+	m.DateRaw = dateRaw.String
 	m.MediaType = domain.MediaType(mediaType)
 	m.Description = description.String
 	m.GedcomXref = gedcomXref.String

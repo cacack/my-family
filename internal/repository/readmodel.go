@@ -351,9 +351,13 @@ type MediaReadModel struct {
 	CitationID    *uuid.UUID          `json:"citation_id,omitempty"`   // the citation the GEDCOM link sat under (#1753)
 	MorePlaces    []domain.MediaPlace `json:"more_places,omitempty"`   // the item's other places (domain.Media.MorePlaces, #1973)
 	ProfilePhoto  bool                `json:"profile_photo,omitempty"` // the owner's profile photo (domain.Media.ProfilePhoto, #1871)
-	Version       int64               `json:"version"`
-	CreatedAt     time.Time           `json:"created_at"`
-	UpdatedAt     time.Time           `json:"updated_at"`
+	// The record's identifiers in other systems and its DATE, set by import
+	// (domain.Media.ExternalIDs, #1569).
+	ExternalIDs []domain.ExternalIdentifier `json:"external_ids,omitempty"`
+	DateRaw     string                      `json:"date_raw,omitempty"`
+	Version     int64                       `json:"version"`
+	CreatedAt   time.Time                   `json:"created_at"`
+	UpdatedAt   time.Time                   `json:"updated_at"`
 	// GEDCOM 7.0 enhanced fields
 	Files        []domain.MediaFile `json:"files,omitempty"`        // Multiple file references (GEDCOM 7.0)
 	Format       string             `json:"format,omitempty"`       // Primary format/MIME type (FORM)
@@ -996,6 +1000,11 @@ type ReadModelStore interface {
 	// in ListMediaForEntity's order (newest first, then id descending), so
 	// grouping it by owner gives each owner's ListMediaForEntity (#1480).
 	ListAllMedia(ctx context.Context, branchID domain.BranchID) ([]MediaReadModel, error)
+	// ListMediaAwaitingFile returns a page of the media items opts.BranchID sees
+	// that show no stored file, across all owners, newest first, and how many
+	// there are in all (#1579). An item whose media group stores a file shows
+	// that one (MediaContentHolder), so it is not listed. No byte column is read.
+	ListMediaAwaitingFile(ctx context.Context, opts ListOptions) ([]MediaReadModel, int, error)
 	SaveMedia(ctx context.Context, branchID domain.BranchID, media *MediaReadModel) error
 	DeleteMedia(ctx context.Context, branchID domain.BranchID, id uuid.UUID) error
 
@@ -1605,8 +1614,7 @@ func DefaultListOptions() ListOptions {
 // that match in Go and page the matches afterwards.
 func Page[T any](items []T, offset, limit int) []T {
 	start := min(max(offset, 0), len(items))
-	end := min(start+max(limit, 0), len(items))
-	return items[start:end]
+	return items[start : start+min(max(limit, 0), len(items)-start)]
 }
 
 // ListAll fetches all records using pagination to avoid truncation from hard-coded limits.

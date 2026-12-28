@@ -90,6 +90,7 @@ describe('MediaGallery', () => {
 		expect(within(card).getByText('photos/wedding.jpg')).toBeDefined();
 		expect(within(card).getByText('File not stored')).toBeDefined();
 		expect(card.querySelector('img')).toBeNull();
+		expect(screen.getByRole('link', { name: 'All media without files' }).getAttribute('href')).toBe('/media/awaiting-file');
 	});
 
 	it('shows an uploaded item with a thumbnail as its image', async () => {
@@ -99,6 +100,7 @@ describe('MediaGallery', () => {
 		const card = await screen.findByRole('button', { name: 'View Portrait' });
 		expect(card.querySelector('img')?.getAttribute('src')).toBe('/api/v1/media/m-1/thumbnail');
 		expect(within(card).queryByText('File not stored')).toBeNull();
+		expect(screen.queryByRole('link', { name: 'All media without files' })).toBeNull();
 	});
 
 	it('opens a reference-only item without loading or offering its content', async () => {

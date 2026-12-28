@@ -370,6 +370,9 @@ func (m *mockReadModelStore) ListProfilePhotos(ctx context.Context, branchID dom
 func (m *mockReadModelStore) ListAllMedia(ctx context.Context, branchID domain.BranchID) ([]repository.MediaReadModel, error) {
 	return nil, nil
 }
+func (m *mockReadModelStore) ListMediaAwaitingFile(ctx context.Context, opts repository.ListOptions) ([]repository.MediaReadModel, int, error) {
+	return nil, 0, nil
+}
 func (m *mockReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID, media *repository.MediaReadModel) error {
 	return nil
 }

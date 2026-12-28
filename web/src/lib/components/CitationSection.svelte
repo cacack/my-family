@@ -17,7 +17,7 @@
 	import ConfirmDialog from './ConfirmDialog.svelte';
 	import CitationTemplateForm from './CitationTemplateForm.svelte';
 	import PrivacyBadges from './PrivacyBadges.svelte';
-	import { PERSON_FACT_TYPES, formatFactTypeShort } from '#lib/utils/evidence.js';
+	import { PERSON_FACT_TYPES, formatFactType, formatFactTypeShort } from '#lib/utils/evidence.js';
 	import { EVIDENCE_TYPE_OPTIONS, INFORMANT_TYPE_OPTIONS, SOURCE_QUALITY_OPTIONS } from '#lib/utils/enumOptions.js';
 
 	interface Props {
@@ -295,10 +295,6 @@
 		} finally {
 			markingId = null;
 		}
-	}
-
-	function formatFactType(type: string): string {
-		return type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 	}
 
 	$effect(() => {

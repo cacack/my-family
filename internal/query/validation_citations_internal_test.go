@@ -44,6 +44,8 @@ func TestAttachCitations_PlacesEveryFactType(t *testing.T) {
 		domain.FactPersonGender:      "SEX",
 		domain.FactPersonAssociation: "ASSO",
 		domain.FactFamilyAssociation: "ASSO",
+		domain.FactPersonGeneral:     "record",
+		domain.FactFamilyGeneral:     "record",
 		domain.FactPersonBirth:       "BIRT 1 JAN 1850",
 		domain.FactPersonDeath:       "DEAT 1 JAN 1900",
 		domain.FactFamilyMarriage:    "MARR 1 JAN 1875",

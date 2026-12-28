@@ -288,6 +288,59 @@ func TestLibrary_Stalled(t *testing.T) {
 	})
 }
 
+// TestLibrary_FindAll: a list that takes longer than one lookup may is still
+// found whole, with no more than findAllLookups outstanding, and one the folder
+// stops answering, or that takes longer than findAllTimeout, is incomplete.
+func TestLibrary_FindAll(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "a.jpg", jpegFile(t, 10, 10))
+	refs := slices.Repeat([]string{"a.jpg", "", "missing.jpg"}, 100)
+	tests := []struct {
+		name     string
+		lookup   func(n int32) time.Duration // how long the nth lookup takes
+		complete bool
+		took     time.Duration
+	}{
+		{"slow", func(int32) time.Duration { return time.Second }, true, 25 * time.Second},
+		{"stalls", func(n int32) time.Duration {
+			if n > findAllLookups {
+				return time.Hour
+			}
+			return time.Second
+		}, false, time.Second + lookupTimeout},
+		{"too slow", func(int32) time.Duration { return 2 * time.Second }, false, findAllTimeout},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := newLibrary(t, dir)
+				var started, outstanding, most atomic.Int32
+				l.beforeLookup = func() {
+					if now := outstanding.Add(1); now > most.Load() {
+						most.Store(now)
+					}
+					time.Sleep(tt.lookup(started.Add(1)))
+					outstanding.Add(-1)
+				}
+				start := time.Now()
+				found, complete := l.FindAll(context.Background(), refs)
+				if took := time.Since(start); complete != tt.complete || took != tt.took {
+					t.Errorf("complete = %v after %v, want %v after %v", complete, took, tt.complete, tt.took)
+				}
+				if got := most.Load(); got > findAllLookups {
+					t.Errorf("%d lookups were outstanding, want at most %d", got, findAllLookups)
+				}
+				for i, file := range found {
+					if (file != nil) != (refs[i] == "a.jpg") && (tt.complete || file != nil) {
+						t.Errorf("ref %d, %q: found %v", i, refs[i], file)
+					}
+				}
+				time.Sleep(time.Hour) // the stalled lookups end
+			})
+		})
+	}
+}
+
 // TestLibrary_ThumbnailsShareWork: requests for one thumbnail share the work,
 // and only maxThumbnailing files are worked on at once.
 func TestLibrary_ThumbnailsShareWork(t *testing.T) {
