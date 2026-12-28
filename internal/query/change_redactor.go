@@ -69,8 +69,7 @@ func hidesRecords(v repository.Privacy) bool {
 // placeholderUnresolved reports whether a person the read model does not
 // hold is named as the placeholder for the principal on ctx.
 func (r changeRedactor) placeholderUnresolved(ctx context.Context) bool {
-	v, active := r.privacy(ctx)
-	return active && hidesRecords(v)
+	return r.redaction(ctx, nil).placeholdersUnresolved()
 }
 
 // shownCheck answers, once per record, whether a principal may see a record
@@ -440,6 +439,64 @@ func (r changeRedactor) redaction(ctx context.Context, scopes []domain.BranchID)
 	return redaction{v: v, active: active, check: r.check(v, scopes)}
 }
 
+// placeholdersUnresolved is changeRedactor.placeholderUnresolved for the
+// redaction's principal.
+func (x redaction) placeholdersUnresolved() bool {
+	return x.active && hidesRecords(x.v)
+}
+
+// hiddenReferences returns the ids, of those refs maps to the entity types each
+// may name, that name a record the principal may not see, or none that
+// resolves. An id that may only name a person or family is never among them: a
+// protected person is named as the placeholder instead.
+func (x redaction) hiddenReferences(ctx context.Context, refs map[uuid.UUID][]string) (map[uuid.UUID]bool, error) {
+	if !x.placeholdersUnresolved() {
+		return nil, nil
+	}
+	hidden := map[uuid.UUID]bool{}
+	for id, types := range refs {
+		isHidden, err := x.referenceHidden(ctx, id, types)
+		if err != nil {
+			return nil, err
+		}
+		if isHidden {
+			hidden[id] = true
+		}
+	}
+	return hidden, nil
+}
+
+// referenceHidden is hiddenReferences for one id.
+func (x redaction) referenceHidden(ctx context.Context, id uuid.UUID, types []string) (bool, error) {
+	people, others := 0, 0
+	for _, entityType := range types {
+		if entityType == entityTypePerson || entityType == entityTypeFamily {
+			people++
+			continue
+		}
+		others++
+		if shown, err := x.check.shown(ctx, entityType, id); err != nil || shown {
+			return false, err
+		}
+	}
+	if others == 0 {
+		return false, nil
+	}
+	if people == 0 {
+		return true, nil
+	}
+	// A fact_id may name a record's own birth, death or marriage by the
+	// owner's id.
+	for _, scope := range x.check.scopes {
+		for _, entityType := range []string{entityTypePerson, entityTypeFamily} {
+			if found, _, err := x.check.store.recordShown(ctx, x.v, scope, entityType, id); err != nil || found {
+				return false, err
+			}
+		}
+	}
+	return true, nil
+}
+
 // entries redacts change entries as scopes see them (see changeRedactor).
 func (r changeRedactor) entries(ctx context.Context, scopes []domain.BranchID, entries []ChangeEntry) ([]ChangeEntry, error) {
 	return r.redaction(ctx, scopes).entries(ctx, entries)
@@ -542,7 +599,10 @@ func (r changeRedactor) entityHistory(ctx context.Context, scopes []domain.Branc
 }
 
 // conflicts drops the merge conflicts about records the principal may not
-// see, and masks Social Security numbers in a citation's conflict values.
+// see, masks Social Security numbers in a citation's conflict values and
+// reduces the local file paths in a media item's to their base names. Hidden
+// records a value lists were left out when it was described
+// (hiddenReferences).
 func (r changeRedactor) conflicts(ctx context.Context, scopes []domain.BranchID, conflicts []MergeConflict) ([]MergeConflict, error) {
 	return r.redaction(ctx, scopes).conflicts(ctx, conflicts)
 }
@@ -575,6 +635,9 @@ func (x redaction) conflicts(ctx context.Context, conflicts []MergeConflict) ([]
 		}
 		if v.MaskSSNs && c.EntityType == entityTypeCitation {
 			c.FieldValues = maskConflictSSNs(c.FieldValues)
+		}
+		if v.HideLocalPaths && c.EntityType == entityTypeMedia {
+			c.FieldValues = publicConflictFiles(v, c.FieldValues)
 		}
 		out = append(out, c)
 	}
@@ -611,6 +674,30 @@ func maskConflictSSNs(fields []MergeConflictField) []MergeConflictField {
 	for i, f := range fields {
 		f.BaseValue, f.BranchValue, f.MainValue = mask(f.BaseValue), mask(f.BranchValue), mask(f.MainValue)
 		out[i] = f
+	}
+	return out
+}
+
+// publicConflictFiles returns a media item's conflict fields with its file
+// references as v may see them. Their values are JSON text
+// (formatConflictScalar); like publicFilesValue, one that does not decode is
+// dropped.
+func publicConflictFiles(v repository.Privacy, fields []MergeConflictField) []MergeConflictField {
+	public := func(s *string) *string {
+		if s == nil {
+			return nil
+		}
+		value := publicFilesValue(v, json.RawMessage(*s))
+		if value == nil {
+			return nil
+		}
+		return formatConflictScalar(value)
+	}
+	out := slices.Clone(fields)
+	for i, f := range out {
+		if f.Field == mediaFilesField {
+			out[i].BaseValue, out[i].BranchValue, out[i].MainValue = public(f.BaseValue), public(f.BranchValue), public(f.MainValue)
+		}
 	}
 	return out
 }

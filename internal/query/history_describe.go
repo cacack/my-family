@@ -104,6 +104,9 @@ type historyDescription struct {
 	// stream: a record that does not resolve is protected (ADR-008 §3).
 	// Set from the service's changeRedactor.
 	placeholderUnresolved bool
+	// hidden are the records a merge conflict's values refer to that the
+	// principal may not see (redaction.hiddenReferences).
+	hidden map[uuid.UUID]bool
 }
 
 // describeEvents resolves names, field changes and owners for a batch of
