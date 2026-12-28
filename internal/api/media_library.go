@@ -5,7 +5,10 @@ import (
 	"mime"
 	"net/http"
 
+	"github.com/google/uuid"
+
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/medialibrary"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -29,7 +32,7 @@ func (ss *StrictServer) showMediaContent(ctx context.Context, branchID domain.Br
 	paths := make([]string, len(items)) // "" finds no file
 	for i := range items {
 		if !items[i].HasContent {
-			paths[i] = items[i].LibraryPath()
+			paths[i] = items[i].LibraryPath(0)
 		}
 	}
 	files := ss.server.mediaLibrary.Find(ctx, paths)
@@ -48,16 +51,75 @@ func (ss *StrictServer) showMediaContent(ctx context.Context, branchID domain.Br
 // mediaWithContent returned it, or nil when media shows a stored file or the
 // library has none for it.
 func (ss *StrictServer) libraryDownload(ctx context.Context, media *repository.MediaReadModel) DownloadMediaResponseObject {
-	if ss.server.mediaLibrary == nil || len(media.FileData) > 0 || media.ContentHash != "" {
+	if len(media.FileData) > 0 || media.ContentHash != "" {
 		return nil
 	}
-	file, content := ss.server.mediaLibrary.Open(ctx, media.LibraryPath())
+	return ss.openLibraryFile(ctx, media.LibraryPath(0))
+}
+
+// openLibraryFile is the response that streams the library's file at path, a
+// MediaReadModel.LibraryPath, or nil when there is none.
+func (ss *StrictServer) openLibraryFile(ctx context.Context, path string) DownloadMediaResponseObject {
+	if ss.server.mediaLibrary == nil {
+		return nil
+	}
+	file, content := ss.server.mediaLibrary.Open(ctx, path)
 	if file == nil {
 		return nil
 	}
 	response := mediaDownload(file.MimeType, content, file.Size)
 	_, download := response.(DownloadMedia200ApplicationoctetStreamResponse)
 	return libraryFileResponse{DownloadMediaResponseObject: response, filename: file.Name, download: download}
+}
+
+// The files of an item after its first (#2250) are only ever the media
+// library's: a file is stored for the first alone. A request names one by its
+// position in the item's files, counted from 1, never by its path.
+
+// isLaterFile reports whether the file parameter of a request names another
+// file than the item's first, which is what an item shows without it.
+func isLaterFile(position *MediaFilePosition) bool { return position != nil && *position != 1 }
+
+// laterFilePath returns the MediaReadModel.LibraryPath of the file at position
+// of the media item id as branchID shows it. found is false when there is no
+// such item, or it has no such file.
+func (ss *StrictServer) laterFilePath(ctx context.Context, branchID domain.BranchID, id uuid.UUID, position int) (path string, found bool, err error) {
+	media, err := ss.server.readStore.GetMedia(ctx, branchID, id)
+	if err != nil || media == nil || position < 1 || position > len(media.Files) {
+		return "", false, err
+	}
+	return media.LibraryPath(position - 1), true, nil
+}
+
+// showFileContents sets on each of files, those of media as mediaShown
+// returned it, whether it has content and what it is. It is for one item, not a
+// list: a record may name dozens of files, each looked up in the library.
+func (ss *StrictServer) showFileContents(ctx context.Context, media *repository.MediaReadModel, files []MediaFile) {
+	if len(files) == 0 {
+		return
+	}
+	show := func(f *MediaFile, hasContent, hasThumbnail bool, mimeType, filename string, size int64) {
+		f.HasContent = &hasContent
+		if hasContent {
+			f.HasThumbnail, f.MimeType, f.Filename, f.FileSize = &hasThumbnail, &mimeType, &filename, &size
+		}
+	}
+	show(&files[0], media.HasContent, media.HasThumbnail, media.MimeType, media.Filename, media.FileSize)
+	later := files[1:]
+	found := make([]*medialibrary.File, len(later))
+	if ss.server.mediaLibrary != nil && len(later) > 0 {
+		paths := make([]string, len(later))
+		for i := range later {
+			paths[i] = media.LibraryPath(i + 1)
+		}
+		found = ss.server.mediaLibrary.Find(ctx, paths)
+	}
+	for i, file := range found {
+		if file == nil {
+			file = &medialibrary.File{}
+		}
+		show(&later[i], found[i] != nil, file.HasThumbnail, file.MimeType, file.Name, file.Size)
+	}
 }
 
 // libraryFileResponse sends a file of the media library, which no upload check
