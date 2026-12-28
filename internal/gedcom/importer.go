@@ -15,7 +15,6 @@ import (
 	gedcomgo "github.com/cacack/gedcom-go/v3"
 	"github.com/cacack/gedcom-go/v3/decoder"
 	"github.com/cacack/gedcom-go/v3/gedcom"
-	"github.com/cacack/gedcom-go/v3/validator"
 	"github.com/google/uuid"
 	"golang.org/x/text/unicode/norm"
 
@@ -605,8 +604,8 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	// Run gedcom-go validation to catch structural issues, leaving out the
 	// findings the decoder already reported (a redefined xref) so each
 	// appears once. Validation issues are warnings; they don't fail import.
-	issues := gedcomgo.WithoutDiagnosed(validator.New().ValidateAll(doc), decodeResult.Diagnostics)
-	for _, issue := range issues {
+	issues, duplicateWarnings := validateImport(doc)
+	for _, issue := range gedcomgo.WithoutDiagnosed(issues, decodeResult.Diagnostics) {
 		result.Warnings = append(result.Warnings, issue.Error())
 	}
 
@@ -803,6 +802,9 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	result.AssociationsImported = len(associations)
 	result.LDSOrdinancesImported = len(ldsOrdinances)
 	result.MediaImported = len(mediaObjects)
+
+	// Last, so they don't bury the warnings about what the import left out.
+	result.Warnings = append(result.Warnings, duplicateWarnings...)
 
 	return result, persons, families, sources, citations, repositories, events, attributes, notes, submitters, associations, ldsOrdinances, mediaObjects, nil
 }
