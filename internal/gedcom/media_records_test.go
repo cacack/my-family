@@ -977,6 +977,44 @@ func TestExport_AncestryObjectIDRoundTrip(t *testing.T) {
 	}
 }
 
+// Export keeps Ancestry's TYPE image, also on an item imported as a document
+// before #1569, but not on a photo the user made a document.
+func TestExport_ImageMediaType(t *testing.T) {
+	oid := []domain.ExternalIdentifier{{Value: "a1", Type: domain.AncestryOIDType}}
+	for _, tc := range []struct {
+		name      string
+		mediaType domain.MediaType
+		ids       []domain.ExternalIdentifier
+		want      bool
+	}{
+		{"photo", domain.MediaPhoto, oid, true},
+		{"document from an import before #1569", domain.MediaDocument, nil, true},
+		{"photo the user made a document", domain.MediaDocument, oid, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			rs := memory.NewReadModelStore()
+			person := &repository.PersonReadModel{ID: uuid.New(), GivenName: "Ann", Surname: "Lee", Version: 1}
+			if err := rs.SavePerson(ctx, domain.MainBranchID, person); err != nil {
+				t.Fatal(err)
+			}
+			if err := rs.SaveMedia(ctx, domain.MainBranchID, &repository.MediaReadModel{
+				ID: uuid.New(), EntityType: "person", EntityID: person.ID, Title: "Portrait", MediaType: tc.mediaType,
+				GedcomXref: "@O1@", ExternalIDs: tc.ids, Files: []domain.MediaFile{{Format: "jpg", MediaType: "image"}}, Version: 1,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var buf bytes.Buffer
+			if _, err := gedcom.NewExporter(rs).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: gedcomgo.Version551}); err != nil {
+				t.Fatalf("export: %v", err)
+			}
+			if got := strings.Contains(buf.String(), " TYPE image\n"); got != tc.want {
+				t.Errorf("export has TYPE image = %v, want %v:\n%s", got, tc.want, buf.String())
+			}
+		})
+	}
+}
+
 // A declared size or dimension that is not a positive number is not kept, and
 // neither is an empty _OID (#1569).
 func TestImportMediaObject_UnusableDeclaredDetails(t *testing.T) {

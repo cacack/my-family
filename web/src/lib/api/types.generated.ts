@@ -5891,7 +5891,7 @@ export interface components {
              */
             type?: string;
         };
-        /** @description A GEDCOM 7.0 external identifier (EXID) with a resolved display label and, for recognized systems, a browsable URL. */
+        /** @description An external identifier: a GEDCOM 7.0 EXID or one read from a vendor tag, such as Ancestry's _OID on a media record. It has a resolved display label and, for recognized systems with a page for it, a browsable URL. */
         ExternalLink: {
             /**
              * @description The external identifier value (the EXID payload).
@@ -5909,7 +5909,7 @@ export interface components {
              */
             label: string;
             /**
-             * @description Browsable URL for the identifier; omitted when the system is unrecognized. The identifier value is URL-escaped for its position in the template.
+             * @description Browsable URL for the identifier; omitted when the system is unrecognized or has no page for it. The identifier value is URL-escaped for its position in the template.
              * @example https://www.familysearch.org/tree/person/details/KWCJ-QN7
              */
             url?: string;

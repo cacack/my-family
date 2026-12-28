@@ -96,7 +96,7 @@ bare birth or death) writes that event's extensions there too.
 An extension the app keeps in a field of its own is not kept again as written: `_UID` and
 `_FSFTID` on a record, `_APID` and `_RESN` on a citation. A media record keeps its Ancestry `_OID`
 as an external ID, written back as `_OID`, and `_SIZE`, `_WDTH` and `_HGHT` under its `FORM` as the
-file's declared size and dimensions, which export does not write yet (#1569). Values are kept as written, pointers
+file's declared size and dimensions, which export does not write yet. Values are kept as written, pointers
 included. Extensions are set only by an import; no edit in the app changes them. A `NOTE` inside a
 kept extension is kept with it and draws no "not imported" warning.
 

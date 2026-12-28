@@ -5180,7 +5180,7 @@ type ExportPreview struct {
 	Warnings *[]string `json:"warnings,omitempty"`
 }
 
-// ExternalLink A GEDCOM 7.0 external identifier (EXID) with a resolved display label and, for recognized systems, a browsable URL.
+// ExternalLink An external identifier: a GEDCOM 7.0 EXID or one read from a vendor tag, such as Ancestry's _OID on a media record. It has a resolved display label and, for recognized systems with a page for it, a browsable URL.
 type ExternalLink struct {
 	// Label Human-readable system name, the raw type URI when unrecognized, or a generic "External ID" when the source record omitted the type. Never empty.
 	//
@@ -5192,7 +5192,7 @@ type ExternalLink struct {
 	// Example: http://www.familysearch.org/ark
 	Type string `json:"type"`
 
-	// Url Browsable URL for the identifier; omitted when the system is unrecognized. The identifier value is URL-escaped for its position in the template.
+	// Url Browsable URL for the identifier; omitted when the system is unrecognized or has no page for it. The identifier value is URL-escaped for its position in the template.
 	//
 	// Example: https://www.familysearch.org/tree/person/details/KWCJ-QN7
 	Url *string `json:"url,omitempty"`
