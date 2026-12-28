@@ -1435,6 +1435,8 @@ func (h *Handler) importMedia(ctx context.Context, id uuid.UUID, group *uuid.UUI
 	item.Files = m.Files
 	item.Format = m.Format
 	item.Translations = m.Translations
+	item.ExternalIDs = m.ExternalIDs
+	item.Date = genDateOf(m.Date)
 	if err := item.Validate(); err != nil {
 		return false, err
 	}

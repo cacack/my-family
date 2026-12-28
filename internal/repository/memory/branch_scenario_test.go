@@ -13,6 +13,7 @@ import (
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
 	"github.com/cacack/my-family/internal/testutil/mediahashtest"
+	"github.com/cacack/my-family/internal/testutil/mediatest"
 )
 
 // TestBranchScenario_EndToEnd drives the full ADR-005 branch lifecycle through the
@@ -2346,4 +2347,10 @@ func runListAllMediaScenario(t *testing.T, readStore repository.ReadModelStore, 
 // TestSaveMedia_OneFormOfFile: a row holds bytes or hashes, never both (ADR-020 §2).
 func TestSaveMedia_OneFormOfFile(t *testing.T) {
 	mediahashtest.CheckOneForm(t, memory.NewReadModelStore())
+}
+
+// TestSaveMedia_ImportedDetails: the external IDs, declared size and dimensions
+// and date an import keeps are read back as saved (#1569).
+func TestSaveMedia_ImportedDetails(t *testing.T) {
+	mediatest.CheckImportedDetails(t, memory.NewReadModelStore())
 }

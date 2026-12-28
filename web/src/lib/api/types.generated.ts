@@ -6878,6 +6878,10 @@ export interface components {
             translations?: string[];
             /** @description Where else on its owner a GEDCOM import found the item's link, in file order, when the owner linked it more than once. Export writes a link at each. Set only by import. */
             readonly more_places?: components["schemas"]["MediaPlace"][];
+            /** @description The item's identifiers in other systems, such as the object ID (`_OID`) Ancestry gives each media record. Omitted when it has none. Set only by import. */
+            readonly external_ids?: components["schemas"]["ExternalLink"][];
+            /** @description The date the imported GEDCOM media record gives (`DATE`). Omitted when it gives none. Set only by import. */
+            readonly date?: components["schemas"]["GenDate"];
             /** @description Set only in a person's media list (listPersonMedia), when that person is tagged in this photo: their box in it, the first when they have several (ADR-015). */
             readonly tag?: components["schemas"]["MediaTag"];
         };
@@ -6907,6 +6911,15 @@ export interface components {
             media_phrase?: string;
             /** @description Title for this specific file */
             title?: string;
+            /**
+             * Format: int64
+             * @description Size in bytes the imported GEDCOM file gives for this file (`_SIZE`, as Ancestry writes), whether or not the item has file content; the item's `file_size` is that of its content. Omitted when not given.
+             */
+            readonly declared_size?: number;
+            /** @description Width in pixels the imported GEDCOM file gives for this file (`_WDTH`). Omitted when not given. */
+            readonly declared_width?: number;
+            /** @description Height in pixels the imported GEDCOM file gives for this file (`_HGHT`). Omitted when not given. */
+            readonly declared_height?: number;
             /** @description Alternate versions (transcripts, thumbnails, different formats) */
             translations?: components["schemas"]["MediaTranslation"][];
         };

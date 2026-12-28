@@ -6302,6 +6302,11 @@ func convertMediaReadModelToGenerated(m repository.MediaReadModel) Media {
 		}
 		resp.MorePlaces = &places
 	}
+	resp.ExternalIds = convertExternalIDsToLinks(m.ExternalIDs)
+	if m.DateRaw != "" {
+		date := domain.ParseGenDate(m.DateRaw)
+		resp.Date = convertDomainGenDateToGenerated(&date)
+	}
 
 	return resp
 }
@@ -6317,6 +6322,15 @@ func convertMediaFilesToGenerated(files []domain.MediaFile) []MediaFile {
 			MediaType:   strPtr(f.MediaType),
 			MediaPhrase: strPtr(f.MediaPhrase),
 			Title:       strPtr(f.Title),
+		}
+		if f.DeclaredSize > 0 {
+			out[i].DeclaredSize = &f.DeclaredSize
+		}
+		if f.DeclaredWidth > 0 {
+			out[i].DeclaredWidth = &f.DeclaredWidth
+		}
+		if f.DeclaredHeight > 0 {
+			out[i].DeclaredHeight = &f.DeclaredHeight
 		}
 		if len(f.Translations) > 0 {
 			translations := make([]MediaTranslation, len(f.Translations))

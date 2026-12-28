@@ -351,9 +351,13 @@ type MediaReadModel struct {
 	CitationID    *uuid.UUID          `json:"citation_id,omitempty"`   // the citation the GEDCOM link sat under (#1753)
 	MorePlaces    []domain.MediaPlace `json:"more_places,omitempty"`   // the item's other places (domain.Media.MorePlaces, #1973)
 	ProfilePhoto  bool                `json:"profile_photo,omitempty"` // the owner's profile photo (domain.Media.ProfilePhoto, #1871)
-	Version       int64               `json:"version"`
-	CreatedAt     time.Time           `json:"created_at"`
-	UpdatedAt     time.Time           `json:"updated_at"`
+	// The record's identifiers in other systems and its DATE, set by import
+	// (domain.Media.ExternalIDs, #1569).
+	ExternalIDs []domain.ExternalIdentifier `json:"external_ids,omitempty"`
+	DateRaw     string                      `json:"date_raw,omitempty"`
+	Version     int64                       `json:"version"`
+	CreatedAt   time.Time                   `json:"created_at"`
+	UpdatedAt   time.Time                   `json:"updated_at"`
 	// GEDCOM 7.0 enhanced fields
 	Files        []domain.MediaFile `json:"files,omitempty"`        // Multiple file references (GEDCOM 7.0)
 	Format       string             `json:"format,omitempty"`       // Primary format/MIME type (FORM)

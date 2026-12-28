@@ -1548,6 +1548,11 @@ var gedcomMediaTypes = map[domain.MediaType]string{
 // the export upgrade to 7.0.
 func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	obj := &gedcom.MediaObject{Tags: extensionRestrictionTags(m.Restriction)}
+	for _, id := range m.ExternalIDs {
+		if id.Type == domain.AncestryOIDType {
+			obj.Tags = append(obj.Tags, &gedcom.Tag{Level: 1, Tag: ancestryOIDTag, Value: id.Value})
+		}
+	}
 	for _, f := range m.Files {
 		file := &gedcom.MediaFile{FileRef: f.Path, Form: mediaForm(f.Path, f.Format), MediaType: f.MediaType, MediaPhrase: f.MediaPhrase, Title: f.Title}
 		for _, t := range f.Translations {

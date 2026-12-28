@@ -9,6 +9,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	gedcomgo "github.com/cacack/gedcom-go/v3"
@@ -290,6 +291,10 @@ type MediaData struct {
 	Files        []domain.MediaFile // Multiple file references (GEDCOM 7.0)
 	Format       string             // Primary format/MIME type (FORM)
 	Translations []string           // Translated titles (GEDCOM 7.0)
+	// ExternalIDs holds the record's Ancestry _OID, and Date its DATE as
+	// written (#1569).
+	ExternalIDs []domain.ExternalIdentifier
+	Date        string
 	// Tags are the people the record's links mark in the photo, in file
 	// order (ADR-015 §3, mediaOwnersAndTags). They attach to the record's
 	// first item.
@@ -3129,6 +3134,10 @@ func parseMediaObject(media *gedcom.MediaObject, noteTexts map[string]NoteData, 
 		mediaData.Restriction = extensionRestriction(media.Tags)
 	}
 	applyRecordLevelTitleAndForm(&mediaData, media.Tags)
+	if oid := levelOneTagValue(media.Tags, ancestryOIDTag); oid != "" {
+		mediaData.ExternalIDs = []domain.ExternalIdentifier{{Value: oid, Type: domain.AncestryOIDType}}
+	}
+	mediaData.Date = levelOneTagValue(media.Tags, "DATE")
 	warnEmptyMediaForms("Media "+media.XRef, mediaData.Files, result)
 	return mediaData
 }
@@ -3175,6 +3184,20 @@ func applyRecordLevelTitleAndForm(mediaData *MediaData, tags []*gedcom.Tag) {
 	}
 }
 
+// ancestryOIDTag is the extension under which Ancestry gives a media record its
+// own ID for the item (#1569).
+const ancestryOIDTag = "_OID"
+
+// declaredNumber returns the first level-1 tag named name as a whole number of
+// at most bits bits, or 0 when there is none or it is not a positive one.
+func declaredNumber(tags []*gedcom.Tag, name string, bits int) int64 {
+	n, err := strconv.ParseInt(levelOneTagValue(tags, name), 10, bits)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
+}
+
 // levelOneTagValue returns the trimmed value of the first level-1 tag named
 // name, or "" if there is none.
 func levelOneTagValue(tags []*gedcom.Tag, name string) string {
@@ -3211,6 +3234,10 @@ func parseMediaFiles(files []*gedcom.MediaFile) MediaData {
 			MediaType:   file.MediaType,
 			MediaPhrase: file.MediaPhrase,
 			Title:       file.Title,
+			// 54 bits is the largest size JSON readers keep exact.
+			DeclaredSize:   declaredNumber(file.FormTags, "_SIZE", 54),
+			DeclaredWidth:  int(declaredNumber(file.FormTags, "_WDTH", 32)),
+			DeclaredHeight: int(declaredNumber(file.FormTags, "_HGHT", 32)),
 		}
 
 		// Parse translations for this file
@@ -3572,7 +3599,7 @@ func citationMediaLinks(citations []*gedcom.SourceCitation) []*gedcom.MediaLink 
 // MANUSCRIPT, MAP, NEWSPAPER, PHOTO, TOMBSTONE, VIDEO
 func mapGedcomMediaType(medi string) domain.MediaType {
 	switch strings.ToUpper(medi) {
-	case "PHOTO", "PHOTOGRAPH":
+	case "PHOTO", "PHOTOGRAPH", "IMAGE": // Ancestry writes image (#1569)
 		return domain.MediaPhoto
 	case "AUDIO":
 		return domain.MediaAudio

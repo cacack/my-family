@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -923,5 +924,90 @@ func TestExport_MediaDescriptionWithoutCrop(t *testing.T) {
 	}
 	if obj := recordOf(out, "0 @O1@ OBJE"); !slices.Contains(obj, "1 NOTE Studio portrait.") {
 		t.Errorf("OBJE record = %q, want the description as its NOTE", obj)
+	}
+}
+
+// Ancestry's ID for a media item is written back as _OID on its one OBJE
+// record, whatever the version, and read again as the same external ID (#1569).
+func TestExport_AncestryObjectIDRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	sample, err := os.ReadFile("../../testdata/gedcom-5.5/ancestry-media-sample.ged")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// importMedia stores a file and returns the external IDs of its items by title.
+	importMedia := func(t *testing.T, ged []byte) (*memory.ReadModelStore, map[string][]domain.ExternalIdentifier) {
+		t.Helper()
+		rs := memory.NewReadModelStore()
+		if _, err := command.NewHandler(memory.NewEventStore(), rs).ImportGedcom(ctx, command.ImportGedcomInput{Filename: "a.ged", Reader: bytes.NewReader(ged)}); err != nil {
+			t.Fatalf("import: %v", err)
+		}
+		items, err := rs.ListAllMedia(ctx, domain.MainBranchID)
+		if err != nil {
+			t.Fatalf("ListAllMedia: %v", err)
+		}
+		ids := map[string][]domain.ExternalIdentifier{}
+		for _, m := range items {
+			ids[m.Title] = m.ExternalIDs
+		}
+		return rs, ids
+	}
+	rs, first := importMedia(t, sample)
+	if len(first) != 3 {
+		t.Fatalf("imported %v, want 3 media records", first)
+	}
+	for _, version := range []gedcomgo.Version{gedcomgo.Version55, gedcomgo.Version551, gedcomgo.Version70} {
+		t.Run(string(version), func(t *testing.T) {
+			var buf bytes.Buffer
+			if _, err := gedcom.NewExporter(rs).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: version}); err != nil {
+				t.Fatalf("export: %v", err)
+			}
+			for title, ids := range first {
+				if len(ids) != 1 {
+					t.Fatalf("%s: external IDs = %+v, want one", title, ids)
+				}
+				if n := strings.Count(buf.String(), "\n1 _OID "+ids[0].Value+"\n"); n != 1 {
+					t.Errorf("%s: export has %d _OID %s lines, want 1:\n%s", title, n, ids[0].Value, buf.String())
+				}
+			}
+			if _, again := importMedia(t, buf.Bytes()); !reflect.DeepEqual(again, first) {
+				t.Errorf("external IDs after the round trip = %+v, want %+v", again, first)
+			}
+		})
+	}
+}
+
+// A declared size or dimension that is not a positive number is not kept, and
+// neither is an empty _OID (#1569).
+func TestImportMediaObject_UnusableDeclaredDetails(t *testing.T) {
+	ged := `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+0 @I1@ INDI
+1 OBJE @M1@
+0 @M1@ OBJE
+1 FILE
+2 FORM jpg
+3 TYPE image
+3 _SIZE 12 KB
+3 _WDTH -5
+3 _HGHT 99999999999
+1 _OID
+1 CHAN
+2 DATE 1 JAN 2020
+0 TRLR
+`
+	_, _, _, _, _, _, _, _, _, _, _, _, media, err := gedcom.NewImporter().Import(context.Background(), strings.NewReader(ged))
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if len(media) != 1 || len(media[0].Files) != 1 {
+		t.Fatalf("media = %+v, want one item with one file", media)
+	}
+	if f := media[0].Files[0]; f.DeclaredSize != 0 || f.DeclaredWidth != 0 || f.DeclaredHeight != 0 {
+		t.Errorf("declared = %d bytes, %d x %d, want none", f.DeclaredSize, f.DeclaredWidth, f.DeclaredHeight)
+	}
+	if media[0].ExternalIDs != nil || media[0].Date != "" {
+		t.Errorf("external IDs = %+v, date = %q, want none (the CHAN date is not the record's)", media[0].ExternalIDs, media[0].Date)
 	}
 }

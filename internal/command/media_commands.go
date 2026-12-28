@@ -537,6 +537,8 @@ func (h *Handler) LinkMedia(ctx context.Context, input LinkMediaInput) (*UploadM
 	copied.Files = current.Files
 	copied.Format = current.Format
 	copied.Translations = current.Translations
+	copied.ExternalIDs = current.ExternalIDs
+	copied.Date = genDateOf(current.DateRaw)
 	if err := copied.Validate(); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}

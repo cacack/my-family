@@ -12885,6 +12885,22 @@ components:
             a link at each. Set only by import.
           items:
             $ref: '#/components/schemas/MediaPlace'
+        external_ids:
+          type: array
+          readOnly: true
+          description: >-
+            The item's identifiers in other systems, such as the object ID
+            (`_OID`) Ancestry gives each media record. Omitted when it has
+            none. Set only by import.
+          items:
+            $ref: '#/components/schemas/ExternalLink'
+        date:
+          allOf:
+            - $ref: '#/components/schemas/GenDate'
+          readOnly: true
+          description: >-
+            The date the imported GEDCOM media record gives (`DATE`). Omitted
+            when it gives none. Set only by import.
         tag:
           allOf:
             - $ref: '#/components/schemas/MediaTag'
@@ -12931,6 +12947,22 @@ components:
         title:
           type: string
           description: Title for this specific file
+        declared_size:
+          type: integer
+          format: int64
+          readOnly: true
+          description: >-
+            Size in bytes the imported GEDCOM file gives for this file (`_SIZE`,
+            as Ancestry writes), whether or not the item has file content; the
+            item's `file_size` is that of its content. Omitted when not given.
+        declared_width:
+          type: integer
+          readOnly: true
+          description: Width in pixels the imported GEDCOM file gives for this file (`_WDTH`). Omitted when not given.
+        declared_height:
+          type: integer
+          readOnly: true
+          description: Height in pixels the imported GEDCOM file gives for this file (`_HGHT`). Omitted when not given.
         translations:
           type: array
           description: Alternate versions (transcripts, thumbnails, different formats)

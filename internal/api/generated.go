@@ -6351,14 +6351,20 @@ type MatchPrecision string
 
 // Media defines model for Media.
 type Media struct {
-	CreatedAt   time.Time          `json:"created_at"`
-	CropHeight  *int               `json:"crop_height,omitempty"`
-	CropLeft    *int               `json:"crop_left,omitempty"`
-	CropTop     *int               `json:"crop_top,omitempty"`
-	CropWidth   *int               `json:"crop_width,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	CropHeight *int      `json:"crop_height,omitempty"`
+	CropLeft   *int      `json:"crop_left,omitempty"`
+	CropTop    *int      `json:"crop_top,omitempty"`
+	CropWidth  *int      `json:"crop_width,omitempty"`
+
+	// Date The date the imported GEDCOM media record gives (`DATE`). Omitted when it gives none. Set only by import.
+	Date        *GenDate           `json:"date,omitempty"`
 	Description *string            `json:"description,omitempty"`
 	EntityId    openapi_types.UUID `json:"entity_id"`
 	EntityType  MediaEntityType    `json:"entity_type"`
+
+	// ExternalIds The item's identifiers in other systems, such as the object ID (`_OID`) Ancestry gives each media record. Omitted when it has none. Set only by import.
+	ExternalIds *[]ExternalLink `json:"external_ids,omitempty"`
 
 	// FileSize File size in bytes. It does not say whether the item has file content; read `has_content` for that.
 	FileSize int64  `json:"file_size"`
@@ -6412,6 +6418,15 @@ type MediaEntityType string
 
 // MediaFile A single file reference within a media object (GEDCOM 7.0 FILE structure)
 type MediaFile struct {
+	// DeclaredHeight Height in pixels the imported GEDCOM file gives for this file (`_HGHT`). Omitted when not given.
+	DeclaredHeight *int `json:"declared_height,omitempty"`
+
+	// DeclaredSize Size in bytes the imported GEDCOM file gives for this file (`_SIZE`, as Ancestry writes), whether or not the item has file content; the item's `file_size` is that of its content. Omitted when not given.
+	DeclaredSize *int64 `json:"declared_size,omitempty"`
+
+	// DeclaredWidth Width in pixels the imported GEDCOM file gives for this file (`_WDTH`). Omitted when not given.
+	DeclaredWidth *int `json:"declared_width,omitempty"`
+
 	// Format MIME type (FORM tag)
 	//
 	// Example: image/jpeg
