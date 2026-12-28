@@ -293,17 +293,17 @@ func TestGenerateThumbnail_Turns(t *testing.T) {
 
 func TestGenerateThumbnailFromFile(t *testing.T) {
 	opts := DefaultThumbnailOptions()
-	png := makePNG(600, 300)
-	got, err := GenerateThumbnailFromFile(bytes.NewReader(png), int64(len(png)), opts)
-	if want, _ := GenerateThumbnail(png, opts); err != nil || len(got) == 0 || !bytes.Equal(got, want) {
+	photo := makePNG(600, 300)
+	got, err := GenerateThumbnailFromFile(bytes.NewReader(photo), int64(len(photo)), opts)
+	if want, _ := GenerateThumbnail(photo, opts); err != nil || len(got) == 0 || !bytes.Equal(got, want) {
 		t.Errorf("thumbnail = %d bytes, %v; want that of the upload", len(got), err)
 	}
 	for name, size := range map[string]int64{
 		"over the byte limit": MaxThumbnailFileSize + 1,
-		"cut short":           int64(len(png)) + 1,
+		"cut short":           int64(len(photo)) + 1,
 		"empty":               0,
 	} {
-		file := io.NewSectionReader(bytes.NewReader(png), 0, min(size, int64(len(png))))
+		file := io.NewSectionReader(bytes.NewReader(photo), 0, min(size, int64(len(photo))))
 		if got, err := GenerateThumbnailFromFile(file, size, opts); got != nil || err != nil {
 			t.Errorf("%s: thumbnail = %d bytes, %v; want none", name, len(got), err)
 		}
