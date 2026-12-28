@@ -552,9 +552,12 @@ is lost: fix the cause and run it again to finish. It refuses without `--confirm
 when `MEDIA_DIR` has no `files/`, as when its volume is not mounted, and while a server or a rebuild
 holds the database.
 
-**The freed space.** On SQLite the command compacts the database file (`VACUUM`) as its last step,
-which needs free disk space of about twice the size of the database. If that fails, it warns, and the
-move is still done; run it again to retry. On PostgreSQL, run `VACUUM FULL events` in the database
+**The freed space.** On SQLite the command compacts the database file (`VACUUM`) as its last step. That
+needs free disk space of about the size the database has once the files are out of it, in two places at
+once: beside the database, and in the temporary directory (`TMPDIR`, or `/var/tmp` when it is unset;
+`TMP` on Windows). In a container that directory is the container's own unless you mount one, so it
+takes space on Docker's disk and not on the data volume. If compacting fails, the command warns, and
+the move is still done; run it again to retry. On PostgreSQL, run `VACUUM FULL events` in the database
 yourself. It locks the table while it runs, so do it while the server is stopped.
 
 #### Turning sideways thumbnails upright
