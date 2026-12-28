@@ -1559,8 +1559,10 @@ this issue found two gaps and one ordering hazard, all fixed on every backend:
   upsert, a re-link or a delete, so re-running it is safe. Saving the version first would have made
   a half-projected merge look finished.
 
-Associations of the merged person are still removed with them (the delete cascade), on main as on
-a branch; transferring them is a separate behaviour change, not a branch concern.
+Associations of the merged person move to the survivor on either side, on main as on a branch, except
+one between the two people, which goes with the merged person (#2282). LDS ordinances are main-only
+(see *Entities that stay main-only*), so a merge on a branch leaves them with the merged person until
+the branch merge replays it on main.
 
 **Replay order.** A merge is one event on the survivor's stream, but on main it re-links whatever
 main's rows name the merged person *when it lands*. So everything the branch wrote that mentions

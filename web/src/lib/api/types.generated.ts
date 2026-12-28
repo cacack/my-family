@@ -2634,8 +2634,12 @@ export interface paths {
          * Merge two person records
          * @description Merges two person records, consolidating data from the merged person into the survivor.
          *     The merged person is deleted after the merge. All relationships (families, citations,
-         *     alternate names, events, media) are transferred to the survivor, which also gains the
-         *     merged person's REFNs, UIDs and external IDs.
+         *     alternate names, events, attributes, media and photo tags, associations, LDS ordinances,
+         *     research records) are transferred to the survivor, which also gains the merged person's
+         *     REFNs, UIDs, external IDs and kept GEDCOM extensions, each once.
+         *
+         *     An association between the two persons is removed, as it would link the survivor to
+         *     themselves.
          *
          *     When both persons are children of the same family, the survivor's link to it takes the
          *     relationship type, pedigree phrase, notes and GEDCOM extensions (`_FREL`, `_MREL`) that only
@@ -2653,7 +2657,9 @@ export interface paths {
          *
          *     With `branch`, the merge is made on that research branch only (#834): both persons are
          *     read through the branch's view, the survivor and the versions are checked there, and the
-         *     mainline is untouched until the branch itself is merged. The dropped values listed are those
+         *     mainline is untouched until the branch itself is merged. LDS ordinances are not part of a
+         *     branch: they move when merging the branch replays this merge on the mainline, and stay if
+         *     it is left out. The dropped values listed are those
          *     of the branch's view: merging the branch applies the same rules to the mainline's links as
          *     they are by then, and does not list what that drops.
          */

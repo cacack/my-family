@@ -38,7 +38,9 @@ import (
 //     survivor's link takes what only the merged person's says, and the survivor
 //     takes a private mark or living override the merged person got after the
 //     merge was recorded on a branch (#2283).
-const ReadModelSchemaVersion = 9
+//   - 10: the survivor of a person merge gets the merged person's LDS
+//     ordinances, associations and kept GEDCOM extensions (#2282).
+const ReadModelSchemaVersion = 10
 
 // ErrReadModelSchemaMismatch is returned by CheckReadModelSchema when the
 // database's read model is not at ReadModelSchemaVersion.
