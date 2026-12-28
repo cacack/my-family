@@ -163,7 +163,8 @@ func (s *BranchService) DescribeConflictValues(ctx context.Context, plan *MergeP
 	if plan == nil || plan.diff == nil || len(plan.Conflicts) == 0 {
 		return nil
 	}
-	if err := s.describeConflictValues(ctx, plan.diff, plan.Conflicts); err != nil {
+	redaction := s.redactor().redaction(ctx, branchScopes(plan.diff.branch.ID))
+	if err := s.describeConflictValues(ctx, plan.diff, plan.Conflicts, redaction); err != nil {
 		return fmt.Errorf("describe conflicting values: %w", err)
 	}
 	return nil

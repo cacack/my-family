@@ -255,6 +255,7 @@ Two kinds of record outside the person rules:
   `/home/jane.doe/Genealogy/Smith family/reunion.jpg` or `C:\Users\Jane Doe\reunion.jpg`.
   An `http` or `https` URL is shown whole, less any user name and password in it. Editors and owners see the value as imported, and
   GEDCOM export, theirs alone under ADR-007, writes it back unchanged (#1678).
+  Branch comparison conflict values follow the same rule (#2272).
   Rationale: a GEDCOM imported from desktop software records where each file sat on the
   researcher's computer. The directories are that computer's layout, often under a home
   directory named after the researcher, and are not part of the genealogical record; for an
@@ -622,7 +623,7 @@ decorator, b = event-output redactor, — = no tree data. "Protected" means a pl
 | listBranches | GET /branches | Branch metadata, drift counts, linked proof summaries | branch store + RM | a | Linked proof summaries redacted by the decorator; names and descriptions are free text |
 | getBranch | GET /branches/{id} | As above | branch store + RM | a | As listBranches |
 | getBranchDrift | GET /branches/{id}/drift | Event counts | EL (counts) | — | No record content |
-| compareBranch | GET /branches/{id}/compare | Branch and main change entries, and the merge record of a merged branch | EL | b | Protected if protected on either side; a merge's skipped streams are checked record by record, not against the capped change list (#1590). Anonymous: refused (sign-in required) (§4) |
+| compareBranch | GET /branches/{id}/compare | Branch and main change entries, and the merge record of a merged branch | EL | b | Protected if protected on either side; a conflict value leaves out each linked record the reader may not see (#2272); a merge's skipped streams are checked record by record, not against the capped change list (#1590). Anonymous: refused (sign-in required) (§4) |
 | getBranchResearch | GET /branches/{id}/research | Research archive rebuilt from branch events | EL | b | Overlay may be purged: unresolved subjects treated as protected. The deleted count counts only deletions about a subject shown (#1590). Anonymous: refused (sign-in required) (§4) |
 | getBranchEvidenceCoverage | GET /branches/{id}/evidence-coverage | Changed facts without evidence | EL + RM | b | Protected if protected on either side; the changed-fact count counts only facts about a subject shown (#1590). Anonymous: refused (sign-in required) (§4) |
 | getBranchHealth | GET /branches/{id}/health | Validation and quality on the branch overlay | RM | a | As getValidationIssues. Anonymous: refused (sign-in required) (§4) |

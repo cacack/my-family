@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -130,7 +131,9 @@ func hasFieldValues(kind MergeConflictKind) bool {
 
 // describeConflictValues fills MergeConflict.FieldValues for every edit_edit
 // and delete_edit conflict. See the comment at the top of this file.
-func (s *BranchService) describeConflictValues(ctx context.Context, diff *branchDiffSources, conflicts []MergeConflict) error {
+// A record a value lists that redact hides from the principal is left out of
+// it: the value is text, so it cannot be redacted afterwards (ADR-008 §5b).
+func (s *BranchService) describeConflictValues(ctx context.Context, diff *branchDiffSources, conflicts []MergeConflict, redact redaction) error {
 	var streamIDs []uuid.UUID
 	for i := range conflicts {
 		if hasFieldValues(conflicts[i].Kind) {
@@ -152,7 +155,7 @@ func (s *BranchService) describeConflictValues(ctx context.Context, diff *branch
 	valued, refs := foldConflictSides(diff, conflicts, mainStreams, baseKnown)
 
 	branchID := domain.BranchID(diff.branch.ID)
-	desc := &historyDescription{states: map[uuid.UUID]*streamState{}, placeholderUnresolved: s.redactor().placeholderUnresolved(ctx)}
+	desc := &historyDescription{states: map[uuid.UUID]*streamState{}, placeholderUnresolved: redact.placeholdersUnresolved()}
 	if desc.names, err = s.historyService.resolveEntityNamesOn(ctx, branchID, refs.named); err != nil {
 		return fmt.Errorf("resolve referenced names: %w", err)
 	}
@@ -161,6 +164,9 @@ func (s *BranchService) describeConflictValues(ctx context.Context, diff *branch
 	// from their folded streams: one set-based read for all of them.
 	if err := s.historyService.foldStreams(ctx, branchID, desc, refs.unnamedIDs(desc.names)); err != nil {
 		return err
+	}
+	if desc.hidden, err = redact.hiddenReferences(ctx, refs.types); err != nil {
+		return fmt.Errorf("check referenced records: %w", err)
 	}
 
 	for i := range conflicts {
@@ -384,13 +390,18 @@ func referenceIDs(value any) []uuid.UUID {
 type conflictRefs struct {
 	named   entityRefs
 	streams map[uuid.UUID]struct{}
+	// types are the entity types each id may name.
+	types map[uuid.UUID][]string
 }
 
 func newConflictRefs() *conflictRefs {
-	return &conflictRefs{named: newEntityRefs(), streams: map[uuid.UUID]struct{}{}}
+	return &conflictRefs{named: newEntityRefs(), streams: map[uuid.UUID]struct{}{}, types: map[uuid.UUID][]string{}}
 }
 
 func (r *conflictRefs) add(entityType string, id uuid.UUID) {
+	if !slices.Contains(r.types[id], entityType) {
+		r.types[id] = append(r.types[id], entityType)
+	}
 	if hasReadModelName(entityType) {
 		r.named.add(entityType, id)
 		return
@@ -567,7 +578,8 @@ func (d *historyDescription) conflictValue(state *conflictState, field string) *
 
 // referenceValue renders a reference field's value as names: one name, or a
 // list joined with "; ". ok is false when the value holds no id at all, so the
-// caller falls back to the plain rendering; an empty list is no value.
+// caller falls back to the plain rendering; an empty list, or one of hidden
+// records only, is no value.
 func (d *historyDescription) referenceValue(ref referenceField, state *conflictState, value any) (*string, bool) {
 	ids := referenceIDs(value)
 	if ref.list {
@@ -586,7 +598,12 @@ func (d *historyDescription) referenceValue(ref referenceField, state *conflictS
 	}
 	labels := make([]string, 0, len(ids))
 	for _, id := range ids {
-		labels = append(labels, d.referenceLabel(ref.types, hint, id))
+		if !d.hidden[id] {
+			labels = append(labels, d.referenceLabel(ref.types, hint, id))
+		}
+	}
+	if len(labels) == 0 {
+		return nil, true
 	}
 	return strPtr(strings.Join(labels, "; ")), true
 }

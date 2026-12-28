@@ -244,15 +244,16 @@ func (s *BranchService) CompareBranch(ctx context.Context, branchID uuid.UUID) (
 	// The review shows what each side says per contested field (#828). Only
 	// the review needs it, so it is not part of detectConflicts, which the
 	// merge plan shares.
-	if err := s.describeConflictValues(ctx, diff, conflicts); err != nil {
+	//
+	// What leaves for the review is redacted for the principal, a record
+	// being protected if it is on either side (ADR-008 §5b).
+	// One redaction serves it all, so a record two outputs share is read once.
+	redactor := s.redactor()
+	redaction := redactor.redaction(ctx, branchScopes(diff.branch.ID))
+	if err := s.describeConflictValues(ctx, diff, conflicts, redaction); err != nil {
 		return nil, fmt.Errorf("describe conflicting values: %w", err)
 	}
 
-	// What leaves for the review is redacted for the principal, a record
-	// being protected if it is on either side (ADR-008 §5b).
-	// One redaction serves all four, so a record they share is read once.
-	redactor := s.redactor()
-	redaction := redactor.redaction(ctx, branchScopes(diff.branch.ID))
 	if branchChanges, err = redaction.entries(ctx, branchChanges); err != nil {
 		return nil, err
 	}
