@@ -3,25 +3,62 @@ package media
 import (
 	"bytes"
 	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/draw"
 )
 
 // Photos are measured and drawn in their displayed frame: the stored pixels
-// turned by the JPEG's EXIF Orientation, as a browser shows them and reports
-// in naturalWidth and naturalHeight (ADR-015 §1). These helpers read the
-// orientation and apply it.
+// turned by the EXIF Orientation of a JPEG or PNG, as a browser shows them and
+// reports in naturalWidth and naturalHeight (ADR-015 §1). These helpers read
+// the orientation and apply it.
 
-// orientationTag is the EXIF Orientation tag in a JPEG's TIFF IFD0.
+// orientationTag is the Orientation tag in the TIFF IFD0 that EXIF data holds.
 const orientationTag = 0x0112
 
-// orientation returns the EXIF Orientation (1 to 8) of JPEG data, or 1 (as
-// stored) when it has none or is not a JPEG. It reads the markers before the
-// image data and nothing else.
+// pngSignature starts every PNG.
+const pngSignature = "\x89PNG\r\n\x1a\n"
+
+// orientation returns the EXIF Orientation (1 to 8) of JPEG or PNG data, or 1
+// (as stored) when it has none or is another format. It reads what comes before
+// the image data and nothing else.
 func orientation(data []byte) int {
-	if len(data) < 2 || data[0] != 0xFF || data[1] != 0xD8 {
+	switch {
+	case bytes.HasPrefix(data, []byte{0xFF, 0xD8}):
+		return jpegOrientation(data)
+	case bytes.HasPrefix(data, []byte(pngSignature)):
+		return pngOrientation(data)
+	default:
 		return 1
 	}
+}
+
+// pngOrientation reads the Orientation from a PNG's eXIf chunk, or 1. It takes
+// the chunk Chromium, Firefox and WebKit take (#2036): the first one before the
+// image data whose checksum is right.
+func pngOrientation(data []byte) int {
+	const overhead = 12 // Length, type and checksum, 4 bytes each.
+	for rest := data[len(pngSignature):]; len(rest) >= overhead; {
+		length := int64(binary.BigEndian.Uint32(rest))
+		if length > int64(len(rest)-overhead) {
+			return 1
+		}
+		end := 8 + int(length)
+		switch string(rest[4:8]) {
+		case "IDAT", "IEND": // Browsers ignore an eXIf past here.
+			return 1
+		case "eXIf":
+			if crc32.ChecksumIEEE(rest[4:end]) == binary.BigEndian.Uint32(rest[end:]) {
+				return tiffOrientation(rest[8:end])
+			}
+		}
+		rest = rest[end+4:]
+	}
+	return 1
+}
+
+// jpegOrientation reads the Orientation from a JPEG's Exif segment, or 1.
+func jpegOrientation(data []byte) int {
 	for i := 2; i+4 <= len(data); {
 		if data[i] != 0xFF {
 			return 1
@@ -95,8 +132,8 @@ func swapsSides(o int) bool {
 	return o >= 5 && o <= 8
 }
 
-// StoredSideways reports whether data is a JPEG whose EXIF Orientation turns it
-// a quarter to display (5 to 8).
+// StoredSideways reports whether data is a JPEG or PNG whose EXIF Orientation
+// turns it a quarter to display (5 to 8).
 func StoredSideways(data []byte) bool {
 	return swapsSides(orientation(data))
 }

@@ -47,7 +47,7 @@ func DefaultThumbnailOptions() ThumbnailOptions {
 }
 
 // GenerateThumbnail creates a thumbnail from image data, turned upright by a
-// JPEG's EXIF Orientation as the photo is displayed. Returns nil if the input
+// JPEG's or PNG's EXIF Orientation as the photo is displayed. Returns nil if the input
 // is not a supported image format.
 func GenerateThumbnail(data []byte, opts ThumbnailOptions) ([]byte, error) {
 	if len(data) == 0 {
@@ -183,8 +183,8 @@ func CanThumbnail(r io.ReaderAt, size int64, mimeType string) bool {
 
 // ImageSize returns the pixel width and height of image data in a format
 // this package decodes (JPEG, PNG, GIF, TIFF), reading only its header, as the
-// photo is displayed: sides swapped when a JPEG's EXIF Orientation turns it a
-// quarter (ADR-015 §1). ok is false for anything else.
+// photo is displayed: sides swapped when a JPEG's or PNG's EXIF Orientation
+// turns it a quarter (ADR-015 §1). ok is false for anything else.
 func ImageSize(data []byte) (width, height int, ok bool) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {

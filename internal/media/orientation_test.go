@@ -3,6 +3,7 @@ package media
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"image"
 	"image/color"
 	"testing"
@@ -45,8 +46,52 @@ func TestStoredSideways(t *testing.T) {
 			t.Errorf("orientation %d: StoredSideways() = %v", o, got)
 		}
 	}
-	if StoredSideways(makePNG(4, 2)) {
-		t.Error("a PNG is stored sideways")
+	if !StoredSideways(exiftest.PNG(t, 4, 2, 6)) || StoredSideways(makePNG(4, 2)) {
+		t.Error("only a PNG with orientation 6 is stored sideways")
+	}
+}
+
+// TestOrientation_PNG pins what Chromium, Firefox and WebKit do with a PNG's
+// eXIf chunks, as measured in #2036.
+func TestOrientation_PNG(t *testing.T) {
+	plain := makePNG(4, 2)
+	exif := func(o int) []byte { return exiftest.PNGChunk("eXIf", exiftest.TIFF(o, binary.BigEndian)) }
+	badChecksum := exif(6)
+	badChecksum[len(badChecksum)-1] ^= 0xFF
+	const trailer = 12 // IEND
+	afterImage := append(append([]byte{}, plain[:len(plain)-trailer]...), exif(6)...)
+	afterImage = append(afterImage, plain[len(plain)-trailer:]...)
+	hugeLength := exif(6)
+	binary.BigEndian.PutUint32(hugeLength, 0xFFFFFFFF)
+
+	type test struct {
+		name string
+		data []byte
+		want int
+	}
+	tests := []test{
+		{"little-endian 6", exiftest.InsertPNGChunks(plain, exiftest.PNGChunk("eXIf", exiftest.TIFF(6, binary.LittleEndian))), 6},
+		{"out of range", exiftest.InsertPNGChunks(plain, exif(9)), 1},
+		{"after another chunk", exiftest.InsertPNGChunks(plain, exiftest.PNGChunk("tEXt", []byte("Comment\x00hi")), exif(6)), 6},
+		{"after the image data", afterImage, 1},
+		{"wrong checksum", exiftest.InsertPNGChunks(plain, badChecksum), 1},
+		{"wrong checksum, then a good one", exiftest.InsertPNGChunks(plain, badChecksum, exif(3)), 3},
+		{"two: the first counts", exiftest.InsertPNGChunks(plain, exif(3), exif(6)), 3},
+		{"JPEG-style Exif prefix", exiftest.InsertPNGChunks(plain, exiftest.PNGChunk("eXIf", append([]byte("Exif\x00\x00"), exiftest.TIFF(6, binary.BigEndian)...))), 1},
+		{"empty chunk", exiftest.InsertPNGChunks(plain, exiftest.PNGChunk("eXIf", nil)), 1},
+		{"length past the end", exiftest.InsertPNGChunks(plain, hugeLength), 1},
+		{"truncated chunk", exiftest.InsertPNGChunks(plain, exif(6))[:50], 1},
+		{"signature only", plain[:8], 1},
+	}
+	for o := 1; o <= 8; o++ {
+		tests = append(tests, test{fmt.Sprintf("big-endian %d", o), exiftest.PNG(t, 4, 2, o), o})
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := orientation(tt.data); got != tt.want {
+				t.Errorf("orientation() = %d, want %d", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -85,6 +130,10 @@ func TestImageSize_Orientation(t *testing.T) {
 		if !ok || w != tt.wantW || h != tt.wantH {
 			t.Errorf("orientation %d: ImageSize() = %d, %d, %v; want %d, %d", tt.o, w, h, ok, tt.wantW, tt.wantH)
 		}
+		w, h, ok = ImageSize(exiftest.PNG(t, 60, 40, tt.o))
+		if !ok || w != tt.wantW || h != tt.wantH {
+			t.Errorf("PNG, orientation %d: ImageSize() = %d, %d, %v; want %d, %d", tt.o, w, h, ok, tt.wantW, tt.wantH)
+		}
 	}
 }
 
@@ -122,6 +171,27 @@ func TestOrient(t *testing.T) {
 		if c := color.RGBAModel.Convert(got.At(tt.blueAt.X, tt.blueAt.Y)); c != blue {
 			t.Errorf("orientation %d: %v at %v, want blue", tt.o, c, tt.blueAt)
 		}
+	}
+}
+
+// TestGenerateThumbnail_OrientationPNG turns a PNG as it turns a JPEG: under
+// orientation 6 the light right half lands at the bottom.
+func TestGenerateThumbnail_OrientationPNG(t *testing.T) {
+	thumb, err := GenerateThumbnail(exiftest.PNG(t, 600, 400, 6), DefaultThumbnailOptions())
+	if err != nil || thumb == nil {
+		t.Fatalf("GenerateThumbnail() = %v, %v", thumb, err)
+	}
+	img, _, err := image.Decode(bytes.NewReader(thumb))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := img.Bounds(); b.Dx() != 200 || b.Dy() != 300 {
+		t.Fatalf("thumbnail %dx%d, want 200x300", b.Dx(), b.Dy())
+	}
+	top := color.GrayModel.Convert(img.At(100, 1)).(color.Gray)
+	bottom := color.GrayModel.Convert(img.At(100, 298)).(color.Gray)
+	if top.Y > 60 || bottom.Y < 200 {
+		t.Errorf("top = %v, bottom = %v, want dark over light", top, bottom)
 	}
 }
 
