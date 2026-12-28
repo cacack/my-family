@@ -231,8 +231,9 @@ As built, an event that records another `file_size` than its bytes have stops th
 it is changed: with a hash in place of the bytes, §5 would read the file as missing.
 
 Freed space goes back to the operating system only with a vacuum. On SQLite the command runs `VACUUM`
-last, and a failure there (it needs free space of about twice the size of the database) is a warning. On PostgreSQL
-the README gives `VACUUM FULL events`, which locks the table, for the operator to run.
+last, and a failure there (it needs free space of about the size the database shrinks to, both beside it
+and in the temporary directory) is a warning. On PostgreSQL the README gives `VACUUM FULL events`,
+which locks the table, for the operator to run.
 
 ### 5. When a file is missing
 
