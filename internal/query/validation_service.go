@@ -134,8 +134,8 @@ func (s *ValidationService) GetQualityReportOn(ctx context.Context, branchID dom
 
 // strictValidator returns a validator reporting every severity level. Every
 // duplicate check here (FindDuplicatesOn, validation issues, the quality report
-// and branch health) goes through it, with the settings import also uses, so
-// they agree.
+// and branch health) goes through it, so they agree. Import uses the same
+// duplicate settings.
 func strictValidator() *validator.Validator {
 	return validator.NewWithOptions(&validator.ValidateOptions{
 		Strictness: validator.StrictnessStrict,
