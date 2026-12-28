@@ -38,7 +38,7 @@ the account slot) are in [CONVENTIONS § Main Navigation](./CONVENTIONS.md#main-
 |-------|----------------------|--------------|-------------|
 | **Family Tree** (link) | See the family as a tree | The tree chart, the page most people come for | Family Tree |
 | **Browse** (menu) | Find a person or family, by name or by something they share | Person and family records, the charts and reports reached from them, read-only ways into the tree (an index, a map, a calculator), and taking a copy of it | People, Families, By Surname, By Place, By Cemetery, Map, Relationship, Export (editors) |
-| **Research** (menu) | Record, weigh and improve the evidence | Sources and what supports them, research aids, reference data the tree draws on, and data-quality work | Sources, Evidence, Repositories, Citation Templates, Brick Walls, Historical Events, Join Places (editors), Quality, Completeness |
+| **Research** (menu) | Record, weigh and improve the evidence | Sources and what supports them, research aids, reference data the tree draws on, and data-quality work | Sources, Evidence, Repositories, Citation Templates, Brick Walls, Historical Events, Join Places (editors), Media Without Files, Quality, Completeness |
 | **History** (menu, signed-in users) | See what changed, try a change safely, or go back | The change log and everything built on it | Change History, Branches, Snapshots |
 | **Admin** (menu, owners) | Run the site | Site administration, the same with or without accounts | Settings, Users, Import |
 | *Account slot* | Manage their own account, or read about the site | Personal items, and About for everyone; never the nav | Account, About, Sign in or Sign out |

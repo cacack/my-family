@@ -26,6 +26,7 @@ export const STATIC_ROUTES = [
 	'/snapshots',
 	'/map',
 	'/places/unmapped',
+	'/media/awaiting-file',
 	'/analytics',
 	'/quality',
 	'/relationship',
