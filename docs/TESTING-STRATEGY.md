@@ -395,7 +395,11 @@ npx playwright test
 ```
 
 Every job runs under a harden-runner egress allowlist; a new external host needs an explicit entry
-or the job fails with blocked egress.
+or the job fails with blocked egress. The job log then says `domain not allowed: <host>`.
+
+`backend` and `go-integration` pull the PostgreSQL image before their tests, with a retry
+(`scripts/pull-postgres-test-image.sh`), so an image that cannot be fetched fails that one step
+rather than every PostgreSQL test.
 
 ---
 
