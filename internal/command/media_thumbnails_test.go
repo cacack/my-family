@@ -37,6 +37,17 @@ func earlierUpload(t *testing.T, owner uuid.UUID, w, h, o int) domain.MediaCreat
 	return domain.NewMediaCreated(m)
 }
 
+// earlierPNGUpload is earlierUpload for a PNG, as a release before #2036
+// recorded it.
+func earlierPNGUpload(t *testing.T, owner uuid.UUID, w, h, o int) domain.MediaCreated {
+	t.Helper()
+	m := earlierUpload(t, owner, w, h, o)
+	m.MimeType, m.Filename = "image/png", "porch.png"
+	m.FileData, m.ThumbnailData = exiftest.PNG(t, w, h, o), thumbnailOf(t, exiftest.PNG(t, w, h, 0))
+	m.FileSize = int64(len(m.FileData))
+	return m
+}
+
 func (f *restoreFixture) regenerate() command.RegenerateThumbnailsResult {
 	f.t.Helper()
 	result, err := f.h.RegenerateSidewaysThumbnails(context.Background())
@@ -46,8 +57,8 @@ func (f *restoreFixture) regenerate() command.RegenerateThumbnailsResult {
 	return result
 }
 
-// TestRegenerateSidewaysThumbnails (#2029): every JPEG stored sideways gets an
-// upright thumbnail, once, wherever its files are; nothing else changes.
+// TestRegenerateSidewaysThumbnails (#2029): every JPEG and PNG stored sideways gets
+// an upright thumbnail, once, wherever its files are; nothing else changes.
 func TestRegenerateSidewaysThumbnails(t *testing.T) {
 	for _, storage := range fileStorages() {
 		t.Run(storage.name, func(t *testing.T) {
@@ -61,6 +72,8 @@ func TestRegenerateSidewaysThumbnails(t *testing.T) {
 				e := earlierUpload(t, person, 640, 480, o)
 				sideways[f.write("Media", storage.event(t, e))] = e
 			}
+			scan := earlierPNGUpload(t, person, 640, 480, 6)
+			sideways[f.write("Media", storage.event(t, scan))] = scan
 			// Its sides do not tell a square photo's thumbnail is sideways.
 			square := earlierUpload(t, person, 400, 400, 6)
 			sideways[f.write("Media", storage.event(t, square))] = square
@@ -68,6 +81,7 @@ func TestRegenerateSidewaysThumbnails(t *testing.T) {
 			for _, o := range []int{0, 1, 3} {
 				f.write("Media", storage.event(t, earlierUpload(t, person, 640, 480, o)))
 			}
+			f.write("Media", storage.event(t, earlierPNGUpload(t, person, 640, 480, 0)))
 			current := earlierUpload(t, person, 640, 480, 6)
 			current.ThumbnailData = thumbnailOf(t, current.FileData)
 			f.write("Media", storage.event(t, current))
