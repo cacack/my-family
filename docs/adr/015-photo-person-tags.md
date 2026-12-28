@@ -143,9 +143,7 @@ We chose **Option 1A** (a tag record with its own stream) with **Option 2A** (pi
 
 **An item is an image** when its MIME type is `image/*`, or its type is a bare image format as a
 GEDCOM import stores `FORM` verbatim (`jpg`, `jpeg`, `png`, `gif`, `bmp`, `tif`, `tiff`, `webp`,
-any case), or, with no type, its file path ends in one of those extensions. One function makes
-this test, and both the tag command and the GEDCOM import use it, so a tag imported onto a 5.5.1
-photo stays editable. An item that shows a file of the media library
+any case), or, with no type, its file path ends in one of those extensions. An item that shows a file of the media library
 ([ADR-020](./020-media-files-on-disk.md) §7) is judged by the type found from that file's content
 instead (#2261), since a `FORM` may be anything (`photo`) and a path may end in `.jfif`. When the
 library has no such file, or cannot tell its type, the item's own type decides. When it does not
@@ -154,8 +152,14 @@ any other with 503 `MEDIA_LIBRARY_TIMEOUT`, to be tried again. A copy whose medi
 file (#1868) is judged by that file. The command makes this check when it tags or marks the item.
 Reads and the GEDCOM export do not look in the library again: an item that stores no file keeps its
 mark and tags. Attaching a file that is not an image clears the mark on every item of the group, and
-the export leaves out the group's tags. The import does not look in the library either, so what
-only the library shows to be a photo does not survive a round trip (§3).
+the export leaves out the group's tags.
+
+The import does not look in the library either, as the files may not be there. It takes a record for
+an image when it is one by the test above, or **may be one** (#2300): it names a file, and neither
+its `FORM` nor its path's extension is a known format of something else (`pdf`, `mp3`, any MIME type
+but `image/*`). `application/octet-stream`, which the export writes for an unknown format, counts as
+no `FORM`. So tags and the mark given to a photo for its library file survive a round trip. Tags
+imported onto an item that only may be an image can be edited while the library shows it is one.
 
 **The pixel frame** (#2024) is the image as displayed: its stored pixels turned and mirrored by the
 EXIF Orientation of a JPEG or PNG, the frame a browser draws and reports in `naturalWidth` and
@@ -303,7 +307,8 @@ still appears on each tagged person, and the export report says how many boxes w
 
 "File order" is the order the links appear in the file. It decides the owner in step 3, and the
 owner decides visibility and the delete cascade; this is accepted, since GEDCOM does not mark
-which link owns a photo. A record that is not an image (§1) makes items as today and no tags.
+which link owns a photo. A record that is not and may not be an image (§1) makes items as today and no
+tags. A person's `_PRIM Y` marks are kept on one record: the first image, or with none the first that may be one.
 
 | Links to one `OBJE` record | Result |
 | --- | --- |
@@ -342,10 +347,8 @@ to the record in place of the record-level link the item already has there.
 and crops for any photo whose tags all name an exported person and that either has no crop of its
 own or is linked by no record but its owner's (#2025). Unknown faces, tags
 whose person is not exported (or was deleted, which makes the tag an unknown face), and boxes in a
-5.5.1 export do not survive, and the export report counts them. Nor do the tags and the profile
-photo mark of a photo that is one only by its file in the media library (§1, #2261), which the
-report does not count: the export keeps its `FORM` (`photo`), by which the import takes it for no
-image, so it drops `_PRIM` and makes each tagged person an owner with the box as crop. An item that has both its own crop
+5.5.1 export do not survive, and the export report counts them. A photo whose `FORM` or extension
+wrongly names another format (`pdf`) is taken at its word by the import (§1). An item that has both its own crop
 and tags of other people (a cropped portrait tagged later) comes back with that crop as a tag on
 its owner, and the item is owned by whichever tagged person comes first in the file, which may not
 be the original owner; the second round trip is then stable. Groups

@@ -241,6 +241,12 @@ func TestImport_PhotoLinksAsTags(t *testing.T) {
 			[]owner{{"@I1@", false}}, []tag{tagA("@I1@")}},
 		{"a bare image FORM", "photos/reunion", "jpg", map[string][]string{"@I1@": {cropA}, "@I2@": {""}},
 			[]owner{{"@I2@", false}}, []tag{tagA("@I1@")}},
+		{"a FORM that is no format", "photos/reunion.jpg", "photo", map[string][]string{"@I1@": {""}, "@I2@": {cropA}},
+			[]owner{{"@I1@", false}}, []tag{tagA("@I2@")}},
+		{"a FORM that is no format on a document", "scans/reunion.pdf", "photo", map[string][]string{"@I1@": {""}, "@I2@": {cropA}},
+			[]owner{{"@I1@", false}, {"@I2@", true}}, nil},
+		{"a bare non-image FORM", "photos/reunion.jpg", "pdf", map[string][]string{"@I1@": {""}, "@I2@": {cropA}},
+			[]owner{{"@I1@", false}, {"@I2@", true}}, nil},
 		{"not an image", "scans/reunion.pdf", "application/pdf", map[string][]string{"@I1@": {cropA}, "@I2@": {""}},
 			[]owner{{"@I1@", true}, {"@I2@", false}}, nil},
 	}

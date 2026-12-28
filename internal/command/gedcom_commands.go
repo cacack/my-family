@@ -1415,7 +1415,6 @@ func (h *Handler) importMedia(ctx context.Context, id uuid.UUID, group *uuid.UUI
 	item.CropLeft, item.CropTop, item.CropWidth, item.CropHeight = owner.CropLeft, owner.CropTop, owner.CropWidth, owner.CropHeight
 	item.FactType, item.FactID, item.CitationID = owner.Position.FactType, owner.Position.FactID, owner.Position.CitationID
 	item.MorePlaces = owner.MorePositions
-	item.ProfilePhoto = owner.ProfilePhoto
 	item.MimeType = m.MimeType
 	item.MediaType = m.MediaType
 	item.GedcomXref = m.GedcomXref
@@ -1425,6 +1424,9 @@ func (h *Handler) importMedia(ctx context.Context, id uuid.UUID, group *uuid.UUI
 	if err := item.Validate(); err != nil {
 		return false, err
 	}
+	// Set after Validate, which refuses a mark on what only may be an image:
+	// the importer checked the mark, and keeps one there (#2300).
+	item.ProfilePhoto = owner.ProfilePhoto
 
 	event := domain.NewMediaCreated(item)
 	event.Restriction = domain.Restriction(m.Restriction)

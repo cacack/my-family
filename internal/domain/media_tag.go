@@ -120,13 +120,50 @@ var imageFormats = map[string]bool{
 
 // IsImage reports whether a media item is an image (ADR-015 §1): its MIME
 // type is image/*, or its type is a bare image format, or, with no type, its
-// file path ends in an image extension. Case is ignored. It is the one test
-// both the tag commands and the GEDCOM import use.
+// file path ends in an image extension. Case is ignored.
 func IsImage(mimeType, filePath string) bool {
 	mimeType = strings.ToLower(strings.TrimSpace(mimeType))
 	if mimeType != "" {
 		return strings.HasPrefix(mimeType, "image/") || imageFormats[mimeType]
 	}
-	ext := strings.TrimPrefix(strings.ToLower(path.Ext(strings.ReplaceAll(filePath, `\`, "/"))), ".")
-	return imageFormats[ext]
+	return imageFormats[fileExtension(filePath)]
+}
+
+// otherFormats are the common bare formats and file extensions that are not
+// an image's.
+var otherFormats = map[string]bool{
+	// Documents, text, data and archives
+	"pdf": true, "ps": true, "doc": true, "docx": true, "odt": true, "rtf": true, "pages": true,
+	"txt": true, "text": true, "md": true, "htm": true, "html": true, "xhtml": true, "url": true,
+	"xls": true, "xlsx": true, "ods": true, "csv": true, "ppt": true, "pptx": true, "odp": true,
+	"xml": true, "json": true, "epub": true, "mobi": true, "ged": true, "gedcom": true,
+	"zip": true, "gz": true, "7z": true, "rar": true, "tar": true,
+	// Sound
+	"audio": true, "wav": true, "mp3": true, "m4a": true, "aac": true, "ogg": true, "oga": true,
+	"opus": true, "flac": true, "wma": true, "aif": true, "aiff": true, "mid": true, "midi": true, "amr": true,
+	// Video
+	"video": true, "mp4": true, "m4v": true, "mov": true, "avi": true, "mkv": true, "webm": true,
+	"wmv": true, "flv": true, "mpg": true, "mpeg": true, "3gp": true, "ogv": true, "vob": true, "mts": true,
+}
+
+// MayBeImage reports whether an item known only by its type and file path may
+// be an image (ADR-015 §1): it is one (IsImage), or it names a file and
+// neither its type nor the path names another format. A type that says nothing
+// is a word that is no known format, such as a GEDCOM FORM of photo, or
+// application/octet-stream, which an export writes for an unknown one.
+func MayBeImage(mimeType, filePath string) bool {
+	if IsImage(mimeType, filePath) {
+		return true
+	}
+	mimeType = strings.ToLower(strings.TrimSpace(mimeType))
+	if strings.Contains(mimeType, "/") && mimeType != "application/octet-stream" {
+		return false
+	}
+	return strings.TrimSpace(filePath) != "" && !otherFormats[strings.TrimPrefix(mimeType, ".")] && !otherFormats[fileExtension(filePath)]
+}
+
+// fileExtension is the extension of filePath, a Windows path included, in
+// lower case and without its dot.
+func fileExtension(filePath string) string {
+	return strings.TrimPrefix(strings.ToLower(path.Ext(strings.ReplaceAll(filePath, `\`, "/"))), ".")
 }

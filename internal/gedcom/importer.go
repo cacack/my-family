@@ -772,7 +772,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	uses, inline := mediaLinks(doc, positions, noteTexts, result)
 	for _, media := range doc.MediaObjects() {
 		mediaData := parseMediaObject(media, noteTexts, result)
-		mediaData.Owners, mediaData.Tags = mediaOwnersAndTags(uses[media.XRef], mediaData.isImage(), mediaNotePointers(media), noteTexts, result)
+		mediaData.Owners, mediaData.Tags = mediaOwnersAndTags(uses[media.XRef], mediaData.mayBeImage(), mediaNotePointers(media), noteTexts, result)
 		mediaObjects = append(mediaObjects, mediaData)
 		result.MediaXrefToID[media.XRef] = mediaData.ID
 	}
@@ -3178,8 +3178,8 @@ func mediaLinks(doc *gedcom.Document, positions mediaPositions, noteTexts map[st
 
 // mediaOwnersAndTags turns the links to one OBJE record, in file order, into
 // the owners of its items and the people tagged in it (ADR-015 §3). When the
-// record is an image linked more than once, each link from a person with a
-// CROP is a tag, except a lone linking record's first link; the other links
+// record may be an image (mayBeImage) and is linked more than once, each link
+// from a person with a CROP is a tag, except a lone linking record's first link; the other links
 // make the owners, and when there are none, the first tag's person also owns
 // the item, with no crop. Otherwise every link makes an owner. An owner is
 // each linking record once: its first link gives the item its title, notes
@@ -3237,6 +3237,13 @@ func cropTag(person uuid.UUID, crop *gedcom.CropRegion) MediaTagData {
 // by its first file's FORM or path.
 func (m MediaData) isImage() bool {
 	return domain.IsImage(m.MimeType, m.FileRef)
+}
+
+// mayBeImage reports whether the record's media may be an image
+// (domain.MayBeImage), by its first file's FORM or path: a FORM may be
+// anything, such as photo (#2300).
+func (m MediaData) mayBeImage() bool {
+	return domain.MayBeImage(m.MimeType, m.FileRef)
 }
 
 // addPosition adds pos to o's positions, unless o has it already: two links
@@ -3394,18 +3401,24 @@ func marksProfilePhoto(owner MediaOwner, link *gedcom.MediaLink) bool {
 
 // keepOneProfilePhoto leaves each person at most one profile photo among
 // items (#1871): the first image their links mark, OBJE records in file
-// order before inline links. A mark on an item that is not an image is
-// dropped, as only an image can be one.
+// order before inline links, or with none the first item that may be one
+// (#2300). A mark on any other item is dropped, as only an image can be one.
 func keepOneProfilePhoto(items []MediaData) {
-	marked := make(map[uuid.UUID]bool)
+	chosen := make(map[uuid.UUID]*MediaOwner) // each person's owner entry on the photo kept
+	for _, eligible := range []func(MediaData) bool{MediaData.isImage, MediaData.mayBeImage} {
+		for i := range items {
+			for j := range items[i].Owners {
+				owner := &items[i].Owners[j]
+				if owner.ProfilePhoto && chosen[owner.EntityID] == nil && eligible(items[i]) {
+					chosen[owner.EntityID] = owner
+				}
+			}
+		}
+	}
 	for i := range items {
 		for j := range items[i].Owners {
 			owner := &items[i].Owners[j]
-			if !owner.ProfilePhoto {
-				continue
-			}
-			owner.ProfilePhoto = items[i].isImage() && !marked[owner.EntityID]
-			marked[owner.EntityID] = marked[owner.EntityID] || owner.ProfilePhoto
+			owner.ProfilePhoto = chosen[owner.EntityID] == owner
 		}
 	}
 }

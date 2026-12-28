@@ -2,6 +2,7 @@ package command_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -176,6 +177,51 @@ func TestImportGedcom_ProfilePhotoMarks(t *testing.T) {
 		if len(got[name]) != 1 || got[name][0] != file {
 			t.Errorf("%s's profile photos = %v, want [%s]", name, got[name], file)
 		}
+	}
+}
+
+// A mark is kept on an item whose FORM does not say what it is, unless the
+// person marks one known to be an image, and never on one whose FORM names
+// another format (#2300).
+func TestImportGedcom_ProfilePhotoOfUnknownFormat(t *testing.T) {
+	const ged = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @O1@ OBJE
+1 FILE photos/john.jpg
+2 FORM photo
+0 @O2@ OBJE
+1 FILE photos/wedding.jpg
+2 FORM image/jpeg
+0 @O3@ OBJE
+1 FILE photos/will.jpg
+2 FORM pdf
+0 @O4@ OBJE
+1 FILE photos/mary.jfif
+0 @I1@ INDI
+1 NAME John /Doe/
+1 OBJE @O1@
+2 _PRIM Y
+0 @I2@ INDI
+1 NAME Mary /Roe/
+1 OBJE @O4@
+2 _PRIM Y
+0 @I3@ INDI
+1 NAME Ruth /Roe/
+1 OBJE @O1@
+2 _PRIM Y
+1 OBJE @O2@
+2 _PRIM Y
+0 @I4@ INDI
+1 NAME Will /Doe/
+1 OBJE @O3@
+2 _PRIM Y
+0 TRLR
+`
+	got := profilePhotoFiles(t, importGedcom(t, ged))
+	want := map[string][]string{"John": {"photos/john.jpg"}, "Mary": {"photos/mary.jfif"}, "Ruth": {"photos/wedding.jpg"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("profile photos = %v, want %v", got, want)
 	}
 }
 
