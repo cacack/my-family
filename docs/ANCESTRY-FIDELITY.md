@@ -20,8 +20,11 @@ does not count.
 
 `TestAncestryFidelity` in [`ancestry_fidelity_test.go`](../internal/gedcom/ancestry_fidelity_test.go)
 reads these tables. It fails when the fixture holds a vendor tag, a loss or a warning that they do
-not list, and when a result here is no longer true. **When a change alters what is kept, change the
-row here.** To cover something new, add it to the fixture first.
+not list, when an export starts or stops writing back a line they are about, and when a kept value
+comes back changed. It compares values by path, not by record. It does not check the last column of
+the warnings table, nor notice that a dropped value is now stored if an export still leaves it out.
+**When a change alters what is kept, change the row here.** To cover something new, add it to the
+fixture first.
 
 ## Vendor tags
 
@@ -63,7 +66,7 @@ row here.** To cover something new, add it to the fixture first.
 |---|---|---|---|---|
 | A citation on the person as a whole | `INDI.SOUR` | Kept | Ancestry cites the same source under the fact and again on the person. Both citations are kept, each in its place. | [#1581](https://github.com/cacack/my-family/issues/1581) |
 | A citation under the person's sex | `INDI.SEX.SOUR`, `INDI.SEX.SOUR.*` | Dropped | There is no place for it yet. The import warns. | [#2293](https://github.com/cacack/my-family/issues/2293) |
-| A citation that names no source | `INDI.DEAT.SOUR`, `INDI.DEAT.SOUR.*` | Dropped | A `SOUR` with nothing after it and only an `_APID` below, under any name or fact, or on the person. The import warns. | [#2293](https://github.com/cacack/my-family/issues/2293) |
+| A citation that names no source | `INDI.SOUR`, `INDI.SOUR._APID`, `INDI.DEAT.SOUR`, `INDI.DEAT.SOUR.*` | Dropped | A `SOUR` with nothing after it and only an `_APID` below, under any name or fact, or on the person. The import warns. | [#2293](https://github.com/cacack/my-family/issues/2293) |
 | The web address of a citation | `*.SOUR.DATA`, `*.SOUR.DATA.WWW` | Dropped | GEDCOM allows no `WWW` there, and the GEDCOM parser does not pass it on. The import warns. | [gedcom-go#1177](https://github.com/cacack/gedcom-go/issues/1177) |
 | A marriage or divorce on a person | `INDI.MARR`, `INDI.MARR.*` | Kept | GEDCOM allows these on a family only. The import moves the event to the family, or joins it to the copy already there, and export writes it there. | [#1967](https://github.com/cacack/my-family/issues/1967) |
 | A marriage or divorce that could be of several families | `INDI.MARR`, `INDI.MARR.*` | Dropped | The person has several families and nothing in the file says which one is meant. The import warns, giving the date and place. | [#2294](https://github.com/cacack/my-family/issues/2294) |
@@ -77,18 +80,20 @@ row here.** To cover something new, add it to the fixture first.
 
 ## Warnings
 
-What the import's warnings about such a file mean. The quoted part is the same for every line of the kind.
+What the import's warnings about such a file mean. The quoted part is the same for every line of
+the kind, except where a row says that the tag in it varies.
 
 | Warning | About | The data is |
 |---|---|---|
 | `NONSTANDARD_DATE: non-standard value for DATE` | A date in words that can still be read, such as `1 June 1925`. | Kept as written |
 | `INVALID_VALUE: invalid value for DATE` | A date that cannot be read, such as `1917-1923`, or text that is no date. | Kept as written, but not used for sorting |
-| `is not a GEDCOM date` | The same dates, checked a second time. | Kept as written |
+| `is not a GEDCOM date` | The dates of the two rows above, checked a second time, and such a date on a media item. | Kept as written; import only for a media item |
 | `MISPLACED_TAG: DATE is not allowed under OBJE` | The date of a media item. | Import only |
 | `MISPLACED_TAG: PLAC is not allowed under OBJE` | The place of a media item. | Dropped |
 | `MISPLACED_TAG: WWW is not allowed under DATA` | The web address of a citation. | Dropped |
 | `MISPLACED_TAG: MARR is not allowed under INDI` | A marriage on a person. | Kept, unless the next warning names it |
 | `not imported: it is a family event` | A marriage or divorce that could be of several families. | Dropped |
 | `SOUR under SEX not imported` | A citation under the person's sex. | Dropped |
-| `SOUR under DEAT not imported: ""` | A citation that names no source. The tag is the fact it stands under. | Dropped |
+| `SOUR under DEAT not imported: ""` | A citation under a name or fact that names no source. The tag varies: it is what the citation stands under, such as `NAME` or `RESI`. | Dropped |
+| `SOUR not imported: ""` | A citation on the person that names no source. | Dropped |
 | `SOUR under _MILT not imported as a citation` | A citation of a military event. | Kept inside the `_MILT` event, but it is no citation in the app |

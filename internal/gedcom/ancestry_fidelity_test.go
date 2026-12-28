@@ -35,6 +35,32 @@ const (
 	resultDropped    = "Dropped"
 )
 
+// rewrittenPaths are the paths whose text the export writes another way: it
+// names itself in the header, and joins a publication's date and place to PUBL.
+var rewrittenPaths = []string{"HEAD.SOUR", "SOUR.PUBL"}
+
+// mixedPath is what becomes of the fixture's lines at a path that some rows call
+// kept and others lost.
+type mixedPath struct {
+	lost int      // lines that are not written back
+	kept []string // values that are written back at the path, sorted
+}
+
+// mixedPaths has every path that the tables call both kept and lost. The rows
+// alone would not tell how many lines may be lost there, or which.
+var mixedPaths = map[string]mixedPath{
+	"INDI.NAME.SOUR._APID": {lost: 1, kept: []string{"1,1111::1001"}},
+	"INDI.SOUR":            {lost: 1, kept: []string{"@S1@", "@S2@", "@S3@"}},
+	"INDI.SOUR._APID":      {lost: 3, kept: []string{"1,1111::1001", "1,2222::2001"}},
+	// "*.SOUR._APID" is kept, but not on a citation that is itself dropped.
+	"INDI.DEAT.SOUR._APID": {lost: 1},
+	"INDI.SEX.SOUR._APID":  {lost: 1},
+	// The marriage that is kept is written on the family.
+	"INDI.MARR":      {lost: 1},
+	"INDI.MARR.DATE": {lost: 1},
+	"INDI.MARR.PLAC": {lost: 1},
+}
+
 // fidelityRow is a row of the "Vendor tags" or "Other structures" table.
 type fidelityRow struct {
 	name   string
@@ -147,7 +173,11 @@ func fidelityProblems(t *testing.T, doc fidelityDoc, file string) ([]string, rep
 	var problems []string
 	problem := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
 
-	keptOnly := make(map[string]bool) // paths that every row about them says are kept
+	outValues := make(map[string][]string)
+	for _, l := range outLines {
+		outValues[l.path] = append(outValues[l.path], l.value)
+	}
+	mayLose := make(map[string]bool) // paths that a row says lose lines
 	for _, path := range slices.Sorted(maps.Keys(in)) {
 		var listed, saysKept, saysLost bool
 		for _, row := range doc.rows {
@@ -167,17 +197,25 @@ func fidelityProblems(t *testing.T, doc fidelityDoc, file string) ([]string, rep
 			problem("%s: %d of %d lines are not written back, and no row says so", path, lost[path], in[path])
 		case saysLost && !saysKept && lost[path] < in[path]:
 			problem("%s: %d of %d lines are written back, and no row says so", path, in[path]-lost[path], in[path])
+		case saysLost && saysKept:
+			want, ok := mixedPaths[path]
+			got := mixedPath{lost: lost[path], kept: slices.Sorted(slices.Values(outValues[path]))}
+			if !ok {
+				problem("%s: rows say both kept and lost; add it to mixedPaths", path)
+			} else if got.lost != want.lost || !slices.Equal(got.kept, want.kept) {
+				problem("%s: %d lines lost and %q written back, want %d and %q", path, got.lost, got.kept, want.lost, want.kept)
+			}
 		}
-		keptOnly[path] = saysKept && !saysLost
+		mayLose[path] = saysLost
 	}
 
-	// A kept line comes back with its value, not only its tag.
+	// A line that no row calls lost comes back with its value, not only its tag.
 	written := make(map[gedcomLine]int)
 	for _, l := range outLines {
 		written[l]++
 	}
 	for _, l := range inLines {
-		if !keptOnly[l.path] {
+		if mayLose[l.path] || slices.Contains(rewrittenPaths, l.path) {
 			continue
 		}
 		written[l]--
@@ -316,6 +354,7 @@ func TestAncestryFidelity_FindsWhatTheTableDoesNotSay(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		lines string // added to the birth in the fixture
+		apid  string // in place of the _APID of the person's own citation of @S1@
 		edit  func(*fidelityDoc)
 		want  string
 	}{
@@ -329,6 +368,10 @@ func TestAncestryFidelity_FindsWhatTheTableDoesNotSay(t *testing.T) {
 			want: "INDI._MILT: 1 of 1 lines are written back, and no row says so"},
 		{name: "a row about nothing in the file", edit: func(d *fidelityDoc) { row(d, "`_ATL`").paths = []string{"OBJE._ATL", "FAM._ATL"} },
 			want: "row `_ATL`: nothing at FAM._ATL is \"Dropped\" in the file"},
+		{name: "a further loss where some are kept", apid: "200000000003:1030:100000004",
+			want: `INDI.SOUR._APID: 4 lines lost and ["1,2222::2001"] written back, want 3 and ["1,1111::1001" "1,2222::2001"]`},
+		{name: "another value where some are kept", apid: "1,1111::1009",
+			want: `INDI.SOUR._APID: 3 lines lost and ["1,1111::1009" "1,2222::2001"] written back, want 3 and ["1,1111::1001" "1,2222::2001"]`},
 		{name: "a warning no longer given", edit: func(d *fidelityDoc) { d.warnings = append(d.warnings, "gone") }, want: `no warning says "gone"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -339,6 +382,13 @@ func TestAncestryFidelity_FindsWhatTheTableDoesNotSay(t *testing.T) {
 			file := strings.Replace(readAncestryFixture(t), birth, birth+tc.lines, 1)
 			if !strings.Contains(file, birth+tc.lines) {
 				t.Fatalf("the fixture has no %q", birth)
+			}
+			if tc.apid != "" {
+				const apid = "\n2 _APID 1,1111::1001\n"
+				if strings.Count(file, apid) != 1 {
+					t.Fatalf("the fixture does not have %q once", apid)
+				}
+				file = strings.Replace(file, apid, "\n2 _APID "+tc.apid+"\n", 1)
 			}
 			problems, _ := fidelityProblems(t, doc, file)
 			if !slices.Contains(problems, tc.want) {
