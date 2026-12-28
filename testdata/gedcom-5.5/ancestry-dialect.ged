@@ -1,0 +1,186 @@
+0 HEAD
+1 SUBM @SUBM1@
+1 SOUR Ancestry.com Family Trees
+2 NAME Ancestry.com Member Trees
+2 VERS 2025.08
+2 _TREE Example Family Tree
+3 RIN 100000001
+3 NOTE An invented tree for tests.
+3 _ENV prd
+2 CORP Ancestry.com
+3 PHON +000 000 000
+3 WWW www.ancestry.com
+3 ADDR 1 Example Way
+4 CONT Exampletown
+1 DATE 3 Apr 2026
+2 TIME 15:53:17
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Walter /Sample/
+2 GIVN Walter
+2 SURN Sample
+2 SOUR @S1@
+3 PAGE Year: 1930; Census Place: Exampletown; Page: 2B
+3 _APID 1,1111::1001
+3 _APID 1,1111::1003
+1 SEX M
+2 SOUR @S1@
+3 PAGE Year: 1930; Census Place: Exampletown; Page: 2B
+3 _APID 1,1111::1002
+1 FAMS @F1@
+1 FAMS @F2@
+1 BIRT
+2 DATE 30 July 1891
+2 PLAC Exampletown, Example County, USA
+2 NOTE A note on the birth.
+2 SOUR @S2@
+3 DATA
+4 WWW https://www.example.com/memorial/1
+3 _APID 1,2222::2001
+1 RESI
+2 DATE 1 June 1925
+2 PLAC Exampletown, Example County, USA
+2 SOUR @S1@
+3 PAGE Year: 1930; Census Place: Exampletown; Page: 2B
+3 _APID 1,1111::1001
+2 NOTE A note on the residence.
+1 RESI
+2 DATE 1917-1923
+2 PLAC Exampletown, Example County, USA
+1 EVEN
+2 TYPE Arrival
+2 DATE 11 Feb 1922
+2 PLAC Port Example, USA
+1 _MILT
+2 DATE 28 Oct 1910
+2 PLAC Fort Example, USA
+2 NOTE A note on the service.
+2 SOUR @S2@
+3 _APID 1,2222::2002
+1 MARR
+2 DATE 16 JAN 1954
+2 PLAC Exampletown, USA
+1 DEAT
+2 DATE Before 1961
+2 PLAC Exampletown, USA
+2 SOUR
+3 _APID 1,3333::3001
+1 BURI
+2 DATE Example Hill Cemetery
+2 PLAC Exampletown, USA
+1 SOUR @S1@
+2 PAGE Year: 1930; Census Place: Exampletown; Page: 2B
+2 _APID 1,1111::1001
+1 SOUR @S2@
+2 DATA
+3 WWW https://www.example.com/memorial/1
+2 _APID 1,2222::2001
+1 SOUR @S3@
+2 PAGE Ancestry Family Tree
+2 _APID 200000000001:1030:100000002
+2 _APID 200000000002:1030:100000003
+1 SOUR
+2 _APID 1,3333::3002
+1 OBJE @O1@
+2 _PRIM Y
+1 OBJE @O2@
+0 @I2@ INDI
+1 NAME Harriet /Sample/
+2 GIVN Harriet
+2 SURN Sample
+1 SEX F
+1 FAMS @F1@
+1 MARR
+2 DATE 28 Apr 1916
+2 PLAC Exampletown, USA
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 MARR
+2 DATE 28 Apr 1916
+2 PLAC Exampletown, USA
+2 SOUR @S4@
+3 PAGE Volume Number: 3; Page Number: 44
+3 _HPID 1,4444::4001
+3 _WPID 1,4444::4002
+0 @F2@ FAM
+1 HUSB @I1@
+0 @S1@ SOUR
+1 TITL 1930 Example Census
+1 AUTH Ancestry.com
+1 PUBL Ancestry.com Operations Inc
+2 DATE 2002
+2 PLAC Provo, UT, USA
+1 _APID 1,1111::0
+1 REPO @R1@
+0 @S2@ SOUR
+1 TITL Example Grave Index
+1 AUTH Ancestry.com
+1 PUBL Ancestry.com Operations, Inc.
+2 DATE 2012
+2 PLAC Lehi, UT, USA
+1 _APID 1,2222::0
+1 REPO @R1@
+0 @S3@ SOUR
+1 TITL Ancestry Family Trees
+1 PUBL Online publication - Provo, UT, USA: Ancestry.com.
+1 _APID 1,1030::0
+1 REPO @R1@
+0 @S4@ SOUR
+1 TITL Example Marriage License Indexes
+1 AUTH Ancestry.com
+1 _APID 1,4444::0
+1 REPO @R1@
+0 @O1@ OBJE
+1 FILE
+2 FORM jpg
+3 TYPE image
+3 _MTYPE portrait
+3 _STYPE png
+3 _SIZE 423904
+3 _WDTH 1242
+3 _HGHT 2208
+2 TITL IMG_0001.PNG
+1 _OID 11111111-2222-4333-8444-555555555601
+1 DATE 5 Mar 1944
+1 PLAC Exampletown, USA
+1 _CREA 2018-07-19 14:19:41.838
+1 _USER bm90IGEgcmVhbCB1c2VyIDAwMQ==
+2 _ENCR 1
+1 _CLON
+2 _TID 100000002
+2 _PID 200000000001
+2 _OID 11111111-2222-4333-8444-555555555602
+2 _USER bm90IGEgcmVhbCB1c2VyIDAwMg==
+3 _ENCR 1
+2 _DATE 2018-06-22 20:51:04.000
+1 _ORIG u
+1 _ATL N
+0 @O2@ OBJE
+1 FILE
+2 FORM jpg
+3 TYPE image
+3 _MTYPE document
+3 _STYPE jpeg
+3 _SIZE 5439
+3 _WDTH 360
+3 _HGHT 420
+2 TITL Service record
+1 _OID 11111111-2222-4333-8444-555555555603
+1 DATE 1917-1923
+1 _CREA 2023-07-26 00:24:24.044
+1 _USER bm90IGEgcmVhbCB1c2VyIDAwMw==
+2 _ENCR 1
+1 _ORIG fold3
+2 _URL https://www.example.com/record/1
+1 _MSER
+2 _LKID 11111111-2222-4333-8444-555555555603
+1 _ATL N
+0 @R1@ REPO
+1 NAME Ancestry.com
+0 @SUBM1@ SUBM
+1 NAME Example Submitter
+0 TRLR

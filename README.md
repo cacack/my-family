@@ -766,6 +766,7 @@ go vet ./...
 - [ROADMAP.md](./docs/ROADMAP.md) - Phased feature plan and success factors
 - [CONVENTIONS.md](./docs/CONVENTIONS.md) - Code patterns and standards
 - [DESIGN.md](./docs/DESIGN.md) - UI design guide and UX review checklist
+- [ANCESTRY-FIDELITY.md](./docs/ANCESTRY-FIDELITY.md) - What an import of an Ancestry GEDCOM file keeps and drops
 - [Architecture Decisions](./docs/adr/) - Key technical decisions with rationale
 - [FEATURES.md](./FEATURES.md) - Complete feature list
 - [CONTRIBUTING.md](./CONTRIBUTING.md) - Development workflow and code standards
