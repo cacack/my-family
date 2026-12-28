@@ -145,7 +145,13 @@ We chose **Option 1A** (a tag record with its own stream) with **Option 2A** (pi
 GEDCOM import stores `FORM` verbatim (`jpg`, `jpeg`, `png`, `gif`, `bmp`, `tif`, `tiff`, `webp`,
 any case), or, with no type, its file path ends in one of those extensions. One function makes
 this test, and both the tag command and the GEDCOM import use it, so a tag imported onto a 5.5.1
-photo stays editable.
+photo stays editable. An item that shows a file of the media library
+([ADR-020](./020-media-files-on-disk.md) §7) is judged by the type found from that file's content
+instead (#2261), since a `FORM` may be anything (`photo`) and a path may end in `.jfif`. When the
+library has no such file, does not answer in time, or cannot tell its type, the item's own type
+decides. The command makes this check when it tags or marks the item. Reads and the GEDCOM export
+do not repeat it: they leave out the tags and the profile photo mark only of an item that stores a
+file that is not an image. The import does not look in the library.
 
 **The pixel frame** (#2024) is the image as displayed: its stored pixels turned and mirrored by the
 EXIF Orientation of a JPEG or PNG, the frame a browser draws and reports in `naturalWidth` and

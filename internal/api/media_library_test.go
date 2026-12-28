@@ -71,13 +71,20 @@ type libraryFixture struct {
 // items imported before MEDIA_LIBRARY_DIR was set.
 func newLibraryFixture(t *testing.T, dir string, files ...string) libraryFixture {
 	t.Helper()
+	return newLibraryFixtureOf(t, dir, libraryGedcom(files...), files...)
+}
+
+// newLibraryFixtureOf is newLibraryFixture for the tree gedcom, made by
+// libraryGedcom of files and then changed.
+func newLibraryFixtureOf(t *testing.T, dir, gedcom string, files ...string) libraryFixture {
+	t.Helper()
 	cfg := &config.Config{AuthMode: config.AuthModeOpen, Port: 8080, LogFormat: "text", MediaMaxFileSizeMB: "1"}
 	events, read, branches := memory.NewEventStore(), memory.NewReadModelStore(), memory.NewBranchStore()
 	serve := func(opts ...api.ServerOption) *api.Server {
 		return api.NewServer(cfg, events, read, memory.NewSnapshotStore(events), nil, append(opts, api.WithBranchStore(branches))...)
 	}
 	before := serve()
-	req, err := createMultipartRequest("/api/v1/gedcom/import", "file", "library.ged", []byte(libraryGedcom(files...)), nil)
+	req, err := createMultipartRequest("/api/v1/gedcom/import", "file", "library.ged", []byte(gedcom), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

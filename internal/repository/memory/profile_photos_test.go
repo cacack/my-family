@@ -47,6 +47,7 @@ func runProfilePhotoScenario(t *testing.T, readStore repository.ReadModelStore, 
 		m := domain.NewMedia("Photo", ownerType, ownerID)
 		m.MimeType = mimeType
 		m.ProfilePhoto = marked
+		m.FileData, m.FileSize = []byte("file"), 4
 		e := domain.NewMediaCreated(m)
 		at = at.Add(time.Minute)
 		e.Timestamp = at

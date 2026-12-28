@@ -77,6 +77,21 @@ describe('a TIFF in the viewer', () => {
 		expect(within(dialog).queryByRole('button', { name: 'Make profile photo' })).toBeNull();
 	});
 
+	// The API reports the type of the library's file, whatever the GEDCOM says (#2261).
+	it.each(['application/pdf', 'application/octet-stream'])('offers none on a media library file of type %s', async (mime_type) => {
+		const dialog = await openViewer({ ...jpeg, mime_type, has_thumbnail: false, from_library: true, files: [{ path: 'reunion.jpg' }] });
+		for (const name of PHOTO_ACTIONS) {
+			expect(within(dialog).queryByRole('button', { name })).toBeNull();
+		}
+	});
+
+	it('offers them on a media library JPEG whatever its path says', async () => {
+		const dialog = await openViewer({ ...jpeg, filename: 'a.jfif', from_library: true, files: [{ path: 'a.jfif' }] });
+		for (const name of PHOTO_ACTIONS) {
+			expect(within(dialog).getByRole('button', { name })).toBeTruthy();
+		}
+	});
+
 	it('still offers them on a JPEG', async () => {
 		const dialog = await openViewer(jpeg);
 		for (const name of PHOTO_ACTIONS) {

@@ -487,6 +487,8 @@ services:
   with their number. Its lightbox pages through them in the GEDCOM's order, with **Previous file** and
   **Next file** or the Page Up and Page Down keys. A file that is not in the folder reads "File not
   stored" in its place. Tagging, editing the photo and attaching a file are for the first file only.
+- An item whose file is a photo can be tagged and made a profile photo whatever format the GEDCOM gives
+  it, and one whose file is something else cannot.
 - A file you attach to an item (**Attach file** in its lightbox, on the mainline) shows instead of the
   folder's.
 - `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, except an RGB or grayscale TIFF

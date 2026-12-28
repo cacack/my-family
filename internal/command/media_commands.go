@@ -248,7 +248,13 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 		return nil, repository.ErrConcurrencyConflict
 	}
 
-	changes, err := mediaChanges(input, current)
+	mimeType := current.MimeType
+	if input.ProfilePhoto != nil && *input.ProfilePhoto && !current.ProfilePhoto {
+		if mimeType, err = h.imageTestType(ctx, current); err != nil {
+			return nil, err
+		}
+	}
+	changes, err := mediaChanges(input, current, mimeType)
 	if err != nil {
 		return nil, err
 	}
@@ -308,8 +314,9 @@ func (h *Handler) UpdateMedia(ctx context.Context, input UpdateMediaInput) (*Upd
 
 // mediaChanges returns the changes input makes to current, validated. A
 // field equal to its current value is not a change (the edit form sends every
-// field), so only differing fields are recorded.
-func mediaChanges(input UpdateMediaInput, current *repository.MediaReadModel) (map[string]any, error) {
+// field), so only differing fields are recorded. mimeType is the type a new
+// profile photo is judged by (imageTestType).
+func mediaChanges(input UpdateMediaInput, current *repository.MediaReadModel, mimeType string) (map[string]any, error) {
 	changes := make(map[string]any)
 	testMedia := domain.Media{
 		ID:         current.ID,
@@ -318,7 +325,7 @@ func mediaChanges(input UpdateMediaInput, current *repository.MediaReadModel) (m
 		Title:      current.Title,
 		MediaType:  current.MediaType,
 		FileSize:   current.FileSize,
-		MimeType:   current.MimeType,
+		MimeType:   mimeType,
 		Filename:   current.Filename,
 		Files:      current.Files,
 	}
@@ -848,9 +855,15 @@ func (h *Handler) mediaRollbackWrites(ctx context.Context, m *repository.MediaRe
 	// Only a person's image can be a profile photo, and an attached file is
 	// not rolled back, so the mark is not restored onto what is no longer
 	// one (#1871).
-	if profilePhoto && (m.EntityType != "person" || !m.IsImage()) {
-		delete(changes, "profile_photo")
-		profilePhoto = false
+	if profilePhoto {
+		image, err := h.isImage(ctx, m)
+		if err != nil {
+			return nil, err
+		}
+		if m.EntityType != "person" || !image {
+			delete(changes, "profile_photo")
+			profilePhoto = false
+		}
 	}
 	var writes []streamWrite
 	if m.GroupID != nil {

@@ -170,7 +170,11 @@ func (h *Handler) checkMediaTag(ctx context.Context, tag *domain.MediaTag) error
 	if photo == nil {
 		return ErrMediaNotFound
 	}
-	if !photo.IsImage() {
+	image, err := h.isImage(ctx, photo)
+	if err != nil {
+		return err
+	}
+	if !image {
 		return fmt.Errorf("%w: media %s is not an image", ErrInvalidInput, tag.MediaID)
 	}
 	if tag.PersonID != nil {
