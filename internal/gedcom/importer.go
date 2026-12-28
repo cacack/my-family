@@ -219,9 +219,10 @@ type RepositoryData struct {
 	State      string
 	PostalCode string
 	Country    string
-	Phone      string
-	Email      string
-	Website    string
+	Phone      []string // PHON, in order
+	Email      []string // EMAIL, in order
+	Fax        []string // FAX, in order
+	Website    []string // WWW, in order
 	Notes      string
 
 	// ExternalIDs are GEDCOM 7.0 external identifiers (EXID tags) linking this
@@ -1868,17 +1869,8 @@ func parseRepository(repo *gedcom.Repository, _ *ImportResult) RepositoryData {
 		repository.Country = addr.Country
 	}
 
-	// Contact details are siblings of ADDR on the repository (each may repeat;
-	// the domain keeps the first).
-	if len(repo.Phone) > 0 {
-		repository.Phone = repo.Phone[0]
-	}
-	if len(repo.Email) > 0 {
-		repository.Email = repo.Email[0]
-	}
-	if len(repo.Website) > 0 {
-		repository.Website = repo.Website[0]
-	}
+	// Contact details are siblings of ADDR on the repository; each may repeat.
+	repository.Phone, repository.Email, repository.Fax, repository.Website = repo.Phone, repo.Email, repo.Fax, repo.Website
 
 	repository.Notes = recordNotes(repo.Tags)
 

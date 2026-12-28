@@ -3036,18 +3036,8 @@ func TestExport_RepositoryRoundTrip(t *testing.T) {
 	// (The SourceReadModel carries only RepositoryName, not RepositoryID.)
 	repoNameByID := make(map[uuid.UUID]string)
 	for _, r := range repositories {
-		var addr *domain.Address
-		if r.Address != "" || r.City != "" || r.State != "" || r.Country != "" || r.Phone != "" || r.Email != "" || r.Website != "" {
-			addr = &domain.Address{
-				Line1:   r.Address,
-				City:    r.City,
-				State:   r.State,
-				Country: r.Country,
-				Phone:   r.Phone,
-				Email:   r.Email,
-				Website: r.Website,
-			}
-		}
+		addr := &domain.Address{Line1: r.Address, City: r.City, State: r.State, Country: r.Country}
+		addr.SetContacts(r.Phone, r.Email, r.Fax, r.Website)
 		rm := &repository.RepositoryReadModel{
 			ID:         r.ID,
 			Name:       r.Name,
@@ -3143,6 +3133,45 @@ func TestExport_RepositoryRoundTrip(t *testing.T) {
 	// Source without a repository (@S2@) survives without a spurious REPO link.
 	if !strings.Contains(output, "1 TITL Family Bible\n") {
 		t.Errorf("Round-trip should preserve unlinked source; got:\n%s", output)
+	}
+}
+
+// A repository's every PHON, EMAIL, FAX and WWW survives an import and export,
+// in order (#2002).
+func TestExport_RepositoryContactsRoundTrip(t *testing.T) {
+	const contacts = `1 PHON 555-0001
+1 PHON 555-0002
+1 EMAIL desk@@example.com
+1 EMAIL records@@example.com
+1 FAX 555-0003
+1 WWW https://example.com
+1 WWW https://archive.example.com
+`
+	input := "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n1 CHAR UTF-8\n0 @R1@ REPO\n1 NAME County Archive\n" + contacts + "0 @I1@ INDI\n1 NAME Ann /Doe/\n0 TRLR\n"
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	if _, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(input)}); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	repos, _, err := readStore.ListRepositories(ctx, repository.ListOptions{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want domain.Address
+	want.SetContacts([]string{"555-0001", "555-0002"}, []string{"desk@example.com", "records@example.com"},
+		[]string{"555-0003"}, []string{"https://example.com", "https://archive.example.com"})
+	if len(repos) != 1 || !repos[0].Address.Equal(&want) {
+		t.Fatalf("repositories = %+v, want one with address %+v", repos, want)
+	}
+
+	var buf bytes.Buffer
+	if _, err := gedcom.NewExporter(readStore).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: gcgedcom.Version551}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if !strings.Contains(buf.String(), contacts) {
+		t.Errorf("export lacks the contacts %q:\n%s", contacts, buf.String())
 	}
 }
 

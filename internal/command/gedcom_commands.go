@@ -1078,13 +1078,12 @@ func (h *Handler) importRepository(ctx context.Context, r gedcom.RepositoryData)
 		State:         r.State,
 		PostalCode:    r.PostalCode,
 		Country:       r.Country,
-		Phone:         r.Phone,
-		Email:         r.Email,
-		Website:       r.Website,
 		Notes:         r.Notes,
 		GedcomXref:    r.GedcomXref,
 		Version:       1,
 	}
+
+	repo.SetContacts(r.Phone, r.Email, r.Fax, r.Website)
 
 	// Create event
 	event := domain.NewRepositoryCreated(repo)

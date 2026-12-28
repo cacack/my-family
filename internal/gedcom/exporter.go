@@ -3050,22 +3050,14 @@ func toGedcomRepository(r repository.RepositoryReadModel) *gedcom.Repository {
 		Name: r.Name,
 	}
 
-	// Convert address if present. PHON/EMAIL/WWW are siblings of ADDR on a
+	// Convert address if present. PHON/EMAIL/FAX/WWW are siblings of ADDR on a
 	// repository, so they are written from the Repository's own fields, and a
 	// contact-only repository gets no empty ADDR line.
 	if r.Address != nil && !r.Address.IsEmpty() {
 		if addr := convertDomainAddressToGedcom(r.Address); *addr != (gedcom.Address{}) {
 			repo.Address = addr
 		}
-		if r.Address.Phone != "" {
-			repo.Phone = []string{r.Address.Phone}
-		}
-		if r.Address.Email != "" {
-			repo.Email = []string{r.Address.Email}
-		}
-		if r.Address.Website != "" {
-			repo.Website = []string{r.Address.Website}
-		}
+		repo.Phone, repo.Email, repo.Fax, repo.Website = r.Address.Phones(), r.Address.Emails(), r.Address.Faxes(), r.Address.Websites()
 	}
 
 	// Notes - encoder handles CONT/CONC automatically for multiline text.
