@@ -132,15 +132,14 @@ func (s *ValidationService) GetQualityReportOn(ctx context.Context, branchID dom
 	}, nil
 }
 
-// strictValidator returns a validator reporting every severity level. Its
-// duplicate detection also weighs shared spouses and children (#1880), so a
-// woman recorded under her maiden and her married name is still paired; every
-// duplicate check (FindDuplicatesOn, validation issues, the quality report and
-// branch health) goes through it, so they agree.
+// strictValidator returns a validator reporting every severity level. Every
+// duplicate check here (FindDuplicatesOn, validation issues, the quality report
+// and branch health) goes through it, with the settings import also uses, so
+// they agree.
 func strictValidator() *validator.Validator {
 	return validator.NewWithOptions(&validator.ValidateOptions{
 		Strictness: validator.StrictnessStrict,
-		Duplicates: &validator.DuplicateConfig{CompareRelatives: true},
+		Duplicates: gedcomfile.DuplicateConfig(),
 	})
 }
 
