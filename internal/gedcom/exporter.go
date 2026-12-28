@@ -1482,8 +1482,9 @@ func (p *placedMedia) leftover(owner uuid.UUID) []*gedcom.MediaLink {
 // withLeftover returns owner's record-level links followed by its leftover
 // placed links (leftover), less those to a record the owner already links at
 // record level: an item placed there and under a deleted event is linked
-// there once (#1973), by the link that carries the item's details, such as
-// its crop (#2032). A tag link (addTag) is always kept, so the owner's tag
+// there once (#1973), by the link of the earlier place, so the item keeps
+// the order of its places and its first link's details, such as its crop
+// (#2032). A tag link (addTag) is always kept, so the owner's tag
 // survives the event or citation it was placed under not being written
 // (#2030).
 func (p *placedMedia) withLeftover(links []*gedcom.MediaLink, owner uuid.UUID) []*gedcom.MediaLink {
@@ -1492,16 +1493,11 @@ func (p *placedMedia) withLeftover(links []*gedcom.MediaLink, owner uuid.UUID) [
 		switch {
 		case p.tags[link] || at < 0:
 			links = append(links, link)
-		case isBareLink(links[at]):
+		case slices.Index(p.order[owner], link) < slices.Index(p.order[owner], links[at]):
 			links[at] = link
 		}
 	}
 	return links
-}
-
-// isBareLink reports whether link says nothing but which record it points to.
-func isBareLink(link *gedcom.MediaLink) bool {
-	return link.Crop == nil && link.Title == "" && len(link.InlineNotes) == 0 && len(link.Tags) == 0
 }
 
 // numberLinks numbers (linkOrderTag) owner's links to each OBJE record that

@@ -91,6 +91,10 @@ func TestImportGedcom_PhotoPlaceOrderRoundTrip(t *testing.T) {
 		{name: "cropped, birth then record, owner tagged", owner: "INDI", places: []string{birth, record}, cropped: true, tagged: true, numbered: 2},
 		{name: "cropped, deleted event then record", owner: "INDI", places: []string{burial, record}, cropped: true, want: []string{record}},
 		{name: "cropped, deleted event then record, owner tagged", owner: "INDI", places: []string{burial, record}, cropped: true, tagged: true, want: []string{record}},
+		{name: "uncropped, record then birth then deleted event", owner: "INDI", places: []string{record, birth, burial}, want: []string{record, birth}},
+		{name: "uncropped, deleted event then birth then record", owner: "INDI", places: []string{burial, birth, record}, want: []string{record, birth}},
+		{name: "uncropped, deleted event then birth then deleted event", owner: "INDI", places: []string{burial, birth, burial}, want: []string{record, birth}},
+		{name: "cropped, birth then deleted event then record", owner: "INDI", places: []string{birth, burial, record}, cropped: true, want: []string{birth, record}, numbered: 2},
 		{name: "cropped, marriage then record", owner: "FAM", places: []string{marriage, record}, cropped: true, numbered: 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
