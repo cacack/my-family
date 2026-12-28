@@ -588,11 +588,13 @@
 	}
 
 	.without-files {
-		margin: 0;
+		margin: 0.5rem 0 0;
 		font-size: 0.875rem;
 	}
 
 	.without-files a {
+		display: inline-block;
+		padding-block: 0.25rem;
 		color: var(--color-link);
 	}
 

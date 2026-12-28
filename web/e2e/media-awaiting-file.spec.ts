@@ -44,9 +44,16 @@ test('an item leaves the list once its file is attached', async ({ page, request
 	await expect(page.getByText(/^[\d,]+ media items? without a file$/)).toBeVisible();
 
 	// Its owner's gallery holds it, and leads back to the list.
-	await row.getByRole('link', { name: `Ada ${surname}` }).click();
+	const owner = row.getByRole('link', { name: `Ada ${surname}` });
+	expect((await owner.boundingBox())!.height, 'tall enough to tap').toBeGreaterThanOrEqual(24);
+	await owner.click();
 	await expect(page.getByRole('heading', { level: 1, name: `Ada ${surname}` })).toBeVisible();
-	await expect(page.getByRole('link', { name: 'All media without files' })).toHaveAttribute('href', '/media/awaiting-file');
+	const allWithout = page.getByRole('link', { name: 'All media without files' });
+	await expect(allWithout).toHaveAttribute('href', '/media/awaiting-file');
+	const link = (await allWithout.boundingBox())!;
+	expect(link.height, 'tall enough to tap').toBeGreaterThanOrEqual(24);
+	const card = (await page.getByRole('button', { name: `View ${title}` }).boundingBox())!;
+	expect(link.y - (card.y + card.height), 'clear of the cards').toBeGreaterThanOrEqual(8);
 
 	await page.getByRole('button', { name: `View ${title}` }).click();
 	const dialog = page.getByRole('dialog');

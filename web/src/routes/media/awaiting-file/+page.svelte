@@ -164,7 +164,9 @@
 		color: var(--color-text-muted);
 	}
 
+	/* The padding makes it tall enough to tap; inline, it does not move the text. */
 	.owner a {
+		padding-block: 0.25rem;
 		color: var(--color-link);
 	}
 
