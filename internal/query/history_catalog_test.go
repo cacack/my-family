@@ -97,7 +97,7 @@ func TestHistoryCatalog_ExcludesResearchMetadata(t *testing.T) {
 }
 
 func TestHistoryCatalog_Lookups(t *testing.T) {
-	assert.Equal(t, []string{"BranchMergeResumed", "BranchUpdated", "BrickWallBackfilled", "GedcomImported", "ImportedValuesBackfilled", "SnapshotCreated", "SnapshotDeleted"}, HistoryExcludedEventTypes())
+	assert.Equal(t, []string{"BranchMergeResumed", "BranchUpdated", "BrickWallBackfilled", "GedcomImported", "ImportedValuesBackfilled", "MediaThumbnailRegenerated", "SnapshotCreated", "SnapshotDeleted"}, HistoryExcludedEventTypes())
 	assert.Equal(t, []string{"ChildLinkedToFamily", "ChildUnlinkedFromFamily", "FamilyCreated", "FamilyDeleted", "FamilyRestored", "FamilyUpdated"}, HistoryEventTypesForEntity("family"))
 	assert.Equal(t, []string{"BrickWallResolved", "BrickWallSet", "NameAdded", "NameRemoved", "NameUpdated", "PersonCreated", "PersonDeleted", "PersonMerged", "PersonRestored", "PersonUpdated"}, HistoryEventTypesForEntity("person"))
 	assert.Nil(t, HistoryEventTypesForEntity("unknown"))

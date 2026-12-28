@@ -78,6 +78,7 @@ while the log still names them. Nothing is read per entry.
 | `BranchUpdated` | A research-record edit (#835): the branch's description, hypothesis, subjects, outcome and linked proof summaries describe the research and are shown on the branch itself; it changes no genealogical data. |
 | `ImportedValuesBackfilled` | A rebuild backfill (#1251): `myfamily rebuild` logs the place coordinates and EXIDs that an import made before #1225 wrote only to the read model. The import set them; the backfill changes no data. |
 | `BrickWallBackfilled` | A rebuild backfill (#802): `myfamily rebuild` logs the brick walls set before #802, when they lived only in the read model. The wall was already set; the backfill changes no data. |
+| `MediaThumbnailRegenerated` | Thumbnail upkeep (#2029): `myfamily regenerate-thumbnails` made a photo's thumbnail again from the photo it stores. The photo and what is recorded about it are unchanged. |
 
 These events remain in the append-only log (ES-002) as the audit record; only the change-log
 views leave them out. The branch diff's `researchMetadataEventTypes` is either excluded here or

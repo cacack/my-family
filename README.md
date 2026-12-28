@@ -530,6 +530,21 @@ which needs free disk space of about twice the size of the database. If that fai
 move is still done; run it again to retry. On PostgreSQL, run `VACUUM FULL events` in the database
 yourself. It locks the table while it runs, so do it while the server is stopped.
 
+#### Turning sideways thumbnails upright
+
+A phone often stores a portrait photo sideways, with a note in the file that turns it. Versions
+before this was handled made such a photo's thumbnail sideways, and it stays so after an upgrade. To
+fix them, stop every server on the database and run `myfamily regenerate-thumbnails`, with the same
+`DATABASE_URL` / `SQLITE_PATH` and `MEDIA_DIR` as the server. It makes the thumbnail of every JPEG
+stored sideways again and records each one that changed as a new event; the photos themselves are
+not touched. Running it again with the same version changes nothing. It lists the photos it could not
+check, because their file is missing from `MEDIA_DIR` or damaged there, and refuses while the read
+model needs a `myfamily rebuild`.
+
+Two kinds of photo keep a sideways thumbnail until you run the command again. One is a photo uploaded
+on an open research branch: run it again once the branch is merged. The other is a photo that was
+deleted when you ran it: run it again after restoring the photo.
+
 #### Backups
 
 `myfamily backup PATH` writes the whole instance to one zip file at `PATH`, with the same
@@ -671,7 +686,7 @@ newer version asks for one rebuild.
 
 The tables a rebuild does not re-create (the event log, accounts and settings) change shape
 through numbered migrations. The database records the last one applied, and `serve`, `rebuild`,
-`move-media` and `user` apply any newer ones at startup, logging each by name. A migration that fails changes
+`move-media`, `regenerate-thumbnails` and `user` apply any newer ones at startup, logging each by name. A migration that fails changes
 nothing and stops startup with an error naming it. A database written by a newer release is
 refused with a message naming both versions; there is no downgrade, so restore the backup taken
 before the upgrade or run the newer release.

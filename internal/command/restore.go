@@ -733,7 +733,7 @@ func (p *restorePlan) restoreMedia(ctx context.Context) error {
 		restored.ProfilePhoto = m.ProfilePhoto
 		carries := !stored && len(m.fileRef) > 0
 		if carries {
-			file, err := p.h.readFile(ctx, m.fileRef)
+			file, err := p.main.readFile(ctx, p.h, m.fileRef)
 			if err != nil {
 				return err
 			}

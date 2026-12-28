@@ -61,13 +61,8 @@ func MoveMedia(ctx context.Context, cfg *config.Config, progress func(done, tota
 	if cfg.MediaDir == "" {
 		return result, ErrMoveMediaNoDir
 	}
-	dir, err := mediafiles.Open(cfg.MediaDir)
-	if err != nil {
-		return result, fmt.Errorf("MEDIA_DIR: %w", err)
-	}
-	if err := dir.CheckInitialized(); err != nil {
-		return result, fmt.Errorf("MEDIA_DIR: %w; mount it, or, if no server has used this directory yet, "+
-			"start one with it once and stop it again", err)
+	if err := CheckMediaDirUsed(cfg.MediaDir); err != nil {
+		return result, err
 	}
 	stores, err := Open(cfg, AccessRebuild)
 	if err != nil {
@@ -80,6 +75,20 @@ func MoveMedia(ctx context.Context, cfg *config.Config, progress func(done, tota
 	}
 	err = stores.moveMedia(ctx, stores.media, progress, &result)
 	return result, err
+}
+
+// CheckMediaDirUsed refuses a media directory without files/, which a server
+// creates the first time it uses one, for a command that stores files offline.
+func CheckMediaDirUsed(path string) error {
+	dir, err := mediafiles.Open(path)
+	if err != nil {
+		return fmt.Errorf("MEDIA_DIR: %w", err)
+	}
+	if err := dir.CheckInitialized(); err != nil {
+		return fmt.Errorf("MEDIA_DIR: %w; mount it, or, if no server has used this directory yet, "+
+			"start one with it once and stop it again", err)
+	}
+	return nil
 }
 
 func (s *Stores) moveMedia(ctx context.Context, files mediaFileStore, progress func(done, total int), result *MoveMediaResult) error {

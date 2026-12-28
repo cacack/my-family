@@ -92,10 +92,11 @@ type knownPartial struct {
 // appends are exempt: a leak at any other append fails, and so does a listed
 // append that stops leaking, so the entry is trimmed.
 var knownPartialWrites = map[string]knownPartial{
-	"ImportGedcom":              {"bulk import: a record whose append fails is reported and the others are stored (ADR-018, #1956)", []int{1, 2, 3, 4, 5, 6}},
-	"MergeBranch":               {"claim and replay are separate appends by design (ADR-014, #1956)", []int{2, 3}},
-	"ResumeMerge":               {"replays the remaining streams one append each (ADR-014, #1956)", []int{2}},
-	"PromoteBranchResearchLogs": {"each log is an independent promotion (ADR-014, #1956)", []int{2}},
+	"ImportGedcom":                 {"bulk import: a record whose append fails is reported and the others are stored (ADR-018, #1956)", []int{1, 2, 3, 4, 5, 6}},
+	"MergeBranch":                  {"claim and replay are separate appends by design (ADR-014, #1956)", []int{2, 3}},
+	"ResumeMerge":                  {"replays the remaining streams one append each (ADR-014, #1956)", []int{2}},
+	"RegenerateSidewaysThumbnails": {"each photo's thumbnail stands alone, and a rerun does the rest (ADR-014, #2029)", []int{2}},
+	"PromoteBranchResearchLogs":    {"each log is an independent promotion (ADR-014, #1956)", []int{2}},
 }
 
 // nonAppendingMethods are the Handler's exported methods that never append.
@@ -745,6 +746,21 @@ func failureCases() map[string]failureCase {
 			}
 			return func(ctx context.Context) error {
 				return ignoreResult(e.handler.AttachMediaContent(ctx, command.AttachMediaContentInput{ID: items[0].ID, Filename: "portrait.jpg", FileData: createTestJPEG()}))
+			}
+		},
+		"RegenerateSidewaysThumbnails": func(t *testing.T, e *failureEnv) func(context.Context) error {
+			projector := repository.NewProjector(e.readStore, e.branchStore)
+			for range 2 {
+				photo := earlierUpload(t, uuid.New(), 64, 48, 6)
+				if err := e.store.Append(context.Background(), photo.MediaID, "Media", []domain.Event{photo}, -1, repository.MainScope); err != nil {
+					t.Fatal(err)
+				}
+				if err := projector.Project(context.Background(), photo, 1, domain.MainBranchID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return func(ctx context.Context) error {
+				return ignoreResult(e.handler.RegenerateSidewaysThumbnails(ctx))
 			}
 		},
 		"UpdateMedia": func(t *testing.T, e *failureEnv) func(context.Context) error {

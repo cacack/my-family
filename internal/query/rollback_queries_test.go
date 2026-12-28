@@ -1120,6 +1120,7 @@ func TestEventTypeToAction(t *testing.T) {
 		{"BrickWallResolved", "updated"},
 		{"BrickWallBackfilled", "updated"},
 		{"ImportedValuesBackfilled", "updated"},
+		{"MediaThumbnailRegenerated", "updated"},
 		{"UnknownEvent", "unknown"},
 	}
 
@@ -2424,6 +2425,7 @@ func TestBuildChangeSummary_Media(t *testing.T) {
 		{domain.NewMediaUpdated(id, map[string]any{"group_id": id.String()}), "updated linked copies"},
 		{domain.NewMediaUpdated(id, map[string]any{domain.MediaUnplaceFactChange: id.String()}), "updated places"},
 		{domain.NewMediaContentAttached(id, "image/png", "p.png", []byte{1}, nil), "attached a file"},
+		{domain.NewMediaThumbnailRegenerated(id, []byte{1}), "regenerated the thumbnail"},
 		{domain.NewMediaDeleted(id, domain.MediaMergeDeleteReason), "removed by merging two people"},
 		{domain.NewMediaDeleted(id, "unlink"), "deleted"},
 	} {

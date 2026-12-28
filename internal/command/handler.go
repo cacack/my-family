@@ -565,7 +565,8 @@ type streamWrite struct {
 //     merge, #842), which appends on two scopes and so calls AppendStreams
 //     itself.
 //   - one call per stream, by design: PromoteBranchResearchLogs (each log is
-//     an independent promotion), ImportGedcom (a bulk import whose store step
+//     an independent promotion), RegenerateSidewaysThumbnails (each photo's
+//     thumbnail stands alone, and a rerun does the rest, #2029), ImportGedcom (a bulk import whose store step
 //     is one tree transaction, a savepoint per record, so it is all or
 //     nothing: a record that fails is rolled back alone and reported, and an
 //     import that fails or is stopped leaves the tree as it was, ADR-018), and

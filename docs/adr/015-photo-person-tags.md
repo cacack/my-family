@@ -160,8 +160,16 @@ displayed pixels, so they are already in this frame. A box sent straight to the 
 was checked against stored pixels instead, so on a rotated JPEG it may not fit the displayed frame,
 and the next update of that tag is refused until the box is corrected. Thumbnails are made once,
 at upload or attach, and kept in the event, so only thumbnails made from #2024 on are turned
-upright; a rotated photo uploaded earlier keeps its sideways thumbnail until it is regenerated,
-which needs a new event.
+upright by themselves. `myfamily regenerate-thumbnails` (#2029) does it for the photos uploaded
+earlier: for each JPEG on main with Orientation 5 to 8 it makes the thumbnail again from the stored
+file and, when the one shown has its sides swapped, appends a `MediaThumbnailRegenerated` with the
+new one. A square thumbnail's sides say nothing, so there the bytes are compared. The upload's event
+and the stored file are not touched, a rebuild replays to the same thumbnail, and running it again
+appends nothing, except that a release whose image code encodes a picture differently makes square
+thumbnails again once. It is run by hand with the server stopped; no upgrade runs it. The event is
+mainline-only, so a photo uploaded on a research branch that is still open is counted and left until
+the branch is merged and the command runs again. A photo deleted before the run and restored after it
+comes back with its old thumbnail, until the command runs again.
 
 The command checks that the photo and the person exist (a 4xx otherwise) and, when the app holds
 the file's bytes, that the box lies inside the image (`media.ImageSize`, in the frame above, a 4xx

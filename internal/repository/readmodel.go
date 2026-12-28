@@ -921,10 +921,11 @@ type ReadModelStore interface {
 	// hash" (ADR-020 §2). No store reads the disk.
 	//   - The bytes are written once, by MediaCreated, onto the row that created the
 	//     item (its origin row: main for a mainline upload, the branch's row for an
-	//     item uploaded on a branch, which is a new id and so owns its bytes). The
-	//     one later event that carries bytes is MediaContentAttached, which fills
-	//     an item created with none (a GEDCOM reference, #1504); it is
-	//     mainline-only, so it too writes main's row, the origin row. While main's
+	//     item uploaded on a branch, which is a new id and so owns its bytes). Two
+	//     later events carry bytes: MediaContentAttached, which fills an item
+	//     created with none (a GEDCOM reference, #1504), and
+	//     MediaThumbnailRegenerated, which replaces the thumbnail alone (#2029).
+	//     Both are mainline-only, so they too write main's row. While main's
 	//     row holds the bytes, a mainline SaveMedia copies its content facts
 	//     (MimeType, Filename, FileSize) onto every branch row of that id, so a
 	//     shadow taken before the attach describes the bytes it falls back to.
