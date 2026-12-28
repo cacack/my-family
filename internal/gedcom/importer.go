@@ -64,7 +64,9 @@ type ImportResult struct {
 
 	// TagPathCounts counts the file's record lines by tag path, such as
 	// INDI.BIRT.DATE, for NotKeptStructures (#1861). HEAD and TRLR describe
-	// the file rather than the tree, so they are not counted.
+	// the file rather than the tree, so they are not counted. A family event
+	// written on a person is counted under the family it is moved to
+	// (moveFamilyEvents).
 	TagPathCounts map[string]int
 
 	// Places are the forms and EXIDs the file states on its records' PLAC
@@ -613,6 +615,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	if doc.Header != nil {
 		result.Version = doc.Header.Version
 	}
+	moveFamilyEvents(doc, result) // before anything reads the records' events or lines
 	result.TagPathCounts = tagPathCounts(doc.Records)
 
 	// Capture GEDCOM 7.0 schema definitions (SCHMA) so vendor extension tags can
@@ -2190,9 +2193,11 @@ func ValidateImportData(persons []PersonData, families []FamilyData) error {
 
 // individualEventFactTypes maps each individual event tag gedcom-go decodes to
 // its fact type. A tag not listed (EVEN, or a negated attribute such as
-// "NO OCCU") is a generic event. The exporter writes the "Y" occurrence flag
-// for every tag here but RESI (occurrenceFlagFactTypes), so a tag whose value
-// is not that flag must be excluded there too.
+// "NO OCCU") is a generic event; a family's event such as MARR never gets here,
+// as moveFamilyEvents takes it off the individual first. The exporter writes
+// the "Y" occurrence flag for every tag here but RESI
+// (occurrenceFlagFactTypes), so a tag whose value is not that flag must be
+// excluded there too.
 var individualEventFactTypes = map[gedcom.EventType]domain.FactType{
 	gedcom.EventBirth:            domain.FactPersonBirth,
 	gedcom.EventDeath:            domain.FactPersonDeath,
