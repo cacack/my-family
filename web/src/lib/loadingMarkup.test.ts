@@ -29,6 +29,7 @@ const NOT_PAGE_LOADERS = new Set([
 	'/src/lib/components/DiscoveryFeed.svelte',
 	'/src/lib/components/EvidencePanel.svelte',
 	'/src/lib/components/MediaGallery.svelte',
+	'/src/lib/components/MediaLightbox.svelte',
 	'/src/lib/components/NameSection.svelte',
 	'/src/lib/components/RestorePointBrowser.svelte',
 	'/src/lib/components/branch/BranchResearchEditor.svelte',

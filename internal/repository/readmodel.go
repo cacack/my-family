@@ -363,20 +363,24 @@ type MediaReadModel struct {
 	// media library (ADR-020 §7), which the API sets; the stores never do.
 	FromLibrary bool `json:"-"`
 
-	// libraryPath is what LibraryPath returns once Privacy.ShowMediaFiles has
+	// importedFiles is what LibraryPath reads once Privacy.ShowMediaFiles has
 	// shortened Files. Unexported, so that no response can carry it.
-	libraryPath string
+	importedFiles []domain.MediaFile
 }
 
-// LibraryPath is the path of the item's first file as imported, whoever reads
-// it, for looking the file up in the media library (ADR-020 §7). It is "" for
-// an item that names none. Readers below editor may not see it (ADR-008 §4),
-// so it is not for a response, an error or a header.
-func (m *MediaReadModel) LibraryPath() string {
-	if m.libraryPath == "" && len(m.Files) > 0 {
-		return m.Files[0].Path
+// LibraryPath is the path of Files[i] as imported, whoever reads it, for
+// looking the file up in the media library (ADR-020 §7). It is "" when there is
+// no such file, or it names no path. Readers below editor may not see it
+// (ADR-008 §4), so it is not for a response, an error or a header.
+func (m *MediaReadModel) LibraryPath(i int) string {
+	files := m.importedFiles
+	if files == nil {
+		files = m.Files
 	}
-	return m.libraryPath
+	if i < 0 || i >= len(files) {
+		return ""
+	}
+	return files[i].Path
 }
 
 // Places returns every place of m: its first, then MorePlaces.

@@ -291,7 +291,7 @@ func (ss *StrictServer) mediaThumbnailContent(ctx context.Context, branchID doma
 		return repository.MediaContent{}, "", err
 	}
 	if holder == nil {
-		return repository.MediaContent{}, media.LibraryPath(), nil
+		return repository.MediaContent{}, media.LibraryPath(0), nil
 	}
 	if holder.ID == id {
 		return repository.MediaContent{}, "", nil

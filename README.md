@@ -483,6 +483,10 @@ services:
   `FILE photos/1900/wedding.jpg`, the file `photos/1900/wedding.jpg` in it. `\` works as `/`, and a
   percent-encoded path is found too. Absolute paths, web links, paths or symlinks that lead out of
   the folder, and symlinks to an absolute path are not followed. If the GEDCOM's paths start with a folder name, mount that folder's parent.
+- An item that names several files, such as the pages of a letter, is one item in the gallery, marked
+  with their number. Its lightbox pages through them in the GEDCOM's order, with **Previous file** and
+  **Next file** or the Page Up and Page Down keys. A file that is not in the folder reads "File not
+  stored" in its place. Tagging, editing the photo and attaching a file are for the first file only.
 - A file you attach to an item (**Attach file** in its lightbox, on the mainline) shows instead of the
   folder's.
 - `MEDIA_MAX_FILE_SIZE_MB` does not apply. A file over 100 MB, except an RGB or grayscale TIFF

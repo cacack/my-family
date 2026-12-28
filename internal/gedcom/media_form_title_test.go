@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	gedcomgo "github.com/cacack/gedcom-go/v3/gedcom"
+
 	"github.com/cacack/my-family/internal/gedcom"
 )
 
@@ -151,4 +153,50 @@ func TestRoundTrip_UntitledInlineMedia(t *testing.T) {
 		t.Errorf("export writes a TITL:\n%s", out)
 	}
 	validate70(t, out)
+}
+
+// A record that names several files is exported with every FILE, in the order it
+// gave them, each with its own title and form (#2250).
+func TestRoundTrip_MediaKeepsEveryFileInOrder(t *testing.T) {
+	const input = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME John /Example/
+1 OBJE @O1@
+0 @O1@ OBJE
+1 FILE letter/z-first.jpg
+2 FORM image/jpeg
+2 TITL Letter
+1 FILE letter/a-second.jpg
+2 FORM image/jpeg
+1 FILE letter/m-third.pdf
+2 FORM application/pdf
+2 TITL Envelope
+1 FILE letter/a-second.jpg
+2 FORM image/jpeg
+0 TRLR
+`
+	const files = `1 FILE letter/z-first.jpg
+2 FORM image/jpeg
+2 TITL Letter
+1 FILE letter/a-second.jpg
+2 FORM image/jpeg
+1 FILE letter/m-third.pdf
+2 FORM application/pdf
+2 TITL Envelope
+1 FILE letter/a-second.jpg
+2 FORM image/jpeg
+`
+	for _, version := range []gedcomgo.Version{gedcomgo.Version551, gedcomgo.Version70} {
+		t.Run(string(version), func(t *testing.T) {
+			data := input
+			for range 2 { // the export's own export too
+				_, data = importAndExportVersion(t, data, version)
+				if strings.Count(data, "\n1 FILE ") != 4 || !strings.Contains(data, files) {
+					t.Fatalf("export lacks the record's files as imported:\n%s\nin\n%s", files, data)
+				}
+			}
+		})
+	}
 }

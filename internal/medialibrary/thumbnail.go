@@ -31,7 +31,8 @@ type making struct {
 // none or it cannot be made in time. It is made once per version of the file
 // and kept in memory.
 func (l *Library) Thumbnail(ctx context.Context, ref string) []byte {
-	file := l.Find(ctx, []string{ref})[0]
+	files, _ := l.Find(ctx, []string{ref})
+	file := files[0]
 	if file == nil || !file.HasThumbnail {
 		return nil
 	}

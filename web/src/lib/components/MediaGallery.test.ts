@@ -129,12 +129,46 @@ describe('MediaGallery', () => {
 		render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
 
 		const card = await screen.findByRole('button', { name: /^View Wedding/ });
-		expect(within(card).getAllByText('photos/wedding.jpg')).toHaveLength(2);
+		expect(within(card).getAllByText('photos/wedding.jpg')).toHaveLength(1);
+		expect(within(card).getByText('First of 4 files not stored')).toBeDefined();
 
 		await fireEvent.click(card);
 		const dialog = await screen.findByRole('dialog');
-		expect(within(dialog).getAllByText('photos/wedding.jpg')).toHaveLength(2);
+		expect(within(dialog).getByText('File 1 of 4')).toBeDefined();
+		expect(within(dialog).getAllByText('photos/wedding.jpg')).toHaveLength(1);
 	});
+
+	it('shows an item of several files once, with their number', async () => {
+		list([media({ files: [{ path: 'a.jpg' }, { path: 'b.jpg' }, { path: 'c.jpg' }] }), media({ id: 'm-2', title: 'Letter', files: [{ path: 'd.jpg' }] })]);
+		render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+
+		expect(await screen.findAllByRole('button', { name: 'View Portrait' })).toHaveLength(1);
+		expect(screen.getByText('3 files')).toBeDefined();
+		expect(screen.queryAllByText(/^\d+ files?$/)).toHaveLength(1);
+	});
+
+	it('keeps the arrow keys for the items, each opening at its first file', async () => {
+		const several = media({ files: [{ path: 'a.jpg' }, { path: 'b.jpg' }] });
+		list([several, media({ id: 'm-2', title: 'Letter' }), media({ id: 'm-3', title: 'Deed' })]);
+		vi.mocked(apiModule.api.getMedia).mockResolvedValue({ ...several, files: [{ has_content: true }, { has_content: false }] });
+		render(MediaGallery, { props: { ownerType: 'person', ownerId: 'p-1' } });
+		await fireEvent.click(await screen.findByRole('button', { name: 'View Portrait' }));
+		const dialog = within(await screen.findByRole('dialog'));
+		const press = (key: string) => fireEvent.keyDown(window, { key });
+
+		await press('PageDown');
+		expect(dialog.getByText('File 2 of 2')).toBeDefined();
+		await press('ArrowRight');
+		expect(dialog.getByRole('heading', { name: 'Letter' })).toBeDefined();
+		expect(dialog.queryByText(/^File \d of/)).toBeNull();
+		await press('ArrowRight');
+		expect(dialog.getByRole('heading', { name: 'Deed' })).toBeDefined();
+		await press('ArrowLeft');
+		await press('ArrowLeft');
+		expect(dialog.getByRole('heading', { name: 'Portrait' })).toBeDefined();
+		expect(dialog.getByText('File 1 of 2')).toBeDefined();
+	});
+
 	describe('the private mark (#1413)', () => {
 		async function openPortrait(item: Media) {
 			list([item]);
