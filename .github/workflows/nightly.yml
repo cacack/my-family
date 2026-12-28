@@ -27,6 +27,9 @@ jobs:
           - package: ./internal/media
             fuzz: FuzzGenerateThumbnail
             time: 2m
+          - package: ./internal/media
+            fuzz: FuzzReduced
+            time: 2m
 
     steps:
     - name: Harden Runner

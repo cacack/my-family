@@ -1,7 +1,6 @@
 package media
 
 import (
-	"bytes"
 	"net/http"
 )
 
@@ -23,7 +22,7 @@ const SniffLen = 512
 // signature, so TIFF's little-endian (II*\0) and big-endian (MM\0*) headers
 // are matched here first (#1867).
 func DetectMimeType(data []byte) string {
-	if bytes.HasPrefix(data, []byte("II*\x00")) || bytes.HasPrefix(data, []byte("MM\x00*")) {
+	if isTIFF(data) {
 		return "image/tiff"
 	}
 	return http.DetectContentType(data)

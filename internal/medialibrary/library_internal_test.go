@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/cacack/my-family/internal/media"
+	"github.com/cacack/my-family/internal/testutil/tifftest"
 )
 
 func jpegFile(t *testing.T, width, height int) []byte {
@@ -402,6 +403,34 @@ func TestLibrary_LargeFile(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	if used := after.TotalAlloc - before.TotalAlloc; used > 10<<20 {
 		t.Errorf("allocated %d bytes, want the file streamed", used)
+	}
+}
+
+// TestLibrary_LargeTIFF (#2251): a TIFF of more bytes and pixels than are held
+// in memory gets a thumbnail, read piece by piece.
+func TestLibrary_LargeTIFF(t *testing.T) {
+	dir := t.TempDir()
+	const width, height = 7000, 7200
+	format := tifftest.Format{Width: width, Height: height, Photometric: tifftest.RGB, Samples: 3}
+	size := width * height * 3
+	header := format.Header([]int{size})
+	writeFile(t, dir, "scan.tif", header)
+	if err := os.Truncate(filepath.Join(dir, "scan.tif"), int64(len(header)+size)); err != nil { // sparse
+		t.Fatal(err)
+	}
+	l := newLibrary(t, dir)
+	if file := find(l, "scan.tif"); file == nil || !file.HasThumbnail || file.Size <= media.MaxThumbnailFileSize {
+		t.Fatalf("Find = %+v, want a large file with a thumbnail", file)
+	}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	thumbnail := l.Thumbnail(context.Background(), "scan.tif")
+	runtime.ReadMemStats(&after)
+	if w, h, ok := media.ImageSize(thumbnail); !ok || w != 291 || h != 300 {
+		t.Errorf("thumbnail = %dx%d, %v; want 291x300", w, h, ok)
+	}
+	if used := after.TotalAlloc - before.TotalAlloc; used > 40<<20 {
+		t.Errorf("allocated %d bytes, want the file read in pieces", used)
 	}
 }
 

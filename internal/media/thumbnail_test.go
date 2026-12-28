@@ -73,7 +73,7 @@ func TestGenerateThumbnail_OverDecodeLimit(t *testing.T) {
 	if err != nil || thumb != nil {
 		t.Errorf("GenerateThumbnail() = %d bytes, %v; want no thumbnail and no error", len(thumb), err)
 	}
-	if _, _, err := decodeImage(data); err == nil || !strings.Contains(err.Error(), "decode limit") {
+	if _, err := decodeImage(data); err == nil || !strings.Contains(err.Error(), "decode limit") {
 		t.Errorf("decodeImage() error = %v, want the decode limit refusal", err)
 	}
 }

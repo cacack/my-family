@@ -332,9 +332,15 @@ it is not mounted its items read as not stored, and they recover by themselves o
   browser never runs it. A file that is missing or unreadable is "no file": 404 `no_content`,
   `has_content` false, and nothing is flagged as lost, since My Family never held it.
 - **Size.** `MEDIA_MAX_FILE_SIZE_MB` is a limit on uploads and does not apply: archival scans are often
-  larger. A library file is streamed from disk and never read whole to serve it. Only its thumbnail
-  needs the image in memory, so a file over a fixed limit, by bytes or by the pixels its header
-  declares, is served without one: 100 MiB, or the 50 megapixels an upload's thumbnail is held to.
+  larger. A library file is streamed from disk and never read whole to serve it. A
+  thumbnail is held to the limits of an upload's, by the pixels the header declares, and a file over
+  them is served without one (#2251). A JPEG or TIFF may have 250 megapixels: over 16 (JPEG) or 8
+  (TIFF) it is never decoded whole. A JPEG is decoded at an eighth of its size, from the average it
+  stores of each 8 x 8 block, and a TIFF's strips or tiles are averaged down a row at a time, so the
+  file may be of any size. Everything else is decoded whole, up to 50 megapixels and a file of 100 MiB.
+  Making one thumbnail stays under 600 MB. Allocated in all, which is at least the peak, by
+  `BenchmarkGenerateThumbnail`: 13 MB for an uncompressed TIFF and 30 MB for a JPEG of 150
+  megapixels, and 469 MB for a 16-bit PNG of 50 megapixels, the worst case, the file not counted.
 - **Privacy.** The item is checked first, as the reader sees it. Only then is the file looked up, by
   the original path, which readers below editor are still not shown
   ([ADR-008](./008-privacy-model.md), #1678). Files that no item names are never listed or served.
@@ -346,7 +352,7 @@ it is not mounted its items read as not stored, and they recover by themselves o
   never remembered, so an added file or a new mount does too. Thumbnails are made on request and kept
   in a memory cache of bounded size, not on disk: the folder is read-only, `MEDIA_DIR` may be unset,
   and a disk cache would need its own cleanup and its own answer in backup and Empty tree.
-- **Limits.** A decoded scan can take hundreds of megabytes, so only a few thumbnails are made at once
+- **Limits.** A decoded image can take hundreds of megabytes, so only a few thumbnails are made at once
   and requests for the same one share the work. A stalled share must not stall the app: a lookup that
   takes longer than a few seconds reads as "no file", and only a bounded number may be outstanding,
   since a blocked file call cannot be canceled. As built: 2 thumbnails at once, each waited for up to 30

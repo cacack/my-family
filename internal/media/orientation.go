@@ -10,7 +10,8 @@ import (
 
 // Photos are measured and drawn in their displayed frame: the stored pixels
 // turned by the EXIF Orientation of a JPEG or PNG, as a browser shows them and
-// reports in naturalWidth and naturalHeight (ADR-015 §1). These helpers read
+// reports in naturalWidth and naturalHeight, or by a TIFF's own Orientation
+// (ADR-015 §1). These helpers read
 // the orientation and apply it.
 
 // orientationTag is the Orientation tag in the TIFF IFD0 that EXIF data holds.
@@ -19,15 +20,16 @@ const orientationTag = 0x0112
 // pngSignature starts every PNG.
 const pngSignature = "\x89PNG\r\n\x1a\n"
 
-// orientation returns the EXIF Orientation (1 to 8) of JPEG or PNG data, or 1
-// (as stored) when it has none or is another format. It reads what comes before
-// the image data and nothing else.
+// orientation returns the Orientation (1 to 8) of JPEG, PNG or TIFF data, or 1
+// (as stored) when it has none or is another format. It reads no image data.
 func orientation(data []byte) int {
 	switch {
 	case bytes.HasPrefix(data, []byte{0xFF, 0xD8}):
 		return jpegOrientation(data)
 	case bytes.HasPrefix(data, []byte(pngSignature)):
 		return pngOrientation(data)
+	case isTIFF(data):
+		return tiffOrientation(data)
 	default:
 		return 1
 	}
@@ -132,7 +134,7 @@ func swapsSides(o int) bool {
 	return o >= 5 && o <= 8
 }
 
-// StoredSideways reports whether data is a JPEG or PNG whose EXIF Orientation
+// StoredSideways reports whether data is a JPEG, PNG or TIFF whose Orientation
 // turns it a quarter to display (5 to 8).
 func StoredSideways(data []byte) bool {
 	return swapsSides(orientation(data))

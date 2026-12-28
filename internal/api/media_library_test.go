@@ -2,9 +2,11 @@ package api_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
+	"image/png"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -236,29 +238,40 @@ func TestMediaLibrary_FolderComesAndGoes(t *testing.T) {
 }
 
 // TestMediaLibrary_LargeFile: the upload limit, 1 MB here, does not apply, and
-// an image over the thumbnail limit is served without one.
+// an image over the thumbnail limit is served without one (#2251: which is higher
+// for a JPEG than for a PNG).
 func TestMediaLibrary_LargeFile(t *testing.T) {
 	dir := t.TempDir()
 	large := append(createTestJPEGImage(), make([]byte, 3<<20)...)
 	writeLibraryFile(t, dir, "large.jpg", large)
-	var wide bytes.Buffer
-	if err := jpeg.Encode(&wide, image.NewGray(image.Rect(0, 0, 10_000, 5_001)), nil); err != nil {
+	picture := image.NewGray(image.Rect(0, 0, 10_000, 5_001))
+	var scan, wide bytes.Buffer
+	if err := errors.Join(jpeg.Encode(&scan, picture, nil), png.Encode(&wide, picture)); err != nil {
 		t.Fatal(err)
 	}
-	writeLibraryFile(t, dir, "wide.jpg", wide.Bytes())
-	f := newLibraryFixture(t, dir, "large.jpg", "wide.jpg")
+	writeLibraryFile(t, dir, "scan.jpg", scan.Bytes())
+	writeLibraryFile(t, dir, "wide.png", wide.Bytes())
+	f := newLibraryFixture(t, dir, "large.jpg", "scan.jpg", "wide.png")
 	f.wantServed(t, "large.jpg", "large.jpg", large)
 
-	for _, item := range f.shown(t, "wide.jpg") {
+	for _, item := range f.shown(t, "wide.png") {
 		if item["has_content"] != true || item["has_thumbnail"] != false {
 			t.Errorf("item = %v, want content without a thumbnail", item)
 		}
 	}
-	if rec := f.get(t, "wide.jpg", "/content"); rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), wide.Bytes()) {
+	if rec := f.get(t, "wide.png", "/content"); rec.Code != http.StatusOK || !bytes.Equal(rec.Body.Bytes(), wide.Bytes()) {
 		t.Errorf("content = %d with %d bytes, want the file", rec.Code, rec.Body.Len())
 	}
-	if rec := f.get(t, "wide.jpg", "/thumbnail"); rec.Code != http.StatusNotFound {
+	if rec := f.get(t, "wide.png", "/thumbnail"); rec.Code != http.StatusNotFound {
 		t.Errorf("thumbnail = %d, want 404", rec.Code)
+	}
+	for _, item := range f.shown(t, "scan.jpg") {
+		if item["has_thumbnail"] != true {
+			t.Errorf("item = %v, want a thumbnail", item)
+		}
+	}
+	if rec := f.get(t, "scan.jpg", "/thumbnail"); rec.Code != http.StatusOK || rec.Body.Len() == 0 {
+		t.Errorf("thumbnail of the JPEG = %d with %d bytes, want one", rec.Code, rec.Body.Len())
 	}
 }
 

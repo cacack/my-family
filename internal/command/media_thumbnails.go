@@ -17,7 +17,7 @@ import (
 type RegenerateThumbnailsResult struct {
 	// Regenerated is how many items got a new thumbnail.
 	Regenerated int
-	// MissingFiles are the JPEG and PNG items whose file is missing from the media
+	// MissingFiles are the JPEG, PNG and TIFF items whose file is missing from the media
 	// directory, or damaged there.
 	MissingFiles []uuid.UUID
 	// Failed are the items stored sideways no thumbnail could be made of.
@@ -37,9 +37,9 @@ const (
 	thumbnailFailed
 )
 
-// RegenerateSidewaysThumbnails makes the thumbnail of every JPEG and PNG on
-// main that is stored sideways (EXIF Orientation 5 to 8) again from its file,
-// turned upright, as an upload has done since #2024, or #2036 for a PNG (#2029). It appends a
+// RegenerateSidewaysThumbnails makes the thumbnail of every JPEG, PNG and TIFF on
+// main that is stored sideways (Orientation 5 to 8) again from its file, turned
+// upright, as an upload has done since #2024, #2036 for a PNG and #2251 for a TIFF (#2029). It appends a
 // MediaThumbnailRegenerated to each item whose thumbnail is not upright, so
 // running it again appends nothing and finishes a run that stopped. (Only a
 // square thumbnail can be made again by a build that encodes it differently;
@@ -134,12 +134,17 @@ func thumbnailUpright(shown, want []byte) bool {
 }
 
 // checkThumbnail looks whether item's thumbnail is upright, and returns the one
-// its file gives now when it is not. Only a JPEG or PNG stored sideways is looked at.
+// its file gives now when it is not. Only a JPEG, PNG or TIFF stored sideways is looked at.
 func (h *Handler) checkThumbnail(ctx context.Context, branchID domain.BranchID, item *repository.MediaReadModel) (thumbnailState, []byte, error) {
 	if err := ctx.Err(); err != nil {
 		return thumbnailCurrent, nil, err
 	}
-	if !item.HasContent || (item.MimeType != "image/jpeg" && item.MimeType != "image/png") {
+	if !item.HasContent {
+		return thumbnailCurrent, nil, nil
+	}
+	switch item.MimeType {
+	case "image/jpeg", "image/png", "image/tiff":
+	default:
 		return thumbnailCurrent, nil, nil
 	}
 	stored, err := h.readStore.GetMediaWithData(ctx, branchID, item.ID)

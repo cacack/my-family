@@ -168,6 +168,16 @@ func (l *Library) Find(ctx context.Context, refs []string) []*File {
 // when there is none. Its size does not matter: nothing is read here but its
 // first bytes.
 func (l *Library) Open(ctx context.Context, ref string) (*File, io.ReadCloser) {
+	file, f := l.openFile(ctx, ref)
+	if file == nil {
+		return nil, nil
+	}
+	return file, f
+}
+
+// openFile is Open, for a caller that needs more of the file than to read it
+// through.
+func (l *Library) openFile(ctx context.Context, ref string) (*File, *os.File) {
 	type opened struct {
 		file *File
 		f    *os.File
@@ -180,9 +190,6 @@ func (l *Library) Open(ctx context.Context, ref string) (*File, io.ReadCloser) {
 			_ = o.f.Close()
 		}
 	})
-	if o.file == nil {
-		return nil, nil
-	}
 	return o.file, o.f
 }
 

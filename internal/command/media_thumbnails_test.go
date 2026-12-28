@@ -14,6 +14,7 @@ import (
 	"github.com/cacack/my-family/internal/media"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/testutil/exiftest"
+	"github.com/cacack/my-family/internal/testutil/tifftest"
 )
 
 // thumbnailOf returns the thumbnail an upload of file gets.
@@ -48,6 +49,21 @@ func earlierPNGUpload(t *testing.T, owner uuid.UUID, w, h, o int) domain.MediaCr
 	return m
 }
 
+// earlierTIFFUpload is earlierUpload for a TIFF, as a release before #2251
+// recorded it.
+func earlierTIFFUpload(t *testing.T, owner uuid.UUID, w, h, o int) domain.MediaCreated {
+	t.Helper()
+	file := func(o int) []byte {
+		return tifftest.Format{Width: w, Height: h, Photometric: tifftest.BlackIsZero, Samples: 1, Orientation: o}.
+			Encode(t, func(x, _, _ int) uint16 { return uint16(x * 0xFFFF / w) }) // #nosec G115 -- at most 65535
+	}
+	m := earlierUpload(t, owner, w, h, o)
+	m.MimeType, m.Filename = "image/tiff", "porch.tif"
+	m.FileData, m.ThumbnailData = file(o), thumbnailOf(t, file(0))
+	m.FileSize = int64(len(m.FileData))
+	return m
+}
+
 func (f *restoreFixture) regenerate() command.RegenerateThumbnailsResult {
 	f.t.Helper()
 	result, err := f.h.RegenerateSidewaysThumbnails(context.Background())
@@ -57,7 +73,7 @@ func (f *restoreFixture) regenerate() command.RegenerateThumbnailsResult {
 	return result
 }
 
-// TestRegenerateSidewaysThumbnails (#2029): every JPEG and PNG stored sideways gets
+// TestRegenerateSidewaysThumbnails (#2029): every JPEG, PNG and TIFF stored sideways gets
 // an upright thumbnail, once, wherever its files are; nothing else changes.
 func TestRegenerateSidewaysThumbnails(t *testing.T) {
 	for _, storage := range fileStorages() {
@@ -74,6 +90,8 @@ func TestRegenerateSidewaysThumbnails(t *testing.T) {
 			}
 			scan := earlierPNGUpload(t, person, 640, 480, 6)
 			sideways[f.write("Media", storage.event(t, scan))] = scan
+			tiff := earlierTIFFUpload(t, person, 640, 480, 8)
+			sideways[f.write("Media", storage.event(t, tiff))] = tiff
 			// Its sides do not tell a square photo's thumbnail is sideways.
 			square := earlierUpload(t, person, 400, 400, 6)
 			sideways[f.write("Media", storage.event(t, square))] = square
@@ -82,6 +100,7 @@ func TestRegenerateSidewaysThumbnails(t *testing.T) {
 				f.write("Media", storage.event(t, earlierUpload(t, person, 640, 480, o)))
 			}
 			f.write("Media", storage.event(t, earlierPNGUpload(t, person, 640, 480, 0)))
+			f.write("Media", storage.event(t, earlierTIFFUpload(t, person, 640, 480, 0)))
 			current := earlierUpload(t, person, 640, 480, 6)
 			current.ThumbnailData = thumbnailOf(t, current.FileData)
 			f.write("Media", storage.event(t, current))
