@@ -554,8 +554,8 @@ holds the database.
 
 **The freed space.** On SQLite the command compacts the database file (`VACUUM`) as its last step. That
 needs free disk space of about the size the database has once the files are out of it, in two places at
-once: beside the database, and in the temporary directory (`TMPDIR`, or `/var/tmp` when it is unset;
-`TMP` on Windows). In a container that directory is the container's own unless you mount one, so it
+once: beside the database, and in the temporary directory (`SQLITE_TMPDIR` if set, else `TMPDIR`, else
+`/var/tmp`; `TMP` on Windows). In a container that directory is the container's own unless you mount one, so it
 takes space on Docker's disk and not on the data volume. If compacting fails, the command warns, and
 the move is still done; run it again to retry. On PostgreSQL, run `VACUUM FULL events` in the database
 yourself. It locks the table while it runs, so do it while the server is stopped.

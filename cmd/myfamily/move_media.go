@@ -60,7 +60,7 @@ func moveMedia(ctx context.Context, cfg *config.Config, out io.Writer) error {
 	case result.VacuumErr != nil:
 		fmt.Fprintf(out, "WARNING: the database file could not be made smaller: %v. "+
 			"It needs free disk space of about the size the database shrinks to, both beside it and in the temporary directory "+
-			"(TMPDIR, or /var/tmp; TMP on Windows). The move itself is done; run this again to retry.\n", result.VacuumErr)
+			"(SQLITE_TMPDIR, else TMPDIR, else /var/tmp; TMP on Windows). The move itself is done; run this again to retry.\n", result.VacuumErr)
 	case result.Backend == storage.BackendPostgres && result.Rebuilt:
 		fmt.Fprintln(out, "To give the freed space back to the operating system, run `VACUUM FULL events` in the database. It locks the table while it runs.")
 	}
