@@ -87,7 +87,7 @@ The commands that wrote more than one stream and how each is handled:
 | `UpdateMedia` | Moved: the item's update and the group's private marks are one call. |
 | `RollbackMedia` | Moved: the rollback and the group's private marks are one call. |
 | `UploadMedia` | Added with #1924: a new profile photo and the clearing of the owner's other mark are one call. |
-| `LinkMedia`, `DeleteMediaEverywhere` | Added with #1868: the copy and the group recorded on the item it links (which makes two concurrent links of the item conflict), or the delete of every item of the group, are one call. |
+| `LinkMedia`, `DeleteMediaEverywhere` | Added with #1868: the copy and the group recorded on the item it links (which makes two concurrent links of the item conflict; links of two items of one group conflict on the check-only entries below), or the delete of every item of the group, are one call. |
 | `DeleteMedia`, `DeletePerson`, `DeleteFamily`, `DeleteSource` | Added with #1868: the delete and the stored file it hands on to a copy linked from another owner are one call. |
 | `CreateEvidenceAnalysis`, `UpdateEvidenceAnalysis` | Moved: conflict detection runs before the write and its new conflict is appended with the analysis. Detection itself stays non-critical: a failed detection read writes the analysis without a conflict. A failed append now fails the command. |
 | `RollbackPerson`, `RollbackFamily`, `RollbackSource`, `RollbackCitation` of a deleted record | Added with #1613: the record, everything its delete removed and the rolled-back fields are one call, which `ExpectMainHead` refuses if `main` moved since the plan was made ([ADR-019 §2](./019-merge-revert.md)). |
@@ -96,6 +96,42 @@ The commands that wrote more than one stream and how each is handled:
 | `RegenerateSidewaysThumbnails` | Justified (#2029): each photo's thumbnail stands alone, and running the command again does the rest. |
 | `ImportGedcom` | All or nothing since [ADR-018](./018-gedcom-import-write-batching.md) (#2192): the import's store step is one transaction spanning the event store and the read model, with a savepoint per record. A record that fails is rolled back to its savepoint and reported, and the import goes on; an import that is stopped or fails leaves the tree as it was. |
 | `MergeBranch`, `ResumeMerge` | Justified for now: the claim and the replay are separate appends by design, with a recorded replay plan that `ResumeMerge` (#685) finishes from. Folding them into one `AppendStreams` call is possible now and is a follow-up. |
+
+### Check-only entries guard what a command relies on (#2047)
+
+Optimistic concurrency protects only the streams a command writes. A media group (#1868) has rules
+that span streams: one item stores the file, and each owner has one copy. It has no stream of its
+own, and the delete of an owner removes its media without writing to their streams. So a command
+could hand the file to an item that another command was removing, and both would succeed.
+
+A `StreamAppend` **without events** is a check-only guard. It stores nothing, but the call fails
+with `ErrConcurrencyConflict` unless its stream is at the expected version (0 for a stream with no
+events) when the other entries are stored. The check and the writes are one step in every store:
+
+- Memory holds its one lock.
+- SQLite takes the database's write lock before the checks when a call has several entries.
+- PostgreSQL locks the rows of all the call's streams in id order before the checks when a call has
+  several entries or only checks one. Two calls that each write a stream the other checks then queue
+  up, so the second conflicts instead of deadlocking.
+
+A command adds a guard for each stream it relies on but does not write:
+
+| Command | Guards |
+|---------|--------|
+| `DeletePerson`, `DeleteFamily`, `DeleteSource` | Every media item the delete removes. |
+| Those, `DeleteMedia` and `MergePersons`, when they remove an item that stores a group's file | The item that keeps the file (the heir, or another that stores it) and that item's owner. |
+| `LinkMedia` | The item's owner and the other items of its group. |
+| `AttachMediaContent` to an item of a group | The item's owner and the other items of its group. |
+| `MergePersons` | The families whose child links it reads (#2283). |
+
+The owner is guarded because its delete leaves no mark on the item's stream. A guard can refuse a
+command that would have been harmless, such as a link made while the item's owner is being renamed;
+the user tries again, as after any version conflict.
+
+**Rejected: a stream per media group.** It needs a new event type through every layer (decoding,
+projection, history, rollback, branch merge), whose only content would be "something changed". An
+item in no group has no such stream either, and the first link of an item races its owner's delete
+in the same way.
 
 Out of scope: projection retries and cross-command sagas.
 
@@ -124,5 +160,6 @@ Out of scope: projection retries and cross-command sagas.
 
 - `internal/repository/eventstore.go` (`StreamAppend`, `AppendStreams`, `CheckStreamAppends`)
 - `internal/command/handler.go` (`executeStreams`, `execute`)
-- `eventstoretest.RunAppendStreams` in `internal/testutil/eventstoretest`, run by each store
+- `eventstoretest.RunAppendStreams` and `RunCheckOnlyRace` in `internal/testutil/eventstoretest`, run by
+  each store
 - [ADR-003](./003-synchronous-projections.md), [ADR-005](./005-research-branch-data-model.md)

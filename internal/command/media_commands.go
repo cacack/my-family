@@ -174,11 +174,26 @@ func (h *Handler) AttachMediaContent(ctx context.Context, input AttachMediaConte
 	if current.ProfilePhoto && !domain.MediaIsImage(mimeType, input.Filename, nil) {
 		events = append(events, domain.NewMediaUpdated(input.ID, map[string]any{"profile_photo": false}))
 	}
-	version, err := h.execute(ctx, input.ID.String(), "Media", events, current.Version)
+	writes := []streamWrite{{streamID: input.ID, streamType: "Media", events: events, expectedVersion: current.Version}}
+	// The group shows the file from this item, so it must still be there and
+	// no other item of the group may take a file meanwhile (#2047). A branch
+	// handler is refused below.
+	if current.GroupID != nil && h.branchID.IsMain() {
+		items, err := h.readStore.ListMediaInGroup(ctx, h.branchID, *current.GroupID)
+		if err != nil {
+			return nil, fmt.Errorf("listing media group: %w", err)
+		}
+		owner, _, err := h.checkMediaOwner(ctx, *current)
+		if err != nil {
+			return nil, err
+		}
+		writes = joinWrites(writes, append(checkMedia(items), owner))
+	}
+	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
 		return nil, fmt.Errorf("executing attach media content command: %w", err)
 	}
-	return &UpdateMediaResult{Version: version}, nil
+	return &UpdateMediaResult{Version: versions[0]}, nil
 }
 
 // UpdateMediaInput contains the data for updating media metadata.
@@ -450,7 +465,7 @@ func (h *Handler) DeleteMedia(ctx context.Context, id uuid.UUID, version int64, 
 	if err != nil {
 		return err
 	}
-	if _, err := h.executeStreams(ctx, append(writes, handoff...)...); err != nil {
+	if _, err := h.executeStreams(ctx, joinWrites(writes, handoff)...); err != nil {
 		return fmt.Errorf("executing delete media command: %w", err)
 	}
 	return nil
@@ -541,15 +556,15 @@ func (h *Handler) LinkMedia(ctx context.Context, input LinkMediaInput) (*UploadM
 		return nil, fmt.Errorf("%w: %v", ErrInvalidInput, err)
 	}
 
-	owners := []repository.MediaReadModel{*current}
+	items := []repository.MediaReadModel{*current}
 	group := current.GroupID
 	if group == nil {
 		group = new(uuid.New())
-	} else if owners, err = h.readStore.ListMediaInGroup(ctx, h.branchID, *group); err != nil {
+	} else if items, err = h.readStore.ListMediaInGroup(ctx, h.branchID, *group); err != nil {
 		return nil, fmt.Errorf("listing media group: %w", err)
 	}
-	for _, owner := range owners {
-		if owner.EntityType == input.EntityType && owner.EntityID == input.EntityID {
+	for _, item := range items {
+		if item.EntityType == input.EntityType && item.EntityID == input.EntityID {
 			return nil, ErrMediaAlreadyLinked
 		}
 	}
@@ -557,30 +572,84 @@ func (h *Handler) LinkMedia(ctx context.Context, input LinkMediaInput) (*UploadM
 	// Every link records the group on the item linked, at the version read:
 	// it starts the group of an item with none, and makes two concurrent
 	// links of the item conflict instead of both adding a copy to one owner.
+	// It checks the rest of the group too, so that links of two of its items
+	// conflict as well, and the item's owner, whose delete removes the item
+	// without writing to it and would leave the copy without a file (#2047).
 	event := domain.NewMediaCreated(copied)
 	event.Restriction = current.Restriction
 	event.GroupID = group
-	versions, err := h.executeStreams(ctx,
-		streamWrite{
+	owner, _, err := h.checkMediaOwner(ctx, *current)
+	if err != nil {
+		return nil, err
+	}
+	writes := joinWrites([]streamWrite{
+		{
 			streamID: current.ID, streamType: "Media",
 			events:          []domain.Event{domain.NewMediaUpdated(current.ID, map[string]any{"group_id": group.String()})},
 			expectedVersion: current.Version,
 		},
-		streamWrite{streamID: copied.ID, streamType: "Media", events: []domain.Event{event}, expectedVersion: -1})
+		{streamID: copied.ID, streamType: "Media", events: []domain.Event{event}, expectedVersion: -1},
+	}, append(checkMedia(items), owner))
+	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
 		return nil, fmt.Errorf("executing link media command: %w", err)
 	}
-	return &UploadMediaResult{ID: copied.ID, Version: versions[len(versions)-1]}, nil
+	return &UploadMediaResult{ID: copied.ID, Version: versions[1]}, nil
+}
+
+// checkMedia returns a check-only write (streamWrite without events, ADR-014)
+// for each of items: the command fails if one has changed since it was read.
+func checkMedia(items []repository.MediaReadModel) []streamWrite {
+	checks := make([]streamWrite, len(items))
+	for i, m := range items {
+		checks[i] = streamWrite{streamID: m.ID, streamType: "Media", expectedVersion: m.Version}
+	}
+	return checks
+}
+
+// checkMediaOwner returns a check-only write for the owner of m, and whether
+// main has that owner. A command that counts on m staying checks its owner,
+// as the owner's delete removes m without writing to m's stream (#2047). An
+// owner main does not have is expected to have no events, so one deleted
+// since m was read fails the command.
+func (h *Handler) checkMediaOwner(ctx context.Context, m repository.MediaReadModel) (check streamWrite, found bool, err error) {
+	check = streamWrite{streamID: m.EntityID}
+	switch m.EntityType {
+	case "person":
+		check.streamType = "Person"
+		var owner *repository.PersonReadModel
+		if owner, err = h.readStore.GetPerson(ctx, domain.MainBranchID, m.EntityID); owner != nil {
+			check.expectedVersion, found = owner.Version, true
+		}
+	case "family":
+		check.streamType = familyStreamType
+		var owner *repository.FamilyReadModel
+		if owner, err = h.readStore.GetFamily(ctx, domain.MainBranchID, m.EntityID); owner != nil {
+			check.expectedVersion, found = owner.Version, true
+		}
+	case "source":
+		check.streamType = "Source"
+		var owner *repository.SourceReadModel
+		if owner, err = h.readStore.GetSource(ctx, domain.MainBranchID, m.EntityID); owner != nil {
+			check.expectedVersion, found = owner.Version, true
+		}
+	default:
+		err = fmt.Errorf("media %s has an unknown owner type %q", m.ID, m.EntityType)
+	}
+	if err != nil {
+		return streamWrite{}, false, fmt.Errorf("getting the owner of media %s: %w", m.ID, err)
+	}
+	return check, found, nil
 }
 
 // ownerDeleteWrites returns the writes of a command that deletes an owner of
 // media, write, followed by those that hand on the files its media store to
 // the copies linked from other owners (mediaHandoffWrites, #1868), as the
 // owner's delete removes its media from the read model. That removal writes
-// nothing to the media's own streams, so before it come writes that hold each
-// file of a group (holdGroupWrite): a restore or a link that gave the group
-// another item since the delete was planned then makes it conflict, rather
-// than lose the file that item shows (#2081).
+// nothing to the media's own streams, so the command checks each of them: a
+// link of an item, a restore of a copy or a file handed to an item since the
+// delete was planned then makes it conflict, rather than lose the file the
+// others show (#2047, #2081).
 func (h *Handler) ownerDeleteWrites(ctx context.Context, ownerType string, write streamWrite) ([]streamWrite, error) {
 	if h.branchID != domain.MainBranchID {
 		return []streamWrite{write}, nil
@@ -595,13 +664,7 @@ func (h *Handler) ownerDeleteWrites(ctx context.Context, ownerType string, write
 	if err != nil {
 		return nil, err
 	}
-	var writes []streamWrite
-	for _, m := range items {
-		if m.HasContent && m.GroupID != nil {
-			writes = append(writes, holdGroupWrite(m))
-		}
-	}
-	return append(append(writes, write), handoff...), nil
+	return joinWrites(joinWrites([]streamWrite{write}, handoff), checkMedia(items)), nil
 }
 
 // mediaHandoffWrites returns the writes that hand the file of each item of
@@ -610,8 +673,11 @@ func (h *Handler) ownerDeleteWrites(ctx context.Context, ownerType string, write
 // gone. The file goes to the oldest item of the group not in removing, with
 // MediaContentAttached, in the same transaction as the removal. A group that
 // keeps an item storing a file, or that already got one from this removal,
-// gets nothing, so the file stays stored once; a group with no item left
-// loses it with the removal. Only main's rows hold the bytes and
+// gets no file, so it stays stored once; a group with no item left loses it
+// with the removal. Either way the command counts on one item staying, the
+// heir or the one that stores the file, so it checks that item and its owner,
+// whose own delete would take the file with it (#2047). An item whose owner is
+// already gone does not count as left. Only main's rows hold the bytes and
 // MediaContentAttached is mainline-only, so a branch handler hands nothing
 // on: a branch delete leaves main's row and its bytes, which the branch's
 // copies still show (repository.MediaContentHolder), and a merge refuses to
@@ -635,12 +701,18 @@ func (h *Handler) mediaHandoffWrites(ctx context.Context, removing []repository.
 			return nil, fmt.Errorf("listing media group: %w", err)
 		}
 		remaining := slices.DeleteFunc(items, func(item repository.MediaReadModel) bool { return removed[item.ID] })
-		if len(remaining) == 0 || slices.ContainsFunc(remaining, func(item repository.MediaReadModel) bool { return item.HasContent }) {
+		heir, checks, err := h.mediaHeir(ctx, remaining)
+		if err != nil {
+			return nil, err
+		}
+		if heir == nil {
 			continue
 		}
-		repository.SortMediaGroup(remaining)
-		heir := remaining[0]
 		handedOn[*m.GroupID] = true
+		writes = joinWrites(writes, checks)
+		if heir.HasContent {
+			continue
+		}
 		holder, err := h.readStore.GetMediaWithData(ctx, h.branchID, m.ID)
 		if err != nil {
 			return nil, fmt.Errorf("getting media content: %w", err)
@@ -658,13 +730,41 @@ func (h *Handler) mediaHandoffWrites(ctx context.Context, removing []repository.
 		if holder.ContentHash != "" {
 			attached.FileSize = holder.FileSize
 		}
-		writes = append(writes, streamWrite{
+		writes = addStreamEvents(writes, streamWrite{
 			streamID: heir.ID, streamType: "Media",
 			events:          []domain.Event{attached},
 			expectedVersion: heir.Version,
 		})
 	}
 	return writes, nil
+}
+
+// mediaHeir returns the item of remaining, what a removal leaves of a media
+// group, that keeps the group's file: the oldest that stores one, else the
+// oldest. With it come the check-only writes of that item and its owner. It
+// passes over an item whose owner is gone, and returns nil when none is left.
+func (h *Handler) mediaHeir(ctx context.Context, remaining []repository.MediaReadModel) (*repository.MediaReadModel, []streamWrite, error) {
+	repository.SortMediaGroup(remaining)
+	slices.SortStableFunc(remaining, func(a, b repository.MediaReadModel) int {
+		switch {
+		case a.HasContent == b.HasContent:
+			return 0
+		case a.HasContent:
+			return -1
+		default:
+			return 1
+		}
+	})
+	for i := range remaining {
+		owner, found, err := h.checkMediaOwner(ctx, remaining[i])
+		if err != nil {
+			return nil, nil, err
+		}
+		if found {
+			return &remaining[i], append(checkMedia(remaining[i:i+1]), owner), nil
+		}
+	}
+	return nil, nil, nil
 }
 
 // RollbackMedia rolls back media to a specific version.

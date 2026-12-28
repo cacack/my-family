@@ -107,8 +107,8 @@ func (h *Handler) MergePersons(ctx context.Context, input MergePersonsInput) (*M
 		streamID: input.SurvivorID, streamType: "Person",
 		events: []domain.Event{event}, expectedVersion: input.SurvivorVersion,
 	}}
-	writes = append(writes, mediaWrites...)
-	writes = append(writes, familyChecks...)
+	writes = joinWrites(writes, mediaWrites)
+	writes = joinWrites(writes, familyChecks)
 	versions, err := h.executeStreams(ctx, writes...)
 	if err != nil {
 		return nil, fmt.Errorf("executing merge persons command: %w", err)
@@ -640,9 +640,7 @@ func (h *Handler) mergeMediaGroupWrites(ctx context.Context, survivorID, mergedI
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, w := range handoff {
-		writes = addStreamEvents(writes, w)
-	}
+	writes = joinWrites(writes, handoff)
 
 	if writes, err = h.mergedPhotoWrites(ctx, survivorID, mergedID, kept, dropped, writes); err != nil {
 		return nil, nil, err
@@ -777,6 +775,15 @@ func addStreamEvents(writes []streamWrite, w streamWrite) []streamWrite {
 		return writes
 	}
 	return append(writes, w)
+}
+
+// joinWrites adds each of more to writes (addStreamEvents). A check-only write
+// of a stream writes already names adds nothing: that write checks it.
+func joinWrites(writes, more []streamWrite) []streamWrite {
+	for _, w := range more {
+		writes = addStreamEvents(writes, w)
+	}
+	return writes
 }
 
 // branchCannotDrop reports whether a merge on a branch must keep the item id
