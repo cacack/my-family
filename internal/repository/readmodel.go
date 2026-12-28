@@ -398,8 +398,9 @@ func (m MediaReadModel) IsImage() bool {
 // be used: not when it stores a file that is not an image. An item without a
 // stored file may show an image of the media library whatever its GEDCOM type
 // says (#2261). The stores cannot look there: the commands did before they
-// marked or tagged it, and the import went by the GEDCOM type. m is as a store
-// returned it, before ShowGroupContent or the library's facts are set on it.
+// marked or tagged it, and the import went by domain.MayBeImage, a
+// stricter test of the type and path alone. m is as a store returned it, before
+// ShowGroupContent or the library's facts are set on it.
 func (m MediaReadModel) MayBeImage() bool {
 	return !m.HasContent || m.IsImage()
 }

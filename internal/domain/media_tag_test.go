@@ -111,6 +111,38 @@ func TestIsImage(t *testing.T) {
 	}
 }
 
+func TestMayBeImage(t *testing.T) {
+	tests := []struct {
+		mimeType, path string
+		want           bool
+	}{
+		{"image/jpeg", "", true},
+		{"jpg", "", true},
+		{"", "photos/reunion.jpg", true},
+		{"photo", "photos/reunion.jpg", true},
+		{"Photo", "photos/reunion", true},
+		{"jfif", "photos/reunion.jfif", true},
+		{"", "photos/reunion.jfif", true},
+		{"application/octet-stream", "photos/reunion.jfif", true},
+		{"photo", "", false},
+		{"", "", false},
+		{"pdf", "photos/reunion.jpg", false},
+		{".PDF", "photos/reunion", false},
+		{"application/pdf", "photos/reunion.jpg", false},
+		{"audio/mpeg", "photos/reunion.jfif", false},
+		{"mp3", "reunion", false},
+		{"ole", "scans/will", false},
+		{"photo", "scans/letter.pdf", false},
+		{"", `C:\scans\letter.PDF`, false},
+		{"application/octet-stream", "clips/reunion.mp4", false},
+	}
+	for _, tt := range tests {
+		if got := MayBeImage(tt.mimeType, tt.path); got != tt.want {
+			t.Errorf("MayBeImage(%q, %q) = %v, want %v", tt.mimeType, tt.path, got, tt.want)
+		}
+	}
+}
+
 func TestMediaTagEvents(t *testing.T) {
 	person, width := uuid.New(), 3
 	tag := NewMediaTag(uuid.New(), &person, 1, 2, &width, nil)
