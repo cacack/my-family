@@ -199,7 +199,9 @@ type EventStore interface {
 	// fails the whole call with ErrConcurrencyConflict. Events take positions
 	// in entry order. An entry naming a (stream, branch) pair an earlier entry
 	// named fails the call with ErrDuplicateStreamAppend. An entry without
-	// events stores nothing but still has its version checked. Append is
+	// events is a check-only guard: it stores nothing, but its stream must be
+	// at its expected version (0 for a stream with no events) when the other
+	// entries are stored, whichever process appends to it. Append is
 	// AppendStreams with one entry. ExpectMainHead additionally fails the
 	// call with ErrMainMoved when main has moved past a planned head.
 	//

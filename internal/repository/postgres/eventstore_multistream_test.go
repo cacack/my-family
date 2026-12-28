@@ -27,14 +27,27 @@ func TestEventStore_AppendStreams(t *testing.T) {
 	eventstoretest.RunAppendStreams(t, store)
 }
 
-// TestEventStore_ExpectedMainHeadRace runs two stores on one database, whose
-// own locks do not see each other, as two processes would.
+// TestEventStore_ExpectedMainHeadRace and TestEventStore_CheckOnlyRace run two
+// stores on one database, whose own locks do not see each other, as two
+// processes would.
 func TestEventStore_ExpectedMainHeadRace(t *testing.T) {
+	a, b := openTwice(t)
+	eventstoretest.RunExpectedHeadRace(t, a, b)
+}
+
+func TestEventStore_CheckOnlyRace(t *testing.T) {
+	a, b := openTwice(t)
+	eventstoretest.RunCheckOnlyRace(t, a, b)
+}
+
+// openTwice returns two stores on one new database.
+func openTwice(t *testing.T) (a, b *pgstore.EventStore) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("skipping integration test")
 	}
 	db, cleanup := setupPostgres(t)
-	defer cleanup()
+	t.Cleanup(cleanup)
 	open := func() *pgstore.EventStore {
 		store, err := pgstore.NewEventStore(db)
 		if err != nil {
@@ -42,7 +55,7 @@ func TestEventStore_ExpectedMainHeadRace(t *testing.T) {
 		}
 		return store
 	}
-	eventstoretest.RunExpectedHeadRace(t, open(), open())
+	return open(), open()
 }
 
 // TestEventStore_ExpectedMainHeadSeesALateCommit: an append that took its

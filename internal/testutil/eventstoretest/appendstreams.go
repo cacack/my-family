@@ -30,6 +30,7 @@ func RunAppendStreams(t *testing.T, store repository.EventStore) {
 	t.Run("a branch entry seeds from main as Append does", f.branchEntrySeedsFromMain)
 	t.Run("a branch entry seeds from main as it stood before the call", f.branchEntrySeedsFromPreCallMain)
 	t.Run("an empty batch is a no-op", f.emptyBatchIsNoOp)
+	t.Run("an entry without events only checks its stream", f.checkOnlyEntry)
 	t.Run("a main event after the expected head fails the append", f.movedMainHeadWritesNothing)
 	t.Run("a branch event leaves the expected head", f.branchEventKeepsMainHead)
 }
@@ -70,6 +71,47 @@ func RunExpectedHeadRace(t *testing.T, a, b repository.EventStore) {
 		}
 		if stored != 1 || moved != 1 {
 			t.Fatalf("round %d: %d appends stored and %d refused, want one of each", round, stored, moved)
+		}
+	}
+}
+
+// RunCheckOnlyRace checks that a check-only entry's check and the other
+// entries' writes are one step across two connections to one database
+// (#2047): of two appends that each write the stream the other checks, exactly
+// one is stored and the other conflicts.
+func RunCheckOnlyRace(t *testing.T, a, b repository.EventStore) {
+	t.Helper()
+	ctx := context.Background()
+	f := fixture{store: a, ctx: ctx}
+	for round := range 20 {
+		ids := [2]uuid.UUID{f.seeded(t), f.seeded(t)}
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i, store := range []repository.EventStore{a, b} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				written, checked := ids[i], ids[1-i]
+				errs[i] = store.AppendStreams(ctx, []repository.StreamAppend{
+					{StreamID: written, StreamType: "Person", Events: []domain.Event{updated(written)}, ExpectedVersion: 1, Scope: repository.MainScope},
+					{StreamID: checked, StreamType: "Person", ExpectedVersion: 1, Scope: repository.MainScope},
+				})
+			}()
+		}
+		wg.Wait()
+		stored, refused := 0, 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				stored++
+			case errors.Is(err, repository.ErrConcurrencyConflict):
+				refused++
+			default:
+				t.Fatalf("round %d: %v", round, err)
+			}
+		}
+		if stored != 1 || refused != 1 {
+			t.Fatalf("round %d: %d appends stored and %d refused, want one of each", round, stored, refused)
 		}
 	}
 }
@@ -234,6 +276,51 @@ func (f fixture) emptyBatchIsNoOp(t *testing.T) {
 	}
 	if got := len(f.log(t)); got != before {
 		t.Errorf("log grew from %d to %d events, want none", before, got)
+	}
+}
+
+// checkOnlyEntry: an entry without events lets the batch through when its
+// stream is at the expected version, 0 for one with no events, and refuses all
+// of it otherwise. It stores nothing itself.
+func (f fixture) checkOnlyEntry(t *testing.T) {
+	a, none := f.seeded(t), uuid.New()
+	batch := func(checked uuid.UUID, version int64) (uuid.UUID, error) {
+		id := uuid.New()
+		return id, f.store.AppendStreams(f.ctx, []repository.StreamAppend{
+			{StreamID: id, StreamType: "Person", Events: []domain.Event{person(id)}, ExpectedVersion: -1, Scope: repository.MainScope},
+			{StreamID: checked, StreamType: "Person", ExpectedVersion: version, Scope: repository.MainScope},
+		})
+	}
+	for _, tt := range []struct {
+		name    string
+		stream  uuid.UUID
+		version int64
+		wantErr error
+	}{
+		{"current", a, 1, nil},
+		{"moved", a, 0, repository.ErrConcurrencyConflict},
+		{"ahead", a, 2, repository.ErrConcurrencyConflict},
+		{"no events", none, 0, nil},
+		{"no events, some expected", none, 1, repository.ErrConcurrencyConflict},
+	} {
+		was, before := f.version(t, tt.stream, domain.MainBranchID), len(f.log(t))
+		id, err := batch(tt.stream, tt.version)
+		if !errors.Is(err, tt.wantErr) {
+			t.Fatalf("%s: AppendStreams = %v, want %v", tt.name, err, tt.wantErr)
+		}
+		stored := 0
+		if tt.wantErr == nil {
+			stored = 1
+		}
+		if got := int(f.version(t, id, domain.MainBranchID)); got != stored {
+			t.Errorf("%s: the written stream is at version %d, want %d", tt.name, got, stored)
+		}
+		if got := len(f.log(t)); got != before+stored {
+			t.Errorf("%s: log grew by %d events, want %d", tt.name, got-before, stored)
+		}
+		if got := f.version(t, tt.stream, domain.MainBranchID); got != was {
+			t.Errorf("%s: the checked stream moved from version %d to %d", tt.name, was, got)
+		}
 	}
 }
 
