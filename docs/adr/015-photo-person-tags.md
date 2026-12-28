@@ -157,8 +157,9 @@ the export leaves out the group's tags.
 The import does not look in the library either, as the files may not be there. It takes a record for
 an image when it is one by the test above, or **may be one** (#2300): it names a file, and neither
 its `FORM` nor its path's extension is a known format of something else (`pdf`, `mp3`, any MIME type
-but `image/*`). `application/octet-stream`, which the export writes for an unknown format, counts as
-no `FORM`. So tags and the mark given to a photo for its library file survive a round trip. Tags
+but `image/*`). `application/octet-stream` counts as no `FORM`. The export writes it for an item with
+no `FORM` whose format is unknown, also when the host's MIME table maps the path's extension to a
+type that is not an image's (#2317). So tags and the mark given to a photo for its library file survive a round trip. Tags
 imported onto an item that only may be an image can be edited while the library shows it is one, and
 without that a mark cleared there cannot be set again, by an edit or a rollback.
 

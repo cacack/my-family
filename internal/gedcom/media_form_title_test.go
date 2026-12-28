@@ -3,6 +3,7 @@ package gedcom_test
 import (
 	"context"
 	"maps"
+	"mime"
 	"slices"
 	"strings"
 	"testing"
@@ -83,8 +84,15 @@ func TestRoundTrip_MediaEmptyForm(t *testing.T) {
 }
 
 // mediaForm's fallback is the media type of the path's extension without its
-// parameters, also under TRAN, else application/octet-stream (#1974).
+// parameters, also under TRAN, else application/octet-stream (#1974), as for
+// an extension the app does not know that the host maps to a type that is not
+// an image's (#2317).
 func TestExport_MediaEmptyFormFallback(t *testing.T) {
+	for ext, typ := range map[string]string{".unknowntext": "text/troff", ".unknownimage": "image/x-unknown"} {
+		if err := mime.AddExtensionType(ext, typ); err != nil {
+			t.Fatal(err)
+		}
+	}
 	const input = `0 HEAD
 1 GEDC
 2 VERS 7.0
@@ -98,6 +106,12 @@ func TestExport_MediaEmptyFormFallback(t *testing.T) {
 3 FORM
 1 FILE scans/two.tif2
 2 FORM
+1 FILE scans/three.pdf
+2 FORM
+1 FILE photos/four.unknowntext
+2 FORM
+1 FILE photos/five.unknownimage
+2 FORM
 0 TRLR
 `
 	result, out := importAndExport70(t, input)
@@ -105,12 +119,15 @@ func TestExport_MediaEmptyFormFallback(t *testing.T) {
 		"1 FILE photos/one.JPG\n2 FORM image/jpeg\n",
 		"2 TRAN notes/one.txt\n3 FORM text/plain\n",
 		"1 FILE scans/two.tif2\n2 FORM application/octet-stream\n",
+		"1 FILE scans/three.pdf\n2 FORM application/pdf\n",
+		"1 FILE photos/four.unknowntext\n2 FORM application/octet-stream\n",
+		"1 FILE photos/five.unknownimage\n2 FORM image/x-unknown\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("export lacks\n%s\nin\n%s", want, out)
 		}
 	}
-	if n := len(result.Warnings); n != 3 {
+	if n := len(result.Warnings); n != 6 {
 		t.Errorf("warnings %q, want one per empty FORM", result.Warnings)
 	}
 	validate70(t, out)
