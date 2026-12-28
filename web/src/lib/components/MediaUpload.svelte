@@ -55,6 +55,15 @@
 	];
 	const ALLOWED_TYPES = [...ALLOWED_IMAGE_TYPES, ...ALLOWED_DOCUMENT_TYPES];
 
+	/**
+	 * The file's type. Some systems report no type, or image/x-tiff, for a TIFF,
+	 * so its extension decides then (#2087); the server checks the content.
+	 */
+	function fileType(f: File): string {
+		const unrecognized = f.type === '' || f.type === 'image/x-tiff';
+		return unrecognized && /\.tiff?$/i.test(f.name) ? 'image/tiff' : f.type;
+	}
+
 	/** The picked photo's object URL while it is open in the edit dialog (#1924). */
 	let editUrl: string | null = $state(null);
 	let editOpen = $state(false);
@@ -63,7 +72,7 @@
 
 	function isEditableImage(f: File | null): boolean {
 		// Only an image a browser can draw can be cropped and rotated.
-		return !!f && BROWSER_IMAGE_TYPES.includes(f.type);
+		return !!f && BROWSER_IMAGE_TYPES.includes(fileType(f));
 	}
 
 	function validateFile(f: File): string | null {
@@ -71,7 +80,7 @@
 		if (maxFileSize !== null && f.size > maxFileSize) {
 			return `File is too large. Maximum size is ${maxFileSizeMB}MB. Your file is ${(f.size / 1024 / 1024).toFixed(1)}MB.`;
 		}
-		if (!ALLOWED_TYPES.includes(f.type)) {
+		if (!ALLOWED_TYPES.includes(fileType(f))) {
 			return 'File type not supported. Please upload an image (JPEG, PNG, GIF, WebP, TIFF) or document (PDF, Word, TXT).';
 		}
 		return null;
@@ -99,7 +108,7 @@
 			title = f.name.replace(/\.[^/.]+$/, '');
 		}
 		// Auto-detect media type based on file type
-		if (ALLOWED_IMAGE_TYPES.includes(f.type)) {
+		if (ALLOWED_IMAGE_TYPES.includes(fileType(f))) {
 			mediaType = 'photo';
 		} else {
 			mediaType = 'document';
@@ -229,7 +238,7 @@
 		{#if file}
 			<div class="file-info">
 				<svg class="file-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-					{#if ALLOWED_IMAGE_TYPES.includes(file.type)}
+					{#if ALLOWED_IMAGE_TYPES.includes(fileType(file))}
 						<rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
 						<circle cx="8.5" cy="8.5" r="1.5" />
 						<polyline points="21 15 16 10 5 21" />
