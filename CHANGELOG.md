@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.32.0](https://github.com/cacack/my-family/compare/v0.31.0...v0.32.0) (2026-12-28)
+
+
+### Features
+
+* **api:** serve every file of an imported media record ([878fa69](https://github.com/cacack/my-family/commit/878fa69dfffd783671a80814d7b26df0b80d9908)), refs [#2250](https://github.com/cacack/my-family/issues/2250)
+* **gedcom:** keep the ID, size, dimensions and date of Ancestry media records ([77c11dc](https://github.com/cacack/my-family/commit/77c11dcfbf021d060088ea3d89bc3e43da95de7a)), refs [#1569](https://github.com/cacack/my-family/issues/1569)
+* **gedcom:** warn about potential duplicates on import ([0e19745](https://github.com/cacack/my-family/commit/0e197455b01f04a5c3e3c30ec1c85c0c81a466b0)), refs [#1884](https://github.com/cacack/my-family/issues/1884)
+* **media:** add an event that replaces a photo's thumbnail ([71255fe](https://github.com/cacack/my-family/commit/71255fea79f927bc307a6ea08eeb0ffe69360b3d)), refs [#2029](https://github.com/cacack/my-family/issues/2029)
+* **media:** list the media items without a file through the API ([d38c7ba](https://github.com/cacack/my-family/commit/d38c7ba7f37e52608e5832491d7679c1c225e6e5)), refs [#1579](https://github.com/cacack/my-family/issues/1579)
+* **media:** make thumbnails for images of up to 250 megapixels ([19ffb5d](https://github.com/cacack/my-family/commit/19ffb5d5abaa5ff54754e30f8470145e23157fee)), refs [#2251](https://github.com/cacack/my-family/issues/2251)
+* **web:** add a page that lists media without files ([1dd35b5](https://github.com/cacack/my-family/commit/1dd35b5d4739e7c0f194e9a781ef4c6507ce7d3e)), refs [#1579](https://github.com/cacack/my-family/issues/1579)
+* **web:** page through every file of a media item ([a323d8b](https://github.com/cacack/my-family/commit/a323d8b6ec7ae445a4236d94bd88ba8d62552fb3)), refs [#2250](https://github.com/cacack/my-family/issues/2250)
+
+
+### Bug Fixes
+
+* **command:** guard media groups against concurrent owner deletes and links ([1ed71fe](https://github.com/cacack/my-family/commit/1ed71fece4b39f1303774ba5c961af54ad98d055)), refs [#2047](https://github.com/cacack/my-family/issues/2047)
+* **command:** guard the owner a link goes to and the group's one file ([c5f2773](https://github.com/cacack/my-family/commit/c5f2773fdc09b5b95948c926beea150cd2a49219)), refs [#2047](https://github.com/cacack/my-family/issues/2047)
+* **gedcom:** bound dropped-citation warnings and link family citations ([c19002a](https://github.com/cacack/my-family/commit/c19002a7dcbe38fb445c95e6cd2a8548d2dda1c0)), refs [#1581](https://github.com/cacack/my-family/issues/1581)
+* **gedcom:** cap the potential duplicates an import warns about ([07553c6](https://github.com/cacack/my-family/commit/07553c6dedd452c8f59e1ac92978ee8df9aca028)), refs [#1884](https://github.com/cacack/my-family/issues/1884)
+* **gedcom:** do not export a photo without a FORM as a guessed other format ([b97036d](https://github.com/cacack/my-family/commit/b97036ded68ee879471b20b4415d52778a851264)), refs [#2317](https://github.com/cacack/my-family/issues/2317)
+* **gedcom:** import family events on a person as the family's facts ([6a2a9a2](https://github.com/cacack/my-family/commit/6a2a9a2a02018f7e86606ed4c8dcbf95eab977b0)), refs [#1967](https://github.com/cacack/my-family/issues/1967)
+* **gedcom:** keep a photo's first place when a later one is not written ([48e31ed](https://github.com/cacack/my-family/commit/48e31ed6368ed1fce75589400730f5f4850b1458)), refs [#2032](https://github.com/cacack/my-family/issues/2032)
+* **gedcom:** keep tags and the profile photo mark of photos whose FORM is not an image format ([e73b6a8](https://github.com/cacack/my-family/commit/e73b6a8e2501ed5e9d95a72670e995c9367b1a79)), refs [#2300](https://github.com/cacack/my-family/issues/2300)
+* **gedcom:** keep the place order and crop of a photo first placed under an event ([0afccad](https://github.com/cacack/my-family/commit/0afccad09a981695adb5068747b6319b459894db)), refs [#2032](https://github.com/cacack/my-family/issues/2032)
+* **gedcom:** keep TYPE image on export of media imported before the photo mapping ([ca428ac](https://github.com/cacack/my-family/commit/ca428ac118a2512db8bfb19732138d4c48d959e1)), refs [#1569](https://github.com/cacack/my-family/issues/1569)
+* **gedcom:** match a spouse's copy of a marriage by its date and place alone ([8295577](https://github.com/cacack/my-family/commit/82955774e900a35b52cd723bb018c606f318fa68)), refs [#1967](https://github.com/cacack/my-family/issues/1967)
+* **gedcom:** treat FORM ole as no photo and cover edits of imported marks ([41f972e](https://github.com/cacack/my-family/commit/41f972e44aa82db34352293de4bbd2c44040ccaa))
+* **media:** address the review of the photo follow-ups ([5c2106f](https://github.com/cacack/my-family/commit/5c2106fb9db7536b0746b447bb20485dd2a25a61))
+* **media:** bound the paging and folder lookups of media without files ([c144389](https://github.com/cacack/my-family/commit/c144389f43ed17544742291de26cc37777a5110e)), refs [#1579](https://github.com/cacack/my-family/issues/1579)
+* **media:** bound the work crafted JPEG scans and TIFF tiles can demand ([ff4851f](https://github.com/cacack/my-family/commit/ff4851f6ee9592be11f8396fa2744f9df464d3e1)), refs [#2251](https://github.com/cacack/my-family/issues/2251)
+* **media:** judge a linked copy by its group's file and report a library timeout ([66cdb69](https://github.com/cacack/my-family/commit/66cdb69b7e7d39de43be062af04488a784a9cec8)), refs [#2261](https://github.com/cacack/my-family/issues/2261)
+* **media:** judge library photos by their content when tagging them ([8eb0321](https://github.com/cacack/my-family/commit/8eb0321965448cb763d3c33faf9108d6275e7c16)), refs [#2261](https://github.com/cacack/my-family/issues/2261)
+* **media:** let a branch that deletes a photo's owner merge after its thumbnail is regenerated ([ac54810](https://github.com/cacack/my-family/commit/ac54810e2bba3fb60c02b4a7dbef7f441868a3a7))
+* **media:** measure and thumbnail PNGs as their eXIf orientation displays them ([9ffdc6d](https://github.com/cacack/my-family/commit/9ffdc6df2c6fa29659ab363879dcb6b871060e99)), refs [#2036](https://github.com/cacack/my-family/issues/2036)
+* **media:** offer to look again for a file the media library was slow to answer for ([667fb03](https://github.com/cacack/my-family/commit/667fb03e258c5840981166182821cd959b79626c)), refs [#2250](https://github.com/cacack/my-family/issues/2250)
+* **media:** regenerate the sideways thumbnails of earlier PNG uploads ([4b2e2fc](https://github.com/cacack/my-family/commit/4b2e2fc48f6e3d14a301002326a097255958546d)), refs [#2036](https://github.com/cacack/my-family/issues/2036)
+* **media:** regenerate the sideways thumbnails of earlier uploads ([6f98215](https://github.com/cacack/my-family/commit/6f98215f0886ac0e5436d2a74fb3e3aaed70d1af)), refs [#2029](https://github.com/cacack/my-family/issues/2029)
+* **query:** redact paths and hidden records in branch conflict values ([d73b3ff](https://github.com/cacack/my-family/commit/d73b3fff45c7f34effb01d1b31b1805b145f3caa)), refs [#2272](https://github.com/cacack/my-family/issues/2272)
+* **repository:** keep ordinances, associations and extensions on a person merge ([4e462f6](https://github.com/cacack/my-family/commit/4e462f65937ad05f8ce5c84dcd1daaaead142858)), refs [#2282](https://github.com/cacack/my-family/issues/2282)
+* **repository:** make check-only append entries conflict across connections ([c4dcb88](https://github.com/cacack/my-family/commit/c4dcb88625698695cc8098a75ba7844ffcc3cb44)), refs [#2047](https://github.com/cacack/my-family/issues/2047)
+* **web:** accept a TIFF the browser reports no TIFF type for ([9d4df04](https://github.com/cacack/my-family/commit/9d4df04718e6c563464b1337638867479c1a3d13)), refs [#2087](https://github.com/cacack/my-family/issues/2087)
+* **web:** draw the file pager with icons from the icon set ([be19282](https://github.com/cacack/my-family/commit/be19282cef50e793486e6735eb3f20b23ba18345)), refs [#2250](https://github.com/cacack/my-family/issues/2250)
+* **web:** make the links of the media without files easier to tap ([c44f919](https://github.com/cacack/my-family/commit/c44f919f7de14e8b3d7f75f920b74ae55f7445e8)), refs [#1579](https://github.com/cacack/my-family/issues/1579)
+* **web:** offer TIFF files by extension when attaching a file ([794f436](https://github.com/cacack/my-family/commit/794f436d650a8bafcbfd70a678f7324c58c66cac)), refs [#2087](https://github.com/cacack/my-family/issues/2087)
+
 ## [0.31.0](https://github.com/cacack/my-family/compare/v0.30.0...v0.31.0) (2026-12-28)
 
 
