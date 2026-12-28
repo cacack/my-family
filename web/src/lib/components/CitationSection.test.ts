@@ -43,7 +43,8 @@ describe('CitationSection', () => {
 	it.each([
 		['person_birth', 'p-1'],
 		['person_death', 'p-1'],
-		['person_occupation', undefined]
+		['person_occupation', undefined],
+		['person_general', undefined]
 	])('sends fact_id for %s as %s', async (factType, factID) => {
 		vi.mocked(apiModule.api.searchSources).mockResolvedValue({
 			sources: [{ id: 's-1', title: 'Parish register' }],
@@ -61,6 +62,25 @@ describe('CitationSection', () => {
 		expect(apiModule.api.createCitation).toHaveBeenCalledWith(
 			expect.objectContaining({ fact_type: factType, fact_owner_id: 'p-1', fact_id: factID })
 		);
+	});
+
+	it('names a citation of the person as a whole as one (#1581)', async () => {
+		vi.mocked(apiModule.api.getPersonCitations).mockResolvedValue({
+			citations: [
+				{
+					id: 'c-1',
+					source_id: 's-1',
+					source_title: 'Parish register',
+					fact_type: 'person_general',
+					fact_owner_id: 'p-1',
+					version: 1
+				} as apiModule.Citation
+			],
+			total: 1
+		});
+		render(CitationSection, { props: { personId: 'p-1' } });
+
+		expect((await screen.findByText('Person as a Whole')).className).toContain('fact-type');
 	});
 
 	// A citation shows when its entry was recorded and its note, the GEDCOM

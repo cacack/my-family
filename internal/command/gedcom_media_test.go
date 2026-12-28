@@ -219,6 +219,10 @@ func TestImportGedcom_MediaBelowRecordLevelAndInline(t *testing.T) {
 	if err != nil || len(residence) != 1 {
 		t.Fatalf("residence citations = %+v, %v; want 1", residence, err)
 	}
+	familyCitations, err := readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactFamilyGeneral, familyID)
+	if err != nil || len(familyCitations) != 1 {
+		t.Fatalf("family citations = %+v, %v; want 1", familyCitations, err)
+	}
 	attributes, err := readStore.ListAttributesForPerson(ctx, domain.MainBranchID, personID)
 	if err != nil || len(attributes) != 1 {
 		t.Fatalf("attributes = %+v, %v; want 1", attributes, err)
@@ -240,7 +244,7 @@ func TestImportGedcom_MediaBelowRecordLevelAndInline(t *testing.T) {
 		{"Portrait", person["Portrait"], position{}},
 		{"John at ten", person["John at ten"], position{}},
 		{"Marriage record", family["Marriage record"], position{domain.FactFamilyMarriage, &familyID, nil}},
-		{"Banns", family["Banns"], position{}}, // a family record's SOUR is not imported as a citation
+		{"Banns", family["Banns"], position{"", nil, &familyCitations[0].ID}}, // under the family record's own SOUR (#1581)
 	} {
 		if got := at(tc.item); got.factType != tc.want.factType || !equalID(got.factID, tc.want.factID) || !equalID(got.citationID, tc.want.citationID) {
 			t.Errorf("%s position = %+v, want %+v", tc.title, got, tc.want)

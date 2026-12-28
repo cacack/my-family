@@ -81,7 +81,7 @@ Where extensions may sit, and so are kept:
 | Owner | Position | Read from | Written back through |
 | --- | --- | --- | --- |
 | Person, family record | directly under the record | `Individual.Tags`, `Family.Tags` | the entity's `Tags` |
-| Source citation (on an event, attribute or name) | directly under the `SOUR` | `SourceCitation.Tags` | `SourceCitation.Tags` |
+| Source citation (on a person or family record, an event, an attribute or a name) | directly under the `SOUR` | `SourceCitation.Tags` | `SourceCitation.Tags` |
 | Source citation | in its `DATA` (`Under: "DATA"`) | `SourceCitationData.Tags` | `SourceCitationData.Tags`; a `DATA` is written for it |
 | A family's `CHIL` | `_FREL` and `_MREL` | `Family.ChildLinks` | `Family.ChildLinks` |
 | A family's `CHIL` | any other extension | `Family.ChildExtensions` | `Family.ChildExtensions` |

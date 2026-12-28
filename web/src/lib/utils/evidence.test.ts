@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readableConflictDescription, subjectTypeOf } from './evidence.js';
+import { formatFactType, formatFactTypeShort, readableConflictDescription, subjectTypeOf } from './evidence.js';
 
 describe('readableConflictDescription', () => {
 	const description = 'Conflicting conclusions for person_birth on subject 8ac089f9-0000-4000-8000-000000000001';
@@ -28,5 +28,17 @@ describe('subjectTypeOf', () => {
 	it('reads the subject type from the fact type', () => {
 		expect(subjectTypeOf('family_marriage')).toBe('family');
 		expect(subjectTypeOf('person_death')).toBe('person');
+	});
+});
+
+describe('fact type labels', () => {
+	it('says a citation of the whole record is one', () => {
+		expect(formatFactType('person_general')).toBe('Person as a Whole');
+		expect(formatFactTypeShort('family_general')).toBe('Family as a Whole');
+	});
+
+	it('spells out any other fact type', () => {
+		expect(formatFactType('person_birth')).toBe('Person Birth');
+		expect(formatFactTypeShort('person_birth')).toBe('Birth');
 	});
 });

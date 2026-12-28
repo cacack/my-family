@@ -194,7 +194,8 @@ func droppedNoteWarnings(t *testing.T, data string) ([]string, []gedcom.PersonDa
 	}
 	var got []string
 	for _, w := range result.Warnings {
-		if strings.Contains(w, "not imported") {
+		// Those about a citation itself are not about a note (#1581).
+		if strings.Contains(w, "not imported") && !strings.Contains(w, ": SOUR") {
 			got = append(got, w)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -573,10 +574,22 @@ func (h *Handler) storeGedcom(ctx, stop context.Context, savepoint savepointFunc
 	for _, s := range sources {
 		sourceXrefToID[s.GedcomXref] = s.ID
 	}
+	ownerXrefs := maps.Clone(personXrefs) // the records citations are of
+	for _, f := range families {
+		ownerXrefs[f.ID] = f.GedcomXref
+	}
 
 	for _, c := range citations {
 		if err := next("citations"); err != nil {
 			return nil, err
+		}
+		// A citation of a record that was not stored would cite nothing, so
+		// it goes with the record (#1581).
+		if notImported[c.FactOwnerID] {
+			result.Warnings = append(result.Warnings,
+				fmt.Sprintf("Citation of source %s not imported: %s, which it cites, was not",
+					gedcom.CutText(c.SourceXref), gedcom.CutText(ownerXrefs[c.FactOwnerID])))
+			continue
 		}
 		// The importer already drops and warns of citations whose source is
 		// not in the file (gedcom.withKnownSources); this only guards against
