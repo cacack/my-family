@@ -2103,8 +2103,6 @@ func TestBranchScenario_PersonMerge(t *testing.T) {
 // on a branch must re-link every one of them to the survivor, and re-point the
 // child's pedigree edge, through the branch overlay only: the branch sees the
 // survivor with the duplicate's data and no duplicate, and main is unchanged.
-// The association is the one row the merge does not move: deleting the
-// duplicate cascades it away, on the branch only.
 func runBranchPersonMergeScenario(t *testing.T, readStore repository.ReadModelStore, branchStore repository.BranchStore) {
 	t.Helper()
 	ctx := context.Background()
@@ -2245,10 +2243,14 @@ func runBranchPersonMergeScenario(t *testing.T, readStore repository.ReadModelSt
 		t.Errorf("branch GetPerson(survivor) = %+v (err=%v), want birth place Riverton", got, err)
 	}
 	ownerView("branch", branchID, survivor.ID, merged.ID)
-	for _, person := range []uuid.UUID{survivor.ID, merged.ID, partner.ID} {
-		if got, err := readStore.ListAssociationsForPerson(ctx, branchID, person); err != nil || len(got) != 0 {
-			t.Errorf("branch ListAssociationsForPerson(%s) = %+v (err=%v), want the duplicate's association cascaded away", person, got, err)
+	for _, person := range []uuid.UUID{survivor.ID, partner.ID} {
+		if got, err := readStore.ListAssociationsForPerson(ctx, branchID, person); err != nil || len(got) != 1 ||
+			got[0].ID != witness.ID || got[0].PersonID != survivor.ID || got[0].AssociateID != partner.ID {
+			t.Errorf("branch ListAssociationsForPerson(%s) = %+v (err=%v), want the duplicate's association between the survivor and the partner", person, got, err)
 		}
+	}
+	if got, err := readStore.ListAssociationsForPerson(ctx, branchID, merged.ID); err != nil || len(got) != 0 {
+		t.Errorf("branch ListAssociationsForPerson(merged) = %+v (err=%v), want none", got, err)
 	}
 
 	// Main: untouched.

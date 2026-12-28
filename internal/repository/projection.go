@@ -3070,9 +3070,18 @@ func (p *Projector) projectPersonMerged(ctx context.Context, e domain.PersonMerg
 		return err
 	}
 
-	// 12c. Add the merged person's REFNs, UIDs and EXIDs to the survivor's
-	// (#1937), before step 13 deletes them.
-	if err := p.mergeIdentifiers(ctx, branchID, e.MergedID, survivor); err != nil {
+	// 12c. Add the merged person's REFNs, UIDs, EXIDs (#1937) and kept GEDCOM
+	// extensions (#2282) to the survivor's, before step 13 deletes them.
+	if err := p.mergeImportedDetails(ctx, branchID, e.MergedID, survivor); err != nil {
+		return err
+	}
+
+	// 12d. Move the merged person's associations and LDS ordinances (#2282),
+	// before step 13 deletes the associations.
+	if err := p.relinkPersonAssociations(ctx, branchID, e, survivor); err != nil {
+		return err
+	}
+	if err := p.relinkPersonOrdinances(ctx, branchID, e.MergedID, survivor); err != nil {
 		return err
 	}
 
@@ -3108,17 +3117,65 @@ func (p *Projector) protectMergeSurvivor(ctx context.Context, branchID domain.Br
 	return nil
 }
 
-// mergeIdentifiers adds to the survivor of a person merge each REFN, UID and
-// EXID of the merged person that the survivor does not have, after their own.
+// relinkPersonAssociations moves the merged person's associations to the
+// survivor of a person merge, on whichever side they name the merged person
+// (#2282). One between the two people would link the survivor to themselves: it
+// is left as it is, and goes with the merged person's delete.
+func (p *Projector) relinkPersonAssociations(ctx context.Context, branchID domain.BranchID, e domain.PersonMerged, survivor *PersonReadModel) error {
+	associations, err := p.readStore.ListAssociationsForPerson(ctx, branchID, e.MergedID)
+	if err != nil {
+		return fmt.Errorf("fetch associations for merged person %s: %w", e.MergedID, err)
+	}
+	for _, association := range associations {
+		if association.PersonID == e.MergedID {
+			association.PersonID, association.PersonName = survivor.ID, survivor.FullName
+			association.FactID = mergedOwnFact(association.FactID, e)
+		}
+		if association.AssociateID == e.MergedID {
+			association.AssociateID, association.AssociateName = survivor.ID, survivor.FullName
+		}
+		if association.PersonID == association.AssociateID {
+			continue
+		}
+		if err := p.readStore.SaveAssociation(ctx, branchID, &association); err != nil {
+			return fmt.Errorf("migrate association %s for merged person %s: %w", association.ID, e.MergedID, err)
+		}
+	}
+	return nil
+}
+
+// relinkPersonOrdinances moves the merged person's LDS ordinances to the
+// survivor of a person merge (#2282). Ordinances are main-only (ADR-005), so a
+// merge made on a branch leaves them until the branch merge replays it on main.
+func (p *Projector) relinkPersonOrdinances(ctx context.Context, branchID domain.BranchID, mergedID uuid.UUID, survivor *PersonReadModel) error {
+	if !branchID.IsMain() {
+		return nil
+	}
+	ordinances, err := p.readStore.ListLDSOrdinancesForPerson(ctx, mergedID)
+	if err != nil {
+		return fmt.Errorf("fetch LDS ordinances for merged person %s: %w", mergedID, err)
+	}
+	for _, ordinance := range ordinances {
+		ordinance.PersonID, ordinance.PersonName = &survivor.ID, survivor.FullName
+		if err := p.readStore.SaveLDSOrdinance(ctx, &ordinance); err != nil {
+			return fmt.Errorf("migrate LDS ordinance %s for merged person %s: %w", ordinance.ID, mergedID, err)
+		}
+	}
+	return nil
+}
+
+// mergeImportedDetails adds to the survivor of a person merge each REFN, UID,
+// EXID and kept GEDCOM extension of the merged person that the survivor does
+// not have, after their own.
 //
-// The REFNs and UIDs are on the survivor's row, which projectPersonMerged
+// All but the EXIDs are on the survivor's row, which projectPersonMerged
 // saves only after it deletes the merged person. They are therefore also saved
 // here, on the row as stored and so at its old version: a re-run of a merge
 // that failed between the two finds no merged person to read them from. That
 // save carries the merge's private mark and living override and comes before
-// the EXIDs, so a read never finds the identifiers on a survivor the merge is
+// the EXIDs, so a read never finds the details on a survivor the merge is
 // about to protect.
-func (p *Projector) mergeIdentifiers(ctx context.Context, branchID domain.BranchID, mergedID uuid.UUID, survivor *PersonReadModel) error {
+func (p *Projector) mergeImportedDetails(ctx context.Context, branchID domain.BranchID, mergedID uuid.UUID, survivor *PersonReadModel) error {
 	merged, err := p.readStore.GetPerson(ctx, branchID, mergedID)
 	if err != nil {
 		return fmt.Errorf("fetch merged person %s: %w", mergedID, err)
@@ -3137,11 +3194,13 @@ func (p *Projector) mergeIdentifiers(ctx context.Context, branchID domain.Branch
 	}
 	exids := appendMissing(survivorIDs, mergedIDs)
 	refs, uids := appendMissing(survivor.ReferenceNumbers, merged.ReferenceNumbers), appendMissing(survivor.UIDs, merged.UIDs)
+	extensions := appendMissingFunc(survivor.GedcomExtensions, merged.GedcomExtensions, sameExtension)
 	newEXIDs := len(exids) > len(survivorIDs)
-	if !newEXIDs && len(refs) == len(survivor.ReferenceNumbers) && len(uids) == len(survivor.UIDs) {
+	if !newEXIDs && len(refs) == len(survivor.ReferenceNumbers) && len(uids) == len(survivor.UIDs) &&
+		len(extensions) == len(survivor.GedcomExtensions) {
 		return nil
 	}
-	survivor.ReferenceNumbers, survivor.UIDs = refs, uids
+	survivor.ReferenceNumbers, survivor.UIDs, survivor.GedcomExtensions = refs, uids, extensions
 	stored, err := p.readStore.GetPerson(ctx, branchID, survivor.ID)
 	if err != nil {
 		return fmt.Errorf("fetch survivor %s: %w", survivor.ID, err)
@@ -3149,10 +3208,10 @@ func (p *Projector) mergeIdentifiers(ctx context.Context, branchID domain.Branch
 	if stored == nil {
 		return nil
 	}
-	stored.ReferenceNumbers, stored.UIDs = refs, uids
+	stored.ReferenceNumbers, stored.UIDs, stored.GedcomExtensions = refs, uids, extensions
 	stored.Restriction, stored.LivingOverride = survivor.Restriction, survivor.LivingOverride
 	if err := p.readStore.SavePerson(ctx, branchID, stored); err != nil {
-		return fmt.Errorf("save identifiers of survivor %s: %w", survivor.ID, err)
+		return fmt.Errorf("save imported details of survivor %s: %w", survivor.ID, err)
 	}
 	if newEXIDs {
 		if err := p.replacePersonExternalIDs(ctx, branchID, survivor.ID, exids); err != nil {
@@ -3178,13 +3237,24 @@ func (p *Projector) personExternalIDs(ctx context.Context, branchID domain.Branc
 // appendMissing returns a new slice of have followed by each value of more it
 // does not already hold.
 func appendMissing[T comparable](have, more []T) []T {
+	return appendMissingFunc(have, more, func(a, b T) bool { return a == b })
+}
+
+// appendMissingFunc is appendMissing for values equal compares.
+func appendMissingFunc[T any](have, more []T, equal func(a, b T) bool) []T {
 	all := slices.Clone(have)
 	for _, v := range more {
-		if !slices.Contains(all, v) {
+		if !slices.ContainsFunc(all, func(held T) bool { return equal(held, v) }) {
 			all = append(all, v)
 		}
 	}
 	return all
+}
+
+// sameExtension reports whether two GEDCOM extensions are the same lines in the
+// same place.
+func sameExtension(a, b domain.GedcomExtension) bool {
+	return a.Under == b.Under && slices.Equal(a.Lines, b.Lines)
 }
 
 // recountFamilyChildren saves a family with its child count recomputed from

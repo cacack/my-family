@@ -13,11 +13,13 @@ import (
 	"github.com/cacack/my-family/internal/storage"
 )
 
-// identifiers are the REFNs, UIDs and EXIDs of one person.
+// identifiers are the REFNs, UIDs, EXIDs and kept GEDCOM extensions of one
+// person.
 type identifiers struct {
 	refs  []domain.ReferenceNumber
 	uids  []string
 	exids []domain.ExternalIdentifier
+	exts  []domain.GedcomExtension
 }
 
 func personIdentifiers(t *testing.T, store repository.ReadModelStore, branchID domain.BranchID, id uuid.UUID) identifiers {
@@ -33,7 +35,7 @@ func personIdentifiers(t *testing.T, store repository.ReadModelStore, branchID d
 	if err != nil {
 		t.Fatalf("GetPersonExternalIDs: %v", err)
 	}
-	got := identifiers{refs: person.ReferenceNumbers, uids: person.UIDs}
+	got := identifiers{refs: person.ReferenceNumbers, uids: person.UIDs, exts: person.GedcomExtensions}
 	for i, row := range rows {
 		if row.Sequence != i {
 			t.Errorf("external ID %d has sequence %d", i, row.Sequence)
@@ -61,15 +63,19 @@ func (s *failSurvivorSaveStore) SavePerson(ctx context.Context, branchID domain.
 }
 
 // TestProjector_PersonMerged_KeepsIdentifiers proves a person merge adds the
-// merged person's REFNs, UIDs and EXIDs to the survivor's without duplicates
-// (#1937): on main, on a branch, where main keeps both persons' own, and on a
+// merged person's REFNs, UIDs, EXIDs (#1937) and kept GEDCOM extensions (#2282)
+// to the survivor's without duplicates: on main, on a branch, where main keeps both persons' own, and on a
 // re-run after the last save failed, when the merged person is already gone.
 func TestProjector_PersonMerged_KeepsIdentifiers(t *testing.T) {
 	const ark = "http://www.familysearch.org/ark"
+	ext := func(under, value string) domain.GedcomExtension {
+		return domain.GedcomExtension{Under: under, Lines: []domain.GedcomLine{{Level: 1, Tag: "_MILT", Value: value}}}
+	}
 	full := identifiers{
 		refs:  []domain.ReferenceNumber{{Value: "1", Type: "Card"}, {Value: "2"}},
 		uids:  []string{"uid-a", "uid-b"},
 		exids: []domain.ExternalIdentifier{{Value: "A-1", Type: ark}, {Value: "B-2"}},
+		exts:  []domain.GedcomExtension{ext("", "a"), ext("BIRT", "b")},
 	}
 	for backend, open := range fullNameStores() {
 		t.Run(backend, func(t *testing.T) {
@@ -83,10 +89,13 @@ func TestProjector_PersonMerged_KeepsIdentifiers(t *testing.T) {
 					refs:  []domain.ReferenceNumber{{Value: "2"}, {Value: "1"}, {Value: "3"}, {Value: "3"}},
 					uids:  []string{"uid-b", "uid-c"},
 					exids: []domain.ExternalIdentifier{{Value: "A-1", Type: ark}, {Value: "B-2", Type: ark}},
+					// The same lines under another structure are another extension.
+					exts: []domain.GedcomExtension{ext("", "b"), ext("", "a"), ext("", "c"), ext("", "c")},
 				}, identifiers{
 					refs:  []domain.ReferenceNumber{{Value: "1", Type: "Card"}, {Value: "2"}, {Value: "1"}, {Value: "3"}},
 					uids:  []string{"uid-a", "uid-b", "uid-c"},
 					exids: []domain.ExternalIdentifier{{Value: "A-1", Type: ark}, {Value: "B-2"}, {Value: "B-2", Type: ark}},
+					exts:  []domain.GedcomExtension{ext("", "a"), ext("BIRT", "b"), ext("", "b"), ext("", "c")},
 				}},
 				{"survivor has none", identifiers{}, full, full},
 				{"merged has none", full, identifiers{}, full},
@@ -112,6 +121,7 @@ func TestProjector_PersonMerged_KeepsIdentifiers(t *testing.T) {
 							t.Helper()
 							event := domain.NewPersonCreated(domain.NewPerson("John", surname))
 							event.ReferenceNumbers, event.UIDs, event.ExternalIDs = ids.refs, ids.uids, ids.exids
+							event.GedcomExtensions = ids.exts
 							if err := projector.Project(ctx, event, 1, domain.MainBranchID); err != nil {
 								t.Fatalf("Project PersonCreated: %v", err)
 							}
