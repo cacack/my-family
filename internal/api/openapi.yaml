@@ -10580,7 +10580,11 @@ components:
 
     FactType:
       type: string
-      description: The fact a citation, analysis, conflict or proof summary is about
+      description: |
+        The fact a citation, analysis, conflict or proof summary is about.
+        `person_general` and `family_general` mean the person or family as a
+        whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+        or `FAM` record does; they take no `fact_id`.
       enum:
         - person_birth
         - person_death
@@ -10635,6 +10639,8 @@ components:
         - family_generic_event
         - person_association
         - family_association
+        - person_general
+        - family_general
 
     DateInput:
       type: string

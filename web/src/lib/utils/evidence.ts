@@ -21,7 +21,8 @@ export const FACT_TYPES: readonly FactType[] = [
 	'family_marriage_license', 'family_marriage_settlement', 'family_annulment',
 	'family_engagement', 'family_divorce_filing', 'family_census', 'family_residence',
 	'family_generic_event',
-	'person_association', 'family_association'
+	'person_association', 'family_association',
+	'person_general', 'family_general'
 ];
 
 /** Narrow an arbitrary string (a URL parameter, say) to a fact type the API accepts. */
@@ -35,16 +36,22 @@ export function isFactType(value: string): value is FactType {
  */
 export const PERSON_FACT_TYPES = FACT_TYPES.filter((t) => t.startsWith('person_') && t !== 'person_association');
 
+/** Labels of the fact types whose name does not read as one: the record as a whole (#1581). */
+const FACT_TYPE_LABELS: Record<string, string> = {
+	person_general: 'Person as a Whole',
+	family_general: 'Family as a Whole'
+};
+
 /** Format a fact_type enum value for display (e.g., "person_birth" → "Person Birth"). */
 export function formatFactType(factType: string): string {
-	return factType
+	return FACT_TYPE_LABELS[factType] ?? factType
 		.replace(/_/g, ' ')
 		.replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 /** Format a fact_type with prefix stripped (e.g., "person_birth" → "Birth"). Use in contexts where the subject type is already clear. */
 export function formatFactTypeShort(factType: string): string {
-	return factType
+	return FACT_TYPE_LABELS[factType] ?? factType
 		.replace(/^(person_|family_)/, '')
 		.replace(/_/g, ' ')
 		.replace(/\b\w/g, (c) => c.toUpperCase());

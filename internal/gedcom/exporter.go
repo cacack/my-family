@@ -469,12 +469,16 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		p.DeathNotes = notePointers.remapNotes(p.DeathNotes, noteJoin, "INDI "+xref)
 		indi := toGedcomIndividual(p, names, sourceXrefs, nameCitations, birthCitations, deathCitations, events, attributes, assocs, externalIDs.citationAPIDs, placed, exp.readStore, ctx)
 		indi.LDSOrdinances = toGedcomIndividualLDSOrdinances(ldsOrdinances, familyXrefs)
+		// The citations of the person as a whole (#1581)
+		generalCitations, _ := exp.readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactPersonGeneral, p.ID)
+		indi.SourceCitations = toGedcomSourceCitations(generalCitations, sourceXrefs, externalIDs.citationAPIDs, placed)
 		indi.ExternalIDs = externalIDs.persons[p.ID]
 		indi.RefNumbers, indi.UIDs = toGedcomRefNumbers(p.ReferenceNumbers), p.UIDs
 		indi.Tags = extensionTags(p.GedcomExtensions, "") // written after the typed fields (#1858)
 		indi.ChildInFamilies = childLinks[p.ID]
 		indi.SpouseInFamilies = spouseFamilies[p.ID]
-		// After toGedcomIndividual, which takes the links it writes in place.
+		// After toGedcomIndividual and the record's citations, which take the
+		// links they write in place.
 		indi.Media = append(placed.withLeftover(mediaLinks[p.ID], p.ID), tagged.links[p.ID]...)
 		citations := individualCitations(indi)
 		notePointers.remapCitations(citations, "INDI "+xref)
@@ -524,10 +528,14 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		assocs := newEventAssociations(f.ID, familyAssocs, assocCitations, personXrefs, sourceXrefs, externalIDs.citationAPIDs, placed)
 
 		fam := toGedcomFamily(f, personXrefs, sourceXrefs, children, marriageCitations, familyEvents, familyLDSOrdinances, assocs, externalIDs.citationAPIDs, placed, exp.readStore, ctx)
+		// The citations of the family as a whole (#1581)
+		generalCitations, _ := exp.readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactFamilyGeneral, f.ID)
+		fam.SourceCitations = toGedcomSourceCitations(generalCitations, sourceXrefs, externalIDs.citationAPIDs, placed)
 		fam.ExternalIDs = externalIDs.families[f.ID]
 		fam.RefNumbers, fam.UIDs = toGedcomRefNumbers(f.ReferenceNumbers), f.UIDs
 		fam.Tags = extensionTags(f.GedcomExtensions, "") // written after the typed fields (#1858)
-		// After toGedcomFamily, which takes the links it writes in place.
+		// After toGedcomFamily and the record's citations, which take the
+		// links they write in place.
 		fam.Media = placed.withLeftover(mediaLinks[f.ID], f.ID)
 		citations := familyCitations(fam)
 		notePointers.remapCitations(citations, "FAM "+xref)

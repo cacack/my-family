@@ -5602,10 +5602,13 @@ export interface components {
          */
         ResearchOutcome: "found" | "not_found" | "inconclusive";
         /**
-         * @description The fact a citation, analysis, conflict or proof summary is about
+         * @description The fact a citation, analysis, conflict or proof summary is about.
+         *     `person_general` and `family_general` mean the person or family as a
+         *     whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+         *     or `FAM` record does; they take no `fact_id`.
          * @enum {string}
          */
-        FactType: "person_birth" | "person_death" | "person_name" | "person_gender" | "person_burial" | "person_cremation" | "person_baptism" | "person_christening" | "person_emigration" | "person_immigration" | "person_naturalization" | "person_census" | "person_adoption" | "person_bar_mitzvah" | "person_bas_mitzvah" | "person_blessing" | "person_adult_christening" | "person_confirmation" | "person_first_communion" | "person_graduation" | "person_retirement" | "person_ordination" | "person_probate" | "person_will" | "person_generic_event" | "person_occupation" | "person_residence" | "person_education" | "person_religion" | "person_title" | "person_physical_description" | "person_nationality" | "person_caste" | "person_property" | "person_social_security_number" | "person_identification_number" | "person_children_count" | "person_marriage_count" | "person_generic_fact" | "family_marriage" | "family_divorce" | "family_marriage_bann" | "family_marriage_contract" | "family_marriage_license" | "family_marriage_settlement" | "family_annulment" | "family_engagement" | "family_divorce_filing" | "family_census" | "family_residence" | "family_generic_event" | "person_association" | "family_association";
+        FactType: "person_birth" | "person_death" | "person_name" | "person_gender" | "person_burial" | "person_cremation" | "person_baptism" | "person_christening" | "person_emigration" | "person_immigration" | "person_naturalization" | "person_census" | "person_adoption" | "person_bar_mitzvah" | "person_bas_mitzvah" | "person_blessing" | "person_adult_christening" | "person_confirmation" | "person_first_communion" | "person_graduation" | "person_retirement" | "person_ordination" | "person_probate" | "person_will" | "person_generic_event" | "person_occupation" | "person_residence" | "person_education" | "person_religion" | "person_title" | "person_physical_description" | "person_nationality" | "person_caste" | "person_property" | "person_social_security_number" | "person_identification_number" | "person_children_count" | "person_marriage_count" | "person_generic_fact" | "family_marriage" | "family_divorce" | "family_marriage_bann" | "family_marriage_contract" | "family_marriage_license" | "family_marriage_settlement" | "family_annulment" | "family_engagement" | "family_divorce_filing" | "family_census" | "family_residence" | "family_generic_event" | "person_association" | "family_association" | "person_general" | "family_general";
         /**
          * @description A date as entered, stored in GEDCOM form. Accepted forms:
          *

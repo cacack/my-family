@@ -314,9 +314,10 @@ A citation, evidence analysis, evidence conflict or proof summary names which in
 
 - **A life event, attribute or name ID**: that instance, such as one of two censuses (#1294, #1304) or one name (#1165).
 - **The owner's own ID** (`fact_id` = `fact_owner_id` / `subject_id`): the birth, death or marriage held on the person or family record (`FactType.IsRecordFact`). This sets it apart from a negated `NO BIRT`/`NO DEAT`/`NO MARR` life event (#1319). The importer and the person page's citation form set it; a person merge re-points it to the survivor. GEDCOM export writes such a citation under the record's event, emitting a bare `BIRT`/`DEAT`/`MARR` if the record holds nothing else of it.
-- **None**: the fact as a whole, or a citation recorded before #1319, whose instance is unknown. Most are citations of the record's own event, so GEDCOM export writes one under the record's event when it is exported, and otherwise under a negated life event of the same fact type (#1300).
+- **Never**, for `person_general` and `family_general` (`FactType.IsGeneralFact`): the person or family as a whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI` or `FAM` record. Import reads those lines as such citations and export writes them back there (#1581).
+- **None**, for any other fact type: the fact as a whole, or a citation recorded before #1319, whose instance is unknown. Most are citations of the record's own event, so GEDCOM export writes one under the record's event when it is exported, and otherwise under a negated life event of the same fact type (#1300).
 
-`checkFactInstance` (`command/source_commands.go`) validates all three for every command that takes a `fact_id`.
+`checkFactInstance` (`command/source_commands.go`) validates these for every command that takes a `fact_id`.
 
 ### Migrations
 

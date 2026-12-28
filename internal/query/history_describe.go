@@ -737,6 +737,12 @@ func excerpt(text string) string {
 
 // factLabel renders a fact type ("person_birth") as "Birth".
 func factLabel(factType string) string {
+	switch domain.FactType(factType) {
+	case domain.FactPersonGeneral:
+		return "Person as a Whole"
+	case domain.FactFamilyGeneral:
+		return "Family as a Whole"
+	}
 	factType = strings.TrimPrefix(strings.TrimPrefix(factType, "person_"), "family_")
 	words := strings.Fields(strings.ReplaceAll(strings.ToLower(factType), "_", " "))
 	for i, w := range words {

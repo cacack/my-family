@@ -69,6 +69,7 @@ func TestQualityReport_CountsPeopleWithACitation(t *testing.T) {
 		{name: "one name", factType: domain.FactPersonName, factID: &id, sourced: true},
 		{name: "event", factType: domain.FactPersonCensus, factID: &id, sourced: true},
 		{name: "attribute", factType: domain.FactPersonOccupation, factID: &id, sourced: true},
+		{name: "person as a whole", factType: domain.FactPersonGeneral, sourced: true},
 		{name: "gender", factType: domain.FactPersonGender},
 		{name: "association", factType: domain.FactPersonAssociation, factID: &id},
 	}
@@ -115,7 +116,7 @@ func TestQualityReport_CountsPeopleWithACitation(t *testing.T) {
 // A citation on a family's fact sources neither partner, but its source is
 // cited; one of a record the view does not have is passed over.
 func TestQualityReport_FamilyCitationsSourceNoPerson(t *testing.T) {
-	for _, factType := range []domain.FactType{domain.FactFamilyMarriage, domain.FactFamilyCensus, domain.FactFamilyAssociation} {
+	for _, factType := range []domain.FactType{domain.FactFamilyMarriage, domain.FactFamilyCensus, domain.FactFamilyAssociation, domain.FactFamilyGeneral} {
 		t.Run(string(factType), func(t *testing.T) {
 			f := newHealthFixture()
 			alma, family := uuid.New(), uuid.New()

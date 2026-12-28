@@ -850,6 +850,7 @@ const (
 	FactTypeFamilyDivorce              FactType = "family_divorce"
 	FactTypeFamilyDivorceFiling        FactType = "family_divorce_filing"
 	FactTypeFamilyEngagement           FactType = "family_engagement"
+	FactTypeFamilyGeneral              FactType = "family_general"
 	FactTypeFamilyGenericEvent         FactType = "family_generic_event"
 	FactTypeFamilyMarriage             FactType = "family_marriage"
 	FactTypeFamilyMarriageBann         FactType = "family_marriage_bann"
@@ -877,6 +878,7 @@ const (
 	FactTypePersonEmigration           FactType = "person_emigration"
 	FactTypePersonFirstCommunion       FactType = "person_first_communion"
 	FactTypePersonGender               FactType = "person_gender"
+	FactTypePersonGeneral              FactType = "person_general"
 	FactTypePersonGenericEvent         FactType = "person_generic_event"
 	FactTypePersonGenericFact          FactType = "person_generic_fact"
 	FactTypePersonGraduation           FactType = "person_graduation"
@@ -913,6 +915,8 @@ func (e FactType) Valid() bool {
 	case FactTypeFamilyDivorceFiling:
 		return true
 	case FactTypeFamilyEngagement:
+		return true
+	case FactTypeFamilyGeneral:
 		return true
 	case FactTypeFamilyGenericEvent:
 		return true
@@ -967,6 +971,8 @@ func (e FactType) Valid() bool {
 	case FactTypePersonFirstCommunion:
 		return true
 	case FactTypePersonGender:
+		return true
+	case FactTypePersonGeneral:
 		return true
 	case FactTypePersonGenericEvent:
 		return true
@@ -3272,7 +3278,10 @@ type Association struct {
 	// FactId The event or attribute the association is under; the owner's ID for a birth, death or marriage on its record
 	FactId *openapi_types.UUID `json:"fact_id,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType *FactType `json:"fact_type,omitempty"`
 
 	// FamilyId The family who has the association, under one of its events
@@ -3361,7 +3370,10 @@ type AttributeExport struct {
 	// Date Date in GEDCOM format
 	Date *string `json:"date,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType           `json:"fact_type"`
 	Id       openapi_types.UUID `json:"id"`
 	PersonId openapi_types.UUID `json:"person_id"`
@@ -3670,7 +3682,10 @@ type BranchChangedFact struct {
 	// ChangeCount How many of the branch's changes touched the fact.
 	ChangeCount int `json:"change_count"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType *FactType `json:"fact_type,omitempty"`
 
 	// Kind `fact` for a person's or family's fact (`fact_type` says which);
@@ -4120,7 +4135,10 @@ type BranchOutcome string
 type BranchProofSummaryRef struct {
 	Conclusion string `json:"conclusion"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType           `json:"fact_type"`
 	Id       openapi_types.UUID `json:"id"`
 }
@@ -4397,7 +4415,10 @@ type Citation struct {
 	// FactOwnerId ID of the person or family this citation applies to
 	FactOwnerId openapi_types.UUID `json:"fact_owner_id"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType `json:"fact_type"`
 
 	// Fields Template-specific field values
@@ -4455,7 +4476,10 @@ type CitationCreate struct {
 	// FactOwnerId ID of the person or family this citation applies to
 	FactOwnerId openapi_types.UUID `json:"fact_owner_id"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType `json:"fact_type"`
 
 	// Fields Template-specific field values
@@ -4897,7 +4921,10 @@ type EventExport struct {
 	Date        *string `json:"date,omitempty"`
 	Description *string `json:"description,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType           `json:"fact_type"`
 	Id       openapi_types.UUID `json:"id"`
 
@@ -4953,7 +4980,10 @@ type EvidenceAnalysis struct {
 	// analyzes the fact type of the subject as a whole.
 	FactId *openapi_types.UUID `json:"fact_id,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType           `json:"fact_type"`
 	Id       openapi_types.UUID `json:"id"`
 	Notes    *string            `json:"notes,omitempty"`
@@ -4981,7 +5011,10 @@ type EvidenceAnalysisCreate struct {
 	// as a whole.
 	FactId *openapi_types.UUID `json:"fact_id,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType `json:"fact_type"`
 
 	// Notes A U+001E character is stored as a blank line.
@@ -5012,7 +5045,10 @@ type EvidenceAnalysisUpdate struct {
 	// `subject_id` changes: then the link is removed.
 	FactId nullable.Nullable[openapi_types.UUID] `json:"fact_id,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType *FactType `json:"fact_type,omitempty"`
 
 	// Notes A U+001E character is stored as a blank line.
@@ -5034,7 +5070,10 @@ type EvidenceConflict struct {
 	// subject's own record.
 	FactId *openapi_types.UUID `json:"fact_id,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType   FactType           `json:"fact_type"`
 	Id         openapi_types.UUID `json:"id"`
 	Resolution *string            `json:"resolution,omitempty"`
@@ -5164,7 +5203,10 @@ type ExternalLink struct {
 	Value string `json:"value"`
 }
 
-// FactType The fact a citation, analysis, conflict or proof summary is about
+// FactType The fact a citation, analysis, conflict or proof summary is about.
+// `person_general` and `family_general` mean the person or family as a
+// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+// or `FAM` record does; they take no `fact_id`.
 type FactType string
 
 // Family defines model for Family.
@@ -6127,7 +6169,10 @@ type LifeEvent struct {
 	Date        *GenDate `json:"date,omitempty"`
 	Description *string  `json:"description,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType `json:"fact_type"`
 
 	// HoldsRecordDetail Whether this row holds the detail (age, cause, address) of the
@@ -6206,7 +6251,10 @@ type LifeEventCreate struct {
 	Date        *DateInput `json:"date,omitempty"`
 	Description *string    `json:"description,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType `json:"fact_type"`
 
 	// Notes A U+001E character is stored as a blank line.
@@ -6429,7 +6477,10 @@ type MediaPlace struct {
 	CitationId *openapi_types.UUID `json:"citation_id,omitempty"`
 	FactId     *openapi_types.UUID `json:"fact_id,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType *FactType `json:"fact_type,omitempty"`
 }
 
@@ -8212,7 +8263,10 @@ type ProofSummary struct {
 	// whole.
 	FactId *openapi_types.UUID `json:"fact_id,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType           `json:"fact_type"`
 	Id       openapi_types.UUID `json:"id"`
 
@@ -8238,7 +8292,10 @@ type ProofSummaryCreate struct {
 	// as a whole.
 	FactId *openapi_types.UUID `json:"fact_id,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType FactType `json:"fact_type"`
 
 	// ResearchStatus Confidence level of genealogical data per GPS standards
@@ -8267,7 +8324,10 @@ type ProofSummaryUpdate struct {
 	// `subject_id` changes: then the link is removed.
 	FactId nullable.Nullable[openapi_types.UUID] `json:"fact_id,omitempty"`
 
-	// FactType The fact a citation, analysis, conflict or proof summary is about
+	// FactType The fact a citation, analysis, conflict or proof summary is about.
+	// `person_general` and `family_general` mean the person or family as a
+	// whole rather than one fact, as a `SOUR` directly under a GEDCOM `INDI`
+	// or `FAM` record does; they take no `fact_id`.
 	FactType       *FactType                         `json:"fact_type,omitempty"`
 	ResearchStatus nullable.Nullable[ResearchStatus] `json:"research_status,omitempty"`
 	SubjectId      *openapi_types.UUID               `json:"subject_id,omitempty"`

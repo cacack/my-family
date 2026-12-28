@@ -12,6 +12,7 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import PrivacyBadges from '#lib/components/PrivacyBadges.svelte';
 	import PrivacyFields from '#lib/components/PrivacyFields.svelte';
+	import { formatFactType } from '#lib/utils/evidence.js';
 	import { SOURCE_TYPES } from '#lib/utils/sourceTypes.js';
 	import ErrorState from '#lib/components/ErrorState.svelte';
 	import LoadingState from '#lib/components/LoadingState.svelte';
@@ -203,10 +204,6 @@
 	}
 
 	function formatSourceType(type: string): string {
-		return type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-	}
-
-	function formatFactType(type: string): string {
 		return type.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 	}
 
