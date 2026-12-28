@@ -2658,7 +2658,8 @@ export interface paths {
          *     With `branch`, the merge is made on that research branch only (#834): both persons are
          *     read through the branch's view, the survivor and the versions are checked there, and the
          *     mainline is untouched until the branch itself is merged. LDS ordinances are not part of a
-         *     branch: they move when the branch is merged. The dropped values listed are those
+         *     branch: they move when merging the branch replays this merge on the mainline, and stay if
+         *     it is left out. The dropped values listed are those
          *     of the branch's view: merging the branch applies the same rules to the mainline's links as
          *     they are by then, and does not list what that drops.
          */

@@ -496,7 +496,9 @@ as a hypothesis. The merge's projection re-links the merged person's names, life
 attributes, associations, citations, media, GPS artifacts, family partner slots, child link and the
 pedigree edges of their children to the survivor, gives the survivor the merged person's REFNs, UIDs,
 external IDs and kept GEDCOM extensions, and tombstones the merged person, all through the
-overlay; main keeps both persons until the branch merges, and the main-only LDS ordinances move then. When both are children of one family,
+overlay. An association between the two persons is removed, as it would link the survivor to
+themselves. Main keeps both persons until the branch merges, and the main-only LDS ordinances move
+when that replays the `PersonMerged` on main. When both are children of one family,
 the survivor's child link takes the details only the merged person's has, and the merge summary
 lists the values dropped (`MergeChildLinks`, #2283). The branch merge replays the
 `PersonMerged` after every stream that mentions the merged person (and after the creation of a
