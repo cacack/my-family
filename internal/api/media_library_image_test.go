@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -178,14 +179,20 @@ func TestMediaLibrary_ImageOnBranchRollbackAndExport(t *testing.T) {
 // TestMediaLibrary_ImageRoundTrip: the tag, its box and the profile photo mark
 // a photo was given for its library file come back from a GEDCOM 7.0 export
 // imported on a server without the library, whatever its FORM and path say,
-// unless the FORM names another format (#2300).
+// unless the FORM names another format (#2300), and whatever type the host's
+// MIME table gives the path's extension (#2317).
 func TestMediaLibrary_ImageRoundTrip(t *testing.T) {
+	if err := mime.AddExtensionType(".unknownphoto", "text/troff"); err != nil {
+		t.Fatal(err)
+	}
 	tests := []struct {
 		name, file, form string
 		want             bool
 	}{
 		{"FORM photo", "wedding.jpg", "photo", true},
 		{"jfif path without FORM", "wedding.jfif", "", true},
+		{"me path without FORM", "wedding.me", "", true},
+		{"path the host maps to another type, without FORM", "wedding.unknownphoto", "", true},
 		{"FORM pdf", "wedding.jpg", "pdf", false},
 	}
 	for _, tt := range tests {

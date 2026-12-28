@@ -1615,15 +1615,19 @@ func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 // mediaForm is the FORM written for the file at path: form, or, when form is
 // empty, the media type of path's extension without parameters, else
 // application/octet-stream, as GEDCOM requires a FORM under every FILE and
-// TRAN (#1974).
+// TRAN (#1974). The type comes from the host's MIME table, so one that is not
+// an image's is not written for a path that may name a photo: an import would
+// drop the photo's tags and profile photo mark (domain.MayBeImage, #2317).
 func mediaForm(path, form string) string {
 	if form != "" {
 		return form
 	}
-	if t, _, _ := strings.Cut(mime.TypeByExtension(filepath.Ext(path)), ";"); t != "" {
-		return strings.TrimSpace(t)
+	guess, _, _ := strings.Cut(mime.TypeByExtension(filepath.Ext(path)), ";")
+	guess = strings.TrimSpace(guess)
+	if guess == "" || domain.MayBeImage("", path) && !domain.MayBeImage(guess, path) {
+		return "application/octet-stream"
 	}
-	return "application/octet-stream"
+	return guess
 }
 
 // mediaCrop is the CROP of the link to m's record, or nil when m has no crop.
