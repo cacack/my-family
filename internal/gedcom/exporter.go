@@ -1548,6 +1548,11 @@ var gedcomMediaTypes = map[domain.MediaType]string{
 // the export upgrade to 7.0.
 func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	obj := &gedcom.MediaObject{Tags: extensionRestrictionTags(m.Restriction)}
+	for _, id := range m.ExternalIDs {
+		if id.Type == domain.AncestryOIDType {
+			obj.Tags = append(obj.Tags, &gedcom.Tag{Level: 1, Tag: ancestryOIDTag, Value: id.Value})
+		}
+	}
 	for _, f := range m.Files {
 		file := &gedcom.MediaFile{FileRef: f.Path, Form: mediaForm(f.Path, f.Format), MediaType: f.MediaType, MediaPhrase: f.MediaPhrase, Title: f.Title}
 		for _, t := range f.Translations {
@@ -1563,13 +1568,21 @@ func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	first.Title = m.Title
 	// A document is written with no MEDI: mapGedcomMediaType("") reads it back
 	// as one, so the overwrite below leaves its MediaType empty.
-	if mapGedcomMediaType(first.MediaType) != m.MediaType {
+	if mapGedcomMediaType(first.MediaType) != m.MediaType && !importedImageAsDocument(m, first.MediaType) {
 		first.MediaType = gedcomMediaTypes[m.MediaType]
 	}
 	if m.Description != "" {
 		obj.InlineNotes = []string{m.Description}
 	}
 	return obj
+}
+
+// importedImageAsDocument reports whether m, whose first file has the MEDI value
+// medi, is an image that a version before #1569 imported as a document, not one
+// the user made a document: those versions kept no external ID, which every
+// Ancestry record, the source of this MEDI value, now brings.
+func importedImageAsDocument(m repository.MediaReadModel, medi string) bool {
+	return m.MediaType == domain.MediaDocument && strings.EqualFold(medi, "image") && len(m.ExternalIDs) == 0
 }
 
 // mediaForm is the FORM written for the file at path: form, or, when form is

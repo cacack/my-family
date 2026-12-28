@@ -23,10 +23,16 @@ type ExternalIdentifier struct {
 	Type string `json:"type,omitempty"`
 }
 
+// AncestryOIDType is the type under which a media record's Ancestry _OID is
+// kept (#1569). GEDCOM defines no URI for it, so it never reaches a file as a
+// TYPE: export writes the value back as _OID.
+const AncestryOIDType = "https://www.ancestry.com/oid"
+
 // knownExternalIDLinks maps well-known EXID type URIs to a human-readable label
 // and a URL template. The "%s" placeholder is replaced with the identifier value.
 // Templates are intentionally conservative: only systems with a stable, public
 // record-URL scheme are included so the UI can render a working "View on ..." link.
+// An entry with no template names a system whose identifier has no such page.
 var knownExternalIDLinks = []struct {
 	// typeMatch is matched case-insensitively against the type URI. A URI matches
 	// when it contains this substring, tolerating http/https and trailing paths.
@@ -42,6 +48,7 @@ var knownExternalIDLinks = []struct {
 }{
 	{"familysearch.org/ark", "FamilySearch", "https://www.familysearch.org/tree/person/details/%s", false},
 	{"findagrave.com", "Find a Grave", "https://www.findagrave.com/memorial/%s", false},
+	{"ancestry.com/oid", "Ancestry", "", false}, // a media object ID (AncestryOIDType)
 	{"ancestry.com", "Ancestry", "https://www.ancestry.com/search/?pid=%s", true},
 	{"wikitree.com", "WikiTree", "https://www.wikitree.com/wiki/%s", false},
 	{"geni.com", "Geni", "https://www.geni.com/people/id/%s", false},
@@ -74,6 +81,9 @@ func (e ExternalIdentifier) URL() (string, bool) {
 	t := strings.ToLower(e.Type)
 	for _, k := range knownExternalIDLinks {
 		if strings.Contains(t, k.typeMatch) {
+			if k.urlTemplate == "" {
+				return "", false
+			}
 			escaped := url.PathEscape(e.Value)
 			if k.valueInQuery {
 				escaped = url.QueryEscape(e.Value)

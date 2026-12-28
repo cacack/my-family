@@ -1,6 +1,7 @@
 package command
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -21,10 +22,16 @@ func TestRestoredItem(t *testing.T) {
 			{FactType: domain.FactPersonCensus, FactID: &event},
 			{CitationID: &citation},
 		},
+		ExternalIDs: []domain.ExternalIdentifier{{Value: "a1", Type: domain.AncestryOIDType}},
+		DateRaw:     "3 MAR 1910",
+		Files:       []domain.MediaFile{{Format: "jpg", DeclaredSize: 423904, DeclaredWidth: 1242, DeclaredHeight: 2208}},
 	}
 	got := restoredItem(item, survivor)
 	if got.EventType() != "MediaRestored" || got.EntityID != survivor || got.Title != "Portrait" || got.ProfilePhoto {
 		t.Errorf("restored = %+v, want the survivor's Portrait, not a profile photo", got)
+	}
+	if !reflect.DeepEqual(got.ExternalIDs, item.ExternalIDs) || got.Date == nil || got.Date.Raw != item.DateRaw || !reflect.DeepEqual(got.Files, item.Files) {
+		t.Errorf("restored = %+v, want the item's external IDs, date and files", got)
 	}
 	want := []domain.MediaPlace{
 		{FactType: domain.FactPersonBirth, FactID: &survivor},

@@ -5891,7 +5891,7 @@ export interface components {
              */
             type?: string;
         };
-        /** @description A GEDCOM 7.0 external identifier (EXID) with a resolved display label and, for recognized systems, a browsable URL. */
+        /** @description An external identifier: a GEDCOM 7.0 EXID or one read from a vendor tag, such as Ancestry's _OID on a media record. It has a resolved display label and, for recognized systems with a page for it, a browsable URL. */
         ExternalLink: {
             /**
              * @description The external identifier value (the EXID payload).
@@ -5909,7 +5909,7 @@ export interface components {
              */
             label: string;
             /**
-             * @description Browsable URL for the identifier; omitted when the system is unrecognized. The identifier value is URL-escaped for its position in the template.
+             * @description Browsable URL for the identifier; omitted when the system is unrecognized or has no page for it. The identifier value is URL-escaped for its position in the template.
              * @example https://www.familysearch.org/tree/person/details/KWCJ-QN7
              */
             url?: string;
@@ -6878,6 +6878,10 @@ export interface components {
             translations?: string[];
             /** @description Where else on its owner a GEDCOM import found the item's link, in file order, when the owner linked it more than once. Export writes a link at each. Set only by import. */
             readonly more_places?: components["schemas"]["MediaPlace"][];
+            /** @description The item's identifiers in other systems, such as the object ID (`_OID`) Ancestry gives each media record. Omitted when it has none. Set only by import. */
+            readonly external_ids?: components["schemas"]["ExternalLink"][];
+            /** @description The date the imported GEDCOM media record gives (`DATE`). Omitted when it gives none. Set only by import. */
+            readonly date?: components["schemas"]["GenDate"];
             /** @description Set only in a person's media list (listPersonMedia), when that person is tagged in this photo: their box in it, the first when they have several (ADR-015). */
             readonly tag?: components["schemas"]["MediaTag"];
         };
@@ -6907,6 +6911,15 @@ export interface components {
             media_phrase?: string;
             /** @description Title for this specific file */
             title?: string;
+            /**
+             * Format: int64
+             * @description Size in bytes the imported GEDCOM file gives for this file (`_SIZE`, as Ancestry writes), whether or not the item has file content; the item's `file_size` is that of its content. Omitted when not given.
+             */
+            readonly declared_size?: number;
+            /** @description Width in pixels the imported GEDCOM file gives for this file (`_WDTH`). Omitted when not given. */
+            readonly declared_width?: number;
+            /** @description Height in pixels the imported GEDCOM file gives for this file (`_HGHT`). Omitted when not given. */
+            readonly declared_height?: number;
             /** @description Alternate versions (transcripts, thumbnails, different formats) */
             translations?: components["schemas"]["MediaTranslation"][];
         };

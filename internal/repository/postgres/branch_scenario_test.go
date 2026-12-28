@@ -15,6 +15,7 @@ import (
 	"github.com/cacack/my-family/internal/repository"
 	pgstore "github.com/cacack/my-family/internal/repository/postgres"
 	"github.com/cacack/my-family/internal/testutil/mediahashtest"
+	"github.com/cacack/my-family/internal/testutil/mediatest"
 )
 
 // TestBranchScenario_EndToEnd drives the full ADR-005 branch lifecycle through the
@@ -2486,4 +2487,15 @@ func TestSaveMedia_OneFormOfFile(t *testing.T) {
 	store, cleanup := newMediaCascadeStore(t)
 	defer cleanup()
 	mediahashtest.CheckOneForm(t, store)
+}
+
+// TestSaveMedia_ImportedDetails: the external IDs, declared size and dimensions
+// and date an import keeps are read back as saved (#1569).
+func TestSaveMedia_ImportedDetails(t *testing.T) {
+	if testing.Short() {
+		t.Skip("skipping integration test")
+	}
+	store, cleanup := newMediaCascadeStore(t)
+	defer cleanup()
+	mediatest.CheckImportedDetails(t, store)
 }

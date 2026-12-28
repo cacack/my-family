@@ -1556,6 +1556,7 @@ func (p *Projector) projectMediaCreated(ctx context.Context, e domain.MediaCreat
 		CitationID:    e.CitationID,
 		MorePlaces:    e.MorePlaces,
 		ProfilePhoto:  e.ProfilePhoto,
+		ExternalIDs:   e.ExternalIDs,
 		Version:       version,
 		CreatedAt:     e.OccurredAt(),
 		UpdatedAt:     e.OccurredAt(),
@@ -1563,6 +1564,9 @@ func (p *Projector) projectMediaCreated(ctx context.Context, e domain.MediaCreat
 		Files:        e.Files,
 		Format:       e.Format,
 		Translations: e.Translations,
+	}
+	if e.Date != nil {
+		media.DateRaw = e.Date.Raw
 	}
 
 	return p.readStore.SaveMedia(ctx, branchID, media)

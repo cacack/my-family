@@ -1132,6 +1132,9 @@ func (s *ReadModelStore) runMigrations() {
 	// The files' names in the media directory, in place of their bytes (ADR-020, issue #100)
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN IF NOT EXISTS content_hash TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN IF NOT EXISTS thumbnail_hash TEXT`)
+	// The record's identifiers in other systems and its DATE (issue #1569)
+	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN IF NOT EXISTS external_ids JSONB`)
+	_, _ = s.db.Exec(`ALTER TABLE media ADD COLUMN IF NOT EXISTS date_raw TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS living_override TEXT`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS death_evidence BOOLEAN NOT NULL DEFAULT FALSE`)
 	_, _ = s.db.Exec(`ALTER TABLE persons ADD COLUMN IF NOT EXISTS living_ref_date DATE`)
@@ -4529,7 +4532,7 @@ const (
 	mediaSelectCols = `id, entity_type, entity_id, title, description, mime_type, media_type,
 		filename, file_size, crop_left, crop_top, crop_width, crop_height,
 		gedcom_xref, version, created_at, updated_at, files, format, translations, restriction, group_id,
-		fact_type, fact_id, citation_id, more_places, profile_photo`
+		fact_type, fact_id, citation_id, more_places, profile_photo, external_ids, date_raw`
 
 	// mediaFileFromMain holds when mediaWinnerJoin's winner w stores no file and
 	// main's row m does.
@@ -4546,7 +4549,7 @@ const (
 		CASE WHEN ` + mediaFileFromMain + ` THEN m.filename ELSE w.filename END,
 		CASE WHEN ` + mediaFileFromMain + ` THEN m.file_size ELSE w.file_size END, w.crop_left, w.crop_top, w.crop_width, w.crop_height,
 		w.gedcom_xref, w.version, w.created_at, w.updated_at, w.files, w.format, w.translations, w.restriction, w.group_id,
-		w.fact_type, w.fact_id, w.citation_id, w.more_places, w.profile_photo`
+		w.fact_type, w.fact_id, w.citation_id, w.more_places, w.profile_photo, w.external_ids, w.date_raw`
 
 	// mediaWinnerJoin resolves the winning row of one media id WITHOUT reading
 	// its bytes (o picks the row by (id, branch_id) alone), joins it back as w,
@@ -4812,6 +4815,10 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 	if err != nil {
 		return fmt.Errorf("marshal more places: %w", err)
 	}
+	externalIDsJSON, err := domain.MarshalExternalIDsToJSON(media.ExternalIDs)
+	if err != nil {
+		return fmt.Errorf("marshal external ids: %w", err)
+	}
 
 	tx, err := repository.BeginStoreTx(ctx, s.db)
 	if err != nil {
@@ -4840,7 +4847,7 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 						  gedcom_xref, version, created_at, updated_at,
 						  files, format, translations, restriction, group_id,
 						  fact_type, fact_id, citation_id, more_places, profile_photo, deleted,
-						  content_hash, thumbnail_hash)
+						  content_hash, thumbnail_hash, external_ids, date_raw)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
 			CASE WHEN $2::uuid <> $23::uuid AND EXISTS (SELECT 1 FROM media WHERE id = $1 AND branch_id = $23::uuid)
 				THEN NULL ELSE $11::bytea END,
@@ -4850,7 +4857,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 			CASE WHEN $2::uuid <> $23::uuid AND EXISTS (SELECT 1 FROM media WHERE id = $1 AND branch_id = $23::uuid)
 				THEN NULL ELSE $32::text END,
 			CASE WHEN $2::uuid <> $23::uuid AND EXISTS (SELECT 1 FROM media WHERE id = $1 AND branch_id = $23::uuid)
-				THEN NULL ELSE $33::text END)
+				THEN NULL ELSE $33::text END,
+			$34, $35)
 		ON CONFLICT (id, branch_id) DO UPDATE SET
 			entity_type = EXCLUDED.entity_type,
 			entity_id = EXCLUDED.entity_id,
@@ -4885,6 +4893,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 			citation_id = EXCLUDED.citation_id,
 			more_places = EXCLUDED.more_places,
 			profile_photo = EXCLUDED.profile_photo,
+			external_ids = EXCLUDED.external_ids,
+			date_raw = EXCLUDED.date_raw,
 			deleted = FALSE
 	`, media.ID, branchID.UUID(), media.EntityType, media.EntityID, media.Title,
 		nullableString(media.Description), media.MimeType, string(media.MediaType),
@@ -4896,7 +4906,8 @@ func (s *ReadModelStore) SaveMedia(ctx context.Context, branchID domain.BranchID
 		nullableString(string(media.Restriction)), nullableUUID(media.GroupID),
 		nullableString(string(media.FactType)), nullableUUID(media.FactID), nullableUUID(media.CitationID),
 		nullableBytes(placesJSON), media.ProfilePhoto,
-		nullableString(media.ContentHash), nullableString(media.ThumbnailHash))
+		nullableString(media.ContentHash), nullableString(media.ThumbnailHash),
+		nullableBytes(externalIDsJSON), nullableString(media.DateRaw))
 	if err != nil {
 		return fmt.Errorf("save media: %w", err)
 	}
@@ -5069,7 +5080,8 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		cropLeft, cropTop           sql.NullInt64
 		cropWidth, cropHeight       sql.NullInt64
 		filesJSON, translationsJSON []byte
-		placesJSON                  []byte
+		placesJSON, externalIDsJSON []byte
+		dateRaw                     sql.NullString
 		format, restriction         sql.NullString
 		groupID, factID, citationID uuid.NullUUID
 		factType                    sql.NullString
@@ -5081,7 +5093,7 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		&cropLeft, &cropTop, &cropWidth, &cropHeight,
 		&gedcomXref, &m.Version, &m.CreatedAt, &m.UpdatedAt,
 		&filesJSON, &format, &translationsJSON, &restriction, &groupID,
-		&factType, &factID, &citationID, &placesJSON, &m.ProfilePhoto}
+		&factType, &factID, &citationID, &placesJSON, &m.ProfilePhoto, &externalIDsJSON, &dateRaw}
 	if withData {
 		dest = append(dest, &m.FileData, &m.ThumbnailData, &contentHash, &thumbnailHash)
 	} else {
@@ -5112,6 +5124,11 @@ func scanMediaRow(row rowScanner, withData bool) (*repository.MediaReadModel, er
 		return nil, err
 	}
 
+	if m.ExternalIDs, err = domain.UnmarshalExternalIDsFromJSON(externalIDsJSON); err != nil {
+		return nil, err
+	}
+
+	m.DateRaw = dateRaw.String
 	m.MediaType = domain.MediaType(mediaType)
 	m.Description = description.String
 	m.GedcomXref = gedcomXref.String

@@ -5180,7 +5180,7 @@ type ExportPreview struct {
 	Warnings *[]string `json:"warnings,omitempty"`
 }
 
-// ExternalLink A GEDCOM 7.0 external identifier (EXID) with a resolved display label and, for recognized systems, a browsable URL.
+// ExternalLink An external identifier: a GEDCOM 7.0 EXID or one read from a vendor tag, such as Ancestry's _OID on a media record. It has a resolved display label and, for recognized systems with a page for it, a browsable URL.
 type ExternalLink struct {
 	// Label Human-readable system name, the raw type URI when unrecognized, or a generic "External ID" when the source record omitted the type. Never empty.
 	//
@@ -5192,7 +5192,7 @@ type ExternalLink struct {
 	// Example: http://www.familysearch.org/ark
 	Type string `json:"type"`
 
-	// Url Browsable URL for the identifier; omitted when the system is unrecognized. The identifier value is URL-escaped for its position in the template.
+	// Url Browsable URL for the identifier; omitted when the system is unrecognized or has no page for it. The identifier value is URL-escaped for its position in the template.
 	//
 	// Example: https://www.familysearch.org/tree/person/details/KWCJ-QN7
 	Url *string `json:"url,omitempty"`
@@ -6351,14 +6351,20 @@ type MatchPrecision string
 
 // Media defines model for Media.
 type Media struct {
-	CreatedAt   time.Time          `json:"created_at"`
-	CropHeight  *int               `json:"crop_height,omitempty"`
-	CropLeft    *int               `json:"crop_left,omitempty"`
-	CropTop     *int               `json:"crop_top,omitempty"`
-	CropWidth   *int               `json:"crop_width,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	CropHeight *int      `json:"crop_height,omitempty"`
+	CropLeft   *int      `json:"crop_left,omitempty"`
+	CropTop    *int      `json:"crop_top,omitempty"`
+	CropWidth  *int      `json:"crop_width,omitempty"`
+
+	// Date The date the imported GEDCOM media record gives (`DATE`). Omitted when it gives none. Set only by import.
+	Date        *GenDate           `json:"date,omitempty"`
 	Description *string            `json:"description,omitempty"`
 	EntityId    openapi_types.UUID `json:"entity_id"`
 	EntityType  MediaEntityType    `json:"entity_type"`
+
+	// ExternalIds The item's identifiers in other systems, such as the object ID (`_OID`) Ancestry gives each media record. Omitted when it has none. Set only by import.
+	ExternalIds *[]ExternalLink `json:"external_ids,omitempty"`
 
 	// FileSize File size in bytes. It does not say whether the item has file content; read `has_content` for that.
 	FileSize int64  `json:"file_size"`
@@ -6412,6 +6418,15 @@ type MediaEntityType string
 
 // MediaFile A single file reference within a media object (GEDCOM 7.0 FILE structure)
 type MediaFile struct {
+	// DeclaredHeight Height in pixels the imported GEDCOM file gives for this file (`_HGHT`). Omitted when not given.
+	DeclaredHeight *int `json:"declared_height,omitempty"`
+
+	// DeclaredSize Size in bytes the imported GEDCOM file gives for this file (`_SIZE`, as Ancestry writes), whether or not the item has file content; the item's `file_size` is that of its content. Omitted when not given.
+	DeclaredSize *int64 `json:"declared_size,omitempty"`
+
+	// DeclaredWidth Width in pixels the imported GEDCOM file gives for this file (`_WDTH`). Omitted when not given.
+	DeclaredWidth *int `json:"declared_width,omitempty"`
+
 	// Format MIME type (FORM tag)
 	//
 	// Example: image/jpeg
