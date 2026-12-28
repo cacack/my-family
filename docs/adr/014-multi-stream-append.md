@@ -93,6 +93,7 @@ The commands that wrote more than one stream and how each is handled:
 | `RollbackPerson`, `RollbackFamily`, `RollbackSource`, `RollbackCitation` of a deleted record | Added with #1613: the record, everything its delete removed and the rolled-back fields are one call, which `ExpectMainHead` refuses if `main` moved since the plan was made ([ADR-019 §2](./019-merge-revert.md)). |
 | `RevertMerge` | Added with #842: the record of the revert, on the branch's stream, and every event that undoes the merge are one call, which `ExpectMainHead` refuses if `main` moved since the plan was made ([ADR-019 §5](./019-merge-revert.md)). |
 | `PromoteBranchResearchLogs` | Justified: each log is an independent promotion with its own skip reason, and the result reports the logs promoted before a failure. |
+| `RegenerateSidewaysThumbnails` | Justified (#2029): each photo's thumbnail stands alone, and running the command again does the rest. |
 | `ImportGedcom` | All or nothing since [ADR-018](./018-gedcom-import-write-batching.md) (#2192): the import's store step is one transaction spanning the event store and the read model, with a savepoint per record. A record that fails is rolled back to its savepoint and reported, and the import goes on; an import that is stopped or fails leaves the tree as it was. |
 | `MergeBranch`, `ResumeMerge` | Justified for now: the claim and the replay are separate appends by design, with a recorded replay plan that `ResumeMerge` (#685) finishes from. Folding them into one `AppendStreams` call is possible now and is a follow-up. |
 

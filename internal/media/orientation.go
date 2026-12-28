@@ -95,6 +95,12 @@ func swapsSides(o int) bool {
 	return o >= 5 && o <= 8
 }
 
+// StoredSideways reports whether data is a JPEG whose EXIF Orientation turns it
+// a quarter to display (5 to 8).
+func StoredSideways(data []byte) bool {
+	return swapsSides(orientation(data))
+}
+
 // orient returns img as displayed under EXIF orientation o.
 func orient(img image.Image, o int) image.Image {
 	if o <= 1 || o > 8 {

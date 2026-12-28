@@ -6,32 +6,12 @@ import (
 	"image"
 	"image/color"
 	"testing"
+
+	"github.com/cacack/my-family/internal/testutil/exiftest"
 )
 
-// withOrientation returns JPEG data with an EXIF segment naming orientation
-// o, written in the given byte order, right after the start marker.
-func withOrientation(jpegData []byte, o int, order binary.ByteOrder) []byte {
-	tiff := make([]byte, 26)
-	if order == binary.LittleEndian {
-		copy(tiff, "II")
-	} else {
-		copy(tiff, "MM")
-	}
-	order.PutUint16(tiff[2:], 42)
-	order.PutUint32(tiff[4:], 8)       // IFD0 right after the header.
-	order.PutUint16(tiff[8:], 1)       // One entry.
-	order.PutUint16(tiff[10:], 0x0112) // Orientation,
-	order.PutUint16(tiff[12:], 3)      // a SHORT,
-	order.PutUint32(tiff[14:], 1)      // one of them,
-	order.PutUint16(tiff[18:], uint16(o))
-	payload := append([]byte("Exif\x00\x00"), tiff...)
-	segment := []byte{0xFF, 0xE1, 0, 0}
-	binary.BigEndian.PutUint16(segment[2:], uint16(len(payload)+2))
-	segment = append(segment, payload...)
-	out := append([]byte{}, jpegData[:2]...)
-	out = append(out, segment...)
-	return append(out, jpegData[2:]...)
-}
+// withOrientation is exiftest.WithOrientation.
+var withOrientation = exiftest.WithOrientation
 
 func TestOrientation(t *testing.T) {
 	plain := makeJPEG(4, 2)
@@ -56,6 +36,17 @@ func TestOrientation(t *testing.T) {
 				t.Errorf("orientation() = %d, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestStoredSideways(t *testing.T) {
+	for o := 0; o <= 8; o++ {
+		if got := StoredSideways(exiftest.JPEG(t, 4, 2, o)); got != (o >= 5) {
+			t.Errorf("orientation %d: StoredSideways() = %v", o, got)
+		}
+	}
+	if StoredSideways(makePNG(4, 2)) {
+		t.Error("a PNG is stored sideways")
 	}
 }
 
