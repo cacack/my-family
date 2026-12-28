@@ -6327,7 +6327,7 @@ type Media struct {
 	// FromLibrary Whether the content is a file of the media library (`MEDIA_LIBRARY_DIR`) rather than a stored one, so that the item still accepts a file (`attachMediaContent`). Omitted when it is not.
 	FromLibrary *bool `json:"from_library,omitempty"`
 
-	// HasContent Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404.
+	// HasContent Whether the item has file content: a stored file, or the one its first reference names in the media library (`MEDIA_LIBRARY_DIR`), whose type, name and size the item then gives. When false the item is a reference only (imported from GEDCOM): its `files` name the referenced paths, and its content and thumbnail return 404. That is for the first of its `files`; each later one has its own `has_content` when the item is read by itself (`GET /media/{id}`).
 	HasContent bool `json:"has_content"`
 
 	// HasThumbnail Whether a thumbnail is available
@@ -6375,7 +6375,7 @@ type MediaFile struct {
 	// Example: image/jpeg
 	Format *string `json:"format,omitempty"`
 
-	// HasContent Whether the file can be read, at the `file` position it has in the list (`downloadMedia`). Given, with the facts below, only when one item is read (`GET /media/{id}`): omitted elsewhere, which does not say that there is none.
+	// HasContent Whether the file can be read, at the `file` position it has in the list (`downloadMedia`). Given, with the facts below, only when one item is read (`GET /media/{id}`), and not for a file the media library did not answer for in time, which a later read may give. Omitted, it does not say that there is none.
 	HasContent *bool `json:"has_content,omitempty"`
 
 	// HasThumbnail Whether the file has a thumbnail (`getMediaThumbnail`). Omitted without content.

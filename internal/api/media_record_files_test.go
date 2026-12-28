@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image/jpeg"
 	"net/http"
@@ -314,5 +315,31 @@ func TestMediaRecordFiles_AttachedFile(t *testing.T) {
 	files := f.files(t, f.owner)
 	if files[0]["filename"] != "mine.jpg" || files[0]["path"] != "1.jpg" || files[1]["filename"] != "2.jpg" {
 		t.Errorf("files = %v, want the attached one first", files)
+	}
+}
+
+// TestMediaRecordFiles_TimedOut: a later file the library did not answer for in
+// time is not said to be missing. A request that has ended stands for the wait.
+func TestMediaRecordFiles_TimedOut(t *testing.T) {
+	dir := t.TempDir()
+	writeLibraryFile(t, dir, "p1.jpg", page(1))
+	writeLibraryFile(t, dir, "p2.jpg", page(2))
+	f := newRecordFixture(t, dir, "p1.jpg", "p2.jpg")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, f.item, http.NoBody).WithContext(ctx)
+	req.AddCookie(f.owner)
+	rec := httptest.NewRecorder()
+	f.server.Echo().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("item = %d %s", rec.Code, rec.Body)
+	}
+	later := decodeJSON(t, rec)["files"].([]any)[1].(map[string]any)
+	if has, given := later["has_content"]; given {
+		t.Errorf("has_content = %v for a file not answered for, want it omitted", has)
+	}
+	if has := f.files(t, f.owner)[1]["has_content"]; has != true {
+		t.Errorf("has_content = %v on the next read, want true", has)
 	}
 }

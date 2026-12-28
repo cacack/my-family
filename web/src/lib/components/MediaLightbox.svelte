@@ -272,10 +272,15 @@
 	let filesError: string | null = $state(null);
 
 	type ShownFile = Pick<Media, 'mime_type' | 'filename' | 'file_size' | 'has_thumbnail' | 'has_content'>;
+	/** Whether the server could not say if the later file paged to is there: its media folder was too slow. */
+	let fileUnanswered = $derived.by(
+		() => !onFirstFile && loadedFiles?.mediaId === currentId && loadedFiles.files[fileIndex]?.has_content === undefined
+	);
+	let fileError = $derived(filesError ?? (fileUnanswered ? 'The media folder did not answer in time' : null));
 	/** The file shown, or null while it is not known whether a later one is there. */
 	let shownFile: ShownFile | null = $derived.by(() => {
 		if (onFirstFile) return currentMedia;
-		if (loadedFiles?.mediaId !== currentId) return null;
+		if (loadedFiles?.mediaId !== currentId || fileUnanswered) return null;
 		const file = loadedFiles.files[fileIndex];
 		return {
 			has_content: !!file?.has_content,
@@ -303,7 +308,9 @@
 			loadedFiles = { mediaId: id, files };
 			filesError = null;
 		} catch (e) {
-			if (id === currentId) filesError = (e as { message?: string }).message || 'Failed to load the file';
+			if (id !== currentId) return;
+			loadedFiles = null; // what was read before may no longer hold
+			filesError = (e as { message?: string }).message || 'Failed to load the file';
 		}
 	}
 	$effect(() => {
@@ -318,7 +325,7 @@
 	async function retryFiles() {
 		await loadFiles();
 		await tick();
-		if (!filesError) previousFileButton?.focus();
+		if (!fileError) previousFileButton?.focus();
 	}
 
 	function goToFile(index: number) {
@@ -507,8 +514,8 @@
 			<div class="media-container">
 				{#if !shownFile}
 					<div class="document-preview">
-						{#if filesError}
-							<ActionError message={filesError} action={{ label: 'Retry', onclick: retryFiles }} />
+						{#if fileError}
+							<ActionError message={fileError} action={{ label: 'Retry', onclick: retryFiles }} />
 						{:else}
 							<p class="reference-note" role="status">Loading file...</p>
 						{/if}

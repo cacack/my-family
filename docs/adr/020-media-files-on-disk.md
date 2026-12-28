@@ -324,7 +324,9 @@ it is not mounted its items read as not stored, and they recover by themselves o
   Without it they answer for the first, as before. A file after the first is only ever the library's,
   since attaching fills the first position, and it is found, checked, limited and hidden by the same
   rules. Lists give only the names of the files; `GET /media/{id}` also says which of them are there,
-  because a list would have to look up dozens of files for each item in one page's time.
+  because a list would have to look up dozens of files for each item in one page's time. Of a later
+  file the library did not answer for in time (*Limits*) it says nothing, and the lightbox offers to
+  look again.
 - **An attached file wins.** Attaching a file to an item the library serves is allowed, because the
   item stores nothing, and from then on the item shows the attached file. `MediaContentHolder` and
   the stores' `HasContent` keep meaning *stored*, and the API adds the library's answer on top, marked

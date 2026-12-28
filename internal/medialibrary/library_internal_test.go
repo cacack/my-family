@@ -52,7 +52,8 @@ func newLibrary(t *testing.T, path string) *Library {
 }
 
 func find(l *Library, ref string) *File {
-	return l.Find(context.Background(), []string{ref})[0]
+	files, _ := l.Find(context.Background(), []string{ref})
+	return files[0]
 }
 
 func TestCandidates(t *testing.T) {
@@ -115,7 +116,11 @@ func TestLibrary_Find(t *testing.T) {
 		refs[i] = tt.ref
 	}
 	for range 2 { // again, from the remembered facts
-		for i, got := range l.Find(context.Background(), refs) {
+		found, timedOut := l.Find(context.Background(), refs)
+		if slices.Contains(timedOut, true) {
+			t.Errorf("timedOut = %v, want none", timedOut)
+		}
+		for i, got := range found {
 			want := tests[i].want
 			if (got == nil) != (want == nil) {
 				t.Errorf("Find(%q) = %+v, want %+v", refs[i], got, want)
@@ -257,9 +262,10 @@ func TestLibrary_Stalled(t *testing.T) {
 		}
 		start := time.Now()
 		refs := slices.Repeat([]string{"a.jpg"}, 3*maxLookups)
-		for i, file := range l.Find(context.Background(), refs) {
-			if file != nil {
-				t.Errorf("lookup %d found a file in a stalled folder", i)
+		found, timedOut := l.Find(context.Background(), refs)
+		for i, file := range found {
+			if file != nil || !timedOut[i] {
+				t.Errorf("lookup %d = %v, timed out %v; want no file in a stalled folder, for want of time", i, file, timedOut[i])
 			}
 		}
 		if file, _ := l.Open(context.Background(), "a.jpg"); file != nil {

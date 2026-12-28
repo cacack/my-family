@@ -35,7 +35,7 @@ func (ss *StrictServer) showMediaContent(ctx context.Context, branchID domain.Br
 			paths[i] = items[i].LibraryPath(0)
 		}
 	}
-	files := ss.server.mediaLibrary.Find(ctx, paths)
+	files, _ := ss.server.mediaLibrary.Find(ctx, paths)
 	for i := range items {
 		m, file := &items[i], files[i]
 		if file == nil {
@@ -92,8 +92,10 @@ func (ss *StrictServer) laterFilePath(ctx context.Context, branchID domain.Branc
 }
 
 // showFileContents sets on each of files, those of media as mediaShown
-// returned it, whether it has content and what it is. It is for one item, not a
-// list: a record may name dozens of files, each looked up in the library.
+// returned it, whether it has content and what it is. A file the library did not
+// answer for in time is left without: with dozens of them on a slow share, that
+// one is not there would be a guess. It is for one item, not a list, as each
+// file is looked up in the library.
 func (ss *StrictServer) showFileContents(ctx context.Context, media *repository.MediaReadModel, files []MediaFile) {
 	if len(files) == 0 {
 		return
@@ -106,15 +108,18 @@ func (ss *StrictServer) showFileContents(ctx context.Context, media *repository.
 	}
 	show(&files[0], media.HasContent, media.HasThumbnail, media.MimeType, media.Filename, media.FileSize)
 	later := files[1:]
-	found := make([]*medialibrary.File, len(later))
+	found, timedOut := make([]*medialibrary.File, len(later)), make([]bool, len(later))
 	if ss.server.mediaLibrary != nil && len(later) > 0 {
 		paths := make([]string, len(later))
 		for i := range later {
 			paths[i] = media.LibraryPath(i + 1)
 		}
-		found = ss.server.mediaLibrary.Find(ctx, paths)
+		found, timedOut = ss.server.mediaLibrary.Find(ctx, paths)
 	}
 	for i, file := range found {
+		if timedOut[i] {
+			continue
+		}
 		if file == nil {
 			file = &medialibrary.File{}
 		}

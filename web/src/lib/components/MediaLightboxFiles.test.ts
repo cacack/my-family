@@ -169,6 +169,30 @@ describe('an item of several files', () => {
 		expect(await dialog.findByText(/^File not stored/)).toBeDefined();
 	});
 
+	it('offers to look again for a file the server could not say is there', async () => {
+		const unanswered = { ...letterRead, files: letterRead.files!.map((f, i) => (i === 1 ? letter.files![1] : f)) };
+		getMedia.mockResolvedValueOnce(unanswered).mockResolvedValueOnce(unanswered);
+		const { dialog, next } = await openViewer();
+		await next();
+		expect((await dialog.findByRole('alert')).textContent).toContain('did not answer in time');
+		expect(dialog.queryByText(/^File not stored/)).toBeNull();
+		await fireEvent.click(dialog.getByRole('button', { name: 'Retry' }));
+		await waitFor(() => expect(getMedia).toHaveBeenCalledTimes(2));
+		expect(dialog.getByRole('alert')).toBeDefined();
+		await fireEvent.click(dialog.getByRole('button', { name: 'Retry' }));
+		expect(await dialog.findByText(/^File not stored/)).toBeDefined();
+	});
+
+	it('offers a retry when a file fails to load and so does reading the files again', async () => {
+		const both = { ...letterRead, files: letterRead.files!.map((f) => ({ ...f, ...image })) };
+		getMedia.mockResolvedValueOnce(both).mockRejectedValueOnce({ message: 'Server unavailable' });
+		const { dialog, next } = await openViewer();
+		await next();
+		await fireEvent.error(await dialog.findByRole('img', { name: 'Second page' }));
+		expect((await dialog.findByRole('alert')).textContent).toContain('Server unavailable');
+		expect(dialog.getByRole('button', { name: 'Retry' })).toBeDefined();
+	});
+
 	it('does not read the files of an item with one', async () => {
 		await openViewer(photo, [photo]);
 		expect(getMedia).not.toHaveBeenCalled();

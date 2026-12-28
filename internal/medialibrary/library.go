@@ -138,11 +138,12 @@ func (l *Library) Check(ctx context.Context) (available bool, err error) {
 
 // Find describes the file each of refs, the FILE values of a GEDCOM, names in
 // the library: element i is that of refs[i], nil when there is none. All of
-// them together take no longer than one lookup may.
-func (l *Library) Find(ctx context.Context, refs []string) []*File {
+// them together take no longer than one lookup may; timedOut[i] reports that
+// the folder did not answer for refs[i] by then, so that its file may be there.
+func (l *Library) Find(ctx context.Context, refs []string) (found []*File, timedOut []bool) {
 	ctx, cancel := context.WithTimeout(ctx, l.lookupTimeout)
 	defer cancel()
-	found := make([]*File, len(refs))
+	found, timedOut = make([]*File, len(refs)), make([]bool, len(refs))
 	// Once for them all: it takes many file calls.
 	checkOverlap := sync.OnceValue(l.checkOverlap)
 	var wg sync.WaitGroup
@@ -151,17 +152,18 @@ func (l *Library) Find(ctx context.Context, refs []string) []*File {
 			continue
 		}
 		wg.Go(func() {
-			found[i], _ = bounded(ctx, l, func() *File {
+			file, answered := bounded(ctx, l, func() *File {
 				file, f := l.lookup(ref, checkOverlap)
 				if f != nil {
 					_ = f.Close()
 				}
 				return file
 			}, func(*File) {})
+			found[i], timedOut[i] = file, !answered
 		})
 	}
 	wg.Wait()
-	return found
+	return found, timedOut
 }
 
 // Open returns the file ref names, for the caller to read and close, or nil
