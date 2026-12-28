@@ -188,10 +188,12 @@ func TestPrivacySSN_CitationSurfaces(t *testing.T) {
 	}
 
 	// Search returns people and sources, never citation text: the number is
-	// not searchable into view.
+	// not searchable into view. The random IDs of the results are left out, as
+	// their digits can contain the number's.
+	withoutIDs := strings.NewReplacer(ids.person, "", ids.ssdi, "")
 	for _, p := range principals {
 		for _, path := range []string{"/api/v1/search?q=Smith", "/api/v1/sources/search?q=Social"} {
-			if rec := p.get(t, f, path); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "6789") {
+			if rec := p.get(t, f, path); rec.Code != http.StatusOK || strings.Contains(withoutIDs.Replace(rec.Body.String()), "6789") {
 				t.Errorf("%s: GET %s: %d %s", p.name, path, rec.Code, rec.Body)
 			}
 		}
