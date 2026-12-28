@@ -31,6 +31,7 @@ func FuzzImport(f *testing.F) {
 	f.Add([]byte("0 HEAD\n1 CHAR ANSEL\n0 @I1@ INDI\n1 NAME John /Doe/\n0 TRLR\n"))
 	f.Add([]byte("0 HEAD\n0 @I1@ INDI\n1 NAME Test\n1 BIRT\n2 DATE 1 JAN 1900\n0 TRLR\n"))
 	f.Add([]byte("0 HEAD\n0 @F1@ FAM\n1 HUSB @I1@\n1 WIFE @I2@\n0 TRLR\n"))
+	f.Add([]byte("0 HEAD\n0 @I1@ INDI\n1 MARR\n2 DATE 1900\n2 SOUR @S1@\n2 NOTE x\n0 @F1@ FAM\n1 HUSB @I1@\n1 MARR\n2 DATE 1900\n0 TRLR\n"))
 	f.Add([]byte("not a gedcom file at all"))
 	f.Add([]byte("0"))
 	f.Add([]byte("0 HEAD\n"))

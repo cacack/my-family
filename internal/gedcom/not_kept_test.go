@@ -85,6 +85,10 @@ func TestImportNotKept_AccountsForEveryLine(t *testing.T) {
 		}
 	}
 
+	// The person's NO DIV is moved to the family, and counted there (#1967).
+	in["INDI.NO"]--
+	in["FAM.NO"]++
+
 	readStore := memory.NewReadModelStore()
 	handler := command.NewHandler(memory.NewEventStore(), readStore)
 	result, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "every-level-1-tag.ged", Reader: bytes.NewReader(file)})
