@@ -94,35 +94,37 @@ func excluded(reason string) historyEventClass {
 }
 
 const (
-	reasonImport   = "import audit record: the persons, families and sources it created each have their own events"
-	reasonSnapshot = "research-artifact marker (#624): a snapshot names a position in the log, it changes no genealogical data"
-	reasonResume   = "merge resume record (#685): part of the merge it finishes, which the history shows once as BranchMerged; its decisions are on the branch's merge record"
-	reasonResearch = "research-record edit (#835): a branch's hypothesis, subjects and outcome describe the research, shown on the branch itself; it changes no genealogical data"
-	reasonBackfill = "rebuild backfill (#1251): logs coordinates and EXIDs an import made before #1225 had already set; it changes no genealogical data"
+	reasonImport    = "import audit record: the persons, families and sources it created each have their own events"
+	reasonSnapshot  = "research-artifact marker (#624): a snapshot names a position in the log, it changes no genealogical data"
+	reasonResume    = "merge resume record (#685): part of the merge it finishes, which the history shows once as BranchMerged; its decisions are on the branch's merge record"
+	reasonResearch  = "research-record edit (#835): a branch's hypothesis, subjects and outcome describe the research, shown on the branch itself; it changes no genealogical data"
+	reasonBackfill  = "rebuild backfill (#1251): logs coordinates and EXIDs an import made before #1225 had already set; it changes no genealogical data"
+	reasonThumbnail = "thumbnail upkeep (#2029): `myfamily regenerate-thumbnails` made a photo's thumbnail again from the photo it stores; the photo and what is recorded about it are unchanged"
 )
 
 // historyEventCatalog is the table itself. Keep it in the order of
 // DecodeEvent's switch so the two are easy to compare.
 var historyEventCatalog = map[string]historyEventClass{
-	"PersonCreated":           mapped(entityTypePerson, actionCreated),
-	"PersonUpdated":           mapped(entityTypePerson, actionUpdated),
-	"PersonDeleted":           mapped(entityTypePerson, actionDeleted),
-	"FamilyCreated":           mapped(entityTypeFamily, actionCreated),
-	"FamilyUpdated":           mapped(entityTypeFamily, actionUpdated),
-	"ChildLinkedToFamily":     mapped(entityTypeFamily, actionUpdated),
-	"ChildUnlinkedFromFamily": mapped(entityTypeFamily, actionUpdated),
-	"FamilyDeleted":           mapped(entityTypeFamily, actionDeleted),
-	"GedcomImported":          excluded(reasonImport),
-	"SourceCreated":           mapped(entityTypeSource, actionCreated),
-	"SourceUpdated":           mapped(entityTypeSource, actionUpdated),
-	"SourceDeleted":           mapped(entityTypeSource, actionDeleted),
-	"CitationCreated":         mapped(entityTypeCitation, actionCreated),
-	"CitationUpdated":         mapped(entityTypeCitation, actionUpdated),
-	"CitationDeleted":         mapped(entityTypeCitation, actionDeleted),
-	"MediaCreated":            mapped(entityTypeMedia, actionCreated),
-	"MediaUpdated":            mapped(entityTypeMedia, actionUpdated),
-	"MediaContentAttached":    mapped(entityTypeMedia, actionUpdated),
-	"MediaDeleted":            mapped(entityTypeMedia, actionDeleted),
+	"PersonCreated":             mapped(entityTypePerson, actionCreated),
+	"PersonUpdated":             mapped(entityTypePerson, actionUpdated),
+	"PersonDeleted":             mapped(entityTypePerson, actionDeleted),
+	"FamilyCreated":             mapped(entityTypeFamily, actionCreated),
+	"FamilyUpdated":             mapped(entityTypeFamily, actionUpdated),
+	"ChildLinkedToFamily":       mapped(entityTypeFamily, actionUpdated),
+	"ChildUnlinkedFromFamily":   mapped(entityTypeFamily, actionUpdated),
+	"FamilyDeleted":             mapped(entityTypeFamily, actionDeleted),
+	"GedcomImported":            excluded(reasonImport),
+	"SourceCreated":             mapped(entityTypeSource, actionCreated),
+	"SourceUpdated":             mapped(entityTypeSource, actionUpdated),
+	"SourceDeleted":             mapped(entityTypeSource, actionDeleted),
+	"CitationCreated":           mapped(entityTypeCitation, actionCreated),
+	"CitationUpdated":           mapped(entityTypeCitation, actionUpdated),
+	"CitationDeleted":           mapped(entityTypeCitation, actionDeleted),
+	"MediaCreated":              mapped(entityTypeMedia, actionCreated),
+	"MediaUpdated":              mapped(entityTypeMedia, actionUpdated),
+	"MediaContentAttached":      mapped(entityTypeMedia, actionUpdated),
+	"MediaThumbnailRegenerated": excluded(reasonThumbnail),
+	"MediaDeleted":              mapped(entityTypeMedia, actionDeleted),
 	// A restore brings a deleted record back as it was, on its own stream
 	// (#2077, ADR-019 §2).
 	"MediaRestored":            mapped(entityTypeMedia, actionRestored),

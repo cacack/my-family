@@ -40,6 +40,8 @@ var researchMetadataEventTypes = map[string]bool{
 	"ImportedValuesBackfilled": true,
 	// Likewise a rebuild's log of a brick wall set before #802.
 	"BrickWallBackfilled": true,
+	// A thumbnail made again from the same photo (#2029), on main's streams only.
+	"MediaThumbnailRegenerated": true,
 }
 
 // BranchService provides query operations for research branches.

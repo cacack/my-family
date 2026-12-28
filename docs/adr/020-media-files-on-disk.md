@@ -143,6 +143,8 @@ today. An event holds bytes or a hash for a file, never both. The added fields n
 ([ADR-006](./006-schema-evolution.md)). Any event that carries a file follows the same rule:
 `MediaRestored` does when no item of its media group stores the file (#1613), and so do the events
 that revert a merge (#842). Both take the file from the event that last carried it, bytes or hash.
+`MediaThumbnailRegenerated` (#2029) carries a thumbnail alone, by `thumbnail_data` or
+`thumbnail_hash`, and a restore or revert after one takes the thumbnail from it.
 
 The `media` table gains the same two columns, by the additive pass, with no `ReadModelSchemaVersion`
 bump. **The blob rule covers them:** wherever it says a byte column, read "the byte column or its
