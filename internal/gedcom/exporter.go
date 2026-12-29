@@ -1658,17 +1658,22 @@ func (p *placedMedia) leftover(owner uuid.UUID) []*gedcom.MediaLink {
 	return links
 }
 
-// withLeftover returns owner's record-level links followed by its leftover
-// placed links (leftover), less those to a record the owner already links at
-// record level: an item placed there and under a deleted event is linked
-// there once (#1973), by the link of the earlier place, so the item keeps
-// the order of its places and its first link's details, such as its crop
-// (#2032). A tag link (addTag) is always kept, so the owner's tag
-// survives the event or citation it was placed under not being written
-// (#2030).
+// withLeftover returns owner's record-level links joined (join) by its
+// leftover placed links (leftover): an item placed on the record and under a
+// deleted event is linked there once (#1973), and the owner's tag survives
+// the event or citation it was placed under not being written (#2030).
 func (p *placedMedia) withLeftover(links []*gedcom.MediaLink, owner uuid.UUID) []*gedcom.MediaLink {
-	for _, link := range p.leftover(owner) {
-		at := slices.IndexFunc(links, func(l *gedcom.MediaLink) bool { return l.MediaXRef == link.MediaXRef })
+	return p.join(links, p.leftover(owner), owner)
+}
+
+// join returns links, those of one place in owner's record, followed by more,
+// the links of another place written into it, less those to a record the
+// place already links: the link of the item's earlier place is kept, so the
+// item keeps the order of its places and its first link's details, such as
+// its crop (#2032). A tag link (addTag) is always kept.
+func (p *placedMedia) join(links, more []*gedcom.MediaLink, owner uuid.UUID) []*gedcom.MediaLink {
+	for _, link := range more {
+		at := slices.IndexFunc(links, func(l *gedcom.MediaLink) bool { return l.MediaXRef == link.MediaXRef && !p.tags[l] })
 		switch {
 		case p.tags[link] || at < 0:
 			links = append(links, link)
@@ -1928,7 +1933,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 			birthEvent.NoteXRefs = append(birthEvent.NoteXRefs, xrefs...)
 			birthEvent.InlineNotes = appendNote(append(birthEvent.InlineNotes, inline...), e.Description)
 			birthEvent.SourceCitations = append(birthEvent.SourceCitations, detail.SourceCitations...)
-			birthEvent.Media = append(birthEvent.Media, detail.Media...)
+			birthEvent.Media = placed.join(birthEvent.Media, detail.Media, p.ID)
 			birthEvent.Associations = append(birthEvent.Associations, detail.Associations...)
 			birthEvent.Tags = append(birthEvent.Tags, detail.Tags...)
 		}
@@ -1968,7 +1973,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 			}
 			description = cmp.Or(description, e.Description)
 			deathEvent.SourceCitations = append(deathEvent.SourceCitations, detail.SourceCitations...)
-			deathEvent.Media = append(deathEvent.Media, detail.Media...)
+			deathEvent.Media = placed.join(deathEvent.Media, detail.Media, p.ID)
 			deathEvent.Tags = append(deathEvent.Tags, detail.Tags...)
 		}
 		setEventAddress(deathEvent, address)
@@ -2389,7 +2394,7 @@ func writeRecordDetail(into *gedcom.Event, events []repository.EventReadModel, f
 	into.Age, into.Cause = detail.Age, detail.Cause
 	setEventAddress(into, events[i].Address)
 	into.SourceCitations = append(into.SourceCitations, detail.SourceCitations...)
-	into.Media = append(into.Media, detail.Media...)
+	into.Media = placed.join(into.Media, detail.Media, events[i].OwnerID)
 	into.Tags = append(into.Tags, detail.Tags...)
 	return slices.Delete(slices.Clone(events), i, i+1)
 }
