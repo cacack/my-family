@@ -90,12 +90,14 @@ func (a AnonymousAccess) Valid() bool {
 // (#1412), so owners may let visitors in. It is a kill switch: setting it to
 // false refuses anonymous viewing again, in the settings API and for a viewer
 // setting already stored, should a surface be found to leak to visitors.
+// It is compiled in, so changing it needs a rebuild. The server reads it once,
+// when it is constructed.
 const AnonymousViewingProtected = true
 
-// ErrAnonymousViewingUnprotected refuses turning anonymous viewing on while
-// AnonymousViewingProtected is false.
+// ErrAnonymousViewingUnprotected refuses turning anonymous viewing on in a
+// server built with AnonymousViewingProtected false.
 var ErrAnonymousViewingUnprotected = errors.New(
-	"anonymous viewing cannot be turned on: living people and private records are not protected from visitors")
+	"anonymous viewing cannot be turned on: this server was built with anonymous viewing switched off")
 
 // TreeSettings are a tree's privacy settings (ADR-008 §6), which its owner
 // changes. Like accounts they are not tree data: they live in a plain table,
@@ -120,9 +122,10 @@ func DefaultTreeSettings() TreeSettings {
 	}
 }
 
-// Validate reports a setting out of range, and anonymous viewing while it
-// is unprotected (ErrAnonymousViewingUnprotected).
-func (s TreeSettings) Validate() error {
+// Validate reports a setting out of range, and anonymous viewing while
+// visitorsProtected is false (ErrAnonymousViewingUnprotected). The caller
+// passes AnonymousViewingProtected, as the server was built with it.
+func (s TreeSettings) Validate(visitorsProtected bool) error {
 	if s.LivingThresholdYears < MinLivingThresholdYears || s.LivingThresholdYears > MaxLivingThresholdYears {
 		return fmt.Errorf("living threshold must be between %d and %d years, not %d",
 			MinLivingThresholdYears, MaxLivingThresholdYears, s.LivingThresholdYears)
@@ -130,7 +133,7 @@ func (s TreeSettings) Validate() error {
 	if !s.AnonymousAccess.Valid() {
 		return fmt.Errorf("anonymous access must be %q or %q, not %q", AnonymousAccessNone, AnonymousAccessViewer, s.AnonymousAccess)
 	}
-	if s.AnonymousAccess == AnonymousAccessViewer && !AnonymousViewingProtected {
+	if s.AnonymousAccess == AnonymousAccessViewer && !visitorsProtected {
 		return ErrAnonymousViewingUnprotected
 	}
 	return nil

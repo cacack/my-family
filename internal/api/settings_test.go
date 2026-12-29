@@ -83,9 +83,7 @@ func TestPrivacySettings_ReportsEffectiveAnonymousAccess(t *testing.T) {
 			f := newAuthFixture(t)
 			f.createOwner(t)
 			owner := f.signIn(t)
-			if !tc.protected {
-				f.server.UnprotectVisitorsForTest()
-			}
+			f.server.SetVisitorsProtectedForTest(tc.protected)
 			settings := repository.DefaultTreeSettings()
 			settings.AnonymousAccess = tc.stored
 			if err := f.accounts.SaveTreeSettings(context.Background(), repository.DefaultTreeID, settings); err != nil {
