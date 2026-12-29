@@ -107,6 +107,50 @@ func TestRoundTrip_MediaUnderEventWrittenIntoTheRecords(t *testing.T) {
 	}
 }
 
+// Two items of one media group with a crop each, as a person merge keeps
+// them, are both linked when their places are written into one BIRT or onto
+// the record: neither crop is lost, also on a second round trip.
+func TestRoundTrip_TwoItemsOfOneRecordInOnePlaceKeepTheirCrops(t *testing.T) {
+	ctx, main := context.Background(), domain.MainBranchID
+	personID, eventID, deleted := uuid.New(), uuid.New(), uuid.New()
+	for _, tt := range []struct {
+		name          string
+		first, second domain.MediaPlace
+		link          string
+	}{
+		{"record birth and a birth event written into it", domain.MediaPlace{FactType: domain.FactPersonBirth, FactID: &personID},
+			domain.MediaPlace{FactType: domain.FactPersonBirth, FactID: &eventID}, "BIRT.OBJE Photo"},
+		{"record and a deleted event", domain.MediaPlace{},
+			domain.MediaPlace{FactType: domain.FactPersonBirth, FactID: &deleted}, "OBJE Photo"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rs := memory.NewReadModelStore()
+			mustSave(t, rs.SavePerson(ctx, main, &repository.PersonReadModel{ID: personID, GedcomXref: "@I1@", GivenName: "A", Surname: "B", BirthDateRaw: "1850", Version: 1}))
+			mustSave(t, rs.SaveEvent(ctx, main, &repository.EventReadModel{ID: eventID, OwnerType: "person", OwnerID: personID, FactType: domain.FactPersonBirth, Notes: "Midwife's record"}))
+			group := uuid.New()
+			for i, place := range []domain.MediaPlace{tt.first, tt.second} {
+				m := photo("person", personID, "Photo", place)
+				m.GroupID = &group
+				m.CropLeft, m.CropTop, m.CropWidth, m.CropHeight = new(10+i), new(2), new(30), new(40)
+				mustSave(t, rs.SaveMedia(ctx, main, m))
+			}
+
+			out := exportMediaStore(t, ctx, rs)
+			for _, stage := range []string{"first", "second"} {
+				if got := mediaLinkPaths(t, out, "0 @I1@ INDI"); !slices.Equal(got, []string{tt.link, tt.link}) {
+					t.Errorf("%s export links = %q, want two %q", stage, got, tt.link)
+				}
+				for _, left := range []string{"LEFT 10\n", "LEFT 11\n"} {
+					if strings.Count(out, left) != 1 {
+						t.Errorf("%s export wants %q once:\n%s", stage, left, out)
+					}
+				}
+				_, out, _ = importAndExportStore(t, out, gedcomgo.Version70)
+			}
+		})
+	}
+}
+
 // Media under a citation the exporting user may not see, being private itself
 // or citing a private source, stays shown, as the item has a mark of its own:
 // its link is on the person's record, once, and the export holds nothing of

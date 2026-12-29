@@ -481,14 +481,17 @@ func TestMergePersons_KeepsMarriageMedia(t *testing.T) {
 				if _, err := gedcom.NewExporter(rs).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: gedcomgo.Version70}); err != nil {
 					t.Fatalf("export: %v", err)
 				}
-				linked := 0
+				records := make(map[string]string) // each record's lines by its xref
 				for _, record := range strings.Split(buf.String(), "\n0 ") {
-					if strings.Contains(record, " FAM\n") && strings.Contains(record, "\n1 MARR\n2 DATE 1925\n2 OBJE @") && strings.Count(record, " OBJE @") == 1 {
-						linked++
-					}
+					xref, lines, _ := strings.Cut(record, " ")
+					records[xref] = lines + "\n"
 				}
-				if linked != 2 {
-					t.Errorf("export links %d marriages to their photo, want 2:\n%s", linked, buf.String())
+				for family, title := range map[string]string{"@F1@": "Church", "@F2@": "Party"} {
+					_, after, linked := strings.Cut(records[family], "\n1 MARR\n2 DATE 1925\n2 OBJE ")
+					photo, _, _ := strings.Cut(after, "\n")
+					if !linked || strings.Count(records[family], " OBJE @") != 1 || !strings.Contains(records[photo], "\n2 TITL "+title+"\n") {
+						t.Errorf("%s wants one link, to %s under its MARR:\n%s", family, title, buf.String())
+					}
 				}
 			}
 		})

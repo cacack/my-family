@@ -361,6 +361,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 				recordItems[rec] = append(recordItems[rec], linkedMedia{m, link})
 			}
 			placed.order[m.EntityID] = append(placed.order[m.EntityID], link)
+			placed.items[link] = m.ID
 			if below {
 				placed.add(slot, link)
 			} else {
@@ -1595,15 +1596,16 @@ func factSlot(owner uuid.UUID, factType domain.FactType, factID uuid.UUID) media
 // accept a nil *placedMedia, which holds none.
 type placedMedia struct {
 	links map[mediaSlot][]*gedcom.MediaLink
-	slots map[uuid.UUID][]mediaSlot  // each owner's slots, in the order added
-	tags  map[*gedcom.MediaLink]bool // the links that are tags (addTag)
+	slots map[uuid.UUID][]mediaSlot       // each owner's slots, in the order added
+	tags  map[*gedcom.MediaLink]bool      // the links that are tags (addTag)
+	items map[*gedcom.MediaLink]uuid.UUID // the item of each link in order
 	// order is each owner's links, record-level ones included and tags left
 	// out, item by item in the order of the item's places (numberLinks).
 	order map[uuid.UUID][]*gedcom.MediaLink
 }
 
 func newPlacedMedia() *placedMedia {
-	return &placedMedia{links: make(map[mediaSlot][]*gedcom.MediaLink), slots: make(map[uuid.UUID][]mediaSlot), tags: make(map[*gedcom.MediaLink]bool), order: make(map[uuid.UUID][]*gedcom.MediaLink)}
+	return &placedMedia{links: make(map[mediaSlot][]*gedcom.MediaLink), slots: make(map[uuid.UUID][]mediaSlot), tags: make(map[*gedcom.MediaLink]bool), items: make(map[*gedcom.MediaLink]uuid.UUID), order: make(map[uuid.UUID][]*gedcom.MediaLink)}
 }
 
 // placeSlot is the slot of place on owner; below reports that it is under an
@@ -1667,13 +1669,14 @@ func (p *placedMedia) withLeftover(links []*gedcom.MediaLink, owner uuid.UUID) [
 }
 
 // join returns links, those of one place in owner's record, followed by more,
-// the links of another place written into it, less those to a record the
-// place already links: the link of the item's earlier place is kept, so the
-// item keeps the order of its places and its first link's details, such as
-// its crop (#2032). A tag link (addTag) is always kept.
+// the links of another place written into it, less those of an item the place
+// already links: the link of the item's earlier place is kept, so the item
+// keeps the order of its places and its first link's details, such as its
+// crop (#2032). Two items of one record, which a person merge keeps for their
+// crops, each keep a link, as do tags (addTag).
 func (p *placedMedia) join(links, more []*gedcom.MediaLink, owner uuid.UUID) []*gedcom.MediaLink {
 	for _, link := range more {
-		at := slices.IndexFunc(links, func(l *gedcom.MediaLink) bool { return l.MediaXRef == link.MediaXRef && !p.tags[l] })
+		at := slices.IndexFunc(links, func(l *gedcom.MediaLink) bool { return p.items[l] == p.items[link] })
 		switch {
 		case p.tags[link] || at < 0:
 			links = append(links, link)
@@ -1689,7 +1692,7 @@ func (p *placedMedia) join(links, more []*gedcom.MediaLink, owner uuid.UUID) []*
 // which would change its first place and so its crop (#2032). read is every
 // link of owner's finished record in the order an import reads them
 // (individualMediaLinks, familyMediaLinks); a link left out of the record
-// (withLeftover) is not in it. Tag links get no number.
+// (join) is not in it. Tag links get no number.
 func (p *placedMedia) numberLinks(owner uuid.UUID, read []*gedcom.MediaLink) {
 	readAt := make(map[*gedcom.MediaLink]int, len(read))
 	for i, link := range read {
