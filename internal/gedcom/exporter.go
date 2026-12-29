@@ -372,9 +372,9 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	}
 	// Each person tagged in a photo links its record, after the person's
 	// other links, with the tag's box as CROP (ADR-015 §3). A 5.5 or 5.5.1
-	// export, which has no CROP, writes the link without it. An owner tagged
-	// in their own item first placed under an event or citation is linked
-	// there, after that place's link (#2030).
+	// export, which has no CROP, writes the link without it. A person who
+	// owns an item of the record first placed under an event or citation is
+	// linked there, after that place's link (#2030, #2034).
 	boxes := opts.TargetVersion == "" || opts.TargetVersion == gedcom.Version70
 	tagged, err := exp.mediaTagLinks(ctx, media, itemRecords, personXrefs, boxes, placed)
 	if err != nil {
@@ -1407,16 +1407,29 @@ type taggedMedia struct {
 // Only an image can be tagged (ADR-015 §1), so the tags of an item that stores
 // another file, or whose group does, are not read.
 //
-// The link of an owner tagged in their own item whose first place is under
-// an event or citation goes in placed, after that place's link: at record
-// level it would be the record's first link on re-import, which reads
-// record-level links first, and come back as the item's crop (#2030).
+// The link of a person who owns an item of the photo's record goes with that
+// item's first place. When that is under an event or citation it goes in
+// placed, after that place's link: at record level it would be the record's
+// first link on re-import, which reads record-level links first, and come back
+// as the item's crop (#2030). Which item of a group holds the tag makes no
+// difference, as a re-import gives every tag to the first (#2034).
 func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.MediaReadModel, itemRecords map[uuid.UUID]string, personXrefs map[uuid.UUID]string, boxes bool, placed *placedMedia) (*taggedMedia, error) {
 	tagged := &taggedMedia{links: make(map[uuid.UUID][]*gedcom.MediaLink)}
 	otherFile := make(map[uuid.UUID]bool) // groups whose stored file is not an image
 	for _, m := range media {
 		if m.GroupID != nil && !m.MayBeImage() {
 			otherFile[*m.GroupID] = true
+		}
+	}
+	type ownedRecord struct {
+		owner uuid.UUID
+		xref  string
+	}
+	firstPlaces := make(map[ownedRecord]domain.MediaPlace) // of each owner's first item of a record
+	for _, m := range media {
+		key := ownedRecord{m.EntityID, itemRecords[m.ID]}
+		if _, ok := firstPlaces[key]; !ok {
+			firstPlaces[key] = m.Places()[0]
 		}
 	}
 	for _, m := range media {
@@ -1441,7 +1454,8 @@ func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.Media
 				} else {
 					tagged.boxesLeftOut++
 				}
-				if slot, below := placeSlot(m.EntityID, m.Places()[0]); below && *tag.PersonID == m.EntityID {
+				// A person who owns no item of the record has the zero place, record level.
+				if slot, below := placeSlot(*tag.PersonID, firstPlaces[ownedRecord{*tag.PersonID, link.MediaXRef}]); below {
 					placed.addTag(slot, link)
 				} else {
 					tagged.links[*tag.PersonID] = append(tagged.links[*tag.PersonID], link)

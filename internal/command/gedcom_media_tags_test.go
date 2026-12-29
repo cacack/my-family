@@ -473,6 +473,89 @@ func TestImportGedcom_OwnerTaggedInPhotoUnderDeletedEventRoundTrip(t *testing.T)
 	wantOwnerTag(t, again, media[0])
 }
 
+// Two people each own an item of one grouped photo, first placed under an
+// event, and one of them is tagged in it. Whichever item of the group holds
+// the tag (a re-import gives it to the first), the export links it after the
+// tagged owner's own link, under their event: export, re-import and export
+// again write the same media records and links (ADR-015 §3, #2034).
+func TestImportGedcom_OwnerTaggedInGroupedPhotoUnderEventRoundTrip(t *testing.T) {
+	const ged = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @M1@ OBJE
+1 FILE photos/reunion.jpg
+2 FORM image/jpeg
+0 @I1@ INDI
+1 NAME John /Doe/
+1 BIRT
+2 DATE 1900
+2 OBJE @M1@
+0 @I2@ INDI
+1 NAME Mary /Roe/
+1 DEAT
+2 DATE 1980
+2 OBJE @M1@
+0 TRLR
+`
+	const (
+		link    = "2 OBJE @O1@\n"
+		tagLink = link + "3 CROP\n4 TOP 10\n4 LEFT 20\n4 HEIGHT 100\n4 WIDTH 80\n"
+	)
+	for _, tt := range []struct {
+		tagged, john, mary string // the tagged person, and the links each record has
+	}{
+		{"John", link + tagLink, link},
+		{"Mary", link, link + tagLink},
+	} {
+		for _, item := range []string{"John", "Mary"} {
+			t.Run(fmt.Sprintf("%s tagged in the item of %s", tt.tagged, item), func(t *testing.T) {
+				ctx := context.Background()
+				readStore := importGedcom(t, ged)
+				person := personMedia(t, ctx, readStore, tt.tagged).EntityID
+				handler := command.NewHandler(memory.NewEventStore(), readStore)
+				if _, err := handler.CreateMediaTag(ctx, command.CreateMediaTagInput{MediaID: personMedia(t, ctx, readStore, item).ID, PersonID: &person, Left: 20, Top: 10, Width: new(80), Height: new(100)}); err != nil {
+					t.Fatalf("CreateMediaTag: %v", err)
+				}
+
+				want := "[0 @I1@ INDI]\n" + tt.john + "[0 @I2@ INDI]\n" + tt.mary
+				first := exportGedcom(t, readStore)
+				if got := mediaLines(first); !strings.HasPrefix(got, want+"[0 @O1@ OBJE]\n") {
+					t.Errorf("first export's media =\n%s\nwant the links\n%s", got, want)
+				}
+
+				again := importGedcom(t, first)
+				media, err := again.ListAllMedia(ctx, domain.MainBranchID)
+				if err != nil || len(media) != 2 || media[0].GroupID == nil || media[1].GroupID == nil || *media[0].GroupID != *media[1].GroupID {
+					t.Fatalf("re-imported media = %+v, %v; want one group of two items", media, err)
+				}
+				names := givenNames(t, again)
+				var tagged []string
+				for _, m := range media {
+					owner := names[m.EntityID.String()]
+					wantCrop(t, owner+"'s re-imported item", m, [4]*int{})
+					wantFact := map[string]domain.FactType{"John": domain.FactPersonBirth, "Mary": domain.FactPersonDeath}[owner]
+					if m.FactID == nil || m.FactType != wantFact || len(m.MorePlaces) != 0 {
+						t.Errorf("%s's re-imported places = %s %v + %+v, want %s only", owner, m.FactType, m.FactID, m.MorePlaces, wantFact)
+					}
+					tags, err := again.ListMediaTagsForMedia(ctx, domain.MainBranchID, m.ID)
+					if err != nil {
+						t.Fatalf("ListMediaTagsForMedia: %v", err)
+					}
+					for _, tag := range tags {
+						tagged = append(tagged, fmt.Sprintf("%s %d,%d %vx%v", names[tag.PersonID.String()], tag.Left, tag.Top, deref(tag.Width), deref(tag.Height)))
+					}
+				}
+				if wantTags := []string{tt.tagged + " 20,10 80x100"}; !slices.Equal(tagged, wantTags) {
+					t.Errorf("re-imported tags = %q, want %q", tagged, wantTags)
+				}
+				if second := exportGedcom(t, again); mediaLines(second) != mediaLines(first) {
+					t.Errorf("second export's media =\n%s\nwant the first's\n%s", mediaLines(second), mediaLines(first))
+				}
+			})
+		}
+	}
+}
+
 // wantOwnerTag checks that photo has one tag, of its owner, with the box the
 // owner-tag tests give it.
 func wantOwnerTag(t *testing.T, readStore *memory.ReadModelStore, photo repository.MediaReadModel) {
