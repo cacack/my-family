@@ -156,9 +156,10 @@ func (s *PersonService) ListPersons(ctx context.Context, input ListPersonsInput)
 	if err != nil {
 		return nil, err
 	}
+	cutoff := livingCutoff(ctx)
 	persons := make([]Person, len(readModels))
 	for i, rm := range readModels {
-		persons[i] = convertReadModelToPerson(rm, livingCutoff(ctx))
+		persons[i] = convertReadModelToPerson(rm, cutoff)
 		places.resolvePerson(&persons[i])
 	}
 
@@ -336,10 +337,11 @@ func (s *PersonService) SearchPersons(ctx context.Context, input SearchPersonsIn
 		return nil, err
 	}
 
+	cutoff := livingCutoff(ctx)
 	results := make([]SearchResult, len(readModels))
 	for i, rm := range readModels {
 		results[i] = SearchResult{
-			Person: convertReadModelToPerson(rm, livingCutoff(ctx)),
+			Person: convertReadModelToPerson(rm, cutoff),
 			Score:  1.0, // In-memory search doesn't have scoring; SQLite/PostgreSQL would provide this
 		}
 	}
@@ -413,7 +415,8 @@ func convertReadModelToPerson(rm repository.PersonReadModel, cutoff time.Time) P
 }
 
 // livingCutoff is today's living-rule cutoff at the threshold of the tree
-// settings on ctx (ADR-008 §6).
+// settings on ctx (ADR-008 §6). A request that judges several people computes it
+// once and passes it down, so crossing midnight cannot judge them by two dates.
 func livingCutoff(ctx context.Context) time.Time {
 	return repository.TreeSettingsFrom(ctx).LivingCutoff(time.Now())
 }
@@ -427,18 +430,20 @@ type PersonMarks struct {
 	Redacted bool `json:"redacted,omitempty"` // placeholder for a protected person (ADR-008 §3)
 }
 
-// personMarks returns the privacy marks of p as the reader on ctx sees them.
-func personMarks(ctx context.Context, p *repository.PersonReadModel) PersonMarks {
+// personMarks returns the privacy marks of p, judging the living rule against
+// cutoff (see livingCutoff).
+func personMarks(p *repository.PersonReadModel, cutoff time.Time) PersonMarks {
 	return PersonMarks{
-		Living:   p.LivingFacts().IsLiving(livingCutoff(ctx)),
+		Living:   p.LivingFacts().IsLiving(cutoff),
 		Private:  p.Restriction.IsPrivate(),
 		Redacted: p.Visibility != repository.Visible,
 	}
 }
 
 // personMarksByID reads the people ids name on branchID in one batch and
-// returns each one's privacy marks, keyed by ID.
-func personMarksByID(ctx context.Context, store repository.ReadModelStore, branchID domain.BranchID, ids []uuid.UUID) (map[uuid.UUID]PersonMarks, error) {
+// returns each one's privacy marks, keyed by ID, judging the living rule against
+// cutoff (see livingCutoff).
+func personMarksByID(ctx context.Context, store repository.ReadModelStore, branchID domain.BranchID, ids []uuid.UUID, cutoff time.Time) (map[uuid.UUID]PersonMarks, error) {
 	marks := make(map[uuid.UUID]PersonMarks, len(ids))
 	if len(ids) == 0 {
 		return marks, nil
@@ -448,7 +453,7 @@ func personMarksByID(ctx context.Context, store repository.ReadModelStore, branc
 		return nil, err
 	}
 	for i := range persons {
-		marks[persons[i].ID] = personMarks(ctx, &persons[i])
+		marks[persons[i].ID] = personMarks(&persons[i], cutoff)
 	}
 	return marks, nil
 }

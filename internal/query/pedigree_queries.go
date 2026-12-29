@@ -3,6 +3,7 @@ package query
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -78,7 +79,7 @@ func (s *PedigreeService) GetPedigree(ctx context.Context, input GetPedigreeInpu
 		return nil, err
 	}
 	visited := make(map[uuid.UUID]bool)
-	root := ancestry.buildNode(ctx, input.PersonID, 0, maxGen, visited)
+	root := ancestry.buildNode(input.PersonID, 0, maxGen, visited, livingCutoff(ctx))
 
 	// Count total ancestors and max generation
 	totalAncestors := 0
@@ -141,8 +142,8 @@ func (s *PedigreeService) loadAncestry(ctx context.Context, branchID domain.Bran
 }
 
 // buildNode recursively builds a pedigree node and its ancestors from the
-// loaded ancestry.
-func (a ancestry) buildNode(ctx context.Context, personID uuid.UUID, generation, maxGen int, visited map[uuid.UUID]bool) *PedigreeNode {
+// loaded ancestry, judging the living rule against cutoff (see livingCutoff).
+func (a ancestry) buildNode(personID uuid.UUID, generation, maxGen int, visited map[uuid.UUID]bool, cutoff time.Time) *PedigreeNode {
 	// Check if we've already visited this person (cycle detection)
 	if visited[personID] {
 		return nil
@@ -159,7 +160,7 @@ func (a ancestry) buildNode(ctx context.Context, personID uuid.UUID, generation,
 		GivenName:  person.GivenName,
 		Surname:    person.Surname,
 		Generation: generation,
-		Living:     person.LivingFacts().IsLiving(livingCutoff(ctx)),
+		Living:     person.LivingFacts().IsLiving(cutoff),
 		Private:    person.Restriction.IsPrivate(),
 		Redacted:   person.Visibility != repository.Visible,
 	}
@@ -195,12 +196,12 @@ func (a ancestry) buildNode(ctx context.Context, personID uuid.UUID, generation,
 
 	// Recursively build father's ancestors
 	if edge.FatherID != nil {
-		node.Father = a.buildNode(ctx, *edge.FatherID, generation+1, maxGen, visited)
+		node.Father = a.buildNode(*edge.FatherID, generation+1, maxGen, visited, cutoff)
 	}
 
 	// Recursively build mother's ancestors
 	if edge.MotherID != nil {
-		node.Mother = a.buildNode(ctx, *edge.MotherID, generation+1, maxGen, visited)
+		node.Mother = a.buildNode(*edge.MotherID, generation+1, maxGen, visited, cutoff)
 	}
 
 	return node
@@ -239,13 +240,13 @@ func (s *PedigreeService) GetAncestors(ctx context.Context, branchID domain.Bran
 	var ancestors []Person
 	visited := make(map[uuid.UUID]bool)
 
-	s.collectAncestors(ctx, branchID, personID, 0, maxGen, visited, &ancestors)
+	s.collectAncestors(ctx, branchID, personID, 0, maxGen, visited, livingCutoff(ctx), &ancestors)
 
 	return ancestors, nil
 }
 
 // collectAncestors recursively collects ancestors into a flat list within the given branch.
-func (s *PedigreeService) collectAncestors(ctx context.Context, branchID domain.BranchID, personID uuid.UUID, generation, maxGen int, visited map[uuid.UUID]bool, ancestors *[]Person) {
+func (s *PedigreeService) collectAncestors(ctx context.Context, branchID domain.BranchID, personID uuid.UUID, generation, maxGen int, visited map[uuid.UUID]bool, cutoff time.Time, ancestors *[]Person) {
 	if generation >= maxGen {
 		return
 	}
@@ -263,8 +264,8 @@ func (s *PedigreeService) collectAncestors(ctx context.Context, branchID domain.
 	if edge.FatherID != nil {
 		father, err := s.readStore.GetPerson(ctx, branchID, *edge.FatherID)
 		if err == nil && father != nil {
-			*ancestors = append(*ancestors, convertReadModelToPerson(*father, livingCutoff(ctx)))
-			s.collectAncestors(ctx, branchID, *edge.FatherID, generation+1, maxGen, visited, ancestors)
+			*ancestors = append(*ancestors, convertReadModelToPerson(*father, cutoff))
+			s.collectAncestors(ctx, branchID, *edge.FatherID, generation+1, maxGen, visited, cutoff, ancestors)
 		}
 	}
 
@@ -272,8 +273,8 @@ func (s *PedigreeService) collectAncestors(ctx context.Context, branchID domain.
 	if edge.MotherID != nil {
 		mother, err := s.readStore.GetPerson(ctx, branchID, *edge.MotherID)
 		if err == nil && mother != nil {
-			*ancestors = append(*ancestors, convertReadModelToPerson(*mother, livingCutoff(ctx)))
-			s.collectAncestors(ctx, branchID, *edge.MotherID, generation+1, maxGen, visited, ancestors)
+			*ancestors = append(*ancestors, convertReadModelToPerson(*mother, cutoff))
+			s.collectAncestors(ctx, branchID, *edge.MotherID, generation+1, maxGen, visited, cutoff, ancestors)
 		}
 	}
 }
