@@ -32,6 +32,23 @@ const marriageWitnessGedcom = `0 HEAD
 0 TRLR
 `
 
+// familyRecordAssociationGedcom has an ASSO on the FAM record itself (#2330).
+const familyRecordAssociationGedcom = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME John /Example/
+1 FAMS @F1@
+0 @I4@ INDI
+1 NAME Paul /Witness/
+0 @F1@ FAM
+1 HUSB @I1@
+1 ASSO @I4@
+2 PHRASE A friend
+2 ROLE WITN
+0 TRLR
+`
+
 // voidAssociateGedcom has a marriage whose officiant has no record (#2121).
 const voidAssociateGedcom = `0 HEAD
 1 GEDC
@@ -115,6 +132,51 @@ func TestListAssociationsForFamily_API(t *testing.T) {
 	rec = serve(httptest.NewRequest(http.MethodGet, "/api/v1/families/"+uuid.NewString()+"/associations", http.NoBody))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("unknown family: status %d, want 404", rec.Code)
+	}
+}
+
+// TestFamilyRecordAssociation_API checks that an association on a family's
+// record is returned for the family with no fact_type or fact_id (#2330).
+func TestFamilyRecordAssociation_API(t *testing.T) {
+	server := setupDescendancyTestServer(t)
+	serve := func(req *http.Request) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.Echo().ServeHTTP(rec, req)
+		return rec
+	}
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, _ := writer.CreateFormFile("file", "friend.ged")
+	_, _ = io.WriteString(part, familyRecordAssociationGedcom)
+	_ = writer.Close()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/gedcom/import", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	rec := serve(req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "FAM.ASSO") {
+		t.Fatalf("import: %d: %s; want 200 with no FAM.ASSO in not_kept", rec.Code, rec.Body.String())
+	}
+
+	rec = serve(httptest.NewRequest(http.MethodGet, "/api/v1/families", http.NoBody))
+	var families struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &families); err != nil || len(families.Items) != 1 {
+		t.Fatalf("families = %s (%v), want 1", rec.Body.String(), err)
+	}
+	familyID := families.Items[0].ID
+	rec = serve(httptest.NewRequest(http.MethodGet, "/api/v1/families/"+familyID+"/associations", http.NoBody))
+	var associations []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &associations); err != nil || len(associations) != 1 {
+		t.Fatalf("family associations = %d %s (%v), want one", rec.Code, rec.Body.String(), err)
+	}
+	a := associations[0]
+	_, hasFactType := a["fact_type"]
+	_, hasFactID := a["fact_id"]
+	if hasFactType || hasFactID || a["family_id"] != familyID || a["role"] != "witness" ||
+		a["phrase"] != "A friend" || a["associate_name"] != "Paul Witness" {
+		t.Errorf("association = %v, want Paul Witness, a witness, with no fact_type or fact_id", a)
 	}
 }
 

@@ -1,10 +1,11 @@
 <script lang="ts">
 	/**
 	 * The associations (GEDCOM ASSO) of a person or a family (#1981): for a
-	 * family, those under its events, such as a marriage's witnesses; for a
-	 * person, those it has and those naming it as associate, under its own
-	 * record, another person's events or a family's. Each row names the other
-	 * party, the role and its phrase, and the event the association is under.
+	 * family, its own (#2330) and those under its events, such as a marriage's
+	 * witnesses; for a person, those it has and those naming it as associate, on
+	 * or under the events of its own record, another person's or a family's. Each
+	 * row names the other party, the role and its phrase, and the event the
+	 * association is under, if any.
 	 * An associate with no person record is named by the phrase, unlinked (#2121).
 	 * Read-only; the section is left out when there are none.
 	 */

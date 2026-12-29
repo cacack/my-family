@@ -7384,7 +7384,7 @@ func (ss *StrictServer) ListAssociationsForPerson(ctx context.Context, request L
 }
 
 // ListAssociationsForFamily implements StrictServerInterface: the
-// associations under the family's events (#1981).
+// associations on the family's record (#2330) and under its events (#1981).
 func (ss *StrictServer) ListAssociationsForFamily(ctx context.Context, request ListAssociationsForFamilyRequestObject) (ListAssociationsForFamilyResponseObject, error) {
 	branch, err := ss.resolveBranchScope(ctx, request.Params.Branch, branchScopeRead)
 	if err != nil {
