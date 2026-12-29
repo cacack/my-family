@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -687,7 +688,9 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 			upcasePedigrees(doc)
 			typeNames(doc, targetVersion)
 			shareNoteRecords(doc)
-			phraseDates(doc)
+			if err := dates70(ctx, doc); err != nil {
+				return result, err
+			}
 			declared, err := exp.readStore.ListGedcomSchemaTags(ctx)
 			if err != nil {
 				return result, fmt.Errorf("failed to list GEDCOM schema tags: %w", err)
@@ -818,15 +821,17 @@ func upcasePedigrees(doc *gedcom.Document) {
 	}
 }
 
-// phraseDates writes each date read from a phrase, and each date phrase, as
-// GEDCOM 7.0 does: 7.0 has neither INT nor a parenthesized date value, so
-// "INT 1750 (about seventeen fifty)" becomes the DATE value "1750" with the
-// PHRASE "about seventeen fifty" beneath it, "BET 1890 AND 1950 (Est.
-// 1890-1950)" the DATE value "BET 1890 AND 1950" with the PHRASE "Est.
-// 1890-1950" (#1978), and "(unknown)" an empty DATE with the PHRASE
-// "unknown" (#1851). The encoder writes a DATE's PHRASE from its
-// ParsedDate. Import reads each pair back as the same date (importedDate).
-func phraseDates(doc *gedcom.Document) {
+// factDate is the date of an exported event, attribute or LDS ordinance: its
+// DATE value, and the parsed form whose Phrase the encoder writes as the
+// DATE's PHRASE.
+type factDate struct {
+	value  *string
+	parsed **gedcom.Date
+}
+
+// factDates returns the dates of doc's events, attributes and LDS ordinances.
+func factDates(doc *gedcom.Document) []factDate {
+	var dates []factDate
 	for _, rec := range doc.Records {
 		var events []*gedcom.Event
 		var attrs []*gedcom.Attribute
@@ -837,15 +842,93 @@ func phraseDates(doc *gedcom.Document) {
 			events, attrs, ords = fam.Events, fam.Attributes, fam.LDSOrdinances
 		}
 		for _, ev := range events {
-			phraseDate(&ev.Date, &ev.ParsedDate)
+			dates = append(dates, factDate{&ev.Date, &ev.ParsedDate})
 		}
 		for _, at := range attrs {
-			phraseDate(&at.Date, &at.ParsedDate)
+			dates = append(dates, factDate{&at.Date, &at.ParsedDate})
 		}
 		for _, o := range ords {
-			phraseDate(&o.Date, &o.ParsedDate)
+			dates = append(dates, factDate{&o.Date, &o.ParsedDate})
 		}
 	}
+	return dates
+}
+
+// dates70 writes each fact date held in a form only GEDCOM 5.5 has as 7.0
+// does (#1906):
+//   - 7.0 has neither INT nor a parenthesized date value, so "INT 1750 (about
+//     seventeen fifty)" becomes the DATE value "1750" with the PHRASE "about
+//     seventeen fifty" beneath it, "BET 1890 AND 1950 (Est. 1890-1950)" the
+//     DATE value "BET 1890 AND 1950" with the PHRASE "Est. 1890-1950" (#1978),
+//     and "(unknown)" an empty DATE with the PHRASE "unknown" (#1851);
+//   - a dual year becomes a PHRASE (dualDate);
+//   - gedcom-go's converter maps the rest: calendar escapes ("@#DJULIAN@ 1700"
+//     is "JULIAN 1700"), B.C. epochs ("44 BC" is "44 BCE"), lower case and
+//     leading zeros.
+//
+// Import reads each result back as the same date (importedDate), except a
+// dual year, which reads back as a date interpreted from its PHRASE.
+func dates70(ctx context.Context, doc *gedcom.Document) error {
+	var dates []factDate
+	var events []*gedcom.Event
+	for _, d := range factDates(doc) {
+		phraseDate(d.value, d.parsed)
+		dualDate(d.value, d.parsed)
+		// What is left of a phrase is blank ("()"), which stays as written.
+		if value := strings.TrimSpace(*d.value); value != "" && !strings.HasPrefix(value, "(") {
+			dates = append(dates, d)
+			events = append(events, &gedcom.Event{Type: gedcom.EventBirth, Date: *d.value, ParsedDate: *d.parsed})
+		}
+	}
+	if len(events) == 0 {
+		return nil
+	}
+
+	// The converter takes a whole document, and would change more of doc than
+	// its dates, so it is given one that holds only the dates.
+	scratch := &gedcom.Document{
+		Header: &gedcom.Header{Version: gedcom.Version551},
+		Records: []*gedcom.Record{{
+			XRef: "@I1@", Type: gedcom.RecordTypeIndividual,
+			Entity: &gedcom.Individual{XRef: "@I1@", Events: events},
+		}},
+	}
+	converted, _, err := converter.ConvertWithOptions(scratch, gedcom.Version70, &converter.ConvertOptions{Context: ctx})
+	if err != nil {
+		return fmt.Errorf("failed to convert dates to GEDCOM 7.0: %w", err)
+	}
+	indi := converted.GetIndividual("@I1@")
+	if indi == nil || len(indi.Events) != len(dates) {
+		return errors.New("failed to convert dates to GEDCOM 7.0: the converter changed the number of dates")
+	}
+	for i, d := range dates {
+		*d.value, *d.parsed = indi.Events[i].Date, indi.Events[i].ParsedDate
+	}
+	return nil
+}
+
+// dualDate rewrites a value with a dual year ("11 FEB 1731/32"), which 7.0 has
+// no form for, in place as the date the domain reads it as ("11 FEB 1732",
+// see domain.ParseGenDate), with parsed carrying the date as written as its
+// phrase, followed by any phrase the date already had: "11 FEB 1731/32 (Old
+// Style)". Any other value is left alone. It runs after phraseDate, so value
+// holds no phrase itself.
+func dualDate(date *string, parsed **gedcom.Date) {
+	written, err := gedcom.ParseDate(*date)
+	if err != nil || written.DualYear == 0 && (written.EndDate == nil || written.EndDate.DualYear == 0) {
+		return
+	}
+	gd := domain.ParseGenDate(*date)
+	value := gd.Format()
+	p, err := gedcom.ParseDate(value)
+	if err != nil {
+		return
+	}
+	p.Phrase = strings.TrimSpace(*date)
+	if *parsed != nil && (*parsed).Phrase != "" {
+		p.Phrase += " (" + (*parsed).Phrase + ")"
+	}
+	*date, *parsed = value, p
 }
 
 // phraseDate rewrites one value with a trailing phrase, "INT <date>

@@ -2274,7 +2274,7 @@ func individualEventFactType(t gedcom.EventType) domain.FactType {
 // "<date> (<phrase>)" (#1978), which the domain reads as that date with the
 // phrase; and beside an empty DATE it becomes the 5.5.1 date phrase
 // "(<phrase>)" (#1851). The exporter writes each back as a value and PHRASE
-// at 7.0 (phraseDates). Any other value, including one the domain can't
+// at 7.0 (dates70). Any other value, including one the domain can't
 // read, is stored as written.
 func importedDate(value string, parsed *gedcom.Date) string {
 	phrase := parsed.PhraseSubstructure(value)
