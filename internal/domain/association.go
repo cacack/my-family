@@ -32,11 +32,11 @@ func (e AssociationValidationError) Error() string {
 //
 // Structure is DIRECTED: the owner has an association with AssociateID. The
 // owner is a person (PersonID: an ASSO under INDI or under one of its events)
-// or a family (FamilyID: an ASSO under one of its events, #1981); the other
-// owner field is empty. An ASSO under an event names that event by FactType
+// or a family (FamilyID: an ASSO under FAM, #2330, or under one of its events,
+// #1981); the other owner field is empty. An ASSO under an event names that event by FactType
 // and FactID, as a citation names its fact: FactID is the life event's or
 // attribute's ID, or the owner's own ID for the birth, death or marriage held
-// on its record (#1319). Both are empty for an ASSO on the INDI record itself.
+// on its record (#1319). Both are empty for an ASSO on the INDI or FAM record itself.
 //
 // An associate with no record of their own (ASSO @VOID@, #2121) has AssociateID
 // uuid.Nil, and Phrase, when set, names them. Only GEDCOM import creates one:

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -141,15 +140,5 @@ func TestExport_CountsAfterDowngrade(t *testing.T) {
 		if written := len(sourceCitationLine.FindAllString(out, -1)); written != want.citations || result.CitationsExported != want.citations {
 			t.Errorf("%s: %d citations written, CitationsExported = %d, want %d", version, written, result.CitationsExported, want.citations)
 		}
-	}
-}
-
-// TestImport_FamilyRecordAssociationReported checks that an import, which
-// keeps no ASSO on the FAM record, reports it as not kept (#2000).
-func TestImport_FamilyRecordAssociationReported(t *testing.T) {
-	input := strings.Replace(personEventAssociationsGedcom, "1 DIV\n", "1 ASSO @I2@\n2 ROLE WITN\n1 DIV\n", 1)
-	result, _ := importAndExport70(t, input)
-	if want := (gedcom.NotKept{Path: "FAM.ASSO", Count: 1}); !slices.Contains(result.NotKept, want) {
-		t.Errorf("not_kept = %+v, want it to list %+v", result.NotKept, want)
 	}
 }

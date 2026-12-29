@@ -457,7 +457,7 @@ type AssociationData struct {
 	ID            uuid.UUID
 	PersonID      uuid.UUID       // The person who has the association, uuid.Nil for a family's
 	FamilyID      *uuid.UUID      // The family who has the association (#1981)
-	FactType      domain.FactType // The event the ASSO is under, "" on the INDI record (#1981)
+	FactType      domain.FactType // The event the ASSO is under, "" on the INDI or FAM record (#1981)
 	FactID        *uuid.UUID      // That event's ID, or the owner's for a record fact (#1319)
 	AssociateXref string          // The associated person's XREF (resolved after person pass)
 	AssociateID   uuid.UUID       // Resolved UUID of the associate, uuid.Nil for one with no record (#2121)
@@ -741,9 +741,9 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	}
 
 	// Seventh pass: parse ASSO (association) records from individuals, their
-	// events and attributes, and families' events (#1981), with their
-	// citations. These are extracted after person XREFs are mapped so we can
-	// resolve associate references
+	// events and attributes, and families (#2330) and their events (#1981),
+	// with their citations. These are extracted after person XREFs are mapped
+	// so we can resolve associate references
 	var associations []AssociationData
 	for _, indi := range doc.Individuals() {
 		personID := result.PersonXrefToID[indi.XRef]
@@ -1421,8 +1421,8 @@ const droppedNotesPerPath = 5
 // import does not keep, naming the record, the substructure and the note, so
 // the loss is visible (#1250). Kept are the level-1 NOTE lines of the record
 // types in recordKeepsNotes, and the NOTEs directly under an individual's ASSO, NAME,
-// events and imported attributes and a family's imported events, MARR among
-// them, the NOTEs directly under an LDS ordinance (#1982), the NOTEs directly under the source citations the import keeps on
+// events and imported attributes and a family's ASSO and imported events, MARR
+// among them, the NOTEs directly under an LDS ordinance (#1982), the NOTEs directly under the source citations the import keeps on
 // those (keptCitationNotes, #1853) or on a person or family record (#1581), and the NOTEs directly under the OBJE
 // links the import keeps (keptLinkNotes).
 func warnDroppedNestedNotes(doc *gedcom.Document, result *ImportResult) {
@@ -1533,7 +1533,7 @@ func keptCitations(rec *gedcom.Record, result *ImportResult) func(open []*gedcom
 			return isIndividual || rec.IsFamily()
 		case 1:
 			if open[0].Tag == "ASSO" {
-				return isIndividual && importedAsso(open[0])
+				return (isIndividual || rec.IsFamily()) && importedAsso(open[0])
 			}
 			return inBlock(blockName(open[0]))
 		case 2:
@@ -1571,7 +1571,8 @@ func keptEventNotes(doc *gedcom.Document, rec *gedcom.Record) func(block string)
 	}
 	if rec.IsFamily() {
 		return func(block string) bool {
-			return block == "SLGS" || facts(block) // an SLGS keeps its notes (#1982)
+			// An SLGS (#1982) and an ASSO (#2330) keep their notes.
+			return block == "SLGS" || block == "ASSO" || facts(block)
 		}
 	}
 	return facts
@@ -1630,7 +1631,8 @@ func keptCitationNotes(rec *gedcom.Record) func(block string) bool {
 	facts := keptFacts(rec)
 	_, isIndividual := rec.GetIndividual()
 	return func(block string) bool {
-		return isIndividual && (block == "NAME" || block == "ASSO") || facts(block)
+		return isIndividual && block == "NAME" ||
+			(isIndividual || rec.IsFamily()) && block == "ASSO" || facts(block)
 	}
 }
 
@@ -2821,14 +2823,15 @@ func extractAssociationsFromIndividual(indi *gedcom.Individual, personID uuid.UU
 	return associations, citations
 }
 
-// extractAssociationsFromFamily extracts the ASSO structures under a family's
-// events, the marriage on its record among them, each named by the event it
-// sits under, with the citations under each ASSO (#1981). One on the family
-// record itself (GEDCOM 7.0), or under an event the import does not keep, is
-// not imported.
+// extractAssociationsFromFamily extracts the ASSO structures of a family:
+// those on its record (GEDCOM 7.0, #2330), and those under its events, the
+// marriage on its record among them, each named by the event it sits under
+// (#1981), with the citations under each ASSO. One under an event the import
+// does not keep is not imported.
 func extractAssociationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs map[*gedcom.Event]uuid.UUID, positions mediaPositions, result *ImportResult) ([]AssociationData, []CitationData) {
-	var associations []AssociationData
-	var citations []CitationData
+	owner := AssociationData{FamilyID: &familyID}
+	where := "Family " + fam.XRef
+	associations, citations := extractAssociations(fam.Associations, owner, where, positions, result)
 	for _, event := range fam.Events {
 		factType, ok := familyEventFactType(event.Type)
 		if !ok {
@@ -2838,8 +2841,9 @@ func extractAssociationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, event
 		if factID == nil {
 			continue
 		}
-		fact := AssociationData{FamilyID: &familyID, FactType: factType, FactID: factID}
-		a, c := extractAssociations(event.Associations, fact, "Family "+fam.XRef, positions, result)
+		fact := owner
+		fact.FactType, fact.FactID = factType, factID
+		a, c := extractAssociations(event.Associations, fact, where, positions, result)
 		associations, citations = append(associations, a...), append(citations, c...)
 	}
 	return associations, citations

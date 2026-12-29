@@ -286,8 +286,9 @@ index, now that `life_events` carries a `branch_id`, and the six association ope
 
 [#1981](https://github.com/cacack/my-family/issues/1981) added `listAssociationsForFamily`
 (GET `/families/{id}/associations`): an association's owner is a person or a family, and one under
-an event names it by `fact_type`/`fact_id`, as a citation does. An imported associate with no person
-record (GEDCOM 7.0 `ASSO @VOID@`) has no `associate_id`; the association's `phrase`, when
+an event names it by `fact_type`/`fact_id`, as a citation does; one on the `INDI` or, in GEDCOM
+7.0, `FAM` record itself has neither ([#2330](https://github.com/cacack/my-family/issues/2330)).
+An imported associate with no person record (GEDCOM 7.0 `ASSO @VOID@`) has no `associate_id`; the association's `phrase`, when
 present, names them
 ([#2121](https://github.com/cacack/my-family/issues/2121)).
 

@@ -3878,8 +3878,10 @@ export interface paths {
         };
         /**
          * List associations for a family
-         * @description Returns the associations under the family's events, such as the
-         *     witnesses of its marriage (GEDCOM ASSO under MARR). With `?branch=`
+         * @description Returns the associations of the family: those under its events, such
+         *     as the witnesses of its marriage (GEDCOM ASSO under MARR), and those
+         *     of the family itself (ASSO under FAM, GEDCOM 7.0), which have no
+         *     fact_type. With `?branch=`
          *     both the family and the associations are read from that branch's
          *     isolated view.
          */
@@ -9924,8 +9926,8 @@ export interface components {
             offset?: number;
         };
         /**
-         * @description A GEDCOM ASSO. Its owner is a person (person_id) or, for one under a
-         *     family's event, a family (family_id). One under an event or attribute
+         * @description A GEDCOM ASSO. Its owner is a person (person_id) or, for one on a
+         *     family's record or under its event, a family (family_id). One under an event or attribute
          *     names it by fact_type and fact_id: the life event's or attribute's
          *     ID, or the owner's own ID for the birth, death or marriage held on
          *     its record. Exactly one of person_id and family_id is set. A
@@ -9946,13 +9948,13 @@ export interface components {
             person_name?: string;
             /**
              * Format: uuid
-             * @description The family who has the association, under one of its events
+             * @description The family who has the association, on its record or under one of its events
              */
             family_id?: string;
             fact_type?: components["schemas"]["FactType"];
             /**
              * Format: uuid
-             * @description The event or attribute the association is under; the owner's ID for a birth, death or marriage on its record
+             * @description The event or attribute the association is under, absent for one on the owner's record itself; the owner's ID for a birth, death or marriage on its record
              */
             fact_id?: string;
             /**

@@ -67,6 +67,17 @@ describe('AssociationSection', () => {
 		expect(api.getFamilyAssociations).toHaveBeenCalledWith('f1');
 	});
 
+	it('shows no event for an association of the family itself (#2330)', async () => {
+		const own: Association = { ...marriageWitness, fact_type: undefined, fact_id: undefined };
+		api.getFamilyAssociations.mockResolvedValue([own]);
+		const { container } = render(AssociationSection, { ownerType: 'family', ownerId: 'f1' });
+
+		await waitFor(() => expect(screen.getByRole('link', { name: 'Paul Witness' })).toBeDefined());
+		expect(rows()[0].textContent).toContain('Witness');
+		expect(rows()[0].textContent).toContain('The officiant');
+		expect(container.querySelector('.association-event')).toBeNull();
+	});
+
 	it("shows the associate's page the family and the person it is associated with (#1981)", async () => {
 		api.getPersonAssociations.mockResolvedValue([marriageWitness, baptismGodparent]);
 		api.getFamily.mockResolvedValue({

@@ -523,7 +523,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		result.LDSOrdinancesExported += len(familyLDSOrdinances)
 		notePointers.remapOrdinances(familyLDSOrdinances, "FAM "+xref)
 
-		// The associations under the family's events (#1981)
+		// The associations of the family (#2330) and under its events (#1981)
 		familyAssocs, _ := exp.readStore.ListAssociationsForFamily(ctx, domain.MainBranchID, f.ID)
 		for j := range familyAssocs {
 			familyAssocs[j].Notes = notePointers.remapNotes(familyAssocs[j].Notes, associationNoteJoin, "FAM "+xref)

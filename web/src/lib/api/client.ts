@@ -1477,7 +1477,7 @@ class ApiClient {
 	}
 
 	// Association endpoints: a person's lists those it owns and those naming it
-	// as associate, a family's those under its events (#1981).
+	// as associate, a family's its own (#2330) and those under its events (#1981).
 	/** Branch-scoped: honors the active branch (see `BRANCH_SCOPED_OPERATIONS`). */
 	async getPersonAssociations(personId: string): Promise<Association[]> {
 		return this.request<Association[]>('GET', `/persons/${personId}/associations`);
