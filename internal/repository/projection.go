@@ -2224,7 +2224,12 @@ func (p *Projector) projectRepositoryCreated(ctx context.Context, e domain.Repos
 		Country:       e.Country,
 		Phone:         e.Phone,
 		Email:         e.Email,
+		Fax:           e.Fax,
 		Website:       e.Website,
+		MorePhones:    e.MorePhones,
+		MoreEmails:    e.MoreEmails,
+		MoreFaxes:     e.MoreFaxes,
+		MoreWebsites:  e.MoreWebsites,
 		Notes:         e.Notes,
 		GedcomXref:    e.GedcomXref,
 	}
