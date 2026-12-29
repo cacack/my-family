@@ -3185,36 +3185,82 @@ func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID, resu
 	return ordinances
 }
 
-// mergeSharedMediaXrefs returns media with one OBJE record per xref, the first
-// in the file: a link names its record by xref alone, so the links to records
-// sharing one all go to that record's items (#1902). A warning names each
-// shared xref. The record kept is private when any of them is, as a link may
-// have meant the private one.
+// mergeSharedMediaXrefs returns media with one OBJE record per xref: a link
+// names its record by xref alone, so the links to records sharing one all go to
+// one item (#1902).
 func mergeSharedMediaXrefs(media []*gedcom.MediaObject, result *ImportResult) []*gedcom.MediaObject {
-	var kept []*gedcom.MediaObject
-	index := make(map[string]int) // each xref's record in kept
-	count := make(map[string]int)
+	var groups [][]*gedcom.MediaObject // the records of each xref, in file order
+	index := make(map[string]int)      // each xref's place in groups
 	for _, m := range media {
-		count[m.XRef]++
-		i, shared := index[m.XRef]
-		if m.XRef == "" || !shared {
-			index[m.XRef] = len(kept)
-			kept = append(kept, m)
+		if i, shared := index[m.XRef]; shared && m.XRef != "" {
+			groups[i] = append(groups[i], m)
 			continue
 		}
-		if domain.Restriction(mediaRestriction(m)).IsPrivate() {
-			private := *kept[i]
-			private.Restriction = string(domain.Restriction(mediaRestriction(kept[i])).WithPrivate(true))
-			kept[i] = &private
+		index[m.XRef] = len(groups)
+		groups = append(groups, []*gedcom.MediaObject{m})
+	}
+	merged := make([]*gedcom.MediaObject, len(groups))
+	for i, group := range groups {
+		merged[i] = group[0]
+		if len(group) > 1 {
+			merged[i] = mergeMediaRecords(group, result)
 		}
 	}
-	for _, m := range kept {
-		if n := count[m.XRef]; m.XRef != "" && n > 1 {
-			result.Warnings = append(result.Warnings,
-				fmt.Sprintf("%d media records share the xref %s; only the first is imported, with the links to all of them", n, m.XRef))
+	return merged
+}
+
+// mergeMediaRecords returns the record to import for the OBJE records of one
+// xref: the first that names a file, or the first when none does. It is private
+// when any of them is, as a link may have meant the private one. A warning
+// names the xref and the files of the other records.
+func mergeMediaRecords(records []*gedcom.MediaObject, result *ImportResult) *gedcom.MediaObject {
+	kept, which := records[0], "the first"
+	if i := slices.IndexFunc(records, namesFile); i > 0 {
+		kept, which = records[i], "the first with a file"
+	}
+
+	seen := make(map[string]bool)
+	for _, f := range kept.Files {
+		seen[f.FileRef] = true
+	}
+	var lost []string
+	for _, m := range records {
+		for _, f := range m.Files {
+			if f.FileRef != "" && !seen[f.FileRef] {
+				seen[f.FileRef] = true
+				lost = append(lost, f.FileRef)
+			}
 		}
 	}
-	return kept
+	warning := fmt.Sprintf("%d media records share the xref %s; only %s is used, with the links to all of them", len(records), kept.XRef, which)
+	if len(lost) > 0 {
+		var names []string
+		for _, path := range lost[:min(len(lost), sharedMediaLostFiles)] {
+			names = append(names, strconv.Quote(CutText(path)))
+		}
+		warning += "; not imported: " + strings.Join(names, ", ")
+		if more := len(lost) - len(names); more > 0 {
+			warning += fmt.Sprintf(" and %d more", more)
+		}
+	}
+	result.Warnings = append(result.Warnings, warning)
+
+	if !slices.ContainsFunc(records, func(m *gedcom.MediaObject) bool {
+		return domain.Restriction(mediaRestriction(m)).IsPrivate()
+	}) {
+		return kept
+	}
+	private := *kept
+	private.Restriction = string(domain.Restriction(mediaRestriction(kept)).WithPrivate(true))
+	return &private
+}
+
+// sharedMediaLostFiles caps the files one shared xref warning names.
+const sharedMediaLostFiles = 5
+
+// namesFile reports whether an OBJE record names a file.
+func namesFile(media *gedcom.MediaObject) bool {
+	return slices.ContainsFunc(media.Files, func(f *gedcom.MediaFile) bool { return f.FileRef != "" })
 }
 
 // mediaRestriction returns the restriction notice of an OBJE record: its RESN,

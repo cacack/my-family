@@ -94,6 +94,76 @@ func TestImportMediaSharingXref(t *testing.T) {
 	}
 }
 
+// TestImportMediaSharingXrefFiles checks which of several OBJE records with one
+// xref is imported, and that the warning names the files of the others (#1902).
+func TestImportMediaSharingXrefFiles(t *testing.T) {
+	const noFile = "1 NOTE no file\n1 RESN CONFIDENTIAL\n"
+	file := func(paths ...string) string {
+		var b strings.Builder
+		for _, p := range paths {
+			b.WriteString("1 FILE " + p + "\n2 FORM image/jpeg\n")
+		}
+		return b.String()
+	}
+	for _, tc := range []struct {
+		name            string
+		records         []string // each record's lines
+		wantFile        string
+		wantRestriction string
+		wantWarning     string
+	}{
+		{
+			name:            "first has no file",
+			records:         []string{noFile, file("b.jpg"), file("c.jpg")},
+			wantFile:        "b.jpg",
+			wantRestriction: "confidential",
+			wantWarning:     `3 media records share the xref @M1@; only the first with a file is used, with the links to all of them; not imported: "c.jpg"`,
+		},
+		{
+			name:            "none has a file",
+			records:         []string{noFile, "1 NOTE nor here\n"},
+			wantRestriction: "CONFIDENTIAL",
+			wantWarning:     "2 media records share the xref @M1@; only the first is used, with the links to all of them",
+		},
+		{
+			name:        "same file",
+			records:     []string{file("a.jpg"), file("a.jpg")},
+			wantFile:    "a.jpg",
+			wantWarning: "2 media records share the xref @M1@; only the first is used, with the links to all of them",
+		},
+		{
+			name:        "many files",
+			records:     []string{file("a.jpg"), file("1.jpg", "2.jpg", "3.jpg", "4.jpg"), file("5.jpg", "6.jpg", "7.jpg")},
+			wantFile:    "a.jpg",
+			wantWarning: `3 media records share the xref @M1@; only the first is used, with the links to all of them; not imported: "1.jpg", "2.jpg", "3.jpg", "4.jpg", "5.jpg" and 2 more`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := "0 HEAD\n1 GEDC\n2 VERS 7.0\n"
+			for _, r := range tc.records {
+				input += "0 @M1@ OBJE\n" + r
+			}
+			input += "0 @I1@ INDI\n1 NAME A /B/\n1 OBJE @M1@\n0 TRLR\n"
+			result, _, _, _, _, _, _, _, _, _, _, _, media, err := gedcom.NewImporter().Import(context.Background(), strings.NewReader(input))
+			if err != nil {
+				t.Fatalf("Import failed: %v", err)
+			}
+			if len(media) != 1 || len(media[0].Owners) != 1 {
+				t.Fatalf("media = %+v, want one item with one owner", media)
+			}
+			if media[0].FileRef != tc.wantFile {
+				t.Errorf("file = %q, want %q", media[0].FileRef, tc.wantFile)
+			}
+			if media[0].Restriction != tc.wantRestriction {
+				t.Errorf("restriction = %q, want %q", media[0].Restriction, tc.wantRestriction)
+			}
+			if !slices.Contains(result.Warnings, tc.wantWarning) {
+				t.Errorf("warnings = %q, want %q", result.Warnings, tc.wantWarning)
+			}
+		})
+	}
+}
+
 // TestImportMediaLinksOfPersonsSharingXref checks that two person records with
 // one xref, which share an owner, give a photo both link one owner, not two
 // (#1902).

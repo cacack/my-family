@@ -218,7 +218,7 @@ func TestImportGedcom_MediaRecordsSharingXref(t *testing.T) {
 	if got, want := placeNames(m), []string{"record", string(domain.FactPersonBirth)}; !slices.Equal(got, want) {
 		t.Errorf("places = %v, want %v", got, want)
 	}
-	const warning = "2 media records share the xref @M1@; only the first is imported, with the links to all of them"
+	const warning = `2 media records share the xref @M1@; only the first is used, with the links to all of them; not imported: "photos/second.jpg"`
 	if n := len(slices.DeleteFunc(slices.Clone(result.Warnings), func(w string) bool { return w != warning })); n != 1 {
 		t.Errorf("warning %q given %d times, want once; warnings: %q", warning, n, result.Warnings)
 	}
