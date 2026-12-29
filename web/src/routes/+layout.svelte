@@ -57,9 +57,10 @@
 	// searches. The owner starting or stopping a preview (#1413) is a new viewer
 	// too.
 	const viewer = $derived(`${auth.phase}:${auth.account?.id ?? ''}:${previewing() ?? ''}`);
-	// Whether the route loads may have run for someone else, or failed: true once
-	// auth has settled on anything, be it a viewer, the sign-in page or an error.
-	// Plain, since only the effect below uses it.
+	// Whether the route loads may have run before this viewer: true once auth has
+	// settled on anything, be it a viewer, the sign-in page or an error. It does
+	// not know whether a load itself failed; one that did is not retried when the
+	// app starts with this viewer. Plain, since only the effect below uses it.
 	let routeLoadsStale = false;
 	$effect(() => {
 		if (!appReady) {
