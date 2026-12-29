@@ -20,8 +20,9 @@ func mediaNoteText(note NoteData) string {
 
 // mediaNoteIndex finds the shared notes whose text an import copied into a
 // media description (mediaNotes), so that export points to the note instead
-// of writing its text a second time (#1901). It holds the notes by the first
-// paragraph of their text, the longest first.
+// of writing its text a second time (#1901). The read model does not record
+// which notes those were, so any note with the same text matches. It holds the
+// notes by the first paragraph of their text, the longest first.
 type mediaNoteIndex map[string][]indexedNote
 
 // indexedNote is a note's export xref and the paragraphs of its text.

@@ -307,10 +307,10 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// of its record (shareMediaText), as an import gives each item its first
 	// link's (#1584). A shared note whose text an import copied into an item's
 	// description is written as a pointer to the note (mediaNoteIndex, #1901).
-	// An item is linked in each of its places: on its owner's record, or under the event, attribute or citation an import found the
-	// link under (placedMedia, #1753, #1973), and its links are numbered when
-	// an import would read them in another order (numberLinks, #2032). A
-	// person's profile photo is marked _PRIM Y on its first link, and no other
+	// An item is linked in each of its places: on its owner's record, or under
+	// the event, attribute or citation an import found the link under
+	// (placedMedia, #1753, #1973), and its links are numbered when an import
+	// would read them in another order (numberLinks, #2032). A person's profile photo is marked _PRIM Y on its first link, and no other
 	// link is (#1871), and is linked first on the person (ownedMedia, #1924).
 	media, err := ownedMedia(ctx, exp.readStore, persons, families, sources)
 	if err != nil {
@@ -370,10 +370,6 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 			}
 		}
 	}
-	noteIndex := newMediaNoteIndex(notes, noteXrefs, opts.TargetVersion == "" || opts.TargetVersion == gedcom.Version70)
-	for _, rec := range mediaRecords {
-		shareMediaText(rec, recordItems[rec], noteIndex)
-	}
 	// Each person tagged in a photo links its record, after the person's
 	// other links, with the tag's box as CROP (ADR-015 §3). A 5.5 or 5.5.1
 	// export, which has no CROP, writes the link without it. An owner tagged
@@ -385,6 +381,15 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		return nil, err
 	}
 	result.Warnings = append(result.Warnings, tagged.warnings()...)
+	noteIndex := newMediaNoteIndex(notes, noteXrefs, opts.TargetVersion == "" || opts.TargetVersion == gedcom.Version70)
+	taggedPeople := tagged.people()
+	for _, rec := range mediaRecords {
+		items := recordItems[rec]
+		nonOwnerTagged := slices.ContainsFunc(taggedPeople[rec.XRef], func(person uuid.UUID) bool {
+			return !slices.ContainsFunc(items, func(it linkedMedia) bool { return it.item.EntityID == person })
+		})
+		shareMediaText(rec, items, noteIndex, nonOwnerTagged)
+	}
 
 	// Build GEDCOM document. Encoding is left unset: the encoder declares
 	// CHAR UTF-8 for every 5.x output, and 7.0 has no CHAR (#1983).
@@ -1447,6 +1452,17 @@ func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.Media
 	return tagged, nil
 }
 
+// people returns the people the tags link to each OBJE record, by its xref.
+func (t *taggedMedia) people() map[string][]uuid.UUID {
+	people := make(map[string][]uuid.UUID)
+	for person, links := range t.links {
+		for _, link := range links {
+			people[link.MediaXRef] = append(people[link.MediaXRef], person)
+		}
+	}
+	return people
+}
+
 // warnings are the export report's lines for the tags the export leaves out.
 func (t *taggedMedia) warnings() []string {
 	var warnings []string
@@ -1721,10 +1737,16 @@ func (p *placedMedia) numberLinks(owner uuid.UUID, read []*gedcom.MediaLink) {
 // of its description as its NOTEs, and its title as TITL where it differs from
 // the record's (its first item's), so a re-import, which gives each owner the
 // link's title and the record's notes followed by the link's
-// (MediaData.OwnerText), restores every item from one record. The text of a
-// shared note in notes is written as a pointer to it (#1901), except one that
-// follows text on the link, as a re-import would read it ahead of that text.
-func shareMediaText(rec *gedcom.Record, items []linkedMedia, notes mediaNoteIndex) {
+// (MediaData.OwnerText), restores every item from one record, less any blank
+// paragraph beside a shared note. The text of a shared note in notes is
+// written as a pointer to it (#1901), except one that follows text on the
+// link, as a re-import would read it ahead of that text.
+//
+// When nonOwnerTagged, a person who owns none of the items links rec too, with
+// no notes, and a re-import may make an item from that link alone
+// (mediaOwnersAndTags). All the text the items share then stays on rec, a
+// shared note that follows text included, written out.
+func shareMediaText(rec *gedcom.Record, items []linkedMedia, notes mediaNoteIndex, nonOwnerTagged bool) {
 	if len(items) == 0 {
 		return
 	}
@@ -1744,6 +1766,9 @@ func shareMediaText(rec *gedcom.Record, items []linkedMedia, notes mediaNoteInde
 	var common string
 	var tail []mediaTextPart
 	obj.NoteXRefs, common, tail = leadingMediaNotes(shared)
+	if nonOwnerTagged {
+		common, tail = joinMediaText(shared[len(obj.NoteXRefs):]), nil
+	}
 	obj.InlineNotes = appendNote(nil, common)
 	for i, it := range items {
 		if it.item.Title != obj.Files[0].Title {

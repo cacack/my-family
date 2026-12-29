@@ -74,7 +74,7 @@ func TestShareMediaText_SharedNotes(t *testing.T) {
 			for _, d := range tt.descriptions {
 				items = append(items, linkedMedia{repository.MediaReadModel{Description: d}, &gedcom.MediaLink{}})
 			}
-			shareMediaText(&gedcom.Record{Entity: obj}, items, newMediaNoteIndex(notes, xrefs, !tt.noHTML))
+			shareMediaText(&gedcom.Record{Entity: obj}, items, newMediaNoteIndex(notes, xrefs, !tt.noHTML), false)
 
 			check := func(where string, xrefs, inline []string, want mediaText) {
 				if !slices.Equal(xrefs, want.xrefs) || !slices.Equal(inline, want.inline) {
