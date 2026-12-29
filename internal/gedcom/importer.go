@@ -785,7 +785,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	// These contain full media metadata including multiple files and translations
 	var mediaObjects []MediaData
 	uses, inline := mediaLinks(doc, positions, noteTexts, result)
-	for _, media := range doc.MediaObjects() {
+	for _, media := range mergeSharedMediaXrefs(doc.MediaObjects(), result) {
 		mediaData := parseMediaObject(media, noteTexts, result)
 		mediaData.Owners, mediaData.Tags = mediaOwnersAndTags(uses[media.XRef], mediaData.mayBeImage(), mediaNotePointers(media), noteTexts, result)
 		mediaObjects = append(mediaObjects, mediaData)
@@ -3185,6 +3185,47 @@ func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID, resu
 	return ordinances
 }
 
+// mergeSharedMediaXrefs returns media with one OBJE record per xref, the first
+// in the file: a link names its record by xref alone, so the links to records
+// sharing one all go to that record's items (#1902). A warning names each
+// shared xref. The record kept is private when any of them is, as a link may
+// have meant the private one.
+func mergeSharedMediaXrefs(media []*gedcom.MediaObject, result *ImportResult) []*gedcom.MediaObject {
+	var kept []*gedcom.MediaObject
+	index := make(map[string]int) // each xref's record in kept
+	count := make(map[string]int)
+	for _, m := range media {
+		count[m.XRef]++
+		i, shared := index[m.XRef]
+		if m.XRef == "" || !shared {
+			index[m.XRef] = len(kept)
+			kept = append(kept, m)
+			continue
+		}
+		if domain.Restriction(mediaRestriction(m)).IsPrivate() {
+			private := *kept[i]
+			private.Restriction = string(domain.Restriction(mediaRestriction(kept[i])).WithPrivate(true))
+			kept[i] = &private
+		}
+	}
+	for _, m := range kept {
+		if n := count[m.XRef]; m.XRef != "" && n > 1 {
+			result.Warnings = append(result.Warnings,
+				fmt.Sprintf("%d media records share the xref %s; only the first is imported, with the links to all of them", n, m.XRef))
+		}
+	}
+	return kept
+}
+
+// mediaRestriction returns the restriction notice of an OBJE record: its RESN,
+// or its _RESN in 5.5.x (extensionRestriction).
+func mediaRestriction(media *gedcom.MediaObject) string {
+	if media.Restriction != "" {
+		return media.Restriction
+	}
+	return extensionRestriction(media.Tags)
+}
+
 // parseMediaObject converts a GEDCOM media object (OBJE) record to MediaData.
 // Note: This parses top-level OBJE records; mediaLinks finds the records that
 // link to them. A record with no FILE is still imported, as a document, with
@@ -3198,10 +3239,7 @@ func parseMediaObject(media *gedcom.MediaObject, noteTexts map[string]NoteData, 
 	}
 	mediaData.GedcomXref = media.XRef
 	mediaData.Description = mediaNotes("Media "+media.XRef, mediaNotePointers(media), media.InlineNotes, noteTexts, result)
-	mediaData.Restriction = media.Restriction
-	if mediaData.Restriction == "" {
-		mediaData.Restriction = extensionRestriction(media.Tags)
-	}
+	mediaData.Restriction = mediaRestriction(media)
 	applyRecordLevelTitleAndForm(&mediaData, media.Tags)
 	if oid := levelOneTagValue(media.Tags, ancestryOIDTag); oid != "" {
 		mediaData.ExternalIDs = []domain.ExternalIdentifier{{Value: oid, Type: domain.AncestryOIDType}}
