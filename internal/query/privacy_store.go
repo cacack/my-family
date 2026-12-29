@@ -58,8 +58,12 @@ import (
 // records (an evidence record's subject, a shared note's referrers) is read
 // whole, filtered, then paged (listShown), so its pages are full and its total
 // counts only what is shown.
-// Repositories hold no person data and pass through. The event log is the
-// other choke point's (ADR-008 §5b).
+//
+// The methods that pass through for every principal (writes, housekeeping and
+// reads with no personal data) are listed, with the reasons, in
+// storeMethodClasses (privacy_store_classes_test.go), whose test fails for a
+// method it does not name. The event log is the other choke point's (ADR-008
+// §5b).
 type PrivacyStore struct {
 	inner repository.ReadModelStore
 	now   func() time.Time
