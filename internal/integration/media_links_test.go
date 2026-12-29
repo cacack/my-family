@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -391,6 +392,103 @@ func TestMergePersons_CarriesPlaces(t *testing.T) {
 				}
 				if n := strings.Count(buf.String(), " OBJE\n"); n != 1 {
 					t.Errorf("%s export has %d OBJE records, want 1", version, n)
+				}
+			}
+		})
+	}
+}
+
+// marriageMediaGedcom is two records of one husband, each married in a family
+// of his own to the same wife, with a photo under each marriage.
+const marriageMediaGedcom = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @O1@ OBJE
+1 FILE church.jpg
+2 FORM image/jpeg
+2 TITL Church
+0 @O2@ OBJE
+1 FILE party.jpg
+2 FORM image/jpeg
+2 TITL Party
+0 @I1@ INDI
+1 NAME John /Doe/
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Johnny /Doe/
+1 FAMS @F2@
+0 @I3@ INDI
+1 NAME Jane /Roe/
+1 FAMS @F1@
+1 FAMS @F2@
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I3@
+1 MARR
+2 DATE 1925
+2 OBJE @O1@
+0 @F2@ FAM
+1 HUSB @I2@
+1 WIFE @I3@
+1 MARR
+2 DATE 1925
+2 OBJE @O2@
+0 TRLR
+`
+
+// TestMergePersons_KeepsMarriageMedia merges two people who are each a
+// partner in a family of their own with the same spouse, on every backend.
+// There is no family merge, only this: both families stay, each with its own
+// ID, so media under their marriages need no new fact ID, as a merged
+// person's do. The export links each under its own MARR, also from a replay
+// (#1899).
+func TestMergePersons_KeepsMarriageMedia(t *testing.T) {
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := backend.setup(t)
+			h := command.NewHandlerWithBranches(st.events, st.read, st.branches, st.snapshots)
+			if _, err := h.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "t.ged", Reader: strings.NewReader(marriageMediaGedcom)}); err != nil {
+				t.Fatalf("import: %v", err)
+			}
+			persons, err := repository.ListAll(ctx, 100, st.read.ListPersons)
+			if err != nil {
+				t.Fatal(err)
+			}
+			byName := make(map[string]repository.PersonReadModel)
+			for _, p := range persons {
+				byName[p.GivenName] = p
+			}
+			john, johnny := byName["John"], byName["Johnny"]
+			if _, err := h.MergePersons(ctx, command.MergePersonsInput{
+				SurvivorID: john.ID, MergedID: johnny.ID, SurvivorVersion: john.Version, MergedVersion: johnny.Version,
+			}); err != nil {
+				t.Fatalf("merge: %v", err)
+			}
+			fresh := backend.setup(t)
+			replayLog(t, ctx, st.events, fresh.read)
+
+			for _, rs := range []repository.ReadModelStore{st.read, fresh.read} {
+				families, err := rs.GetFamiliesForPerson(ctx, domain.MainBranchID, john.ID)
+				if err != nil || len(families) != 2 {
+					t.Fatalf("John's families = %+v, %v; want both", families, err)
+				}
+				want := map[string]string{"Church": "family > record family_marriage", "Party": "family > record family_marriage"}
+				if got := mediaPositions(t, ctx, rs); !maps.Equal(got, want) {
+					t.Errorf("positions = %v, want %v", got, want)
+				}
+				var buf bytes.Buffer
+				if _, err := gedcom.NewExporter(rs).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: gedcomgo.Version70}); err != nil {
+					t.Fatalf("export: %v", err)
+				}
+				linked := 0
+				for _, record := range strings.Split(buf.String(), "\n0 ") {
+					if strings.Contains(record, " FAM\n") && strings.Contains(record, "\n1 MARR\n2 DATE 1925\n2 OBJE @") && strings.Count(record, " OBJE @") == 1 {
+						linked++
+					}
+				}
+				if linked != 2 {
+					t.Errorf("export links %d marriages to their photo, want 2:\n%s", linked, buf.String())
 				}
 			}
 		})
