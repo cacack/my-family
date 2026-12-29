@@ -74,9 +74,19 @@
 		return { name: a.associate_name || 'Unknown', href: `/persons/${a.associate_id}` };
 	}
 
+	/** GEDCOM 7.0 role codes an import stores as they are, in words (#2330). */
+	const ROLE_NAMES: Record<string, string> = {
+		chil: 'Child',
+		fath: 'Father',
+		husb: 'Husband',
+		moth: 'Mother',
+		nghbr: 'Neighbor',
+		spou: 'Spouse'
+	};
+
 	/** How the row reads its role: "Witness", or "Witness of" when this person is the associate. */
 	function roleLabel(a: Association): string {
-		const role = a.role.charAt(0).toUpperCase() + a.role.slice(1);
+		const role = ROLE_NAMES[a.role.toLowerCase()] ?? a.role.charAt(0).toUpperCase() + a.role.slice(1);
 		const isAssociate = ownerType === 'person' && a.associate_id === ownerId && a.person_id !== ownerId;
 		return isAssociate ? `${role} of` : role;
 	}

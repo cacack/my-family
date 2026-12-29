@@ -78,6 +78,13 @@ describe('AssociationSection', () => {
 		expect(container.querySelector('.association-event')).toBeNull();
 	});
 
+	it('shows a GEDCOM role code in words (#2330)', async () => {
+		api.getFamilyAssociations.mockResolvedValue([{ ...marriageWitness, role: 'nghbr' }]);
+		render(AssociationSection, { ownerType: 'family', ownerId: 'f1' });
+
+		await waitFor(() => expect(screen.getByText('Neighbor')).toBeDefined());
+	});
+
 	it("shows the associate's page the family and the person it is associated with (#1981)", async () => {
 		api.getPersonAssociations.mockResolvedValue([marriageWitness, baptismGodparent]);
 		api.getFamily.mockResolvedValue({
