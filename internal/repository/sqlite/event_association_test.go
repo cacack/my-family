@@ -35,7 +35,13 @@ func TestReadModelStore_EventAssociations(t *testing.T) {
 		ID: uuid.New(), PersonID: uuid.New(), FactType: domain.FactPersonBaptism, FactID: &eventID,
 		Role: "witness", Phrase: "Jane Example", Version: 1, UpdatedAt: now,
 	}
-	for _, a := range []repository.AssociationReadModel{family, person, void} {
+	// One on a family's record, under no event (#2330).
+	otherFamilyID := uuid.New()
+	record := repository.AssociationReadModel{
+		ID: uuid.New(), FamilyID: &otherFamilyID, AssociateID: uuid.New(),
+		Role: "witness", Phrase: "A friend", Notes: "Signed the register", Version: 1, UpdatedAt: now,
+	}
+	for _, a := range []repository.AssociationReadModel{family, person, void, record} {
 		if err := store.SaveAssociation(ctx, main, &a); err != nil {
 			t.Fatalf("SaveAssociation: %v", err)
 		}
@@ -44,9 +50,10 @@ func TestReadModelStore_EventAssociations(t *testing.T) {
 	same := func(got, want repository.AssociationReadModel) bool {
 		return got.ID == want.ID && got.PersonID == want.PersonID && got.FactType == want.FactType &&
 			(got.FamilyID == nil) == (want.FamilyID == nil) && (got.FamilyID == nil || *got.FamilyID == *want.FamilyID) &&
-			got.FactID != nil && *got.FactID == *want.FactID && got.AssociateID == want.AssociateID
+			(got.FactID == nil) == (want.FactID == nil) && (got.FactID == nil || *got.FactID == *want.FactID) &&
+			got.AssociateID == want.AssociateID && got.Role == want.Role && got.Phrase == want.Phrase && got.Notes == want.Notes
 	}
-	for _, want := range []repository.AssociationReadModel{family, person, void} {
+	for _, want := range []repository.AssociationReadModel{family, person, void, record} {
 		got, err := store.GetAssociation(ctx, main, want.ID)
 		if err != nil || got == nil || !same(*got, want) {
 			t.Errorf("GetAssociation = %+v, %v; want %+v", got, err, want)
@@ -55,6 +62,10 @@ func TestReadModelStore_EventAssociations(t *testing.T) {
 	listed, err := store.ListAssociationsForFamily(ctx, main, familyID)
 	if err != nil || len(listed) != 1 || !same(listed[0], family) {
 		t.Errorf("ListAssociationsForFamily = %+v, %v; want the family's one", listed, err)
+	}
+	listed, err = store.ListAssociationsForFamily(ctx, main, otherFamilyID)
+	if err != nil || len(listed) != 1 || !same(listed[0], record) {
+		t.Errorf("ListAssociationsForFamily(other) = %+v, %v; want the one on its record", listed, err)
 	}
 	listed, err = store.ListAssociationsForPerson(ctx, main, associateID)
 	if err != nil || len(listed) != 2 {
