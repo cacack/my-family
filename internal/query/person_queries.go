@@ -53,14 +53,9 @@ type Person struct {
 	BrickWallNote       *string        `json:"brick_wall_note,omitempty"`
 	BrickWallSince      *time.Time     `json:"brick_wall_since,omitempty"`
 	BrickWallResolvedAt *time.Time     `json:"brick_wall_resolved_at,omitempty"`
-	// Living is the living rule's verdict today (ADR-008 §1), and
-	// LivingOverride the editor's override of it ("" is auto).
-	Living         bool   `json:"living"`
+	PersonMarks
+	// LivingOverride is the editor's override of the living rule ("" is auto).
 	LivingOverride string `json:"living_override,omitempty"`
-	Private        bool   `json:"private,omitempty"` // restriction marks the person private (ADR-008 §2)
-	// Redacted marks the placeholder shown instead of a protected person
-	// (ADR-008 §3).
-	Redacted bool `json:"redacted,omitempty"`
 	// ReferenceNumbers and UIDs are the record's GEDCOM REFNs and UIDs (#1856).
 	ReferenceNumbers []domain.ReferenceNumber `json:"reference_numbers,omitempty"`
 	UIDs             []string                 `json:"uids,omitempty"`
@@ -406,10 +401,8 @@ func convertReadModelToPerson(rm repository.PersonReadModel, cutoff time.Time) P
 		p.BrickWallResolvedAt = rm.BrickWallResolvedAt
 	}
 	p.ReferenceNumbers, p.UIDs = rm.ReferenceNumbers, rm.UIDs
-	p.Living = rm.LivingFacts().IsLiving(cutoff)
+	p.PersonMarks = MarksOfPerson(&rm, cutoff)
 	p.LivingOverride = string(rm.LivingOverride)
-	p.Private = rm.Restriction.IsPrivate()
-	p.Redacted = rm.Visibility != repository.Visible
 
 	return p
 }
@@ -421,22 +414,29 @@ func livingCutoff(ctx context.Context) time.Time {
 	return repository.TreeSettingsFrom(ctx).LivingCutoff(time.Now())
 }
 
-// PersonMarks are the privacy marks of a person named on another record, such
-// as a family's partner or a group sheet's parent (ADR-008), so the reader
-// sees them wherever the person appears.
+// PersonMarks are the privacy marks of a person (ADR-008). Every query result
+// that carries a person's marks embeds or holds this type, so a change to the
+// marks is made here once.
 type PersonMarks struct {
 	Living   bool `json:"living"`             // living rule verdict today (ADR-008 §1)
 	Private  bool `json:"private,omitempty"`  // record marked private (ADR-008 §2)
 	Redacted bool `json:"redacted,omitempty"` // placeholder for a protected person (ADR-008 §3)
 }
 
-// personMarks returns the privacy marks of p, judging the living rule against
+// MarksOfPerson returns the privacy marks of p, judging the living rule against
 // cutoff (see livingCutoff).
-func personMarks(p *repository.PersonReadModel, cutoff time.Time) PersonMarks {
+func MarksOfPerson(p *repository.PersonReadModel, cutoff time.Time) PersonMarks {
+	return newPersonMarks(p.LivingFacts(), p.Restriction, p.Visibility, cutoff)
+}
+
+// newPersonMarks works out a person's privacy marks from what they rest on, for
+// rows other than a PersonReadModel, judging the living rule against cutoff (see
+// livingCutoff).
+func newPersonMarks(facts domain.LivingFacts, restriction domain.Restriction, visibility repository.Visibility, cutoff time.Time) PersonMarks {
 	return PersonMarks{
-		Living:   p.LivingFacts().IsLiving(cutoff),
-		Private:  p.Restriction.IsPrivate(),
-		Redacted: p.Visibility != repository.Visible,
+		Living:   facts.IsLiving(cutoff),
+		Private:  restriction.IsPrivate(),
+		Redacted: visibility != repository.Visible,
 	}
 }
 
@@ -453,7 +453,7 @@ func personMarksByID(ctx context.Context, store repository.ReadModelStore, branc
 		return nil, err
 	}
 	for i := range persons {
-		marks[persons[i].ID] = personMarks(&persons[i], cutoff)
+		marks[persons[i].ID] = MarksOfPerson(&persons[i], cutoff)
 	}
 	return marks, nil
 }

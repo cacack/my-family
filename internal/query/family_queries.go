@@ -246,7 +246,7 @@ func (s *FamilyService) attachPeople(ctx context.Context, branchID domain.Branch
 			g := string(p.Gender)
 			genders[p.ID] = &g
 		}
-		marks[p.ID] = personMarks(p, cutoff)
+		marks[p.ID] = MarksOfPerson(p, cutoff)
 	}
 
 	if detail.Partner1ID != nil {
@@ -367,9 +367,7 @@ type GroupSheetPerson struct {
 	MotherName  string           `json:"mother_name,omitempty"`
 	MotherID    *uuid.UUID       `json:"mother_id,omitempty"`
 	MotherMarks *PersonMarks     `json:"mother_marks,omitempty"` // set with MotherID
-	Living      bool             `json:"living"`                 // living rule verdict today (ADR-008 §1)
-	Private     bool             `json:"private,omitempty"`      // record marked private (ADR-008 §2)
-	Redacted    bool             `json:"redacted,omitempty"`     // placeholder for a protected person (ADR-008 §3)
+	PersonMarks
 }
 
 // GroupSheetChild represents a child entry in the group sheet.
@@ -385,9 +383,7 @@ type GroupSheetChild struct {
 	SpouseName       string           `json:"spouse_name,omitempty"`
 	SpouseID         *uuid.UUID       `json:"spouse_id,omitempty"`
 	SpouseMarks      *PersonMarks     `json:"spouse_marks,omitempty"` // set with SpouseID
-	Living           bool             `json:"living"`                 // living rule verdict today (ADR-008 §1)
-	Private          bool             `json:"private,omitempty"`      // record marked private (ADR-008 §2)
-	Redacted         bool             `json:"redacted,omitempty"`     // placeholder for a protected person (ADR-008 §3)
+	PersonMarks
 }
 
 // GroupSheet represents a traditional family group sheet.
@@ -519,13 +515,11 @@ func (s *FamilyService) getGroupSheetPerson(ctx context.Context, branchID domain
 	}
 
 	gsp := &GroupSheetPerson{
-		ID:        person.ID,
-		GivenName: person.GivenName,
-		Surname:   person.Surname,
-		Gender:    string(person.Gender),
-		Living:    person.LivingFacts().IsLiving(cutoff),
-		Private:   person.Restriction.IsPrivate(),
-		Redacted:  person.Visibility != repository.Visible,
+		ID:          person.ID,
+		GivenName:   person.GivenName,
+		Surname:     person.Surname,
+		Gender:      string(person.Gender),
+		PersonMarks: MarksOfPerson(person, cutoff),
 	}
 
 	// Birth event
@@ -590,9 +584,7 @@ func (s *FamilyService) getGroupSheetChild(ctx context.Context, branchID domain.
 		Gender:           string(person.Gender),
 		RelationshipType: string(child.RelationshipType),
 		Sequence:         child.Sequence,
-		Living:           person.LivingFacts().IsLiving(cutoff),
-		Private:          person.Restriction.IsPrivate(),
-		Redacted:         person.Visibility != repository.Visible,
+		PersonMarks:      MarksOfPerson(person, cutoff),
 	}
 
 	// Birth event

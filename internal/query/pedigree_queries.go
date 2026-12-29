@@ -32,11 +32,9 @@ type PedigreeNode struct {
 	DeathDate  *domain.GenDate `json:"death_date,omitempty"`
 	DeathPlace *string         `json:"death_place,omitempty"`
 	Generation int             `json:"generation"`
-	Living     bool            `json:"living"`             // living rule verdict today (ADR-008 §1)
-	Private    bool            `json:"private,omitempty"`  // record marked private (ADR-008 §2)
-	Redacted   bool            `json:"redacted,omitempty"` // placeholder for a protected person (ADR-008 §3)
-	Father     *PedigreeNode   `json:"father,omitempty"`
-	Mother     *PedigreeNode   `json:"mother,omitempty"`
+	PersonMarks
+	Father *PedigreeNode `json:"father,omitempty"`
+	Mother *PedigreeNode `json:"mother,omitempty"`
 }
 
 // PedigreeResult contains the pedigree tree for a person.
@@ -156,13 +154,11 @@ func (a ancestry) buildNode(personID uuid.UUID, generation, maxGen int, visited 
 	}
 
 	node := &PedigreeNode{
-		ID:         person.ID,
-		GivenName:  person.GivenName,
-		Surname:    person.Surname,
-		Generation: generation,
-		Living:     person.LivingFacts().IsLiving(cutoff),
-		Private:    person.Restriction.IsPrivate(),
-		Redacted:   person.Visibility != repository.Visible,
+		ID:          person.ID,
+		GivenName:   person.GivenName,
+		Surname:     person.Surname,
+		Generation:  generation,
+		PersonMarks: MarksOfPerson(person, cutoff),
 	}
 
 	// Set optional fields

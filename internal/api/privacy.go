@@ -38,38 +38,41 @@ func livingFlag(living, redacted bool) *bool {
 	return &living
 }
 
+// markFlags are a person's privacy marks as the API sends them.
+func markFlags(m query.PersonMarks) (living, private, redacted *bool) {
+	return livingFlag(m.Living, m.Redacted), privateFlag(m.Private), redactedFlag(m.Redacted)
+}
+
 // personMarks are the privacy marks of a person named on another record as
 // the API sends them, or nil when they were not read.
 func personMarks(m *query.PersonMarks) *PersonMarks {
 	if m == nil {
 		return nil
 	}
-	return &PersonMarks{Living: livingFlag(m.Living, m.Redacted), Private: privateFlag(m.Private), Redacted: redactedFlag(m.Redacted)}
+	var marks PersonMarks
+	marks.Living, marks.Private, marks.Redacted = markFlags(*m)
+	return &marks
 }
 
 // relationshipPathNode is a person on a relationship path as the API sends it.
 func relationshipPathNode(n query.RelationshipPathNode) RelationshipPathNode {
-	return RelationshipPathNode{
-		Id:       n.ID,
-		Name:     n.Name,
-		Living:   livingFlag(n.Living, n.Redacted),
-		Private:  privateFlag(n.Private),
-		Redacted: redactedFlag(n.Redacted),
-	}
+	node := RelationshipPathNode{Id: n.ID, Name: n.Name}
+	node.Living, node.Private, node.Redacted = markFlags(n.PersonMarks)
+	return node
 }
 
-// livingFields are a person's living verdict and override as the API sends
-// them, with the empty (auto) override spelled "auto" (ADR-008 §1). Both are
-// omitted on a placeholder, whose record is stripped (ADR-008 §3).
-func livingFields(living bool, recorded domain.LivingOverride, redacted bool) (*bool, *LivingOverride) {
+// livingOverrideField is a person's living override as the API sends it, with
+// the empty (auto) override spelled "auto" (ADR-008 §1). It is omitted on a
+// placeholder, whose record is stripped (ADR-008 §3).
+func livingOverrideField(recorded domain.LivingOverride, redacted bool) *LivingOverride {
 	if redacted {
-		return nil, nil
+		return nil
 	}
 	override := LivingOverrideAuto
 	if recorded != domain.LivingOverrideAuto {
 		override = LivingOverride(recorded)
 	}
-	return &living, &override
+	return &override
 }
 
 // familyEventLogHidden reports whether the change history and restore points

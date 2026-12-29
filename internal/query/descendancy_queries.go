@@ -33,9 +33,7 @@ type SpouseInfo struct {
 	HasFather     bool            `json:"has_father,omitempty"`
 	HasMother     bool            `json:"has_mother,omitempty"`
 	MarriageDate  *domain.GenDate `json:"marriage_date,omitempty"`
-	Living        bool            `json:"living"`             // living rule verdict today (ADR-008 §1)
-	Private       bool            `json:"private,omitempty"`  // record marked private (ADR-008 §2)
-	Redacted      bool            `json:"redacted,omitempty"` // placeholder for a protected person (ADR-008 §3)
+	PersonMarks
 }
 
 // DescendancyNode represents a person in the descendancy tree.
@@ -49,9 +47,7 @@ type DescendancyNode struct {
 	Spouses    []SpouseInfo       `json:"spouses,omitempty"`
 	Children   []*DescendancyNode `json:"children,omitempty"`
 	Generation int                `json:"generation"`
-	Living     bool               `json:"living"`             // living rule verdict today (ADR-008 §1)
-	Private    bool               `json:"private,omitempty"`  // record marked private (ADR-008 §2)
-	Redacted   bool               `json:"redacted,omitempty"` // placeholder for a protected person (ADR-008 §3)
+	PersonMarks
 	// FamilyID is the family through which this node descends from its parent
 	// node, matching one of the parent's Spouses when that family has a second
 	// partner; nil on the root.
@@ -270,9 +266,7 @@ func (s *DescendancyService) markSpouses(ctx context.Context, branchID domain.Br
 	for _, node := range level {
 		for i := range node.Spouses {
 			if p, ok := personByID[node.Spouses[i].ID]; ok {
-				node.Spouses[i].Living = p.LivingFacts().IsLiving(cutoff)
-				node.Spouses[i].Private = p.Restriction.IsPrivate()
-				node.Spouses[i].Redacted = p.Visibility != repository.Visible
+				node.Spouses[i].PersonMarks = MarksOfPerson(&p, cutoff)
 			}
 		}
 	}
@@ -326,13 +320,11 @@ func genDateBefore(a, b *domain.GenDate) bool {
 // or children, judging the living rule against cutoff (see livingCutoff).
 func newDescendancyNode(person repository.PersonReadModel, generation int, cutoff time.Time) *DescendancyNode {
 	node := &DescendancyNode{
-		ID:         person.ID,
-		GivenName:  person.GivenName,
-		Surname:    person.Surname,
-		Generation: generation,
-		Living:     person.LivingFacts().IsLiving(cutoff),
-		Private:    person.Restriction.IsPrivate(),
-		Redacted:   person.Visibility != repository.Visible,
+		ID:          person.ID,
+		GivenName:   person.GivenName,
+		Surname:     person.Surname,
+		Generation:  generation,
+		PersonMarks: MarksOfPerson(&person, cutoff),
 	}
 	if person.Gender != "" {
 		node.Gender = string(person.Gender)
