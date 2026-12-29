@@ -172,6 +172,12 @@ func givenNames(people []repository.PersonReadModel) []string {
 func TestPrivacyStore_Persons(t *testing.T) {
 	tr := newPrivacyTree(t)
 	main := domain.MainBranchID
+	for _, id := range []uuid.UUID{tr.dead, tr.private, tr.living, tr.kid} {
+		if err := tr.raw.SaveEvent(context.Background(), main, &repository.EventReadModel{ID: uuid.New(), OwnerType: "person", OwnerID: id,
+			FactType: domain.FactPersonBurial, Place: "Oakwood Cemetery", Version: 1, CreatedAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	tests := []struct {
 		name string
 		ctx  context.Context
@@ -204,6 +210,9 @@ func TestPrivacyStore_Persons(t *testing.T) {
 				},
 				"GetPersonsByPlace": func() ([]repository.PersonReadModel, int, error) {
 					return tr.store.GetPersonsByPlace(ctx, repository.PlaceID("springfield"), list)
+				},
+				"GetPersonsByCemetery": func() ([]repository.PersonReadModel, int, error) {
+					return tr.store.GetPersonsByCemetery(ctx, "Oakwood Cemetery", list)
 				},
 			} {
 				people, total, err := call()
@@ -414,6 +423,15 @@ func TestPrivacyStore_Families(t *testing.T) {
 	}
 	if f, err := tr.store.GetChildFamily(ctx, main, tr.dead); err != nil || f != nil {
 		t.Errorf("GetChildFamily(dead) = %+v, %v; want the private family hidden", f, err)
+	}
+	if families, err := tr.store.GetChildFamilies(ctx, main, tr.kid); err != nil || len(families) != 1 || families[0].Partner2GivenName != "Living" {
+		t.Errorf("GetChildFamilies(kid) = %+v, %v; want the open family, redacted", families, err)
+	}
+	if families, err := tr.store.GetChildFamilies(ctx, main, tr.dead); err != nil || len(families) != 0 {
+		t.Errorf("GetChildFamilies(dead) = %+v, %v; want the private family hidden", families, err)
+	}
+	if byPerson, err := tr.store.GetChildFamiliesByPersonIDs(ctx, main, []uuid.UUID{tr.kid, tr.dead}); err != nil || len(byPerson) != 1 || byPerson[tr.kid].Partner2GivenName != "Living" {
+		t.Errorf("GetChildFamiliesByPersonIDs = %+v, %v; want the kid's open family only, redacted", byPerson, err)
 	}
 
 	children, err := tr.store.GetFamilyChildren(ctx, main, tr.open)
