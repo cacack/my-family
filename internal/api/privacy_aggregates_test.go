@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func placeTree(t *testing.T, f *authFixture, owner *http.Cookie, tr redactionTre
 	t.Helper()
 	ctx := context.Background()
 	lat, long := "N42.3601", "W71.0589"
-	for _, id := range []string{tr.dead, tr.private, tr.living, tr.kid} {
+	for _, id := range tr.people {
 		if rec := f.do(t, request{method: http.MethodPut, path: "/api/v1/persons/" + id + "/brick-wall", cookie: owner,
 			body: `{"note":"no record"}`}); rec.Code != http.StatusNoContent {
 			t.Fatalf("set brick wall: %d %s", rec.Code, rec.Body)
@@ -49,17 +50,6 @@ func placeTree(t *testing.T, f *authFixture, owner *http.Cookie, tr redactionTre
 			t.Fatalf("SaveEvent: %v", err)
 		}
 	}
-}
-
-// hiddenPeople is the given names of the redaction tree p may not see.
-func (p privacyPrincipal) hiddenPeople() []string {
-	var hidden []string
-	for _, name := range []string{"Dora", "Kit", "Lena", "Petra"} {
-		if !slices.Contains(p.shownPeople(), name) {
-			hidden = append(hidden, name)
-		}
-	}
-	return hidden
 }
 
 // suffixed returns each of names followed by suffix.
@@ -163,11 +153,13 @@ func TestPrivacyRedaction_AggregatesAndHomeWidgets(t *testing.T) {
 					}
 
 					stats := p.getJSON(t, f, "/api/v1/statistics")
-					latest := "1850"
-					if p.seesLiving {
-						latest = "2015"
+					latest := 0
+					for _, r := range redactionPeople {
+						if p.seesPerson(r) {
+							latest = max(latest, r.born)
+						}
 					}
-					if got := stats["date_range"].(map[string]any)["latest_birth"]; got != latest {
+					if got := stats["date_range"].(map[string]any)["latest_birth"]; got != strconv.Itoa(latest) {
 						t.Errorf("getStatistics: latest birth %v, want %v", got, latest)
 					}
 					if got := countOf(stats, "top_surnames", "surname", "Smith"); got != n {
@@ -176,8 +168,14 @@ func TestPrivacyRedaction_AggregatesAndHomeWidgets(t *testing.T) {
 					if got := p.getJSON(t, f, "/api/v1/quality/report")["total_individuals"]; got != n {
 						t.Errorf("getQualityReport: %v individuals, want %v", got, n)
 					}
-					if got := listed(p.getJSON(t, f, "/api/v1/analytics/discovery"), "items", "person_name"); !slices.Contains(got, "Dora Smith") {
-						t.Errorf("getDiscoveryFeed names %v, want Dora Smith among them", got)
+					suggested := listed(p.getJSON(t, f, "/api/v1/analytics/discovery"), "items", "person_name")
+					if len(suggested) == 0 {
+						t.Errorf("getDiscoveryFeed names no one, want some of %v", shown)
+					}
+					for _, name := range suggested {
+						if !slices.Contains(suffixed(shown, " Smith"), name) {
+							t.Errorf("getDiscoveryFeed names %q, want only people among %v", name, shown)
+						}
 					}
 				})
 			}
@@ -218,7 +216,7 @@ func TestPrivacyRedaction_Places(t *testing.T) {
 					if never.Code != http.StatusNotFound {
 						t.Fatalf("getPlace of an ID never in use: %d %s", never.Code, never.Body)
 					}
-					for _, name := range []string{"Dora", "Kit", "Lena", "Petra"} {
+					for name := range tr.people {
 						key := strings.ToLower(name) + "ville,springfield"
 						rec := p.get(t, f, "/api/v1/places/"+repository.PlaceID(key).String())
 						if !slices.Contains(shown, name) {
@@ -380,8 +378,7 @@ func TestPrivacyRedaction_PlaceFacts(t *testing.T) {
 			f, tr, principals := redactionFixture(t, viewersSeeLiving)
 			owner := principals[0].cookie
 			placeTree(t, f, owner, tr)
-			ids := map[string]string{"Dora": tr.dead, "Petra": tr.private, "Lena": tr.living, "Kit": tr.kid}
-			for name := range ids {
+			for name := range tr.people {
 				id := repository.PlaceID(strings.ToLower(name) + "ville,springfield").String()
 				if rec := f.do(t, request{method: http.MethodPut, path: "/api/v1/places/" + id, cookie: owner,
 					body: `{"version":0,"name":"` + name + ` Town","latitude":"N1","longitude":"E1"}`}); rec.Code != http.StatusOK {
@@ -447,7 +444,10 @@ func TestPrivacyRedaction_PlaceAliases(t *testing.T) {
 				t.Errorf("aliasPlace as a viewer: %d %s, want 403", rec.Code, rec.Body)
 			}
 			// Everyone's birthplace joins Dora's, which every principal sees.
-			for _, name := range []string{"Kit", "Lena", "Petra"} {
+			for name := range tr.people {
+				if name == "Dora" {
+					continue
+				}
 				if rec := put(owner, strings.ToLower(name)+"ville,springfield", "doraville,springfield"); rec.Code != http.StatusOK {
 					t.Fatalf("aliasPlace %s: %d %s", name, rec.Code, rec.Body)
 				}
