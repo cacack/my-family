@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -146,16 +147,29 @@ func TestVoidAssociate_API(t *testing.T) {
 		t.Fatalf("associations = %s (%v), want 1", rec.Body.String(), err)
 	}
 	a := list.Associations[0]
-	if _, ok := a["associate_id"]; ok || a["associate_name"] != nil || a["phrase"] != "Jane Example" || a["role"] != "officiator" {
-		t.Errorf("association = %v, want Jane Example as officiator with no associate_id", a)
+	_, hasID := a["associate_id"]
+	_, hasName := a["associate_name"]
+	if hasID || hasName || a["phrase"] != "Jane Example" || a["role"] != "officiator" {
+		t.Errorf("association = %v, want Jane Example as officiator with no associate_id or associate_name", a)
 	}
 
+	rec = serve(httptest.NewRequest(http.MethodGet, "/api/v1/persons", http.NoBody))
+	var persons struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &persons); err != nil || len(persons.Items) != 1 {
+		t.Fatalf("persons = %s (%v), want 1", rec.Body.String(), err)
+	}
+	// A real owner and the message pin the refusal to the nil associate: an
+	// unknown person is a 400 too.
 	create, _ := json.Marshal(map[string]any{
-		"person_id": uuid.NewString(), "associate_id": uuid.Nil.String(), "role": "witness", "phrase": "Jane Example",
+		"person_id": persons.Items[0].ID, "associate_id": uuid.Nil.String(), "role": "witness", "phrase": "Jane Example",
 	})
 	req = httptest.NewRequest(http.MethodPost, "/api/v1/associations", bytes.NewReader(create))
 	req.Header.Set("Content-Type", "application/json")
-	if rec := serve(req); rec.Code != http.StatusBadRequest {
-		t.Errorf("create with the nil associate: status %d, want 400", rec.Code)
+	if rec := serve(req); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "associate_id: cannot be empty") {
+		t.Errorf("create with the nil associate: %d %s, want 400 naming associate_id", rec.Code, rec.Body.String())
 	}
 }

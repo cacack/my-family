@@ -39,8 +39,8 @@ func (e AssociationValidationError) Error() string {
 // on its record (#1319). Both are empty for an ASSO on the INDI record itself.
 //
 // An associate with no record of their own (ASSO @VOID@, #2121) has AssociateID
-// uuid.Nil, and Phrase names them. Only GEDCOM import creates one: Validate
-// refuses it.
+// uuid.Nil, and Phrase, when set, names them. Only GEDCOM import creates one:
+// Validate refuses it.
 type Association struct {
 	ID          uuid.UUID   `json:"id"`
 	PersonID    uuid.UUID   `json:"person_id"`             // The individual owning the ASSO, uuid.Nil for a family's

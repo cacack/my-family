@@ -17928,7 +17928,7 @@ components:
         family's association comes only from GEDCOM import; the API creates
         a person's only. An associate with no person record (ASSO @VOID@ in
         GEDCOM 7.0, from import only) has no associate_id or associate_name,
-        and phrase names them.
+        and phrase, when present, names them.
       required: [id, role, version]
       properties:
         id:
@@ -17963,7 +17963,7 @@ components:
           description: Role of the association (e.g., godparent, witness)
         phrase:
           type: string
-          description: Human-readable description (GEDCOM 7.0 PHRASE); the name of an associate with no person record
+          description: Human-readable description (GEDCOM 7.0 PHRASE); when present, the name of an associate with no person record
         notes:
           type: string
           description: Inline note text

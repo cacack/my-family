@@ -3269,7 +3269,7 @@ type ArchivedResearchLog struct {
 // family's association comes only from GEDCOM import; the API creates
 // a person's only. An associate with no person record (ASSO @VOID@ in
 // GEDCOM 7.0, from import only) has no associate_id or associate_name,
-// and phrase names them.
+// and phrase, when present, names them.
 type Association struct {
 	// AssociateId The associated person; absent for an associate with no person record
 	AssociateId *openapi_types.UUID `json:"associate_id,omitempty"`
@@ -3305,7 +3305,7 @@ type Association struct {
 	// PersonName Denormalized name of the person
 	PersonName *string `json:"person_name,omitempty"`
 
-	// Phrase Human-readable description (GEDCOM 7.0 PHRASE); the name of an associate with no person record
+	// Phrase Human-readable description (GEDCOM 7.0 PHRASE); when present, the name of an associate with no person record
 	Phrase *string `json:"phrase,omitempty"`
 
 	// Role Role of the association (e.g., godparent, witness)
