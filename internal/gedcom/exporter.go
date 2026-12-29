@@ -305,8 +305,9 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// written on its owner's first link, which makes the export GEDCOM 7.0,
 	// and so are the title and notes that set it apart from the other items
 	// of its record (shareMediaText), as an import gives each item its first
-	// link's (#1584). An item is linked in each of its places: on its owner's
-	// record, or under the event, attribute or citation an import found the
+	// link's (#1584). A shared note whose text an import copied into an item's
+	// description is written as a pointer to the note (mediaNoteIndex, #1901).
+	// An item is linked in each of its places: on its owner's record, or under the event, attribute or citation an import found the
 	// link under (placedMedia, #1753, #1973), and its links are numbered when
 	// an import would read them in another order (numberLinks, #2032). A
 	// person's profile photo is marked _PRIM Y on its first link, and no other
@@ -369,8 +370,9 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 			}
 		}
 	}
+	noteIndex := newMediaNoteIndex(notes, noteXrefs, opts.TargetVersion == "" || opts.TargetVersion == gedcom.Version70)
 	for _, rec := range mediaRecords {
-		shareMediaText(rec, recordItems[rec])
+		shareMediaText(rec, recordItems[rec], noteIndex)
 	}
 	// Each person tagged in a photo links its record, after the person's
 	// other links, with the tag's box as CROP (ADR-015 §3). A 5.5 or 5.5.1
@@ -1554,11 +1556,10 @@ func matchingGroupRecord(groupRecords map[uuid.UUID][]*gedcom.Record, group *uui
 	return nil
 }
 
-// withoutMediaText returns a copy of obj with no title on its first file and
-// no notes.
+// withoutMediaText returns a copy of obj with no title on its first file. Its
+// notes are not written yet (shareMediaText).
 func withoutMediaText(obj *gedcom.MediaObject) *gedcom.MediaObject {
 	c := *obj
-	c.InlineNotes = nil
 	c.Files = slices.Clone(obj.Files)
 	first := *c.Files[0]
 	first.Title = ""
@@ -1715,38 +1716,42 @@ func (p *placedMedia) numberLinks(owner uuid.UUID, read []*gedcom.MediaLink) {
 }
 
 // shareMediaText writes on rec, the record of items, the notes the items
-// share: the paragraphs their descriptions begin with in common. Each item's
-// link gets the rest of its description as its NOTE, and its title as TITL
-// where it differs from the record's (its first item's), so a re-import,
-// which gives each owner the link's title and the record's notes followed by
-// the link's (MediaData.OwnerText), restores every item from one record.
-func shareMediaText(rec *gedcom.Record, items []linkedMedia) {
-	if len(items) < 2 {
+// share: the parts their descriptions begin with in common, up to a shared
+// note that follows text (leadingMediaNotes). Each item's link gets the rest
+// of its description as its NOTEs, and its title as TITL where it differs from
+// the record's (its first item's), so a re-import, which gives each owner the
+// link's title and the record's notes followed by the link's
+// (MediaData.OwnerText), restores every item from one record. The text of a
+// shared note in notes is written as a pointer to it (#1901), except one that
+// follows text on the link, as a re-import would read it ahead of that text.
+func shareMediaText(rec *gedcom.Record, items []linkedMedia, notes mediaNoteIndex) {
+	if len(items) == 0 {
 		return
 	}
 	obj := rec.Entity.(*gedcom.MediaObject)
-	shared := strings.Split(items[0].item.Description, mediaTextJoin)
-	for _, it := range items[1:] {
-		own := strings.Split(it.item.Description, mediaTextJoin)
+	parts := make([][]mediaTextPart, len(items))
+	for i, it := range items {
+		parts[i] = notes.split(it.item.Description)
+	}
+	shared := parts[0]
+	for _, own := range parts[1:] {
 		n := 0
 		for n < len(shared) && n < len(own) && shared[n] == own[n] {
 			n++
 		}
 		shared = shared[:n]
 	}
-	common := strings.Join(shared, mediaTextJoin)
-	obj.InlineNotes = nil
-	if common != "" {
-		obj.InlineNotes = []string{common}
-	}
-	for _, it := range items {
+	var common string
+	var tail []mediaTextPart
+	obj.NoteXRefs, common, tail = leadingMediaNotes(shared)
+	obj.InlineNotes = appendNote(nil, common)
+	for i, it := range items {
 		if it.item.Title != obj.Files[0].Title {
 			it.link.Title = it.item.Title
 		}
-		rest := strings.TrimPrefix(strings.TrimPrefix(it.item.Description, common), mediaTextJoin)
-		if rest != "" {
-			it.link.InlineNotes = []string{rest}
-		}
+		own := parts[i][len(shared)-len(tail):]
+		it.link.NoteXRefs, _, _ = leadingMediaNotes(own)
+		it.link.InlineNotes = appendNote(nil, joinMediaText(own[len(it.link.NoteXRefs):]))
 	}
 }
 
@@ -1762,10 +1767,10 @@ var gedcomMediaTypes = map[domain.MediaType]string{
 // item keeps its file references; an uploaded one, which has none, is written
 // as one FILE naming its filename, as the GEDCOM file carries no content. The
 // item's title and media type are written on the first file, where the
-// importer reads them, and its description as the record's NOTE. Its restriction is written as _RESN, which a 7.0
-// export turns into RESN (typeMediaRestrictions): GEDCOM 5.5 and 5.5.1
-// define no RESN on a media record (ADR-008 §2), and a typed one would make
-// the export upgrade to 7.0.
+// importer reads them; shareMediaText writes its description. Its restriction
+// is written as _RESN, which a 7.0 export turns into RESN
+// (typeMediaRestrictions): GEDCOM 5.5 and 5.5.1 define no RESN on a media
+// record (ADR-008 §2), and a typed one would make the export upgrade to 7.0.
 func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	obj := &gedcom.MediaObject{Tags: extensionRestrictionTags(m.Restriction)}
 	for _, id := range m.ExternalIDs {
@@ -1790,9 +1795,6 @@ func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	// as one, so the overwrite below leaves its MediaType empty.
 	if mapGedcomMediaType(first.MediaType) != m.MediaType && !importedImageAsDocument(m, first.MediaType) {
 		first.MediaType = gedcomMediaTypes[m.MediaType]
-	}
-	if m.Description != "" {
-		obj.InlineNotes = []string{m.Description}
 	}
 	return obj
 }

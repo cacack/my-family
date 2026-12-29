@@ -3602,7 +3602,7 @@ func recordMediaLinks(rec *gedcom.Record) []*gedcom.MediaLink {
 // text. A pointer to no note record in the file, or to a private note (whose
 // text would lose its restriction in the description), is left out with a
 // warning naming where it is. A note pointed to twice is given once, and an
-// HTML note's text without its markup (htmlToText) (#1774).
+// HTML note's text without its markup (mediaNoteText) (#1774).
 func mediaNotes(where string, pointers, inline []string, noteTexts map[string]NoteData, result *ImportResult) string {
 	var notes []string
 	for i, ptr := range pointers {
@@ -3615,10 +3615,8 @@ func mediaNotes(where string, pointers, inline []string, noteTexts map[string]No
 		case domain.Restriction(note.Restriction).IsPrivate():
 			result.Warnings = append(result.Warnings,
 				fmt.Sprintf("%s: OBJE note %s is private; its text is left out of the media description", where, ptr))
-		case isHTMLNote(note):
-			notes = append(notes, htmlToText(note.Text))
 		default:
-			notes = append(notes, note.Text)
+			notes = append(notes, mediaNoteText(note))
 		}
 	}
 	return joinNonEmpty(mediaTextJoin, append(notes, inline...)...)
