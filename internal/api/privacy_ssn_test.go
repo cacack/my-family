@@ -73,11 +73,7 @@ func ssnFixture(t *testing.T) (*authFixture, []privacyPrincipal) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("import: %d %s", rec.Code, rec.Body)
 	}
-	settings := repository.DefaultTreeSettings()
-	settings.AnonymousAccess = repository.AnonymousAccessViewer
-	if err := f.accounts.SaveTreeSettings(context.Background(), repository.DefaultTreeID, settings); err != nil {
-		t.Fatalf("SaveTreeSettings: %v", err)
-	}
+	f.openToVisitors(t)
 	return f, []privacyPrincipal{
 		{"owner", cookies[repository.RoleOwner], true, true},
 		{"editor", cookies[repository.RoleEditor], true, true},

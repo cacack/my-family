@@ -100,6 +100,7 @@ func redactionFixture(t *testing.T, viewersSeeLiving bool) (*authFixture, redact
 	t.Helper()
 	f, cookies := rolesFixture(t)
 	tr := buildRedactionTree(t, f, cookies[repository.RoleOwner])
+	f.server.SetVisitorsProtectedForTest(true)
 	settings := repository.DefaultTreeSettings()
 	settings.AnonymousAccess = repository.AnonymousAccessViewer
 	settings.ViewersSeeLiving = viewersSeeLiving
