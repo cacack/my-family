@@ -1,82 +1,25 @@
 package sqlite
 
 import (
-	"strings"
+	"time"
 
 	"github.com/cacack/my-family/internal/domain"
 	"github.com/cacack/my-family/internal/repository"
 )
 
-// The SQL form of the privacy rule (ADR-008 §5): conditions that keep only the
-// rows a repository.Privacy shows, built from the same fields its Go methods
-// read. The integration suite's shared table of cases holds the two forms to
-// the same answers. The conditions name columns unqualified, so they go where
-// one table's (or overlay's) columns are in scope. They carry no placeholders:
-// the only value, the living cutoff, is a date the server computes, written as
-// a literal so the conditions slot into statements with any bind order.
-
-// notPrivateSQL is the negation of domain.Restriction.IsPrivate on col: the
-// comma-separated values, lowercased with spaces removed, hold neither
-// "confidential" nor "privacy".
-func notPrivateSQL(col string) string {
-	norm := "',' || REPLACE(LOWER(COALESCE(" + col + ", '')), ' ', '') || ','"
-	return "NOT (" + norm + " LIKE '%,confidential,%' OR " + norm + " LIKE '%,privacy,%')"
-}
-
-// recordPrivacySQL returns " AND " and the condition that keeps only records
-// p does not hide, or "" when p hides none.
-func recordPrivacySQL(p repository.Privacy) string {
-	if !p.HidePrivate {
-		return ""
-	}
-	return " AND " + notPrivateSQL("restriction")
-}
-
-// personPrivacySQL returns " AND " and the conditions that keep only the people
-// p does not protect (repository.Privacy.Protects), or "" when it protects no
-// one. A person is not living when the override says deceased, or else, with
-// no override saying living, when there is death evidence or the reference
-// date is before the cutoff; a NULL reference date is no date, so living.
-func personPrivacySQL(p repository.Privacy) string {
-	var conds []string
-	if p.HidePrivate {
-		conds = append(conds, notPrivateSQL("restriction"))
-	}
-	if p.HideLiving {
-		cutoff := formatSortDate(p.LivingCutoff, sortDateLayout)
-		conds = append(conds, "(COALESCE(living_override, '') = 'deceased' OR (COALESCE(living_override, '') <> 'living' AND "+
-			"(death_evidence = 1 OR living_ref_date < '"+cutoff+"')))")
-	}
-	if len(conds) == 0 {
-		return ""
-	}
-	return " AND " + strings.Join(conds, " AND ")
-}
-
-// The owner rule (ADR-008 §3) over the CTEs shownFactsScope names: a life
-// event is shown when its person, or its family, is; an attribute when its
-// person is. The conditions name owner columns unqualified.
-const (
-	shownEventOwnerSQL = " AND ((owner_type = 'person' AND owner_id IN (SELECT id FROM shown_persons))" +
-		" OR (owner_type = 'family' AND owner_id IN (SELECT id FROM shown_families)))"
-	shownAttributeOwnerSQL = " AND person_id IN (SELECT id FROM shown_persons)"
-)
-
-// shownFamilySQL returns the conditions, " AND "-prefixed, that keep only the
-// families whose own facts p shows: not private, and each partner in
-// shown_persons. It names family columns unqualified.
-func shownFamilySQL(p repository.Privacy) string {
-	return recordPrivacySQL(p) +
-		" AND (partner1_id IS NULL OR partner1_id IN (SELECT id FROM shown_persons))" +
-		" AND (partner2_id IS NULL OR partner2_id IN (SELECT id FROM shown_persons))"
+// privacySQL is the SQL form of the privacy rule as SQLite writes it:
+// booleans are integers and dates are text in formatSortDate's form.
+var privacySQL = repository.PrivacySQL{
+	DeathEvidence: "death_evidence = 1",
+	DateLiteral:   func(t time.Time) string { return "'" + formatSortDate(t, sortDateLayout) + "'" },
 }
 
 // shownFactsScope returns what keeps a fact list over branchID's overlay to
 // the rows whose owner p shows: a WITH clause to lead the statement, naming
 // shown_persons (the ids of the people p shows in full) and shown_families
 // (the ids of the families whose own facts it shows); the WHERE clause owner,
-// one of the shown*OwnerSQL conditions, makes of them; and the WITH clause's
-// args, which bind first. When p hides nothing all three are empty.
+// one of the repository.Shown*OwnerSQL conditions, makes of them; and the WITH
+// clause's args, which bind first. When p hides nothing all three are empty.
 func shownFactsScope(p repository.Privacy, branchID domain.BranchID, owner string) (with, where string, args []any) {
 	if p.SeesAll() {
 		return "", "", nil
@@ -84,6 +27,6 @@ func shownFactsScope(p repository.Privacy, branchID domain.BranchID, owner strin
 	persons, args := personOverlaySubquery(branchID, p)
 	families, familyArgs := familyOverlaySubquery(branchID)
 	with = "WITH shown_persons AS (SELECT id FROM " + persons + "), " +
-		"shown_families AS (SELECT id FROM " + families + " WHERE 1 = 1" + shownFamilySQL(p) + ") "
+		"shown_families AS (SELECT id FROM " + families + " WHERE 1 = 1" + privacySQL.ShownFamily(p) + ") "
 	return with, " WHERE 1 = 1" + owner, append(args, familyArgs...)
 }

@@ -1403,7 +1403,7 @@ func (s *ReadModelStore) migratePersonNameFullName() error {
 // removed. For MainBranchID this is exactly the set of mainline rows, reproducing
 // pre-branch behavior. The three placeholders bind (branch, branch, main).
 func personOverlaySubquery(branchID domain.BranchID, privacy repository.Privacy) (string, []any) {
-	visible := personPrivacySQL(privacy)
+	visible := privacySQL.Person(privacy)
 	if branchID.IsMain() {
 		// Main fast path (issue #669): main never shadows itself, so persons holds
 		// exactly one row per id. Skip the ROW_NUMBER window (which materializes and
@@ -3001,7 +3001,7 @@ func (s *ReadModelStore) ListFamilies(ctx context.Context, opts repository.ListO
 	overlay, overlayArgs := familyOverlaySubquery(opts.BranchID)
 	// Private families are excluded in the query, so the total counts only
 	// the families listed (ADR-008 §5).
-	where := "WHERE 1 = 1" + recordPrivacySQL(opts.Privacy)
+	where := "WHERE 1 = 1" + privacySQL.Record(opts.Privacy)
 
 	var total int
 	err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+overlay+" "+where, overlayArgs...).Scan(&total)
@@ -4371,7 +4371,7 @@ func (s *ReadModelStore) GetEvent(ctx context.Context, branchID domain.BranchID,
 // ListEvents returns a paginated list of the life events visible on
 // opts.BranchID (ADR-005) whose owner opts.Privacy shows (ADR-008 §3).
 func (s *ReadModelStore) ListEvents(ctx context.Context, opts repository.ListOptions) ([]repository.EventReadModel, int, error) {
-	with, where, args := shownFactsScope(opts.Privacy, opts.BranchID, shownEventOwnerSQL)
+	with, where, args := shownFactsScope(opts.Privacy, opts.BranchID, repository.ShownEventOwnerSQL)
 	sub, subArgs := factOverlaySubquery("life_events", "", nil, opts.BranchID)
 	args = append(args, subArgs...)
 
@@ -4554,7 +4554,7 @@ func scanAttributes(rows *sql.Rows) ([]repository.AttributeReadModel, error) {
 // ListAttributes returns a paginated list of the attributes visible on
 // opts.BranchID (ADR-005) whose person opts.Privacy shows (ADR-008 §3).
 func (s *ReadModelStore) ListAttributes(ctx context.Context, opts repository.ListOptions) ([]repository.AttributeReadModel, int, error) {
-	with, where, args := shownFactsScope(opts.Privacy, opts.BranchID, shownAttributeOwnerSQL)
+	with, where, args := shownFactsScope(opts.Privacy, opts.BranchID, repository.ShownAttributeOwnerSQL)
 	sub, subArgs := factOverlaySubquery("attributes", "", nil, opts.BranchID)
 	args = append(args, subArgs...)
 
@@ -5090,7 +5090,7 @@ func (s *ReadModelStore) ListMediaForEntity(ctx context.Context, entityType stri
 	sub, args := overlayColsSubquery("media", mediaSelectCols, entityMediaFilter,
 		[]any{entityType, entityID.String()}, opts.BranchID)
 	// Private media are excluded in the query (ADR-008 §5).
-	where := "WHERE 1 = 1" + recordPrivacySQL(opts.Privacy)
+	where := "WHERE 1 = 1" + privacySQL.Record(opts.Privacy)
 
 	var total int
 	// #nosec G202 -- sub is built from package constants; every value is a bound ? placeholder
@@ -5849,7 +5849,7 @@ func (s *ReadModelStore) placeUses(ctx context.Context, branchID domain.BranchID
 
 	shownFamily, shownEventOwner, shownAttributeOwner := "", "", ""
 	if !privacy.SeesAll() {
-		shownFamily, shownEventOwner, shownAttributeOwner = shownFamilySQL(privacy), shownEventOwnerSQL, shownAttributeOwnerSQL
+		shownFamily, shownEventOwner, shownAttributeOwner = privacySQL.ShownFamily(privacy), repository.ShownEventOwnerSQL, repository.ShownAttributeOwnerSQL
 	}
 
 	// #nosec G202 -- the overlays and conditions are built from package constants; every value is a bound ? placeholder
@@ -6446,12 +6446,12 @@ func scanMapUse(rows *sql.Rows) (use repository.MapUse, ok bool, err error) {
 // GetBrickWalls returns persons with brick wall status (main only).
 func (s *ReadModelStore) GetBrickWalls(ctx context.Context, includeResolved bool, privacy repository.Privacy) ([]repository.BrickWallEntry, error) {
 	// Protected people are excluded in the query (ADR-008 §5).
-	// #nosec G202 -- personPrivacySQL is built from package constants and a server-computed date, not user input
+	// #nosec G202 -- the privacy condition is built from package constants and a server-computed date, not user input
 	query := `
 		SELECT id, full_name, brick_wall_note, brick_wall_since, brick_wall_resolved_at
 		FROM persons
 		WHERE branch_id = ? AND deleted = 0
-		  AND brick_wall_since IS NOT NULL AND brick_wall_since != ''` + personPrivacySQL(privacy)
+		  AND brick_wall_since IS NOT NULL AND brick_wall_since != ''` + privacySQL.Person(privacy)
 	if !includeResolved {
 		query += ` AND (brick_wall_resolved_at IS NULL OR brick_wall_resolved_at = '')`
 	}
