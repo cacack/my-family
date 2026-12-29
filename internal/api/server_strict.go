@@ -5408,9 +5408,8 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	if p.BrickWallResolvedAt != nil {
 		resp.BrickWallResolvedAt = omitIfNil(p.BrickWallResolvedAt)
 	}
-	resp.Living, resp.LivingOverride = livingFields(p.Living, domain.LivingOverride(p.LivingOverride), p.Redacted)
-	resp.Private = privateFlag(p.Private)
-	resp.Redacted = redactedFlag(p.Redacted)
+	resp.Living, resp.Private, resp.Redacted = markFlags(p.PersonMarks)
+	resp.LivingOverride = livingOverrideField(domain.LivingOverride(p.LivingOverride), p.Redacted)
 
 	return resp
 }
@@ -5464,9 +5463,8 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	if pd.BrickWallResolvedAt != nil {
 		resp.BrickWallResolvedAt = omitIfNil(pd.BrickWallResolvedAt)
 	}
-	resp.Living, resp.LivingOverride = livingFields(pd.Living, domain.LivingOverride(pd.LivingOverride), pd.Redacted)
-	resp.Private = privateFlag(pd.Private)
-	resp.Redacted = redactedFlag(pd.Redacted)
+	resp.Living, resp.Private, resp.Redacted = markFlags(pd.PersonMarks)
+	resp.LivingOverride = livingOverrideField(domain.LivingOverride(pd.LivingOverride), pd.Redacted)
 
 	if len(pd.Names) > 0 {
 		names := make([]PersonName, len(pd.Names))
@@ -7795,10 +7793,9 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 		rs := ResearchStatus(rm.ResearchStatus)
 		resp.ResearchStatus = &rs
 	}
-	redacted := rm.Visibility != repository.Visible
-	resp.Living, resp.LivingOverride = livingFields(rm.LivingFacts().IsLiving(cutoff), rm.LivingOverride, redacted)
-	resp.Private = privateFlag(rm.Restriction.IsPrivate())
-	resp.Redacted = redactedFlag(redacted)
+	marks := query.MarksOfPerson(&rm, cutoff)
+	resp.Living, resp.Private, resp.Redacted = markFlags(marks)
+	resp.LivingOverride = livingOverrideField(rm.LivingOverride, marks.Redacted)
 	return resp
 }
 

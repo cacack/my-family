@@ -61,18 +61,18 @@ func relationshipPathNode(n query.RelationshipPathNode) RelationshipPathNode {
 	return node
 }
 
-// livingFields are a person's living verdict and override as the API sends
-// them, with the empty (auto) override spelled "auto" (ADR-008 §1). Both are
-// omitted on a placeholder, whose record is stripped (ADR-008 §3).
-func livingFields(living bool, recorded domain.LivingOverride, redacted bool) (*bool, *LivingOverride) {
+// livingOverrideField is a person's living override as the API sends it, with
+// the empty (auto) override spelled "auto" (ADR-008 §1). It is omitted on a
+// placeholder, whose record is stripped (ADR-008 §3).
+func livingOverrideField(recorded domain.LivingOverride, redacted bool) *LivingOverride {
 	if redacted {
-		return nil, nil
+		return nil
 	}
 	override := LivingOverrideAuto
 	if recorded != domain.LivingOverrideAuto {
 		override = LivingOverride(recorded)
 	}
-	return &living, &override
+	return &override
 }
 
 // familyEventLogHidden reports whether the change history and restore points

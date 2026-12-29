@@ -401,7 +401,7 @@ func convertReadModelToPerson(rm repository.PersonReadModel, cutoff time.Time) P
 		p.BrickWallResolvedAt = rm.BrickWallResolvedAt
 	}
 	p.ReferenceNumbers, p.UIDs = rm.ReferenceNumbers, rm.UIDs
-	p.PersonMarks = personMarks(&rm, cutoff)
+	p.PersonMarks = MarksOfPerson(&rm, cutoff)
 	p.LivingOverride = string(rm.LivingOverride)
 
 	return p
@@ -423,9 +423,9 @@ type PersonMarks struct {
 	Redacted bool `json:"redacted,omitempty"` // placeholder for a protected person (ADR-008 §3)
 }
 
-// personMarks returns the privacy marks of p, judging the living rule against
+// MarksOfPerson returns the privacy marks of p, judging the living rule against
 // cutoff (see livingCutoff).
-func personMarks(p *repository.PersonReadModel, cutoff time.Time) PersonMarks {
+func MarksOfPerson(p *repository.PersonReadModel, cutoff time.Time) PersonMarks {
 	return newPersonMarks(p.LivingFacts(), p.Restriction, p.Visibility, cutoff)
 }
 
@@ -453,7 +453,7 @@ func personMarksByID(ctx context.Context, store repository.ReadModelStore, branc
 		return nil, err
 	}
 	for i := range persons {
-		marks[persons[i].ID] = personMarks(&persons[i], cutoff)
+		marks[persons[i].ID] = MarksOfPerson(&persons[i], cutoff)
 	}
 	return marks, nil
 }

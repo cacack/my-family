@@ -102,3 +102,48 @@ func stringOfFlag(b *bool) string {
 		return "false"
 	}
 }
+
+// Every converter to a full person sends the same marks, and a placeholder
+// sends neither the living verdict nor the override.
+func TestConvertPerson_CarriesMarks(t *testing.T) {
+	cutoff := time.Date(1916, time.January, 1, 0, 0, 0, 0, time.UTC)
+	for name, visibility := range map[string]repository.Visibility{
+		"shown":       repository.Visible,
+		"placeholder": repository.Hidden,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rm := repository.PersonReadModel{ID: uuid.New(), Restriction: domain.RestrictionConfidential, Visibility: visibility}
+			p := query.Person{ID: rm.ID, PersonMarks: query.MarksOfPerson(&rm, cutoff)}
+			detail := convertQueryPersonDetailToGenerated(&query.PersonDetail{Person: p})
+			redacted := visibility != repository.Visible
+
+			for surface, got := range map[string]Person{
+				"query person": convertQueryPersonToGenerated(p),
+				"read model":   convertReadModelPersonToGenerated(rm, cutoff),
+				"person detail": {
+					Living: detail.Living, LivingOverride: detail.LivingOverride,
+					Private: detail.Private, Redacted: detail.Redacted,
+				},
+			} {
+				if got.Private == nil || !*got.Private {
+					t.Errorf("%s: private = %v, want true", surface, got.Private)
+				}
+				if (got.Redacted != nil) != redacted || (redacted && !*got.Redacted) {
+					t.Errorf("%s: redacted = %v, want set %v", surface, got.Redacted, redacted)
+				}
+				if redacted {
+					if got.Living != nil || got.LivingOverride != nil {
+						t.Errorf("%s: placeholder sends living %v, override %v", surface, got.Living, got.LivingOverride)
+					}
+					continue
+				}
+				if got.Living == nil || !*got.Living {
+					t.Errorf("%s: living = %v, want true", surface, got.Living)
+				}
+				if got.LivingOverride == nil || *got.LivingOverride != LivingOverrideAuto {
+					t.Errorf("%s: living override = %v, want auto", surface, got.LivingOverride)
+				}
+			}
+		})
+	}
+}

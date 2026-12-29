@@ -266,7 +266,7 @@ func (s *DescendancyService) markSpouses(ctx context.Context, branchID domain.Br
 	for _, node := range level {
 		for i := range node.Spouses {
 			if p, ok := personByID[node.Spouses[i].ID]; ok {
-				node.Spouses[i].PersonMarks = personMarks(&p, cutoff)
+				node.Spouses[i].PersonMarks = MarksOfPerson(&p, cutoff)
 			}
 		}
 	}
@@ -324,7 +324,7 @@ func newDescendancyNode(person repository.PersonReadModel, generation int, cutof
 		GivenName:   person.GivenName,
 		Surname:     person.Surname,
 		Generation:  generation,
-		PersonMarks: personMarks(&person, cutoff),
+		PersonMarks: MarksOfPerson(&person, cutoff),
 	}
 	if person.Gender != "" {
 		node.Gender = string(person.Gender)

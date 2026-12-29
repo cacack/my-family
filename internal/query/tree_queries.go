@@ -566,7 +566,7 @@ func (s *TreeService) markTreeSpouses(
 			if !ok {
 				continue
 			}
-			node.Spouses[i].PersonMarks = personMarks(&p, cutoff)
+			node.Spouses[i].PersonMarks = MarksOfPerson(&p, cutoff)
 			if p.Visibility == repository.Visible {
 				node.Spouses[i].GivenName = p.GivenName
 				node.Spouses[i].Surname = p.Surname
@@ -602,7 +602,7 @@ func newTreeNode(person repository.PersonReadModel, generation int, cutoff time.
 		GivenName:   person.GivenName,
 		Surname:     person.Surname,
 		Generation:  generation,
-		PersonMarks: personMarks(&person, cutoff),
+		PersonMarks: MarksOfPerson(&person, cutoff),
 	}
 	if person.Gender != "" {
 		node.Gender = string(person.Gender)

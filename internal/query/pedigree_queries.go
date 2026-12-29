@@ -158,7 +158,7 @@ func (a ancestry) buildNode(personID uuid.UUID, generation, maxGen int, visited 
 		GivenName:   person.GivenName,
 		Surname:     person.Surname,
 		Generation:  generation,
-		PersonMarks: personMarks(person, cutoff),
+		PersonMarks: MarksOfPerson(person, cutoff),
 	}
 
 	// Set optional fields

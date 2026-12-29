@@ -246,7 +246,7 @@ func (s *FamilyService) attachPeople(ctx context.Context, branchID domain.Branch
 			g := string(p.Gender)
 			genders[p.ID] = &g
 		}
-		marks[p.ID] = personMarks(p, cutoff)
+		marks[p.ID] = MarksOfPerson(p, cutoff)
 	}
 
 	if detail.Partner1ID != nil {
@@ -519,7 +519,7 @@ func (s *FamilyService) getGroupSheetPerson(ctx context.Context, branchID domain
 		GivenName:   person.GivenName,
 		Surname:     person.Surname,
 		Gender:      string(person.Gender),
-		PersonMarks: personMarks(person, cutoff),
+		PersonMarks: MarksOfPerson(person, cutoff),
 	}
 
 	// Birth event
@@ -584,7 +584,7 @@ func (s *FamilyService) getGroupSheetChild(ctx context.Context, branchID domain.
 		Gender:           string(person.Gender),
 		RelationshipType: string(child.RelationshipType),
 		Sequence:         child.Sequence,
-		PersonMarks:      personMarks(person, cutoff),
+		PersonMarks:      MarksOfPerson(person, cutoff),
 	}
 
 	// Birth event
