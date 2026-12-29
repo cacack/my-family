@@ -751,7 +751,7 @@
 												<a href="/persons/{person.id}" class="person-link">
 													{formatPersonName(person)}
 												</a>
-												<PrivacyBadges living={person.living} private={person.private} />
+												<PrivacyBadges marks={person} />
 											</span>
 										</td>
 										<td class="date-cell">{formatGenDate(person.birth_date)}</td>
@@ -775,7 +775,7 @@
 									<span class="result-card-name">
 										<ProfilePhoto mediaId={person.profile_photo_id} gender={person.gender} size="sm" />
 										{formatPersonName(person)}
-										<PrivacyBadges living={person.living} private={person.private} />
+										<PrivacyBadges marks={person} />
 									</span>
 									<span class="score-badge {scoreColor(person.score)}"
 										>{scoreLabel(person.score)}</span

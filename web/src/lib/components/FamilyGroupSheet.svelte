@@ -45,7 +45,7 @@
 					<a href="/persons/{data.husband.id}" class="person-link">
 						{formatPersonName(data.husband)}
 					</a>
-					<PrivacyBadges living={data.husband.living} private={data.husband.private} redacted={data.husband.redacted} />
+					<PrivacyBadges marks={data.husband} />
 				</div>
 
 				<div class="events-grid">
@@ -83,7 +83,7 @@
 							<span class="label">Father:</span>
 							{#if data.husband.father_id}
 								<a href="/persons/{data.husband.father_id}">{data.husband.father_name}</a>
-								<PrivacyBadges living={data.husband.father_marks?.living} private={data.husband.father_marks?.private} redacted={data.husband.father_marks?.redacted} />
+								<PrivacyBadges marks={data.husband.father_marks} />
 							{:else}
 								<span>{data.husband.father_name || 'Unknown'}</span>
 							{/if}
@@ -92,7 +92,7 @@
 							<span class="label">Mother:</span>
 							{#if data.husband.mother_id}
 								<a href="/persons/{data.husband.mother_id}">{data.husband.mother_name}</a>
-								<PrivacyBadges living={data.husband.mother_marks?.living} private={data.husband.mother_marks?.private} redacted={data.husband.mother_marks?.redacted} />
+								<PrivacyBadges marks={data.husband.mother_marks} />
 							{:else}
 								<span>{data.husband.mother_name || 'Unknown'}</span>
 							{/if}
@@ -115,7 +115,7 @@
 					<a href="/persons/{data.wife.id}" class="person-link">
 						{formatPersonName(data.wife)}
 					</a>
-					<PrivacyBadges living={data.wife.living} private={data.wife.private} redacted={data.wife.redacted} />
+					<PrivacyBadges marks={data.wife} />
 				</div>
 
 				<div class="events-grid">
@@ -153,7 +153,7 @@
 							<span class="label">Father:</span>
 							{#if data.wife.father_id}
 								<a href="/persons/{data.wife.father_id}">{data.wife.father_name}</a>
-								<PrivacyBadges living={data.wife.father_marks?.living} private={data.wife.father_marks?.private} redacted={data.wife.father_marks?.redacted} />
+								<PrivacyBadges marks={data.wife.father_marks} />
 							{:else}
 								<span>{data.wife.father_name || 'Unknown'}</span>
 							{/if}
@@ -162,7 +162,7 @@
 							<span class="label">Mother:</span>
 							{#if data.wife.mother_id}
 								<a href="/persons/{data.wife.mother_id}">{data.wife.mother_name}</a>
-								<PrivacyBadges living={data.wife.mother_marks?.living} private={data.wife.mother_marks?.private} redacted={data.wife.mother_marks?.redacted} />
+								<PrivacyBadges marks={data.wife.mother_marks} />
 							{:else}
 								<span>{data.wife.mother_name || 'Unknown'}</span>
 							{/if}
@@ -229,7 +229,7 @@
 							<td class="col-num">{child.sequence ?? index + 1}</td>
 							<td class="col-name">
 								<a href="/persons/{child.id}">{formatPersonName(child)}</a>
-								<PrivacyBadges living={child.living} private={child.private} redacted={child.redacted} />
+								<PrivacyBadges marks={child} />
 								{#if child.relationship_type && child.relationship_type !== 'biological'}
 									<span class="relationship-type">({child.relationship_type})</span>
 								{/if}
@@ -258,7 +258,7 @@
 							<td class="col-spouse">
 								{#if child.spouse_id}
 									<a href="/persons/{child.spouse_id}">{child.spouse_name}</a>
-									<PrivacyBadges living={child.spouse_marks?.living} private={child.spouse_marks?.private} redacted={child.spouse_marks?.redacted} />
+									<PrivacyBadges marks={child.spouse_marks} />
 								{:else if child.spouse_name}
 									{child.spouse_name}
 								{:else}

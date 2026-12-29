@@ -11,18 +11,28 @@
 	import Lock from '@lucide/svelte/icons/lock';
 	import Shield from '@lucide/svelte/icons/shield';
 	import { Badge } from '#lib/components/ui/badge/index.js';
-	import { LIVING_BADGE_NAME, REDACTED_BADGE_NAME, privateBadgeName } from '#lib/utils/privacy.js';
+	import {
+		LIVING_BADGE_NAME,
+		REDACTED_BADGE_NAME,
+		privateBadgeName,
+		type PrivacyMarked
+	} from '#lib/utils/privacy.js';
 
-	interface Props {
-		living?: boolean;
-		private?: boolean;
-		/** The person is a placeholder; its other marks are not shown. */
-		redacted?: boolean;
-		/** What the record is, for the private badge's name: "person", "family". */
-		noun?: string;
-	}
+	/**
+	 * A person passes everything that carries its marks as `marks`, so no
+	 * caller can leave one out; any other record passes its private flag and
+	 * the noun that names it in the badge ("family", "source").
+	 */
+	type Props =
+		| { marks: PrivacyMarked | undefined; private?: never; noun?: never }
+		| { marks?: never; private: boolean | undefined; noun: string };
 
-	let { living = false, private: isPrivate = false, redacted = false, noun = 'person' }: Props = $props();
+	let { marks, private: recordPrivate, noun }: Props = $props();
+
+	const living = $derived(marks?.living);
+	const isPrivate = $derived(marks ? marks.private : recordPrivate);
+	// A placeholder's other marks are not shown.
+	const redacted = $derived(marks?.redacted);
 </script>
 
 {#if redacted}
