@@ -58,8 +58,8 @@ func notKeptPaths(notKept []gedcom.NotKept, prefix string) []string {
 
 // Under an inline OBJE, where no GEDCOM version defines a restriction,
 // gedcom-go gives a _RESN among the link's extension tags and a RESN only
-// among the record's raw tags, with a warning. The import reads neither, and
-// not_kept lists both.
+// among the record's raw tags, with a warning. The import reads neither, so
+// both items are unrestricted, and not_kept lists both.
 func TestGedcomGo_InlineMediaRestriction(t *testing.T) {
 	const records = `0 @I1@ INDI
 1 NAME Ann /Lee/
@@ -88,7 +88,16 @@ func TestGedcomGo_InlineMediaRestriction(t *testing.T) {
 			t.Errorf("tags of the link with _RESN = %+v, want its level-1 _RESN", tags)
 		}
 
-		result, _ := importAndExportVersion(t, data, version)
+		result, _, rs := importAndExportStore(t, data, version)
+		media, err := rs.ListAllMedia(context.Background(), domain.MainBranchID)
+		if err != nil || len(media) != 2 {
+			t.Fatalf("media = %+v, %v; want 2 items", media, err)
+		}
+		for _, m := range media {
+			if m.Restriction != "" {
+				t.Errorf("restriction of %q = %q, want none", m.Files[0].Path, m.Restriction)
+			}
+		}
 		if got := notKeptPaths(result.NotKept, "INDI.OBJE."); !slices.Contains(got, "INDI.OBJE.RESN") || !slices.Contains(got, "INDI.OBJE._RESN") {
 			t.Errorf("not_kept = %q, want the RESN and the _RESN", got)
 		}
@@ -149,7 +158,7 @@ func TestGedcomGo_ZeroCropFields(t *testing.T) {
 // A NOTE @VOID@ or SNOTE @VOID@ stays among the note pointers, NoteXRefs on a
 // link and NoteXRefs or SharedNoteXRefs by its tag on a record, and is never
 // inline text. The import leaves it out of the item's description, with a
-// warning.
+// warning: the record's, or the link's if only the link has it.
 func TestGedcomGo_VoidMediaNotePointers(t *testing.T) {
 	const records = `0 @I1@ INDI
 1 NAME Ann /Lee/
@@ -157,11 +166,16 @@ func TestGedcomGo_VoidMediaNotePointers(t *testing.T) {
 2 NOTE @VOID@
 2 SNOTE @VOID@
 2 NOTE Held by the family
+1 OBJE @O2@
+2 NOTE @VOID@
 0 @O1@ OBJE
 1 FILE a.jpg
 2 FORM image/jpeg
 1 NOTE @VOID@
 1 SNOTE @VOID@
+0 @O2@ OBJE
+1 FILE b.jpg
+2 FORM image/jpeg
 `
 	forEachVersion(t, records, func(t *testing.T, version gedcomgo.Version, data string) {
 		doc := decodeGedcom(t, data)
@@ -176,10 +190,12 @@ func TestGedcomGo_VoidMediaNotePointers(t *testing.T) {
 		}
 
 		result, out := importAndExportVersion(t, data, version)
-		if want := "Media @O1@: OBJE note @VOID@ points to no note record; not imported"; !slices.Contains(result.Warnings, want) {
-			t.Errorf("warnings %q lack %q", result.Warnings, want)
+		for _, where := range []string{"Media @O1@", "Individual @I1@"} {
+			if want := where + ": OBJE note @VOID@ points to no note record; not imported"; !slices.Contains(result.Warnings, want) {
+				t.Errorf("warnings %q lack %q", result.Warnings, want)
+			}
 		}
-		if strings.Contains(out, "VOID") || !slices.Contains(recordOf(out, "0 @O1@ OBJE"), "1 NOTE Held by the family") {
+		if strings.Contains(out, "VOID") || !strings.Contains(out, "1 FILE a.jpg\n2 FORM image/jpeg\n1 NOTE Held by the family\n") {
 			t.Errorf("export = %s\nwant the text and no VOID", out)
 		}
 	})
