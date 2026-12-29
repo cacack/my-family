@@ -80,3 +80,47 @@ func JoinNotes(a, b string) string {
 func NotesText(v string) string {
 	return strings.ReplaceAll(v, NoteSeparator, legacyNoteJoin)
 }
+
+// EscapeNoteText returns text, the text of a note, as a notes field stores it.
+// A notes field holds a NOTE pointer as its xref, so a line of text that looks
+// like one ("@N1@") gets another "@" in front, as GEDCOM 7.0 writes it, and is
+// not taken for a link to that note (#1926). UnescapeNoteText reverses it.
+func EscapeNoteText(text string) string {
+	return mapNoteLines(text, func(line string) string {
+		if isXrefShaped(line) {
+			return "@" + line
+		}
+		return line
+	})
+}
+
+// UnescapeNoteText returns the text of a note stored as EscapeNoteText gives
+// it. v must not be a NOTE pointer.
+func UnescapeNoteText(v string) string {
+	return mapNoteLines(v, func(line string) string {
+		if strings.HasPrefix(line, "@@") && isXrefShaped(line) {
+			return line[1:]
+		}
+		return line
+	})
+}
+
+// mapNoteLines applies f to each line of text.
+func mapNoteLines(text string, f func(line string) string) string {
+	if !strings.Contains(text, "@") {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		lines[i] = f(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// isXrefShaped reports whether line is an xref, or one with more "@" in
+// front. It goes by GEDCOM 5.5.1's rule, the widest, which allows a space
+// ("@N 1@"), since a note imported from such a file keeps that xref.
+func isXrefShaped(line string) bool {
+	return strings.HasPrefix(line, "@") &&
+		gedcomlib.IsPointerXRefForVersion("@"+strings.TrimLeft(line, "@"), gedcomlib.Version551)
+}

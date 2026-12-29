@@ -2787,7 +2787,8 @@ func splitParts(v, sep string) ([]string, string) {
 // splitNotes splits a stored Notes value back into the NOTE pointers and the
 // inline notes that GEDCOM models as separate lists (#1201, #1178): each of
 // its notes (domain.SplitNotes) that is a valid pointer is a NOTE pointer,
-// and each other one an inline NOTE of its own (#1859). The encoder writes
+// and each other one an inline NOTE of its own (#1859), without the escape
+// that keeps text from reading as a pointer (#1926). The encoder writes
 // every pointer ahead of the inline notes, so text interleaved with pointers
 // keeps its own NOTE but not its place.
 func splitNotes(notes string) (xrefs, inline []string) {
@@ -2795,7 +2796,7 @@ func splitNotes(notes string) (xrefs, inline []string) {
 		if gedcom.IsPointerXRef(note) {
 			xrefs = append(xrefs, note)
 		} else {
-			inline = append(inline, note)
+			inline = append(inline, domain.UnescapeNoteText(note))
 		}
 	}
 	return xrefs, inline
@@ -2804,7 +2805,7 @@ func splitNotes(notes string) (xrefs, inline []string) {
 // splitAssociationNotes splits an association's Notes value, its NOTE
 // values joined with associationNoteJoin, into its NOTE pointers and inline
 // text: each line that is a valid pointer is a NOTE pointer, and each run of
-// other lines between pointers one inline note.
+// other lines between pointers one inline note, unescaped as in splitNotes.
 func splitAssociationNotes(notes string) (xrefs, inline []string) {
 	if notes == "" {
 		return nil, nil
@@ -2812,7 +2813,7 @@ func splitAssociationNotes(notes string) (xrefs, inline []string) {
 	var text []string
 	flush := func() {
 		if len(text) > 0 {
-			inline = append(inline, strings.Join(text, associationNoteJoin))
+			inline = append(inline, domain.UnescapeNoteText(strings.Join(text, associationNoteJoin)))
 			text = nil
 		}
 	}

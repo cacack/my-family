@@ -7631,7 +7631,7 @@ export interface components {
             /** @description Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE), such as what an `other` name is. Omitted when there is none. */
             name_type_phrase?: string;
             is_primary: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a blank line. NOTE pointers are kept as their xref. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a blank line. NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). */
             notes?: string;
             /** @description The notes on this name, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
             note_items?: string[];
@@ -7649,7 +7649,7 @@ export interface components {
             name_type_phrase?: string;
             /** @default false */
             is_primary?: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). A U+001E character is stored as a blank line. */
             notes?: string;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. An update may leave given_name and surname both empty only when the name already had neither; one that would make a named name nameless is rejected with 400. */
@@ -7664,7 +7664,7 @@ export interface components {
             /** @description Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE). */
             name_type_phrase?: string | null;
             is_primary?: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). A U+001E character is stored as a blank line. */
             notes?: string | null;
         };
         PersonNameList: {

@@ -4087,8 +4087,10 @@ func TestAssociationNotes_RoundTrip(t *testing.T) {
 		{name: "pointer", notes: "@N1@", wantLines: []string{"2 NOTE @N1@\n"}},
 		{name: "inline", notes: "Met at church", wantLines: []string{"2 NOTE Met at church\n"}},
 		// Not a valid pointer, so it is inline text, whose @ a 5.x export
-		// doubles (gedcom-go v3.6.0); the import reads it back as "@N 1@".
-		{name: "spaced", notes: "@N 1@", wantLines: []string{"2 NOTE @@N 1@@\n"}},
+		// doubles (gedcom-go v3.6.0); the import reads it back as the text
+		// "@N 1@", stored escaped so that it is no pointer (#1926).
+		{name: "spaced", notes: "@N 1@", wantLines: []string{"2 NOTE @@N 1@@\n"}, wantNotes: "@@N 1@"},
+		{name: "text like a pointer", notes: "@N1@\n@@N1@", wantLines: []string{"2 NOTE @N1@\n", "2 NOTE @@N1@@\n"}},
 		{name: "mixed", notes: "@N1@\nsee baptism", wantLines: []string{"2 NOTE @N1@\n", "2 NOTE see baptism\n"}},
 		{name: "multiline inline", notes: "Met at church\nin 1850", wantLines: []string{"2 NOTE Met at church\n", "3 CONT in 1850\n"}},
 	}

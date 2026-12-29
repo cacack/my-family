@@ -14355,7 +14355,8 @@ components:
           type: string
           description: >-
             Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a
-            blank line. NOTE pointers are kept as their xref.
+            blank line. NOTE pointers are kept as their xref ("@N1@"); a line of text that looks
+            like one has another "@" in front ("@@N1@").
         note_items:
           type: array
           description: >-
@@ -14396,7 +14397,7 @@ components:
         notes:
           type: string
           description: >-
-            Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
+            Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). A U+001E character is stored as a blank line.
 
     PersonNameUpdate:
       description: >-
@@ -14437,7 +14438,7 @@ components:
           nullable: true
           type: string
           description: >-
-            Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
+            Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). A U+001E character is stored as a blank line.
 
     PersonNameList:
       type: object
