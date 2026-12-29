@@ -42,7 +42,7 @@ func pathNode(p Person) RelationshipPathNode {
 	return RelationshipPathNode{
 		ID:          p.ID,
 		Name:        personDisplayName(p),
-		PersonMarks: PersonMarks{Living: p.Living, Private: p.Private, Redacted: p.Redacted},
+		PersonMarks: p.PersonMarks,
 	}
 }
 

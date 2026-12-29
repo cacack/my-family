@@ -21,9 +21,7 @@ func convertQueryAhnentafelEntryToGenerated(entry query.AhnentafelEntry) Ahnenta
 		resp.Surname = &entry.Surname
 		gender := Gender(entry.Gender)
 		resp.Gender = &gender
-		resp.Living = livingFlag(entry.Living, entry.Redacted)
-		resp.Private = privateFlag(entry.Private)
-		resp.Redacted = redactedFlag(entry.Redacted)
+		resp.Living, resp.Private, resp.Redacted = markFlags(entry.PersonMarks)
 
 		if entry.BirthDate != nil {
 			resp.BirthDate = convertDomainGenDateToGenerated(entry.BirthDate)

@@ -1054,7 +1054,7 @@ func TestGetMapLocations_CarriesPersonUUID(t *testing.T) {
 		t.Fatalf("len(items) = %d, want 1", len(result.Items))
 	}
 	// With no dates the living rule fails safe to living (ADR-008 §1).
-	want := query.MapPerson{ID: id, GivenName: "John", Surname: "Smith", Living: true, Private: true}
+	want := query.MapPerson{ID: id, GivenName: "John", Surname: "Smith", PersonMarks: query.PersonMarks{Living: true, Private: true}}
 	if got := result.Items[0].Persons; len(got) != 1 || got[0] != want {
 		t.Errorf("persons = %+v, want [%+v]", got, want)
 	}

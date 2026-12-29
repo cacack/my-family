@@ -722,10 +722,7 @@ func (ss *StrictServer) GetMapLocations(ctx context.Context, request GetMapLocat
 		persons := make([]PersonSummary, len(item.Persons))
 		for j, p := range item.Persons {
 			personIDs[j] = p.ID
-			persons[j] = PersonSummary{
-				Id: p.ID, GivenName: p.GivenName, Surname: p.Surname,
-				Living: &p.Living, Private: privateFlag(p.Private),
-			}
+			persons[j] = *personSummary(p.ID, p.GivenName, p.Surname, nil, p.PersonMarks)
 		}
 		response.Items[i] = MapLocation{
 			PlaceId:   item.PlaceID,
@@ -5640,16 +5637,14 @@ func convertQueryFamilyToGenerated(f query.Family) Family {
 	return resp
 }
 
-// personSummary builds a PersonSummary for a family partner or child.
+// personSummary builds a PersonSummary for a family partner or child, or a map person.
 func personSummary(id uuid.UUID, given, surname string, gender *string, marks query.PersonMarks) *PersonSummary {
 	s := &PersonSummary{
 		Id:        id,
 		GivenName: given,
 		Surname:   surname,
-		Living:    livingFlag(marks.Living, marks.Redacted),
-		Private:   privateFlag(marks.Private),
-		Redacted:  redactedFlag(marks.Redacted),
 	}
+	s.Living, s.Private, s.Redacted = markFlags(marks)
 	if gender != nil {
 		g := Gender(*gender)
 		s.Gender = &g
@@ -5812,10 +5807,8 @@ func convertQueryGroupSheetPersonToGenerated(p *query.GroupSheetPerson) *GroupSh
 		Id:        p.ID,
 		GivenName: p.GivenName,
 		Surname:   p.Surname,
-		Living:    livingFlag(p.Living, p.Redacted),
-		Private:   privateFlag(p.Private),
-		Redacted:  redactedFlag(p.Redacted),
 	}
+	resp.Living, resp.Private, resp.Redacted = markFlags(p.PersonMarks)
 
 	if p.Gender != "" {
 		g := Gender(p.Gender)
@@ -5867,10 +5860,8 @@ func convertQueryGroupSheetChildToGenerated(c *query.GroupSheetChild) GroupSheet
 		Id:        c.ID,
 		GivenName: c.GivenName,
 		Surname:   c.Surname,
-		Living:    livingFlag(c.Living, c.Redacted),
-		Private:   privateFlag(c.Private),
-		Redacted:  redactedFlag(c.Redacted),
 	}
+	resp.Living, resp.Private, resp.Redacted = markFlags(c.PersonMarks)
 
 	if c.Gender != "" {
 		g := Gender(c.Gender)
@@ -6003,10 +5994,8 @@ func convertQueryPedigreeNodeToGenerated(node *query.PedigreeNode) PedigreeNode 
 	resp := PedigreeNode{
 		Id:         node.ID,
 		Generation: &gen,
-		Living:     livingFlag(node.Living, node.Redacted),
-		Private:    privateFlag(node.Private),
-		Redacted:   redactedFlag(node.Redacted),
 	}
+	resp.Living, resp.Private, resp.Redacted = markFlags(node.PersonMarks)
 
 	if node.GivenName != "" {
 		resp.GivenName = &node.GivenName
@@ -6046,10 +6035,8 @@ func convertQueryDescendancyNodeToGenerated(node *query.DescendancyNode) Descend
 		Id:         node.ID,
 		Generation: &gen,
 		FamilyId:   node.FamilyID,
-		Living:     livingFlag(node.Living, node.Redacted),
-		Private:    privateFlag(node.Private),
-		Redacted:   redactedFlag(node.Redacted),
 	}
+	resp.Living, resp.Private, resp.Redacted = markFlags(node.PersonMarks)
 
 	if node.GivenName != "" {
 		resp.GivenName = &node.GivenName
@@ -6092,10 +6079,8 @@ func convertQuerySpouseInfoToGenerated(s query.SpouseInfo) SpouseInfo {
 		FamilyId:      s.FamilyID,
 		Name:          s.Name,
 		ChildFamilyId: s.ChildFamilyID,
-		Living:        livingFlag(s.Living, s.Redacted),
-		Private:       privateFlag(s.Private),
-		Redacted:      redactedFlag(s.Redacted),
 	}
+	out.Living, out.Private, out.Redacted = markFlags(s.PersonMarks)
 	if s.GivenName != "" {
 		given := s.GivenName
 		out.GivenName = &given
@@ -6133,10 +6118,8 @@ func convertQueryTreeNodeToGenerated(node *query.TreeNode) TreeNode {
 		Generation:    &gen,
 		ChildFamilyId: node.ChildFamilyID,
 		FamilyId:      node.FamilyID,
-		Living:        livingFlag(node.Living, node.Redacted),
-		Private:       privateFlag(node.Private),
-		Redacted:      redactedFlag(node.Redacted),
 	}
+	resp.Living, resp.Private, resp.Redacted = markFlags(node.PersonMarks)
 	if node.HasFather {
 		hasFather := true
 		resp.HasFather = &hasFather

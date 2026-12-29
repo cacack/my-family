@@ -24,26 +24,24 @@ func NewTreeService(readStore repository.ReadModelStore) *TreeService {
 
 // TreeNode represents a person in the unified interactive family tree.
 type TreeNode struct {
-	ID            uuid.UUID       `json:"id"`
-	GivenName     string          `json:"given_name"`
-	Surname       string          `json:"surname"`
-	Gender        string          `json:"gender,omitempty"`
-	BirthDate     *domain.GenDate `json:"birth_date,omitempty"`
-	BirthPlace    *string         `json:"birth_place,omitempty"`
-	DeathDate     *domain.GenDate `json:"death_date,omitempty"`
-	DeathPlace    *string         `json:"death_place,omitempty"`
-	Generation    int             `json:"generation"`
-	Living        bool            `json:"living"`             // living rule verdict today (ADR-008 §1)
-	Private       bool            `json:"private,omitempty"`  // record marked private (ADR-008 §2)
-	Redacted      bool            `json:"redacted,omitempty"` // placeholder for a protected person (ADR-008 §3)
-	ChildFamilyID *uuid.UUID      `json:"child_family_id,omitempty"`
-	HasFather     bool            `json:"has_father,omitempty"`
-	HasMother     bool            `json:"has_mother,omitempty"`
-	Father        *TreeNode       `json:"father,omitempty"`
-	Mother        *TreeNode       `json:"mother,omitempty"`
-	FamilyID      *uuid.UUID      `json:"family_id,omitempty"`
-	Spouses       []SpouseInfo    `json:"spouses,omitempty"`
-	Children      []*TreeNode     `json:"children,omitempty"`
+	ID         uuid.UUID       `json:"id"`
+	GivenName  string          `json:"given_name"`
+	Surname    string          `json:"surname"`
+	Gender     string          `json:"gender,omitempty"`
+	BirthDate  *domain.GenDate `json:"birth_date,omitempty"`
+	BirthPlace *string         `json:"birth_place,omitempty"`
+	DeathDate  *domain.GenDate `json:"death_date,omitempty"`
+	DeathPlace *string         `json:"death_place,omitempty"`
+	Generation int             `json:"generation"`
+	PersonMarks
+	ChildFamilyID *uuid.UUID   `json:"child_family_id,omitempty"`
+	HasFather     bool         `json:"has_father,omitempty"`
+	HasMother     bool         `json:"has_mother,omitempty"`
+	Father        *TreeNode    `json:"father,omitempty"`
+	Mother        *TreeNode    `json:"mother,omitempty"`
+	FamilyID      *uuid.UUID   `json:"family_id,omitempty"`
+	Spouses       []SpouseInfo `json:"spouses,omitempty"`
+	Children      []*TreeNode  `json:"children,omitempty"`
 }
 
 // TreeResult contains the unified family tree around a focus person.
@@ -568,9 +566,7 @@ func (s *TreeService) markTreeSpouses(
 			if !ok {
 				continue
 			}
-			node.Spouses[i].Living = p.LivingFacts().IsLiving(cutoff)
-			node.Spouses[i].Private = p.Restriction.IsPrivate()
-			node.Spouses[i].Redacted = p.Visibility != repository.Visible
+			node.Spouses[i].PersonMarks = personMarks(&p, cutoff)
 			if p.Visibility == repository.Visible {
 				node.Spouses[i].GivenName = p.GivenName
 				node.Spouses[i].Surname = p.Surname
@@ -602,13 +598,11 @@ func sortTreeChildrenWithinFamilies(children []*TreeNode) {
 
 func newTreeNode(person repository.PersonReadModel, generation int, cutoff time.Time) *TreeNode {
 	node := &TreeNode{
-		ID:         person.ID,
-		GivenName:  person.GivenName,
-		Surname:    person.Surname,
-		Generation: generation,
-		Living:     person.LivingFacts().IsLiving(cutoff),
-		Private:    person.Restriction.IsPrivate(),
-		Redacted:   person.Visibility != repository.Visible,
+		ID:          person.ID,
+		GivenName:   person.GivenName,
+		Surname:     person.Surname,
+		Generation:  generation,
+		PersonMarks: personMarks(&person, cutoff),
 	}
 	if person.Gender != "" {
 		node.Gender = string(person.Gender)

@@ -360,8 +360,7 @@ type MapPerson struct {
 	ID        uuid.UUID `json:"id"`
 	GivenName string    `json:"given_name"`
 	Surname   string    `json:"surname"`
-	Living    bool      `json:"living"`            // living rule verdict today (ADR-008 §1)
-	Private   bool      `json:"private,omitempty"` // record marked private (ADR-008 §2)
+	PersonMarks
 }
 
 // GetMapLocations returns aggregated geographic locations for map visualization.
@@ -379,7 +378,8 @@ func (s *BrowseService) GetMapLocations(ctx context.Context, branchID domain.Bra
 		for j, p := range loc.Persons {
 			persons[j] = MapPerson{
 				ID: p.ID, GivenName: p.GivenName, Surname: p.Surname,
-				Living: p.LivingFacts.IsLiving(cutoff), Private: p.Restriction.IsPrivate(),
+				// The store leaves out people the reader may not see, so none is a placeholder.
+				PersonMarks: newPersonMarks(p.LivingFacts, p.Restriction, repository.Visible, cutoff),
 			}
 		}
 		items[i] = MapLocation{

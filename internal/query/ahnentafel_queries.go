@@ -25,9 +25,7 @@ type AhnentafelEntry struct {
 	BirthPlace *string         `json:"birth_place,omitempty"`
 	DeathDate  *domain.GenDate `json:"death_date,omitempty"`
 	DeathPlace *string         `json:"death_place,omitempty"`
-	Living     bool            `json:"living"`             // living rule verdict today (ADR-008 §1)
-	Private    bool            `json:"private,omitempty"`  // record marked private (ADR-008 §2)
-	Redacted   bool            `json:"redacted,omitempty"` // placeholder for a protected person (ADR-008 §3)
+	PersonMarks
 }
 
 // AhnentafelResult contains the complete Ahnentafel report for a person.
@@ -103,19 +101,17 @@ func (s *AhnentafelService) traverseTree(node *PedigreeNode, ahnentafelNum int, 
 
 	// Create entry for this person
 	entry := AhnentafelEntry{
-		Number:     ahnentafelNum,
-		Generation: node.Generation,
-		ID:         node.ID,
-		GivenName:  node.GivenName,
-		Surname:    node.Surname,
-		Gender:     node.Gender,
-		BirthDate:  node.BirthDate,
-		BirthPlace: node.BirthPlace,
-		DeathDate:  node.DeathDate,
-		DeathPlace: node.DeathPlace,
-		Living:     node.Living,
-		Private:    node.Private,
-		Redacted:   node.Redacted,
+		Number:      ahnentafelNum,
+		Generation:  node.Generation,
+		ID:          node.ID,
+		GivenName:   node.GivenName,
+		Surname:     node.Surname,
+		Gender:      node.Gender,
+		BirthDate:   node.BirthDate,
+		BirthPlace:  node.BirthPlace,
+		DeathDate:   node.DeathDate,
+		DeathPlace:  node.DeathPlace,
+		PersonMarks: node.PersonMarks,
 	}
 	*entries = append(*entries, entry)
 
