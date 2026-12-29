@@ -7417,16 +7417,18 @@ func (ss *StrictServer) ListAssociationsForFamily(ctx context.Context, request L
 // convertReadModelAssociationToGenerated converts a repository.AssociationReadModel to the generated Association type.
 func convertReadModelAssociationToGenerated(a repository.AssociationReadModel) Association {
 	resp := Association{
-		Id:          a.ID,
-		FamilyId:    a.FamilyID,
-		FactId:      a.FactID,
-		AssociateId: a.AssociateID,
-		Role:        a.Role,
-		Version:     a.Version,
-		UpdatedAt:   &a.UpdatedAt,
+		Id:        a.ID,
+		FamilyId:  a.FamilyID,
+		FactId:    a.FactID,
+		Role:      a.Role,
+		Version:   a.Version,
+		UpdatedAt: &a.UpdatedAt,
 	}
 	if a.PersonID != uuid.Nil {
 		resp.PersonId = &a.PersonID
+	}
+	if a.AssociateID != uuid.Nil {
+		resp.AssociateId = &a.AssociateID
 	}
 	if a.FactType != "" {
 		factType := FactType(a.FactType)

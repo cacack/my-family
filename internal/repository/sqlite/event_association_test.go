@@ -30,7 +30,12 @@ func TestReadModelStore_EventAssociations(t *testing.T) {
 		ID: uuid.New(), PersonID: personID, FactType: domain.FactPersonBaptism, FactID: &eventID,
 		AssociateID: associateID, Role: "godparent", Version: 1, UpdatedAt: now,
 	}
-	for _, a := range []repository.AssociationReadModel{family, person} {
+	// An associate with no record (#2121).
+	void := repository.AssociationReadModel{
+		ID: uuid.New(), PersonID: uuid.New(), FactType: domain.FactPersonBaptism, FactID: &eventID,
+		Role: "witness", Phrase: "Jane Example", Version: 1, UpdatedAt: now,
+	}
+	for _, a := range []repository.AssociationReadModel{family, person, void} {
 		if err := store.SaveAssociation(ctx, main, &a); err != nil {
 			t.Fatalf("SaveAssociation: %v", err)
 		}
@@ -41,7 +46,7 @@ func TestReadModelStore_EventAssociations(t *testing.T) {
 			(got.FamilyID == nil) == (want.FamilyID == nil) && (got.FamilyID == nil || *got.FamilyID == *want.FamilyID) &&
 			got.FactID != nil && *got.FactID == *want.FactID && got.AssociateID == want.AssociateID
 	}
-	for _, want := range []repository.AssociationReadModel{family, person} {
+	for _, want := range []repository.AssociationReadModel{family, person, void} {
 		got, err := store.GetAssociation(ctx, main, want.ID)
 		if err != nil || got == nil || !same(*got, want) {
 			t.Errorf("GetAssociation = %+v, %v; want %+v", got, err, want)

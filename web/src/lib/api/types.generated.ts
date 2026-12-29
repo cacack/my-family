@@ -9930,7 +9930,9 @@ export interface components {
          *     ID, or the owner's own ID for the birth, death or marriage held on
          *     its record. Exactly one of person_id and family_id is set. A
          *     family's association comes only from GEDCOM import; the API creates
-         *     a person's only.
+         *     a person's only. An associate with no person record (ASSO @VOID@ in
+         *     GEDCOM 7.0, from import only) has no associate_id or associate_name,
+         *     and phrase names them.
          */
         Association: {
             /** Format: uuid */
@@ -9955,14 +9957,14 @@ export interface components {
             fact_id?: string;
             /**
              * Format: uuid
-             * @description The associated person
+             * @description The associated person; absent for an associate with no person record
              */
-            associate_id: string;
+            associate_id?: string;
             /** @description Denormalized name of the associate */
             associate_name?: string;
             /** @description Role of the association (e.g., godparent, witness) */
             role: string;
-            /** @description Human-readable description (GEDCOM 7.0 PHRASE) */
+            /** @description Human-readable description (GEDCOM 7.0 PHRASE); the name of an associate with no person record */
             phrase?: string;
             /** @description Inline note text */
             notes?: string;

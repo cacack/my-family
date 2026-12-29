@@ -476,6 +476,11 @@ func TestRestoreFamilyAndSource_BringBackEverything(t *testing.T) {
 			witness := r.write("association", fillEvent(func(e *domain.AssociationCreated) {
 				e.PersonID, e.FamilyID, e.AssociateID, e.FactType, e.FactID = uuid.Nil, &family, friend, domain.FactFamilyEngagement, &wedding
 			}))
+			// An associate with no record (#2121).
+			officiant := r.write("association", fillEvent(func(e *domain.AssociationCreated) {
+				e.PersonID, e.FamilyID, e.AssociateID, e.FactType, e.FactID = uuid.Nil, &family, uuid.Nil, domain.FactFamilyEngagement, &wedding
+				e.Role, e.Phrase = "officiator", "Jane Example"
+			}))
 
 			repo := r.write("Repository", domain.RepositoryCreated{BaseEvent: domain.NewBaseEvent(), RepositoryID: uuid.New(), Name: "Archive"})
 			source := r.write("source", fillEvent(func(e *domain.SourceCreated) { e.SourceType, e.RepositoryID = domain.SourceBook, &repo }))
@@ -504,7 +509,7 @@ func TestRestoreFamilyAndSource_BringBackEverything(t *testing.T) {
 			}
 			want := rows(st.read)
 
-			before := map[uuid.UUID][]repository.StoredEvent{wedding: r.events(wedding), witness: r.events(witness), citation: r.events(citation), scan: r.events(scan)}
+			before := map[uuid.UUID][]repository.StoredEvent{wedding: r.events(wedding), witness: r.events(witness), officiant: r.events(officiant), citation: r.events(citation), scan: r.events(scan)}
 			r.write("family", domain.NewFamilyDeleted(family, ""))
 			r.write("source", domain.NewSourceDeleted(source, ""))
 			before[family], before[source] = r.events(family), r.events(source)

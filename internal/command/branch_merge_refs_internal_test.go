@@ -7,6 +7,7 @@ package command
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 
@@ -47,6 +48,32 @@ func TestPersonReferences_FamilyPartners(t *testing.T) {
 			}
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("personReferences = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// An association refers to its owner, when that is a person, and to its
+// associate, when they have a record (#2121).
+func TestPersonReferences_Association(t *testing.T) {
+	person, associate, family := uuid.New(), uuid.New(), uuid.New()
+	for name, tc := range map[string]struct {
+		association domain.Association
+		want        []uuid.UUID
+	}{
+		"person and associate":          {domain.Association{PersonID: person, AssociateID: associate}, []uuid.UUID{person, associate}},
+		"family and associate":          {domain.Association{FamilyID: &family, AssociateID: associate}, []uuid.UUID{associate}},
+		"person, associate no record":   {domain.Association{PersonID: person, Phrase: "Jane Example"}, []uuid.UUID{person}},
+		"family's, associate no record": {domain.Association{FamilyID: &family, Phrase: "Jane Example"}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data, err := json.Marshal(domain.NewAssociationCreated(&tc.association))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := personReferences(repository.StoredEvent{EventType: "AssociationCreated", Data: data})
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Errorf("personReferences = %v, %v; want %v", got, err, tc.want)
 			}
 		})
 	}

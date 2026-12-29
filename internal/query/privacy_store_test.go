@@ -337,11 +337,12 @@ func TestPrivacyStore_FamilyAssociations(t *testing.T) {
 	witness(widowed.ID, tr.dead)
 	witness(widowed.ID, tr.living)
 	witness(tr.open, tr.dead)
+	witness(widowed.ID, uuid.Nil) // one with no record is no reason to hide it (#2121)
 
 	for _, ctx := range []context.Context{viewerCtx, visitorCtx} {
 		livingShown := ctx == viewerCtx
 		got, err := tr.store.ListAssociationsForFamily(ctx, main, widowed.ID)
-		if want := map[bool]int{true: 2, false: 1}[livingShown]; err != nil || len(got) != want {
+		if want := map[bool]int{true: 3, false: 2}[livingShown]; err != nil || len(got) != want {
 			t.Errorf("ListAssociationsForFamily(widowed) = %d, %v; want %d", len(got), err, want)
 		}
 		got, err = tr.store.ListAssociationsForFamily(ctx, main, tr.open)

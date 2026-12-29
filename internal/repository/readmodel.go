@@ -550,7 +550,7 @@ type AssociationReadModel struct {
 	FamilyID      *uuid.UUID      `json:"family_id,omitempty"`
 	FactType      domain.FactType `json:"fact_type,omitempty"`
 	FactID        *uuid.UUID      `json:"fact_id,omitempty"`
-	AssociateID   uuid.UUID       `json:"associate_id"`          // The associated person
+	AssociateID   uuid.UUID       `json:"associate_id"`          // The associated person, uuid.Nil for one with no record (#2121)
 	AssociateName string          `json:"associate_name"`        // Denormalized for display
 	Role          string          `json:"role"`                  // godparent, witness, or custom
 	Phrase        string          `json:"phrase,omitempty"`      // GEDCOM 7.0 human-readable description

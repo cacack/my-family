@@ -227,6 +227,8 @@ func TestTransform_DeletedRelatedPeopleNamedFromStreams(t *testing.T) {
 		domain.NewChildLinkedToFamily(&domain.FamilyChild{FamilyID: family, PersonID: kid, RelationshipType: domain.ChildBiological}))
 	write(assoc, "Association", domain.NewAssociationCreated(&domain.Association{ID: assoc, PersonID: ann, AssociateID: bob, Role: "godparent"}))
 	write(assoc, "Association", domain.NewAssociationDeleted(assoc, ""))
+	noRecord := uuid.New() // an associate with no record is named by the phrase (#2121)
+	write(noRecord, "Association", domain.NewAssociationCreated(&domain.Association{ID: noRecord, PersonID: ann, Role: "witness", Phrase: "Jane Example"}))
 	write(family, "Family", domain.NewFamilyDeleted(family, ""))
 	for _, id := range []uuid.UUID{ann, bob, kid} {
 		write(id, "Person", domain.NewPersonDeleted(id, ""))
@@ -248,6 +250,11 @@ func TestTransform_DeletedRelatedPeopleNamedFromStreams(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, assocHistory.Entries, 2)
 	assert.Equal(t, "godparent: Ann Lee and Bob Lee", assocHistory.Entries[0].EntityName)
+
+	noRecordHistory, err := service.GetEntityHistory(ctx, "association", noRecord, 10, 0)
+	require.NoError(t, err)
+	require.Len(t, noRecordHistory.Entries, 1)
+	assert.Equal(t, "witness: Ann Lee and Jane Example", noRecordHistory.Entries[0].EntityName)
 
 	// Global history: the people's streams are in the batch itself.
 	global, err := service.GetGlobalHistory(ctx, GetGlobalHistoryInput{Limit: 50})

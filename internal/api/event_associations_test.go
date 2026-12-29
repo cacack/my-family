@@ -31,6 +31,23 @@ const marriageWitnessGedcom = `0 HEAD
 0 TRLR
 `
 
+// voidAssociateGedcom has a marriage whose officiant has no record (#2121).
+const voidAssociateGedcom = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME John /Example/
+1 FAMS @F1@
+0 @F1@ FAM
+1 HUSB @I1@
+1 MARR
+2 DATE 1 JUN 1920
+2 ASSO @VOID@
+3 PHRASE Jane Example
+3 ROLE OFFICIATOR
+0 TRLR
+`
+
 // TestListAssociationsForFamily_API checks that an association under a
 // family's MARR is listed for the family, naming the marriage, and for its
 // associate (#1981), and that an unknown family is not found.
@@ -97,5 +114,48 @@ func TestListAssociationsForFamily_API(t *testing.T) {
 	rec = serve(httptest.NewRequest(http.MethodGet, "/api/v1/families/"+uuid.NewString()+"/associations", http.NoBody))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("unknown family: status %d, want 404", rec.Code)
+	}
+}
+
+// TestVoidAssociate_API checks that an association whose associate has no
+// record is returned with its phrase and no associate_id, and that the API
+// still refuses to create one (#2121).
+func TestVoidAssociate_API(t *testing.T) {
+	server := setupDescendancyTestServer(t)
+	serve := func(req *http.Request) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.Echo().ServeHTTP(rec, req)
+		return rec
+	}
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, _ := writer.CreateFormFile("file", "officiant.ged")
+	_, _ = io.WriteString(part, voidAssociateGedcom)
+	_ = writer.Close()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/gedcom/import", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	if rec := serve(req); rec.Code != http.StatusOK {
+		t.Fatalf("import: %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec := serve(httptest.NewRequest(http.MethodGet, "/api/v1/associations", http.NoBody))
+	var list struct {
+		Associations []map[string]any `json:"associations"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Associations) != 1 {
+		t.Fatalf("associations = %s (%v), want 1", rec.Body.String(), err)
+	}
+	a := list.Associations[0]
+	if _, ok := a["associate_id"]; ok || a["associate_name"] != nil || a["phrase"] != "Jane Example" || a["role"] != "officiator" {
+		t.Errorf("association = %v, want Jane Example as officiator with no associate_id", a)
+	}
+
+	create, _ := json.Marshal(map[string]any{
+		"person_id": uuid.NewString(), "associate_id": uuid.Nil.String(), "role": "witness", "phrase": "Jane Example",
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/associations", bytes.NewReader(create))
+	req.Header.Set("Content-Type", "application/json")
+	if rec := serve(req); rec.Code != http.StatusBadRequest {
+		t.Errorf("create with the nil associate: status %d, want 400", rec.Code)
 	}
 }

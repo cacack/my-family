@@ -34,6 +34,10 @@ const mediaTextJoin = "\n\n"
 // Notes field.
 const associationNoteJoin = "\n"
 
+// NullPointer is the GEDCOM 7.0 null pointer: a structure pointing at it
+// refers to something that has no record.
+const NullPointer = "@VOID@"
+
 // ImportResult contains the results of a GEDCOM import operation.
 type ImportResult struct {
 	PersonsImported       int
@@ -456,7 +460,7 @@ type AssociationData struct {
 	FactType      domain.FactType // The event the ASSO is under, "" on the INDI record (#1981)
 	FactID        *uuid.UUID      // That event's ID, or the owner's for a record fact (#1319)
 	AssociateXref string          // The associated person's XREF (resolved after person pass)
-	AssociateID   uuid.UUID       // Resolved UUID of the associate
+	AssociateID   uuid.UUID       // Resolved UUID of the associate, uuid.Nil for one with no record (#2121)
 	Role          string          // Role: godparent, witness, or custom
 	Phrase        string          // GEDCOM 7.0 PHRASE - human-readable description
 	Notes         string          // Inline note text
@@ -1500,7 +1504,7 @@ func keptCitations(rec *gedcom.Record, result *ImportResult) func(open []*gedcom
 	inBlock, facts := keptCitationNotes(rec), keptFacts(rec)
 	indi, isIndividual := rec.GetIndividual()
 	importedAsso := func(tag *gedcom.Tag) bool {
-		_, ok := result.PersonXrefToID[strings.TrimSpace(tag.Value)]
+		_, ok := associateOf(strings.TrimSpace(tag.Value), result)
 		return tag.Tag == "ASSO" && ok
 	}
 	return func(open []*gedcom.Tag) bool {
@@ -2821,6 +2825,14 @@ func extractAssociationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, event
 	return associations, citations
 }
 
+// associateOf returns the ID of the person an ASSO pointing at xref names:
+// uuid.Nil for the null pointer, whose associate has no record (#2121). ok is
+// false when xref names an individual the file lacks.
+func associateOf(xref string, result *ImportResult) (id uuid.UUID, ok bool) {
+	id, ok = result.PersonXrefToID[xref]
+	return id, ok || xref == NullPointer
+}
+
 // extractAssociations extracts assocs as associations of owner, whose
 // PersonID or FamilyID and FactType and FactID it copies, and the citations
 // under them, each naming its association as its fact (#1981). where names
@@ -2838,7 +2850,7 @@ func extractAssociations(assocs []*gedcom.Association, owner AssociationData, wh
 		}
 
 		// Look up the associate's UUID
-		associateID, found := result.PersonXrefToID[assoc.IndividualXRef]
+		associateID, found := associateOf(assoc.IndividualXRef, result)
 		if !found {
 			result.Warnings = append(result.Warnings,
 				fmt.Sprintf("%s: association references unknown individual %s, skipping", where, assoc.IndividualXRef))

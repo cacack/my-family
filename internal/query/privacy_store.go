@@ -1733,12 +1733,16 @@ func (s *PrivacyStore) ListRepositoryExternalIDs(ctx context.Context) (map[uuid.
 // ============================================================================
 
 // associationOwners are an association's owner, a person or a family
-// (#1981), and its associate.
+// (#1981), and its associate, unless they have no record (#2121).
 func associationOwners(a *repository.AssociationReadModel) []owner {
+	owners := []owner{{"person", a.PersonID}}
 	if a.FamilyID != nil {
-		return []owner{{"family", *a.FamilyID}, {"person", a.AssociateID}}
+		owners[0] = owner{"family", *a.FamilyID}
 	}
-	return []owner{{"person", a.PersonID}, {"person", a.AssociateID}}
+	if a.AssociateID != uuid.Nil {
+		owners = append(owners, owner{"person", a.AssociateID})
+	}
+	return owners
 }
 
 // ldsOwners are the person or family an ordinance belongs to.
