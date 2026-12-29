@@ -837,6 +837,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 
 	// Parse ALL names with all components
 	if len(indi.Names) > 0 {
+		explicitGiven := namesWithGiven(indi.Tags)
 		for i, name := range indi.Names {
 			nameData := PersonNameData{
 				ID:            uuid.New(),
@@ -850,7 +851,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 				Notes:         storedNotes(name.NoteXRefs, name.InlineNotes),
 				GedcomValue:   nameText(name.Full),
 			}
-			if givenIsOtherParts(nameData) {
+			if !explicitGiven[i] && givenIsOtherParts(nameData) {
 				nameData.GivenName = ""
 			}
 			nameData.NameType, nameData.NameTypePhrase = mapNameType(name.Type, strings.TrimSpace(name.TypePhrase))
@@ -947,10 +948,28 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 // givenIsOtherParts reports whether n's given name is only the text its other
 // parts put before the surname in a NAME value. A name with no given name has
 // no GIVN line, so the parser takes the given name from the value: the "Dr."
-// of "Dr. /Allen/", which its NPFX already holds.
+// of "Dr. /Allen/", which its NPFX already holds. It can't tell that from a
+// GIVN line with the same text, so ask namesWithGiven first.
 func givenIsOtherParts(n PersonNameData) bool {
 	given, _, _ := gedcom.SplitPersonalName(formatGedcomName(n.NamePrefix, "", n.SurnamePrefix, n.Surname, n.NameSuffix))
 	return given != "" && n.GivenName == given
+}
+
+// namesWithGiven returns the positions of an individual's names, counted in
+// file order, that have a GIVN line with a value.
+func namesWithGiven(tags []*gedcom.Tag) map[int]bool {
+	given := map[int]bool{}
+	name, inName := -1, false
+	for _, tag := range tags {
+		if tag.Level == 1 {
+			if inName = tag.Tag == "NAME"; inName {
+				name++
+			}
+		} else if inName && tag.Level == 2 && tag.Tag == "GIVN" && strings.TrimSpace(tag.Value) != "" {
+			given[name] = true
+		}
+	}
+	return given
 }
 
 // nameText is a NAME part as stored: trimmed, and in Unicode NFC, so a name

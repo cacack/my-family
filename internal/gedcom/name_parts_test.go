@@ -1,11 +1,14 @@
 package gedcom_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
 
 	gedcomgo "github.com/cacack/gedcom-go/v3/gedcom"
+
+	"github.com/cacack/my-family/internal/gedcom"
 )
 
 // namePartsGedcom is the fixture of #1850: a name with its given name and
@@ -132,5 +135,30 @@ func TestRoundTrip_NameValueKept(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestImport_GivenNameEqualToPrefix checks that a GIVN line with the same text
+// as the prefix is kept, while a given name the parser took from the NAME
+// value is not (#1821).
+func TestImport_GivenNameEqualToPrefix(t *testing.T) {
+	const names = "1 NAME Major /Allen/\n2 NPFX Major\n2 SURN Allen\n" +
+		"1 NAME Major /Allen/\n2 NPFX Major\n2 GIVN Major\n2 SURN Allen\n" +
+		"1 NAME Major /Allen/\n2 NPFX Major\n2 GIVN\n2 SURN Allen\n"
+	file := "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n" + names + "0 TRLR\n"
+	_, persons, _, _, _, _, _, _, _, _, _, _, _, err := gedcom.NewImporter().Import(context.Background(), strings.NewReader(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out := importAndExport70(t, file)
+	var got []string
+	for _, name := range persons[0].Names {
+		got = append(got, name.GivenName)
+	}
+	if want := []string{"", "Major", ""}; !slices.Equal(got, want) {
+		t.Errorf("given names = %q, want %q", got, want)
+	}
+	if n := strings.Count(out, "2 GIVN Major\n"); n != 1 {
+		t.Errorf("export writes GIVN Major %d times, want 1:\n%s", n, out)
 	}
 }
