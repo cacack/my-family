@@ -267,6 +267,45 @@ func checkParityAggregates(t *testing.T, ctx context.Context, rs repository.Read
 	}
 }
 
+// A burial whose owner has no person row counts in the cemetery index for a
+// reader who sees everyone, and not for one from whom someone is hidden: the
+// index joins events to people only then. Every backend agrees on it.
+func TestPrivacy_CemeteryIndexOfOwnerlessBurial(t *testing.T) {
+	const ownerless = "Unowned Churchyard"
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := context.Background()
+			rs := backend.setup(t).read
+			people := saveParityPeople(t, ctx, rs, domain.MainBranchID)
+			// One ownerless burial shares the people's cemetery, the other has
+			// its own.
+			for _, place := range []string{parityCemetery, ownerless} {
+				burial := &repository.EventReadModel{ID: uuid.New(), OwnerType: "person", OwnerID: uuid.New(),
+					FactType: domain.FactPersonBurial, Place: place, Version: 1, CreatedAt: time.Now().UTC()}
+				if err := rs.SaveEvent(ctx, domain.MainBranchID, burial); err != nil {
+					t.Fatalf("save ownerless burial: %v", err)
+				}
+			}
+			for scope, branchID := range map[string]domain.BranchID{"main": domain.MainBranchID, "branch": domain.BranchID(uuid.New())} {
+				for name, v := range parityPrivacies {
+					want := []repository.CemeteryEntry{{Place: parityCemetery, Count: len(shownNames(v, people))}}
+					if v.SeesAll() {
+						want[0].Count++
+						want = append(want, repository.CemeteryEntry{Place: ownerless, Count: 1})
+					}
+					got, err := rs.GetCemeteryIndex(ctx, branchID, v)
+					if err != nil {
+						t.Fatalf("GetCemeteryIndex: %v", err)
+					}
+					if !slices.Equal(got, want) {
+						t.Errorf("%s, %s: GetCemeteryIndex = %v, want %v", scope, name, got, want)
+					}
+				}
+			}
+		})
+	}
+}
+
 // surnameCount is the count of paritySurname in a surname index.
 func surnameCount(entries []repository.SurnameEntry) int {
 	for _, e := range entries {
