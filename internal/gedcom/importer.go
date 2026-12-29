@@ -785,7 +785,7 @@ func (imp *Importer) ImportWithOptions(ctx context.Context, reader io.Reader, im
 	// These contain full media metadata including multiple files and translations
 	var mediaObjects []MediaData
 	uses, inline := mediaLinks(doc, positions, noteTexts, result)
-	for _, media := range doc.MediaObjects() {
+	for _, media := range mergeSharedMediaXrefs(doc.MediaObjects(), result) {
 		mediaData := parseMediaObject(media, noteTexts, result)
 		mediaData.Owners, mediaData.Tags = mediaOwnersAndTags(uses[media.XRef], mediaData.mayBeImage(), mediaNotePointers(media), noteTexts, result)
 		mediaObjects = append(mediaObjects, mediaData)
@@ -3185,6 +3185,93 @@ func extractLDSOrdinancesFromFamily(fam *gedcom.Family, familyID uuid.UUID, resu
 	return ordinances
 }
 
+// mergeSharedMediaXrefs returns media with one OBJE record per xref: a link
+// names its record by xref alone, so the links to records sharing one all go to
+// one item (#1902).
+func mergeSharedMediaXrefs(media []*gedcom.MediaObject, result *ImportResult) []*gedcom.MediaObject {
+	var groups [][]*gedcom.MediaObject // the records of each xref, in file order
+	index := make(map[string]int)      // each xref's place in groups
+	for _, m := range media {
+		if i, shared := index[m.XRef]; shared && m.XRef != "" {
+			groups[i] = append(groups[i], m)
+			continue
+		}
+		index[m.XRef] = len(groups)
+		groups = append(groups, []*gedcom.MediaObject{m})
+	}
+	merged := make([]*gedcom.MediaObject, len(groups))
+	for i, group := range groups {
+		merged[i] = group[0]
+		if len(group) > 1 {
+			merged[i] = mergeMediaRecords(group, result)
+		}
+	}
+	return merged
+}
+
+// mergeMediaRecords returns the record to import for the OBJE records of one
+// xref: the first that names a file, or the first when none does. It is private
+// when any of them is, as a link may have meant the private one. A warning
+// names the xref and the files of the other records.
+func mergeMediaRecords(records []*gedcom.MediaObject, result *ImportResult) *gedcom.MediaObject {
+	kept, which := records[0], "the first"
+	if i := slices.IndexFunc(records, namesFile); i > 0 {
+		kept, which = records[i], "the first with a file"
+	}
+
+	seen := make(map[string]bool)
+	for _, f := range kept.Files {
+		seen[f.FileRef] = true
+	}
+	var lost []string
+	for _, m := range records {
+		for _, f := range m.Files {
+			if f.FileRef != "" && !seen[f.FileRef] {
+				seen[f.FileRef] = true
+				lost = append(lost, f.FileRef)
+			}
+		}
+	}
+	warning := fmt.Sprintf("%d media records share the xref %s; only %s is used, with the links to all of them", len(records), kept.XRef, which)
+	if len(lost) > 0 {
+		var names []string
+		for _, path := range lost[:min(len(lost), sharedMediaLostFiles)] {
+			names = append(names, strconv.Quote(CutText(path)))
+		}
+		warning += "; not imported: " + strings.Join(names, ", ")
+		if more := len(lost) - len(names); more > 0 {
+			warning += fmt.Sprintf(" and %d more", more)
+		}
+	}
+	result.Warnings = append(result.Warnings, warning)
+
+	if !slices.ContainsFunc(records, func(m *gedcom.MediaObject) bool {
+		return domain.Restriction(mediaRestriction(m)).IsPrivate()
+	}) {
+		return kept
+	}
+	private := *kept
+	private.Restriction = string(domain.Restriction(mediaRestriction(kept)).WithPrivate(true))
+	return &private
+}
+
+// sharedMediaLostFiles caps the files one shared xref warning names.
+const sharedMediaLostFiles = 5
+
+// namesFile reports whether an OBJE record names a file.
+func namesFile(media *gedcom.MediaObject) bool {
+	return slices.ContainsFunc(media.Files, func(f *gedcom.MediaFile) bool { return f.FileRef != "" })
+}
+
+// mediaRestriction returns the restriction notice of an OBJE record: its RESN,
+// or its _RESN in 5.5.x (extensionRestriction).
+func mediaRestriction(media *gedcom.MediaObject) string {
+	if media.Restriction != "" {
+		return media.Restriction
+	}
+	return extensionRestriction(media.Tags)
+}
+
 // parseMediaObject converts a GEDCOM media object (OBJE) record to MediaData.
 // Note: This parses top-level OBJE records; mediaLinks finds the records that
 // link to them. A record with no FILE is still imported, as a document, with
@@ -3198,10 +3285,7 @@ func parseMediaObject(media *gedcom.MediaObject, noteTexts map[string]NoteData, 
 	}
 	mediaData.GedcomXref = media.XRef
 	mediaData.Description = mediaNotes("Media "+media.XRef, mediaNotePointers(media), media.InlineNotes, noteTexts, result)
-	mediaData.Restriction = media.Restriction
-	if mediaData.Restriction == "" {
-		mediaData.Restriction = extensionRestriction(media.Tags)
-	}
+	mediaData.Restriction = mediaRestriction(media)
 	applyRecordLevelTitleAndForm(&mediaData, media.Tags)
 	if oid := levelOneTagValue(media.Tags, ancestryOIDTag); oid != "" {
 		mediaData.ExternalIDs = []domain.ExternalIdentifier{{Value: oid, Type: domain.AncestryOIDType}}

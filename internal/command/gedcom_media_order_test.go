@@ -10,6 +10,7 @@ import (
 
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
 )
@@ -175,5 +176,55 @@ func TestImportGedcom_LinkOrderNumbers(t *testing.T) {
 				t.Errorf("places = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// Two OBJE records with the same xref import as one item, from the first,
+// holding the place of every link to the xref once, with a warning naming the
+// xref (#1902).
+func TestImportGedcom_MediaRecordsSharingXref(t *testing.T) {
+	const file = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @M1@ OBJE
+1 FILE photos/first.jpg
+2 FORM image/jpeg
+0 @M1@ OBJE
+1 FILE photos/second.jpg
+2 FORM image/jpeg
+0 @I1@ INDI
+1 NAME John /Doe/
+1 BIRT
+2 DATE 1900
+2 OBJE @M1@
+1 OBJE @M1@
+1 OBJE @M1@
+0 TRLR
+`
+	ctx := context.Background()
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	result, err := handler.ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(file)})
+	if err != nil {
+		t.Fatalf("ImportGedcom: %v", err)
+	}
+	m := oneMedia(t, readStore)
+	if result.MediaImported != 1 {
+		t.Errorf("MediaImported = %d, want 1", result.MediaImported)
+	}
+	if len(m.Files) != 1 || m.Files[0].Path != "photos/first.jpg" {
+		t.Errorf("files = %+v, want only photos/first.jpg", m.Files)
+	}
+	if got, want := placeNames(m), []string{"record", string(domain.FactPersonBirth)}; !slices.Equal(got, want) {
+		t.Errorf("places = %v, want %v", got, want)
+	}
+	const warning = `2 media records share the xref @M1@; only the first is used, with the links to all of them; not imported: "photos/second.jpg"`
+	if n := len(slices.DeleteFunc(slices.Clone(result.Warnings), func(w string) bool { return w != warning })); n != 1 {
+		t.Errorf("warning %q given %d times, want once; warnings: %q", warning, n, result.Warnings)
+	}
+	for _, path := range []string{"OBJE", "OBJE.FILE"} {
+		if !slices.ContainsFunc(result.NotKept, func(k gedcom.NotKept) bool { return k.Path == path && k.Count == 1 }) {
+			t.Errorf("NotKept = %v, want one %s, the second record's", result.NotKept, path)
+		}
 	}
 }
