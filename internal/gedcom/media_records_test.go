@@ -185,6 +185,38 @@ func TestImportMediaObject_LinksUnderNameAssociationAttributeCitations(t *testin
 	}
 }
 
+// An OBJE link under the citation of an ASSO on the FAM record, where the
+// export writes the association of an event it does not write (#2000), makes
+// the family an owner, though the ASSO itself is not imported.
+func TestImportMediaObject_LinkUnderFamilyAssociationCitation(t *testing.T) {
+	const input = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @M1@ OBJE
+1 FILE asso.jpg
+2 FORM image/jpeg
+0 @S1@ SOUR
+1 TITL Register
+0 @I1@ INDI
+1 NAME A /B/
+0 @F1@ FAM
+1 HUSB @I1@
+1 ASSO @I1@
+2 ROLE WITN
+2 SOUR @S1@
+3 OBJE @M1@
+0 TRLR
+`
+	result, _, _, _, _, _, _, _, _, _, _, _, media, err := gedcom.NewImporter().Import(context.Background(), strings.NewReader(input))
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	want := []gedcom.MediaOwner{{EntityType: "family", EntityID: result.FamilyXrefToID["@F1@"]}}
+	if len(media) != 1 || !reflect.DeepEqual(media[0].Owners, want) {
+		t.Errorf("media = %+v, want one item owned by @F1@", media)
+	}
+}
+
 // A 5.5.1 OBJE record carries its restriction as _RESN, which the importer
 // reads like RESN.
 func TestImportMediaObject_ExtensionRestriction(t *testing.T) {
