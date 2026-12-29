@@ -338,7 +338,8 @@ first placed at record level and also under an event (#2025) and a photo with a 
 whose owner is tagged in it.
 
 Where an item's places are in another order than an import would read its links in, as when its
-first place is under an event or citation and its record also links it at record level, the export
+first place is under an event or citation and its record also links it at record level, or under a
+citation of the name or of the record itself (#2035), the export
 numbers the item's links with an extension tag, `_LINK_ORDER 1` on the first place's link and so
 on. An import reads a record's numbered links first, in that order, then the others in file order,
 so the item keeps its first place, its crop and the order of its places (#2032). Tag links get no
