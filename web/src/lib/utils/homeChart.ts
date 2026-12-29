@@ -6,18 +6,18 @@ export type HomeChart = 'tree' | 'pedigree' | 'descendancy' | 'ahnentafel';
 
 /**
  * The load for a chart route without a person: it starts from the home person
- * when one is set. Otherwise (or when the setting cannot be read) the route
- * renders and explains how to pick one.
+ * when one is set. Otherwise the route renders and explains how to pick one, or
+ * offers a retry when the setting could not be read (`loadFailed`).
  */
-export async function loadHomeChart(chart: HomeChart): Promise<Record<string, never>> {
+export async function loadHomeChart(chart: HomeChart): Promise<{ loadFailed: boolean }> {
 	let personId: string | undefined;
 	try {
 		personId = (await api.getHomePerson()).person?.id;
 	} catch {
-		return {};
+		return { loadFailed: true };
 	}
 	if (personId) redirect(307, `/${chart}/${encodeURIComponent(personId)}`);
-	return {};
+	return { loadFailed: false };
 }
 
 /**

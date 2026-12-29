@@ -4,8 +4,10 @@
 	import { trackOrigin } from '#lib/utils/backLink.svelte.js';
 
 	let { Page }: { Page: Component } = $props();
+	// SvelteKit always passes `data`; a route's own load does not run here.
+	const RoutePage = $derived(Page as unknown as Component<{ data: object }>);
 
 	trackOrigin();
 </script>
 
-<Page />
+<RoutePage data={{}} />

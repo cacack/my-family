@@ -25,12 +25,12 @@ describe('loadHomeChart', () => {
 
 	it('renders the route when no home person is set', async () => {
 		vi.mocked(apiModule.api.getHomePerson).mockResolvedValue({});
-		await expect(loadHomeChart('pedigree')).resolves.toEqual({});
+		await expect(loadHomeChart('pedigree')).resolves.toEqual({ loadFailed: false });
 	});
 
-	it('renders the route when the setting cannot be read', async () => {
+	it('says the load failed when the setting cannot be read', async () => {
 		vi.mocked(apiModule.api.getHomePerson).mockRejectedValue(new Error('offline'));
-		await expect(loadHomeChart('pedigree')).resolves.toEqual({});
+		await expect(loadHomeChart('pedigree')).resolves.toEqual({ loadFailed: true });
 	});
 });
 

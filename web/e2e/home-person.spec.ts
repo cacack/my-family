@@ -88,3 +88,24 @@ for (const chosen of [true, false]) {
 		expect(reads).toBe(2);
 	});
 }
+
+// The app no longer runs the route's load a second time at start-up (#1594), so
+// the page itself must say the read failed and offer the way back (#2339).
+for (const chart of ['pedigree', 'descendancy', 'ahnentafel']) {
+	test(`/${chart} offers a retry when the home person cannot be read`, async ({ page, request }) => {
+		const id = await createPerson(request, 'Solveig', 'female');
+		const set = await request.put(`${API_BASE}/settings/home-person`, { data: { person_id: id } });
+		expect(set.ok()).toBe(true);
+
+		const homePerson = '**/api/v1/settings/home-person';
+		await page.route(homePerson, (route) => route.fulfill({ status: 500, json: {} }));
+		await page.goto(`/${chart}`);
+		const retry = page.getByRole('main').getByRole('button', { name: 'Retry' });
+		await expect(retry).toBeVisible();
+		await expect(page.getByText('Choose who you are to start here')).toHaveCount(0);
+
+		await page.unroute(homePerson);
+		await retry.click();
+		await expect(page).toHaveURL(new RegExp(`/${chart}/${id}$`));
+	});
+}
