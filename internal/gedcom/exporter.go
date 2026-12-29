@@ -2789,9 +2789,23 @@ func appendNote(inline []string, text string) []string {
 // would read back as a surname, and where there are no parts at all, since a
 // NAME value may not be empty: both end in "//" (docs/CONVENTIONS.md "Person
 // names").
+//
+// A file that gives NPFX, SPFX or NSFX but no GIVN or SURN is imported with
+// that text in the given name or surname too. The value must not say it twice,
+// so a prefix or suffix is left out where the text beside it already holds it.
 func formatGedcomName(namePrefix, givenName, surnamePrefix, surname, nameSuffix string) string {
+	if startsWithWords(givenName, namePrefix) {
+		namePrefix = ""
+	}
+	if endsWithWords(givenName, nameSuffix) || endsWithWords(surname, nameSuffix) {
+		nameSuffix = ""
+	}
 	if surname == "" {
-		value := domain.JoinPersonName(unlessLeading(namePrefix, givenName), givenName, surnamePrefix, "", nameSuffix)
+		// The given name may hold the whole name ("Paul van Dyke").
+		if strings.Contains(" "+givenName+" ", " "+surnamePrefix+" ") {
+			surnamePrefix = ""
+		}
+		value := domain.JoinPersonName(namePrefix, givenName, surnamePrefix, "", nameSuffix)
 		if value == "" {
 			return "//"
 		}
@@ -2800,18 +2814,21 @@ func formatGedcomName(namePrefix, givenName, surnamePrefix, surname, nameSuffix 
 		}
 		return value
 	}
-	surname = domain.JoinPersonName("", "", unlessLeading(surnamePrefix, surname), surname, "")
-	return domain.JoinPersonName(unlessLeading(namePrefix, givenName), givenName, "", "/"+surname+"/", nameSuffix)
+	if startsWithWords(surname, surnamePrefix) || endsWithWords(givenName, surnamePrefix) {
+		surnamePrefix = ""
+	}
+	surname = domain.JoinPersonName("", "", surnamePrefix, surname, "")
+	return domain.JoinPersonName(namePrefix, givenName, "", "/"+surname+"/", nameSuffix)
 }
 
-// unlessLeading returns prefix, or "" when part already begins with it. A file
-// that gives NPFX or SPFX but no GIVN or SURN is imported with the prefix in
-// the given name or surname too, and the NAME value must not say it twice.
-func unlessLeading(prefix, part string) string {
-	if strings.HasPrefix(part, prefix+" ") {
-		return ""
-	}
-	return prefix
+// startsWithWords reports whether text is words, or begins with them.
+func startsWithWords(text, words string) bool {
+	return strings.HasPrefix(text+" ", words+" ")
+}
+
+// endsWithWords reports whether text is words, or ends with them.
+func endsWithWords(text, words string) bool {
+	return strings.HasSuffix(" "+text, " "+words)
 }
 
 // sortNamesByPrimary sorts names with primary name first.
