@@ -56,7 +56,7 @@ type ExportResult struct {
 	PersonsExported       int
 	FamiliesExported      int
 	SourcesExported       int
-	CitationsExported     int
+	CitationsExported     int // the citations in the output (#1354)
 	EventsExported        int
 	AttributesExported    int
 	NotesExported         int
@@ -679,7 +679,9 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		}
 		result.SourceVersion = report.SourceVersion
 		result.DataLoss = toDataLossDetails(report)
-		result.AssociationsExported = countAssociationTags(converted)
+		// What the downgrade dropped is not in the output (#2000).
+		result.AssociationsExported = countRecordTags(converted, "ASSO")
+		result.CitationsExported = countRecordTags(converted, "SOUR")
 	} else {
 		if targetVersion == gedcom.Version70 {
 			upcasePedigrees(doc)
@@ -1066,14 +1068,25 @@ func (exp *Exporter) encodeDowngraded(w io.Writer, doc *gedcom.Document, targetV
 	return converted, report, nil
 }
 
-// countAssociationTags returns the number of ASSO structures in doc, whose
-// records hold tags. A downgrade drops those the older version has no place
-// for: under an event, an attribute or a family.
-func countAssociationTags(doc *gedcom.Document) int {
+// countRecordTags returns the number of lines tagged name under the INDI and
+// FAM records of doc, a converted document, whose records hold tags. Those
+// inside a kept vendor extension are not counted, as they are not when the
+// export is not converted.
+func countRecordTags(doc *gedcom.Document, name string) int {
 	n := 0
 	for _, rec := range doc.Records {
+		if rec.Type != gedcom.RecordTypeIndividual && rec.Type != gedcom.RecordTypeFamily {
+			continue
+		}
+		extension := 0 // the level of the extension the line is in, 0 for none
 		for _, tag := range rec.Tags {
-			if tag.Tag == "ASSO" {
+			if extension > 0 && tag.Level > extension {
+				continue
+			}
+			extension = 0
+			if strings.HasPrefix(tag.Tag, "_") {
+				extension = tag.Level
+			} else if tag.Tag == name {
 				n++
 			}
 		}

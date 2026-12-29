@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -91,10 +92,14 @@ func TestExport_FamilyAssociationOfUnwrittenEvent(t *testing.T) {
 			if result.AssociationsExported != written {
 				t.Errorf("AssociationsExported = %d, want the %d written", result.AssociationsExported, written)
 			}
+			wantCitations := 1
+			if tt.wantLoss {
+				wantCitations = 0 // dropped with its ASSO
+			}
+			if cited := len(sourceCitationLine.FindAllString(out, -1)); cited != wantCitations || result.CitationsExported != wantCitations {
+				t.Errorf("%d citations written, CitationsExported = %d, want %d", cited, result.CitationsExported, wantCitations)
+			}
 			if !tt.wantLoss {
-				if result.CitationsExported != 1 {
-					t.Errorf("CitationsExported = %d, want 1", result.CitationsExported)
-				}
 				validate70(t, out)
 				return
 			}
@@ -109,18 +114,42 @@ func TestExport_FamilyAssociationOfUnwrittenEvent(t *testing.T) {
 	}
 }
 
-// TestExport_AssociationsExportedAfterDowngrade checks that a 5.5.1 export
-// counts only the ASSO it keeps, the one on the INDI record (#2000).
-func TestExport_AssociationsExportedAfterDowngrade(t *testing.T) {
-	_, _, rs := importAndExportStore(t, personEventAssociationsGedcom, gedcomgo.Version70)
-	for version, want := range map[gedcomgo.Version]int{gedcomgo.Version70: 6, gedcomgo.Version551: 1} {
+// TestExport_CountsAfterDowngrade checks that a 5.5.1 export counts only the
+// ASSO it keeps, the one on the INDI record, and the citations it keeps, and
+// that neither version counts the lines of a vendor extension (#2000).
+func TestExport_CountsAfterDowngrade(t *testing.T) {
+	const extension = "1 _VEND\n2 ASSO @I2@\n2 SOUR @S1@\n"
+	input := strings.Replace(personEventAssociationsGedcom, "1 FAMS @F1@\n", "1 FAMS @F1@\n"+extension, 1)
+	_, _, rs := importAndExportStore(t, input, gedcomgo.Version70)
+	for version, want := range map[gedcomgo.Version]struct{ associations, citations int }{
+		gedcomgo.Version70:  {6, 2},
+		gedcomgo.Version551: {1, 1},
+	} {
 		var buf bytes.Buffer
 		result, err := gedcom.NewExporter(rs).ExportWithOptions(context.Background(), &buf, gedcom.ExportOptions{TargetVersion: version})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if written := len(associationLine.FindAllString(buf.String(), -1)); written != want || result.AssociationsExported != want {
-			t.Errorf("%s: %d ASSO written, AssociationsExported = %d, want %d", version, written, result.AssociationsExported, want)
+		out := strings.ReplaceAll(buf.String(), "\r\n", "\n")
+		if !strings.Contains(out, extension) {
+			t.Fatalf("precondition: %s export lacks the extension:\n%s", version, out)
 		}
+		out = strings.Replace(out, extension, "", 1)
+		if written := len(associationLine.FindAllString(out, -1)); written != want.associations || result.AssociationsExported != want.associations {
+			t.Errorf("%s: %d ASSO written, AssociationsExported = %d, want %d", version, written, result.AssociationsExported, want.associations)
+		}
+		if written := len(sourceCitationLine.FindAllString(out, -1)); written != want.citations || result.CitationsExported != want.citations {
+			t.Errorf("%s: %d citations written, CitationsExported = %d, want %d", version, written, result.CitationsExported, want.citations)
+		}
+	}
+}
+
+// TestImport_FamilyRecordAssociationReported checks that an import, which
+// keeps no ASSO on the FAM record, reports it as not kept (#2000).
+func TestImport_FamilyRecordAssociationReported(t *testing.T) {
+	input := strings.Replace(personEventAssociationsGedcom, "1 DIV\n", "1 ASSO @I2@\n2 ROLE WITN\n1 DIV\n", 1)
+	result, _ := importAndExport70(t, input)
+	if want := (gedcom.NotKept{Path: "FAM.ASSO", Count: 1}); !slices.Contains(result.NotKept, want) {
+		t.Errorf("not_kept = %+v, want it to list %+v", result.NotKept, want)
 	}
 }
