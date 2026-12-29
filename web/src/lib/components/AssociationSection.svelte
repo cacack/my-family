@@ -1,10 +1,11 @@
 <script lang="ts">
 	/**
 	 * The associations (GEDCOM ASSO) of a person or a family (#1981): for a
-	 * family, those under its events, such as a marriage's witnesses; for a
-	 * person, those it has and those naming it as associate, under its own
-	 * record, another person's events or a family's. Each row names the other
-	 * party, the role and its phrase, and the event the association is under.
+	 * family, its own (#2330) and those under its events, such as a marriage's
+	 * witnesses; for a person, those it has and those naming it as associate, on
+	 * or under the events of its own record, another person's or a family's. Each
+	 * row names the other party, the role and its phrase, and the event the
+	 * association is under, if any.
 	 * An associate with no person record is named by the phrase, unlinked (#2121).
 	 * Read-only; the section is left out when there are none.
 	 */
@@ -73,9 +74,19 @@
 		return { name: a.associate_name || 'Unknown', href: `/persons/${a.associate_id}` };
 	}
 
+	/** GEDCOM 7.0 role codes an import stores as they are, in words (#2330). */
+	const ROLE_NAMES: Record<string, string> = {
+		chil: 'Child',
+		fath: 'Father',
+		husb: 'Husband',
+		moth: 'Mother',
+		nghbr: 'Neighbor',
+		spou: 'Spouse'
+	};
+
 	/** How the row reads its role: "Witness", or "Witness of" when this person is the associate. */
 	function roleLabel(a: Association): string {
-		const role = a.role.charAt(0).toUpperCase() + a.role.slice(1);
+		const role = ROLE_NAMES[a.role.toLowerCase()] ?? a.role.charAt(0).toUpperCase() + a.role.slice(1);
 		const isAssociate = ownerType === 'person' && a.associate_id === ownerId && a.person_id !== ownerId;
 		return isAssociate ? `${role} of` : role;
 	}
@@ -135,6 +146,11 @@
 	.association-item:first-child {
 		border-top: none;
 		padding-top: 0;
+	}
+
+	.association-item > * {
+		min-width: 0;
+		overflow-wrap: anywhere;
 	}
 
 	.association-role {

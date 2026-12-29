@@ -185,9 +185,8 @@ func TestImportMediaObject_LinksUnderNameAssociationAttributeCitations(t *testin
 	}
 }
 
-// An OBJE link under the citation of an ASSO on the FAM record, where the
-// export writes the association of an event it does not write (#2000), makes
-// the family an owner, though the ASSO itself is not imported.
+// An OBJE link under the citation of an ASSO on the FAM record makes the
+// family an owner, at that citation (#2330).
 func TestImportMediaObject_LinkUnderFamilyAssociationCitation(t *testing.T) {
 	const input = `0 HEAD
 1 GEDC
@@ -207,13 +206,19 @@ func TestImportMediaObject_LinkUnderFamilyAssociationCitation(t *testing.T) {
 3 OBJE @M1@
 0 TRLR
 `
-	result, _, _, _, _, _, _, _, _, _, _, _, media, err := gedcom.NewImporter().Import(context.Background(), strings.NewReader(input))
+	result, _, _, _, citations, _, _, _, _, _, _, _, media, err := gedcom.NewImporter().Import(context.Background(), strings.NewReader(input))
 	if err != nil {
 		t.Fatalf("import: %v", err)
 	}
-	want := []gedcom.MediaOwner{{EntityType: "family", EntityID: result.FamilyXrefToID["@F1@"]}}
+	if len(citations) != 1 {
+		t.Fatalf("citations = %+v, want the association's one", citations)
+	}
+	want := []gedcom.MediaOwner{{
+		EntityType: "family", EntityID: result.FamilyXrefToID["@F1@"],
+		Position: gedcom.MediaPosition{CitationID: &citations[0].ID},
+	}}
 	if len(media) != 1 || !reflect.DeepEqual(media[0].Owners, want) {
-		t.Errorf("media = %+v, want one item owned by @F1@", media)
+		t.Errorf("media = %+v, want one item owned by @F1@ at the association's citation", media)
 	}
 }
 

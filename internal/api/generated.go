@@ -3261,8 +3261,8 @@ type ArchivedResearchLog struct {
 	SubjectName *string `json:"subject_name,omitempty"`
 }
 
-// Association A GEDCOM ASSO. Its owner is a person (person_id) or, for one under a
-// family's event, a family (family_id). One under an event or attribute
+// Association A GEDCOM ASSO. Its owner is a person (person_id) or, for one on a
+// family's record or under its event, a family (family_id). One under an event or attribute
 // names it by fact_type and fact_id: the life event's or attribute's
 // ID, or the owner's own ID for the birth, death or marriage held on
 // its record. Exactly one of person_id and family_id is set. A
@@ -3277,7 +3277,7 @@ type Association struct {
 	// AssociateName Denormalized name of the associate
 	AssociateName *string `json:"associate_name,omitempty"`
 
-	// FactId The event or attribute the association is under; the owner's ID for a birth, death or marriage on its record
+	// FactId The event or attribute the association is under, absent for one on the owner's record itself; the owner's ID for a birth, death or marriage on its record
 	FactId *openapi_types.UUID `json:"fact_id,omitempty"`
 
 	// FactType The fact a citation, analysis, conflict or proof summary is about.
@@ -3286,7 +3286,7 @@ type Association struct {
 	// or `FAM` record does; they take no `fact_id`.
 	FactType *FactType `json:"fact_type,omitempty"`
 
-	// FamilyId The family who has the association, under one of its events
+	// FamilyId The family who has the association, on its record or under one of its events
 	FamilyId *openapi_types.UUID `json:"family_id,omitempty"`
 
 	// GedcomXref Original GEDCOM cross-reference ID

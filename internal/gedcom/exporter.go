@@ -305,11 +305,12 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// written on its owner's first link, which makes the export GEDCOM 7.0,
 	// and so are the title and notes that set it apart from the other items
 	// of its record (shareMediaText), as an import gives each item its first
-	// link's (#1584). An item is linked in each of its places: on its owner's
-	// record, or under the event, attribute or citation an import found the
-	// link under (placedMedia, #1753, #1973), and its links are numbered when
-	// an import would read them in another order (numberLinks, #2032). A
-	// person's profile photo is marked _PRIM Y on its first link, and no other
+	// link's (#1584). A shared note whose text an import copied into an item's
+	// description is written as a pointer to the note (mediaNoteIndex, #1901).
+	// An item is linked in each of its places: on its owner's record, or under
+	// the event, attribute or citation an import found the link under
+	// (placedMedia, #1753, #1973), and its links are numbered when an import
+	// would read them in another order (numberLinks, #2032). A person's profile photo is marked _PRIM Y on its first link, and no other
 	// link is (#1871), and is linked first on the person (ownedMedia, #1924).
 	media, err := ownedMedia(ctx, exp.readStore, persons, families, sources)
 	if err != nil {
@@ -361,6 +362,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 				recordItems[rec] = append(recordItems[rec], linkedMedia{m, link})
 			}
 			placed.order[m.EntityID] = append(placed.order[m.EntityID], link)
+			placed.items[link] = m.ID
 			if below {
 				placed.add(slot, link)
 			} else {
@@ -368,20 +370,26 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 			}
 		}
 	}
-	for _, rec := range mediaRecords {
-		shareMediaText(rec, recordItems[rec])
-	}
 	// Each person tagged in a photo links its record, after the person's
 	// other links, with the tag's box as CROP (ADR-015 §3). A 5.5 or 5.5.1
-	// export, which has no CROP, writes the link without it. An owner tagged
-	// in their own item first placed under an event or citation is linked
-	// there, after that place's link (#2030).
+	// export, which has no CROP, writes the link without it. A person who
+	// owns an item of the record first placed under an event or citation is
+	// linked there, after that place's link (#2030, #2034).
 	boxes := opts.TargetVersion == "" || opts.TargetVersion == gedcom.Version70
 	tagged, err := exp.mediaTagLinks(ctx, media, itemRecords, personXrefs, boxes, placed)
 	if err != nil {
 		return nil, err
 	}
 	result.Warnings = append(result.Warnings, tagged.warnings()...)
+	noteIndex := newMediaNoteIndex(notes, noteXrefs, opts.TargetVersion == "" || opts.TargetVersion == gedcom.Version70)
+	taggedPeople := tagged.people()
+	for _, rec := range mediaRecords {
+		items := recordItems[rec]
+		nonOwnerTagged := slices.ContainsFunc(taggedPeople[rec.XRef], func(person uuid.UUID) bool {
+			return !slices.ContainsFunc(items, func(it linkedMedia) bool { return it.item.EntityID == person })
+		})
+		shareMediaText(rec, items, noteIndex, nonOwnerTagged)
+	}
 
 	// Build GEDCOM document. Encoding is left unset: the encoder declares
 	// CHAR UTF-8 for every 5.x output, and 7.0 has no CHAR (#1983).
@@ -523,7 +531,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		result.LDSOrdinancesExported += len(familyLDSOrdinances)
 		notePointers.remapOrdinances(familyLDSOrdinances, "FAM "+xref)
 
-		// The associations under the family's events (#1981)
+		// The associations of the family (#2330) and under its events (#1981)
 		familyAssocs, _ := exp.readStore.ListAssociationsForFamily(ctx, domain.MainBranchID, f.ID)
 		for j := range familyAssocs {
 			familyAssocs[j].Notes = notePointers.remapNotes(familyAssocs[j].Notes, associationNoteJoin, "FAM "+xref)
@@ -1399,16 +1407,29 @@ type taggedMedia struct {
 // Only an image can be tagged (ADR-015 §1), so the tags of an item that stores
 // another file, or whose group does, are not read.
 //
-// The link of an owner tagged in their own item whose first place is under
-// an event or citation goes in placed, after that place's link: at record
-// level it would be the record's first link on re-import, which reads
-// record-level links first, and come back as the item's crop (#2030).
+// The link of a person who owns an item of the photo's record goes with that
+// item's first place. When that is under an event or citation it goes in
+// placed, after that place's link: at record level it would be the record's
+// first link on re-import, which reads record-level links first, and come back
+// as the item's crop (#2030). Which item of a group holds the tag makes no
+// difference, as a re-import gives every tag to the first (#2034).
 func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.MediaReadModel, itemRecords map[uuid.UUID]string, personXrefs map[uuid.UUID]string, boxes bool, placed *placedMedia) (*taggedMedia, error) {
 	tagged := &taggedMedia{links: make(map[uuid.UUID][]*gedcom.MediaLink)}
 	otherFile := make(map[uuid.UUID]bool) // groups whose stored file is not an image
 	for _, m := range media {
 		if m.GroupID != nil && !m.MayBeImage() {
 			otherFile[*m.GroupID] = true
+		}
+	}
+	type ownedRecord struct {
+		owner uuid.UUID
+		xref  string
+	}
+	firstPlaces := make(map[ownedRecord]domain.MediaPlace) // of each owner's first item of a record
+	for _, m := range media {
+		key := ownedRecord{m.EntityID, itemRecords[m.ID]}
+		if _, ok := firstPlaces[key]; !ok {
+			firstPlaces[key] = m.Places()[0]
 		}
 	}
 	for _, m := range media {
@@ -1433,7 +1454,8 @@ func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.Media
 				} else {
 					tagged.boxesLeftOut++
 				}
-				if slot, below := placeSlot(m.EntityID, m.Places()[0]); below && *tag.PersonID == m.EntityID {
+				// A person who owns no item of the record has the zero place, record level.
+				if slot, below := placeSlot(*tag.PersonID, firstPlaces[ownedRecord{*tag.PersonID, link.MediaXRef}]); below {
 					placed.addTag(slot, link)
 				} else {
 					tagged.links[*tag.PersonID] = append(tagged.links[*tag.PersonID], link)
@@ -1442,6 +1464,17 @@ func (exp *Exporter) mediaTagLinks(ctx context.Context, media []repository.Media
 		}
 	}
 	return tagged, nil
+}
+
+// people returns the people the tags link to each OBJE record, by its xref.
+func (t *taggedMedia) people() map[string][]uuid.UUID {
+	people := make(map[string][]uuid.UUID)
+	for person, links := range t.links {
+		for _, link := range links {
+			people[link.MediaXRef] = append(people[link.MediaXRef], person)
+		}
+	}
+	return people
 }
 
 // warnings are the export report's lines for the tags the export leaves out.
@@ -1553,11 +1586,10 @@ func matchingGroupRecord(groupRecords map[uuid.UUID][]*gedcom.Record, group *uui
 	return nil
 }
 
-// withoutMediaText returns a copy of obj with no title on its first file and
-// no notes.
+// withoutMediaText returns a copy of obj with no title on its first file. Its
+// notes are not written yet (shareMediaText).
 func withoutMediaText(obj *gedcom.MediaObject) *gedcom.MediaObject {
 	c := *obj
-	c.InlineNotes = nil
 	c.Files = slices.Clone(obj.Files)
 	first := *c.Files[0]
 	first.Title = ""
@@ -1595,15 +1627,16 @@ func factSlot(owner uuid.UUID, factType domain.FactType, factID uuid.UUID) media
 // accept a nil *placedMedia, which holds none.
 type placedMedia struct {
 	links map[mediaSlot][]*gedcom.MediaLink
-	slots map[uuid.UUID][]mediaSlot  // each owner's slots, in the order added
-	tags  map[*gedcom.MediaLink]bool // the links that are tags (addTag)
+	slots map[uuid.UUID][]mediaSlot       // each owner's slots, in the order added
+	tags  map[*gedcom.MediaLink]bool      // the links that are tags (addTag)
+	items map[*gedcom.MediaLink]uuid.UUID // the item of each link in order
 	// order is each owner's links, record-level ones included and tags left
 	// out, item by item in the order of the item's places (numberLinks).
 	order map[uuid.UUID][]*gedcom.MediaLink
 }
 
 func newPlacedMedia() *placedMedia {
-	return &placedMedia{links: make(map[mediaSlot][]*gedcom.MediaLink), slots: make(map[uuid.UUID][]mediaSlot), tags: make(map[*gedcom.MediaLink]bool), order: make(map[uuid.UUID][]*gedcom.MediaLink)}
+	return &placedMedia{links: make(map[mediaSlot][]*gedcom.MediaLink), slots: make(map[uuid.UUID][]mediaSlot), tags: make(map[*gedcom.MediaLink]bool), items: make(map[*gedcom.MediaLink]uuid.UUID), order: make(map[uuid.UUID][]*gedcom.MediaLink)}
 }
 
 // placeSlot is the slot of place on owner; below reports that it is under an
@@ -1658,17 +1691,23 @@ func (p *placedMedia) leftover(owner uuid.UUID) []*gedcom.MediaLink {
 	return links
 }
 
-// withLeftover returns owner's record-level links followed by its leftover
-// placed links (leftover), less those to a record the owner already links at
-// record level: an item placed there and under a deleted event is linked
-// there once (#1973), by the link of the earlier place, so the item keeps
-// the order of its places and its first link's details, such as its crop
-// (#2032). A tag link (addTag) is always kept, so the owner's tag
-// survives the event or citation it was placed under not being written
-// (#2030).
+// withLeftover returns owner's record-level links joined (join) by its
+// leftover placed links (leftover): an item placed on the record and under a
+// deleted event is linked there once (#1973), and the owner's tag survives
+// the event or citation it was placed under not being written (#2030).
 func (p *placedMedia) withLeftover(links []*gedcom.MediaLink, owner uuid.UUID) []*gedcom.MediaLink {
-	for _, link := range p.leftover(owner) {
-		at := slices.IndexFunc(links, func(l *gedcom.MediaLink) bool { return l.MediaXRef == link.MediaXRef })
+	return p.join(links, p.leftover(owner), owner)
+}
+
+// join returns links, those of one place in owner's record, followed by more,
+// the links of another place written into it, less those of an item the place
+// already links: the link of the item's earlier place is kept, so the item
+// keeps the order of its places and its first link's details, such as its
+// crop (#2032). Two items of one record, which a person merge keeps for their
+// crops, each keep a link, as do tags (addTag).
+func (p *placedMedia) join(links, more []*gedcom.MediaLink, owner uuid.UUID) []*gedcom.MediaLink {
+	for _, link := range more {
+		at := slices.IndexFunc(links, func(l *gedcom.MediaLink) bool { return p.items[l] == p.items[link] })
 		switch {
 		case p.tags[link] || at < 0:
 			links = append(links, link)
@@ -1684,7 +1723,7 @@ func (p *placedMedia) withLeftover(links []*gedcom.MediaLink, owner uuid.UUID) [
 // which would change its first place and so its crop (#2032). read is every
 // link of owner's finished record in the order an import reads them
 // (individualMediaLinks, familyMediaLinks); a link left out of the record
-// (withLeftover) is not in it. Tag links get no number.
+// (join) is not in it. Tag links get no number.
 func (p *placedMedia) numberLinks(owner uuid.UUID, read []*gedcom.MediaLink) {
 	readAt := make(map[*gedcom.MediaLink]int, len(read))
 	for i, link := range read {
@@ -1707,38 +1746,51 @@ func (p *placedMedia) numberLinks(owner uuid.UUID, read []*gedcom.MediaLink) {
 }
 
 // shareMediaText writes on rec, the record of items, the notes the items
-// share: the paragraphs their descriptions begin with in common. Each item's
-// link gets the rest of its description as its NOTE, and its title as TITL
-// where it differs from the record's (its first item's), so a re-import,
-// which gives each owner the link's title and the record's notes followed by
-// the link's (MediaData.OwnerText), restores every item from one record.
-func shareMediaText(rec *gedcom.Record, items []linkedMedia) {
-	if len(items) < 2 {
+// share: the parts their descriptions begin with in common, up to a shared
+// note that follows text (leadingMediaNotes). Each item's link gets the rest
+// of its description as its NOTEs, and its title as TITL where it differs from
+// the record's (its first item's), so a re-import, which gives each owner the
+// link's title and the record's notes followed by the link's
+// (MediaData.OwnerText), restores every item from one record, less any blank
+// paragraph beside a shared note. The text of a shared note in notes is
+// written as a pointer to it (#1901), except one that follows text on the
+// link, as a re-import would read it ahead of that text.
+//
+// When nonOwnerTagged, a person who owns none of the items links rec too, with
+// no notes, and a re-import may make an item from that link alone
+// (mediaOwnersAndTags). All the text the items share then stays on rec, a
+// shared note that follows text included, written out.
+func shareMediaText(rec *gedcom.Record, items []linkedMedia, notes mediaNoteIndex, nonOwnerTagged bool) {
+	if len(items) == 0 {
 		return
 	}
 	obj := rec.Entity.(*gedcom.MediaObject)
-	shared := strings.Split(items[0].item.Description, mediaTextJoin)
-	for _, it := range items[1:] {
-		own := strings.Split(it.item.Description, mediaTextJoin)
+	parts := make([][]mediaTextPart, len(items))
+	for i, it := range items {
+		parts[i] = notes.split(it.item.Description)
+	}
+	shared := parts[0]
+	for _, own := range parts[1:] {
 		n := 0
 		for n < len(shared) && n < len(own) && shared[n] == own[n] {
 			n++
 		}
 		shared = shared[:n]
 	}
-	common := strings.Join(shared, mediaTextJoin)
-	obj.InlineNotes = nil
-	if common != "" {
-		obj.InlineNotes = []string{common}
+	var common string
+	var tail []mediaTextPart
+	obj.NoteXRefs, common, tail = leadingMediaNotes(shared)
+	if nonOwnerTagged {
+		common, tail = joinMediaText(shared[len(obj.NoteXRefs):]), nil
 	}
-	for _, it := range items {
+	obj.InlineNotes = appendNote(nil, common)
+	for i, it := range items {
 		if it.item.Title != obj.Files[0].Title {
 			it.link.Title = it.item.Title
 		}
-		rest := strings.TrimPrefix(strings.TrimPrefix(it.item.Description, common), mediaTextJoin)
-		if rest != "" {
-			it.link.InlineNotes = []string{rest}
-		}
+		own := parts[i][len(shared)-len(tail):]
+		it.link.NoteXRefs, _, _ = leadingMediaNotes(own)
+		it.link.InlineNotes = appendNote(nil, joinMediaText(own[len(it.link.NoteXRefs):]))
 	}
 }
 
@@ -1754,10 +1806,10 @@ var gedcomMediaTypes = map[domain.MediaType]string{
 // item keeps its file references; an uploaded one, which has none, is written
 // as one FILE naming its filename, as the GEDCOM file carries no content. The
 // item's title and media type are written on the first file, where the
-// importer reads them, and its description as the record's NOTE. Its restriction is written as _RESN, which a 7.0
-// export turns into RESN (typeMediaRestrictions): GEDCOM 5.5 and 5.5.1
-// define no RESN on a media record (ADR-008 §2), and a typed one would make
-// the export upgrade to 7.0.
+// importer reads them; shareMediaText writes its description. Its restriction
+// is written as _RESN, which a 7.0 export turns into RESN
+// (typeMediaRestrictions): GEDCOM 5.5 and 5.5.1 define no RESN on a media
+// record (ADR-008 §2), and a typed one would make the export upgrade to 7.0.
 func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	obj := &gedcom.MediaObject{Tags: extensionRestrictionTags(m.Restriction)}
 	for _, id := range m.ExternalIDs {
@@ -1782,9 +1834,6 @@ func toGedcomMediaObject(m repository.MediaReadModel) *gedcom.MediaObject {
 	// as one, so the overwrite below leaves its MediaType empty.
 	if mapGedcomMediaType(first.MediaType) != m.MediaType && !importedImageAsDocument(m, first.MediaType) {
 		first.MediaType = gedcomMediaTypes[m.MediaType]
-	}
-	if m.Description != "" {
-		obj.InlineNotes = []string{m.Description}
 	}
 	return obj
 }
@@ -1928,7 +1977,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 			birthEvent.NoteXRefs = append(birthEvent.NoteXRefs, xrefs...)
 			birthEvent.InlineNotes = appendNote(append(birthEvent.InlineNotes, inline...), e.Description)
 			birthEvent.SourceCitations = append(birthEvent.SourceCitations, detail.SourceCitations...)
-			birthEvent.Media = append(birthEvent.Media, detail.Media...)
+			birthEvent.Media = placed.join(birthEvent.Media, detail.Media, p.ID)
 			birthEvent.Associations = append(birthEvent.Associations, detail.Associations...)
 			birthEvent.Tags = append(birthEvent.Tags, detail.Tags...)
 		}
@@ -1968,7 +2017,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 			}
 			description = cmp.Or(description, e.Description)
 			deathEvent.SourceCitations = append(deathEvent.SourceCitations, detail.SourceCitations...)
-			deathEvent.Media = append(deathEvent.Media, detail.Media...)
+			deathEvent.Media = placed.join(deathEvent.Media, detail.Media, p.ID)
 			deathEvent.Tags = append(deathEvent.Tags, detail.Tags...)
 		}
 		setEventAddress(deathEvent, address)
@@ -2389,7 +2438,7 @@ func writeRecordDetail(into *gedcom.Event, events []repository.EventReadModel, f
 	into.Age, into.Cause = detail.Age, detail.Cause
 	setEventAddress(into, events[i].Address)
 	into.SourceCitations = append(into.SourceCitations, detail.SourceCitations...)
-	into.Media = append(into.Media, detail.Media...)
+	into.Media = placed.join(into.Media, detail.Media, events[i].OwnerID)
 	into.Tags = append(into.Tags, detail.Tags...)
 	return slices.Delete(slices.Clone(events), i, i+1)
 }
