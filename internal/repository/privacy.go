@@ -52,9 +52,9 @@ const PlaceholderGivenName = "Living"
 
 // Privacy is what one principal may not see at one moment: the policy of
 // ADR-008 §5 that both choke points apply. Its methods are the rule's Go form;
-// each SQL store builds the same tests from its fields to exclude rows in the
-// query (the SQL form), and a shared table of cases holds the forms together.
-// The zero value hides nothing.
+// PrivacySQL builds the same tests from its fields, for the SQL stores to
+// exclude rows in the query (the SQL form), and a shared table of cases holds
+// the forms together. The zero value hides nothing.
 type Privacy struct {
 	// HidePrivate hides records whose restriction makes them private.
 	HidePrivate bool

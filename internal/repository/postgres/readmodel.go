@@ -1571,7 +1571,7 @@ func (s *ReadModelStore) ListPersons(ctx context.Context, opts repository.ListOp
 
 	// Protected people are excluded in the query, so the total counts only
 	// the people listed (ADR-008 §5).
-	conds = append(conds, personPrivacyConds(opts.Privacy)...)
+	conds = append(conds, privacySQL.PersonConds(opts.Privacy)...)
 
 	// research_status filter (params continue after branch/main).
 	if opts.ResearchStatus != nil {
@@ -1767,7 +1767,7 @@ func writeResolvedPersonCTEs(qb *strings.Builder, branchN, mainN int, privacy re
 			FROM person_names WHERE branch_id IN ($%d, $%d)
 			ORDER BY id, (branch_id = $%d) DESC
 		) o WHERE NOT deleted
-	)`, personSelectCols, personSelectCols, branchN, mainN, branchN, personPrivacySQL(privacy),
+	)`, personSelectCols, personSelectCols, branchN, mainN, branchN, privacySQL.Person(privacy),
 		personNameOverlayCols, personNameOverlayCols, branchN, mainN, branchN)
 }
 
@@ -1789,7 +1789,7 @@ func writeResolvedPersonCTEsMain(qb *strings.Builder, branchN int, privacy repos
 		SELECT %s, search_vector FROM persons WHERE branch_id = $%d AND NOT deleted%s
 	), rpn AS NOT MATERIALIZED (
 		SELECT %s FROM person_names WHERE branch_id = $%d AND NOT deleted
-	)`, personSelectCols, branchN, personPrivacySQL(privacy), personNameOverlayCols, branchN)
+	)`, personSelectCols, branchN, privacySQL.Person(privacy), personNameOverlayCols, branchN)
 }
 
 // writeNameMatchCTE appends the matched_persons CTE for name matching (fuzzy,
@@ -2607,7 +2607,7 @@ func (s *ReadModelStore) ListFamilies(ctx context.Context, opts repository.ListO
 	var limitParam int
 	if opts.BranchID.IsMain() {
 		fromSrc = "families"
-		whereClause = "WHERE branch_id = $1 AND NOT deleted" + recordPrivacySQL(opts.Privacy)
+		whereClause = "WHERE branch_id = $1 AND NOT deleted" + privacySQL.Record(opts.Privacy)
 		args = []any{domain.MainBranchID.UUID()}
 		limitParam = 2
 	} else {
@@ -2620,7 +2620,7 @@ func (s *ReadModelStore) ListFamilies(ctx context.Context, opts repository.ListO
 			) o WHERE NOT deleted
 		)`
 		// Private families are excluded in the query (ADR-008 §5).
-		whereClause = "WHERE TRUE" + recordPrivacySQL(opts.Privacy)
+		whereClause = "WHERE TRUE" + privacySQL.Record(opts.Privacy)
 		args = []any{opts.BranchID.UUID(), domain.MainBranchID.UUID()}
 		limitParam = 3
 	}
@@ -4001,7 +4001,7 @@ func (s *ReadModelStore) GetEvent(ctx context.Context, branchID domain.BranchID,
 func (s *ReadModelStore) ListEvents(ctx context.Context, opts repository.ListOptions) ([]repository.EventReadModel, int, error) {
 	args, n := overlayArgs(opts.BranchID)
 	src := overlaySrc("life_events", eventSelectCols, "", opts.BranchID)
-	with, where := shownFactsScope(opts.Privacy, opts.BranchID, shownEventOwnerSQL)
+	with, where := shownFactsScope(opts.Privacy, opts.BranchID, repository.ShownEventOwnerSQL)
 
 	var total int
 	// #nosec G202 -- with, src and where are built from package constants carrying only $-placeholders
@@ -4159,7 +4159,7 @@ func (s *ReadModelStore) GetAttribute(ctx context.Context, branchID domain.Branc
 func (s *ReadModelStore) ListAttributes(ctx context.Context, opts repository.ListOptions) ([]repository.AttributeReadModel, int, error) {
 	args, n := overlayArgs(opts.BranchID)
 	src := overlaySrc("attributes", attributeSelectCols, "", opts.BranchID)
-	with, where := shownFactsScope(opts.Privacy, opts.BranchID, shownAttributeOwnerSQL)
+	with, where := shownFactsScope(opts.Privacy, opts.BranchID, repository.ShownAttributeOwnerSQL)
 
 	var total int
 	// #nosec G202 -- with, src and where are built from package constants carrying only $-placeholders
@@ -4673,7 +4673,7 @@ func (s *ReadModelStore) ListMediaForEntity(ctx context.Context, entityType stri
 	src := overlaySrc("media", mediaSelectCols, fmt.Sprintf(entityMediaFilter, n, n+1), opts.BranchID)
 	args = append(args, entityType, entityID)
 	// Private media are excluded in the query (ADR-008 §5).
-	where := "WHERE TRUE" + recordPrivacySQL(opts.Privacy)
+	where := "WHERE TRUE" + privacySQL.Record(opts.Privacy)
 
 	var total int
 	// #nosec G202 -- src is built from package constants carrying only $-placeholders
@@ -5236,7 +5236,7 @@ func nullIntPtr(v sql.NullInt64) *int {
 // branches existed. Main rows are hard-deleted (see DeletePerson), so NOT deleted is
 // a no-op there and only guards a rebuilt-from-branch row.
 func resolvedPersonsSrc(cols string, branchID domain.BranchID, privacy repository.Privacy) (string, []any, int) {
-	visible := personPrivacySQL(privacy)
+	visible := privacySQL.Person(privacy)
 	if branchID.IsMain() {
 		return "(SELECT " + cols + " FROM persons WHERE branch_id = $1 AND NOT deleted" + visible + ")",
 			[]any{domain.MainBranchID.UUID()}, 2
@@ -5505,7 +5505,7 @@ func (s *ReadModelStore) placeUses(ctx context.Context, branchID domain.BranchID
 
 	shownFamily, shownEventOwner, shownAttributeOwner := "", "", ""
 	if !privacy.SeesAll() {
-		shownFamily, shownEventOwner, shownAttributeOwner = shownFamilySQL(privacy), shownEventOwnerSQL, shownAttributeOwnerSQL
+		shownFamily, shownEventOwner, shownAttributeOwner = privacySQL.ShownFamily(privacy), repository.ShownEventOwnerSQL, repository.ShownAttributeOwnerSQL
 	}
 
 	// #nosec G202 -- the sources and conditions are built from package constants carrying only $-placeholders
@@ -6066,11 +6066,11 @@ func scanMapUse(rows *sql.Rows) (use repository.MapUse, err error) {
 // tombstone (see DeletePerson).
 func (s *ReadModelStore) GetBrickWalls(ctx context.Context, includeResolved bool, privacy repository.Privacy) ([]repository.BrickWallEntry, error) {
 	// Protected people are excluded in the query (ADR-008 §5).
-	// #nosec G202 -- personPrivacySQL is built from package constants and a server-computed date, not user input
+	// #nosec G202 -- the privacy condition is built from package constants and a server-computed date, not user input
 	query := `
 		SELECT id, full_name, brick_wall_note, brick_wall_since, brick_wall_resolved_at
 		FROM persons
-		WHERE branch_id = $1 AND NOT deleted AND brick_wall_since IS NOT NULL` + personPrivacySQL(privacy)
+		WHERE branch_id = $1 AND NOT deleted AND brick_wall_since IS NOT NULL` + privacySQL.Person(privacy)
 	if !includeResolved {
 		query += ` AND brick_wall_resolved_at IS NULL`
 	}
