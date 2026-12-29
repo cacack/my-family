@@ -47,7 +47,8 @@ func withFamilyOrigins(families []repository.FamilyReadModel) {
 
 // The helpers below give each notes field as domain.NotesText, its notes
 // separated by a blank line as the API and CSV give them, so the export
-// carries no domain.NoteSeparator (#1859).
+// carries no domain.NoteSeparator (#1859). Text that looks like a NOTE pointer
+// keeps its escape (domain.EscapeNoteText), which tells it from one (#1926).
 func withPersonNotesText(persons []repository.PersonReadModel) {
 	for i := range persons {
 		p := &persons[i]

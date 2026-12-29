@@ -10,6 +10,14 @@ info:
     each including the ones before it. A signed-in user below an operation's
     role gets 403 `FORBIDDEN`, and an operation that declares no role is
     refused for everyone.
+
+    A field that holds the GEDCOM NOTEs of a person, name, family, child link,
+    event, attribute, source, repository, association, LDS ordinance or
+    citation (its `analysis`) gives a pointer to a shared note as its xref,
+    `@N1@`. A line of text that looks like one has another `@` in front,
+    `@@N1@`, in requests and responses alike; GEDCOM export takes it off
+    again, while CSV and JSON export keep it. Text stored without it, as
+    imports by earlier versions did, still reads as a pointer.
   version: 1.0.0
   license:
     name: MIT
