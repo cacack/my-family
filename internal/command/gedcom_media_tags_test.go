@@ -1,14 +1,20 @@
 package command_test
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"testing"
 
+	gedcomgo "github.com/cacack/gedcom-go/v3/gedcom"
+	"github.com/google/uuid"
+
 	"github.com/cacack/my-family/internal/command"
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/gedcom"
 	"github.com/cacack/my-family/internal/repository"
 	"github.com/cacack/my-family/internal/repository/memory"
 )
@@ -478,5 +484,95 @@ func wantOwnerTag(t *testing.T, readStore *memory.ReadModelStore, photo reposito
 	tag := tags[0]
 	if tag.PersonID == nil || *tag.PersonID != photo.EntityID || tag.Left != 20 || tag.Top != 10 || deref(tag.Width) != 80 || deref(tag.Height) != 100 {
 		t.Errorf("tag = %+v, want the owner's at (20,10) 80x100", tag)
+	}
+}
+
+// A photo's whole description comes back when someone else is tagged in it,
+// whichever person's record is written first: a re-import can make the item
+// from the tagged person's link, which has no notes (#1901).
+func TestExportGedcom_TaggedPhotoKeepsNoteAfterText(t *testing.T) {
+	const description = "Scanned.\n\nSecond from the left.\n\nWearing a hat."
+	low, high := uuid.MustParse("00000000-0000-0000-0000-000000000001"), uuid.MustParse("00000000-0000-0000-0000-000000000002")
+	for _, order := range []struct {
+		name       string
+		john, mary uuid.UUID
+	}{{"owner first", low, high}, {"tagged person first", high, low}} {
+		for _, crop := range []bool{true, false} {
+			for _, target := range []gedcomgo.Version{"", gedcomgo.Version551, gedcomgo.Version70} {
+				t.Run(fmt.Sprintf("%s, crop %t, version %q", order.name, crop, target), func(t *testing.T) {
+					ctx := context.Background()
+					rs := memory.NewReadModelStore()
+					photo := &repository.MediaReadModel{
+						ID: uuid.New(), EntityType: "person", EntityID: order.john, Title: "Reunion", Description: description,
+						MediaType: domain.MediaPhoto, Files: []domain.MediaFile{{Path: "reunion.jpg", Format: "image/jpeg"}}, Version: 1,
+					}
+					if crop {
+						photo.CropLeft, photo.CropTop = new(20), new(10)
+					}
+					for _, err := range []error{
+						rs.SavePerson(ctx, domain.MainBranchID, &repository.PersonReadModel{ID: order.john, GivenName: "John", Surname: "Doe", Version: 1}),
+						rs.SavePerson(ctx, domain.MainBranchID, &repository.PersonReadModel{ID: order.mary, GivenName: "Mary", Surname: "Roe", Version: 1}),
+						rs.SaveNote(ctx, domain.MainBranchID, &repository.NoteReadModel{ID: uuid.New(), GedcomXref: "@N1@", Text: "Second from the left.", Version: 1}),
+						rs.SaveMedia(ctx, domain.MainBranchID, photo),
+						rs.SaveMediaTag(ctx, domain.MainBranchID, &repository.MediaTagReadModel{ID: uuid.New(), MediaID: photo.ID, PersonID: &order.mary, Left: 120, Top: 15, Version: 1}),
+					} {
+						if err != nil {
+							t.Fatalf("seed: %v", err)
+						}
+					}
+					var buf bytes.Buffer
+					if _, err := gedcom.NewExporter(rs).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: target}); err != nil {
+						t.Fatalf("export: %v", err)
+					}
+					media, err := importGedcom(t, buf.String()).ListAllMedia(ctx, domain.MainBranchID)
+					if err != nil || len(media) == 0 {
+						t.Fatalf("re-imported media = %+v, %v; want the photo", media, err)
+					}
+					for _, m := range media {
+						if m.Description != description {
+							t.Errorf("re-imported description = %q, want %q; export:\n%s", m.Description, description, buf.String())
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// An owner tagged in their own photo leaves a shared note's text written once:
+// their own link comes first and holds the pointer (#1901).
+func TestExportGedcom_OwnerTaggedPhotoPointsToNoteAfterText(t *testing.T) {
+	ctx := context.Background()
+	readStore := importGedcom(t, `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @N1@ SNOTE Second from the left.
+0 @M1@ OBJE
+1 FILE reunion.jpg
+2 FORM image/jpeg
+1 NOTE Scanned.
+0 @I1@ INDI
+1 NAME John /Doe/
+1 OBJE @M1@
+2 SNOTE @N1@
+1 OBJE @M1@
+2 CROP
+3 TOP 10
+3 LEFT 20
+0 TRLR
+`)
+	out := exportGedcom(t, readStore)
+	if n := strings.Count(out, "Second from the left."); n != 1 {
+		t.Errorf("the note's text is in the export %d times, want once:\n%s", n, out)
+	}
+	const want = "Scanned.\n\nSecond from the left."
+	for _, rs := range []repository.ReadModelStore{readStore, importGedcom(t, out)} {
+		photo := personMedia(t, ctx, rs, "John")
+		if tags, err := rs.ListMediaTagsForMedia(ctx, domain.MainBranchID, photo.ID); err != nil || len(tags) != 1 {
+			t.Errorf("tags = %+v, %v; want John's", tags, err)
+		}
+		if photo.Description != want {
+			t.Errorf("description = %q, want %q", photo.Description, want)
+		}
 	}
 }

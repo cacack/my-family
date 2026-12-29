@@ -1,6 +1,7 @@
 package command_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	gedcomgo "github.com/cacack/gedcom-go/v3/gedcom"
 	"github.com/google/uuid"
 
 	"github.com/cacack/my-family/internal/command"
@@ -1235,6 +1237,87 @@ func TestImportGedcom_MediaSharedNotes(t *testing.T) {
 			}
 			if got := personMedia(t, ctx, again, "Mary").Description; got != wantMary {
 				t.Errorf("re-imported Mary's description = %q, want %q", got, wantMary)
+			}
+		})
+	}
+}
+
+// Each shared note a media record or link points to is exported with its text
+// once, in its note record, and the inline text once; the items read back the
+// same, and a second export gives the same media (#1901).
+func TestExportGedcom_MediaSharedNoteTextOnce(t *testing.T) {
+	longTitle := strings.TrimSpace(strings.Repeat("Long title. ", 60))
+	records := "0 @N1@ SNOTE Taken at the 1910 reunion.\n1 CONT\n1 CONT On the farm.\n" +
+		"0 @N2@ SNOTE Second from the left.\n" +
+		"0 @N3@ SNOTE Only on a photo.\n" +
+		"0 @N4@ SNOTE Kept private.\n1 _RESN confidential\n" +
+		"0 @M1@ OBJE\n1 FILE a.jpg\n2 FORM image/jpeg\n1 SNOTE @N1@\n1 NOTE Scanned in 2001.\n" +
+		"0 @M2@ OBJE\n1 FILE b.jpg\n2 FORM image/jpeg\n2 TITL " + longTitle + "\n1 SNOTE @N3@\n1 SNOTE @N4@\n1 NOTE Faded.\n" +
+		"0 @I1@ INDI\n1 NAME John /Doe/\n1 OBJE @M1@\n2 SNOTE @N2@\n2 NOTE Wearing a hat.\n" +
+		"0 @I2@ INDI\n1 NAME Mary /Roe/\n1 OBJE @M1@\n" +
+		"0 @I3@ INDI\n1 NAME Will /Poe/\n1 OBJE @M2@\n0 TRLR\n"
+	html := strings.Replace(records, "SNOTE Second from the left.\n", "SNOTE <p>Second <b>from</b> the left.</p>\n1 MIME text/html\n", 1)
+	head70, head551 := "0 HEAD\n1 GEDC\n2 VERS 7.0\n", "0 HEAD\n1 GEDC\n2 VERS 5.5.1\n2 FORM LINEAGE-LINKED\n1 CHAR UTF-8\n"
+
+	texts := []string{"Taken at the 1910 reunion.", "On the farm.", "Second from the left.", "Only on a photo.",
+		"Kept private.", "Scanned in 2001.", "Wearing a hat.", "Faded."}
+	htmlTexts := slices.Replace(slices.Clone(texts), 2, 3, "<p>Second <b>from</b> the left.</p>")
+
+	tests := []struct {
+		name   string
+		ged    string
+		target gedcomgo.Version
+		texts  []string
+	}{
+		{"5.5.1 file, default version", head551 + strings.ReplaceAll(records, "SNOTE", "NOTE"), "", texts},
+		{"5.5.1 file, as 5.5.1", head551 + strings.ReplaceAll(records, "SNOTE", "NOTE"), gedcomgo.Version551, texts},
+		{"5.5.1 file, as 7.0", head551 + strings.ReplaceAll(records, "SNOTE", "NOTE"), gedcomgo.Version70, texts},
+		{"7.0 file, as 5.5", head70 + records, gedcomgo.Version55, texts},
+		{"7.0 file, as 7.0", head70 + records, gedcomgo.Version70, texts},
+		{"HTML note, default version", head70 + html, "", htmlTexts},
+		// 5.5.1 keeps no MIME, so the note's plain text stays on the link.
+		{"HTML note, as 5.5.1", head70 + html, gedcomgo.Version551, append(slices.Clone(htmlTexts), "Second from the left.")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			importAndExport := func(ged string) (map[string]string, string) {
+				t.Helper()
+				rs := memory.NewReadModelStore()
+				if _, err := command.NewHandler(memory.NewEventStore(), rs).ImportGedcom(ctx, command.ImportGedcomInput{Filename: "m.ged", Reader: strings.NewReader(ged)}); err != nil {
+					t.Fatalf("ImportGedcom: %v", err)
+				}
+				var buf bytes.Buffer
+				if _, err := gedcom.NewExporter(rs).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: tt.target}); err != nil {
+					t.Fatalf("export: %v", err)
+				}
+				descriptions := make(map[string]string)
+				for _, given := range []string{"John", "Mary", "Will"} {
+					descriptions[given] = personMedia(t, ctx, rs, given).Description
+				}
+				return descriptions, buf.String()
+			}
+
+			const record = "Taken at the 1910 reunion.\n\nOn the farm.\n\nScanned in 2001."
+			want := map[string]string{
+				"John": record + "\n\nSecond from the left.\n\nWearing a hat.",
+				"Mary": record,
+				"Will": longTitle + "\n\nOnly on a photo.\n\nFaded.",
+			}
+			first, out := importAndExport(tt.ged)
+			second, outAgain := importAndExport(out)
+			if !maps.Equal(first, want) {
+				t.Errorf("descriptions = %q, want %q", first, want)
+			}
+			if !maps.Equal(second, want) {
+				t.Errorf("re-imported descriptions = %q, want %q", second, want)
+			}
+			for _, exported := range []string{out, outAgain} {
+				for _, text := range tt.texts {
+					if n := strings.Count(exported, text); n != 1 {
+						t.Errorf("%q is in the export %d times, want once:\n%s", text, n, exported)
+					}
+				}
 			}
 		})
 	}
