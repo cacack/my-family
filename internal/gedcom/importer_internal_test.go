@@ -1,9 +1,12 @@
 package gedcom
 
 import (
+	"cmp"
 	"slices"
+	"strings"
 	"testing"
 
+	"github.com/cacack/gedcom-go/v3/decoder"
 	"github.com/cacack/gedcom-go/v3/gedcom"
 	"github.com/google/uuid"
 
@@ -139,5 +142,53 @@ func TestLifeEventFactTypesMatchImporter(t *testing.T) {
 	}
 	if got, want := sorted(domain.FamilyLifeEventFactTypes()), importable(familyEventFactTypes); !slices.Equal(got, want) {
 		t.Errorf("FamilyLifeEventFactTypes = %v, want %v", got, want)
+	}
+}
+
+// foldContinuations gives, byte for byte, the note text gedcom-go folds, for
+// a value with no doubled "@" (#1900). gedcom-go also cuts a doubled "@" to
+// one, in 7.0 only at the start of a line; foldContinuations leaves that to
+// linkNoteKey.
+func TestFoldContinuations_MatchesGedcomGo(t *testing.T) {
+	for _, tt := range []struct {
+		name, note, want string
+		theirs, theirs70 string // gedcom-go's note in 5.x and 7.0, if not want
+	}{
+		{"one line, its spaces kept", "2 NOTE  one \n", " one ", "", ""},
+		{"CONT and CONC", "2 NOTE one\n3 CONT two\n3 CONC , three\n3 CONT four\n", "one\ntwo, three\nfour", "", ""},
+		{"spaces around the breaks", "2 NOTE one \n3 CONC  two \n3 CONT  three \n", "one  two \n three ", "", ""},
+		{"empty lines", "2 NOTE\n3 CONT\n3 CONT two\n3 CONC\n3 CONT\n", "\n\ntwo\n", "", ""},
+		{"other lines between and below", "2 NOTE one\n3 _X x\n4 CONT not this\n3 CONT two\n", "one\ntwo", "", ""},
+		{"a single @, a tab and non-ASCII", "2 NOTE a@b\n3 CONT \tZoë\n3 CONC 日本\n", "a@b\n\tZoë日本", "", ""},
+		{"a doubled @", "2 NOTE @@one\n3 CONT q@@r\n3 CONT @@s\n", "@@one\nq@@r\n@@s", "@one\nq@r\n@s", "@one\nq@@r\n@s"},
+	} {
+		for _, version := range []gedcom.Version{gedcom.Version55, gedcom.Version551, gedcom.Version70} {
+			t.Run(tt.name+" "+string(version), func(t *testing.T) {
+				doc, err := decoder.Decode(strings.NewReader("0 HEAD\n1 GEDC\n2 VERS " + string(version) +
+					"\n0 @I1@ INDI\n1 OBJE @O1@\n" + tt.note + "0 @O1@ OBJE\n1 FILE a.jpg\n2 FORM image/jpeg\n0 TRLR\n"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				indi := doc.Individuals()[0]
+				at := slices.IndexFunc(indi.Tags, func(tag *gedcom.Tag) bool { return tag.Tag == "NOTE" })
+				if at < 0 || len(indi.Media) != 1 || len(indi.Media[0].InlineNotes) != 1 {
+					t.Fatalf("links = %+v, want one with one inline note", indi.Media)
+				}
+				got, theirs := foldContinuations(indi.Tags, at), indi.Media[0].InlineNotes[0]
+				if got != tt.want {
+					t.Errorf("foldContinuations = %q, want %q", got, tt.want)
+				}
+				wantTheirs := cmp.Or(tt.theirs, tt.want)
+				if version == gedcom.Version70 {
+					wantTheirs = cmp.Or(tt.theirs70, tt.want)
+				}
+				if theirs != wantTheirs {
+					t.Errorf("gedcom-go's note = %q, want %q", theirs, wantTheirs)
+				}
+				if linkNoteKey(got) != linkNoteKey(theirs) {
+					t.Errorf("linkNoteKey differs: %q and %q", linkNoteKey(got), linkNoteKey(theirs))
+				}
+			})
+		}
 	}
 }
