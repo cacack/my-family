@@ -1738,8 +1738,8 @@ func TestExport_MultipleNames(t *testing.T) {
 	if !strings.Contains(output, "1 NAME Mary /Smith/") {
 		t.Error("Output should contain married name 'Mary /Smith/'")
 	}
-	if !strings.Contains(output, "1 NAME Mary Elizabeth /Smith/") {
-		t.Error("Output should contain AKA name 'Mary Elizabeth /Smith/'")
+	if !strings.Contains(output, "1 NAME Mrs. Mary Elizabeth /von Smith/ Sr.") {
+		t.Error("Output should contain AKA name 'Mrs. Mary Elizabeth /von Smith/ Sr.'")
 	}
 
 	// Verify TYPE tags: a 5.5 export writes each type, birth included, in

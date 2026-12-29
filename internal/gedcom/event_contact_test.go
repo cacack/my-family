@@ -141,7 +141,7 @@ func TestExport_EventContactDetailsOfALivingPersonAreHiddenFromAPlaceholderViewe
 	contacts := []string{"+1 555 0100", "john@example.com", "+1 555 0101", "https://example.com", "+1 555 0102"}
 
 	out := export(repository.Principal{Role: repository.RoleViewer, Anonymous: true})
-	if !strings.Contains(out, "1 NAME Living //") || !strings.Contains(out, "Mary /Example/") {
+	if !strings.Contains(out, "1 NAME Living\n") || !strings.Contains(out, "Mary /Example/") {
 		t.Fatalf("visitor export does not write the person as a placeholder:\n%s", out)
 	}
 	for _, hidden := range contacts {

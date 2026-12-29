@@ -1711,7 +1711,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 		// table. A person with no name at all gets no NAME, as in its source.
 		if p.GivenName != "" || p.Surname != "" {
 			indi.Names = []*gedcom.PersonalName{{
-				Full:    formatGedcomName(p.GivenName, p.Surname),
+				Full:    formatGedcomName("", p.GivenName, "", p.Surname, ""),
 				Given:   p.GivenName,
 				Surname: p.Surname,
 			}}
@@ -1956,7 +1956,7 @@ func toGedcomPersonalName(nm repository.PersonNameReadModel) *gedcom.PersonalNam
 		Surname: nm.Surname,
 	}
 	if pn.Full == "" {
-		pn.Full = formatGedcomName(nm.GivenName, nm.Surname)
+		pn.Full = formatGedcomName(nm.NamePrefix, nm.GivenName, nm.SurnamePrefix, nm.Surname, nm.NameSuffix)
 	}
 
 	// TYPE in its 5.x form; typeNames rewrites it once a 7.0 export is
@@ -2782,15 +2782,36 @@ func appendNote(inline []string, text string) []string {
 	return append(inline, text)
 }
 
-// formatGedcomName formats a name in GEDCOM format (Given /Surname/).
-// GEDCOM requires surname delimiters even when surname is empty. An empty
-// given name is left out, so a surname-only name is written "/Surname/".
-func formatGedcomName(givenName, surname string) string {
-	// Always include surname delimiters per GEDCOM spec
-	if givenName == "" {
-		return fmt.Sprintf("/%s/", surname)
+// formatGedcomName builds a NAME value from a name's parts, the same for every
+// GEDCOM version: domain.JoinPersonName's order, with the surname and its
+// prefix between slashes ("Dr. Hans /von Example/ Jr."). A name with no
+// surname gets no slashes, except where a part holds a slash of its own, which
+// would read back as a surname, and where there are no parts at all, since a
+// NAME value may not be empty: both end in "//" (docs/CONVENTIONS.md "Person
+// names").
+func formatGedcomName(namePrefix, givenName, surnamePrefix, surname, nameSuffix string) string {
+	if surname == "" {
+		value := domain.JoinPersonName(unlessLeading(namePrefix, givenName), givenName, surnamePrefix, "", nameSuffix)
+		if value == "" {
+			return "//"
+		}
+		if strings.Contains(value, "/") {
+			return value + " //"
+		}
+		return value
 	}
-	return fmt.Sprintf("%s /%s/", givenName, surname)
+	surname = domain.JoinPersonName("", "", unlessLeading(surnamePrefix, surname), surname, "")
+	return domain.JoinPersonName(unlessLeading(namePrefix, givenName), givenName, "", "/"+surname+"/", nameSuffix)
+}
+
+// unlessLeading returns prefix, or "" when part already begins with it. A file
+// that gives NPFX or SPFX but no GIVN or SURN is imported with the prefix in
+// the given name or surname too, and the NAME value must not say it twice.
+func unlessLeading(prefix, part string) string {
+	if strings.HasPrefix(part, prefix+" ") {
+		return ""
+	}
+	return prefix
 }
 
 // sortNamesByPrimary sorts names with primary name first.

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	gedcomgo "github.com/cacack/gedcom-go/v3/gedcom"
 )
 
 // namePartsGedcom is the fixture of #1850: a name with its given name and
@@ -105,6 +107,30 @@ func TestRoundTrip_SurnameDifferentFromNameValue(t *testing.T) {
 	for _, line := range []string{"1 NAME Mary /Example-Sample/", "2 SURN Sample", "2 GIVN Mary"} {
 		if !slices.Contains(got, line) {
 			t.Errorf("export lacks %q; NAME lines: %q\n%s", line, got, out)
+		}
+	}
+}
+
+// TestRoundTrip_NameValueKept checks that NAME values with a prefix, a suffix
+// or no surname are written as imported (#1821), whether or not the name
+// parts are also given on their own lines.
+func TestRoundTrip_NameValueKept(t *testing.T) {
+	values := []string{
+		"1 NAME Lt. Cmndr. Joseph /Allen/ jr.\n2 NPFX Lt. Cmndr.\n2 GIVN Joseph\n2 SURN Allen\n2 NSFX jr.",
+		"1 NAME Lt. Cmndr. Joseph /Allen/ jr.",
+		"1 NAME Mrs. /Allen/\n2 NPFX Mrs.\n2 SURN Allen",
+		"1 NAME Barbara",
+		"1 NAME /Allen/",
+	}
+	for _, version := range []gedcomgo.Version{gedcomgo.Version551, gedcomgo.Version70} {
+		for _, value := range values {
+			t.Run(string(version)+"/"+value, func(t *testing.T) {
+				_, out := importAndExportVersion(t, "0 HEAD\n1 GEDC\n2 VERS "+string(version)+"\n0 @I1@ INDI\n"+value+"\n0 TRLR\n", version)
+				line, _, _ := strings.Cut(value, "\n")
+				if !slices.Contains(strings.Split(out, "\n"), line) {
+					t.Errorf("export lacks %q:\n%s", line, out)
+				}
+			})
 		}
 	}
 }
