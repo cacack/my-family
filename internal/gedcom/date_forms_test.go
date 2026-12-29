@@ -17,7 +17,7 @@ import (
 var v5DateForms = []struct {
 	stored string
 	want70 string
-	dual   bool // reads back as interpreted from the date as written
+	dual   string // for a dual year, how the 7.0 form is stored when read back
 }{
 	{stored: "44 BC", want70: "2 DATE 44 BCE\n"},
 	{stored: "BET 44 B.C. AND 40 B.C.", want70: "2 DATE BET 44 BCE AND 40 BCE\n"},
@@ -26,11 +26,24 @@ var v5DateForms = []struct {
 	{stored: "BET @#DJULIAN@ 1700 AND @#DGREGORIAN@ 1710", want70: "2 DATE BET JULIAN 1700 AND GREGORIAN 1710\n"},
 	{stored: "INT @#DJULIAN@ 1700 (the old king's day)", want70: "2 DATE JULIAN 1700\n3 PHRASE the old king's day\n"},
 	{stored: "(sometime in spring)", want70: "2 DATE\n3 PHRASE sometime in spring\n"},
-	{stored: "11 FEB 1731/32", want70: "2 DATE 11 FEB 1732\n3 PHRASE 11 FEB 1731/32\n", dual: true},
-	{stored: "1699/00", want70: "2 DATE 1700\n3 PHRASE 1699/00\n", dual: true},
-	{stored: "BET 1731/32 AND 1740/41", want70: "2 DATE BET 1732 AND 1741\n3 PHRASE BET 1731/32 AND 1740/41\n", dual: true},
-	{stored: "INT 11 FEB 1731/32 (Old Style)", want70: "2 DATE 11 FEB 1732\n3 PHRASE 11 FEB 1731/32 (Old Style)\n", dual: true},
-	{stored: "@#DJULIAN@ 11 FEB 1731/32", want70: "2 DATE JULIAN 11 FEB 1732\n3 PHRASE @@#DJULIAN@ 11 FEB 1731/32\n", dual: true},
+	{stored: "11 FEB 1731/32", want70: "2 DATE 11 FEB 1732\n3 PHRASE 11 FEB 1731/32\n", dual: "INT 11 FEB 1732 (11 FEB 1731/32)"},
+	{stored: "1699/00", want70: "2 DATE 1700\n3 PHRASE 1699/00\n", dual: "INT 1700 (1699/00)"},
+	{stored: "BET 1731/32 AND 1740/41", want70: "2 DATE BET 1732 AND 1741\n3 PHRASE BET 1731/32 AND 1740/41\n", dual: "BET 1732 AND 1741 (BET 1731/32 AND 1740/41)"},
+	{stored: "INT 11 FEB 1731/32 (Old Style)", want70: "2 DATE 11 FEB 1732\n3 PHRASE 11 FEB 1731/32 (Old Style)\n", dual: "INT 11 FEB 1732 (11 FEB 1731/32 (Old Style))"},
+	{stored: "@#DJULIAN@ 11 FEB 1731/32", want70: "2 DATE JULIAN 11 FEB 1732\n3 PHRASE @@#DJULIAN@ 11 FEB 1731/32\n", dual: "INT JULIAN 11 FEB 1732 (@#DJULIAN@ 11 FEB 1731/32)"},
+	{stored: "24 MAR 1731/32", want70: "2 DATE 24 MAR 1732\n3 PHRASE 24 MAR 1731/32\n", dual: "INT 24 MAR 1732 (24 MAR 1731/32)"},
+	{stored: "25 MAR 1731/32", want70: "2 DATE 25 MAR 1731\n3 PHRASE 25 MAR 1731/32\n", dual: "INT 25 MAR 1731 (25 MAR 1731/32)"},
+	{stored: "1 APR 1700/01", want70: "2 DATE 1 APR 1700\n3 PHRASE 1 APR 1700/01\n", dual: "INT 1 APR 1700 (1 APR 1700/01)"},
+	{stored: "BET 1 JAN 1700/01 AND 1 APR 1701/02", want70: "2 DATE BET 1 JAN 1701 AND 1 APR 1701\n3 PHRASE BET 1 JAN 1700/01 AND 1 APR 1701/02\n", dual: "BET 1 JAN 1701 AND 1 APR 1701 (BET 1 JAN 1700/01 AND 1 APR 1701/02)"},
+	{stored: "45/44 BC", want70: "2 DATE 44 BCE\n3 PHRASE 45/44 BC\n", dual: "INT 44 BCE (45/44 BC)"},
+	{stored: "1 APR 45/44 BC", want70: "2 DATE 1 APR 45 BCE\n3 PHRASE 1 APR 45/44 BC\n", dual: "INT 1 APR 45 BCE (1 APR 45/44 BC)"},
+	{stored: "FROM 1731/32", want70: "2 DATE FROM 1732\n3 PHRASE FROM 1731/32\n", dual: "FROM 1732 (FROM 1731/32)"},
+	{stored: "TO 1731/32", want70: "2 DATE TO 1732\n3 PHRASE TO 1731/32\n", dual: "TO 1732 (TO 1731/32)"},
+	{stored: "FROM 1700 TO 1731/32", want70: "2 DATE FROM 1700 TO 1732\n3 PHRASE FROM 1700 TO 1731/32\n", dual: "FROM 1700 TO 1732 (FROM 1700 TO 1731/32)"},
+	{stored: "INT 1731/32", want70: "2 DATE 1732\n3 PHRASE INT 1731/32\n", dual: "INT 1732 (INT 1731/32)"},
+	{stored: "1850/60", want70: "2 DATE\n3 PHRASE 1850/60\n", dual: "(1850/60)"},
+	{stored: "BET 1850/60 AND 1870", want70: "2 DATE\n3 PHRASE BET 1850/60 AND 1870\n", dual: "(BET 1850/60 AND 1870)"},
+	{stored: "1731/32 BC", want70: "2 DATE\n3 PHRASE 1731/32 BC\n", dual: "(1731/32 BC)"},
 }
 
 // datedFacts is a 5.5.1 file with date on a birth, an attribute, an LDS
@@ -71,15 +84,12 @@ func TestRoundTrip_V5DateFormsAt70(t *testing.T) {
 				}
 			}
 			// Raw is the text as written, which the version's form changes.
-			got, want := domain.ParseGenDate(back), domain.ParseGenDate(tt.stored)
-			got.Raw, want.Raw = "", ""
-			if tt.dual {
-				_, phrase, _ := strings.Cut(tt.want70, "3 PHRASE ")
-				want.InterpretedFrom = strings.Replace(strings.TrimSpace(phrase), "@@", "@", 1)
-				if want.Qualifier == domain.DateExact {
-					want.Qualifier = domain.DateInt
-				}
+			reads := tt.stored
+			if tt.dual != "" {
+				reads = tt.dual
 			}
+			got, want := domain.ParseGenDate(back), domain.ParseGenDate(reads)
+			got.Raw, want.Raw = "", ""
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("re-imported %q reads as %q, want %q (%+v, want %+v)", back, got.Format(), want.Format(), got, want)
 			}

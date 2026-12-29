@@ -741,6 +741,11 @@ func TestGenDate_Format(t *testing.T) {
 			want: "FROM 1850 TO 1860",
 		},
 		{
+			name: "from date with no end",
+			date: GenDate{Qualifier: DateFrom, Calendar: CalendarJulian, Year: intPtr(1700)},
+			want: "FROM @#DJULIAN@ 1700",
+		},
+		{
 			name: "interpreted date with phrase",
 			date: GenDate{Qualifier: DateInt, Year: intPtr(1850), InterpretedFrom: "about eighteen fifty"},
 			want: "INT 1850 (about eighteen fifty)",
@@ -1020,6 +1025,35 @@ func TestGenDate_UnmarshalJSON_LegacyGedcom7Calendar(t *testing.T) {
 	}
 	if gd.Calendar != CalendarJulian || !intPtrEqual(gd.Year, intPtr(1689)) {
 		t.Errorf("Unmarshal(%s) = %+v, want a Julian date in 1689", legacy, gd)
+	}
+}
+
+// TestGenDate_UnmarshalJSON_LegacyInterpretedCalendar: before #1906 an INT
+// date with a calendar escape was stored with no year, and one whose phrase
+// quotes an escape was stored in the phrase's calendar. Decoding re-reads both.
+func TestGenDate_UnmarshalJSON_LegacyInterpretedCalendar(t *testing.T) {
+	for _, tt := range []struct{ legacy, raw, calendar string }{
+		{
+			legacy:   `{"raw":"INT @#DJULIAN@ 11 FEB 1732 (Shrove)","qualifier":"int","calendar":"DJULIAN","interpreted_from":"Shrove"}`,
+			raw:      "INT @#DJULIAN@ 11 FEB 1732 (Shrove)",
+			calendar: CalendarJulian,
+		},
+		{
+			legacy:   `{"raw":"INT 11 FEB 1732 (@#DJULIAN@ 31 JAN 1731/32)","qualifier":"int","year":1732,"month":2,"day":11,"calendar":"DJULIAN","interpreted_from":"@#DJULIAN@ 31 JAN 1731/32"}`,
+			raw:      "INT 11 FEB 1732 (@#DJULIAN@ 31 JAN 1731/32)",
+			calendar: CalendarGregorian,
+		},
+	} {
+		var gd GenDate
+		if err := json.Unmarshal([]byte(tt.legacy), &gd); err != nil {
+			t.Fatalf("Unmarshal: %v", err)
+		}
+		if !reflect.DeepEqual(gd, ParseGenDate(tt.raw)) {
+			t.Errorf("Unmarshal(%s) = %+v, want the date re-read from Raw", tt.legacy, gd)
+		}
+		if gd.Calendar != tt.calendar || gd.SortDate().Year() != 1732 {
+			t.Errorf("Unmarshal(%s) = %+v, want a date in 1732 in %s", tt.legacy, gd, tt.calendar)
+		}
 	}
 }
 

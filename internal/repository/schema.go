@@ -40,7 +40,9 @@ import (
 //     merge was recorded on a branch (#2283).
 //   - 10: the survivor of a person merge gets the merged person's LDS
 //     ordinances, associations and kept GEDCOM extensions (#2282).
-const ReadModelSchemaVersion = 10
+//   - 11: an interpreted (INT) date is read in its own calendar, so one with a
+//     calendar escape has a sort date (#1906).
+const ReadModelSchemaVersion = 11
 
 // ErrReadModelSchemaMismatch is returned by CheckReadModelSchema when the
 // database's read model is not at ReadModelSchemaVersion.

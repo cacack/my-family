@@ -861,7 +861,8 @@ func factDates(doc *gedcom.Document) []factDate {
 //     seventeen fifty" beneath it, "BET 1890 AND 1950 (Est. 1890-1950)" the
 //     DATE value "BET 1890 AND 1950" with the PHRASE "Est. 1890-1950" (#1978),
 //     and "(unknown)" an empty DATE with the PHRASE "unknown" (#1851);
-//   - a dual year becomes a PHRASE (dualDate);
+//   - a dual year becomes its New Style year with the date as written as the
+//     PHRASE (dualDate);
 //   - gedcom-go's converter maps the rest: calendar escapes ("@#DJULIAN@ 1700"
 //     is "JULIAN 1700"), B.C. epochs ("44 BC" is "44 BCE"), lower case and
 //     leading zeros.
@@ -908,27 +909,66 @@ func dates70(ctx context.Context, doc *gedcom.Document) error {
 }
 
 // dualDate rewrites a value with a dual year ("11 FEB 1731/32"), which 7.0 has
-// no form for, in place as the date the domain reads it as ("11 FEB 1732",
-// see domain.ParseGenDate), with parsed carrying the date as written as its
+// no form for, in place, with parsed carrying the date as written as its
 // phrase, followed by any phrase the date already had: "11 FEB 1731/32 (Old
-// Style)". Any other value is left alone. It runs after phraseDate, so value
-// holds no phrase itself.
+// Style)". gedcom-go's converter leaves a dual year as written, since the
+// choice of a 7.0 form is the caller's (cacack/gedcom-go#1178).
+//
+// The value becomes the date in New Style (newStyleYear): "11 FEB 1732", but
+// "1 APR 1700" for "1 APR 1700/01". Where the two years are not consecutive
+// ("1850/60") the slash is not a dual year and the year meant is unknown, so
+// the value is left empty with only the phrase. A value without a dual year is
+// left alone. It runs after phraseDate, so value holds no phrase itself.
 func dualDate(date *string, parsed **gedcom.Date) {
 	written, err := gedcom.ParseDate(*date)
 	if err != nil || written.DualYear == 0 && (written.EndDate == nil || written.EndDate.DualYear == 0) {
 		return
 	}
-	gd := domain.ParseGenDate(*date)
-	value := gd.Format()
-	p, err := gedcom.ParseDate(value)
-	if err != nil {
-		return
-	}
-	p.Phrase = strings.TrimSpace(*date)
+	phrase := strings.TrimSpace(*date)
 	if *parsed != nil && (*parsed).Phrase != "" {
-		p.Phrase += " (" + (*parsed).Phrase + ")"
+		phrase += " (" + (*parsed).Phrase + ")"
 	}
-	*date, *parsed = value, p
+
+	gd := domain.ParseGenDate(*date)
+	if gd.Qualifier == domain.DateInt {
+		gd.Qualifier = domain.DateExact // 7.0 has no INT
+	}
+	known := newStyleYear(written, gd.Year)
+	if written.EndDate != nil {
+		known = newStyleYear(written.EndDate, gd.Year2) && known
+	}
+	if known {
+		value := gd.Format()
+		if p, err := gedcom.ParseDate(value); err == nil {
+			p.Phrase = phrase
+			*date, *parsed = value, p
+			return
+		}
+	}
+	*date, *parsed = "", &gedcom.Date{Calendar: gedcom.CalendarGregorian, IsPhrase: true, Phrase: phrase}
+}
+
+// newStyleYear corrects year, the later year of the dual date d as the domain
+// reads it, to the year d falls in when years start on 1 January: d's first
+// year from 25 March on. A date that does not say which side of 25 March it
+// falls on keeps the later year. It reports whether d's years are consecutive;
+// a d without a dual year is left alone.
+func newStyleYear(d *gedcom.Date, year *int) bool {
+	if d.DualYear == 0 {
+		return true
+	}
+	first, following := d.Year, d.Year+1
+	if d.IsBC {
+		first, following = -d.Year, d.Year-1
+	}
+	if year == nil || d.DualYear != following {
+		return false
+	}
+	oldNewYear := d.Calendar == gedcom.CalendarGregorian || d.Calendar == gedcom.CalendarJulian
+	if oldNewYear && (d.Month > 3 || d.Month == 3 && d.Day >= 25) {
+		*year = first
+	}
+	return true
 }
 
 // phraseDate rewrites one value with a trailing phrase, "INT <date>
