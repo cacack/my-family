@@ -589,7 +589,14 @@ func parseInterpretedGenDate(s string, gd GenDate) GenDate {
 		gd.InterpretedFrom = phrase
 	}
 
-	parseSimpleDate(strings.ToUpper(datePart), gd.Calendar, &gd.Year, &gd.Month, &gd.Day)
+	// The calendar is the date's own; the phrase may quote another.
+	datePart = strings.ToUpper(datePart)
+	gd.Calendar = CalendarGregorian
+	if cal, date, ok := extractCalendarEscape(datePart); ok {
+		gd.Calendar, datePart = cal, date
+	}
+
+	parseSimpleDate(datePart, gd.Calendar, &gd.Year, &gd.Month, &gd.Day)
 	return gd
 }
 
