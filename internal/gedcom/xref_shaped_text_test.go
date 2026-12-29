@@ -149,13 +149,15 @@ func TestImport_RenamedNoteLeavesTextShapedLikeItsXref(t *testing.T) {
 // A 7.0 record NOTE with a space before "@N1@" is text (gedcom-go#1022), and a
 // 5.5.1 one is a padded pointer; each keeps its place among the other notes.
 func TestImport_RecordNoteWithPaddedXref(t *testing.T) {
-	for _, tc := range []struct{ version, want string }{
-		{"5.5.1", "@N1@" + domain.NoteSeparator + "Text." + domain.NoteSeparator + "@N1@"},
-		{"7.0", " @N1@" + domain.NoteSeparator + "Text." + domain.NoteSeparator + "@N1@"},
+	const rest = domain.NoteSeparator + "Text." + domain.NoteSeparator + "@N1@"
+	for _, tc := range []struct{ name, version, below, want string }{
+		{"5.5.1", "5.5.1", "", "@N1@" + rest},
+		{"7.0", "7.0", "", " @N1@" + rest},
+		{"7.0 with CONT", "7.0", "2 CONT more\n", " @N1@\nmore" + rest},
 	} {
-		t.Run(tc.version, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			_, _, store := importAndExportStore(t, "0 HEAD\n1 GEDC\n2 VERS "+tc.version+"\n0 @I1@ INDI\n1 NAME Ann /Example/\n"+
-				"1 NOTE  @N1@\n1 NOTE Text.\n1 NOTE @N1@\n0 @N1@ NOTE Shared.\n0 TRLR\n", gedcomgo.Version70)
+				"1 NOTE  @N1@\n"+tc.below+"1 NOTE Text.\n1 NOTE @N1@\n0 @N1@ NOTE Shared.\n0 TRLR\n", gedcomgo.Version70)
 			persons, err := repository.ListAllOn(context.Background(), domain.MainBranchID, 100, store.ListPersons)
 			if err != nil || len(persons) != 1 {
 				t.Fatalf("persons = %v, err = %v", persons, err)

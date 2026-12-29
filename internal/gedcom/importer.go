@@ -1323,9 +1323,10 @@ func recordNotes(tags []*gedcom.Tag, xrefs, inline []string) string {
 			continue
 		}
 		// A 5.5.1 pointer can have spaces around it, but a 7.0 NOTE with one
-		// before its "@N1@" is text, and then the next inline note as written.
+		// before its "@N1@" is text, and then the next inline note starts with
+		// it, before any CONT or CONC lines folded in.
 		padded := len(xrefs) > 0 && strings.TrimSpace(tag.Value) == xrefs[0] &&
-			(len(inline) == 0 || inline[0] != tag.Value)
+			(len(inline) == 0 || !strings.HasPrefix(inline[0], tag.Value))
 		switch {
 		case len(xrefs) > 0 && (tag.Value == xrefs[0] || padded):
 			notes = append(notes, xrefs[0])
