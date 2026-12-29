@@ -127,8 +127,17 @@
 		saveConflict.clear();
 	}
 
-	function buildAddress(f: ReturnType<typeof emptyForm>): Address | undefined {
+	/**
+	 * The address to save: the form's fields, plus the saved contacts the form
+	 * has no input for, since the API replaces the whole address (#2002).
+	 */
+	function buildAddress(f: ReturnType<typeof emptyForm>, saved?: Address): Address | undefined {
 		const address: Address = {};
+		if (saved?.website) address.website = saved.website;
+		if (saved?.more_phones?.length) address.more_phones = saved.more_phones;
+		if (saved?.more_emails?.length) address.more_emails = saved.more_emails;
+		if (saved?.more_faxes?.length) address.more_faxes = saved.more_faxes;
+		if (saved?.more_websites?.length) address.more_websites = saved.more_websites;
 		if (f.line1.trim()) address.line1 = f.line1.trim();
 		if (f.line2.trim()) address.line2 = f.line2.trim();
 		if (f.line3.trim()) address.line3 = f.line3.trim();
@@ -157,7 +166,7 @@
 				name: formData.name.trim(),
 				// An emptied address is sent as null, which clears it (#1359); an
 				// empty string clears a text field.
-				address: buildAddress(formData) ?? null,
+				address: buildAddress(formData, repository.address) ?? null,
 				notes: formData.notes.trim(),
 				gedcom_xref: formData.gedcom_xref.trim(),
 				version: repository.version
@@ -193,6 +202,11 @@
 			throw e;
 		}
 		goto('/repositories', { state: { notice: `"${repository.name}" was deleted.` } });
+	}
+
+	/** Every value of a contact, one per line. */
+	function contactLines(first?: string, more: string[] = []): string {
+		return [first, ...more].filter(Boolean).join('\n');
 	}
 
 	// Whether the repository has any address field populated.
@@ -361,9 +375,10 @@
 							{ label: 'State/Province', value: a?.state },
 							{ label: 'Postal Code', value: a?.postal_code },
 							{ label: 'Country', value: a?.country },
-							{ label: 'Phone', value: a?.phone },
-							{ label: 'Email', value: a?.email },
-							{ label: 'Fax', value: a?.fax }
+							{ label: 'Phone', value: contactLines(a?.phone, a?.more_phones) },
+							{ label: 'Email', value: contactLines(a?.email, a?.more_emails) },
+							{ label: 'Fax', value: contactLines(a?.fax, a?.more_faxes) },
+							{ label: 'Website', value: contactLines(a?.website, a?.more_websites) }
 						]}
 					/>
 				{/if}
