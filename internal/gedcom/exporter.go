@@ -62,7 +62,7 @@ type ExportResult struct {
 	NotesExported         int
 	SubmittersExported    int
 	RepositoriesExported  int
-	AssociationsExported  int
+	AssociationsExported  int // the ASSO structures in the output (#2000)
 	LDSOrdinancesExported int
 	MediaExported         int
 }
@@ -458,7 +458,6 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 				associations = append(associations, a)
 			}
 		}
-		result.AssociationsExported += len(associations)
 		assocCitations, _ := exp.readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactPersonAssociation, p.ID)
 		assocs := newEventAssociations(p.ID, associations, assocCitations, personXrefs, sourceXrefs, externalIDs.citationAPIDs, placed)
 
@@ -484,6 +483,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		// links they write in place.
 		indi.Media = append(placed.withLeftover(mediaLinks[p.ID], p.ID), tagged.links[p.ID]...)
 		placed.numberLinks(p.ID, individualMediaLinks(indi))
+		result.AssociationsExported += len(individualAssociations(indi))
 		citations := individualCitations(indi)
 		notePointers.remapCitations(citations, "INDI "+xref)
 		result.CitationsExported += len(citations)
@@ -527,7 +527,6 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		for j := range familyAssocs {
 			familyAssocs[j].Notes = notePointers.remapNotes(familyAssocs[j].Notes, associationNoteJoin, "FAM "+xref)
 		}
-		result.AssociationsExported += len(familyAssocs)
 		assocCitations, _ := exp.readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactFamilyAssociation, f.ID)
 		assocs := newEventAssociations(f.ID, familyAssocs, assocCitations, personXrefs, sourceXrefs, externalIDs.citationAPIDs, placed)
 
@@ -542,6 +541,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		// links they write in place.
 		fam.Media = placed.withLeftover(mediaLinks[f.ID], f.ID)
 		placed.numberLinks(f.ID, familyMediaLinks(fam))
+		result.AssociationsExported += len(familyAssociations(fam))
 		citations := familyCitations(fam)
 		notePointers.remapCitations(citations, "FAM "+xref)
 		result.CitationsExported += len(citations)
@@ -673,12 +673,13 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		// The converter operates on parsed tags, which the exporter's
 		// entity-based document does not carry, so materialize it first by
 		// encoding at 7.0 (lossless) and re-parsing.
-		report, err := exp.encodeDowngraded(cw, doc, targetVersion)
+		converted, report, err := exp.encodeDowngraded(cw, doc, targetVersion)
 		if err != nil {
 			return result, err
 		}
 		result.SourceVersion = report.SourceVersion
 		result.DataLoss = toDataLossDetails(report)
+		result.AssociationsExported = countAssociationTags(converted)
 	} else {
 		if targetVersion == gedcom.Version70 {
 			upcasePedigrees(doc)
@@ -1041,28 +1042,43 @@ func isFamilySearchExternalIDType(typeURI string) bool {
 // parsed tags rather than the exporter's typed entities, the document is first
 // encoded at 7.0 (lossless) and re-parsed, then converted to targetVersion, then
 // encoded to w.
-func (exp *Exporter) encodeDowngraded(w io.Writer, doc *gedcom.Document, targetVersion gedcom.Version) (*gedcom.ConversionReport, error) {
+func (exp *Exporter) encodeDowngraded(w io.Writer, doc *gedcom.Document, targetVersion gedcom.Version) (*gedcom.Document, *gedcom.ConversionReport, error) {
 	var full bytes.Buffer
 	if err := encoder.EncodeWithOptions(&full, doc, encodeOptions(gedcom.Version70)); err != nil {
-		return nil, fmt.Errorf("failed to encode document for conversion: %w", err)
+		return nil, nil, fmt.Errorf("failed to encode document for conversion: %w", err)
 	}
 	// StrictMode keeps this a real check: a lenient decode would silently
 	// recover from a malformed line in our own encoder output.
 	parsed, err := decoder.DecodeWithOptions(bytes.NewReader(full.Bytes()), &decoder.DecodeOptions{StrictMode: true})
 	if err != nil {
-		return nil, fmt.Errorf("failed to re-parse document for conversion: %w", err)
+		return nil, nil, fmt.Errorf("failed to re-parse document for conversion: %w", err)
 	}
 	converted, report, err := converter.ConvertWithOptions(parsed, targetVersion, converter.DefaultOptions())
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert export to %s: %w", targetVersion, err)
+		return nil, nil, fmt.Errorf("failed to convert export to %s: %w", targetVersion, err)
 	}
 	// The converter deliberately keeps vendor extensions through a downgrade
 	// (and maps 7.0-only EXIDs to vendor tags like _FSFTID); encodeOptions
 	// keeps them in the output. See issue #599.
 	if err := encoder.EncodeWithOptions(w, converted, encodeOptions(targetVersion)); err != nil {
-		return nil, fmt.Errorf("failed to write GEDCOM: %w", err)
+		return nil, nil, fmt.Errorf("failed to write GEDCOM: %w", err)
 	}
-	return report, nil
+	return converted, report, nil
+}
+
+// countAssociationTags returns the number of ASSO structures in doc, whose
+// records hold tags. A downgrade drops those the older version has no place
+// for: under an event, an attribute or a family.
+func countAssociationTags(doc *gedcom.Document) int {
+	n := 0
+	for _, rec := range doc.Records {
+		for _, tag := range rec.Tags {
+			if tag.Tag == "ASSO" {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // encodeOptions returns the options for every export encode: LF line endings
@@ -2016,13 +2032,11 @@ func individualCitations(indi *gedcom.Individual) []*gedcom.SourceCitation {
 	}
 	for _, e := range indi.Events {
 		citations = append(citations, e.SourceCitations...)
-		citations = append(citations, associationsCitations(e.Associations)...)
 	}
 	for _, a := range indi.Attributes {
 		citations = append(citations, a.SourceCitations...)
-		citations = append(citations, associationsCitations(a.Associations)...)
 	}
-	return append(citations, associationsCitations(indi.Associations)...)
+	return append(citations, associationsCitations(individualAssociations(indi))...)
 }
 
 // associationsCitations returns the source citations under assocs (#1981).
@@ -2040,12 +2054,36 @@ func familyCitations(fam *gedcom.Family) []*gedcom.SourceCitation {
 	citations := slices.Clone(fam.SourceCitations)
 	for _, e := range fam.Events {
 		citations = append(citations, e.SourceCitations...)
-		citations = append(citations, associationsCitations(e.Associations)...)
 	}
 	for _, a := range fam.Attributes {
 		citations = append(citations, a.SourceCitations...)
 	}
-	return citations
+	return append(citations, associationsCitations(familyAssociations(fam))...)
+}
+
+// individualAssociations returns the associations written under indi, its
+// events' and attributes' first, counted from what is built as its citations
+// are, so one whose associate is not exported is not counted (#2000).
+func individualAssociations(indi *gedcom.Individual) []*gedcom.Association {
+	var assocs []*gedcom.Association
+	for _, e := range indi.Events {
+		assocs = append(assocs, e.Associations...)
+	}
+	for _, a := range indi.Attributes {
+		assocs = append(assocs, a.Associations...)
+	}
+	return append(assocs, indi.Associations...)
+}
+
+// familyAssociations returns the associations written under fam, as
+// individualAssociations does for an individual. No family attribute is
+// exported, so none has any.
+func familyAssociations(fam *gedcom.Family) []*gedcom.Association {
+	var assocs []*gedcom.Association
+	for _, e := range fam.Events {
+		assocs = append(assocs, e.Associations...)
+	}
+	return append(assocs, fam.Associations...)
 }
 
 // toGedcomSourceCitations converts a slice of CitationReadModel to gedcom.SourceCitation slice.
@@ -2448,8 +2486,8 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 
 	// Marriage event. Media placed under it alone do not write the MARR,
 	// which would re-import the family as a marriage; they fall back to the
-	// record (placed.leftover). Associations under it do (#1981): the family
-	// record has no ASSO to fall back to.
+	// record (placed.leftover). Associations under it do (#1981): an ASSO on
+	// the family record is not imported back.
 	marriageSlot := factSlot(f.ID, domain.FactFamilyMarriage, f.ID)
 	hasMarriage := hasMarriageField(f) || namesRecord(marriageCitations, f.ID) || assocs.has(marriageSlot) ||
 		keepsExtensionsUnder(f.GedcomExtensions, gedcom.EventMarriage)
@@ -2495,6 +2533,10 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 			fam.LDSOrdinances = append(fam.LDSOrdinances, toGedcomLDSOrdinance(ord, ""))
 		}
 	}
+
+	// Associations of an event not written go on the record (#2000), where
+	// only GEDCOM 7.0 has an ASSO; a downgrade reports them as data loss.
+	fam.Associations = assocs.rest()
 
 	return fam
 }

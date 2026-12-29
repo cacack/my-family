@@ -2776,9 +2776,9 @@ func extractAssociationsFromIndividual(indi *gedcom.Individual, personID uuid.UU
 
 // extractAssociationsFromFamily extracts the ASSO structures under a family's
 // events, the marriage on its record among them, each named by the event it
-// sits under, with the citations under each ASSO (#1981). GEDCOM has no ASSO
-// on the family record itself, so one under an event the import does not
-// keep is not imported.
+// sits under, with the citations under each ASSO (#1981). One on the family
+// record itself (GEDCOM 7.0), or under an event the import does not keep, is
+// not imported.
 func extractAssociationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs map[*gedcom.Event]uuid.UUID, positions mediaPositions, result *ImportResult) ([]AssociationData, []CitationData) {
 	var associations []AssociationData
 	var citations []CitationData
@@ -3595,6 +3595,7 @@ func individualMediaLinks(indi *gedcom.Individual) []*gedcom.MediaLink {
 func familyMediaLinks(fam *gedcom.Family) []*gedcom.MediaLink {
 	links := slices.Clone(fam.Media)
 	links = append(links, citationMediaLinks(fam.SourceCitations)...)
+	links = append(links, associationMediaLinks(fam.Associations)...)
 	for _, ev := range fam.Events {
 		links = append(links, eventMediaLinks(ev)...)
 	}

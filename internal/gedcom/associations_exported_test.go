@@ -1,0 +1,126 @@
+package gedcom_test
+
+import (
+	"bytes"
+	"context"
+	"regexp"
+	"strings"
+	"testing"
+
+	gedcomgo "github.com/cacack/gedcom-go/v3/gedcom"
+	"github.com/google/uuid"
+
+	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/gedcom"
+	"github.com/cacack/my-family/internal/repository"
+	"github.com/cacack/my-family/internal/repository/memory"
+)
+
+// associationLine matches an ASSO structure at any level.
+var associationLine = regexp.MustCompile(`(?m)^\d+ ASSO `)
+
+// TestExport_FamilyAssociationOfUnwrittenEvent checks that a family
+// association whose event is not written goes on the FAM record with its
+// citation, or is reported as data loss in a 5.5.1 export, and that
+// AssociationsExported counts the ASSO structures written (#2000).
+func TestExport_FamilyAssociationOfUnwrittenEvent(t *testing.T) {
+	const onRecord = "\n1 ASSO @I2@\n2 ROLE WITN\n2 SOUR @S1@\n3 PAGE Entry 12\n"
+	const underDivorce = "\n1 DIV\n2 DATE 1950\n2 ASSO @I2@\n3 ROLE OFFICIATOR\n"
+	tests := []struct {
+		name string
+		// event is the FactType of the association's event, saved in the read
+		// model unless missing.
+		event    domain.FactType
+		missing  bool
+		version  gedcomgo.Version // "" for the default
+		want     []string
+		wantLoss bool
+	}{
+		{name: "event deleted", event: domain.FactFamilyEngagement, missing: true, want: []string{onRecord, underDivorce}},
+		{name: "event type with no tag", event: "family_unknown", want: []string{onRecord, underDivorce}},
+		{name: "event deleted, 5.5.1", event: domain.FactFamilyEngagement, missing: true, version: gedcomgo.Version551, wantLoss: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			rs := memory.NewReadModelStore()
+			main := domain.MainBranchID
+			must := func(err error) {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			partnerID, witnessID, familyID := uuid.New(), uuid.New(), uuid.New()
+			must(rs.SavePerson(ctx, main, &repository.PersonReadModel{ID: partnerID, GivenName: "Ann", Surname: "Lee", FullName: "Ann Lee", GedcomXref: "@I1@"}))
+			must(rs.SavePerson(ctx, main, &repository.PersonReadModel{ID: witnessID, GivenName: "Bo", Surname: "Ray", FullName: "Bo Ray", GedcomXref: "@I2@"}))
+			must(rs.SaveFamily(ctx, main, &repository.FamilyReadModel{ID: familyID, Partner1ID: &partnerID, GedcomXref: "@F1@"}))
+			sourceID := uuid.New()
+			must(rs.SaveSource(ctx, main, &repository.SourceReadModel{ID: sourceID, SourceType: "book", Title: "Register", GedcomXref: "@S1@"}))
+
+			divorceID, eventID := uuid.New(), uuid.New()
+			must(rs.SaveEvent(ctx, main, &repository.EventReadModel{ID: divorceID, OwnerType: "family", OwnerID: familyID, FactType: domain.FactFamilyDivorce, DateRaw: "1950"}))
+			if !tt.missing {
+				must(rs.SaveEvent(ctx, main, &repository.EventReadModel{ID: eventID, OwnerType: "family", OwnerID: familyID, FactType: tt.event, DateRaw: "1920"}))
+			}
+
+			associate := func(factType domain.FactType, factID, associateID uuid.UUID, role string) uuid.UUID {
+				id := uuid.New()
+				must(rs.SaveAssociation(ctx, main, &repository.AssociationReadModel{ID: id, FamilyID: &familyID, FactType: factType, FactID: &factID, AssociateID: associateID, Role: role}))
+				return id
+			}
+			associate(domain.FactFamilyDivorce, divorceID, witnessID, "officiator")
+			associate(domain.FactFamilyDivorce, divorceID, uuid.New(), "clergy") // its associate is not exported
+			leftID := associate(tt.event, eventID, witnessID, domain.RoleWitness)
+			must(rs.SaveCitation(ctx, main, &repository.CitationReadModel{ID: uuid.New(), SourceID: sourceID, FactType: domain.FactFamilyAssociation, FactOwnerID: familyID, FactID: &leftID, Page: "Entry 12", Version: 1}))
+
+			var buf bytes.Buffer
+			result, err := gedcom.NewExporter(rs).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: tt.version})
+			must(err)
+			out := strings.ReplaceAll(buf.String(), "\r\n", "\n")
+			for _, want := range tt.want {
+				if !strings.Contains(out, want) {
+					t.Errorf("export lacks %q:\n%s", want, out)
+				}
+			}
+			written := len(associationLine.FindAllString(out, -1))
+			if written != len(tt.want) {
+				t.Errorf("%d ASSO written, want %d:\n%s", written, len(tt.want), out)
+			}
+			if result.AssociationsExported != written {
+				t.Errorf("AssociationsExported = %d, want the %d written", result.AssociationsExported, written)
+			}
+			if !tt.wantLoss {
+				if result.CitationsExported != 1 {
+					t.Errorf("CitationsExported = %d, want 1", result.CitationsExported)
+				}
+				validate70(t, out)
+				return
+			}
+			reported := false
+			for _, loss := range result.DataLoss {
+				reported = reported || strings.Contains(loss.Feature+loss.Reason+strings.Join(loss.AffectedRecords, " "), "ASSO")
+			}
+			if !reported {
+				t.Errorf("data loss %+v does not name the ASSO", result.DataLoss)
+			}
+		})
+	}
+}
+
+// TestExport_AssociationsExportedAfterDowngrade checks that a 5.5.1 export
+// counts only the ASSO it keeps, the one on the INDI record (#2000).
+func TestExport_AssociationsExportedAfterDowngrade(t *testing.T) {
+	_, _, rs := importAndExportStore(t, personEventAssociationsGedcom, gedcomgo.Version70)
+	for version, want := range map[gedcomgo.Version]int{gedcomgo.Version70: 6, gedcomgo.Version551: 1} {
+		var buf bytes.Buffer
+		result, err := gedcom.NewExporter(rs).ExportWithOptions(context.Background(), &buf, gedcom.ExportOptions{TargetVersion: version})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if written := len(associationLine.FindAllString(buf.String(), -1)); written != want || result.AssociationsExported != want {
+			t.Errorf("%s: %d ASSO written, AssociationsExported = %d, want %d", version, written, result.AssociationsExported, want)
+		}
+	}
+}
