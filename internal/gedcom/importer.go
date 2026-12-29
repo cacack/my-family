@@ -846,6 +846,9 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 				Notes:         joinNotes(append(slices.Clone(name.NoteXRefs), name.InlineNotes...)...),
 				GedcomValue:   nameText(name.Full),
 			}
+			if givenIsOtherParts(nameData) {
+				nameData.GivenName = ""
+			}
 			nameData.NameType, nameData.NameTypePhrase = mapNameType(name.Type, strings.TrimSpace(name.TypePhrase))
 
 			// A missing name part stays empty: no placeholder is invented
@@ -935,6 +938,15 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 	person.GedcomExtensions = extensionBlocks(indi.Tags, "", recordFieldExtensions)
 
 	return person
+}
+
+// givenIsOtherParts reports whether n's given name is only the text its other
+// parts put before the surname in a NAME value. A name with no given name has
+// no GIVN line, so the parser takes the given name from the value: the "Dr."
+// of "Dr. /Allen/", which its NPFX already holds.
+func givenIsOtherParts(n PersonNameData) bool {
+	given, _, _ := gedcom.SplitPersonalName(formatGedcomName(n.NamePrefix, "", n.SurnamePrefix, n.Surname, n.NameSuffix))
+	return given != "" && n.GivenName == given
 }
 
 // nameText is a NAME part as stored: trimmed, and in Unicode NFC, so a name
