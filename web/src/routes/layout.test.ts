@@ -52,6 +52,61 @@ describe('root layout: a new viewer', () => {
 		auth.phase = 'signed-in';
 		auth.account = account('a-1');
 		auth.visitorsWelcome = true;
+		auth.previewAs = null;
+	});
+
+	it.each([
+		['already signed in', 'signed-in', account('a-1')],
+		['in open mode', 'open', null],
+		['as a visitor', 'visitor', null]
+	] as const)('does not re-run the route loads when the app starts %s (#1594)', (_, phase, who) => {
+		auth.phase = 'loading';
+		auth.account = null;
+		render(Layout, { children });
+		flushSync();
+		expect(loadHomePerson).not.toHaveBeenCalled();
+
+		auth.account = who;
+		auth.phase = phase;
+		flushSync();
+
+		expect(mounts).toBe(1);
+		expect(loadHomePerson).toHaveBeenCalledTimes(1);
+		expect(invalidateAll).not.toHaveBeenCalled();
+	});
+
+	// The route loads ran before anyone was signed in, or while the server was unreachable.
+	it.each(['signed-out', 'setup', 'error'] as const)(
+		're-runs the route loads once when the app starts at %s and a viewer follows',
+		(phase) => {
+			auth.phase = 'loading';
+			auth.account = null;
+			render(Layout, { children });
+			flushSync();
+			auth.phase = phase;
+			flushSync();
+			expect(invalidateAll).not.toHaveBeenCalled();
+
+			auth.account = account('a-1');
+			auth.phase = 'signed-in';
+			flushSync();
+
+			expect(loadHomePerson).toHaveBeenCalledTimes(1);
+			expect(invalidateAll).toHaveBeenCalledTimes(1);
+		}
+	);
+
+	it('refetches when a different account takes over', () => {
+		render(Layout, { children });
+		flushSync();
+
+		auth.account = account('a-2');
+		flushSync();
+
+		expect(mounts).toBe(2);
+		expect(resetHomePerson).toHaveBeenCalledTimes(2);
+		expect(loadHomePerson).toHaveBeenCalledTimes(2);
+		expect(invalidateAll).toHaveBeenCalledTimes(1);
 	});
 
 	it('forgets the home person, refetches, and rebuilds the page', () => {
@@ -60,7 +115,7 @@ describe('root layout: a new viewer', () => {
 		expect(mounts).toBe(1);
 		expect(resetHomePerson).toHaveBeenCalledTimes(1);
 		expect(loadHomePerson).toHaveBeenCalledTimes(1);
-		expect(invalidateAll).toHaveBeenCalledTimes(1);
+		expect(invalidateAll).not.toHaveBeenCalled();
 
 		// Signing out while visitors are let in keeps the app on screen.
 		auth.phase = 'visitor';
@@ -70,7 +125,7 @@ describe('root layout: a new viewer', () => {
 		expect(mounts).toBe(2);
 		expect(resetHomePerson).toHaveBeenCalledTimes(2);
 		expect(loadHomePerson).toHaveBeenCalledTimes(2);
-		expect(invalidateAll).toHaveBeenCalledTimes(2);
+		expect(invalidateAll).toHaveBeenCalledTimes(1);
 		// Reset runs before the load, so no page shows the last viewer's choice.
 		expect(vi.mocked(resetHomePerson).mock.invocationCallOrder[1]).toBeLessThan(
 			vi.mocked(loadHomePerson).mock.invocationCallOrder[1]
@@ -86,7 +141,7 @@ describe('root layout: a new viewer', () => {
 
 		expect(mounts).toBe(1);
 		expect(loadHomePerson).toHaveBeenCalledTimes(1);
-		expect(invalidateAll).toHaveBeenCalledTimes(1);
+		expect(invalidateAll).not.toHaveBeenCalled();
 	});
 
 	it('rebuilds the page when the owner starts or stops a preview, under its banner (#1413)', () => {
@@ -97,13 +152,13 @@ describe('root layout: a new viewer', () => {
 		flushSync();
 		expect(mounts).toBe(2);
 		expect(loadHomePerson).toHaveBeenCalledTimes(2);
-		expect(invalidateAll).toHaveBeenCalledTimes(2);
+		expect(invalidateAll).toHaveBeenCalledTimes(1);
 		expect(screen.getByText(/as a visitor who is not signed in does/)).toBeDefined();
 
 		auth.previewAs = null;
 		flushSync();
 		expect(mounts).toBe(3);
-		expect(invalidateAll).toHaveBeenCalledTimes(3);
+		expect(invalidateAll).toHaveBeenCalledTimes(2);
 		expect(screen.queryByText(/as a visitor who is not signed in does/)).toBeNull();
 	});
 });
