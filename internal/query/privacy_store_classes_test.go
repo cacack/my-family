@@ -37,7 +37,9 @@ func noPersonalData(reason string) storeMethodClass {
 
 // storeMethodClasses names every ReadModelStore method with its class. It is
 // the list of PrivacyStore's pass-throughs: a method that is not
-// classRedacted shows every principal what the store holds.
+// classRedacted shows every principal what the store holds. The class of a
+// redacted method that needs an ID, a name or text is declared here, not
+// checked: such a method needs a redaction test of its own.
 var storeMethodClasses = map[string]storeMethodClass{
 	"GetPerson":                    classRedacted,
 	"GetPersonsByIDs":              classRedacted,
@@ -232,7 +234,7 @@ func TestPrivacyStore_EveryMethodIsClassified(t *testing.T) {
 		m := iface.Method(i)
 		class, ok := storeMethodClasses[m.Name]
 		if !ok {
-			t.Errorf("%s has no class: add it to storeMethodClasses, as classRedacted unless PrivacyStore may show every principal all it returns", m.Name)
+			t.Errorf("%s has no class: add it to storeMethodClasses, as classRedacted unless PrivacyStore may show every principal all it returns; a redacted method that listArgs cannot call needs a redaction test of its own", m.Name)
 			continue
 		}
 		if class == classWrite && (m.Type.NumOut() != 1 || m.Type.Out(0) != errorType) {
@@ -274,10 +276,12 @@ func listArgs(ctx context.Context, m reflect.Type) ([]reflect.Value, bool) {
 	return args, true
 }
 
-// Every redacted list hides something from an anonymous visitor, the most
+// Every redacted list leaves rows out for an anonymous visitor, the most
 // restricted reader, on a tree holding a protected record of every kind, and
-// nothing from an owner. A new list whose kind the tree lacks fails until
-// seedProtectedRecords holds one.
+// nothing for an owner. Rows are counted because a list may also redact fields
+// of the rows it keeps, which alone would make its result differ. Which rows
+// are left out is for each kind's own test. A new list whose kind the tree
+// lacks fails until seedProtectedRecords holds one.
 func TestPrivacyStore_RedactedListsHideProtectedRecords(t *testing.T) {
 	tr := newPrivacyTree(t)
 	seedProtectedRecords(t, tr)
@@ -301,12 +305,20 @@ func TestPrivacyStore_RedactedListsHideProtectedRecords(t *testing.T) {
 				}
 				return out
 			}
+			rowCount := func(out []any) int {
+				t.Helper()
+				rows := reflect.ValueOf(out[0])
+				if rows.Kind() != reflect.Slice && rows.Kind() != reflect.Map {
+					t.Fatalf("returns a %T, not rows this test can count", out[0])
+				}
+				return rows.Len()
+			}
 			all := results(raw, args)
-			if rows := reflect.ValueOf(all[0]); rows.Kind() != reflect.Pointer && rows.Len() == 0 {
+			if rowCount(all) == 0 {
 				t.Fatal("the store lists nothing: add a protected record of this kind to seedProtectedRecords")
 			}
-			if got := results(decorated, args); reflect.DeepEqual(got, all) {
-				t.Errorf("a visitor gets all the store holds, protected records included: %+v", got)
+			if got := results(decorated, args); rowCount(got) >= rowCount(all) {
+				t.Errorf("a visitor gets %d rows of the store's %d, want the protected ones left out: %+v", rowCount(got), rowCount(all), got)
 			}
 			ownerArgs, _ := listArgs(ownerCtx, m.Type)
 			if got := results(decorated, ownerArgs); !reflect.DeepEqual(got, all) {
@@ -329,9 +341,10 @@ func seedProtectedRecords(t *testing.T, tr *privacyTree) {
 		}
 	}
 
-	// A living person with a brick wall, born where nobody shown was.
+	// A living person with a brick wall, a surname nobody shown has, born where
+	// nobody shown was.
 	hamlet, latitude, longitude := "Hidden Hamlet", "N1.5", "W2.5"
-	must(tr.raw.SavePerson(ctx, main, &repository.PersonReadModel{ID: uuid.New(), GivenName: "Hattie", Surname: "Smith", FullName: "Hattie Smith",
+	must(tr.raw.SavePerson(ctx, main, &repository.PersonReadModel{ID: uuid.New(), GivenName: "Hattie", Surname: "Hidden", FullName: "Hattie Hidden",
 		BirthPlace: hamlet, BirthPlaceLat: &latitude, BirthPlaceLong: &longitude,
 		BrickWallNote: "parents unknown", BrickWallSince: &now, Version: 1, UpdatedAt: now}))
 	key := repository.PlaceKey(hamlet)
