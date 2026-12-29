@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/query"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -52,5 +53,97 @@ func TestConvertReadModelPersonToGenerated_JudgesLivingAtTheCutoff(t *testing.T)
 		if got := convertReadModelPersonToGenerated(rm, cutoff).Living; got == nil || *got != want {
 			t.Errorf("born 1930, threshold %d: Living = %v, want %v", years, got, want)
 		}
+	}
+}
+
+// A search hit carries every privacy mark of its person, and a placeholder's
+// living verdict is omitted, as on Person (ADR-008 §3).
+func TestConvertSearchResults_CarriesMarks(t *testing.T) {
+	tests := []struct {
+		name                      string
+		marks                     query.PersonMarks
+		living, private, redacted *bool
+	}{
+		{name: "deceased", living: new(false)},
+		{name: "living and private", marks: query.PersonMarks{Living: true, Private: true}, living: new(true), private: new(true)},
+		{name: "placeholder", marks: query.PersonMarks{Living: true, Redacted: true}, redacted: new(true)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			items := convertSearchResults([]query.SearchResult{{Person: query.Person{ID: uuid.New(), PersonMarks: tt.marks}}})
+			if len(items) != 1 {
+				t.Fatalf("len(items) = %d, want 1", len(items))
+			}
+			got := items[0]
+			for _, f := range []struct {
+				field     string
+				got, want *bool
+			}{
+				{"living", got.Living, tt.living},
+				{"private", got.Private, tt.private},
+				{"redacted", got.Redacted, tt.redacted},
+			} {
+				if (f.got == nil) != (f.want == nil) || (f.got != nil && *f.got != *f.want) {
+					t.Errorf("%s = %s, want %s", f.field, stringOfFlag(f.got), stringOfFlag(f.want))
+				}
+			}
+		})
+	}
+}
+
+// stringOfFlag spells an optional flag for a test failure.
+func stringOfFlag(b *bool) string {
+	switch {
+	case b == nil:
+		return "omitted"
+	case *b:
+		return "true"
+	default:
+		return "false"
+	}
+}
+
+// Every converter to a full person sends the same marks, and a placeholder
+// sends neither the living verdict nor the override.
+func TestConvertPerson_CarriesMarks(t *testing.T) {
+	cutoff := time.Date(1916, time.January, 1, 0, 0, 0, 0, time.UTC)
+	for name, visibility := range map[string]repository.Visibility{
+		"shown":       repository.Visible,
+		"placeholder": repository.Hidden,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rm := repository.PersonReadModel{ID: uuid.New(), Restriction: domain.RestrictionConfidential, Visibility: visibility}
+			p := query.Person{ID: rm.ID, PersonMarks: query.MarksOfPerson(&rm, cutoff)}
+			detail := convertQueryPersonDetailToGenerated(&query.PersonDetail{Person: p})
+			redacted := visibility != repository.Visible
+
+			for surface, got := range map[string]Person{
+				"query person": convertQueryPersonToGenerated(p),
+				"read model":   convertReadModelPersonToGenerated(rm, cutoff),
+				"person detail": {
+					Living: detail.Living, LivingOverride: detail.LivingOverride,
+					Private: detail.Private, Redacted: detail.Redacted,
+				},
+			} {
+				if got.Private == nil || !*got.Private {
+					t.Errorf("%s: private = %v, want true", surface, got.Private)
+				}
+				if (got.Redacted != nil) != redacted || (redacted && !*got.Redacted) {
+					t.Errorf("%s: redacted = %v, want set %v", surface, got.Redacted, redacted)
+				}
+				if redacted {
+					if got.Living != nil || got.LivingOverride != nil {
+						t.Errorf("%s: placeholder sends living %v, override %v", surface, got.Living, got.LivingOverride)
+					}
+					continue
+				}
+				if got.Living == nil || !*got.Living {
+					t.Errorf("%s: living = %v, want true", surface, got.Living)
+				}
+				if got.LivingOverride == nil || *got.LivingOverride != LivingOverrideAuto {
+					t.Errorf("%s: living override = %v, want auto", surface, got.LivingOverride)
+				}
+			}
+		})
 	}
 }

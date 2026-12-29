@@ -50,20 +50,30 @@
 	// gets everything fetched afresh. Signing out while visitors are let in
 	// keeps the app on screen, so the page is rebuilt (the key block below)
 	// rather than left showing what the signed-in user could see. Route loads
-	// (the charts' home person) may have run before anyone signed in, so they
-	// run again too. The home person is forgotten first, so no page shows the
-	// last viewer's choice while the new one loads, and so is the Back trail, whose
-	// URLs can hold the last viewer's searches. The owner starting or
-	// stopping a preview (#1413) is a new viewer too.
+	// (the charts' home person) run again too, except when the app starts with
+	// this viewer: they already ran as them (#1594). The home person is
+	// forgotten first, so no page shows the last viewer's choice while the new
+	// one loads, and so is the Back trail, whose URLs can hold the last viewer's
+	// searches. The owner starting or stopping a preview (#1413) is a new viewer
+	// too.
 	const viewer = $derived(`${auth.phase}:${auth.account?.id ?? ''}:${previewing() ?? ''}`);
+	// Whether the route loads may have run before this viewer: true once auth has
+	// settled on anything, be it a viewer, the sign-in page or an error. It does
+	// not know whether a load itself failed; one that did is not retried when the
+	// app starts with this viewer. Plain, since only the effect below uses it.
+	let routeLoadsStale = false;
 	$effect(() => {
-		if (!appReady) return;
+		if (!appReady) {
+			if (auth.phase !== 'loading') routeLoadsStale = true;
+			return;
+		}
 		// Read on purpose: it is what makes this effect re-run for a new viewer.
 		void viewer;
 		resetHomePerson();
 		resetTrail();
 		loadHomePerson();
-		invalidateAll();
+		if (routeLoadsStale) invalidateAll();
+		routeLoadsStale = true;
 	});
 
 	// Separate effect: revalidation reads the active branch id, so folding it in

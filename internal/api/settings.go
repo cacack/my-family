@@ -63,7 +63,7 @@ func (ss *StrictServer) UpdatePrivacySettings(ctx context.Context, request Updat
 		ViewersSeeLiving:     request.Body.ViewersSeeLiving,
 		AnonymousAccess:      repository.AnonymousAccess(request.Body.AnonymousAccess),
 	}
-	if err := settings.Validate(); err != nil {
+	if err := settings.Validate(ss.server.visitorsProtected); err != nil {
 		return UpdatePrivacySettings400JSONResponse{BadRequestJSONResponse(Error{Code: CodeValidation, Message: err.Error()})}, nil
 	}
 	previous, err := ss.server.settings.GetTreeSettings(ctx, repository.DefaultTreeID)

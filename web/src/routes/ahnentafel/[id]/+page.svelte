@@ -194,7 +194,7 @@
 													<a href="/persons/{entry.id}" class="person-link">
 														{formatPersonName(entry)}
 													</a>
-													<PrivacyBadges living={entry.living} private={entry.private} redacted={entry.redacted} />
+													<PrivacyBadges marks={entry} />
 												{:else}
 													<span class="unknown-person">Unknown</span>
 												{/if}
@@ -249,7 +249,7 @@
 													<a href="/persons/{entry.id}" class="person-link">
 														{formatPersonName(entry)}
 													</a>
-													<PrivacyBadges living={entry.living} private={entry.private} redacted={entry.redacted} />
+													<PrivacyBadges marks={entry} />
 												{:else}
 													<span class="unknown-person">Unknown</span>
 												{/if}

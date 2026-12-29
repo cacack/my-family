@@ -216,6 +216,11 @@ for the bug classes that cut across them. A feature with a user interface also g
   what the read brought. A failed read, in turn, drops results that the change it was reading for
   may have made wrong. (#2067; #2100: a failed refresh kept a person's old historical matches after
   their places changed.)
+- **A failed read is not an empty one.** A loader that catches an error and returns the same value
+  as "nothing set" makes the page give wrong advice and offer no Retry. Return the failure apart
+  from the empty result. Before removing a repeated request as redundant, check whether it was the
+  only recovery from a failed first one. (#2341: with the start-up reload gone, a failed home-person
+  read left the charts asking the user to choose who they are.)
 - **An error that means the client's own state went stale must not repeat forever.** When a
   request is refused because a cursor, version or ID the client holds no longer holds, retrying
   it as-is fails every time: start again or refresh instead, and for a destructive step, ask again

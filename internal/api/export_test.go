@@ -1,10 +1,10 @@
 package api
 
-// UnprotectVisitorsForTest has s refuse visitors, as if
-// repository.AnonymousViewingProtected were false, so the kill switch can be
-// tested while it is off.
-func (s *Server) UnprotectVisitorsForTest() {
-	s.visitorsProtected = false
+// SetVisitorsProtectedForTest has s behave as if it were built with
+// repository.AnonymousViewingProtected set to protected, so tests cover both
+// sides of the kill switch and pass whichever way it is set.
+func (s *Server) SetVisitorsProtectedForTest(protected bool) {
+	s.visitorsProtected = protected
 }
 
 // TreeWritesHeldForTest reports whether a write holds the write gate, which

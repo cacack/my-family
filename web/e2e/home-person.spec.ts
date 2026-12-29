@@ -61,3 +61,51 @@ test('choosing who you are words every relationship to you and starts the charts
 	await expect(page.getByRole('button', { name: 'This is me' })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Your mother' })).toHaveCount(0);
 });
+
+// Once for the route's load and once for the app's own store. A third would be
+// the load run again for the viewer it already ran for (#1594).
+for (const chosen of [true, false]) {
+	test(`opening a chart route ${chosen ? 'with' : 'without'} a home person asks for them twice, not three times`, async ({
+		page,
+		request
+	}) => {
+		await request.delete(`${API_BASE}/settings/home-person`);
+		const id = await createPerson(request, 'Solveig', 'female');
+		if (chosen) {
+			const set = await request.put(`${API_BASE}/settings/home-person`, { data: { person_id: id } });
+			expect(set.ok()).toBe(true);
+		}
+
+		let reads = 0;
+		page.on('request', (r) => {
+			if (r.method() === 'GET' && r.url().endsWith('/api/v1/settings/home-person')) reads++;
+		});
+		await page.goto('/pedigree');
+		if (chosen) await expect(page).toHaveURL(new RegExp(`/pedigree/${id}$`));
+		else await expect(page.getByText('Choose who you are to start here')).toBeVisible();
+		await page.waitForLoadState('networkidle');
+
+		expect(reads).toBe(2);
+	});
+}
+
+// The app no longer runs the route's load a second time at start-up (#1594), so
+// the page itself must say the read failed and offer the way back (#2339).
+for (const chart of ['pedigree', 'descendancy', 'ahnentafel']) {
+	test(`/${chart} offers a retry when the home person cannot be read`, async ({ page, request }) => {
+		const id = await createPerson(request, 'Solveig', 'female');
+		const set = await request.put(`${API_BASE}/settings/home-person`, { data: { person_id: id } });
+		expect(set.ok()).toBe(true);
+
+		const homePerson = '**/api/v1/settings/home-person';
+		await page.route(homePerson, (route) => route.fulfill({ status: 500, json: {} }));
+		await page.goto(`/${chart}`);
+		const retry = page.getByRole('main').getByRole('button', { name: 'Retry' });
+		await expect(retry).toBeVisible();
+		await expect(page.getByText('Choose who you are to start here')).toHaveCount(0);
+
+		await page.unroute(homePerson);
+		await retry.click();
+		await expect(page).toHaveURL(new RegExp(`/${chart}/${id}$`));
+	});
+}

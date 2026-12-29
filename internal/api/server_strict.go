@@ -722,10 +722,7 @@ func (ss *StrictServer) GetMapLocations(ctx context.Context, request GetMapLocat
 		persons := make([]PersonSummary, len(item.Persons))
 		for j, p := range item.Persons {
 			personIDs[j] = p.ID
-			persons[j] = PersonSummary{
-				Id: p.ID, GivenName: p.GivenName, Surname: p.Surname,
-				Living: &p.Living, Private: privateFlag(p.Private),
-			}
+			persons[j] = *personSummary(p.ID, p.GivenName, p.Surname, nil, p.PersonMarks)
 		}
 		response.Items[i] = MapLocation{
 			PlaceId:   item.PlaceID,
@@ -4806,10 +4803,9 @@ func convertSearchResults(results []query.SearchResult) []SearchResult {
 			Id:        r.ID,
 			GivenName: r.GivenName,
 			Surname:   r.Surname,
-			Living:    &r.Living,
-			Private:   privateFlag(r.Private),
 			Score:     &score,
 		}
+		items[i].Living, items[i].Private, items[i].Redacted = markFlags(r.PersonMarks)
 		if r.Gender != nil {
 			g := Gender(*r.Gender)
 			items[i].Gender = &g
@@ -5412,9 +5408,8 @@ func convertQueryPersonToGenerated(p query.Person) Person {
 	if p.BrickWallResolvedAt != nil {
 		resp.BrickWallResolvedAt = omitIfNil(p.BrickWallResolvedAt)
 	}
-	resp.Living, resp.LivingOverride = livingFields(p.Living, domain.LivingOverride(p.LivingOverride), p.Redacted)
-	resp.Private = privateFlag(p.Private)
-	resp.Redacted = redactedFlag(p.Redacted)
+	resp.Living, resp.Private, resp.Redacted = markFlags(p.PersonMarks)
+	resp.LivingOverride = livingOverrideField(domain.LivingOverride(p.LivingOverride), p.Redacted)
 
 	return resp
 }
@@ -5468,9 +5463,8 @@ func convertQueryPersonDetailToGenerated(pd *query.PersonDetail) PersonDetail {
 	if pd.BrickWallResolvedAt != nil {
 		resp.BrickWallResolvedAt = omitIfNil(pd.BrickWallResolvedAt)
 	}
-	resp.Living, resp.LivingOverride = livingFields(pd.Living, domain.LivingOverride(pd.LivingOverride), pd.Redacted)
-	resp.Private = privateFlag(pd.Private)
-	resp.Redacted = redactedFlag(pd.Redacted)
+	resp.Living, resp.Private, resp.Redacted = markFlags(pd.PersonMarks)
+	resp.LivingOverride = livingOverrideField(domain.LivingOverride(pd.LivingOverride), pd.Redacted)
 
 	if len(pd.Names) > 0 {
 		names := make([]PersonName, len(pd.Names))
@@ -5640,16 +5634,14 @@ func convertQueryFamilyToGenerated(f query.Family) Family {
 	return resp
 }
 
-// personSummary builds a PersonSummary for a family partner or child.
+// personSummary builds a PersonSummary for a family partner or child, or a map person.
 func personSummary(id uuid.UUID, given, surname string, gender *string, marks query.PersonMarks) *PersonSummary {
 	s := &PersonSummary{
 		Id:        id,
 		GivenName: given,
 		Surname:   surname,
-		Living:    livingFlag(marks.Living, marks.Redacted),
-		Private:   privateFlag(marks.Private),
-		Redacted:  redactedFlag(marks.Redacted),
 	}
+	s.Living, s.Private, s.Redacted = markFlags(marks)
 	if gender != nil {
 		g := Gender(*gender)
 		s.Gender = &g
@@ -5812,10 +5804,8 @@ func convertQueryGroupSheetPersonToGenerated(p *query.GroupSheetPerson) *GroupSh
 		Id:        p.ID,
 		GivenName: p.GivenName,
 		Surname:   p.Surname,
-		Living:    livingFlag(p.Living, p.Redacted),
-		Private:   privateFlag(p.Private),
-		Redacted:  redactedFlag(p.Redacted),
 	}
+	resp.Living, resp.Private, resp.Redacted = markFlags(p.PersonMarks)
 
 	if p.Gender != "" {
 		g := Gender(p.Gender)
@@ -5867,10 +5857,8 @@ func convertQueryGroupSheetChildToGenerated(c *query.GroupSheetChild) GroupSheet
 		Id:        c.ID,
 		GivenName: c.GivenName,
 		Surname:   c.Surname,
-		Living:    livingFlag(c.Living, c.Redacted),
-		Private:   privateFlag(c.Private),
-		Redacted:  redactedFlag(c.Redacted),
 	}
+	resp.Living, resp.Private, resp.Redacted = markFlags(c.PersonMarks)
 
 	if c.Gender != "" {
 		g := Gender(c.Gender)
@@ -6003,10 +5991,8 @@ func convertQueryPedigreeNodeToGenerated(node *query.PedigreeNode) PedigreeNode 
 	resp := PedigreeNode{
 		Id:         node.ID,
 		Generation: &gen,
-		Living:     livingFlag(node.Living, node.Redacted),
-		Private:    privateFlag(node.Private),
-		Redacted:   redactedFlag(node.Redacted),
 	}
+	resp.Living, resp.Private, resp.Redacted = markFlags(node.PersonMarks)
 
 	if node.GivenName != "" {
 		resp.GivenName = &node.GivenName
@@ -6046,10 +6032,8 @@ func convertQueryDescendancyNodeToGenerated(node *query.DescendancyNode) Descend
 		Id:         node.ID,
 		Generation: &gen,
 		FamilyId:   node.FamilyID,
-		Living:     livingFlag(node.Living, node.Redacted),
-		Private:    privateFlag(node.Private),
-		Redacted:   redactedFlag(node.Redacted),
 	}
+	resp.Living, resp.Private, resp.Redacted = markFlags(node.PersonMarks)
 
 	if node.GivenName != "" {
 		resp.GivenName = &node.GivenName
@@ -6092,10 +6076,8 @@ func convertQuerySpouseInfoToGenerated(s query.SpouseInfo) SpouseInfo {
 		FamilyId:      s.FamilyID,
 		Name:          s.Name,
 		ChildFamilyId: s.ChildFamilyID,
-		Living:        livingFlag(s.Living, s.Redacted),
-		Private:       privateFlag(s.Private),
-		Redacted:      redactedFlag(s.Redacted),
 	}
+	out.Living, out.Private, out.Redacted = markFlags(s.PersonMarks)
 	if s.GivenName != "" {
 		given := s.GivenName
 		out.GivenName = &given
@@ -6133,10 +6115,8 @@ func convertQueryTreeNodeToGenerated(node *query.TreeNode) TreeNode {
 		Generation:    &gen,
 		ChildFamilyId: node.ChildFamilyID,
 		FamilyId:      node.FamilyID,
-		Living:        livingFlag(node.Living, node.Redacted),
-		Private:       privateFlag(node.Private),
-		Redacted:      redactedFlag(node.Redacted),
 	}
+	resp.Living, resp.Private, resp.Redacted = markFlags(node.PersonMarks)
 	if node.HasFather {
 		hasFather := true
 		resp.HasFather = &hasFather
@@ -7815,10 +7795,9 @@ func convertReadModelPersonToGenerated(rm repository.PersonReadModel, cutoff tim
 		rs := ResearchStatus(rm.ResearchStatus)
 		resp.ResearchStatus = &rs
 	}
-	redacted := rm.Visibility != repository.Visible
-	resp.Living, resp.LivingOverride = livingFields(rm.LivingFacts().IsLiving(cutoff), rm.LivingOverride, redacted)
-	resp.Private = privateFlag(rm.Restriction.IsPrivate())
-	resp.Redacted = redactedFlag(redacted)
+	marks := query.MarksOfPerson(&rm, cutoff)
+	resp.Living, resp.Private, resp.Redacted = markFlags(marks)
+	resp.LivingOverride = livingOverrideField(rm.LivingOverride, marks.Redacted)
 	return resp
 }
 

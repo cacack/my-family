@@ -7,7 +7,7 @@
  * and logs the setup token. The specs run one at a time, so they share the
  * port; `stop` waits for the server to exit.
  */
-import { expect, request as apiRequest, type APIRequestContext } from '@playwright/test';
+import { expect, request as apiRequest, type APIRequestContext, type Page } from '@playwright/test';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -35,6 +35,23 @@ export interface FreshAccountsServer {
 /** Made at runtime: no password literal lives in the repository. */
 export function newPassword(): string {
 	return randomBytes(18).toString('base64url');
+}
+
+/** Sign in through the form on the sign-in page. */
+export async function signIn(page: Page, username: string, password: string): Promise<void> {
+	await page.getByLabel('Username').fill(username);
+	await page.getByLabel('Password').fill(password);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+}
+
+/** The owner lets anyone who is not signed in browse the tree as a visitor. */
+export async function letVisitorsIn(owner: APIRequestContext): Promise<void> {
+	const settings = await owner.get('/api/v1/settings/privacy');
+	expect(settings.status()).toBe(200);
+	const letIn = await owner.put('/api/v1/settings/privacy', {
+		data: { ...(await settings.json()), anonymous_access: 'viewer' }
+	});
+	expect(letIn.status()).toBe(200);
 }
 
 // The server's startup line while it has no owner (cmd/myfamily/user.go).

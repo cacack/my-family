@@ -851,7 +851,7 @@
 							{#if !redacted}
 								<UncertaintyBadge status={person.research_status || 'unknown'} showLabel={true} />
 							{/if}
-							<PrivacyBadges living={person.living} private={person.private} {redacted} />
+							<PrivacyBadges marks={person} />
 						</div>
 						{#if summaryLine}
 							<p class="summary-line" data-testid="person-summary">{summaryLine}</p>

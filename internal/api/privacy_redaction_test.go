@@ -22,8 +22,29 @@ import (
 // viewer once the owner turns "viewers see living" off, see the living as
 // placeholders and the private one not at all.
 
+// redactionPerson is a person of the redaction tree, a Smith born in
+// Springfield. One with no death year is living, so must be born recently
+// enough for the living rule to find them so.
+type redactionPerson struct {
+	given, gender string
+	born, died    int
+	private       bool
+}
+
+func (r redactionPerson) living() bool { return r.died == 0 }
+
+// redactionPeople is everyone in the redaction tree. What each principal is
+// shown is worked out from it, so a person added here is checked for too.
+var redactionPeople = []redactionPerson{
+	{given: "Dora", gender: "female", born: 1850, died: 1920},
+	{given: "Petra", gender: "female", born: 1850, died: 1920, private: true},
+	{given: "Lena", gender: "female", born: 1990},
+	{given: "Kit", gender: "male", born: 2015},
+}
+
 // redactionTree is the tree's IDs.
 type redactionTree struct {
+	people                                   map[string]string // redactionPeople's IDs by given name
 	dead, private, living, kid, family       string
 	livingMedia, deadMedia, deadPrivateMedia string
 }
@@ -74,12 +95,20 @@ func buildRedactionTree(t *testing.T, f *authFixture, owner *http.Cookie) redact
 		return decode[map[string]any](t, rec)["id"].(string)
 	}
 
-	var tr redactionTree
-	tr.dead = create("/api/v1/persons", `{"given_name":"Dora","surname":"Smith","gender":"female","birth_date":"1850","death_date":"1920","birth_place":"Springfield"}`)
-	tr.private = create("/api/v1/persons", `{"given_name":"Petra","surname":"Smith","gender":"female","birth_date":"1850","death_date":"1920","birth_place":"Springfield"}`)
-	setPrivate("/api/v1/persons/" + tr.private)
-	tr.living = create("/api/v1/persons", `{"given_name":"Lena","surname":"Smith","gender":"female","birth_date":"1990","birth_place":"Springfield"}`)
-	tr.kid = create("/api/v1/persons", `{"given_name":"Kit","surname":"Smith","gender":"male","birth_date":"2015","birth_place":"Springfield"}`)
+	tr := redactionTree{people: map[string]string{}}
+	for _, r := range redactionPeople {
+		death := ""
+		if !r.living() {
+			death = fmt.Sprintf(`"death_date":"%d",`, r.died)
+		}
+		id := create("/api/v1/persons", fmt.Sprintf(`{"given_name":%q,"surname":"Smith","gender":%q,"birth_date":"%d",%s"birth_place":"Springfield"}`,
+			r.given, r.gender, r.born, death))
+		if r.private {
+			setPrivate("/api/v1/persons/" + id)
+		}
+		tr.people[r.given] = id
+	}
+	tr.dead, tr.private, tr.living, tr.kid = tr.people["Dora"], tr.people["Petra"], tr.people["Lena"], tr.people["Kit"]
 	create("/api/v1/persons/"+tr.living+"/names", `{"given_name":"Lena","surname":"Maiden","name_type":"birth"}`)
 	tr.family = create("/api/v1/families", fmt.Sprintf(
 		`{"partner1_id":%q,"partner2_id":%q,"relationship_type":"marriage","marriage_date":"2012","marriage_place":"Chapel"}`, tr.dead, tr.living))
@@ -100,6 +129,7 @@ func redactionFixture(t *testing.T, viewersSeeLiving bool) (*authFixture, redact
 	t.Helper()
 	f, cookies := rolesFixture(t)
 	tr := buildRedactionTree(t, f, cookies[repository.RoleOwner])
+	f.server.SetVisitorsProtectedForTest(true)
 	settings := repository.DefaultTreeSettings()
 	settings.AnonymousAccess = repository.AnonymousAccessViewer
 	settings.ViewersSeeLiving = viewersSeeLiving
@@ -147,14 +177,30 @@ func itemNames(body map[string]any) ([]string, float64) {
 	return names, total
 }
 
-// shownPeople is the given names p's lists and searches return.
+// seesPerson reports whether p's lists and searches return r.
+func (p privacyPrincipal) seesPerson(r redactionPerson) bool {
+	return (p.seesLiving || !r.living()) && (p.seesPrivate || !r.private)
+}
+
+// shownPeople is the sorted given names p's lists and searches return.
 func (p privacyPrincipal) shownPeople() []string {
-	names := []string{"Dora"}
-	if p.seesLiving {
-		names = append(names, "Kit", "Lena")
+	var names []string
+	for _, r := range redactionPeople {
+		if p.seesPerson(r) {
+			names = append(names, r.given)
+		}
 	}
-	if p.seesPrivate {
-		names = append(names, "Petra")
+	slices.Sort(names)
+	return names
+}
+
+// hiddenPeople is the sorted given names of the redaction tree p may not see.
+func (p privacyPrincipal) hiddenPeople() []string {
+	var names []string
+	for _, r := range redactionPeople {
+		if !p.seesPerson(r) {
+			names = append(names, r.given)
+		}
 	}
 	slices.Sort(names)
 	return names

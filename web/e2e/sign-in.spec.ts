@@ -5,7 +5,9 @@
  */
 import { expect, request as apiRequest, test, type Page } from '@playwright/test';
 import {
+	letVisitorsIn,
 	newPassword,
+	signIn,
 	startAccountsServer,
 	startFreshAccountsServer,
 	type AccountsServer,
@@ -14,12 +16,6 @@ import {
 import { ACCOUNTS_BASE_URL } from './seed';
 
 const signInHeading = (page: Page) => page.getByRole('heading', { name: 'Sign in', level: 1 });
-
-async function signIn(page: Page, username: string, password: string) {
-	await page.getByLabel('Username').fill(username);
-	await page.getByLabel('Password').fill(password);
-	await page.getByRole('button', { name: 'Sign in' }).click();
-}
 
 // One page walks the whole first run, so these depend on each other.
 test.describe('a fresh server', () => {
@@ -129,12 +125,7 @@ test.describe('with visitors let in', () => {
 
 	test.beforeAll(async () => {
 		server = await startAccountsServer();
-		const settings = await server.owner.get('/api/v1/settings/privacy');
-		expect(settings.status()).toBe(200);
-		const letIn = await server.owner.put('/api/v1/settings/privacy', {
-			data: { ...(await settings.json()), anonymous_access: 'viewer' }
-		});
-		expect(letIn.status()).toBe(200);
+		await letVisitorsIn(server.owner);
 	});
 
 	test.afterAll(async () => {

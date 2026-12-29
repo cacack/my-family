@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"context"
 	"mime/multipart"
 	"net/http"
 	"strings"
@@ -56,11 +55,7 @@ const (
 func TestMediaPaths_ReadersBelowEditorSeeBaseNames(t *testing.T) {
 	f, cookies := rolesFixture(t)
 	owner := cookies[repository.RoleOwner]
-	settings := repository.DefaultTreeSettings()
-	settings.AnonymousAccess = repository.AnonymousAccessViewer
-	if err := f.accounts.SaveTreeSettings(context.Background(), repository.DefaultTreeID, settings); err != nil {
-		t.Fatalf("SaveTreeSettings: %v", err)
-	}
+	f.openToVisitors(t)
 
 	var body bytes.Buffer
 	w := multipart.NewWriter(&body)

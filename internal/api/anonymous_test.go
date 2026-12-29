@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,9 +20,17 @@ import (
 	"github.com/cacack/my-family/internal/repository/memory"
 )
 
-// openToVisitors lets visitors in by storing anonymous access viewer
-// directly, without an owner session or an audit entry.
+// openToVisitors lets visitors in, whichever way the kill switch
+// (repository.AnonymousViewingProtected) is built.
 func (f *authFixture) openToVisitors(t *testing.T) {
+	t.Helper()
+	f.server.SetVisitorsProtectedForTest(true)
+	f.storeAnonymousViewer(t)
+}
+
+// storeAnonymousViewer stores anonymous access viewer directly, without an
+// owner session or an audit entry.
+func (f *authFixture) storeAnonymousViewer(t *testing.T) {
 	t.Helper()
 	settings := repository.DefaultTreeSettings()
 	settings.AnonymousAccess = repository.AnonymousAccessViewer
@@ -158,6 +165,7 @@ func TestAnonymous_AuthStatusSaysWhetherVisitorsMayLook(t *testing.T) {
 // entry, and saving the same value again writes none.
 func TestAnonymous_OwnerChangesAccess(t *testing.T) {
 	f := newAuthFixture(t)
+	f.server.SetVisitorsProtectedForTest(true)
 	f.createOwner(t)
 	owner := f.signIn(t)
 	put := func(access string) int {
@@ -202,9 +210,9 @@ func TestAnonymous_OwnerChangesAccess(t *testing.T) {
 	if rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/persons"}); rec.Code != http.StatusUnauthorized {
 		t.Errorf("visitor after closing: %d %s, want 401", rec.Code, rec.Body)
 	}
-	closed := slices.ContainsFunc(audited(), func(e api.AuthAuditEntry) bool { return byAda(e, "none") })
-	if got := audited(); len(got) != 2 || !closed {
-		t.Errorf("audit after closing = %+v, want a change to viewer and one to none by Ada", got)
+	// The audit log lists the newest entry first.
+	if got := audited(); len(got) != 2 || !byAda(got[1], "viewer") || !byAda(got[0], "none") {
+		t.Errorf("audit after closing = %+v, want a change to viewer, then one to none, by Ada", got)
 	}
 }
 
@@ -315,12 +323,14 @@ func TestAnonymous_RateLimitIgnoresForwardingHeaders(t *testing.T) {
 
 // With the kill switch off (repository.AnonymousViewingProtected false), a
 // viewer setting already in the store (an older build, a restored backup, a
-// hand edit) lets no visitor in, and the auth status says so.
+// hand edit) lets no visitor in, the auth status says so, and an owner cannot
+// save viewer again.
 func TestAnonymous_UnprotectedServerRefusesVisitors(t *testing.T) {
 	f := newAuthFixture(t)
 	f.createOwner(t)
-	f.server.UnprotectVisitorsForTest()
-	f.openToVisitors(t)
+	owner := f.signIn(t)
+	f.server.SetVisitorsProtectedForTest(false)
+	f.storeAnonymousViewer(t)
 
 	if rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/persons"}); !unauthenticated(rec) {
 		t.Errorf("visitor lists persons: %d %s, want 401 UNAUTHENTICATED", rec.Code, rec.Body)
@@ -328,6 +338,26 @@ func TestAnonymous_UnprotectedServerRefusesVisitors(t *testing.T) {
 	status := decode[api.AuthStatus](t, f.do(t, request{method: http.MethodGet, path: "/api/v1/auth/status"}))
 	if status.AnonymousAccess == nil || *status.AnonymousAccess != api.AnonymousAccessNone {
 		t.Errorf("status = %+v, want anonymous access none", status)
+	}
+	rec := f.do(t, request{method: http.MethodPut, path: "/api/v1/settings/privacy", cookie: owner,
+		body: `{"living_threshold_years":110,"viewers_see_living":true,"anonymous_access":"viewer"}`})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), repository.ErrAnonymousViewingUnprotected.Error()) {
+		t.Errorf("PUT viewer: %d %s, want 400 %q", rec.Code, rec.Body, repository.ErrAnonymousViewingUnprotected)
+	}
+}
+
+// A server obeys the kill switch it was built with: the other tests set its
+// copy, so this one alone shows that the constant reaches it.
+func TestAnonymous_ServerObeysBuiltInKillSwitch(t *testing.T) {
+	f := newAuthFixture(t)
+	f.createOwner(t)
+	f.storeAnonymousViewer(t)
+	want := http.StatusUnauthorized
+	if repository.AnonymousViewingProtected {
+		want = http.StatusOK
+	}
+	if rec := f.do(t, request{method: http.MethodGet, path: "/api/v1/persons"}); rec.Code != want {
+		t.Errorf("visitor with AnonymousViewingProtected %v: %d %s, want %d", repository.AnonymousViewingProtected, rec.Code, rec.Body, want)
 	}
 }
 

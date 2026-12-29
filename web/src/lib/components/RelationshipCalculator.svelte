@@ -249,12 +249,12 @@
 												<ProfilePhoto mediaId={endpoint.profile_photo_id} gender={endpoint.gender} />
 											{/if}
 											<span class="node-name">{step.name}</span>
-											<PrivacyBadges living={step.living} private={step.private} redacted={step.redacted} />
+											<PrivacyBadges marks={step} />
 										</div>
 									{:else}
 										<div class="path-step">
 											<span class="step-label">{step.name}</span>
-											<PrivacyBadges living={step.living} private={step.private} redacted={step.redacted} />
+											<PrivacyBadges marks={step} />
 										</div>
 									{/if}
 								{/each}

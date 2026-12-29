@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -41,7 +42,7 @@ func pathNode(p Person) RelationshipPathNode {
 	return RelationshipPathNode{
 		ID:          p.ID,
 		Name:        personDisplayName(p),
-		PersonMarks: PersonMarks{Living: p.Living, Private: p.Private, Redacted: p.Redacted},
+		PersonMarks: p.PersonMarks,
 	}
 }
 
@@ -82,6 +83,8 @@ const maxRelationshipGenerations = 15
 // private person the caller may not see is not found, as on their own page
 // (ADR-008 §3).
 func (s *RelationshipService) GetRelationship(ctx context.Context, branchID domain.BranchID, personID1, personID2 uuid.UUID) (*RelationshipResult, error) {
+	cutoff := livingCutoff(ctx)
+
 	// Get person A
 	personARM, err := s.readStore.GetPerson(ctx, branchID, personID1)
 	if err != nil {
@@ -90,7 +93,7 @@ func (s *RelationshipService) GetRelationship(ctx context.Context, branchID doma
 	if personARM == nil || personARM.Visibility == repository.Hidden {
 		return nil, ErrNotFound
 	}
-	personA := convertReadModelToPerson(*personARM, livingCutoff(ctx))
+	personA := convertReadModelToPerson(*personARM, cutoff)
 
 	// Get person B
 	personBRM, err := s.readStore.GetPerson(ctx, branchID, personID2)
@@ -100,7 +103,7 @@ func (s *RelationshipService) GetRelationship(ctx context.Context, branchID doma
 	if personBRM == nil || personBRM.Visibility == repository.Hidden {
 		return nil, ErrNotFound
 	}
-	personB := convertReadModelToPerson(*personBRM, livingCutoff(ctx))
+	personB := convertReadModelToPerson(*personBRM, cutoff)
 
 	result := &RelationshipResult{
 		PersonA: &personA,
@@ -126,11 +129,11 @@ func (s *RelationshipService) GetRelationship(ctx context.Context, branchID doma
 	// Build ancestor maps for both persons with paths. Each map holds its
 	// person at generation 0, so a direct line (one person an ancestor of the
 	// other) is just a common ancestor that is one of the two people.
-	ancestorsA, err := s.buildAncestorMap(ctx, branchID, personA)
+	ancestorsA, err := s.buildAncestorMap(ctx, branchID, personA, cutoff)
 	if err != nil {
 		return nil, err
 	}
-	ancestorsB, err := s.buildAncestorMap(ctx, branchID, personB)
+	ancestorsB, err := s.buildAncestorMap(ctx, branchID, personB, cutoff)
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +188,7 @@ func personDisplayName(p Person) string {
 // shortest distance; within a generation the frontier keeps father-before-mother
 // order, so where two equally short paths reach one ancestor (pedigree collapse)
 // the paternal one is kept.
-func (s *RelationshipService) buildAncestorMap(ctx context.Context, branchID domain.BranchID, person Person) (map[uuid.UUID]ancestorInfo, error) {
+func (s *RelationshipService) buildAncestorMap(ctx context.Context, branchID domain.BranchID, person Person, cutoff time.Time) (map[uuid.UUID]ancestorInfo, error) {
 	selfPath := []RelationshipPathNode{pathNode(person)}
 	ancestors := map[uuid.UUID]ancestorInfo{person.ID: {person: person, generation: 0, path: selfPath}}
 	seen := map[uuid.UUID]bool{person.ID: true}
@@ -238,7 +241,7 @@ func (s *RelationshipService) buildAncestorMap(ctx context.Context, branchID dom
 		}
 		parentByID := make(map[uuid.UUID]Person, len(parents))
 		for _, p := range parents {
-			parentByID[p.ID] = convertReadModelToPerson(p, livingCutoff(ctx))
+			parentByID[p.ID] = convertReadModelToPerson(p, cutoff)
 		}
 
 		next := make([]frontierNode, 0, len(found))

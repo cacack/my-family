@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -20,12 +21,12 @@ func TestTreeSettings_Validate(t *testing.T) {
 	for _, tt := range tests {
 		settings := DefaultTreeSettings()
 		settings.LivingThresholdYears = tt.years
-		err := settings.Validate()
+		err := settings.Validate(true)
 		if (err != nil) != tt.wantErr {
 			t.Errorf("Validate(%d years) = %v, wantErr %v", tt.years, err, tt.wantErr)
 		}
 	}
-	if err := DefaultTreeSettings().Validate(); err != nil {
+	if err := DefaultTreeSettings().Validate(true); err != nil {
 		t.Errorf("the defaults are invalid: %v", err)
 	}
 }
@@ -37,16 +38,32 @@ func TestTreeSettings_ValidateAnonymousAccess(t *testing.T) {
 	for _, access := range []AnonymousAccess{"", "editor", "public"} {
 		settings := DefaultTreeSettings()
 		settings.AnonymousAccess = access
-		if err := settings.Validate(); err == nil {
+		if err := settings.Validate(true); err == nil {
 			t.Errorf("Validate(anonymous access %q) = nil, want an error", access)
 		}
 	}
-	// The read side redacts living people and private records for visitors,
-	// so an owner may let them in.
-	settings := DefaultTreeSettings()
-	settings.AnonymousAccess = AnonymousAccessViewer
-	if err := settings.Validate(); err != nil {
-		t.Errorf("Validate(viewer) = %v, want nil", err)
+}
+
+// An owner may let visitors in only while the kill switch
+// (AnonymousViewingProtected) leaves anonymous viewing on; closing the tree to
+// them is always allowed.
+func TestTreeSettings_ValidateKillSwitch(t *testing.T) {
+	tests := []struct {
+		access    AnonymousAccess
+		protected bool
+		want      error
+	}{
+		{AnonymousAccessViewer, true, nil},
+		{AnonymousAccessViewer, false, ErrAnonymousViewingUnprotected},
+		{AnonymousAccessNone, true, nil},
+		{AnonymousAccessNone, false, nil},
+	}
+	for _, tt := range tests {
+		settings := DefaultTreeSettings()
+		settings.AnonymousAccess = tt.access
+		if err := settings.Validate(tt.protected); !errors.Is(err, tt.want) {
+			t.Errorf("Validate(%s, protected %v) = %v, want %v", tt.access, tt.protected, err, tt.want)
+		}
 	}
 }
 
