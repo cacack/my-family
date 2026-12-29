@@ -7,7 +7,7 @@
  * and logs the setup token. The specs run one at a time, so they share the
  * port; `stop` waits for the server to exit.
  */
-import { expect, request as apiRequest, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, request as apiRequest, test, type APIRequestContext, type Page } from '@playwright/test';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -44,14 +44,28 @@ export async function signIn(page: Page, username: string, password: string): Pr
 	await page.getByRole('button', { name: 'Sign in' }).click();
 }
 
-/** The owner lets anyone who is not signed in browse the tree as a visitor. */
+// The server's refusal when built with AnonymousViewingProtected false
+// (ErrAnonymousViewingUnprotected, internal/repository/settings.go, whose test
+// pins this wording).
+const VISITORS_SWITCHED_OFF =
+	'anonymous viewing cannot be turned on: this server was built with anonymous viewing switched off';
+
+/**
+ * The owner lets anyone who is not signed in browse the tree as a visitor. Call
+ * it from a `beforeAll`: on a server built with anonymous viewing switched off
+ * it skips every test that hook serves. Any other refusal fails them.
+ */
 export async function letVisitorsIn(owner: APIRequestContext): Promise<void> {
 	const settings = await owner.get('/api/v1/settings/privacy');
 	expect(settings.status()).toBe(200);
 	const letIn = await owner.put('/api/v1/settings/privacy', {
 		data: { ...(await settings.json()), anonymous_access: 'viewer' }
 	});
-	expect(letIn.status()).toBe(200);
+	if (letIn.status() === 400) {
+		const { message } = await letIn.json();
+		test.skip(message === VISITORS_SWITCHED_OFF, VISITORS_SWITCHED_OFF);
+	}
+	expect(letIn.status(), await letIn.text()).toBe(200);
 }
 
 // The server's startup line while it has no owner (cmd/myfamily/user.go).

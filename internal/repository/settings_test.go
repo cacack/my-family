@@ -67,6 +67,16 @@ func TestTreeSettings_ValidateKillSwitch(t *testing.T) {
 	}
 }
 
+// The e2e suite skips its visitor cases on exactly this refusal
+// (VISITORS_SWITCHED_OFF in web/e2e/accounts-server.ts), and meets it only once
+// the kill switch is pulled. Change both together.
+func TestErrAnonymousViewingUnprotected_WordingE2EMatches(t *testing.T) {
+	const want = "anonymous viewing cannot be turned on: this server was built with anonymous viewing switched off"
+	if got := ErrAnonymousViewingUnprotected.Error(); got != want {
+		t.Errorf("ErrAnonymousViewingUnprotected = %q, want %q", got, want)
+	}
+}
+
 func TestTreeSettingsFrom(t *testing.T) {
 	if got := TreeSettingsFrom(context.Background()); got != DefaultTreeSettings() {
 		t.Errorf("TreeSettingsFrom(empty) = %+v, want the defaults", got)
