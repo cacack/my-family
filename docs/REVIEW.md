@@ -34,6 +34,9 @@ for the bug classes that cut across them. A feature with a user interface also g
   again between scans), on headers that disagree with the content, and on input that ends early.
   (#2304: a reduced JPEG used the last quantization table for every scan, a GIF was scaled by its
   screen and not its frame, and a file cut short was remembered as having no thumbnail.)
+- **A raw GEDCOM line is not its decoded value.** `Tag.Value` is the first line only, while the
+  decoder's text has CONT and CONC lines folded in. When code matches the two, test a value that
+  continues. (#2337: a continued note swapped places with a later NOTE pointer.)
 - **Every state reaches an outcome.** Walk each branch of a gate or state machine, including the
   ones the author didn't plan for (a CI fix after approval, a rebase, a rate limit), and check that
   each one can finish or stop with a stated reason. (#1972: the merge gate could never pass after a

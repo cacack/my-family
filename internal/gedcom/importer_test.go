@@ -2,6 +2,7 @@ package gedcom_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -2334,13 +2335,13 @@ func TestImportRepositoryWithAddress(t *testing.T) {
 	if repo.Country != "USA" {
 		t.Errorf("Country = %s, want 'USA'", repo.Country)
 	}
-	if repo.Phone != "801-240-2584" {
+	if !slices.Equal(repo.Phone, []string{"801-240-2584"}) {
 		t.Errorf("Phone = %s, want '801-240-2584'", repo.Phone)
 	}
-	if repo.Email != "familyhistory@familysearch.org" {
+	if !slices.Equal(repo.Email, []string{"familyhistory@familysearch.org"}) {
 		t.Errorf("Email = %s, want 'familyhistory@familysearch.org'", repo.Email)
 	}
-	if repo.Website != "https://www.familysearch.org" {
+	if !slices.Equal(repo.Website, []string{"https://www.familysearch.org"}) {
 		t.Errorf("Website = %s, want 'https://www.familysearch.org'", repo.Website)
 	}
 }
@@ -3251,8 +3252,9 @@ func TestImportSpacedXrefsWithNotePointer(t *testing.T) {
 
 func TestImportFirstOfMany(t *testing.T) {
 	// GEDCOM lets these structures repeat where the domain keeps one value
-	// (#875): a source's first REPO link wins, a citation's DATA.TEXT passages
-	// are joined with "\n", and a repository's first PHON/EMAIL/WWW wins.
+	// (#875): a source's first REPO link wins and a citation's DATA.TEXT
+	// passages are joined with "\n". A repository keeps every contact, in
+	// order (#2002).
 	gedcomData := `0 HEAD
 1 GEDC
 2 VERS 5.5.1
@@ -3263,6 +3265,7 @@ func TestImportFirstOfMany(t *testing.T) {
 1 PHON 555-0002
 1 EMAIL first@example.com
 1 EMAIL second@example.com
+1 FAX 555-0003
 1 WWW https://first.example.com
 1 WWW https://second.example.com
 0 @R2@ REPO
@@ -3314,8 +3317,11 @@ func TestImportFirstOfMany(t *testing.T) {
 		if repo == nil {
 			t.Fatalf("repository @R1@ not imported; got %+v", repositories)
 		}
-		if repo.Phone != "555-0001" || repo.Email != "first@example.com" || repo.Website != "https://first.example.com" {
-			t.Errorf("contacts = %q/%q/%q, want the first of each", repo.Phone, repo.Email, repo.Website)
+		if !slices.Equal(repo.Phone, []string{"555-0001", "555-0002"}) ||
+			!slices.Equal(repo.Email, []string{"first@example.com", "second@example.com"}) ||
+			!slices.Equal(repo.Fax, []string{"555-0003"}) ||
+			!slices.Equal(repo.Website, []string{"https://first.example.com", "https://second.example.com"}) {
+			t.Errorf("contacts = %q/%q/%q/%q, want every value in order", repo.Phone, repo.Email, repo.Fax, repo.Website)
 		}
 	})
 }

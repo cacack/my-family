@@ -282,8 +282,9 @@ func (g *GenDate) parseRangeEnd(s string) {
 // range whose end carries its own calendar escape ("BET 1740 AND @#DHEBREW@
 // 5500") was stored with the end's calendar as Calendar and no end date, so
 // such a date stored without Calendar2 is re-read from Raw. Events stay as
-// written; replaying them projects the corrected date (#1239). Any other
-// date decodes as stored.
+// written; replaying them projects the corrected date (#1239). An INT date is
+// re-read too (#1906), as is one stored with no year in another calendar
+// (#622). Any other date decodes as stored.
 func (g *GenDate) UnmarshalJSON(data []byte) error {
 	type stored GenDate // no methods, so decoding it doesn't recurse
 	var s stored
@@ -296,6 +297,12 @@ func (g *GenDate) UnmarshalJSON(data []byte) error {
 			*g = ParseGenDate(g.Raw)
 			return nil
 		}
+	}
+	// Before #1906 an INT date with a calendar escape was stored with no year,
+	// and one whose phrase quotes an escape took the phrase's calendar.
+	if g.Qualifier == DateInt && g.Raw != "" {
+		*g = ParseGenDate(g.Raw)
+		return nil
 	}
 	// A GEDCOM 7.0 calendar keyword ("JULIAN 14 FEB 1689") was not read
 	// before #622: such a date was stored as Gregorian with no year.
@@ -589,7 +596,14 @@ func parseInterpretedGenDate(s string, gd GenDate) GenDate {
 		gd.InterpretedFrom = phrase
 	}
 
-	parseSimpleDate(strings.ToUpper(datePart), gd.Calendar, &gd.Year, &gd.Month, &gd.Day)
+	// The calendar is the date's own; the phrase may quote another.
+	datePart = strings.ToUpper(datePart)
+	gd.Calendar = CalendarGregorian
+	if cal, date, ok := extractCalendarEscape(datePart); ok {
+		gd.Calendar, datePart = cal, date
+	}
+
+	parseSimpleDate(datePart, gd.Calendar, &gd.Year, &gd.Month, &gd.Day)
 	return gd
 }
 
@@ -740,6 +754,10 @@ func (g *GenDate) formatDate() string {
 	case DateBet:
 		return fmt.Sprintf("BET %s AND %s", g.calendarEscape()+formatSimpleDate(g.Calendar, g.Year, g.Month, g.Day), g.endCalendarEscape()+formatSimpleDate(g.endCalendar(), g.Year2, g.Month2, g.Day2))
 	case DateFrom:
+		if g.Year2 == nil {
+			qualPrefix = "FROM "
+			break
+		}
 		return fmt.Sprintf("FROM %s TO %s", g.calendarEscape()+formatSimpleDate(g.Calendar, g.Year, g.Month, g.Day), g.endCalendarEscape()+formatSimpleDate(g.endCalendar(), g.Year2, g.Month2, g.Day2))
 	case DateInt:
 		qualPrefix = "INT "

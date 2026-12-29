@@ -34,6 +34,10 @@ const mediaTextJoin = "\n\n"
 // Notes field.
 const associationNoteJoin = "\n"
 
+// NullPointer is the GEDCOM 7.0 null pointer: a structure pointing at it
+// refers to something that has no record.
+const NullPointer = "@VOID@"
+
 // ImportResult contains the results of a GEDCOM import operation.
 type ImportResult struct {
 	PersonsImported       int
@@ -219,9 +223,10 @@ type RepositoryData struct {
 	State      string
 	PostalCode string
 	Country    string
-	Phone      string
-	Email      string
-	Website    string
+	Phone      []string // PHON, in order
+	Email      []string // EMAIL, in order
+	Fax        []string // FAX, in order
+	Website    []string // WWW, in order
 	Notes      string
 
 	// ExternalIDs are GEDCOM 7.0 external identifiers (EXID tags) linking this
@@ -455,7 +460,7 @@ type AssociationData struct {
 	FactType      domain.FactType // The event the ASSO is under, "" on the INDI record (#1981)
 	FactID        *uuid.UUID      // That event's ID, or the owner's for a record fact (#1319)
 	AssociateXref string          // The associated person's XREF (resolved after person pass)
-	AssociateID   uuid.UUID       // Resolved UUID of the associate
+	AssociateID   uuid.UUID       // Resolved UUID of the associate, uuid.Nil for one with no record (#2121)
 	Role          string          // Role: godparent, witness, or custom
 	Phrase        string          // GEDCOM 7.0 PHRASE - human-readable description
 	Notes         string          // Inline note text
@@ -832,6 +837,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 
 	// Parse ALL names with all components
 	if len(indi.Names) > 0 {
+		explicitGiven := namesWithGiven(indi.Tags)
 		for i, name := range indi.Names {
 			nameData := PersonNameData{
 				ID:            uuid.New(),
@@ -842,8 +848,11 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 				SurnamePrefix: nameText(name.SurnamePrefix),
 				Nickname:      nameText(name.Nickname),
 				IsPrimary:     i == 0, // First name is primary
-				Notes:         joinNotes(append(slices.Clone(name.NoteXRefs), name.InlineNotes...)...),
+				Notes:         storedNotes(name.NoteXRefs, name.InlineNotes),
 				GedcomValue:   nameText(name.Full),
+			}
+			if !explicitGiven[i] && givenIsOtherParts(nameData) {
+				nameData.GivenName = ""
 			}
 			nameData.NameType, nameData.NameTypePhrase = mapNameType(name.Type, strings.TrimSpace(name.TypePhrase))
 
@@ -892,7 +901,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 			// (#1719). A death's descriptor takes a longer way: it is held on
 			// a merged death life event (deathLifeEvents), which the exporter
 			// writes as the DEAT's last NOTE, so both end up as a note.
-			person.BirthNotes = joinNotes(eventNotes(event), event.Description)
+			person.BirthNotes = joinNotes(eventNotes(event), domain.EscapeNoteText(event.Description))
 			person.BirthTypeDetail = event.EventTypeDetail
 			person.BirthPlaceLat, person.BirthPlaceLong = placeCoordinates(event.PlaceDetail, "Individual "+indi.XRef, "BIRT", result)
 			// Validate the date if parsed
@@ -918,7 +927,7 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 		}
 	}
 
-	person.Notes = recordNotes(indi.Tags)
+	person.Notes = recordNotes(indi.Tags, indi.NoteXRefs, indi.InlineNotes)
 	person.Restriction = indi.Restriction
 
 	// Extract FamilySearch Family Tree ID (vendor extension)
@@ -934,6 +943,33 @@ func parseIndividual(indi *gedcom.Individual, _ *gedcom.Document, result *Import
 	person.GedcomExtensions = extensionBlocks(indi.Tags, "", recordFieldExtensions)
 
 	return person
+}
+
+// givenIsOtherParts reports whether n's given name is only the text its other
+// parts put before the surname in a NAME value. A name with no given name has
+// no GIVN line, so the parser takes the given name from the value: the "Dr."
+// of "Dr. /Allen/", which its NPFX already holds. It can't tell that from a
+// GIVN line with the same text, so ask namesWithGiven first.
+func givenIsOtherParts(n PersonNameData) bool {
+	given, _, _ := gedcom.SplitPersonalName(formatGedcomName(n.NamePrefix, "", n.SurnamePrefix, n.Surname, n.NameSuffix))
+	return given != "" && n.GivenName == given
+}
+
+// namesWithGiven returns the positions of an individual's names, counted in
+// file order, that have a GIVN line with a value.
+func namesWithGiven(tags []*gedcom.Tag) map[int]bool {
+	given := map[int]bool{}
+	name, inName := -1, false
+	for _, tag := range tags {
+		if tag.Level == 1 {
+			if inName = tag.Tag == "NAME"; inName {
+				name++
+			}
+		} else if inName && tag.Level == 2 && tag.Tag == "GIVN" && strings.TrimSpace(tag.Value) != "" {
+			given[name] = true
+		}
+	}
+	return given
 }
 
 // nameText is a NAME part as stored: trimmed, and in Unicode NFC, so a name
@@ -1017,7 +1053,7 @@ func parseFamily(fam *gedcom.Family, doc *gedcom.Document, result *ImportResult)
 		ID:               uuid.New(),
 		GedcomXref:       fam.XRef,
 		RelationshipType: domain.RelationUnknown,
-		Notes:            recordNotes(fam.Tags),
+		Notes:            recordNotes(fam.Tags, fam.NoteXRefs, fam.InlineNotes),
 		Restriction:      fam.Restriction,
 	}
 
@@ -1038,7 +1074,7 @@ func parseFamily(fam *gedcom.Family, doc *gedcom.Document, result *ImportResult)
 		// The record has no field for a descriptor, so it is kept as the
 		// last marriage note, as a record birth's is (#1719). Its age,
 		// cause and address are kept on a life event (recordDetailEvent).
-		family.MarriageNotes = joinNotes(eventNotes(event), event.Description)
+		family.MarriageNotes = joinNotes(eventNotes(event), domain.EscapeNoteText(event.Description))
 		family.MarriageTypeDetail = event.EventTypeDetail
 		family.MarriagePlaceLat, family.MarriagePlaceLong = placeCoordinates(event.PlaceDetail, "Family "+fam.XRef, "MARR", result)
 		// Validate the date if parsed
@@ -1070,7 +1106,7 @@ func parseFamily(fam *gedcom.Family, doc *gedcom.Document, result *ImportResult)
 		if link != nil {
 			linkData = ChildLinkData{
 				PedigreePhrase: link.PedigreePhrase,
-				Notes:          joinNotes(append(slices.Clone(link.NoteXRefs), link.InlineNotes...)...),
+				Notes:          storedNotes(link.NoteXRefs, link.InlineNotes),
 			}
 		}
 		family.ChildLinks = append(family.ChildLinks, linkData)
@@ -1273,25 +1309,34 @@ func renameCollidingNotes(doc *gedcom.Document, existing []string, notes []NoteD
 	}
 }
 
-// recordNotes joins a record's NOTE values with noteJoin, in file order. It
-// reads the raw tags rather than gedcom-go's InlineNotes/NoteXRefs so pointers
-// and text keep their relative order. A raw tag value excludes its CONT/CONC
-// subordinates, so inline text has them folded back in (CONT as a newline,
-// CONC concatenated); a pointer is kept verbatim. Only the record's own
+// recordNotes joins a record's NOTE values with noteJoin, in file order: its
+// NOTE pointers (xrefs) verbatim and its inline text escaped so that none
+// reads as a pointer (domain.EscapeNoteText, #1926). gedcom-go keeps the two
+// in separate lists, so the raw tags give their order. Only the record's own
 // level-1 NOTE lines count, and its GEDCOM 7.0 SNOTE pointers, kept like a
 // NOTE pointer (#622): a NOTE nested under an ASSO, event, NAME or other
 // substructure belongs to that substructure (#1246).
-func recordNotes(tags []*gedcom.Tag) string {
+func recordNotes(tags []*gedcom.Tag, xrefs, inline []string) string {
 	var notes []string
-	for i, tag := range tags {
+	for _, tag := range tags {
 		if tag.Level != 1 || (tag.Tag != "NOTE" && tag.Tag != "SNOTE") {
 			continue
 		}
-		if value := noteText(tags, i); value != "" {
-			notes = append(notes, value)
+		// A 5.5.1 pointer can have spaces around it, but a 7.0 NOTE with one
+		// before its "@N1@" is text, and then the next inline note starts with
+		// it, before any CONT or CONC lines folded in.
+		padded := len(xrefs) > 0 && strings.TrimSpace(tag.Value) == xrefs[0] &&
+			(len(inline) == 0 || !strings.HasPrefix(inline[0], tag.Value))
+		switch {
+		case len(xrefs) > 0 && (tag.Value == xrefs[0] || padded):
+			notes = append(notes, xrefs[0])
+			xrefs = xrefs[1:]
+		case len(inline) > 0:
+			notes = append(notes, domain.EscapeNoteText(inline[0]))
+			inline = inline[1:]
 		}
 	}
-	return strings.Join(notes, noteJoin)
+	return joinNotes(notes...)
 }
 
 // noteText returns the value of the NOTE line tags[idx]: a pointer verbatim,
@@ -1479,7 +1524,7 @@ func keptCitations(rec *gedcom.Record, result *ImportResult) func(open []*gedcom
 	inBlock, facts := keptCitationNotes(rec), keptFacts(rec)
 	indi, isIndividual := rec.GetIndividual()
 	importedAsso := func(tag *gedcom.Tag) bool {
-		_, ok := result.PersonXrefToID[strings.TrimSpace(tag.Value)]
+		_, ok := associateOf(strings.TrimSpace(tag.Value), result)
 		return tag.Tag == "ASSO" && ok
 	}
 	return func(open []*gedcom.Tag) bool {
@@ -1747,7 +1792,22 @@ func keptInExtension(path []string, recordKeeps, factKept bool, inCitation []str
 // lists, so their relative order in the file is not known; the encoder writes
 // pointers first, so an export restores that order (#1250).
 func eventNotes(event *gedcom.Event) string {
-	return joinNotes(append(slices.Clone(event.NoteXRefs), event.InlineNotes...)...)
+	return storedNotes(event.NoteXRefs, event.InlineNotes)
+}
+
+// noteValues returns an owner's NOTE pointers, verbatim, then its inline
+// notes, escaped so that none reads as a pointer (domain.EscapeNoteText).
+func noteValues(xrefs, inline []string) []string {
+	values := slices.Clone(xrefs)
+	for _, text := range inline {
+		values = append(values, domain.EscapeNoteText(text))
+	}
+	return values
+}
+
+// storedNotes joins the noteValues of an owner with noteJoin.
+func storedNotes(xrefs, inline []string) string {
+	return joinNotes(noteValues(xrefs, inline)...)
 }
 
 // joinNotes joins the non-empty notes with noteJoin.
@@ -1801,7 +1861,7 @@ func parseSource(src *gedcom.Source, result *ImportResult) SourceData {
 		}
 	}
 
-	source.Notes = recordNotes(src.Tags)
+	source.Notes = recordNotes(src.Tags, src.NoteXRefs, src.InlineNotes)
 	source.Restriction = extensionRestriction(src.Tags)
 
 	// Default source type to "other" if not specified
@@ -1868,19 +1928,10 @@ func parseRepository(repo *gedcom.Repository, _ *ImportResult) RepositoryData {
 		repository.Country = addr.Country
 	}
 
-	// Contact details are siblings of ADDR on the repository (each may repeat;
-	// the domain keeps the first).
-	if len(repo.Phone) > 0 {
-		repository.Phone = repo.Phone[0]
-	}
-	if len(repo.Email) > 0 {
-		repository.Email = repo.Email[0]
-	}
-	if len(repo.Website) > 0 {
-		repository.Website = repo.Website[0]
-	}
+	// Contact details are siblings of ADDR on the repository; each may repeat.
+	repository.Phone, repository.Email, repository.Fax, repository.Website = repo.Phone, repo.Email, repo.Fax, repo.Website
 
-	repository.Notes = recordNotes(repo.Tags)
+	repository.Notes = recordNotes(repo.Tags, repo.NoteXRefs, repo.InlineNotes)
 
 	// Extract GEDCOM 7.0 external identifiers (EXID)
 	repository.ExternalIDs = toDomainExternalIDs(repo.ExternalIDs)
@@ -2142,7 +2193,7 @@ func setCitationDetail(citation *CitationData, srcCit *gedcom.SourceCitation) {
 	if srcCit.Data != nil {
 		citation.EntryDate = srcCit.Data.Date
 	}
-	citation.Notes = joinNotes(append(slices.Clone(srcCit.NoteXRefs), srcCit.InlineNotes...)...)
+	citation.Notes = storedNotes(srcCit.NoteXRefs, srcCit.InlineNotes)
 	citation.GedcomExtensions = citationExtensions(srcCit)
 }
 
@@ -2243,7 +2294,7 @@ func individualEventFactType(t gedcom.EventType) domain.FactType {
 // "<date> (<phrase>)" (#1978), which the domain reads as that date with the
 // phrase; and beside an empty DATE it becomes the 5.5.1 date phrase
 // "(<phrase>)" (#1851). The exporter writes each back as a value and PHRASE
-// at 7.0 (phraseDates). Any other value, including one the domain can't
+// at 7.0 (dates70). Any other value, including one the domain can't
 // read, is stored as written.
 func importedDate(value string, parsed *gedcom.Date) string {
 	phrase := parsed.PhraseSubstructure(value)
@@ -2683,7 +2734,7 @@ func extractAttributesFromIndividual(indi *gedcom.Individual, personID uuid.UUID
 			Date:       importedDate(ga.Date, ga.ParsedDate),
 			Place:      ga.PlaceName(),
 			TypeDetail: ga.TypeDetail,
-			Notes:      joinNotes(append(slices.Clone(ga.NoteXRefs), ga.InlineNotes...)...),
+			Notes:      storedNotes(ga.NoteXRefs, ga.InlineNotes),
 			// Its extensions, kept as written (#1858).
 			GedcomExtensions: extensionBlocks(ga.Tags, "", nil),
 		}
@@ -2772,9 +2823,9 @@ func extractAssociationsFromIndividual(indi *gedcom.Individual, personID uuid.UU
 
 // extractAssociationsFromFamily extracts the ASSO structures under a family's
 // events, the marriage on its record among them, each named by the event it
-// sits under, with the citations under each ASSO (#1981). GEDCOM has no ASSO
-// on the family record itself, so one under an event the import does not
-// keep is not imported.
+// sits under, with the citations under each ASSO (#1981). One on the family
+// record itself (GEDCOM 7.0), or under an event the import does not keep, is
+// not imported.
 func extractAssociationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, eventIDs map[*gedcom.Event]uuid.UUID, positions mediaPositions, result *ImportResult) ([]AssociationData, []CitationData) {
 	var associations []AssociationData
 	var citations []CitationData
@@ -2794,6 +2845,14 @@ func extractAssociationsFromFamily(fam *gedcom.Family, familyID uuid.UUID, event
 	return associations, citations
 }
 
+// associateOf returns the ID of the person an ASSO pointing at xref names:
+// uuid.Nil for the null pointer, whose associate has no record (#2121). ok is
+// false when xref names an individual the file lacks.
+func associateOf(xref string, result *ImportResult) (id uuid.UUID, ok bool) {
+	id, ok = result.PersonXrefToID[xref]
+	return id, ok || xref == NullPointer
+}
+
 // extractAssociations extracts assocs as associations of owner, whose
 // PersonID or FamilyID and FactType and FactID it copies, and the citations
 // under them, each naming its association as its fact (#1981). where names
@@ -2811,7 +2870,7 @@ func extractAssociations(assocs []*gedcom.Association, owner AssociationData, wh
 		}
 
 		// Look up the associate's UUID
-		associateID, found := result.PersonXrefToID[assoc.IndividualXRef]
+		associateID, found := associateOf(assoc.IndividualXRef, result)
 		if !found {
 			result.Warnings = append(result.Warnings,
 				fmt.Sprintf("%s: association references unknown individual %s, skipping", where, assoc.IndividualXRef))
@@ -2835,9 +2894,7 @@ func extractAssociations(assocs []*gedcom.Association, owner AssociationData, wh
 
 		// Combine notes into a single string. Pointers are kept verbatim, as
 		// v2's interleaved Notes slice did; v3 groups them ahead of the text.
-		if notes := append(slices.Clone(assoc.NoteXRefs), assoc.InlineNotes...); len(notes) > 0 {
-			associationData.Notes = strings.Join(notes, associationNoteJoin)
-		}
+		associationData.Notes = strings.Join(noteValues(assoc.NoteXRefs, assoc.InlineNotes), associationNoteJoin)
 
 		associations = append(associations, associationData)
 		citations = append(citations, associationCitations(assoc, associationData, positions)...)
@@ -3093,7 +3150,7 @@ func extractLDSOrdinancesFromIndividual(indi *gedcom.Individual, personID uuid.U
 // ldsOrdinanceNotes joins an ordinance's NOTE values like eventNotes: its
 // NOTE pointers, kept verbatim, then its inline text (#1982).
 func ldsOrdinanceNotes(ord *gedcom.LDSOrdinance) string {
-	return joinNotes(append(slices.Clone(ord.NoteXRefs), ord.InlineNotes...)...)
+	return storedNotes(ord.NoteXRefs, ord.InlineNotes)
 }
 
 // extractLDSOrdinancesFromFamily extracts LDS ordinance records from a family.
@@ -3591,6 +3648,7 @@ func individualMediaLinks(indi *gedcom.Individual) []*gedcom.MediaLink {
 func familyMediaLinks(fam *gedcom.Family) []*gedcom.MediaLink {
 	links := slices.Clone(fam.Media)
 	links = append(links, citationMediaLinks(fam.SourceCitations)...)
+	links = append(links, associationMediaLinks(fam.Associations)...)
 	for _, ev := range fam.Events {
 		links = append(links, eventMediaLinks(ev)...)
 	}

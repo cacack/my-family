@@ -101,6 +101,55 @@ func importAndReplay(t *testing.T, ctx context.Context, backend backend, text st
 	return fresh
 }
 
+// Every phone, email, fax and website of a repository survives an import →
+// export → import round trip, in order, read back from the events (#2002).
+func TestGedcomImport_RepositoryContactsSurviveRoundTrip(t *testing.T) {
+	const input = `0 HEAD
+1 GEDC
+2 VERS 5.5.1
+1 CHAR UTF-8
+0 @R1@ REPO
+1 NAME County Archive
+1 PHON 555-0001
+1 PHON 555-0002
+1 EMAIL desk@example.com
+1 EMAIL records@example.com
+1 FAX 555-0003
+1 FAX 555-0004
+1 WWW https://example.com
+1 WWW https://archive.example.com
+0 @I1@ INDI
+1 NAME Ann /Doe/
+0 TRLR
+`
+	var want domain.Address
+	want.SetContacts([]string{"555-0001", "555-0002"}, []string{"desk@example.com", "records@example.com"},
+		[]string{"555-0003", "555-0004"}, []string{"https://example.com", "https://archive.example.com"})
+
+	for _, backend := range backends {
+		t.Run(backend.name, func(t *testing.T) {
+			ctx := context.Background()
+			text := input
+			// The first pass reads the input, the second its export.
+			for _, pass := range []string{"import", "re-import"} {
+				st := importAndReplay(t, ctx, backend, text)
+				repos, _, err := st.read.ListRepositories(ctx, repository.ListOptions{Limit: 10})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(repos) != 1 || !repos[0].Address.Equal(&want) {
+					t.Fatalf("%s: repositories = %+v, want one with address %+v", pass, repos, want)
+				}
+				var buf bytes.Buffer
+				if _, err := gedcom.NewExporter(st.read).ExportWithOptions(ctx, &buf, gedcom.ExportOptions{TargetVersion: gcgedcom.Version70}); err != nil {
+					t.Fatalf("export: %v", err)
+				}
+				text = buf.String()
+			}
+		})
+	}
+}
+
 func assertImportedAddresses(t *testing.T, ctx context.Context, st stores) {
 	t.Helper()
 	for _, tc := range []struct {

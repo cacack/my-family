@@ -986,9 +986,16 @@ type RepositoryCreated struct {
 	Country       string    `json:"country,omitempty"`
 	Phone         string    `json:"phone,omitempty"`
 	Email         string    `json:"email,omitempty"`
+	Fax           string    `json:"fax,omitempty"` // absent in events before #2002
 	Website       string    `json:"website,omitempty"`
-	Notes         string    `json:"notes,omitempty"`
-	GedcomXref    string    `json:"gedcom_xref,omitempty"`
+	// MorePhones, MoreEmails, MoreFaxes and MoreWebsites are the values after
+	// the first, as in Address (#2002).
+	MorePhones   []string `json:"more_phones,omitempty"`
+	MoreEmails   []string `json:"more_emails,omitempty"`
+	MoreFaxes    []string `json:"more_faxes,omitempty"`
+	MoreWebsites []string `json:"more_websites,omitempty"`
+	Notes        string   `json:"notes,omitempty"`
+	GedcomXref   string   `json:"gedcom_xref,omitempty"`
 	// ExternalIDs are GEDCOM 7.0 EXIDs set at import (#1225).
 	ExternalIDs []ExternalIdentifier `json:"external_ids,omitempty"`
 }
@@ -1009,7 +1016,12 @@ func NewRepositoryCreated(r *Repository) RepositoryCreated {
 		Country:       r.Country,
 		Phone:         r.Phone,
 		Email:         r.Email,
+		Fax:           r.Fax,
 		Website:       r.Website,
+		MorePhones:    r.MorePhones,
+		MoreEmails:    r.MoreEmails,
+		MoreFaxes:     r.MoreFaxes,
+		MoreWebsites:  r.MoreWebsites,
 		Notes:         r.Notes,
 		GedcomXref:    r.GedcomXref,
 	}

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import AssociationSection from './AssociationSection.svelte';
+import source from './AssociationSection.svelte?raw';
 import * as apiModule from '#lib/api/client.js';
 import type { Association } from '#lib/api/client.js';
 
@@ -93,6 +94,23 @@ describe('AssociationSection', () => {
 		await waitFor(() => expect(screen.getByRole('link', { name: 'Paul Witness' })).toBeDefined());
 		expect(rows()[0].textContent).not.toContain('Godparent of');
 		expect(api.getFamily).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		['the phrase', 'Jane Example', 'Jane Example'],
+		['"Unknown" when there is no phrase', undefined, 'Unknown']
+	])('names an associate with no record by %s, unlinked (#2121)', async (_, phrase, name) => {
+		const officiant: Association = { id: 'a3', family_id: 'f1', fact_type: 'family_marriage', role: 'officiator', phrase, version: 1 };
+		api.getFamilyAssociations.mockResolvedValue([officiant]);
+		render(AssociationSection, { ownerType: 'family', ownerId: 'f1' });
+
+		await waitFor(() => expect(screen.getAllByText(name)).toHaveLength(1));
+		expect(rows()[0].textContent).toContain('Officiator');
+		expect(within(rows()[0]).queryByRole('link')).toBeNull();
+	});
+
+	it('colors a linked name, so it differs from an unlinked one (#2121)', () => {
+		expect(source).toMatch(/\.association-item a \{\s*color: var\(--color-link\);/);
 	});
 
 	it('leaves the section out when there are none', async () => {

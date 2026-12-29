@@ -676,9 +676,12 @@ func (p *restorePlan) restoreCitation(ctx context.Context, c *removedCitation) e
 // restoreAssociation plans an association, or leaves it out when the other
 // person is gone since: their delete would have removed it.
 func (p *restorePlan) restoreAssociation(ctx context.Context, a *repository.AssociationReadModel) error {
-	associate, err := p.person(ctx, a.AssociateID)
-	if err != nil {
-		return err
+	var err error
+	associate := &a.AssociateID
+	if a.AssociateID != uuid.Nil { // else the associate has no record (#2121)
+		if associate, err = p.person(ctx, a.AssociateID); err != nil {
+			return err
+		}
 	}
 	owner := &a.PersonID
 	if a.FamilyID == nil {
@@ -700,7 +703,7 @@ func (p *restorePlan) restoreAssociation(ctx context.Context, a *repository.Asso
 	case associate == nil || owner == nil:
 		p.leaveOut("association", a.ID, "the other person no longer exists")
 		return nil
-	case *associate == *owner:
+	case *associate == *owner && *owner != uuid.Nil:
 		p.leaveOut("association", a.ID, "its two people have been merged into one")
 		return nil
 	}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -56,13 +57,13 @@ type ExportResult struct {
 	PersonsExported       int
 	FamiliesExported      int
 	SourcesExported       int
-	CitationsExported     int
+	CitationsExported     int // the citations in the output (#1354)
 	EventsExported        int
 	AttributesExported    int
 	NotesExported         int
 	SubmittersExported    int
 	RepositoriesExported  int
-	AssociationsExported  int
+	AssociationsExported  int // the ASSO structures in the output (#2000)
 	LDSOrdinancesExported int
 	MediaExported         int
 }
@@ -458,7 +459,6 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 				associations = append(associations, a)
 			}
 		}
-		result.AssociationsExported += len(associations)
 		assocCitations, _ := exp.readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactPersonAssociation, p.ID)
 		assocs := newEventAssociations(p.ID, associations, assocCitations, personXrefs, sourceXrefs, externalIDs.citationAPIDs, placed)
 
@@ -484,6 +484,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		// links they write in place.
 		indi.Media = append(placed.withLeftover(mediaLinks[p.ID], p.ID), tagged.links[p.ID]...)
 		placed.numberLinks(p.ID, individualMediaLinks(indi))
+		result.AssociationsExported += len(individualAssociations(indi))
 		citations := individualCitations(indi)
 		notePointers.remapCitations(citations, "INDI "+xref)
 		result.CitationsExported += len(citations)
@@ -527,7 +528,6 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		for j := range familyAssocs {
 			familyAssocs[j].Notes = notePointers.remapNotes(familyAssocs[j].Notes, associationNoteJoin, "FAM "+xref)
 		}
-		result.AssociationsExported += len(familyAssocs)
 		assocCitations, _ := exp.readStore.GetCitationsForFact(ctx, domain.MainBranchID, domain.FactFamilyAssociation, f.ID)
 		assocs := newEventAssociations(f.ID, familyAssocs, assocCitations, personXrefs, sourceXrefs, externalIDs.citationAPIDs, placed)
 
@@ -542,6 +542,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		// links they write in place.
 		fam.Media = placed.withLeftover(mediaLinks[f.ID], f.ID)
 		placed.numberLinks(f.ID, familyMediaLinks(fam))
+		result.AssociationsExported += len(familyAssociations(fam))
 		citations := familyCitations(fam)
 		notePointers.remapCitations(citations, "FAM "+xref)
 		result.CitationsExported += len(citations)
@@ -663,7 +664,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// Use a counting writer to track bytes written
 	cw := &countingWriter{w: w}
 
-	if doc.RequiresGEDCOM7() && targetVersion != gedcom.Version70 {
+	if (doc.RequiresGEDCOM7() || hasVoidAssociate(doc)) && targetVersion != gedcom.Version70 {
 		// Downgrade path (issue #189, Option B): the caller forced a version that
 		// cannot represent the document's 7.0-only structures. Transform the
 		// document via the converter so the emitted file is internally consistent
@@ -673,18 +674,23 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 		// The converter operates on parsed tags, which the exporter's
 		// entity-based document does not carry, so materialize it first by
 		// encoding at 7.0 (lossless) and re-parsing.
-		report, err := exp.encodeDowngraded(cw, doc, targetVersion)
+		converted, report, err := exp.encodeDowngraded(cw, doc, targetVersion)
 		if err != nil {
 			return result, err
 		}
 		result.SourceVersion = report.SourceVersion
 		result.DataLoss = toDataLossDetails(report)
+		// What the downgrade dropped is not in the output (#2000).
+		result.AssociationsExported = countRecordTags(converted, "ASSO")
+		result.CitationsExported = countRecordTags(converted, "SOUR")
 	} else {
 		if targetVersion == gedcom.Version70 {
 			upcasePedigrees(doc)
 			typeNames(doc, targetVersion)
 			shareNoteRecords(doc)
-			phraseDates(doc)
+			if err := dates70(ctx, doc); err != nil {
+				return result, err
+			}
 			declared, err := exp.readStore.ListGedcomSchemaTags(ctx)
 			if err != nil {
 				return result, fmt.Errorf("failed to list GEDCOM schema tags: %w", err)
@@ -815,15 +821,17 @@ func upcasePedigrees(doc *gedcom.Document) {
 	}
 }
 
-// phraseDates writes each date read from a phrase, and each date phrase, as
-// GEDCOM 7.0 does: 7.0 has neither INT nor a parenthesized date value, so
-// "INT 1750 (about seventeen fifty)" becomes the DATE value "1750" with the
-// PHRASE "about seventeen fifty" beneath it, "BET 1890 AND 1950 (Est.
-// 1890-1950)" the DATE value "BET 1890 AND 1950" with the PHRASE "Est.
-// 1890-1950" (#1978), and "(unknown)" an empty DATE with the PHRASE
-// "unknown" (#1851). The encoder writes a DATE's PHRASE from its
-// ParsedDate. Import reads each pair back as the same date (importedDate).
-func phraseDates(doc *gedcom.Document) {
+// factDate is the date of an exported event, attribute or LDS ordinance: its
+// DATE value, and the parsed form whose Phrase the encoder writes as the
+// DATE's PHRASE.
+type factDate struct {
+	value  *string
+	parsed **gedcom.Date
+}
+
+// factDates returns the dates of doc's events, attributes and LDS ordinances.
+func factDates(doc *gedcom.Document) []factDate {
+	var dates []factDate
 	for _, rec := range doc.Records {
 		var events []*gedcom.Event
 		var attrs []*gedcom.Attribute
@@ -834,15 +842,133 @@ func phraseDates(doc *gedcom.Document) {
 			events, attrs, ords = fam.Events, fam.Attributes, fam.LDSOrdinances
 		}
 		for _, ev := range events {
-			phraseDate(&ev.Date, &ev.ParsedDate)
+			dates = append(dates, factDate{&ev.Date, &ev.ParsedDate})
 		}
 		for _, at := range attrs {
-			phraseDate(&at.Date, &at.ParsedDate)
+			dates = append(dates, factDate{&at.Date, &at.ParsedDate})
 		}
 		for _, o := range ords {
-			phraseDate(&o.Date, &o.ParsedDate)
+			dates = append(dates, factDate{&o.Date, &o.ParsedDate})
 		}
 	}
+	return dates
+}
+
+// dates70 writes each fact date held in a form only GEDCOM 5.5 has as 7.0
+// does (#1906):
+//   - 7.0 has neither INT nor a parenthesized date value, so "INT 1750 (about
+//     seventeen fifty)" becomes the DATE value "1750" with the PHRASE "about
+//     seventeen fifty" beneath it, "BET 1890 AND 1950 (Est. 1890-1950)" the
+//     DATE value "BET 1890 AND 1950" with the PHRASE "Est. 1890-1950" (#1978),
+//     and "(unknown)" an empty DATE with the PHRASE "unknown" (#1851);
+//   - a dual year becomes its New Style year with the date as written as the
+//     PHRASE (dualDate);
+//   - gedcom-go's converter maps the rest: calendar escapes ("@#DJULIAN@ 1700"
+//     is "JULIAN 1700"), B.C. epochs ("44 BC" is "44 BCE"), lower case and
+//     leading zeros.
+//
+// Import reads each result back as the same date (importedDate), except a
+// dual year, which reads back as a date interpreted from its PHRASE.
+func dates70(ctx context.Context, doc *gedcom.Document) error {
+	var dates []factDate
+	var events []*gedcom.Event
+	for _, d := range factDates(doc) {
+		phraseDate(d.value, d.parsed)
+		dualDate(d.value, d.parsed)
+		// What is left of a phrase is blank ("()"), which stays as written.
+		if value := strings.TrimSpace(*d.value); value != "" && !strings.HasPrefix(value, "(") {
+			dates = append(dates, d)
+			events = append(events, &gedcom.Event{Type: gedcom.EventBirth, Date: *d.value, ParsedDate: *d.parsed})
+		}
+	}
+	if len(events) == 0 {
+		return nil
+	}
+
+	// The converter takes a whole document, and would change more of doc than
+	// its dates, so it is given one that holds only the dates.
+	scratch := &gedcom.Document{
+		Header: &gedcom.Header{Version: gedcom.Version551},
+		Records: []*gedcom.Record{{
+			XRef: "@I1@", Type: gedcom.RecordTypeIndividual,
+			Entity: &gedcom.Individual{XRef: "@I1@", Events: events},
+		}},
+	}
+	converted, _, err := converter.ConvertWithOptions(scratch, gedcom.Version70, &converter.ConvertOptions{Context: ctx})
+	if err != nil {
+		return fmt.Errorf("failed to convert dates to GEDCOM 7.0: %w", err)
+	}
+	indi := converted.GetIndividual("@I1@")
+	if indi == nil || len(indi.Events) != len(dates) {
+		return errors.New("failed to convert dates to GEDCOM 7.0: the converter changed the number of dates")
+	}
+	for i, d := range dates {
+		*d.value, *d.parsed = indi.Events[i].Date, indi.Events[i].ParsedDate
+	}
+	return nil
+}
+
+// dualDate rewrites a value with a dual year ("11 FEB 1731/32"), which 7.0 has
+// no form for, in place, with parsed carrying the date as written as its
+// phrase, followed by any phrase the date already had: "11 FEB 1731/32 (Old
+// Style)". gedcom-go's converter leaves a dual year as written, since the
+// choice of a 7.0 form is the caller's (cacack/gedcom-go#1178).
+//
+// The value becomes the date in New Style (newStyleYear): "11 FEB 1732", but
+// "1 APR 1700" for "1 APR 1700/01". Where the two years are not consecutive
+// ("1850/60") the slash is not a dual year and the year meant is unknown, so
+// the value is left empty with only the phrase. A value without a dual year is
+// left alone. It runs after phraseDate, so value holds no phrase itself.
+func dualDate(date *string, parsed **gedcom.Date) {
+	written, err := gedcom.ParseDate(*date)
+	if err != nil || written.DualYear == 0 && (written.EndDate == nil || written.EndDate.DualYear == 0) {
+		return
+	}
+	phrase := strings.TrimSpace(*date)
+	if *parsed != nil && (*parsed).Phrase != "" {
+		phrase += " (" + (*parsed).Phrase + ")"
+	}
+
+	gd := domain.ParseGenDate(*date)
+	if gd.Qualifier == domain.DateInt {
+		gd.Qualifier = domain.DateExact // 7.0 has no INT
+	}
+	known := newStyleYear(written, gd.Year)
+	if written.EndDate != nil {
+		known = newStyleYear(written.EndDate, gd.Year2) && known
+	}
+	if known {
+		value := gd.Format()
+		if p, err := gedcom.ParseDate(value); err == nil {
+			p.Phrase = phrase
+			*date, *parsed = value, p
+			return
+		}
+	}
+	*date, *parsed = "", &gedcom.Date{Calendar: gedcom.CalendarGregorian, IsPhrase: true, Phrase: phrase}
+}
+
+// newStyleYear corrects year, the later year of the dual date d as the domain
+// reads it, to the year d falls in when years start on 1 January: d's first
+// year from 25 March on. A date that does not say which side of 25 March it
+// falls on keeps the later year. It reports whether d's years are consecutive;
+// a d without a dual year is left alone.
+func newStyleYear(d *gedcom.Date, year *int) bool {
+	if d.DualYear == 0 {
+		return true
+	}
+	first, following := d.Year, d.Year+1
+	if d.IsBC {
+		first, following = -d.Year, d.Year-1
+	}
+	if year == nil || d.DualYear != following {
+		return false
+	}
+	oldNewYear := d.Calendar == gedcom.CalendarGregorian || d.Calendar == gedcom.CalendarJulian
+	if oldNewYear && (d.Month > 3 || d.Month == 3 && d.Day >= 25) {
+		*year = first
+	}
+	return true
 }
 
 // phraseDate rewrites one value with a trailing phrase, "INT <date>
@@ -1018,7 +1144,19 @@ func requiresGEDCOM7(doc *gedcom.Document) bool {
 		recView.Entity = &indiView
 		view.Records[i] = &recView
 	}
-	return view.RequiresGEDCOM7()
+	return view.RequiresGEDCOM7() || hasVoidAssociate(doc)
+}
+
+// hasVoidAssociate reports whether an individual's own ASSO points at the null
+// pointer, which only GEDCOM 7.0 has. RequiresGEDCOM7 misses one without a
+// PHRASE (cacack/gedcom-go#1181); an ASSO anywhere else needs 7.0 by itself.
+func hasVoidAssociate(doc *gedcom.Document) bool {
+	return slices.ContainsFunc(doc.Records, func(rec *gedcom.Record) bool {
+		indi, ok := rec.Entity.(*gedcom.Individual)
+		return ok && slices.ContainsFunc(indi.Associations, func(a *gedcom.Association) bool {
+			return a.IndividualXRef == NullPointer
+		})
+	})
 }
 
 // isFamilySearchExternalIDType reports whether an EXID TYPE names a
@@ -1041,28 +1179,54 @@ func isFamilySearchExternalIDType(typeURI string) bool {
 // parsed tags rather than the exporter's typed entities, the document is first
 // encoded at 7.0 (lossless) and re-parsed, then converted to targetVersion, then
 // encoded to w.
-func (exp *Exporter) encodeDowngraded(w io.Writer, doc *gedcom.Document, targetVersion gedcom.Version) (*gedcom.ConversionReport, error) {
+func (exp *Exporter) encodeDowngraded(w io.Writer, doc *gedcom.Document, targetVersion gedcom.Version) (*gedcom.Document, *gedcom.ConversionReport, error) {
 	var full bytes.Buffer
 	if err := encoder.EncodeWithOptions(&full, doc, encodeOptions(gedcom.Version70)); err != nil {
-		return nil, fmt.Errorf("failed to encode document for conversion: %w", err)
+		return nil, nil, fmt.Errorf("failed to encode document for conversion: %w", err)
 	}
 	// StrictMode keeps this a real check: a lenient decode would silently
 	// recover from a malformed line in our own encoder output.
 	parsed, err := decoder.DecodeWithOptions(bytes.NewReader(full.Bytes()), &decoder.DecodeOptions{StrictMode: true})
 	if err != nil {
-		return nil, fmt.Errorf("failed to re-parse document for conversion: %w", err)
+		return nil, nil, fmt.Errorf("failed to re-parse document for conversion: %w", err)
 	}
 	converted, report, err := converter.ConvertWithOptions(parsed, targetVersion, converter.DefaultOptions())
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert export to %s: %w", targetVersion, err)
+		return nil, nil, fmt.Errorf("failed to convert export to %s: %w", targetVersion, err)
 	}
 	// The converter deliberately keeps vendor extensions through a downgrade
 	// (and maps 7.0-only EXIDs to vendor tags like _FSFTID); encodeOptions
 	// keeps them in the output. See issue #599.
 	if err := encoder.EncodeWithOptions(w, converted, encodeOptions(targetVersion)); err != nil {
-		return nil, fmt.Errorf("failed to write GEDCOM: %w", err)
+		return nil, nil, fmt.Errorf("failed to write GEDCOM: %w", err)
 	}
-	return report, nil
+	return converted, report, nil
+}
+
+// countRecordTags returns the number of lines tagged name under the INDI and
+// FAM records of doc, a converted document, whose records hold tags. Those
+// inside a kept vendor extension are not counted, as they are not when the
+// export is not converted.
+func countRecordTags(doc *gedcom.Document, name string) int {
+	n := 0
+	for _, rec := range doc.Records {
+		if rec.Type != gedcom.RecordTypeIndividual && rec.Type != gedcom.RecordTypeFamily {
+			continue
+		}
+		extension := 0 // the level of the extension the line is in, 0 for none
+		for _, tag := range rec.Tags {
+			if extension > 0 && tag.Level > extension {
+				continue
+			}
+			extension = 0
+			if strings.HasPrefix(tag.Tag, "_") {
+				extension = tag.Level
+			} else if tag.Tag == name {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 // encodeOptions returns the options for every export encode: LF line endings
@@ -1711,7 +1875,7 @@ func toGedcomIndividual(p repository.PersonReadModel, names []repository.PersonN
 		// table. A person with no name at all gets no NAME, as in its source.
 		if p.GivenName != "" || p.Surname != "" {
 			indi.Names = []*gedcom.PersonalName{{
-				Full:    formatGedcomName(p.GivenName, p.Surname),
+				Full:    formatGedcomName("", p.GivenName, "", p.Surname, ""),
 				Given:   p.GivenName,
 				Surname: p.Surname,
 			}}
@@ -1912,6 +2076,9 @@ func (a *eventAssociations) rest() []*gedcom.Association {
 func toGedcomAssociation(a repository.AssociationReadModel, personXrefs map[uuid.UUID]string) *gedcom.Association {
 	// Look up the associate's XREF
 	associateXref, found := personXrefs[a.AssociateID]
+	if a.AssociateID == uuid.Nil {
+		associateXref, found = NullPointer, true // no record of their own (#2121)
+	}
 	if !found {
 		// Can't export without a valid XREF
 		return nil
@@ -1956,7 +2123,7 @@ func toGedcomPersonalName(nm repository.PersonNameReadModel) *gedcom.PersonalNam
 		Surname: nm.Surname,
 	}
 	if pn.Full == "" {
-		pn.Full = formatGedcomName(nm.GivenName, nm.Surname)
+		pn.Full = formatGedcomName(nm.NamePrefix, nm.GivenName, nm.SurnamePrefix, nm.Surname, nm.NameSuffix)
 	}
 
 	// TYPE in its 5.x form; typeNames rewrites it once a 7.0 export is
@@ -2016,13 +2183,11 @@ func individualCitations(indi *gedcom.Individual) []*gedcom.SourceCitation {
 	}
 	for _, e := range indi.Events {
 		citations = append(citations, e.SourceCitations...)
-		citations = append(citations, associationsCitations(e.Associations)...)
 	}
 	for _, a := range indi.Attributes {
 		citations = append(citations, a.SourceCitations...)
-		citations = append(citations, associationsCitations(a.Associations)...)
 	}
-	return append(citations, associationsCitations(indi.Associations)...)
+	return append(citations, associationsCitations(individualAssociations(indi))...)
 }
 
 // associationsCitations returns the source citations under assocs (#1981).
@@ -2040,12 +2205,36 @@ func familyCitations(fam *gedcom.Family) []*gedcom.SourceCitation {
 	citations := slices.Clone(fam.SourceCitations)
 	for _, e := range fam.Events {
 		citations = append(citations, e.SourceCitations...)
-		citations = append(citations, associationsCitations(e.Associations)...)
 	}
 	for _, a := range fam.Attributes {
 		citations = append(citations, a.SourceCitations...)
 	}
-	return citations
+	return append(citations, associationsCitations(familyAssociations(fam))...)
+}
+
+// individualAssociations returns the associations written under indi, its
+// events' and attributes' first, counted from what is built as its citations
+// are, so one whose associate is not exported is not counted (#2000).
+func individualAssociations(indi *gedcom.Individual) []*gedcom.Association {
+	var assocs []*gedcom.Association
+	for _, e := range indi.Events {
+		assocs = append(assocs, e.Associations...)
+	}
+	for _, a := range indi.Attributes {
+		assocs = append(assocs, a.Associations...)
+	}
+	return append(assocs, indi.Associations...)
+}
+
+// familyAssociations returns the associations written under fam, as
+// individualAssociations does for an individual. No family attribute is
+// exported, so none has any.
+func familyAssociations(fam *gedcom.Family) []*gedcom.Association {
+	var assocs []*gedcom.Association
+	for _, e := range fam.Events {
+		assocs = append(assocs, e.Associations...)
+	}
+	return append(assocs, fam.Associations...)
 }
 
 // toGedcomSourceCitations converts a slice of CitationReadModel to gedcom.SourceCitation slice.
@@ -2448,8 +2637,8 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 
 	// Marriage event. Media placed under it alone do not write the MARR,
 	// which would re-import the family as a marriage; they fall back to the
-	// record (placed.leftover). Associations under it do (#1981): the family
-	// record has no ASSO to fall back to.
+	// record (placed.leftover). Associations under it do (#1981): an ASSO on
+	// the family record is not imported back.
 	marriageSlot := factSlot(f.ID, domain.FactFamilyMarriage, f.ID)
 	hasMarriage := hasMarriageField(f) || namesRecord(marriageCitations, f.ID) || assocs.has(marriageSlot) ||
 		keepsExtensionsUnder(f.GedcomExtensions, gedcom.EventMarriage)
@@ -2495,6 +2684,10 @@ func toGedcomFamily(f repository.FamilyReadModel, personXrefs, sourceXrefs map[u
 			fam.LDSOrdinances = append(fam.LDSOrdinances, toGedcomLDSOrdinance(ord, ""))
 		}
 	}
+
+	// Associations of an event not written go on the record (#2000), where
+	// only GEDCOM 7.0 has an ASSO; a downgrade reports them as data loss.
+	fam.Associations = assocs.rest()
 
 	return fam
 }
@@ -2732,7 +2925,8 @@ func splitParts(v, sep string) ([]string, string) {
 // splitNotes splits a stored Notes value back into the NOTE pointers and the
 // inline notes that GEDCOM models as separate lists (#1201, #1178): each of
 // its notes (domain.SplitNotes) that is a valid pointer is a NOTE pointer,
-// and each other one an inline NOTE of its own (#1859). The encoder writes
+// and each other one an inline NOTE of its own (#1859), without the escape
+// that keeps text from reading as a pointer (#1926). The encoder writes
 // every pointer ahead of the inline notes, so text interleaved with pointers
 // keeps its own NOTE but not its place.
 func splitNotes(notes string) (xrefs, inline []string) {
@@ -2740,7 +2934,7 @@ func splitNotes(notes string) (xrefs, inline []string) {
 		if gedcom.IsPointerXRef(note) {
 			xrefs = append(xrefs, note)
 		} else {
-			inline = append(inline, note)
+			inline = append(inline, domain.UnescapeNoteText(note))
 		}
 	}
 	return xrefs, inline
@@ -2749,7 +2943,7 @@ func splitNotes(notes string) (xrefs, inline []string) {
 // splitAssociationNotes splits an association's Notes value, its NOTE
 // values joined with associationNoteJoin, into its NOTE pointers and inline
 // text: each line that is a valid pointer is a NOTE pointer, and each run of
-// other lines between pointers one inline note.
+// other lines between pointers one inline note, unescaped as in splitNotes.
 func splitAssociationNotes(notes string) (xrefs, inline []string) {
 	if notes == "" {
 		return nil, nil
@@ -2757,7 +2951,7 @@ func splitAssociationNotes(notes string) (xrefs, inline []string) {
 	var text []string
 	flush := func() {
 		if len(text) > 0 {
-			inline = append(inline, strings.Join(text, associationNoteJoin))
+			inline = append(inline, domain.UnescapeNoteText(strings.Join(text, associationNoteJoin)))
 			text = nil
 		}
 	}
@@ -2782,15 +2976,53 @@ func appendNote(inline []string, text string) []string {
 	return append(inline, text)
 }
 
-// formatGedcomName formats a name in GEDCOM format (Given /Surname/).
-// GEDCOM requires surname delimiters even when surname is empty. An empty
-// given name is left out, so a surname-only name is written "/Surname/".
-func formatGedcomName(givenName, surname string) string {
-	// Always include surname delimiters per GEDCOM spec
-	if givenName == "" {
-		return fmt.Sprintf("/%s/", surname)
+// formatGedcomName builds a NAME value from a name's parts, the same for every
+// GEDCOM version: domain.JoinPersonName's order, with the surname and its
+// prefix between slashes ("Dr. Hans /von Example/ Jr."). A name with no
+// surname gets no slashes, except where a part holds a slash of its own, which
+// would read back as a surname, and where there are no parts at all, since a
+// NAME value may not be empty: both end in "//" (docs/CONVENTIONS.md "Person
+// names").
+//
+// A file that gives NPFX, SPFX or NSFX but no GIVN or SURN is imported with
+// that text in the given name or surname too. The value must not say it twice,
+// so a prefix or suffix is left out where the text beside it already holds it.
+func formatGedcomName(namePrefix, givenName, surnamePrefix, surname, nameSuffix string) string {
+	if startsWithWords(givenName, namePrefix) {
+		namePrefix = ""
 	}
-	return fmt.Sprintf("%s /%s/", givenName, surname)
+	if endsWithWords(givenName, nameSuffix) || endsWithWords(surname, nameSuffix) {
+		nameSuffix = ""
+	}
+	if surname == "" {
+		// The given name may hold the whole name ("Paul van Dyke").
+		if strings.Contains(" "+givenName+" ", " "+surnamePrefix+" ") {
+			surnamePrefix = ""
+		}
+		value := domain.JoinPersonName(namePrefix, givenName, surnamePrefix, "", nameSuffix)
+		if value == "" {
+			return "//"
+		}
+		if strings.Contains(value, "/") {
+			return value + " //"
+		}
+		return value
+	}
+	if startsWithWords(surname, surnamePrefix) || endsWithWords(givenName, surnamePrefix) {
+		surnamePrefix = ""
+	}
+	surname = domain.JoinPersonName("", "", surnamePrefix, surname, "")
+	return domain.JoinPersonName(namePrefix, givenName, "", "/"+surname+"/", nameSuffix)
+}
+
+// startsWithWords reports whether text is words, or begins with them.
+func startsWithWords(text, words string) bool {
+	return strings.HasPrefix(text+" ", words+" ")
+}
+
+// endsWithWords reports whether text is words, or ends with them.
+func endsWithWords(text, words string) bool {
+	return strings.HasSuffix(" "+text, " "+words)
 }
 
 // sortNamesByPrimary sorts names with primary name first.
@@ -3050,22 +3282,14 @@ func toGedcomRepository(r repository.RepositoryReadModel) *gedcom.Repository {
 		Name: r.Name,
 	}
 
-	// Convert address if present. PHON/EMAIL/WWW are siblings of ADDR on a
+	// Convert address if present. PHON/EMAIL/FAX/WWW are siblings of ADDR on a
 	// repository, so they are written from the Repository's own fields, and a
 	// contact-only repository gets no empty ADDR line.
 	if r.Address != nil && !r.Address.IsEmpty() {
 		if addr := convertDomainAddressToGedcom(r.Address); *addr != (gedcom.Address{}) {
 			repo.Address = addr
 		}
-		if r.Address.Phone != "" {
-			repo.Phone = []string{r.Address.Phone}
-		}
-		if r.Address.Email != "" {
-			repo.Email = []string{r.Address.Email}
-		}
-		if r.Address.Website != "" {
-			repo.Website = []string{r.Address.Website}
-		}
+		repo.Phone, repo.Email, repo.Fax, repo.Website = r.Address.Phones(), r.Address.Emails(), r.Address.Faxes(), r.Address.Websites()
 	}
 
 	// Notes - encoder handles CONT/CONC automatically for multiline text.

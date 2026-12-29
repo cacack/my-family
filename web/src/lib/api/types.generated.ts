@@ -7631,7 +7631,7 @@ export interface components {
             /** @description Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE), such as what an `other` name is. Omitted when there is none. */
             name_type_phrase?: string;
             is_primary: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a blank line. NOTE pointers are kept as their xref. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a blank line. NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). */
             notes?: string;
             /** @description The notes on this name, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none. */
             note_items?: string[];
@@ -7649,7 +7649,7 @@ export interface components {
             name_type_phrase?: string;
             /** @default false */
             is_primary?: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). A U+001E character is stored as a blank line. */
             notes?: string;
         };
         /** @description Partial update. A field left out stays unchanged; an optional (nullable) field sent as null is cleared. Required fields reject null. An update may leave given_name and surname both empty only when the name already had neither; one that would make a named name nameless is rejected with 400. */
@@ -7664,7 +7664,7 @@ export interface components {
             /** @description Free-text description of the name type (GEDCOM 7.0 NAME.TYPE.PHRASE). */
             name_type_phrase?: string | null;
             is_primary?: boolean;
-            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line. */
+            /** @description Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). A U+001E character is stored as a blank line. */
             notes?: string | null;
         };
         PersonNameList: {
@@ -9930,7 +9930,9 @@ export interface components {
          *     ID, or the owner's own ID for the birth, death or marriage held on
          *     its record. Exactly one of person_id and family_id is set. A
          *     family's association comes only from GEDCOM import; the API creates
-         *     a person's only.
+         *     a person's only. An associate with no person record (ASSO @VOID@ in
+         *     GEDCOM 7.0, from import only) has no associate_id or associate_name,
+         *     and phrase, when present, names them.
          */
         Association: {
             /** Format: uuid */
@@ -9955,14 +9957,14 @@ export interface components {
             fact_id?: string;
             /**
              * Format: uuid
-             * @description The associated person
+             * @description The associated person; absent for an associate with no person record
              */
-            associate_id: string;
+            associate_id?: string;
             /** @description Denormalized name of the associate */
             associate_name?: string;
             /** @description Role of the association (e.g., godparent, witness) */
             role: string;
-            /** @description Human-readable description (GEDCOM 7.0 PHRASE) */
+            /** @description Human-readable description (GEDCOM 7.0 PHRASE); when present, the name of an associate with no person record */
             phrase?: string;
             /** @description Inline note text */
             notes?: string;
