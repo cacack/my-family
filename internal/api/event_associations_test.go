@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -28,6 +29,23 @@ const marriageWitnessGedcom = `0 HEAD
 2 ASSO @I4@
 3 PHRASE The officiant
 3 ROLE WITN
+0 TRLR
+`
+
+// voidAssociateGedcom has a marriage whose officiant has no record (#2121).
+const voidAssociateGedcom = `0 HEAD
+1 GEDC
+2 VERS 7.0
+0 @I1@ INDI
+1 NAME John /Example/
+1 FAMS @F1@
+0 @F1@ FAM
+1 HUSB @I1@
+1 MARR
+2 DATE 1 JUN 1920
+2 ASSO @VOID@
+3 PHRASE Jane Example
+3 ROLE OFFICIATOR
 0 TRLR
 `
 
@@ -97,5 +115,61 @@ func TestListAssociationsForFamily_API(t *testing.T) {
 	rec = serve(httptest.NewRequest(http.MethodGet, "/api/v1/families/"+uuid.NewString()+"/associations", http.NoBody))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("unknown family: status %d, want 404", rec.Code)
+	}
+}
+
+// TestVoidAssociate_API checks that an association whose associate has no
+// record is returned with its phrase and no associate_id, and that the API
+// still refuses to create one (#2121).
+func TestVoidAssociate_API(t *testing.T) {
+	server := setupDescendancyTestServer(t)
+	serve := func(req *http.Request) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		server.Echo().ServeHTTP(rec, req)
+		return rec
+	}
+	body := &bytes.Buffer{}
+	writer := multipart.NewWriter(body)
+	part, _ := writer.CreateFormFile("file", "officiant.ged")
+	_, _ = io.WriteString(part, voidAssociateGedcom)
+	_ = writer.Close()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/gedcom/import", body)
+	req.Header.Set("Content-Type", writer.FormDataContentType())
+	if rec := serve(req); rec.Code != http.StatusOK {
+		t.Fatalf("import: %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec := serve(httptest.NewRequest(http.MethodGet, "/api/v1/associations", http.NoBody))
+	var list struct {
+		Associations []map[string]any `json:"associations"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Associations) != 1 {
+		t.Fatalf("associations = %s (%v), want 1", rec.Body.String(), err)
+	}
+	a := list.Associations[0]
+	_, hasID := a["associate_id"]
+	_, hasName := a["associate_name"]
+	if hasID || hasName || a["phrase"] != "Jane Example" || a["role"] != "officiator" {
+		t.Errorf("association = %v, want Jane Example as officiator with no associate_id or associate_name", a)
+	}
+
+	rec = serve(httptest.NewRequest(http.MethodGet, "/api/v1/persons", http.NoBody))
+	var persons struct {
+		Items []struct {
+			ID string `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &persons); err != nil || len(persons.Items) != 1 {
+		t.Fatalf("persons = %s (%v), want 1", rec.Body.String(), err)
+	}
+	// A real owner and the message pin the refusal to the nil associate: an
+	// unknown person is a 400 too.
+	create, _ := json.Marshal(map[string]any{
+		"person_id": persons.Items[0].ID, "associate_id": uuid.Nil.String(), "role": "witness", "phrase": "Jane Example",
+	})
+	req = httptest.NewRequest(http.MethodPost, "/api/v1/associations", bytes.NewReader(create))
+	req.Header.Set("Content-Type", "application/json")
+	if rec := serve(req); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "associate_id: cannot be empty") {
+		t.Errorf("create with the nil associate: %d %s, want 400 naming associate_id", rec.Code, rec.Body.String())
 	}
 }

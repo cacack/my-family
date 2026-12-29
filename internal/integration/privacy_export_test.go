@@ -377,7 +377,7 @@ func assertGedcomPrivacyShape(t *testing.T, p exportPrincipal, out string) {
 		}
 	}
 	families := strings.Count(out, " FAM\n")
-	placeholders := strings.Count(out, "1 NAME Living //")
+	placeholders := strings.Count(out, "1 NAME Living\n")
 	wantFamilies, wantPlaceholders := 3, 0
 	if !p.seesPrivate {
 		wantFamilies = 2

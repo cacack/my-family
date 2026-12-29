@@ -3267,10 +3267,12 @@ type ArchivedResearchLog struct {
 // ID, or the owner's own ID for the birth, death or marriage held on
 // its record. Exactly one of person_id and family_id is set. A
 // family's association comes only from GEDCOM import; the API creates
-// a person's only.
+// a person's only. An associate with no person record (ASSO @VOID@ in
+// GEDCOM 7.0, from import only) has no associate_id or associate_name,
+// and phrase, when present, names them.
 type Association struct {
-	// AssociateId The associated person
-	AssociateId openapi_types.UUID `json:"associate_id"`
+	// AssociateId The associated person; absent for an associate with no person record
+	AssociateId *openapi_types.UUID `json:"associate_id,omitempty"`
 
 	// AssociateName Denormalized name of the associate
 	AssociateName *string `json:"associate_name,omitempty"`
@@ -3303,7 +3305,7 @@ type Association struct {
 	// PersonName Denormalized name of the person
 	PersonName *string `json:"person_name,omitempty"`
 
-	// Phrase Human-readable description (GEDCOM 7.0 PHRASE)
+	// Phrase Human-readable description (GEDCOM 7.0 PHRASE); when present, the name of an associate with no person record
 	Phrase *string `json:"phrase,omitempty"`
 
 	// Role Role of the association (e.g., godparent, witness)
@@ -7938,7 +7940,7 @@ type PersonName struct {
 	// NoteItems The notes on this name, one item per note in order, so notes a GEDCOM import read as separate NOTEs stay apart. Read-only; omitted when there are none.
 	NoteItems *[]string `json:"note_items,omitempty"`
 
-	// Notes Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a blank line. NOTE pointers are kept as their xref.
+	// Notes Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a blank line. NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@").
 	Notes         *string            `json:"notes,omitempty"`
 	PersonId      openapi_types.UUID `json:"person_id"`
 	Surname       string             `json:"surname"`
@@ -7957,7 +7959,7 @@ type PersonNameCreate struct {
 	NameTypePhrase *string `json:"name_type_phrase,omitempty"`
 	Nickname       *string `json:"nickname,omitempty"`
 
-	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
+	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). A U+001E character is stored as a blank line.
 	Notes         *string `json:"notes,omitempty"`
 	Surname       string  `json:"surname"`
 	SurnamePrefix *string `json:"surname_prefix,omitempty"`
@@ -7981,7 +7983,7 @@ type PersonNameUpdate struct {
 	NameTypePhrase nullable.Nullable[string] `json:"name_type_phrase,omitempty"`
 	Nickname       nullable.Nullable[string] `json:"nickname,omitempty"`
 
-	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
+	// Notes Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). A U+001E character is stored as a blank line.
 	Notes         nullable.Nullable[string] `json:"notes,omitempty"`
 	Surname       *string                   `json:"surname,omitempty"`
 	SurnamePrefix nullable.Nullable[string] `json:"surname_prefix,omitempty"`

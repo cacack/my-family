@@ -1,9 +1,14 @@
 package gedcom_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
+
+	gedcomgo "github.com/cacack/gedcom-go/v3/gedcom"
+
+	"github.com/cacack/my-family/internal/gedcom"
 )
 
 // namePartsGedcom is the fixture of #1850: a name with its given name and
@@ -106,5 +111,54 @@ func TestRoundTrip_SurnameDifferentFromNameValue(t *testing.T) {
 		if !slices.Contains(got, line) {
 			t.Errorf("export lacks %q; NAME lines: %q\n%s", line, got, out)
 		}
+	}
+}
+
+// TestRoundTrip_NameValueKept checks that NAME values with a prefix, a suffix
+// or no surname are written as imported (#1821), whether or not the name
+// parts are also given on their own lines.
+func TestRoundTrip_NameValueKept(t *testing.T) {
+	values := []string{
+		"1 NAME Lt. Cmndr. Joseph /Allen/ jr.\n2 NPFX Lt. Cmndr.\n2 GIVN Joseph\n2 SURN Allen\n2 NSFX jr.",
+		"1 NAME Lt. Cmndr. Joseph /Allen/ jr.",
+		"1 NAME Mrs. /Allen/\n2 NPFX Mrs.\n2 SURN Allen",
+		"1 NAME Barbara",
+		"1 NAME /Allen/",
+	}
+	for _, version := range []gedcomgo.Version{gedcomgo.Version551, gedcomgo.Version70} {
+		for _, value := range values {
+			t.Run(string(version)+"/"+value, func(t *testing.T) {
+				_, out := importAndExportVersion(t, "0 HEAD\n1 GEDC\n2 VERS "+string(version)+"\n0 @I1@ INDI\n"+value+"\n0 TRLR\n", version)
+				line, _, _ := strings.Cut(value, "\n")
+				if !slices.Contains(strings.Split(out, "\n"), line) {
+					t.Errorf("export lacks %q:\n%s", line, out)
+				}
+			})
+		}
+	}
+}
+
+// TestImport_GivenNameEqualToPrefix checks that a GIVN line with the same text
+// as the prefix is kept, while a given name the parser took from the NAME
+// value is not (#1821).
+func TestImport_GivenNameEqualToPrefix(t *testing.T) {
+	const names = "1 NAME Major /Allen/\n2 NPFX Major\n2 SURN Allen\n" +
+		"1 NAME Major /Allen/\n2 NPFX Major\n2 GIVN Major\n2 SURN Allen\n" +
+		"1 NAME Major /Allen/\n2 NPFX Major\n2 GIVN\n2 SURN Allen\n"
+	file := "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 @I1@ INDI\n" + names + "0 TRLR\n"
+	_, persons, _, _, _, _, _, _, _, _, _, _, _, err := gedcom.NewImporter().Import(context.Background(), strings.NewReader(file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, out := importAndExport70(t, file)
+	var got []string
+	for _, name := range persons[0].Names {
+		got = append(got, name.GivenName)
+	}
+	if want := []string{"", "Major", ""}; !slices.Equal(got, want) {
+		t.Errorf("given names = %q, want %q", got, want)
+	}
+	if n := strings.Count(out, "2 GIVN Major\n"); n != 1 {
+		t.Errorf("export writes GIVN Major %d times, want 1:\n%s", n, out)
 	}
 }

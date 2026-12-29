@@ -56,7 +56,7 @@ func TestExport_FamilyMembersHiddenFromThePrincipalAreWrittenAsPlaceholders(t *t
 			t.Errorf("export holds %q:\n%s", hidden, out)
 		}
 	}
-	if got := strings.Count(out, "1 NAME Living //"); got != 2 || result.PersonsExported != 3 {
+	if got := strings.Count(out, "1 NAME Living\n"); got != 2 || result.PersonsExported != 3 {
 		t.Errorf("export writes %d placeholders of %d people, want 2 of 3:\n%s", got, result.PersonsExported, out)
 	}
 	for _, want := range []string{"1 HUSB @I", "1 WIFE @I", "1 CHIL @I", "1 FAMC @F", "Dorian /Hollis/"} {

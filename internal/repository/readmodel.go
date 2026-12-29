@@ -511,7 +511,7 @@ type SubmitterReadModel struct {
 type RepositoryReadModel struct {
 	ID         uuid.UUID       `json:"id"`
 	Name       string          `json:"name"`                  // NAME - Repository name
-	Address    *domain.Address `json:"address,omitempty"`     // ADDR - Structured address (incl. phone/email/website)
+	Address    *domain.Address `json:"address,omitempty"`     // ADDR - Structured address (incl. phone/email/fax/website)
 	Notes      string          `json:"notes,omitempty"`       // NOTE - Inline note text
 	GedcomXref string          `json:"gedcom_xref,omitempty"` // GEDCOM cross-reference ID for round-trip
 	Version    int64           `json:"version"`
@@ -550,7 +550,7 @@ type AssociationReadModel struct {
 	FamilyID      *uuid.UUID      `json:"family_id,omitempty"`
 	FactType      domain.FactType `json:"fact_type,omitempty"`
 	FactID        *uuid.UUID      `json:"fact_id,omitempty"`
-	AssociateID   uuid.UUID       `json:"associate_id"`          // The associated person
+	AssociateID   uuid.UUID       `json:"associate_id"`          // The associated person, uuid.Nil for one with no record (#2121)
 	AssociateName string          `json:"associate_name"`        // Denormalized for display
 	Role          string          `json:"role"`                  // godparent, witness, or custom
 	Phrase        string          `json:"phrase,omitempty"`      // GEDCOM 7.0 human-readable description

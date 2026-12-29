@@ -121,6 +121,46 @@ describe('Repository detail page', () => {
 		const body = vi.mocked(apiModule.api.updateRepository).mock.calls[0][1];
 		expect(body).toMatchObject({ address });
 	});
+
+	it('shows every contact and keeps those the form has no input for (#2002)', async () => {
+		const address = {
+			phone: '555-0100',
+			more_phones: ['555-0101'],
+			email: 'desk@example.org',
+			more_emails: ['maps@example.org'],
+			fax: '555-0102',
+			more_faxes: ['555-0103'],
+			website: 'https://example.org',
+			more_websites: ['https://catalog.example.org']
+		};
+		vi.mocked(apiModule.api.getRepository).mockResolvedValue({
+			id: 'repo-1',
+			name: 'Example Archive',
+			address,
+			version: 1
+		} as apiModule.RepositoryDetail);
+		vi.mocked(apiModule.api.updateRepository).mockResolvedValue({} as apiModule.Repository);
+		render(RepositoryPage);
+
+		for (const [label, value] of [
+			['Phone', '555-0100\n555-0101'],
+			['Email', 'desk@example.org\nmaps@example.org'],
+			['Fax', '555-0102\n555-0103'],
+			['Website', 'https://example.org\nhttps://catalog.example.org']
+		]) {
+			const term = await screen.findByText(label);
+			expect(term.nextElementSibling?.textContent?.trim()).toBe(value);
+		}
+
+		await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+		await fireEvent.input(screen.getByLabelText(/Name/), { target: { value: 'Renamed Archive' } });
+		await fireEvent.input(screen.getByLabelText('Phone'), { target: { value: '555-0199' } });
+		await fireEvent.click(screen.getByRole('button', { name: /Save/ }));
+
+		await waitFor(() => expect(apiModule.api.updateRepository).toHaveBeenCalled());
+		const body = vi.mocked(apiModule.api.updateRepository).mock.calls[0][1];
+		expect(body.address).toEqual({ ...address, phone: '555-0199' });
+	});
 });
 
 describe('Repository detail page: failed actions (#899)', () => {
@@ -269,6 +309,26 @@ describe('Repository detail page: save conflict (#939)', () => {
 			address: { city: 'College Park', phone: '555-0199' },
 			notes: 'Theirs',
 			version: 2
+		});
+	});
+
+	it("keeps another writer's contacts the form has no input for (#2002)", async () => {
+		vi.mocked(api.getRepository)
+			.mockResolvedValueOnce(opened)
+			.mockResolvedValue({
+				...opened,
+				address: { city: 'Baltimore', phone: '555-0100', more_phones: ['555-0101'] },
+				version: 2
+			});
+		vi.mocked(api.updateRepository).mockRejectedValueOnce(stale).mockResolvedValueOnce({} as apiModule.Repository);
+		await editCity('College Park');
+		await fireEvent.click(await screen.findByRole('button', { name: 'Save my edits' }));
+
+		await waitFor(() => expect(api.updateRepository).toHaveBeenCalledTimes(2));
+		expect(vi.mocked(api.updateRepository).mock.calls[1][1].address).toEqual({
+			city: 'College Park',
+			phone: '555-0100',
+			more_phones: ['555-0101']
 		});
 	});
 });

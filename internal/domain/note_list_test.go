@@ -61,3 +61,34 @@ func TestJoinNotes(t *testing.T) {
 		})
 	}
 }
+
+func TestEscapeNoteText(t *testing.T) {
+	tests := []struct{ name, text, want string }{
+		{"empty", "", ""},
+		{"plain", "Born at home.", "Born at home."},
+		{"no at signs", "N1", "N1"},
+		{"pointer", "@N1@", "@@N1@"},
+		{"pointer with a space", "@N 1@", "@@N 1@"},
+		{"already doubled", "@@N1@", "@@@N1@"},
+		{"doubled on both sides", "@@N1@@", "@@N1@@"},
+		{"at signs only", "@@@", "@@@"},
+		{"inside a line", "See @N1@", "See @N1@"},
+		{"email", "ann@example.com", "ann@example.com"},
+		{"paragraph of its own", "See\n\n@N1@\n\nabove", "See\n\n@@N1@\n\nabove"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := EscapeNoteText(tt.text)
+			if got != tt.want {
+				t.Errorf("EscapeNoteText(%q) = %q, want %q", tt.text, got, tt.want)
+			}
+			if back := UnescapeNoteText(got); back != tt.text {
+				t.Errorf("UnescapeNoteText(%q) = %q, want %q", got, back, tt.text)
+			}
+		})
+	}
+	// Text stored before the escape is left as it is.
+	if got := UnescapeNoteText("@N 1@"); got != "@N 1@" {
+		t.Errorf("UnescapeNoteText = %q, want it unchanged", got)
+	}
+}

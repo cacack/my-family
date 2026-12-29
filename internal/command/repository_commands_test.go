@@ -108,6 +108,23 @@ func TestCreateRepository_WithAddress(t *testing.T) {
 	assert.Equal(t, "Boston", saved.Address.City)
 }
 
+// A new repository keeps the address's fax and every later contact (#2002).
+func TestCreateRepository_KeepsEveryContact(t *testing.T) {
+	readStore := memory.NewReadModelStore()
+	handler := command.NewHandler(memory.NewEventStore(), readStore)
+	ctx := context.Background()
+
+	want := &domain.Address{City: "Boston"}
+	want.SetContacts([]string{"p1", "p2"}, []string{"e1", "e2"}, []string{"f1", "f2"}, []string{"w1", "w2"})
+	result, err := handler.CreateRepository(ctx, command.CreateRepositoryInput{Name: "County Library", Address: want})
+	require.NoError(t, err)
+
+	saved, err := readStore.GetRepository(ctx, result.ID)
+	require.NoError(t, err)
+	require.NotNil(t, saved)
+	assert.Equal(t, want, saved.Address)
+}
+
 func TestUpdateRepository(t *testing.T) {
 	eventStore := memory.NewEventStore()
 	readStore := memory.NewReadModelStore()

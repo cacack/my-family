@@ -20,10 +20,17 @@ type Repository struct {
 	Country       string    `json:"country,omitempty"`
 	Phone         string    `json:"phone,omitempty"`
 	Email         string    `json:"email,omitempty"`
+	Fax           string    `json:"fax,omitempty"`
 	Website       string    `json:"website,omitempty"`
 	Notes         string    `json:"notes,omitempty"`
 	GedcomXref    string    `json:"gedcom_xref,omitempty"` // Original GEDCOM @XREF@ for round-trip
 	Version       int64     `json:"version"`               // Optimistic locking version
+	// MorePhones, MoreEmails, MoreFaxes and MoreWebsites are the values after
+	// the first, as in Address (#2002).
+	MorePhones   []string `json:"more_phones,omitempty"`
+	MoreEmails   []string `json:"more_emails,omitempty"`
+	MoreFaxes    []string `json:"more_faxes,omitempty"`
+	MoreWebsites []string `json:"more_websites,omitempty"`
 }
 
 // RepositoryValidationError represents a validation error for a Repository.
@@ -99,21 +106,35 @@ func (r *Repository) FullAddress() string {
 func (r *Repository) GetAddress() *Address {
 	lines := append(strings.SplitN(r.StreetAddress, "\n", 3), "", "") // pad so Line1-Line3 can be indexed
 	addr := &Address{
-		Line1:      lines[0],
-		Line2:      lines[1],
-		Line3:      lines[2],
-		City:       r.City,
-		State:      r.State,
-		PostalCode: r.PostalCode,
-		Country:    r.Country,
-		Phone:      r.Phone,
-		Email:      r.Email,
-		Website:    r.Website,
+		Line1:        lines[0],
+		Line2:        lines[1],
+		Line3:        lines[2],
+		City:         r.City,
+		State:        r.State,
+		PostalCode:   r.PostalCode,
+		Country:      r.Country,
+		Phone:        r.Phone,
+		Email:        r.Email,
+		Fax:          r.Fax,
+		Website:      r.Website,
+		MorePhones:   r.MorePhones,
+		MoreEmails:   r.MoreEmails,
+		MoreFaxes:    r.MoreFaxes,
+		MoreWebsites: r.MoreWebsites,
 	}
 	if addr.IsEmpty() {
 		return nil
 	}
 	return addr
+}
+
+// SetContacts sets the repository's phone numbers, email addresses, fax
+// numbers and websites, as Address.SetContacts does.
+func (r *Repository) SetContacts(phones, emails, faxes, websites []string) {
+	r.Phone, r.MorePhones = splitFirst(phones)
+	r.Email, r.MoreEmails = splitFirst(emails)
+	r.Fax, r.MoreFaxes = splitFirst(faxes)
+	r.Website, r.MoreWebsites = splitFirst(websites)
 }
 
 // SetAddress sets the repository's address fields from an Address struct.
@@ -128,5 +149,10 @@ func (r *Repository) SetAddress(addr *Address) {
 	r.Country = addr.Country
 	r.Phone = addr.Phone
 	r.Email = addr.Email
+	r.Fax = addr.Fax
 	r.Website = addr.Website
+	r.MorePhones = addr.MorePhones
+	r.MoreEmails = addr.MoreEmails
+	r.MoreFaxes = addr.MoreFaxes
+	r.MoreWebsites = addr.MoreWebsites
 }

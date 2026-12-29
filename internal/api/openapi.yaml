@@ -10,6 +10,14 @@ info:
     each including the ones before it. A signed-in user below an operation's
     role gets 403 `FORBIDDEN`, and an operation that declares no role is
     refused for everyone.
+
+    A field that holds the GEDCOM NOTEs of a person, name, family, child link,
+    event, attribute, source, repository, association, LDS ordinance or
+    citation (its `analysis`) gives a pointer to a shared note as its xref,
+    `@N1@`. A line of text that looks like one has another `@` in front,
+    `@@N1@`, in requests and responses alike; GEDCOM export takes it off
+    again, while CSV and JSON export keep it. Text stored without it, as
+    imports by earlier versions did, still reads as a pointer.
   version: 1.0.0
   license:
     name: MIT
@@ -14355,7 +14363,8 @@ components:
           type: string
           description: >-
             Notes on this name (GEDCOM NAME.NOTE) as one text, each separated from the next by a
-            blank line. NOTE pointers are kept as their xref.
+            blank line. NOTE pointers are kept as their xref ("@N1@"); a line of text that looks
+            like one has another "@" in front ("@@N1@").
         note_items:
           type: array
           description: >-
@@ -14396,7 +14405,7 @@ components:
         notes:
           type: string
           description: >-
-            Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
+            Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). A U+001E character is stored as a blank line.
 
     PersonNameUpdate:
       description: >-
@@ -14437,7 +14446,7 @@ components:
           nullable: true
           type: string
           description: >-
-            Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref. A U+001E character is stored as a blank line.
+            Notes on this name (GEDCOM NAME.NOTE). NOTE pointers are kept as their xref ("@N1@"); a line of text that looks like one has another "@" in front ("@@N1@"). A U+001E character is stored as a blank line.
 
     PersonNameList:
       type: object
@@ -17917,8 +17926,10 @@ components:
         ID, or the owner's own ID for the birth, death or marriage held on
         its record. Exactly one of person_id and family_id is set. A
         family's association comes only from GEDCOM import; the API creates
-        a person's only.
-      required: [id, associate_id, role, version]
+        a person's only. An associate with no person record (ASSO @VOID@ in
+        GEDCOM 7.0, from import only) has no associate_id or associate_name,
+        and phrase, when present, names them.
+      required: [id, role, version]
       properties:
         id:
           type: string
@@ -17943,7 +17954,7 @@ components:
         associate_id:
           type: string
           format: uuid
-          description: The associated person
+          description: The associated person; absent for an associate with no person record
         associate_name:
           type: string
           description: Denormalized name of the associate
@@ -17952,7 +17963,7 @@ components:
           description: Role of the association (e.g., godparent, witness)
         phrase:
           type: string
-          description: Human-readable description (GEDCOM 7.0 PHRASE)
+          description: Human-readable description (GEDCOM 7.0 PHRASE); when present, the name of an associate with no person record
         notes:
           type: string
           description: Inline note text
