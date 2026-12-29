@@ -4803,10 +4803,9 @@ func convertSearchResults(results []query.SearchResult) []SearchResult {
 			Id:        r.ID,
 			GivenName: r.GivenName,
 			Surname:   r.Surname,
-			Living:    &r.Living,
-			Private:   privateFlag(r.Private),
 			Score:     &score,
 		}
+		items[i].Living, items[i].Private, items[i].Redacted = markFlags(r.PersonMarks)
 		if r.Gender != nil {
 			g := Gender(*r.Gender)
 			items[i].Gender = &g

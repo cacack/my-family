@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/cacack/my-family/internal/domain"
+	"github.com/cacack/my-family/internal/query"
 	"github.com/cacack/my-family/internal/repository"
 )
 
@@ -52,5 +53,52 @@ func TestConvertReadModelPersonToGenerated_JudgesLivingAtTheCutoff(t *testing.T)
 		if got := convertReadModelPersonToGenerated(rm, cutoff).Living; got == nil || *got != want {
 			t.Errorf("born 1930, threshold %d: Living = %v, want %v", years, got, want)
 		}
+	}
+}
+
+// A search hit carries every privacy mark of its person, and a placeholder's
+// living verdict is omitted, as on Person (ADR-008 §3).
+func TestConvertSearchResults_CarriesMarks(t *testing.T) {
+	tests := []struct {
+		name                      string
+		marks                     query.PersonMarks
+		living, private, redacted *bool
+	}{
+		{name: "deceased", living: new(false)},
+		{name: "living and private", marks: query.PersonMarks{Living: true, Private: true}, living: new(true), private: new(true)},
+		{name: "placeholder", marks: query.PersonMarks{Living: true, Redacted: true}, redacted: new(true)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			items := convertSearchResults([]query.SearchResult{{Person: query.Person{ID: uuid.New(), PersonMarks: tt.marks}}})
+			if len(items) != 1 {
+				t.Fatalf("len(items) = %d, want 1", len(items))
+			}
+			got := items[0]
+			for _, f := range []struct {
+				field     string
+				got, want *bool
+			}{
+				{"living", got.Living, tt.living},
+				{"private", got.Private, tt.private},
+				{"redacted", got.Redacted, tt.redacted},
+			} {
+				if (f.got == nil) != (f.want == nil) || (f.got != nil && *f.got != *f.want) {
+					t.Errorf("%s = %s, want %s", f.field, stringOfFlag(f.got), stringOfFlag(f.want))
+				}
+			}
+		})
+	}
+}
+
+// stringOfFlag spells an optional flag for a test failure.
+func stringOfFlag(b *bool) string {
+	switch {
+	case b == nil:
+		return "omitted"
+	case *b:
+		return "true"
+	default:
+		return "false"
 	}
 }
