@@ -141,6 +141,11 @@
 		font-weight: 500;
 	}
 
+	/* Tells a linked name from the plain name of an associate with no record. */
+	.association-item a {
+		color: var(--color-link);
+	}
+
 	.association-event,
 	.association-phrase {
 		font-size: 0.875rem;
