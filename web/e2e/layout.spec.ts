@@ -149,6 +149,29 @@ test.describe('card names and titles at 375px with the Larger font setting', () 
 			expect(clipped, `${route}: card names cut off`).toEqual([]);
 		}
 	});
+
+	test("an association's long name wraps", async ({ page }) => {
+		const familyId = readSeed().merge.familyId;
+		await page.route('**/families/*/associations*', (route) =>
+			route.fulfill({
+				json: [
+					{
+						id: '00000000-0000-0000-0000-000000000001',
+						family_id: familyId,
+						associate_id: '00000000-0000-0000-0000-000000000002',
+						associate_name: 'Bartholomew Cholmondeley Wolfeschlegelsteinhausenbergerdorff-Montgomery',
+						role: 'other',
+						version: 1
+					}
+				]
+			})
+		);
+		await page.goto(`/families/${familyId}`);
+		const row = page.locator('.association-item');
+		await expect(row).toBeVisible();
+		const over = await row.evaluate((el) => el.scrollWidth - el.clientWidth);
+		expect(over, 'association name cut off').toBeLessThanOrEqual(0);
+	});
 });
 
 // A family and a source show their GEDCOM-imported media in a gallery (#1505).

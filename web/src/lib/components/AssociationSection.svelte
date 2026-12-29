@@ -148,6 +148,11 @@
 		padding-top: 0;
 	}
 
+	.association-item > * {
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+
 	.association-role {
 		font-weight: 500;
 	}
