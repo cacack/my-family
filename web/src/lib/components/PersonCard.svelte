@@ -29,10 +29,6 @@
 		'research_status' in person ? person.research_status : undefined
 	);
 
-	// The privacy marks, where the person carries them (a family's partner and
-	// child summaries don't).
-	const living = $derived('living' in person && person.living === true);
-	const isPrivate = $derived('private' in person && person.private === true);
 	// A placeholder has nothing more to show than its name (ADR-008 §3).
 	const redacted = $derived(person.redacted === true);
 
@@ -51,7 +47,7 @@
 			{#if researchStatus && !redacted}
 				<UncertaintyBadge status={researchStatus} size="small" />
 			{/if}
-			<PrivacyBadges {living} private={isPrivate} {redacted} />
+			<PrivacyBadges marks={person} />
 		</div>
 		{#if redacted}
 			<!-- No dates to show. -->

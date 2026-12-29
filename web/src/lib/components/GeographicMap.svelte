@@ -423,7 +423,7 @@
 							{#each location.persons as person (person.id)}
 								<li>
 									<a href="/persons/{person.id}">{formatPersonName(person)}</a>
-									<PrivacyBadges living={person.living} private={person.private} />
+									<PrivacyBadges marks={person} />
 								</li>
 							{/each}
 						</ul>

@@ -686,7 +686,7 @@
 									{#if child.relationship_type && child.relationship_type !== 'biological'}
 										<span class="child-type">({child.relationship_type})</span>
 									{/if}
-									<PrivacyBadges living={child.person?.living} private={child.person?.private} redacted={child.person?.redacted} />
+									<PrivacyBadges marks={child.person} />
 									{#if can('editor')}
 										<button
 											type="button"

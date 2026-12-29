@@ -272,7 +272,7 @@
 					>
 						<span class="name-row">
 							<span class="name">{formatPersonName(person)}</span>
-							<PrivacyBadges living={person.living} private={person.private} redacted={person.redacted} />
+							<PrivacyBadges marks={person} />
 						</span>
 						<span class="lifespan">{formatLifespan(person)}</span>
 					</button>

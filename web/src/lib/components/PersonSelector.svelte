@@ -198,7 +198,7 @@
 			<div class="person-info">
 				<span class="person-name">
 					{formatPersonName(selectedPerson)}
-					<PrivacyBadges living={selectedPerson.living} private={selectedPerson.private} redacted={selectedPerson.redacted} />
+					<PrivacyBadges marks={selectedPerson} />
 				</span>
 				<span class="person-lifespan">{formatLifespan(selectedPerson)}</span>
 			</div>
@@ -279,7 +279,7 @@
 							<div class="result-info">
 								<span class="result-name-row">
 									<span class="result-name">{formatPersonName(person)}</span>
-									<PrivacyBadges living={person.living} private={person.private} redacted={person.redacted} />
+									<PrivacyBadges marks={person} />
 								</span>
 								<span class="result-lifespan">{formatLifespan(person)}</span>
 							</div>
