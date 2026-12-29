@@ -1111,11 +1111,10 @@ func personReferences(evt repository.StoredEvent) ([]uuid.UUID, error) {
 		if err := json.Unmarshal(evt.Data, &payload); err != nil {
 			return nil, fmt.Errorf("decoding association on stream %s: %w", evt.StreamID, err)
 		}
-		if payload.PersonID == uuid.Nil {
-			// A family's association names its associate only (#1981).
-			return []uuid.UUID{payload.AssociateID}, nil
-		}
-		return []uuid.UUID{payload.PersonID, payload.AssociateID}, nil
+		// A family's association names its associate only (#1981), and an
+		// associate with no record is not a person (#2121).
+		return slices.DeleteFunc([]uuid.UUID{payload.PersonID, payload.AssociateID},
+			func(id uuid.UUID) bool { return id == uuid.Nil }), nil
 	case "MediaTagCreated":
 		var payload struct {
 			PersonID *uuid.UUID `json:"person_id"`

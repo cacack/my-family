@@ -37,13 +37,17 @@ func (e AssociationValidationError) Error() string {
 // and FactID, as a citation names its fact: FactID is the life event's or
 // attribute's ID, or the owner's own ID for the birth, death or marriage held
 // on its record (#1319). Both are empty for an ASSO on the INDI record itself.
+//
+// An associate with no record of their own (ASSO @VOID@, #2121) has AssociateID
+// uuid.Nil, and Phrase, when set, names them. Only GEDCOM import creates one:
+// Validate refuses it.
 type Association struct {
 	ID          uuid.UUID   `json:"id"`
 	PersonID    uuid.UUID   `json:"person_id"`             // The individual owning the ASSO, uuid.Nil for a family's
 	FamilyID    *uuid.UUID  `json:"family_id,omitempty"`   // The family owning the ASSO (#1981)
 	FactType    FactType    `json:"fact_type,omitempty"`   // The event the ASSO is under, if any (#1981)
 	FactID      *uuid.UUID  `json:"fact_id,omitempty"`     // That event's ID, or the owner's for a record fact
-	AssociateID uuid.UUID   `json:"associate_id"`          // The associated person (@I2@)
+	AssociateID uuid.UUID   `json:"associate_id"`          // The associated person (@I2@), uuid.Nil for one with no record
 	Role        string      `json:"role"`                  // godparent, witness, or custom
 	Phrase      string      `json:"phrase,omitempty"`      // GEDCOM 7.0 human-readable description (PHRASE)
 	Notes       string      `json:"notes,omitempty"`       // Inline note text

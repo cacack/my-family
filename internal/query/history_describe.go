@@ -950,6 +950,12 @@ func (d *historyDescription) associationName(state *streamState) string {
 			people = append(people, d.personLabel(id))
 		}
 	}
+	if _, ok := state.id("associate_id"); !ok {
+		// An associate with no record is named by the phrase (#2121).
+		if phrase := state.str("phrase"); phrase != "" {
+			people = append(people, phrase)
+		}
+	}
 	return joinLabel(": ", state.str("role"), strings.Join(people, " and "))
 }
 

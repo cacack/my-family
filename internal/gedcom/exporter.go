@@ -663,7 +663,7 @@ func (exp *Exporter) ExportWithOptions(ctx context.Context, w io.Writer, opts Ex
 	// Use a counting writer to track bytes written
 	cw := &countingWriter{w: w}
 
-	if doc.RequiresGEDCOM7() && targetVersion != gedcom.Version70 {
+	if (doc.RequiresGEDCOM7() || hasVoidAssociate(doc)) && targetVersion != gedcom.Version70 {
 		// Downgrade path (issue #189, Option B): the caller forced a version that
 		// cannot represent the document's 7.0-only structures. Transform the
 		// document via the converter so the emitted file is internally consistent
@@ -1021,7 +1021,19 @@ func requiresGEDCOM7(doc *gedcom.Document) bool {
 		recView.Entity = &indiView
 		view.Records[i] = &recView
 	}
-	return view.RequiresGEDCOM7()
+	return view.RequiresGEDCOM7() || hasVoidAssociate(doc)
+}
+
+// hasVoidAssociate reports whether an individual's own ASSO points at the null
+// pointer, which only GEDCOM 7.0 has. RequiresGEDCOM7 misses one without a
+// PHRASE (cacack/gedcom-go#1181); an ASSO anywhere else needs 7.0 by itself.
+func hasVoidAssociate(doc *gedcom.Document) bool {
+	return slices.ContainsFunc(doc.Records, func(rec *gedcom.Record) bool {
+		indi, ok := rec.Entity.(*gedcom.Individual)
+		return ok && slices.ContainsFunc(indi.Associations, func(a *gedcom.Association) bool {
+			return a.IndividualXRef == NullPointer
+		})
+	})
 }
 
 // isFamilySearchExternalIDType reports whether an EXID TYPE names a
@@ -1941,6 +1953,9 @@ func (a *eventAssociations) rest() []*gedcom.Association {
 func toGedcomAssociation(a repository.AssociationReadModel, personXrefs map[uuid.UUID]string) *gedcom.Association {
 	// Look up the associate's XREF
 	associateXref, found := personXrefs[a.AssociateID]
+	if a.AssociateID == uuid.Nil {
+		associateXref, found = NullPointer, true // no record of their own (#2121)
+	}
 	if !found {
 		// Can't export without a valid XREF
 		return nil

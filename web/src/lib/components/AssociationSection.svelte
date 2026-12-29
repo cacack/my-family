@@ -5,6 +5,7 @@
 	 * person, those it has and those naming it as associate, under its own
 	 * record, another person's events or a family's. Each row names the other
 	 * party, the role and its phrase, and the event the association is under.
+	 * An associate with no person record is named by the phrase, unlinked (#2121).
 	 * Read-only; the section is left out when there are none.
 	 */
 	import { api, formatFamilyName, type Association } from '#lib/api/client.js';
@@ -61,13 +62,14 @@
 	}
 
 	/** The party a row names: the associate, or for one naming this person as associate, its owner. */
-	function otherParty(a: Association): { name: string; href: string } {
+	function otherParty(a: Association): { name: string; href?: string } {
 		if (ownerType === 'person' && a.associate_id === ownerId && a.person_id !== ownerId) {
 			if (a.family_id) {
 				return { name: familyNames[a.family_id] ?? 'Family', href: `/families/${a.family_id}` };
 			}
 			return { name: a.person_name || 'Unknown', href: `/persons/${a.person_id}` };
 		}
+		if (!a.associate_id) return { name: a.phrase || 'Unknown' };
 		return { name: a.associate_name || 'Unknown', href: `/persons/${a.associate_id}` };
 	}
 
@@ -97,11 +99,15 @@
 				{@const other = otherParty(a)}
 				<li class="association-item">
 					<span class="association-role">{roleLabel(a)}</span>
-					<a href={other.href}>{other.name}</a>
+					{#if other.href}
+						<a href={other.href}>{other.name}</a>
+					{:else}
+						<span>{other.name}</span>
+					{/if}
 					{#if a.fact_type}
 						<span class="association-event">{formatFactTypeShort(a.fact_type)}</span>
 					{/if}
-					{#if a.phrase}
+					{#if a.phrase && a.associate_id}
 						<span class="association-phrase">{a.phrase}</span>
 					{/if}
 				</li>

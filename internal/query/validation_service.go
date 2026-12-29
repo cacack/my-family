@@ -635,7 +635,7 @@ func (r *scopeRecords) memberXRef(id uuid.UUID) string {
 
 // gedcomNullPointer is the GEDCOM 7.0 null pointer, which the validator treats
 // as a deliberate absence in a document that declares no version.
-const gedcomNullPointer = "@VOID@"
+const gedcomNullPointer = gedcomfile.NullPointer
 
 // gedcomViewOf builds the gedcom view of one scope's already-loaded records.
 func (s *ValidationService) gedcomViewOf(records *scopeRecords) *gedcomView {
