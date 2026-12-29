@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -140,7 +141,7 @@ func (s *FamilyService) markPartners(ctx context.Context, branchID domain.Branch
 			}
 		}
 	}
-	marks, err := personMarksByID(ctx, s.readStore, branchID, ids)
+	marks, err := personMarksByID(ctx, s.readStore, branchID, ids, livingCutoff(ctx))
 	if err != nil {
 		return err
 	}
@@ -236,6 +237,7 @@ func (s *FamilyService) attachPeople(ctx context.Context, branchID domain.Branch
 	if err != nil {
 		return err
 	}
+	cutoff := livingCutoff(ctx)
 	genders := make(map[uuid.UUID]*string, len(persons))
 	marks := make(map[uuid.UUID]PersonMarks, len(persons))
 	for i := range persons {
@@ -244,7 +246,7 @@ func (s *FamilyService) attachPeople(ctx context.Context, branchID domain.Branch
 			g := string(p.Gender)
 			genders[p.ID] = &g
 		}
-		marks[p.ID] = personMarks(ctx, p)
+		marks[p.ID] = personMarks(p, cutoff)
 	}
 
 	if detail.Partner1ID != nil {
@@ -432,9 +434,11 @@ func (s *FamilyService) GetGroupSheet(ctx context.Context, branchID domain.Branc
 	// Check for negated marriage events
 	s.applyNegatedFamilyEvents(ctx, branchID, familyID, &gs.Marriage)
 
+	cutoff := livingCutoff(ctx)
+
 	// Get husband/partner1 details
 	if family.Partner1ID != nil {
-		husband, err := s.getGroupSheetPerson(ctx, branchID, *family.Partner1ID)
+		husband, err := s.getGroupSheetPerson(ctx, branchID, *family.Partner1ID, cutoff)
 		if err == nil {
 			gs.Husband = husband
 		}
@@ -442,7 +446,7 @@ func (s *FamilyService) GetGroupSheet(ctx context.Context, branchID domain.Branc
 
 	// Get wife/partner2 details
 	if family.Partner2ID != nil {
-		wife, err := s.getGroupSheetPerson(ctx, branchID, *family.Partner2ID)
+		wife, err := s.getGroupSheetPerson(ctx, branchID, *family.Partner2ID, cutoff)
 		if err == nil {
 			gs.Wife = wife
 		}
@@ -452,14 +456,14 @@ func (s *FamilyService) GetGroupSheet(ctx context.Context, branchID domain.Branc
 	children, err := s.readStore.GetFamilyChildren(ctx, branchID, familyID)
 	if err == nil {
 		for _, child := range children {
-			gsChild, err := s.getGroupSheetChild(ctx, branchID, child)
+			gsChild, err := s.getGroupSheetChild(ctx, branchID, child, cutoff)
 			if err == nil {
 				gs.Children = append(gs.Children, *gsChild)
 			}
 		}
 	}
 
-	if err := s.markRelatives(ctx, branchID, gs); err != nil {
+	if err := s.markRelatives(ctx, branchID, gs, cutoff); err != nil {
 		return nil, err
 	}
 
@@ -468,7 +472,7 @@ func (s *FamilyService) GetGroupSheet(ctx context.Context, branchID domain.Branc
 
 // markRelatives sets the privacy marks of the partners' parents and the
 // children's spouses named on gs, from one batched person read.
-func (s *FamilyService) markRelatives(ctx context.Context, branchID domain.BranchID, gs *GroupSheet) error {
+func (s *FamilyService) markRelatives(ctx context.Context, branchID domain.BranchID, gs *GroupSheet, cutoff time.Time) error {
 	type relative struct {
 		id    *uuid.UUID
 		marks **PersonMarks
@@ -489,7 +493,7 @@ func (s *FamilyService) markRelatives(ctx context.Context, branchID domain.Branc
 			ids = append(ids, *r.id)
 		}
 	}
-	marks, err := personMarksByID(ctx, s.readStore, branchID, ids)
+	marks, err := personMarksByID(ctx, s.readStore, branchID, ids, cutoff)
 	if err != nil {
 		return err
 	}
@@ -505,7 +509,7 @@ func (s *FamilyService) markRelatives(ctx context.Context, branchID domain.Branc
 }
 
 // getGroupSheetPerson builds a GroupSheetPerson from a person ID within the given branch.
-func (s *FamilyService) getGroupSheetPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID) (*GroupSheetPerson, error) {
+func (s *FamilyService) getGroupSheetPerson(ctx context.Context, branchID domain.BranchID, personID uuid.UUID, cutoff time.Time) (*GroupSheetPerson, error) {
 	person, err := s.readStore.GetPerson(ctx, branchID, personID)
 	if err != nil {
 		return nil, err
@@ -519,7 +523,7 @@ func (s *FamilyService) getGroupSheetPerson(ctx context.Context, branchID domain
 		GivenName: person.GivenName,
 		Surname:   person.Surname,
 		Gender:    string(person.Gender),
-		Living:    person.LivingFacts().IsLiving(livingCutoff(ctx)),
+		Living:    person.LivingFacts().IsLiving(cutoff),
 		Private:   person.Restriction.IsPrivate(),
 		Redacted:  person.Visibility != repository.Visible,
 	}
@@ -570,7 +574,7 @@ func (s *FamilyService) getGroupSheetPerson(ctx context.Context, branchID domain
 }
 
 // getGroupSheetChild builds a GroupSheetChild from a FamilyChildReadModel within the given branch.
-func (s *FamilyService) getGroupSheetChild(ctx context.Context, branchID domain.BranchID, child repository.FamilyChildReadModel) (*GroupSheetChild, error) {
+func (s *FamilyService) getGroupSheetChild(ctx context.Context, branchID domain.BranchID, child repository.FamilyChildReadModel, cutoff time.Time) (*GroupSheetChild, error) {
 	person, err := s.readStore.GetPerson(ctx, branchID, child.PersonID)
 	if err != nil {
 		return nil, err
@@ -586,7 +590,7 @@ func (s *FamilyService) getGroupSheetChild(ctx context.Context, branchID domain.
 		Gender:           string(person.Gender),
 		RelationshipType: string(child.RelationshipType),
 		Sequence:         child.Sequence,
-		Living:           person.LivingFacts().IsLiving(livingCutoff(ctx)),
+		Living:           person.LivingFacts().IsLiving(cutoff),
 		Private:          person.Restriction.IsPrivate(),
 		Redacted:         person.Visibility != repository.Visible,
 	}

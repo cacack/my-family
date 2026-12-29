@@ -155,9 +155,10 @@ func (s *BrowseService) GetPersonsBySurname(ctx context.Context, input GetPerson
 		return nil, err
 	}
 
+	cutoff := livingCutoff(ctx)
 	items := make([]Person, len(persons))
 	for i, p := range persons {
-		items[i] = convertReadModelToPerson(p, livingCutoff(ctx))
+		items[i] = convertReadModelToPerson(p, cutoff)
 	}
 
 	return &PersonListResult{
@@ -234,9 +235,10 @@ func (s *BrowseService) GetPersonsByPlace(ctx context.Context, input GetPersonsB
 		return nil, err
 	}
 
+	cutoff := livingCutoff(ctx)
 	items := make([]Person, len(persons))
 	for i, p := range persons {
-		items[i] = convertReadModelToPerson(p, livingCutoff(ctx))
+		items[i] = convertReadModelToPerson(p, cutoff)
 	}
 
 	return &PersonListResult{
@@ -319,9 +321,10 @@ func (s *BrowseService) GetPersonsByCemetery(ctx context.Context, input GetPerso
 		return nil, err
 	}
 
+	cutoff := livingCutoff(ctx)
 	items := make([]Person, len(persons))
 	for i, p := range persons {
-		items[i] = convertReadModelToPerson(p, livingCutoff(ctx))
+		items[i] = convertReadModelToPerson(p, cutoff)
 	}
 
 	return &PersonListResult{
