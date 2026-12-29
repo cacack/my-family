@@ -10,7 +10,7 @@
  * its own, lets visitors in as its owner, and checks a real one (#1558).
  */
 import { expect, request as apiRequest, test, type APIRequestContext } from '@playwright/test';
-import { startAccountsServer, type AccountsServer } from './accounts-server';
+import { letVisitorsIn, startAccountsServer, type AccountsServer } from './accounts-server';
 import { BASE_URL, readSeed } from './seed';
 
 test('a visitor gets the mainline, no branch to switch to, and no compare links', async ({
@@ -68,12 +68,7 @@ test.describe('a real anonymous visitor', () => {
 		accounts = await startAccountsServer();
 		({ baseURL, owner } = accounts);
 
-		const settings = await owner.get('/api/v1/settings/privacy');
-		expect(settings.status()).toBe(200);
-		const letIn = await owner.put('/api/v1/settings/privacy', {
-			data: { ...(await settings.json()), anonymous_access: 'viewer' }
-		});
-		expect(letIn.status()).toBe(200);
+		await letVisitorsIn(owner);
 
 		const create = async (name: string) => {
 			const response = await owner.post('/api/v1/branches', { data: { name } });
