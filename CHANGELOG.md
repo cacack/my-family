@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.33.0](https://github.com/cacack/my-family/compare/v0.32.0...v0.33.0) (2026-12-29)
+
+
+### Features
+
+* **gedcom:** import an association on the family record ([ca42f0c](https://github.com/cacack/my-family/commit/ca42f0cfb3d6ffe0997fb36f84652c40032e3aa3)), refs [#2330](https://github.com/cacack/my-family/issues/2330)
+
+
+### Bug Fixes
+
+* **api:** say a no-record associate's phrase may be absent ([11b5dfb](https://github.com/cacack/my-family/commit/11b5dfb0064c3d469466ba50a3443504e9f260a1)), refs [#2121](https://github.com/cacack/my-family/issues/2121)
+* **api:** send the redacted mark on search results ([0591e3f](https://github.com/cacack/my-family/commit/0591e3fee9b904410ee4641213515fc6f4c06c0d)), refs [#1553](https://github.com/cacack/my-family/issues/1553)
+* **domain:** read the calendar of an interpreted date ([8907045](https://github.com/cacack/my-family/commit/8907045fa036eb796fa6f0c8f62e89096f394a2b)), refs [#1906](https://github.com/cacack/my-family/issues/1906)
+* **gedcom:** count only the citations a downgraded export keeps ([d22cc92](https://github.com/cacack/my-family/commit/d22cc92c0ef1817bc7f44c51cd2b5281162293dc)), refs [#2000](https://github.com/cacack/my-family/issues/2000)
+* **gedcom:** don't repeat a prefix or suffix in a built NAME value ([36d0f19](https://github.com/cacack/my-family/commit/36d0f19f67533c62fb40a915cb4239fb9c10406e)), refs [#1821](https://github.com/cacack/my-family/issues/1821)
+* **gedcom:** export family associations of an unwritten event ([e2d7306](https://github.com/cacack/my-family/commit/e2d73060f0d14d8f51ba49e16382d2e07500a328)), refs [#2000](https://github.com/cacack/my-family/issues/2000)
+* **gedcom:** import media records that share an xref as one item ([57555eb](https://github.com/cacack/my-family/commit/57555eb2c91f545a12db6359a4b48bcebb792b3a)), refs [#1902](https://github.com/cacack/my-family/issues/1902)
+* **gedcom:** keep a GIVN line that equals the name prefix ([06fe447](https://github.com/cacack/my-family/commit/06fe447b3d2c8eff8e7fbf4e085f8c692a01ef15))
+* **gedcom:** keep a tagged photo's whole description on its record ([56bfeb9](https://github.com/cacack/my-family/commit/56bfeb9ee1fbfe45c496bbe82a479b0800acccaf)), refs [#1901](https://github.com/cacack/my-family/issues/1901)
+* **gedcom:** keep an association whose associate has no record ([e42c96c](https://github.com/cacack/my-family/commit/e42c96cd6162a7d78b29ca9c8a169b9ad5553cdf)), refs [#2121](https://github.com/cacack/my-family/issues/2121)
+* **gedcom:** keep an owner's tag under their event in a grouped photo ([a990d94](https://github.com/cacack/my-family/commit/a990d94c1e4ba10f4ccc62b5d9227707251f25e9)), refs [#2034](https://github.com/cacack/my-family/issues/2034)
+* **gedcom:** keep both crops when two items of one photo land in one place ([9d925c3](https://github.com/cacack/my-family/commit/9d925c39a366c1a11cbc1ed6f692aed1194181aa)), refs [#1899](https://github.com/cacack/my-family/issues/1899)
+* **gedcom:** keep every contact of a repository through a round trip ([9ab8c58](https://github.com/cacack/my-family/commit/9ab8c585edda91269b7c78eeec065ea3e08bad48)), refs [#2002](https://github.com/cacack/my-family/issues/2002)
+* **gedcom:** keep note text shaped like an xref as text ([23b5d38](https://github.com/cacack/my-family/commit/23b5d3830b98211f364eb9605c47a791632c500c)), refs [#1926](https://github.com/cacack/my-family/issues/1926)
+* **gedcom:** keep the media record that has a file when an xref is shared ([c238658](https://github.com/cacack/my-family/commit/c238658c8a44579d278af362ab56981d69d80117)), refs [#1902](https://github.com/cacack/my-family/issues/1902)
+* **gedcom:** keep the order of a continued note that starts like a pointer ([e782ab3](https://github.com/cacack/my-family/commit/e782ab3ef71000a15893d8699121230bd1c829a0))
+* **gedcom:** link a photo once in a BIRT, DEAT or MARR an event is written into ([46a7130](https://github.com/cacack/my-family/commit/46a71304345de2a587a520695a2ab546fe3a3263)), refs [#1899](https://github.com/cacack/my-family/issues/1899)
+* **gedcom:** write 5.5-only date forms in their 7.0 form on a 7.0 export ([755b881](https://github.com/cacack/my-family/commit/755b8813e2bb8c1b747afde32ac9f3e296bf2355)), refs [#1906](https://github.com/cacack/my-family/issues/1906)
+* **gedcom:** write a shared note's text once when media points to it ([d66d3a9](https://github.com/cacack/my-family/commit/d66d3a90e08ef482718798cafcce3d6b353f558b)), refs [#1901](https://github.com/cacack/my-family/issues/1901)
+* **gedcom:** write every dual year in a valid form at 7.0 ([1b4c665](https://github.com/cacack/my-family/commit/1b4c665b6415b6d643acdf49ed6b00cb21018ebe)), refs [#1906](https://github.com/cacack/my-family/issues/1906)
+* **gedcom:** write every name part in the exported NAME value ([8293217](https://github.com/cacack/my-family/commit/82932179a0dde4b548591086ff6184d75e4aa80a)), refs [#1821](https://github.com/cacack/my-family/issues/1821)
+* **web:** color linked names in the associations section ([ac78158](https://github.com/cacack/my-family/commit/ac78158f881fb223a9e695ef3be121e64775a5a0))
+* **web:** keep a repository's extra contacts when it is edited ([d394416](https://github.com/cacack/my-family/commit/d3944164facba9b0d0eb00d7741a2875a7af2914)), refs [#2002](https://github.com/cacack/my-family/issues/2002)
+* **web:** name an associate with no person record by the phrase ([945681a](https://github.com/cacack/my-family/commit/945681a04d351ba5a9e609936b2e7da147a2590e)), refs [#2121](https://github.com/cacack/my-family/issues/2121)
+* **web:** offer a retry when a chart cannot read the home person ([503e11d](https://github.com/cacack/my-family/commit/503e11d7d45734faac8ff841fd1b35b4511d0ef8)), refs [#2339](https://github.com/cacack/my-family/issues/2339)
+* **web:** show GEDCOM role codes on associations in words ([c2a2a0f](https://github.com/cacack/my-family/commit/c2a2a0f211c549c73b3298ba040a24174200cfef)), refs [#2330](https://github.com/cacack/my-family/issues/2330)
+* **web:** wrap a long name in the associations list ([74a66c4](https://github.com/cacack/my-family/commit/74a66c4f4aacc5361e8ddf2d107756245a4b332e)), refs [#2330](https://github.com/cacack/my-family/issues/2330)
+
+
+### Performance
+
+* **web:** skip the route reload when the app first learns who is viewing ([2aeee35](https://github.com/cacack/my-family/commit/2aeee3520ae13b49f57b8d2207e69aa13adb637c)), refs [#1594](https://github.com/cacack/my-family/issues/1594)
+
 ## [0.32.0](https://github.com/cacack/my-family/compare/v0.31.0...v0.32.0) (2026-12-28)
 
 
